@@ -20,6 +20,7 @@
 // (same trust level as other UI-call methods like operator.setConfig).
 // Restrict per workspace/role when multi-tenant lands.
 
+import { checkAgentCardEmoji } from "../../../flowdown/runtime/agent-card-emoji.js";
 import { removeContactAvatarByOperator, setContactAvatarByOperator } from "../../../flowdown/runtime/contact-avatar.js";
 import {
   addChannel,
@@ -45,6 +46,7 @@ import {
   OPERATOR_VERIFIER,
   type OperatorCardNotes,
   OperatorCardFieldRefusal,
+  AgentCardFieldRefusal,
   ContactCardProtectedError,
   readOperatorCardNotes,
   updateChannel,
@@ -306,6 +308,17 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
       if (typeof params?.description === "string" || params?.description === null) {
         patch.description = params.description;
       }
+      // An agent card's emoji: one emoji, or null or empty to clear it,
+      // checked strictly before anything is written (`AgentCardFieldRefusal`).
+      if (typeof params?.emoji === "string" || params?.emoji === null) {
+        patch.emoji = params.emoji;
+      } else if (params?.emoji !== undefined) {
+        // Not text at all (a number, an object): the same refusal a wrong emoji gets.
+        const check = checkAgentCardEmoji(params.emoji);
+        if (!check.ok) {
+          return fail(respond, check.code, check.message);
+        }
+      }
       if (Array.isArray(params?.tags)) {
         patch.tags = (params.tags as unknown[]).filter((t): t is string => typeof t === "string");
       }
@@ -364,6 +377,9 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
       }
       if (e instanceof OperatorCardFieldRefusal) {
         return fail(respond, e.code, e.message, e.details);
+      }
+      if (e instanceof AgentCardFieldRefusal) {
+        return fail(respond, e.code, e.message);
       }
       fail(respond, "update_failed", (e as Error).message);
     }

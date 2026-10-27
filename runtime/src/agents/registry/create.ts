@@ -4,6 +4,8 @@ import * as path from "path";
 import { promisify } from "util";
 import { playerOneStatePath, playerOneWorkspaceDir, resolvePlayerOneConfigPath } from "../../canon/paths.js";
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
+import { checkAgentCardEmoji } from "../../flowdown/runtime/agent-card-emoji.js";
+import { setAgentCardPicture } from "../../flowdown/runtime/agent-card-picture.js";
 import { ensureAgentCard } from "../../flowdown/runtime/agent-card.js";
 // `persistAgentProfile` was the seam's name for this; the runtime calls it
 // by its own.
@@ -115,9 +117,7 @@ import { ensureNamedWorkspaceForLocalPath, workspaceFindByLocalPath } from "../.
 import { bootstrapAgentWorkspace } from "./agent-workspace-bootstrap.js";
 import { WORKER_PLUGIN_TOOLS } from "./provision.js";
 
-const AVATAR_FILENAME = "avatar.webp";
-
-/** Map domain to a bundled avatar asset filename. Falls back to planner.png. */
+/** Map domain to a bundled avatar asset filename. Falls back to general.webp. */
 const DOMAIN_AVATAR: Record<string, string> = {
   code: "coder.webp",
   research: "researcher.webp",
@@ -134,22 +134,18 @@ const DOMAIN_EMOJI: Record<string, string> = {
   writing: "✍️",
 };
 
-async function copyAvatarToWorkspace(workspace: string, domain: string): Promise<boolean> {
+/**
+ * The new agent's first picture: its domain's bundled asset, on its contact
+ * card (`flowdown/runtime/agent-card-picture.ts`), as the platform's choice a
+ * Forge pack or the operator may replace. A failure leaves the generated face.
+ */
+async function setDomainAvatar(agentId: string, domain: string): Promise<void> {
   const assetFile = DOMAIN_AVATAR[domain] || "general.webp";
-  const src = path.join(resolveAvatarAssetsDir(), assetFile);
-  const dest = path.join(workspace, AVATAR_FILENAME);
   try {
-    await fs.access(dest);
-    return false;
+    const asset = await fs.readFile(path.join(resolveAvatarAssetsDir(), assetFile));
+    await setAgentCardPicture({ agentId, bytes: asset, source: "platform", unlessOperator: true });
   } catch {
-    // doesn't exist, proceed
-  }
-  try {
-    await fs.mkdir(workspace, { recursive: true });
-    await fs.copyFile(src, dest);
-    return true;
-  } catch {
-    return false;
+    // The asset is missing from this build: the agent keeps a generated face.
   }
 }
 
@@ -427,6 +423,14 @@ export function createAgentCreateTool(
           : dedupeSkillNames([JOB_WORKER_SKILL, domainSkill]);
 
       const emoji = emojiOverride || DOMAIN_EMOJI[domain] || "📋";
+      // One emoji, as the card holds it (`agent-card-emoji.ts`): refused before
+      // anything is made.
+      const emojiCheck = checkAgentCardEmoji(emoji);
+      if (!emojiCheck.ok) {
+        return {
+          content: [{ type: "text", text: JSON.stringify({ error: emojiCheck.code, message: emojiCheck.message }) }],
+        };
+      }
 
       // Non-sandboxed agent allow-list. Sandboxed agents now go through
       // the `support` group resolver below (see agent-groups.ts), so the
@@ -528,12 +532,6 @@ export function createAgentCreateTool(
           } catch {
             // Non-fatal -- the role default still applies at read time.
           }
-        }
-
-        // --- d) Copy avatar into workspace ---
-        const avatarCopied = await copyAvatarToWorkspace(workspace, domain);
-        if (avatarCopied) {
-          result.filesWritten.push(AVATAR_FILENAME);
         }
 
         // --- e) Register the agent's working directory as a named workspace.
@@ -643,10 +641,12 @@ export function createAgentCreateTool(
         // construction and answered 404 until a restart's sweep rewrote them.
         const { resolveSandboxAgentTools } = await import("../tools/policy/sandbox-agent-tools.js");
         const sandboxToolConfig = resolveSandboxAgentTools(normalised);
-        // The agent's name lives on its contact card, made here before the
-        // registration so the agent is never live without one. A failed write
-        // below rolls back through the delete teardown, which removes it.
-        ensureAgentCard({ agentId: normalised, name });
+        // The agent's name, emoji and picture live on its contact card, made
+        // here before the registration so the agent is never live without
+        // one. A failed write below rolls back through the delete teardown,
+        // which removes it, its picture with it.
+        ensureAgentCard({ agentId: normalised, name, emoji });
+        await setDomainAvatar(normalised, domain);
         const agentEntry: Record<string, unknown> = {
           id: normalised,
           workspace,
@@ -656,10 +656,6 @@ export function createAgentCreateTool(
           // Sandboxed agents cannot spawn other agents (no orchestration
           // surface exposed to public-facing LLMs).
           subagents: sandbox ? { allowAgents: [] } : { allowAgents: ["*"] },
-          identity: {
-            emoji,
-            avatar: AVATAR_FILENAME,
-          },
         };
         // `title` (structural role label like "Coder" / "Writer") lives in
         // plugin-state.json, NOT 1p.json -- the config's strict schema

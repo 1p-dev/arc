@@ -73,13 +73,14 @@ describe("agents helpers", () => {
 
     const next = applyAgentConfig(cfg, {
       agentId: "work",
-      name: "Work",
       workspace: "/new-ws",
       agentDir: "/state/work/agent",
     });
 
     const work = next.agents?.list?.find((agent) => agent.id === "work");
-    expect(work?.name).toBe("Work");
+    // No name, emoji or picture: every agent's are its contact card's.
+    expect(work?.name).toBeUndefined();
+    expect(work?.identity).toBeUndefined();
     expect(work?.workspace).toBe("/new-ws");
     expect(work?.agentDir).toBe("/state/work/agent");
     expect(work?.model).toBe("anthropic/claude");

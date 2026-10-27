@@ -1,15 +1,6 @@
-import fs from "node:fs";
-import path from "node:path";
 import { setImmediate as setImmediatePromise } from "node:timers/promises";
-import { findA2aSharedAvatarPath } from "../a2a/profile/avatar-store.js";
-import { agentNameFrom, isImportedAgentEntry } from "../agents/agent-name.js";
-import {
-  isBootstrapAgentRegistration,
-  listAgentIds,
-  resolveAgentWorkspaceDir,
-  resolveDefaultAgentId,
-} from "../agents/agent-scope.js";
-import { AVATAR_VERSION_PARAM, buildAvatarVersion } from "../agents/avatar-cache.js";
+import { agentNameFrom } from "../agents/agent-name.js";
+import { isBootstrapAgentRegistration, listAgentIds, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { resolveContextTokensForModel } from "../agents/context.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../agents/defaults.js";
 import type { ModelCatalogEntry } from "../agents/model-catalog.js";
@@ -39,7 +30,6 @@ import {
 } from "../canon/agent-execution-kind.js";
 import type { ThinkingSource } from "../canon/thinking-precedence.js";
 import { sessionKeysMatchingFirstText } from "../chat-catalog/first-text-search.js";
-import type { AgentEntry } from "../config/agent-files.js";
 import { type PlayerOneConfig, loadConfig } from "../config/config.js";
 import {
   buildGroupDisplayName,
@@ -59,18 +49,9 @@ import {
   sessionUsageOnAccountPlan,
 } from "../config/sessions.js";
 import { readAgentCardNames } from "../flowdown/runtime/agent-card-names.js";
-import { openBoundaryFileSync } from "../infra/boundary-file-read.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { normalizeAgentId, normalizeMainKey, parseAgentSessionKey } from "../routing/session-key.js";
 import { isCronRunSessionKey } from "../sessions/session-key-utils.js";
-import {
-  AVATAR_MAX_BYTES,
-  isAvatarDataUrl,
-  isAvatarHttpUrl,
-  isPathWithinRoot,
-  isWorkspaceRelativeAvatarPath,
-  resolveAvatarMime,
-} from "../shared/avatar-policy.js";
 import { normalizeSessionDeliveryFields } from "../utils/delivery-context.js";
 import { estimateUsageCost, resolveModelCostConfig } from "../utils/usage-format.js";
 import {
@@ -143,62 +124,6 @@ export type {
 } from "./session-utils.types.js";
 
 const DERIVED_TITLE_MAX_LEN = 60;
-
-function tryResolveExistingPath(value: string): string | null {
-  try {
-    return fs.realpathSync(value);
-  } catch {
-    return null;
-  }
-}
-
-function _resolveIdentityAvatarUrl(
-  cfg: PlayerOneConfig,
-  agentId: string,
-  avatar: string | undefined,
-): string | undefined {
-  if (!avatar) {
-    return undefined;
-  }
-  const trimmed = avatar.trim();
-  if (!trimmed) {
-    return undefined;
-  }
-  if (isAvatarDataUrl(trimmed) || isAvatarHttpUrl(trimmed)) {
-    return trimmed;
-  }
-  if (!isWorkspaceRelativeAvatarPath(trimmed)) {
-    return undefined;
-  }
-  const workspaceDir = resolveAgentWorkspaceDir(cfg, agentId);
-  const workspaceRoot = tryResolveExistingPath(workspaceDir) ?? path.resolve(workspaceDir);
-  const resolvedCandidate = path.resolve(workspaceRoot, trimmed);
-  if (!isPathWithinRoot(workspaceRoot, resolvedCandidate)) {
-    return undefined;
-  }
-  try {
-    const opened = openBoundaryFileSync({
-      absolutePath: resolvedCandidate,
-      rootPath: workspaceRoot,
-      rootRealPath: workspaceRoot,
-      boundaryLabel: "workspace root",
-      maxBytes: AVATAR_MAX_BYTES,
-      skipLexicalRootCheck: true,
-    });
-    if (!opened.ok) {
-      return undefined;
-    }
-    try {
-      const buffer = fs.readFileSync(opened.fd);
-      const mime = resolveAvatarMime(resolvedCandidate);
-      return `data:${mime};base64,${buffer.toString("base64")}`;
-    } finally {
-      fs.closeSync(opened.fd);
-    }
-  } catch {
-    return undefined;
-  }
-}
 
 function formatSessionIdPrefix(sessionId: string, updatedAt?: number | null): string {
   const prefix = sessionId.slice(0, 8);
@@ -491,54 +416,6 @@ export function parseGroupKey(key: string): { channel?: string; kind?: "group" |
   return null;
 }
 
-// G1 patch: return a URL pointing to a lightweight avatar HTTP route
-// instead of embedding base64 data. `resolveIdentityAvatarUrl` reads each
-// file from disk and base64-encodes it inline, which for tenants with 200+
-// agents produces a 30+ MB single WebSocket response frame and kills the
-// connection. The plugin registers a `/__avatars__/<agentId>` HTTP route
-// which the UI lazy-loads on demand.
-//
-// The `?v=<mtime>` param versions the URL by the avatar FILE's mtime, so
-// when avatar_set writes a new workspace avatar the URL changes and the
-// browser's cached copy can't stick -- without it the UI kept the old face
-// until cache expiry, even across reloads. A stat per agent per agents.list
-// call is cheap (the expensive thing this route replaced was read+base64 per
-// agent). The formula belongs to `agents/avatar-cache.ts`, which the route
-// imports too: a URL whose `v` still matches the file is served immutably,
-// so the two sides must derive it identically or the immutable answer is
-// silently never given (#659).
-/**
- * Returns undefined when the configured avatar is not contained by the
- * workspace, so an escape advertises no URL at all. A merely MISSING file still
- * returns the base URL, because the route falls back to avatar.webp there.
- */
-function buildAgentAvatarUrl(cfg: PlayerOneConfig, agentId: string, avatarFile?: string): string | undefined {
-  const base = `/__avatars__/${encodeURIComponent(agentId)}`;
-  try {
-    const workspace = path.resolve(resolveAgentWorkspaceDir(cfg, agentId));
-    const file = avatarFile?.trim() || "avatar.webp";
-    const resolved = path.resolve(workspace, file);
-    if (resolved !== workspace && !resolved.startsWith(workspace + path.sep)) {
-      return undefined;
-    }
-    // path.resolve normalises ".." but does not follow symlinks, so a lexical
-    // check alone passes for a link whose own path sits inside the workspace
-    // while its target does not. An agent can write that link itself, which
-    // would hand the route any file the runtime can read. Compare real paths.
-    const realWorkspace = tryResolveExistingPath(workspace);
-    const realResolved = tryResolveExistingPath(resolved);
-    if (realWorkspace && realResolved) {
-      if (realResolved !== realWorkspace && !realResolved.startsWith(realWorkspace + path.sep)) {
-        return undefined;
-      }
-    }
-    const st = fs.statSync(resolved);
-    return `${base}?${AVATAR_VERSION_PARAM}=${buildAvatarVersion(st.mtimeMs)}`;
-  } catch {
-    return base;
-  }
-}
-
 export function listAgentsForGateway(cfg: PlayerOneConfig): {
   defaultId: string;
   mainKey: string;
@@ -548,44 +425,21 @@ export function listAgentsForGateway(cfg: PlayerOneConfig): {
   const defaultId = normalizeAgentId(resolveDefaultAgentId(cfg));
   const mainKey = normalizeMainKey(cfg.session?.mainKey);
   const scope = cfg.session?.scope ?? "per-sender";
-  const configuredById = new Map<
-    string,
-    { entry: AgentEntry; identity?: GatewayAgentRow["identity"]; executionKind?: AgentExecutionKind }
-  >();
-  // Every agent's card in one read: the name lives there (`agents/agent-name.ts`).
+  const configuredById = new Map<string, { theme?: string; executionKind?: AgentExecutionKind }>();
+  // Every agent's card in one read: its name, emoji and picture live there
+  // (`agents/agent-name.ts`, `agents/agent-emoji.ts`, `agents/identity-avatar.ts`),
+  // local or imported. The theme is still the registration's.
   const cards = readAgentCardNames();
   for (const entry of cfg.agents?.list ?? []) {
     if (!entry?.id) {
       continue;
     }
-    const agentId = normalizeAgentId(entry.id);
-    const executionKind = resolveAgentExecutionKind(entry.runtime) ?? undefined;
-    // AN IMPORTED AGENT'S FACE IS THE COPY THIS INSTANCE KEEPS, and it is found
-    // with one stat and no database: the file is keyed on the local agent id
-    // (`a2a/profile/avatar-store.ts`), which this loop already has. It cannot
-    // come from `identity.avatar`, because an imported agent has no workspace
-    // to hold one -- the local resource principal denies it one -- and it must
-    // not come from a URL the peer supplied, which is the whole reason the
-    // bytes were imported in the first place.
-    const sharedAvatarUrl = executionKind === "a2a" ? findA2aSharedAvatarPath(agentId) : null;
-    const identity =
-      entry.identity || sharedAvatarUrl
-        ? {
-            theme: entry.identity?.theme?.trim() || undefined,
-            emoji: entry.identity?.emoji?.trim() || undefined,
-            avatar: entry.identity?.avatar?.trim() || undefined,
-            avatarUrl:
-              sharedAvatarUrl ??
-              (entry.identity?.avatar?.trim() ? buildAgentAvatarUrl(cfg, agentId, entry.identity.avatar) : undefined),
-          }
-        : undefined;
-    configuredById.set(agentId, {
-      entry,
-      identity,
+    configuredById.set(normalizeAgentId(entry.id), {
+      theme: entry.identity?.theme?.trim() || undefined,
       // Undefined when the entry names a kind this build does not know. The
       // roster then shows no execution badge rather than the wrong one, and a
       // consumer deciding on dispatch has to ask the service, not the roster.
-      executionKind,
+      executionKind: resolveAgentExecutionKind(entry.runtime) ?? undefined,
     });
   }
   // The ONE id that exists with no entry behind it: an installation that has
@@ -599,15 +453,21 @@ export function listAgentsForGateway(cfg: PlayerOneConfig): {
   const bootstrapOnly = isBootstrapAgentRegistration(cfg);
   const agents = listAgentIds(cfg).map((id) => {
     const meta = configuredById.get(id);
-    const imported = isImportedAgentEntry(meta?.entry);
-    const card = imported ? undefined : cards.get(id);
+    const card = cards.get(id);
+    // `identity.avatar` (the old workspace file name) is no longer sent: the
+    // picture is the card's, a bare path this instance serves, re-encoded.
+    const identity = {
+      ...(meta?.theme ? { theme: meta.theme } : {}),
+      ...(card?.emoji ? { emoji: card.emoji } : {}),
+      ...(card?.avatarRef ? { avatarUrl: card.avatarRef } : {}),
+    };
     return {
       id,
       // The card's name, the one the agent's own prompt carries too; the main
       // agent nobody has named yet shows as Ready (operator ruling, 2026-10-16).
-      name: agentNameFrom({ agentId: id, entry: meta?.entry, card }),
+      name: agentNameFrom({ agentId: id, card }),
       ...(card ? { contactId: card.contactId } : {}),
-      identity: meta?.identity,
+      ...(Object.keys(identity).length > 0 ? { identity } : {}),
       executionKind: meta ? meta.executionKind : bootstrapOnly ? DEFAULT_AGENT_EXECUTION_KIND : undefined,
     };
   });

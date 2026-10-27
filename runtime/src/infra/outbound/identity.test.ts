@@ -5,21 +5,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const resolveAgentIdentityMock = vi.hoisted(() => vi.fn());
 const resolveOwnAgentNameMock = vi.hoisted(() => vi.fn((): string | undefined => undefined));
-const resolveAgentAvatarMock = vi.hoisted(() => vi.fn());
-const resolveAgentAvatarFileMock = vi.hoisted(() => vi.fn((): string | null => null));
+const resolveAgentEmojiMock = vi.hoisted(() => vi.fn((): string | undefined => undefined));
+const resolveAgentAvatarMock = vi.hoisted(() => vi.fn((): unknown => ({ kind: "none", reason: "no_card" })));
 
 vi.mock("../../agents/identity.js", () => ({
   resolveAgentIdentity: (...args: unknown[]) => resolveAgentIdentityMock(...args),
 }));
 
-// The name is the agent's contact card's (`agents/agent-name.ts`).
+// The name, emoji and picture are the agent's contact card's.
 vi.mock("../../agents/agent-name.js", () => ({
   resolveOwnAgentName: (...args: unknown[]) => resolveOwnAgentNameMock(...(args as [])),
 }));
-
+vi.mock("../../agents/agent-emoji.js", () => ({
+  resolveAgentEmoji: (...args: unknown[]) => resolveAgentEmojiMock(...(args as [])),
+}));
 vi.mock("../../agents/identity-avatar.js", () => ({
-  resolveAgentAvatar: (...args: unknown[]) => resolveAgentAvatarMock(...args),
-  resolveAgentAvatarFile: (...args: unknown[]) => resolveAgentAvatarFileMock(...(args as [])),
+  resolveAgentAvatar: (...args: unknown[]) => resolveAgentAvatarMock(...(args as [])),
 }));
 
 type IdentityModule = typeof import("./identity.js");
@@ -58,52 +59,23 @@ describe("normalizeOutboundIdentity", () => {
 });
 
 describe("resolveAgentOutboundIdentity", () => {
-  it("builds normalized identity data and keeps only remote avatars", () => {
+  it("builds normalized identity data from the card's name and emoji and the registration's theme", () => {
     resolveOwnAgentNameMock.mockReturnValueOnce("  Agent Smith  ");
-    resolveAgentIdentityMock.mockReturnValueOnce({
-      emoji: "  🕶️  ",
-      theme: "  noir  ",
-    });
-    resolveAgentAvatarMock.mockReturnValueOnce({
-      kind: "remote",
-      url: "https://example.com/avatar.png",
-    });
+    resolveAgentEmojiMock.mockReturnValueOnce("🕶️");
+    resolveAgentIdentityMock.mockReturnValueOnce({ theme: "  noir  " });
 
     expect(resolveAgentOutboundIdentity({} as never, "main")).toEqual({
       name: "Agent Smith",
       emoji: "🕶️",
-      avatarUrl: "https://example.com/avatar.png",
       theme: "noir",
     });
   });
 
-  it("drops blank and non-remote avatar values after normalization", () => {
+  it("is nothing for an agent with no name, emoji, theme or picture", () => {
     resolveOwnAgentNameMock.mockReturnValueOnce("   ");
-    resolveAgentIdentityMock.mockReturnValueOnce({
-      emoji: "",
-    });
-    resolveAgentAvatarMock.mockReturnValueOnce({
-      kind: "data",
-      dataUrl: "data:image/png;base64,abc",
-    });
+    resolveAgentIdentityMock.mockReturnValueOnce({});
 
     expect(resolveAgentOutboundIdentity({} as never, "main")).toBeUndefined();
-  });
-
-  it("drops blank remote avatar urls while keeping other identity fields", () => {
-    resolveOwnAgentNameMock.mockReturnValueOnce("  Agent Smith  ");
-    resolveAgentIdentityMock.mockReturnValueOnce({
-      emoji: "  🕶️  ",
-    });
-    resolveAgentAvatarMock.mockReturnValueOnce({
-      kind: "remote",
-      url: "   ",
-    });
-
-    expect(resolveAgentOutboundIdentity({} as never, "main")).toEqual({
-      name: "Agent Smith",
-      emoji: "🕶️",
-    });
   });
 });
 
@@ -115,12 +87,16 @@ describe("an agent's own avatar as a public URL", () => {
 
   beforeEach(() => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "outbound-identity-"));
-    avatarFile = path.join(dir, "avatar.webp");
+    avatarFile = path.join(dir, "contact-0123.png");
     fs.writeFileSync(avatarFile, "face");
     resolveAgentIdentityMock.mockReturnValue({});
     resolveOwnAgentNameMock.mockReturnValue("Mai");
-    resolveAgentAvatarMock.mockReturnValue({ kind: "local", filePath: avatarFile });
-    resolveAgentAvatarFileMock.mockReturnValue(avatarFile);
+    const stat = fs.statSync(avatarFile);
+    resolveAgentAvatarMock.mockReturnValue({
+      kind: "local",
+      filePath: avatarFile,
+      file: { filePath: avatarFile, contentType: "image/png", modifiedMs: stat.mtimeMs, size: stat.size },
+    });
   });
 
   afterEach(() => {
@@ -146,7 +122,7 @@ describe("an agent's own avatar as a public URL", () => {
     expect(resolveAgentOutboundIdentity({} as never, "main")).toEqual({ name: "Mai" });
 
     vi.stubEnv("PLAYER_ONE_PUBLIC_URL", "https://mai.example");
-    resolveAgentAvatarFileMock.mockReturnValue(null);
+    resolveAgentAvatarMock.mockReturnValue({ kind: "none", reason: "no_picture" });
     expect(resolveAgentOutboundIdentity({} as never, "main")).toEqual({ name: "Mai" });
   });
 });

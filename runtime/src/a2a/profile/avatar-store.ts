@@ -230,6 +230,8 @@ export function writeA2aSharedAvatarSync(params: {
   key: string;
   bytes: Buffer;
   type: A2aSharedAvatarType;
+  /** As `writeA2aSharedAvatar`'s: kept beside the copy, else any earlier one is forgotten. */
+  version?: string | null;
 }): A2aSharedAvatarFile | null {
   const filePath = isA2aSharedAvatarKey(params.key) ? sharedAvatarPath(params.key, params.type.ext) : null;
   if (!filePath) {
@@ -243,11 +245,16 @@ export function writeA2aSharedAvatarSync(params: {
     }
   }
   fs.writeFileSync(filePath, params.bytes);
+  const version = params.version && A2A_PICTURE_VERSION_PATTERN.test(params.version) ? params.version : null;
   const versionPath = sharedAvatarPath(params.key, VERSION_SUFFIX);
   if (versionPath) {
-    fs.rmSync(versionPath, { force: true });
+    if (version) {
+      fs.writeFileSync(versionPath, version);
+    } else {
+      fs.rmSync(versionPath, { force: true });
+    }
   }
-  storedVersions.set(params.key, null);
+  storedVersions.set(params.key, version);
   const stat = fs.statSync(filePath);
   return { filePath, contentType: params.type.contentType, modifiedMs: stat.mtimeMs, size: stat.size };
 }

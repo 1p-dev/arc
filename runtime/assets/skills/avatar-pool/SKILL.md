@@ -47,10 +47,11 @@ bytes flood the context (see `agent-avatar-inline-bloat`).
 
 ## 2. Assign -- `avatar_set`
 
-`avatar_set({ source: "pool:<slug>" })` copies that pool image into the agent's
-workspace as its avatar. (`source` also accepts an `http(s)` URL or a `data:`
-URL if the operator supplies their own image.) The picture must be PNG, JPEG,
-WebP, GIF, AVIF, TIFF or SVG; it is saved re-encoded as WebP. Anything else
+`avatar_set({ source: "pool:<slug>" })` puts that pool image on the agent's
+contact card as its picture, where every surface reads it; a file in the
+workspace is not the agent's picture. (`source` also accepts an `http(s)` URL
+or a `data:` URL if the operator supplies their own image.) The picture must be
+PNG, JPEG, WebP, GIF, AVIF, TIFF or SVG; it is saved re-encoded. Anything else
 (BMP, ICO, HEIC, a file that is not a picture) is refused with
 `unsupported_avatar_format`: ask the operator for the picture in one of those
 formats, or pick from the pool.

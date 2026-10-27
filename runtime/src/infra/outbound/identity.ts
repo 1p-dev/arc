@@ -1,7 +1,7 @@
-import fs from "node:fs";
+import { resolveAgentEmoji } from "../../agents/agent-emoji.js";
 import { resolveOwnAgentName } from "../../agents/agent-name.js";
 import { AVATAR_VERSION_PARAM, buildAvatarVersion } from "../../agents/avatar-cache.js";
-import { resolveAgentAvatar, resolveAgentAvatarFile } from "../../agents/identity-avatar.js";
+import { resolveAgentAvatar } from "../../agents/identity-avatar.js";
 import { resolveAgentIdentity } from "../../agents/identity.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 
@@ -30,26 +30,25 @@ export function normalizeOutboundIdentity(identity?: OutboundIdentity | null): O
 }
 
 export function resolveAgentOutboundIdentity(cfg: PlayerOneConfig, agentId: string): OutboundIdentity | undefined {
-  const agentIdentity = resolveAgentIdentity(cfg, agentId);
-  const avatar = resolveAgentAvatar(cfg, agentId);
   return normalizeOutboundIdentity({
-    // Its card's name; none rather than its id, so a channel keeps its own.
+    // Its card's name, emoji and picture; no name rather than its id, so a
+    // channel keeps its own.
     name: resolveOwnAgentName(cfg, agentId),
-    emoji: agentIdentity?.emoji,
-    avatarUrl: avatar.kind === "remote" ? avatar.url : resolvePublicAvatarUrl(cfg, agentId),
-    theme: agentIdentity?.theme,
+    emoji: resolveAgentEmoji(agentId),
+    avatarUrl: resolvePublicAvatarUrl(agentId),
+    theme: resolveAgentIdentity(cfg, agentId)?.theme,
   });
 }
 
 /**
  * The agent's own avatar as a URL another service fetches itself, such as
  * Slack's `icon_url`: the instance's public avatar route on `PLAYER_ONE_PUBLIC_URL`,
- * which serves that agent's avatar image and nothing else without sign-in,
- * fingerprinted by the file's modification time so a changed avatar is a new
- * URL. Undefined without an https public address or an avatar file; the
+ * which serves that agent's picture (its card's) and nothing else without
+ * sign-in, fingerprinted by the file's modification time so a changed picture
+ * is a new URL. Undefined without an https public address or a picture; the
  * service then shows its own default (the app's icon on Slack).
  */
-function resolvePublicAvatarUrl(cfg: PlayerOneConfig, agentId: string): string | undefined {
+function resolvePublicAvatarUrl(agentId: string): string | undefined {
   const base = process.env.PLAYER_ONE_PUBLIC_URL?.trim();
   if (!base) {
     return undefined;
@@ -58,12 +57,11 @@ function resolvePublicAvatarUrl(cfg: PlayerOneConfig, agentId: string): string |
     if (new URL(base).protocol !== "https:") {
       return undefined;
     }
-    const file = resolveAgentAvatarFile(cfg, agentId);
-    const stat = file ? fs.statSync(file) : undefined;
-    if (!stat?.isFile()) {
+    const avatar = resolveAgentAvatar(agentId);
+    if (avatar.kind !== "local") {
       return undefined;
     }
-    const version = buildAvatarVersion(stat.mtimeMs);
+    const version = buildAvatarVersion(avatar.file.modifiedMs);
     return `${base.replace(/\/+$/, "")}${PUBLIC_AVATAR_ROUTE}/${encodeURIComponent(agentId)}?${AVATAR_VERSION_PARAM}=${version}`;
   } catch {
     return undefined;

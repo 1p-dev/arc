@@ -71,7 +71,7 @@ import {
   generateA2aPairingSecret,
 } from "../pairing-code.js";
 import { A2A_DISPLAY_NAME_MAX_CHARS, readA2aPeerText } from "../peer-text.js";
-import { writeA2aSharedAvatar } from "../profile/avatar-store.js";
+import { storeImportedAgentPicture } from "../profile/imported-agent-picture.js";
 import { importA2aShareProfileBeforeRegistration } from "../profile/service.js";
 import { ensureSelfA2aPeer } from "../service.js";
 import { createA2aGrant, findLiveA2aGrant } from "../store/grants.js";
@@ -848,12 +848,10 @@ export async function claimOutgoingPairingRequest(input: {
     now,
   });
   if (imported.ok && imported.picture) {
-    await writeA2aSharedAvatar({
-      key: registered.registration.localAgentId,
-      bytes: imported.picture.bytes,
-      type: imported.picture.type,
-      // Which picture it is, so a later refresh or reply fetches it again only when it changes.
-      ...(imported.picture.version ? { version: imported.picture.version } : {}),
+    // On the agent's contact card, which the registration just made.
+    await storeImportedAgentPicture({
+      localAgentId: registered.registration.localAgentId,
+      picture: imported.picture,
     });
   }
   await deleteA2aPairingRequest(request.requestId);

@@ -62,6 +62,14 @@ vi.mock("../../runtime/src/agents/tags/store.js", async (importOriginal) => ({
 }));
 
 import { applyPackToAgent } from "../../runtime/src/agents/forge/apply-pack.js";
+import { findA2aSharedAvatar } from "../../runtime/src/a2a/profile/avatar-store.js";
+import { readAgentCardName } from "../../runtime/src/flowdown/runtime/agent-card-names.js";
+import { contactAvatarKey } from "../../runtime/src/flowdown/runtime/contact-avatar-key.js";
+import { getContact } from "../../runtime/src/flowdown/runtime/contacts.js";
+import {
+  closeOrchestrationDb,
+  setOrchestrationDbPathForTests,
+} from "../../runtime/src/player-one-db/orchestration-store.js";
 
 /** A real 1x1 PNG, so the pack's picture decodes. */
 const ONE_PIXEL_PNG =
@@ -113,9 +121,13 @@ beforeEach(async () => {
   interleave.onPackMutation = undefined;
   interleave.onRawConfigWrite = undefined;
   await import("../../runtime/src/config/mutate.js");
+  // The pack's picture goes on the agent's contact card (2026-10-27).
+  setOrchestrationDbPathForTests(":memory:");
 });
 
 afterEach(async () => {
+  closeOrchestrationDb();
+  setOrchestrationDbPathForTests(null);
   interleave.onPackMutation = undefined;
   interleave.onRawConfigWrite = undefined;
   await resetFileLockStateForTest();
@@ -128,10 +140,9 @@ afterEach(async () => {
 });
 
 describe("forge apply-pack config transaction", () => {
-  // A pack's picture is saved re-encoded as avatar.webp, the identity target
-  // agent_create already set, so applying it changes no config at all; a
-  // concurrent config write is untouched by it.
-  it("saves a pack's PNG avatar as avatar.webp without touching the config", async () => {
+  // A pack's picture goes on the agent's contact card, re-encoded, so applying
+  // it changes no config at all; a concurrent config write is untouched by it.
+  it("puts a pack's PNG picture on the agent's card without touching the config", async () => {
     const actualMutateConfigFile = interleave.actualMutateConfigFile;
     if (!actualMutateConfigFile) throw new Error("real config mutator was not captured");
     const writerEntered = deferred();
@@ -178,10 +189,12 @@ describe("forge apply-pack config transaction", () => {
       env?: { vars?: Record<string, string> };
     };
     expect(persisted.env?.vars?.EXTERNAL_WINNER).toBe("preserved");
-    expect(persisted.agents?.list?.find((agent) => agent.id === "work")?.identity?.avatar).toBe("avatar.webp");
     expect(packMutations).toBe(0);
-    const saved = await fs.readFile(path.join(workspace, "avatar.webp"));
-    expect(saved.toString("latin1", 8, 12)).toBe("WEBP");
+    const card = getContact(readAgentCardName("work")?.contactId ?? "");
+    expect(card?.avatarSource).toBe("platform");
+    const saved = await fs.readFile(findA2aSharedAvatar(contactAvatarKey(card?.id ?? ""))?.filePath ?? "");
+    expect(saved.subarray(1, 4).toString("latin1")).toBe("PNG");
+    expect(fsSync.existsSync(path.join(workspace, "avatar.webp"))).toBe(false);
     expect(fsSync.existsSync(path.join(workspace, "avatar.png"))).toBe(false);
   });
 });

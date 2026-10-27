@@ -14,6 +14,13 @@
  * share profile exists to prevent, and it is what an unreachable card used to
  * produce.
  *
+ * IT LIVES ON THE AGENT'S CONTACT CARD, like every agent's name, emoji and
+ * picture (operator ruling, 2026-10-27: "yes a2a agents get cards in the same
+ * round"). The card is `external`, the relationship an agent another instance
+ * shares with this one has, and it is made once the import is mapped; its
+ * picture is the peer's (`../profile/imported-agent-picture.ts`). Removing the
+ * import deletes the card (`forgetDeletedAgentRows`).
+ *
  * THE LOCAL ID IS LOCAL AND IT IS STABLE. The peer's id is not used as ours --
  * `docs/access.md` is explicit that host ids are namespaced by authenticated
  * peer and canonical imported ids are local. It is derived once, from the peer
@@ -45,8 +52,10 @@ import {
   pruneAgentConfig,
 } from "../../commands/agents.config.js";
 import { loadConfig } from "../../config/config.js";
-import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
+import { mutateConfigFile } from "../../config/mutate.js";
 import type { PlayerOneConfig } from "../../config/types.js";
+import { agentCardNameFromText, readAgentCardName } from "../../flowdown/runtime/agent-card-names.js";
+import { ensureAgentCard, renameAgentCard } from "../../flowdown/runtime/agent-card.js";
 import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
 import { A2A_NEUTRAL_SHARE_NAME } from "../profile/share-profile.js";
@@ -176,9 +185,9 @@ export async function registerImportedAgent(params: {
         fresh,
         applyAgentConfig(config, {
           agentId: localAgentId,
-          name: importedAgentName(params.publication),
           // The discriminator, and the whole reason this agent is not a local one.
           // No sub-object: the peer and the publication have one owner, the store.
+          // No name: it is the agent's contact card's, made below.
           runtime: { type: "a2a" },
         }),
       );
@@ -201,6 +210,8 @@ export async function registerImportedAgent(params: {
     await removeUnmappedEntry(localAgentId);
     throw error;
   }
+  // Its name (and, once the caller stores it, its picture) on its own card.
+  ensureAgentCard({ agentId: localAgentId, name: importedAgentName(params.publication), kind: "external" });
   // The roster just changed, so it is announced the way every other agent
   // mutation announces it -- `agents.create`, `agent.delete` and the forge all
   // call this one publisher, and the open pages refetch from it. Without it the
@@ -238,13 +249,15 @@ async function removeUnmappedEntry(localAgentId: string): Promise<void> {
 }
 
 /**
- * Put a refreshed share name onto the roster entry an import already has.
+ * Put a refreshed share name onto the contact card an import already has.
  *
  * WHY IT IS HERE AND NOT IN THE PROFILE SERVICE. `importedAgentName` is the one
- * rule for what an imported agent is called, and the config write beside it is
- * the one way an imported entry is written. A refresh that wrote the entry its
+ * rule for what an imported agent is called, and the card write beside it is
+ * the one way an imported agent is renamed. A refresh that wrote the card its
  * own way would be a second owner of both, and the two would differ the first
- * time somebody changed one.
+ * time somebody changed one. A name the operator gave the card on the
+ * Contacts page is replaced here, and only here: this runs on an explicit
+ * Refresh card.
  *
  * WHAT IT DELIBERATELY DOES NOT DO. It never touches the local agent id: that
  * is minted once, from the name the pairing arrived with, and recomputing it
@@ -264,30 +277,13 @@ export async function renameImportedAgentEntry(params: {
 }): Promise<{ renamed: boolean }> {
   const agentId = normalizeAgentId(params.localAgentId);
   const next = importedAgentName(params.publication);
-  // No entry means no import to rename, and an unchanged name means a config
-  // write for nothing. Asked of the live view first, so the common case takes
-  // no lock, and decided again on the fresh read the write is made on.
-  const needsRename = (config: PlayerOneConfig): boolean => {
-    const entry = listAgentEntries(config).find((row) => normalizeAgentId(row.id) === agentId);
-    return Boolean(entry) && entry?.name !== next;
-  };
-  if (!needsRename(loadConfig())) {
+  // No registration means no import to rename, and an unchanged name means a
+  // write for nothing.
+  const registered = listAgentEntries(loadConfig()).some((row) => normalizeAgentId(row.id) === agentId);
+  if (!registered || readAgentCardName(agentId)?.name === agentCardNameFromText(next)) {
     return { renamed: false };
   }
-  const outcome = await mutateConfigFile(
-    (fresh) => {
-      const config = fresh as PlayerOneConfig;
-      if (!needsRename(config)) {
-        return SKIP_WRITE;
-      }
-      Object.assign(fresh, applyAgentConfig(config, { agentId, name: next }));
-      return true;
-    },
-    { label: WRITER_LABEL },
-  );
-  if (outcome === SKIP_WRITE) {
-    return { renamed: false };
-  }
+  renameAgentCard({ agentId, name: next, kind: "external" });
   // The roster just changed, through the one publisher every other agent
   // mutation uses, so an open page refetches instead of showing the old name
   // until somebody reloads.

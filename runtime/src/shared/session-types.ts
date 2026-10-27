@@ -1,10 +1,15 @@
 import type { AgentExecutionKind } from "../canon/agent-execution-kind.js";
 
-/** How an agent looks. Its name is not here: it is the row's `name`, from the agent's contact card. */
+/**
+ * How an agent looks. Its name is not here: it is the row's `name`. The name,
+ * emoji and picture are the agent's contact card's; the theme is the
+ * registration's.
+ */
 export type GatewayAgentIdentity = {
   theme?: string;
+  /** The card's emoji. */
   emoji?: string;
-  avatar?: string;
+  /** The card's picture, a bare `/__avatars__/shared/<key>?v=...` path this instance serves. */
   avatarUrl?: string;
 };
 
@@ -12,7 +17,7 @@ export type GatewayAgentRow = {
   id: string;
   /** The agent's name, always present: its contact card's (`agents/agent-name.ts`). */
   name: string;
-  /** The id of a local agent's contact card, which holds its name; absent for an imported agent. */
+  /** The id of the agent's contact card (local or imported), which holds its name, emoji and picture. */
   contactId?: string;
   identity?: GatewayAgentIdentity;
   /**

@@ -108,7 +108,8 @@ function buildDetail(record: AgentRegistryRecord): Record<string, unknown> {
     searchKeywords: profile?.searchKeywords ?? [],
     preloadSkills: profile?.preloadSkills ?? [],
     strengths: profile?.strengths ?? null,
-    emoji: entry.identity?.emoji ?? profile?.emoji ?? null,
+    // Its contact card's (`agents/agent-emoji.ts`), never a profile's copy.
+    emoji: record.emoji ?? null,
     // Provisioning, straight off the registration entry. The agent's ROLE.md
     // and AGENTS.md are deliberately not inlined -- read them from `workspace`
     // with the ordinary workspace tools when the personality text is needed.

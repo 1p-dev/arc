@@ -42,7 +42,8 @@
  *
  * THE IMPORTED AGENT'S FACE takes the same road (`resolveA2aImportedAgentAvatar`):
  * on a connection this instance imported, the agent's picture came with its
- * share card and is kept under its local agent id; a reply naming a different
+ * share card and is kept on its contact card (`imported-agent-picture.ts`),
+ * unless the operator chose one for it; a reply naming a different
  * version fetches the card's picture again, from the origin the pairing
  * approved.
  */
@@ -57,6 +58,7 @@ import { isA2aTwoInstanceTestMode } from "../two-instance-test-mode.js";
 import { readA2aWireAvatarPath } from "../wire/envelope.js";
 import { findA2aSharedAvatarPath, readA2aSharedAvatarVersion, writeA2aSharedAvatar } from "./avatar-store.js";
 import { describeA2aPictureFailure, fetchA2aPicture } from "./fetch.js";
+import { fileImportedAgentPicture, importedAgentPictureSlot } from "./imported-agent-picture.js";
 
 const log = createSubsystemLogger("a2a-share");
 
@@ -300,9 +302,11 @@ export async function resolveA2aPeerAuthorAvatar(
 }
 
 /**
- * The picture of an agent this instance imported, kept under its local agent
- * id since its share card arrived, and fetched again from the card's picture
- * when a reply names a different version (`avatarVersion`).
+ * The picture of an agent this instance imported, kept on its contact card
+ * since its share card arrived (`imported-agent-picture.ts`), and fetched
+ * again from the share card's picture when a reply names a different version
+ * (`avatarVersion`). A picture the operator chose for the agent stands, and
+ * nothing is fetched over it.
  *
  * The address is the share card's own (`/__a2a__/share/<token>/picture` on the
  * origin the pairing approved), never a path the reply named, so a peer's
@@ -314,8 +318,9 @@ export async function resolveA2aImportedAgentAvatar(
   params: { localAgentId: string; publication: A2aPublishedAgent | null; avatarVersion?: string },
   deps: A2aPeerPictureDeps = {},
 ): Promise<string | undefined> {
-  const kept = findA2aSharedAvatarPath(params.localAgentId) ?? undefined;
-  if (!params.avatarVersion) {
+  const slot = importedAgentPictureSlot(params.localAgentId);
+  const kept = slot?.avatarRef;
+  if (!slot || slot.operatorChosen || !params.avatarVersion) {
     return kept;
   }
   const origin = normalizeA2aOrigin(params.publication?.cardUrl);
@@ -324,9 +329,9 @@ export async function resolveA2aImportedAgentAvatar(
     return kept;
   }
   const url = a2aSharePictureUrl({ origin, shareToken });
-  return await keepCurrentPicture(
+  const current = await keepCurrentPicture(
     {
-      key: params.localAgentId,
+      key: slot.key,
       version: params.avatarVersion,
       url,
       // A PERSON APPROVED THIS ORIGIN: it is the publication's, confirmed by the
@@ -337,4 +342,7 @@ export async function resolveA2aImportedAgentAvatar(
     },
     deps,
   );
+  // A copy that arrived (now, or for an earlier reply while this one waited)
+  // goes on the card, where every reader finds it.
+  return current && current !== kept ? (fileImportedAgentPicture(slot) ?? current) : (current ?? kept);
 }

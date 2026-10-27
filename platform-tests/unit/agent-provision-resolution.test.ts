@@ -226,7 +226,6 @@ describe("ensureOrdinaryAgentRuntimeTools: restoring progressive disclosure", ()
 
 describe("canonicaliseEngramAgentEntry", () => {
   const params = () => ({
-    emoji: "\u{1F9E0}",
     workspace: "/ws/engram",
     agentDir: "/agents/engram",
     tools: resolveTools("engram"),
@@ -246,14 +245,12 @@ describe("canonicaliseEngramAgentEntry", () => {
     };
   }
 
-  it("repairs a legacy entry to the minimal canonical shape, with no name: its card has that", () => {
+  it("repairs a legacy entry to the minimal canonical shape, with no name or identity: its card has those", () => {
     const entry = legacyEntry();
     expect(canonicaliseEngramAgentEntry(entry, params())).toBe(true);
-    expect(Object.keys(entry).sort()).toEqual(
-      ["agentDir", "id", "identity", "skills", "tools", "workspace"],
-    );
+    expect(Object.keys(entry).sort()).toEqual(["agentDir", "id", "skills", "tools", "workspace"]);
     expect(entry.skills).toEqual([]);
-    expect(entry.identity).toEqual({ emoji: "\u{1F9E0}", avatar: "avatar.webp" });
+    expect(entry).not.toHaveProperty("identity");
     expect(entry.tools).toEqual(resolveTools("engram"));
   });
 

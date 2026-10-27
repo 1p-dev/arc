@@ -257,13 +257,12 @@ export type WebConfig = {
 export type AgentElevatedAllowFromConfig = Partial<Record<string, Array<string | number>>>;
 
 /**
- * How an agent looks. Its name is not here: it lives on the agent's contact
- * card (`agents/agent-name.ts`, operator ruling 2026-10-27). An `identity.name`
- * an older build wrote still parses (`IdentitySchema`) and is not read.
+ * How an agent looks, beyond what its contact card holds. Its name, emoji and
+ * picture are not here: they live on the agent's card (`agents/agent-name.ts`,
+ * `agents/agent-emoji.ts`, `agents/identity-avatar.ts`, operator rulings
+ * 2026-10-27). An `identity.name`, `identity.emoji` or `identity.avatar` an
+ * older build wrote still parses (`IdentitySchema`) and is not read.
  */
 export type IdentityConfig = {
   theme?: string;
-  emoji?: string;
-  /** Avatar image: workspace-relative path, http(s) URL, or data URI. */
-  avatar?: string;
 };

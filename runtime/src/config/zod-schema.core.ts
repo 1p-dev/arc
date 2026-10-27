@@ -332,6 +332,11 @@ export const IdentitySchema = z
     // older build wrote, and a rollback to it, still load. Do not add readers.
     name: z.string().optional(),
     theme: z.string().optional(),
+    // DEPRECATED, unread: an agent's emoji and picture live on its contact card
+    // (`agents/agent-emoji.ts`, `agents/identity-avatar.ts`, 2026-10-27), moved
+    // there once by `2026-10-27-agent-card-faces`. Kept parseable so
+    // registrations an older build wrote, and a rollback to it, still load. Do
+    // not add readers.
     emoji: z.string().optional(),
     avatar: z.string().optional(),
     avatarUrl: z.string().optional(),

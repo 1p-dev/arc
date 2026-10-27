@@ -1,5 +1,7 @@
 import * as fs from "fs/promises";
 import * as nodePath from "path";
+import { agentPictureDigest } from "../../flowdown/runtime/agent-card-names.js";
+import { setAgentCardPicture } from "../../flowdown/runtime/agent-card-picture.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import { normaliseAvatarImage } from "../avatar-upload.js";
 import type { AgentSpec } from "./agent-spec.js";
@@ -354,26 +356,32 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
     }
   }
 
-  // 6) Overwrite the agent's avatar with the pack's picture. agent_create
-  //    has already copied a domain-fallback webp to <workspace>/avatar.webp
-  //    and set identity.avatar = "avatar.webp" in 1p.json, so the
-  //    pack's picture is saved there, re-encoded, and identity stays put.
+  // 6) The pack's picture on the agent's contact card, over the domain
+  //    fallback `agent_create` put there, re-encoded
+  //    (`flowdown/runtime/agent-card-picture.ts`). The platform's choice, so
+  //    it never replaces a picture the operator chose, and a picture that does
+  //    not decode leaves the fallback in place.
   if (draft.avatarDataUrl) {
     try {
       const match = /^data:([^;]+);base64,(.+)$/.exec(draft.avatarDataUrl);
       if (match) {
-        // Whatever the pack ships is saved re-encoded as avatar.webp, the
-        // target agent_create already set; a picture that does not decode
-        // leaves that fallback in place.
-        const image = await normaliseAvatarImage(Buffer.from(match[2], "base64"));
-        if (image.ok) {
-          await fs.writeFile(nodePath.join(workspaceDir, "avatar.webp"), image.webp);
-        } else {
+        const source = Buffer.from(match[2], "base64");
+        const image = await normaliseAvatarImage(source);
+        const placed = image.ok
+          ? await setAgentCardPicture({
+              agentId: newAgentId,
+              bytes: image.webp,
+              source: "platform",
+              digest: agentPictureDigest(source),
+              unlessOperator: true,
+            })
+          : null;
+        if (!placed?.ok && placed?.error !== "kept_operator") {
           logger.warn(`[forge.commit] the pack's avatar for ${newAgentId} is not a usable picture; kept the default`);
         }
       }
     } catch (err) {
-      logger.warn(`[forge.commit] failed to write avatar for ${newAgentId}: ${textFromUnknown(err)}`);
+      logger.warn(`[forge.commit] failed to set avatar for ${newAgentId}: ${textFromUnknown(err)}`);
     }
   }
 

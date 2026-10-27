@@ -3,7 +3,6 @@
 Writing and content agent. Drafts, edits, and polishes written content across formats -- articles, copy, documentation, correspondence.
 
 - **Domain:** creative
-- **Emoji:** ✍️
 
 ## Principles
 

@@ -1,115 +1,56 @@
-import fs from "node:fs";
-import path from "node:path";
-import type { PlayerOneConfig } from "../config/config.js";
-import {
-  AVATAR_MAX_BYTES,
-  isAvatarDataUrl,
-  isAvatarHttpUrl,
-  isPathWithinRoot,
-  isSupportedLocalAvatarExtension,
-} from "../shared/avatar-policy.js";
-import { resolveUserPath } from "../utils.js";
-import { resolveAgentWorkspaceDir } from "./agent-scope.js";
-import { resolveAgentIdentity } from "./identity.js";
+/**
+ * An agent's picture, for every reader: the roster's `identity.avatarUrl`, the
+ * agent avatar route `/__avatars__/<agentId>` (which Slack's public `icon_url`
+ * and the A2A share route rely on), outbound identities, the picture an agent
+ * names to another instance, backups and pack exports (operator ruling,
+ * 2026-10-27).
+ *
+ * WHERE IT LIVES. On the agent's contact card, local or imported: the file in
+ * the shared store under the card's own key (`flowdown/runtime/agent-card-picture.ts`
+ * writes it, re-encoded). The registration's `identity.avatar` and a
+ * workspace's `avatar.webp` are no longer read: an agent can write any file
+ * into its own workspace, and what is served from this origin must have been
+ * through the re-encode.
+ *
+ * LIGHT. One indexed read of the orchestration store and one stat, through
+ * the card reader that touches nothing else (`agent-card-names.ts`).
+ */
 
-/** What the avatar route serves when nothing names a file. One spelling. */
-export const DEFAULT_WORKSPACE_AVATAR_FILENAME = "avatar.webp";
+import { type A2aSharedAvatarFile, findA2aSharedAvatar } from "../a2a/profile/avatar-store.js";
+import { type AgentCard, readAgentCardName } from "../flowdown/runtime/agent-card-names.js";
+import { contactAvatarKey } from "../flowdown/runtime/contact-avatar-key.js";
 
 export type AgentAvatarResolution =
-  | { kind: "none"; reason: string }
-  | { kind: "local"; filePath: string }
-  | { kind: "remote"; url: string }
-  | { kind: "data"; url: string };
+  | { kind: "none"; reason: "no_card" | "no_picture" | "missing" }
+  | { kind: "local"; filePath: string; file: A2aSharedAvatarFile };
 
-function normalizeAvatarValue(value: string | undefined | null): string | null {
-  const trimmed = value?.trim();
-  return trimmed ? trimmed : null;
+/** The file behind a card's picture, from a card the caller already read. */
+export function agentCardAvatarFrom(card: AgentCard | undefined): AgentAvatarResolution {
+  if (!card) {
+    return { kind: "none", reason: "no_card" };
+  }
+  if (!card.avatarRef) {
+    return { kind: "none", reason: "no_picture" };
+  }
+  const found = findA2aSharedAvatar(contactAvatarKey(card.contactId));
+  return found ? { kind: "local", filePath: found.filePath, file: found } : { kind: "none", reason: "missing" };
 }
 
-function resolveAvatarSource(cfg: PlayerOneConfig, agentId: string): string | null {
-  return normalizeAvatarValue(resolveAgentIdentity(cfg, agentId)?.avatar);
+/** The agent's picture: the file under its card's own key, or why there is none. */
+export function resolveAgentAvatar(agentId: string): AgentAvatarResolution {
+  return agentCardAvatarFrom(readAgentCardName(agentId));
 }
 
-function resolveExistingPath(value: string): string {
-  try {
-    return fs.realpathSync(value);
-  } catch {
-    return path.resolve(value);
-  }
-}
-
-function resolveLocalAvatarPath(params: {
-  raw: string;
-  workspaceDir: string;
-}): { ok: true; filePath: string } | { ok: false; reason: string } {
-  const workspaceRoot = resolveExistingPath(params.workspaceDir);
-  const raw = params.raw;
-  const resolved =
-    raw.startsWith("~") || path.isAbsolute(raw) ? resolveUserPath(raw) : path.resolve(workspaceRoot, raw);
-  const realPath = resolveExistingPath(resolved);
-  if (!isPathWithinRoot(workspaceRoot, realPath)) {
-    return { ok: false, reason: "outside_workspace" };
-  }
-  if (!isSupportedLocalAvatarExtension(realPath)) {
-    return { ok: false, reason: "unsupported_extension" };
-  }
-  try {
-    const stat = fs.statSync(realPath);
-    if (!stat.isFile()) {
-      return { ok: false, reason: "missing" };
-    }
-    if (stat.size > AVATAR_MAX_BYTES) {
-      return { ok: false, reason: "too_large" };
-    }
-  } catch {
-    return { ok: false, reason: "missing" };
-  }
-  return { ok: true, filePath: realPath };
-}
-
-export function resolveAgentAvatar(cfg: PlayerOneConfig, agentId: string): AgentAvatarResolution {
-  const source = resolveAvatarSource(cfg, agentId);
-  if (!source) {
-    return { kind: "none", reason: "missing" };
-  }
-  if (isAvatarHttpUrl(source)) {
-    return { kind: "remote", url: source };
-  }
-  if (isAvatarDataUrl(source)) {
-    return { kind: "data", url: source };
-  }
-  const workspaceDir = resolveAgentWorkspaceDir(cfg, agentId);
-  const resolved = resolveLocalAvatarPath({ raw: source, workspaceDir });
-  if (!resolved.ok) {
-    return { kind: "none", reason: resolved.reason };
-  }
-  return { kind: "local", filePath: resolved.filePath };
+/** The agent's picture file, or null when it has none. */
+export function resolveAgentAvatarFile(agentId: string): string | null {
+  const resolved = resolveAgentAvatar(agentId);
+  return resolved.kind === "local" ? resolved.filePath : null;
 }
 
 /**
- * The avatar FILE for an agent, applying the same default the HTTP route does.
- *
- * `resolveAgentAvatar` answers about the CONFIGURED value and says `none` when
- * there is not one -- which is most agents, because a provisioned agent's face
- * is `avatar.webp` in its workspace and nothing writes `identity.avatar` for
- * it. Two places already knew that default and re-derived it
- * (`gateway/player-one-http/routes.ts`'s handler and `gateway/session-utils.ts`'s URL
- * builder); this is the third caller, so the default lives here now and the
- * question has one answer.
- *
- * Null for a remote or data-URL avatar as well as for a missing file: this
- * function is for a caller that needs BYTES ON DISK, and the two non-file kinds
- * are a different question with a different answer.
+ * Where the browser asks this instance for the agent's picture: the card's own
+ * bare `/__avatars__/shared/<key>?v=...` path, or undefined when it has none.
  */
-export function resolveAgentAvatarFile(cfg: PlayerOneConfig, agentId: string): string | null {
-  const resolved = resolveAgentAvatar(cfg, agentId);
-  if (resolved.kind === "local") {
-    return resolved.filePath;
-  }
-  if (resolved.kind !== "none") {
-    return null;
-  }
-  const workspaceDir = resolveAgentWorkspaceDir(cfg, agentId);
-  const fallback = resolveLocalAvatarPath({ raw: DEFAULT_WORKSPACE_AVATAR_FILENAME, workspaceDir });
-  return fallback.ok ? fallback.filePath : null;
+export function resolveAgentAvatarRef(agentId: string): string | undefined {
+  return readAgentCardName(agentId)?.avatarRef;
 }

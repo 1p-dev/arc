@@ -88,14 +88,15 @@ describe("the agent cards migration", () => {
     expect(cardNames()).toEqual({ main: "Ready" });
   });
 
-  it("leaves imported A2A agents alone: their name is still the share card's copy", () => {
+  it("leaves imported A2A agents alone: their cards are `2026-10-27-agent-card-faces`'s to make", () => {
     const config = configWith([
       { id: "main", name: "Tester" },
       { id: "peer-mai", name: "Mai", runtime: { type: "a2a" } } as never,
     ]);
     boot(config);
     expect(cardNames()).toEqual({ main: "Tester" });
-    expect(resolveAgentName(config, "peer-mai")).toBe("Mai");
+    // The registration's copy of the share card's name is no longer read.
+    expect(resolveAgentName(config, "peer-mai")).toBe("peer-mai");
   });
 
   it("keeps a card that already exists, and a second pass makes nothing", () => {

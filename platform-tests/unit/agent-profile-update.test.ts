@@ -80,12 +80,14 @@ describe("agent_profile_update", () => {
     const p = getAgentProfile("marco-test") as any;
     expect(p.searchKeywords).toEqual(["vacation", "airfare"]);
     expect(p.strengths).toBe("Plans trips.");
-    expect(p.emoji).toBe("✈️");
+    // The emoji is the agent's contact card's (2026-10-27): a copy an older
+    // build left in profile.json is not read, and not written back.
+    expect(p.emoji).toBeUndefined();
     expect(p.preloadSkills).toEqual(["job-worker-travel"]);
 
     const disk = JSON.parse(fs.readFileSync(path.join(stateDir, "agents", "marco-test", "profile.json"), "utf-8"));
     expect(disk.searchKeywords).toEqual(["vacation", "airfare"]);
-    expect(disk.emoji).toBe("✈️");
+    expect(disk).not.toHaveProperty("emoji");
   });
 
   it("copies a real pack's aliases verbatim via searchKeywordsFromTemplate", async () => {

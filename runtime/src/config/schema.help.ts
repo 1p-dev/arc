@@ -224,7 +224,7 @@ export const FIELD_HELP: Record<string, string> = {
     "Optional ACP backend override for this agent's ACP sessions (falls back to global acp.backend).",
   "agents.list[].runtime.acp.mode": "Optional ACP session mode default for this agent (persistent or oneshot).",
   "agents.list[].runtime.acp.cwd": "Optional default working directory for this agent's ACP sessions.",
-  "agents.list[].identity.avatar": "Avatar image path (relative to the agent workspace only) or a remote URL/data URL.",
+  "agents.list[].identity.avatar": "Deprecated and unread: an agent's picture is on its contact card.",
   "agents.defaults.sentry.suppressToolErrorWarnings": "Suppress tool error warning payloads during sentry runs.",
   "agents.list[].sentry.suppressToolErrorWarnings": "Suppress tool error warning payloads during sentry runs.",
   browser:
@@ -985,7 +985,7 @@ export const FIELD_HELP: Record<string, string> = {
   "plugins.installs.*.marketplaceSource":
     "Original marketplace source used to resolve the install (for example a repo path or Git URL).",
   "plugins.installs.*.marketplacePlugin": "Plugin entry name inside the source marketplace, used for later updates.",
-  "agents.list.*.identity.avatar": "Agent avatar (workspace-relative path, http(s) URL, or data URI).",
+  "agents.list.*.identity.avatar": "Deprecated and unread: an agent's picture is on its contact card.",
   "agents.defaults.model.primary": "Primary model (provider/model).",
   "agents.defaults.model.fallbacks": "Ordered fallback models (provider/model). Used when the primary model fails.",
   "agents.defaults.imageModel.primary":

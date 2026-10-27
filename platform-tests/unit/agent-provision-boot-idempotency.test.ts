@@ -12,6 +12,16 @@ import { loadToolConfigCache, TOOL_CONFIG_VERSION } from "../../runtime/src/agen
 // would pass on one layout and silently skip on another.
 import { playerOneWorkspaceDir } from "../../runtime/src/canon/paths.js";
 import { ensureCoreAgents } from "../../runtime/src/agents/registry/provision.js";
+import { findA2aSharedAvatar } from "../../runtime/src/a2a/profile/avatar-store.js";
+import { resolveAvatarAssetsDir } from "../../runtime/src/canon/avatar-assets.js";
+import { readAgentCardName } from "../../runtime/src/flowdown/runtime/agent-card-names.js";
+import { setContactAvatarByOperator } from "../../runtime/src/flowdown/runtime/contact-avatar.js";
+import { contactAvatarKey } from "../../runtime/src/flowdown/runtime/contact-avatar-key.js";
+import { getContact } from "../../runtime/src/flowdown/runtime/contacts.js";
+import {
+  closeOrchestrationDb,
+  setOrchestrationDbPathForTests,
+} from "../../runtime/src/player-one-db/orchestration-store.js";
 import { getGroupTemplate } from "../../runtime/src/agents/tools/policy/agent-groups.js";
 import { DEPRECATED_FORCE_LOADED_SKILLS } from "../../runtime/src/agents/prompt-config/config.js";
 
@@ -88,9 +98,14 @@ beforeEach(() => {
   process.env.USERPROFILE = stateDir;
   fs.writeFileSync(configPath, `${JSON.stringify({ agents: { list: [] } }, null, 2)}\n`, "utf-8");
   loadToolConfigCache();
+  // Each agent's name, emoji and picture are on its contact card: a fresh
+  // store per case, so no card outlives the state dir its picture is in.
+  setOrchestrationDbPathForTests(":memory:");
 });
 
 afterEach(() => {
+  closeOrchestrationDb();
+  setOrchestrationDbPathForTests(null);
   for (const [key, value] of savedEnv) {
     if (value === undefined) delete process.env[key];
     else process.env[key] = value;
@@ -128,9 +143,8 @@ describe("ensureCoreAgents over a state dir it has already provisioned", () => {
     const config = JSON.parse(fs.readFileSync(configPath, "utf-8"));
     const engram = (config.agents?.list ?? []).find((a: { id: string }) => a.id === "engram");
     expect(engram).toBeDefined();
-    expect(Object.keys(engram).sort()).toEqual(
-      ["agentDir", "id", "identity", "skills", "tools", "workspace"],
-    );
+    // No identity: its emoji and picture are its contact card's (2026-10-27).
+    expect(Object.keys(engram).sort()).toEqual(["agentDir", "id", "skills", "tools", "workspace"]);
     expect(engram.skills).toEqual([]);
   });
 
@@ -349,42 +363,68 @@ describe("ensureCoreAgents over a state dir it has already provisioned", () => {
     expect(after.mtimeMs).toBe(before.mtimeMs);
   });
 
-  it("refreshes an agent avatar only when the bytes differ", async () => {
-    // `engram` and `flowdown-compiler` take the force-refresh path. It used to
-    // `copyFile` unconditionally and report true every time, so both rewrote
-    // their avatar and logged "refreshed '<id>' avatar" on EVERY boot -- while
-    // its own comment claimed it was a no-op unless the source was newer.
-    // Deploy 28's journal showed exactly those two lines on a converged boot.
-    await ensureCoreAgents(makeLogger());
+  const ONE_PIXEL_PNG_BASE64 =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+  /** The file behind an agent's card picture, if any. */
+  function cardPicture(agentId: string) {
+    const contactId = readAgentCardName(agentId)?.contactId;
+    return contactId ? findA2aSharedAvatar(contactAvatarKey(contactId)) : null;
+  }
+
+  /** A copy of the shipped assets with Engram's swapped for another picture. */
+  async function assetsWithNewEngram(): Promise<string> {
+    const dir = path.join(stateDir, "assets");
+    fs.cpSync(resolveAvatarAssetsDir(), dir, { recursive: true });
+    // A real one-pixel PNG: a picture the re-encode takes, and not Engram's.
+    fs.writeFileSync(path.join(dir, "engram.png"), Buffer.from(ONE_PIXEL_PNG_BASE64, "base64"));
+    return dir;
+  }
+
+  it("puts each core agent's built-in picture on its card once, then leaves an unchanged asset alone", async () => {
+    // `engram` and `flowdown-compiler` used to rewrite their workspace avatar
+    // on every boot; every core agent's picture is its card's now, and follows
+    // its asset by digest, so a converged boot re-encodes and writes nothing.
+    const first = makeLogger();
+    await ensureCoreAgents(first);
+    expect(first.lines.some((l) => l.includes("'engram' picture set from its built-in asset"))).toBe(true);
+    const picture = cardPicture("engram");
+    expect(picture, "engram has no card picture").toBeTruthy();
+    expect(getContact(readAgentCardName("engram")?.contactId ?? "")?.avatarSource).toBe("platform");
+    // Nothing in the workspace: the picture is not a file there any more.
+    expect(fs.existsSync(path.join(playerOneWorkspaceDir("engram"), "avatar.webp"))).toBe(false);
 
     const second = makeLogger();
     await ensureCoreAgents(second);
-    expect(second.lines.filter((l) => l.includes("refreshed"))).toEqual([]);
-
-    // And the file itself is not rewritten: mtime is the observable, since the
-    // bytes were identical either way and a bytes check could not tell the
-    // difference between "skipped" and "rewrote the same thing".
-    const avatar = path.join(playerOneWorkspaceDir("engram"), "avatar.webp");
-    expect(fs.existsSync(avatar), "fixture has no engram avatar to compare").toBe(true);
-    fs.utimesSync(avatar, FIXED_MTIME, FIXED_MTIME);
-    const before = fs.statSync(avatar).mtimeMs;
-    await ensureCoreAgents(makeLogger());
-    expect(fs.statSync(avatar).mtimeMs).toBe(before);
+    expect(second.lines.filter((l) => l.includes("picture set"))).toEqual([]);
+    expect(cardPicture("engram")?.modifiedMs).toBe(picture?.modifiedMs);
   });
 
-  it("DOES refresh an avatar whose bytes have drifted", async () => {
-    // The control for the case above: a comparison that never fires would make
-    // "no refresh" true for the wrong reason, and this path exists precisely so
-    // an install whose asset is stale catches up.
+  it("DOES replace a built-in picture whose asset changed, and never one the operator chose", async () => {
     await ensureCoreAgents(makeLogger());
-    const avatar = path.join(playerOneWorkspaceDir("engram"), "avatar.webp");
-    expect(fs.existsSync(avatar), "fixture has no engram avatar to drift").toBe(true);
-    fs.writeFileSync(avatar, "not the shipped asset", "utf-8");
+    const before = cardPicture("engram");
+    const avatarAssetsDir = await assetsWithNewEngram();
+    await new Promise((resolve) => setTimeout(resolve, 5));
 
     const log = makeLogger();
-    await ensureCoreAgents(log);
-    expect(log.lines.some((l) => l.includes("refreshed 'engram' avatar"))).toBe(true);
-    expect(fs.readFileSync(avatar, "utf-8")).not.toBe("not the shipped asset");
+    await ensureCoreAgents(log, { avatarAssetsDir });
+    expect(log.lines.some((l) => l.includes("'engram' picture set from its built-in asset"))).toBe(true);
+    expect(cardPicture("engram")?.modifiedMs).not.toBe(before?.modifiedMs);
+
+    // The operator chooses their own; the next asset change leaves it.
+    const contactId = readAgentCardName("coordinator")?.contactId ?? "";
+    const chosen = await setContactAvatarByOperator({
+      contactId,
+      image: `data:image/png;base64,${fs.readFileSync(path.join(avatarAssetsDir, "engram.png")).toString("base64")}`,
+    });
+    expect(chosen.ok).toBe(true);
+    const operators = cardPicture("coordinator");
+    fs.writeFileSync(path.join(avatarAssetsDir, "coordinator.webp"), fs.readFileSync(path.join(avatarAssetsDir, "engram.png")));
+    const again = makeLogger();
+    await ensureCoreAgents(again, { avatarAssetsDir });
+    expect(again.lines.some((l) => l.includes("'coordinator' picture set"))).toBe(false);
+    expect(cardPicture("coordinator")?.modifiedMs).toBe(operators?.modifiedMs);
+    expect(getContact(contactId)?.avatarSource).toBe("operator");
   });
 
   it("converges on an override the version migration KEPT that names a tool the template already grants", async () => {

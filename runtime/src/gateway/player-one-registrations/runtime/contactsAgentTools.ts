@@ -54,6 +54,7 @@ import {
   listContacts,
   MAIN_LIST_ID,
   mergeContacts,
+  AgentCardFieldRefusal,
   ContactCardProtectedError,
   resolveContactRef,
   updateChannel,
@@ -187,6 +188,11 @@ export function createContactsManageTool(workspaceId: string | undefined, agentI
           type: "string",
           description:
             "One line about who this is, shown under the name (e.g. 'Head of design at Acme'). Empty clears it.",
+        },
+        emoji: {
+          type: "string",
+          description:
+            "For contact.update on an agent's own card (`agentId` set): its one emoji, shown beside its name. Empty clears it.",
         },
         kind: { type: "string", enum: ["operator", "team", "customer", "external"], description: "Contact category." },
         isAgent: {
@@ -471,6 +477,9 @@ function doContactUpdate(params: Record<string, unknown>): ToolResult {
   if (typeof params.description === "string") {
     patch.description = params.description;
   }
+  if (typeof params.emoji === "string") {
+    patch.emoji = params.emoji;
+  }
   if (typeof params.kind === "string") {
     patch.kind = params.kind as ContactKind;
   }
@@ -496,7 +505,7 @@ function doContactUpdate(params: Record<string, unknown>): ToolResult {
     }
     return ok({ contact: presentContact(updated) });
   } catch (e) {
-    if (e instanceof ContactCardProtectedError) {
+    if (e instanceof ContactCardProtectedError || e instanceof AgentCardFieldRefusal) {
       return err(e.code, e.message);
     }
     return err("db_error", (e as Error).message);

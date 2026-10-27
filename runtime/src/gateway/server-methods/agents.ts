@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { isImportedAgentEntry } from "../../agents/agent-name.js";
+import { readAgentPictureParam, setAgentPictureFromBytes } from "../../agents/agent-picture-param.js";
 import { listAgentIds, resolveAgentDir, resolveAgentWorkspaceDir } from "../../agents/agent-scope.js";
 import { workspaceFileSaveRefusal } from "../../agents/always-on-workspace-files.js";
 import { forgetDeletedAgentRows } from "../../agents/registry/delete.js";
@@ -23,6 +24,7 @@ import {
 import { type PlayerOneConfig, isConfigWriteConflictError, loadConfig } from "../../config/config.js";
 import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { resolveSessionTranscriptsDirForAgent } from "../../config/sessions/paths.js";
+import { checkAgentCardEmoji } from "../../flowdown/runtime/agent-card-emoji.js";
 import { agentCardNameFromText } from "../../flowdown/runtime/agent-card-names.js";
 import { ensureAgentCard, renameAgentCard } from "../../flowdown/runtime/agent-card.js";
 import { sameFileIdentity } from "../../infra/file-identity.js";
@@ -587,7 +589,12 @@ export const agentsHandlers: GatewayRequestHandlers = {
     }
 
     const workspaceDir = resolveUserPath((params.workspace ?? "").trim());
-    const emoji = resolveOptionalStringParam(params.emoji);
+    // One emoji, as the card holds it, refused before anything is made.
+    const emojiCheck = checkAgentCardEmoji(resolveOptionalStringParam(params.emoji) ?? null);
+    if (!emojiCheck.ok) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, emojiCheck.message));
+      return;
+    }
     const avatar = resolveOptionalStringParam(params.avatar);
 
     // Ensure workspace & transcripts exist BEFORE writing config so a failure
@@ -626,11 +633,20 @@ export const agentsHandlers: GatewayRequestHandlers = {
       }
     };
 
+    // The picture it names, read now (a file it names is in the workspace
+    // just ensured) so a refusal makes no agent; it goes on the card after the
+    // commit.
+    const picture = avatar ? await readAgentPictureParam(avatar, workspaceDir) : undefined;
+    if (picture && !picture.ok) {
+      await undoDirectories();
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, picture.message));
+      return;
+    }
+
     // The entry is built on the fresh config under the lock. agentDir is
     // resolved against the config being persisted, so later resolutions cannot
-    // disagree about the agent's directory; emoji/avatar persist to
-    // config.identity. The name goes on the agent's contact card, after the
-    // commit.
+    // disagree about the agent's directory. The name, emoji and picture go on
+    // the agent's contact card, after the commit.
     let outcome: Awaited<ReturnType<typeof mutateAgentConfigOrRespond>>;
     try {
       outcome = await mutateAgentConfigOrRespond(
@@ -638,12 +654,7 @@ export const agentsHandlers: GatewayRequestHandlers = {
           if (findAgentEntryIndex(listAgentEntries(fresh), agentId) >= 0) {
             return SKIP_WRITE;
           }
-          const named = applyAgentConfig(fresh, {
-            agentId,
-            workspace: workspaceDir,
-            ...(emoji ? { emoji } : {}),
-            ...(avatar ? { avatar } : {}),
-          });
+          const named = applyAgentConfig(fresh, { agentId, workspace: workspaceDir });
           adoptConfig(fresh, applyAgentConfig(named, { agentId, agentDir: resolveAgentDir(named, agentId) }));
           return true;
         },
@@ -684,14 +695,21 @@ export const agentsHandlers: GatewayRequestHandlers = {
     // acting on `ok` finds the workspace. A failure is said and not thrown: the
     // agent is committed, a throw would refuse a create that a retry can only
     // answer "already exists", and boot registers what this could not.
-    // Its name, on its own contact card. After the commit for the same reason
-    // as the workspace row below: a write that lost made no agent to name.
+    // Its name, emoji and picture, on its own contact card. After the commit
+    // for the same reason as the workspace row below: a write that lost made
+    // no agent to name.
     try {
-      ensureAgentCard({ agentId, name: rawName });
+      ensureAgentCard({ agentId, name: rawName, emoji: emojiCheck.emoji });
     } catch (error) {
       log.warn(
         `agents.create: contact card failed for ${agentId}; it shows its id until renamed: ${textFromUnknown(error)}`,
       );
+    }
+    if (picture?.ok) {
+      const placed = await setAgentPictureFromBytes({ agentId, bytes: picture.bytes });
+      if (!placed.ok) {
+        log.warn(`agents.create: picture not set for ${agentId}: ${placed.error}`);
+      }
     }
 
     try {
@@ -745,13 +763,26 @@ export const agentsHandlers: GatewayRequestHandlers = {
     const model = resolveOptionalStringParam(params.model);
     const avatar = resolveOptionalStringParam(params.avatar);
     const name = typeof params.name === "string" ? agentCardNameFromText(params.name) : undefined;
-    // A local agent's rename is its contact card's, the one home of its name
-    // (`flowdown/runtime/agent-card.ts`). An imported agent has no card yet:
-    // its name stays the registration's copy of the share card's.
-    const entries = listAgentEntries(cfg);
-    const imported = isImportedAgentEntry(entries[findAgentEntryIndex(entries, agentId)]);
-    if (name && !imported) {
-      renameAgentCard({ agentId, name });
+    // A picture it names goes on the agent's contact card, read before
+    // anything changes so a refusal changes nothing.
+    const picture = avatar ? await readAgentPictureParam(avatar, resolveAgentWorkspaceDir(cfg, agentId)) : undefined;
+    if (picture && !picture.ok) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, picture.message));
+      return;
+    }
+    // A rename is the agent's contact card's, the one home of every agent's
+    // name, local or imported (`flowdown/runtime/agent-card.ts`).
+    if (name) {
+      const entries = listAgentEntries(cfg);
+      const imported = isImportedAgentEntry(entries[findAgentEntryIndex(entries, agentId)]);
+      renameAgentCard({ agentId, name, kind: imported ? "external" : "team" });
+    }
+    if (picture?.ok) {
+      const placed = await setAgentPictureFromBytes({ agentId, bytes: picture.bytes });
+      if (!placed.ok) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, placed.message));
+        return;
+      }
     }
 
     let skipBootstrap = false;
@@ -762,10 +793,8 @@ export const agentsHandlers: GatewayRequestHandlers = {
         }
         const next = applyAgentConfig(fresh, {
           agentId,
-          ...(name && imported ? { name } : {}),
           ...(workspaceDir ? { workspace: workspaceDir } : {}),
           ...(model ? { model } : {}),
-          ...(avatar ? { avatar } : {}),
         });
         skipBootstrap = Boolean(next.agents?.defaults?.skipBootstrap);
         adoptConfig(fresh, next);

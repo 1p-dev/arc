@@ -13,7 +13,8 @@ import os from "node:os";
 import path from "node:path";
 import { Readable, Writable } from "node:stream";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { clearAgentAvatarImageCacheForTests } from "../agents/avatar-http-image.js";
+import { useAgentCardStoreForTests } from "../../test/helpers/agent-cards.js";
+import { setAgentCardPicture } from "../flowdown/runtime/agent-card-picture.js";
 import { createAgentAvatarHttpHandler } from "../gateway/player-one-http/routes.js";
 import {
   checkMediaSource,
@@ -282,28 +283,32 @@ describe("a { workspace } handle, through the real workspace-file route", () => 
 
 describe("an { avatar } handle, through the real avatar route", () => {
   let avatarState = "";
+  let previousStateDir: string | undefined;
+
+  // The agent's face is its contact card's picture (`agents/identity-avatar.ts`).
+  useAgentCardStoreForTests();
 
   beforeEach(async () => {
-    clearAgentAvatarImageCacheForTests();
     avatarState = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "cards-media-avatar-")));
-    const agentWorkspace = path.join(avatarState, "workspaces", "main");
-    fs.mkdirSync(agentWorkspace, { recursive: true });
+    previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    process.env.PLAYER_ONE_STATE_DIR = avatarState;
     const sharp = (await import("sharp")).default;
-    fs.writeFileSync(
-      path.join(agentWorkspace, "avatar.webp"),
-      await sharp({ create: { width: 8, height: 8, channels: 3, background: { r: 200, g: 10, b: 10 } } })
+    const placed = await setAgentCardPicture({
+      agentId: "main",
+      bytes: await sharp({ create: { width: 8, height: 8, channels: 3, background: { r: 200, g: 10, b: 10 } } })
         .webp()
         .toBuffer(),
-    );
-    fs.mkdirSync(path.join(avatarState, "agents", "main"), { recursive: true });
-    fs.writeFileSync(
-      path.join(avatarState, "agents", "main", "agent.json"),
-      JSON.stringify({ agent: { id: "main", workspace: agentWorkspace } }),
-    );
+      source: "platform",
+    });
+    expect(placed.ok).toBe(true);
   });
 
   afterEach(() => {
-    clearAgentAvatarImageCacheForTests();
+    if (previousStateDir === undefined) {
+      delete process.env.PLAYER_ONE_STATE_DIR;
+    } else {
+      process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
+    }
     fs.rmSync(avatarState, { recursive: true, force: true });
   });
 

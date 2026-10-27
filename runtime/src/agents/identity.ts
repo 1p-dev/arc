@@ -1,4 +1,5 @@
 import type { PlayerOneConfig, HumanDelayConfig, IdentityConfig } from "../config/config.js";
+import { resolveAgentEmoji } from "./agent-emoji.js";
 import { resolveGivenAgentName } from "./agent-name.js";
 import { resolveAgentConfig } from "./agent-scope.js";
 
@@ -38,9 +39,8 @@ export function resolveAckReaction(
     return configured.trim();
   }
 
-  // L4: Agent identity emoji fallback
-  const emoji = resolveAgentIdentity(cfg, agentId)?.emoji?.trim();
-  return emoji || DEFAULT_ACK_REACTION;
+  // L4: the agent's own emoji, its contact card's (`agent-emoji.ts`)
+  return resolveAgentEmoji(agentId) || DEFAULT_ACK_REACTION;
 }
 
 /**

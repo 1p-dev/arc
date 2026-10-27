@@ -582,11 +582,71 @@ describe("site_admin renames an agent on its contact card", () => {
     await createSiteAdminTool().execute("test", {
       action: "update_agent",
       agentId: "main",
-      updates: { "identity.name": "Tester", "identity.emoji": "*" },
+      updates: { "identity.name": "Tester", "identity.emoji": "🦊" },
     });
 
     expect(readAgentCardName("main")?.name).toBe("Tester");
-    expect(readAgent("main").identity).toEqual({ theme: "Main", emoji: "*" });
+    // The emoji is the card's too (2026-10-27); only the theme stays here.
+    expect(readAgentCardName("main")?.emoji).toBe("🦊");
+    expect(readAgent("main").identity).toEqual({ theme: "Main" });
+  });
+
+  it("refuses an emoji that is not one emoji before anything is written", async () => {
+    for (const emoji of ["🦊 and more", "\u202E🦊", "🦊🦊"]) {
+      const result = parse(
+        await createSiteAdminTool().execute("test", {
+          action: "update_agent",
+          agentId: "main",
+          updates: { name: "Renamed", "identity.emoji": emoji },
+        }),
+      );
+      expect(result.error, emoji).toBe("invalid_emoji");
+    }
+    expect(readAgentCardName("main")).toMatchObject({ name: "Main" });
+    expect(readAgentCardName("main")?.emoji).toBeUndefined();
+  });
+
+  it("puts identity.avatar on the card, re-encoded, from a file in the agent's workspace", async () => {
+    const workspace = path.join(tempDir, "workspace-main");
+    fs.mkdirSync(workspace, { recursive: true });
+    fs.writeFileSync(
+      path.join(workspace, "face.png"),
+      Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+        "base64",
+      ),
+    );
+
+    const result = parse(
+      await createSiteAdminTool().execute("test", {
+        action: "update_agent",
+        agentId: "main",
+        updates: { "identity.avatar": "face.png" },
+      }),
+    );
+
+    expect(result.changed).toEqual(["identity.avatar"]);
+    expect(readAgentCardName("main")?.avatarRef).toMatch(/^\/__avatars__\/shared\/contact-/);
+    expect(readAgent("main").identity).toEqual({ theme: "Main" });
+  });
+
+  it("refuses identity.avatar outside the workspace, or a link out of it, and writes nothing", async () => {
+    const workspace = path.join(tempDir, "workspace-main");
+    fs.mkdirSync(workspace, { recursive: true });
+    fs.writeFileSync(path.join(tempDir, "secret.png"), "not for the card");
+    fs.symlinkSync(path.join(tempDir, "secret.png"), path.join(workspace, "linked.png"));
+    for (const avatar of ["../secret.png", path.join(tempDir, "secret.png"), "linked.png", "https://example.com/a.png"]) {
+      const result = parse(
+        await createSiteAdminTool().execute("test", {
+          action: "update_agent",
+          agentId: "main",
+          updates: { name: "Renamed", "identity.avatar": avatar },
+        }),
+      );
+      expect(result.error, avatar).toBe("invalid_avatar");
+    }
+    expect(readAgentCardName("main")).toMatchObject({ name: "Main" });
+    expect(readAgentCardName("main")?.avatarRef).toBeUndefined();
   });
 
   it("takes the last rename in a batch, so renaming and renaming back changes nothing", async () => {

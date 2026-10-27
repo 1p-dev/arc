@@ -1,5 +1,4 @@
 import type { RequestClient } from "@buape/carbon";
-import { resolveAgentAvatar } from "player-one/plugin-sdk/agent-runtime";
 import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
 import type { MarkdownTableMode, ReplyToMode } from "player-one/plugin-sdk/config-runtime";
 import {
@@ -8,6 +7,7 @@ import {
   type RetryConfig,
   type RetryRunner,
 } from "player-one/plugin-sdk/infra-runtime";
+import { resolveAgentOutboundIdentity } from "player-one/plugin-sdk/outbound-runtime";
 import {
   resolveSendableOutboundReplyParts,
   resolveTextChunksWithFallback,
@@ -119,12 +119,11 @@ function resolveBindingPersona(
   const baseLabel = binding.label?.trim() || binding.agentId;
   const username = (`🤖 ${baseLabel}`.trim() || "🤖 agent").slice(0, 80);
 
+  // The agent's picture as the instance serves it publicly (its contact
+  // card's), as Slack's posts carry it; none without an https public address.
   let avatarUrl: string | undefined;
   try {
-    const avatar = resolveAgentAvatar(cfg, binding.agentId);
-    if (avatar.kind === "remote") {
-      avatarUrl = avatar.url;
-    }
+    avatarUrl = resolveAgentOutboundIdentity(cfg, binding.agentId)?.avatarUrl;
   } catch {
     avatarUrl = undefined;
   }

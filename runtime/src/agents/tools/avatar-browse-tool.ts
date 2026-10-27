@@ -15,22 +15,22 @@
  * Duplicate-face guards, in two layers:
  *   - build time: the index generator (scripts/build-avatar-pool-index.mjs)
  *     drops any pool image a catalogue PACK ships as its avatar;
- *   - browse time (here): pool images already worn by a LIVE agent on this
- *     instance (workspace avatar.webp content-hash match) are hidden by
- *     default, so every suggestion is a fresh face. `includeUsed: true`
- *     surfaces them too, flagged `inUse` and sorted last.
+ *   - browse time (here): pool images already worn by an agent on this
+ *     instance are hidden by default, so every suggestion is a fresh face.
+ *     An agent's picture is on its contact card, re-encoded, so it is matched
+ *     by the digest of the bytes it was made from, which the card records
+ *     (`flowdown/runtime/agent-card-picture.ts`). `includeUsed: true` surfaces
+ *     them too, flagged `inUse` and sorted last.
  *
  * The runtime index lives at plugin/assets/avatar-pool/index.json (built by
  * scripts/build-avatar-pool-index.mjs); the image bytes are the sibling
  * <slug>.webp files, read on demand by the HTTP route and avatar_set.
  */
 
-import { createHash } from "crypto";
 import * as fs from "fs/promises";
 import * as path from "path";
 import { resolveAvatarPoolDir } from "../../canon/avatar-assets.js";
-import { resolvePlayerOneConfigPath, resolvePlayerOneWorkspacesDir } from "../../canon/paths.js";
-import { composeAgentsIntoConfig } from "../../config/mutate.js";
+import { agentPictureDigest, readAgentCardPictureDigests } from "../../flowdown/runtime/agent-card-names.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 
 type PoolGender = "male" | "female" | "androgynous";
@@ -88,8 +88,9 @@ async function loadIndex(): Promise<AvatarPoolIndex> {
   return cache.index;
 }
 
-/** slug -> md5 of the bundled pool image. Pool files are static per deploy,
- *  so hash them once per process. */
+/** slug -> SHA-256 of the bundled pool image, the digest an agent card records
+ *  for a picture made from it. Pool files are static per deploy, so hash them
+ *  once per process. */
 
 async function poolHashes(index: AvatarPoolIndex): Promise<Map<string, string>> {
   if (cache.hashes) {
@@ -100,50 +101,13 @@ async function poolHashes(index: AvatarPoolIndex): Promise<Map<string, string>> 
   for (const a of index.avatars) {
     try {
       const buf = await fs.readFile(path.join(dir, `${a.slug}.webp`));
-      map.set(a.slug, createHash("md5").update(buf).digest("hex"));
+      map.set(a.slug, agentPictureDigest(buf));
     } catch {
       // image missing on disk -- route would 404; leave unhashed
     }
   }
   cache.hashes = map;
   return map;
-}
-
-/** Content hashes of every LIVE agent's workspace avatar.webp on this
- *  instance. NOT cached -- agents (and their avatars) change at runtime;
- *  it's a few dozen small reads at most. Fails open to an empty set. */
-async function liveAgentAvatarHashes(): Promise<Set<string>> {
-  const used = new Set<string>();
-  let list: Array<Record<string, any>> = [];
-  try {
-    const config = composeAgentsIntoConfig(JSON.parse(await fs.readFile(resolvePlayerOneConfigPath(), "utf-8")));
-    if (Array.isArray(config?.agents?.list)) {
-      list = config.agents.list;
-    }
-  } catch {
-    return used;
-  }
-  await Promise.all(
-    list.map(async (agent) => {
-      const id = typeof agent?.id === "string" ? agent.id : undefined;
-      if (!id) {
-        return;
-      }
-      const workspace =
-        typeof agent.workspace === "string" ? agent.workspace : path.join(resolvePlayerOneWorkspacesDir(), id);
-      const avatarFile =
-        typeof agent.identity?.avatar === "string" && agent.identity.avatar.trim()
-          ? agent.identity.avatar.trim()
-          : "avatar.webp";
-      try {
-        const buf = await fs.readFile(path.join(workspace, avatarFile));
-        used.add(createHash("md5").update(buf).digest("hex"));
-      } catch {
-        // no avatar on disk for this agent
-      }
-    }),
-  );
-  return used;
 }
 
 const AvatarBrowseInput = {
@@ -212,7 +176,8 @@ export function createAvatarBrowseTool() {
 
       // Runtime duplicate-face guard: drop (or flag + sort last) pool entries
       // whose image a live agent on this instance already wears.
-      const [hashes, usedHashes] = await Promise.all([poolHashes(index), liveAgentAvatarHashes()]);
+      const hashes = await poolHashes(index);
+      const usedHashes = readAgentCardPictureDigests();
       const isUsed = (a: AvatarPoolEntry): boolean => {
         const h = hashes.get(a.slug);
         return h !== undefined && usedHashes.has(h);

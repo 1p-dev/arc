@@ -26,9 +26,9 @@
  * THE LOCAL COPY IS KEYED BY WHAT IT BELONGS TO. Before there is a pairing
  * there is no local agent id, and the person still has to see the face, so a
  * preview writes under a key derived from the share token's fingerprint and is
- * pruned by age. Once an agent is imported the copy belongs to the roster row
- * and is keyed on its local id, which is also what makes
- * `gateway/session-utils.ts` able to find it with one stat and no database.
+ * pruned by age. Once an agent is imported the copy belongs to the agent's
+ * contact card and is keyed on the card (`imported-agent-picture.ts`), where
+ * every reader finds an agent's picture (operator ruling, 2026-10-27).
  */
 
 import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
@@ -51,6 +51,7 @@ import {
   type A2aSharedAvatarType,
 } from "./avatar-store.js";
 import { fetchA2aShareProfile } from "./fetch.js";
+import { fileImportedAgentPicture, importedAgentPictureSlot } from "./imported-agent-picture.js";
 import { neutralA2aShareCard, type A2aShareCard } from "./share-profile.js";
 
 /** How long a preview for a link nobody paired with is kept. */
@@ -158,12 +159,26 @@ export async function refreshImportedA2aProfile(input: { localAgentId: string })
   if (!publication) {
     return { ok: false, reason: "unknown_publication" };
   }
-  const { result: refreshed, faceChanged } = await refreshProfileOnto({ avatarKey: row.localAgentId, publication });
+  // THE PICTURE GOES ON THE AGENT'S CARD (`imported-agent-picture.ts`), under
+  // the card's key, unless the operator chose one for it: then the peer's is
+  // fetched for nothing and kept nowhere, and theirs stands.
+  const slot = importedAgentPictureSlot(row.localAgentId);
+  const avatarKey = slot && !slot.operatorChosen ? slot.key : null;
+  const { result, faceChanged } = await refreshProfileOnto({ avatarKey, publication });
+  const shown = slot ? fileImportedAgentPicture(slot) : undefined;
+  const refreshed: A2aProfileRefreshResult =
+    result.ok && !avatarKey
+      ? {
+          ok: true,
+          publication: result.publication,
+          card: { ...result.card, ...(shown ? { avatarPath: shown } : {}) },
+        }
+      : result;
   // THE ROW IS NOT THE ROSTER. The publication row above is what the
   // Connections page reads and what this refresh updated; the roster reads the
-  // agent's config entry, written once at registration, and without this a
-  // refresh changed the face everywhere and the NAME nowhere. That is the
-  // defect `register-imported.ts` says this button exists to fix.
+  // agent's contact card, and without this a refresh changed the face
+  // everywhere and the NAME nowhere. That is the defect `register-imported.ts`
+  // says this button exists to fix.
   //
   // Only on a card that actually arrived. An unreachable peer returns the card
   // the row already had, and renaming on that would let somebody else's box
@@ -174,8 +189,8 @@ export async function refreshImportedA2aProfile(input: { localAgentId: string })
       publication: refreshed.publication,
     });
     // A NEW FACE IS A ROSTER CHANGE TOO. The roster draws an imported agent's
-    // picture from the copy kept here, and the `?v=` stamp on its path is what
-    // tells a browser the file changed. A refresh that changed the picture and
+    // picture from its card, and the `?v=` stamp on its path is what tells a
+    // browser the file changed. A refresh that changed the picture and
     // kept the name has to say so as a rename does, or every open page goes on
     // asking for the old address. A rename has already said it, once.
     if (faceChanged && !renamed) {

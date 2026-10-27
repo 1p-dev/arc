@@ -3,7 +3,6 @@
 Software engineering agent. Writes, reviews, refactors, and tests code. Understands architecture, dependencies, build systems, and deployment pipelines.
 
 - **Domain:** code
-- **Emoji:** 💻
 
 ## Principles
 

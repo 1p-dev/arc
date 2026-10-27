@@ -24,8 +24,7 @@ import { resolvePlayerOneConfigPath, resolvePlayerOneStateDir } from "../../cano
 import { agentFilesMode, readAgentEntryFile, stripAgentsListForDisk } from "../../config/agent-files.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { acquireConfigLock, composeAgentsIntoConfig } from "../../config/mutate.js";
-import { agentCardNameFromText, readAgentCardName } from "../../flowdown/runtime/agent-card-names.js";
-import { renameAgentCard } from "../../flowdown/runtime/agent-card.js";
+import { readAgentCardName } from "../../flowdown/runtime/agent-card-names.js";
 import { updateGateCurrentVersion } from "../../infra/boot-state.js";
 import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
 import { getPlayerOneBuildInfo } from "../../platform/build-info.js";
@@ -59,6 +58,14 @@ import {
   withoutGeneratedConfigMeta,
   type ConfigDiff,
 } from "./config-diff.js";
+import {
+  type AgentCardFields,
+  agentCardFieldsChanged,
+  applyAgentCardFields,
+  type PreparedAgentCardFields,
+  prepareAgentCardFields,
+  takeAgentCardFields,
+} from "./site-admin-agent-card.js";
 function configPath(): string {
   return resolvePlayerOneConfigPath();
 }
@@ -172,8 +179,15 @@ const SiteAdminInput = {
           description: "The agent's name, shown everywhere and in its own prompt. Kept on its contact card.",
         },
         "identity.name": { type: "string", description: "Same as name (the older spelling)." },
-        "identity.emoji": { type: "string", description: "Emoji shown next to agent name." },
-        "identity.avatar": { type: "string", description: "Avatar filename (e.g. avatar.webp)." },
+        "identity.emoji": {
+          type: "string",
+          description: "One emoji shown next to the agent's name. Kept on its contact card. Empty clears it.",
+        },
+        "identity.avatar": {
+          type: "string",
+          description:
+            "The agent's picture: a file in its workspace (e.g. avatar.png) or a data:image URL. Kept on its contact card, re-encoded.",
+        },
         "identity.theme": { type: "string", description: "Theme colour or style." },
         skills: {
           type: "array",
@@ -653,11 +667,13 @@ function findAgent(config: Record<string, any>, agentId: string): Record<string,
 }
 
 function summariseAgent(a: Record<string, any>): Record<string, any> {
+  // Its name, emoji and picture are its contact card's.
+  const card = readAgentCardName(a.id);
   return {
     id: a.id,
-    name: agentNameFrom({ agentId: a.id, entry: a, card: readAgentCardName(a.id) }),
-    emoji: a.identity?.emoji ?? "",
-    avatar: a.identity?.avatar ?? "",
+    name: agentNameFrom({ agentId: a.id, card }),
+    emoji: card?.emoji ?? "",
+    avatar: card?.avatarRef ?? "",
     domain: a.domain ?? "",
     skills: a.skills ?? [],
     workspace: a.workspace ?? "",
@@ -858,34 +874,37 @@ function unresolvedSkillsMessage(unresolved: string[]): string {
 }
 
 /**
- * The rename an update_agent payload carries, taken out of it. A local
- * agent's name is its contact card's (`flowdown/runtime/agent-card.ts`), so it
- * is applied by the caller once the rest has been written (`applyAgentRename`),
- * never set on the entry. An imported A2A agent has no card: its name stays the
- * registration's `name`. `identity.name` is the older spelling of `name`, still
- * sent by agents whose transcripts or notes learned it.
+ * Check the card fields an update took out and read the picture they name,
+ * before the config write: a refusal changes nothing.
  */
-function takeAgentRename(
-  agent: { runtime?: { type?: unknown } },
-  updates: Record<string, unknown>,
-): { updates: Record<string, unknown>; rename?: string } {
-  const { name: rawName, "identity.name": rawIdentityName, ...rest } = updates;
-  const raw = typeof rawName === "string" ? rawName : typeof rawIdentityName === "string" ? rawIdentityName : null;
-  const name = agentCardNameFromText(raw);
-  if (!name) {
-    return { updates: rest };
+async function prepareCardFields(
+  config: Record<string, unknown>,
+  agentId: string,
+  card: AgentCardFields | undefined,
+): Promise<{ ok: true; prepared?: PreparedAgentCardFields } | { ok: false; error: string; message: string }> {
+  if (!card) {
+    return { ok: true };
   }
-  if (isImportedAgentEntry(agent)) {
-    return { updates: { ...rest, name } };
-  }
-  return { updates: rest, rename: name };
+  const prepared = await prepareAgentCardFields(card, resolveAgentWorkspaceDir(config as PlayerOneConfig, agentId));
+  return prepared.ok ? { ok: true, prepared: prepared.prepared } : prepared;
 }
 
-/** Apply a rename `applyAgentOp` took out, after the config write it rode with. */
-export function applyAgentRename(agentId: string, rename: string | undefined): void {
-  if (rename) {
-    renameAgentCard({ agentId, name: rename });
+/**
+ * Apply the card fields `applyAgentOp` took out, after the config write they
+ * rode with. Answers a refusal's message (a picture that does not decode),
+ * which the caller reports beside what was written.
+ */
+async function applyCardFields(
+  config: Record<string, unknown>,
+  agentId: string,
+  prepared: PreparedAgentCardFields | undefined,
+): Promise<string | undefined> {
+  if (!prepared) {
+    return undefined;
   }
+  const kind = isImportedAgentEntry(findAgent(config, agentId) ?? undefined) ? "external" : "team";
+  const applied = await applyAgentCardFields(agentId, prepared, kind);
+  return applied.ok ? undefined : applied.message;
 }
 
 /** Apply an update_agent operation to the in-memory config. Returns a result summary. */
@@ -894,7 +913,7 @@ export function applyAgentOp(
   agentId: string,
   updates: Record<string, any>,
 ):
-  | { ok: true; agentId: string; changed: string[]; rejected: string[]; rename?: string }
+  | { ok: true; agentId: string; changed: string[]; rejected: string[]; card?: AgentCardFields }
   | { ok: false; error: string; message: string } {
   if (!agentId) {
     return { ok: false, error: "missing_param", message: "agentId is required" };
@@ -924,8 +943,13 @@ export function applyAgentOp(
     return toolPolicyAuthorityError(toolPolicyKeys);
   }
 
-  const taken = takeAgentRename(agent, updates);
-  const renameChanges = taken.rename !== undefined && readAgentCardName(agentId)?.name !== taken.rename;
+  // The name, emoji and picture are the agent's contact card's: taken out of
+  // the payload here and applied once the config write landed.
+  const taken = takeAgentCardFields(updates);
+  if (!taken.ok) {
+    return taken;
+  }
+  const cardChanges = agentCardFieldsChanged(agentId, taken.card);
   const rejected: string[] = [];
   const safeUpdates: Record<string, any> = {};
   for (const [key, value] of Object.entries(taken.updates)) {
@@ -943,13 +967,12 @@ export function applyAgentOp(
   if (sandboxWrite.recordBackend) {
     safeUpdates["sandbox.backend"] = sandboxWrite.recordBackend;
   }
-  const changed = applyUpdates(agent, safeUpdates);
-  if (renameChanges) {
-    changed.unshift("name");
-  }
-  // The rename is handed back whenever one was asked for, so a batch can take
-  // the last one per agent; `changed` names it only when it moves the card.
-  return { ok: true, agentId, changed, rejected, ...(taken.rename !== undefined ? { rename: taken.rename } : {}) };
+  const changed = [...cardChanges, ...applyUpdates(agent, safeUpdates)];
+  // The card's fields are handed back whenever any was asked for, so a batch
+  // can take the last of each per agent; `changed` names one only when it
+  // moves the card.
+  const asked = Object.keys(taken.card).length > 0;
+  return { ok: true, agentId, changed, rejected, ...(asked ? { card: taken.card } : {}) };
 }
 
 /**
@@ -1120,9 +1143,16 @@ export async function updateAgentFieldsSafely(
   if (!result.ok) {
     throw new Error(`${result.error}: ${result.message}`);
   }
+  const card = await prepareCardFields(config, agentId, result.card);
+  if (!card.ok) {
+    throw new Error(`${card.error}: ${card.message}`);
+  }
   if (result.changed.length > 0) {
     await writeConfig(config, undefined, baseConfig);
-    applyAgentRename(agentId, result.rename);
+    const refused = await applyCardFields(config, agentId, card.prepared);
+    if (refused) {
+      throw new Error(`invalid_avatar: ${refused}`);
+    }
     notifyAgentsChanged({ action: "update_agent", agentId });
   }
   return { changed: result.changed, rejected: result.rejected };
@@ -1253,6 +1283,10 @@ export function createSiteAdminTool(sessionKey?: string) {
           if (!result.ok) {
             return err(result.error, result.message);
           }
+          const card = await prepareCardFields(config, agentId!, result.card);
+          if (!card.ok) {
+            return err(card.error, card.message);
+          }
 
           if (result.changed.length === 0) {
             let noWrite: WriteConfigResult;
@@ -1280,7 +1314,10 @@ export function createSiteAdminTool(sessionKey?: string) {
             } catch (e: any) {
               return writeErr(e);
             }
-            applyAgentRename(agentId!, result.rename);
+            const refused = await applyCardFields(config, agentId!, card.prepared);
+            if (refused) {
+              return err("invalid_avatar", `The rest was written, but not the picture: ${refused}`);
+            }
             notifyAgentsChanged({ action: "update_agent", agentId });
           }
 
@@ -1402,9 +1439,10 @@ export function createSiteAdminTool(sessionKey?: string) {
           const batchBefore = structuredClone(config);
           // Apply all operations to the in-memory config before writing
           const results: Array<Record<string, any>> = [];
-          // Renames go on the agents' cards, after the write (`applyAgentRename`):
-          // the last one asked for each agent, as the ops apply in order.
-          const renames = new Map<string, string>();
+          // Names, emoji and pictures go on the agents' cards, after the write
+          // (`applyCardFields`): the last of each asked for each agent, as the
+          // ops apply in order.
+          const cardFields = new Map<string, AgentCardFields>();
           for (let i = 0; i < ops.length; i++) {
             const op = ops[i];
             if (op.action === "update_agent") {
@@ -1418,8 +1456,8 @@ export function createSiteAdminTool(sessionKey?: string) {
                 changed: result.changed,
                 rejected: result.rejected,
               });
-              if (result.rename) {
-                renames.set(op.agentId, result.rename);
+              if (result.card) {
+                cardFields.set(op.agentId, { ...cardFields.get(op.agentId), ...result.card });
               }
             } else if (op.action === "update_config") {
               const result = applyConfigOp(config, op.section, op.updates, op.replace === true);
@@ -1451,12 +1489,26 @@ export function createSiteAdminTool(sessionKey?: string) {
             withoutGeneratedConfigMeta(stripAgentsListForDisk(batchBefore)),
             withoutGeneratedConfigMeta(stripAgentsListForDisk(config)),
           );
-          // A rename that ends where the card already is (A, then back) is none.
-          const renamesToApply = [...renames].filter(
-            ([renamedId, rename]) => readAgentCardName(renamedId)?.name !== rename,
-          );
+          // A rename (or emoji) that ends where the card already is (A, then
+          // back) is none; a picture always counts.
+          const cardsToApply: Array<[string, PreparedAgentCardFields]> = [];
+          for (const [cardAgentId, fields] of cardFields) {
+            const moving = agentCardFieldsChanged(cardAgentId, fields);
+            if (moving.length === 0) {
+              continue;
+            }
+            const prepared = await prepareCardFields(config, cardAgentId, {
+              ...(moving.includes("name") ? { name: fields.name } : {}),
+              ...(moving.includes("identity.emoji") ? { emoji: fields.emoji } : {}),
+              ...(moving.includes("identity.avatar") ? { avatar: fields.avatar } : {}),
+            });
+            if (!prepared.ok) {
+              return err(prepared.error, `${cardAgentId}: ${prepared.message}`);
+            }
+            cardsToApply.push([cardAgentId, prepared.prepared ?? {}]);
+          }
           const netChange =
-            batchRootDiff.changeCount > 0 || batchIntended.agentDiff.changeCount > 0 || renamesToApply.length > 0;
+            batchRootDiff.changeCount > 0 || batchIntended.agentDiff.changeCount > 0 || cardsToApply.length > 0;
           const changedAgent = results.some((result) => result.action === "update_agent" && result.changed.length > 0);
           if (!netChange) {
             let noWrite: WriteConfigResult;
@@ -1493,8 +1545,12 @@ export function createSiteAdminTool(sessionKey?: string) {
           } catch (e: any) {
             return writeErr(e);
           }
-          for (const [renamedId, rename] of renamesToApply) {
-            applyAgentRename(renamedId, rename);
+          const pictureRefusals: string[] = [];
+          for (const [cardAgentId, prepared] of cardsToApply) {
+            const refused = await applyCardFields(config, cardAgentId, prepared);
+            if (refused) {
+              pictureRefusals.push(`${cardAgentId}: ${refused}`);
+            }
           }
           if (changedAgent) {
             notifyAgentsChanged({ action: "batch" });
@@ -1511,7 +1567,8 @@ export function createSiteAdminTool(sessionKey?: string) {
             agentDiff: bw.agentDiff,
             backup: bw.backup,
             backupScope: bw.backupScope,
-            message: `Applied ${results.length} operation(s) in a single write. ${summariseWriteResult(bw)}. Gateway restart may be needed for some changes to take effect.`,
+            ...(pictureRefusals.length > 0 ? { pictureRefusals } : {}),
+            message: `Applied ${results.length} operation(s) in a single write. ${summariseWriteResult(bw)}. Gateway restart may be needed for some changes to take effect.${pictureRefusals.length > 0 ? ` Pictures not set: ${pictureRefusals.join("; ")}.` : ""}`,
           });
         }
 

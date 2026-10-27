@@ -1,6 +1,11 @@
 import fs from "node:fs";
 import http from "node:http";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { useAgentCardStoreForTests } from "../../../test/helpers/agent-cards.js";
+import { ensureAgentCard } from "../../flowdown/runtime/agent-card.js";
+import { contactAvatarKey } from "../../flowdown/runtime/contact-avatar-key.js";
+import { setContactAvatarByOperator } from "../../flowdown/runtime/contact-avatar.js";
+import { getContact } from "../../flowdown/runtime/contacts.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment } from "../a2a.test-helpers.js";
 import type { A2aPublishedAgent } from "../store/types.js";
 import { A2A_TWO_INSTANCE_TEST_ENV } from "../two-instance-test-mode.js";
@@ -11,6 +16,7 @@ import {
   writeA2aSharedAvatar,
 } from "./avatar-store.js";
 import type { A2aPictureFetchResult, fetchA2aPicture } from "./fetch.js";
+import { storeImportedAgentPicture } from "./imported-agent-picture.js";
 import {
   a2aPeerAuthorAvatarKey,
   a2aPeerPictureUrl,
@@ -237,7 +243,7 @@ describe("a changed picture on the hosting side", () => {
   });
 });
 
-describe("an imported agent's changed picture", () => {
+describe("an imported agent's changed picture, on its contact card", () => {
   const LOCAL = "rae-imported";
   const TOKEN = "share-token-0123456789abcdefghij";
   const V1 = "version-one-0123456789";
@@ -250,18 +256,33 @@ describe("an imported agent's changed picture", () => {
     shareToken: TOKEN,
   } as unknown as A2aPublishedAgent;
 
+  useAgentCardStoreForTests();
+
+  /** The import's card, with the copy its share card arrived with. */
+  async function importedCard(): Promise<{ id: string; key: string }> {
+    const card = ensureAgentCard({ agentId: LOCAL, name: "Rae", kind: "external" });
+    await storeImportedAgentPicture({
+      localAgentId: LOCAL,
+      picture: { bytes: ONE_PIXEL_PNG, type: A2A_SHARED_AVATAR_TYPES[0], version: V1 },
+    });
+    return { id: card.id, key: contactAvatarKey(card.id) };
+  }
+
   it("keeps the card's copy while a reply names its version or none, and fetches the card's picture once for a new one", async () => {
-    await writeA2aSharedAvatar({ key: LOCAL, bytes: ONE_PIXEL_PNG, type: A2A_SHARED_AVATAR_TYPES[0], version: V1 });
+    const card = await importedCard();
+    const keyed = new RegExp(`^/__avatars__/shared/${card.key}\\?v=`);
+    expect(getContact(card.id)).toMatchObject({ avatarSource: "peer" });
     const fetch = countingFetch(png);
     const kept = await resolveA2aImportedAgentAvatar(
       { localAgentId: LOCAL, publication, avatarVersion: V1 },
       { fetchPicture: fetch.fetchPicture },
     );
-    expect(kept).toMatch(new RegExp(`^/__avatars__/shared/${LOCAL}\\?v=`));
+    expect(kept).toMatch(keyed);
     await resolveA2aImportedAgentAvatar({ localAgentId: LOCAL, publication }, { fetchPicture: fetch.fetchPicture });
     expect(fetch.calls, "an unchanged or unnamed version fetched").toHaveLength(0);
 
-    await resolveA2aImportedAgentAvatar(
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const fresh = await resolveA2aImportedAgentAvatar(
       { localAgentId: LOCAL, publication, avatarVersion: V2 },
       { fetchPicture: fetch.fetchPicture },
     );
@@ -269,7 +290,10 @@ describe("an imported agent's changed picture", () => {
     // The share card's own picture address on the approved origin, never a path the reply named.
     expect(fetch.calls[0]?.url).toBe(`${ORIGIN}/__a2a__/share/${TOKEN}/picture`);
     expect(fetch.calls[0]?.destination).toEqual({ origin: ORIGIN, personApprovedOrigin: true });
-    expect(readA2aSharedAvatarVersion(LOCAL)).toBe(V2);
+    expect(readA2aSharedAvatarVersion(card.key)).toBe(V2);
+    // The new copy is on the card, where every reader finds it.
+    expect(getContact(card.id)?.avatarRef).toBe(fresh);
+    expect(fresh).toMatch(keyed);
 
     await resolveA2aImportedAgentAvatar(
       { localAgentId: LOCAL, publication, avatarVersion: V2 },
@@ -279,13 +303,50 @@ describe("an imported agent's changed picture", () => {
   });
 
   it("answers the stored copy and fetches nothing when there is no share token to ask with", async () => {
-    await writeA2aSharedAvatar({ key: LOCAL, bytes: ONE_PIXEL_PNG, type: A2A_SHARED_AVATAR_TYPES[0], version: V1 });
+    const card = await importedCard();
     const fetch = countingFetch(png);
     const answer = await resolveA2aImportedAgentAvatar(
       { localAgentId: LOCAL, publication: { ...publication, shareToken: undefined }, avatarVersion: V2 },
       { fetchPicture: fetch.fetchPicture },
     );
-    expect(answer).toMatch(new RegExp(`^/__avatars__/shared/${LOCAL}\\?v=`));
+    expect(answer).toMatch(new RegExp(`^/__avatars__/shared/${card.key}\\?v=`));
+    expect(fetch.calls).toHaveLength(0);
+  });
+
+  it("never replaces a picture the operator chose for it, and asks the peer for nothing", async () => {
+    const card = await importedCard();
+    const chosen = await setContactAvatarByOperator({
+      contactId: card.id,
+      image: `data:image/png;base64,${ONE_PIXEL_PNG.toString("base64")}`,
+    });
+    expect(chosen.ok).toBe(true);
+    const operatorRef = getContact(card.id)?.avatarRef;
+    const fetch = countingFetch(png);
+
+    const answer = await resolveA2aImportedAgentAvatar(
+      { localAgentId: LOCAL, publication, avatarVersion: V2 },
+      { fetchPicture: fetch.fetchPicture },
+    );
+
+    expect(fetch.calls).toHaveLength(0);
+    expect(answer).toBe(operatorRef);
+    expect(getContact(card.id)).toMatchObject({ avatarSource: "operator", avatarRef: operatorRef });
+    // And a share card arriving again does not put the peer's over it either.
+    await storeImportedAgentPicture({
+      localAgentId: LOCAL,
+      picture: { bytes: ONE_PIXEL_PNG, type: A2A_SHARED_AVATAR_TYPES[0], version: V2 },
+    });
+    expect(getContact(card.id)).toMatchObject({ avatarSource: "operator", avatarRef: operatorRef });
+  });
+
+  it("answers nothing for an import with no card, and fetches nothing", async () => {
+    const fetch = countingFetch(png);
+    expect(
+      await resolveA2aImportedAgentAvatar(
+        { localAgentId: LOCAL, publication, avatarVersion: V2 },
+        { fetchPicture: fetch.fetchPicture },
+      ),
+    ).toBeUndefined();
     expect(fetch.calls).toHaveLength(0);
   });
 });

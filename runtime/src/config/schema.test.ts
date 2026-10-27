@@ -297,7 +297,7 @@ describe("config schema", () => {
     const lookup = lookupConfigSchema(baseSchema, "agents.list.0.identity.avatar");
     expect(lookup?.path).toBe("agents.list.0.identity.avatar");
     expect(lookup?.hintPath).toBe("agents.list.*.identity.avatar");
-    expect(lookup?.hint?.help).toContain("workspace-relative path");
+    expect(lookup?.hint?.help).toContain("contact card");
   });
 
   it("normalizes bracketed lookup paths", () => {

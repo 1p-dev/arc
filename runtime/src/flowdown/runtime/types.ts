@@ -201,16 +201,22 @@ export type Contact = {
    */
   isAgent: boolean;
   /**
-   * Present on an agent's own card: the id of the local agent whose name this
-   * card holds (`agent-card-names.ts`). The card cannot be deleted, merged or
-   * moved out of the main list while it is set.
+   * Present on an agent's own card: the id of the agent, local or imported,
+   * whose name, picture and emoji this card holds (`agent-card-names.ts`). The
+   * card cannot be deleted, merged or moved out of the main list while it is set.
    */
   agentId?: string;
   /**
+   * An agent card's emoji, one emoji (`agent-card-emoji.ts`), shown beside its
+   * name. Absent when it has none, and on every other contact.
+   */
+  emoji?: string;
+  /**
    * The contact's picture, as a bare path this instance serves
    * (`/__avatars__/shared/...`). Absent when there is none. Set by the A2A
-   * ingress from the speaker's imported picture, or by the operator's upload
-   * on the Contacts page; never by an agent.
+   * ingress from the speaker's imported picture, by the operator's upload on
+   * the Contacts page, and on an agent's card by the agent picture writers
+   * (`agent-card-picture.ts`). `contacts_manage` never sets it.
    */
   avatarRef?: string;
   /** Who filed `avatarRef`, present with it. The ingress never replaces an operator's. */
@@ -260,9 +266,12 @@ export type ContactRef = Pick<Contact, "id" | "displayName" | "kind" | "listId">
 
 /**
  * Who filed a contact's picture: the A2A ingress from what a peer showed
- * (`peer`), or the operator's own upload (`operator`), which wins.
+ * (`peer`, which is also an imported agent's own picture), the operator's own
+ * upload (`operator`, which wins, and which an agent's own `avatar_set` counts
+ * as), or the platform's choice for one of its own agents (`platform`: a
+ * built-in asset or a pack's picture, which a newer one may replace).
  */
-export type ContactAvatarSource = "peer" | "operator";
+export type ContactAvatarSource = "peer" | "operator" | "platform";
 
 export type ContactChannel = {
   id: string;

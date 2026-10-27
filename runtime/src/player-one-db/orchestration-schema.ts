@@ -1700,7 +1700,9 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // (`flowdown/runtime/contact-avatar.ts`). Null for a contact nobody has a
   // picture of.
   migrateAddColumn(db, "contacts", "avatarRef", "TEXT");
-  // Who filed that picture: `peer` (the ingress) or `operator` (the upload).
+  // Who filed that picture: `peer` (the ingress, or an imported agent's
+  // share), `operator` (the upload) or `platform` (a built-in or pack picture
+  // on one of this installation's agent cards, `agent-card-picture.ts`).
   // The ingress never replaces an operator's picture; removing it clears both
   // columns, so the next peer picture may fill it. Null with no picture, and
   // on a row filed before this column, which reads as the peer's.
@@ -1741,6 +1743,11 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // how the operator's chats draw messages between agents. Null on every other
   // contact and on a card nobody has set, which reads as the default, `show`.
   migrateAddColumn(db, "contacts", "teamChatDisplay", "TEXT");
+  // An agent card's emoji (`flowdown/runtime/agent-card-emoji.ts`): one emoji,
+  // checked on write and on read, the one home of the agent's emoji beside
+  // its name and picture (operator ruling, 2026-10-27). Null on every other
+  // contact and on an agent card with none.
+  migrateAddColumn(db, "contacts", "emoji", "TEXT");
 
   seedDefaultTags(db);
   repairRequiredSystemAgentTagsInDb(db);

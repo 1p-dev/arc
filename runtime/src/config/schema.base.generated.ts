@@ -13433,7 +13433,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "agents.list.*.identity.avatar": {
       label: "Identity Avatar",
-      help: "Agent avatar (workspace-relative path, http(s) URL, or data URI).",
+      help: "Deprecated and unread: an agent's picture is on its contact card.",
       tags: ["advanced"],
     },
     "agents.list.*.skills": {
@@ -17422,7 +17422,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "agents.list[].identity.avatar": {
       label: "Agent Avatar",
-      help: "Avatar image path (relative to the agent workspace only) or a remote URL/data URL.",
+      help: "Deprecated and unread: an agent's picture is on its contact card.",
       placeholder: "avatars/player-one.png",
       tags: ["advanced"],
     },

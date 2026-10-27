@@ -15,6 +15,8 @@ import type { PlayerOneConfig } from "../config/config.js";
 import { composeAgentsIntoConfig } from "../config/mutate.js";
 import { saveSessionStore, type SessionEntry } from "../config/sessions.js";
 import { setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
+import { setAgentCardPicture } from "../flowdown/runtime/agent-card-picture.js";
+import { ensureAgentCard } from "../flowdown/runtime/agent-card.js";
 import { withStateDirEnv } from "../test-helpers/state-dir-env.js";
 import { withEnv } from "../test-utils/env.js";
 import {
@@ -32,35 +34,6 @@ import {
   resolveSessionModelRef,
   resolveSessionThinkingState,
 } from "./session-utils.js";
-
-function createSymlinkOrSkip(targetPath: string, linkPath: string): boolean {
-  try {
-    fs.symlinkSync(targetPath, linkPath);
-    return true;
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (process.platform === "win32" && (code === "EPERM" || code === "EACCES")) {
-      return false;
-    }
-    throw error;
-  }
-}
-
-function createSingleAgentAvatarConfig(workspace: string): PlayerOneConfig {
-  return {
-    session: { mainKey: "main" },
-    agents: {
-      list: [
-        {
-          id: "main",
-          default: true,
-          workspace,
-          identity: { avatar: "avatar-link.png" },
-        },
-      ],
-    },
-  } as PlayerOneConfig;
-}
 
 function createModelDefaultsConfig(params: {
   primary: string;
@@ -261,94 +234,6 @@ describe("gateway session utils", () => {
         clearConfigCache();
       }
     });
-  });
-
-  test("listAgentsForGateway gives an imported agent the picture this instance keeps", () => {
-    // AN IMPORTED AGENT HAS NO WORKSPACE, because the local resource principal
-    // denies it one, so its face cannot come from `identity.avatar` the way
-    // every local agent's does. It comes from the copy the importer made
-    // (`a2a/profile/avatar-store.ts`), keyed on the local agent id, found with
-    // one stat and no database -- which is what lets this run on every
-    // `agents.list` without dragging the A2A store into this module's graph.
-    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "session-utils-shared-avatar-"));
-    const previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
-    process.env.PLAYER_ONE_STATE_DIR = stateDir;
-    try {
-      const directory = path.join(stateDir, "a2a", "shared-avatars");
-      fs.mkdirSync(directory, { recursive: true });
-      fs.writeFileSync(path.join(directory, "acme-researcher.png"), "a face", "utf8");
-
-      const cfg = {
-        agents: {
-          list: [
-            { id: "main" },
-            { id: "acme-researcher", name: "Rae", runtime: { type: "a2a" } },
-            { id: "local-one", name: "Local" },
-          ],
-        },
-      } as unknown as Parameters<typeof listAgentsForGateway>[0];
-
-      const agents = listAgentsForGateway(cfg).agents;
-      const imported = agents.find((agent) => agent.id === "acme-researcher");
-      expect(imported?.executionKind).toBe("a2a");
-      // Same-origin and fingerprinted, so a refresh changes the URL and a
-      // cached old face cannot stick.
-      expect(imported?.identity?.avatarUrl).toMatch(/^\/__avatars__\/shared\/acme-researcher\?v=/);
-
-      // The control: a local agent with no configured avatar still advertises
-      // none, so this is not a blanket change to every row.
-      expect(agents.find((agent) => agent.id === "local-one")?.identity?.avatarUrl).toBeUndefined();
-    } finally {
-      if (previousStateDir === undefined) {
-        delete process.env.PLAYER_ONE_STATE_DIR;
-      } else {
-        process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
-      }
-      fs.rmSync(stateDir, { recursive: true, force: true });
-    }
-  });
-
-  test("listAgentsForGateway rejects avatar symlink escapes outside workspace", () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "session-utils-avatar-outside-"));
-    const workspace = path.join(root, "workspace");
-    fs.mkdirSync(workspace, { recursive: true });
-    const outsideFile = path.join(root, "outside.txt");
-    fs.writeFileSync(outsideFile, "top-secret", "utf8");
-    const linkPath = path.join(workspace, "avatar-link.png");
-    if (!createSymlinkOrSkip(outsideFile, linkPath)) {
-      return;
-    }
-
-    const cfg = createSingleAgentAvatarConfig(workspace);
-
-    const result = listAgentsForGateway(cfg);
-    // KNOWN FAILING -- security regression, do not relax to match the impl.
-    // buildAgentAvatarUrl (session-utils.ts:575-587) containment-checks the
-    // avatar path lexically (path.resolve + startsWith) and never realpaths it,
-    // so a symlink inside the workspace that points outside still yields a
-    // servable URL. The serve-time check in the plugin route
-    // (player-one/plugin/src/register/http-routes.ts:227-234) is lexical too, so the
-    // escape is not caught there either.
-    expect(result.agents[0]?.identity?.avatarUrl).toBeUndefined();
-  });
-
-  test("listAgentsForGateway allows avatar symlinks that stay inside workspace", () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "session-utils-avatar-inside-"));
-    const workspace = path.join(root, "workspace");
-    fs.mkdirSync(path.join(workspace, "avatars"), { recursive: true });
-    const targetPath = path.join(workspace, "avatars", "actual.png");
-    fs.writeFileSync(targetPath, "avatar", "utf8");
-    const linkPath = path.join(workspace, "avatar-link.png");
-    if (!createSymlinkOrSkip(targetPath, linkPath)) {
-      return;
-    }
-
-    const cfg = createSingleAgentAvatarConfig(workspace);
-
-    const result = listAgentsForGateway(cfg);
-    // Avatars are no longer inlined as data: URIs; agents.list returns the
-    // lazy-loaded /__avatars__/<agentId> route, versioned by the file mtime.
-    expect(result.agents[0]?.identity?.avatarUrl).toMatch(/^\/__avatars__\/main\?v=/);
   });
 
   test("listAgentsForGateway keeps explicit agents.list scope over disk-only agents (scope boundary)", async () => {
@@ -1854,22 +1739,69 @@ describe("listAgentsForGateway names each agent from its contact card (operator 
   test("the card's name wins over both old registration fields, which are no longer read", () => {
     // The split this replaced: renamed on the Agent page, which wrote only `name`.
     const split = {
-      agents: { list: [{ id: "main", default: true, name: "Tester", identity: { name: "Easy", emoji: "x" } }] },
+      agents: {
+        list: [
+          {
+            id: "main",
+            default: true,
+            name: "Tester",
+            identity: { name: "Easy", emoji: "x", avatar: "avatar.webp", theme: "dusk" },
+          },
+        ],
+      },
     } as unknown as PlayerOneConfig;
     nameAgentsForTests({ main: "Tester" });
     const [row] = listAgentsForGateway(split).agents;
-    expect(row).toMatchObject({ id: "main", name: "Tester", identity: { emoji: "x" } });
+    expect(row).toMatchObject({ id: "main", name: "Tester" });
     expect(row?.contactId).toMatch(/^contact_/);
-    expect(row?.identity).not.toHaveProperty("name");
+    // Only the theme is still the registration's; the emoji and picture an
+    // older build left there are not read, and `identity.avatar` is never sent.
+    expect(row?.identity).toEqual({ theme: "dusk" });
   });
 
-  test("an imported A2A agent keeps its share card's name, with no card of its own", () => {
+  test("the row's emoji and picture are the card's (operator ruling, 2026-10-27)", async () => {
+    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "session-utils-card-face-"));
+    const previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    process.env.PLAYER_ONE_STATE_DIR = stateDir;
+    try {
+      ensureAgentCard({ agentId: "main", name: "Tester", emoji: "🦊" });
+      const sharp = (await import("sharp")).default;
+      const bytes = await sharp({ create: { width: 8, height: 8, channels: 3, background: "#123456" } })
+        .png()
+        .toBuffer();
+      const placed = await setAgentCardPicture({ agentId: "main", bytes, source: "operator" });
+      expect(placed.ok).toBe(true);
+
+      const [row] = listAgentsForGateway({
+        agents: { list: [{ id: "main", default: true }] },
+      } as PlayerOneConfig).agents;
+      expect(row?.identity).toEqual({
+        emoji: "🦊",
+        avatarUrl: placed.ok ? placed.avatarRef : "unreachable",
+      });
+      // A bare same-origin path, fingerprinted, so a new picture is a new URL.
+      expect(row?.identity?.avatarUrl).toMatch(/^\/__avatars__\/shared\/contact-[0-9a-f]{40}\?v=[0-9a-z]+$/);
+    } finally {
+      if (previousStateDir === undefined) {
+        delete process.env.PLAYER_ONE_STATE_DIR;
+      } else {
+        process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
+      }
+      fs.rmSync(stateDir, { recursive: true, force: true });
+    }
+  });
+
+  test("an imported A2A agent's name is its card's too, and its share card's copy in the registration is not read", () => {
     const imported = {
       agents: { list: [{ id: "peer-mai", name: "Mai", runtime: { type: "a2a" } }] },
     } as unknown as PlayerOneConfig;
-    const row = listAgentsForGateway(imported).agents.find((agent) => agent.id === "peer-mai");
-    expect(row).toMatchObject({ name: "Mai" });
-    expect(row?.contactId).toBeUndefined();
+    const before = listAgentsForGateway(imported).agents.find((agent) => agent.id === "peer-mai");
+    expect(before).toMatchObject({ name: "peer-mai" });
+    expect(before?.contactId).toBeUndefined();
+
+    const card = ensureAgentCard({ agentId: "peer-mai", name: "Mai", kind: "external" });
+    const after = listAgentsForGateway(imported).agents.find((agent) => agent.id === "peer-mai");
+    expect(after).toMatchObject({ name: "Mai", contactId: card.id, executionKind: "a2a" });
   });
 });
 

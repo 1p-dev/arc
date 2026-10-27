@@ -1,12 +1,14 @@
 /**
- * Reading an agent's name from its contact card (operator ruling, 2026-10-27).
+ * Reading an agent's name, emoji and picture from its contact card (operator
+ * rulings, 2026-10-27).
  *
- * ONE HOME FOR THE NAME. A local agent's name lives on its own contact card:
- * a contact in the main list, flagged `isAgent`, linked to the agent by a
- * channel row `agent` / `<agentId>` (the same stable-key pattern the `a2a:`
- * speakers use). The registration file (`agents/<id>/agent.json`) no longer
- * carries it: two copies there (`name` and `identity.name`) drifted apart on
- * the first rename that wrote only one of them.
+ * ONE HOME FOR THE NAME AND THE FACE. Every agent's name, emoji and picture
+ * live on its own contact card, local or imported over A2A: a contact in the
+ * main list, flagged `isAgent`, linked to the agent by a channel row `agent` /
+ * `<agentId>` (the same stable-key pattern the `a2a:` speakers use). The
+ * registration file (`agents/<id>/agent.json`) no longer carries them: two
+ * copies of the name there (`name` and `identity.name`) drifted apart on the
+ * first rename that wrote only one of them.
  *
  * READS ONLY, AND LIGHT. This file touches nothing but the orchestration
  * store, so the hot readers (the roster, the prompt's Runtime footer) do not
@@ -18,10 +20,13 @@
  * the id, so a broken directory never takes a chat or the roster down with it.
  */
 
+import { createHash } from "node:crypto";
 import { A2A_DISPLAY_NAME_MAX_CHARS, withoutUnsafePeerText } from "../../a2a/peer-text.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { getOrchestrationDb, sqlParams } from "../../player-one-db/orchestration-store.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
+import { readAgentCardEmoji } from "./agent-card-emoji.js";
+import { isOwnContactAvatarRef } from "./contact-avatar-key.js";
 import { MAIN_CONTACT_LIST_ID } from "./types.js";
 
 /** The contact channel that links a card to its agent; the address is the agent id. */
@@ -45,9 +50,17 @@ export function agentCardNameFromText(text: string | null | undefined): string |
 }
 
 /** What a reader needs from an agent's card. */
-export type AgentCardName = {
+export type AgentCard = {
   contactId: string;
   name: string;
+  /** Its emoji, checked on read (`agent-card-emoji.ts`), or absent. */
+  emoji?: string;
+  /**
+   * Its picture, a bare `/__avatars__/shared/<key>?v=...` path, and only when
+   * it is the file under the card's own key (`contactAvatarKey`): an agent's
+   * picture is that file and no other.
+   */
+  avatarRef?: string;
 };
 
 const log = createSubsystemLogger("contacts/agent-card");
@@ -61,24 +74,27 @@ function warnOnce(error: unknown): void {
   log.warn(`evt=agent_card_read_failed ${error instanceof Error ? error.message : String(error)}`);
 }
 
-type Row = { agentId?: unknown; contactId?: unknown; displayName?: unknown };
+type Row = { agentId?: unknown; contactId?: unknown; displayName?: unknown; emoji?: unknown; avatarRef?: unknown };
 
-function readRow(row: Row | undefined): AgentCardName | undefined {
+function readRow(row: Row | undefined): AgentCard | undefined {
   const name = typeof row?.displayName === "string" ? agentCardNameFromText(row.displayName) : undefined;
   if (!row || !name || typeof row.contactId !== "string") {
     return undefined;
   }
-  return { contactId: row.contactId, name };
+  const emoji = readAgentCardEmoji(row.emoji);
+  const avatarRef = isOwnContactAvatarRef(row.contactId, row.avatarRef) ? row.avatarRef : undefined;
+  return { contactId: row.contactId, name, ...(emoji ? { emoji } : {}), ...(avatarRef ? { avatarRef } : {}) };
 }
 
 // The main list's unique (listId, channel, address) index makes this at most
 // one card per agent; a copy of the link row in any other list is not a card.
-const SELECT_CARDS = `SELECT ch.address AS agentId, c.id AS contactId, c.displayName AS displayName
+const SELECT_CARDS = `SELECT ch.address AS agentId, c.id AS contactId, c.displayName AS displayName,
+        c.emoji AS emoji, c.avatarRef AS avatarRef
    FROM contact_channels ch JOIN contacts c ON c.id = ch.contactId
   WHERE ch.channel = ? AND ch.listId = ? AND c.isAgent = 1 AND c.mergedInto IS NULL`;
 
 /** The card behind one agent, in one indexed read, or undefined when it has none. */
-export function readAgentCardName(agentId: string): AgentCardName | undefined {
+export function readAgentCardName(agentId: string): AgentCard | undefined {
   try {
     const row = getOrchestrationDb()
       .prepare(`${SELECT_CARDS} AND ch.address = ? LIMIT 1`)
@@ -91,8 +107,8 @@ export function readAgentCardName(agentId: string): AgentCardName | undefined {
 }
 
 /** Every agent's card, keyed by agent id, in one read: for the roster. */
-export function readAgentCardNames(): Map<string, AgentCardName> {
-  const cards = new Map<string, AgentCardName>();
+export function readAgentCardNames(): Map<string, AgentCard> {
+  const cards = new Map<string, AgentCard>();
   try {
     const rows = getOrchestrationDb()
       .prepare(SELECT_CARDS)
@@ -107,4 +123,66 @@ export function readAgentCardNames(): Map<string, AgentCardName> {
     warnOnce(error);
   }
   return cards;
+}
+
+/**
+ * Where an agent card's metadata records the digest (SHA-256, hex) of the
+ * bytes its picture was made from (`agent-card-picture.ts`): a built-in
+ * picture is replaced only when its asset's digest changes, and a spare pool
+ * face an agent wears is told apart by it.
+ */
+export const AGENT_CARD_PICTURE_DIGEST_KEY = "pictureDigest";
+
+/** The digest of the bytes a picture was made from, as a card's metadata records it. */
+export function agentPictureDigest(bytes: Buffer): string {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
+/** The picture digest a card's metadata records, or undefined. */
+export function agentCardPictureDigestOf(metadata: Record<string, unknown> | null | undefined): string | undefined {
+  const value = metadata?.[AGENT_CARD_PICTURE_DIGEST_KEY];
+  return typeof value === "string" && /^[0-9a-f]{64}$/.test(value) ? value : undefined;
+}
+
+/**
+ * The digests of the bytes every agent card's picture was made from
+ * (`agent-card-picture.ts`), in one read: how `avatar_browse` tells a spare
+ * pool face that an agent already wears from a fresh one. Empty when the store
+ * cannot be opened.
+ */
+export function readAgentCardPictureDigests(): Set<string> {
+  const digests = new Set<string>();
+  try {
+    const rows = getOrchestrationDb()
+      .prepare(
+        `SELECT c.metadata AS metadata
+           FROM contact_channels ch JOIN contacts c ON c.id = ch.contactId
+          WHERE ch.channel = ? AND ch.listId = ? AND c.isAgent = 1 AND c.mergedInto IS NULL
+            AND c.avatarRef IS NOT NULL AND c.metadata IS NOT NULL`,
+      )
+      .all(...sqlParams(AGENT_CARD_CHANNEL, MAIN_CONTACT_LIST_ID)) as Array<{ metadata?: unknown }>;
+    for (const row of rows) {
+      const digest = readPictureDigest(row.metadata);
+      if (digest) {
+        digests.add(digest);
+      }
+    }
+  } catch (error) {
+    warnOnce(error);
+  }
+  return digests;
+}
+
+function readPictureDigest(metadata: unknown): string | undefined {
+  if (typeof metadata !== "string") {
+    return undefined;
+  }
+  try {
+    const parsed: unknown = JSON.parse(metadata);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? agentCardPictureDigestOf(parsed as Record<string, unknown>)
+      : undefined;
+  } catch {
+    return undefined;
+  }
 }

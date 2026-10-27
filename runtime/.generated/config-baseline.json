@@ -4830,7 +4830,7 @@
         "advanced"
       ],
       "label": "Identity Avatar",
-      "help": "Agent avatar (workspace-relative path, http(s) URL, or data URI).",
+      "help": "Deprecated and unread: an agent's picture is on its contact card.",
       "hasChildren": false
     },
     {

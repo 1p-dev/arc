@@ -2,19 +2,22 @@
  * Tool: avatar_set
  *
  * Lets an AI agent set or update an agent's avatar image.
- * Accepts a URL (http/https) or a base64 data URL.
- * Downloads the image if needed and writes it as avatar.webp to the agent's workspace.
+ * Accepts a spare-pool slug, a URL (http/https) or a base64 data URL.
+ * Downloads the image if needed and puts it on the agent's contact card
+ * (`flowdown/runtime/agent-card-picture.ts`), re-encoded, as a picture the
+ * operator chose: the agent sets it at their request, and nothing the
+ * platform ships replaces it.
  */
 
 import * as fs from "fs/promises";
 import * as path from "path";
 import { resolveAvatarPoolDir } from "../../canon/avatar-assets.js";
-import { resolvePlayerOneConfigPath, resolvePlayerOneWorkspacesDir } from "../../canon/paths.js";
-import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
+import { resolvePlayerOneConfigPath } from "../../canon/paths.js";
+import { composeAgentsIntoConfig } from "../../config/mutate.js";
+import { agentPictureDigest } from "../../flowdown/runtime/agent-card-names.js";
+import { setAgentCardPicture } from "../../flowdown/runtime/agent-card-picture.js";
 import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
 import { normaliseAvatarImage } from "../avatar-upload.js";
-
-const AVATAR_FILENAME = "avatar.webp";
 
 /** Matches a spare-pool avatar reference: `pool:<slug>` (slug is kebab-case). */
 const POOL_SLUG_RE = /^pool:([a-z0-9][a-z0-9-]*)$/;
@@ -31,7 +34,7 @@ const AvatarSetInput = {
     source: {
       type: "string",
       description:
-        'Image source: "pool:<slug>" for a spare-pool avatar (get slugs from avatar_browse), an http/https URL to download, or a base64 data URL (data:image/...;base64,...). The picture must be PNG, JPEG, WebP, GIF, AVIF, TIFF or SVG; it is re-encoded and saved as avatar.webp in the agent\'s workspace, and any other format is refused.',
+        'Image source: "pool:<slug>" for a spare-pool avatar (get slugs from avatar_browse), an http/https URL to download, or a base64 data URL (data:image/...;base64,...). The picture must be PNG, JPEG, WebP, GIF, AVIF, TIFF or SVG; it is re-encoded and put on the agent\'s contact card, and any other format is refused.',
     },
   },
 } as const;
@@ -50,10 +53,6 @@ function findAgent(config: Record<string, any>, agentId: string): Record<string,
     return null;
   }
   return list.find((a: any) => a.id === agentId) ?? null;
-}
-
-function resolveWorkspace(agent: Record<string, any>, agentId: string): string {
-  return typeof agent.workspace === "string" ? agent.workspace : path.join(resolvePlayerOneWorkspacesDir(), agentId);
 }
 
 async function downloadImage(url: string): Promise<Buffer> {
@@ -227,58 +226,34 @@ export function createAvatarSetTool(callerAgentId?: string) {
         };
       }
 
-      // Saved as a clean WebP the avatar route can always serve; a picture
-      // the decoder cannot read is refused, naming the formats that work.
+      // Decoded to a clean WebP first, so a GIF, AVIF, TIFF or SVG reaches the
+      // card's re-encode as a raster; a picture the decoder cannot read is
+      // refused, naming the formats that work.
       const image = await normaliseAvatarImage(buffer);
       if (!image.ok) {
         return { content: [{ type: "text", text: JSON.stringify({ error: image.error, message: image.message }) }] };
       }
 
-      const workspace = resolveWorkspace(agent, agentId);
-      const avatarPath = path.join(workspace, AVATAR_FILENAME);
-
-      try {
-        await fs.mkdir(workspace, { recursive: true });
-        await fs.writeFile(avatarPath, image.webp);
-      } catch (err: any) {
-        return { content: [{ type: "text", text: JSON.stringify({ error: "write_failed", message: err.message }) }] };
-      }
-
-      // Ensure identity.avatar is set in config -- under the shared lock with
-      // a fresh read and a runtime snapshot refresh (#139). The old raw write
-      // persisted a config object read before the file write above (lost-update
-      // risk against concurrent writers) and was invisible to the running
-      // runtime, whose next own write could revert it via the stale-snapshot
-      // mirror.
-      try {
-        await mutateConfigFile(
-          (fresh) => {
-            const entry = (fresh?.agents?.list ?? []).find((a: any) => a?.id === agentId);
-            if (!entry) {
-              return SKIP_WRITE;
-            }
-            if (!entry.identity) {
-              entry.identity = {};
-            }
-            if (entry.identity.avatar === AVATAR_FILENAME) {
-              return SKIP_WRITE;
-            }
-            entry.identity.avatar = AVATAR_FILENAME;
-            return true;
-          },
-          { label: "agent-avatar-set-tool" },
-        );
-      } catch {
-        // Non-fatal -- the avatar file itself was written
+      // On the agent's contact card, re-encoded, as the operator's choice. The
+      // digest is of the source bytes, so a spare-pool face reads as worn
+      // (`avatar_browse`).
+      const result = await setAgentCardPicture({
+        agentId,
+        bytes: image.webp,
+        source: "operator",
+        digest: agentPictureDigest(buffer),
+      });
+      if (!result.ok) {
+        return { content: [{ type: "text", text: JSON.stringify({ error: result.error, message: result.message }) }] };
       }
 
       // Live UI nudge: agents.updated makes every open UI refetch agent
-      // identity; combined with the mtime-versioned avatarUrl the runtime
-      // now builds, the new face appears without a reload.
+      // identity; the card's picture path changes with the file, so the new
+      // face appears without a reload.
       emitAgentsUpdated({ action: "avatar_set", agentId });
 
       return {
-        content: [{ type: "text", text: JSON.stringify({ ok: true, agentId, path: avatarPath }) }],
+        content: [{ type: "text", text: JSON.stringify({ ok: true, agentId, avatarUrl: result.avatarRef }) }],
       };
     },
   };

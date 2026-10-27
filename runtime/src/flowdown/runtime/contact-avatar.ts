@@ -15,7 +15,10 @@
  * clears the row, so the next picture a peer shows may fill it again.
  *
  * NOT AN AGENT'S. Only the operator's RPCs reach this module; `contacts_manage`
- * has no picture action and ignores an `avatarRef` argument.
+ * has no picture action and ignores an `avatarRef` argument. On an agent's own
+ * card the upload is that agent's picture (`agent-card-picture.ts` writes the
+ * same key), the operator's choice that nothing the platform or a peer ships
+ * replaces.
  */
 
 import { a2aSharedAvatarPath, removeA2aSharedAvatar, writeA2aSharedAvatar } from "../../a2a/profile/avatar-store.js";
@@ -84,15 +87,19 @@ export async function setContactAvatarByOperator(params: {
 }
 
 /**
- * Remove the operator's picture of the contact: the row is cleared (a peer's
- * picture is left alone) and the stored file deleted.
+ * Remove the operator's picture of the contact: the row is cleared and the
+ * stored file deleted. A picture somebody else filed is left alone, file and
+ * all: a peer's, and on an agent's card the platform's or the peer's, which is
+ * kept under the card's own key too.
  */
 export async function removeContactAvatarByOperator(ref: string): Promise<ContactAvatarResult> {
-  const contactId = getContact(ref)?.id;
-  const contact = contactId ? clearOperatorContactAvatarRef(contactId) : null;
-  if (!contactId || !contact) {
+  const current = getContact(ref);
+  const contact = current ? clearOperatorContactAvatarRef(current.id) : null;
+  if (!current || !contact) {
     return { ok: false, error: "not_found", message: `Contact '${ref}' not found` };
   }
-  await removeA2aSharedAvatar(contactAvatarKey(contactId));
+  if (current.avatarSource === "operator") {
+    await removeA2aSharedAvatar(contactAvatarKey(current.id));
+  }
   return { ok: true, contact };
 }

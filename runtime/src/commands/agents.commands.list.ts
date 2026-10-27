@@ -28,7 +28,7 @@ function formatSummary(summary: AgentSummary) {
     identityParts.push(summary.identityEmoji);
   }
   const identityLine = identityParts.length > 0 ? identityParts.join(" ") : null;
-  const identitySource = summary.identitySource === "config" ? "config" : null;
+  const identitySource = summary.identitySource === "card" ? "contact card" : null;
 
   const lines = [`- ${header}`];
   if (identityLine) {

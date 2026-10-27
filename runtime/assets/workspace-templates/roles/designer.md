@@ -3,7 +3,6 @@
 Creative design agent. Produces visual concepts, UI designs, brand materials, and creative direction.
 
 - **Domain:** creative
-- **Emoji:** 🎨
 
 ## Principles
 

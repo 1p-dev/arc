@@ -94,11 +94,12 @@ describe("applyAgentOp tool-policy authority", () => {
     );
 
     expect(result.changed).toEqual(["name", "identity.emoji", "skills"]);
-    // The rename is handed back for the agent's contact card, never set on the entry.
-    expect(result.rename).toBe("Updated Main");
+    // The name and emoji are handed back for the agent's contact card, never
+    // set on the entry (2026-10-27).
+    expect(result.card).toEqual({ name: "Updated Main", emoji: "🧭" });
     expect(config.agents.list[0].name).not.toBe("Updated Main");
+    expect(config.agents.list[0]).not.toHaveProperty("identity");
     expect(config.agents.list[0]).toMatchObject({
-      identity: { emoji: "🧭" },
       skills: ["new-skill"],
       tools: agentConfig().agents.list[0].tools,
     });

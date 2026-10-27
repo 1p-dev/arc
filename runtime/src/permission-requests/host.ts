@@ -16,7 +16,7 @@
  * (`sharing/files/share-request-apply.ts`).
  */
 
-import { agentNameFrom, isImportedAgentEntry } from "../agents/agent-name.js";
+import { agentNameFrom } from "../agents/agent-name.js";
 import { setSandboxAdminRights } from "../agents/sandbox/admin-rights.js";
 import { getAgentOwner } from "../agents/sandbox/ownership.js";
 import { isActiveSandboxMode } from "../agents/sandbox/sandboxed-agents.js";
@@ -95,11 +95,7 @@ export function createPermissionRequestHost(deps: PermissionRequestHostDeps): Pe
       return {
         id: agentId,
         // Its contact card's name (`agents/agent-name.ts`).
-        name: agentNameFrom({
-          agentId,
-          entry,
-          card: isImportedAgentEntry(entry) ? undefined : readAgentCardName(agentId),
-        }),
+        name: agentNameFrom({ agentId, card: readAgentCardName(agentId) }),
         sandboxed: isActiveSandboxMode(entry.sandbox),
         // An agent nobody was named for is main's to configure, by convention.
         ownerId: getAgentOwner(agentId) ?? "main",

@@ -8,15 +8,15 @@
  * questions, a peer could be pointed at a picture the card would have called
  * absent, or an SVG this product refuses to hand a stranger.
  *
- * "HAS A PICTURE" MEANS A RASTER FILE. The avatar the operator configured, or
- * the workspace's default one, resolved through the same function every other
- * avatar reader uses, and only when its extension is one of the three types an
- * importing instance will keep. Anything else is no picture from outside, and
- * the other side draws the generated face it always did.
+ * "HAS A PICTURE" MEANS A RASTER FILE. The agent's picture, its contact
+ * card's, resolved through the same function every other avatar reader uses
+ * (`agents/identity-avatar.ts`), and only when its extension is one of the
+ * three types an importing instance will keep (every card picture is a
+ * re-encoded PNG). Anything else is no picture from outside, and the other
+ * side draws the generated face it always did.
  */
 
 import { resolveAgentAvatarFile } from "../../agents/identity-avatar.js";
-import { loadConfig } from "../../config/config.js";
 import { readA2aWireAvatarPath } from "../wire/envelope.js";
 import { A2A_SHARED_AVATAR_TYPES, A2A_SHARED_AVATAR_URL_PREFIX, findA2aSharedAvatar } from "./avatar-store.js";
 import { a2aPictureVersionOfFile } from "./picture-version.js";
@@ -27,15 +27,15 @@ export type A2aOwnPicture = { path: string; version?: string };
 /** The file behind an agent's picture, or null when it has none another instance may see. */
 export function a2aShareablePictureFile(agentId: string): string | null {
   try {
-    const filePath = resolveAgentAvatarFile(loadConfig(), agentId);
+    const filePath = resolveAgentAvatarFile(agentId);
     if (!filePath) {
       return null;
     }
     const extension = filePath.slice(filePath.lastIndexOf(".")).toLowerCase();
     return A2A_SHARED_AVATAR_TYPES.some((type) => type.ext === extension) ? filePath : null;
   } catch {
-    // An agent that has gone, or a config that will not load. No picture is
-    // the true answer from outside.
+    // An agent that has gone, or a store that will not open. No picture is the
+    // true answer from outside.
     return null;
   }
 }

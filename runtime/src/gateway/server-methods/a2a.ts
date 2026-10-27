@@ -44,7 +44,6 @@ import { listA2aPublications, publishLocalAgent, unpublishLocalAgent } from "../
 import { removeImportedAgent } from "../../a2a/pairing/remove-imported.js";
 import { renameA2aPeerForCaller } from "../../a2a/pairing/rename-peer.js";
 import { revokeA2aGrantForCaller } from "../../a2a/pairing/revoke.js";
-import { findA2aSharedAvatarPath } from "../../a2a/profile/avatar-store.js";
 import { previewA2aShareLink, refreshImportedA2aProfile } from "../../a2a/profile/service.js";
 import { resolveImportedA2aTarget } from "../../a2a/service.js";
 import { getA2aGrant, listA2aGrants, listA2aImportedAgents } from "../../a2a/store/grants.js";
@@ -52,6 +51,7 @@ import { listA2aPairingRequests } from "../../a2a/store/pairing-requests.js";
 import { deriveA2aPeerKeyId, getA2aPeer, getSelfA2aPeer, listA2aPeers } from "../../a2a/store/peers.js";
 import { getA2aPublishedAgent } from "../../a2a/store/publications.js";
 import type { A2aGrant, A2aPairingRequest, A2aPeer, A2aPublishedAgent } from "../../a2a/store/types.js";
+import { resolveAgentAvatarRef } from "../../agents/identity-avatar.js";
 import { personDrivenConnection } from "../person-driven-connection.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import type { GatewayRequestHandlers, RespondFn } from "./types.js";
@@ -140,7 +140,7 @@ function publicationRow(publication: A2aPublishedAgent, selfPeerId: string | und
 /**
  * The local picture for a peer's publication, through its imported roster row.
  *
- * Keyed on the LOCAL agent id, which is where the importer stored it, so this
+ * The imported agent's contact card's, found by the LOCAL agent id, so this
  * walks grant -> registration rather than guessing a key from the publication.
  * Absent until there is an import, which is correct: before a pairing the
  * picture belongs to a preview and the preview's own result carries its path.
@@ -151,7 +151,7 @@ function importedAvatarPathFor(publication: A2aPublishedAgent): string | undefin
     if (grant?.publicationId !== publication.publicationId) {
       continue;
     }
-    const path = findA2aSharedAvatarPath(imported.localAgentId);
+    const path = resolveAgentAvatarRef(imported.localAgentId);
     if (path) {
       return path;
     }

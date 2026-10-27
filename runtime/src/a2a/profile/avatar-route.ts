@@ -27,7 +27,7 @@
 import fsp from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { AVATAR_VERSION_PARAM, isAvatarNotModified, resolveAvatarCacheHeaders } from "../../agents/avatar-cache.js";
-import { A2A_SHARED_AVATAR_URL_PREFIX, findA2aSharedAvatar } from "./avatar-store.js";
+import { A2A_SHARED_AVATAR_URL_PREFIX, type A2aSharedAvatarFile, findA2aSharedAvatar } from "./avatar-store.js";
 
 /** The key on this path, or null when the path is not this route's. */
 export function parseA2aSharedAvatarPath(rawUrl: string | undefined): string | null {
@@ -64,12 +64,26 @@ export async function handleA2aSharedAvatarRequest(req: IncomingMessage, res: Se
     res.end("method not allowed");
     return true;
   }
-  const found = findA2aSharedAvatar(key);
+  await serveA2aSharedAvatar(req, res, findA2aSharedAvatar(key));
+  return true;
+}
+
+/**
+ * Answer with a picture from the shared store, or 404 when there is none:
+ * this route's, and the agent avatar route's (`/__avatars__/<agentId>`), which
+ * serves the file under the agent card's own key the same way.
+ */
+export async function serveA2aSharedAvatar(
+  req: IncomingMessage,
+  res: ServerResponse,
+  found: A2aSharedAvatarFile | null,
+): Promise<void> {
   if (!found) {
     res.writeHead(404, { "Content-Type": "text/plain" });
     res.end("avatar not found");
-    return true;
+    return;
   }
+  const method = (req.method ?? "GET").toUpperCase();
   const url = new URL(req.url ?? "/", "http://localhost");
   const cacheHeaders = resolveAvatarCacheHeaders({
     requestedVersion: url.searchParams.get(AVATAR_VERSION_PARAM),
@@ -79,7 +93,7 @@ export async function handleA2aSharedAvatarRequest(req: IncomingMessage, res: Se
   if (isAvatarNotModified({ headers: req.headers, etag: cacheHeaders.ETag, modifiedMs: found.modifiedMs })) {
     res.writeHead(304, cacheHeaders);
     res.end();
-    return true;
+    return;
   }
   let bytes: Buffer;
   try {
@@ -89,7 +103,7 @@ export async function handleA2aSharedAvatarRequest(req: IncomingMessage, res: Se
     // request rather than a fault.
     res.writeHead(404, { "Content-Type": "text/plain" });
     res.end("avatar not found");
-    return true;
+    return;
   }
   res.writeHead(200, {
     // From the extension the SNIFF chose, never from anything a peer declared.
@@ -104,8 +118,7 @@ export async function handleA2aSharedAvatarRequest(req: IncomingMessage, res: Se
   });
   if (method === "HEAD") {
     res.end();
-    return true;
+    return;
   }
   res.end(bytes);
-  return true;
 }

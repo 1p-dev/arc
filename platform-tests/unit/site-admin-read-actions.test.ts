@@ -174,20 +174,21 @@ describe("site_admin list_agents", () => {
     expect(result.agents[1]).toMatchObject({ id: "support", skills: [], workspace: "" });
   });
 
-  it("takes the display name from the agent's contact card, never the old identity field", async () => {
+  it("takes the display name and emoji from the agent's contact card, never the old identity fields", async () => {
     setOrchestrationDbPathForTests(":memory:");
     try {
-      ensureAgentCard({ agentId: "a1", name: "From card" });
+      ensureAgentCard({ agentId: "a1", name: "From card", emoji: "🦊" });
       writeConfig({
         agents: {
           list: [
-            { id: "a1", name: "Stale", identity: { name: "From identity", emoji: "*" } },
-            { id: "a2", identity: { name: "From identity" } },
+            { id: "a1", name: "Stale", identity: { name: "From identity", emoji: "*", avatar: "avatar.webp" } },
+            { id: "a2", identity: { name: "From identity", emoji: "*" } },
           ],
         },
       });
       const result = await run({ action: "list_agents" });
-      expect(result.agents[0]).toMatchObject({ name: "From card", emoji: "*" });
+      expect(result.agents[0]).toMatchObject({ name: "From card", emoji: "🦊", avatar: "" });
+      expect(result.agents[1]).toMatchObject({ emoji: "" });
       // ...and falls back to the id when the agent has no card.
       expect(result.agents[1]).toMatchObject({ name: "a2" });
     } finally {

@@ -21,6 +21,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { resolveAgentAvatarFile } from "../../agents/identity-avatar.js";
+import { setAgentCardPicture } from "../../flowdown/runtime/agent-card-picture.js";
 import { contactAvatarKey, setOperatorContactAvatarRef, updateContact } from "../../flowdown/runtime/contacts.js";
 import { ensureOperatorCard } from "../../flowdown/runtime/operator-card.js";
 import { resolveTranscriptPath } from "../../gateway/server-methods/chat-transcript-append.js";
@@ -41,6 +43,23 @@ import { A2A_LOCAL_HUMAN_FALLBACK_NAME, sendA2aConversationMessage, type A2aOutb
 const REMOTE = createA2aTestKeys();
 const LOCAL_AGENT = "acme-researcher";
 const CHAT = `agent:${LOCAL_AGENT}:main`;
+
+/** Put a real picture of `colour` on the agent's card, through the one writer. */
+async function giveCardPicture(agentId: string, colour: string): Promise<void> {
+  const sharp = (await import("sharp")).default;
+  const bytes = await sharp({ create: { width: 8, height: 8, channels: 3, background: colour } })
+    .png()
+    .toBuffer();
+  const placed = await setAgentCardPicture({ agentId, bytes, source: "operator" });
+  if (!placed.ok) {
+    throw new Error(`fixture picture refused: ${placed.error}`);
+  }
+}
+
+/** The version of the picture on the agent's card: its stored, re-encoded bytes. */
+function cardPictureVersion(agentId: string): string {
+  return a2aPictureVersionOfBytes(fs.readFileSync(resolveAgentAvatarFile(agentId) ?? ""));
+}
 
 let env: A2aTestEnvironment;
 let sent: A2aOutboundMessage[];
@@ -760,15 +779,15 @@ describe("whose chat the conversation lives in", () => {
     expect(sent[0]?.author.kind).toBe("agent");
     expect(sent[0]?.author.avatarPath, "a path went out for an agent with no picture").toBeUndefined();
 
-    const face = Buffer.from("RIFF0000WEBPVP8 ", "latin1");
-    fs.writeFileSync(path.join(workspace, "avatar.webp"), face);
+    // The agent's picture is its contact card's (operator ruling, 2026-10-27).
+    await giveCardPicture(COORDINATOR, "#4f46e5");
     await teammateSend("key-picture");
     // Which picture it is travels beside the path, so the other side replaces
     // its copy when it changes and fetches nothing while it does not.
     expect(sent[1]?.author).toMatchObject({
       kind: "agent",
       avatarPath: `/__avatars__/${COORDINATOR}`,
-      avatarVersion: a2aPictureVersionOfBytes(face),
+      avatarVersion: cardPictureVersion(COORDINATOR),
     });
 
     // A person in a direct chat sends none, whatever pictures exist here.
@@ -777,13 +796,14 @@ describe("whose chat the conversation lives in", () => {
     expect(sent[2]?.author.avatarPath).toBeUndefined();
 
     // A new picture is a new version under the same path.
-    const newFace = Buffer.from("RIFF0000WEBPVP8 new", "latin1");
-    fs.writeFileSync(path.join(workspace, "avatar.webp"), newFace);
+    const before = cardPictureVersion(COORDINATOR);
+    await giveCardPicture(COORDINATOR, "#16a34a");
     await teammateSend("key-new-picture");
     expect(sent[3]?.author).toMatchObject({
       avatarPath: `/__avatars__/${COORDINATOR}`,
-      avatarVersion: a2aPictureVersionOfBytes(newFace),
+      avatarVersion: cardPictureVersion(COORDINATOR),
     });
+    expect(cardPictureVersion(COORDINATOR)).not.toBe(before);
   });
 
   /**

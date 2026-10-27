@@ -30,7 +30,7 @@ import {
   getPendingLargeUploadsForDir,
   renderLargeUploadSection,
 } from "../../workspaces/large-upload-tracker.js";
-import { agentNameFrom, isImportedAgentEntry } from "../agent-name.js";
+import { agentNameFrom } from "../agent-name.js";
 import { recordPromptBuildPhase, turnTimingEnabled } from "../pi-embedded-runner/turn-timing-hooks.js";
 import { isAgentJailed } from "../policy/local-resource-principal.js";
 import {
@@ -557,8 +557,7 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     // main agent nobody has named yet is Ready (2026-10-16).
     const agentFriendlyName = agentNameFrom({
       agentId: agentEntry?.id ?? agentId,
-      entry: agentEntry,
-      card: isImportedAgentEntry(agentEntry) ? undefined : readAgentCardName(agentEntry?.id ?? agentId),
+      card: readAgentCardName(agentEntry?.id ?? agentId),
     });
     const runtimeFooter = (() => {
       // `promptSource` is the coarse bucket (webchat / voice / subagent / channel / unknown).

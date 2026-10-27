@@ -2,10 +2,16 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { useAgentCardStoreForTests } from "../../../test/helpers/agent-cards.js";
+import { findA2aSharedAvatar } from "../../a2a/profile/avatar-store.js";
+import { readAgentCardName } from "../../flowdown/runtime/agent-card-names.js";
+import { contactAvatarKey } from "../../flowdown/runtime/contact-avatar-key.js";
+import { getContact } from "../../flowdown/runtime/contacts.js";
 /**
  * `agent.avatar.upload` (the UI's picture upload) through the plugin harness:
- * the picture is saved re-encoded as WebP, and a format the decoder cannot
- * read is refused with the formats that work, before anything is written.
+ * the picture goes on the agent's contact card, re-encoded, as the operator's
+ * choice (operator ruling, 2026-10-27), and a format the decoder cannot read
+ * is refused with the formats that work, before anything is written.
  */
 
 const tmp = mkdtempSync(join(tmpdir(), "agent-avatar-upload-"));
@@ -115,11 +121,21 @@ async function call(handlers: Map<string, Handler>, method: string, params?: unk
   return result;
 }
 
+useAgentCardStoreForTests();
+let previousStateDir: string | undefined;
+
 beforeAll(() => {
   writeFileSync(configPath, JSON.stringify({ agents: { list: AGENTS.map((id) => ({ id })) } }));
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = tmp;
 });
 
 afterAll(() => {
+  if (previousStateDir === undefined) {
+    delete process.env.PLAYER_ONE_STATE_DIR;
+  } else {
+    process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
+  }
   rmSync(tmp, { recursive: true, force: true });
 });
 
@@ -147,10 +163,24 @@ describe("agent.avatar.upload", () => {
     expect(res.ok).toBe(false);
     expect(res.data).toMatchObject({ error: "unsupported_avatar_format" });
     expect(String(res.data.message)).toContain("PNG, JPEG, WebP, GIF, AVIF, TIFF or SVG");
-    expect(existsSync(join(tmp, "alpha", "avatar.webp"))).toBe(false);
+    expect(readAgentCardName("alpha")?.avatarRef).toBeUndefined();
   });
 
-  it("saves a PNG re-encoded as WebP", async () => {
+  it("refuses an agent that is not registered, and makes no card for it", async () => {
+    const sharp = (await import("sharp")).default;
+    const png = await sharp({ create: { width: 8, height: 8, channels: 3, background: "#4f46e5" } })
+      .png()
+      .toBuffer();
+    const handlers = await registerAndCapture();
+    const res = await call(handlers, "agent.avatar.upload", {
+      agentId: "nobody",
+      dataUrl: `data:image/png;base64,${png.toString("base64")}`,
+    });
+    expect(res).toMatchObject({ ok: false, data: { error: "agent_not_found" } });
+    expect(readAgentCardName("nobody")).toBeUndefined();
+  });
+
+  it("puts a PNG on the agent's card, re-encoded, as the operator's choice", async () => {
     const sharp = (await import("sharp")).default;
     const png = await sharp({ create: { width: 16, height: 16, channels: 3, background: "#4f46e5" } })
       .png()
@@ -162,7 +192,10 @@ describe("agent.avatar.upload", () => {
     });
 
     expect(res.ok).toBe(true);
-    const saved = readFileSync(join(tmp, "beta", "avatar.webp"));
-    expect(saved.toString("latin1", 8, 12)).toBe("WEBP");
+    const card = getContact(readAgentCardName("beta")?.contactId ?? "");
+    expect(card?.avatarSource).toBe("operator");
+    const saved = readFileSync(findA2aSharedAvatar(contactAvatarKey(card?.id ?? ""))?.filePath ?? "");
+    expect(saved.subarray(1, 4).toString("latin1")).toBe("PNG");
+    expect(existsSync(join(tmp, "beta", "avatar.webp"))).toBe(false);
   });
 });

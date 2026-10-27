@@ -180,8 +180,9 @@ describe("plugin agent_create config transaction", () => {
     expect(fs.existsSync(tombstone.tombstone)).toBe(false);
     const written = JSON.parse(fs.readFileSync(agentFilePath(id), "utf8")) as { agent: Record<string, unknown> };
     expect(written.agent).toMatchObject({ id });
-    // Its name goes on its contact card, never into the registration.
+    // Its name and emoji go on its contact card, never into the registration.
     expect(written.agent).not.toHaveProperty("name");
-    expect(ensureAgentCard).toHaveBeenCalledWith({ agentId: id, name: "Revive Success" });
+    expect(written.agent).not.toHaveProperty("identity");
+    expect(ensureAgentCard).toHaveBeenCalledWith({ agentId: id, name: "Revive Success", emoji: "📋" });
   });
 });

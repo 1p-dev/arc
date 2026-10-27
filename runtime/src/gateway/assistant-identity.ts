@@ -1,6 +1,7 @@
-import { resolveAgentName } from "../agents/agent-name.js";
-import { resolveAgentConfig, resolveDefaultAgentId } from "../agents/agent-scope.js";
+import { agentNameFrom } from "../agents/agent-name.js";
+import { resolveDefaultAgentId } from "../agents/agent-scope.js";
 import type { PlayerOneConfig } from "../config/config.js";
+import { readAgentCardName } from "../flowdown/runtime/agent-card-names.js";
 import { normalizeAgentId } from "../routing/session-key.js";
 import { coerceIdentityValue } from "../shared/assistant-identity-values.js";
 import { isAvatarHttpUrl, isAvatarImageDataUrl, looksLikeAvatarPath } from "../shared/avatar-policy.js";
@@ -80,30 +81,26 @@ export function resolveAssistantIdentity(params: {
 }): AssistantIdentity {
   const agentId = normalizeAgentId(params.agentId ?? resolveDefaultAgentId(params.cfg));
   const configAssistant = params.cfg.ui?.assistant;
-  const agentConfig = resolveAgentConfig(params.cfg, agentId);
-  const agentIdentity = agentConfig?.identity;
+  // The agent's name, emoji and picture are its contact card's
+  // (`agents/agent-name.ts`); an unnamed main agent is Ready (operator ruling,
+  // 2026-10-16).
+  const card = readAgentCardName(agentId);
 
-  // The agent's name, its contact card's (`agents/agent-name.ts`), which
-  // falls back to Ready for an unnamed main agent (operator ruling, 2026-10-16).
   const name =
     coerceIdentityValue(configAssistant?.name, MAX_ASSISTANT_NAME) ??
-    coerceIdentityValue(resolveAgentName(params.cfg, agentId), MAX_ASSISTANT_NAME) ??
+    coerceIdentityValue(agentNameFrom({ agentId, card }), MAX_ASSISTANT_NAME) ??
     DEFAULT_ASSISTANT_IDENTITY.name;
 
   const avatarCandidates = [
     coerceIdentityValue(configAssistant?.avatar, MAX_ASSISTANT_AVATAR),
-    coerceIdentityValue(agentIdentity?.avatar, MAX_ASSISTANT_AVATAR),
-    coerceIdentityValue(agentIdentity?.emoji, MAX_ASSISTANT_AVATAR),
+    coerceIdentityValue(card?.avatarRef, MAX_ASSISTANT_AVATAR),
+    coerceIdentityValue(card?.emoji, MAX_ASSISTANT_AVATAR),
   ];
   const avatar =
     avatarCandidates.map((candidate) => normalizeAvatarValue(candidate)).find(Boolean) ??
     DEFAULT_ASSISTANT_IDENTITY.avatar;
 
-  const emojiCandidates = [
-    coerceIdentityValue(agentIdentity?.emoji, MAX_ASSISTANT_EMOJI),
-    coerceIdentityValue(agentIdentity?.avatar, MAX_ASSISTANT_EMOJI),
-  ];
-  const emoji = emojiCandidates.map((candidate) => normalizeEmojiValue(candidate)).find(Boolean);
+  const emoji = normalizeEmojiValue(coerceIdentityValue(card?.emoji, MAX_ASSISTANT_EMOJI));
 
   return { agentId, name, avatar, emoji };
 }

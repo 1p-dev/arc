@@ -7,8 +7,9 @@
  * roster under `hostAgentId`, the name its owning operator uses privately,
  * which is the one name the operator's ruling of 2026-09-20 says a share must
  * never show. Every test passed: the Connections card reads the publication
- * ROW, which the refresh did update, and only the roster reads the config
- * entry. So the assertion has to be on `agents.list` and on nothing else.
+ * ROW, which the refresh did update, and only the roster reads the agent's
+ * name. So the assertion has to be on what the roster reads, which is the
+ * agent's contact card since 2026-10-27, picture included.
  *
  * Through the real collaborators: a real card server on loopback, the real
  * outbound guard, the real store, the real config writer.
@@ -18,9 +19,14 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { useAgentCardStoreForTests } from "../../../test/helpers/agent-cards.js";
 import { listAgentEntries } from "../../commands/agents.config.js";
 import { loadConfig } from "../../config/config.js";
 import { clearConfigCache } from "../../config/io.js";
+import { readAgentCardName } from "../../flowdown/runtime/agent-card-names.js";
+import { contactAvatarKey } from "../../flowdown/runtime/contact-avatar-key.js";
+import { setContactAvatarByOperator } from "../../flowdown/runtime/contact-avatar.js";
+import { getContact, updateContact } from "../../flowdown/runtime/contacts.js";
 import { resetDomainEventBusForTests, subscribeDomainEvents } from "../../infra/domain-events/bus.js";
 import type { DomainEvent } from "../../infra/domain-events/types.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment } from "../a2a.test-helpers.js";
@@ -31,7 +37,8 @@ import { mintA2aShareToken } from "../share-token.js";
 import { createA2aGrant } from "../store/grants.js";
 import { getA2aPeer, upsertA2aPeer } from "../store/peers.js";
 import { getA2aPublishedAgent, upsertA2aPublishedAgent } from "../store/publications.js";
-import { findA2aSharedAvatar, readA2aSharedAvatarVersion, writeA2aSharedAvatar } from "./avatar-store.js";
+import { findA2aSharedAvatar, readA2aSharedAvatarVersion } from "./avatar-store.js";
+import { storeImportedAgentPicture } from "./imported-agent-picture.js";
 import { importA2aShareProfileBeforeRegistration, refreshImportedA2aProfile } from "./service.js";
 import { A2A_NEUTRAL_SHARE_NAME } from "./share-profile.js";
 
@@ -56,6 +63,14 @@ let pictureRequests = 0;
 let server: http.Server;
 let origin: string;
 let env: A2aTestEnvironment;
+
+// An imported agent's name and picture are its contact card's.
+useAgentCardStoreForTests();
+
+/** The shared-store key the import's card keeps its picture under. */
+function cardKey(localAgentId: string): string {
+  return contactAvatarKey(readAgentCardName(localAgentId)?.contactId ?? "no-card");
+}
 
 beforeAll(async () => {
   server = http.createServer((req, res) => {
@@ -136,39 +151,38 @@ async function importLikeAClaim(): Promise<string> {
   const named = imported.ok ? imported.publication : publication;
   const registered = await registerImportedAgent({ grantId, peer, publication: named });
   if (imported.ok && imported.picture) {
-    await writeA2aSharedAvatar({
-      key: registered.registration.localAgentId,
-      bytes: imported.picture.bytes,
-      type: imported.picture.type,
-      ...(imported.picture.version ? { version: imported.picture.version } : {}),
-    });
+    await storeImportedAgentPicture({ localAgentId: registered.registration.localAgentId, picture: imported.picture });
   }
   clearConfigCache();
   return registered.registration.localAgentId;
 }
 
 describe("importing a profile at the moment a pairing registers", () => {
-  it("puts the SHARE name on the roster entry, never the host's own agent id", async () => {
+  it("puts the SHARE name on the agent's card, never the host's own agent id", async () => {
     const localAgentId = await importLikeAClaim();
     const entry = listAgentEntries(loadConfig()).find((agent) => agent.id === localAgentId);
     expect(entry, "the import registered no agent").toBeTruthy();
-    // THE ASSERTION THE DEFECT SURVIVED. The row said "Rae" while this said
-    // "internal-research-bot", because only this is read by the roster.
-    expect(entry?.name).toBe("Rae");
-    expect(entry?.name).not.toContain("internal-research-bot");
+    // THE ASSERTION THE DEFECT SURVIVED. The row said "Rae" while the roster
+    // said "internal-research-bot", because only the card is read by the roster.
+    const card = getContact(readAgentCardName(localAgentId)?.contactId ?? "");
+    expect(card).toMatchObject({ displayName: "Rae", kind: "external", isAgent: true, agentId: localAgentId });
+    expect(card?.displayName).not.toContain("internal-research-bot");
+    // No copy in the registration: the card is the one home of the name.
+    expect(entry?.name).toBeUndefined();
     // And the local id is derived from the share name too, so the agent a
     // person addresses is not named after somebody else's internals.
     expect(localAgentId).not.toContain("internal-research-bot");
   });
 
-  it("keeps the picture under the local id the registration minted", async () => {
+  it("keeps the picture on the card the registration made, as the peer's", async () => {
     const localAgentId = await importLikeAClaim();
-    // The picture cannot land in the same step as the words: the key does not
-    // exist until the registration mints it, which is why the bytes come back
+    // The picture cannot land in the same step as the words: the card does not
+    // exist until the registration makes it, which is why the bytes come back
     // on the result instead.
-    const stored = findA2aSharedAvatar(localAgentId);
+    const stored = findA2aSharedAvatar(cardKey(localAgentId));
     expect(stored?.contentType).toBe("image/png");
-    expect(path.basename(stored?.filePath ?? "")).toBe(`${localAgentId}.png`);
+    expect(path.basename(stored?.filePath ?? "")).toBe(`${cardKey(localAgentId)}.png`);
+    expect(getContact(readAgentCardName(localAgentId)?.contactId ?? "")).toMatchObject({ avatarSource: "peer" });
     // The bytes on disk are the RE-ENCODE, not what the peer sent: a signature
     // check says nothing about the rest of a file, so the transform is what
     // makes them safe to keep.
@@ -187,10 +201,9 @@ describe("importing a profile at the moment a pairing registers", () => {
     const localAgentId = await importLikeAClaim();
     const entry = listAgentEntries(loadConfig()).find((agent) => agent.id === localAgentId);
     expect(entry, "a peer that could not be read blocked the import").toBeTruthy();
-    expect(entry?.name).toBe(A2A_NEUTRAL_SHARE_NAME);
-    expect(entry?.name).not.toContain("internal-research-bot");
+    expect(readAgentCardName(localAgentId)?.name).toBe(A2A_NEUTRAL_SHARE_NAME);
     expect(localAgentId).not.toContain("internal-research-bot");
-    expect(findA2aSharedAvatar(localAgentId)).toBeNull();
+    expect(findA2aSharedAvatar(cardKey(localAgentId))).toBeNull();
   });
 
   it("refreshes an imported agent afterwards, which is what section 04's button calls", async () => {
@@ -200,9 +213,46 @@ describe("importing a profile at the moment a pairing registers", () => {
     expect(refreshed).toMatchObject({ ok: true });
     expect(refreshed.ok && refreshed.card.displayName).toBe("Rae the second");
     expect(refreshed.ok && refreshed.publication.displayName).toBe("Rae the second");
+    // The card is renamed: Refresh card is the explicit act that may.
+    expect(readAgentCardName(localAgentId)?.name).toBe("Rae the second");
     // The other side took its picture down, so ours goes with it rather than
     // sitting there as a face its operator has withdrawn.
-    expect(findA2aSharedAvatar(localAgentId)).toBeNull();
+    expect(findA2aSharedAvatar(cardKey(localAgentId))).toBeNull();
+    expect(readAgentCardName(localAgentId)?.avatarRef).toBeUndefined();
+  });
+
+  it("replaces a name the operator gave the card only on Refresh card, which is the explicit ask", async () => {
+    const localAgentId = await importLikeAClaim();
+    updateContact(readAgentCardName(localAgentId)?.contactId ?? "", { displayName: "Our Rae" });
+    expect(readAgentCardName(localAgentId)?.name).toBe("Our Rae");
+
+    await refreshImportedA2aProfile({ localAgentId });
+
+    expect(readAgentCardName(localAgentId)?.name).toBe("Rae");
+  });
+
+  it("never replaces or removes a picture the operator chose for the agent", async () => {
+    card = { v: 1, displayName: "Rae", picture: true, pictureVersion: "version-one-0123456789" };
+    const localAgentId = await importLikeAClaim();
+    const contactId = readAgentCardName(localAgentId)?.contactId ?? "";
+    const chosen = await setContactAvatarByOperator({
+      contactId,
+      image: `data:image/png;base64,${TWO_PIXEL_RED_PNG.toString("base64")}`,
+    });
+    expect(chosen.ok).toBe(true);
+    const operatorRef = getContact(contactId)?.avatarRef;
+    const operatorBytes = fs.readFileSync(findA2aSharedAvatar(cardKey(localAgentId))?.filePath ?? "");
+
+    // A new picture on the other side ...
+    card = { v: 1, displayName: "Rae", picture: true, pictureVersion: "version-two-0123456789" };
+    const refreshed = await refreshImportedA2aProfile({ localAgentId });
+    expect(refreshed.ok && refreshed.card.avatarPath).toBe(operatorRef);
+    // ... and then none at all.
+    card = { v: 1, displayName: "Rae", picture: false };
+    await refreshImportedA2aProfile({ localAgentId });
+
+    expect(getContact(contactId)).toMatchObject({ avatarSource: "operator", avatarRef: operatorRef });
+    expect(fs.readFileSync(findA2aSharedAvatar(cardKey(localAgentId))?.filePath ?? "")).toEqual(operatorBytes);
   });
 
   it("says so rather than throwing when the roster row is not one of ours", async () => {
@@ -226,20 +276,22 @@ describe("refreshing an imported agent's picture", () => {
 
   it("stores the card's version with the copy a pairing imports", async () => {
     const localAgentId = await importedWithVersion();
-    expect(findA2aSharedAvatar(localAgentId)).not.toBeNull();
-    expect(readA2aSharedAvatarVersion(localAgentId)).toBe(V1);
+    expect(findA2aSharedAvatar(cardKey(localAgentId))).not.toBeNull();
+    expect(readA2aSharedAvatarVersion(cardKey(localAgentId))).toBe(V1);
   });
 
   it("fetches no picture while the card names the version it keeps", async () => {
     const localAgentId = await importedWithVersion();
-    const before = findA2aSharedAvatar(localAgentId);
+    const before = findA2aSharedAvatar(cardKey(localAgentId));
     pictureRequests = 0;
 
     const refreshed = await refreshImportedA2aProfile({ localAgentId });
     expect(refreshed.ok && refreshed.card).toMatchObject({ fetched: true });
-    expect(refreshed.ok && refreshed.card.avatarPath).toMatch(new RegExp(`^/__avatars__/shared/${localAgentId}\\?v=`));
+    expect(refreshed.ok && refreshed.card.avatarPath).toMatch(
+      new RegExp(`^/__avatars__/shared/${cardKey(localAgentId)}\\?v=`),
+    );
     expect(pictureRequests, "an unchanged picture was fetched again").toBe(0);
-    expect(findA2aSharedAvatar(localAgentId)?.modifiedMs).toBe(before?.modifiedMs);
+    expect(findA2aSharedAvatar(cardKey(localAgentId))?.modifiedMs).toBe(before?.modifiedMs);
   });
 
   it("replaces the copy once when the card names a new version", async () => {
@@ -250,7 +302,7 @@ describe("refreshing an imported agent's picture", () => {
 
     await refreshImportedA2aProfile({ localAgentId });
     expect(pictureRequests).toBe(1);
-    expect(readA2aSharedAvatarVersion(localAgentId)).toBe(V2);
+    expect(readA2aSharedAvatarVersion(cardKey(localAgentId))).toBe(V2);
 
     await refreshImportedA2aProfile({ localAgentId });
     expect(pictureRequests, "the new version was fetched twice").toBe(1);
@@ -262,7 +314,7 @@ describe("refreshing an imported agent's picture", () => {
     await refreshImportedA2aProfile({ localAgentId });
     await refreshImportedA2aProfile({ localAgentId });
     expect(pictureRequests).toBe(2);
-    expect(readA2aSharedAvatarVersion(localAgentId)).toBeNull();
+    expect(readA2aSharedAvatarVersion(cardKey(localAgentId))).toBeNull();
   });
 });
 
@@ -309,7 +361,7 @@ describe("telling the roster about a refresh", () => {
     const refreshed = await refreshImportedA2aProfile({ localAgentId });
 
     expect(refreshed.ok && refreshed.card.fetched).toBe(true);
-    expect(readA2aSharedAvatarVersion(localAgentId)).toBe(V2);
+    expect(readA2aSharedAvatarVersion(cardKey(localAgentId))).toBe(V2);
     expect(rosterEvents()).toHaveLength(1);
     expect(rosterEvents()[0]).toMatchObject({
       type: "agents.updated",
@@ -326,7 +378,7 @@ describe("telling the roster about a refresh", () => {
 
     await refreshImportedA2aProfile({ localAgentId });
 
-    expect(findA2aSharedAvatar(localAgentId)).toBeNull();
+    expect(findA2aSharedAvatar(cardKey(localAgentId))).toBeNull();
     expect(rosterEvents()).toHaveLength(1);
     expect(rosterEvents()[0]).toMatchObject({ payload: { action: "a2a_import_refreshed", agentId: localAgentId } });
   });
@@ -359,7 +411,7 @@ describe("telling the roster about a refresh", () => {
     const refreshed = await refreshImportedA2aProfile({ localAgentId });
 
     expect(refreshed.ok && refreshed.card.fetched).toBe(false);
-    expect(findA2aSharedAvatar(localAgentId)).not.toBeNull();
+    expect(findA2aSharedAvatar(cardKey(localAgentId))).not.toBeNull();
     expect(rosterEvents()).toHaveLength(0);
   });
 });

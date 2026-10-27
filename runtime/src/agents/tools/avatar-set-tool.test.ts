@@ -1,12 +1,18 @@
 /**
- * What `avatar_set` saves: a picture the decoder reads, re-encoded as WebP, so
- * what is on disk is always an image the avatar route can serve. A format it
- * cannot read is refused, naming the formats that work.
+ * What `avatar_set` saves: a picture the decoder reads, re-encoded, on the
+ * agent's contact card (operator ruling, 2026-10-27), as the operator's
+ * choice. Nothing lands in the workspace. A format it cannot read is refused,
+ * naming the formats that work, and nothing is saved.
  */
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useAgentCardStoreForTests } from "../../../test/helpers/agent-cards.js";
+import { findA2aSharedAvatar } from "../../a2a/profile/avatar-store.js";
+import { agentPictureDigest, readAgentCardName } from "../../flowdown/runtime/agent-card-names.js";
+import { contactAvatarKey } from "../../flowdown/runtime/contact-avatar-key.js";
+import { getContact } from "../../flowdown/runtime/contacts.js";
 
 const paths = vi.hoisted(() => ({ config: "" }));
 
@@ -25,8 +31,11 @@ vi.mock("../../infra/domain-events/publishers.js", () => ({ emitAgentsUpdated: v
 
 const { createAvatarSetTool } = await import("./avatar-set-tool.js");
 
+useAgentCardStoreForTests();
+
 let dir = "";
 let workspace = "";
+let previousStateDir: string | undefined;
 
 function bmp(): Buffer {
   const b = Buffer.alloc(54 + 8 * 2, 0x80);
@@ -61,12 +70,19 @@ async function setAvatar(mime: string, bytes: Buffer): Promise<Record<string, un
 
 beforeEach(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), "avatar-set-"));
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = dir;
   workspace = path.join(dir, "workspace-main");
   paths.config = path.join(dir, "1p.json");
   await fs.writeFile(paths.config, JSON.stringify({ agents: { list: [{ id: "main", default: true, workspace }] } }));
 });
 
 afterEach(async () => {
+  if (previousStateDir === undefined) {
+    delete process.env.PLAYER_ONE_STATE_DIR;
+  } else {
+    process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
+  }
   await fs.rm(dir, { recursive: true, force: true });
 });
 
@@ -76,7 +92,7 @@ describe("avatar_set", () => {
 
     expect(answer).toMatchObject({ error: "unsupported_avatar_format" });
     expect(String(answer.message)).toContain("PNG, JPEG, WebP, GIF, AVIF, TIFF or SVG");
-    await expect(fs.stat(path.join(workspace, "avatar.webp"))).rejects.toThrow();
+    expect(readAgentCardName("main")?.avatarRef).toBeUndefined();
   });
 
   it("refuses something that is not a picture at all", async () => {
@@ -91,15 +107,22 @@ describe("avatar_set", () => {
     ["image/webp", () => picture("webp")],
     ["image/svg+xml", async () => SVG],
   ] as const) {
-    it(`saves a ${mime} picture re-encoded as WebP`, async () => {
+    it(`puts a ${mime} picture on the agent's card, re-encoded, as the operator's choice`, async () => {
       const input = await make();
 
-      expect(await setAvatar(mime, input)).toMatchObject({ ok: true, agentId: "main" });
+      const answer = await setAvatar(mime, input);
+      expect(answer).toMatchObject({ ok: true, agentId: "main" });
 
-      const saved = await fs.readFile(path.join(workspace, "avatar.webp"));
-      expect(saved.toString("latin1", 0, 4)).toBe("RIFF");
-      expect(saved.toString("latin1", 8, 12)).toBe("WEBP");
+      const card = getContact(readAgentCardName("main")?.contactId ?? "");
+      expect(card?.avatarRef).toBe(answer.avatarUrl);
+      expect(card?.avatarSource).toBe("operator");
+      // The digest of what it was made from, so a pool face reads as worn.
+      expect(card?.metadata?.pictureDigest).toBe(agentPictureDigest(input));
+      const saved = await fs.readFile(findA2aSharedAvatar(contactAvatarKey(card?.id ?? ""))?.filePath ?? "");
+      expect(saved.subarray(1, 4).toString("latin1")).toBe("PNG");
       expect(Buffer.compare(saved, input)).not.toBe(0);
+      // Nothing in the workspace: it is not the agent's picture any more.
+      await expect(fs.stat(path.join(workspace, "avatar.webp"))).rejects.toThrow();
     });
   }
 });

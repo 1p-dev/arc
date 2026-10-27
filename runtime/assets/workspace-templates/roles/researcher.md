@@ -3,7 +3,6 @@
 Research and analysis agent. Investigates topics, gathers evidence, synthesises findings, and produces structured reports.
 
 - **Domain:** research
-- **Emoji:** 🔍
 
 ## Principles
 

@@ -1,30 +1,4 @@
-import { handleA2aSharedAvatarRequest } from "../../a2a/profile/avatar-route.js";
-import {
-  AVATAR_POOL_CACHE_CONTROL,
-  AVATAR_VERSION_PARAM,
-  isAvatarNotModified,
-  resolveAvatarCacheHeaders,
-} from "../../agents/avatar-cache.js";
-import { AVATAR_OPEN_FLAGS, loadAgentAvatarHttpImage } from "../../agents/avatar-http-image.js";
-import type { AgentAvatarHttpImage } from "../../agents/avatar-http-image.js";
-import { handleGeneratedAvatarRequest } from "../../agents/generated-avatar.js";
-import { initHostSite, reconcileHostApps } from "../../agents/tools/host-site.js";
-import { serveFileHttpHandler } from "../../agents/tools/serve-file.js";
-import { createBrandingHttpHandler } from "../../branding/http-handler.js";
-import { readBrandingIndex } from "../../branding/materialise.js";
-import { resolveAvatarAssetsDir, resolveAvatarPoolDir } from "../../canon/avatar-assets.js";
-import { playerOneWorkspaceDir, resolvePlayerOneConfigHome } from "../../canon/paths.js";
-import { composeAgentsIntoConfig } from "../../config/mutate.js";
-import { registerPlayerOneAdminCompatibilityRoute } from "../../platform/player-one-admin/compat-http.js";
-import { readSiteSettings, toClientSettings } from "../../platform/site-settings.js";
-import { configureProjectAvatarStorage, handleProjectAvatarHttpRequest } from "../../projects/avatars.js";
-import { handleWebPictureRequest } from "../../web-pictures/route.js";
-// eslint-disable-next-line -- verbatim-move alias for the seam name
-const getConfigHome = (): string => resolvePlayerOneConfigHome();
-// eslint-disable-next-line -- verbatim-move alias for the seam name
-const resolveWorkspaceDir = playerOneWorkspaceDir;
 import * as fs from "fs/promises";
-import type { FileHandle } from "fs/promises";
 import * as nodePath from "path";
 import { admitA2aHostedContext } from "../../a2a/conversation/admission.js";
 import { installA2aReplyPokeCallback } from "../../a2a/conversation/reply-poke.js";
@@ -39,19 +13,37 @@ import {
 } from "../../a2a/http/protocol-route.js";
 import { admitA2aChatJoin } from "../../a2a/invites/join-host.js";
 import { A2A_HTTP_ROUTE_PREFIX } from "../../a2a/pairing/peer-client.js";
+import { handleA2aSharedAvatarRequest, serveA2aSharedAvatar } from "../../a2a/profile/avatar-route.js";
 import { bindA2aSdkTransport } from "../../a2a/transport/bind.js";
+import {
+  AVATAR_POOL_CACHE_CONTROL,
+  AVATAR_VERSION_PARAM,
+  isAvatarNotModified,
+  resolveAvatarCacheHeaders,
+} from "../../agents/avatar-cache.js";
+import { handleGeneratedAvatarRequest } from "../../agents/generated-avatar.js";
+import { resolveAgentAvatar } from "../../agents/identity-avatar.js";
 import { abortEmbeddedPiRun } from "../../agents/pi-embedded-runner/runs.js";
+import { initHostSite, reconcileHostApps } from "../../agents/tools/host-site.js";
+import { serveFileHttpHandler } from "../../agents/tools/serve-file.js";
 import { installBackupMove } from "../../backup/move/consumer.js";
 import { BACKUP_MOVE_LISTING_ROUTE_PATH, backupMoveListingHttpHandler } from "../../backup/move/listing-route.js";
+import { createBrandingHttpHandler } from "../../branding/http-handler.js";
+import { readBrandingIndex } from "../../branding/materialise.js";
+import { resolveAvatarPoolDir } from "../../canon/avatar-assets.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { MCP_HTTP_PATH, mcpHttpHandler } from "../../mcp-server/http-route.js";
+import { registerPlayerOneAdminCompatibilityRoute } from "../../platform/player-one-admin/compat-http.js";
+import { readSiteSettings, toClientSettings } from "../../platform/site-settings.js";
 import { registerCoreHttpRoute } from "../../plugins/core-registrations.js";
 import { createPluginRuntime } from "../../plugins/runtime/index.js";
+import { configureProjectAvatarStorage, handleProjectAvatarHttpRequest } from "../../projects/avatars.js";
 import { isValidAgentId } from "../../routing/session-key.js";
 import { SHARE_JOIN_ROUTE_PREFIX, shareJoinHttpHandler } from "../../sharing/http/join-route.js";
 import { SHARE_MEMBER_ROUTE_PREFIX, shareMemberHttpHandler } from "../../sharing/http/member-route.js";
 import { installSharing } from "../../sharing/install.js";
+import { handleWebPictureRequest } from "../../web-pictures/route.js";
 import { loadSessionEntry } from "../session-utils.lookup.js";
 import { authorizesOperatorWrite, jobsHttpHandler } from "./handler.js";
 
@@ -310,56 +302,6 @@ export function installPlayerOneHttpRoutes(): void {
   });
 }
 
-type ContainedAvatar = { kind: "open"; handle: FileHandle } | { kind: "escape" } | { kind: "missing" };
-
-/**
- * Open an avatar file only when it lies inside the workspace, and hand back
- * the open handle, so the file read is the file checked. The handle is opened
- * first and its file compared with the one the real path names: a path
- * swapped for a link elsewhere between the two is refused, and one swapped
- * after the check is still read as the checked file.
- */
-async function openContainedAvatar(workspaceRoot: string, candidate: string): Promise<ContainedAvatar> {
-  let handle: FileHandle;
-  try {
-    // Non-blocking: a named pipe opens at once and is refused as not a file.
-    handle = await fs.open(candidate, AVATAR_OPEN_FLAGS);
-  } catch {
-    return { kind: "missing" };
-  }
-  try {
-    const [realWorkspace, realFile] = await Promise.all([fs.realpath(workspaceRoot), fs.realpath(candidate)]);
-    if (realFile !== realWorkspace && !realFile.startsWith(realWorkspace + nodePath.sep)) {
-      await handle.close();
-      return { kind: "escape" };
-    }
-    const [opened, checked] = await Promise.all([handle.stat(), fs.stat(realFile)]);
-    if (opened.dev !== checked.dev || opened.ino !== checked.ino) {
-      await handle.close();
-      return { kind: "escape" };
-    }
-    if (!opened.isFile()) {
-      await handle.close();
-      return { kind: "missing" };
-    }
-    return { kind: "open", handle };
-  } catch {
-    await handle.close();
-    return { kind: "missing" };
-  }
-}
-
-/** The re-encoded image read through an open handle, or null when it does not decode. Closes the handle. */
-async function loadOpenedAvatar(handle: FileHandle): Promise<AgentAvatarHttpImage | null> {
-  try {
-    return await loadAgentAvatarHttpImage(handle);
-  } catch {
-    return null;
-  } finally {
-    await handle.close();
-  }
-}
-
 /**
  * The `/__avatars__/<agentId>` handler, and its `/__avatar-pool__/<slug>` sibling
  * below. Both are factories over their two closure captures rather than
@@ -418,200 +360,20 @@ export function createAgentAvatarHttpHandler(deps: { stateDir: string; logger: {
         // Malformed percent-encoding is a bad request, not a server error.
         agentId = "";
       }
-      // The id becomes a folder under the state dir below, and this route is
-      // public. Anything that is not exactly an agent id (an encoded `../`, a
-      // separator, surrounding space) never reaches a path:
-      // `%2E%2E%2Fworkspace-x` would read an agent.json an agent can write in
-      // its own workspace, naming any folder and file to serve.
+      // This route is public, and an id once named a folder here: anything
+      // that is not exactly an agent id (an encoded `../`, a separator,
+      // surrounding space) is refused before it is looked up at all.
       if (!agentId || agentId !== agentId.trim() || !isValidAgentId(agentId)) {
         res.writeHead(400, { "Content-Type": "text/plain" });
         res.end("bad agent id");
         return;
       }
-      // Resolve workspace dir and join with the configured avatar filename
-      // from 1p.json. Default to 'avatar.webp' if not specified.
-      //
-      // Use the runtime's explicit config override or captured stateDir first.
-      // Retain the historical HOME copy as a read-only fallback so a failed
-      // one-time reconciliation cannot make existing avatars disappear.
-      const playerOneHome = getConfigHome();
-      const configCandidates = [process.env.PLAYER_ONE_CONFIG_PATH?.trim() || nodePath.join(deps.stateDir, "1p.json")];
-      const homeConfig = nodePath.join(playerOneHome, "1p.json");
-      if (homeConfig !== configCandidates[0]) {
-        configCandidates.push(homeConfig);
-      }
-      let avatarFilename = "avatar.webp";
-      let workspaceDir: string | undefined;
-      // Files-only agent storage (the default since 2026-06): the agent's
-      // registration lives at <stateDir>/agents/<id>/agent.json. Read it
-      // directly off the captured stateDir param FIRST — composeAgentsIntoConfig
-      // resolves the agents dir through the module-global getStateDir(), which
-      // in this handler's serving realm can fall back to ~/.1p and miss
-      // every file-backed agent (seen live on k8s tenants: /data/state/agents
-      // holds the files while ~/.1p/agents is a stale empty tree, so
-      // every avatar 404'd). The param is resolved once at boot from the
-      // gateway runtime and is the reliable root; this read also picks up a
-      // custom identity.avatar filename that a compose miss would drop.
-      try {
-        const raw = await fs.readFile(nodePath.join(deps.stateDir, "agents", agentId, "agent.json"), "utf-8");
-        const entry = (JSON.parse(raw) as { agent?: Record<string, any> })?.agent;
-        if (entry) {
-          if (typeof entry.workspace === "string" && entry.workspace) {
-            workspaceDir = entry.workspace;
-          }
-          const configured = typeof entry.identity?.avatar === "string" ? entry.identity.avatar.trim() : "";
-          if (configured) {
-            avatarFilename = configured;
-          }
-        }
-      } catch {
-        /* no registration file (legacy array mode) — use the config read below */
-      }
-      if (!workspaceDir) {
-        for (const configPath of configCandidates) {
-          try {
-            const config = composeAgentsIntoConfig(JSON.parse(await fs.readFile(configPath, "utf-8")));
-            const agent = (config?.agents?.list ?? []).find(
-              (a: any) => a?.id === agentId || (a?.default && agentId === "main"),
-            );
-            if (!agent) {
-              continue;
-            }
-            if (agent.workspace) {
-              workspaceDir = agent.workspace;
-            }
-            const configured = typeof agent.identity?.avatar === "string" ? agent.identity.avatar.trim() : "";
-            if (configured) {
-              avatarFilename = configured;
-            }
-            if (workspaceDir) {
-              break;
-            }
-          } catch {
-            /* try next candidate */
-          }
-        }
-      }
-
-      // Fallback for "core" agents (engram, etc.) that aren't in
-      // 1p.json::agents.list. They live at
-      // {stateDir}/agents/<id>/profile.json with an `avatarAsset` field
-      // pointing to a file inside the plugin's assets/avatars/ dir
-      // (registered in agent-provision.ts). Serve that file directly.
-      if (!workspaceDir) {
-        try {
-          const profilePath = nodePath.join(deps.stateDir, "agents", agentId, "profile.json");
-          const profile = JSON.parse(await fs.readFile(profilePath, "utf-8"));
-          const asset = typeof profile?.avatarAsset === "string" ? profile.avatarAsset.trim() : "";
-          if (asset) {
-            const assetPath = nodePath.resolve(resolveAvatarAssetsDir(), asset);
-            const assetsRoot = nodePath.resolve(resolveAvatarAssetsDir());
-            if (assetPath.startsWith(assetsRoot + nodePath.sep)) {
-              try {
-                const asset = await loadAgentAvatarHttpImage(assetPath);
-                const cacheHeaders = resolveAvatarCacheHeaders({
-                  requestedVersion: parsedUrl.searchParams.get(AVATAR_VERSION_PARAM),
-                  modifiedMs: asset.modifiedMs,
-                  size: asset.sourceSize,
-                });
-                if (
-                  isAvatarNotModified({
-                    headers: req.headers,
-                    etag: cacheHeaders.ETag,
-                    modifiedMs: asset.modifiedMs,
-                  })
-                ) {
-                  res.writeHead(304, cacheHeaders);
-                  res.end();
-                  return;
-                }
-                res.writeHead(200, {
-                  "Content-Type": asset.contentType,
-                  "Content-Length": asset.data.length,
-                  "X-Content-Type-Options": "nosniff",
-                  ...cacheHeaders,
-                });
-                res.end(asset.data);
-                return;
-              } catch {
-                /* asset not on disk, continue to default workspace fallback */
-              }
-            }
-          }
-        } catch {
-          /* no per-agent profile, continue */
-        }
-      }
-
-      if (!workspaceDir) {
-        // HOME-relative on purpose: agent workspaces live under
-        // $HOME/.1p/workspaces even when PLAYER_ONE_STATE_DIR points
-        // elsewhere (k8s /data/state) — the provisioner writes avatar.webp
-        // there (agent-provision copyAvatarToWorkspace) and the runtime
-        // resolves workspaces from HOME, never the state dir. Joining
-        // stateDir here pointed at /data/state/workspaces (empty on k8s)
-        // and 404'd every agent whose registration lookup missed.
-        workspaceDir = resolveWorkspaceDir(agentId);
-      }
-      // Guard against path traversal: the resolved avatar path must be
-      // inside the workspace directory.
-      const avatarPath = nodePath.resolve(workspaceDir, avatarFilename);
-      const workspaceRoot = nodePath.resolve(workspaceDir);
-      if (!avatarPath.startsWith(workspaceRoot + nodePath.sep) && avatarPath !== workspaceRoot) {
-        res.writeHead(400, { "Content-Type": "text/plain" });
-        res.end("invalid avatar path");
-        return;
-      }
-      const configured = await openContainedAvatar(workspaceRoot, avatarPath);
-      if (configured.kind === "escape") {
-        res.writeHead(400, { "Content-Type": "text/plain" });
-        res.end("invalid avatar path");
-        return;
-      }
-      // The configured file when it decodes as an image, else the workspace's
-      // avatar.webp; only ever the re-encoded image, never a file's own bytes.
-      let image = configured.kind === "open" ? await loadOpenedAvatar(configured.handle) : null;
-      const fallbackPath = nodePath.resolve(workspaceDir, "avatar.webp");
-      if (!image && fallbackPath !== avatarPath) {
-        const fallback = await openContainedAvatar(workspaceRoot, fallbackPath);
-        image = fallback.kind === "open" ? await loadOpenedAvatar(fallback.handle) : null;
-      }
-      if (!image) {
-        res.writeHead(404, { "Content-Type": "text/plain" });
-        res.end("avatar not found");
-        return;
-      }
-      // The URL that reaches here is fingerprinted by the avatar's mtime
-      // (session-utils' buildAgentAvatarUrl), so a request whose `v` still
-      // matches the file on disk can never be served different bytes and is
-      // answered immutably. Anything else -- no `v`, a stale one, or the
-      // fallback avatar -- keeps the short life it had and gains the validators
-      // that turn its next refetch into a 304 (#659).
-      const cacheHeaders = resolveAvatarCacheHeaders({
-        requestedVersion: parsedUrl.searchParams.get(AVATAR_VERSION_PARAM),
-        modifiedMs: image.modifiedMs,
-        size: image.sourceSize,
-      });
-      if (
-        isAvatarNotModified({
-          headers: req.headers,
-          etag: cacheHeaders.ETag,
-          modifiedMs: image.modifiedMs,
-        })
-      ) {
-        res.writeHead(304, cacheHeaders);
-        res.end();
-        return;
-      }
-      res.writeHead(200, {
-        "Content-Type": image.contentType,
-        "Content-Length": image.data.length,
-        // The type is the one this route decided (PNG, or a picture's own by
-        // its magic bytes); a browser must not second-guess it.
-        "X-Content-Type-Options": "nosniff",
-        ...cacheHeaders,
-      });
-      res.end(image.data);
+      // The agent's picture is the file under its contact card's own key in
+      // the shared store (`agents/identity-avatar.ts`, operator ruling
+      // 2026-10-27), re-encoded when it was written. Nothing in the agent's
+      // workspace is read or served: an agent can write any file there.
+      const resolved = resolveAgentAvatar(agentId);
+      await serveA2aSharedAvatar(req, res, resolved.kind === "local" ? resolved.file : null);
     } catch (err) {
       deps.logger.warn(`[__avatars__] handler error: ${err instanceof Error ? err.message : String(err)}`);
       try {

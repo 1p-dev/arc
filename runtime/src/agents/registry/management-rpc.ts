@@ -1,5 +1,5 @@
 import type { PlayerOneConfig } from "../../config/config.js";
-import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
+import { composeAgentsIntoConfig } from "../../config/mutate.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import { listAgentIds } from "../agent-scope.js";
 import { decodeAvatarUploadDataUrl, normaliseAvatarImage } from "../avatar-upload.js";
@@ -13,13 +13,14 @@ import { decodeAvatarUploadDataUrl, normaliseAvatarImage } from "../avatar-uploa
 const registeredAgentIdsFromConfig = (config: Record<string, any> | null): string[] =>
   listAgentIds((config ?? {}) as PlayerOneConfig);
 import * as fs from "fs/promises";
-import * as nodePath from "path";
 import { resolvePlayerOneBundledContentDir } from "../../canon/bundled-content-dir.js";
-import { resolvePlayerOneConfigPath, resolvePlayerOneWorkspacesDir } from "../../canon/paths.js";
+import { resolvePlayerOneConfigPath } from "../../canon/paths.js";
 import { sessionIndexEnsureRow, sessionIndexGet, sessionIndexSetKind } from "../../chat-catalog/session-index.js";
+import { agentPictureDigest } from "../../flowdown/runtime/agent-card-names.js";
+import { setAgentCardPicture } from "../../flowdown/runtime/agent-card-picture.js";
 import type { GatewayRequestHandlers } from "../../gateway/server-methods/types.js";
 import { profilesReadyGate } from "../../infra/boot-state.js";
-import { emitSessionIndexUpdated } from "../../infra/domain-events/publishers.js";
+import { emitAgentsUpdated, emitSessionIndexUpdated } from "../../infra/domain-events/publishers.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { getPanelsService } from "../../panels/service.js";
 import { parseAgentIdFromKey } from "../../sessions/session-files.js";
@@ -81,7 +82,7 @@ export type AgentManagementHost = {
  *     `detail: true` adds the full card, provision skills and tools config
  *     (wire shape owned by `agent-profiles-wire.ts`)
  *   - `agent.profile.update` — partial update + persist to disk + plugin-state
- *   - `agent.avatar.upload` — base64 → workspace/avatar.webp + identity link
+ *   - `agent.avatar.upload` — base64 → the agent's contact card picture
  *   - `agent.sandbox.list` — cheap sandbox-agent id list for UI overlays
  *   - `agent.templates.list / .get` — gallery + per-template detail
  *   - `agent.createFromTemplate` — wraps agent_create with template body
@@ -286,67 +287,45 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
       respond(false, { error: decoded.error });
       return;
     }
-    // Saved as a clean WebP; a picture the decoder cannot read is refused,
-    // naming the formats that work.
+    // Decoded to a clean WebP first, so any format the crop dialog sends
+    // reaches the card's re-encode as a raster; a picture the decoder cannot
+    // read is refused, naming the formats that work.
     const image = await normaliseAvatarImage(decoded.bytes);
     if (!image.ok) {
       respond(false, { error: image.error, message: image.message });
       return;
     }
-    const buffer = image.webp;
 
-    // Resolve the agent's workspace directory from 1p.json
-    const configPath = resolvePlayerOneConfigPath();
-    let config: any;
+    // The agent must exist: a picture is never the start of a card for an id
+    // nobody registered.
+    let registered: boolean;
     try {
-      config = composeAgentsIntoConfig(JSON.parse(await fs.readFile(configPath, "utf-8")));
+      const config = composeAgentsIntoConfig(JSON.parse(await fs.readFile(resolvePlayerOneConfigPath(), "utf-8"))) as {
+        agents?: { list?: Array<{ id?: unknown } | null> };
+      };
+      registered = (config.agents?.list ?? []).some((entry) => entry?.id === agentId);
     } catch {
       respond(false, { error: "config_not_found" });
       return;
     }
-
-    const agentEntry = (config?.agents?.list ?? []).find((a: any) => a.id === agentId);
-    if (!agentEntry) {
+    if (!registered) {
       respond(false, { error: "agent_not_found" });
       return;
     }
 
-    const workspace = agentEntry.workspace ?? nodePath.join(resolvePlayerOneWorkspacesDir(), agentId);
-    const avatarPath = nodePath.join(workspace, "avatar.webp");
-
-    try {
-      await fs.mkdir(workspace, { recursive: true });
-      await fs.writeFile(avatarPath, buffer);
-    } catch (err: any) {
-      respond(false, { error: "write_failed", message: err.message });
+    // On the agent's contact card, re-encoded, as the operator's own choice
+    // (`flowdown/runtime/agent-card-picture.ts`).
+    const result = await setAgentCardPicture({
+      agentId,
+      bytes: image.webp,
+      source: "operator",
+      digest: agentPictureDigest(decoded.bytes),
+    });
+    if (!result.ok) {
+      respond(false, { error: result.error, message: result.message });
       return;
     }
-
-    // Update identity.avatar in config -- under the shared lock with a fresh
-    // read and a runtime snapshot refresh (#139). The old raw write persisted
-    // the stale pre-read config (lost-update risk) and was invisible to the
-    // running runtime until restart.
-    try {
-      await mutateConfigFile(
-        (fresh) => {
-          const entry = (fresh?.agents?.list ?? []).find((a: any) => a?.id === agentId);
-          if (!entry) {
-            return SKIP_WRITE;
-          }
-          if (!entry.identity) {
-            entry.identity = {};
-          }
-          if (entry.identity.avatar === "avatar.webp") {
-            return SKIP_WRITE;
-          }
-          entry.identity.avatar = "avatar.webp";
-          return true;
-        },
-        { label: "agent-avatar-set-rpc" },
-      );
-    } catch {
-      // Non-fatal -- file was written
-    }
+    emitAgentsUpdated({ action: "avatar_set", agentId });
 
     respond(true, { ok: true, agentId });
   });

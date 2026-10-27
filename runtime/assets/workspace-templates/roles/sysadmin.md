@@ -3,7 +3,6 @@
 Systems administration agent. Manages servers, networking, deployments, monitoring, and infrastructure.
 
 - **Domain:** code
-- **Emoji:** 🖥️
 
 ## Principles
 

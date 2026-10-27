@@ -15,7 +15,6 @@ A reforge does exactly one kind of thing: it **writes** a short, fixed list of f
 - `ROLE.md`
 - `skills/<slug>/SKILL.md` — one file per pack skill
 - `welcome-pek.md`, `example-prompts.md`
-- `avatar.webp` / `avatar.png` — only if the operator never set a custom one
 - `prompt-config.json`
 
 That is the **entire** write set. **Never move anything. Never delete anything. Never copy or delete a `skills/<slug>/` folder** — write the single `SKILL.md` inside it, so the sibling `NOTES.md` (the agent's own memory) is never at risk. Because the memory tree, every `NOTES.md`, `USER.md`, `AGENTS.md` and the identity are **not in that list**, the reforge structurally cannot lose them: it never goes near them.
@@ -42,7 +41,7 @@ An older-template agent can be rebuilt with the newer PEK pack that fits it: fre
 - `skills/<slug>/SKILL.md` for every skill the pack ships — the `<craft>-core` router and its branch skills.
 - `ROLE.md` — the pack's role scaffold.
 - `welcome-pek.md`, `example-prompts.md` — but skip `example-prompts.md` if the operator clearly tuned it.
-- `avatar.webp` / `avatar.png` — **only if the operator has not set a custom avatar** (default: leave it).
+- The picture is not a file: it is on the agent's contact card, and writing `avatar.webp` changes nothing. Leave it (the default); only when the operator asks for the pack's picture, set it with `avatar_set`.
 - `prompt-config.json` `skills.forceLoaded` → the new `[<craft>-core]` (back up the file first). Never re-add retired skills (`agent-core`, `nano-remember`, `work-router`).
 
 **Never touch (the agent's own state — this is the whole point):**

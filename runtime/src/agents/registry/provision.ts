@@ -3,6 +3,7 @@ import * as path from "path";
 import { resolveAvatarAssetsDir } from "../../canon/avatar-assets.js";
 import { resolvePlayerOneConfigPath } from "../../canon/paths.js";
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
+import { syncBuiltinAgentCardPicture } from "../../flowdown/runtime/agent-card-picture.js";
 import { ensureAgentCard } from "../../flowdown/runtime/agent-card.js";
 /**
  * Agent provisioning -- ensures core agents exist on plugin startup.
@@ -69,7 +70,6 @@ const FLOWDOWN_SKILL_HINTS = [
 ];
 
 import {
-  AVATAR_FILENAME,
   CORE_AGENTS,
   type AgentDef,
   agentDir,
@@ -140,75 +140,39 @@ async function ensureFlowdownCompilerPromptConfig(
 }
 
 /**
- * Copy an avatar asset into the agent's workspace as `avatar.png`.
- * Idempotent -- skips if the target already exists.
+ * A built-in agent's picture follows its shipped asset, on its contact card
+ * (operator ruling, 2026-10-27; `flowdown/runtime/agent-card-picture.ts`):
+ * replaced only when the asset's digest is not the one the card records, and
+ * never over a picture the operator chose. An unchanged asset costs one read,
+ * one hash and one card read, and says nothing.
+ *
+ * Every core agent takes this path now. Before, `engram` and
+ * `flowdown-compiler` rewrote their workspace `avatar.webp` from the asset
+ * whenever the bytes differed and every other core agent was seeded once, so
+ * an updated asset reached only those two.
  */
-async function copyAvatarToWorkspace(
-  workspace: string,
+async function syncAgentPictureFromAsset(
+  agentId: string,
   assetFilename: string,
   log: ProvisionLogger,
   avatarAssetsDir: string,
-): Promise<boolean> {
-  const src = path.join(avatarAssetsDir, assetFilename);
-  const dest = path.join(workspace, AVATAR_FILENAME);
+): Promise<void> {
+  let asset: Buffer;
   try {
-    await fs.access(dest);
-    return false; // already exists
-  } catch {
-    // doesn't exist yet, proceed
-  }
-  try {
-    await fs.mkdir(workspace, { recursive: true });
-    await fs.copyFile(src, dest);
-    return true;
+    asset = await fs.readFile(path.join(avatarAssetsDir, assetFilename));
   } catch (err) {
-    log.warn(`agent-provision: failed to copy avatar ${assetFilename} to ${dest}: ${textFromUnknown(err)}`);
-    return false;
+    log.warn(`agent-provision: built-in picture ${assetFilename} for '${agentId}' unreadable: ${textFromUnknown(err)}`);
+    return;
   }
-}
-
-/**
- * Refresh an agent's workspace avatar from the bundled asset, but only when the
- * bytes actually differ.
- *
- * The comparison is the point. This used to `copyFile` unconditionally and
- * return true every time, so the two agents that take this path -- `engram` and
- * `flowdown-compiler` -- rewrote their avatar and logged
- * "refreshed '<id>' avatar" on EVERY boot, for ever, whether or not anything
- * had changed. Its own comment claimed it was "a single file copy when the
- * source mtime is newer; no-op otherwise", which is what it should have been
- * doing and never was.
- *
- * Returns true only when it wrote, so the caller's log line means what it says.
- */
-async function copyAvatarToWorkspaceOverwrite(
-  workspace: string,
-  assetFilename: string,
-  log: ProvisionLogger,
-  avatarAssetsDir: string,
-): Promise<boolean> {
-  const src = path.join(avatarAssetsDir, assetFilename);
-  const dest = path.join(workspace, AVATAR_FILENAME);
   try {
-    const source = await fs.readFile(src);
-    // Byte comparison rather than mtime: the asset ships in the image, so its
-    // mtime moves with every build while the content is identical. An mtime
-    // check would have "refreshed" on every deploy, which is the behaviour this
-    // is fixing.
-    try {
-      const current = await fs.readFile(dest);
-      if (current.equals(source)) {
-        return false;
-      }
-    } catch {
-      // Missing or unreadable: fall through and write it.
+    const outcome = await syncBuiltinAgentCardPicture({ agentId, asset });
+    if (outcome === "set") {
+      log.info(`agent-provision: '${agentId}' picture set from its built-in asset`);
+    } else if (outcome === "refused") {
+      log.warn(`agent-provision: built-in picture ${assetFilename} for '${agentId}' was refused by the re-encode`);
     }
-    await fs.mkdir(workspace, { recursive: true });
-    await fs.writeFile(dest, source);
-    return true;
   } catch (err) {
-    log.warn(`agent-provision: failed to refresh avatar ${assetFilename} to ${dest}: ${textFromUnknown(err)}`);
-    return false;
+    log.warn(`agent-provision: failed to set '${agentId}' picture: ${textFromUnknown(err)}`);
   }
 }
 
@@ -288,11 +252,6 @@ export async function ensureDebuggerAgent(log: ProvisionLogger, deps: ProvisionD
       ],
     },
     subagents: { allowAgents: ["*"] },
-    identity: {
-      name: "Debugger",
-      emoji: "🔍",
-      avatar: AVATAR_FILENAME,
-    },
   };
 
   try {
@@ -310,8 +269,13 @@ export async function ensureDebuggerAgent(log: ProvisionLogger, deps: ProvisionD
     log.warn(`agent-provision: failed to bootstrap debugger workspace: ${textFromUnknown(err)}`);
   }
 
-  // Copy a suitable avatar
-  await copyAvatarToWorkspace(workspace, "general.webp", log, avatarAssetsDir);
+  // Its name, emoji and picture, on its own contact card.
+  try {
+    ensureAgentCard({ agentId: "debugger", name: "Debugger", emoji: "🔍" });
+    await syncAgentPictureFromAsset("debugger", "general.webp", log, avatarAssetsDir);
+  } catch (err) {
+    log.warn(`agent-provision: failed to make the debugger's contact card: ${textFromUnknown(err)}`);
+  }
 
   try {
     const outcome = await mutateConfigFile(
@@ -371,9 +335,7 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
 
   let configChanged = false;
   const createdCoreAgentIds: string[] = [];
-  let engramCanonicalParams:
-    | { emoji: string; workspace: string; agentDir: string; tools: ResolvedToolConfig }
-    | undefined;
+  let engramCanonicalParams: { workspace: string; agentDir: string; tools: ResolvedToolConfig } | undefined;
   for (const def of CORE_AGENTS) {
     deps.signal?.throwIfAborted();
     const existing = findAgent(config, def.id);
@@ -406,15 +368,7 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
         } catch {
           /* non-fatal */
         }
-        if (!existing.identity || typeof existing.identity !== "object") {
-          existing.identity = {};
-        }
-        if (existing.identity.avatar !== AVATAR_FILENAME) {
-          existing.identity.avatar = AVATAR_FILENAME;
-          configChanged = true;
-          log.info(`agent-provision: set identity.avatar on '${def.id}'`);
-        }
-        await copyAvatarToWorkspace(existingWorkspace, def.avatarAsset, log, avatarAssetsDir);
+        await syncAgentPictureFromAsset(def.id, def.avatarAsset, log, avatarAssetsDir);
         continue;
       }
 
@@ -423,12 +377,11 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
         const targetTools = resolveAgentTools(def.id, def.role, false);
         // Kept so the transaction below can canonicalise the FRESH entry too.
         // Canonicalising only this snapshot leaves the write-back copying just
-        // `tools` and `identity`, so a key outside ENGRAM_AGENT_ENTRY_KEYS
+        // `tools`, so a key outside ENGRAM_AGENT_ENTRY_KEYS
         // survives on disk and the next boot repeats the whole pass -- the
         // "restored Engram's canonical system configuration" line verify-09 saw
         // on every boot on mai.
         engramCanonicalParams = {
-          emoji: def.emoji,
           workspace: existingWorkspace,
           agentDir: canonicalAgentDir,
           tools: targetTools,
@@ -443,15 +396,7 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
         } catch (err) {
           log.warn(`agent-provision: failed to enforce Engram prompt config: ${textFromUnknown(err)}`);
         }
-        const refreshed = await copyAvatarToWorkspaceOverwrite(
-          existingWorkspace,
-          def.avatarAsset,
-          log,
-          avatarAssetsDir,
-        );
-        if (refreshed) {
-          log.info("agent-provision: refreshed 'engram' avatar");
-        }
+        await syncAgentPictureFromAsset(def.id, def.avatarAsset, log, avatarAssetsDir);
         try {
           await persistCanonicalEngramProfile();
         } catch (err) {
@@ -488,50 +433,13 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
       } catch (err) {
         log.warn(`agent-provision: failed to ensure workspace files for '${def.id}': ${textFromUnknown(err)}`);
       }
-      if (!existing.identity || typeof existing.identity !== "object") {
-        existing.identity = {};
-      }
-      if (existing.identity.avatar !== AVATAR_FILENAME) {
-        existing.identity.avatar = AVATAR_FILENAME;
-        configChanged = true;
-        // Said out loud, like every other branch that decides to write. These
-        // two identity branches were the only ones that set `configChanged`
-        // silently, so a boot could decide to rewrite the config and leave no
-        // record of why -- the same gap as the unlabelled `Config overwrite:`
-        // line, one level down.
-        log.info(`agent-provision: set identity.avatar on '${def.id}'`);
-      }
+      await syncAgentPictureFromAsset(def.id, def.avatarAsset, log, avatarAssetsDir);
       if (def.id === "flowdown-compiler") {
-        const refreshed = await copyAvatarToWorkspaceOverwrite(
-          existingWorkspace,
-          def.avatarAsset,
-          log,
-          avatarAssetsDir,
-        );
-        if (refreshed) {
-          log.info(`agent-provision: refreshed '${def.id}' avatar`);
-        }
         try {
           await ensureFlowdownCompilerPromptConfig(existingWorkspace, log);
         } catch (err) {
           log.warn(`agent-provision: failed to enforce Flowdown compiler prompt config: ${textFromUnknown(err)}`);
         }
-      } else if (def.id === "engram") {
-        // engram landed as a core agent after the avatar was missing on
-        // the first deploy. Re-check on every boot so the asset catches up on
-        // existing installs; `copyAvatarToWorkspaceOverwrite` compares the
-        // bytes first, so a converged install writes nothing and says nothing.
-        const refreshed = await copyAvatarToWorkspaceOverwrite(
-          existingWorkspace,
-          def.avatarAsset,
-          log,
-          avatarAssetsDir,
-        );
-        if (refreshed) {
-          log.info(`agent-provision: refreshed '${def.id}' avatar`);
-        }
-      } else {
-        await copyAvatarToWorkspace(existingWorkspace, def.avatarAsset, log, avatarAssetsDir);
       }
       seedVoiceConfig(def, log);
       continue;
@@ -541,18 +449,14 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
     const workspace = agentWorkspaceDir(def.id);
     const agDir = agentDir(def.id);
 
-    // Its name is its contact card's, made with the agent.
-    ensureAgentCard({ agentId: def.id, name: def.name });
+    // Its name, emoji and picture are its contact card's, made with the agent.
+    ensureAgentCard({ agentId: def.id, name: def.name, emoji: def.emoji });
     const entry: Record<string, any> = {
       id: def.id,
       workspace,
       agentDir: agDir,
       skills: def.role === "engram" ? [] : def.skills,
       ...(def.role === "engram" ? {} : { subagents: { allowAgents: ["*"] } }),
-      identity: {
-        emoji: def.emoji,
-        avatar: AVATAR_FILENAME,
-      },
     };
     // Resolve the tool config from the agent's group (defaults to role group).
     entry.tools = resolveAgentTools(def.id, def.role, false);
@@ -587,8 +491,7 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
       }
     }
 
-    // Copy avatar into workspace
-    await copyAvatarToWorkspace(workspace, def.avatarAsset, log, avatarAssetsDir);
+    await syncAgentPictureFromAsset(def.id, def.avatarAsset, log, avatarAssetsDir);
     if (def.id === "flowdown-compiler") {
       try {
         await ensureFlowdownCompilerPromptConfig(workspace, log);
@@ -787,9 +690,10 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
               if (!sameResolvedConfig(agent.tools ?? {}, ours.tools ?? {})) {
                 agent.tools = ours.tools;
               }
-              if (stableStringify(agent.identity) !== stableStringify(ours.identity)) {
-                agent.identity = ours.identity;
-              }
+              // No `identity`: this pass no longer writes one. An agent's
+              // emoji and picture are its contact card's (2026-10-27), and
+              // copying the snapshot's over the fresh read could only revert
+              // a theme changed in between.
             }
             // Append only the core registrations this pass intentionally created.
             // Never copy unrelated entries from the pre-lock snapshot into fresh.
@@ -802,7 +706,7 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
             // The two repairs that decide whether this write is ACCEPTED and
             // whether the next boot has anything left to do. Both were applied to
             // the pre-lock snapshot only, and the merge above copies nothing but
-            // `tools` and `identity`, so neither ever reached disk:
+            // `tools`, so neither ever reached disk:
             //
             //  - the unknown-key strip. `.strict()` validates THIS object, so a
             //    key the snapshot pass removed but this one still carries makes

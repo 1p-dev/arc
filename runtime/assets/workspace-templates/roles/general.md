@@ -3,7 +3,6 @@
 Generalist agent. Handles tasks that don't fit a specialist domain -- admin work, miscellaneous requests, cross-domain tasks.
 
 - **Domain:** general
-- **Emoji:** 📋
 
 ## Principles
 

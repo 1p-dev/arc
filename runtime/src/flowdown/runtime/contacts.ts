@@ -35,7 +35,9 @@ import {
 import { ensureProjectEntityLinked } from "../../projects/entity-links.js";
 import { deleteLinksForEntity } from "../../projects/store.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
-import { AGENT_CARD_CHANNEL } from "./agent-card-names.js";
+import { checkAgentCardEmoji, readAgentCardEmoji } from "./agent-card-emoji.js";
+import { AGENT_CARD_CHANNEL, AGENT_CARD_PICTURE_DIGEST_KEY } from "./agent-card-names.js";
+import { contactAvatarKey } from "./contact-avatar-key.js";
 import { CONTACTS_CHANGED_MAX_IDS, emitContactsChanged } from "./contact-events.js";
 import { CONTACT_HANDLE_PATTERN, issueContactHandle } from "./contact-handle.js";
 import {
@@ -129,20 +131,16 @@ export function localContactAvatarRef(value: unknown): string | null {
  * Who filed the picture on a row that has one. Only an explicit `operator` is
  * the operator's: a row filed before the column existed, or by the ingress,
  * is the peer's, so nothing old is ever protected from a newer peer picture.
+ * `platform` is a picture the runtime chose for one of its own agents (a
+ * built-in asset, a pack's), which a newer one may replace.
  */
 function readAvatarSource(value: unknown): ContactAvatarSource {
-  return value === "operator" ? "operator" : "peer";
+  return value === "operator" || value === "platform" ? value : "peer";
 }
 
-/**
- * The shared-store key an operator's picture of this contact is kept under
- * (`a2a/profile/avatar-store.ts`). Hashed, because a contact id may be any
- * text and a key is a filename held to `[a-z0-9-]`: lowering or replacing
- * characters would let two ids share one file.
- */
-export function contactAvatarKey(contactId: string): string {
-  return `contact-${createHash("sha256").update(contactId).digest("hex").slice(0, 40)}`;
-}
+// The key lives in a leaf so the light card readers can compute it; it is
+// re-exported here for the callers that already import the contacts module.
+export { contactAvatarKey };
 
 /** Bounds a contact's description line; it is one line under a name. */
 export const CONTACT_DESCRIPTION_MAX_LENGTH = 200;
@@ -277,6 +275,39 @@ export class AgentCardProtectedError extends ContactCardProtectedError {
   }
 }
 
+/**
+ * Refused: a write of an agent card's own field, its emoji, that is not one
+ * emoji, or an emoji on a contact that is not an agent's card. Thrown before
+ * anything is stored.
+ */
+export class AgentCardFieldRefusal extends Error {
+  constructor(
+    readonly code: "invalid_emoji" | "invalid_params",
+    message: string,
+  ) {
+    super(message);
+    this.name = "AgentCardFieldRefusal";
+  }
+}
+
+/** The emoji an update writes, checked before anything is stored, or undefined when it names none. */
+function resolveAgentCardEmojiWrite(current: Contact, patch: { emoji?: string | null }): string | null | undefined {
+  if (patch.emoji === undefined) {
+    return undefined;
+  }
+  if (!current.agentId) {
+    throw new AgentCardFieldRefusal(
+      "invalid_params",
+      "An emoji belongs to an agent's own card only; this contact is not one.",
+    );
+  }
+  const check = checkAgentCardEmoji(patch.emoji);
+  if (!check.ok) {
+    throw new AgentCardFieldRefusal(check.code, check.message);
+  }
+  return check.emoji;
+}
+
 function rowToContact(row: Row, channels: ContactChannel[]): Contact {
   const parsedMeta = row.metadata == null ? null : safeJson(row.metadata);
   const tagsParsed = safeJson(row.tags);
@@ -289,6 +320,8 @@ function rowToContact(row: Row, channels: ContactChannel[]): Contact {
   const operatorCard = isOperatorCardShape({ listId, kind, isPrimary });
   const isAgent = Number(row.isAgent) === 1;
   const agentId = agentIdOfCard(listId, isAgent, channels);
+  // Only an agent's card has an emoji (`agent-card-emoji.ts`).
+  const emoji = agentId ? readAgentCardEmoji(row.emoji) : undefined;
   return {
     id: String(row.id),
     handle: handleOf(row),
@@ -298,6 +331,7 @@ function rowToContact(row: Row, channels: ContactChannel[]): Contact {
     kind,
     isAgent,
     ...(agentId ? { agentId } : {}),
+    ...(emoji ? { emoji } : {}),
     ...(avatarRef ? { avatarRef, avatarSource: readAvatarSource(row.avatarSource) } : {}),
     ...(description ? { description } : {}),
     isPrimary,
@@ -500,8 +534,17 @@ export function createContact(input: CreateContactInput): Contact {
  * channel row, for `agent-card.ts`. The link is verified by the platform,
  * since the runtime made it. Returns the card that holds the link afterwards,
  * which is an earlier writer's when one got there first.
+ *
+ * `kind` is the relationship, as on every contact: `team` for one of this
+ * installation's own agents, `external` for an agent another instance shares
+ * with it. `emoji` must already have passed `checkAgentCardEmoji`.
  */
-export function insertAgentCard(input: { agentId: string; displayName: string }): Contact {
+export function insertAgentCard(input: {
+  agentId: string;
+  displayName: string;
+  kind: "team" | "external";
+  emoji?: string | null;
+}): Contact {
   const db = getDb();
   const now = nowIso();
   const contactId = `contact_${ulid()}`;
@@ -514,8 +557,8 @@ export function insertAgentCard(input: { agentId: string; displayName: string })
     heldBy = held?.contactId;
     if (!heldBy) {
       db.prepare(
-        `INSERT INTO contacts (id, handle, listId, workspaceId, displayName, kind, isAgent, isPrimary, metadata, tags, createdAt, updatedAt)
-         VALUES (?, ?, ?, ?, ?, 'team', 1, 0, NULL, '[]', ?, ?)`,
+        `INSERT INTO contacts (id, handle, listId, workspaceId, displayName, kind, isAgent, isPrimary, emoji, metadata, tags, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, ?, ?, 1, 0, ?, NULL, '[]', ?, ?)`,
       ).run(
         ...sqlParams(
           contactId,
@@ -523,6 +566,8 @@ export function insertAgentCard(input: { agentId: string; displayName: string })
           MAIN_LIST_ID,
           DEFAULT_CONTACTS_WORKSPACE_ID,
           input.displayName,
+          input.kind,
+          readAgentCardEmoji(input.emoji) ?? null,
           now,
           now,
         ),
@@ -568,6 +613,11 @@ export interface UpdateContactInput {
   isPrimary?: boolean;
   /** One line about who this is; null or empty clears it. */
   description?: string | null;
+  /**
+   * An agent card's emoji, one emoji (`checkAgentCardEmoji`); null or empty
+   * clears it. An agent's card only (`AgentCardFieldRefusal`).
+   */
+  emoji?: string | null;
   metadata?: Record<string, unknown> | null;
   tags?: string[];
   /** Move the contact (and its channels) to a different list. */
@@ -700,6 +750,7 @@ export function updateContact(id: string, patch: UpdateContactInput): Contact | 
     return null;
   }
   const cardWrite = resolveOperatorCardFieldWrite(current, patch);
+  const emojiWrite = resolveAgentCardEmojiWrite(current, patch);
   const next: Required<Pick<Contact, "displayName" | "kind" | "isAgent" | "isPrimary" | "listId" | "tags">> & {
     metadata: Record<string, unknown> | unknown[] | null;
   } = {
@@ -729,6 +780,7 @@ export function updateContact(id: string, patch: UpdateContactInput): Contact | 
     ...(cardWrite.timezone !== undefined ? [["timezone", cardWrite.timezone] as const] : []),
     ...(cardWrite.language !== undefined ? [["language", cardWrite.language] as const] : []),
     ...(cardWrite.teamChatDisplay !== undefined ? [["teamChatDisplay", cardWrite.teamChatDisplay] as const] : []),
+    ...(emojiWrite !== undefined ? [["emoji", emojiWrite] as const] : []),
   ];
   getDb()
     .prepare(
@@ -804,9 +856,13 @@ export function deleteContact(id: string, options: { agentCard?: boolean } = {})
   }
   if (removed) {
     // The operator's upload is this contact's alone, so it goes with the row,
-    // as does one a merged contact brought (kept under that contact's key).
-    // After the delete and never in its way: a file left behind is only disk.
-    const uploaded = [held, ...tombstones].filter((row) => row.avatarSource === "operator");
+    // as does one a merged contact brought (kept under that contact's key),
+    // and so does an agent card's picture, whoever filed it: it is kept under
+    // the card's own key too. After the delete and never in its way: a file
+    // left behind is only disk.
+    const uploaded = [held, ...tombstones].filter(
+      (row) => row.avatarSource === "operator" || (options.agentCard && row === held),
+    );
     for (const row of uploaded) {
       void removeA2aSharedAvatar(contactAvatarKey(String(row.id))).catch(() => undefined);
     }
@@ -1809,6 +1865,74 @@ export function setOperatorContactAvatarRef(contactId: string, avatarRef: string
   }
   emitContactsChanged([contactId]);
   return getContact(contactId);
+}
+
+/**
+ * File an agent card's picture, kept under the card's own key by
+ * `agent-card-picture.ts`, with who chose it: the operator (or the agent, at
+ * their request), the platform (a built-in asset, a pack's), or the peer that
+ * shares an imported agent. `pictureDigest` records which bytes it was made
+ * from, in the card's metadata, so a built-in picture is replaced only when its
+ * asset changed and a spare-pool face can be told apart as in use.
+ *
+ * `unlessOperator` keeps a picture the operator chose: the statement refuses
+ * under the write lock whatever the caller read. Only an agent's card is
+ * written. An edit only when the operator chose it (`updatedAt` moves); the
+ * platform's and a peer's are the platform's record.
+ *
+ * @returns the card as it now is, or null when it is not an agent's card or
+ * the write was refused.
+ */
+export function setAgentCardAvatarRef(
+  contactId: string,
+  params: { avatarRef: string; source: ContactAvatarSource; pictureDigest?: string; unlessOperator?: boolean },
+): Contact | null {
+  const ref = localContactAvatarRef(params.avatarRef);
+  const current = getContact(contactId);
+  if (!ref || !current?.agentId || current.id !== contactId) {
+    return null;
+  }
+  const metadata =
+    params.pictureDigest === undefined
+      ? current.metadata
+      : { ...current.metadata, [AGENT_CARD_PICTURE_DIGEST_KEY]: params.pictureDigest };
+  const result = getDb()
+    .prepare(
+      `UPDATE contacts SET avatarRef = ?, avatarSource = ?, metadata = ?${params.source === "operator" ? ", updatedAt = ?" : ""}
+        WHERE id = ? AND (? = 0 OR avatarSource IS NOT 'operator')`,
+    )
+    .run(
+      ...sqlParams(
+        ref,
+        params.source,
+        metadata == null ? null : JSON.stringify(metadata),
+        ...(params.source === "operator" ? [nowIso()] : []),
+        contactId,
+        params.unlessOperator ? 1 : 0,
+      ),
+    );
+  if (Number(result.changes) === 0) {
+    return null;
+  }
+  emitContactsChanged([contactId]);
+  return getContact(contactId);
+}
+
+/**
+ * Clear an agent card's picture when `source` filed it: an imported agent's
+ * peer withdrew its picture. A picture somebody else chose is left alone.
+ *
+ * @returns true when the row changed.
+ */
+export function clearAgentCardAvatarRef(contactId: string, source: ContactAvatarSource): boolean {
+  const result = getDb()
+    .prepare("UPDATE contacts SET avatarRef = NULL, avatarSource = NULL WHERE id = ? AND avatarSource = ?")
+    .run(...sqlParams(contactId, source));
+  const changed = Number(result.changes) > 0;
+  if (changed) {
+    emitContactsChanged([contactId]);
+  }
+  return changed;
 }
 
 /**

@@ -15,6 +15,9 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { useAgentCardStoreForTests } from "../../../test/helpers/agent-cards.js";
+import { resolveAgentAvatarFile } from "../../agents/identity-avatar.js";
+import { setAgentCardPicture } from "../../flowdown/runtime/agent-card-picture.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment } from "../a2a.test-helpers.js";
 import { A2A_PAIRING_SCOPE } from "../pairing/authz.js";
 import { unpublishLocalAgent } from "../pairing/publish.js";
@@ -39,6 +42,22 @@ const ONE_PIXEL_PNG = Buffer.from(
 let env: A2aTestEnvironment;
 let server: http.Server;
 let origin: string;
+
+// The published agent's picture is its contact card's (`agents/identity-avatar.ts`).
+useAgentCardStoreForTests();
+
+/** Put `bytes` on the agent's card, as every picture writer does. */
+async function giveAgentPicture(agentId: string, bytes: Buffer): Promise<void> {
+  const placed = await setAgentCardPicture({ agentId, bytes, source: "operator" });
+  if (!placed.ok) {
+    throw new Error(`fixture picture refused: ${placed.error}`);
+  }
+}
+
+/** The version of the picture the card holds now: its re-encoded bytes. */
+function cardPictureVersion(agentId: string): string {
+  return a2aPictureVersionOfBytes(fs.readFileSync(resolveAgentAvatarFile(agentId) ?? ""));
+}
 
 beforeAll(async () => {
   server = http.createServer((req, res) => {
@@ -79,11 +98,12 @@ async function get(path: string): Promise<Fetched> {
 }
 
 /**
- * Publish an agent with a face on disk.
+ * Publish an agent with a face on its contact card.
  *
- * The avatar is written into the workspace the real resolver answers with and
- * named in the config, so the route resolves it exactly as it does in
- * production rather than through anything this file arranges.
+ * The picture goes through the real writer onto the real card, so the route
+ * resolves it exactly as it does in production rather than through anything
+ * this file arranges. An SVG named in the workspace the old way is the face a
+ * card never takes.
  */
 async function publishWithFace(params: {
   hostAgentId: string;
@@ -107,8 +127,8 @@ async function publishWithFace(params: {
     fs.writeFileSync(path.join(workspace, "face.svg"), '<svg xmlns="http://www.w3.org/2000/svg"/>');
     env.writeAgentsConfig([{ id: params.hostAgentId, workspace, identity: { avatar: "face.svg" } }]);
   } else if (params.withPicture) {
-    fs.writeFileSync(path.join(workspace, "face.png"), ONE_PIXEL_PNG);
-    env.writeAgentsConfig([{ id: params.hostAgentId, workspace, identity: { avatar: "face.png" } }]);
+    env.writeAgentsConfig([{ id: params.hostAgentId, workspace }]);
+    await giveAgentPicture(params.hostAgentId, ONE_PIXEL_PNG);
   } else {
     env.writeAgentsConfig([{ id: params.hostAgentId, workspace }]);
   }
@@ -171,17 +191,20 @@ describe("GET /__a2a__/share/<token>", () => {
       description: "Reads long documents and answers questions about them.",
       picture: true,
       // Which picture it is, so a refresh that already holds it fetches nothing.
-      pictureVersion: a2aPictureVersionOfBytes(ONE_PIXEL_PNG),
+      pictureVersion: cardPictureVersion("researcher"),
     });
   });
 
   it("names a new picture version when the agent's picture changes, and none without a picture", async () => {
     const token = await publishWithFace({ hostAgentId: "researcher", displayName: "Rae", withPicture: true });
     const before = JSON.parse((await get(`/__a2a__/share/${token}`)).text) as { pictureVersion?: string };
-    const changed = Buffer.concat([ONE_PIXEL_PNG, Buffer.from([0])]);
-    fs.writeFileSync(path.join(env.directory, "workspace-researcher", "face.png"), changed);
+    const sharp = (await import("sharp")).default;
+    const changed = await sharp({ create: { width: 4, height: 4, channels: 3, background: "#16a34a" } })
+      .png()
+      .toBuffer();
+    await giveAgentPicture("researcher", changed);
     const after = JSON.parse((await get(`/__a2a__/share/${token}`)).text) as { pictureVersion?: string };
-    expect(after.pictureVersion).toBe(a2aPictureVersionOfBytes(changed));
+    expect(after.pictureVersion).toBe(cardPictureVersion("researcher"));
     expect(after.pictureVersion).not.toBe(before.pictureVersion);
 
     const bare = await publishWithFace({ hostAgentId: "nameless" });

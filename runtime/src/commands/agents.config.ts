@@ -1,3 +1,4 @@
+import { resolveAgentEmoji } from "../agents/agent-emoji.js";
 import { resolveAgentName } from "../agents/agent-name.js";
 import {
   listAgentEntries,
@@ -14,8 +15,9 @@ export type AgentSummary = {
   id: string;
   /** The agent's name: its contact card's (`agents/agent-name.ts`). */
   name: string;
+  /** Its emoji: its contact card's (`agents/agent-emoji.ts`). */
   identityEmoji?: string;
-  identitySource?: "config";
+  identitySource?: "card";
   workspace: string;
   agentDir: string;
   model?: string;
@@ -89,9 +91,8 @@ export function buildAgentSummaries(fileConfig: PlayerOneConfig): AgentSummary[]
 
   return ordered.map((id) => {
     const workspace = resolveAgentWorkspaceDir(cfg, id);
-    const configIdentity = configuredAgents.find((agent) => normalizeAgentId(agent.id) === id)?.identity;
-    const identityEmoji = configIdentity?.emoji?.trim();
-    const identitySource = identityEmoji ? "config" : undefined;
+    const identityEmoji = resolveAgentEmoji(id);
+    const identitySource = identityEmoji ? "card" : undefined;
     return {
       id,
       name: resolveAgentName(cfg, id),
@@ -110,17 +111,12 @@ export function applyAgentConfig(
   cfg: PlayerOneConfig,
   params: {
     agentId: string;
-    /**
-     * An imported A2A agent's name only: the copy of the other side's share
-     * card. A local agent's name is its contact card's
-     * (`flowdown/runtime/agent-card.ts`) and never goes in its registration.
-     */
-    name?: string;
+    // No name, emoji or picture: every agent's are its contact card's
+    // (`flowdown/runtime/agent-card.ts`, `agent-card-picture.ts`) and never go
+    // in its registration.
     workspace?: string;
     agentDir?: string;
     model?: string;
-    emoji?: string;
-    avatar?: string;
     /**
      * The execution kind. Only ever set when an agent is created as something
      * other than the default embedded runtime -- today, an A2A import, whose
@@ -132,24 +128,15 @@ export function applyAgentConfig(
   },
 ): PlayerOneConfig {
   const agentId = normalizeAgentId(params.agentId);
-  const name = params.name?.trim();
   const list = listAgentEntries(cfg);
   const index = findAgentEntryIndex(list, agentId);
   const base = index >= 0 ? list[index] : { id: agentId };
-  // Emoji/avatar persist to config.identity (the authoritative store that the
-  // UI reads); IDENTITY.md is no longer written.
-  const emoji = params.emoji?.trim();
-  const avatar = params.avatar?.trim();
-  const identity =
-    emoji || avatar ? { ...base.identity, ...(emoji ? { emoji } : {}), ...(avatar ? { avatar } : {}) } : base.identity;
   const nextEntry: AgentEntry = {
     ...base,
-    ...(name ? { name } : {}),
     ...(params.workspace ? { workspace: params.workspace } : {}),
     ...(params.agentDir ? { agentDir: params.agentDir } : {}),
     ...(params.model ? { model: params.model } : {}),
     ...(params.runtime ? { runtime: params.runtime } : {}),
-    ...(identity ? { identity } : {}),
   };
   const nextList = [...list];
   if (index >= 0) {

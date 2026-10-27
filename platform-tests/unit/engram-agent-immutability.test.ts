@@ -48,22 +48,20 @@ describe("reserved Engram agent configuration", () => {
     };
 
     expect(canonicaliseEngramAgentEntry(entry, {
-      emoji: "🧠",
       workspace: "/canonical/engram",
       agentDir: "/canonical/agent-dir",
       tools,
     })).toBe(true);
-    // No name: Engram's is its contact card's, like every agent's.
+    // No name and no identity: Engram's name, emoji and picture are its
+    // contact card's, like every agent's (2026-10-27).
     expect(entry).toEqual({
       id: "engram",
       workspace: "/canonical/engram",
       agentDir: "/canonical/agent-dir",
       skills: [],
-      identity: { emoji: "🧠", avatar: "avatar.webp" },
       tools,
     });
     expect(canonicaliseEngramAgentEntry(entry, {
-      emoji: "🧠",
       workspace: "/canonical/engram",
       agentDir: "/canonical/agent-dir",
       tools,

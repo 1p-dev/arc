@@ -997,7 +997,7 @@
           "exportName": "DmPolicySchema",
           "kind": "const",
           "source": {
-            "line": 366,
+            "line": 371,
             "path": "src/config/zod-schema.core.ts"
           }
         },
@@ -1006,7 +1006,7 @@
           "exportName": "GroupPolicySchema",
           "kind": "const",
           "source": {
-            "line": 364,
+            "line": 369,
             "path": "src/config/zod-schema.core.ts"
           }
         },
@@ -1015,7 +1015,7 @@
           "exportName": "MarkdownConfigSchema",
           "kind": "const",
           "source": {
-            "line": 398,
+            "line": 403,
             "path": "src/config/zod-schema.core.ts"
           }
         },

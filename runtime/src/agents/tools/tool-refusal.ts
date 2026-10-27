@@ -286,6 +286,14 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // (`infra/team-chat-display.ts`), on every write path: `team_chat_display`,
   // `contacts.update`. The sentence names the three modes.
   "invalid_display_mode",
+  // An agent's emoji (`flowdown/runtime/agent-card-emoji.ts`), on every write
+  // path: `contacts_manage`, `contacts.update`, `site_admin`, `agent_create`,
+  // `onboarding_complete`. The sentence says what one emoji is.
+  "invalid_emoji",
+  // A picture `site_admin` names for an agent (`agents/agent-picture-param.ts`):
+  // not a data:image URL or a file inside its workspace, or not a picture. The
+  // sentence says which.
+  "invalid_avatar",
   // ── Absorbed from `memory/turn-failures.ts`, which kept a SECOND list of the
   // same fact (`EXPLORATORY_ERROR_CODES`) and a sentence regex beside it. Two
   // owners for one distinction is the habitat this defect kept coming back in:

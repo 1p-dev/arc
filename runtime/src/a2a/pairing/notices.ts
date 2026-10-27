@@ -24,6 +24,7 @@
 import { createHash } from "node:crypto";
 import { resolveOwnAgentName } from "../../agents/agent-name.js";
 import { resolveDefaultAgentId } from "../../agents/agent-scope.js";
+import { resolveAgentAvatarRef } from "../../agents/identity-avatar.js";
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import { appendSystemEntryInSessionLane } from "../../gateway/system-entry.js";
 import { buildAgentMainSessionKey } from "../../routing/session-key.js";
@@ -33,7 +34,6 @@ import {
   type A2aPairCardData,
   type A2aPairCardProfile,
 } from "../contract.js";
-import { findA2aSharedAvatarPath } from "../profile/avatar-store.js";
 import { A2A_NEUTRAL_SHARE_NAME } from "../profile/share-profile.js";
 import type { A2aPublishedAgent } from "../store/types.js";
 
@@ -151,7 +151,8 @@ function noticeProfile(notice: A2aPairingNotice, cfg?: PlayerOneConfig): A2aPair
   if (!displayName) {
     return undefined;
   }
-  const avatarPath = notice.localAgentId ? findA2aSharedAvatarPath(notice.localAgentId) : null;
+  // The imported agent's picture, its contact card's.
+  const avatarPath = notice.localAgentId ? resolveAgentAvatarRef(notice.localAgentId) : undefined;
   return { displayName, ...(avatarPath ? { avatarPath } : {}) };
 }
 
