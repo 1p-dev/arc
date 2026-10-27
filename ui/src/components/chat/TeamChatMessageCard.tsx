@@ -256,14 +256,25 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
   // chat. Who it went to is the chat's own connection, by what THIS instance
   // calls it: a name with no face and no page here, and no conversation to open.
   const peerSend = isA2aPeerSendRecord(teamChat);
-  const peerSendRecipientName = peerSend ? (hosted?.otherSideName ?? peerName(undefined)) : undefined;
+  // A share send (the share tool's words to members): see the recipient below.
+  const shareSend = isOutgoing && !peerSend && (teamChat?.threadId ?? "").startsWith("share:");
+  const peerSendRecipientName = peerSend
+    ? (hosted?.otherSideName ?? peerName(undefined))
+    : shareSend
+      ? "the share's members"
+      : undefined;
   // WHO IT WENT TO, when the row says: the other side's latest speaker as the
   // runtime recorded them when this send was written (`remoteRecipient`), drawn
   // with the name and face their own card is drawn with and the same muted
   // connection mark. A row written before they had spoken, or before the
   // record carried it, keeps the connection's name above.
+  // A share send (the share tool's words to members, `share:<shareId>` thread) is
+  // also written from this chat's agent to itself, so drawn as a local send it
+  // read "Mai to Mai" (operator, 2026-10-27). Who it went to is the member the
+  // runtime recorded (`remoteRecipient`) under the foreign-agent label, or the
+  // share's members when several took the words.
   const peerSendRecipient =
-    peerSend && teamChat?.remoteRecipient
+    (peerSend || shareSend) && teamChat?.remoteRecipient
       ? remoteAuthorPresentation(teamChat.remoteRecipient, speakerContactFor(teamChat.remoteRecipient))
       : null;
   // A filed speaker's name opens their contact, where they are renamed, tagged
@@ -313,8 +324,8 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
     destinationAgentId ??
     "Agent";
   const destinationAvatarUrl = getAgentAvatarUrl(destinationAgent);
-  const identitySessionKey = peerSend ? undefined : isOutgoing ? destinationSessionKey : sourceSessionKey;
-  const path = peerSend ? null : isOutgoing ? parsedDestinationSession.path : parsedSourceSession.path;
+  const identitySessionKey = peerSend || shareSend ? undefined : isOutgoing ? destinationSessionKey : sourceSessionKey;
+  const path = peerSend || shareSend ? null : isOutgoing ? parsedDestinationSession.path : parsedSourceSession.path;
   const displayText = cleanTeamChatDisplayText(text);
   const threadStatus = statusNote;
   const routeLabel = peerSend ? A2A_PEER_SEND_ROUTE_LABEL : isOutgoing ? "to conversation" : "from conversation";
@@ -415,6 +426,7 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
                 />
                 {renderRemoteName(peerSendRecipient, peerSendRecipient.displayName, "ml-1.5 min-w-0 truncate")}
                 {connectionLabelMarkFor(teamChat?.remoteRecipient?.peerId)}
+                {peerSendRecipient.foreignShareAgent ? <ForeignAgentLabel className="ml-1.5" /> : null}
               </span>
             ) : peerSendRecipientName ? (
               <span className="min-w-0 truncate" data-a2a-peer-send-to="true">

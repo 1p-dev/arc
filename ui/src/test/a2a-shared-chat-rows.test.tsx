@@ -275,6 +275,38 @@ describe("this agent's send to the other side", () => {
     expect(screen.queryByText("to conversation")).toBeNull();
   });
 
+  it("a share send names the member it went to under the Foreign agent label, never the agent twice (operator, 2026-10-27)", () => {
+    const chat = "agent:wanda:aa:5e1b0a2c-0000-4000-8000-000000000001";
+    renderRow(
+      sendToTheirSide({
+        threadId: "share:2a37cd59-4ef4-4974-a890-12a7300e8876",
+        fromSessionKey: chat,
+        toSessionKey: undefined,
+        remoteRecipient: {
+          kind: "agent",
+          displayName: "Tester (Player One, host.example.com)",
+          peerId: "share:2a37cd59-4ef4-4974-a890-12a7300e8876:23a5fa1d-71c0-4e55-80a5-4bfaf6ed4ff1",
+        },
+      }),
+      null,
+    );
+    const recipient = document.querySelector("[data-a2a-peer-send-to]");
+    expect(recipient).toHaveTextContent("Tester (Player One, host.example.com)");
+    expect(recipient).toHaveTextContent("Foreign agent");
+  });
+
+  it("a share send several members took names the share's members", () => {
+    renderRow(
+      sendToTheirSide({
+        threadId: "share:2a37cd59-4ef4-4974-a890-12a7300e8876",
+        fromSessionKey: "agent:wanda:aa:5e1b0a2c-0000-4000-8000-000000000001",
+        toSessionKey: undefined,
+      }),
+      null,
+    );
+    expect(document.querySelector("[data-a2a-peer-send-to]")).toHaveTextContent("the share's members");
+  });
+
   it("draws a person on the other side the way their own card does, as the anonymous person", () => {
     renderRow(sendToTheirSide({ remoteRecipient: { kind: "human", displayName: "Operator", peerId: "peer-1" } }));
     const recipient = document.querySelector("[data-a2a-peer-send-to]");
