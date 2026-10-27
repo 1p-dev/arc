@@ -161,6 +161,12 @@ export type HeldShareWakeBell = { sessionKey: string; senderKey: string; bellSin
  * every chat, and the bells those cards held are answered so the caller takes
  * them down (the second live journey, F5). Always and the join wake are not
  * touched here; Always has its own clear.
+ *
+ * A bell's key names the chat, the sender and when its card appeared, not the
+ * share, because the card is per chat and sender across the chat's shares; two
+ * shares' rows can hold one bell. A bell that a live share's row in the same
+ * chat still holds is not answered, so it stays up for that card (the Opus
+ * review of the live fixes, R2).
  */
 export async function clearShareWakeRowsOf(params: {
   shareLocalId: string;
@@ -190,7 +196,12 @@ export async function clearShareWakeRowsOf(params: {
           WHERE ${scope} AND (waiting_since IS NOT NULL OR bell_since IS NOT NULL)`,
       )
       .run(params.now, ...args);
-    return held;
+    const stillHeld = db().prepare(
+      `SELECT 1 FROM share_chat_wake w JOIN shares s ON s.local_id = w.share_local_id
+        WHERE w.local_session_key = ? AND w.sender_instance_key = ? AND w.bell_since = ? AND s.state = 'active'
+        LIMIT 1`,
+    );
+    return held.filter((bell) => !stillHeld.get(bell.sessionKey, bell.senderKey, bell.bellSince));
   });
 }
 

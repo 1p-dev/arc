@@ -9,20 +9,30 @@
  * real hooks installed (`installShareFiles`), over a real 1p.db; the bell
  * itself is the world's recorder.
  *
- * The Opus review of the live fixes added one: a member row the clock expires
- * (the sweep) took no bell down (R1).
+ * The Opus review of the live fixes added two: a member row the clock expires
+ * (the sweep) took no bell down (R1), and a bell two shares of one chat hold,
+ * whose key names no share, came down when one share let go of it (R2).
  */
 
 import { afterEach, describe, expect, it } from "vitest";
+import { loadA2aInstanceIdentity } from "../../a2a/identity.js";
 import { settleShareDeliveries } from "../deliveries.js";
 import { closeOwnedShare, removeOwnedShareMember } from "../membership.js";
+import { ownerShareRow, rosterRow, shareUuid } from "../sharing.test-helpers.js";
 import { listShareRoster } from "../store-roster.js";
-import { runShareTransaction, updateShareInTransaction } from "../store.js";
+import { getShareByLocalId, insertShare, runShareTransaction, updateShareInTransaction } from "../store.js";
 import { runShareSweep } from "../sweep.js";
 import { noteShareChatArrival } from "../wake.js";
 import { setShareFilesConsumer, shareFilesConsumer } from "./consumer-instance.js";
 import { installShareFiles, uninstallShareFiles } from "./install.js";
-import { MEMBER_ID, MEMBER_KEY, setupShareFilesWorld, T0, type ShareFilesWorld } from "./share-files.test-helpers.js";
+import {
+  MEMBER_ID,
+  MEMBER_KEY,
+  SHARE_AGENT,
+  setupShareFilesWorld,
+  T0,
+  type ShareFilesWorld,
+} from "./share-files.test-helpers.js";
 import { listShareWakeRows, shareWakeBellKey } from "./wake-cards.js";
 import { stopShareWakeTimer } from "./wake-timer.js";
 
@@ -124,5 +134,50 @@ describe("a member row the clock expires takes its bells down (the Opus review o
     expect(world.share().state).toBe("expired");
     expect(world.effects.cancelled).toEqual([{ dedupeKey: ownerBell, reason: "the share closed" }]);
     expect(bellSinceBySender()).toMatchObject({ [MEMBER_KEY]: null });
+  });
+});
+
+describe("a bell two shares of one chat hold stays up while a live share still holds it (the Opus review of the live fixes, R2)", () => {
+  it("removing the member from one share keeps the bell the other share's card holds; removing it there takes it down", async () => {
+    world = await setupShareFilesWorld();
+    installHooks();
+    const identity = loadA2aInstanceIdentity();
+    if (!identity.ok) {
+      throw new Error("no instance identity");
+    }
+    const first = world.share();
+    const selfId = first.selfParticipantId ?? "";
+    // A second share bound to the same chat, with the same member: the same instance key, its own participant id.
+    const second = ownerShareRow({
+      localSessionKey: world.sessionKey,
+      agentId: SHARE_AGENT,
+      selfParticipantId: selfId,
+      ownerParticipantId: selfId,
+      ownerKeyId: identity.identity.keyId,
+      ownerPublicKey: identity.identity.publicKey,
+    });
+    const secondMemberId = shareUuid();
+    await insertShare(second, [
+      rosterRow({ participantId: selfId, keyId: identity.identity.keyId, isSelf: true, isOwner: true }),
+      rosterRow({ participantId: secondMemberId, keyId: MEMBER_KEY, address: "https://member.example" }),
+    ]);
+    // Its words in both shares land in the same millisecond, so both cards hold one bell.
+    await wordsArrive(first.localId, MEMBER_ID, T0);
+    await wordsArrive(second.localId, secondMemberId, T0);
+    const bell = shareWakeBellKey(world.sessionKey, MEMBER_KEY, T0);
+    expect(new Set(world.effects.bells.map((rung) => rung.dedupeKey))).toEqual(new Set([bell]));
+
+    world.now.value = T0 + 1_000;
+    expect((await removeOwnedShareMember(first, MEMBER_ID, "operator", T0 + 1_000)).ok).toBe(true);
+    expect(world.effects.cancelled).toEqual([]);
+    const secondRow = listShareWakeRows(world.sessionKey).find((row) => row.shareLocalId === second.localId);
+    expect(secondRow?.bellSince).toBe(T0);
+
+    const secondShare = getShareByLocalId(second.localId);
+    if (!secondShare) {
+      throw new Error("no second share");
+    }
+    expect((await removeOwnedShareMember(secondShare, secondMemberId, "operator", T0 + 2_000)).ok).toBe(true);
+    expect(world.effects.cancelled.map((cancel) => cancel.dedupeKey)).toEqual([bell]);
   });
 });
