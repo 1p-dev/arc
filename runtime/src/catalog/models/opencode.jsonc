@@ -231,6 +231,41 @@
       // "May 18, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6-luna)
       "knowledgeCutoff": "2026-05-18",
     },
+    // GPT on the Responses API. GPT-6.1 Sol only: the Zen model list and pricing page (opencode.ai/docs/zen, read
+    // 2026-10-27) carry no GPT-6.1 Terra. $2/$10, cache reads $0.10, cache writes $2.50 up to 272K tokens ($4/$15,
+    // $0.20 and $5 above), which the flat cost shape cannot hold. OpenAI's page lists effort low through max with no
+    // "none", so no off.
+    {
+      "id": "gpt-6.1-sol",
+      "name": "GPT-6.1 Sol",
+      "family": "gpt-6.1-sol",
+      "api": "openai-responses",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1050000,
+      "maxTokens": 128000,
+      "cost": { "input": 2, "output": 10, "cacheRead": 0.1, "cacheWrite": 2.5 },
+      // No Artificial Analysis measurement yet (we hold no API key for it), so both grades are estimates, read
+      // 2026-10-27: GPT-6 Sol's (power 8, index 42.8; speed 5, 7.22 s for 500 tokens on OpenAI), because nothing
+      // measures 6.1 Sol. Epoch AI's capability index puts it higher, at 168.37 against GPT-6 Astra's 168.81 (power 9)
+      // and GPT-6 Sol's 163.73 (epoch.ai/data/benchmark_data.zip, eci_scores.csv, read 2026-10-27), so expect a 9; it
+      // is held at 8 because power is Artificial Analysis's to grade and Epoch is this catalogue's source for global
+      // grades only. Replace both when a measurement arrives.
+      "grades": { "power": 8, "speed": 5, "speedBasis": "estimate" },
+      "tokenizerFamily": "opencode-openai-o200k",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": {
+        "levels": ["low", "medium", "high", "xhigh", "max"],
+        "native": "medium",
+        "default": "high",
+      },
+      // GPT-6.1 Sol's public release, as openai.jsonc records it.
+      "releasedAt": "2026-09-29",
+      "tagline": "Near-Astra GPT-6.1, through Zen",
+      "description": "GPT-6.1 Sol through OpenCode Zen: OpenAI's near-Astra model for complex coding, computer use and professional work, with a 1.05M-token context (922K of it input), 128K output and vision, at OpenAI's own price. $2/$10 per 1M tokens up to 272K tokens, double input above. Thinking cannot be switched off.",
+      // "Apr 30, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6.1-sol)
+      "knowledgeCutoff": "2026-04-30",
+    },
     // GPT on the Responses API. $10/$50, cache reads $1, cache writes $12.50 up to 272K tokens ($20/$75 above). Effort
     // low through max with no "none" (models.dev): it always thinks. It is the old GPT-5.4 Pro row brought up to date,
     // as openai.jsonc supersedes it.

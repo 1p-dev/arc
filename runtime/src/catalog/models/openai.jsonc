@@ -180,6 +180,94 @@
       // "May 18, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6-luna)
       "knowledgeCutoff": "2026-05-18",
     },
+    // GPT-6.1 Sol (29 Sep 2026) and Terra (26 Oct 2026), read from OpenAI's model pages and changelog on 2026-10-27
+    // (developers.openai.com/api/docs/models/gpt-6.1-sol, .../gpt-6.1-terra, .../changelog). Neither 6.1 page says it
+    // replaces anything; GPT-6 Sol's own page says "See GPT-6.1 Sol for the newer Sol model", but the deprecations page
+    // names neither GPT-6 Sol nor Luna as going. So both sit BESIDE the GPT-6 rows: `recommended` and the `gpt` alias
+    // stay on gpt-6-sol, and the operator decides whether 6.1 Sol takes them. 6.1 Sol has the same input and output
+    // price as GPT-6 Sol and half its cache-read price, but it cannot switch thinking off (effort low through max,
+    // no "none"), so it does not meet the supersession rule on capability alone.
+    {
+      "id": "gpt-6.1-terra",
+      "name": "GPT-6.1 Terra",
+      "family": "gpt-6.1-terra",
+      "api": "openai-responses",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1050000,
+      "maxTokens": 128000,
+      // Standard tier: "Input $1, cached input $0.05, cache writes $1.25 (30-minute retention) or $2.50 (12-hour
+      // retention), output $5". Prompts over 272K input tokens cost 2x input and cache rates and 1.5x output for the
+      // whole request; Batch and Flex are half; Fast is 2x. The flat shape holds the standard rate, as for GPT-6 Sol.
+      "cost": { "input": 1, "output": 5, "cacheRead": 0.05, "cacheWrite": 1.25 },
+      // No Artificial Analysis measurement yet (we hold no API key for it), so both grades are estimates, read
+      // 2026-10-27. Power 7: between GPT-6 Luna's 6 (index 32.1) and GPT-6 Sol's 8 (index 42.8), as its $1/$5 price sits
+      // between theirs. Speed 5: GPT-6 Sol's, because nothing times Terra; OpenAI states no tokens-per-second figure.
+      // Replace both when a measurement arrives.
+      "grades": { "power": 7, "speed": 5, "speedBasis": "estimate" },
+      // Unverified, exactly as GPT-6 Astra's note says.
+      "tokenizerFamily": "openai-o200k",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      // The model page lists none, low, medium, high, xhigh and max, with medium the default. OpenRouter lists the
+      // verbosity parameter for the model, as for GPT-6 Sol.
+      "effort": {
+        "levels": ["off", "low", "medium", "high", "xhigh", "max"],
+        "native": "medium",
+        "default": "high",
+        "toggles": { "verbosity": true },
+      },
+      // "Fast mode: 2x Standard" (the model page).
+      "fast": { "kind": "service-tier", "tier": "priority" },
+      "compat": { "supportsToolSearch": true, "supportsExplicitPromptCacheMode": true },
+      // 2026-10-26: "Released GPT-6.1 Terra" (developers.openai.com/api/docs/changelog).
+      "releasedAt": "2026-10-26",
+      "tagline": "OpenAI's fast GPT-6.1 for visual reasoning and computer use",
+      "description": "GPT-6.1 Terra (26 Oct 2026): a fast, efficient model for visual reasoning, precise computer use and clear, natural writing. 1.05M-token context (922k of it input), 128k-token output cap and reasoning effort from none through max. $1/$5 per 1M tokens, double input and 1.5 times output above 272K prompt tokens.",
+      "docs": "https://developers.openai.com/api/docs/models/gpt-6.1-terra",
+      // "June 1, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6.1-terra)
+      "knowledgeCutoff": "2026-06-01",
+    },
+    {
+      "id": "gpt-6.1-sol",
+      "name": "GPT-6.1 Sol",
+      "family": "gpt-6.1-sol",
+      "api": "openai-responses",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1050000,
+      "maxTokens": 128000,
+      // Standard tier, up to 272K input tokens: "$2 input, $0.10 cached input, $2.50 cache write, and $10 output" (the
+      // 2026-09-29 changelog entry); over 272K, double input and cache rates and 1.5x output. Fast is 2x, and an
+      // Ultrafast mode (service_tier "ultrafast", 6x, added 2026-10-08) is not a row.
+      "cost": { "input": 2, "output": 10, "cacheRead": 0.1, "cacheWrite": 2.5 },
+      // No Artificial Analysis measurement yet (we hold no API key for it), so both grades are estimates, read
+      // 2026-10-27: GPT-6 Sol's (power 8, index 42.8; speed 5, 7.22 s for 500 tokens on OpenAI), because nothing
+      // measures 6.1 Sol. Epoch AI's capability index puts it higher, at 168.37 against GPT-6 Astra's 168.81 (power 9)
+      // and GPT-6 Sol's 163.73 (epoch.ai/data/benchmark_data.zip, eci_scores.csv, read 2026-10-27), so expect a 9; it
+      // is held at 8 because power is Artificial Analysis's to grade and Epoch is this catalogue's source for global
+      // grades only. Replace both when a measurement arrives.
+      "grades": { "power": 8, "speed": 5, "speedBasis": "estimate" },
+      // Unverified, exactly as GPT-6 Astra's note says.
+      "tokenizerFamily": "openai-o200k",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      // The model page lists low, medium, high, xhigh and max, with medium the default: no "none", so thinking cannot
+      // be switched off (GPT-6 Sol can).
+      "effort": {
+        "levels": ["low", "medium", "high", "xhigh", "max"],
+        "native": "medium",
+        "default": "high",
+        "toggles": { "verbosity": true },
+      },
+      "fast": { "kind": "service-tier", "tier": "priority" },
+      "compat": { "supportsToolSearch": true, "supportsExplicitPromptCacheMode": true },
+      // 2026-09-29: "Released GPT-6.1 Sol" (developers.openai.com/api/docs/changelog).
+      "releasedAt": "2026-09-29",
+      "tagline": "Near-Astra GPT-6.1 for complex coding, at GPT-6 Sol's price",
+      "description": "GPT-6.1 Sol (29 Sep 2026): near-Astra performance for complex coding, computer use and professional work, at a lower cost than GPT-6 Astra. 1.05M-token context (922k of it input), 128k-token output cap and reasoning effort from low through max; unlike GPT-6 Sol it cannot be switched to none. $2/$10 per 1M tokens, double input and 1.5 times output above 272K prompt tokens.",
+      "docs": "https://developers.openai.com/api/docs/models/gpt-6.1-sol",
+      // "Apr 30, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6.1-sol)
+      "knowledgeCutoff": "2026-04-30",
+    },
     // Image-generation specialist. Display-only like the Google image rows: NO `api`/`cost`, so toRegistryModels
     // drops it from chat dispatch and `chat: "unsupported"` gates it out of chat selection. This is the id the
     // image_generate OpenAI adapter sends to the /images API; surfaced here so the Images selector can pick it once
