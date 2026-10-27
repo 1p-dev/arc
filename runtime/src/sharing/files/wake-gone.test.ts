@@ -16,6 +16,7 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 import { loadA2aInstanceIdentity } from "../../a2a/identity.js";
+import { shareJoinedBellKey } from "../bell.js";
 import { settleShareDeliveries } from "../deliveries.js";
 import { closeOwnedShare, removeOwnedShareMember } from "../membership.js";
 import { ownerShareRow, rosterRow, shareUuid } from "../sharing.test-helpers.js";
@@ -132,7 +133,11 @@ describe("a member row the clock expires takes its bells down (the Opus review o
     world.now.value = T0 + 1_000;
     await runShareSweep(T0 + 1_000);
     expect(world.share().state).toBe("expired");
-    expect(world.effects.cancelled).toEqual([{ dedupeKey: ownerBell, reason: "the share closed" }]);
+    // The member's joined bell comes down with it (the third live journey, O8).
+    expect(world.effects.cancelled).toEqual([
+      { dedupeKey: ownerBell, reason: "the share closed" },
+      { dedupeKey: shareJoinedBellKey(share.shareId), reason: "the share closed" },
+    ]);
     expect(bellSinceBySender()).toMatchObject({ [MEMBER_KEY]: null });
   });
 });

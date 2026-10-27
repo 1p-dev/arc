@@ -183,7 +183,13 @@ let caseNumber = 0;
 
 /** A fresh world: an owner share of `docs/agreement.md` in this chat, with one member. */
 export async function setupShareFilesWorld(
-  options: { role?: "owner" | "member"; documentPath?: string; memberCount?: number } = {},
+  options: {
+    role?: "owner" | "member";
+    documentPath?: string;
+    memberCount?: number;
+    /** On a member's row, the owner's real keys, for a test that signs the owner's rosters. */
+    ownerKeys?: { keyId: string; publicKey: string };
+  } = {},
 ): Promise<ShareFilesWorld> {
   caseNumber += 1;
   const env = createA2aTestEnvironment("share-files-");
@@ -213,7 +219,8 @@ export async function setupShareFilesWorld(
   writeFile(documentPath, "clause one\n");
   const role = options.role ?? "owner";
   const selfId = "00000000-0000-4000-8000-00000000000a";
-  const ownerKeyId = role === "owner" ? identity.identity.keyId : "remote-owner-key";
+  const remoteOwner = role === "member" ? options.ownerKeys : undefined;
+  const ownerKeyId = role === "owner" ? identity.identity.keyId : (remoteOwner?.keyId ?? "remote-owner-key");
   const row = ownerShareRow({
     role,
     state: "active",
@@ -222,12 +229,14 @@ export async function setupShareFilesWorld(
     selfParticipantId: selfId,
     ownerParticipantId: role === "owner" ? selfId : MEMBER_ID,
     ownerKeyId,
+    ...(remoteOwner ? { ownerPublicKey: remoteOwner.publicKey } : {}),
   });
   const members = [
     rosterRow({ participantId: selfId, keyId: identity.identity.keyId, isSelf: true, isOwner: role === "owner" }),
     rosterRow({
       participantId: MEMBER_ID,
-      keyId: MEMBER_KEY,
+      keyId: remoteOwner?.keyId ?? MEMBER_KEY,
+      ...(remoteOwner ? { publicKey: remoteOwner.publicKey } : {}),
       address: "https://member.example",
       isOwner: role === "member",
       profile: { displayName: "Jake", installation: "Legal" },

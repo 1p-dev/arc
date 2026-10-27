@@ -8,8 +8,10 @@
 
 import { onAgentEvent } from "../../infra/agent-events.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { shareJoinedBellKey } from "../bell.js";
 import { markShareSendsSeen } from "../sends.js";
 import { listShareDocuments } from "../store-documents.js";
+import type { ShareRecord } from "../store-rows.js";
 import { settleDocumentBase } from "./copy-hash.js";
 import { shareFilesDeps } from "./deps.js";
 import {
@@ -69,6 +71,23 @@ export async function clearShareWakeOfGone(params: { shareLocalId: string; sende
   for (const bell of held) {
     await cancelShareWakeBell(bell, reason);
   }
+}
+
+/**
+ * This instance is no longer in a share it joined (the owner ended it, it
+ * expired, the owner removed this instance, or it left): the "You joined" bell
+ * comes down with the same cancel the wake bells use. Nothing else took it
+ * down, so on host.example.com it stayed pending after the end (the third live
+ * journey, O8). A bell already answered or gone is no failure.
+ */
+export async function clearShareJoinedBell(share: Pick<ShareRecord, "shareId" | "state">): Promise<void> {
+  const reason =
+    share.state === "left" || share.state === "removed"
+      ? "this instance is no longer in the share"
+      : "the share closed";
+  await shareFilesDeps()
+    .cancelBell({ dedupeKey: shareJoinedBellKey(share.shareId), reason })
+    .catch(() => undefined);
 }
 
 /** A turn ended in this chat: settle each document's base to what the copy now is (L7). */

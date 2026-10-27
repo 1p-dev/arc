@@ -2,8 +2,10 @@
  * The operator's bell for a share (D6, finding 19): one bell per share for its
  * join requests, re-raised at most once per ten-minute quiet period with the
  * pending count, cancelled when nothing is pending; and one bell when this
- * instance joins a share. No reply is expected on either: the request is
- * answered only by `shares.requests.answer`, never through the bell.
+ * instance joins a share, taken down when this instance is no longer in it
+ * (the files hook's close, `files/wake-lifecycle.ts`). No reply is expected
+ * on either: the request is answered only by `shares.requests.answer`, never
+ * through the bell.
  */
 
 import { askOperator, cancelOperatorRequestByDedupeKey } from "../channels/operator/registry.js";
@@ -19,6 +21,11 @@ export function shareChatAppPath(sessionKey: string): string {
 
 export function shareRequestBellKey(shareId: string): string {
   return `share-request:${shareId}`;
+}
+
+/** The member's "You joined" bell for a share (the third live journey, O8). */
+export function shareJoinedBellKey(shareId: string): string {
+  return `share-joined:${shareId}`;
 }
 
 export type ShareBellDeps = {
@@ -81,7 +88,7 @@ export async function ringShareJoinedBell(
       urgency: "normal",
       expectReply: false,
       action: { kind: "open_path", path: shareChatAppPath(params.sessionKey), label: "Open" },
-      dedupeKey: `share-joined:${params.shareId}`,
+      dedupeKey: shareJoinedBellKey(params.shareId),
     });
   } catch (error) {
     log.warn(`evt=share-bell-failed share=${params.shareId}: ${String(error)}`);
