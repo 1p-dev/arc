@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 import { saveBlob } from "@/lib/workspace-pdf";
 import { ViewerLoading } from "../ViewerLoading";
 import { exportBaseName, exportModel, type ModelExportId } from "./model-export";
+import { colourUnsetCadBlack } from "./cad-colours";
 import { readModelFile, type ModelFileFault } from "./model-file";
 import {
   applyBrightness,
@@ -125,6 +126,7 @@ export default function ModelViewer({ directUrl, directUrlToken, content, fileNa
           onModelFinished: (importResult: { model: Model }, threeObject: unknown) => {
             if (!live) return;
             modelRef.current = importResult.model;
+            colourUnsetCadBlack(threeObject, fileName);
             viewer.SetMainObject(threeObject);
             const sphere = viewer.GetBoundingSphere(() => true);
             viewer.AdjustClippingPlanesToSphere(sphere);
