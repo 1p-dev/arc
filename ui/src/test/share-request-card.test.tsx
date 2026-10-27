@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -75,6 +75,7 @@ describe("the join request card", () => {
     const { container } = card();
     fireEvent.click(screen.getByRole("button", { name: /Approve/ }));
     await waitFor(() => expect(container.querySelector('[data-share-request-state="approved"]')).toBeTruthy());
+    expect(container.textContent).toContain("You approved Sam (Sam's Player One) to join Lease.");
     expect(mocks.request).toHaveBeenCalledWith("shares.requests.answer", { requestId: "req-1", answer: "approve" });
     expect(screen.queryByRole("button", { name: /Approve/ })).toBeNull();
   });
@@ -83,19 +84,20 @@ describe("the join request card", () => {
     const { container } = card();
     fireEvent.click(screen.getByRole("button", { name: /^No$/ }));
     await waitFor(() => expect(container.querySelector('[data-share-request-state="denied"]')).toBeTruthy());
+    expect(container.textContent).toContain("You turned down the request from Sam (Sam's Player One) to join Lease.");
     expect(mocks.request).toHaveBeenCalledTimes(1);
     expect(mocks.request).toHaveBeenCalledWith("shares.requests.answer", { requestId: "req-1", answer: "refuse" });
   });
 
-  it("an expired request reads Nobody answered and offers no buttons", () => {
+  it("an expired request says in a sentence that it expired unanswered, and offers no buttons", () => {
     const { container } = card({ event: "expired" });
-    expect(container.textContent).toContain("Nobody answered");
+    expect(container.textContent).toContain("The request from Sam (Sam's Player One) to join Lease expired before anyone answered it.");
     expect(screen.queryByRole("button")).toBeNull();
   });
 
-  it("a request past its expiry reads Nobody answered even before the entry says so", () => {
+  it("a request past its expiry says it expired even before the entry says so", () => {
     const { container } = card({ expiresAt: Date.now() - 1 });
-    expect(container.textContent).toContain("Nobody answered");
+    expect(container.textContent).toContain("The request from Sam (Sam's Player One) to join Lease expired before anyone answered it.");
   });
 
   it("roster_full is said in words and the card stays pending", async () => {
@@ -140,16 +142,47 @@ describe("the join request card", () => {
 });
 
 describe("the share notice and the wake in the transcript", () => {
-  it("share-notice draws the runtime's sentence as a status strip", () => {
+  function notice(data: Record<string, unknown>, text = "the runtime's text, for the model") {
     render(
       <MemoryRouter>
-        <SystemNoticeCard
-          system={{ type: "share-notice", severity: "info", data: { source: "share-notice", event: "member-joined" } }}
-          text="Sam joined the share Lease."
-        />
+        <SystemNoticeCard system={{ type: "share-notice", severity: "info", data: { source: "share-notice", ...data } }} text={text} />
       </MemoryRouter>,
     );
-    expect(screen.getByRole("status").textContent).toContain("Sam joined the share Lease.");
+    return screen.getByRole("status").textContent ?? "";
+  }
+
+  it("a share notice reads as a sentence from its data, never the runtime's ids (operator, 2026-10-27)", () => {
+    const line = notice(
+      {
+        event: "share-created",
+        shareId: "2a37cd59-4ef4-4974-a890-12a7300e8876",
+        shareName: "Project files",
+        by: "operator",
+        documents: [{ filename: "brief.pdf" }, { filename: "contributor.pdf" }, { filename: "shareholders.pdf" }],
+      },
+      'This chat shared files: share "Project files" (id 2a37cd59-4ef4-4974-a890-12a7300e8876); by operator.',
+    );
+    expect(line).toBe("You shared brief.pdf, contributor.pdf and shareholders.pdf as Project files.");
+    expect(line).not.toContain("2a37cd59");
+  });
+
+  it("names the member and who acted, and adds the runtime's reason as its own sentence", () => {
+    const member = { participantId: "p", displayName: "Sam", installation: "sam.example", agentName: "Orbit" };
+    expect(notice({ event: "member-joined", shareName: "Lease", by: "system", member })).toBe("Sam (sam.example) joined Lease.");
+    cleanup();
+    expect(notice({ event: "member-approved", shareName: "Lease", by: "operator", member, reason: "their instance has not been reached yet" })).toBe(
+      "You approved Sam (sam.example) to join Lease. Their instance has not been reached yet.",
+    );
+    cleanup();
+    expect(notice({ event: "share-ended", shareName: "Lease", by: "owner" })).toBe("The owner ended Lease.");
+    cleanup();
+    expect(notice({ event: "asked", shareName: "", by: "operator" })).toBe("You asked to join a share. Waiting for the owner to answer.");
+  });
+
+  it("an event this browser does not know shows the runtime's text", () => {
+    expect(notice({ event: "something-new", shareName: "Lease", by: "system" }, "Something new happened to Lease.")).toBe(
+      "Something new happened to Lease.",
+    );
   });
 
   it("share-wake draws nothing", () => {
@@ -166,7 +199,7 @@ describe("a request that expires a month out", () => {
   it("stays open with Approve and No, since a timer that long would fire at once (mai, 2026-10-27)", async () => {
     card({ expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000 });
     await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(screen.queryByText(/Nobody answered/)).toBeNull();
+    expect(screen.queryByText(/expired before anyone answered/)).toBeNull();
     expect(screen.getByRole("button", { name: /Approve/ })).toBeTruthy();
   });
 });

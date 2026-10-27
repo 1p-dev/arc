@@ -14,6 +14,69 @@ import type { ReactNode } from "react";
 import { expiryWords, type ShareChange, type SharePick } from "./share-permission-change-read";
 import { PeerText } from "./PeerText";
 
+function filesWord(count: number): string {
+  return count === 1 ? "1 file" : `${count} files`;
+}
+
+function named(name: string | null, fallback: string): ReactNode {
+  return name && name.trim() ? <PeerText value={name} clip={false} className="font-medium" /> : fallback;
+}
+
+/**
+ * What the change does, as the end of "<agent> wants to …" and of the answered
+ * sentences (operator, 2026-10-27: the card's headline listed every path in
+ * full and the list under it listed them again). The list under it still names
+ * every file by its path and workspace (finding 13); the headline counts them.
+ */
+export function ShareChangeWhat({ change }: { change: ShareChange }): ReactNode {
+  switch (change.action) {
+    case "create":
+      if (change.shareKind === "files") {
+        return (
+          <>
+            share {filesWord(change.documents.length)} by link as {named(change.name, "a new share")}
+          </>
+        );
+      }
+      if (change.shareKind === "chat") {
+        return <>make an invite link to this chat</>;
+      }
+      return (
+        <>
+          open the agent <PeerText value={change.agentId} clip={false} /> to anyone with its address
+        </>
+      );
+    case "add":
+      return (
+        <>
+          add {filesWord(change.documents.length)} to {named(change.shareName, "a share")}
+        </>
+      );
+    case "invite":
+      return (
+        <>
+          give <PeerText value={change.to.name} clip={false} /> the link to {named(change.shareName, "a share")}
+        </>
+      );
+    case "ask":
+      return (
+        <>
+          join a share at <PeerText value={change.linkHost} clip={false} />
+        </>
+      );
+    case "awake":
+      return change.sender === "anyone" ? (
+        <>let everyone in {named(change.shareName, "a share")} wake this chat</>
+      ) : (
+        <>
+          let <PeerText value={change.sender.name} clip={false} /> wake this chat from {named(change.shareName, "a share")}
+        </>
+      );
+    case "update":
+      return change.shareName ? <>change {named(change.shareName, "a share")}</> : <>change this chat's daily wake limit</>;
+  }
+}
+
 export function ShareChangeIcon() {
   return <Share aria-hidden className="h-4 w-4 shrink-0 text-[hsl(var(--share))]" />;
 }

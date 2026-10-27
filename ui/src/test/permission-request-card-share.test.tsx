@@ -62,6 +62,22 @@ describe("the share kind of the approval card", () => {
     expect(container.querySelector("[data-share-pick]")?.textContent).not.toContain("agreement.md");
   });
 
+  it("a create card's headline counts the files and names the share, and the paths are listed once, under it (operator, 2026-10-27)", () => {
+    const { container } = card({
+      change: CREATE,
+      question: "Mai asks to share board/private-strategy.md by link as \"Lease\", for 7 days",
+    });
+    expect(container.querySelector("p.font-medium")?.textContent).toBe("Mai wants to share 1 file by link as Lease.");
+    expect(container.textContent?.match(/board\/private-strategy\.md/g)).toHaveLength(1);
+  });
+
+  it("an answered share card says what was answered in a sentence", () => {
+    const { container } = card({ event: "expired", change: CREATE });
+    expect(container.querySelector("[role=status]")?.textContent).toBe(
+      "Mai's request to share 1 file by link as Lease expired before anyone answered it. Nothing changed.",
+    );
+  });
+
   it("a share card has no Permissions link", () => {
     const { container } = card({ change: CREATE });
     expect(container.querySelector("[data-permission-request-permissions-link]")).toBeNull();

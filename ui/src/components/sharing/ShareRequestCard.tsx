@@ -57,14 +57,36 @@ export function ShareRequestCard({
 
   if (!card) return null;
   const name = <PeerText value={card.displayName || "Someone"} />;
+  // Whole sentences: "Nobody answered: Player One" read as an error about Player One (operator, 2026-10-27).
+  const asker = (
+    <>
+      {name} (<PeerText value={card.installation} />)
+    </>
+  );
+  const share = <PeerText value={card.shareName} className="font-medium text-foreground/80" />;
   if (answered === "approved" || card.state === "approved") {
-    return <AnsweredLine state="approved" asked={name} stateAttribute="data-share-request-state" />;
+    const sentence = (
+      <>
+        You approved {asker} to join {share}.
+      </>
+    );
+    return <AnsweredLine state="approved" asked={name} sentence={sentence} stateAttribute="data-share-request-state" />;
   }
   if (answered === "denied" || card.state === "refused") {
-    return <AnsweredLine state="denied" asked={name} stateAttribute="data-share-request-state" />;
+    const sentence = (
+      <>
+        You turned down the request from {asker} to join {share}.
+      </>
+    );
+    return <AnsweredLine state="denied" asked={name} sentence={sentence} stateAttribute="data-share-request-state" />;
   }
   if (card.state === "expired" || (card.expiresAt !== null && now >= card.expiresAt)) {
-    return <AnsweredLine state="expired" asked={name} stateAttribute="data-share-request-state" />;
+    const sentence = (
+      <>
+        The request from {asker} to join {share} expired before anyone answered it.
+      </>
+    );
+    return <AnsweredLine state="expired" asked={name} sentence={sentence} stateAttribute="data-share-request-state" />;
   }
 
   const answer = async (choice: "approve" | "refuse") => {

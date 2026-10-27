@@ -38,6 +38,7 @@ import {
 } from "@/lib/a2a-connections";
 import { CompactionEpisodeCard } from "@/components/chat/CompactionEpisodeCard";
 import { PermissionRequestNoticeCard } from "@/components/permissions/PermissionRequestCard";
+import { ShareNoticeLine } from "@/components/sharing/ShareNoticeLine";
 import { ShareRequestCard } from "@/components/sharing/ShareRequestCard";
 import { readShareRequestCard } from "@/components/sharing/share-request-data";
 import type { CompactionEpisode } from "@/lib/compaction-episode";
@@ -1980,11 +1981,12 @@ export function SystemNoticeCard(
   }
   if (system.type === "permission-request") return <PermissionRequestNoticeCard system={system} />;
   // Sharing (planning/shared-documents D5, D23): a join request is a card, a
-  // notice is one status line in the runtime's words, and the wake that starts
+  // notice is one status line in the person's words (ShareNoticeLine, from the
+  // notice's data; the runtime's text is the model's), and the wake that starts
   // a turn draws nothing. `share-announcement` never reaches here: the
   // converter keeps it for the model alone.
   if (system.type === "share-request") return <ShareRequestCard card={readShareRequestCard(system.data)} />;
-  if (system.type === "share-notice") return <SystemNoticeStrip severity="info" text={text} role="status" />;
+  if (system.type === "share-notice") return <ShareNoticeLine data={system.data} text={text} />;
   if (system.type === "share-wake") return null;
   if (system.type === "disk-safeguard") {
     return (

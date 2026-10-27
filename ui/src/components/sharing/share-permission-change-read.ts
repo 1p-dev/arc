@@ -11,9 +11,9 @@ import { asRow, readArray, readFinite, readId, readString, type Row } from "./wi
 export type SharePick = { workspaceId: string; path: string; workspaceName: string | null };
 
 export type ShareChange =
-  | { action: "create"; shareKind: "files"; documents: SharePick[]; expiresInDays: number | null }
-  | { action: "create"; shareKind: "chat"; expiresInDays: number | null; maxUses: number | null }
-  | { action: "create"; shareKind: "agent"; agentId: string; terms: Array<[string, string]> }
+  | { action: "create"; shareKind: "files"; name: string; documents: SharePick[]; expiresInDays: number | null }
+  | { action: "create"; shareKind: "chat"; name: string; expiresInDays: number | null; maxUses: number | null }
+  | { action: "create"; shareKind: "agent"; name: string; agentId: string; terms: Array<[string, string]> }
   | { action: "add"; shareName: string; documents: SharePick[] }
   | { action: "invite"; shareName: string; to: { kind: "member" | "paired"; name: string } }
   | { action: "ask"; linkHost: string; agentName: string; from: string | null }
@@ -79,13 +79,13 @@ export function readShareChange(value: unknown): ShareChange | null {
     case "create":
       if (raw.shareKind === "chat") {
         const maxUses = readFinite(raw.maxUses);
-        return { action: "create", shareKind: "chat", expiresInDays: days(raw.expiresInDays), maxUses: maxUses && maxUses > 0 ? maxUses : null };
+        return { action: "create", shareKind: "chat", name: readString(raw.name), expiresInDays: days(raw.expiresInDays), maxUses: maxUses && maxUses > 0 ? maxUses : null };
       }
       if (raw.shareKind === "agent") {
         const terms = Object.entries(asRow(raw.terms) ?? {}).map(([key, v]): [string, string] => [key, termValue(v)]);
-        return { action: "create", shareKind: "agent", agentId: readString(raw.agentId), terms };
+        return { action: "create", shareKind: "agent", name: readString(raw.name), agentId: readString(raw.agentId), terms };
       }
-      return { action: "create", shareKind: "files", documents: readPicks(raw.documents), expiresInDays: days(raw.expiresInDays) };
+      return { action: "create", shareKind: "files", name: readString(raw.name), documents: readPicks(raw.documents), expiresInDays: days(raw.expiresInDays) };
     case "add":
       return { action: "add", shareName: readString(raw.shareName), documents: readPicks(raw.documents) };
     case "invite": {

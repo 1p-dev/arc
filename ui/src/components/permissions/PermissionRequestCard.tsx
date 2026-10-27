@@ -52,7 +52,7 @@ import { noticeClassName } from "@/components/ui/notice";
 import { readPromptedBy, shareLinkFromEntryCopy } from "@/components/sharing/permission-entry-share";
 import { PromptedByLine } from "@/components/sharing/PromptedByLine";
 import { ShareCopyBox } from "@/components/sharing/ShareCopyBox";
-import { ShareChangeDetail, ShareChangeIcon } from "@/components/sharing/share-permission-change";
+import { ShareChangeDetail, ShareChangeIcon, ShareChangeWhat } from "@/components/sharing/share-permission-change";
 import { readShareChange, type ShareChange } from "@/components/sharing/share-permission-change-read";
 
 /** The last stretch of the window, when the card says it will not wait much longer. */
@@ -295,10 +295,13 @@ export function AnsweredLine({
   state,
   asked,
   stateAttribute = "data-permission-request-state",
+  sentence,
 }: {
   state: "approved" | "denied" | "expired";
   asked: ReactNode;
   stateAttribute?: string;
+  /** A whole sentence in place of "<label>: <asked>", for a card whose short form would not say what happened. */
+  sentence?: ReactNode;
 }) {
   const [Icon, label, tone] =
     state === "approved"
@@ -314,7 +317,11 @@ export function AnsweredLine({
     >
       <Icon aria-hidden className={cn("h-3.5 w-3.5 shrink-0", tone)} />
       <span className="min-w-0 truncate">
-        <span className="font-medium text-foreground/80">{label}:</span> {asked}
+        {sentence ?? (
+          <>
+            <span className="font-medium text-foreground/80">{label}:</span> {asked}
+          </>
+        )}
       </span>
     </p>
   );
@@ -361,22 +368,44 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
     }
   };
 
+  // A share card speaks in sentences built from its change (operator, 2026-10-27): the runtime's question
+  // lists every path in full, which the file list under it already does.
+  const shareWhat = change.kind === "share" ? <ShareChangeWhat change={change.share} /> : null;
+  const agentName = targetName === "this agent" ? "Your agent" : targetName;
+  const answeredSentence = (state: "approved" | "denied" | "expired"): ReactNode =>
+    shareWhat === null ? undefined : state === "approved" ? (
+      <>
+        You approved {agentName}&apos;s request to {shareWhat}.
+      </>
+    ) : state === "denied" ? (
+      <>
+        You turned down {agentName}&apos;s request to {shareWhat}. Nothing changed.
+      </>
+    ) : (
+      <>
+        {agentName}&apos;s request to {shareWhat} expired before anyone answered it. Nothing changed.
+      </>
+    );
+  const line = (state: "approved" | "denied" | "expired") => (
+    <AnsweredLine state={state} asked={asked} sentence={answeredSentence(state)} />
+  );
+
   if (shareLink) {
     return (
       <div>
-        <AnsweredLine state="approved" asked={asked} />
+        {line("approved")}
         <ShareCopyBox link={shareLink} />
       </div>
     );
   }
   if (answered) {
-    return <AnsweredLine state={answered} asked={asked} />;
+    return line(answered);
   }
   if (event === "approved" || event === "denied" || event === "expired") {
-    return <AnsweredLine state={event} asked={asked} />;
+    return line(event);
   }
   if (timedOut) {
-    return <AnsweredLine state="expired" asked={asked} />;
+    return line("expired");
   }
 
   const soon = expiresAtMs !== undefined && now >= expiresAtMs - EXPIRES_SOON_MS;
@@ -393,7 +422,15 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
           <ChangeIcon change={change} />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="font-medium text-foreground">{question}</p>
+          <p className="font-medium text-foreground">
+            {shareWhat === null ? (
+              question
+            ) : (
+              <>
+                {agentName} wants to {shareWhat}.
+              </>
+            )}
+          </p>
           {promptedBy ? <PromptedByLine promptedBy={promptedBy} /> : null}
           {reason ? <p className="mt-0.5 text-[11px] text-muted-foreground">{reason}</p> : null}
           <ChangeDetail change={change} />
