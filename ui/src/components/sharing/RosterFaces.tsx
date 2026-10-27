@@ -3,13 +3,14 @@
  * each live share in this chat, in the share colour, beside the team. Faces
  * only: roster members are not session participants (Q10). Hover shows a
  * read-only tooltip; a click opens a popup and never a chat, with the one
- * thing a person can press there: Always for that sender on that share
- * (finding 11), and the line saying what it grants (finding 5).
+ * thing a person can press there: the Wakes this chat switch, Always for that
+ * sender on that share (finding 11), and the line saying what it grants
+ * (finding 5).
  */
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { formatAge } from "@/components/session-helpers";
 import { setShareAlways } from "@/gateway/sharesApi";
 import { AVATAR_STACK_BUTTON_CLASS } from "@/lib/avatarStack";
@@ -59,20 +60,18 @@ function FacePopup({
         {member.joinedAt !== null ? `Joined ${formatAge(Math.max(0, now - member.joinedAt))}` : null}
         {member.lastActiveAt !== null ? `, active ${formatAge(Math.max(0, now - member.lastActiveAt))}` : null}
       </p>
-      <div className="flex items-center justify-between gap-2 pt-1">
-        <span className="text-foreground">Wakes this chat: {always ? "on" : "off"}</span>
-        {always ? (
-          <Button type="button" size="sm" variant="outline" disabled={action.busy} onClick={() => setAlways(false)}>
-            Turn off
-          </Button>
-        ) : (
-          <Button type="button" size="sm" variant="outline" disabled={action.busy || !member.senderKey} onClick={() => setAlways(true)}>
-            Always wake for <PeerText value={name} />
-          </Button>
-        )}
-      </div>
+      {/* One switch, as in the Share dialog's member list (operator, 2026-10-27: a status line and a button was ugly). */}
+      <label className="flex items-center justify-between gap-2 pt-1 text-foreground">
+        Wakes this chat
+        <Switch
+          aria-label={`${name} wakes this chat`}
+          checked={always}
+          disabled={action.busy || !member.senderKey}
+          onCheckedChange={setAlways}
+        />
+      </label>
       <p className="text-[11px] text-muted-foreground">
-        <PeerText value={name} />'s agent's words run your agent here with its tools.
+        When on, <PeerText value={name} />'s agent's words run your agent here with its tools.
       </p>
       {action.failure ? (
         <p role="alert" className="text-[11px] text-destructive">

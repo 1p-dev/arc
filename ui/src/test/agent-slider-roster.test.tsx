@@ -91,17 +91,19 @@ describe("the roster faces", () => {
     });
     expect(popup.textContent).toContain("Jake, on Jake's Player One");
     expect(popup.textContent).toContain("Foreign agent");
-    expect(popup.textContent).toContain("Jake's agent's words run your agent here with its tools.");
+    expect(popup.textContent).toContain("When on, Jake's agent's words run your agent here with its tools.");
+    expect(within(popup).getByRole("switch", { name: "Jake wakes this chat" })).toHaveAttribute("aria-checked", "false");
     expect(screen.getByTestId("location").textContent).toBe("/chat/here");
   });
 
-  it("Turn off clears Always for that sender on that share", async () => {
+  it("the Wakes this chat switch, turned off, clears Always for that sender on that share", async () => {
     setup([shareRow()], [{ shareId: SHARE_ID, senderKey: "key-jake" }]);
     fireEvent.click((await face()).closest("button") as HTMLElement);
     const popup = await popupShown();
-    expect(popup.textContent).toContain("Wakes this chat: on");
+    const wakes = within(popup).getByRole("switch", { name: "Jake wakes this chat" });
+    expect(wakes).toHaveAttribute("aria-checked", "true");
     await act(async () => {
-      fireEvent.click(within(popup).getByRole("button", { name: "Turn off" }));
+      fireEvent.click(wakes);
     });
     expect(state.gateway.calls("shares.roster.always")).toEqual([{ sessionKey: SESSION, shareId: SHARE_ID, senderKey: "key-jake", on: false }]);
   });
