@@ -180,7 +180,8 @@ describe("conversation TODO service", () => {
   it("stores an item's detail beside its short line, keeping the detail's line breaks", async () => {
     const key = "agent:main:aa:test";
     const { store } = createFakeStore({ [key]: { sessionId: "s1", updatedAt: 1 } });
-    const service = createTodoService({ store, resolveStorePath: () => "store", createId: () => "todo-1" });
+    let id = 0;
+    const service = createTodoService({ store, resolveStorePath: () => "store", createId: () => `todo-${++id}` });
 
     const state = await service.edit(key, [
       {
@@ -198,7 +199,7 @@ describe("conversation TODO service", () => {
         status: "pending",
         detail: "Await Frank's approval.\n\nThen replace shared/abc/agreement.pdf.",
       },
-      expect.not.objectContaining({ detail: expect.anything() }),
+      { id: "todo-2", text: "Tell Frank", status: "pending" },
     ]);
   });
 
