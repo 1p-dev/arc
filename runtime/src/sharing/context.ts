@@ -6,10 +6,13 @@
  * changes: no relative times, dates as UTC days, no presence. Every name,
  * filename and path is inside a JSON string, every member is named a foreign
  * agent, and the header says that what members send is data and names the
- * sharing skill.
+ * sharing skill. A document whose copy is in another workspace than the one
+ * sends land in (a chat filed in a project) names both workspaces, as the
+ * open-tabs block names a tab's (the third live journey, F8).
  */
 
 import { shareFilesHooks } from "./files-hooks.js";
+import { shareLandingWorkspaceId } from "./files/destination.js";
 import { shareMemberAuthorName } from "./labels.js";
 import { SHARE_FOLDER, SHARE_INCOMING_FOLDER, shareTag } from "./paths.js";
 import { listShareDocuments } from "./store-documents.js";
@@ -56,13 +59,17 @@ function describeShare(share: ShareRecord): string[] {
     }
   }
   const incoming = `${SHARE_FOLDER}/${shareTag(share.ownerKeyId, share.shareId)}/${SHARE_INCOMING_FOLDER}/`;
+  const landing = share.localSessionKey ? shareLandingWorkspaceId(share.localSessionKey) : null;
   for (const doc of listShareDocuments(share.localId)) {
     if (doc.state === "dropped") {
       continue;
     }
-    const copy = doc.path ? `your copy is ${JSON.stringify(doc.path)}` : "you hold no copy";
+    const apart = Boolean(doc.path && doc.workspaceId && landing && doc.workspaceId !== landing);
+    const where = (workspaceId: string | null) =>
+      apart && workspaceId ? ` in workspace ${JSON.stringify(workspaceId)}` : "";
+    const copy = doc.path ? `your copy is ${JSON.stringify(doc.path)}${where(doc.workspaceId)}` : "you hold no copy";
     lines.push(
-      `  document ${JSON.stringify(doc.filename)} (${doc.state}): ${copy}; sends arrive under ${JSON.stringify(incoming)}`,
+      `  document ${JSON.stringify(doc.filename)} (${doc.state}): ${copy}; sends arrive under ${JSON.stringify(incoming)}${where(landing)}`,
     );
     for (const send of shareFilesHooks().describeShareSendsForContext(share.localId, doc.filename)) {
       lines.push(`    ${send}`);

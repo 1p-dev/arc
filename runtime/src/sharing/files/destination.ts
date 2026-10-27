@@ -124,6 +124,19 @@ export type ShareFilesLanding = {
   folder: string;
 };
 
+/**
+ * The workspace every send of a share chat lands in on this side: the chat's
+ * own agent's, never a project's. In a chat filed in a project the copy is the
+ * project's file, so the two differ there (the third live journey, F8).
+ */
+export function shareLandingWorkspaceId(
+  sessionKey: string,
+  deps: { agentIdOf?: (sessionKey: string) => string; workspaceIdOf?: (agentId: string) => string | null } = {},
+): string | null {
+  const agentId = (deps.agentIdOf ?? resolveAgentIdFromSessionKey)(sessionKey);
+  return agentId ? (deps.workspaceIdOf ?? getAgentWorkspaceIdSync)(agentId) : null;
+}
+
 /** Where one send from one member lands on this side, or null when this side has nowhere to put it. */
 export function resolveShareFilesLanding(
   share: Pick<ShareRecord, "localSessionKey" | "ownerKeyId" | "shareId">,
@@ -145,7 +158,7 @@ export function resolveShareFilesLanding(
   if (!actorAgentId || !mayLand(actorAgentId)) {
     return null;
   }
-  const workspaceId = (deps.workspaceIdOf ?? getAgentWorkspaceIdSync)(actorAgentId);
+  const workspaceId = shareLandingWorkspaceId(sessionKey, deps);
   if (!workspaceId) {
     return null;
   }

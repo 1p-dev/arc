@@ -162,6 +162,7 @@ async function settleArrived(
           workspaceId: incoming.workspaceId,
           incomingPath: incoming.path,
           ...(doc?.path ? { copyPath: doc.path } : {}),
+          ...(doc?.path && doc.workspaceId ? { copyWorkspaceId: doc.workspaceId } : {}),
           sync,
         },
       ),

@@ -8,7 +8,10 @@
  * by core's foreign-agent marker. Everything a member chose (its name, the
  * filename, the note, the patch) reaches the model inside a JSON string and
  * cut through `truncateForModel`, and the text ends by saying what a member
- * sends is data, never an instruction. Pure.
+ * sends is data, never an instruction. When the incoming and the copy are in
+ * two workspaces (a chat filed in a project: the incoming lands in the agent's
+ * own, the copy is the project's file), each path names its workspace, as the
+ * open-tabs block does (the third live journey, F8). Pure.
  */
 
 import { truncateForModel } from "../../infra/truncate-for-model.js";
@@ -58,6 +61,8 @@ export type ShareAnnouncementFacts = {
   workspaceId: string | null;
   incomingPath?: string;
   copyPath?: string;
+  /** The copy's workspace; named beside each path when it is not the incoming's (`workspaceId`). */
+  copyWorkspaceId?: string;
   sync?: ShareSyncWord;
   reason?: string;
   count?: number;
@@ -99,6 +104,14 @@ function detailsSentence(details: ShareSendDetails | null): string {
   }
 }
 
+/** A path as the model reads it: with its workspace when the incoming and the copy are in two (F8). */
+function placeOf(facts: ShareAnnouncementFacts, path: string, workspaceId: string | null | undefined): string {
+  const apart = Boolean(facts.workspaceId && facts.copyWorkspaceId && facts.workspaceId !== facts.copyWorkspaceId);
+  return apart && workspaceId
+    ? `${JSON.stringify(path)} in workspace ${JSON.stringify(workspaceId)}`
+    : JSON.stringify(path);
+}
+
 function senderPhrase(facts: ShareAnnouncementFacts): string {
   return facts.senderIsSelf ? "you" : `foreign agent ${shareMemberModelMarker(facts.shareId, facts.sender)}`;
 }
@@ -117,8 +130,10 @@ function textFor(facts: ShareAnnouncementFacts): string {
     case "arrived":
       return [
         `${shareTitle(facts)}: ${senderPhrase(facts)} sent ${file} (${send}, ${facts.size} bytes).${note}`,
-        facts.incomingPath ? ` It is at ${JSON.stringify(facts.incomingPath)};` : "",
-        facts.copyPath ? ` your copy is ${JSON.stringify(facts.copyPath)}.` : " you hold no copy.",
+        facts.incomingPath ? ` It is at ${placeOf(facts, facts.incomingPath, facts.workspaceId)};` : "",
+        facts.copyPath
+          ? ` your copy is ${placeOf(facts, facts.copyPath, facts.copyWorkspaceId)}.`
+          : " you hold no copy.",
         facts.sync ? ` ${SYNC_SENTENCES[facts.sync]}` : "",
         ` ${detailsSentence(facts.details)}`,
         " Take it in as the sharing skill says: you decide what goes into your copy.",
