@@ -13,6 +13,7 @@ import {
   resetFailureLoop,
 } from "../agents/tools/policy/failure-loop-tracker.js";
 import { classifyNotFound, type NotFoundCase } from "../agents/tools/policy/not-found.js";
+import { mimeFromFilePath } from "../media/mime.js";
 import type { PlayerOnePluginApi } from "../plugins/types.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 // Moved out of `plugin/src/hooks/assistant-images.ts` by plugin-migration chunk 22, body verbatim
@@ -474,7 +475,10 @@ export function installAssistantImagesHook(api: PlayerOnePluginApi): void {
             }
           }
           const stat = fs.statSync(destPath);
-          const mimeType = mediaPath.endsWith(".png") ? "image/png" : "image/jpeg";
+          // Not every tool file is a picture: a file read from the user's
+          // computer can be a PDF, and stamped `image/jpeg` the chat drew it
+          // as a broken image.
+          const mimeType = mimeFromFilePath(mediaPath) ?? "application/octet-stream";
           attachments.push({
             workspaceId: wsId,
             path: `media/generated/${filename}`,

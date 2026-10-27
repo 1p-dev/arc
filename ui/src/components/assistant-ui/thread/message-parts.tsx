@@ -9,7 +9,6 @@ import {
   Download,
   FileText,
   GitFork,
-  Image,
   Hash,
   Link2,
   MoreHorizontal,
@@ -273,11 +272,24 @@ export const UserImagePart = ({
           ? "rounded-b-xl border border-border/70 border-t-0"
           : "border border-border/70 border-t-0 rounded-none";
 
-  const imageNode = error ? (
-    <div className="flex min-h-[180px] items-center justify-center bg-muted">
-      <Image className="w-6 h-6 text-muted-foreground" />
-    </div>
-  ) : (
+  // A picture the browser cannot draw is shown as the file it is. The shell
+  // shrinks to its content, and a broken image has none, so an icon-only
+  // placeholder collapsed to a 26 px strip with the name chip crushed inside
+  // it (mai, 2026-10-27: a PDF stamped `image/jpeg`).
+  if (error) {
+    return (
+      <UserFilePart
+        data={image}
+        filename={filename}
+        mimeType={mimeType ?? "image"}
+        workspaceId={workspaceId}
+        path={path}
+        shape={shape}
+      />
+    );
+  }
+
+  const imageNode = (
     <>
       {!loaded && (
         <div className="absolute inset-0 bg-muted animate-pulse" />

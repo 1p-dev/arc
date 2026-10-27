@@ -83,6 +83,12 @@ export function getFileExtension(filePath?: string | null): string | undefined {
   return ext || undefined;
 }
 
+/** The mime a file's extension names, for a caller that has a path and no bytes. */
+export function mimeFromFilePath(filePath?: string | null): string | undefined {
+  const ext = getFileExtension(filePath);
+  return ext ? MIME_BY_EXT[ext] : undefined;
+}
+
 export function isAudioFileName(fileName?: string | null): boolean {
   const ext = getFileExtension(fileName);
   if (!ext) {

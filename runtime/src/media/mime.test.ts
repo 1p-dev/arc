@@ -7,6 +7,7 @@ import {
   imageMimeFromFormat,
   isAudioFileName,
   kindFromMime,
+  mimeFromFilePath,
   normalizeMimeType,
 } from "./mime.js";
 
@@ -95,6 +96,19 @@ describe("extensionForMime", () => {
     { mime: undefined, expected: undefined },
   ] as const)("maps $mime to extension", ({ mime, expected }) => {
     expect(extensionForMime(mime)).toBe(expected);
+  });
+});
+
+describe("mimeFromFilePath", () => {
+  it.each([
+    { filePath: "/tmp/1p-fs-read-1.pdf", expected: "application/pdf" },
+    { filePath: "/tmp/shot.PNG", expected: "image/png" },
+    { filePath: "/tmp/photo.jpeg", expected: "image/jpeg" },
+    { filePath: "/tmp/1p-fs-read-2.bin", expected: undefined },
+    { filePath: "/tmp/no-extension", expected: undefined },
+    { filePath: undefined, expected: undefined },
+  ] as const)("maps $filePath to $expected", ({ filePath, expected }) => {
+    expect(mimeFromFilePath(filePath)).toBe(expected);
   });
 });
 
