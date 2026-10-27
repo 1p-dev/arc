@@ -8,6 +8,7 @@ import { runShareTransaction } from "../store.js";
 import { SHARE_DOCUMENT_MAX_BYTES } from "../types.js";
 import { settleInboundShareSet } from "./arrival-settle.js";
 import { receiveShareSend } from "./arrival.js";
+import { receivedSendBySet } from "./sends-queries.js";
 import {
   landAcceptedSet,
   MEMBER_ID,
@@ -206,4 +207,63 @@ describe("a join send (code review AG-2)", () => {
       expect(wakes).toHaveLength(turns);
     },
   );
+});
+
+describe("a send that goes no further lets go of its set id (the Opus review of the live fixes, R4)", () => {
+  it("a second announcement of a held set under another send id is refused, keeps no set id, and the set settles the send it belongs to", async () => {
+    world = await setupShareFilesWorld();
+    const first = memberAnnouncement(world);
+    expect(await receiveShareSend({ share: world.share(), sender: member(), body: first.body })).toMatchObject({
+      ok: true,
+    });
+    // The same offer again under a new send id: the component refuses a held set to another destination.
+    const second = { ...first.body, sendId: randomUUID() };
+    expect(await receiveShareSend({ share: world.share(), sender: member(), body: second })).toEqual({
+      ok: false,
+      reason: "invalid_offer",
+    });
+    const rowOf = (sendId: unknown) => listShareSendRows(world.share().localId).find((row) => row.sendId === sendId);
+    expect(rowOf(second.sendId)).toMatchObject({ state: "failed", setId: null });
+    expect(receivedSendBySet(world.share().localId, first.setId)?.sendId).toBe(first.body.sendId);
+    landAcceptedSet(world, first.setId, first.content);
+    await settleInboundShareSet(first.setId);
+    expect(rowOf(first.body.sendId)).toMatchObject({ state: "arrived", setId: first.setId });
+  });
+
+  it("a refused or failed send that kept a set id never answers for that set in place of the live one", async () => {
+    world = await setupShareFilesWorld();
+    const setId = "e".repeat(64);
+    const send = (sendId: string, filename: string) => ({
+      shareLocalId: world.share().localId,
+      sendId,
+      senderParticipantId: MEMBER_ID,
+      filename,
+      note: "",
+      details: null,
+      sha256: sha256(filename),
+      builtOnSha256: null,
+      size: 1,
+      mediaType: null,
+      reason: "send" as const,
+      setId,
+      state: "announced" as const,
+      now: T0,
+    });
+    // The dead row first, and with the name that sorts first, as a row written before this rule could be.
+    const dead = randomUUID();
+    const live = randomUUID();
+    await insertReceivedSend(send(dead, "0.md"));
+    await updateShareSend(
+      { shareLocalId: world.share().localId, senderParticipantId: MEMBER_ID, sendId: dead },
+      { state: "failed", stateReason: "invalid_offer" },
+      T0,
+    );
+    await insertReceivedSend(send(live, "agreement.md"));
+    await updateShareSend(
+      { shareLocalId: world.share().localId, senderParticipantId: MEMBER_ID, sendId: live },
+      { state: "fetching" },
+      T0,
+    );
+    expect(receivedSendBySet(world.share().localId, setId)?.sendId).toBe(live);
+  });
 });

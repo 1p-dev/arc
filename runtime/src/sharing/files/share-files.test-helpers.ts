@@ -84,6 +84,15 @@ export function fakeTransferComponent(): { shared: SharedInstanceTransfer; recor
     },
     async accept(p: { fromPeerId: string; offer: TransferOffer; purpose: TransferPurpose; destination: string }) {
       recorded.calls.push(`accept ${p.fromPeerId}`);
+      // As the real component does (`instance-transfer/component.ts`): a set it already holds is
+      // accepted again only as the same set, from the same peer to the same destination.
+      const held = recorded.sets.get(p.offer.setId);
+      if (
+        held &&
+        (held.direction !== "inbound" || held.peerId !== p.fromPeerId || held.destination !== p.destination)
+      ) {
+        return { ok: false as const, reason: "invalid_offer" as const };
+      }
       recorded.sets.set(p.offer.setId, {
         setId: p.offer.setId,
         direction: "inbound",

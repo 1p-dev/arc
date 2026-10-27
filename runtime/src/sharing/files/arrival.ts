@@ -273,9 +273,10 @@ export async function receiveShareSend(
       now,
     );
     if (!added.ok) {
+      // A send that goes no further lets go of its set id, as a refused accept's does below.
       await updateShareSend(
         { shareLocalId: share.localId, senderParticipantId: sender.participantId, sendId: send.sendId },
-        { state: "refused", stateReason: "name_taken" },
+        { state: "refused", stateReason: "name_taken", setId: null },
         now,
       );
       return { ok: false, reason: "name_taken" };
@@ -294,7 +295,11 @@ export async function receiveShareSend(
   ).catch(() => ({ ok: false as const, reason: "unavailable" as const }));
   const key = { shareLocalId: share.localId, senderParticipantId: sender.participantId, sendId: send.sendId };
   if (!accepted.ok) {
-    await updateShareSend(key, { state: "failed", stateReason: accepted.reason }, now);
+    // The set id goes with the refusal: a second announcement of a set this
+    // side holds, under another send id, is refused here, and kept it would
+    // answer for that set in place of the send it belongs to (the Opus review
+    // of the live fixes, R4).
+    await updateShareSend(key, { state: "failed", stateReason: accepted.reason, setId: null }, now);
     log.info(`evt=share-send-not-accepted share=${share.shareId} reason=${accepted.reason}`);
     return { ok: false, reason: "invalid_offer" };
   }

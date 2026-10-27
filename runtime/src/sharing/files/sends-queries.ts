@@ -164,11 +164,23 @@ export function inFlightReceivedSends(): ShareSendRecord[] {
   return rows.map(rowToShareSend).filter((send): send is ShareSendRecord => send !== null);
 }
 
-/** The received send a set carries, by the set id this side accepted. */
+/**
+ * The received send a set carries, by the set id this side accepted: a live
+ * one (announced, fetching or arrived), the first announced. A refused or
+ * failed send lets go of its set id, and one that kept it from before never
+ * answers here, so a second announcement of a held set under another send id
+ * cannot stand in for the send the set belongs to (the Opus review of the live
+ * fixes, R4).
+ */
 export function receivedSendBySet(shareLocalId: string, setId: string): ShareSendRecord | null {
   return one(
     db()
-      .prepare("SELECT * FROM share_sends WHERE share_local_id = ? AND set_id = ? AND direction = 'received' LIMIT 1")
+      .prepare(
+        `SELECT * FROM share_sends
+          WHERE share_local_id = ? AND set_id = ? AND direction = 'received'
+            AND state IN ('announced', 'fetching', 'arrived')
+          ORDER BY created_at, rowid LIMIT 1`,
+      )
       .get(shareLocalId, setId),
   );
 }
