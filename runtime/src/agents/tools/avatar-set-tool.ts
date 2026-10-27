@@ -17,7 +17,9 @@ import { composeAgentsIntoConfig } from "../../config/mutate.js";
 import { agentPictureDigest } from "../../flowdown/runtime/agent-card-names.js";
 import { setAgentCardPicture } from "../../flowdown/runtime/agent-card-picture.js";
 import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
-import { normaliseAvatarImage } from "../avatar-upload.js";
+import { fetchWithSsrFGuard, type GuardedFetchOptions } from "../../infra/net/fetch-guard.js";
+import { readResponseWithLimit } from "../../media/read-response-with-limit.js";
+import { AVATAR_UPLOAD_MAX_BYTES, normaliseAvatarImage } from "../avatar-upload.js";
 
 /** Matches a spare-pool avatar reference: `pool:<slug>` (slug is kebab-case). */
 const POOL_SLUG_RE = /^pool:([a-z0-9][a-z0-9-]*)$/;
@@ -55,17 +57,37 @@ function findAgent(config: Record<string, any>, agentId: string): Record<string,
   return list.find((a: any) => a.id === agentId) ?? null;
 }
 
-async function downloadImage(url: string): Promise<Buffer> {
-  const resp = await fetch(url, { redirect: "follow" });
-  if (!resp.ok) {
-    throw new Error(`HTTP ${resp.status}`);
+/** How long a picture download may take, end to end. */
+const AVATAR_DOWNLOAD_TIMEOUT_MS = 15_000;
+/** Redirects a picture download may follow; each hop is checked again. */
+const AVATAR_DOWNLOAD_MAX_REDIRECTS = 3;
+
+/**
+ * Download a picture an agent named by URL, through the SSRF guard: a private,
+ * loopback or link-local address is refused, every redirect hop is checked
+ * again, and the body stops at the upload limit. The bytes are untrusted
+ * either way and are re-encoded on the way onto the card.
+ */
+export async function downloadAvatarImage(url: string, fetchImpl?: GuardedFetchOptions["fetchImpl"]): Promise<Buffer> {
+  const { response, release } = await fetchWithSsrFGuard({
+    url,
+    ...(fetchImpl ? { fetchImpl } : {}),
+    maxRedirects: AVATAR_DOWNLOAD_MAX_REDIRECTS,
+    timeoutMs: AVATAR_DOWNLOAD_TIMEOUT_MS,
+    auditContext: "avatar-set",
+  });
+  try {
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+    const contentType = response.headers.get("content-type") ?? "";
+    if (!contentType.startsWith("image/")) {
+      throw new Error(`Not an image: ${contentType}`);
+    }
+    return await readResponseWithLimit(response, AVATAR_UPLOAD_MAX_BYTES);
+  } finally {
+    await release();
   }
-  const contentType = resp.headers.get("content-type") ?? "";
-  if (!contentType.startsWith("image/")) {
-    throw new Error(`Not an image: ${contentType}`);
-  }
-  const ab = await resp.arrayBuffer();
-  return Buffer.from(ab);
 }
 
 function decodeDataUrl(dataUrl: string): Buffer | null {
@@ -198,7 +220,7 @@ export function createAvatarSetTool(callerAgentId?: string) {
         buffer = decoded;
       } else if (source.startsWith("http://") || source.startsWith("https://")) {
         try {
-          buffer = await downloadImage(source);
+          buffer = await downloadAvatarImage(source);
         } catch (err: any) {
           return {
             content: [{ type: "text", text: JSON.stringify({ error: "download_failed", message: err.message }) }],
