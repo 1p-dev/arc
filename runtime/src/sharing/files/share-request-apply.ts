@@ -200,7 +200,7 @@ export async function applyShareRequest(
           ...(change.from ? { claimedSender: change.from } : {}),
         }),
       );
-      return { outcomeData: { shareId: asked.share.shareId } };
+      return { outcomeData: { shareId: asked.share.shareId, ...(asked.alreadyAsked ? { alreadyAsked: true } : {}) } };
     }
     case "awake":
       ensure(

@@ -14,6 +14,7 @@ import { listShareDocuments } from "../store-documents.js";
 import type { ShareRecord } from "../store-rows.js";
 import { settleDocumentBase } from "./copy-hash.js";
 import { shareFilesDeps } from "./deps.js";
+import { finishShareJoinWakesOnTurnEnd } from "./join-wake.js";
 import {
   clearShareWakeCards,
   clearShareWakeRowsOf,
@@ -114,9 +115,11 @@ export function startShareWakeLifecycle(): () => void {
         log.warn(`evt=share-wake-clear-failed: ${String(error)}`),
       );
     } else if (event.data.phase === "end") {
-      void settleShareChatOnTurnEnd(sessionKey).catch((error: unknown) =>
-        log.warn(`evt=share-base-settle-failed: ${String(error)}`),
-      );
+      // The base settles first, so the join wake reads the copies the turn made.
+      void settleShareChatOnTurnEnd(sessionKey)
+        .catch((error: unknown) => log.warn(`evt=share-base-settle-failed: ${String(error)}`))
+        .then(() => finishShareJoinWakesOnTurnEnd(sessionKey))
+        .catch((error: unknown) => log.warn(`evt=share-join-wake-failed: ${String(error)}`));
     }
   });
 }

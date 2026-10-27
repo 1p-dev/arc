@@ -66,10 +66,12 @@ export function JoinFromLinkSection({ onChanged }: { onChanged: () => Promise<vo
       }
       const share = answer.share && typeof answer.share === "object" ? (answer.share as Record<string, unknown>) : null;
       const host = typeof share?.ownerHost === "string" && share.ownerHost ? share.ownerHost : null;
+      // A repeat while the first ask still waits says so (shares.join `alreadyAsked`).
+      const lead = answer.alreadyAsked === true ? "Already asked. It is still waiting" : "Asked. It is waiting";
       setWaiting(
         host
-          ? `Asked. It is waiting for ${host} to let you in, and shows above until they do.`
-          : "Asked. It is waiting for its owner to let you in, and shows above until they do.",
+          ? `${lead} for ${host} to let you in, and shows above until they do.`
+          : `${lead} for its owner to let you in, and shows above until they do.`,
       );
       await onChanged();
     } catch (error) {

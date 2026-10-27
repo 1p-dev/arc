@@ -270,7 +270,7 @@ export async function askToJoin(
   authority: ShareAuthority,
   params: AskToJoinParams,
   now: number = Date.now(),
-): Promise<ShareResult<{ share: ShareRecord }>> {
+): Promise<ShareResult<{ share: ShareRecord; alreadyAsked?: true }>> {
   const allowed = requireWidening(authority);
   if (!allowed.ok) {
     return allowed;

@@ -25,13 +25,14 @@ import { getShareSend, updateShareSend, type ShareSendRecord } from "../sends.js
 import { findShareDocumentByName } from "../store-documents.js";
 import { getShareRosterMember } from "../store-roster.js";
 import type { ShareRecord, ShareRosterMember } from "../store-rows.js";
-import { fireShareJoinWake, noteShareChatArrival } from "../wake.js";
+import { noteShareChatArrival } from "../wake.js";
 import { composeShareAnnouncementEntry, type ShareAnnouncementFacts } from "./announcement-entry.js";
 import { reserveShareInjectionRow } from "./budget-store.js";
 import { shareFilesConsumer } from "./consumer-instance.js";
 import { readCopyHash } from "./copy-hash.js";
 import { shareFilesDeps } from "./deps.js";
 import { removeIncomingFolder } from "./incoming-cleanup.js";
+import { onShareJoinSendSettled } from "./join-wake.js";
 import { readPlaceForDiff } from "./send-copy.js";
 import {
   findLandedSendWithHash,
@@ -42,7 +43,6 @@ import {
 } from "./sends-queries.js";
 import { decideShareSync, type ShareSyncWord } from "./sync-check.js";
 import { shareForPurpose } from "./transfer-authority.js";
-import { takeShareJoinWake } from "./wake-cards.js";
 
 const log = createSubsystemLogger("sharing/files");
 
@@ -216,9 +216,9 @@ async function settleArrived(
     }
   }
   // The join wake is the owner's to fire (code review AG-2): a stored join row
-  // from anyone else lands as an ordinary arrival on the card.
-  if (row.reason === "join" && sender.isOwner && (await takeShareJoinWake(sessionKey, share.localId, now))) {
-    await fireShareJoinWake(sessionKey, share.localId);
+  // from anyone else lands as an ordinary arrival on the card. It is held while
+  // a turn runs and skipped once every first copy exists (join-wake.ts).
+  if (row.reason === "join" && sender.isOwner && (await onShareJoinSendSettled(sessionKey, share, now))) {
     return;
   }
   await noteShareChatArrival({

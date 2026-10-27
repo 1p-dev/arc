@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { insertReceivedSend, listShareSendRows, updateShareSend } from "../sends.js";
 import { findShareDocumentByName, insertShareDocumentInTransaction } from "../store-documents.js";
@@ -188,6 +190,8 @@ describe("a join send (code review AG-2)", () => {
     "a join send from %s fires the joined chat's one wake only when the owner sent it",
     async (_who, owner, turns) => {
       world = await setupShareFilesWorld({ role: "member", memberCount: 2 });
+      // No first copy yet, so the wake has something to do (join-wake.ts skips it otherwise).
+      fs.rmSync(path.join(world.root, "docs/agreement.md"));
       await armShareJoinWakeRow(world.sessionKey, world.share().localId, T0);
       const sender = listShareRoster(world.share().localId).find((row) => !row.isSelf && row.isOwner === owner);
       if (!sender) {

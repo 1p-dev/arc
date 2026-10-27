@@ -11,6 +11,11 @@
  * (`duplicate_share_tag`). A row already held for the same owner key and id is
  * the same share: an `asked` row is the answer, and a `refused`, `left` or
  * `removed` row is reset to `asked`, so a person can rejoin.
+ *
+ * An ask repeated while the first still waits says so, in its answer
+ * (`alreadyAsked`) and in the chat: the notice of the first ask is keyed on
+ * the owner's request id, which the owner answers again, so a repeat used to
+ * write nothing and read as silence (the sharing log, 2026-10-27).
  */
 
 import { randomUUID } from "node:crypto";
@@ -58,7 +63,9 @@ function keyIsItsId(publicKey: string, keyId: string): boolean {
 }
 
 /** The joiner's ask. The caller has checked the authority (`requireWidening`). */
-export async function askToJoinShare(input: AskToJoinInput): Promise<{ ok: true; share: ShareRecord } | ShareRefusal> {
+export async function askToJoinShare(
+  input: AskToJoinInput,
+): Promise<{ ok: true; share: ShareRecord; alreadyAsked?: true } | ShareRefusal> {
   const parsed = parseShareLink(input.link);
   if (!parsed.ok) {
     return parsed;
@@ -110,6 +117,7 @@ export async function askToJoinShare(input: AskToJoinInput): Promise<{ ok: true;
     return refuse("share_conflict", "This instance already holds a share with that id from somebody else.");
   }
   const localId = held?.localId ?? randomUUID();
+  const alreadyAsked = held?.state === "asked";
   if (!held && collidesWithHeldShareTag({ localId, ownerKeyId: owner.keyId, shareId: answer.value.shareId })) {
     return refuse("duplicate_share_tag", "That share would share a folder with one this instance holds.");
   }
@@ -160,16 +168,19 @@ export async function askToJoinShare(input: AskToJoinInput): Promise<{ ok: true;
   if (!share) {
     return refuse("share_not_found", "The share could not be recorded.");
   }
+  const host = JSON.stringify(new URL(share.ownerAddress).host);
   await appendShareNotice({
     sessionKey: input.askedFromSessionKey,
     event: "asked",
     shareId: share.shareId,
     shareName: share.name,
     by: "operator",
-    detail: `waiting for ${JSON.stringify(new URL(share.ownerAddress).host)}`,
-    idempotencyKey: `share-notice:${share.shareId}:asked:${answer.value.requestId}`,
+    detail: alreadyAsked ? `already asked; still waiting for ${host}` : `waiting for ${host}`,
+    idempotencyKey: alreadyAsked
+      ? `share-notice:${share.shareId}:asked-again:${input.askedFromSessionKey ?? "none"}:${input.now}`
+      : `share-notice:${share.shareId}:asked:${answer.value.requestId}`,
     now: input.now,
   });
   emitSharesChanged({ shareId: share.shareId, sessionKey: input.askedFromSessionKey });
-  return { ok: true, share };
+  return alreadyAsked ? { ok: true, share, alreadyAsked: true } : { ok: true, share };
 }

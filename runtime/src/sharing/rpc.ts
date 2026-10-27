@@ -245,7 +245,14 @@ export function createSharesHandlers(): GatewayRequestHandlers {
         ...(sessionKey ? { sessionKey } : {}),
         ...(p.claimedSender ? { claimedSender: p.claimedSender } : {}),
       });
-      return joined.ok ? { ok: true, kind: "files", share: shareView(joined.share, Date.now()) } : joined;
+      return joined.ok
+        ? {
+            ok: true,
+            kind: "files",
+            share: shareView(joined.share, Date.now()),
+            ...(joined.alreadyAsked ? { alreadyAsked: true } : {}),
+          }
+        : joined;
     }),
     [M.rosterAlways]: handler(M.rosterAlways, PARAMS.always, async (p, authority) => {
       if (p.on && !isPerson(authority)) {

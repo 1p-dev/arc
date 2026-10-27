@@ -42,6 +42,20 @@ export function latestArrivedFrom(
   );
 }
 
+/** Whether the owner's join send has landed here: a join wake held behind a turn waits for it (U8). */
+export function hasArrivedJoinSend(shareLocalId: string, ownerParticipantId: string): boolean {
+  return Boolean(
+    db()
+      .prepare(
+        `SELECT 1 FROM share_sends
+          WHERE share_local_id = ? AND sender_participant_id = ? AND direction = 'received' AND reason = 'join'
+            AND state = 'arrived'
+          LIMIT 1`,
+      )
+      .get(shareLocalId, ownerParticipantId),
+  );
+}
+
 /** A landed incoming file of this hash, for a diff against the bytes a send was built on (L14). */
 export function findLandedSendWithHash(shareLocalId: string, filename: string, sha256: string): ShareSendRecord | null {
   return one(
