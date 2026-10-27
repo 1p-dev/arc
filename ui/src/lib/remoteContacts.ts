@@ -53,6 +53,14 @@ export type UiContactChannel = {
 };
 
 /** The contact row as `contacts.list` sends it, as far as these pages read it. */
+/**
+ * Who filed a contact's picture: a peer (the connection showed it), the
+ * operator (uploaded here, and only theirs to remove), or the platform (an
+ * agent's built-in picture, which follows its shipped asset). The runtime's
+ * `ContactAvatarSource`.
+ */
+export type ContactAvatarSource = "peer" | "operator" | "platform";
+
 export type UiContact = {
   id: string;
   listId: string;
@@ -65,20 +73,20 @@ export type UiContact = {
   handle?: string | null;
   isAgent: boolean;
   /**
-   * Present on a local agent's own card: the agent whose name it holds
-   * (`lib/agentCard`). Such a card is never deleted or merged by hand.
+   * Present on an agent's own card, local or imported: the agent whose name,
+   * picture and emoji it holds (`lib/agentCard`). Such a card is never deleted
+   * or merged by hand.
    */
   agentId?: string | null;
+  /** An agent card's emoji, shown beside its name. Absent when it has none. */
+  emoji?: string | null;
   /**
    * The contact's picture, as a bare path this instance serves. Absent on a
    * contact nobody has a picture of, and on an older runtime.
    */
   avatarRef?: string | null;
-  /**
-   * Who filed the picture, present with it: a peer (the connection showed it)
-   * or the operator (uploaded on the Contacts page, and only theirs to remove).
-   */
-  avatarSource?: "peer" | "operator";
+  /** Who filed the picture, present with it (`ContactAvatarSource`). */
+  avatarSource?: ContactAvatarSource;
   metadata: Record<string, unknown> | null;
   tags: string[];
   channels: UiContactChannel[];

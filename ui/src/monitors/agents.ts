@@ -13,13 +13,17 @@ import { ResourceMonitor } from "./resource-monitor";
 
 /**
  * How an agent looks: its picture, emoji and theme. Never its name, which is
- * the row's own `name` (read from the agent's contact card by the runtime,
- * operator ruling 2026-10-27).
+ * the row's own `name`. The name, picture and emoji are read from the agent's
+ * contact card by the runtime (operator rulings, 2026-10-27); the theme stays
+ * on the registration.
  */
 export interface AgentIdentity {
   theme?: string;
   emoji?: string;
-  avatar?: string;
+  /**
+   * The agent's picture, a bare path this instance serves (the card's).
+   * Absent when it has none: the face is then generated (`lib/agentAvatar`).
+   */
   avatarUrl?: string;
 }
 
@@ -47,14 +51,14 @@ export interface AgentEntry {
   id: string;
   /**
    * The agent's one name, as `agents.list` resolved it: its contact card's,
-   * an imported agent's share-card copy, else the default or the id. Absent
-   * only on a placeholder row a health ping made before the roster answered.
+   * else the default or the id. Absent only on a placeholder row a health ping
+   * made before the roster answered.
    */
   name?: string;
   /**
-   * The id of the agent's own contact card, where its name lives (a local
-   * agent only). A `contacts.changed` naming it is a rename to pick up, and
-   * the agent's page links to it.
+   * The id of the agent's own contact card, local or imported, where its name,
+   * picture and emoji live. A `contacts.changed` naming it is a rename or a new
+   * face to pick up, and the agent's page links to it.
    */
   contactId?: string;
   isDefault: boolean;
@@ -102,7 +106,7 @@ interface AgentsListRow {
   name: string;
   model?: string;
   identity?: AgentIdentity;
-  /** A local agent's contact card. */
+  /** The agent's contact card. */
   contactId?: string;
   executionKind?: string;
 }
@@ -158,9 +162,9 @@ export class AgentsMonitor extends ResourceMonitor<AgentsState> {
   // preserve identity from the previous snapshot and never surface a
   // newly-forged agent's fresh avatar URL until a manual reload.
   private orchestrationUnsub: (() => void) | null = null;
-  // An agent's name lives on its contact card, so a rename on the Contacts
-  // page (or by an agent) arrives as `contacts.changed` naming the card, and
-  // the roster is read again to pick it up.
+  // An agent's name, picture and emoji live on its contact card, so a rename or
+  // a new picture on the Contacts page (or by an agent) arrives as
+  // `contacts.changed` naming the card, and the roster is read again to pick it up.
   private contactsUnsub: (() => void) | null = null;
   private refreshTimer: ReturnType<typeof setTimeout> | null = null;
   /**

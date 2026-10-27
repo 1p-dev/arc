@@ -563,10 +563,10 @@ function AgentDetailContent({
           </div>
           <div className={`grid transition-all duration-150 ease-in-out ${compact ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr] opacity-100"}`}>
             <div className="overflow-hidden">
-              {/* Where its name lives: renaming the card renames the agent. */}
+              {/* Where its name, picture and emoji live: renaming the card renames the agent. */}
               {agent?.contactId ? (
                 <p className="mb-1.5 text-xs text-muted-foreground" data-agent-card-link={agent.contactId}>
-                  Its name is kept on{" "}
+                  Its name, picture and emoji are kept on{" "}
                   <RouterLink
                     to={agentCardPath(agent.contactId)}
                     className="font-medium text-foreground underline underline-offset-4 hover:text-primary"

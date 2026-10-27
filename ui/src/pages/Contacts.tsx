@@ -43,7 +43,15 @@ import { ContactAvatarEditor, type ContactPicture } from "@/components/contacts/
 import { ContactFace } from "@/components/contacts/ContactFace";
 import { notifyOperatorCardChanged } from "@/contexts/OperatorIdentityContext";
 import { applyChangedContacts, onContactsChanged } from "@/gateway/contactsApi";
-import { AGENT_CARD_CHANNEL, agentCardAgentId, agentPagePath, isAgentCardLink } from "@/lib/agentCard";
+import {
+  AGENT_CARD_CHANNEL,
+  OWN_AGENT_CARD_KIND,
+  agentCardAgentId,
+  agentCardEmoji,
+  agentPagePath,
+  isAgentCardLink,
+  isOwnAgentCard,
+} from "@/lib/agentCard";
 import { relativeTime } from "@/lib/relativeTime";
 import { ContactHandle } from "@/components/contacts/ContactHandle";
 import { ContactMergeDialog } from "@/components/contacts/ContactMergeDialog";
@@ -58,6 +66,7 @@ import {
   contactClaimedName,
   contactHandle,
   remoteChannelLabel,
+  type ContactAvatarSource,
 } from "@/lib/remoteContacts";
 import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
 import { useProject } from "@/contexts/ProjectContext";
@@ -108,14 +117,17 @@ type Contact = {
   /** An agent rather than a person. */
   isAgent: boolean;
   /**
-   * A local agent's own card: the agent whose name it holds (`lib/agentCard`).
-   * Renaming the card renames the agent; it is never deleted or merged here.
+   * An agent's own card, local (`team`) or imported (`external`): the agent
+   * whose name, picture and emoji it holds (`lib/agentCard`). Renaming the card
+   * renames the agent; it is never deleted or merged here.
    */
   agentId?: string | null;
+  /** An agent card's emoji, shown beside its name. Absent when it has none. */
+  emoji?: string | null;
   /** The contact's picture, a bare path this instance serves. Absent when there is none. */
   avatarRef?: string | null;
   /** Who filed the picture: a peer, or the operator (whose upload only they remove). */
-  avatarSource?: "peer" | "operator";
+  avatarSource?: ContactAvatarSource;
   /** One line about who this is, shown under the name. */
   description?: string | null;
   isPrimary: boolean;
@@ -181,7 +193,7 @@ const CHANNEL_ICON: Record<string, typeof Mail> = {
 
 /**
  * Agents only, people only, both, or this installation's own agents (their
- * cards): the `isAgent` and `channel` filters `contacts.list` takes.
+ * cards): the `isAgent`, `channel` and `kind` filters `contacts.list` takes.
  */
 type PartyFilter = "all" | "people" | "agents" | "ownAgents";
 
@@ -197,12 +209,14 @@ const PARTY_FILTERS: Array<{ value: PartyFilter; label: string }> = [
 
 /**
  * What `contacts.list` is asked for under a party filter. Your agents are the
- * agents' own cards, which the runtime links by their `agent` channel row.
+ * local agents' own cards: linked by their `agent` channel row, and `team` by
+ * kind. An imported agent's card carries the link too but is `external`, so it
+ * shows under Agents only.
  */
 function partyFilterParams(filter: PartyFilter): Record<string, unknown> {
   if (filter === "people") return { isAgent: false };
   if (filter === "agents") return { isAgent: true };
-  if (filter === "ownAgents") return { isAgent: true, channel: AGENT_CARD_CHANNEL };
+  if (filter === "ownAgents") return { isAgent: true, channel: AGENT_CARD_CHANNEL, kind: OWN_AGENT_CARD_KIND };
   return {};
 }
 
@@ -815,6 +829,7 @@ function ContactCard({ contact, onClick }: { contact: Contact; onClick: () => vo
   const channels = contact.channels ?? [];
   const visible = channels.slice(0, 2);
   const more = channels.length - visible.length;
+  const emoji = agentCardEmoji(contact);
 
   return (
     <Card
@@ -833,15 +848,19 @@ function ContactCard({ contact, onClick }: { contact: Contact; onClick: () => vo
       <div className="flex items-center gap-2.5 min-w-0">
         <ContactFace contact={contact} className="h-9 w-9 shrink-0 rounded-full object-cover" />
         <div className="min-w-0">
-          <div className="font-medium text-sm truncate" title={contact.displayName}>
-            {contact.displayName}
+          <div className="flex min-w-0 items-center gap-1.5">
+            {emoji ? <span className="shrink-0 text-sm" data-contact-emoji={contact.id}>{emoji}</span> : null}
+            <div className="font-medium text-sm truncate" title={contact.displayName}>
+              {contact.displayName}
+            </div>
           </div>
           {contact.description ? (
             <div className="text-xs text-muted-foreground truncate" title={contact.description}>{contact.description}</div>
           ) : null}
           <div className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+            {/* An imported agent's card reads Agent, like any agent from elsewhere. */}
             <span data-contact-party={contact.id}>
-              {contact.operatorCard ? "You" : agentCardAgentId(contact) ? "Your agent" : contact.isAgent ? "Agent" : "Person"}
+              {contact.operatorCard ? "You" : isOwnAgentCard(contact) ? "Your agent" : contact.isAgent ? "Agent" : "Person"}
             </span>
           </div>
           {contact.lastSeenAt ? (
@@ -950,12 +969,15 @@ function ContactEditor({
   const [displayName, setDisplayName] = useState(contact.displayName);
   const [description, setDescription] = useState(contact.description ?? "");
   const operatorCard = contact.operatorCard === true;
-  // An agent's own card: its name is the agent's, and the card stays while the agent does.
+  // An agent's own card, local or imported: its name, picture and emoji are the
+  // agent's, and the card stays while the agent does.
   const agentId = agentCardAgentId(contact);
   const [kind, setKind] = useState<ContactKind>(contact.kind);
   const [isAgent, setIsAgent] = useState(contact.isAgent === true);
   const [isPrimary, setIsPrimary] = useState(contact.isPrimary);
   const [tagsInput, setTagsInput] = useState((contact.tags ?? []).join(", "));
+  // An agent card's emoji, the agent's own (the Agent page sets the same one).
+  const [emoji, setEmoji] = useState(contact.emoji ?? "");
   // The details as last read. The contact is read again while the editor is
   // open (`contacts.changed`: an agent or another tab renamed it), so a fresh
   // read is taken up at render time for each draft nobody touched, and a save
@@ -968,6 +990,7 @@ function ContactEditor({
     isAgent: contact.isAgent === true,
     isPrimary: contact.isPrimary,
     tagsInput: (contact.tags ?? []).join(", "),
+    emoji: contact.emoji ?? "",
   };
   const [metaBase, setMetaBase] = useState(incomingMeta);
   if (
@@ -976,7 +999,8 @@ function ContactEditor({
     metaBase.kind !== incomingMeta.kind ||
     metaBase.isAgent !== incomingMeta.isAgent ||
     metaBase.isPrimary !== incomingMeta.isPrimary ||
-    metaBase.tagsInput !== incomingMeta.tagsInput
+    metaBase.tagsInput !== incomingMeta.tagsInput ||
+    metaBase.emoji !== incomingMeta.emoji
   ) {
     setMetaBase(incomingMeta);
     if (displayName === metaBase.displayName) setDisplayName(incomingMeta.displayName);
@@ -985,6 +1009,7 @@ function ContactEditor({
     if (isAgent === metaBase.isAgent) setIsAgent(incomingMeta.isAgent);
     if (isPrimary === metaBase.isPrimary) setIsPrimary(incomingMeta.isPrimary);
     if (tagsInput === metaBase.tagsInput) setTagsInput(incomingMeta.tagsInput);
+    if (emoji === metaBase.emoji) setEmoji(incomingMeta.emoji);
   }
   // The operator card's fields for agents. `cardBase` is what the drafts were
   // read from. Agents write these too, so a fresh read of the card is taken up
@@ -1022,6 +1047,8 @@ function ContactEditor({
   const notesOverLimit = notesDirty && notesMaxBytes !== undefined && utf8ByteLength(agentNotes) > notesMaxBytes;
   const handle = contactHandle(contact);
   const claimedName = contactClaimedName(contact);
+  // Beside the name in the title, as drafted, like the name itself.
+  const titleEmoji = agentCardEmoji({ agentId, emoji });
 
   // The row linking an agent's card to its agent is shown, never drafted: only
   // the runtime writes it, so it is neither edited, reordered nor removed here.
@@ -1051,6 +1078,8 @@ function ContactEditor({
     setPendingScrollId(null);
   }, [pendingScrollId, channels.length]);
 
+  // Only an agent card has an emoji to change.
+  const emojiDirty = agentId !== undefined && emoji !== (contact.emoji ?? "");
   const metaDirty =
     displayName !== contact.displayName ||
     description !== (contact.description ?? "") ||
@@ -1058,6 +1087,7 @@ function ContactEditor({
     isAgent !== (contact.isAgent === true) ||
     isPrimary !== contact.isPrimary ||
     tagsInput !== (contact.tags ?? []).join(", ") ||
+    emojiDirty ||
     timezoneDirty ||
     notesDirty;
 
@@ -1167,6 +1197,9 @@ function ContactEditor({
           isAgent,
           isPrimary,
           tags,
+          // An agent card's emoji, only when changed: empty clears it, and the
+          // runtime refuses one it cannot show, in a sentence shown below.
+          ...(emojiDirty ? { emoji: emoji.trim() || null } : {}),
           // The card's own fields, only when changed: the runtime checks the
           // zone strictly and refuses notes written over a newer revision.
           ...(timezoneDirty ? { timezone } : {}),
@@ -1290,6 +1323,7 @@ function ContactEditor({
           <div className="min-w-0 space-y-1.5">
             <SheetTitle className="flex items-center gap-2">
               <span className={`text-xs px-2 py-0.5 rounded-full border ${KIND_BADGE_CLASS}`}>{kind}</span>
+              {titleEmoji ? <span data-contact-emoji={contact.id}>{titleEmoji}</span> : null}
               <span>{displayName || "Untitled contact"}</span>
               {isPrimary && <Star className="w-4 h-4 text-amber-500 fill-amber-500" />}
             </SheetTitle>
@@ -1305,7 +1339,7 @@ function ContactEditor({
                 : agentId
                   ? (
                     <span data-agent-card-note={agentId}>
-                      This is the agent&rsquo;s own card: renaming it renames the agent.{" "}
+                      This is the agent&rsquo;s own card: renaming it renames the agent, and its picture and emoji are the agent&rsquo;s too.{" "}
                       <RouterLink
                         to={agentPagePath(agentId)}
                         className="font-medium text-foreground underline underline-offset-4 hover:text-primary"
@@ -1343,6 +1377,19 @@ function ContactEditor({
                 onChange={(e) => setDescription(e.target.value)}
               />
             </div>
+            {agentId ? (
+              <div className="grid gap-1.5">
+                <Label htmlFor="contact-emoji">Emoji</Label>
+                <Input
+                  id="contact-emoji"
+                  className="w-24"
+                  autoComplete="off"
+                  value={emoji}
+                  onChange={(e) => setEmoji(e.target.value)}
+                />
+                <p className="text-xs text-muted-foreground">One emoji, shown beside the agent&rsquo;s name. Leave it empty for none.</p>
+              </div>
+            ) : null}
             <div className="grid grid-cols-2 gap-3">
               <div className="grid gap-1.5">
                 <Label htmlFor="contact-kind">Kind</Label>

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GatewayClient } from "@/gateway/client";
 import { rosterName } from "@/lib/a2a-connections";
-import { getAgentInitial } from "@/lib/agentAvatar";
+import { getAgentAvatarUrl, getAgentInitial } from "@/lib/agentAvatar";
 import { AgentsMonitor } from "@/monitors/agents";
 
 /**
@@ -11,6 +11,13 @@ import { AgentsMonitor } from "@/monitors/agents";
  * from there alone, and a `contacts.changed` naming one of its agents' cards (a
  * rename on the Contacts page) reads the roster again, so the sidebar, the chat
  * header and the composer chip follow without a reload.
+ *
+ * The picture and emoji moved onto the card in the same round, for local and
+ * imported agents alike: the row keeps `identity.avatarUrl` and
+ * `identity.emoji`, projected from the card, and no longer sends
+ * `identity.avatar` (the old workspace file name), which nothing reads. A new
+ * picture on the card is the same `contacts.changed`, so the roster's face
+ * follows it.
  */
 
 type Rows = Array<Record<string, unknown>>;
@@ -105,6 +112,60 @@ describe("AgentsMonitor and its agents' cards", () => {
     emit("contacts.changed", { ids: ["contact_bo"] });
     await vi.advanceTimersByTimeAsync(1000);
     expect(refresh).not.toHaveBeenCalled();
+    monitor.stop();
+  });
+});
+
+describe("the roster's face, from the agent's card", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const OLD = "/__avatars__/scout?v=1";
+  const NEW = "/__avatars__/scout?v=2";
+
+  function faceOf(monitor: AgentsMonitor, id: string): string {
+    const agent = monitor.data?.agents.find((row) => row.id === id);
+    expect(agent).toBeDefined();
+    return getAgentAvatarUrl(agent!);
+  }
+
+  for (const [label, row] of [
+    ["a local agent", { id: "scout", name: "Scout", contactId: "contact_scout" }],
+    ["an imported agent", { id: "scout", name: "Scout", contactId: "contact_scout_imported" }],
+  ] as const) {
+    it(`changes when ${label}'s card gets a new picture`, async () => {
+      const rows: Rows = [{ ...row, identity: { avatarUrl: OLD } }];
+      const { gateway, emit } = fakeGateway(rows);
+      const monitor = new AgentsMonitor();
+      monitor.start(gateway);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(faceOf(monitor, "scout")).toBe(OLD);
+
+      // The picture is set on the card (the Contacts page, or an agent), and
+      // the runtime's next roster projects it from there.
+      rows[0] = { ...row, identity: { avatarUrl: NEW } };
+      emit("contacts.changed", { ids: [row.contactId] });
+      await vi.advanceTimersByTimeAsync(300);
+      await vi.waitFor(() => expect(faceOf(monitor, "scout")).toBe(NEW));
+      monitor.stop();
+    });
+  }
+
+  it("is the generated face for an agent with no picture, whatever an older runtime's identity.avatar says", async () => {
+    const { gateway } = fakeGateway([
+      { id: "scout", name: "Scout", contactId: "contact_scout", identity: { avatar: "avatar.webp", emoji: "S" } },
+    ]);
+    const monitor = new AgentsMonitor();
+    monitor.start(gateway);
+    await vi.advanceTimersByTimeAsync(0);
+    const face = faceOf(monitor, "scout");
+    expect(face).toBe(getAgentAvatarUrl({ id: "scout" }));
+    expect(face).toContain("/__avatars__/generated/");
+    expect(face).not.toContain("avatar.webp");
     monitor.stop();
   });
 });

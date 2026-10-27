@@ -4,12 +4,13 @@ import { Camera, Loader2 } from "lucide-react";
 import { AvatarCropDialog } from "@/components/AvatarCropDialog";
 import { ContactFace } from "@/components/contacts/ContactFace";
 import { contactsAvatarRemove, contactsAvatarSet } from "@/gateway/contactsApi";
+import type { ContactAvatarSource } from "@/lib/remoteContacts";
 import type { GatewayClient } from "@/gateway/client";
 import type { ContactFaceSource } from "@/lib/contactFace";
 
 export type ContactPicture = {
   avatarRef?: string | null;
-  avatarSource?: "peer" | "operator";
+  avatarSource?: ContactAvatarSource;
 };
 
 /**
@@ -47,7 +48,7 @@ export function ContactAvatarEditor({
     setCropFile(file);
   };
 
-  const run = async (write: () => Promise<{ avatarRef?: string | null; avatarSource?: "peer" | "operator" }>) => {
+  const run = async (write: () => Promise<{ avatarRef?: string | null; avatarSource?: ContactAvatarSource }>) => {
     setBusy(true);
     setError(null);
     try {

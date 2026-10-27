@@ -6,11 +6,14 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * An agent's own card on the Contacts page (operator ruling, 2026-10-27): the
- * one home of a local agent's name. Renaming it renames the agent; it goes
- * only when the agent is deleted, so the page offers no Delete and no Merge,
- * and its `agent` channel row, the link only the runtime writes, is shown with
- * no controls. "Your agents" lists these cards beside the page's other filters.
+ * An agent's own card on the Contacts page (operator rulings, 2026-10-27): the
+ * one home of an agent's name, local or imported. Renaming it renames the
+ * agent; it goes only when the agent is deleted, so the page offers no Delete
+ * and no Merge, and its `agent` channel row, the link only the runtime writes,
+ * is shown with no controls. Its kind is the relationship: a local agent's card
+ * is `team` and an imported agent's `external`, so "Your agents" lists only the
+ * `team` cards, and an imported agent's card shows under Agents, protected all
+ * the same.
  */
 
 vi.mock("@/contexts/ProjectContext", () => ({
@@ -72,7 +75,20 @@ const AGENT_CARD = {
   channels: [LINK],
 };
 
-// An agent contact that is not one of ours: a coding harness, say.
+// An agent imported over A2A: its card carries the link like a local agent's,
+// but its kind is external, because it is somebody else's agent.
+const IMPORTED_CARD = {
+  ...BASE,
+  id: "contact_jake",
+  handle: "c-j4k3",
+  displayName: "Jake",
+  kind: "external",
+  isAgent: true,
+  agentId: "jake-imported",
+  channels: [{ ...LINK, id: "cch_jake_link", contactId: "contact_jake", address: "jake-imported" }],
+};
+
+// An agent contact that is not an agent's card: a coding harness, say.
 const OTHER_AGENT = {
   ...BASE,
   id: "contact_harness",
@@ -93,7 +109,7 @@ const PERSON = {
   channels: [] as unknown[],
 };
 
-const ALL = [AGENT_CARD, OTHER_AGENT, PERSON];
+const ALL = [AGENT_CARD, IMPORTED_CARD, OTHER_AGENT, PERSON];
 
 function Where() {
   const location = useLocation();
@@ -126,6 +142,7 @@ function gateway(update: (params: Record<string, unknown>) => unknown = (params)
     if (method === "contacts.list") {
       const rows = ALL.filter((row) =>
         (typeof params?.isAgent !== "boolean" || row.isAgent === params.isAgent) &&
+        (typeof params?.kind !== "string" || row.kind === params.kind) &&
         (typeof params?.channel !== "string" || row.channels.some((ch) => (ch as { channel: string }).channel === params.channel)),
       );
       return Promise.resolve({ ok: true, payload: { contacts: rows } });
@@ -158,7 +175,7 @@ describe("the runtime's names for an agent's card, copied", () => {
 });
 
 describe("the Your agents filter", () => {
-  it("sits beside the other filters and asks contacts.list for the agents' own cards", async () => {
+  it("sits beside the other filters and asks contacts.list for the local agents' own cards, team by kind", async () => {
     const request = gateway();
     render(<Tree request={request} />);
     await screen.findByText("Bo Example");
@@ -170,14 +187,30 @@ describe("the Your agents filter", () => {
     expect(screen.getByText("Easy")).toBeInTheDocument();
     expect(screen.queryByText("Claude Code")).not.toBeInTheDocument();
     const last = request.mock.calls.filter(([method]) => method === "contacts.list").at(-1)?.[1] as Record<string, unknown>;
-    expect(last).toMatchObject({ isAgent: true, channel: "agent" });
+    expect(last).toMatchObject({ isAgent: true, channel: "agent", kind: "team" });
     expect(within(filter).getByRole("button", { name: "Your agents" })).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("reads an agent's card as Your agent on its row, and any other agent as Agent", async () => {
+  it("leaves an imported agent's card out of Your agents and shows it under Agents", async () => {
+    render(<Tree request={gateway()} />);
+    await screen.findByText("Jake");
+    const filter = screen.getByRole("group", { name: "Show people or agents" });
+
+    fireEvent.click(within(filter).getByRole("button", { name: "Your agents" }));
+    await waitFor(() => expect(screen.queryByText("Jake")).not.toBeInTheDocument());
+    expect(screen.getByText("Easy")).toBeInTheDocument();
+
+    fireEvent.click(within(filter).getByRole("button", { name: "Agents" }));
+    expect(await screen.findByText("Jake")).toBeInTheDocument();
+    expect(screen.getByText("Easy")).toBeInTheDocument();
+    expect(screen.queryByText("Bo Example")).not.toBeInTheDocument();
+  });
+
+  it("reads a local agent's card as Your agent on its row, and an imported agent or any other agent as Agent", async () => {
     render(<Tree request={gateway()} />);
     await screen.findByText("Easy");
     expect(document.querySelector('[data-contact-party="contact_easy"]')).toHaveTextContent("Your agent");
+    expect(document.querySelector('[data-contact-party="contact_jake"]')).toHaveTextContent(/^Agent$/);
     expect(document.querySelector('[data-contact-party="contact_harness"]')).toHaveTextContent(/^Agent$/);
   });
 });
@@ -190,6 +223,19 @@ describe("an agent's own card in the editor", () => {
     expect(within(editor).queryByRole("button", { name: /Merge into/ })).not.toBeInTheDocument();
     // It stays an agent: the runtime refuses making it a person.
     expect(within(editor).getByRole("switch", { name: /agent, not a person/ })).toBeDisabled();
+  });
+
+  it("protects an imported agent's card the same way: no Delete, no Merge, and its link row read-only", async () => {
+    render(<Tree request={gateway()} />);
+    const editor = await openCard("Jake");
+    expect(within(editor).queryByRole("button", { name: /Delete contact/ })).not.toBeInTheDocument();
+    expect(within(editor).queryByRole("button", { name: /Merge into/ })).not.toBeInTheDocument();
+    expect(within(editor).getByRole("switch", { name: /agent, not a person/ })).toBeDisabled();
+    const link = editor.querySelector('[data-agent-link-row="cch_jake_link"]') as HTMLElement;
+    expect(link).toHaveTextContent("jake-imported");
+    expect(within(link).queryByRole("button")).toBeNull();
+    expect(within(link).queryByRole("textbox")).toBeNull();
+    expect(within(editor).queryByRole("button", { name: "Remove channel" })).not.toBeInTheDocument();
   });
 
   it("says renaming it renames the agent and links to the agent's page", async () => {
@@ -233,7 +279,7 @@ describe("an agent's own card in the editor", () => {
     expect(within(editor).getByLabelText("Tags")).toHaveValue("ops");
   });
 
-  it("still offers Delete and Merge for an agent contact that is not one of ours", async () => {
+  it("still offers Delete and Merge for an agent contact that is not an agent's card", async () => {
     render(<Tree request={gateway()} />);
     const editor = await openCard("Claude Code");
     expect(within(editor).getByRole("button", { name: /Delete contact/ })).toBeInTheDocument();
@@ -247,5 +293,6 @@ describe("an agent's own card in the editor", () => {
     const picker = await screen.findByRole("dialog", { name: /Merge Bo Example into/ });
     await waitFor(() => expect(picker.querySelector('[data-merge-candidate="contact_harness"]')).not.toBeNull());
     expect(picker.querySelector('[data-merge-candidate="contact_easy"]')).toBeNull();
+    expect(picker.querySelector('[data-merge-candidate="contact_jake"]')).toBeNull();
   });
 });
