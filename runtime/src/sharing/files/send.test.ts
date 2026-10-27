@@ -6,7 +6,7 @@ import { resolveShareOutboxRoot } from "../outbox.js";
 import { sharePeerId, shareCopyPath } from "../paths.js";
 import { listShareSendRows } from "../sends.js";
 import { findShareDocumentByName, setShareDocumentBase } from "../store-documents.js";
-import { getShareRosterMember } from "../store-roster.js";
+import { getShareRosterMember, listShareRoster } from "../store-roster.js";
 import { settleInboundShareSet } from "./arrival-settle.js";
 import { receiveShareSend } from "./arrival.js";
 import { setShareFilesDepsForTests, shareFilesDeps } from "./deps.js";
@@ -191,6 +191,19 @@ describe("a send", () => {
     expect(world.recorded.calls).toEqual([`offer ${sharePeerId(world.share().shareId, MEMBER_ID)}`]);
     expect(world.wire[0]?.body).toMatchObject({ reason: "join", note: "", builtOnSha256: null });
     expect(listShareSendRows(world.share().localId)[0]).toMatchObject({ reason: "join", direction: "sent" });
+  });
+
+  it("a join run again offers each document once per member: what it sent before is not sent again (the Opus review of the live fixes, R6)", async () => {
+    world = await setupShareFilesWorld({ memberCount: 2 });
+    expect(await offerCurrentDocuments({ shareLocalId: world.share().localId, participantId: MEMBER_ID })).toBe(1);
+    expect(await offerCurrentDocuments({ shareLocalId: world.share().localId, participantId: MEMBER_ID })).toBe(0);
+    expect(world.recorded.calls).toEqual([`offer ${sharePeerId(world.share().shareId, MEMBER_ID)}`]);
+    expect(listShareSendRows(world.share().localId).filter((row) => row.reason === "join")).toHaveLength(1);
+    // Another member's join is its own.
+    const other = listShareRoster(world.share().localId).find((row) => !row.isSelf && row.participantId !== MEMBER_ID);
+    expect(
+      await offerCurrentDocuments({ shareLocalId: world.share().localId, participantId: other?.participantId ?? "" }),
+    ).toBe(1);
   });
 
   it("a join send moves the document's base, so the owner's next send is built on the bytes the member holds (L7)", async () => {

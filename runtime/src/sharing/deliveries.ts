@@ -41,7 +41,9 @@ import {
   getShareRosterMember,
   listOwedRosterPushes,
   listShareRoster,
+  markRosterAcked,
   markRosterPushDueInTransaction,
+  markRosterPushMissed,
 } from "./store-roster.js";
 import type { ShareRecord, ShareRequestRecord, ShareRosterMember } from "./store-rows.js";
 import { getShareByLocalId, runShareTransaction, updateShareInTransaction } from "./store.js";
@@ -142,16 +144,40 @@ async function pushOwedRoster(
     return "given_up";
   }
   const firstAck = member.ackedRosterNumber === 0;
+  const joining = firstAck && share.state === "active";
   // A newcomer still `asked` takes its first roster only with its welcome, on a retry as on the first try.
   const welcome = firstAck ? findApprovedShareRequestForParticipant(share.localId, member.participantId) : null;
   const outcome = await pushRosterTo(share, member, {
     now,
     ...(welcome ? { welcome: { requestId: welcome.requestId } } : {}),
+    holdAck: joining,
   });
-  if (outcome === "reached" && firstAck && share.state === "active") {
+  return outcome === "reached" && joining ? await finishJoin(share, member, now) : outcome;
+}
+
+/**
+ * The newcomer took its first roster: run its join, then record the ack (the
+ * Opus review of the live fixes, R6). The ack is what says the join is done.
+ * Until it is written the newcomer is still owed, so a restart or a failure
+ * part way through leaves it to the sweep, whose next push is answered at the
+ * same number and runs the join again. Each step is safe to repeat: the owed
+ * marks and the pushes, the face fetch, the joined line by its idempotency
+ * key, and the documents, each offered once per member (the join send
+ * `share_sends` holds for it, `offerCurrentDocuments`). Recorded first, as it
+ * was, a restart in between lost the join send, the joined line and the face
+ * for good.
+ */
+async function finishJoin(share: ShareRecord, member: ShareRosterMember, now: number): Promise<ShareDeliveryOutcome> {
+  try {
     await onNewMemberAcked(share, member.participantId, now);
+  } catch (error) {
+    // Owed again on the backoff, so a join that keeps failing is not retried every sweep.
+    await markRosterPushMissed(share.localId, member.participantId, nextPushAt(member.pushAttempts, now));
+    log.warn(`evt=share-join-unfinished share=${share.shareId}: ${String(error)}`);
+    return "missed";
   }
-  return outcome;
+  await markRosterAcked(share.localId, member.participantId, share.rosterNumber);
+  return "reached";
 }
 
 /**

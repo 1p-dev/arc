@@ -14,6 +14,7 @@ import { loadA2aInstanceIdentity } from "../a2a/identity.js";
 import { answerPendingShareRequest } from "./answer.js";
 import { setShareTransportForTests } from "./client.js";
 import { settleShareDeliveries } from "./deliveries.js";
+import { resetShareFilesHooksForTests, setShareFilesHooks } from "./files-hooks.js";
 import { deriveShareToken, mintShareLinkDigest } from "./link.js";
 import { closeOwnedShare, leaveMemberShare, removeOwnedShareMember, rotateOwnedShareLink } from "./membership.js";
 import { setShareNoticeDepsForTests } from "./notices.js";
@@ -65,6 +66,7 @@ beforeEach(() => {
 afterEach(async () => {
   releaseHeld();
   await settleShareDeliveries();
+  resetShareFilesHooksForTests();
   setShareTransportForTests(undefined);
   setShareNoticeDepsForTests(null);
   delete process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL;
@@ -402,5 +404,41 @@ describe("a newcomer the owner removes before reaching it is told with its welco
       members: Array<{ participantId: string }>;
     };
     expect(roster.members.map((entry) => entry.participantId)).not.toContain(participantId);
+  });
+});
+
+describe("a join cut short is finished from what the rows hold (the Opus review of the live fixes, R6)", () => {
+  it("a newcomer whose join stopped part way stays owed, and the sweep's next push runs the join again and only then records the ack", async () => {
+    const { share, requestId } = await pendingRequest();
+    // The join stops where the gateway would have gone down: after the newcomer's ack, before the documents.
+    const offered: string[] = [];
+    let stopsHere = true;
+    setShareFilesHooks({
+      onShareMemberApproved: async ({ participantId }) => {
+        offered.push(participantId);
+        if (stopsHere) {
+          stopsHere = false;
+          throw new Error("the gateway stopped here");
+        }
+      },
+    });
+    reachable = true;
+    await answerPendingShareRequest({ requestId, answer: "approve", now: Date.now() });
+    await settleShareDeliveries();
+    const participantId = getShareRequest(requestId)?.participantId ?? "";
+    const newcomer = () => listShareRoster(share.localId).find((row) => row.participantId === participantId);
+    expect(offered).toEqual([participantId]);
+    // Not recorded: the join is not done, so the newcomer is still owed.
+    expect(newcomer()).toMatchObject({ ackedRosterNumber: 0 });
+    expect(newcomer()?.nextPushAt).not.toBeNull();
+
+    await runShareSweep(Date.now() + HOUR);
+    expect(offered).toEqual([participantId, participantId]);
+    expect(newcomer()?.ackedRosterNumber).toBeGreaterThan(0);
+    expect(newcomer()?.nextPushAt).toBeNull();
+
+    // Done once: a later sweep owes it nothing and runs no join.
+    await runShareSweep(Date.now() + 2 * HOUR);
+    expect(offered).toHaveLength(2);
   });
 });

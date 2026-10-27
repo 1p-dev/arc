@@ -36,7 +36,7 @@ import { composeShareAnnouncementEntry } from "./announcement-entry.js";
 import { shareFilesDeps } from "./deps.js";
 import { builtOnBytes, snapshotOwnCopy, type ShareCopyPlace, type SnapshotTaken } from "./send-copy.js";
 import { dispatchShareSend, newShareChain, type ShareRecipientOutcome } from "./send-dispatch.js";
-import { findSendOfDocument } from "./sends-queries.js";
+import { findSendOfDocument, hasJoinSendTo } from "./sends-queries.js";
 
 function refuse(code: ShareRefusal["code"], message: string): ShareRefusal {
   return { ok: false, code, message };
@@ -282,7 +282,10 @@ async function writeSentEntry(params: {
 /**
  * The owner's current copies to a member it just approved, that member alone,
  * as sends with reason `join` and no note (L15, U8). A document the owner holds
- * no copy of is not offered; the joiner fetches it from its adder.
+ * no copy of is not offered; the joiner fetches it from its adder. A document
+ * already join-sent to this member is not offered again, so a join run again
+ * after a restart offers only what it had not (the Opus review of the live
+ * fixes, R6).
  */
 export async function offerCurrentDocuments(params: { shareLocalId: string; participantId: string }): Promise<number> {
   const deps = shareFilesDeps();
@@ -299,7 +302,12 @@ export async function offerCurrentDocuments(params: { shareLocalId: string; part
   }
   let offered = 0;
   for (const doc of listShareDocuments(share.localId)) {
-    if (doc.state !== "on" || !doc.workspaceId || !doc.path) {
+    if (
+      doc.state !== "on" ||
+      !doc.workspaceId ||
+      !doc.path ||
+      hasJoinSendTo(share.localId, doc.filename, member.participantId)
+    ) {
       continue;
     }
     const snapshot = await snapshotOwnCopy({

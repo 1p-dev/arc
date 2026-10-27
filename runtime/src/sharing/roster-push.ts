@@ -88,11 +88,13 @@ async function currentSignedRoster(share: ShareRecord, now: number): Promise<Sig
  * Push the current roster to one member. `reached` when it was accepted at
  * this number; `given_up` when the member of a closed share answered that the
  * share is closed, so nothing more is owed; `missed` when it is still owed.
+ * `holdAck` leaves a reached push's ack for the caller to record: a
+ * newcomer's first ack is written once its join is done (deliveries.ts).
  */
 export async function pushRosterTo(
   share: ShareRecord,
   member: Pick<ShareRosterMember, "participantId" | "pushAttempts">,
-  options: { now: number; welcome?: { requestId: string } },
+  options: { now: number; welcome?: { requestId: string }; holdAck?: boolean },
 ): Promise<ShareDeliveryOutcome> {
   const signed = await currentSignedRoster(share, options.now);
   if (!signed) {
@@ -106,7 +108,9 @@ export async function pushRosterTo(
   });
   const accepted = result.ok && typeof result.body.accepted === "number" ? result.body.accepted : -1;
   if (accepted >= share.rosterNumber) {
-    await markRosterAcked(share.localId, member.participantId, share.rosterNumber);
+    if (!options.holdAck) {
+      await markRosterAcked(share.localId, member.participantId, share.rosterNumber);
+    }
     return "reached";
   }
   // A member of a closed share that answers it is closed already holds the

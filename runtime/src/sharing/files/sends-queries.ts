@@ -165,6 +165,23 @@ export function inFlightReceivedSends(): ShareSendRecord[] {
 }
 
 /**
+ * Whether this instance made a join send of this document to this member: a
+ * join offers each document once per member, so a join run again after a
+ * restart offers only what it had not (the Opus review of the live fixes, R6).
+ */
+export function hasJoinSendTo(shareLocalId: string, filename: string, participantId: string): boolean {
+  const row = db()
+    .prepare(
+      `SELECT 1 FROM share_sends s, json_each(s.recipients_json) r
+        WHERE s.share_local_id = ? AND s.filename = ? AND s.direction = 'sent' AND s.reason = 'join'
+          AND json_extract(r.value, '$.participantId') = ?
+        LIMIT 1`,
+    )
+    .get(shareLocalId, filename, participantId);
+  return Boolean(row);
+}
+
+/**
  * The received send a set carries, by the set id this side accepted: a live
  * one (announced, fetching or arrived), the first announced. A refused or
  * failed send lets go of its set id, and one that kept it from before never
