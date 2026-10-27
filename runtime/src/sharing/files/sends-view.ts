@@ -15,7 +15,7 @@ import type { ShareFilesRpcAnswer } from "../files-hooks.js";
 import { shareMemberAuthorName } from "../labels.js";
 import { hunkListFromPatch, type ShareSendDetails } from "../send-details.js";
 import { listShareSendRows, type ShareSendRecord } from "../sends.js";
-import { listShareDocuments } from "../store-documents.js";
+import { findShareDocumentByName, listShareDocuments } from "../store-documents.js";
 import { listShareRoster } from "../store-roster.js";
 import type { ShareRosterMember } from "../store-rows.js";
 import { getShare } from "../store.js";
@@ -129,7 +129,9 @@ export async function listShareSendsView(params: {
     }
     const copy = await settleDocumentBase(share, doc, now);
     copyHashes.set(doc.filename, copy?.sha256 ?? null);
-    copies.push({ filename: doc.filename, copy, builtOnSha256: doc.baseSha256 });
+    // The base as the settle left it, not as it was read before (the third live journey, O7).
+    const settled = findShareDocumentByName(share.localId, doc.filename) ?? doc;
+    copies.push({ filename: doc.filename, copy, builtOnSha256: settled.baseSha256 });
   }
   const rows = listShareSendRows(share.localId, params.filename);
   return { ok: true, sends: rows.map((row) => view(row, roster, copyHashes)), copies };

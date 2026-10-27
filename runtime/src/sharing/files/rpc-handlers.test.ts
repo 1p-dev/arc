@@ -8,11 +8,23 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { GATEWAY_CLIENT_MODES } from "../../gateway/protocol/client-info.js";
 import { ErrorCodes } from "../../gateway/protocol/index.js";
 import { createSharesHandlers } from "../rpc.js";
+import { findShareDocumentByName } from "../store-documents.js";
+import { getShareRosterMember } from "../store-roster.js";
 import { SHARES_RPC_METHODS } from "../types.js";
+import { settleInboundShareSet } from "./arrival-settle.js";
+import { receiveShareSend } from "./arrival.js";
 import { readShareChatBudget } from "./budget-store.js";
 import { setShareFilesConsumer, shareFilesConsumer } from "./consumer-instance.js";
 import { installShareFiles, uninstallShareFiles } from "./install.js";
-import { MEMBER_KEY, setupShareFilesWorld, type ShareFilesWorld } from "./share-files.test-helpers.js";
+import {
+  MEMBER_ID,
+  MEMBER_KEY,
+  landAcceptedSet,
+  memberAnnouncement,
+  setupShareFilesWorld,
+  sha256,
+  type ShareFilesWorld,
+} from "./share-files.test-helpers.js";
 import { readShareAlways } from "./wake-cards.js";
 
 let world: ShareFilesWorld;
@@ -154,5 +166,38 @@ describe("this lane's shares.* methods", () => {
     });
     const shares = await call(SHARES_RPC_METHODS.list, { sessionKey: world.sessionKey }, PERSON);
     expect(shares.result).toMatchObject({ ok: true, wake: { cards: [], budget: { limit: 100 } } });
+  });
+
+  it("shares.sends.list answers each copy's built-on hash from the row after its settle, on the first list after a take-in (the third live journey, O7)", async () => {
+    await setup();
+    const share = world.share();
+    const sender = getShareRosterMember(share.localId, MEMBER_ID);
+    if (!sender) {
+      throw new Error("no member");
+    }
+    const announced = memberAnnouncement(world);
+    const answer = await receiveShareSend({ share, sender, body: announced.body });
+    expect(answer.ok).toBe(true);
+    landAcceptedSet(world, announced.setId, announced.content);
+    await settleInboundShareSet(announced.setId);
+    // The person takes the member's send in whole: the copy now equals it.
+    world.writeFile("docs/agreement.md", announced.content);
+
+    const listed = await call(
+      SHARES_RPC_METHODS.sendsList,
+      { sessionKey: world.sessionKey, shareId: share.shareId },
+      PERSON,
+    );
+    expect(findShareDocumentByName(share.localId, "agreement.md")?.baseSha256).toBe(sha256(announced.content));
+    expect(listed.result).toMatchObject({
+      ok: true,
+      copies: [
+        {
+          filename: "agreement.md",
+          copy: { sha256: sha256(announced.content) },
+          builtOnSha256: sha256(announced.content),
+        },
+      ],
+    });
   });
 });
