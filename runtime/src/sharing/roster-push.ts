@@ -16,6 +16,7 @@ import { loadA2aInstanceIdentity } from "../a2a/identity.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { postShareVerb } from "./client.js";
 import { nextPushAt, shareStateAt } from "./decide.js";
+import type { ShareDeliveryOutcome } from "./delivery-counts.js";
 import { buildRosterBody, signRoster } from "./roster.js";
 import { listShareDocuments } from "./store-documents.js";
 import {
@@ -83,15 +84,19 @@ async function currentSignedRoster(share: ShareRecord, now: number): Promise<Sig
   return await signCurrentRoster(share, now);
 }
 
-/** Push the current roster to one member; answers whether it was accepted at this number. */
+/**
+ * Push the current roster to one member. `reached` when it was accepted at
+ * this number; `given_up` when the member of a closed share answered that the
+ * share is closed, so nothing more is owed; `missed` when it is still owed.
+ */
 export async function pushRosterTo(
   share: ShareRecord,
   member: Pick<ShareRosterMember, "participantId" | "pushAttempts">,
   options: { now: number; welcome?: { requestId: string } },
-): Promise<boolean> {
+): Promise<ShareDeliveryOutcome> {
   const signed = await currentSignedRoster(share, options.now);
   if (!signed) {
-    return false;
+    return "missed";
   }
   const result = await postShareVerb(share.localId, member.participantId, "roster", {
     v: SHARE_WIRE_VERSION,
@@ -102,19 +107,19 @@ export async function pushRosterTo(
   const accepted = result.ok && typeof result.body.accepted === "number" ? result.body.accepted : -1;
   if (accepted >= share.rosterNumber) {
     await markRosterAcked(share.localId, member.participantId, share.rosterNumber);
-    return true;
+    return "reached";
   }
   // A member of a closed share that answers it is closed already holds the
   // final roster; only the answer was missed (security code review S2).
   if (share.state !== "active" && !result.ok && result.status === 403 && CLOSED_ANSWERS.has(result.reason)) {
     await giveUpRosterPush(share, member.participantId);
-    return false;
+    return "given_up";
   }
   await markRosterPushMissed(share.localId, member.participantId, nextPushAt(member.pushAttempts, options.now));
   log.info(
     `evt=share-roster-push-missed share=${share.shareId} number=${share.rosterNumber} reason=${result.ok ? "not_accepted" : result.reason}`,
   );
-  return false;
+  return "missed";
 }
 
 const CLOSED_ANSWERS: ReadonlySet<string> = new Set(["share_ended", "share_expired"]);

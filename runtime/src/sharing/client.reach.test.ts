@@ -122,7 +122,7 @@ describe("a share call reaches a roster address on the LAN and nothing nearer", 
     if (!share || !member || !members[0]) {
       throw new Error("missing");
     }
-    await expect(pushRosterTo(share, member, { now: Date.now() })).resolves.toBe(true);
+    await expect(pushRosterTo(share, member, { now: Date.now() })).resolves.toBe("reached");
     expect(reached).toHaveLength(1);
   });
 

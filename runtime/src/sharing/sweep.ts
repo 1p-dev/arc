@@ -26,6 +26,13 @@ import { registerMaintenanceJob } from "../gateway/maintenance-scheduler.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { decideExpiry } from "./decide.js";
 import { runShareDeliveries } from "./deliveries.js";
+import {
+  addShareDeliveryCounts,
+  emptyShareDeliveryCounts,
+  shareDeliveryCountFields,
+  shareDeliveryCountTotal,
+  type ShareDeliveryCounts,
+} from "./delivery-counts.js";
 import { emitSharesChanged } from "./events.js";
 import { shareFilesHooks } from "./files-hooks.js";
 import { closeOwnedShare } from "./membership.js";
@@ -55,10 +62,11 @@ function owedLeaves(now: number): ShareRecord[] {
     .filter((share): share is ShareRecord => share !== null);
 }
 
-export async function runShareSweep(
-  now: number = Date.now(),
-): Promise<{ expired: number; reached: number; missed: number; refusals: number; leaves: number }> {
-  const counts = { expired: 0, reached: 0, missed: 0, refusals: 0, leaves: 0 };
+/** What one pass did: the shares it expired, and every owed call by how it came out. */
+export type ShareSweepCounts = { expired: number } & ShareDeliveryCounts;
+
+export async function runShareSweep(now: number = Date.now()): Promise<ShareSweepCounts> {
+  const counts: ShareSweepCounts = { expired: 0, ...emptyShareDeliveryCounts() };
   const decision = decideExpiry(liveRows(), now);
   for (const localId of decision.expireOwned) {
     const share = getShareByLocalId(localId);
@@ -88,17 +96,12 @@ export async function runShareSweep(
     ...owedLeaves(now).map((share) => share.localId),
   ]);
   for (const shareLocalId of owing) {
-    const delivered = await runShareDeliveries(shareLocalId, now, { sweep: true });
-    counts.reached += delivered.reached;
-    counts.missed += delivered.missed;
-    counts.refusals += delivered.refusals;
-    counts.leaves += delivered.leaves;
+    addShareDeliveryCounts(counts, await runShareDeliveries(shareLocalId, now, { sweep: true }));
   }
-  if (counts.expired + counts.reached + counts.missed + counts.refusals + counts.leaves > 0) {
-    // A push that missed is not a member reached (the second live journey, O3).
-    log.info(
-      `evt=share-sweep expired=${counts.expired} reached=${counts.reached} missed=${counts.missed} refusals=${counts.refusals} leaves=${counts.leaves}`,
-    );
+  if (counts.expired + shareDeliveryCountTotal(counts) > 0) {
+    // Each owed call by how it came out, never by having been tried (the
+    // second live journey, O3; the Opus review of the live fixes, R3).
+    log.info(`evt=share-sweep expired=${counts.expired} ${shareDeliveryCountFields(counts)}`);
   }
   return counts;
 }

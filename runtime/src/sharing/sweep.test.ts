@@ -114,9 +114,9 @@ describe("the sweep counts a push that missed apart from one that reached (the s
         ? new Response(JSON.stringify({ v: 1, ok: true, accepted: 1_000 }), { status: 200 })
         : new Response(JSON.stringify({ error: "internal" }), { status: 500 });
     });
-    expect(await runShareSweep(1)).toMatchObject({ reached: 0, missed: 1 });
+    expect(await runShareSweep(1)).toMatchObject({ rosters: { reached: 0, missed: 1, givenUp: 0 } });
     reachable = true;
-    expect(await runShareSweep(8 * DAY)).toMatchObject({ reached: 1, missed: 0 });
+    expect(await runShareSweep(8 * DAY)).toMatchObject({ rosters: { reached: 1, missed: 0, givenUp: 0 } });
     expect(calls).toHaveLength(2);
   });
 });
@@ -184,6 +184,18 @@ describe("a closed share's final roster is not owed for ever (security code revi
       await runShareSweep(DAY);
       await runShareSweep(2 * DAY);
       expect(calls).toHaveLength(1);
+    },
+  );
+
+  it.each(["share_ended", "share_expired"])(
+    "a closed share's push the first try missed, answered %s on the sweep's try, is counted given up, never missed (the Opus review of the live fixes, R3)",
+    async (answer) => {
+      const { row, memberPid } = await closedWithOwedMember("ended");
+      expect(calls).toHaveLength(1);
+      expect(owed(row.localId, memberPid)?.nextPushAt).not.toBeNull();
+      closedAnswer = answer;
+      expect(await runShareSweep(DAY)).toMatchObject({ rosters: { reached: 0, missed: 0, givenUp: 1 } });
+      expect(owed(row.localId, memberPid)?.nextPushAt).toBeNull();
     },
   );
 

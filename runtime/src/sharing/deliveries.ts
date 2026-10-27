@@ -20,6 +20,14 @@
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { postShareVerbToAddress } from "./client.js";
 import { nextPushAt } from "./decide.js";
+import {
+  emptyShareDeliveryCounts,
+  emptyShareDeliveryTally,
+  tallyShareDelivery,
+  type ShareDeliveryCounts,
+  type ShareDeliveryOutcome,
+  type ShareDeliveryTally,
+} from "./delivery-counts.js";
 import { fetchShareMemberFace } from "./faces.js";
 import { shareFilesHooks } from "./files-hooks.js";
 import { appendShareNotice } from "./notices.js";
@@ -41,13 +49,6 @@ import { SHARE_LEAVE_GIVE_UP_MS, SHARE_REFUSAL_MAX_ATTEMPTS, SHARE_WIRE_VERSION 
 import type { SignedShareRoster } from "./wire.js";
 
 const log = createSubsystemLogger("sharing");
-
-/**
- * What one run delivered. A roster push that reached its member and one that
- * missed are counted apart (the second live journey, O3: one `pushed` count
- * read a push answered 500 as a member reached).
- */
-export type ShareDeliveryCounts = { reached: number; missed: number; refusals: number; leaves: number };
 
 /** The tail of each share's queue, so runs for one share never overlap. */
 const queues = new Map<string, Promise<unknown>>();
@@ -90,19 +91,16 @@ export async function runShareDeliveries(
   options: { sweep: boolean },
 ): Promise<ShareDeliveryCounts> {
   return await queued(shareLocalId, async () => {
-    const counts: ShareDeliveryCounts = { reached: 0, missed: 0, refusals: 0, leaves: 0 };
+    const counts = emptyShareDeliveryCounts();
     const share = getShareByLocalId(shareLocalId);
     if (!share) {
       return counts;
     }
     if (share.role === "owner") {
-      const pushes = await pushOwedRosters(share, now);
-      counts.reached = pushes.reached;
-      counts.missed = pushes.missed;
+      counts.rosters = await pushOwedRosters(share, now);
       counts.refusals = await deliverOwedRefusals(share, now, options.sweep);
     } else if (isLeaveOwed(share, now)) {
-      await deliverOwedLeave(share, now);
-      counts.leaves = 1;
+      tallyShareDelivery(counts.leaves, await deliverOwedLeave(share, now));
     }
     return counts;
   });
@@ -116,27 +114,28 @@ export async function settleShareDeliveries(): Promise<void> {
 }
 
 /** The roster pushes this share owes at `now`, four at a time; a newcomer's first ack finishes its approval. */
-async function pushOwedRosters(share: ShareRecord, now: number): Promise<{ reached: number; missed: number }> {
-  const counts = { reached: 0, missed: 0 };
+async function pushOwedRosters(share: ShareRecord, now: number): Promise<ShareDeliveryTally> {
+  const tally = emptyShareDeliveryTally();
   if (share.state !== "active" && share.state !== "ended" && share.state !== "expired") {
-    return counts;
+    return tally;
   }
   const owed = listOwedRosterPushes(now).filter((member) => member.shareLocalId === share.localId);
   for (let index = 0; index < owed.length; index += 4) {
     const outcomes = await Promise.all(
       owed.slice(index, index + 4).map((member) => pushOwedRoster(share, member, now)),
     );
-    counts.reached += outcomes.filter((outcome) => outcome === "reached").length;
-    counts.missed += outcomes.filter((outcome) => outcome === "missed").length;
+    for (const outcome of outcomes) {
+      tallyShareDelivery(tally, outcome);
+    }
   }
-  return counts;
+  return tally;
 }
 
 async function pushOwedRoster(
   share: ShareRecord,
   member: ShareRosterMember,
   now: number,
-): Promise<"reached" | "missed" | "given_up"> {
+): Promise<ShareDeliveryOutcome> {
   // A closed share's final roster is given up seven days after it closed (review item 16).
   if (share.state !== "active" && now - (share.endedAt ?? now) >= SHARE_LEAVE_GIVE_UP_MS) {
     await giveUpRosterPush(share, member.participantId);
@@ -145,14 +144,14 @@ async function pushOwedRoster(
   const firstAck = member.ackedRosterNumber === 0;
   // A newcomer still `asked` takes its first roster only with its welcome, on a retry as on the first try.
   const welcome = firstAck ? findApprovedShareRequestForParticipant(share.localId, member.participantId) : null;
-  const acked = await pushRosterTo(share, member, {
+  const outcome = await pushRosterTo(share, member, {
     now,
     ...(welcome ? { welcome: { requestId: welcome.requestId } } : {}),
   });
-  if (acked && firstAck && share.state === "active") {
+  if (outcome === "reached" && firstAck && share.state === "active") {
     await onNewMemberAcked(share, member.participantId, now);
   }
-  return acked ? "reached" : "missed";
+  return outcome;
 }
 
 /**
@@ -195,25 +194,28 @@ export async function onNewMemberAcked(share: ShareRecord, participantId: string
 }
 
 /** The refusals this share owes: the first attempt whenever it is due, the second and last only from the sweep. */
-async function deliverOwedRefusals(share: ShareRecord, now: number, sweep: boolean): Promise<number> {
-  let delivered = 0;
+async function deliverOwedRefusals(share: ShareRecord, now: number, sweep: boolean): Promise<ShareDeliveryTally> {
+  const tally = emptyShareDeliveryTally();
   for (const request of listOwedShareRefusals(SHARE_REFUSAL_MAX_ATTEMPTS)) {
     if (request.shareLocalId !== share.localId || (request.refusalAttempts > 0 && !sweep)) {
       continue;
     }
-    await deliverShareRefusal(share, request, now, request.refusalAttempts > 0);
-    delivered += 1;
+    tallyShareDelivery(tally, await deliverShareRefusal(share, request, now, request.refusalAttempts > 0));
   }
-  return delivered;
+  return tally;
 }
 
-/** Send one refusal to the asker's address; settled on success or on the last attempt (finding 21). */
+/**
+ * Send one refusal to the asker's address; settled on success or on the last
+ * attempt (finding 21), so a failed last attempt is given up and a failed
+ * first one is missed.
+ */
 export async function deliverShareRefusal(
   share: ShareRecord,
   request: ShareRequestRecord,
   now: number,
   lastAttempt: boolean,
-): Promise<void> {
+): Promise<ShareDeliveryOutcome> {
   const result = await postShareVerbToAddress({
     address: request.askerAddress,
     shareId: share.shareId,
@@ -223,9 +225,14 @@ export async function deliverShareRefusal(
     personApproved: false,
   });
   await recordShareRefusalAttempt(request.requestId, { settled: result.ok || lastAttempt, now });
-  if (!result.ok && lastAttempt) {
-    log.info(`evt=share-refusal-given-up share=${share.shareId}`);
+  if (result.ok) {
+    return "reached";
   }
+  if (lastAttempt) {
+    log.info(`evt=share-refusal-given-up share=${share.shareId}`);
+    return "given_up";
+  }
+  return "missed";
 }
 
 function isLeaveOwed(share: ShareRecord, now: number): boolean {
@@ -238,16 +245,20 @@ function isLeaveOwed(share: ShareRecord, now: number): boolean {
   );
 }
 
-/** Try the owed leave once more; settled on an answer or after seven days. */
-export async function deliverOwedLeave(share: ShareRecord, now: number): Promise<void> {
+/**
+ * Try the owed leave once more; settled on an answer or after seven days. The
+ * owner answering `not_on_roster` holds no roster row for this member any
+ * more, so that answer reaches it as an accepted leave does.
+ */
+export async function deliverOwedLeave(share: ShareRecord, now: number): Promise<ShareDeliveryOutcome> {
   const result = await postShareVerbToAddress({
     address: share.ownerAddress,
     shareId: share.shareId,
     verb: "leave",
     body: { v: SHARE_WIRE_VERSION, at: now },
   });
-  const settled =
-    result.ok || result.reason === "not_on_roster" || now - (share.endedAt ?? now) >= SHARE_LEAVE_GIVE_UP_MS;
+  const answered = result.ok || result.reason === "not_on_roster";
+  const settled = answered || now - (share.endedAt ?? now) >= SHARE_LEAVE_GIVE_UP_MS;
   await runShareTransaction((database) =>
     updateShareInTransaction(
       database,
@@ -258,9 +269,10 @@ export async function deliverOwedLeave(share: ShareRecord, now: number): Promise
       now,
     ),
   );
-  if (!result.ok && settled) {
+  if (!answered && settled) {
     log.info(`evt=share-leave-given-up share=${share.shareId}`);
   }
+  return answered ? "reached" : settled ? "given_up" : "missed";
 }
 
 /** A removed member is off the roster, so it is told at the address it had, once, detached. */

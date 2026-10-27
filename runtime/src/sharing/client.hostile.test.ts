@@ -112,7 +112,7 @@ describe("a wire refusal is a token (security code review W-4)", () => {
     if (!share || !member) {
       throw new Error("no share");
     }
-    expect(await pushRosterTo(share, member, { now: 1 })).toBe(false);
+    expect(await pushRosterTo(share, member, { now: 1 })).toBe("missed");
     const missed = logged.lines.filter((line) => line.includes("evt=share-roster-push-missed"));
     expect(missed).toHaveLength(1);
     expect(missed[0]).toMatch(/reason=http_500$/);
