@@ -363,8 +363,9 @@ function PanelTabContent({
   const onClose = useCallback(() => closeTab(tab.id), [closeTab, tab.id]);
   const refreshNonce = tab.reloadAt ?? 0;
   const { workspaceId, path, url } = tab.source;
-  // A file tab beside a chat: Sharing, Send changes, Sends and Shared by (planning/shared-documents). Null otherwise.
-  const fileSharing = useFileTabSharing(sessionKey, tab, shownFilePath(tab));
+  // A file tab beside a chat: Sharing, Send changes, Sends and Shared by (planning/shared-documents). Null otherwise;
+  // a Files tab asks for its open file's in FolderTab.
+  const fileSharing = useFileTabSharing(sessionKey, tab, tab.kind === "file" ? shownFilePath(tab) : undefined);
 
   const openFileInTab = useCallback(
     (filePath: string) => {
@@ -411,7 +412,7 @@ function PanelTabContent({
     }
     case "folder":
       return workspaceId ? (
-        <FolderTab tab={tab} workspaceId={workspaceId} panels={panels} onChatAboutFile={onChatAboutFile} />
+        <FolderTab tab={tab} workspaceId={workspaceId} panels={panels} sessionKey={sessionKey} onChatAboutFile={onChatAboutFile} />
       ) : (
         <Unsupported tab={tab} />
       );
@@ -464,15 +465,19 @@ function FolderTab({
   tab,
   workspaceId,
   panels,
+  sessionKey,
   onChatAboutFile,
 }: {
   tab: PanelTab;
   workspaceId: string;
   panels: PanelsApi;
+  sessionKey?: string;
   onChatAboutFile?: (file: { workspaceId: string; path: string }) => void;
 }) {
   const saved = typeof tab.view?.selected === "string" && tab.view.selected ? tab.view.selected : null;
   const [openFile, setOpenFile] = useState<string | null>(saved);
+  // The open file's sharing, as a file tab's (operator, 2026-10-27): the tab id resolves to it once its view is saved.
+  const fileSharing = useFileTabSharing(sessionKey, tab, openFile ?? undefined);
   // What had focus (a row in the listing, the way back) goes inert or away as the file opens or closes; focus
   // follows to the way back, or to the listing (the 2026-10-13 accessibility audit). Not on a restore.
   const focusAfterShowRef = useRef(false);
@@ -557,6 +562,7 @@ function FolderTab({
       {openFile ? (
         <div className="absolute inset-0 flex flex-col" onKeyDown={onFileKeyDown}>
           {onChatAboutFile ? <ChatAboutFileButton onClick={() => onChatAboutFile({ workspaceId, path: openFile })} /> : null}
+          {fileSharing?.surface}
           {neighbours && neighbours.count > 1 && neighbours.index >= 0 ? (
             <PanelBandPager
               noun="file"
@@ -604,6 +610,7 @@ function FolderTab({
               onClose={() => show(null)}
               onOpenPath={(next) => show(next)}
               onSaved={(saved) => panels.fileSaved(tab.id, saved)}
+              sharing={fileSharing?.pane}
               line={openLine}
             />
           </div>

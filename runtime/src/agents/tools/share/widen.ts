@@ -85,7 +85,7 @@ export async function shareCreate(ctx: ShareToolContext, sessionKey: string, arg
   if (!picks.ok) {
     return shareRefused(
       "share_document_unknown",
-      `No file tab in this chat shows ${JSON.stringify(picks.unknown)}. Open the file in a tab (panels open) and name the tab or its path.`,
+      `No tab in this chat shows ${JSON.stringify(picks.unknown)}. Open the file in a tab (panels open) and name the tab or its path.`,
     );
   }
   const name = text(args.name) ?? picks.picks[0]?.path.split("/").at(-1) ?? "Shared files";
@@ -134,7 +134,7 @@ export async function shareAdd(ctx: ShareToolContext, sessionKey: string, args: 
   }
   const picks = picksFromTabs(sessionKey, args.documents, Date.now());
   if (!picks.ok) {
-    return shareRefused("share_document_unknown", `No file tab in this chat shows ${JSON.stringify(picks.unknown)}.`);
+    return shareRefused("share_document_unknown", `No tab in this chat shows ${JSON.stringify(picks.unknown)}.`);
   }
   const raised = await ask(
     ctx,

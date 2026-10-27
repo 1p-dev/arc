@@ -117,6 +117,35 @@ describe("the Sharing submenu", () => {
     expect(screen.getByTestId("has-menu").textContent).toBe("no");
   });
 
+  it("a Files tab showing the file it has open offers Sharing, and turning it on sends the Files tab's id", async () => {
+    const folder: PanelTab = {
+      id: "tab-9",
+      kind: "folder",
+      title: "Files",
+      source: { workspaceId: "ws-1", path: "" },
+      view: { selected: "docs/memo.md" },
+      openedBy: "operator",
+      openedAt: 1,
+    };
+    renderHarness([shareRow({ documents: [] })], folder);
+    const menu = await waitFor(() => {
+      const found = screen.getByTestId("menu").querySelector<HTMLElement>("[data-file-sharing-menu]");
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    await act(async () => {
+      fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: /Lease/ }));
+    });
+    expect(mocks.gateway.calls("shares.update")).toEqual([{ shareId: shareRow().shareId, addTabs: [{ tabId: "tab-9" }] }]);
+  });
+
+  it("a Files tab with no file open offers no Sharing", async () => {
+    const folder: PanelTab = { id: "tab-9", kind: "folder", title: "Files", source: { workspaceId: "ws-1", path: "docs" }, openedBy: "operator", openedAt: 1 };
+    renderHarness([shareRow()], folder);
+    await waitFor(() => expect(mocks.gateway.calls("shares.list").length).toBeGreaterThan(0));
+    expect(screen.getByTestId("has-menu").textContent).toBe("no");
+  });
+
   it("without a session key there is no Sharing, Send changes or Sends", async () => {
     renderHarness([shareRow()], fileTab("docs/agreement.md"), { noSession: true });
     expect(screen.getByTestId("has-sharing").textContent).toBe("no");

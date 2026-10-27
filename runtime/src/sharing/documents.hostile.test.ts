@@ -197,9 +197,36 @@ describe("only a file tab's source counts", () => {
     rev: 1,
   } as PanelsState;
 
-  it("takes source.path, never view.selected, and refuses a non-file tab and an unknown tab", () => {
+  it("takes a file tab's source.path, never the sibling it was stepped to, and refuses an unknown tab", () => {
     expect(fileTabSource(state, "t1")).toEqual({ ok: true, workspaceId: "ws-own", path: "agreement.md" });
-    expect(fileTabSource(state, "t2")).toMatchObject({ ok: false, code: "not_a_file" });
     expect(fileTabSource(state, "t9")).toMatchObject({ ok: false, code: "tab_not_found" });
+  });
+
+  it("takes the file open in a Files tab, and refuses a Files tab with none open and a tab of another kind", () => {
+    const more = {
+      ...state,
+      tabs: [
+        ...state.tabs,
+        {
+          id: "t3",
+          kind: "folder",
+          title: "Files",
+          source: { workspaceId: "ws-own", path: "" },
+          openedBy: "operator",
+          openedAt: 1,
+        },
+        {
+          id: "t4",
+          kind: "url",
+          title: "Site",
+          source: { url: "https://example.com" },
+          openedBy: "agent",
+          openedAt: 1,
+        },
+      ],
+    } as PanelsState;
+    expect(fileTabSource(more, "t2")).toEqual({ ok: true, workspaceId: "ws-own", path: "agreement.md" });
+    expect(fileTabSource(more, "t3")).toMatchObject({ ok: false, code: "not_a_file" });
+    expect(fileTabSource(more, "t4")).toMatchObject({ ok: false, code: "not_a_file" });
   });
 });

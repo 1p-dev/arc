@@ -1,8 +1,9 @@
 /**
  * The files a share holds, and the chat's file tabs that could join it.
  *
- * Only the chat's own tabs of kind `file` are offered, by tab id, never a typed
- * path (the runtime resolves the tab). A document already in the share is
+ * Only the chat's own tabs are offered, by tab id, never a typed path (the
+ * runtime resolves the tab): a file tab's file, and the file open in a Files
+ * tab (`shareableTabFile`). A document already in the share is
  * listed by its filename even when its tab is closed. Filenames are unique in a
  * share (D4 as amended): a tab whose basename, NFC and case folded, matches a
  * document in the share or another tab already turned on cannot be turned on.
@@ -15,6 +16,7 @@ import { usePanels } from "@/components/panels/usePanels";
 import type { PanelTab } from "@/components/panels/types";
 import { shareFilenameOf, shareNameKey } from "@/lib/sharing-vocabulary";
 import { PeerText } from "./PeerText";
+import { shareableTabFile } from "./file-tab-match";
 import type { ShareDocumentView, ShareView } from "./share-types";
 
 type Candidate = { tabId: string; filename: string; directory: string; nameKey: string };
@@ -22,8 +24,9 @@ type Candidate = { tabId: string; filename: string; directory: string; nameKey: 
 function candidatesOf(tabs: readonly PanelTab[], documents: readonly ShareDocumentView[]): Candidate[] {
   const out: Candidate[] = [];
   for (const tab of tabs) {
-    const { workspaceId, path } = tab.source;
-    if (tab.kind !== "file" || !workspaceId || !path) continue;
+    const file = shareableTabFile(tab);
+    if (!file) continue;
+    const { workspaceId, path } = file;
     // A tab that shows a document's own copy is that document's row.
     if (documents.some((doc) => doc.local?.workspaceId === workspaceId && doc.local.path === path)) continue;
     const filename = shareFilenameOf(path);

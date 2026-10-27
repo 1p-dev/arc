@@ -15,6 +15,7 @@ import type { ShareDocumentPick } from "../../../canon/permission-requests-share
 import { getAgentRunContext } from "../../../infra/agent-events.js";
 import { readPanels } from "../../../panels/store.js";
 import type { PermissionRequestPromptedBy } from "../../../permission-requests/registry.js";
+import { shareableTabFile } from "../../../sharing/documents.js";
 import { readShareChatChain } from "../../../sharing/files/budget-store.js";
 import { shareMemberAuthorName } from "../../../sharing/labels.js";
 import { parseSharePeerId } from "../../../sharing/paths.js";
@@ -75,9 +76,10 @@ export function findMember(share: ShareRecord, ref: unknown): ShareRosterMember 
 }
 
 /**
- * Documents as the card names them (finding 13): each by the file tab that
- * shows it, given as the tab's id or the file's workspace path. Only a file
- * tab open in this chat can be shared; anything else answers which one.
+ * Documents as the card names them (finding 13): each by the tab that shows
+ * it, given as the tab's id or the file's workspace path. Only a file tab open
+ * in this chat, or the file open in one of its Files tabs, can be shared
+ * (`shareableTabFile`); anything else answers which one.
  */
 export function picksFromTabs(
   sessionKey: string,
@@ -87,15 +89,18 @@ export function picksFromTabs(
   if (!Array.isArray(refs) || refs.length === 0) {
     return { ok: false, unknown: "(none)" };
   }
-  const tabs = readPanels(sessionKey, now).state.tabs.filter((tab) => tab.kind === "file");
+  const tabs = readPanels(sessionKey, now).state.tabs.flatMap((tab) => {
+    const file = shareableTabFile(tab);
+    return file ? [{ tabId: tab.id, ...file }] : [];
+  });
   const picks: ShareDocumentPick[] = [];
   for (const ref of refs) {
     const wanted = typeof ref === "string" ? ref.trim() : "";
-    const tab = tabs.find((candidate) => candidate.id === wanted || candidate.source.path === wanted);
-    if (!tab || tab.kind !== "file") {
+    const tab = tabs.find((candidate) => candidate.tabId === wanted || candidate.path === wanted);
+    if (!tab) {
       return { ok: false, unknown: wanted || String(ref) };
     }
-    picks.push({ tabId: tab.id, workspaceId: tab.source.workspaceId, path: tab.source.path });
+    picks.push(tab);
   }
   return { ok: true, picks };
 }

@@ -329,6 +329,48 @@ describe("the share tool, hostile", () => {
     expect(listPermissionRequests()).toEqual([]);
   });
 
+  it("create names the file open in a Files tab, by the tab or its path, and refuses a Files tab with none open", async () => {
+    await setup();
+    writePanels(world.sessionKey, {
+      v: 1,
+      tabs: [
+        {
+          id: "t2",
+          kind: "folder",
+          title: "Files",
+          source: { workspaceId: world.workspaceId, path: "" },
+          view: { selected: "docs/agreement.md" },
+          openedBy: "operator",
+          openedAt: T0,
+        } as never,
+        {
+          id: "t3",
+          kind: "folder",
+          title: "Files",
+          source: { workspaceId: world.workspaceId },
+          openedBy: "operator",
+          openedAt: T0,
+        } as never,
+      ],
+      activeTabId: "t2",
+      nextId: 4,
+      rev: 2,
+    });
+    expect(await run({ action: "create", documents: ["t3"], reason: "r" })).toMatchObject({
+      error: "share_document_unknown",
+    });
+    expect(listPermissionRequests()).toEqual([]);
+    // By the tab and by its open file's path: one pick, so the second asks the same card again.
+    const byTab = await run({ action: "create", documents: ["t2"], name: "Lease", reason: "r" });
+    const byPath = await run({ action: "create", documents: ["docs/agreement.md"], name: "Lease", reason: "r" });
+    expect(byTab).toMatchObject({ status: "waiting_for_operator" });
+    expect(byPath).toMatchObject({ status: "waiting_for_operator", requestId: byTab.requestId });
+    const pending = listPermissionRequests({ status: "pending" });
+    expect(pending.map((request) => (request.change as { documents?: unknown }).documents)).toEqual([
+      [{ tabId: "t2", workspaceId: world.workspaceId, path: "docs/agreement.md" }],
+    ]);
+  });
+
   it("a send from a turn a member started carries that member's chain one hop further", async () => {
     await setup();
     const shareId = world.share().shareId;

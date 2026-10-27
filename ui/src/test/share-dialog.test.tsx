@@ -106,6 +106,19 @@ describe("a new share", () => {
     expect(within(dialog).getByRole("switch", { name: "Share lease.md" })).toBeTruthy();
   });
 
+  it("offers the file open in a Files tab by its own name, and nothing for a Files tab with no file open", async () => {
+    gatewayWith([]);
+    state.tabs = [
+      { id: "t1", kind: "folder", title: "Files", source: { workspaceId: "ws-1", path: "" }, view: { selected: "attachments/memo.pdf" }, openedBy: "operator", openedAt: 1 },
+      { id: "t2", kind: "folder", title: "Files", source: { workspaceId: "ws-1", path: "docs" }, openedBy: "operator", openedAt: 1 },
+    ];
+    const dialog = await openDialog();
+    fireEvent.click(within(dialog).getByRole("button", { name: /New share/ }));
+    expect(dialog.querySelectorAll("[data-share-document]")).toHaveLength(1);
+    expect(within(dialog).getByRole("switch", { name: "Share memo.pdf" })).toBeTruthy();
+    expect(dialog.querySelector('[data-share-document="tab:t1"]')).toBeTruthy();
+  });
+
   it("Make link creates the share with the turned-on tab ids and the chosen expiry in days", async () => {
     gatewayWith([], { "shares.create": () => ({ ok: true, share: shareRow(), link: LINK }) });
     state.tabs = [fileTab("t1", "docs/lease.md"), fileTab("t2", "docs/notes.md")];

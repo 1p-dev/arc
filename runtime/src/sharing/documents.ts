@@ -23,7 +23,7 @@ import {
   keptAgentProtectedPathPolicy,
 } from "../infra/agent-protected-path.js";
 import { SafeOpenError, openFileWithinRoot } from "../infra/fs-safe.js";
-import type { PanelsState } from "../panels/types.js";
+import type { PanelTab, PanelsState } from "../panels/types.js";
 import { requireWorkspaceFileAccess, type WorkspaceCallerContext } from "../workspaces/access.js";
 import { getWorkspaceProtection, protectedEntryFor, type WorkspaceProtection } from "../workspaces/files.js";
 import { namesSecretBearingFile } from "../workspaces/protected-names.js";
@@ -242,9 +242,26 @@ export async function admitShareDocument(
 }
 
 /**
- * The file a chat tab names, for a share: only a `file` tab, and only its
- * `source.path` (a folder tab's selected file is never what is shared).
+ * The one file a chat tab offers to a share, or null: a `file` tab's own
+ * `source.path` (never the sibling it was stepped to, whose tab still names its
+ * own file), and a Files tab's open file (its view's `selected`, what the
+ * person has open in it; operator, 2026-10-27: a file opened from Files is
+ * shared like a file tab). The share records the path when it is turned on, so
+ * browsing on in the Files tab afterwards changes nothing shared. The browser's
+ * copy of this rule is `shareableTabFile` in ui/src/components/sharing/file-tab-match.ts.
  */
+export function shareableTabFile(tab: PanelTab): { workspaceId: string; path: string } | null {
+  if (tab.kind === "file") {
+    return { workspaceId: tab.source.workspaceId, path: tab.source.path };
+  }
+  if (tab.kind === "folder") {
+    const selected = tab.view?.selected;
+    return typeof selected === "string" && selected ? { workspaceId: tab.source.workspaceId, path: selected } : null;
+  }
+  return null;
+}
+
+/** The file a chat tab names, for a share (`shareableTabFile`), or why it names none. */
 export function fileTabSource(
   state: PanelsState,
   tabId: string,
@@ -253,10 +270,13 @@ export function fileTabSource(
   if (!tab) {
     return refuse("tab_not_found", "That tab is not open in this chat.");
   }
-  if (tab.kind !== "file") {
-    return refuse("not_a_file", "Only a file tab can be shared.");
+  const file = shareableTabFile(tab);
+  if (!file) {
+    return tab.kind === "folder"
+      ? refuse("not_a_file", "That Files tab has no file open; open the file in it first.")
+      : refuse("not_a_file", "Only a file tab, or a file open in a Files tab, can be shared.");
   }
-  return { ok: true, workspaceId: tab.source.workspaceId, path: tab.source.path };
+  return { ok: true, ...file };
 }
 
 /**
