@@ -4,8 +4,8 @@
  *
  * - owner shares past their expiry end as `expired`, with their pending
  *   requests, and the final roster goes to everyone; member rows past theirs
- *   read as expired locally; a local ask the owner never answered in thirty
- *   days drops to expired;
+ *   read as expired locally, with the files hook's close; a local ask the
+ *   owner never answered in thirty days drops to expired;
  * - every owed roster to a live member is pushed again with the backoff, never
  *   given up while the share lives (finding 3); a newcomer's first ack
  *   finishes its approval; the final roster of an ended or expired share is
@@ -27,6 +27,7 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { decideExpiry } from "./decide.js";
 import { runShareDeliveries } from "./deliveries.js";
 import { emitSharesChanged } from "./events.js";
+import { shareFilesHooks } from "./files-hooks.js";
 import { closeOwnedShare } from "./membership.js";
 import { listOwedShareRefusals } from "./store-requests.js";
 import { listOwedRosterPushes } from "./store-roster.js";
@@ -70,6 +71,11 @@ export async function runShareSweep(
     await runShareTransaction((database) =>
       updateShareInTransaction(database, localId, { state: "expired", endedAt: now }, now),
     );
+    // A share closed here by the clock gets what any other close does: its
+    // transfers revoked, Always cleared, its waiting cards and their bells down.
+    // The owner's final roster, when it comes, finds the row closed and changes
+    // nothing, so this is the one chance (the Opus review of the live fixes, R1).
+    await shareFilesHooks().onShareEnded({ shareLocalId: localId });
     const share = getShareByLocalId(localId);
     emitSharesChanged({ shareId: share?.shareId, sessionKey: share?.localSessionKey ?? share?.askedFromSessionKey });
     counts.expired += 1;
