@@ -40,7 +40,7 @@ Git repository metadata (`.git`) is excluded from every sync in both directions,
 
 ## Knowledge and Projects
 
-Knowledge shows the Fold source attached to the Workspace so its health, indexed contents and memory count can be inspected and its files found through semantic search. Its Fold identity links to the specific item on `/admin/fold`. File access alone does not imply semantic indexing, and a Project's default Workspace starts unbound intentionally. The `fold-tools` skill owns attach and detach binding changes; the `fold_status` tool reads runtime health and usage; the `fold_indexing` tool pauses, resumes or indexes; and the `context_search` tool searches an attached source.
+Knowledge shows the Fold source attached to the Workspace so its health, indexed contents and memory count can be inspected and its files found through semantic search. Its Fold identity links to the specific item on `/admin/fold`. File access alone does not imply semantic indexing, and a Project's default Workspace starts unbound intentionally. A Workspace with no Fold source shows **Index this workspace** here: the operator presses it and confirms the token cost, and indexing starts. No agent tool does this, so when the operator wants a Workspace searchable, send them to this tab. The `fold-tools` skill holds the binding detail; the `fold_status` tool reads runtime health and usage; the `fold_indexing` tool pauses, resumes or indexes; and the `context_search` tool searches an attached source.
 
 Projects controls which projects can use a standalone Workspace and whether each may only **Use** its files or **Use and update** them. The `context_connections` tool inspects and manages these links when the agent has operator access. Agent-owned and Memory-Space-owned Workspaces follow their owner and are not linked independently here.
 
@@ -56,4 +56,4 @@ The `web-ui-pages` skill is the authority for any route not listed here -- never
 
 ## Coverage
 
-Coverage is partial: creating, reading, writing and searching files, OAuth cloud setup/sync, Fold binding management and project context connections have tools. Upload/download with the operator's device and WebDAV/S3/SFTP credentials are handled on the page.
+Coverage is partial: creating, reading, writing and searching files, OAuth cloud setup/sync and project context connections have tools. Upload/download with the operator's device, WebDAV/S3/SFTP credentials and indexing a Workspace with Fold are handled on the page.

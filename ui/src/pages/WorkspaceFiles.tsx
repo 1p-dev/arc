@@ -102,7 +102,7 @@ const WORKSPACE_ASSIST_DEFS = [
     coverage: {
       level: "partial",
       notes:
-        "The assistant can inspect and search an attached Fold source. This tab shows the existing index and its health.",
+        "The assistant can inspect and search an attached Fold source. Indexing an unindexed Workspace is the operator's button on this tab.",
     },
     summary:
       "Knowledge shows the Fold semantic index over this Workspace. The binding makes file content available to " +
@@ -533,6 +533,8 @@ export default function WorkspaceFiles() {
           <div className="rounded-lg border border-border bg-card overflow-hidden">
             <FoldPanel
               workspaceId={workspaceId}
+              workspaceName={detail.workspace.name}
+              onIndexed={() => void loadDetail()}
               foldProjectId={detail.workspace.foldProjectId}
               foldSubdir={detail.workspace.foldSubdir}
               onOpenFile={(path, line) => {

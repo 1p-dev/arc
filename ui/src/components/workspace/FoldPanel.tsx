@@ -20,9 +20,11 @@ import {
   type FoldMemory,
 } from "@/gateway/foldApi";
 import { FullReindexDialog } from "@/components/fold/FoldRuntimeUi";
+import FoldIndexPrompt from "@/components/workspace/FoldIndexPrompt";
 
 interface FoldPanelProps {
   workspaceId: string;
+  workspaceName: string;
   foldProjectId?: string;
   /** Subdirectory the Fold project indexes (e.g. "fold"). Search-hit
    *  file_paths are relative to it, so deep links must re-prefix it. */
@@ -31,6 +33,8 @@ interface FoldPanelProps {
    *  line range -- wired by WorkspaceFiles to the explorer's navigateTo. */
   onOpenFile?: (path: string, line?: { start: number; end?: number }) => void;
   defaultExpanded?: boolean;
+  /** Called once an unindexed workspace has been indexed, so the page reloads its binding. */
+  onIndexed: () => void;
 }
 
 /** Click handler shape shared by the result/memory cards: indexed-relative
@@ -39,10 +43,12 @@ type OpenHit = (filePath: string, start?: number | null, end?: number | null) =>
 
 export default function FoldPanel({
   workspaceId,
+  workspaceName,
   foldProjectId,
   foldSubdir,
   onOpenFile,
   defaultExpanded = false,
+  onIndexed,
 }: FoldPanelProps) {
   const api = useFoldApi();
 
@@ -173,9 +179,7 @@ export default function FoldPanel({
       {expanded && (
         <div className="px-3 pb-3 space-y-3">
           {!isAttached ? (
-            <p className="text-xs text-muted-foreground">
-              No knowledge index is connected to this workspace.
-            </p>
+            <FoldIndexPrompt workspaceId={workspaceId} workspaceName={workspaceName} onIndexed={onIndexed} />
           ) : loading && !project ? (
             <div className="flex items-center gap-2 text-xs text-muted-foreground py-1">
               <Loader2 className="h-3 w-3 animate-spin" />

@@ -23,7 +23,7 @@ The `fold-api-*` skills cover the raw Fold HTTP API. This skill covers the **Pla
 | **Agent, runtime read/control** | the `fold_status` tool and the `fold_indexing` tool | Health, indexed counts, token usage, pause, resume, incremental indexing and confirmed full re-index. See the `fold-api-runtime` skill. |
 | **Agent, direct API work** | Fold HTTP API | Raw search, project administration or memory writes. See the `fold-api-*` child skills. |
 
-The `fold_status` tool and the `fold_indexing` tool are the supported agent runtime surface. They use an opaque Player One `runtime_id` and never expose credentials or endpoints. Attaching or detaching a workspace remains an operator action through the Control UI or the `fold.attach` and `fold.detach` runtime methods because those methods keep Player One's binding state in sync.
+The `fold_status` tool and the `fold_indexing` tool are the supported agent runtime surface. They use an opaque Player One `runtime_id` and never expose credentials or endpoints. Agents have no tool that attaches or detaches a workspace. Indexing a workspace is the operator's choice: they press **Index this workspace** on the workspace's Knowledge tab (`/workspaces/<id>?tab=knowledge`), which calls `fold.attach` and keeps Player One's binding state in sync. When the operator wants a workspace searchable, send them there; durable knowledge an agent keeps belongs in a Memory Space instead. Detaching has no button: it deletes the index, so it is done with `fold.detach` only on the operator's explicit request.
 
 ## Workspace attachment state (the part the raw API can't see)
 

@@ -103,7 +103,7 @@ The Dashboard row in the sidebar opens `/dashboard`, and its chevron holds these
 | `/workspaces/<type>` | Workspaces: one type | The type filter is a route: `/workspaces/manual`, `/workspaces/agent`, `/workspaces/job` (`/workspaces` is All). These, and `/workspaces/all`, are matched before `/workspaces/<workspaceId>`, so a workspace can never be named over them. |
 | `/workspaces/<workspaceId>` | Workspace: Files | One workspace's default Files tab: browse, preview, search, upload, download and edit. A `?path=<dir>` deep-link opens a directory; add `&file=<workspace-relative-path>` to preview a file and optional `&line=<start>-<end>` to reveal a line range. |
 | `/workspaces/<workspaceId>?tab=cloud` | Workspace: Cloud sync | Connected cloud folders, direction, last result, live progress, sync, full resync and detach. |
-| `/workspaces/<workspaceId>?tab=knowledge` | Workspace: Knowledge | Inspect the Fold source over this Workspace and follow its identity to the global Fold page. |
+| `/workspaces/<workspaceId>?tab=knowledge` | Workspace: Knowledge | Index this Workspace with Fold, or inspect its Fold source and follow its identity to the global Fold page. |
 | `/workspaces/<workspaceId>?tab=projects` | Workspace: Projects | Connect this standalone Workspace to projects as Use or Use and update. Present only when Projects is enabled. |
 
 > For linking to a file **inside** a workspace, do not build a `/workspaces/<id>/<path>` URL — use a `workspace://` link instead (see `channel-webchat`). The `/workspaces/<id>` route opens the browser at the workspace root.
