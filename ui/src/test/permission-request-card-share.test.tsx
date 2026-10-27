@@ -89,6 +89,16 @@ describe("the share kind of the approval card", () => {
     expect(container.querySelector("code")?.textContent).toBe(LINK);
   });
 
+  it("an approved create is a card that names the share, its files and expiry, with a Copy link button (operator, 2026-10-27)", () => {
+    const { container } = card({ event: "approved", change: CREATE, copy: { kind: "share_link", value: LINK } });
+    const made = container.querySelector("[data-share-copy-box]") as HTMLElement;
+    expect(made.getAttribute("data-notice")).toBe("neutral");
+    expect(made.textContent).toContain("Lease is shared");
+    expect(made.textContent).toContain("1 file. Expires in 7 days.");
+    expect(screen.getByRole("button", { name: "Copy link" })).toBeTruthy();
+    expect(made.querySelector("[role=status]")).toBeNull();
+  });
+
   it("a requested create shows no copy box even when the data carries one", () => {
     const { container } = card({ change: CREATE, copy: { kind: "share_link", value: LINK } });
     expect(container.querySelector("[data-share-copy-box]")).toBeNull();

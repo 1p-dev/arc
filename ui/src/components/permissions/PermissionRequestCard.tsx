@@ -390,13 +390,10 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
     <AnsweredLine state={state} asked={asked} sentence={answeredSentence(state)} />
   );
 
-  if (shareLink) {
-    return (
-      <div>
-        {line("approved")}
-        <ShareCopyBox link={shareLink} />
-      </div>
-    );
+  // An approved create shows what it made as a card, its link at a readable size with a real Copy
+  // button (operator, 2026-10-27), in place of the answered line.
+  if (shareLink && change.kind === "share" && change.share.action === "create") {
+    return <ShareCopyBox change={change.share} link={shareLink} />;
   }
   if (answered) {
     return line(answered);
