@@ -507,11 +507,12 @@
     "anthropic/claude-sonnet-4": "anthropic/claude-sonnet-5.5",
     "anthropic/claude-sonnet-4.5": "anthropic/claude-sonnet-5.5",
     "anthropic/claude-sonnet-4.6": "anthropic/claude-sonnet-5.5",
-    // GPT-5.4 ($2.50/$15), GPT-5.5 ($5/$30), GPT-5.6 Sol ($4/$20) and GPT-5.6 Terra ($2/$12) -> GPT-6 Sol ($2/$10).
+    // GPT-5.4 ($2.50/$15), GPT-5.5 ($5/$30) and GPT-5.6 Sol ($4/$20) -> GPT-6 Sol ($2/$10).
     "openai/gpt-5.4": "openai/gpt-6-sol",
     "openai/gpt-5.5": "openai/gpt-6-sol",
     "openai/gpt-5.6-sol": "openai/gpt-6-sol",
-    "openai/gpt-5.6-terra": "openai/gpt-6-sol",
+    // GPT-5.6 Terra ($2/$12) -> GPT-6.1 Terra ($1/$5), its same-tier successor, which Vercel serves (2026-10-27).
+    "openai/gpt-5.6-terra": "openai/gpt-6.1-terra",
     // GPT-5.4 mini ($0.75/$4.50), GPT-5.4 nano ($0.20/$1.25) and GPT-5.6 Luna ($0.20/$1.20) -> GPT-6 Luna ($0.10/$0.50).
     "openai/gpt-5.4-mini": "openai/gpt-6-luna",
     "openai/gpt-5.4-nano": "openai/gpt-6-luna",

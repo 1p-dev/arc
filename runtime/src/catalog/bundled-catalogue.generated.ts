@@ -11,8 +11,8 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 190,
-  "news": "## New models and providers\\n\\n### New models\\n\\nNewest first:\\n\\n- **GPT-6.1 Terra**, on OpenAI, OpenRouter, Venice and Vercel AI Gateway.\\n- **Claude Haiku 5.5**, on Anthropic, Anthropic on Vertex and Amazon Bedrock.\\n- **GPT-6.1 Sol**, on OpenAI, OpenRouter, Venice, Vercel AI Gateway and OpenCode Zen.\\n- **Claude Sonnet 5.5**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, OpenRouter, Venice and Vercel AI Gateway.\\n- **Eleven v4 and Eleven v4 Turbo**, on ElevenLabs: its most expressive speech models, in 85 languages, with v4 Turbo the low-latency one for spoken replies. Live calls keep Eleven Flash v2.5 for now.\\n- **Claude Opus 5.5**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **GPT-6 Sol and GPT-6 Luna**, on OpenAI, OpenAI Codex, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway, and Luna on OpenCode Go too.\\n- **MiMo V2.6 Pro and MiMo V2.6 Flash**, on Xiaomi MiMo and OpenCode Go.\\n- **Grok 4.7**, on xAI, GitHub Copilot and OpenRouter.\\n- **Doubao Seed 2.1 Pro, Seed 2.1 Lite and Seed Evolving**, on the Volcengine Coding Plan.\\n- **Qwen3.8 Max and Qwen3.8 Flash**, on Alibaba Model Studio and OpenCode Go.\\n- **Nemotron 3.5 Lightning** and **Nemotron 3 Nano Omni**, on NVIDIA.\\n- **Qwen3.7 Plus and Qwen3.7 Flash**, on Alibaba Model Studio.\\n- **Mistral Medium 3.5 and Mistral Small 4**, on Mistral.\\n- **Venice Uncensored 1.2**, on Venice, and **MiniMax M2.7**, on MiniMax.\\n- For voice and embeddings: **GPT Realtime 2.1** and **GPT Transcribe** on OpenAI, **Grok TTS** and **Grok Voice Transcribe 2.0** on xAI, **Voxtral Mini Transcribe 2** on Mistral, **Gemini Embedding 2** on Google and **Voyage 4** on Voyage.\\n\\n### New providers\\n\\n- **Amazon Bedrock**, at Bedrock's own prices: connect a Bedrock API key under Providers, or keep your server's AWS credentials. Claude Opus 5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.1, GLM 5.3, Kimi K3 and Amazon Nova 2 Lite come through the Global inference profile, and Mistral Large 3 and DeepSeek V3.2 In-Region. What is listed depends on your region: all nine in US East (N. Virginia), US East (Ohio) and US West (Oregon); elsewhere only the Claude models and Kimi K3, with Sonnet 5.5 not in Tokyo or Osaka, where AWS states no price for it, and Kimi K3 only in the regions its AWS model card lists; none in AWS GovCloud or China. Other Bedrock models are no longer listed (see Replaced models for saved choices).\\n- **Player One Provider** transcribes your voice notes, included with Player One and on from the start. It only transcribes voice.\\n- Connect the rest under Admin, Models, Providers, Add provider, More providers: OpenCode Zen and OpenCode Go, Vercel AI Gateway, Venice, Together AI, Chutes, Synthetic, Hugging Face, DeepSeek, Mistral, MiniMax, Xiaomi MiMo, Alibaba Model Studio, the Volcengine Coding Plan, the Qianfan Token Plan and NVIDIA.\\n\\n### Replaced models\\n\\nA saved choice moves to the new model on its own:\\n\\n- Claude Haiku 4.5 moves to Claude Haiku 5.5, on Anthropic, Anthropic on Vertex and Amazon Bedrock.\\n- On Amazon Bedrock, Global choices of Claude Opus 4.5, 4.6, 4.7, 4.8 and Opus 5 move to Claude Opus 5.5, Sonnet 4, 4.5, 4.6 and Sonnet 5 to Claude Sonnet 5.5, and Fable 5 to Fable 5.1. Any other Bedrock choice the catalogue does not carry is never moved: a regional (\`us.\`, \`eu.\`) or In-Region one would send its data elsewhere on a Global model, and another Global one is a different model. It stays saved and is refused, with the model to choose instead, until you pick one.\\n- Claude Sonnet 5 moves to Claude Sonnet 5.5, except on GitHub Copilot and OpenCode Zen, where Sonnet 5 stays.\\n- Eleven v3 moves to Eleven v4, which now narrates. Voices cloned before Eleven v4 may need retraining in ElevenLabs to sound their best.\\n- Claude Opus 5 and Claude Opus 4.8 move to Claude Opus 5.5.\\n- GPT-5.5 and the GPT-5.6 models move to GPT-6 Sol and GPT-6 Luna, and GPT-5.5 Pro to GPT-6 Astra.\\n- Grok 4.6 and Grok 4.5 move to Grok 4.7.\\n- Gemini 3.7, 3.6 and 3.5 Flash move to Gemini 3.8 Flash.\\n- GLM 5.2 and GLM 5.1 move to GLM 5.3, and DeepSeek V4 Flash to DeepSeek V4.1 Flash.\\n- GPT Image 1 moves to GPT Image 2.\\n- GPT-4o mini Transcribe, GPT-4o Transcribe and Whisper move to GPT Transcribe, on OpenAI.\\n\\n### New model pages\\n\\nUnder Admin, Models: **Voice Models**, **Embedding Models** and **Judgement Models**, a **Vision** tab in Image Models, and a **Web Search** tab in Agent Models.",
+  "revision": 191,
+  "news": "## New models and providers\\n\\n### New models\\n\\nNewest first:\\n\\n- **GPT-6.1 Terra**, on OpenAI, OpenRouter, Venice and Vercel AI Gateway.\\n- **Claude Haiku 5.5**, on Anthropic, Anthropic on Vertex and Amazon Bedrock.\\n- **GPT-6.1 Sol**, on OpenAI, OpenRouter, Venice, Vercel AI Gateway and OpenCode Zen.\\n- **Claude Sonnet 5.5**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, OpenRouter, Venice and Vercel AI Gateway.\\n- **Eleven v4 and Eleven v4 Turbo**, on ElevenLabs: its most expressive speech models, in 85 languages, with v4 Turbo the low-latency one for spoken replies. Live calls keep Eleven Flash v2.5 for now.\\n- **Claude Opus 5.5**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **GPT-6 Sol and GPT-6 Luna**, on OpenAI, OpenAI Codex, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway, and Luna on OpenCode Go too.\\n- **MiMo V2.6 Pro and MiMo V2.6 Flash**, on Xiaomi MiMo and OpenCode Go.\\n- **Grok 4.7**, on xAI, GitHub Copilot and OpenRouter.\\n- **Doubao Seed 2.1 Pro, Seed 2.1 Lite and Seed Evolving**, on the Volcengine Coding Plan.\\n- **Qwen3.8 Max and Qwen3.8 Flash**, on Alibaba Model Studio and OpenCode Go.\\n- **Nemotron 3.5 Lightning** and **Nemotron 3 Nano Omni**, on NVIDIA.\\n- **Qwen3.7 Plus and Qwen3.7 Flash**, on Alibaba Model Studio.\\n- **Mistral Medium 3.5 and Mistral Small 4**, on Mistral.\\n- **Venice Uncensored 1.2**, on Venice, and **MiniMax M2.7**, on MiniMax.\\n- For voice and embeddings: **GPT Realtime 2.1** and **GPT Transcribe** on OpenAI, **Grok TTS** and **Grok Voice Transcribe 2.0** on xAI, **Voxtral Mini Transcribe 2** on Mistral, **Gemini Embedding 2** on Google and **Voyage 4** on Voyage.\\n\\n### New providers\\n\\n- **Amazon Bedrock**, at Bedrock's own prices: connect a Bedrock API key under Providers, or keep your server's AWS credentials. Claude Opus 5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.1, GLM 5.3, Kimi K3 and Amazon Nova 2 Lite come through the Global inference profile, and Mistral Large 3 and DeepSeek V3.2 In-Region. What is listed depends on your region: all nine in US East (N. Virginia), US East (Ohio) and US West (Oregon); elsewhere only the Claude models and Kimi K3, with Sonnet 5.5 not in Tokyo or Osaka, where AWS states no price for it, and Kimi K3 only in the regions its AWS model card lists; none in AWS GovCloud or China. Other Bedrock models are no longer listed (see Replaced models for saved choices).\\n- **Player One Provider** transcribes your voice notes, included with Player One and on from the start. It only transcribes voice.\\n- Connect the rest under Admin, Models, Providers, Add provider, More providers: OpenCode Zen and OpenCode Go, Vercel AI Gateway, Venice, Together AI, Chutes, Synthetic, Hugging Face, DeepSeek, Mistral, MiniMax, Xiaomi MiMo, Alibaba Model Studio, the Volcengine Coding Plan, the Qianfan Token Plan and NVIDIA.\\n\\n### Replaced models\\n\\nA saved choice moves to the new model on its own:\\n\\n- Claude Haiku 4.5 moves to Claude Haiku 5.5, on Anthropic, Anthropic on Vertex and Amazon Bedrock.\\n- On Amazon Bedrock, Global choices of Claude Opus 4.5, 4.6, 4.7, 4.8 and Opus 5 move to Claude Opus 5.5, Sonnet 4, 4.5, 4.6 and Sonnet 5 to Claude Sonnet 5.5, and Fable 5 to Fable 5.1. Any other Bedrock choice the catalogue does not carry is never moved: a regional (\`us.\`, \`eu.\`) or In-Region one would send its data elsewhere on a Global model, and another Global one is a different model. It stays saved and is refused, with the model to choose instead, until you pick one.\\n- Claude Sonnet 5 moves to Claude Sonnet 5.5, except on GitHub Copilot and OpenCode Zen, where Sonnet 5 stays.\\n- Eleven v3 moves to Eleven v4, which now narrates. Voices cloned before Eleven v4 may need retraining in ElevenLabs to sound their best.\\n- Claude Opus 5 and Claude Opus 4.8 move to Claude Opus 5.5.\\n- GPT-5.5 and the GPT-5.6 models move to GPT-6 Sol and GPT-6 Luna, except GPT-5.6 Terra on OpenAI and Vercel AI Gateway, which moves to GPT-6.1 Terra, and GPT-5.5 Pro moves to GPT-6 Astra.\\n- Grok 4.6 and Grok 4.5 move to Grok 4.7.\\n- Gemini 3.7, 3.6 and 3.5 Flash move to Gemini 3.8 Flash.\\n- GLM 5.2 and GLM 5.1 move to GLM 5.3, and DeepSeek V4 Flash to DeepSeek V4.1 Flash.\\n- GPT Image 1 moves to GPT Image 2.\\n- GPT-4o mini Transcribe, GPT-4o Transcribe and Whisper move to GPT Transcribe, on OpenAI.\\n\\n### New model pages\\n\\nUnder Admin, Models: **Voice Models**, **Embedding Models** and **Judgement Models**, a **Vision** tab in Image Models, and a **Web Search** tab in Agent Models.",
   "newsHistory": [],
   "providers": [
     {
@@ -27,8 +27,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "openai",
-      "sha256": "71c2692bbd0ac3f2c9aefc3b3109cdc7dead5cbec2aaa1dae7302948ae993d9b",
-      "url": "openai.71c2692bbd0ac3f2.json"
+      "sha256": "842556c4d0a314736b964fd9fb1dcd4eb0f72b722a52d3fa4aa23d4bcadd9abd",
+      "url": "openai.842556c4d0a31473.json"
     },
     {
       "id": "openai-codex",
@@ -77,8 +77,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "venice",
-      "sha256": "c179de63c74aa22b57a83ca401de6e9ed7930ebecc643630be00ff8ef036df25",
-      "url": "venice.c179de63c74aa22b.json"
+      "sha256": "e0a406ad6e7b664d1f6937a98fc594002d91502ef8d109e53597ba1c5368c665",
+      "url": "venice.e0a406ad6e7b664d.json"
     },
     {
       "id": "xiaomi",
@@ -142,8 +142,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "vercel-ai-gateway",
-      "sha256": "96cb348354c17d81da0e6163683d71d63beb980fc6f79b0f82c914a4480b6d88",
-      "url": "vercel-ai-gateway.96cb348354c17d81.json"
+      "sha256": "497369acd53ec28d1680ebad4e36c5299277d16c1008096effa316f023f2d060",
+      "url": "vercel-ai-gateway.497369acd53ec28d.json"
     },
     {
       "id": "minimax",
@@ -1694,7 +1694,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "gpt-5.5-pro": "gpt-6-astra",
     "gpt-image-1": "gpt-image-2",
     "gpt-5.6-sol": "gpt-6-sol",
-    "gpt-5.6-terra": "gpt-6-sol",
+    "gpt-5.6-terra": "gpt-6.1-terra",
     "gpt-5.6-luna": "gpt-6-luna"
   },
   "removed": [],
@@ -4794,10 +4794,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "contextWindow": 1000000,
       "maxTokens": 128000,
       "cost": {
-        "input": 4.8,
-        "output": 24,
-        "cacheRead": 0.24,
-        "cacheWrite": 6
+        "input": 4,
+        "output": 20,
+        "cacheRead": 0.2,
+        "cacheWrite": 5
       },
       "grades": {
         "power": 10,
@@ -4823,7 +4823,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "forcedToolChoice": false,
       "releasedAt": "2026-09-22",
       "tagline": "Anthropic's flagship Claude, through Venice",
-      "description": "Claude Opus 5.5 on Venice: Anthropic's flagship for long-running agentic coding and knowledge work, with a 1M-token context, 128K output and vision. Anonymized: Venice proxies it to Anthropic with identifying metadata stripped. $4.80/$24 per 1M tokens, $0.24 cache reads, $6 cache writes.",
+      "description": "Claude Opus 5.5 on Venice: Anthropic's flagship for long-running agentic coding and knowledge work, with a 1M-token context, 128K output and vision. Anonymized: Venice proxies it to Anthropic with identifying metadata stripped. $4/$20 per 1M tokens, $0.20 cache reads, $5 cache writes.",
       "docs": "https://venice.ai/models/claude-opus-5-5",
       "knowledgeCutoff": "2026-06"
     },
@@ -4840,16 +4840,16 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "contextWindow": 1000000,
       "maxTokens": 128000,
       "cost": {
-        "input": 2.5,
-        "output": 12.5,
-        "cacheRead": 0.125,
-        "cacheWrite": 3.125
+        "input": 2,
+        "output": 10,
+        "cacheRead": 0.1,
+        "cacheWrite": 2.5
       },
       "grades": {
         "power": 7,
         "speed": 5,
         "speedBasis": "estimate",
-        "cost": 8
+        "cost": 7
       },
       "tokenizerFamily": "venice-anthropic-4.7+",
       "capabilities": {
@@ -4870,7 +4870,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "forcedToolChoice": false,
       "releasedAt": "2026-09-28",
       "tagline": "Fast Claude for everyday coding and agent work, through Venice",
-      "description": "Claude Sonnet 5.5 on Venice: Anthropic's successor to Sonnet 5, strongest at well-scoped everyday coding and document work and over 30% faster than Sonnet 5, with a 1M-token context, 128K output and vision. Anonymized: Venice proxies it to Anthropic with identifying metadata stripped. $2.50/$12.50 per 1M tokens, $0.125 cache reads, $3.125 cache writes.",
+      "description": "Claude Sonnet 5.5 on Venice: Anthropic's successor to Sonnet 5, strongest at well-scoped everyday coding and document work and over 30% faster than Sonnet 5, with a 1M-token context, 128K output and vision. Anonymized: Venice proxies it to Anthropic with identifying metadata stripped. $2/$10 per 1M tokens, $0.10 cache reads, $2.50 cache writes.",
       "docs": "https://venice.ai/models/claude-sonnet-5-5",
       "knowledgeCutoff": "2026-06"
     },
@@ -4887,15 +4887,15 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "contextWindow": 1050000,
       "maxTokens": 128000,
       "cost": {
-        "input": 2.5,
-        "output": 12.5,
-        "cacheRead": 0.25,
-        "cacheWrite": 3.125
+        "input": 2,
+        "output": 10,
+        "cacheRead": 0.2,
+        "cacheWrite": 2.5
       },
       "grades": {
         "power": 8,
         "speed": 5,
-        "cost": 8
+        "cost": 7
       },
       "tokenizerFamily": "venice-openai-o200k",
       "capabilities": {
@@ -4914,7 +4914,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "releasedAt": "2026-09-22",
       "tagline": "OpenAI's GPT-6 coding and agent model, through Venice",
-      "description": "GPT-6 Sol on Venice: OpenAI's GPT-6 model for complex coding and agentic work, with a 1.05M-token context (922K input, 128K output) and vision. Anonymized: Venice proxies it to OpenAI with identifying metadata stripped. $2.50/$12.50 per 1M tokens, $0.25 cache reads; requests above 272K input tokens are billed at $5/$18.75.",
+      "description": "GPT-6 Sol on Venice: OpenAI's GPT-6 model for complex coding and agentic work, with a 1.05M-token context (922K input, 128K output) and vision. Anonymized: Venice proxies it to OpenAI with identifying metadata stripped. $2/$10 per 1M tokens, $0.20 cache reads; requests above 272K input tokens are billed at $4/$15.",
       "docs": "https://venice.ai/models/openai-gpt-6-sol",
       "knowledgeCutoff": "2026-04-20"
     },
@@ -4931,10 +4931,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "contextWindow": 1050000,
       "maxTokens": 128000,
       "cost": {
-        "input": 0.125,
-        "output": 0.625,
-        "cacheRead": 0.0125,
-        "cacheWrite": 0.15625
+        "input": 0.1,
+        "output": 0.5,
+        "cacheRead": 0.01,
+        "cacheWrite": 0.125
       },
       "grades": {
         "power": 6,
@@ -4958,7 +4958,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "releasedAt": "2026-09-22",
       "tagline": "OpenAI's most efficient GPT-6, through Venice",
-      "description": "GPT-6 Luna on Venice: OpenAI's most efficient GPT-6 model, for high-volume and lightweight agentic work, with a 1.05M-token context (922K input, 128K output) and vision. Anonymized: Venice proxies it to OpenAI with identifying metadata stripped. $0.125/$0.625 per 1M tokens; requests above 272K input tokens are billed at $0.25/$0.9375.",
+      "description": "GPT-6 Luna on Venice: OpenAI's most efficient GPT-6 model, for high-volume and lightweight agentic work, with a 1.05M-token context (922K input, 128K output) and vision. Anonymized: Venice proxies it to OpenAI with identifying metadata stripped. $0.10/$0.50 per 1M tokens; requests above 272K input tokens are billed at $0.20/$0.75.",
       "docs": "https://venice.ai/models/openai-gpt-6-luna",
       "knowledgeCutoff": "2026-05-18"
     },
@@ -5108,15 +5108,15 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "contextWindow": 1000000,
       "maxTokens": 131072,
       "cost": {
-        "input": 0.375,
-        "output": 1.5,
+        "input": 0.3,
+        "output": 1.2,
         "cacheRead": 0.0075,
         "cacheWrite": 0
       },
       "grades": {
         "power": 7,
         "speed": 4,
-        "cost": 5
+        "cost": 4
       },
       "tokenizerFamily": "venice-deepseek-v4.1",
       "capabilities": {
@@ -5133,7 +5133,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "releasedAt": "2026-09-10",
       "tagline": "Multimodal DeepSeek Flash with 1M context, run privately",
-      "description": "DeepSeek V4.1 Flash on Venice: a 552B-parameter sparse MoE (8B active on input, 16B on output) with native image input, a 1M-token context and 131K output, strong on reasoning, coding and agentic work. Private: Venice runs it on its own inference and does not log it. $0.375/$1.50 per 1M tokens, $0.0075 cache reads.",
+      "description": "DeepSeek V4.1 Flash on Venice: a 552B-parameter sparse MoE (8B active on input, 16B on output) with native image input, a 1M-token context and 131K output, strong on reasoning, coding and agentic work. Private: Venice runs it on its own inference and does not log it. $0.30/$1.20 per 1M tokens, $0.0075 cache reads.",
       "docs": "https://venice.ai/models/deepseek-v4-1-flash"
     },
     {
@@ -9914,7 +9914,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "openai/gpt-5.4": "openai/gpt-6-sol",
     "openai/gpt-5.5": "openai/gpt-6-sol",
     "openai/gpt-5.6-sol": "openai/gpt-6-sol",
-    "openai/gpt-5.6-terra": "openai/gpt-6-sol",
+    "openai/gpt-5.6-terra": "openai/gpt-6.1-terra",
     "openai/gpt-5.4-mini": "openai/gpt-6-luna",
     "openai/gpt-5.4-nano": "openai/gpt-6-luna",
     "openai/gpt-5.6-luna": "openai/gpt-6-luna",

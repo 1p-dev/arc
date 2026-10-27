@@ -107,8 +107,9 @@
       // https://api.venice.ai/api/v1/models: availableContextTokens 1000000, maxCompletionTokens 128000.
       "contextWindow": 1000000,
       "maxTokens": 128000,
-      // https://api.venice.ai/api/v1/models: $4.80 in, $24 out, $0.24 cache read, $6 cache write.
-      "cost": { "input": 4.8, "output": 24, "cacheRead": 0.24, "cacheWrite": 6 },
+      // https://api.venice.ai/api/v1/models, read 2026-10-27: $4 in, $20 out, $0.20 cache read, $5 cache write. Venice has
+      // dropped its markup over Anthropic's own list (1.2x on this model); the row carried $4.80 / $24 / $0.24 / $6.
+      "cost": { "input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite": 5 },
       // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 10, Claude Opus 5.5 high (adaptive) index 53.6;
       // speed 4 at low, 12.05 s for 500 tokens on Anthropic.
       "grades": { "power": 10, "speed": 4 },
@@ -130,18 +131,18 @@
       // Claude Opus 5.5's public release, as anthropic.jsonc records it.
       "releasedAt": "2026-09-22",
       "tagline": "Anthropic's flagship Claude, through Venice",
-      "description": "Claude Opus 5.5 on Venice: Anthropic's flagship for long-running agentic coding and knowledge work, with a 1M-token context, 128K output and vision. Anonymized: Venice proxies it to Anthropic with identifying metadata stripped. $4.80/$24 per 1M tokens, $0.24 cache reads, $6 cache writes.",
+      "description": "Claude Opus 5.5 on Venice: Anthropic's flagship for long-running agentic coding and knowledge work, with a 1M-token context, 128K output and vision. Anonymized: Venice proxies it to Anthropic with identifying metadata stripped. $4/$20 per 1M tokens, $0.20 cache reads, $5 cache writes.",
       "docs": "https://venice.ai/models/claude-opus-5-5",
       // Anthropic's models overview, "Reliable knowledge cutoff": Jun 2026
       // (platform.claude.com/docs/en/models/overview)
       "knowledgeCutoff": "2026-06",
     },
-    // Anonymized: proxied to Anthropic. Venice's price is 1.25x Anthropic's own list. Until 2026-10-07 it cost more
-    // here than Sonnet 5 ($3.75 / $18.75 against $3 / $15, read 2026-09-28), so Sonnet 5 stayed beside it as the
-    // cheaper tier. Venice's list of 2026-10-07 (https://api.venice.ai/api/v1/models) prices both at $2.50 / $12.50 with
-    // Sonnet 5.5's cache read at half Sonnet 5's ($0.125 against $0.25) and the same $3.125 write, so 5.5 costs the
-    // same or less and is better, and Sonnet 5 is superseded to it (see `superseded`). It refuses a forced tool choice on Anthropic's API
-    // (anthropic.jsonc), which Venice proxies to.
+    // Anonymized: proxied to Anthropic. Venice charged 1.25x Anthropic's own list until its list of 2026-10-27 (read at
+    // https://api.venice.ai/api/v1/models), which prices Sonnet 5 and 5.5 alike at Anthropic's own $2 / $10 with
+    // Sonnet 5.5's cache read at half Sonnet 5's ($0.10 against $0.20) and the same $2.50 write. So 5.5 costs the same
+    // or less and is better, and Sonnet 5 is superseded to it (see `superseded`); until 2026-10-07 it cost more here
+    // ($3.75 / $18.75 against $3 / $15, read 2026-09-28), so Sonnet 5 stayed beside it as the cheaper tier. It refuses
+    // a forced tool choice on Anthropic's API (anthropic.jsonc), which Venice proxies to.
     {
       "id": "claude-sonnet-5-5",
       "name": "Claude Sonnet 5.5",
@@ -152,10 +153,10 @@
       // https://api.venice.ai/api/v1/models: availableContextTokens 1000000, maxCompletionTokens 128000.
       "contextWindow": 1000000,
       "maxTokens": 128000,
-      // https://api.venice.ai/api/v1/models, read 2026-10-07: $2.50 in, $12.50 out, $0.125 cache read, $3.125 cache
-      // write. Venice repriced its Sonnet rows after the 2026-09-28 read ($3.75 / $18.75 / $0.375 / $4.6875), and
-      // Anthropic's cut of Sonnet 5.5's cache reads to $0.10 that day shows here as 1.25x.
-      "cost": { "input": 2.5, "output": 12.5, "cacheRead": 0.125, "cacheWrite": 3.125 },
+      // https://api.venice.ai/api/v1/models, read 2026-10-27: $2 in, $10 out, $0.10 cache read, $2.50 cache write, which
+      // is Anthropic's own list. Venice's earlier lists carried a 1.25x markup: $3.75 / $18.75 / $0.375 / $4.6875 on
+      // 2026-09-28 and $2.50 / $12.50 / $0.125 / $3.125 on 2026-10-07.
+      "cost": { "input": 2, "output": 10, "cacheRead": 0.1, "cacheWrite": 2.5 },
       // Grades: an estimate until an Artificial Analysis API read (anthropic.jsonc gives the evidence): power 7,
       // Sonnet 5's 6 plus one; speed 5 at low, at least Sonnet 5's 5 on this provider, as the maker reports 5.5
       // faster.
@@ -173,15 +174,16 @@
       // Claude Sonnet 5.5's public release, as anthropic.jsonc records it.
       "releasedAt": "2026-09-28",
       "tagline": "Fast Claude for everyday coding and agent work, through Venice",
-      "description": "Claude Sonnet 5.5 on Venice: Anthropic's successor to Sonnet 5, strongest at well-scoped everyday coding and document work and over 30% faster than Sonnet 5, with a 1M-token context, 128K output and vision. Anonymized: Venice proxies it to Anthropic with identifying metadata stripped. $2.50/$12.50 per 1M tokens, $0.125 cache reads, $3.125 cache writes.",
+      "description": "Claude Sonnet 5.5 on Venice: Anthropic's successor to Sonnet 5, strongest at well-scoped everyday coding and document work and over 30% faster than Sonnet 5, with a 1M-token context, 128K output and vision. Anonymized: Venice proxies it to Anthropic with identifying metadata stripped. $2/$10 per 1M tokens, $0.10 cache reads, $2.50 cache writes.",
       "docs": "https://venice.ai/models/claude-sonnet-5-5",
       // Anthropic's model page, "Reliable knowledge cutoff": Jun 2026
       // (platform.claude.com/docs/en/models/sonnet-5-5/overview)
       "knowledgeCutoff": "2026-06",
     },
     // Anonymized: proxied to OpenAI. The flat cost shape holds one rate, so the rows carry the standard rate. Venice
-    // bills a request above 272K input tokens at its extended rate: Sol $5/$18.75 ($0.50 cache read, $6.25 write),
-    // Luna $0.25/$0.9375 ($0.025 read, $0.3125 write) (https://api.venice.ai/api/v1/models, pricing.extended).
+    // bills a request above 272K input tokens at its extended rate: Sol $4/$15 ($0.40 cache read, $5 write), Luna
+    // $0.20/$0.75 ($0.02 read, $0.25 write) (https://api.venice.ai/api/v1/models, pricing.extended, read 2026-10-27).
+    // Venice has dropped its 1.25x markup over OpenAI's own list since the rows were first written.
     {
       "id": "openai-gpt-6-sol",
       "name": "GPT-6 Sol",
@@ -192,8 +194,8 @@
       // https://api.venice.ai/api/v1/models: availableContextTokens 1050000, maxCompletionTokens 128000.
       "contextWindow": 1050000,
       "maxTokens": 128000,
-      // https://api.venice.ai/api/v1/models: $2.50 in, $12.50 out, $0.25 cache read, $3.125 cache write.
-      "cost": { "input": 2.5, "output": 12.5, "cacheRead": 0.25, "cacheWrite": 3.125 },
+      // https://api.venice.ai/api/v1/models, read 2026-10-27: $2 in, $10 out, $0.20 cache read, $2.50 cache write.
+      "cost": { "input": 2, "output": 10, "cacheRead": 0.2, "cacheWrite": 2.5 },
       // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, GPT-6 Sol high index 42.8; speed 5 at low,
       // 7.22 s for 500 tokens on OpenAI.
       "grades": { "power": 8, "speed": 5 },
@@ -209,7 +211,7 @@
       // GPT-6 Sol's public release, as openai.jsonc records it.
       "releasedAt": "2026-09-22",
       "tagline": "OpenAI's GPT-6 coding and agent model, through Venice",
-      "description": "GPT-6 Sol on Venice: OpenAI's GPT-6 model for complex coding and agentic work, with a 1.05M-token context (922K input, 128K output) and vision. Anonymized: Venice proxies it to OpenAI with identifying metadata stripped. $2.50/$12.50 per 1M tokens, $0.25 cache reads; requests above 272K input tokens are billed at $5/$18.75.",
+      "description": "GPT-6 Sol on Venice: OpenAI's GPT-6 model for complex coding and agentic work, with a 1.05M-token context (922K input, 128K output) and vision. Anonymized: Venice proxies it to OpenAI with identifying metadata stripped. $2/$10 per 1M tokens, $0.20 cache reads; requests above 272K input tokens are billed at $4/$15.",
       "docs": "https://venice.ai/models/openai-gpt-6-sol",
       // "Apr 20, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6-sol)
       "knowledgeCutoff": "2026-04-20",
@@ -224,8 +226,8 @@
       // https://api.venice.ai/api/v1/models: availableContextTokens 1050000, maxCompletionTokens 128000.
       "contextWindow": 1050000,
       "maxTokens": 128000,
-      // https://api.venice.ai/api/v1/models: $0.125 in, $0.625 out, $0.0125 cache read, $0.15625 cache write.
-      "cost": { "input": 0.125, "output": 0.625, "cacheRead": 0.0125, "cacheWrite": 0.15625 },
+      // https://api.venice.ai/api/v1/models, read 2026-10-27: $0.10 in, $0.50 out, $0.01 cache read, $0.125 cache write.
+      "cost": { "input": 0.1, "output": 0.5, "cacheRead": 0.01, "cacheWrite": 0.125 },
       // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 6, GPT-6 Luna high index 32.1; speed 6 at low,
       // 6.18 s for 500 tokens on OpenAI.
       "grades": { "power": 6, "speed": 6 },
@@ -241,7 +243,7 @@
       // GPT-6 Luna's public release, as openai.jsonc records it.
       "releasedAt": "2026-09-22",
       "tagline": "OpenAI's most efficient GPT-6, through Venice",
-      "description": "GPT-6 Luna on Venice: OpenAI's most efficient GPT-6 model, for high-volume and lightweight agentic work, with a 1.05M-token context (922K input, 128K output) and vision. Anonymized: Venice proxies it to OpenAI with identifying metadata stripped. $0.125/$0.625 per 1M tokens; requests above 272K input tokens are billed at $0.25/$0.9375.",
+      "description": "GPT-6 Luna on Venice: OpenAI's most efficient GPT-6 model, for high-volume and lightweight agentic work, with a 1.05M-token context (922K input, 128K output) and vision. Anonymized: Venice proxies it to OpenAI with identifying metadata stripped. $0.10/$0.50 per 1M tokens; requests above 272K input tokens are billed at $0.20/$0.75.",
       "docs": "https://venice.ai/models/openai-gpt-6-luna",
       // "May 18, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6-luna)
       "knowledgeCutoff": "2026-05-18",
@@ -358,8 +360,9 @@
       // https://api.venice.ai/api/v1/models: availableContextTokens 1000000, maxCompletionTokens 131072.
       "contextWindow": 1000000,
       "maxTokens": 131072,
-      // https://api.venice.ai/api/v1/models: $0.375 in, $1.50 out, $0.0075 cache read; no cache-write price.
-      "cost": { "input": 0.375, "output": 1.5, "cacheRead": 0.0075, "cacheWrite": 0 },
+      // https://api.venice.ai/api/v1/models, read 2026-10-27: $0.30 in, $1.20 out, $0.0075 cache read; no cache-write
+      // price. The row carried $0.375 / $1.50 before Venice dropped its 1.25x markup.
+      "cost": { "input": 0.3, "output": 1.2, "cacheRead": 0.0075, "cacheWrite": 0 },
       // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 7, DeepSeek V4.1 Flash max index 39.5; speed 4 at
       // low, 11.7 s for 500 tokens on DeepSeek (AA's max timing); no allowance point: the timing is borrowed from
       // another host.
@@ -377,7 +380,7 @@
       // DeepSeek V4.1 Flash's public release, as cloud-ollama.jsonc records it.
       "releasedAt": "2026-09-10",
       "tagline": "Multimodal DeepSeek Flash with 1M context, run privately",
-      "description": "DeepSeek V4.1 Flash on Venice: a 552B-parameter sparse MoE (8B active on input, 16B on output) with native image input, a 1M-token context and 131K output, strong on reasoning, coding and agentic work. Private: Venice runs it on its own inference and does not log it. $0.375/$1.50 per 1M tokens, $0.0075 cache reads.",
+      "description": "DeepSeek V4.1 Flash on Venice: a 552B-parameter sparse MoE (8B active on input, 16B on output) with native image input, a 1M-token context and 131K output, strong on reasoning, coding and agentic work. Private: Venice runs it on its own inference and does not log it. $0.30/$1.20 per 1M tokens, $0.0075 cache reads.",
       "docs": "https://venice.ai/models/deepseek-v4-1-flash",
     },
     // Private. Venice's "default_code" model: DeepSeek V4 Pro's GA build (0813). Text only.
@@ -476,23 +479,23 @@
     // Ids from Player One's old hand-written Venice list that Venice still serves, each moved to a current row that costs
     // the same or less and is better. Prices per 1M tokens from https://api.venice.ai/api/v1/models on 2026-09-24.
     //
-    // Claude Opus 4.5 and 4.6: $6/$30, $0.60 cache read, $7.50 write, 198K and 1M context. Opus 5.5 is $4.80/$24,
-    // $0.24, $6, with a 1M context.
+    // Claude Opus 4.5 and 4.6: $5/$25, $0.50 cache read, $6.25 write, 198K and 1M context. Opus 5.5 is $4/$20,
+    // $0.20, $5, with a 1M context (Venice's list, read 2026-10-27).
     "claude-opus-4-5": "claude-opus-5-5",
     "claude-opus-4-6": "claude-opus-5-5",
-    // Claude Sonnet 5 -> Sonnet 5.5 (2026-10-07): at Venice's list of that day both are $2.50 in and $12.50 out with a
-    // $3.125 cache write, and Sonnet 5.5's cache read is $0.125 against Sonnet 5's $0.25 (https://api.venice.ai/api/v1/models).
+    // Claude Sonnet 5 -> Sonnet 5.5 (2026-10-07): at Venice's list of 2026-10-27 both are $2 in and $10 out with a
+    // $2.50 cache write, and Sonnet 5.5's cache read is $0.10 against Sonnet 5's $0.20 (https://api.venice.ai/api/v1/models).
     // On 2026-09-28 Sonnet 5.5 cost more here, so Sonnet 5 stayed. Both have a 1M context; Sonnet 5.5 returns 128K output
     // against 64K.
     "claude-sonnet-5": "claude-sonnet-5-5",
-    // Claude Sonnet 4.5 ($3.75/$18.75, 198K) and 4.6 ($3.60/$18, 1M) go one step on, to Sonnet 5.5 ($2.50/$12.50, 1M).
+    // Claude Sonnet 4.5 ($3/$15, 198K) and 4.6 ($3/$15, 1M) go one step on, to Sonnet 5.5 ($2/$10, 1M).
     "claude-sonnet-4-5": "claude-sonnet-5-5",
     "claude-sonnet-4-6": "claude-sonnet-5-5",
-    // GPT-5.4: $3.13/$18.80, $0.313 cache read, no write price. GPT-6 Sol is $2.50/$12.50, $0.25 read; its $3.125
-    // write is no more than 5.4's own input rate for the same tokens.
+    // GPT-5.4: $2.50/$15, $0.25 cache read, no write price. GPT-6 Sol is $2/$10, $0.20 read; its $2.50 write is no
+    // more than 5.4's own input rate for the same tokens.
     "openai-gpt-54": "openai-gpt-6-sol",
-    // GPT-4o ($3.125/$12.50) and GPT-4o mini ($0.1875/$0.75, $0.094 read), both 128K. GPT-6 Luna is $0.125/$0.625,
-    // $0.0125 read, $0.156 write, with a 1.05M context and reasoning.
+    // GPT-4o ($2.50/$10) and GPT-4o mini ($0.15/$0.60, $0.075 read), both 128K. GPT-6 Luna is $0.10/$0.50, $0.01
+    // read, $0.125 write, with a 1.05M context and reasoning.
     "openai-gpt-4o-2024-11-20": "openai-gpt-6-luna",
     "openai-gpt-4o-mini-2024-07-18": "openai-gpt-6-luna",
     // GLM 4.6 ($0.43/$1.75), GLM 4.7 ($0.55/$2.65) and GLM 5 ($1/$3.20), all text only. GLM 5.3 Flash is $0.15/$0.50

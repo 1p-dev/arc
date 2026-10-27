@@ -314,9 +314,13 @@
     "gpt-5.5-pro": "gpt-6-astra",
     // gpt-image-2 is cheaper per token and newer (2026-09-24).
     "gpt-image-1": "gpt-image-2",
-    // GPT-5.6 (dropped 2026-09-23 on both surfaces): Sol and Terra -> GPT-6 Sol, Luna -> GPT-6 Luna.
+    // GPT-5.6 (dropped 2026-09-23 on both surfaces): Sol -> GPT-6 Sol, Luna -> GPT-6 Luna. Terra moved to GPT-6 Sol then
+    // and now goes on to GPT-6.1 Terra (2026-10-27), its same-tier successor: $1/$5 against Terra's $2/$12, newer, with
+    // the same inputs, tools and a "none" effort. Codex and OpenCode Zen keep Terra on GPT-6 Sol: neither serves GPT-6.1
+    // Terra yet (see their files). GitHub Copilot keeps it there too, until its id for GPT-6.1 Terra is confirmed: the
+    // row exists but its id is unconfirmed, and a successor is confirmed on a plan-gated surface before it supersedes.
     "gpt-5.6-sol": "gpt-6-sol",
-    "gpt-5.6-terra": "gpt-6-sol",
+    "gpt-5.6-terra": "gpt-6.1-terra",
     "gpt-5.6-luna": "gpt-6-luna",
   },
   "removed": [],
