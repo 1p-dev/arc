@@ -1,5 +1,6 @@
 /** @vitest-environment jsdom */
 
+import { readFileSync } from "node:fs";
 import { render } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -117,5 +118,22 @@ describe("ThreadRibbonBand at the thread bottom (desktop)", () => {
     steps.count = 0;
     rerender(<ThreadRibbonBand active placement="thread-bottom" />);
     expect(shown()).toBe("1");
+  });
+});
+
+describe("the working animation beside tabs", () => {
+  it("plays while the agent works or the voice bot speaks, and stays idle beside tabs, where the composer covers it (2026-10-27)", async () => {
+    const { workingAnimationActive } = await import("@/components/assistant-ui/thread/working-animation-active");
+    expect(workingAnimationActive({ besideTabs: false, running: true, voiceSpeaking: false })).toBe(true);
+    expect(workingAnimationActive({ besideTabs: false, running: false, voiceSpeaking: true })).toBe(true);
+    expect(workingAnimationActive({ besideTabs: false, running: false, voiceSpeaking: false })).toBe(false);
+    expect(workingAnimationActive({ besideTabs: true, running: true, voiceSpeaking: false })).toBe(false);
+    expect(workingAnimationActive({ besideTabs: true, running: false, voiceSpeaking: true })).toBe(false);
+  });
+
+  it("is what the thread passes to both bands", () => {
+    const thread = readFileSync("src/components/assistant-ui/thread/Thread.tsx", "utf8");
+    expect(thread).toMatch(/const ribbonsActive = workingAnimationActive\(\{\s*besideTabs: !!squeezed,/);
+    expect(thread.match(/<ThreadRibbonBand active=\{ribbonsActive\}/g)).toHaveLength(2);
   });
 });

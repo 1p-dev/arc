@@ -24,6 +24,7 @@ import { useKeyboardOpen } from "@/hooks/use-keyboard-open";
 import { createPortal, flushSync } from "react-dom";
 import { usePhoneLaneSlot } from "@/components/shell/phone-lane";
 import { ThreadRibbonBand } from "./RibbonBand";
+import { workingAnimationActive } from "./working-animation-active";
 import { useChatAgentIsRemote, useMessageWindow, useChatComposer, useChatHistoryState } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { RemoteReplyWaitingLine } from "@/components/chat/RemoteReplyWaitingLine";
 import { StuckReplyLine } from "@/components/chat/StuckReplyLine";
@@ -1477,8 +1478,12 @@ const Thread = ({
   }, [loadOlder, anchorReader]);
 
   // The colour ribbons run while the agent is working, and while the voice bot
-  // is speaking. One flag, two placements (desktop band / phone band).
-  const ribbonsActive = Boolean(threadIsRunning || (voiceMode && voiceResponseActive));
+  // is speaking, but not beside tabs. One flag, two placements (desktop band / phone band).
+  const ribbonsActive = workingAnimationActive({
+    besideTabs: !!squeezed,
+    running: Boolean(threadIsRunning),
+    voiceSpeaking: Boolean(voiceMode && voiceResponseActive),
+  });
 
   // The corner controls on a phone (DECISIONS 97). The thread spans the
   // screen's width there, so controls floating over its top corners would sit
