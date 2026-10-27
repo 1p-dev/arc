@@ -223,7 +223,7 @@ export function PageWithTabs({
           </div>
           {showTabs ? (
             <div className="absolute inset-0 z-20">
-              <PanelHost panels={panels} onOpenFiles={filesOpener} onHide={() => setPhoneShown(false)} onChatAboutFile={onChatAboutFile} />
+              <PanelHost panels={panels} onOpenFiles={filesOpener} onHide={() => setPhoneShown(false)} onChatAboutFile={onChatAboutFile} fileTabSteps />
             </div>
           ) : tabCount > 0 ? (
             <button
@@ -274,7 +274,7 @@ export function PageWithTabs({
           >
             {desktopTabs ? (
               <div className="h-full animate-in fade-in slide-in-from-right-8 duration-200 ease-out motion-reduce:animate-none">
-                <PanelHost panels={panels} onOpenFiles={filesOpener} onChatAboutFile={onChatAboutFile} />
+                <PanelHost panels={panels} onOpenFiles={filesOpener} onChatAboutFile={onChatAboutFile} fileTabSteps />
               </div>
             ) : null}
           </ResizablePanel>

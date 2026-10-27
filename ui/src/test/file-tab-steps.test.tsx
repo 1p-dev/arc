@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // A page's file tab steps through its folder, on the band and with ← and →,
 // in the order the person's listing shows (planning/panels ruling 39: the
-// operator wanted the retired pop-up's slideshow back).
+// operator wanted the retired pop-up's slideshow back). A chat's file tab does
+// not: beside a chat the tabs are the way between files (operator, 2026-10-27).
 
 vi.mock("@/components/right-panel/FilePreviewPane", () => ({
   default: (props: { target: { path: string } }) => <div data-testid="file-pane">{props.target.path}</div>,
@@ -44,9 +45,9 @@ beforeEach(() => {
 });
 afterEach(() => cleanup());
 
-function Page({ chat }: { chat?: PanelsApi }) {
+function Page() {
   const local = useLocalPanels("workspace:ws1");
-  return <PanelHost panels={chat ?? local} />;
+  return <PanelHost panels={local} fileTabSteps />;
 }
 
 describe("a page's file tab", () => {
@@ -97,11 +98,11 @@ describe("a page's file tab", () => {
     expect(screen.getByTestId("file-pane").textContent).toBe("photos/b.jpg");
   });
 
-  it("steps a chat's file tab through its saved view, which the agent hears, and back to its own file", async () => {
+  it("draws no pager on a chat's file tab and leaves its arrow keys alone, since the tabs are the way between files", async () => {
     const saveView = vi.fn();
-    const chat = (view?: Record<string, string>): PanelsApi => ({
+    const chat: PanelsApi = {
       state: {
-        tabs: [{ id: "t1", kind: "file", title: "b.jpg", source: { workspaceId: "ws1", path: "photos/b.jpg" }, view, openedBy: "agent", openedAt: 1 }],
+        tabs: [{ id: "t1", kind: "file", title: "b.jpg", source: { workspaceId: "ws1", path: "photos/b.jpg" }, openedBy: "agent", openedAt: 1 }],
         activeTabId: "t1",
         rev: 1,
       },
@@ -112,21 +113,18 @@ describe("a page's file tab", () => {
       close: vi.fn(),
       saveView,
       fileSaved: vi.fn(),
-    });
-    const view = render(<Page chat={chat()} />);
-    await screen.findByText("2 / 3");
-    fireEvent.click(screen.getByRole("button", { name: "Next file" }));
-    expect(saveView).toHaveBeenLastCalledWith("t1", { selected: "photos/c.jpg", scroll: null });
-
-    // The runtime's answer: the tab now shows c.jpg, named by it.
-    view.rerender(<Page chat={chat({ selected: "photos/c.jpg" })} />);
+    };
+    render(<PanelHost panels={chat} sessionKey="agent:main:abc" />);
+    const pane = await screen.findByTestId("file-pane");
+    expect(pane.textContent).toBe("photos/b.jpg");
     await act(async () => undefined);
-    expect(screen.getByTestId("file-pane").textContent).toBe("photos/c.jpg");
-    expect(screen.getByRole("button", { name: "Close c.jpg" })).toBeTruthy();
-    await waitFor(() => expect(screen.getByText("3 / 3")).toBeTruthy());
-
-    // Back to the file the agent opened: the selection is cleared rather than set to it.
-    fireEvent.click(screen.getByRole("button", { name: "Previous file" }));
-    expect(saveView).toHaveBeenLastCalledWith("t1", { selected: null, scroll: null });
+    expect(screen.queryByRole("button", { name: "Next file" })).toBeNull();
+    expect(document.querySelector("[data-panels-pager]")).toBeNull();
+    // No listing is read for a pager that is not drawn.
+    expect(api.listNamedWorkspaceFiles).not.toHaveBeenCalled();
+    const right = new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true });
+    pane.dispatchEvent(right);
+    expect(right.defaultPrevented).toBe(false);
+    expect(saveView).not.toHaveBeenCalledWith("t1", expect.objectContaining({ selected: expect.anything() }));
   });
 });

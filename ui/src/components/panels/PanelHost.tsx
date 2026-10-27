@@ -50,6 +50,7 @@ export default function PanelHost({
   onOpenFiles,
   onHide,
   onChatAboutFile,
+  fileTabSteps = false,
 }: {
   panels: PanelsApi;
   sessionKey?: string;
@@ -60,6 +61,11 @@ export default function PanelHost({
   onHide?: () => void;
   /** Beside a page with no chat: "Chat about this file" on a file's band, which opens the side chat about it (ruling 37). */
   onChatAboutFile?: (file: { workspaceId: string; path: string }) => void;
+  /**
+   * A file tab steps through its folder, with previous and next on the band and the arrow keys (ruling 39). Beside a
+   * page only: beside a chat the tabs themselves are the way between files (operator, 2026-10-27).
+   */
+  fileTabSteps?: boolean;
 }) {
   const { state, activeTab, focus, close } = panels;
   const hostRef = useRef<HTMLDivElement>(null);
@@ -313,6 +319,7 @@ export default function PanelHost({
                   sessionKey={sessionKey}
                   closeTab={closeTab}
                   onChatAboutFile={onChatAboutFile}
+                  fileTabSteps={fileTabSteps}
                 />
               </PanelControlsSlotProvider>
             </div>
@@ -352,6 +359,7 @@ function PanelTabContent({
   sessionKey,
   closeTab,
   onChatAboutFile,
+  fileTabSteps,
 }: {
   tab: PanelTab;
   visible: boolean;
@@ -359,6 +367,7 @@ function PanelTabContent({
   sessionKey?: string;
   closeTab: (tabId: string) => void;
   onChatAboutFile?: (file: { workspaceId: string; path: string }) => void;
+  fileTabSteps: boolean;
 }) {
   const onClose = useCallback(() => closeTab(tab.id), [closeTab, tab.id]);
   const refreshNonce = tab.reloadAt ?? 0;
@@ -380,7 +389,7 @@ function PanelTabContent({
     case "file": {
       const shown = shownFilePath(tab);
       return workspaceId && path && shown ? (
-        <FileTabSteps tab={tab} workspaceId={workspaceId} path={shown} panels={panels}>
+        <FileTabSteps tab={tab} workspaceId={workspaceId} path={shown} panels={panels} enabled={fileTabSteps}>
           {onChatAboutFile ? <ChatAboutFileButton onClick={() => onChatAboutFile({ workspaceId, path: shown })} /> : null}
           {fileSharing?.surface}
           <ScrollMemory
@@ -675,6 +684,7 @@ function FileTabSteps({
   workspaceId,
   path,
   panels,
+  enabled,
   children,
 }: {
   tab: PanelTab;
@@ -682,9 +692,11 @@ function FileTabSteps({
   /** The file on screen. */
   path: string;
   panels: PanelsApi;
+  /** Off beside a chat (`fileTabSteps`): no folder is listed, no pager drawn and the arrow keys are left alone. */
+  enabled: boolean;
   children: ReactNode;
 }) {
-  const neighbours = useFolderNeighbours(workspaceId, path);
+  const neighbours = useFolderNeighbours(enabled ? workspaceId : null, path);
   const { saveView } = panels;
   const step = useCallback(
     (to: WorkspaceDirEntry | null | undefined) => {
@@ -695,9 +707,9 @@ function FileTabSteps({
   );
   const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     const direction = stepDirection(event);
-    if (!direction) return;
+    if (!direction || !neighbours) return;
     event.preventDefault();
-    step(direction < 0 ? neighbours?.prev : neighbours?.next);
+    step(direction < 0 ? neighbours.prev : neighbours.next);
   };
   return (
     // Focusable, so a click anywhere in the file puts the arrow keys here.
