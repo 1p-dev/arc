@@ -503,7 +503,11 @@ function AppShellLayout() {
                   : "absolute right-3 top-0 translate-y-2.5 md:translate-y-[var(--shell-bell-top)] transition-transform duration-200 ease-out motion-reduce:transition-none"
               }
             >
-              <ShellCorner activeJobs={stats.runsActive} scheduledTasks={stats.scheduledTasksEnabled} />
+              <ShellCorner
+                activeJobs={stats.runsActive}
+                scheduledTasks={stats.scheduledTasksEnabled}
+                {...(shellSearch.showPill ? {} : { onSearch: shellSearch.openSearch })}
+              />
             </div>
           </div>
         )}

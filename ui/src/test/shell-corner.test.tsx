@@ -191,13 +191,13 @@ function wrapperFor(gateway: MockGatewayClient, path = "/") {
 
 function renderCorner(
   gateway: MockGatewayClient,
-  { path = "/", extra, activeJobs = 3, scheduledTasks = 2 }: { path?: string; extra?: ReactNode; activeJobs?: number; scheduledTasks?: number } = {},
+  { path = "/", extra, activeJobs = 3, scheduledTasks = 2, onSearch }: { path?: string; extra?: ReactNode; activeJobs?: number; scheduledTasks?: number; onSearch?: () => void } = {},
 ) {
   const Wrapper = wrapperFor(gateway, path);
   return render(
     <Wrapper>
       <div data-shell-page-column>
-        <ShellCorner activeJobs={activeJobs} scheduledTasks={scheduledTasks} />
+        <ShellCorner activeJobs={activeJobs} scheduledTasks={scheduledTasks} {...(onSearch ? { onSearch } : {})} />
       </div>
       {extra}
     </Wrapper>,
@@ -1362,5 +1362,46 @@ describe("ShellCorner", () => {
     expect(column.style.getPropertyValue("--shell-corner-w")).toMatch(/^\d+px$/);
     unmount();
     expect(column.style.getPropertyValue("--shell-corner-w")).toBe("");
+  });
+});
+
+describe("the corner's search (B75)", () => {
+  it("leads the row on a desktop as a round control, left of the pill, and opens search", async () => {
+    const gateway = new MockGatewayClient();
+    const onSearch = vi.fn();
+    renderCorner(gateway, { path: "/chat/main", onSearch });
+    await settle(gateway);
+    const root = document.querySelector<HTMLElement>("[data-shell-corner-root]")!;
+    const search = within(root).getByRole("button", { name: "Search" });
+    expect(root.firstElementChild).toBe(search);
+    expect(search.className).toContain("shell-float w-8");
+    expect(search).toHaveAttribute("title", "Search (Ctrl K)");
+    fireEvent.click(search);
+    expect(onSearch).toHaveBeenCalledTimes(1);
+  });
+
+  it("stays in the bell-only corner away from chat", async () => {
+    const gateway = new MockGatewayClient();
+    renderCorner(gateway, { path: "/dashboard", onSearch: vi.fn() });
+    await settle(gateway);
+    expect(screen.getByRole("button", { name: "Search" })).toBeInTheDocument();
+  });
+
+  it("is absent where the page has the launcher pill, and on a phone, which keeps it in the drawer", async () => {
+    const gateway = new MockGatewayClient();
+    renderCorner(gateway);
+    await settle(gateway);
+    expect(screen.queryByRole("button", { name: "Search" })).toBeNull();
+    cleanup();
+    stubs.isMobile = true;
+    const phone = new MockGatewayClient();
+    renderCorner(phone, { onSearch: vi.fn() });
+    await settle(phone);
+    expect(screen.queryByRole("button", { name: "Search" })).toBeNull();
+  });
+
+  it("is given no search by the layout on the new-chat page, where the pill is centred (B6)", () => {
+    const layout = readFileSync("src/components/Layout.tsx", "utf8");
+    expect(layout).toContain("{...(shellSearch.showPill ? {} : { onSearch: shellSearch.openSearch })}");
   });
 });

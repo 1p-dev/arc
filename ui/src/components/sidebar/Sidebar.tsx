@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Loader2, Plus, Search } from "lucide-react";
@@ -482,8 +482,9 @@ export default function Sidebar({
   // the sidebar no matter how far the list below is scrolled, and is the same
   // row as the nav's (COLUMN_ROW). Fresh chat for the scoped agent, bare "/"
   // for main.
+  // 8px under the title row, so New chat does not sit tight against the project selector (operator, 2026-10-27).
   const newChatRow = (
-    <div className="shrink-0 px-2">
+    <div data-sidebar-new-chat-row className="shrink-0 px-2 pt-2">
       <NavLink
         to="/"
         data-sidebar-navigation-row
@@ -535,12 +536,25 @@ export default function Sidebar({
     <span className="text-[11px] font-semibold leading-none">{operator.initials}</span>
   );
 
-  // The title row (ruling 20: the wordmark is text, no mark; ruling 8 and B6:
-  // the search icon is the entry everywhere but the new-chat page). On the
-  // desktop the row starts 46px in, after the floating icon (12px in, 32px
-  // wide); the drawer has no icon over it, but its close button stands at the
-  // right, so the search icon keeps clear of it there.
-  const titleRow = (
+  // The title row (B75, operator 2026-10-27): the project selector, right of
+  // the sidebar icon, where the wordmark was; the wordmark stays only where
+  // Projects is off (ruling 20: text, no mark). On the desktop the row starts
+  // 46px in, after the floating icon (12px in, 32px wide), and search is in
+  // the status corner. The drawer has no icon over it and no corner search,
+  // so it keeps the search icon, clear of the close button at its right.
+  const drawerSearch = drawer ? (
+    <button
+      type="button"
+      data-sidebar-touch-target
+      onClick={() => navigateAfterSidebarReveal(searchLauncherTarget(location.pathname))}
+      aria-label="Search"
+      title={`Search (${shellSearchShortcutLabel()})`}
+      className="flex h-[30px] w-[30px] shrink-0 cursor-pointer items-center justify-center rounded-[8px] text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-ring"
+    >
+      <Search className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+    </button>
+  ) : null;
+  const titleRowFrame = (content: ReactNode) => (
     <div
       data-sidebar-title-row
       className={cn(
@@ -548,29 +562,25 @@ export default function Sidebar({
         drawer ? "pl-3.5 pr-14" : "pl-[46px] pr-2",
       )}
     >
+      {content}
+      {drawerSearch}
+    </div>
+  );
+  // The project row's avatar opens the Dashboard and its name opens the
+  // picker, which opens below the title row (B13, B75).
+  const titleRow = projectsEnabled ? (
+    <ProjectSelector onInlineOpenChange={setProjectPickerOpen} wrapRow={titleRowFrame} />
+  ) : (
+    titleRowFrame(
       <span className="min-w-0 flex-1 truncate text-[15px] font-semibold tracking-[-0.01em] text-sidebar-foreground">
         {siteName}
-      </span>
-      <button
-        type="button"
-        data-sidebar-touch-target
-        onClick={() => navigateAfterSidebarReveal(searchLauncherTarget(location.pathname))}
-        aria-label="Search"
-        title={`Search (${shellSearchShortcutLabel()})`}
-        className="flex h-[30px] w-[30px] shrink-0 cursor-pointer items-center justify-center rounded-[8px] text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-ring"
-      >
-        <Search className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-      </button>
-    </div>
+      </span>,
+    )
   );
 
   const sidebarContent = (
     <>
       {titleRow}
-      {/* The project row (ruling 12, B1 as overturned): the avatar opens the
-          Dashboard and the name opens the same picker the bar had, in both
-          presentations. */}
-      <ProjectSelector onInlineOpenChange={setProjectPickerOpen} />
       {/* While the desktop column's project picker is open it fills the
           column, so New chat and the scroller step aside: hidden, not
           unmounted, so the chat list keeps its place (B29). `contents`

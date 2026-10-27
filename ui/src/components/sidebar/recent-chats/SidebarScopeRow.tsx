@@ -10,7 +10,7 @@ import type { ReactNode } from "react";
 export function SidebarScopeRow({ afterMenu, children }: { afterMenu: boolean; children: ReactNode }) {
   return (
     <>
-      {afterMenu && <div data-sidebar-nav-divider aria-hidden="true" className="mx-3 my-1.5 h-px bg-sidebar-border" />}
+      {afterMenu && <div data-sidebar-nav-divider aria-hidden="true" className="mx-3 my-2.5 h-px bg-sidebar-border" />}
       <div data-sidebar-scope-row className="flex items-center gap-1 px-2 py-0.5">
         {children}
       </div>

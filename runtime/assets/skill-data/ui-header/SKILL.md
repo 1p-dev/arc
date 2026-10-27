@@ -1,6 +1,6 @@
 ---
 name: ui-header
-description: "The status corner at the top right of every page (running agents, provider status, resources, jobs and the other readouts, notes, the bell with its notifications panel, and the chevron that chooses what shows) and search (the sidebar's search icon, the new-chat page's floating pill, Ctrl K, the filter box on list pages). Load when the operator asks what something up in the corner means, where a notification or an approval went, how to change what the corner shows, where search is, or how to change the site default."
+description: "The status corner at the top right of every page (running agents, provider status, resources, jobs and the other readouts, notes, the bell with its notifications panel, and the chevron that chooses what shows) and search (the corner's search icon, the new-chat page's floating pill, Ctrl K, the filter box on list pages). Load when the operator asks what something up in the corner means, where a notification or an approval went, how to change what the corner shows, where search is, or how to change the site default."
 tags: [status-corner, corner, header, bell, notifications, operator-alerts, alerts, notices, command-approvals, sound-alerts, mark-all-read, site-default, permissions, provider-status, accounts, background, resources, resource-gauge, running-agents, jobs, scheduled, token-usage, notes, chevron, show-in-this-corner, search, search-pill, search-box, ctrl-k, filter, chat-controls, join-requests, share]
 parent: ui-layout
 metadata:
@@ -39,7 +39,7 @@ The open chat's controls float at its top left as a small pill that takes no spa
 
 ## Search
 
-- **The search icon** in the sidebar's title row, beside the instance name, opens the Search page: chat search (`/search?scope=sessions`) from a chat or the new-chat page, the whole search (`/search`) from anywhere else.
+- **The search icon** at the left end of the status corner opens the Search page: chat search (`/search?scope=sessions`) from a chat, the whole search (`/search`) from anywhere else. It is not on the new-chat page, which has the centred pill instead, and on a phone it is in the drawer's title row.
 - **On the new-chat page** a floating pill in the centre, "Search everything…" with the Ctrl K hint, opens the Search page. It shows on wide screens; on a phone search is the drawer's search icon.
 - **Ctrl K** (Cmd K on a Mac) focuses the pill, or the Search page's own box, when one is on screen, and otherwise opens the Search page.
 - **The Search page** has its own box at the top, under the scope tabs **All**, **Chats**, **Jobs** and **Files**, and searches across the operator's chats, agents, sessions and files, chats hidden from the sidebar included. It is the same index the `context_search` tool reads, so when the operator wants to find something, run `context_search` yourself and answer rather than pointing them at the box.

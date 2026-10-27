@@ -309,26 +309,36 @@ describe("ProjectSelector", () => {
     await waitFor(() => expect(trigger).toHaveAttribute("aria-expanded", "false"));
   });
 
-  it("in the desktop column, sits on the nav rows' grid: avatar centred on their icons, name on their labels", () => {
+  it("fills the sidebar's title row: the avatar 4px inside its hover shape, the name 7px after it (B75)", () => {
     renderSelector();
 
-    // NavMenu's COLUMN_ROW is px-[9px] in the nav's px-2: a 16px icon from
-    // 17px to 33px, the label at 43px, the chevron ending 17px from the right.
-    // Here mx-2 + pl-1 puts the 26px avatar at 12px to 38px (centre 25px),
-    // and a 5px gap starts the name at 43px.
+    // The title row (the sidebar's frame) places it after the sidebar icon;
+    // the row itself carries no gutter of its own any more.
     const shell = screen.getByTestId("project-selector-shell");
-    // 1px above New chat, the nav rows' own spacing.
     expect(shell).toHaveClass(
-      "mx-2",
-      "mb-px",
-      "gap-[5px]",
+      "flex-1",
+      "gap-[7px]",
       "rounded-[9px]",
       "pl-1",
-      "pr-[9px]",
-      "py-[7px]",
+      "pr-2",
+      "py-1",
       "hover:bg-sidebar-accent",
     );
-    expect(shell).not.toHaveClass("px-2", "gap-[9px]", "mb-1.5");
+    expect(shell).not.toHaveClass("mx-2", "mt-0.5", "mb-px", "mb-1.5");
+  });
+
+  it("draws its row inside the frame it is given, and opens the picker below that frame", async () => {
+    render(
+      <MemoryRouter>
+        <ProjectSelector wrapRow={(row) => <div data-testid="frame">{row}</div>} />
+      </MemoryRouter>,
+    );
+    const frame = screen.getByTestId("frame");
+    expect(frame).toContainElement(screen.getByTestId("project-selector-shell"));
+    fireEvent.click(getPickerTrigger("Client Launch"));
+    const panel = await screen.findByTestId("project-picker-inline");
+    expect(frame.contains(panel)).toBe(false);
+    expect(frame.nextElementSibling).toBe(panel);
   });
 
   it("is the mock's project row: 26px round avatar, clipped name and a muted chevron", () => {
@@ -337,20 +347,10 @@ describe("ProjectSelector", () => {
 
     const trigger = getPickerTrigger("Client Launch");
     const dashboardButton = getDashboardButton("Client Launch");
-    // The mock's .proj, which the drawer keeps: 9px gaps, 7px by 8px padding,
-    // 10px corners, the hover tone, inside the column's 8px gutter.
+    // The drawer's title row holds the same row as the desktop's (B13, B75).
     const shell = screen.getByTestId("project-selector-shell");
     expect(shell).toHaveAttribute("data-project-selector-variant", "panel");
-    expect(shell).toHaveClass(
-      "mx-2",
-      "mb-1.5",
-      "mt-0.5",
-      "gap-[9px]",
-      "rounded-[10px]",
-      "px-2",
-      "py-[7px]",
-      "hover:bg-sidebar-accent",
-    );
+    expect(shell).toHaveClass("gap-[7px]", "rounded-[9px]", "pl-1", "py-1", "hover:bg-sidebar-accent");
     expect(trigger).not.toHaveAttribute("title");
     expect(trigger).toHaveClass("min-w-0", "flex-1", "rounded-[8px]", "text-left");
     expect(trigger).not.toHaveClass("bg-primary");
@@ -502,7 +502,12 @@ describe("ProjectSelector", () => {
     // In the column's flow, straight after the row: no popover, no dialog.
     expect(screen.getByTestId("project-selector-shell").nextElementSibling).toBe(panel);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(panel.querySelector("[cmdk-root]")).toHaveClass("bg-sidebar");
+    // The panel carries the recessed tone; the list inside it is see-through.
+    expect(panel.querySelector("[cmdk-root]")).toHaveClass("bg-transparent");
+    // Its dividers stand 8px clear of the rows, a tone darker on the panel (2026-10-27).
+    const separator = screen.getByTestId("all-projects-separator");
+    expect(separator).toHaveClass("my-2", "h-px");
+    expect(separator.className).toContain("_86%,hsl(var(--sidebar-foreground)))]");
     // The rows start on the agent list's 9px inset, so their avatars line up
     // with the nav's icons.
     expect(screen.getByRole("option", { name: "All projects" })).toHaveClass("px-[9px]");
@@ -694,7 +699,7 @@ describe("ProjectSelector", () => {
   it("searches and incrementally reveals projects as the list is scrolled", async () => {
     const longProjectName =
       "Project with a deliberately long name for tooltip coverage";
-    const projects = Array.from({ length: 45 }, (_, index) => ({
+    const projects = Array.from({ length: 85 }, (_, index) => ({
       ...project,
       id: `project-${index + 1}`,
       name:
@@ -747,8 +752,10 @@ describe("ProjectSelector", () => {
     // accessibility tree, so nothing below is asserting against a row a screen reader
     // could not reach.
     expect(screen.getAllByRole("option")).toHaveLength(options.size);
-    expect(screen.getByText("Project 21")).toBeInTheDocument();
-    expect(screen.queryByText("Project 22")).not.toBeInTheDocument();
+    // It opens with sixty rows, more than the tallest column shows with the
+    // sentinel's margin, so opening never chains reveals (2026-10-27: it blinked).
+    expect(screen.getByText("Project 61")).toBeInTheDocument();
+    expect(screen.queryByText("Project 62")).not.toBeInTheDocument();
     // The filter menu's row (planning/ui-shell B51): 32px at 13px with 9px
     // corners, 44px on a phone, and no divider under each row.
     expect(option("Project 02")).toHaveClass(
@@ -799,12 +806,11 @@ describe("ProjectSelector", () => {
       list.parentElement?.querySelector("[data-overlay-scrollbar]"),
     ).toHaveClass("opacity-100");
     await waitFor(() =>
-      expect(screen.getByText("Project 21")).toBeInTheDocument(),
+      expect(screen.getByText("Project 81")).toBeInTheDocument(),
     );
     readOptions();
-    expect(screen.getByText("Project 41")).toBeInTheDocument();
     expect(option(longProjectName)).toHaveAttribute("title", longProjectName);
-    expect(screen.queryByText("Project 42")).not.toBeInTheDocument();
+    expect(screen.queryByText("Project 82")).not.toBeInTheDocument();
     // The list reveals more rows as it is scrolled; it never paginates. Asked as "no
     // control offers a page", because the previous form named one exact string,
     // "Next project page", that no component in this repository has ever rendered --
@@ -812,10 +818,10 @@ describe("ProjectSelector", () => {
     expect(buttonNames().filter((name) => /page|next|load more/i.test(name))).toEqual([]);
 
     fireEvent.change(screen.getByPlaceholderText("Search projects..."), {
-      target: { value: "Project 45" },
+      target: { value: "Project 85" },
     });
     await waitFor(() =>
-      expect(screen.getByText("Project 45")).toBeInTheDocument(),
+      expect(screen.getByText("Project 85")).toBeInTheDocument(),
     );
     expect(screen.queryByText("Project 21")).not.toBeInTheDocument();
 
@@ -846,6 +852,15 @@ describe("ProjectSelector", () => {
     expect(trigger).not.toHaveClass("bg-primary");
     expect(trigger.querySelector(".lucide-chevron-down")).not.toBeNull();
     expect(panel?.querySelector("[cmdk-root]")).toHaveClass("rounded-none");
+    // A recessed panel, a step darker than the sidebar, so it reads as a different layout (2026-10-27).
+    expect(panel).toHaveClass("rounded-[12px]", "py-1", "pl-1");
+    // Its right edge is the scrollbar's: no padding there, the list keeps the rows' inset (2026-10-27).
+    expect(panel).not.toHaveClass("p-1", "pr-1");
+    expect(screen.getByRole("listbox")).toHaveClass("pr-1");
+    // The list (and the scrollbar beside it) sits straight in the panel, so its right edge is the panel's.
+    expect(screen.getByRole("listbox").closest("[cmdk-root]")!.parentElement).toBe(panel);
+    expect(panel.className).toContain("bg-[color-mix(in_srgb,hsl(var(--sidebar-background))_96%,hsl(var(--sidebar-foreground)))]");
+    expect(panel?.querySelector("[cmdk-root]")).toHaveClass("bg-transparent");
     expect(createButton).toHaveClass("cursor-pointer");
     expect(
       screen.queryByRole("option", { name: "Client Launch" }),
@@ -896,7 +911,9 @@ describe("ProjectSelector", () => {
     for (const separator of screen.getAllByTestId(
       "pinned-projects-separator",
     )) {
-      expect(separator).toHaveClass("h-px", "bg-input");
+      // The inline panel's hairline: 8px clear of the rows, a tone darker than the panel.
+      expect(separator).toHaveClass("h-px", "my-2");
+      expect(separator.className).toContain("_86%,hsl(var(--sidebar-foreground)))]");
     }
     expect(state.value.setSelectedProjectId).not.toHaveBeenCalled();
     expect(state.value.setProjectPinned).toHaveBeenCalledWith("project-20", true);

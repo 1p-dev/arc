@@ -166,30 +166,55 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("the title row", () => {
-  it("is the site's name as text and the search icon, starting after the floating icon", () => {
+  it("is the project selector, right of the untouched sidebar icon, with no wordmark and no search on the desktop (B75)", () => {
     render(<Harness />);
-    const row = screen.getByText("Acme").closest("[data-sidebar-title-row]")!;
+    const trigger = screen.getByLabelText("Choose project. Current project: Client Launch");
+    const row = trigger.closest("[data-sidebar-title-row]")!;
+    expect(row).not.toBeNull();
     expect(row.className).toContain("h-12");
     expect(row.className).toContain("pl-[46px]");
-    expect(screen.getByText("Acme").className).toContain("text-[15px] font-semibold");
-    // Ruling 20: text only, no mark.
-    expect(row.querySelector("img")).toBeNull();
-    const search = within(row as HTMLElement).getByRole("button", { name: "Search" });
-    expect(search).toHaveAttribute("title", "Search (Ctrl K)");
-    expect(search.className).toContain("h-[30px] w-[30px]");
-    expect(search.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    expect(within(row as HTMLElement).getByLabelText("Open Client Launch dashboard")).toBeInTheDocument();
+    // The icon stays where it was, outside the row (ruling 19).
+    const holder = document.querySelector<HTMLElement>("[data-sidebar-toggle-holder]")!;
+    expect(holder.className).toBe(TOGGLE_HOLDER);
+    expect(row.contains(holder)).toBe(false);
+    // The wordmark gave way to the selector, and search moved to the status corner.
+    expect(screen.queryByText("Acme")).toBeNull();
+    expect(within(aside()).queryByRole("button", { name: "Search" })).toBeNull();
   });
 
-  it("opens the chat search from the chat routes and the plain search elsewhere (B6)", () => {
+  it("keeps the site's name as text where Projects is off (ruling 20)", () => {
+    scope.value = { ...scope.concrete(), enabled: false };
+    render(<Harness />);
+    const row = screen.getByText("Acme").closest("[data-sidebar-title-row]")!;
+    expect(row.className).toContain("pl-[46px]");
+    expect(screen.getByText("Acme").className).toContain("text-[15px] font-semibold");
+    expect(row.querySelector("img")).toBeNull();
+    expect(screen.queryByLabelText(/^Choose project/)).toBeNull();
+  });
+
+  it("keeps its height while projects load, so the column does not jump", () => {
+    scope.value = { ...scope.concrete(), ready: false };
+    render(<Harness />);
+    const row = aside().querySelector("[data-sidebar-title-row]")!;
+    expect(row).not.toBeNull();
+    expect(row.className).toContain("h-12");
+    expect(screen.queryByText("Acme")).toBeNull();
+  });
+
+  it("in the drawer keeps the search icon, which opens the chat search from the chat routes and the plain search elsewhere (B6)", () => {
     for (const [from, to] of [
       ["/", "/search?scope=sessions"],
       ["/chat/main", "/search?scope=sessions"],
       ["/dashboard", "/search"],
       ["/manage/memories", "/search"],
     ]) {
-      render(<Harness path={from} />);
-      fireEvent.click(screen.getByRole("button", { name: "Search" }));
-      expect(state(), from).toBe(`${to}|pinned|rest`);
+      render(<Harness path={from} presentation="drawer" />);
+      const search = screen.getByRole("button", { name: "Search" });
+      expect(search).toHaveAttribute("title", "Search (Ctrl K)");
+      expect(search.closest("[data-sidebar-title-row]")).not.toBeNull();
+      fireEvent.click(search);
+      expect(state().split("|")[0], from).toBe(to);
       cleanup();
     }
   });
@@ -648,9 +673,10 @@ describe("the project row", () => {
     expect(screen.getByText("Launch plan").className).toContain("text-[11px]");
     expect(trigger.className).not.toContain("topbar");
     expect(trigger.className).not.toContain("bg-primary");
-    // The row sits between the title row and New chat, as the mock has it.
-    const row = trigger.closest("[data-sidebar-title-row] ~ *")!;
+    // The selector is the title row now (B75), above New chat, which stands 8px under it.
+    const row = trigger.closest("[data-sidebar-title-row]")!;
     expect(row.compareDocumentPosition(screen.getByRole("link", { name: /^New chat/ }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(screen.getByRole("link", { name: /^New chat/ }).closest("[data-sidebar-new-chat-row]")).toHaveClass("pt-2");
 
     fireEvent.click(dashboard);
     expect(state()).toContain("/dashboard|");
@@ -662,6 +688,9 @@ describe("the project row", () => {
     const panel = option.closest("[data-testid='project-picker-inline']")!;
     expect(panel).not.toBeNull();
     expect(option.closest("[data-header-popover]")).toBeNull();
+    // It opens below the title row, never inside its 48px.
+    expect(row.contains(panel)).toBe(false);
+    expect(row.compareDocumentPosition(panel)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     // It fills the column: New chat and the chat list step aside, hidden but
     // still mounted (B29), and come back when it closes.
     const below = document.querySelector("[data-sidebar-below-project]")!;
@@ -777,15 +806,15 @@ describe("the footer", () => {
 });
 
 describe("the drawer", () => {
-  it("is the same column with the title and project rows, without the toggle or New chat, and with the Dashboard section (B13, B65)", () => {
+  it("is the same column with the project selector as its title row, without the toggle or New chat, and with the Dashboard section (B13, B65, B75)", () => {
     render(<Harness presentation="drawer" />);
     const drawer = document.querySelector("aside[data-mobile-sidebar-drawer]")!;
     expect(drawer).not.toBeNull();
     expect(screen.queryByRole("button", { name: /sidebar/i })).toBeNull();
-    const row = screen.getByText("Acme").closest("[data-sidebar-title-row]")!;
+    const row = screen.getByLabelText("Choose project. Current project: Client Launch").closest("[data-sidebar-title-row]")!;
     expect(row.className).toContain("pl-3.5");
     expect(within(row as HTMLElement).getByRole("button", { name: "Search" })).toBeInTheDocument();
-    expect(screen.getByLabelText("Choose project. Current project: Client Launch")).toBeInTheDocument();
+    expect(screen.queryByText("Acme")).toBeNull();
     expect(screen.getByRole("link", { name: "Dashboard" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /^New chat/ })).toBeNull();
     expect(screen.queryByRole("link", { name: /^Automations/ })).toBeNull();

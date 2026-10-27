@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ChevronDown,
   Globe2,
@@ -41,7 +41,23 @@ import { ALL_PROJECTS_TRIGGER_CLASS } from "@/lib/all-projects-tone";
 import { CORNER_POPOVER_SIDE_OFFSET, HEADER_POPOVER_MARKER } from "@/lib/header-popover";
 import { cn } from "@/lib/utils";
 
+/** How many more rows the list reveals each time its end scrolls near. */
 const PROJECT_PAGE_SIZE = 20;
+/**
+ * How many rows the list opens with: more than the tallest column shows with
+ * the sentinel's 300px margin, so opening the picker never chains reveals
+ * that redraw the list (operator, 2026-10-27: it blinked on open).
+ */
+const PROJECT_INITIAL_ROWS = 60;
+/** The search field shows once there are more projects than this. */
+const PROJECT_SEARCH_THRESHOLD = 20;
+/**
+ * The inline picker's recessed panel (operator, 2026-10-27: "a bit darker
+ * ... so it's clear its a different layout"): a step from the sidebar towards
+ * its text colour, so it reads as a panel in either theme, with its
+ * highlighted row a further step on.
+ */
+const INLINE_PANEL_TONE = "bg-[color-mix(in_srgb,hsl(var(--sidebar-background))_96%,hsl(var(--sidebar-foreground)))]";
 const NO_PROJECT_HIGHLIGHT = "__no_project_highlight__";
 const PROJECT_HEADER_DARK_CLASS =
   "bg-primary text-primary-foreground shadow-sm ring-1 ring-[hsl(var(--base-white)/0.1)]";
@@ -54,23 +70,25 @@ const ALL_PROJECTS_HEADER_CLASS = ALL_PROJECTS_TRIGGER_CLASS;
 const PICKER_ROW =
   "min-h-11 min-w-0 w-full cursor-pointer gap-2.5 rounded-[9px] py-0 text-sm tracking-normal md:min-h-8";
 /** The filter menu's hairline (the mock's --hair), inset 12px from the panel's edges. */
-const PICKER_HAIRLINE = "mx-1.5 my-1 h-px bg-input";
+const PICKER_HAIRLINE = "mx-1.5 my-2 h-px bg-input";
+/** The same hairline on the inline picker's recessed panel, a tone darker so it still reads there (2026-10-27). */
+const INLINE_PICKER_HAIRLINE =
+  "mx-1.5 my-2 h-px bg-[color-mix(in_srgb,hsl(var(--sidebar-background))_86%,hsl(var(--sidebar-foreground)))]";
 const FOOTER_ROW =
   "flex min-h-11 w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-[9px] text-left text-sm tracking-normal md:min-h-8";
 /**
- * The row in the desktop column, on the nav rows' grid (NavMenu's
- * COLUMN_ROW inside the nav's 8px gutter): the 26px avatar is centred on
- * their 16px icons (17px in, so 4px of padding here), the name starts where
- * their labels start (43px in) and the chevron ends where theirs end. It
- * stands 1px above the row under it, as the nav rows stand apart.
+ * The row in the sidebar's title row (B75): it fills the row after the
+ * sidebar icon, the 26px avatar 4px inside its hover shape and the name 7px
+ * after the avatar, in the row's 48px height.
  */
-const COLUMN_SHELL = "mb-px gap-[5px] rounded-[9px] py-[7px] pl-1 pr-[9px]";
-/** The drawer keeps the mock's `.proj`: 9px gaps, 7px by 8px padding, 10px corners. */
-const DRAWER_SHELL = "mb-1.5 gap-[9px] rounded-[10px] px-2 py-[7px]";
+const TITLE_SHELL = "min-w-0 flex-1 gap-[7px] rounded-[9px] py-1 pl-1 pr-2";
 
 /**
- * The sidebar's project row (planning/ui-shell ruling 12, the mock's `.proj`),
- * in the desktop column and the phone drawer alike (B13): the avatar is the
+ * The sidebar's project selector, in its title row where the wordmark was
+ * (planning/ui-shell B75, operator 2026-10-27), right of the sidebar icon,
+ * in the desktop column and the phone drawer alike (B13). `wrapRow` is the
+ * title row the sidebar draws around it; the inline picker opens below that
+ * row, not inside it. The avatar is the
  * Dashboard button, the name with a muted line under it when the project has
  * one and a chevron open the picker below the row, with the All projects
  * scope. The top bar's pill went with the bar (B1 as overturned).
@@ -92,8 +110,11 @@ const DRAWER_SHELL = "mb-1.5 gap-[9px] rounded-[10px] px-2 py-[7px]";
  */
 export function ProjectSelector({
   onInlineOpenChange,
+  wrapRow = (row) => row,
 }: {
   onInlineOpenChange?: (open: boolean) => void;
+  /** The frame around the row (the sidebar's title row); given null while projects load, so the row keeps its room. */
+  wrapRow?: (row: ReactNode) => ReactNode;
 } = {}) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -116,7 +137,7 @@ export function ProjectSelector({
   const [createOpen, setCreateOpen] = useState(false);
   const [contentReady, setContentReady] = useState(false);
   const [query, setQuery] = useState("");
-  const [visibleCount, setVisibleCount] = useState(PROJECT_PAGE_SIZE);
+  const [visibleCount, setVisibleCount] = useState(PROJECT_INITIAL_ROWS);
   const [highlightedProjectId, setHighlightedProjectId] = useState("");
   const [listScrolled, setListScrolled] = useState(false);
   const [pendingPinIds, setPendingPinIds] = useState<Set<string>>(() => new Set());
@@ -154,7 +175,7 @@ export function ProjectSelector({
   ]);
   const visibleProjects = filteredProjects.slice(0, visibleCount);
   const canLoadMore = visibleCount < filteredProjects.length;
-  const showSearch = projects.length > PROJECT_PAGE_SIZE;
+  const showSearch = projects.length > PROJECT_SEARCH_THRESHOLD;
   const loadMore = useCallback(() => {
     setVisibleCount((current) =>
       Math.min(current + PROJECT_PAGE_SIZE, filteredProjects.length),
@@ -187,7 +208,7 @@ export function ProjectSelector({
     if (!inline) return;
     setOpen(false);
     setQuery("");
-    setVisibleCount(PROJECT_PAGE_SIZE);
+    setVisibleCount(PROJECT_INITIAL_ROWS);
     setHighlightedProjectId("");
     setListScrolled(false);
   }, [inline, location.pathname]);
@@ -198,7 +219,7 @@ export function ProjectSelector({
     !ready ||
     (!allProjects && !selectedProject)
   ) {
-    return null;
+    return <>{wrapRow(null)}</>;
   }
 
   const triggerName = allProjects ? "All projects" : selectedProject!.name;
@@ -213,7 +234,7 @@ export function ProjectSelector({
   const close = () => {
     setOpen(false);
     setQuery("");
-    setVisibleCount(PROJECT_PAGE_SIZE);
+    setVisibleCount(PROJECT_INITIAL_ROWS);
     setHighlightedProjectId("");
     setListScrolled(false);
   };
@@ -235,9 +256,11 @@ export function ProjectSelector({
           return next;
         });
       });
-    setVisibleCount(PROJECT_PAGE_SIZE);
+    setVisibleCount(PROJECT_INITIAL_ROWS);
   };
 
+  // The picker's dividers stand 8px clear of the rows either side (operator, 2026-10-27).
+  const hairline = inline ? INLINE_PICKER_HAIRLINE : PICKER_HAIRLINE;
   const projectPicker = (
     <>
       <Command
@@ -247,7 +270,7 @@ export function ProjectSelector({
         onValueChange={setHighlightedProjectId}
         className={cn(
           "h-auto min-h-0 flex-1 rounded-none",
-          inline && "bg-sidebar text-sidebar-foreground outline-none",
+          inline && "bg-transparent text-sidebar-foreground outline-none",
         )}
       >
         {showSearch ? (
@@ -255,7 +278,7 @@ export function ProjectSelector({
             data-testid="project-search-header"
             className={cn(
               "relative z-10 w-full transition-shadow duration-200",
-              inline ? "bg-sidebar" : "bg-popover",
+              inline ? cn("pr-1", INLINE_PANEL_TONE) : "bg-popover",
               listScrolled &&
                 "shadow-[0_4px_6px_-5px_rgba(0,0,0,0.16)]",
             )}
@@ -267,7 +290,7 @@ export function ProjectSelector({
               onFocus={() => setHighlightedProjectId("")}
               onValueChange={(value) => {
                 setQuery(value);
-                setVisibleCount(PROJECT_PAGE_SIZE);
+                setVisibleCount(PROJECT_INITIAL_ROWS);
                 setListScrolled(false);
               }}
               className={cn("text-sm tracking-normal", query && "pr-11")}
@@ -281,7 +304,7 @@ export function ProjectSelector({
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => {
                   setQuery("");
-                  setVisibleCount(PROJECT_PAGE_SIZE);
+                  setVisibleCount(PROJECT_INITIAL_ROWS);
                   setListScrolled(false);
                   searchInputRef.current?.focus();
                 }}
@@ -301,7 +324,7 @@ export function ProjectSelector({
               // Inline, the rows sit on the column's own grid and the list
               // takes all the height the column gives it.
               inline
-                ? "max-h-none [&_[cmdk-item][data-selected=true]]:bg-sidebar-accent [&_[cmdk-item][data-selected=true]]:text-sidebar-foreground"
+                ? "max-h-none pr-1 [&_[cmdk-item][data-selected=true]]:bg-[color-mix(in_srgb,hsl(var(--sidebar-background))_90%,hsl(var(--sidebar-foreground)))] [&_[cmdk-item][data-selected=true]]:text-sidebar-foreground"
                 : "max-h-[calc(90dvh-5.5rem)] p-1.5",
             )}
             onScroll={(event) => {
@@ -342,7 +365,7 @@ export function ProjectSelector({
             {visibleProjects.length > 0 ? (
               <div
                 data-testid="all-projects-separator"
-                className={PICKER_HAIRLINE}
+                className={hairline}
                 aria-hidden="true"
               />
             ) : null}
@@ -358,7 +381,7 @@ export function ProjectSelector({
                   {separatesPinnedGroup ? (
                     <div
                       data-testid="pinned-projects-separator"
-                      className={PICKER_HAIRLINE}
+                      className={hairline}
                       aria-hidden="true"
                     />
                   ) : null}
@@ -467,15 +490,17 @@ export function ProjectSelector({
           rows' own size, its icon on their inset. Managing the current
           project is the nav's Manage > Project and the rows' pencils. */}
       <div
-        className={cn("shrink-0", !inline && "px-1.5 pb-1.5")}
+        className={cn("shrink-0", inline ? "pr-1" : "px-1.5 pb-1.5")}
         onMouseEnter={() => setHighlightedProjectId("")}
       >
-        <div className={cn(PICKER_HAIRLINE, "mt-0")} aria-hidden="true" />
+        <div className={cn(hairline, "mt-0")} aria-hidden="true" />
         <button
           type="button"
           className={cn(
             FOOTER_ROW,
-            inline ? "px-[9px] hover:bg-sidebar-accent" : "px-2 hover:bg-accent",
+            inline
+              ? "px-[9px] hover:bg-[color-mix(in_srgb,hsl(var(--sidebar-background))_90%,hsl(var(--sidebar-foreground)))]"
+              : "px-2 hover:bg-accent",
           )}
           onClick={() => {
             close();
@@ -579,8 +604,8 @@ export function ProjectSelector({
       data-testid="project-selector-shell"
       data-project-selector-variant="panel"
       className={cn(
-        "mx-2 mt-0.5 flex min-w-0 items-center transition-colors hover:bg-sidebar-accent",
-        inline ? COLUMN_SHELL : DRAWER_SHELL,
+        "flex items-center transition-colors hover:bg-sidebar-accent",
+        TITLE_SHELL,
         inline && open && "bg-sidebar-accent",
       )}
     >
@@ -601,12 +626,14 @@ export function ProjectSelector({
   if (inline) {
     return (
       <>
-        {row}
+        {wrapRow(row)}
         {open ? (
           <div
             id="project-picker-inline"
             data-testid="project-picker-inline"
-            className="mx-2 mb-1.5 flex min-h-0 flex-1 flex-col"
+            // No right padding: the list's scrollbar runs down the panel's own edge, and the rows,
+            // search and footer keep their 4px inset themselves (operator, 2026-10-27).
+            className={cn("mx-2 mb-1.5 flex min-h-0 flex-1 flex-col rounded-[12px] py-1 pl-1", INLINE_PANEL_TONE)}
             onKeyDown={(event) => {
               if (event.key !== "Escape") return;
               event.preventDefault();
@@ -632,13 +659,13 @@ export function ProjectSelector({
           if (!nextOpen) {
             setContentReady(false);
             setQuery("");
-            setVisibleCount(PROJECT_PAGE_SIZE);
+            setVisibleCount(PROJECT_INITIAL_ROWS);
             setHighlightedProjectId("");
             setListScrolled(false);
           }
         }}
       >
-        <PopoverAnchor asChild>{row}</PopoverAnchor>
+        {wrapRow(<PopoverAnchor asChild>{row}</PopoverAnchor>)}
         <PopoverContent
           side="bottom"
           align="start"

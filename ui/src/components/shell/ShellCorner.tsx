@@ -60,6 +60,7 @@ import {
 import { usePhoneLaneCornerLean } from "./phone-lane";
 import { CORNER_PILL_CLASS, CORNER_POPUP_PLACEMENT, SEGMENT_ICON_STROKE, ShellTouchReach } from "./corner-segments";
 import { PanelsToggle } from "@/components/panels/PanelsToggle";
+import { CornerSearchButton } from "./CornerSearchButton";
 import { usePanelsOpen } from "@/lib/panels-open-store";
 import { isFullCornerRoute, useCornerWidgets, useShellCorner } from "./useShellCorner";
 
@@ -85,9 +86,11 @@ function localDateKey(date: Date): string {
 export interface ShellCornerProps {
   activeJobs: number;
   scheduledTasks: number;
+  /** Opens search; absent where the page has the launcher pill (B6, B75). */
+  onSearch?: () => void;
 }
 
-export function ShellCorner({ activeJobs, scheduledTasks }: ShellCornerProps) {
+export function ShellCorner({ activeJobs, scheduledTasks, onSearch }: ShellCornerProps) {
   const { pathname } = useLocation();
   // Tabs open beside the chat shrink the corner to the bell (planning/panels ruling 9).
   const panelsOpen = usePanelsOpen();
@@ -170,6 +173,8 @@ export function ShellCorner({ activeJobs, scheduledTasks }: ShellCornerProps) {
       // .shell-float rounds the surfaced ones, and this the bare chevron.
       className="pointer-events-auto flex items-center gap-2 overflow-visible"
     >
+      {/* Search leads the row on a desktop (B75); the phone keeps it in the drawer's title row. */}
+      {onSearch && !isMobile ? <CornerSearchButton onOpen={onSearch} /> : null}
       {readouts.length > 0 ? (
         // One pill for every readout; hidden while none of them has a figure
         // to show yet, so an empty pill never floats on its own.
