@@ -238,6 +238,10 @@ describe("guard B: the producers are found by reading the tree", () => {
     // The `panels` tool forwards the panels service's `PanelRefusal` (`panels/state.ts`, `panels/sources.ts`,
     // `panels/service.ts`): each registered in `tool-refusal.ts`.
     "result.code": "panels/state.ts",
+    // `workspace_cloud_connect` forwards the readiness step's `error` arm
+    // (`connectWhenCloudDriveReady`): `sync_unavailable` or
+    // `temporarily_unavailable`, both registered in `tool-refusal.ts`.
+    "step.reason": "workspaces/cloud-drive-connect.ts",
   };
 
   it("resolves every code a producer passes indirectly", () => {
