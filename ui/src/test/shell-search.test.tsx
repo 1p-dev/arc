@@ -8,6 +8,7 @@ import { PageFilterInput } from "@/components/shell/PageFilterInput";
 import { ShellSearch } from "@/components/shell/ShellSearch";
 import { SearchQueryInput } from "@/components/shell/ShellSearchField";
 import { pageFilterFor } from "@/components/shell/header-search-pages";
+import { setPanelsOpen } from "@/lib/panels-open-store";
 import {
   isSearchShortcut,
   searchLauncherTarget,
@@ -96,6 +97,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  act(() => setPanelsOpen(false));
 });
 
 describe("the launcher pill", () => {
@@ -117,6 +119,18 @@ describe("the launcher pill", () => {
     mount("/");
     navigateTo("/chat/1");
     expect(document.querySelector("[data-shell-search]")).toBeNull();
+    navigateTo("/");
+    expect(pill()).toBeInTheDocument();
+  });
+
+  it("is not there while tabs are open beside the chat, and Ctrl K still opens /search", () => {
+    mount("/");
+    act(() => setPanelsOpen(true));
+    expect(model?.showPill).toBe(false);
+    expect(document.querySelector("[data-shell-search]")).toBeNull();
+    pressSearchKey();
+    expect(probe.pathname).toBe("/search");
+    act(() => setPanelsOpen(false));
     navigateTo("/");
     expect(pill()).toBeInTheDocument();
   });

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
+import { usePanelsOpen } from "@/lib/panels-open-store";
 import { headerSearchGroup, isHeaderFilterablePath } from "./header-search-pages";
 
 /**
@@ -21,7 +22,10 @@ import { headerSearchGroup, isHeaderFilterablePath } from "./header-search-pages
  * lasts.
  */
 export interface ShellSearchModel {
-  /** The launcher pill shows on the new-chat page only (B6). */
+  /**
+   * The launcher pill shows on the new-chat page only (B6), and not while tabs are open beside the chat, where the
+   * column is narrow and the band is the tabs' (operator, 2026-10-27). Ctrl K still opens /search there.
+   */
   showPill: boolean;
   /** `?q=` (see useSearchQuery); the phone bar's inline /search input renders it. */
   value: string;
@@ -143,6 +147,7 @@ export function useShellSearch(): ShellSearchModel {
   const isOnSearch = path === "/search";
   const setContextQuery = useHeaderSearch().setQuery;
   const query = useSearchQuery();
+  const panelsOpen = usePanelsOpen();
 
   // Clear the shared filter on leaving a filterable page for a page outside
   // its group. Switching tabs within one list is not leaving it, so the query
@@ -186,7 +191,7 @@ export function useShellSearch(): ShellSearchModel {
   }, [isOnSearch, openSearch]);
 
   return {
-    showPill: path === "/",
+    showPill: path === "/" && !panelsOpen,
     value: query.value,
     onChange: query.onChange,
     placeholder: query.placeholder,
