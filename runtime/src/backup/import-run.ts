@@ -661,6 +661,7 @@ export async function applyImport(
       }
       work.push({ entity, key, planned });
     }
+    const applying: ReadonlySet<string> = new Set(work.map((item) => item.key));
     reader = new InPlaceReader(
       importId,
       await StagedArchive.open(importId, listStagedPartPaths(importId), rec.exportId),
@@ -680,6 +681,8 @@ export async function applyImport(
         entityIdMap: plan?.entityIdMap,
         projectIdMap: plan?.projectIdMap,
         targetId: planned?.targetId,
+        applying,
+        inTransaction: true,
         fsUndo,
         fsCleanup,
         ...(applier.readsArchive ? { archive: reader.archive } : {}),

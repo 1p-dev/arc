@@ -6,7 +6,14 @@
  */
 
 import { createHash } from "node:crypto";
-import { A2A_SHARED_AVATAR_URL_PREFIX } from "../../a2a/profile/avatar-store.js";
+import { a2aSharedAvatarKeyOfPath } from "../../a2a/profile/avatar-store.js";
+
+/**
+ * What every contact's own picture key starts with, and no other key in the
+ * store does: a peer's picture is `peer-`, a share link's preview `pending-`,
+ * and an imported agent's copy from before cards its local agent id.
+ */
+export const CONTACT_AVATAR_KEY_PREFIX = "contact-";
 
 /**
  * The shared-store key a contact's own picture is kept under: the operator's
@@ -15,11 +22,21 @@ import { A2A_SHARED_AVATAR_URL_PREFIX } from "../../a2a/profile/avatar-store.js"
  * characters would let two ids share one file.
  */
 export function contactAvatarKey(contactId: string): string {
-  return `contact-${createHash("sha256").update(contactId).digest("hex").slice(0, 40)}`;
+  return `${CONTACT_AVATAR_KEY_PREFIX}${createHash("sha256").update(contactId).digest("hex").slice(0, 40)}`;
 }
 
-/** What `a2aSharedAvatarPath` puts after the path: the file's mtime in base 36. */
-const OWN_PICTURE_VERSION = /^\?v=[0-9a-z]{1,16}$/;
+/**
+ * True when a key in the shared store is a contact's own picture, false when
+ * it is a cache this instance fills again by itself (a peer's picture, a share
+ * link's preview). THE ONE RULE for which pictures in the store travel in a
+ * backup: a contact's own picture goes with its contact (the contact list's
+ * bundle, `backup/contact-list-pictures.ts`; an agent's pack,
+ * `backup/agent-card-pack.ts`), and the census leaves every cache on the target
+ * (`backup/census.ts`, which names the prefix).
+ */
+export function isContactAvatarKey(key: string): boolean {
+  return key.startsWith(CONTACT_AVATAR_KEY_PREFIX);
+}
 
 /**
  * True when `avatarRef` is the picture kept under this contact's own key, as
@@ -28,13 +45,5 @@ const OWN_PICTURE_VERSION = /^\?v=[0-9a-z]{1,16}$/;
  * picture, another contact's) is not its picture.
  */
 export function isOwnContactAvatarRef(contactId: string, avatarRef: unknown): avatarRef is string {
-  if (typeof avatarRef !== "string") {
-    return false;
-  }
-  const own = `${A2A_SHARED_AVATAR_URL_PREFIX}/${contactAvatarKey(contactId)}`;
-  if (!avatarRef.startsWith(own)) {
-    return false;
-  }
-  const rest = avatarRef.slice(own.length);
-  return rest === "" || OWN_PICTURE_VERSION.test(rest);
+  return a2aSharedAvatarKeyOfPath(avatarRef) === contactAvatarKey(contactId);
 }

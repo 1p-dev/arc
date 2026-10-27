@@ -42,7 +42,14 @@ export const AGENT_CARD_CHANNEL = "agent";
  * Undefined when nothing is left.
  */
 export function agentCardNameFromText(text: string | null | undefined): string | undefined {
-  const line = withoutUnsafePeerText(text?.replace(/\s+/gu, " ") ?? "").trim();
+  // Every invisible character goes too (review, 2026-10-27): Unicode tag
+  // characters and variation selectors can hide text in a name that reaches
+  // the agent's prompt. Kept: the zero-width joiner and non-joiner (emoji
+  // sequences, and Persian and Indic names need them) and the emoji
+  // presentation selector.
+  const line = withoutUnsafePeerText(text?.replace(/\s+/gu, " ") ?? "")
+    .replace(/(?![\u200C\u200D\uFE0F])\p{Default_Ignorable_Code_Point}/gu, "")
+    .trim();
   if (!line) {
     return undefined;
   }

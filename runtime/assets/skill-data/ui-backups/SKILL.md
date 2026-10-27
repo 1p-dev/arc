@@ -58,13 +58,13 @@ What stays with each instance: its paired browsers and computers, its own addres
 | Section | Route | For |
 |---|---|---|
 | Projects | `/admin/backups/projects` | One project or all, with its agents, workspaces, Memory Spaces, flows, jobs, scheduled tasks and contact lists; chats are an option that starts off |
-| Agents | `/admin/backups/agents` | Chosen agents. What defines an agent always travels (registration, profile, role and instructions, avatar, Workspace record); its own skills, its working files and secrets are options |
+| Agents | `/admin/backups/agents` | Chosen agents. What defines an agent always travels (registration, contact card with its name, emoji and picture, profile, role and instructions, Workspace record); its own skills, its working files and secrets are options |
 | Skills | `/admin/backups/skills` | The shared skill library and the operator's notes on built-in skills; the one section without a project |
 | Flows and Jobs | `/admin/backups/flows-jobs` | Chosen flows and jobs, with the workspaces, agents and flow providers they need |
 | Workspaces | `/admin/backups/workspaces` | Workspace records, optionally with their files |
 | Memory Spaces | `/admin/backups/memory-spaces` | Memory Spaces with their settings, access rules and content; Fold credentials never travel |
 | Scheduled Tasks | `/admin/backups/scheduled-tasks` | Task definitions; one needing a delivery account arrives disabled until reconnected |
-| Contacts | `/admin/backups/contacts` | Whole contact lists with their contacts and channel addresses |
+| Contacts | `/admin/backups/contacts` | Whole contact lists with their contacts, channel addresses and pictures (agent cards and the operator's own card included); pictures fetched from connections are fetched again |
 | Chats | `/admin/backups/chats` | Whole conversations with their uploads, title, project and linked runs; the agents they need come along as themselves, with their skills, and their working files unless **Agents' working files** is unticked (on by default; may be large) |
 | Import chosen items | `/admin/backups/restore/chosen` | Bring chosen items from any backup into this instance as it is, reviewing exactly what it adds or changes first |
 

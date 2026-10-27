@@ -544,12 +544,38 @@ export function insertAgentCard(input: {
   displayName: string;
   kind: "team" | "external";
   emoji?: string | null;
+  /**
+   * The caller holds the transaction this card belongs to (a backup import
+   * applies every entity in one, `backup/import-run.ts`): the card goes in a
+   * savepoint, so a ROLLBACK here undoes only the card. Said by the caller,
+   * never guessed from `db.isTransaction`: the process shares one connection,
+   * so an unrelated create while an import is open would otherwise fold its
+   * card into the import and lose it if the import failed (review,
+   * 2026-10-27). Any other caller inside an open transaction fails loudly, as
+   * before.
+   */
+  withinCallerTransaction?: boolean;
 }): Contact {
   const db = getDb();
+  // A card that already holds the link is the answer, with no transaction:
+  // looked up by the link alone, as below, so a card whose name reads as
+  // empty (`readAgentCardName` skips one) never sends a caller inside an open
+  // import into a BEGIN that throws (review, 2026-10-27).
+  const linked = db
+    .prepare("SELECT contactId FROM contact_channels WHERE listId = ? AND channel = ? AND address = ? LIMIT 1")
+    .get(...sqlParams(MAIN_LIST_ID, AGENT_CARD_CHANNEL, input.agentId)) as { contactId?: string } | undefined;
+  const linkedCard = linked?.contactId ? getContact(linked.contactId) : null;
+  if (linkedCard) {
+    return linkedCard;
+  }
   const now = nowIso();
   const contactId = `contact_${ulid()}`;
   let heldBy: string | undefined;
-  db.exec("BEGIN IMMEDIATE");
+  const nested = input.withinCallerTransaction === true;
+  if (nested && !db.isTransaction) {
+    throw new Error("insertAgentCard: the caller's transaction is not open");
+  }
+  db.exec(nested ? "SAVEPOINT insert_agent_card" : "BEGIN IMMEDIATE");
   try {
     const held = db
       .prepare("SELECT contactId FROM contact_channels WHERE listId = ? AND channel = ? AND address = ? LIMIT 1")
@@ -590,9 +616,9 @@ export function insertAgentCard(input: {
         ),
       );
     }
-    db.exec("COMMIT");
+    db.exec(nested ? "RELEASE SAVEPOINT insert_agent_card" : "COMMIT");
   } catch (error) {
-    db.exec("ROLLBACK");
+    db.exec(nested ? "ROLLBACK TO SAVEPOINT insert_agent_card; RELEASE SAVEPOINT insert_agent_card" : "ROLLBACK");
     throw error;
   }
   const id = heldBy ?? contactId;

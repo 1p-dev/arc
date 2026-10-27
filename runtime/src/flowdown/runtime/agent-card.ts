@@ -36,6 +36,8 @@ export function ensureAgentCard(params: {
   name: string;
   kind?: AgentCardKind;
   emoji?: string | null;
+  /** The caller holds the open transaction this card belongs to (`insertAgentCard`). */
+  withinCallerTransaction?: boolean;
 }): Contact {
   const agentId = normalizeAgentId(params.agentId);
   const held = readAgentCardName(agentId);
@@ -50,16 +52,27 @@ export function ensureAgentCard(params: {
     displayName,
     kind: params.kind ?? "team",
     emoji: emoji.ok ? emoji.emoji : null,
+    ...(params.withinCallerTransaction ? { withinCallerTransaction: true } : {}),
   });
 }
 
 /** Rename the agent: its card's name, the card made first when it has none. */
-export function renameAgentCard(params: { agentId: string; name: string; kind?: AgentCardKind }): Contact {
+export function renameAgentCard(params: {
+  agentId: string;
+  name: string;
+  kind?: AgentCardKind;
+  withinCallerTransaction?: boolean;
+}): Contact {
   const name = agentCardNameFromText(params.name);
   if (!name) {
     throw new Error("an agent's name cannot be empty");
   }
-  const card = ensureAgentCard({ agentId: params.agentId, name, ...(params.kind ? { kind: params.kind } : {}) });
+  const card = ensureAgentCard({
+    agentId: params.agentId,
+    name,
+    ...(params.kind ? { kind: params.kind } : {}),
+    ...(params.withinCallerTransaction ? { withinCallerTransaction: true } : {}),
+  });
   if (card.displayName === name) {
     return card;
   }

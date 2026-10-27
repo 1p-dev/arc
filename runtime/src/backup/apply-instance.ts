@@ -47,6 +47,7 @@ import type { AuthProfileCredential } from "../agents/auth-profiles/types.js";
 import { shouldAutostart, type AutostartCandidate } from "../agents/tools/host-app/reconciler.js";
 import { VERSION } from "../version.js";
 import type { ApplyContext, EntityApplier } from "./apply-types.js";
+import { withRestoredContactAvatars } from "./contact-list-pictures.js";
 import {
   INSTANCE_ARCHIVE_PATHS,
   INSTANCE_ENTITY_TYPE,
@@ -511,6 +512,10 @@ export const instanceApplier: EntityApplier = {
         const rows = await readRows();
         held.push(...holdA2aGrantRows(rows));
         writeRows(staged, rows);
+      } else if (dump.database === "orchestration.db" && dump.table === "contacts") {
+        // Contacts in no list: no picture travels with them, so a row keeps
+        // only a picture it may show here (contact-list-pictures.ts).
+        writeRows(staged, withRestoredContactAvatars(await readRows()));
       } else {
         await copyVerified(archive, dump.archivePath, roots.state, staged, dump.sha256);
       }

@@ -13,8 +13,11 @@ import {
   WORKSPACE_STATE_FILENAME,
 } from "../canon/paths.js";
 import { composeAgentsIntoConfig } from "../config/mutate.js";
+import { readAgentCardNames } from "../flowdown/runtime/agent-card-names.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
+import { normalizeAgentId } from "../routing/session-key.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
+import { packAgentCard } from "./agent-card-pack.js";
 import { depId } from "./manifest.js";
 import { leftOutAsSecret, walkFilesAsync } from "./pack-files.js";
 import type { EntityPacker, ListedEntity } from "./pack-types.js";
@@ -289,9 +292,9 @@ export const workspacePacker: EntityPacker = {
 };
 
 // ---------------------------------------------------------------------------
-// Agent packer: the registration entry, the capability profile, the
-// workspace's definition files (always) and working files (when ticked), the
-// per-agent skills (when ticked), and the agent's Workspace row.
+// Agent packer: the registration entry, the capability profile, the contact
+// card, the workspace's definition files (always) and working files (when
+// ticked), the per-agent skills (when ticked), and the agent's Workspace row.
 // ---------------------------------------------------------------------------
 
 /** The folders below a workspace's root that hold part of the agent's definition. */
@@ -398,14 +401,15 @@ export const agentPacker: EntityPacker = {
   type: "agent",
   list(selection) {
     const all = readPlayerOneAgents();
+    // An agent's name is its card's; the registration's is an older build's copy.
+    const cards = readAgentCardNames();
+    const nameOf = (id: string, entry?: PlayerOneAgentEntry) =>
+      cards.get(normalizeAgentId(id))?.name ?? entry?.name ?? id;
     if (selection === "all") {
-      return all.map((a) => ({ id: a.id, name: a.name ?? a.id }));
+      return all.map((a) => ({ id: a.id, name: nameOf(a.id, a) }));
     }
     const byId = new Map(all.map((a) => [a.id, a]));
-    return selection.map((id) => {
-      const a = byId.get(id);
-      return { id, name: a?.name ?? id };
-    });
+    return selection.map((id) => ({ id, name: nameOf(id, byId.get(id)) }));
   },
   listPage: (request, context) => listPageFromAll(agentPacker, request, context),
   count: (context) => countFromAll(agentPacker, context),
@@ -446,6 +450,10 @@ export const agentPacker: EntityPacker = {
         Buffer.from(`${JSON.stringify(profilePayload, null, 2)}\n`, "utf-8"),
       );
     }
+
+    // 1c. The contact card: the agent's name, emoji and picture
+    //     (agent-card-pack.ts). An agent with none carries none.
+    const cardName = await packAgentCard(id, base, ctx.writer);
 
     // 2. The workspace. Its definition (`isAgentDefinitionFile`) travels with
     //    every agent; its working files only with includeWorkspaceFiles, since
@@ -498,7 +506,7 @@ export const agentPacker: EntityPacker = {
     return {
       type: "agent",
       id,
-      name: agent.name ?? id,
+      name: cardName ?? agent.name ?? id,
       path: entryPath,
       sha256: sha256Buffer(entryBuf),
       bytes: entryBuf.length,

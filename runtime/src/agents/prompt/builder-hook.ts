@@ -30,7 +30,7 @@ import {
   getPendingLargeUploadsForDir,
   renderLargeUploadSection,
 } from "../../workspaces/large-upload-tracker.js";
-import { agentNameFrom } from "../agent-name.js";
+import { agentNameFrom, runtimeFooterAgentName } from "../agent-name.js";
 import { recordPromptBuildPhase, turnTimingEnabled } from "../pi-embedded-runner/turn-timing-hooks.js";
 import { isAgentJailed } from "../policy/local-resource-principal.js";
 import {
@@ -566,7 +566,7 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
       const channel = gatewayChannel ?? promptSource;
       // No host time zone here: the host's zone is where the machine runs, not
       // where the operator is. The operator's zone line follows, when known.
-      const footer = `## Runtime\nname=\`${agentFriendlyName}\` | agent=\`${agentId}\` | ws=\`${workspaceDir}\` | source=\`${promptSource}\` | channel=\`${channel}\``;
+      const footer = `## Runtime\nname=\`${runtimeFooterAgentName(agentFriendlyName)}\` | agent=\`${agentId}\` | ws=\`${workspaceDir}\` | source=\`${promptSource}\` | channel=\`${channel}\``;
       return operatorTimeZoneLine ? `${footer}\n${operatorTimeZoneLine}` : footer;
     })();
 

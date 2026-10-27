@@ -9,6 +9,7 @@ import { getOrchestrationDb } from "../player-one-db/orchestration-store.js";
 import { parseProjectSkillEntityId, projectSkillEntityId } from "../projects/skills-store.js";
 import { DEFAULT_PROJECT_ID, getProject, getProjectLink, listProjects } from "../projects/store.js";
 import { isStandaloneProjectWorkspaceId } from "../projects/workspace-scope.js";
+import { normalizeAgentId } from "../routing/session-key.js";
 import { getApplier, hasApplier, rewriteSessionKeyAgent } from "./apply.js";
 import { bootDefaultKey } from "./census.js";
 import { INSTANCE_ENTITY_ID, INSTANCE_ENTITY_TYPE } from "./full-contracts.js";
@@ -121,7 +122,7 @@ function restoresWholeInstance(master: MasterManifestV2, resolution: ImportResol
  */
 function isEngramTarget(type: string, targetId: string): boolean {
   if (type === "agent") {
-    return targetId === ENGRAM_AGENT_ID;
+    return normalizeAgentId(targetId) === ENGRAM_AGENT_ID;
   }
   if (type !== "workspace") {
     return false;

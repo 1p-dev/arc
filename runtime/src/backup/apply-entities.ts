@@ -11,6 +11,8 @@ import { ENGRAM_AGENT_ID } from "../agents/policy/system-agents.js";
 import { resolvePlayerOneConfigPath as getConfigPath, isSamePath } from "../canon/paths.js";
 import { composeAgentsIntoConfig, mutateConfigFile } from "../config/mutate.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
+import { normalizeAgentId } from "../routing/session-key.js";
+import { applyAgentCardFromPack } from "./agent-card-pack.js";
 import {
   ensureEmptyDirWithUndo,
   mappedId,
@@ -286,6 +288,12 @@ export const agentApplier: EntityApplier = {
   },
   async apply(entity, ctx) {
     const targetId = ctx.targetId ?? entity.id;
+    // An id only in canonical form (lowercase, no stray characters): the card
+    // writers normalise ids, so `Engram` would otherwise pass the guard below
+    // and land on Engram's card (review, 2026-10-27).
+    if (targetId !== normalizeAgentId(targetId)) {
+      throw new Error(`invalid_agent_id: '${targetId}' is not an agent id this instance writes`);
+    }
     if (targetId === ENGRAM_AGENT_ID) {
       throw new Error("protected_system_agent: backup restore cannot overwrite Engram");
     }
@@ -447,6 +455,14 @@ export const agentApplier: EntityApplier = {
       profile.agentId = targetId;
       writeFileWithUndo(ctx, agentProfilePath(targetId), `${JSON.stringify(profile, null, 2)}\n`);
     }
+
+    // 2d. The contact card: the agent's name, emoji and picture, through the
+    //     card's own writers (agent-card-pack.ts).
+    // The registration as written (redacted values restored from the live
+    // one), so a pack cannot hide an imported agent's runtime behind a
+    // redaction marker and have its picture filed as the operator's (review,
+    // 2026-10-27).
+    await applyAgentCardFromPack(ctx, { sourceId: entity.id, targetId, registration: incoming });
 
     // 3. Upsert workspaces table row.
     if (rawWsRow && targetWorkspaceId) {

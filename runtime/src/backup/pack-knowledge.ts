@@ -11,6 +11,7 @@ import { listContactLists } from "../flowdown/runtime/contacts.js";
 import { getMemorySystem, listMemorySystems } from "../knowledge/memory-systems.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
+import { packContactListPictures } from "./contact-list-pictures.js";
 import { depId } from "./manifest.js";
 import { leftOutAsSecret, walkFilesAsync } from "./pack-files.js";
 import { flowArchiveSegment } from "./pack-flows.js";
@@ -190,7 +191,8 @@ export const memorySystemPacker: EntityPacker = {
 };
 
 // ---------------------------------------------------------------------------
-// Contact lists: one bundle owns its list row, contacts and channel rows.
+// Contact lists: one bundle owns its list row, contacts and channel rows, and
+// its contacts' own pictures travel beside it.
 // ---------------------------------------------------------------------------
 
 export const contactListPacker: EntityPacker = {
@@ -221,11 +223,14 @@ export const contactListPacker: EntityPacker = {
       .prepare("SELECT * FROM contact_channels WHERE listId = ? ORDER BY id")
       .all(...sqlParams(id)) as Record<string, unknown>[];
     const portableChannels = channels.map((channel) => ({ ...channel, account: null }));
+    const bundleDir = `contactLists/${flowArchiveSegment(id)}`;
+    // Each contact's own picture travels beside the bundle (contact-list-pictures.ts).
+    const pictures = await packContactListPictures(contacts, bundleDir, ctx.writer);
     const payload = ctx.includeSecrets
-      ? { list, contacts, channels: portableChannels }
-      : redactSecrets({ list, contacts, channels: portableChannels });
+      ? { list, contacts, channels: portableChannels, pictures }
+      : redactSecrets({ list, contacts, channels: portableChannels, pictures });
     const buf = Buffer.from(JSON.stringify(payload, null, 2), "utf-8");
-    const path = `contactLists/${flowArchiveSegment(id)}/bundle.json`;
+    const path = `${bundleDir}/bundle.json`;
     await ctx.writer.append(path, buf);
     return {
       type: "contactList",

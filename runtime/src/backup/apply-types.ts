@@ -29,6 +29,20 @@ export interface ApplyContext {
   /** Target id for the entity currently being applied. */
   targetId?: string;
   /**
+   * The keys (`<type>:<id>`, as in the archive) of every entity this apply
+   * writes, so an applier can leave to another what that one restores whole:
+   * an agent's card is the Main contact list's when the list is restored too
+   * (`agent-card-pack.ts`). Absent when the caller does not say.
+   */
+  applying?: ReadonlySet<string>;
+  /**
+   * The caller holds the orchestration store's transaction this apply writes
+   * in (the import orchestrator's BEGIN, `import-run.ts`). Said by the one who
+   * opened it, never guessed from the connection, which the whole process
+   * shares (review, 2026-10-27). Absent: nothing is open for this apply.
+   */
+  inTransaction?: boolean;
+  /**
    * Filesystem undo closures, run in reverse by the import orchestrator if the
    * apply transaction fails. The SQLite transaction covers DB rows; these cover
    * file writes (which it can't). Optional: callers that don't need rollback

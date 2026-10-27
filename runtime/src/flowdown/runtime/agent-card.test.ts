@@ -108,6 +108,18 @@ describe("an agent's card", () => {
     expect(() => renameAgentCard({ agentId: "main", name: " \n " })).toThrow();
   });
 
+  it("drops invisible format characters from a name, but keeps the joiner an emoji sequence needs", () => {
+    // Unicode tag characters can hide text in a name that reaches the prompt.
+    const hidden = "Tester" + String.fromCodePoint(0xe0041, 0xe0042) + "\u00ad";
+    expect(agentCardNameFromText(hidden)).toBe("Tester");
+    expect(agentCardNameFromText("Team 👩\u200D💻")).toBe("Team 👩\u200D💻");
+    // Variation selectors carry a byte each after an emoji ("emoji smuggling").
+    const smuggled = "Mai 🌸" + String.fromCodePoint(0xfe00, 0xfe01, 0xe0100, 0xe01ef) + "\u3164\u034f";
+    expect(agentCardNameFromText(smuggled)).toBe("Mai 🌸");
+    // A name that needs the non-joiner keeps it, and the emoji presentation selector stays.
+    expect(agentCardNameFromText("می\u200Cخواهم ❤\uFE0F")).toBe("می\u200Cخواهم ❤\uFE0F");
+  });
+
   it("makes the card on a rename when the agent has none yet", () => {
     renameAgentCard({ agentId: "helper", name: "Helen" });
     expect(readAgentCardName("helper")?.name).toBe("Helen");

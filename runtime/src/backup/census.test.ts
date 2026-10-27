@@ -4,9 +4,12 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { pendingA2aSharedAvatarKey } from "../a2a/profile/avatar-store.js";
+import { a2aPeerAuthorAvatarKey } from "../a2a/profile/peer-picture.js";
 import { INSTANCE_BOUND_CONFIG_PATHS, isInstanceBoundConfigPath } from "../canon/instance-bound-config.js";
 import { resolvePlayerOneConfigHome, resolvePlayerOneStateDir } from "../canon/paths.js";
 import { PlayerOneSchema } from "../config/zod-schema.js";
+import { contactAvatarKey, isContactAvatarKey } from "../flowdown/runtime/contact-avatar-key.js";
 import { RETIRED_REGISTRY_TABLES } from "../migrations/2026-10-09-ui-cards-recipes.js";
 import { PLAYER_ONE_MIGRATIONS } from "../migrations/registry.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
@@ -515,6 +518,34 @@ describe("the most specific census entry decides", () => {
   it("leaves an unknown top-level entry unowned, so the packer lists it", () => {
     expect(ownerOf(["state"], "a-store-nobody-named")).toBeNull();
   });
+
+  // Operator ruling, 2026-10-27: card pictures travel with backups. One rule
+  // (`isContactAvatarKey`) splits the shared picture store, and the census
+  // must agree with it file by file.
+  it("gives a contact's own picture to its contact list and keeps every cached picture on the target", () => {
+    const contact = contactAvatarKey("contact_01JABCDEF");
+    for (const name of [`${contact}.png`, `${contact}.jpg`, `${contact}.webp`, `${contact}.version`]) {
+      expect(isContactAvatarKey(name), name).toBe(true);
+      expect(ownerOf(["state"], `a2a/shared-avatars/${name}`), name).toMatchObject({
+        owner: "packer",
+        packer: "contactList",
+      });
+    }
+    const caches = [
+      `${a2aPeerAuthorAvatarKey("peer-1", "/__a2a__/share/t/picture")}.png`,
+      `${pendingA2aSharedAvatarKey("0123456789abcdef")}.png`,
+      // An imported agent's copy from before cards, under its local agent id.
+      "writer.png",
+      "writer.version",
+    ];
+    for (const name of caches) {
+      expect(isContactAvatarKey(name), name).toBe(false);
+      expect(ownerOf(["state"], `a2a/shared-avatars/${name}`)?.owner, name).toBe("keepTarget");
+    }
+    expect(ownerOf(["state"], "a2a/shared-avatars")?.owner).toBe("keepTarget");
+    // The walk looks inside the store, so each file's own entry decides.
+    expect(censusHasEntriesBelow([{ root: "state", path: "a2a/shared-avatars" }])).toBe(true);
+  });
 });
 
 describe("the customer's own content in the instance part", () => {
@@ -698,6 +729,11 @@ describe("a restore writes only what the census gives the instance part", () => 
     ["the device pairings", "state", "devices/paired.json"],
     ["the gateway's own CLI token", "state", "credentials/gateway-cli-token"],
     ["the peers' pictures the target keeps", "state", "a2a/shared-avatars/peer.png"],
+    [
+      "a contact's picture, which travels only with its contact",
+      "state",
+      `a2a/shared-avatars/${contactAvatarKey("contact_01JABCDEF")}.png`,
+    ],
     ["the vault key ring", "state", "vault-keys/ring.json"],
     ["the vault store as a file", "state", "vault.db"],
     ["the live config", "state", "1p.json"],

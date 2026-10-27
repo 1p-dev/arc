@@ -5,7 +5,10 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { ENGRAM_AGENT_ID } from "../agents/policy/system-agents.js";
+import { AGENT_CARD_CHANNEL } from "../flowdown/runtime/agent-card-names.js";
 import { adoptRestoredContactHandle, getContactList } from "../flowdown/runtime/contacts.js";
+import { MAIN_CONTACT_LIST_ID } from "../flowdown/runtime/types.js";
 import {
   applySettingsToRow,
   getMemorySystem,
@@ -13,10 +16,12 @@ import {
   registerMemorySystem,
 } from "../knowledge/memory-systems.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
+import { normalizeAgentId } from "../routing/session-key.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { upsertRow } from "./apply-entities.js";
 import { assertUnder, mappedId, mergeDirWithUndo, readJsonFromStaging } from "./apply-fs.js";
 import type { EntityApplier } from "./apply-types.js";
+import { restoreContactListPictures } from "./contact-list-pictures.js";
 import { isSafeRelativePath } from "./full-contracts.js";
 import { flowArchiveSegment } from "./pack.js";
 import { assertNoSymlinkBelow } from "./restore-roots.js";
@@ -140,7 +145,64 @@ export type ContactListBundle = {
   list: Record<string, unknown>;
   contacts: Record<string, unknown>[];
   channels: Record<string, unknown>[];
+  /** The contacts whose own picture travels beside the bundle; absent from a bundle an older build wrote. */
+  pictures?: unknown;
 };
+
+/**
+ * A contact list's rows without the cards of protected agents (Engram), and
+ * the target's own card for each, kept as it is. Restoring the Main list
+ * replaced every contact in it, so a crafted backup could rename Engram,
+ * change its emoji or give it a picture through its card (review,
+ * 2026-10-27). The card is the target's: the bundle's copy, anything merged
+ * into it, its channels and its picture are left out, and no other row may
+ * take the kept card's id or its channels' ids.
+ */
+function withoutProtectedAgentCards(
+  db: ReturnType<typeof getDb>,
+  listId: string,
+  bundle: ContactListBundle,
+): {
+  contacts: ContactListBundle["contacts"];
+  channels: ContactListBundle["channels"];
+  keptCardId?: string;
+  keptChannelIds: ReadonlySet<string>;
+} {
+  if (listId !== MAIN_CONTACT_LIST_ID) {
+    return { contacts: bundle.contacts, channels: bundle.channels, keptChannelIds: new Set() };
+  }
+  const protectedIds = new Set<string>();
+  for (const channel of bundle.channels) {
+    if (
+      channel.channel === AGENT_CARD_CHANNEL &&
+      normalizeAgentId(textFromUnknown(channel.address ?? "")) === ENGRAM_AGENT_ID
+    ) {
+      protectedIds.add(textFromUnknown(channel.contactId ?? ""));
+    }
+  }
+  const contacts = bundle.contacts.filter(
+    (contact) =>
+      !protectedIds.has(textFromUnknown(contact.id ?? "")) &&
+      !(typeof contact.mergedInto === "string" && protectedIds.has(contact.mergedInto)),
+  );
+  const kept = new Set(contacts.map((contact) => textFromUnknown(contact.id ?? "")));
+  const channels = bundle.channels.filter((channel) => kept.has(textFromUnknown(channel.contactId ?? "")));
+  const keptCard = db
+    .prepare("SELECT contactId FROM contact_channels WHERE listId = ? AND channel = ? AND address = ? LIMIT 1")
+    .get(...sqlParams(MAIN_CONTACT_LIST_ID, AGENT_CARD_CHANNEL, ENGRAM_AGENT_ID)) as { contactId?: string } | undefined;
+  const keptChannelIds = new Set(
+    keptCard?.contactId
+      ? (
+          db
+            .prepare("SELECT id FROM contact_channels WHERE contactId = ?")
+            .all(...sqlParams(keptCard.contactId)) as Array<{
+            id: string;
+          }>
+        ).map((row) => row.id)
+      : [],
+  );
+  return { contacts, channels, ...(keptCard?.contactId ? { keptCardId: keptCard.contactId } : {}), keptChannelIds };
+}
 
 export const contactListApplier: EntityApplier = {
   type: "contactList",
@@ -155,38 +217,56 @@ export const contactListApplier: EntityApplier = {
     if (ctx.resolution === "skip" && this.exists(targetId)) {
       return false;
     }
-    const bundle = readJsonFromStaging<ContactListBundle>(
-      ctx.stagingDir,
-      `contactLists/${flowArchiveSegment(entity.id)}/bundle.json`,
-    );
+    const bundleDir = `contactLists/${flowArchiveSegment(entity.id)}`;
+    const bundle = readJsonFromStaging<ContactListBundle>(ctx.stagingDir, `${bundleDir}/bundle.json`);
     if (textFromUnknown(bundle.list.id ?? "") !== entity.id) {
       throw new Error(`contact list id mismatch: ${entity.id}`);
     }
     const db = getDb();
+    const { contacts, channels, keptCardId, keptChannelIds } = withoutProtectedAgentCards(db, targetId, bundle);
     const contactIdMap = new Map<string, string>();
     const channelIdMap = new Map<string, string>();
     const targetAccountByChannelId = new Map<string, unknown>();
-    for (const contact of bundle.contacts) {
+    for (const contact of contacts) {
       const sourceId = textFromUnknown(contact.id ?? "");
       const existing = db.prepare("SELECT listId FROM contacts WHERE id = ?").get(...sqlParams(sourceId)) as
         | { listId: string }
         | undefined;
-      contactIdMap.set(sourceId, existing && existing.listId !== targetId ? randomUUID() : sourceId);
+      // A row that would land on the protected card kept here gets an id of its own.
+      contactIdMap.set(
+        sourceId,
+        (existing && existing.listId !== targetId) || sourceId === keptCardId ? randomUUID() : sourceId,
+      );
     }
-    for (const channel of bundle.channels) {
+    for (const channel of channels) {
       const sourceId = textFromUnknown(channel.id ?? "");
       const existing = db
         .prepare("SELECT listId, account FROM contact_channels WHERE id = ?")
         .get(...sqlParams(sourceId)) as { listId: string; account?: unknown } | undefined;
-      channelIdMap.set(sourceId, existing && existing.listId !== targetId ? randomUUID() : sourceId);
+      channelIdMap.set(
+        sourceId,
+        (existing && existing.listId !== targetId) || keptChannelIds.has(sourceId) ? randomUUID() : sourceId,
+      );
       if (existing?.listId === targetId) {
         targetAccountByChannelId.set(sourceId, existing.account ?? null);
       }
     }
-    db.prepare("DELETE FROM contact_channels WHERE listId = ?").run(...sqlParams(targetId));
-    db.prepare("DELETE FROM contacts WHERE listId = ?").run(...sqlParams(targetId));
+    // Every contact's picture columns, its own picture filed under its key
+    // here first; nothing the row names is kept unchecked.
+    const avatars = await restoreContactListPictures({
+      ctx,
+      listId: targetId,
+      bundleDir,
+      contacts,
+      carried: bundle.pictures,
+      targetIdOf: (sourceId) => contactIdMap.get(sourceId) ?? sourceId,
+    });
+    db.prepare("DELETE FROM contact_channels WHERE listId = ? AND contactId != ?").run(
+      ...sqlParams(targetId, keptCardId ?? ""),
+    );
+    db.prepare("DELETE FROM contacts WHERE listId = ? AND id != ?").run(...sqlParams(targetId, keptCardId ?? ""));
     upsertRow("contact_lists", { ...bundle.list, id: targetId });
-    for (const contact of bundle.contacts) {
+    for (const contact of contacts) {
       const sourceId = textFromUnknown(contact.id ?? "");
       upsertRow("contacts", {
         ...contact,
@@ -198,9 +278,10 @@ export const contactListApplier: EntityApplier = {
         ...(typeof contact.mergedInto === "string"
           ? { mergedInto: contactIdMap.get(contact.mergedInto) ?? contact.mergedInto }
           : {}),
+        ...avatars.get(sourceId),
       });
     }
-    for (const channel of bundle.channels) {
+    for (const channel of channels) {
       const sourceId = textFromUnknown(channel.id ?? "");
       const sourceContactId = textFromUnknown(channel.contactId ?? "");
       upsertRow("contact_channels", {
@@ -212,7 +293,7 @@ export const contactListApplier: EntityApplier = {
         notifyVia: null,
       });
     }
-    for (const channel of bundle.channels) {
+    for (const channel of channels) {
       if (typeof channel.notifyVia === "string" && channel.notifyVia) {
         db.prepare("UPDATE contact_channels SET notifyVia = ? WHERE id = ?").run(
           ...sqlParams(

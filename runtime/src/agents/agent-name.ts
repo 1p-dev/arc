@@ -70,6 +70,15 @@ export function resolveGivenAgentName(_cfg: RosterConfig, agentId: string): stri
   return sourcesFor(agentId).card?.name;
 }
 
+/**
+ * A name as the prompt's Runtime footer prints it, inside a code span: a
+ * backtick would close the span and could fake the footer's other fields
+ * (review, 2026-10-27), so it is shown as a quote.
+ */
+export function runtimeFooterAgentName(name: string): string {
+  return name.replace(/`/gu, "'");
+}
+
 /** `resolveAgentName` without the id fallback: undefined for an agent with no name. */
 export function resolveOwnAgentName(_cfg: RosterConfig, agentId: string): string | undefined {
   return ownAgentNameFrom(sourcesFor(agentId));

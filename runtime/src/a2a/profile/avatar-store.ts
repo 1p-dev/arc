@@ -84,7 +84,8 @@ export type A2aSharedAvatarType = (typeof A2A_SHARED_AVATAR_TYPES)[number];
  * is here because a path segment that came from anywhere else must never be
  * able to leave this directory.
  */
-const KEY_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const KEY_PATTERN = "[a-z0-9][a-z0-9-]{0,63}";
+const KEY_RE = new RegExp(`^${KEY_PATTERN}$`);
 
 export function isA2aSharedAvatarKey(value: unknown): value is string {
   return typeof value === "string" && KEY_RE.test(value);
@@ -377,6 +378,23 @@ export const A2A_SHARED_AVATAR_URL_PREFIX = "/__avatars__/shared";
  */
 export function a2aSharedAvatarPath(key: string, modifiedMs: number): string {
   return `${A2A_SHARED_AVATAR_URL_PREFIX}/${encodeURIComponent(key)}?v=${Math.floor(modifiedMs).toString(36)}`;
+}
+
+/** `a2aSharedAvatarPath`'s spelling, with or without its stamp: the prefix, a key, an optional `?v=`. */
+const STORED_PICTURE_PATH = new RegExp(`^${A2A_SHARED_AVATAR_URL_PREFIX}/(${KEY_PATTERN})(?:\\?v=[0-9a-z]{1,16})?$`);
+
+/**
+ * The key a stored picture's path names, read back from where it was kept (a
+ * contact row's `avatarRef`): exactly as `a2aSharedAvatarPath` spells it, with
+ * or without its `?v=` stamp, or null for any other value. Stricter than the
+ * route's parser on purpose, since a stored value that is not this spelling
+ * was not written by this store.
+ */
+export function a2aSharedAvatarKeyOfPath(value: unknown): string | null {
+  if (typeof value !== "string" || !value.startsWith(`${A2A_SHARED_AVATAR_URL_PREFIX}/`)) {
+    return null;
+  }
+  return STORED_PICTURE_PATH.exec(value)?.[1] ?? null;
 }
 
 /** The path for whatever is stored under a key right now, or null. */

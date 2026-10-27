@@ -42,6 +42,7 @@
 // inventory".
 
 import { BUILTIN_PROFILES } from "../agents/registry/builtin-profiles.js";
+import { CONTACT_AVATAR_KEY_PREFIX } from "../flowdown/runtime/contact-avatar-key.js";
 import { MAIN_CONTACT_LIST_ID } from "../flowdown/runtime/types.js";
 import { HISTORY_READ_SERVICE_KEY_NAME } from "../gateway/api-keys-store.js";
 import { CORE_PRIMARY_MEMORY_IDENTITIES } from "../knowledge/memory-system-primary.js";
@@ -398,11 +399,22 @@ export const CENSUS: readonly CensusEntry[] = [
   pathOwner("keepTarget", "state", "identity", "The gateway's device identity."),
   pathOwner("keepTarget", "state", "vault-installation.json", "The vault installation record of this machine."),
   pathOwner("keepTarget", "state", "vault-keys", "The vault key ring; it never travels."),
+  pathOwner("keepTarget", "state", "a2a", "The A2A tree; the identity and the shared picture store are owned below."),
+  // The shared picture store holds two kinds of file, split by one rule
+  // (`isContactAvatarKey`, flowdown/runtime/contact-avatar-key.ts): a
+  // contact's own picture travels with its contact (operator ruling,
+  // 2026-10-27), and everything else is a cache the target fills again.
   pathOwner(
     "keepTarget",
     "state",
-    "a2a",
-    "The A2A tree; the identity is owned below, and the peers' pictures (`shared-avatars`) stay the target's.",
+    "a2a/shared-avatars",
+    "Pictures this instance fetches again by itself: peers' pictures and share-link previews.",
+  ),
+  packedBy(
+    "state",
+    `a2a/shared-avatars/${CONTACT_AVATAR_KEY_PREFIX}*`,
+    "contactList",
+    "A contact's own picture (an agent card's, the operator card's, one the operator gave): it travels beside its contact list's bundle and is re-encoded on the way in, never as a file of the instance part.",
   ),
   // Ruling 7 of the sharing round (2026-10-26): the identity travels, so a
   // restore keeps every share's roster and every pairing on the key they name.

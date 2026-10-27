@@ -22,6 +22,17 @@ import { extractStagedArchive } from "../helpers/backup-archive.js";
 import type { Selection } from "../../runtime/src/backup/manifest.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
 import { DEFAULT_PROJECT_ID, linkEntity } from "player-one/plugin-sdk/projects";
+import { findA2aSharedAvatar } from "../../runtime/src/a2a/profile/avatar-store.js";
+import { readAgentCardName } from "../../runtime/src/flowdown/runtime/agent-card-names.js";
+import { setAgentCardPicture } from "../../runtime/src/flowdown/runtime/agent-card-picture.js";
+import { deleteAgentCard, ensureAgentCard } from "../../runtime/src/flowdown/runtime/agent-card.js";
+import { contactAvatarKey } from "../../runtime/src/flowdown/runtime/contact-avatar-key.js";
+import { getContact } from "../../runtime/src/flowdown/runtime/contacts.js";
+
+const ONE_PIXEL_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "base64",
+);
 
 let tmpDir: string;
 let configPath: string;
@@ -208,6 +219,45 @@ describe("agent export -> import round trip", () => {
     ).toContain("per-agent");
   });
 
+  // An agent's name, emoji and picture live on its contact card (2026-10-27),
+  // so a pack without the card moved an agent without them.
+  it("carries the agent's card, and the import makes it again: name, emoji, and the picture re-encoded", async () => {
+    ensureAgentCard({ agentId: "alice", name: "Alice Card", emoji: "🔎" });
+    expect((await setAgentCardPicture({ agentId: "alice", bytes: ONE_PIXEL_PNG, source: "operator" })).ok).toBe(true);
+    const rec = await runExport({ agents: ["alice"] }, { includeWorkspaceFiles: false, includeAgentSkills: false });
+    const imp = createImportRecord("tester");
+    const staging = importStagingDir(imp.id);
+    const exportDir = nodePath.join(dataDir(), "backups", "exports", rec.id);
+    for (const f of nodeFs.readdirSync(exportDir).filter((f) => f.startsWith("export-") && f.endsWith(".zip"))) {
+      nodeFs.copyFileSync(nodePath.join(exportDir, f), nodePath.join(staging, f));
+      await onPartUploaded(imp.id, nodePath.join(staging, f), f);
+    }
+    await previewImport(imp.id);
+    await extractStagedArchive(imp.id, staging);
+    expect(JSON.parse(nodeFs.readFileSync(nodePath.join(staging, "agents", "alice", "card.json"), "utf-8"))).toEqual({
+      name: "Alice Card",
+      emoji: "🔎",
+      pictureSource: "operator",
+    });
+    expect(nodeFs.existsSync(nodePath.join(staging, "agents", "alice", "card-picture.png"))).toBe(true);
+
+    // Another instance, as far as the agent goes: no registration, folder, card or picture.
+    writeConfig([]);
+    getDb().prepare(`DELETE FROM workspaces`).run();
+    nodeFs.rmSync(agentWs, { recursive: true, force: true });
+    deleteAgentCard("alice");
+    nodeFs.rmSync(nodePath.join(tmpDir, "state", "a2a"), { recursive: true, force: true });
+    expect(readAgentCardName("alice")).toBeUndefined();
+
+    const result = await applyImport(imp.id, { perEntity: {}, missingDeps: "abort" });
+    expect(result.applied).toBeGreaterThanOrEqual(1);
+
+    const card = getContact(readAgentCardName("alice")?.contactId ?? "");
+    expect(card).toMatchObject({ displayName: "Alice Card", emoji: "🔎", avatarSource: "operator" });
+    expect(card?.avatarRef).toContain(contactAvatarKey(card!.id));
+    expect(findA2aSharedAvatar(contactAvatarKey(card!.id))).not.toBeNull();
+  });
+
   // A chat's agent arrived with no role, no profile and no folder, because the
   // Chats tab never ticks Workspace files (operator, 2026-10-09). What defines
   // an agent travels with it always; what it makes travels when ticked.
@@ -285,6 +335,8 @@ describe("agent export -> import round trip", () => {
     expect(workspace).toBeTruthy();
     expect(nodeFs.statSync(workspace!).isDirectory()).toBe(true);
     expect(nodeFs.existsSync(agentProfilePath("bob"))).toBe(false);
+    // No card in an older archive: the name its registration carried.
+    expect(readAgentCardName("bob")?.name).toBe("Bob");
 
     // Rolling back takes the empty folder away again.
     for (const step of undo.toReversed()) {

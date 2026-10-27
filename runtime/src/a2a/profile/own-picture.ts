@@ -17,6 +17,7 @@
  */
 
 import { resolveAgentAvatarFile } from "../../agents/identity-avatar.js";
+import { CONTACT_AVATAR_KEY_PREFIX } from "../../flowdown/runtime/contact-avatar-key.js";
 import { readA2aWireAvatarPath } from "../wire/envelope.js";
 import { A2A_SHARED_AVATAR_TYPES, A2A_SHARED_AVATAR_URL_PREFIX, findA2aSharedAvatar } from "./avatar-store.js";
 import { a2aPictureVersionOfFile } from "./picture-version.js";
@@ -86,7 +87,7 @@ export function a2aOwnAgentPicture(agentId: string): A2aOwnPicture | undefined {
 export function a2aOperatorPicturePath(avatarRef: string | undefined): string | undefined {
   const path = avatarRef?.split("?")[0];
   // path-comparison-allow: a URL route prefix on a served path, not a filesystem path
-  if (!path?.startsWith(`${A2A_SHARED_AVATAR_URL_PREFIX}/contact-`)) {
+  if (!path?.startsWith(`${A2A_SHARED_AVATAR_URL_PREFIX}/${CONTACT_AVATAR_KEY_PREFIX}`)) {
     return undefined;
   }
   return readA2aWireAvatarPath(path);
