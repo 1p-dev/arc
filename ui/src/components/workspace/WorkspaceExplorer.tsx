@@ -1315,6 +1315,8 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
                     {sortKey === "date" && sortDir === "asc" ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
                   </button>
                 )}
+                {/* The rows' download and actions columns, so each label ends where its values do. */}
+                <span className="w-8 flex-shrink-0" />
                 <span className="w-8 flex-shrink-0" />
               </div>
             )}

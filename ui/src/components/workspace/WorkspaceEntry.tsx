@@ -34,8 +34,9 @@ interface WorkspaceEntryProps {
 function formatSize(entry: WorkspaceDirEntry): string {
   if (entry.kind === "directory") {
     if (entry.childCount === undefined) return "";
-    if (entry.childCount === 0) return "empty"; // shown in muted style below
-    return entry.childCount === 1 ? "1 item" : `${entry.childCount} items`;
+    if (entry.childCount === 0) return "empty";
+    // The column header already says Items, so the count stands alone.
+    return entry.childCount.toLocaleString();
   }
   if (entry.size === undefined) return "";
   const b = entry.size;
@@ -183,6 +184,7 @@ export default function WorkspaceEntry({
         {!compact && <span className="hidden w-20 md:inline flex-shrink-0" />}
         <span className={cn("hidden md:inline flex-shrink-0", compact ? "w-16" : "w-28")} />
         <span className="w-8 flex-shrink-0" />
+        <span className="w-8 flex-shrink-0" />
       </div>
     );
   }
@@ -278,7 +280,8 @@ export default function WorkspaceEntry({
        * don't support directory zip). Disabled while a download for
        * THIS entry is in flight so double-clicks don't fire twice.
        */}
-      {(entry.kind === "file" || (entry.kind === "directory" && onDownloadDir && (entry.childCount === undefined || entry.childCount > 0))) && (
+      {/* A row with nothing to download keeps the slot, so its count and date line up with the rest. */}
+      {(entry.kind === "file" || (entry.kind === "directory" && onDownloadDir && (entry.childCount === undefined || entry.childCount > 0))) ? (
         <button
           type="button"
           onClick={(e) => {
@@ -297,6 +300,8 @@ export default function WorkspaceEntry({
             <Download className="h-4 w-4" strokeWidth={2.25} />
           )}
         </button>
+      ) : (
+        <span className="w-8 shrink-0" data-testid="download-slot" />
       )}
 
       <div className="w-8 flex items-center justify-center flex-shrink-0">
