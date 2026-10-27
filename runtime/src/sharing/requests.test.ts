@@ -10,8 +10,8 @@ import { setShareNoticeDepsForTests } from "./notices.js";
 import { receiveShareAsk } from "./requests.js";
 import { ownerShareRow, rosterRow, shareUuid } from "./sharing.test-helpers.js";
 import { listShareRequests } from "./store-requests.js";
-import { listShareRoster } from "./store-roster.js";
-import { getShareByLocalId, insertShare } from "./store.js";
+import { bumpRosterNumberInTransaction, listShareRoster } from "./store-roster.js";
+import { getShareByLocalId, insertShare, runShareTransaction } from "./store.js";
 import { runShareSweep } from "./sweep.js";
 import { SHARE_MAX_MEMBERS } from "./types.js";
 import { shareRequestView } from "./views.js";
@@ -74,6 +74,16 @@ async function ownedShare(members = 0) {
     ...Array.from({ length: members }, () => rosterRow({ address: "https://old-member.example" })),
   ];
   await insertShare({ ...row, linkDigest: mintShareLinkDigest(row.shareId, 0) }, roster);
+  if (members > 0) {
+    // The members already there hold the share's roster, as members do once they joined: a member that
+    // never acked is a newcomer still owed its first roster (the share-mesh e2e's F6), not an old member.
+    await runShareTransaction((database) => {
+      bumpRosterNumberInTransaction(database, row.localId, 0);
+      database
+        .prepare("UPDATE share_roster SET acked_roster_number = 1 WHERE share_local_id = ? AND is_self = 0")
+        .run(row.localId);
+    });
+  }
   return { share: row, token: deriveShareToken(row.shareId, 0) ?? "" }; // secret-scan-ok: derived in the test, not a literal
 }
 
