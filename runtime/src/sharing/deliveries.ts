@@ -12,9 +12,11 @@
  * same share queue behind each other, so a newcomer's first ack is seen once
  * and its approval finishes once (its documents are offered once).
  *
- * The three per-owe senders live here, rather than beside the acts that owe
- * them, so the acts can start this sender without an import cycle; `answer.ts`
- * and `membership.ts` still export them under the names LOG.md fixed.
+ * The per-owe senders live beside it rather than beside the acts that owe
+ * them, so the acts can start this sender without an import cycle: the roster
+ * push in `roster-push.ts`, the refusal and the leave in `owed-tells.ts`;
+ * `answer.ts` and `membership.ts` still export them under the names LOG.md
+ * fixed.
  */
 
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -31,12 +33,9 @@ import {
 import { fetchShareMemberFace } from "./faces.js";
 import { shareFilesHooks } from "./files-hooks.js";
 import { appendShareNotice } from "./notices.js";
+import { deliverOwedLeave, deliverShareRefusal, isLeaveOwed } from "./owed-tells.js";
 import { giveUpRosterPush, pushRosterTo, pushRosterToMembers } from "./roster-push.js";
-import {
-  findApprovedShareRequestForParticipant,
-  listOwedShareRefusals,
-  recordShareRefusalAttempt,
-} from "./store-requests.js";
+import { findApprovedShareRequestForParticipant, listOwedShareRefusals } from "./store-requests.js";
 import {
   getShareRosterMember,
   listOwedRosterPushes,
@@ -45,8 +44,8 @@ import {
   markRosterPushDueInTransaction,
   markRosterPushMissed,
 } from "./store-roster.js";
-import type { ShareRecord, ShareRequestRecord, ShareRosterMember } from "./store-rows.js";
-import { getShareByLocalId, runShareTransaction, updateShareInTransaction } from "./store.js";
+import type { ShareRecord, ShareRosterMember } from "./store-rows.js";
+import { getShareByLocalId, runShareTransaction } from "./store.js";
 import { SHARE_LEAVE_GIVE_UP_MS, SHARE_REFUSAL_MAX_ATTEMPTS, SHARE_WIRE_VERSION } from "./types.js";
 import type { SignedShareRoster } from "./wire.js";
 
@@ -229,76 +228,6 @@ async function deliverOwedRefusals(share: ShareRecord, now: number, sweep: boole
     tallyShareDelivery(tally, await deliverShareRefusal(share, request, now, request.refusalAttempts > 0));
   }
   return tally;
-}
-
-/**
- * Send one refusal to the asker's address; settled on success or on the last
- * attempt (finding 21), so a failed last attempt is given up and a failed
- * first one is missed.
- */
-export async function deliverShareRefusal(
-  share: ShareRecord,
-  request: ShareRequestRecord,
-  now: number,
-  lastAttempt: boolean,
-): Promise<ShareDeliveryOutcome> {
-  const result = await postShareVerbToAddress({
-    address: request.askerAddress,
-    shareId: share.shareId,
-    verb: "roster",
-    body: { v: SHARE_WIRE_VERSION, kind: "refused", requestId: request.requestId },
-    // The asker chose this address and the person refused it: no one vouched for it (LOG.md 23:55, correction 3).
-    personApproved: false,
-  });
-  await recordShareRefusalAttempt(request.requestId, { settled: result.ok || lastAttempt, now });
-  if (result.ok) {
-    return "reached";
-  }
-  if (lastAttempt) {
-    log.info(`evt=share-refusal-given-up share=${share.shareId}`);
-    return "given_up";
-  }
-  return "missed";
-}
-
-function isLeaveOwed(share: ShareRecord, now: number): boolean {
-  return (
-    share.role === "member" &&
-    share.state === "left" &&
-    share.leaveSettledAt === null &&
-    share.leaveNextAt !== null &&
-    share.leaveNextAt <= now
-  );
-}
-
-/**
- * Try the owed leave once more; settled on an answer or after seven days. The
- * owner answering `not_on_roster` holds no roster row for this member any
- * more, so that answer reaches it as an accepted leave does.
- */
-export async function deliverOwedLeave(share: ShareRecord, now: number): Promise<ShareDeliveryOutcome> {
-  const result = await postShareVerbToAddress({
-    address: share.ownerAddress,
-    shareId: share.shareId,
-    verb: "leave",
-    body: { v: SHARE_WIRE_VERSION, at: now },
-  });
-  const answered = result.ok || result.reason === "not_on_roster";
-  const settled = answered || now - (share.endedAt ?? now) >= SHARE_LEAVE_GIVE_UP_MS;
-  await runShareTransaction((database) =>
-    updateShareInTransaction(
-      database,
-      share.localId,
-      settled
-        ? { leaveSettledAt: now, leaveNextAt: null, leaveAttempts: share.leaveAttempts + 1 }
-        : { leaveAttempts: share.leaveAttempts + 1, leaveNextAt: nextPushAt(share.leaveAttempts, now) },
-      now,
-    ),
-  );
-  if (!answered && settled) {
-    log.info(`evt=share-leave-given-up share=${share.shareId}`);
-  }
-  return answered ? "reached" : settled ? "given_up" : "missed";
 }
 
 /**

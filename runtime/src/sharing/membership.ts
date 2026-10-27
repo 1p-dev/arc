@@ -34,8 +34,8 @@ import type { ShareRecord } from "./store-rows.js";
 import { getShareByLocalId, runShareTransaction, updateShareInTransaction } from "./store.js";
 import type { ShareNoticeBy, ShareRefusal } from "./types.js";
 
-// Named in LOG.md's core surface as membership.ts's; it lives with the sender now.
-export { deliverOwedLeave } from "./deliveries.js";
+// Named in LOG.md's core surface as membership.ts's; it lives with the leave's sender now (owed-tells.ts).
+export { deliverOwedLeave } from "./owed-tells.js";
 
 const log = createSubsystemLogger("sharing");
 

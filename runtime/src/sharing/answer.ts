@@ -35,7 +35,8 @@ import { getShareByLocalId, runShareTransaction } from "./store.js";
 import { SHARE_MAX_MEMBERS, type ShareRefusal, type ShareRequestEntryEvent } from "./types.js";
 
 // Named in LOG.md's core surface as answer.ts's; they live with the sender now.
-export { deliverShareRefusal, onNewMemberAcked } from "./deliveries.js";
+export { onNewMemberAcked } from "./deliveries.js";
+export { deliverShareRefusal } from "./owed-tells.js";
 
 export type ShareAnswerResult = { ok: true; request: ShareRequestRecord; share: ShareRecord } | ShareRefusal;
 
