@@ -44,11 +44,16 @@ describe("the 3D skills", () => {
     expect(editing).toContain("pip3 install build123d");
   });
 
-  it("drive Blender with its Python, not its window", () => {
+  it("drive Blender with its Python, not its window, as the tested session found (2026-10-27)", () => {
     expect(blender).toContain('`exec` with `host: "node"`');
-    expect(blender).toContain("blender -b <file.blend> --python <script.py>");
-    expect(blender).toContain("never with clicks");
-    expect(blender).toContain("bpy.app.timers.register");
-    expect(blender).not.toMatch(/mcp/i);
+    expect(blender).toContain("never with clicks or keys");
+    expect(blender).toContain("& $blender -b --factory-startup --python $script");
+    // The open window goes through the Blender Lab add-on's bridge, spoken to directly: no MCP server or AI client.
+    expect(blender).toContain("localhost:9876");
+    expect(blender).toContain('{"type":"execute","strict_json":true,"code":"<python>"}');
+    expect(blender).toContain("No MCP server or AI client is involved.");
+    // Renders run detached and the turn yields; the bridge never renders.
+    expect(blender).toContain("-RedirectStandardOutput $log");
+    expect(blender).toContain("Renders never go through the bridge.");
   });
 });
