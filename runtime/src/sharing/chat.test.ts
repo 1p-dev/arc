@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createMemberShareChat } from "./chat.js";
+import { createMemberShareChat, memberShareChatFor } from "./chat.js";
 
 /**
  * The order of the steps. That the steps work together, over the real store
@@ -31,5 +31,53 @@ describe("the member's share chat (D11)", () => {
       "ensure agent:general:dashboard:<uuid>",
       "title Shareholders' Agreement",
     ]);
+  });
+});
+
+describe("the chat a member's share joins into (operator, 2026-10-27)", () => {
+  const created: string[] = [];
+  const create = {
+    recordExternalUserActivity: async () => undefined,
+    ensureTarget: async (sessionKey: string) => {
+      created.push(sessionKey);
+      return { sessionKey };
+    },
+    setTitle: async () => undefined,
+  };
+  const live = { chatExists: () => true, chatPaused: () => false };
+
+  it("is the chat the ask came from, when it is the share's agent's, exists and is not in Trash", async () => {
+    created.length = 0;
+    const asked = "agent:writer:aa:5e1b0a2c-0000-4000-8000-000000000001";
+    expect(
+      await memberShareChatFor(
+        { agentId: "writer", title: "Lease", askedFromSessionKey: asked },
+        { asking: live, create },
+      ),
+    ).toEqual({
+      sessionKey: asked,
+      created: false,
+    });
+    expect(created).toEqual([]);
+  });
+
+  it.each([
+    ["no asking chat", null, live],
+    ["another agent's chat", "agent:other:aa:5e1b0a2c-0000-4000-8000-000000000001", live],
+    [
+      "a chat that is gone",
+      "agent:writer:aa:5e1b0a2c-0000-4000-8000-000000000001",
+      { ...live, chatExists: () => false },
+    ],
+    ["a chat in Trash", "agent:writer:aa:5e1b0a2c-0000-4000-8000-000000000001", { ...live, chatPaused: () => true }],
+  ] as const)("is a new chat of the agent for %s", async (_label, askedFromSessionKey, asking) => {
+    created.length = 0;
+    const result = await memberShareChatFor(
+      { agentId: "writer", title: "Lease", askedFromSessionKey },
+      { asking, create },
+    );
+    expect(result.created).toBe(true);
+    expect(result.sessionKey).toMatch(/^agent:writer:dashboard:/);
+    expect(created).toEqual([result.sessionKey]);
   });
 });

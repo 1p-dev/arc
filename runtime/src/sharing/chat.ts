@@ -15,12 +15,14 @@
  * F3, engram/inbox/2026-10-26-sharing-live-journey-2.md).
  */
 
-import { recordExternalUserActivity } from "../chat-catalog/store.js";
+import { getChat, recordExternalUserActivity } from "../chat-catalog/store.js";
 import { loadConfig } from "../config/config.js";
 import { SessionStore } from "../config/sessions/session-store.js";
 import { ensureSessionInputTarget } from "../gateway/session-input-target.js";
 import { resolveGatewaySessionStoreTarget } from "../gateway/session-utils.lookup.js";
 import { buildDashboardSessionKey } from "../sessions/dashboard-session-key.js";
+import { parseAgentSessionKey } from "../sessions/session-key-utils.js";
+import { isShareChatPaused } from "./chat-paused.js";
 
 export type ShareChatDeps = {
   recordExternalUserActivity: (params: { sessionKey: string; agentId: string }) => Promise<unknown>;
@@ -49,4 +51,43 @@ export async function createMemberShareChat(
   const title = params.title.trim() || "Shared";
   await resolved.setTitle(ensured.sessionKey, title);
   return ensured.sessionKey;
+}
+
+export type AskingChatDeps = {
+  chatExists: (sessionKey: string) => boolean;
+  chatPaused: (sessionKey: string) => boolean;
+};
+
+const ASKING_CHAT_DEPS: AskingChatDeps = {
+  chatExists: (sessionKey) => getChat(sessionKey) !== null,
+  chatPaused: isShareChatPaused,
+};
+
+/**
+ * The chat a member's share binds to when it joins (operator, 2026-10-27: "i
+ * would have expected the shared tabs to just open in the chat i was working
+ * on"): the chat the ask came from, when it is a chat of the agent that took
+ * the share, it still exists and it is not in Trash. It keeps its own title,
+ * and it can hold several shares, as an owner's chat can. Otherwise, as for an
+ * ask from the Sharing page, which comes from no chat, a new chat of that
+ * agent titled with the share's name (D11 as amended).
+ */
+export async function memberShareChatFor(
+  params: { agentId: string; title: string; askedFromSessionKey: string | null },
+  deps: { asking?: Partial<AskingChatDeps>; create?: Partial<ShareChatDeps> } = {},
+): Promise<{ sessionKey: string; created: boolean }> {
+  const asking = { ...ASKING_CHAT_DEPS, ...deps.asking };
+  const asked = params.askedFromSessionKey?.trim() ?? "";
+  if (
+    asked &&
+    parseAgentSessionKey(asked)?.agentId === params.agentId.trim().toLowerCase() &&
+    asking.chatExists(asked) &&
+    !asking.chatPaused(asked)
+  ) {
+    return { sessionKey: asked, created: false };
+  }
+  return {
+    sessionKey: await createMemberShareChat({ agentId: params.agentId, title: params.title }, deps.create),
+    created: true,
+  };
 }

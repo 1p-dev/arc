@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createA2aTestEnvironment, createA2aTestKeys, type A2aTestEnvironment } from "../a2a/a2a.test-helpers.js";
 import { loadA2aInstanceIdentity } from "../a2a/identity.js";
-import { createMemberShareChat } from "./chat.js";
+import { memberShareChatFor } from "./chat.js";
 import { setShareTransportForTests } from "./client.js";
 import { settleShareDeliveries } from "./deliveries.js";
 import { resetShareFilesHooksForTests, setShareFilesHooks } from "./files-hooks.js";
@@ -21,7 +21,9 @@ vi.mock("../channels/operator/registry.js", () => ({
   })),
   cancelOperatorRequestByDedupeKey: vi.fn(async () => ({ ok: true })),
 }));
-vi.mock("./chat.js", () => ({ createMemberShareChat: vi.fn(async () => "agent:general:dashboard:share-chat") }));
+vi.mock("./chat.js", () => ({
+  memberShareChatFor: vi.fn(async () => ({ sessionKey: "agent:general:dashboard:share-chat", created: true })),
+}));
 
 let env: A2aTestEnvironment;
 let calls: string[];
@@ -38,7 +40,7 @@ beforeEach(() => {
 afterEach(() => {
   setShareTransportForTests(undefined);
   resetShareFilesHooksForTests();
-  vi.mocked(createMemberShareChat).mockClear();
+  vi.mocked(memberShareChatFor).mockClear();
   env.dispose();
 });
 
@@ -121,7 +123,7 @@ describe("an ask goes with the chat it was made from (security code review S4)",
     }
     await receiveRosterOnMember({ share: left, signed: welcome, now: 5 });
     expect(getShareByLocalId(ask.localId)?.state).toBe("left");
-    expect(vi.mocked(createMemberShareChat)).not.toHaveBeenCalled();
+    expect(vi.mocked(memberShareChatFor)).not.toHaveBeenCalled();
     expect(onShareJoined).not.toHaveBeenCalled();
   });
 });

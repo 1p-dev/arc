@@ -6,7 +6,7 @@ import {
   type A2aTestKeys,
 } from "../a2a/a2a.test-helpers.js";
 import { loadA2aInstanceIdentity } from "../a2a/identity.js";
-import { createMemberShareChat } from "./chat.js";
+import { memberShareChatFor } from "./chat.js";
 import { resetShareFilesHooksForTests, setShareFilesHooks } from "./files-hooks.js";
 import { shareCopyPath } from "./paths.js";
 import { receiveRosterOnMember } from "./roster-receive.js";
@@ -26,7 +26,9 @@ vi.mock("../channels/operator/registry.js", () => ({
   })),
   cancelOperatorRequestByDedupeKey: vi.fn(async () => ({ ok: true })),
 }));
-vi.mock("./chat.js", () => ({ createMemberShareChat: vi.fn(async () => "agent:general:dashboard:share-chat") }));
+vi.mock("./chat.js", () => ({
+  memberShareChatFor: vi.fn(async () => ({ sessionKey: "agent:general:dashboard:share-chat", created: true })),
+}));
 vi.mock("./agent.js", () => ({
   resolveShareAgent: vi.fn((agentId: string) => ({ ok: true, agentId, workspaceId: "ws-agent" })),
 }));
@@ -217,14 +219,14 @@ describe("later rosters", () => {
 
 describe("the share name is read before it titles anything (security code review W-3)", () => {
   it("the joined chat's title is the read name: a line break folds to a space", async () => {
-    vi.mocked(createMemberShareChat).mockClear();
+    vi.mocked(memberShareChatFor).mockClear();
     const row = await askedShare();
     await receiveRosterOnMember({
       share: getShareByLocalId(row.localId)!,
       signed: signed(row.shareId, 1, { name: "Agreement\nDraft two" }),
       now: 5,
     });
-    expect(vi.mocked(createMemberShareChat)).toHaveBeenCalledWith(
+    expect(vi.mocked(memberShareChatFor)).toHaveBeenCalledWith(
       expect.objectContaining({ title: "Agreement Draft two" }),
     );
     expect(getShareByLocalId(row.localId)?.name).toBe("Agreement Draft two");
@@ -254,7 +256,7 @@ describe("a member is another instance, never this one (Fable review of the LAN 
 
   it("a roster naming this instance's own host as a member address is refused", async () => {
     process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL = "https://self.example";
-    vi.mocked(createMemberShareChat).mockClear();
+    vi.mocked(memberShareChatFor).mockClear();
     const onShareJoined = vi.fn(async () => {});
     setShareFilesHooks({ onShareJoined });
     const row = await askedShare();
@@ -279,7 +281,7 @@ describe("a member is another instance, never this one (Fable review of the LAN 
     expect(getShareByLocalId(row.localId)).toMatchObject({ state: "asked", rosterNumber: 0 });
     expect(listShareRoster(row.localId)).toEqual([]);
     expect(onShareJoined).not.toHaveBeenCalled();
-    expect(vi.mocked(createMemberShareChat)).not.toHaveBeenCalled();
+    expect(vi.mocked(memberShareChatFor)).not.toHaveBeenCalled();
 
     // The control: the same roster with the other rows elsewhere joins.
     const joined = await receiveRosterOnMember({

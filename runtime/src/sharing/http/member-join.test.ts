@@ -118,12 +118,13 @@ function member(keys: { keyId: string; publicKey: string }, participantId: strin
   };
 }
 
-async function askedShare() {
+/** An asked share; `askedFrom` null is an ask from the Sharing page, which comes from no chat. */
+async function askedShare(askedFrom: string | null = askingChat) {
   const row = memberShareRow({
     ownerKeyId: owner.keyId,
     ownerPublicKey: owner.publicKey,
     agentId: AGENT,
-    askedFromSessionKey: askingChat,
+    askedFromSessionKey: askedFrom,
   });
   await insertShare(row);
   return row;
@@ -196,8 +197,8 @@ function chatsOfAgent(): string[] {
 }
 
 describe("a member's first roster creates its share chat through the real chat path (the second live journey, F3)", () => {
-  it("answers 200 and the share is active in a new chat of the agent, catalogued and titled with the share's name", async () => {
-    const row = await askedShare();
+  it("asked from no chat, answers 200 and the share is active in a new chat of the agent, catalogued and titled with the share's name", async () => {
+    const row = await askedShare(null);
     const reply = await pushRoster(row, 1, "active");
     expect(reply.status, reply.body).toBe(200);
     expect(JSON.parse(reply.body)).toMatchObject({ ok: true, accepted: 1 });
@@ -214,13 +215,27 @@ describe("a member's first roster creates its share chat through the real chat p
     const catalogued = getChat(sessionKey);
     expect(catalogued).toMatchObject({ sessionId: entry?.sessionId, agentId: AGENT, title: SHARE_NAME });
 
-    // The joined line lands in the new chat and in the chat the ask came from.
+    // The joined line lands in the new chat.
     expect((await shareNoticesIn(sessionKey)).filter((line) => line.includes("Joined a share"))).toHaveLength(1);
-    expect((await shareNoticesIn(askingChat)).filter((line) => line.includes("Joined a share"))).toHaveLength(1);
     expect(vi.mocked(askOperator)).toHaveBeenCalledWith(
       expect.objectContaining({ dedupeKey: `share-joined:${row.shareId}` }),
     );
     expect(onShareJoined).toHaveBeenCalledWith({ shareLocalId: row.localId, sessionKey });
+  });
+});
+
+describe("a member's share joins the chat it was asked from (operator, 2026-10-27)", () => {
+  it("binds to the asking chat when it is a live chat of the share's agent, keeps its title, and makes no new chat", async () => {
+    const before = chatsOfAgent();
+    const row = await askedShare();
+    const reply = await pushRoster(row, 1, "active");
+    expect(reply.status, reply.body).toBe(200);
+
+    expect(getShareByLocalId(row.localId)).toMatchObject({ state: "active", localSessionKey: askingChat });
+    expect(chatsOfAgent()).toEqual(before);
+    expect(getChat(askingChat)?.title ?? null).not.toBe(SHARE_NAME);
+    expect((await shareNoticesIn(askingChat)).filter((line) => line.includes("Joined a share"))).toHaveLength(1);
+    expect(onShareJoined).toHaveBeenCalledWith({ shareLocalId: row.localId, sessionKey: askingChat });
   });
 });
 

@@ -12,7 +12,7 @@ import { loadA2aInstanceIdentity } from "../a2a/identity.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveShareAgent } from "./agent.js";
 import { ringShareJoinedBell } from "./bell.js";
-import { createMemberShareChat } from "./chat.js";
+import { memberShareChatFor } from "./chat.js";
 import { postShareVerb } from "./client.js";
 import { emitSharesChanged } from "./events.js";
 import { fetchShareMemberFace } from "./faces.js";
@@ -82,7 +82,11 @@ async function join(
     log.warn(`evt=share-join-agent-refused share=${share.shareId}`);
     return { ok: false, reason: "agent_not_eligible" };
   }
-  const sessionKey = await createMemberShareChat({ agentId: agent.agentId, title: body.name });
+  const { sessionKey } = await memberShareChatFor({
+    agentId: agent.agentId,
+    title: body.name,
+    askedFromSessionKey: share.askedFromSessionKey,
+  });
   await runShareTransaction((database) => {
     updateShareInTransaction(
       database,
@@ -110,7 +114,8 @@ async function join(
       now,
     });
   });
-  for (const chat of [sessionKey, share.askedFromSessionKey]) {
+  // The share chat, and the chat the ask came from when it is another one.
+  for (const chat of new Set([sessionKey, share.askedFromSessionKey].filter((key): key is string => !!key))) {
     await appendShareNotice({
       sessionKey: chat,
       event: "joined",
