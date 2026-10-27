@@ -1,9 +1,12 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useState } from "react";
-import { CheckCircle2, Circle, CircleDotDashed, Loader2, XCircle } from "lucide-react";
+import { CheckCircle2, ChevronDown, Circle, CircleDotDashed, Loader2, XCircle } from "lucide-react";
 
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
+import { SPRING_DETAIL } from "@/components/ui-cards/components/motion";
+import { useHeightReveal } from "@/components/ui-cards/components/reveal";
 import "@/components/ui-cards/styles/tokens.css";
 import "@/components/ui-cards/styles/surfaces.css";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useGateway } from "@/gateway/hooks";
 import { cn } from "@/lib/utils";
 import "./todo-list.css";
@@ -49,6 +52,42 @@ function todoStatusLabel(status: ConversationTodoItem["status"]): string {
   if (status === "completed") return "Done";
   if (status === "failed") return "Failed";
   return "Pending";
+}
+
+function TodoText({ item }: { item: ConversationTodoItem }) {
+  return (
+    <span className="todo-text">
+      {item.text}
+      <span className="sr-only">{`, ${todoStatusLabel(item.status)}`}</span>
+    </span>
+  );
+}
+
+/**
+ * A line with detail: the line is the toggle and the detail folds under it, closed when the
+ * card first draws, unfolding as a choice row's detail does (reveal.ts, SPRING_DETAIL).
+ * Opening it reads; it writes nothing, so the card stays read-only.
+ */
+function TodoFold({ item, detail }: { item: ConversationTodoItem; detail: string }) {
+  const [open, setOpen] = useState(false);
+  const { box, inner, collapsed } = useHeightReveal(open, SPRING_DETAIL.visualDuration);
+  return (
+    <Collapsible open={open} onOpenChange={setOpen}>
+      <CollapsibleTrigger asChild>
+        <button type="button" className="todo-toggle w-full">
+          <TodoText item={item} />
+          <span className="todo-chev" aria-hidden="true">
+            <ChevronDown className="h-4 w-4" />
+          </span>
+        </button>
+      </CollapsibleTrigger>
+      <CollapsibleContent forceMount asChild>
+        <div ref={box} className="todo-detail" data-collapsed={collapsed ? "true" : undefined}>
+          <div ref={inner} className="todo-detail-text text-xs">{detail}</div>
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
+  );
 }
 
 export function TodoCard({
@@ -141,10 +180,7 @@ export function TodoCard({
             >
               <TodoMarks status={item.status} live={live} />
               <div className="todo-body">
-                <span className="todo-text">
-                  {item.text}
-                  <span className="sr-only">{`, ${todoStatusLabel(item.status)}`}</span>
-                </span>
+                {item.detail ? <TodoFold item={item} detail={item.detail} /> : <TodoText item={item} />}
                 {item.status === "failed" && item.reason && (
                   <p className="todo-note text-xs">{item.reason}</p>
                 )}

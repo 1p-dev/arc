@@ -205,6 +205,46 @@ describe("TodoCard", () => {
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 
+  it("folds an item's detail under its line until the line is pressed, and gives a line with no detail no toggle", async () => {
+    const share = {
+      status: "ok",
+      revision: 5,
+      updatedAt: 789,
+      items: [
+        {
+          id: "share",
+          text: "Send the revised agreement to Mai",
+          status: "pending",
+          detail: "Await Frank's approval.\nThen replace shared/abc/agreement.pdf (hash 6de5ccb64f5b).",
+        },
+        { id: "plain", text: "Tell Frank it went", status: "pending" },
+      ],
+    };
+    mocks.gateway.request.mockResolvedValue({ ok: true, payload: share });
+    render(<TodoCard isRunning={false} result={share} />);
+    await waitFor(() => expect(mocks.gateway.request).toHaveBeenCalled());
+
+    // One toggle: the line with detail. The plain line stays text.
+    const toggle = screen.getByRole("button");
+    expect(toggle).toHaveClass("todo-toggle");
+    // jsdom's name joins the hidden status word with a space a browser does not add.
+    expect(toggle).toHaveAccessibleName(/^Send the revised agreement to Mai ?, Pending$/);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+
+    const detail = screen.getByText(/Await Frank's approval\./);
+    expect(detail).toHaveClass("todo-detail-text", "text-xs");
+    const fold = detail.closest(".todo-detail") as HTMLElement;
+    expect(fold).toHaveAttribute("data-collapsed", "true");
+    expect(toggle).toHaveAttribute("aria-controls", fold.id);
+
+    act(() => toggle.click());
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await waitFor(() => expect(fold).not.toHaveAttribute("data-collapsed"));
+
+    act(() => toggle.click());
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+  });
+
   it("does not present an unresolved list as empty", async () => {
     let resolveRequest: ((value: unknown) => void) | undefined;
     mocks.gateway.request.mockReturnValue(

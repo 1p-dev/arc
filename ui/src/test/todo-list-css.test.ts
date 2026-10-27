@@ -71,12 +71,19 @@ describe("todo-list.css", () => {
     expect(css).not.toMatch(/will-change/);
   });
 
-  it("crossfades a change of state within 200 ms, colour and opacity only, never `all`", () => {
-    const transitions = [...css.matchAll(/transition\s*:\s*([^;]+);/g)].map((match) => match[1].trim());
+  it("crossfades a change of state within 200 ms, colour and opacity only, never `all`; only a detail's chevron turns", () => {
+    const transitions = rules(css).flatMap((rule) =>
+      [...rule.body.matchAll(/transition\s*:\s*([^;]+);/g)].map((match) => ({ selector: rule.selector, value: match[1].trim() })),
+    );
     expect(transitions.length).toBeGreaterThan(0);
-    for (const value of transitions) {
+    for (const { selector, value } of transitions) {
+      // Reduced motion stills the chevron's turn.
+      if (value === "none") {
+        expect(selector).toBe(".ui-card .todo-chev");
+        continue;
+      }
       const [property, duration] = value.split(/\s+/);
-      expect(["color", "opacity"], value).toContain(property);
+      expect(selector === ".ui-card .todo-chev" ? ["transform"] : ["color", "opacity"], value).toContain(property);
       expect(Number.parseFloat(duration) * (duration.endsWith("ms") ? 1 : 1000), value).toBeLessThanOrEqual(200);
       expect(value).toMatch(/var\(--uc-ease\)/);
     }
@@ -84,7 +91,7 @@ describe("todo-list.css", () => {
 
   it("holds a phone's narrow column: text breaks rather than overflows, and the mark keeps to the first line without `lh`", () => {
     const body = (selector: string) => rules(css).find((rule) => rule.selector === selector)?.body ?? "";
-    for (const selector of [".ui-card .todo-text", ".ui-card .todo-note"]) expect(body(selector), selector).toMatch(/overflow-wrap:\s*anywhere/);
+    for (const selector of [".ui-card .todo-text", ".ui-card .todo-note", ".ui-card .todo-detail-text"]) expect(body(selector), selector).toMatch(/overflow-wrap:\s*anywhere/);
     for (const selector of [".ui-card .todo-item", ".ui-card .todo-body"]) expect(body(selector), selector).toMatch(/min-width:\s*0/);
     // A pixel line box first (text-sm's 20px, text-base's 24px), then `1lh` where the browser has it.
     expect(body(".ui-card .todo-mark")).toMatch(/height:\s*20px;\s*height:\s*1lh;/);

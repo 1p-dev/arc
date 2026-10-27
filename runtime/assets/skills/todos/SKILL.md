@@ -12,6 +12,7 @@ tags: [todos, tasks, planning, conversation]
 
 - `action: "view"` returns the current `revision`, items, and ready-to-send `markdown`.
 - `action: "edit"` replaces the complete list. Keep existing item IDs and pass the last `revision` as `expectedRevision`; on conflict, read the returned current list and reconcile.
+- Each item's `text` is the line the user scans: a short note of at most 120 characters. Instructions, IDs, paths, hashes and conditions go in its `detail`, which the web card folds under the line and the text channels leave out.
 - Use `pending`, `in_progress`, `completed`, and `failed`. A failed item must include a concise `reason`; keep that reason current when retrying or replacing the work. Keep only work that belongs to this conversation, and clear the list when it no longer carries useful state.
 
 When `channel-webchat` is loaded, the tool call renders as a read-only card. The agent is the only writer, so keep it current with `todo`; do not repeat the whole list in prose unless the user asks. On Telegram and other text channels, use `[-]` pending, `[>]` active, `[x]` completed, and `[!]` failed, with a failure reason on the next indented line. The tool's returned `markdown` already follows this format.

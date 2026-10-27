@@ -1,4 +1,6 @@
 import {
+  MAX_TODO_DETAIL,
+  MAX_TODO_TEXT,
   TodoRevisionConflictError,
   TodoUnknownItemError,
   TodoSessionNotFoundError,
@@ -16,7 +18,7 @@ export function createTodoTool(
     name: "todo",
     label: "Conversation TODOs",
     description:
-      "View or replace the TODO list for the CURRENT conversation. Use it for multi-step work and when the user adds work mid-turn. The list lives in session metadata, so it survives compaction. action=view returns the latest list. action=edit atomically replaces it; pass expectedRevision from the last result to avoid overwriting another agent update. Statuses: pending, in_progress, completed, failed. A failed item requires a reason.",
+      "View or replace the TODO list for the CURRENT conversation. Use it for multi-step work and when the user adds work mid-turn. The list lives in session metadata, so it survives compaction. action=view returns the latest list. action=edit atomically replaces it; pass expectedRevision from the last result to avoid overwriting another agent update. Statuses: pending, in_progress, completed, failed. A failed item requires a reason. Each item's text is the short line the user reads in the list; put instructions, IDs, paths and next steps in its detail, which the web card shows folded.",
     parameters: {
       type: "object",
       required: ["action"],
@@ -39,7 +41,17 @@ export function createTodoTool(
                 type: "string",
                 description: "Keep the existing id when updating an item. Omit for a new item.",
               },
-              text: { type: "string", maxLength: 500 },
+              text: {
+                type: "string",
+                maxLength: MAX_TODO_TEXT,
+                description: "A short line naming the task, as the user reads it in the list.",
+              },
+              detail: {
+                type: "string",
+                maxLength: MAX_TODO_DETAIL,
+                description:
+                  "Optional instructions behind the line: IDs, paths, hashes, conditions and next steps. Shown folded under the line in the web card.",
+              },
               status: {
                 type: "string",
                 enum: ["pending", "in_progress", "completed", "failed"],

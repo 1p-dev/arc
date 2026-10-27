@@ -28,10 +28,16 @@ export const TODO_TEXT_MARKERS: Readonly<Record<TodoStatus, string>> = {
   failed: "!",
 };
 
+/**
+ * `text` is the short line the list shows; `detail` carries the instructions,
+ * IDs and next steps behind it, which the web card keeps folded and the text
+ * channels leave out.
+ */
 export type ConversationTodoItem = {
   id: string;
   text: string;
   status: TodoStatus;
+  detail?: string;
   reason?: string;
 };
 
@@ -39,6 +45,7 @@ export type ConversationTodoEditItem = {
   id?: string;
   text: string;
   status?: TodoStatus;
+  detail?: string;
   reason?: string;
 };
 
@@ -100,11 +107,23 @@ export class TodoRevisionConflictError extends Error {
 
 const EMPTY_TODOS: ConversationTodoState = { revision: 0, updatedAt: null, items: [] };
 const MAX_TODOS = 100;
-const MAX_TODO_TEXT = 500;
+export const MAX_TODO_TEXT = 120;
+export const MAX_TODO_DETAIL = 2_000;
 const MAX_TODO_REASON = 1_000;
 
 function isTodoStatus(value: unknown): value is TodoStatus {
   return typeof value === "string" && TODO_STATUSES.includes(value as TodoStatus);
+}
+
+/** Line breaks survive, since instructions are often steps; runs of spaces within a line do not. */
+function normaliseDetail(value: unknown): string {
+  if (typeof value !== "string") return "";
+  return value
+    .split(/\r?\n/)
+    .map((line) => line.replace(/[^\S\n]+/g, " ").trim())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
 export function parseConversationTodoState(value: unknown): ConversationTodoState {
@@ -126,11 +145,14 @@ export function parseConversationTodoState(value: unknown): ConversationTodoStat
         if (candidate.status === "failed" && (!reason || reason.length > MAX_TODO_REASON)) {
           return [];
         }
+        // A bad detail loses the detail, not the item.
+        const detail = normaliseDetail(candidate.detail);
         return [
           {
             id: candidate.id,
             text: candidate.text,
             status: candidate.status,
+            ...(detail && detail.length <= MAX_TODO_DETAIL ? { detail } : {}),
             ...(reason ? { reason } : {}),
           },
         ];
@@ -165,7 +187,17 @@ export function normaliseConversationTodoItems(
       throw new TodoValidationError(`TODO ${index + 1} needs text.`);
     }
     if (text.length > MAX_TODO_TEXT) {
-      throw new TodoValidationError(`TODO ${index + 1} exceeds ${MAX_TODO_TEXT} characters.`);
+      throw new TodoValidationError(
+        `TODO ${index + 1} text is ${text.length} characters; keep it to a short line of at most ${MAX_TODO_TEXT} ` +
+          "and put the instructions, IDs and next steps in detail.",
+      );
+    }
+    if (item.detail !== undefined && typeof item.detail !== "string") {
+      throw new TodoValidationError(`TODO ${index + 1} detail must be a string.`);
+    }
+    const detail = normaliseDetail(item.detail);
+    if (detail.length > MAX_TODO_DETAIL) {
+      throw new TodoValidationError(`TODO ${index + 1} detail exceeds ${MAX_TODO_DETAIL} characters.`);
     }
     const status = item.status ?? "pending";
     if (!isTodoStatus(status)) {
@@ -186,7 +218,7 @@ export function normaliseConversationTodoItems(
       id = createId();
     }
     usedIds.add(id);
-    return { id, text, status, ...(reason ? { reason } : {}) };
+    return { id, text, status, ...(detail ? { detail } : {}), ...(reason ? { reason } : {}) };
   });
 }
 
@@ -194,6 +226,7 @@ function escapeMarkdownText(value: string): string {
   return value.replace(/([\\[\]])/g, "\\$1");
 }
 
+/** The short lines only: a text channel has nowhere to fold an item's detail away. */
 export function renderConversationTodosMarkdown(items: readonly ConversationTodoItem[]): string {
   if (items.length === 0) {
     return "No TODOs.";

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  MAX_TODO_DETAIL,
+  MAX_TODO_TEXT,
   TodoRevisionConflictError,
   createTodoService,
   renderConversationTodosMarkdown,
@@ -175,6 +177,74 @@ describe("conversation TODO service", () => {
     expect(next.items).toHaveLength(1);
   });
 
+  it("stores an item's detail beside its short line, keeping the detail's line breaks", async () => {
+    const key = "agent:main:aa:test";
+    const { store } = createFakeStore({ [key]: { sessionId: "s1", updatedAt: 1 } });
+    const service = createTodoService({ store, resolveStorePath: () => "store", createId: () => "todo-1" });
+
+    const state = await service.edit(key, [
+      {
+        text: "Send the revised agreement to Mai",
+        status: "pending",
+        detail: "  Await   Frank's approval.\r\n\n\n\nThen replace shared/abc/agreement.pdf.  ",
+      },
+      { text: "Tell Frank", status: "pending", detail: "   " },
+    ]);
+
+    expect(state.items).toEqual([
+      {
+        id: "todo-1",
+        text: "Send the revised agreement to Mai",
+        status: "pending",
+        detail: "Await Frank's approval.\n\nThen replace shared/abc/agreement.pdf.",
+      },
+      expect.not.objectContaining({ detail: expect.anything() }),
+    ]);
+  });
+
+  // The operator saw a 330-character line holding hashes, paths and conditions:
+  // the line is what the user reads, so a long one is refused and the refusal
+  // says where the rest goes.
+  it("refuses a line longer than a short note and points the agent at detail", async () => {
+    const key = "agent:main:aa:test";
+    const { store } = createFakeStore({ [key]: { sessionId: "s1", updatedAt: 1 } });
+    const service = createTodoService({ store, resolveStorePath: () => "store" });
+
+    await expect(service.edit(key, [{ text: "x".repeat(MAX_TODO_TEXT + 1), status: "pending" }])).rejects.toThrow(
+      /at most 120 and put the instructions, IDs and next steps in detail/,
+    );
+    await expect(
+      service.edit(key, [{ text: "Fine", status: "pending", detail: "y".repeat(MAX_TODO_DETAIL + 1) }]),
+    ).rejects.toThrow(/detail exceeds/);
+    await expect(
+      service.edit(key, [{ text: "x".repeat(MAX_TODO_TEXT), status: "pending", detail: "y".repeat(MAX_TODO_DETAIL) }]),
+    ).resolves.toMatchObject({ revision: 1 });
+  });
+
+  it("reads back a stored item whose detail is malformed as a plain line rather than dropping it", () => {
+    const key = "agent:main:aa:test";
+    const { store } = createFakeStore({
+      [key]: {
+        sessionId: "s1",
+        updatedAt: 1,
+        todos: {
+          revision: 1,
+          updatedAt: 1,
+          items: [
+            { id: "a", text: "Kept", status: "pending", detail: { not: "text" } },
+            { id: "b", text: "Too long", status: "pending", detail: "z".repeat(MAX_TODO_DETAIL + 1) },
+          ],
+        },
+      },
+    });
+    const service = createTodoService({ store, resolveStorePath: () => "store" });
+
+    expect(service.view(key).items).toEqual([
+      { id: "a", text: "Kept", status: "pending" },
+      { id: "b", text: "Too long", status: "pending" },
+    ]);
+  });
+
   it("requires a reason for failed items", async () => {
     const key = "agent:main:aa:test";
     const { store } = createFakeStore({ [key]: { sessionId: "s1", updatedAt: 1 } });
@@ -192,9 +262,10 @@ describe("conversation TODO service", () => {
         { id: "b", text: "Second", status: "in_progress" },
         { id: "c", text: "Third", status: "pending" },
         { id: "d", text: "Fourth", status: "failed", reason: "Dependency unavailable" },
+        { id: "e", text: "Fifth", status: "pending", detail: "Folded away on a text channel" },
       ]),
     ).toBe(
-      "[x] First\n[>] Second\n[-] Third\n[!] Fourth\n    Reason: Dependency unavailable",
+      "[x] First\n[>] Second\n[-] Third\n[!] Fourth\n    Reason: Dependency unavailable\n[-] Fifth",
     );
   });
 });

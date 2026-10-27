@@ -15,6 +15,10 @@
  * Motion: nothing loops at idle. A change of state crossfades the row's marks and its text colour in 200 ms; the
  * marks share one grid cell, so nothing re-lays out. Transitions never run on the first paint, so a reload and the
  * history render at rest. The in-progress mark turns only while the agent is working (the component's `live`).
+ *
+ * A row with detail makes its line the toggle, with a chevron at the row's end that turns as the detail unfolds
+ * beneath (the height is moved by the component, as a card's Disclosure moves its body). The detail is muted, at the
+ * failure reason's size, and keeps the agent's line breaks.
  */
 
 .ui-card.todo-list {
@@ -87,6 +91,52 @@
 }
 .ui-card .todo-item[data-status="completed"] .todo-text {
   color: var(--uc-muted-fg);
+}
+/* The toggle is the line itself, the preflight's bare button with the app's keyboard ring; the component makes it full
+   width so the chevron sits at the row's end */
+.ui-card .todo-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  text-align: start;
+  cursor: pointer;
+}
+.ui-card .todo-toggle .todo-text {
+  flex: 1;
+  min-width: 0;
+}
+.ui-card .todo-chev {
+  display: grid;
+  place-items: center;
+  flex: none;
+  height: 20px;
+  height: 1lh;
+  color: var(--uc-muted-fg);
+  transition: transform 0.2s var(--uc-ease);
+}
+.ui-card .todo-toggle:hover .todo-chev {
+  color: var(--uc-fg);
+}
+.ui-card .todo-toggle[aria-expanded="true"] .todo-chev {
+  transform: rotate(180deg);
+}
+.ui-card .todo-detail {
+  overflow: hidden;
+  min-width: 0;
+}
+.ui-card .todo-detail[data-collapsed="true"] {
+  visibility: hidden;
+}
+.ui-card .todo-detail-text {
+  padding: 2px 0 0;
+  color: var(--uc-muted-fg);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-card .todo-chev {
+    transition: none;
+  }
 }
 .ui-card .todo-note {
   margin: 2px 0 0;

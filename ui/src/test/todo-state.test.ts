@@ -45,6 +45,24 @@ describe("parseTodoToolResult", () => {
     ).toBeNull();
   });
 
+  it("keeps an item's detail, and draws an item whose detail is unusable as a plain line", () => {
+    expect(
+      parseTodoToolResult({
+        status: "ok",
+        revision: 1,
+        items: [
+          { id: "a", text: "Share it", status: "pending", detail: "  Await approval first.\n" },
+          { id: "b", text: "Tell them", status: "pending", detail: 42 },
+          { id: "c", text: "Tidy up", status: "pending", detail: "   " },
+        ],
+      })?.items,
+    ).toEqual([
+      { id: "a", text: "Share it", status: "pending", detail: "Await approval first." },
+      { id: "b", text: "Tell them", status: "pending" },
+      { id: "c", text: "Tidy up", status: "pending" },
+    ]);
+  });
+
   it("rejects error and malformed results", () => {
     expect(parseTodoToolResult({ status: "error", items: [] })).toBeNull();
     expect(parseTodoToolResult({ status: "ok", items: [{ id: "a" }] })).toBeNull();

@@ -4,6 +4,8 @@ export type ConversationTodoItem = {
   id: string;
   text: string;
   status: ConversationTodoStatus;
+  /** The instructions behind the line, which the card keeps folded. */
+  detail?: string;
   reason?: string;
 };
 
@@ -59,10 +61,13 @@ export function parseTodoToolResult(value: unknown): ConversationTodoState | nul
         ? candidate.reason.trim()
         : "";
     if (candidate.status === "failed" && (!reason || reason.length > 1_000)) return null;
+    // An item with no usable detail still draws, as a line with nothing to unfold.
+    const detail = typeof candidate.detail === "string" ? candidate.detail.trim() : "";
     items.push({
       id: candidate.id,
       text: candidate.text,
       status: candidate.status as ConversationTodoStatus,
+      ...(detail ? { detail } : {}),
       ...(reason ? { reason } : {}),
     });
   }
