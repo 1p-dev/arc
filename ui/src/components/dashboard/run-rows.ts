@@ -93,7 +93,7 @@ export function isDashboardAgentSession(sessionKey: string): boolean {
 }
 
 export function agentDisplayName(agent: AgentEntry | undefined, agentId: string | undefined): string | undefined {
-  return agent?.identity?.name || agent?.name || agentId;
+  return agent?.name || agentId;
 }
 
 export function agentIdFromSessionKey(sessionKey: string | undefined): string | undefined {

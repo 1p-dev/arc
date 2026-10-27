@@ -185,7 +185,7 @@ afterEach(() => {
 describe("the composer of a chat with a shared agent", () => {
   it("says where the words go, under the name the roster carries", () => {
     state.roster = [
-      { id: "planner", name: "planner", identity: { name: "Planner" }, executionKind: "a2a" },
+      { id: "planner", name: "Planner", executionKind: "a2a" },
     ];
 
     render(<Composer started keyboardOpen={false} />);
@@ -199,7 +199,7 @@ describe("the composer of a chat with a shared agent", () => {
   // shared and where it runs.
   it("says nothing before the chat has started, where the hero line says it", () => {
     state.roster = [
-      { id: "planner", name: "planner", identity: { name: "Planner" }, executionKind: "a2a" },
+      { id: "planner", name: "Planner", executionKind: "a2a" },
     ];
 
     render(<Composer started={false} keyboardOpen={false} />);
@@ -215,7 +215,7 @@ describe("the composer of a chat with a shared agent", () => {
    */
   it("draws the notice below the composer, in the row it shares with the LLM only footnote", () => {
     state.roster = [
-      { id: "planner", name: "planner", identity: { name: "Planner" }, executionKind: "a2a" },
+      { id: "planner", name: "Planner", executionKind: "a2a" },
     ];
 
     render(
@@ -245,7 +245,7 @@ describe("the composer of a chat with a shared agent", () => {
 
   it("keeps the footnote row for a local agent, without the notice", () => {
     state.roster = [
-      { id: "planner", name: "planner", identity: { name: "Planner" }, executionKind: "embedded" },
+      { id: "planner", name: "Planner", executionKind: "embedded" },
     ];
 
     render(
@@ -263,7 +263,7 @@ describe("the composer of a chat with a shared agent", () => {
 
   it("draws a shared chat's line in the same row below the composer, not in the frame", () => {
     state.roster = [
-      { id: "planner", name: "planner", identity: { name: "Planner" }, executionKind: "embedded" },
+      { id: "planner", name: "Planner", executionKind: "embedded" },
     ];
 
     render(
@@ -292,7 +292,7 @@ describe("the composer of a chat with a shared agent", () => {
 
   it("draws no row at all with nothing to put in it", () => {
     state.roster = [
-      { id: "planner", name: "planner", identity: { name: "Planner" }, executionKind: "embedded" },
+      { id: "planner", name: "Planner", executionKind: "embedded" },
     ];
 
     render(<Composer started={false} keyboardOpen={false} />);
@@ -302,7 +302,7 @@ describe("the composer of a chat with a shared agent", () => {
 
   it("takes its own space under a compact composer, which reserves no band", () => {
     state.roster = [
-      { id: "planner", name: "planner", identity: { name: "Planner" }, executionKind: "a2a" },
+      { id: "planner", name: "Planner", executionKind: "a2a" },
     ];
 
     render(<Composer compact started keyboardOpen={false} />);
@@ -314,7 +314,7 @@ describe("the composer of a chat with a shared agent", () => {
 
   it("says nothing in a chat that stays on this instance", () => {
     state.roster = [
-      { id: "planner", name: "planner", identity: { name: "Planner" }, executionKind: "embedded" },
+      { id: "planner", name: "Planner", executionKind: "embedded" },
     ];
 
     render(<Composer started={false} keyboardOpen={false} />);

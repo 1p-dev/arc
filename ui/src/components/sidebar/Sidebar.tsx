@@ -140,7 +140,7 @@ export default function Sidebar({
   const projectSelectedAgentId = resolveSidebarAgentScope(chatNavAgents, requestedAgentId, navAgentsReady).agentId;
   const scopedAgentId = projectSelectedAgentId && projectSelectedAgentId !== "main" ? projectSelectedAgentId : null;
   const scopedAgent = scopedAgentId ? chatNavAgents.find((a) => a.id === scopedAgentId) : undefined;
-  const scopedAgentName = scopedAgentId ? (scopedAgent?.name || scopedAgent?.identity?.name || scopedAgentId) : null;
+  const scopedAgentName = scopedAgentId ? (scopedAgent?.name || scopedAgentId) : null;
   // Who the operator is: their contact card, never Branding. Two component-local
   // failure flags drive the fallback chain (the card's picture -> Gravatar ->
   // initials) so a picture that will not load or a Gravatar miss falls through

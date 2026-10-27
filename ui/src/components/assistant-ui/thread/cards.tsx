@@ -246,7 +246,7 @@ export const InternalEventCard = ({ data }: { data: ParsedInternalContext }) => 
             // round avatar on the left, bold agent name on top, prose body
             // below. Operators see who's speaking at a glance.
             const agent = ev.agentId ? agents.find((a) => a.id === ev.agentId) : undefined;
-            const agentDisplayName = agent?.identity?.name || agent?.name || ev.agentId;
+            const agentDisplayName = agent?.name || ev.agentId;
             const agentAvatar = ev.agentId ? getAgentAvatarUrl(agent ?? { id: ev.agentId }) : null;
             // Trim very long results to a 4-line preview by default; clicking
             // the bubble expands to the full CopyablePre.

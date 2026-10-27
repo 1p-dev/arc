@@ -23,7 +23,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/monitors/hooks", () => ({
-  useAgentList: () => [{ id: "wanda", identity: { name: "Wanda", avatarUrl: "/wanda.png" } }],
+  useAgentList: () => [{ id: "wanda", name: "Wanda", identity: { avatarUrl: "/wanda.png" } }],
 }));
 
 vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({

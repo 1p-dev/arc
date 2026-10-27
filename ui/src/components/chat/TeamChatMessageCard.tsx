@@ -311,7 +311,6 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
     id: destinationAgentId ?? "agent",
   };
   const senderDisplayName =
-    (senderAgent as { name?: string; identity?: { name?: string } }).identity?.name ??
     (senderAgent as { name?: string }).name ??
     remotePresentation?.displayName ??
     unauthoredRemoteName ??
@@ -319,7 +318,6 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
     "Agent";
   const senderAvatarUrl = getAgentAvatarUrl(senderAgent);
   const destinationDisplayName =
-    (destinationAgent as { name?: string; identity?: { name?: string } }).identity?.name ??
     (destinationAgent as { name?: string }).name ??
     destinationAgentId ??
     "Agent";

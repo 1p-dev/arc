@@ -90,7 +90,7 @@ function toStripMember(row: SessionTeamRow, agents: AgentEntry[], isParent: bool
     // own title, then its description, then the task.
     m: row,
     agent,
-    name: harness ? harness.name : agent.identity?.name || agent.name || row.agentId,
+    name: harness ? harness.name : agent.name || row.agentId,
     isParent,
     // The same lines as the strip's tooltip and its "+N" list.
     ...summarise(row, isParent),

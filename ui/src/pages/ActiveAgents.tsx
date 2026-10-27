@@ -119,7 +119,7 @@ function ActiveConversationCard({
   stopping: boolean;
   onStop: () => void;
 }) {
-  const agentName = agent?.identity?.name || agent?.name || conversation.agentId || "Unknown agent";
+  const agentName = agent?.name || conversation.agentId || "Unknown agent";
   const title = conversation.session?.title?.trim() || "Untitled conversation";
   const liveText = oneLine(chatPreviewText(conversation.liveText));
   const durable = durableLine(conversation);
@@ -451,7 +451,7 @@ function TurnQueuePanel({
           {queue.waiting.map((waiter) => {
             const agentId = agentIdFromSessionKey(waiter.sessionKey);
             const agent = agentId ? agentById.get(agentId) : undefined;
-            const agentName = agent?.identity?.name || agent?.name || agentId || "Unknown agent";
+            const agentName = agent?.name || agentId || "Unknown agent";
             const row = (
               <span className="flex min-w-0 flex-1 items-center gap-3">
                 <Badge variant="outline" className="shrink-0 tabular-nums">#{waiter.position}</Badge>
@@ -532,8 +532,8 @@ function ResolvedActiveAgents() {
   const activeAgentIds = useMemo(
     () => [...new Set(conversations.map((conversation) => conversation.agentId))]
       .sort((a, b) => {
-        const aName = agentById.get(a)?.identity?.name || agentById.get(a)?.name || a;
-        const bName = agentById.get(b)?.identity?.name || agentById.get(b)?.name || b;
+        const aName = agentById.get(a)?.name || a;
+        const bName = agentById.get(b)?.name || b;
         return aName.localeCompare(bName);
       }),
     [agentById, conversations],
@@ -668,7 +668,7 @@ function ResolvedActiveAgents() {
                   const agent = agentById.get(agentId);
                   return (
                     <SelectItem key={agentId} value={agentId}>
-                      {agent?.identity?.name || agent?.name || agentId}
+                      {agent?.name || agentId}
                     </SelectItem>
                   );
                 })}

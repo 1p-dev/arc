@@ -1,5 +1,6 @@
 import { type AgentExecutionKind, isAgentExecutionKind } from "../lib/agentExecutionKind";
 import type { GatewayClient } from "../gateway/client";
+import { onContactsChanged } from "../gateway/contactsApi";
 import type { SessionInfo } from "../gateway/types";
 import { getOrchestrationEventStream } from "../gateway/orchestrationEvents";
 import type { RoutingTable } from "../gateway/routing";
@@ -10,8 +11,12 @@ import { ResourceMonitor } from "./resource-monitor";
 // Types
 // ---------------------------------------------------------------------------
 
+/**
+ * How an agent looks: its picture, emoji and theme. Never its name, which is
+ * the row's own `name` (read from the agent's contact card by the runtime,
+ * operator ruling 2026-10-27).
+ */
 export interface AgentIdentity {
-  name?: string;
   theme?: string;
   emoji?: string;
   avatar?: string;
@@ -40,7 +45,18 @@ export interface AgentProfile {
 
 export interface AgentEntry {
   id: string;
+  /**
+   * The agent's one name, as `agents.list` resolved it: its contact card's,
+   * an imported agent's share-card copy, else the default or the id. Absent
+   * only on a placeholder row a health ping made before the roster answered.
+   */
   name?: string;
+  /**
+   * The id of the agent's own contact card, where its name lives (a local
+   * agent only). A `contacts.changed` naming it is a rename to pick up, and
+   * the agent's page links to it.
+   */
+  contactId?: string;
   isDefault: boolean;
   identity?: AgentIdentity;
   model?: string;
@@ -79,11 +95,15 @@ export interface AgentsState {
 // Response shapes from Player One runtime
 // ---------------------------------------------------------------------------
 
+/** A row of `agents.list` (the runtime's `GatewayAgentRow`). */
 interface AgentsListRow {
   id: string;
-  name?: string;
+  /** Always sent: the agent's resolved name. */
+  name: string;
   model?: string;
   identity?: AgentIdentity;
+  /** A local agent's contact card. */
+  contactId?: string;
   executionKind?: string;
 }
 
@@ -138,6 +158,10 @@ export class AgentsMonitor extends ResourceMonitor<AgentsState> {
   // preserve identity from the previous snapshot and never surface a
   // newly-forged agent's fresh avatar URL until a manual reload.
   private orchestrationUnsub: (() => void) | null = null;
+  // An agent's name lives on its contact card, so a rename on the Contacts
+  // page (or by an agent) arrives as `contacts.changed` naming the card, and
+  // the roster is read again to pick it up.
+  private contactsUnsub: (() => void) | null = null;
   private refreshTimer: ReturnType<typeof setTimeout> | null = null;
   /**
    * Ids a health ping named that the last full fetch had never described.
@@ -161,11 +185,20 @@ export class AgentsMonitor extends ResourceMonitor<AgentsState> {
         this.debouncedRefresh();
       }
     });
+    this.contactsUnsub?.();
+    this.contactsUnsub = onContactsChanged(gateway, (ids) => {
+      const agents = this.data?.agents ?? [];
+      if (agents.some((agent) => agent.contactId !== undefined && ids.has(agent.contactId))) {
+        this.debouncedRefresh();
+      }
+    });
   }
 
   override stop(): void {
     this.orchestrationUnsub?.();
     this.orchestrationUnsub = null;
+    this.contactsUnsub?.();
+    this.contactsUnsub = null;
     if (this.refreshTimer) {
       clearTimeout(this.refreshTimer);
       this.refreshTimer = null;
@@ -237,7 +270,8 @@ export class AgentsMonitor extends ResourceMonitor<AgentsState> {
 
     const agents: AgentEntry[] = (payload.agents ?? []).map((row) => ({
       id: row.id,
-      name: row.name ?? row.identity?.name,
+      name: row.name,
+      ...(row.contactId ? { contactId: row.contactId } : {}),
       isDefault: row.id === payload.defaultId,
       // The path as the runtime gave it: `resolveAvatarRef` makes it a URL
       // where it is drawn, and nowhere earlier.

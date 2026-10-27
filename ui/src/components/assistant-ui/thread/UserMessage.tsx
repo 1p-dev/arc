@@ -121,7 +121,7 @@ export const UserMessage = memo(function UserMessage() {
   const operatorName = operator.displayName;
   const interruptedAgentName = useMemo(() => {
     const agent = agents.find((candidate) => candidate.id === agentName);
-    return agent?.identity?.name ?? agent?.name ?? "the assistant";
+    return agent?.name ?? "the assistant";
   }, [agentName, agents]);
   // The card's picture, falling back to the generated face; `handleAvatarError`
   // swaps to that if the picture fails to load.

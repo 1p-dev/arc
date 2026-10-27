@@ -29,7 +29,7 @@ export type ContactFaceSubject = {
   id: string;
   name: string;
   person: boolean;
-  identity?: { name: string; avatarUrl: string };
+  identity?: { avatarUrl: string };
 };
 
 export function contactFace(contact: ContactFaceSource): ContactFaceSubject {
@@ -38,6 +38,6 @@ export function contactFace(contact: ContactFaceSource): ContactFaceSubject {
     id: `contact:${contact.id}`,
     name: contact.displayName,
     person: contact.isAgent !== true,
-    ...(picture ? { identity: { name: contact.displayName, avatarUrl: picture } } : {}),
+    ...(picture ? { identity: { avatarUrl: picture } } : {}),
   };
 }

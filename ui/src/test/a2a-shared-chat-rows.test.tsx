@@ -53,8 +53,8 @@ vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
 
 vi.mock("@/monitors/hooks", () => ({
   useAgentList: () => [
-    { id: "wanda", identity: { name: "Wanda" } },
-    { id: "otto", identity: { name: "Otto" } },
+    { id: "wanda", name: "Wanda" },
+    { id: "otto", name: "Otto" },
   ],
 }));
 

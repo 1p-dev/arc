@@ -15,6 +15,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { GatewayClient } from "@/gateway/client";
 import { contactsListPage, contactsMerge } from "@/gateway/contactsApi";
+import { agentCardAgentId } from "@/lib/agentCard";
 import type { UiContact } from "@/lib/remoteContacts";
 
 /** The contact being merged away, as the editor holds it. */
@@ -44,7 +45,8 @@ function plural(count: number, one: string, many: string): string {
  *
  * The picker searches one list at a time by name, tag or exact handle (the
  * handle a chat label shows), starting with this contact's own list. The
- * operator's own card is never offered: the runtime refuses it either way.
+ * operator's own card and an agent's own card are never offered: the runtime
+ * refuses either, in both directions.
  * The confirmation says what moves and that it cannot be undone; the runtime's
  * refusal (the other contact already holds an address, the notes would be too
  * long) is shown as given.
@@ -88,7 +90,11 @@ export function ContactMergeDialog({
       contactsListPage(gateway, { listId, query: query.trim() || undefined, limit: SEARCH_LIMIT, offset: 0 })
         .then((page) => {
           if (!current) return;
-          setCandidates(page.contacts.filter((row) => row.id !== source.id && !(row as Candidate).operatorCard));
+          setCandidates(
+            page.contacts.filter(
+              (row) => row.id !== source.id && !(row as Candidate).operatorCard && !agentCardAgentId(row),
+            ),
+          );
           setError(null);
         })
         .catch((e) => {

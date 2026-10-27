@@ -574,7 +574,7 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
       // session key, zero RPC.
       const harness = acpHarnessAgentLike(m.key);
       const agent = agentOf(m.agentId);
-      const name = harness ? harness.name : agent.identity?.name || agent.name || m.agentId;
+      const name = harness ? harness.name : agent.name || m.agentId;
       return { m, agent, name, isParent, ...summarise(m, isParent) };
     },
     [agentOf],

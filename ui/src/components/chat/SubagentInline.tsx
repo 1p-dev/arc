@@ -312,7 +312,7 @@ export function SubagentInlineTranscript({
   const gateway = useContext(GatewayContext);
   const resolvedAgentId = agentId ?? sessionKey.split(":")[1] ?? "";
   const agent = agents.find((a) => a.id === resolvedAgentId);
-  const displayName = agent?.identity?.name || agent?.name || initialLabel || resolvedAgentId || "subagent";
+  const displayName = agent?.name || initialLabel || resolvedAgentId || "subagent";
   const avatarUrl = getAgentAvatarUrl(agent ?? { id: resolvedAgentId });
   const navigate = useNavigate();
 

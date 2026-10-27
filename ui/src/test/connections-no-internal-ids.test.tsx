@@ -42,12 +42,12 @@ vi.mock("@/components/ui/popover", () => ({
 const ROSTER = [
   {
     id: "eira",
-    name: "eira",
     isDefault: false,
     sessions: { count: 0 },
     executionKind: "embedded",
     sandbox: true,
-    identity: { name: "Eira Lund", avatarUrl: "/__avatars__/eira?v=k1" },
+    name: "Eira Lund",
+    identity: { avatarUrl: "/__avatars__/eira?v=k1" },
   },
   {
     id: "testy",

@@ -110,7 +110,7 @@ export function ExecApprovalCard({ data }: { data?: Record<string, unknown> }) {
   const command = text(data, "command") ?? "";
   const agentId = text(data, "agentId");
   const agent = agentId ? agents.find((entry) => entry.id === agentId) : undefined;
-  const agentName = agent?.identity?.name || agent?.name || agentId;
+  const agentName = agent?.name || agentId;
   const programs = approvalProgramsOf({
     programs: readStringList(data?.programs),
     resolvedPath: text(data, "resolvedPath"),

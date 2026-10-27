@@ -65,6 +65,11 @@ export type UiContact = {
   handle?: string | null;
   isAgent: boolean;
   /**
+   * Present on a local agent's own card: the agent whose name it holds
+   * (`lib/agentCard`). Such a card is never deleted or merged by hand.
+   */
+  agentId?: string | null;
+  /**
    * The contact's picture, as a bare path this instance serves. Absent on a
    * contact nobody has a picture of, and on an older runtime.
    */

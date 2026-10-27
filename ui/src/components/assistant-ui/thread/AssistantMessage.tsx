@@ -472,8 +472,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
   const remoteVoiceProvider = remoteLiveVoice?.speaker === "voice-model" ? remoteLiveVoice.provider : undefined;
   const senderDisplayName = remoteVoiceProvider
     ? resolveProviderFamily(remoteVoiceProvider).label
-    : (senderAgent as { name?: string; identity?: { name?: string } }).identity?.name
-      ?? (senderAgent as { name?: string }).name
+    : (senderAgent as { name?: string }).name
       ?? (senderAgent as { id?: string }).id
       ?? "Assistant";
   const renderSenderAvatar = (className: string) => remoteVoiceProvider ? (

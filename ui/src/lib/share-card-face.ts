@@ -4,7 +4,7 @@ import type { A2aShareCard as A2aShareCardData } from "@/lib/a2a-connections";
 export type ShareCardAgent = {
   id: string;
   name?: string;
-  identity?: { avatarUrl?: string; emoji?: string; name?: string } | null;
+  identity?: { avatarUrl?: string; emoji?: string } | null;
 };
 
 /**
@@ -45,7 +45,7 @@ export function shareCardAvatarSubject(params: {
   return {
     id: `a2a-share:${displayName}`,
     name: displayName,
-    identity: { name: displayName, ...(cardPath ? { avatarUrl: cardPath } : {}) },
+    identity: cardPath ? { avatarUrl: cardPath } : {},
   };
 }
 

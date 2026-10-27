@@ -42,6 +42,7 @@ import { AgentAvatarLock } from "@/components/AgentAvatarLock";
 import { AgentVoiceEditor } from "@/components/AgentVoiceEditor";
 import { fuzzyMatch } from "@/lib/fuzzy-match";
 import { handleAvatarError, resolveAvatarRef } from "@/lib/agentAvatar";
+import { agentCardPath } from "@/lib/agentCard";
 import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
 import { useProject } from "@/contexts/ProjectContext";
 import { canManageAgentProjects, isSystemAgentTag } from "@/lib/agent-project-policy";
@@ -562,6 +563,18 @@ function AgentDetailContent({
           </div>
           <div className={`grid transition-all duration-150 ease-in-out ${compact ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr] opacity-100"}`}>
             <div className="overflow-hidden">
+              {/* Where its name lives: renaming the card renames the agent. */}
+              {agent?.contactId ? (
+                <p className="mb-1.5 text-xs text-muted-foreground" data-agent-card-link={agent.contactId}>
+                  Its name is kept on{" "}
+                  <RouterLink
+                    to={agentCardPath(agent.contactId)}
+                    className="font-medium text-foreground underline underline-offset-4 hover:text-primary"
+                  >
+                    its contact card
+                  </RouterLink>
+                </p>
+              ) : null}
               {agent?.profile?.strengths && (
                 <p className="text-sm text-muted-foreground leading-relaxed">{agent.profile.strengths}</p>
               )}

@@ -40,7 +40,7 @@ function formatDate(timestamp: number): string {
   return new Date(timestamp).toLocaleString();
 }
 
-type DirectoryAgent = { id: string; name?: string; identity?: { name?: string } };
+type DirectoryAgent = { id: string; name?: string };
 type DirectoryProject = { id: string; name: string };
 
 export type VaultPrincipalDirectory = {
@@ -106,7 +106,7 @@ export function resolveVaultPrincipal(
     if (!agent && directory.agentsReady) warnings.unshift("No current agent matches this ID.");
     return {
       typeLabel,
-      displayName: agent?.name || agent?.identity?.name || actor.principalId,
+      displayName: agent?.name || actor.principalId,
       exactId,
       scopeLabel,
       status:

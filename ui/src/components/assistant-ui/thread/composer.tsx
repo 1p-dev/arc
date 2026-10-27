@@ -881,7 +881,7 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
   const composerAgents = useAgentList();
   const composerAgent = composerAgents.find((agent) => agent.id === composerAgentName);
   const externalAudienceAgentName = isRemoteAgent(composerAgent)
-    ? (composerAgent?.identity?.name ?? composerAgent?.name ?? composerAgentName)
+    ? (composerAgent?.name ?? composerAgentName)
     : null;
   const startAgentChat = useStartAgentChat();
   const newChatAgentId = composerSessionKey

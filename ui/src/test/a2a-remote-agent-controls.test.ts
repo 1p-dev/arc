@@ -241,7 +241,7 @@ describe("the wire vocabulary the UI copies", () => {
 
   it("names one of our agents as the roster does, then by its card, and its id only as a last resort", () => {
     const ours = { publicationId: "pub_1", hostPeerId: "peer_self", hostAgentId: "eira", isLocal: true, createdAtMs: 0 };
-    const roster = [{ id: "eira", name: "Eira", identity: { name: "Eira Lund" } }];
+    const roster = [{ id: "eira", name: "Eira Lund" }];
     // The screenshot's row: a share nobody named read "eira", the agent's id.
     expect(publicationName(ours, roster)).toBe("Eira Lund");
     expect(publicationName(ours, [{ id: "eira", name: "Eira" }])).toBe("Eira");

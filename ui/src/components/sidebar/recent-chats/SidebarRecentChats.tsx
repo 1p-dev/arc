@@ -464,7 +464,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     [sidebarAgents, projectSelectedAgentId],
   );
   const filterAgentName = projectSelectedAgentId
-    ? filterAgent?.name || filterAgent?.identity?.name || projectSelectedAgentId
+    ? filterAgent?.name || projectSelectedAgentId
     : null;
 
   // A project switch can leave the previous project's agent in the shared
@@ -1589,7 +1589,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
             </button>
           )}
           {rankedAgents.filter((a) => a.id !== projectSelectedAgentId).map((a) => {
-            const name = a.name || a.identity?.name || a.id;
+            const name = a.name || a.id;
             return (
               <button
                 key={a.id}

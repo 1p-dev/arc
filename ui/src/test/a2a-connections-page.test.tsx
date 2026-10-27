@@ -1459,11 +1459,11 @@ describe("who has access, named and drawn", () => {
   beforeEach(() => {
     h.roster.push({
       id: "eira",
-      name: "eira",
       isDefault: false,
       sessions: { count: 0 },
       executionKind: "embedded",
-      identity: { name: "Eira Lund", avatarUrl: EIRA_FACE },
+      name: "Eira Lund",
+      identity: { avatarUrl: EIRA_FACE },
     });
     answers["a2a.publication.list"] = {
       ok: true,

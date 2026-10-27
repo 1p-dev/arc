@@ -37,7 +37,7 @@ vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
   useChatComposer: () => ({ agentName: "main", sendMessage: vi.fn() }),
   useChatIsCompacting: () => false,
 }));
-vi.mock("@/monitors/hooks", () => ({ useAgentList: () => [{ id: "main", identity: { name: "Mai" } }] }));
+vi.mock("@/monitors/hooks", () => ({ useAgentList: () => [{ id: "main", name: "Mai" }] }));
 vi.mock("@/gateway/hooks", () => ({ useGateway: () => ({ httpBaseUrl: "https://example.test" }) }));
 vi.mock("@/components/chat/SubagentInline", () => ({ SubagentInlineTranscript: () => null }));
 

@@ -592,11 +592,11 @@ export function counterpartPeerId(
 }
 
 /** As much of a roster row as a name needs. A whole row is fine. */
-export type A2aNamedAgent = { id: string; name?: string; identity?: { name?: string } | null };
+export type A2aNamedAgent = { id: string; name?: string };
 
 /** The roster's name for an agent, the one every other surface shows, or undefined. */
 export function rosterName(agent: A2aNamedAgent | undefined): string | undefined {
-  return agent?.identity?.name?.trim() || agent?.name?.trim() || undefined;
+  return agent?.name?.trim() || undefined;
 }
 
 /**

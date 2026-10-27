@@ -161,7 +161,7 @@ afterEach(cleanup);
 describe("People & agents", () => {
   it("names a public link's agent as the roster does, in the row and in the filter", async () => {
     // Our agent, so the roster's name, over the name on its share card.
-    h.roster = [{ id: "support", name: "support", identity: { name: "Support desk" } }];
+    h.roster = [{ id: "support", name: "Support desk" }];
     rows = [
       remote(3, {
         metadata: { connection: { channel: "open-link", publicationId: "pub_1", name: "old" } },

@@ -112,8 +112,8 @@ function useRunNames(run: TeamChatRun): string[] {
   return useMemo(() => {
     const byId = new Map(agents.map((agent) => [agent.id, agent]));
     return run.agentIds.map((id) => {
-      const agent = byId.get(id) as { name?: string; identity?: { name?: string } } | undefined;
-      return agent?.identity?.name ?? agent?.name ?? id;
+      const agent = byId.get(id);
+      return agent?.name ?? id;
     });
   }, [agents, run.agentIds]);
 }

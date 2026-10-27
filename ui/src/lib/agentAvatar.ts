@@ -7,7 +7,7 @@ import { PERSON_AVATAR_DATA_URI } from "@/lib/person-avatar";
 type AgentLike = {
   id?: string;
   name?: string;
-  identity?: { avatarUrl?: string; emoji?: string; name?: string } | null;
+  identity?: { avatarUrl?: string; emoji?: string } | null;
   /**
    * A person from outside rather than an agent: a contact filed as a person,
    * or a remote author who is a human or a visitor. Without a picture they are
@@ -63,7 +63,7 @@ export function getAgentAvatarFallback(agent: AgentLike): string {
   const harnessAvatar = acpHarnessAvatarUrl(agent.id);
   if (harnessAvatar) return harnessAvatar;
   // A path of ours, made a URL here for the same reason an uploaded one is.
-  return resolveAvatarRef(generatedFacePath(agent.id || agent.identity?.name || agent.name || "agent")) ?? "";
+  return resolveAvatarRef(generatedFacePath(agent.id || agent.name || "agent")) ?? "";
 }
 
 /**
@@ -110,6 +110,6 @@ export function handleAvatarError(agent: AgentLike) {
 }
 
 export function getAgentInitial(agent: AgentLike): string {
-  const name = agent.identity?.name || agent.name || agent.id || "?";
+  const name = agent.name || agent.id || "?";
   return name.trim()[0]?.toUpperCase() || "?";
 }

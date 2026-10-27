@@ -133,7 +133,6 @@ describe("remoteAuthorPresentation", () => {
     expect(presentation.displayName).toBe("Remote Operator");
     // The card reads the name off the subject, so the subject says it too ...
     expect(presentation.avatarSubject.name).toBe("Remote Operator");
-    expect(presentation.avatarSubject.identity.name).toBe("Remote Operator");
     // ... and the face keeps the seed it always had, so it does not change under them.
     expect(presentation.avatarSubject.id).toBe(remoteAuthorAvatarSubject(unnamed).id);
     // A name somebody chose is theirs: a person called anything else, and an
@@ -176,7 +175,6 @@ describe("remoteAuthorPresentation with the speaker's contact", () => {
     const filed = remoteAuthorPresentation(human, contact);
     expect(filed.displayName).toBe("Robin Hale");
     expect(filed.avatarSubject.name).toBe("Robin Hale");
-    expect(filed.avatarSubject.identity.name).toBe("Robin Hale");
     expect(filed.contact).toEqual(contact);
     // The People & agents tab's seed, so a party has one face on both; and a
     // person is the anonymous person whatever the seed.

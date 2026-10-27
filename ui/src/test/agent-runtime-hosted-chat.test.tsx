@@ -130,7 +130,7 @@ import { useHostedChat } from "@/components/chat/hosted-chat-context";
 
 const HOSTED_KEY = "agent:wanda:a2a:6b1f0c2d9e8a7b3c";
 
-const LOCAL_ROSTER = [{ id: "wanda", isDefault: true, identity: { name: "Wanda" } }];
+const LOCAL_ROSTER = [{ id: "wanda", isDefault: true, name: "Wanda" }];
 
 const peersRow = {
   role: "user",
@@ -240,7 +240,7 @@ describe("a shared chat, as the provider knows it", () => {
   });
 
   it("takes the sandboxed fact from the roster", () => {
-    state.roster = [{ id: "wanda", isDefault: true, identity: { name: "Wanda" }, sandbox: true }];
+    state.roster = [{ id: "wanda", isDefault: true, name: "Wanda", sandbox: true }];
     mount(HOSTED_KEY);
     expect(state.chatSyncOptions).toMatchObject({ hostedChat: true });
     expect(screen.getByTestId("hosted-view")).toHaveTextContent("|sandboxed|no refusal");
@@ -255,7 +255,7 @@ describe("a shared chat, as the provider knows it", () => {
   });
 
   it("is not one when the key's agent runs on another installation, whatever the key looks like", () => {
-    state.roster = [{ id: "wanda", identity: { name: "Wanda" }, executionKind: "a2a" }];
+    state.roster = [{ id: "wanda", name: "Wanda", executionKind: "a2a" }];
     mount(HOSTED_KEY);
     expect(state.chatSyncOptions).toMatchObject({ hostedChat: false, remoteAgent: true });
     expect(screen.getByTestId("hosted-view")).toHaveTextContent("not shared");

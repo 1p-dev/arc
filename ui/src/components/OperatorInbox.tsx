@@ -496,7 +496,7 @@ export default function OperatorInbox() {
     (agentId: string | null | undefined): string | undefined => {
       if (!agentId) return undefined;
       const agent = agentsState?.agents.find((entry) => entry.id === agentId);
-      return agent?.identity?.name || agent?.name || agentId;
+      return agent?.name || agentId;
     },
     [agentsState],
   );

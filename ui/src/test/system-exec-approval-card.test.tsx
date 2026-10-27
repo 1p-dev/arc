@@ -18,7 +18,7 @@ vi.mock("@/gateway/hooks", () => ({
 
 vi.mock("@/monitors/hooks", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/monitors/hooks")>()),
-  useAgentList: () => [{ id: "nova", name: "nova", identity: { name: "Nova" }, isDefault: false, sessions: { count: 0 } }],
+  useAgentList: () => [{ id: "nova", name: "Nova", isDefault: false, sessions: { count: 0 } }],
 }));
 
 import { SystemNoticeCard } from "@/components/assistant-ui/thread/cards";

@@ -78,13 +78,13 @@ vi.mock("@/monitors/hooks", () => ({
     {
       id: "writer",
       name: "Writer",
-      identity: { name: "Writer", avatarUrl: "/writer.png" },
+      identity: { avatarUrl: "/writer.png" },
       profile: { description: "Launch copy and content" },
     },
     {
       id: "researcher",
       name: "Researcher",
-      identity: { name: "Researcher", avatarUrl: "/researcher.png" },
+      identity: { avatarUrl: "/researcher.png" },
     },
   ],
 }));

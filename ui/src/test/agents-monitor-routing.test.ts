@@ -87,12 +87,12 @@ describe("AgentsMonitor health merge", () => {
     agents: [
       {
         id: "alpha",
-        name: "Alpha",
         isDefault: true,
         sandbox: true,
         tags: ["support"],
         sessions: { count: 1 },
-        identity: { name: "Alpha", avatarUrl: "/avatars/alpha.png" },
+        name: "Alpha",
+        identity: { avatarUrl: "/avatars/alpha.png" },
         model: "claude",
       },
     ],
@@ -283,7 +283,7 @@ describe("AgentsMonitor picture paths", () => {
           payload: {
             defaultId: "alpha",
             mainKey: "agent:alpha:main",
-            agents: [{ id: "alpha", identity: { name: "Alpha", avatarUrl: "/__avatars__/alpha?v=k1" } }],
+            agents: [{ id: "alpha", name: "Alpha", identity: { avatarUrl: "/__avatars__/alpha?v=k1" } }],
           },
         };
       }

@@ -628,13 +628,13 @@ export function AgentRuntimeProvider({
     repliesAllowedUntil: a2aRepliesAllowedUntil,
   });
   const remoteReplyWaitingFor = waitingForRemoteReply
-    ? (chatAgent?.identity?.name ?? chatAgent?.name ?? chatAgentId)
+    ? (chatAgent?.name ?? chatAgentId)
     : null;
   const hostedChatView = useHostedChatView({
     hostedChat,
     sessionKey: effectiveKey,
     messages,
-    agentName: chatAgent?.identity?.name ?? chatAgent?.name ?? chatAgentId,
+    agentName: chatAgent?.name ?? chatAgentId,
     agentSandboxed: chatAgent?.sandbox === true,
     ownerRefusal: hostedOwnerRefusal?.sessionKey === effectiveKey ? hostedOwnerRefusal.sentence : null,
   });

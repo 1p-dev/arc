@@ -19,13 +19,15 @@ vi.mock("@/monitors/hooks", () => ({
     {
       id: "main",
       isDefault: true,
-      identity: { name: "Eira", avatarUrl: "/eira.png" },
+      name: "Eira",
+      identity: { avatarUrl: "/eira.png" },
       sessions: { count: 1 },
     },
     {
       id: "yuna",
       isDefault: false,
-      identity: { name: "Yuna", avatarUrl: "/yuna.png" },
+      name: "Yuna",
+      identity: { avatarUrl: "/yuna.png" },
       sessions: { count: 1 },
     },
     // An agent imported from a paired instance. Its turns run there, which is
@@ -33,7 +35,8 @@ vi.mock("@/monitors/hooks", () => ({
     {
       id: "a2a:peer_1:planner",
       isDefault: false,
-      identity: { name: "Planner", avatarUrl: "/planner.png" },
+      name: "Planner",
+      identity: { avatarUrl: "/planner.png" },
       sessions: { count: 1 },
       executionKind: "a2a",
     },

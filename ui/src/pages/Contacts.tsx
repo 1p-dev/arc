@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link as RouterLink, useSearchParams } from "react-router-dom";
 import PageShell from "@/components/PageShell";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { useGateway } from "@/gateway/hooks";
-import { Plus, Trash2, Star, Contact2, Mail, MessageCircle, Phone, AtSign, Globe, BadgeCheck, X, GripVertical, Network, Link2, Merge, Terminal } from "lucide-react";
+import { Plus, Trash2, Star, Contact2, Mail, MessageCircle, Phone, AtSign, Globe, BadgeCheck, X, GripVertical, Network, Link2, Merge, Terminal, Bot } from "lucide-react";
 import { DragDropContext, Droppable, Draggable, type DropResult, type DraggableProvidedDragHandleProps } from "@hello-pangea/dnd";
 import PageHeader from "@/components/PageHeader";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
@@ -43,6 +43,7 @@ import { ContactAvatarEditor, type ContactPicture } from "@/components/contacts/
 import { ContactFace } from "@/components/contacts/ContactFace";
 import { notifyOperatorCardChanged } from "@/contexts/OperatorIdentityContext";
 import { applyChangedContacts, onContactsChanged } from "@/gateway/contactsApi";
+import { AGENT_CARD_CHANNEL, agentCardAgentId, agentPagePath, isAgentCardLink } from "@/lib/agentCard";
 import { relativeTime } from "@/lib/relativeTime";
 import { ContactHandle } from "@/components/contacts/ContactHandle";
 import { ContactMergeDialog } from "@/components/contacts/ContactMergeDialog";
@@ -106,6 +107,11 @@ type Contact = {
   kind: ContactKind;
   /** An agent rather than a person. */
   isAgent: boolean;
+  /**
+   * A local agent's own card: the agent whose name it holds (`lib/agentCard`).
+   * Renaming the card renames the agent; it is never deleted or merged here.
+   */
+  agentId?: string | null;
   /** The contact's picture, a bare path this instance serves. Absent when there is none. */
   avatarRef?: string | null;
   /** Who filed the picture: a peer, or the operator (whose upload only they remove). */
@@ -170,10 +176,14 @@ const CHANNEL_ICON: Record<string, typeof Mail> = {
   [A2A_CONTACT_CHANNEL]: Network,
   [OPEN_LINK_CONTACT_CHANNEL]: Link2,
   [MCP_CONTACT_CHANNEL]: Terminal,
+  [AGENT_CARD_CHANNEL]: Bot,
 };
 
-/** Agents only, people only, or both: the `isAgent` filter `contacts.list` takes. */
-type PartyFilter = "all" | "people" | "agents";
+/**
+ * Agents only, people only, both, or this installation's own agents (their
+ * cards): the `isAgent` and `channel` filters `contacts.list` takes.
+ */
+type PartyFilter = "all" | "people" | "agents" | "ownAgents";
 
 /** The orders the page offers: by name, or the contact heard from most recently first. */
 type ContactsPageSort = "name" | "lastSeen";
@@ -182,7 +192,19 @@ const PARTY_FILTERS: Array<{ value: PartyFilter; label: string }> = [
   { value: "all", label: "All" },
   { value: "people", label: "People" },
   { value: "agents", label: "Agents" },
+  { value: "ownAgents", label: "Your agents" },
 ];
+
+/**
+ * What `contacts.list` is asked for under a party filter. Your agents are the
+ * agents' own cards, which the runtime links by their `agent` channel row.
+ */
+function partyFilterParams(filter: PartyFilter): Record<string, unknown> {
+  if (filter === "people") return { isAgent: false };
+  if (filter === "agents") return { isAgent: true };
+  if (filter === "ownAgents") return { isAgent: true, channel: AGENT_CARD_CHANNEL };
+  return {};
+}
 
 // ---------------------------------------------------------------------------
 // Gateway-call helper
@@ -360,7 +382,7 @@ export default function Contacts() {
       const data = await gwCall<{ contacts: Contact[] }>(gw, "contacts.list", {
         listId: requestListId,
         query: search || undefined,
-        ...(partyFilter === "all" ? {} : { isAgent: partyFilter === "agents" }),
+        ...partyFilterParams(partyFilter),
         ...(sortOrder === "name" ? {} : { sort: sortOrder }),
         limit: 500,
       });
@@ -431,7 +453,7 @@ export default function Contacts() {
         gwCall<{ contacts: Contact[] }>(gw, "contacts.list", {
           listId: shown.requestListId,
           query: shown.search || undefined,
-          ...(shown.partyFilter === "all" ? {} : { isAgent: shown.partyFilter === "agents" }),
+          ...partyFilterParams(shown.partyFilter),
           ids: [...ids],
           limit: ids.size,
         })
@@ -818,7 +840,9 @@ function ContactCard({ contact, onClick }: { contact: Contact; onClick: () => vo
             <div className="text-xs text-muted-foreground truncate" title={contact.description}>{contact.description}</div>
           ) : null}
           <div className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-            <span data-contact-party={contact.id}>{contact.operatorCard ? "You" : contact.isAgent ? "Agent" : "Person"}</span>
+            <span data-contact-party={contact.id}>
+              {contact.operatorCard ? "You" : agentCardAgentId(contact) ? "Your agent" : contact.isAgent ? "Agent" : "Person"}
+            </span>
           </div>
           {contact.lastSeenAt ? (
             <div
@@ -926,6 +950,8 @@ function ContactEditor({
   const [displayName, setDisplayName] = useState(contact.displayName);
   const [description, setDescription] = useState(contact.description ?? "");
   const operatorCard = contact.operatorCard === true;
+  // An agent's own card: its name is the agent's, and the card stays while the agent does.
+  const agentId = agentCardAgentId(contact);
   const [kind, setKind] = useState<ContactKind>(contact.kind);
   const [isAgent, setIsAgent] = useState(contact.isAgent === true);
   const [isPrimary, setIsPrimary] = useState(contact.isPrimary);
@@ -997,8 +1023,11 @@ function ContactEditor({
   const handle = contactHandle(contact);
   const claimedName = contactClaimedName(contact);
 
+  // The row linking an agent's card to its agent is shown, never drafted: only
+  // the runtime writes it, so it is neither edited, reordered nor removed here.
+  const agentLinks = (contact.channels ?? []).filter(isAgentCardLink);
   const [channels, setChannels] = useState<DraftChannel[]>(
-    () => (contact.channels ?? []).map((c) => ({ ...c })),
+    () => (contact.channels ?? []).filter((c) => !isAgentCardLink(c)).map((c) => ({ ...c })),
   );
   const [deletedIds, setDeletedIds] = useState<string[]>([]);
 
@@ -1273,7 +1302,19 @@ function ContactEditor({
             <SheetDescription>
               {operatorCard
                 ? <>This is your own card: its name, description and picture are how you appear in chats and to your connections. Changes are applied when you click <strong>Save</strong>.</>
-                : <>Edit details and channels. Changes are applied when you click <strong>Save</strong>.</>}
+                : agentId
+                  ? (
+                    <span data-agent-card-note={agentId}>
+                      This is the agent&rsquo;s own card: renaming it renames the agent.{" "}
+                      <RouterLink
+                        to={agentPagePath(agentId)}
+                        className="font-medium text-foreground underline underline-offset-4 hover:text-primary"
+                      >
+                        Open the agent
+                      </RouterLink>
+                    </span>
+                  )
+                  : <>Edit details and channels. Changes are applied when you click <strong>Save</strong>.</>}
             </SheetDescription>
           </div>
         </div>
@@ -1332,7 +1373,8 @@ function ContactEditor({
               </div>
             </div>
             <div className="flex items-center gap-2 rounded-md border border-input bg-background px-3 py-2">
-              <Switch id="contact-is-agent" checked={isAgent} onCheckedChange={setIsAgent} />
+              {/* An agent's card stays an agent's (the runtime refuses the change). */}
+              <Switch id="contact-is-agent" checked={isAgent} onCheckedChange={setIsAgent} disabled={agentId !== undefined} />
               <Label htmlFor="contact-is-agent" className="cursor-pointer text-sm font-normal">
                 This contact is an agent, not a person
               </Label>
@@ -1371,7 +1413,7 @@ function ContactEditor({
         <section className="space-y-3">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-semibold text-foreground">
-              Channels <span className="text-muted-foreground font-normal">({channels.length})</span>
+              Channels <span className="text-muted-foreground font-normal">({channels.length + agentLinks.length})</span>
             </h3>
             <Button variant="outline" size="sm" onClick={addDraftChannel}>
               <Plus className="w-4 h-4 mr-1" />
@@ -1379,11 +1421,15 @@ function ContactEditor({
             </Button>
           </div>
 
-          {channels.length === 0 && (
+          {channels.length === 0 && agentLinks.length === 0 && (
             <p className="text-sm text-muted-foreground italic">
               No channels yet. Add one to let agents reach this contact.
             </p>
           )}
+
+          {agentLinks.map((link) => (
+            <AgentCardLinkRow key={link.id} channel={link} />
+          ))}
 
           {channels.length > 1 && (
             <p className="text-xs text-muted-foreground">
@@ -1439,9 +1485,9 @@ function ContactEditor({
       </div>
 
       <SheetFooter className="mt-6 pt-4 border-t border-border gap-2 sm:gap-2">
-        {/* The operator's own card is never deleted (the runtime refuses it too). */}
-        {/* Nor merged, in either direction. */}
-        {operatorCard ? <span className="sm:mr-auto" /> : (
+        {/* The operator's own card and an agent's own card are never deleted (the */}
+        {/* runtime refuses it too), nor merged, in either direction. */}
+        {operatorCard || agentId ? <span className="sm:mr-auto" /> : (
           <div className="flex flex-wrap gap-2 sm:mr-auto">
             <Button
               variant="outline"
@@ -1462,7 +1508,7 @@ function ContactEditor({
           {saving ? "Saving…" : "Save"}
         </Button>
       </SheetFooter>
-      {operatorCard ? null : (
+      {operatorCard || agentId ? null : (
         <ContactMergeDialog
           open={merging}
           source={contact}
@@ -1482,6 +1528,26 @@ function ContactEditor({
 // ---------------------------------------------------------------------------
 // Channel editor row
 // ---------------------------------------------------------------------------
+
+/**
+ * The row that links an agent's card to its agent (its address is the agent's
+ * id). Shown as it is: only the runtime writes it, so it has no controls.
+ */
+function AgentCardLinkRow({ channel }: { channel: ContactChannel }) {
+  return (
+    <div className="rounded-md border border-border bg-muted/40 p-3 space-y-1" data-agent-link-row={channel.id}>
+      <div className="flex items-center gap-2 min-w-0">
+        <span className="inline-flex items-center gap-1.5 text-xs font-medium px-2 py-1 rounded bg-muted">
+          <Bot className="w-3.5 h-3.5" aria-hidden="true" />
+          {channel.channel}
+        </span>
+        <code className="min-w-0 truncate text-xs text-muted-foreground">{channel.address}</code>
+        <VerifiedTick channel={channel} className="w-4 h-4" />
+      </div>
+      <p className="text-xs text-muted-foreground">Links this card to its agent. Only Player One changes it.</p>
+    </div>
+  );
+}
 
 function ChannelEditor({
   draft,

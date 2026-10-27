@@ -75,7 +75,7 @@ export function readTeamChatRemoteAuthor(value: unknown): UiTeamChatRemoteAuthor
 export type RemoteAuthorAvatarSubject = {
   id: string;
   name: string;
-  identity: { name: string; avatarUrl?: string };
+  identity: { avatarUrl?: string };
   /** A human or a visitor: drawn as the anonymous person when there is no picture. */
   person?: boolean;
 };
@@ -96,7 +96,7 @@ export function remoteAuthorAvatarSubject(author: UiTeamChatRemoteAuthor): Remot
     // that agent's face.
     id: `a2a:${author.peerId}:${author.kind}:${author.displayName}`,
     name: author.displayName,
-    identity: { name: author.displayName, ...(avatarUrl ? { avatarUrl } : {}) },
+    identity: avatarUrl ? { avatarUrl } : {},
     ...(author.kind === "human" || author.kind === "visitor" ? { person: true } : {}),
   };
 }
@@ -211,7 +211,7 @@ export function remoteAuthorPresentation(
     avatarSubject: {
       ...face,
       name: displayName,
-      identity: { name: displayName, ...(avatarUrl ? { avatarUrl } : {}) },
+      identity: avatarUrl ? { avatarUrl } : {},
     },
     remoteAgent,
     // A filed agent is drawn as its contact, which is where the operator named

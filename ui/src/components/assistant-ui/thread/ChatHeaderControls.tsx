@@ -196,7 +196,7 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
   const title = cleanTitle(meta?.title || meta?.pinLabel || "") || "Untitled chat";
   const agentId = meta?.agentId || parseAgentIdFromKey(sessionKey) || "main";
   const agent = agents.find((entry) => entry.id === agentId);
-  const agentLabel = agent?.name || agent?.identity?.name || agent?.profile?.name || agentId;
+  const agentLabel = agent?.name || agentId;
   // A chat another installation started with one of our shared agents: the
   // key's shape, on an agent that runs HERE (an imported agent's direct chat
   // never is one). Only such a chat can have another connection invited in:

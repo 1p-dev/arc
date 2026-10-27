@@ -10,7 +10,7 @@ const ROOT_KEY = "agent:main:aa:chat-1";
 const state = vi.hoisted(() => ({
   agents: [
     { id: "main", name: "Mia" },
-    { id: "designer", name: "Zoe", identity: { name: "Zoe - Designer" } },
+    { id: "designer", name: "Zoe - Designer" },
     { id: "writer", name: "Bay" },
   ],
   group: null as null | {
