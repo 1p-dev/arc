@@ -1210,12 +1210,30 @@ const runOnce = (entry, extraArgs = []) =>
     });
   });
 
+// The files an include-file sub-lane runs are as explicit as positional ones:
+// a unit-fast batch is a fixed list, and a tail batch can hold a single file,
+// which vitest refuses to shard ("--shard <count> must be a smaller than count
+// of test files", every slice of runtime-unit on 2026-10-27). Counted here so
+// such a batch shards as its list allows, like k positional files.
+const countIncludeFileEntries = (entry) => {
+  const includeFile = entry.env?.PLAYER_ONE_VITEST_INCLUDE_FILE;
+  if (!includeFile) {
+    return null;
+  }
+  try {
+    const listed = JSON.parse(fs.readFileSync(includeFile, "utf8"));
+    return Array.isArray(listed) ? listed.length : null;
+  } catch {
+    return null;
+  }
+};
+
 // ONE answer to "how does this sub-lane run on this shard", shared by run()
 // and the JSON listing (planEntryShards in test-parallel-utils.mjs). In select
 // mode there is no shard: the selection already is the slice.
 const planEntry = (entry) =>
   planEntryShards({
-    explicitFilterCount: countExplicitEntryFilters(entry.args),
+    explicitFilterCount: countExplicitEntryFilters(entry.args) ?? countIncludeFileEntries(entry),
     assignedShard: topLevelSingleShardAssignments.get(entry),
     shardCount,
     shardIndex: shardIndexOverride,

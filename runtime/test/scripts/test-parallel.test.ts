@@ -339,6 +339,29 @@ describe("scripts/test-parallel plan listing", () => {
   const json = (env: Record<string, string>) =>
     JSON.parse(list({ ...env, PLAYER_ONE_TEST_LIST_LANES: "json" })) as Planned[];
 
+  it("never shards an include-file sub-lane more ways than its list allows, and runs each file on one slice", () => {
+    const slices = [1, 2, 3, 4].map((index) =>
+      json({ PLAYER_ONE_TEST_SHARDS: "4", PLAYER_ONE_TEST_SHARD_INDEX: String(index) }),
+    );
+    for (const [sliceIndex, plan] of slices.entries()) {
+      for (const entry of plan.filter((e) => e.includeFiles !== null && !e.skip)) {
+        for (const run of entry.shardArgs) {
+          const shard = run[run.indexOf("--shard") + 1];
+          if (shard === undefined) {
+            continue;
+          }
+          const ways = Number(shard.split("/")[1]);
+          expect(ways, `${entry.name} on slice ${String(sliceIndex + 1)}`).toBeLessThan(entry.includeFiles!.length);
+        }
+      }
+    }
+    const small = slices[0].filter((e) => e.includeFiles !== null && e.includeFiles.length < 4).map((e) => e.id);
+    for (const id of small) {
+      const running = slices.filter((plan) => plan.some((e) => e.id === id && !e.skip)).length;
+      expect(running, id).toBe(1);
+    }
+  });
+
   it("prints the plan as data, with each include file's list inlined", () => {
     const plan = json({ PLAYER_ONE_TEST_SHARDS: "4", PLAYER_ONE_TEST_SHARD_INDEX: "2" });
     expect(plan.length).toBeGreaterThan(1);

@@ -182,8 +182,9 @@ export function resolveMaxWorkersForRun(name, { budget, resolvedOverride = null,
  * this shard has nothing of it. Pure, so `run()` and the JSON listing that the
  * battery's changed-files selection reads cannot disagree about it.
  *
- *   explicitFilterCount  the entry's positional file filters, or null for an
- *                        entry that globs (an include file, or the config's own)
+ *   explicitFilterCount  the entry's positional file filters or the length of
+ *                        its include file's list, or null for an entry that
+ *                        globs (the config's own include)
  *   assignedShard        the top-level shard a single-file entry was given, if any
  *
  * Vitest needs the shard count strictly below the number of files it resolves,
