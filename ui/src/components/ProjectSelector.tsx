@@ -40,6 +40,12 @@ import {
 import { ALL_PROJECTS_TRIGGER_CLASS } from "@/lib/all-projects-tone";
 import { CORNER_POPOVER_SIDE_OFFSET, HEADER_POPOVER_MARKER } from "@/lib/header-popover";
 import { cn } from "@/lib/utils";
+import {
+  SIDEBAR_PANEL_CMDK_SELECTED,
+  SIDEBAR_PANEL_HAIRLINE_TONE,
+  SIDEBAR_PANEL_ROW_HOVER,
+  SIDEBAR_PANEL_TONE,
+} from "@/components/sidebar/panel-tone";
 
 /** How many more rows the list reveals each time its end scrolls near. */
 const PROJECT_PAGE_SIZE = 20;
@@ -51,13 +57,6 @@ const PROJECT_PAGE_SIZE = 20;
 const PROJECT_INITIAL_ROWS = 60;
 /** The search field shows once there are more projects than this. */
 const PROJECT_SEARCH_THRESHOLD = 20;
-/**
- * The inline picker's recessed panel (operator, 2026-10-27: "a bit darker
- * ... so it's clear its a different layout"): a step from the sidebar towards
- * its text colour, so it reads as a panel in either theme, with its
- * highlighted row a further step on.
- */
-const INLINE_PANEL_TONE = "bg-[color-mix(in_srgb,hsl(var(--sidebar-background))_96%,hsl(var(--sidebar-foreground)))]";
 const NO_PROJECT_HIGHLIGHT = "__no_project_highlight__";
 const PROJECT_HEADER_DARK_CLASS =
   "bg-primary text-primary-foreground shadow-sm ring-1 ring-[hsl(var(--base-white)/0.1)]";
@@ -72,8 +71,7 @@ const PICKER_ROW =
 /** The filter menu's hairline (the mock's --hair), inset 12px from the panel's edges. */
 const PICKER_HAIRLINE = "mx-1.5 my-2 h-px bg-input";
 /** The same hairline on the inline picker's recessed panel, a tone darker so it still reads there (2026-10-27). */
-const INLINE_PICKER_HAIRLINE =
-  "mx-1.5 my-2 h-px bg-[color-mix(in_srgb,hsl(var(--sidebar-background))_86%,hsl(var(--sidebar-foreground)))]";
+const INLINE_PICKER_HAIRLINE = `mx-1.5 my-2 h-px ${SIDEBAR_PANEL_HAIRLINE_TONE}`;
 const FOOTER_ROW =
   "flex min-h-11 w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-[9px] text-left text-sm tracking-normal md:min-h-8";
 /**
@@ -278,7 +276,7 @@ export function ProjectSelector({
             data-testid="project-search-header"
             className={cn(
               "relative z-10 w-full transition-shadow duration-200",
-              inline ? cn("pr-1", INLINE_PANEL_TONE) : "bg-popover",
+              inline ? cn("pr-1", SIDEBAR_PANEL_TONE) : "bg-popover",
               listScrolled &&
                 "shadow-[0_4px_6px_-5px_rgba(0,0,0,0.16)]",
             )}
@@ -324,7 +322,7 @@ export function ProjectSelector({
               // Inline, the rows sit on the column's own grid and the list
               // takes all the height the column gives it.
               inline
-                ? "max-h-none pr-1 [&_[cmdk-item][data-selected=true]]:bg-[color-mix(in_srgb,hsl(var(--sidebar-background))_90%,hsl(var(--sidebar-foreground)))] [&_[cmdk-item][data-selected=true]]:text-sidebar-foreground"
+                ? cn("max-h-none pr-1", SIDEBAR_PANEL_CMDK_SELECTED)
                 : "max-h-[calc(90dvh-5.5rem)] p-1.5",
             )}
             onScroll={(event) => {
@@ -499,7 +497,7 @@ export function ProjectSelector({
           className={cn(
             FOOTER_ROW,
             inline
-              ? "px-[9px] hover:bg-[color-mix(in_srgb,hsl(var(--sidebar-background))_90%,hsl(var(--sidebar-foreground)))]"
+              ? cn("px-[9px]", SIDEBAR_PANEL_ROW_HOVER)
               : "px-2 hover:bg-accent",
           )}
           onClick={() => {
@@ -633,7 +631,7 @@ export function ProjectSelector({
             data-testid="project-picker-inline"
             // No right padding: the list's scrollbar runs down the panel's own edge, and the rows,
             // search and footer keep their 4px inset themselves (operator, 2026-10-27).
-            className={cn("mx-2 mb-1.5 flex min-h-0 flex-1 flex-col rounded-[12px] py-1 pl-1", INLINE_PANEL_TONE)}
+            className={cn("mx-2 mb-1.5 flex min-h-0 flex-1 flex-col rounded-[12px] py-1 pl-1", SIDEBAR_PANEL_TONE)}
             onKeyDown={(event) => {
               if (event.key !== "Escape") return;
               event.preventDefault();

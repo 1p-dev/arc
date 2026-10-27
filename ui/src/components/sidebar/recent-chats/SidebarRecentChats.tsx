@@ -45,6 +45,7 @@ import { UnreadCountBadge } from "./row-parts";
 import { SIDEBAR_GROUP_HEADER, SIDEBAR_GROUP_HEADING, SIDEBAR_GROUP_TOGGLE } from "./list-classes";
 import { SidebarFilterMenu } from "./SidebarFilterMenu";
 import { SidebarScopeRow } from "./SidebarScopeRow";
+import { SidebarAgentPicker } from "./SidebarAgentPicker";
 import { SidebarTeamRows } from "./SidebarTeamRows";
 import { togglesLeadHelpers, useLeadHelperCollapse } from "./lead-helper-collapse";
 import { useSessionTeam, type SessionTeam, type SessionTeamRow } from "@/hooks/useSessionTeam";
@@ -1571,37 +1572,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       )}
       <div data-sidebar-chat-body className="px-2">
       {pickingAgent ? (
-        // The CURRENT selection is omitted from this list -- the trigger row
-        // above already shows it, so listing it again is a dead choice.
-        <div>
-          {projectSelectedAgentId && (
-            <button
-              type="button"
-              onClick={() => pickAgent(null)}
-              className="w-full flex items-center gap-2.5 px-[9px] py-1 rounded-[9px] hover:bg-sidebar-accent transition-colors min-h-[30px] [@media(pointer:coarse)]:min-h-[44px]"
-            >
-              <span className="w-5 h-5 rounded-full flex items-center justify-center shrink-0">
-                <Bot className="w-4 h-4 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
-              </span>
-              <span className="flex-1 text-left text-sm truncate text-sidebar-foreground">All agents</span>
-            </button>
-          )}
-          {rankedAgents.filter((a) => a.id !== projectSelectedAgentId).map((a) => {
-            const name = a.name || a.id;
-            return (
-              <button
-                key={a.id}
-                type="button"
-                onClick={() => pickAgent(a.id)}
-                className="w-full flex items-center gap-2.5 px-[9px] py-1 rounded-[9px] hover:bg-sidebar-accent transition-colors min-h-[30px] [@media(pointer:coarse)]:min-h-[44px]"
-                title={name}
-              >
-                <img src={getAgentAvatarUrl(a)} onError={handleAvatarError(a)} alt="" className="w-5 h-5 rounded-full object-cover shrink-0" draggable={false} />
-                <span className="flex-1 text-left text-sm truncate text-sidebar-foreground">{name}</span>
-              </button>
-            );
-          })}
-        </div>
+        <SidebarAgentPicker agents={rankedAgents} currentAgentId={projectSelectedAgentId ?? null} onPick={pickAgent} />
       ) : (
       <>
       {/* Foldered chats stay visible in selection mode. Management controls do
