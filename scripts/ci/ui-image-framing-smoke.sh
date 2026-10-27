@@ -94,18 +94,27 @@ if [ -n "$IMAGE" ]; then
     || { echo "FAIL: /etc/nginx/player-one/extra.d is missing from the image" >&2; exit 1; }
 
   POLICY_MAPS_TEXT="$(docker exec "$NAME" cat /etc/nginx/player-one/policy-maps.conf)"
+  # The 3D viewer's OpenCascade worker, by the version the image ships, so a
+  # bump of the parser's version keeps this smoke honest without an edit.
+  WORKER_PATH="$(docker exec "$NAME" sh -c 'ls /usr/share/nginx/html/assets/3d/occt-import-js@*/dist/occt-import-js-worker.js 2>/dev/null | head -n 1' | sed 's|^/usr/share/nginx/html||')"
 elif [ -n "${PLAYER_ONE_UI_SMOKE_POLICY_MAPS:-}" ]; then
   POLICY_MAPS_TEXT="$(cat "$PLAYER_ONE_UI_SMOKE_POLICY_MAPS")"
 fi
 
-# The two CSP values the generated map holds, read from the file the server
-# runs. Without an image or a policy file they can still be given directly.
+# The CSP values the generated map holds, read from the file the server runs.
+# Without an image or a policy file they can still be given directly. The map
+# is keyed by the presentation route and the 3D viewer's worker together:
+# "default" is the locked UI, "10" a Sidekick presentation (it was "1" before
+# the worker key joined it), "01" the worker script. Older maps say "1".
 if [ -n "${POLICY_MAPS_TEXT:-}" ]; then
   GENERATED_LOCKED="$(printf '%s\n' "$POLICY_MAPS_TEXT" | sed -n 's/^    default  "\(default-src.*\)";$/\1/p')"
-  GENERATED_SIDEKICK="$(printf '%s\n' "$POLICY_MAPS_TEXT" | sed -n 's/^    1        "\(default-src.*\)";$/\1/p' | sed 's/\$player_one_tenant_frame_ancestors//')"
+  GENERATED_SIDEKICK="$(printf '%s\n' "$POLICY_MAPS_TEXT" | sed -n 's/^    10\{0,1\} \{1,\}"\(default-src.*\)";$/\1/p' | sed 's/\$player_one_tenant_frame_ancestors//')"
+  GENERATED_WORKER="$(printf '%s\n' "$POLICY_MAPS_TEXT" | sed -n 's/^    01 \{1,\}"\(default-src.*\)";$/\1/p')"
 fi
 GENERATED_LOCKED="${GENERATED_LOCKED:-}"
 GENERATED_SIDEKICK="${GENERATED_SIDEKICK:-}"
+GENERATED_WORKER="${GENERATED_WORKER:-}"
+WORKER_PATH="${WORKER_PATH:-}"
 [ -n "$GENERATED_LOCKED" ] && [ -n "$GENERATED_SIDEKICK" ] || {
   echo "FAIL: could not read the generated CSP (from the image, PLAYER_ONE_UI_SMOKE_POLICY_MAPS, or GENERATED_LOCKED/GENERATED_SIDEKICK)" >&2
   exit 1
@@ -224,6 +233,19 @@ check "/sidekick/main?presentation=sidebar&surface=sidekick-browser" "$GENERATED
 check "/rider/main?presentation=sidebar" "$GENERATED_SIDEKICK" "ABSENT" 200
 # The flag is a whole query parameter, wherever it sits in the query.
 check "/chat/main?surface=sidekick-browser&presentation=compact" "$GENERATED_SIDEKICK" "ABSENT" 200
+
+echo "== the 3D viewer's worker script, and only it, runs under its own policy"
+if [ -n "$GENERATED_WORKER" ] && [ -n "$WORKER_PATH" ]; then
+  check "$WORKER_PATH" "$GENERATED_WORKER" "DENY" 200
+  check "${WORKER_PATH}?v=1" "$GENERATED_WORKER" "DENY" 200
+  # A lookalike beside it is an ordinary missing file under the locked policy.
+  check "${WORKER_PATH%.js}.json" "$GENERATED_LOCKED" "DENY" 404
+elif [ -n "$GENERATED_WORKER" ]; then
+  echo "FAIL: the map holds a worker policy but the image ships no occt-import-js worker" >&2
+  fails=$((fails + 1))
+else
+  echo "skip (this map has no worker policy)"
+fi
 
 echo "== a dot segment does not dress another page up as a Sidekick route"
 check "/chat/%2e%2e/admin?presentation=compact" "$GENERATED_LOCKED" "DENY" 200
