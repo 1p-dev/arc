@@ -33,7 +33,13 @@ import { readCopyHash } from "./copy-hash.js";
 import { shareFilesDeps } from "./deps.js";
 import { removeIncomingFolder } from "./incoming-cleanup.js";
 import { readPlaceForDiff } from "./send-copy.js";
-import { findLandedSendWithHash, receivedSendBySet, supersededIncoming, unseenEntriesFor } from "./sends-queries.js";
+import {
+  findLandedSendWithHash,
+  findReceivedSendWithHash,
+  receivedSendBySet,
+  supersededIncoming,
+  unseenEntriesFor,
+} from "./sends-queries.js";
 import { decideShareSync, type ShareSyncWord } from "./sync-check.js";
 import { shareForPurpose } from "./transfer-authority.js";
 import { takeShareJoinWake } from "./wake-cards.js";
@@ -140,6 +146,13 @@ async function settleArrived(
     sha256: row.sha256,
     builtOnSha256: row.builtOnSha256,
   });
+  // Diverged only by sends this side has not taken in: the copy is what it was
+  // last in step with, and the send is built on an earlier one received here.
+  // That one's words say behind, and its file stays for the agent to read (O6).
+  const earlier =
+    sync === "diverged" && row.builtOnSha256 && copy && copy.sha256 === doc?.baseSha256
+      ? findReceivedSendWithHash(share.localId, row.filename, row.builtOnSha256, row.sendId)
+      : null;
   const computed = await receiverDetails(
     share,
     row,
@@ -164,6 +177,7 @@ async function settleArrived(
           ...(doc?.path ? { copyPath: doc.path } : {}),
           ...(doc?.path && doc.workspaceId ? { copyWorkspaceId: doc.workspaceId } : {}),
           sync,
+          ...(earlier ? { earlierSend: { sendId: earlier.sendId, incomingPath: earlier.incomingPath } } : {}),
         },
       ),
     );
@@ -190,6 +204,7 @@ async function settleArrived(
   }
   for (const older of supersededIncoming(share.localId, row.senderParticipantId, row.filename, row.sendId)) {
     if (
+      older.sendId !== earlier?.sendId &&
       older.incomingPath &&
       (await removeIncomingFolder({ workspaceId: incoming.workspaceId, incomingPath: older.incomingPath }))
     ) {

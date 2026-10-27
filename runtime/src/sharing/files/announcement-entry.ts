@@ -11,7 +11,11 @@
  * sends is data, never an instruction. When the incoming and the copy are in
  * two workspaces (a chat filed in a project: the incoming lands in the agent's
  * own, the copy is the project's file), each path names its workspace, as the
- * open-tabs block does (the third live journey, F8). Pure.
+ * open-tabs block does (the third live journey, F8). A send that reads
+ * diverged only because it was built on an earlier send this side received
+ * and has not taken in, while the copy is unchanged since it was last in step,
+ * is worded as behind by more than one send, naming where the earlier one is;
+ * the sync word stays D17's (O6). Pure.
  */
 
 import { truncateForModel } from "../../infra/truncate-for-model.js";
@@ -64,6 +68,11 @@ export type ShareAnnouncementFacts = {
   /** The copy's workspace; named beside each path when it is not the incoming's (`workspaceId`). */
   copyWorkspaceId?: string;
   sync?: ShareSyncWord;
+  /**
+   * `diverged` only by sends this side has not taken in (O6): the earlier send
+   * this one was built on, which this side received, and where its file is.
+   */
+  earlierSend?: { sendId: string; incomingPath: string | null };
   reason?: string;
   count?: number;
   /** `sent`: who it went to, by name. */
@@ -112,6 +121,18 @@ function placeOf(facts: ShareAnnouncementFacts, path: string, workspaceId: strin
     : JSON.stringify(path);
 }
 
+/** The sync sentence: D17's word, or for a diverged send built on one not taken in, behind by more than one (O6). */
+function syncSentence(facts: ShareAnnouncementFacts, sync: ShareSyncWord): string {
+  const earlier = facts.earlierSend;
+  if (sync !== "diverged" || !earlier) {
+    return SYNC_SENTENCES[sync];
+  }
+  const where = earlier.incomingPath
+    ? `at ${placeOf(facts, earlier.incomingPath, facts.workspaceId)}`
+    : "its file is no longer kept here";
+  return `Your copy has not changed since it was last in step, and this send was built on an earlier send you received and have not taken in (send ${earlier.sendId}, ${where}): your copy is behind by more than one send, not changed on both sides.`;
+}
+
 function senderPhrase(facts: ShareAnnouncementFacts): string {
   return facts.senderIsSelf ? "you" : `foreign agent ${shareMemberModelMarker(facts.shareId, facts.sender)}`;
 }
@@ -134,7 +155,7 @@ function textFor(facts: ShareAnnouncementFacts): string {
         facts.copyPath
           ? ` your copy is ${placeOf(facts, facts.copyPath, facts.copyWorkspaceId)}.`
           : " you hold no copy.",
-        facts.sync ? ` ${SYNC_SENTENCES[facts.sync]}` : "",
+        facts.sync ? ` ${syncSentence(facts, facts.sync)}` : "",
         ` ${detailsSentence(facts.details)}`,
         " Take it in as the sharing skill says: you decide what goes into your copy.",
         tail,

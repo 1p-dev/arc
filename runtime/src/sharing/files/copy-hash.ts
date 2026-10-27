@@ -7,11 +7,11 @@
  */
 
 import { createHash } from "node:crypto";
-import { db, type Row } from "../../a2a/store/rows.js";
 import { openFileWithinRoot } from "../../infra/fs-safe.js";
 import { requireWorkspaceFileAccess } from "../../workspaces/access.js";
 import { setShareDocumentBase } from "../store-documents.js";
 import type { ShareDocumentRecord, ShareRecord } from "../store-rows.js";
+import { findReceivedSendWithHash } from "./sends-queries.js";
 
 /** The SHA-256 and size of this side's copy, or null when it holds none it can read. */
 export async function readCopyHash(
@@ -48,18 +48,6 @@ export async function readCopyHash(
   }
 }
 
-/** Whether a received send of this document carried exactly these bytes. */
-function receivedWithHash(shareLocalId: string, filename: string, sha256: string): boolean {
-  const row = db()
-    .prepare(
-      `SELECT 1 FROM share_sends
-        WHERE share_local_id = ? AND filename = ? AND sha256 = ? AND direction = 'received' AND state = 'arrived'
-        LIMIT 1`,
-    )
-    .get(shareLocalId, filename, sha256) as Row | undefined;
-  return Boolean(row);
-}
-
 /**
  * Move a document's base to a received send's hash when the copy now equals
  * it (L7). Answers the copy's hash, which callers reuse for the sync words.
@@ -70,7 +58,7 @@ export async function settleDocumentBase(
   now: number,
 ): Promise<{ sha256: string; size: number } | null> {
   const copy = await readCopyHash(share, doc);
-  if (copy && copy.sha256 !== doc.baseSha256 && receivedWithHash(share.localId, doc.filename, copy.sha256)) {
+  if (copy && copy.sha256 !== doc.baseSha256 && findReceivedSendWithHash(share.localId, doc.filename, copy.sha256)) {
     await setShareDocumentBase(share.localId, doc.filename, copy.sha256, now);
   }
   return copy;

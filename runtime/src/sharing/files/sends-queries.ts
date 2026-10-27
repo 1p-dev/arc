@@ -56,6 +56,30 @@ export function findLandedSendWithHash(shareLocalId: string, filename: string, s
   );
 }
 
+/**
+ * The newest send of a document with this hash that arrived here from a member,
+ * other than `exceptSendId`, whether or not its file is still kept: a copy that
+ * equals it was taken in (L7), and a later send built on it is built on a send
+ * this side received (the third live journey, O6).
+ */
+export function findReceivedSendWithHash(
+  shareLocalId: string,
+  filename: string,
+  sha256: string,
+  exceptSendId = "",
+): ShareSendRecord | null {
+  return one(
+    db()
+      .prepare(
+        `SELECT * FROM share_sends
+          WHERE share_local_id = ? AND filename = ? AND sha256 = ? AND direction = 'received'
+            AND state = 'arrived' AND send_id <> ?
+          ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+      )
+      .get(shareLocalId, filename, sha256, exceptSendId),
+  );
+}
+
 /** Any send of a document with this hash, made or received here: what a built-on hash names (L7). */
 export function findSendWithHash(shareLocalId: string, filename: string, sha256: string): ShareSendRecord | null {
   return one(
