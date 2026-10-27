@@ -48,7 +48,7 @@ export function agentCardNameFromText(text: string | null | undefined): string |
   // sequences, and Persian and Indic names need them) and the emoji
   // presentation selector.
   const line = withoutUnsafePeerText(text?.replace(/\s+/gu, " ") ?? "")
-    .replace(/(?![\u200C\u200D\uFE0F])\p{Default_Ignorable_Code_Point}/gu, "")
+    .replace(/(?!\u200C|\u200D|\uFE0F)\p{Default_Ignorable_Code_Point}/gu, "")
     .trim();
   if (!line) {
     return undefined;

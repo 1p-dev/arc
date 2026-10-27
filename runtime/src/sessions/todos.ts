@@ -117,7 +117,9 @@ function isTodoStatus(value: unknown): value is TodoStatus {
 
 /** Line breaks survive, since instructions are often steps; runs of spaces within a line do not. */
 function normaliseDetail(value: unknown): string {
-  if (typeof value !== "string") return "";
+  if (typeof value !== "string") {
+    return "";
+  }
   return value
     .split(/\r?\n/)
     .map((line) => line.replace(/[^\S\n]+/g, " ").trim())

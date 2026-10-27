@@ -25,9 +25,21 @@ import { createOcVaultTool } from "../../runtime/src/agents/tools/oc-vault-tool.
 import { redactSensitiveToolResult } from "../../runtime/src/agents/sensitive-tool-result.js";
 import type { askOperator } from "../../runtime/src/channels/operator/registry.js";
 import { resolveToolVisibility } from "../../runtime/src/agents/tools/policy/turn-visibility.js";
-import { createVaultAgentContext, createVaultOperatorContext } from "../../runtime/src/vault/access.js";
-import { vaultClear, vaultInvalidate, vaultResolve, vaultStore } from "../../runtime/src/vault/secret-transport.js";
+import {
+  createVaultAgentContext,
+  createVaultOperatorContext,
+} from "../../runtime/src/vault/access.js";
+import {
+  vaultClear,
+  vaultInvalidate,
+  vaultResolve,
+  vaultStore,
+} from "../../runtime/src/vault/secret-transport.js";
 import { saveUserPromptVaultCredential } from "../../runtime/src/vault/user-prompt-vault.js";
+import {
+  nameAgentsForTests,
+  useAgentCardStoreForTests,
+} from "../../runtime/test/helpers/agent-cards.js";
 
 type ToolResult = {
   content: Array<{ type: string; text: string }>;
@@ -45,6 +57,8 @@ function payload(result: ToolResult): Record<string, any> {
 }
 
 describe("secure vault agent tools", () => {
+  // An agent's name lives on its contact card now, not in its config entry.
+  useAgentCardStoreForTests();
   let root: string;
   let previousConfigPath: string | undefined;
   let config: Record<string, unknown>;
@@ -82,6 +96,7 @@ describe("secure vault agent tools", () => {
       ["Project B", "project-b"],
     ]);
     fs.writeFileSync(process.env.PLAYER_ONE_CONFIG_PATH, JSON.stringify(config));
+    nameAgentsForTests({ main: "Alice", "worker-a": "Ada", "worker-b": "Bob", jamal: "Jamal" });
     invalidateSandboxCache();
     setVaultRuntimeOptionsForTests({
       dbPath: path.join(root, "vault.db"),
@@ -203,7 +218,10 @@ describe("secure vault agent tools", () => {
     expect(created).toMatchObject({ ok: true, status: "created" });
 
     const rotated = payload(
-      (await worker.execute("rotate-note", { action: "generate", name: "rotating-note" })) as ToolResult,
+      (await worker.execute("rotate-note", {
+        action: "generate",
+        name: "rotating-note",
+      })) as ToolResult,
     );
     expect(rotated).toMatchObject({ ok: true, status: "rotated" });
     expect(rotated.ref.id).toBe(created.ref.id);
@@ -218,9 +236,14 @@ describe("secure vault agent tools", () => {
     expect(changed).toMatchObject({ ok: false, error: "invalid_request", reason: "kind_change" });
 
     const found = payload(
-      (await worker.execute("find-note", { action: "search", query: "rotating-note" })) as ToolResult,
+      (await worker.execute("find-note", {
+        action: "search",
+        query: "rotating-note",
+      })) as ToolResult,
     );
-    expect(found.items).toEqual([expect.objectContaining({ ref: created.ref, kind: "secure-note" })]);
+    expect(found.items).toEqual([
+      expect.objectContaining({ ref: created.ref, kind: "secure-note" }),
+    ]);
   });
 
   // Vault hardening (DECISIONS 39): a secret the user typed into a user_prompt
@@ -245,17 +268,30 @@ describe("secure vault agent tools", () => {
     const read = payload(
       (await worker.execute("read-captured", { action: "read", ref: saved.ref })) as ToolResult,
     );
-    expect(read).toMatchObject({ ok: false, error: "access_denied", reason: "captured_write_only" });
+    expect(read).toMatchObject({
+      ok: false,
+      error: "access_denied",
+      reason: "captured_write_only",
+    });
 
     const found = payload(
-      (await worker.execute("find-captured", { action: "search", query: "captured-note" })) as ToolResult,
+      (await worker.execute("find-captured", {
+        action: "search",
+        query: "captured-note",
+      })) as ToolResult,
     );
     expect(found.items).toEqual([expect.objectContaining({ ref: saved.ref, kind: "secure-note" })]);
     expect(JSON.stringify(found)).not.toContain(noteText);
 
     const manage = requireTool(createOcVaultManageTool(operatorContext()));
-    const item = (await manage.execute("item-captured", { action: "item", ref: saved.ref })) as ToolResult;
-    expect(payload(item)).toMatchObject({ ok: true, item: expect.objectContaining({ ref: saved.ref }) });
+    const item = (await manage.execute("item-captured", {
+      action: "item",
+      ref: saved.ref,
+    })) as ToolResult;
+    expect(payload(item)).toMatchObject({
+      ok: true,
+      item: expect.objectContaining({ ref: saved.ref }),
+    });
     expect(JSON.stringify(item)).not.toContain(noteText);
   });
 
@@ -336,7 +372,11 @@ describe("secure vault agent tools", () => {
         access: "use",
       })) as ToolResult,
     );
-    expect(revoked).toMatchObject({ ok: false, error: "invalid_request", reason: "missing_grant_id" });
+    expect(revoked).toMatchObject({
+      ok: false,
+      error: "invalid_request",
+      reason: "missing_grant_id",
+    });
     expect(revoked.message).toContain("grantId");
 
     // A genuine denial carries the reason the service recorded, not just the
@@ -350,7 +390,11 @@ describe("secure vault agent tools", () => {
     const unknown = payload(
       (await worker.execute("bad-action", { action: "definitely-not-an-action" })) as ToolResult,
     );
-    expect(unknown).toMatchObject({ ok: false, error: "invalid_request", reason: "unknown_action" });
+    expect(unknown).toMatchObject({
+      ok: false,
+      error: "invalid_request",
+      reason: "unknown_action",
+    });
   });
 
   /**
@@ -381,7 +425,11 @@ describe("secure vault agent tools", () => {
 
     // THE CALL THE SHAKEDOWN MADE.
     const booleanConfirm = payload(
-      (await manage.execute("bool-confirm", { action: "delete", ref, confirm: true })) as ToolResult,
+      (await manage.execute("bool-confirm", {
+        action: "delete",
+        ref,
+        confirm: true,
+      })) as ToolResult,
     );
     expect(booleanConfirm).toMatchObject({ ok: false, error: "invalid_request", field: "confirm" });
     expect(booleanConfirm.message).toContain(`delete:${item.id}`);
@@ -411,11 +459,17 @@ describe("secure vault agent tools", () => {
 
     // CONTROL: the documented shape still deletes, and the item really goes.
     const deleted = payload(
-      (await manage.execute("delete", { action: "delete", ref, confirm: `delete:${item.id}` })) as ToolResult,
+      (await manage.execute("delete", {
+        action: "delete",
+        ref,
+        confirm: `delete:${item.id}`,
+      })) as ToolResult,
     );
     expect(deleted).toMatchObject({ ok: true, deleted: { id: item.id }, forced: false });
     const listed = payload((await manage.execute("items", { action: "items" })) as ToolResult);
-    expect((listed.items as { ref: { id: string } }[]).some((entry) => entry.ref.id === item.id)).toBe(false);
+    expect(
+      (listed.items as { ref: { id: string } }[]).some((entry) => entry.ref.id === item.id),
+    ).toBe(false);
   });
 
   it("keeps trusted temporary transport reusable until explicit invalidation", () => {
@@ -597,7 +651,10 @@ describe("secure vault agent tools", () => {
       createOcVaultManageTool(operatorContext(), { broker, resolveProjectId }),
     );
     // The gateway's own identity: the one every session is registered for.
-    const resolveRuntimeIdentity = vi.fn(() => ({ runtimeIdentity: "uid:22001", runtimeUid: 22001 }));
+    const resolveRuntimeIdentity = vi.fn(() => ({
+      runtimeIdentity: "uid:22001",
+      runtimeUid: 22001,
+    }));
     const worker = requireTool(
       createOcVaultTool(context("worker-a"), {
         notifyOperator,
