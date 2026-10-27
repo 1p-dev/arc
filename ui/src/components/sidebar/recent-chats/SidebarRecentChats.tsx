@@ -44,6 +44,7 @@ import { isNewChatPath, sessionKeyFromChatPath } from "../nav-items";
 import { UnreadCountBadge } from "./row-parts";
 import { SIDEBAR_GROUP_HEADER, SIDEBAR_GROUP_HEADING, SIDEBAR_GROUP_TOGGLE } from "./list-classes";
 import { SidebarFilterMenu } from "./SidebarFilterMenu";
+import { SidebarScopeRow } from "./SidebarScopeRow";
 import { SidebarTeamRows } from "./SidebarTeamRows";
 import { togglesLeadHelpers, useLeadHelperCollapse } from "./lead-helper-collapse";
 import { useSessionTeam, type SessionTeam, type SessionTeamRow } from "@/hooks/useSessionTeam";
@@ -1534,16 +1535,13 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
         }}
       >
       {topContent}
-      {/* The agent scope row (the demo's `.scope-row`): the switcher, and the
-          filter menu's sliders on the same row at its right edge, where the
-          glyph lines up with the pins below. The panel's header is its agent
-          switcher (SidekickHeader), so the panel keeps the filter in its first
-          heading instead. */}
+      {/* The panel's header is its agent switcher (SidekickHeader), so the
+          panel keeps the filter in its first heading instead. */}
       {!sidekick && (
-        <div data-sidebar-scope-row className="flex items-center gap-1 px-2 py-0.5">
+        <SidebarScopeRow afterMenu={Boolean(topContent)}>
           {agentSwitcher}
           {filterMenu}
-        </div>
+        </SidebarScopeRow>
       )}
       {selectionMode && (
         <SidebarChatSelectionControls
