@@ -256,8 +256,12 @@ export type WebConfig = {
 // Provider docking: allowlists keyed by provider id (and internal "webchat").
 export type AgentElevatedAllowFromConfig = Partial<Record<string, Array<string | number>>>;
 
+/**
+ * How an agent looks. Its name is not here: it lives on the agent's contact
+ * card (`agents/agent-name.ts`, operator ruling 2026-10-27). An `identity.name`
+ * an older build wrote still parses (`IdentitySchema`) and is not read.
+ */
 export type IdentityConfig = {
-  name?: string;
   theme?: string;
   emoji?: string;
   /** Avatar image: workspace-relative path, http(s) URL, or data URI. */

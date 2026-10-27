@@ -46,6 +46,12 @@ vi.mock("../../runtime/src/config/io.js", async (importOriginal) => {
 });
 
 import { createSiteAdminTool } from "../../runtime/src/agents/tools/site-admin.js";
+import { readAgentCardName } from "../../runtime/src/flowdown/runtime/agent-card-names.js";
+import { ensureAgentCard } from "../../runtime/src/flowdown/runtime/agent-card.js";
+import {
+  closeOrchestrationDb,
+  setOrchestrationDbPathForTests,
+} from "../../runtime/src/player-one-db/orchestration-store.js";
 
 let tempDir: string;
 const savedEnv: Record<string, string | undefined> = {};
@@ -99,11 +105,13 @@ beforeEach(() => {
     runtime.configPath,
     `${JSON.stringify({ agents: { defaultAgentId: "main" }, gateway: { port: 18789 } }, null, 2)}\n`,
   );
+  // The field these write paths are exercised on is the theme, a registration
+  // field: an agent's name lives on its contact card, not here (2026-10-27).
   writeAgent({
     id: "main",
-    name: "Main",
     workspace: path.join(tempDir, "workspace-main"),
     skills: ["existing-skill"],
+    identity: { theme: "Main" },
   });
   runtime.mirrorAgents = true;
   runtime.persistRoot = true;
@@ -184,7 +192,7 @@ describe("site_admin persisted write results", () => {
       await createSiteAdminTool().execute("test", {
         action: "update_agent",
         agentId: "main",
-        updates: { name: "Would Conflict" },
+        updates: { "identity.theme": "Would Conflict" },
       }),
     );
 
@@ -195,7 +203,7 @@ describe("site_admin persisted write results", () => {
     expect(result.backup).toBeNull();
     expect(result.backupScope).toBeNull();
     expect(fs.existsSync(path.join(tempDir, "config-backups"))).toBe(false);
-    expect(readAgent("main").name).toBe("Main");
+    expect(readAgent("main").identity?.theme).toBe("Main");
     expect(log.mock.calls.flat().join(" ")).not.toContain("[site_admin] config written");
     expect(runtime.releaseConfigLock).toHaveBeenCalledTimes(1);
   });
@@ -235,13 +243,13 @@ describe("site_admin persisted write results", () => {
       await createSiteAdminTool().execute("test", {
         action: "update_agent",
         agentId: "main",
-        updates: { name: "Updated Main" },
+        updates: { "identity.theme": "Updated Main" },
       }),
     );
 
     expect(result.error).toBeUndefined();
     expect(result.diff.changes).toContainEqual({
-      path: "agents.list.main.name",
+      path: "agents.list.main.identity.theme",
       kind: "changed",
       before: "Main",
       after: "Updated Main",
@@ -255,7 +263,7 @@ describe("site_admin persisted write results", () => {
     );
     expect(result.backupScope).toBe("1p.json");
     expect(result.message).not.toContain("no changes");
-    expect(readAgent("main").name).toBe("Updated Main");
+    expect(readAgent("main").identity?.theme).toBe("Updated Main");
     expect(runtime.writeConfigFile).toHaveBeenCalledTimes(1);
   });
 
@@ -264,14 +272,14 @@ describe("site_admin persisted write results", () => {
       await createSiteAdminTool().execute("test", {
         action: "batch",
         ops: [
-          { action: "update_agent", agentId: "main", updates: { name: "Updated Main" } },
+          { action: "update_agent", agentId: "main", updates: { "identity.theme": "Updated Main" } },
           { action: "update_config", section: "gateway", updates: { port: 18790 } },
         ],
       }),
     );
     const paths = result.diff.changes.map((change: { path: string }) => change.path);
 
-    expect(paths).toContain("agents.list.main.name");
+    expect(paths).toContain("agents.list.main.identity.theme");
     expect(paths).toContain("gateway.port");
     expect(result.message).not.toContain("no changes");
     expect(runtime.writeConfigFile).toHaveBeenCalledTimes(1);
@@ -288,13 +296,13 @@ describe("site_admin persisted write results", () => {
         await createSiteAdminTool().execute("test", {
           action: "update_agent",
           agentId: "main",
-          updates: { name: `Updated ${mode}` },
+          updates: { "identity.theme": `Updated ${mode}` },
         }),
       );
 
       expect(result.error).toBeUndefined();
       expect(result.diff.changes).toContainEqual({
-        path: "agents.list.main.name",
+        path: "agents.list.main.identity.theme",
         kind: "changed",
         before: "Main",
         after: `Updated ${mode}`,
@@ -324,7 +332,7 @@ describe("site_admin persisted write results", () => {
       await createSiteAdminTool().execute("test", {
         action: "batch",
         ops: [
-          { action: "update_agent", agentId: "main", updates: { name: "Main" } },
+          { action: "update_agent", agentId: "main", updates: { "identity.theme": "Main" } },
           { action: "update_config", section: "gateway", updates: { port: 18789 } },
         ],
       }),
@@ -341,8 +349,8 @@ describe("site_admin persisted write results", () => {
       await createSiteAdminTool().execute("test", {
         action: "batch",
         ops: [
-          { action: "update_agent", agentId: "main", updates: { name: "Temporary" } },
-          { action: "update_agent", agentId: "main", updates: { name: "Main" } },
+          { action: "update_agent", agentId: "main", updates: { "identity.theme": "Temporary" } },
+          { action: "update_agent", agentId: "main", updates: { "identity.theme": "Main" } },
         ],
       }),
     );
@@ -359,7 +367,7 @@ describe("site_admin persisted write results", () => {
       await createSiteAdminTool().execute("test", {
         action: "update_agent",
         agentId: "main",
-        updates: { name: "Lost Update" },
+        updates: { "identity.theme": "Lost Update" },
       }),
     );
 
@@ -369,7 +377,7 @@ describe("site_admin persisted write results", () => {
     expect(result.message).toContain("authoritative agent state");
     expect(result.message).toContain("main");
     expect(result.diff.changes.map((change: { path: string }) => change.path)).toContain("meta");
-    expect(readAgent("main").name).toBe("Main");
+    expect(readAgent("main").identity?.theme).toBe("Main");
   });
 
   it("fails closed when the root config did not persist", async () => {
@@ -425,7 +433,7 @@ describe("site_admin persisted write results", () => {
       await createSiteAdminTool().execute("test", {
         action: "update_agent",
         agentId: "main",
-        updates: { name: "Would Clobber" },
+        updates: { "identity.theme": "Would Clobber" },
       }),
     );
 
@@ -439,7 +447,7 @@ describe("site_admin persisted write results", () => {
       after: 18791,
     });
     expect(runtime.writeConfigFile).not.toHaveBeenCalled();
-    expect(readAgent("main").name).toBe("Main");
+    expect(readAgent("main").identity?.theme).toBe("Main");
   });
 
   it("pins the validation temp path and restores it", async () => {
@@ -470,7 +478,7 @@ describe("site_admin persisted write results", () => {
       await createSiteAdminTool().execute("test", {
         action: "batch",
         ops: [
-          { action: "update_agent", agentId: "main", updates: { name: "Lost Update" } },
+          { action: "update_agent", agentId: "main", updates: { "identity.theme": "Lost Update" } },
           { action: "update_config", section: "gateway", updates: { port: 18790 } },
         ],
       }),
@@ -480,9 +488,9 @@ describe("site_admin persisted write results", () => {
     expect(result.error).toBe("write_failed");
     expect(result.persisted).toBe(true);
     expect(paths).toContain("gateway.port");
-    expect(paths).not.toContain("agents.list.main.name");
+    expect(paths).not.toContain("agents.list.main.identity.theme");
     expect(result.message).toContain("authoritative agent state");
-    expect(readAgent("main").name).toBe("Main");
+    expect(readAgent("main").identity?.theme).toBe("Main");
   });
 
   it("reports an agent mirror that landed before the root write failed", async () => {
@@ -492,7 +500,7 @@ describe("site_admin persisted write results", () => {
       await createSiteAdminTool().execute("test", {
         action: "batch",
         ops: [
-          { action: "update_agent", agentId: "main", updates: { name: "Mirrored First" } },
+          { action: "update_agent", agentId: "main", updates: { "identity.theme": "Mirrored First" } },
           { action: "update_config", section: "gateway", updates: { port: 18790 } },
         ],
       }),
@@ -501,10 +509,10 @@ describe("site_admin persisted write results", () => {
 
     expect(result.error).toBe("write_failed");
     expect(result.persisted).toBe(true);
-    expect(paths).toContain("agents.list.main.name");
+    expect(paths).toContain("agents.list.main.identity.theme");
     expect(paths).not.toContain("gateway.port");
     expect(result.message).toContain("root config write failed");
-    expect(readAgent("main").name).toBe("Mirrored First");
+    expect(readAgent("main").identity?.theme).toBe("Mirrored First");
   });
 
   it("surfaces a physical root shrink even when agent data masks it in the combined size", async () => {
@@ -537,5 +545,70 @@ describe("site_admin persisted write results", () => {
     expect(result.diff.suspiciousShrink).toBe(false);
     expect(result.message).toContain("1p.json size dropped");
     expect(result.message).toContain("possible data loss");
+  });
+});
+
+// An agent's name lives on its contact card (operator ruling, 2026-10-27):
+// update_agent's `name` renames the card after the write, and never lands in
+// the registration.
+describe("site_admin renames an agent on its contact card", () => {
+  beforeEach(() => {
+    setOrchestrationDbPathForTests(":memory:");
+    ensureAgentCard({ agentId: "main", name: "Main" });
+  });
+
+  afterEach(() => {
+    closeOrchestrationDb();
+    setOrchestrationDbPathForTests(null);
+  });
+
+  it("renames the card, writes no name into the registration, and says it applied live", async () => {
+    const result = parse(
+      await createSiteAdminTool().execute("test", {
+        action: "update_agent",
+        agentId: "main",
+        updates: { name: "Tester" },
+      }),
+    );
+
+    expect(result.changed).toEqual(["name"]);
+    expect(result.message).toContain("Applied live");
+    expect(readAgentCardName("main")?.name).toBe("Tester");
+    expect(readAgent("main")).not.toHaveProperty("name");
+    expect(readAgent("main").identity).not.toHaveProperty("name");
+  });
+
+  it("reads identity.name as the older spelling of name", async () => {
+    await createSiteAdminTool().execute("test", {
+      action: "update_agent",
+      agentId: "main",
+      updates: { "identity.name": "Tester", "identity.emoji": "*" },
+    });
+
+    expect(readAgentCardName("main")?.name).toBe("Tester");
+    expect(readAgent("main").identity).toEqual({ theme: "Main", emoji: "*" });
+  });
+
+  it("takes the last rename in a batch, so renaming and renaming back changes nothing", async () => {
+    const back = parse(
+      await createSiteAdminTool().execute("test", {
+        action: "batch",
+        ops: [
+          { action: "update_agent", agentId: "main", updates: { name: "Temporary" } },
+          { action: "update_agent", agentId: "main", updates: { name: "Main" } },
+        ],
+      }),
+    );
+    expect(back.message).toContain("No changes needed");
+    expect(readAgentCardName("main")?.name).toBe("Main");
+
+    await createSiteAdminTool().execute("test", {
+      action: "batch",
+      ops: [
+        { action: "update_agent", agentId: "main", updates: { name: "First" } },
+        { action: "update_agent", agentId: "main", updates: { name: "Second" } },
+      ],
+    });
+    expect(readAgentCardName("main")?.name).toBe("Second");
   });
 });

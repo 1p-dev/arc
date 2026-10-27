@@ -75,7 +75,7 @@ const agentsList = defineMcpTool({
       const about = profile?.description?.trim() || profile?.strengths?.trim() || "";
       return {
         id: agent.id,
-        name: agent.name?.trim() || agent.identity?.name?.trim() || profile?.name?.trim() || agent.id,
+        name: agent.name?.trim() || agent.id,
         ...(profile?.role?.trim() ? { role: profile.role.trim() } : {}),
         ...(about ? { about: clip(about, "description") } : {}),
         default: agent.id === list.defaultId,

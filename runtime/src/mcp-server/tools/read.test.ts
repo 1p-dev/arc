@@ -55,7 +55,8 @@ describe("agents_list", () => {
         defaultId: "main",
         agents: [
           { id: "main", name: "Player One" },
-          { id: "research", identity: { name: "Researcher" } },
+          // The runtime's row: its card's name, always present.
+          { id: "research", name: "Researcher" },
           { id: "bare" },
         ],
       },

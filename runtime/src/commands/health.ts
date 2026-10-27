@@ -1,3 +1,4 @@
+import { resolveAgentName } from "../agents/agent-name.js";
 import { resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { resolveChannelDefaultAccountId } from "../channels/plugins/helpers.js";
 import { getChannelPlugin, listChannelPlugins } from "../channels/plugins/index.js";
@@ -200,7 +201,7 @@ const resolveAgentOrder = (cfg: ReturnType<typeof loadConfig>) => {
       continue;
     }
     seen.add(id);
-    ordered.push({ id, name: typeof entry.name === "string" ? entry.name : undefined });
+    ordered.push({ id, name: resolveAgentName(cfg, id) });
   }
 
   if (!seen.has(defaultAgentId)) {

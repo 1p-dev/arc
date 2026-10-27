@@ -361,8 +361,8 @@ export function createOnboardingCompleteTool(agentId: string, sessionKey?: strin
       const emoji = typeof params.emoji === "string" ? params.emoji.trim() : "";
       const identityUpdates: Record<string, any> = {};
       if (name) {
+        // The rename lands on the agent's contact card (`updateAgentFieldsSafely`).
         identityUpdates.name = name;
-        identityUpdates["identity.name"] = name;
       }
       if (emoji) {
         identityUpdates["identity.emoji"] = emoji;

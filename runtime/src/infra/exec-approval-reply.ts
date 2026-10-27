@@ -1,3 +1,4 @@
+import { resolveAgentName } from "../agents/agent-name.js";
 import type { ReplyPayload } from "../auto-reply/types.js";
 import { describeProgram, recursiveForceDeleteTargets } from "../canon/exec-permission-modes.js";
 import type { PlayerOneConfig } from "../config/types.player-one.js";
@@ -139,7 +140,7 @@ export function execApprovalProgramsOf(request: ExecApprovalQuestionRequest): st
   return name ? [name] : [];
 }
 
-/** The agent as the operator knows it: its identity name, its name, or its id. */
+/** The agent as the operator knows it: its contact card's name, or its id. */
 export function resolveExecApprovalAgentName(
   cfg: PlayerOneConfig | undefined,
   agentId: string | null | undefined,
@@ -148,8 +149,7 @@ export function resolveExecApprovalAgentName(
   if (!id) {
     return undefined;
   }
-  const entry = cfg?.agents?.list?.find((agent) => agent?.id === id);
-  return entry?.identity?.name?.trim() || entry?.name?.trim() || id;
+  return cfg ? resolveAgentName(cfg, id) : id;
 }
 
 export function describeExecApprovalRequestQuestion(

@@ -35,6 +35,7 @@ import {
 import { ensureProjectEntityLinked } from "../../projects/entity-links.js";
 import { deleteLinksForEntity } from "../../projects/store.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
+import { AGENT_CARD_CHANNEL } from "./agent-card-names.js";
 import { CONTACTS_CHANGED_MAX_IDS, emitContactsChanged } from "./contact-events.js";
 import { CONTACT_HANDLE_PATTERN, issueContactHandle } from "./contact-handle.js";
 import {
@@ -222,16 +223,57 @@ export function isOperatorCardShape(contact: { listId: string; kind: string; isP
   return contact.listId === MAIN_LIST_ID && contact.kind === "operator" && contact.isPrimary;
 }
 
+/**
+ * Refused: a card something else depends on (the operator's, or an agent's)
+ * was asked to go away or stop being that card. Every surface catches this
+ * one class and answers with its `code`.
+ */
+export class ContactCardProtectedError extends Error {
+  readonly code: "operator_card_protected" | "agent_card_protected";
+  constructor(code: ContactCardProtectedError["code"], message: string) {
+    super(message);
+    this.code = code;
+    this.name = "ContactCardProtectedError";
+  }
+}
+
 /** Refused: the operator's card cannot be deleted, demoted, re-kinded or moved. */
-export class OperatorCardProtectedError extends Error {
-  readonly code = "operator_card_protected";
+export class OperatorCardProtectedError extends ContactCardProtectedError {
   constructor(action: "delete" | "change") {
     super(
+      "operator_card_protected",
       action === "delete"
         ? "This is the operator's own contact card; it cannot be deleted. Edit its name, description or picture instead."
         : "This is the operator's own contact card; it stays the primary operator in the main list. Edit its name, description or picture instead.",
     );
     this.name = "OperatorCardProtectedError";
+  }
+}
+
+/**
+ * An agent's own card: an agent contact in the main list holding the `agent`
+ * channel row that links it to its agent (`agent-card-names.ts`). Its name is
+ * the agent's name; the card goes when the agent is deleted, and never before.
+ */
+function agentIdOfCard(listId: string, isAgent: boolean, channels: ContactChannel[]): string | undefined {
+  if (listId !== MAIN_LIST_ID || !isAgent) {
+    return undefined;
+  }
+  return channels.find((channel) => channel.channel === AGENT_CARD_CHANNEL)?.address;
+}
+
+/** Refused: an agent's card stays while its agent does, and only the runtime writes its link. */
+export class AgentCardProtectedError extends ContactCardProtectedError {
+  constructor(action: "delete" | "change" | "link") {
+    super(
+      "agent_card_protected",
+      action === "delete"
+        ? "This is an agent's own contact card; it goes when the agent is deleted. Rename the agent by editing the card's name."
+        : action === "change"
+          ? "This is an agent's own contact card; it stays an agent in the main list. Edit its name, description or picture instead."
+          : `The '${AGENT_CARD_CHANNEL}' channel links a card to its agent; only Player One writes it.`,
+    );
+    this.name = "AgentCardProtectedError";
   }
 }
 
@@ -245,6 +287,8 @@ function rowToContact(row: Row, channels: ContactChannel[]): Contact {
   const kind = String(row.kind) as ContactKind;
   const isPrimary = Number(row.isPrimary) === 1;
   const operatorCard = isOperatorCardShape({ listId, kind, isPrimary });
+  const isAgent = Number(row.isAgent) === 1;
+  const agentId = agentIdOfCard(listId, isAgent, channels);
   return {
     id: String(row.id),
     handle: handleOf(row),
@@ -252,7 +296,8 @@ function rowToContact(row: Row, channels: ContactChannel[]): Contact {
     workspaceId: textFromUnknown(row.workspaceId ?? DEFAULT_CONTACTS_WORKSPACE_ID),
     displayName: String(row.displayName),
     kind,
-    isAgent: Number(row.isAgent) === 1,
+    isAgent,
+    ...(agentId ? { agentId } : {}),
     ...(avatarRef ? { avatarRef, avatarSource: readAvatarSource(row.avatarSource) } : {}),
     ...(description ? { description } : {}),
     isPrimary,
@@ -449,6 +494,73 @@ export function createContact(input: CreateContactInput): Contact {
   return created;
 }
 
+/**
+ * An agent's card and the row linking it to the agent, in one transaction, so
+ * no crash leaves a card without its link: the one writer of an `agent`
+ * channel row, for `agent-card.ts`. The link is verified by the platform,
+ * since the runtime made it. Returns the card that holds the link afterwards,
+ * which is an earlier writer's when one got there first.
+ */
+export function insertAgentCard(input: { agentId: string; displayName: string }): Contact {
+  const db = getDb();
+  const now = nowIso();
+  const contactId = `contact_${ulid()}`;
+  let heldBy: string | undefined;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const held = db
+      .prepare("SELECT contactId FROM contact_channels WHERE listId = ? AND channel = ? AND address = ? LIMIT 1")
+      .get(...sqlParams(MAIN_LIST_ID, AGENT_CARD_CHANNEL, input.agentId)) as { contactId?: string } | undefined;
+    heldBy = held?.contactId;
+    if (!heldBy) {
+      db.prepare(
+        `INSERT INTO contacts (id, handle, listId, workspaceId, displayName, kind, isAgent, isPrimary, metadata, tags, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, ?, 'team', 1, 0, NULL, '[]', ?, ?)`,
+      ).run(
+        ...sqlParams(
+          contactId,
+          issueContactHandle(db, now),
+          MAIN_LIST_ID,
+          DEFAULT_CONTACTS_WORKSPACE_ID,
+          input.displayName,
+          now,
+          now,
+        ),
+      );
+      db.prepare(
+        `INSERT INTO contact_channels
+           (id, contactId, listId, channel, account, address, urgencies, priority, verified, verifiedBy, verifiedAt, notifyVia, createdAt, updatedAt)
+           VALUES (?, ?, ?, ?, NULL, ?, '[]', 0, 1, ?, ?, NULL, ?, ?)`,
+      ).run(
+        ...sqlParams(
+          `cch_${ulid()}`,
+          contactId,
+          MAIN_LIST_ID,
+          AGENT_CARD_CHANNEL,
+          input.agentId,
+          PLATFORM_VERIFIER,
+          now,
+          now,
+          now,
+        ),
+      );
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+  const id = heldBy ?? contactId;
+  const card = getContact(id);
+  if (!card) {
+    throw new Error(`insertAgentCard: row ${id} not visible after insert`);
+  }
+  if (!heldBy) {
+    emitContactsChanged([id]);
+  }
+  return card;
+}
+
 export interface UpdateContactInput {
   displayName?: string;
   kind?: ContactKind;
@@ -602,6 +714,9 @@ export function updateContact(id: string, patch: UpdateContactInput): Contact | 
   if (current.operatorCard && !isOperatorCardShape(next)) {
     throw new OperatorCardProtectedError("change");
   }
+  if (current.agentId && (next.listId !== MAIN_LIST_ID || !next.isAgent)) {
+    throw new AgentCardProtectedError("change");
+  }
   // The live row: `id` may name a contact merged into this one.
   const liveId = current.id;
   const description =
@@ -658,7 +773,7 @@ export function updateContact(id: string, patch: UpdateContactInput): Contact | 
  * contact it went into), with its channels and the contacts merged into it,
  * whose only purpose was to resolve to it.
  */
-export function deleteContact(id: string): boolean {
+export function deleteContact(id: string, options: { agentCard?: boolean } = {}): boolean {
   const held = readLiveContactRow(id);
   if (!held) {
     return false;
@@ -674,6 +789,10 @@ export function deleteContact(id: string): boolean {
   }
   const liveId = String(held.id);
   const db = getDb();
+  // Only the agent's own deletion (`agent-card.ts`) takes its card away.
+  if (!options.agentCard && rowIsAgentCard(held)) {
+    throw new AgentCardProtectedError("delete");
+  }
   const tombstones = db.prepare("SELECT id, avatarSource FROM contacts WHERE mergedInto = ?").all(liveId) as Row[];
   // Channel rows cascade via ON DELETE CASCADE. The tombstones go after the
   // contact: one left behind by a failure between the two points at nothing
@@ -1082,6 +1201,10 @@ export class ContactChannelAddressInUseError extends Error {
 }
 
 export function addChannel(input: AddChannelInput): ContactChannel {
+  // `insertAgentCard` is the one writer of an agent's link row.
+  if (input.channel.trim() === AGENT_CARD_CHANNEL) {
+    throw new AgentCardProtectedError("link");
+  }
   const id = input.id?.trim() || `cch_${ulid()}`;
   const now = nowIso();
   const urgenciesJson = JSON.stringify(input.urgencies ?? []);
@@ -1160,6 +1283,9 @@ export function updateChannel(id: string, patch: UpdateChannelInput): ContactCha
   if (!current) {
     return null;
   }
+  if (current.channel === AGENT_CARD_CHANNEL) {
+    throw new AgentCardProtectedError("link");
+  }
   const next = {
     account: patch.account === undefined ? current.account : patch.account,
     address: patch.address ?? current.address,
@@ -1217,7 +1343,12 @@ export function updateChannel(id: string, patch: UpdateChannelInput): ContactCha
 }
 
 export function deleteChannel(id: string): boolean {
-  const held = getDb().prepare("SELECT contactId FROM contact_channels WHERE id = ?").get(id) as Row | undefined;
+  const held = getDb().prepare("SELECT contactId, channel FROM contact_channels WHERE id = ?").get(id) as
+    | Row
+    | undefined;
+  if (held?.channel === AGENT_CARD_CHANNEL) {
+    throw new AgentCardProtectedError("link");
+  }
   const result = getDb().prepare("DELETE FROM contact_channels WHERE id = ?").run(id);
   const removed = Number(result.changes) > 0;
   if (removed) {
@@ -1716,6 +1847,7 @@ export type ContactMergeRefusal =
   | "same_contact"
   | "already_merged"
   | "operator_card_protected"
+  | "agent_card_protected"
   | "address_in_use"
   | "notes_too_long";
 
@@ -1743,6 +1875,16 @@ function readContactRowByRef(ref: string): Row | undefined {
   }
   const column = CONTACT_HANDLE_PATTERN.test(trimmed) ? "handle" : "id";
   return getDb().prepare(`SELECT * FROM contacts WHERE ${column} = ?`).get(trimmed) as Row | undefined;
+}
+
+function rowIsAgentCard(row: Row): boolean {
+  if (((row.listId as string | null) ?? MAIN_LIST_ID) !== MAIN_LIST_ID || Number(row.isAgent) !== 1) {
+    return false;
+  }
+  const link = getDb()
+    .prepare("SELECT 1 FROM contact_channels WHERE contactId = ? AND channel = ? LIMIT 1")
+    .get(...sqlParams(String(row.id), AGENT_CARD_CHANNEL));
+  return link !== undefined;
 }
 
 function rowIsOperatorCard(row: Row): boolean {
@@ -1891,6 +2033,12 @@ function mergeInTx(
     return {
       refused: "operator_card_protected",
       message: "The operator's own contact card cannot be merged, in either direction.",
+    };
+  }
+  if (rowIsAgentCard(from) || rowIsAgentCard(into)) {
+    return {
+      refused: "agent_card_protected",
+      message: "An agent's own contact card cannot be merged, in either direction.",
     };
   }
   const now = nowIso();

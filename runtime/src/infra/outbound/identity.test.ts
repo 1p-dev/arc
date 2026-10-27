@@ -4,11 +4,17 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const resolveAgentIdentityMock = vi.hoisted(() => vi.fn());
+const resolveOwnAgentNameMock = vi.hoisted(() => vi.fn((): string | undefined => undefined));
 const resolveAgentAvatarMock = vi.hoisted(() => vi.fn());
 const resolveAgentAvatarFileMock = vi.hoisted(() => vi.fn((): string | null => null));
 
 vi.mock("../../agents/identity.js", () => ({
   resolveAgentIdentity: (...args: unknown[]) => resolveAgentIdentityMock(...args),
+}));
+
+// The name is the agent's contact card's (`agents/agent-name.ts`).
+vi.mock("../../agents/agent-name.js", () => ({
+  resolveOwnAgentName: (...args: unknown[]) => resolveOwnAgentNameMock(...(args as [])),
 }));
 
 vi.mock("../../agents/identity-avatar.js", () => ({
@@ -53,8 +59,8 @@ describe("normalizeOutboundIdentity", () => {
 
 describe("resolveAgentOutboundIdentity", () => {
   it("builds normalized identity data and keeps only remote avatars", () => {
+    resolveOwnAgentNameMock.mockReturnValueOnce("  Agent Smith  ");
     resolveAgentIdentityMock.mockReturnValueOnce({
-      name: "  Agent Smith  ",
       emoji: "  🕶️  ",
       theme: "  noir  ",
     });
@@ -72,8 +78,8 @@ describe("resolveAgentOutboundIdentity", () => {
   });
 
   it("drops blank and non-remote avatar values after normalization", () => {
+    resolveOwnAgentNameMock.mockReturnValueOnce("   ");
     resolveAgentIdentityMock.mockReturnValueOnce({
-      name: "   ",
       emoji: "",
     });
     resolveAgentAvatarMock.mockReturnValueOnce({
@@ -85,8 +91,8 @@ describe("resolveAgentOutboundIdentity", () => {
   });
 
   it("drops blank remote avatar urls while keeping other identity fields", () => {
+    resolveOwnAgentNameMock.mockReturnValueOnce("  Agent Smith  ");
     resolveAgentIdentityMock.mockReturnValueOnce({
-      name: "  Agent Smith  ",
       emoji: "  🕶️  ",
     });
     resolveAgentAvatarMock.mockReturnValueOnce({
@@ -111,7 +117,8 @@ describe("an agent's own avatar as a public URL", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "outbound-identity-"));
     avatarFile = path.join(dir, "avatar.webp");
     fs.writeFileSync(avatarFile, "face");
-    resolveAgentIdentityMock.mockReturnValue({ name: "Mai" });
+    resolveAgentIdentityMock.mockReturnValue({});
+    resolveOwnAgentNameMock.mockReturnValue("Mai");
     resolveAgentAvatarMock.mockReturnValue({ kind: "local", filePath: avatarFile });
     resolveAgentAvatarFileMock.mockReturnValue(avatarFile);
   });

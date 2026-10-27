@@ -45,7 +45,7 @@ import {
   OPERATOR_VERIFIER,
   type OperatorCardNotes,
   OperatorCardFieldRefusal,
-  OperatorCardProtectedError,
+  ContactCardProtectedError,
   readOperatorCardNotes,
   updateChannel,
   updateContact,
@@ -359,7 +359,7 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
       }
       ok(respond, { contact: withOperatorCardNotes(contact) });
     } catch (e) {
-      if (e instanceof OperatorCardProtectedError) {
+      if (e instanceof ContactCardProtectedError) {
         return fail(respond, e.code, e.message);
       }
       if (e instanceof OperatorCardFieldRefusal) {
@@ -378,7 +378,7 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
     try {
       removed = deleteContact(id);
     } catch (e) {
-      if (e instanceof OperatorCardProtectedError) {
+      if (e instanceof ContactCardProtectedError) {
         return fail(respond, e.code, e.message);
       }
       throw e;
@@ -495,6 +495,9 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
       });
       ok(respond, { channel: ch });
     } catch (e) {
+      if (e instanceof ContactCardProtectedError) {
+        return fail(respond, e.code, e.message);
+      }
       if (e instanceof ContactChannelAddressInUseError) {
         return fail(respond, "address_in_use", e.message, { existingContactId: e.existingContactId });
       }
@@ -545,6 +548,9 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
       }
       ok(respond, { channel: ch });
     } catch (e) {
+      if (e instanceof ContactCardProtectedError) {
+        return fail(respond, e.code, e.message);
+      }
       if (e instanceof ContactChannelAddressInUseError) {
         return fail(respond, "address_in_use", e.message, { existingContactId: e.existingContactId });
       }
@@ -557,7 +563,15 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
     if (!id) {
       return fail(respond, "missing_field", "id is required");
     }
-    const removed = deleteChannel(id);
+    let removed: boolean;
+    try {
+      removed = deleteChannel(id);
+    } catch (e) {
+      if (e instanceof ContactCardProtectedError) {
+        return fail(respond, e.code, e.message);
+      }
+      throw e;
+    }
     if (!removed) {
       return fail(respond, "not_found", `Channel row '${id}' not found`);
     }

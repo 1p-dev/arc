@@ -18,6 +18,7 @@
  */
 
 import { describe, expect, it } from "vitest";
+import { nameAgentsForTests, useAgentCardStoreForTests } from "../../../test/helpers/agent-cards.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { A2A_CONNECTIONS_PAGE_LABEL, A2A_CONNECTIONS_TAB_LABELS } from "../contract.js";
 import { A2A_NEUTRAL_SHARE_NAME } from "../profile/share-profile.js";
@@ -48,6 +49,8 @@ function notice(over: Partial<A2aPairingNotice> & Pick<A2aPairingNotice, "direct
 }
 
 describe("the agent label on a pairing notice", () => {
+  useAgentCardStoreForTests();
+
   it("never names the host's own id on an IMPORT, whatever the kind", () => {
     // The defect, on every door it had. An import-side publication belongs to
     // somebody else and its `hostAgentId` is their private word for it.
@@ -86,28 +89,18 @@ describe("the agent label on a pairing notice", () => {
 
   it("names OUR agent on an EXPORT as the agent list does, before the share's name", () => {
     // Operator, 2026-09-23: a row that said "eira" was an agent the roster
-    // calls something else. The roster's order: identity.name, then name.
+    // calls something else. The roster's name is the agent's card's
+    // (2026-10-27); a name left in the registration is not read.
     const ours = publication({ hostAgentId: "eira", displayName: "Testy" });
-    const cfg = (entry: Record<string, unknown>) =>
-      ({ agents: { list: [{ id: "eira", ...entry }] } }) as PlayerOneConfig;
-    expect(
-      a2aPairingNoticeAgentLabel(
-        notice({ direction: "export", publication: ours }),
-        cfg({ name: "Eira", identity: { name: "Eira Lund" } }),
-      ),
-    ).toBe("Eira Lund");
-    expect(a2aPairingNoticeAgentLabel(notice({ direction: "export", publication: ours }), cfg({ name: "Eira" }))).toBe(
-      "Eira",
-    );
-    // No configured name: the share's name, then (above) the id.
-    expect(a2aPairingNoticeAgentLabel(notice({ direction: "export", publication: ours }), cfg({}))).toBe("Testy");
+    const cfg = { agents: { list: [{ id: "eira", name: "Stale" }] } } as PlayerOneConfig;
+    // No card yet: the share's name, then (above) the id.
+    expect(a2aPairingNoticeAgentLabel(notice({ direction: "export", publication: ours }), cfg)).toBe("Testy");
+    nameAgentsForTests({ eira: "Eira Lund" });
+    expect(a2aPairingNoticeAgentLabel(notice({ direction: "export", publication: ours }), cfg)).toBe("Eira Lund");
     // And the sentence carries it.
-    expect(
-      a2aPairingNoticeTextForTests(
-        notice({ direction: "export", publication: ours }),
-        cfg({ identity: { name: "Eira Lund" } }),
-      ),
-    ).toBe("acme can now use Eira Lund.");
+    expect(a2aPairingNoticeTextForTests(notice({ direction: "export", publication: ours }), cfg)).toBe(
+      "acme can now use Eira Lund.",
+    );
   });
 
   it("never looks a PEER'S agent up in our config, even when the ids collide", () => {

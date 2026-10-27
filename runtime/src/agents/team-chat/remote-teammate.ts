@@ -72,7 +72,7 @@ import { prepareA2aOutgoingFiles } from "../../a2a/files/conversation-files-offe
 import { getA2aContext, listA2aContextsForSession } from "../../a2a/store/contexts.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
 import { TEAM_CHAT_MAX_CAUSAL_HOPS, type TeamChatMessageDescriptor } from "../../sessions/team-chat.js";
-import { getAgentProfile } from "../registry/profiles.js";
+import { resolveOwnAgentName } from "../agent-name.js";
 import type { AgentChatToolContext } from "./target.js";
 
 /**
@@ -132,20 +132,13 @@ export function namesARemoteTeammate(agentId: unknown): boolean {
 }
 
 /**
- * What this instance calls the sending agent: the name its owner configured,
- * else its profile's. NEVER ITS ID, which is this instance's own: a profile
- * with no name answers the id itself, and that is no name. The other side then
- * reads "Remote Agent". A name the owner configured is sent as written, even
- * one that spells the id.
+ * What this instance calls the sending agent: its contact card's name
+ * (`agents/agent-name.ts`). NEVER ITS ID, which is this instance's own: an
+ * agent with no name sends none, and the other side then reads "Remote Agent".
+ * A name the owner gave is sent as written, even one that spells the id.
  */
 function sendingAgentName(context: AgentChatToolContext): string | undefined {
-  const agentId = context.requesterAgentId;
-  const configured = context.cfg.agents?.list?.find((entry) => entry.id === agentId)?.name?.trim();
-  if (configured) {
-    return configured;
-  }
-  const profiled = getAgentProfile(agentId)?.name?.trim();
-  return profiled && profiled !== agentId ? profiled : undefined;
+  return resolveOwnAgentName(context.cfg, context.requesterAgentId);
 }
 
 export type RemoteTeammateDeps = {

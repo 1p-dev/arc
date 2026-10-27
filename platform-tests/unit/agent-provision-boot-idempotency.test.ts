@@ -129,7 +129,7 @@ describe("ensureCoreAgents over a state dir it has already provisioned", () => {
     const engram = (config.agents?.list ?? []).find((a: { id: string }) => a.id === "engram");
     expect(engram).toBeDefined();
     expect(Object.keys(engram).sort()).toEqual(
-      ["agentDir", "id", "identity", "name", "skills", "tools", "workspace"],
+      ["agentDir", "id", "identity", "skills", "tools", "workspace"],
     );
     expect(engram.skills).toEqual([]);
   });

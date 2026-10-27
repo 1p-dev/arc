@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { resolveOwnAgentName } from "../../agents/agent-name.js";
 import { AVATAR_VERSION_PARAM, buildAvatarVersion } from "../../agents/avatar-cache.js";
 import { resolveAgentAvatar, resolveAgentAvatarFile } from "../../agents/identity-avatar.js";
 import { resolveAgentIdentity } from "../../agents/identity.js";
@@ -32,7 +33,8 @@ export function resolveAgentOutboundIdentity(cfg: PlayerOneConfig, agentId: stri
   const agentIdentity = resolveAgentIdentity(cfg, agentId);
   const avatar = resolveAgentAvatar(cfg, agentId);
   return normalizeOutboundIdentity({
-    name: agentIdentity?.name,
+    // Its card's name; none rather than its id, so a channel keeps its own.
+    name: resolveOwnAgentName(cfg, agentId),
     emoji: agentIdentity?.emoji,
     avatarUrl: avatar.kind === "remote" ? avatar.url : resolvePublicAvatarUrl(cfg, agentId),
     theme: agentIdentity?.theme,

@@ -56,9 +56,8 @@ export function createPluginRuntimeMock(overrides: DeepPartial<PluginRuntime> = 
       resolveAgentWorkspaceDir: vi.fn(
         () => "/tmp/workspace",
       ) as unknown as PluginRuntime["agent"]["resolveAgentWorkspaceDir"],
-      resolveAgentIdentity: vi.fn(() => ({
-        name: "test-agent",
-      })) as unknown as PluginRuntime["agent"]["resolveAgentIdentity"],
+      resolveAgentIdentity: vi.fn(() => ({})) as unknown as PluginRuntime["agent"]["resolveAgentIdentity"],
+      resolveAgentName: vi.fn(() => "test-agent") as unknown as PluginRuntime["agent"]["resolveAgentName"],
       resolveThinkingDefault: vi.fn(() => "off") as unknown as PluginRuntime["agent"]["resolveThinkingDefault"],
       runEmbeddedPiAgent: vi.fn().mockResolvedValue({
         payloads: [],

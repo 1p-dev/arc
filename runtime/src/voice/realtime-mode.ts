@@ -15,7 +15,8 @@
 
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { resolveAgentConfig, resolveAgentWorkspaceDir } from "../agents/agent-scope.js";
+import { resolveAgentName } from "../agents/agent-name.js";
+import { resolveAgentWorkspaceDir } from "../agents/agent-scope.js";
 import { isAgentJailed } from "../agents/policy/local-resource-principal.js";
 import {
   readPresentInstructionScopes,
@@ -114,7 +115,7 @@ export async function buildRealtimeVoiceInstructions(params: {
   sessionKey?: string;
 }): Promise<string> {
   const cfg = loadConfig();
-  const agentName = resolveAgentConfig(cfg, params.agentId)?.name?.trim() || params.agentId;
+  const agentName = resolveAgentName(cfg, params.agentId);
   const workspaceDir = resolveAgentWorkspaceDir(cfg, params.agentId);
   const sessionKey = params.sessionKey?.trim() ?? "";
 

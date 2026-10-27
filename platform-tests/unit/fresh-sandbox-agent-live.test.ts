@@ -83,6 +83,13 @@ vi.mock("../../runtime/src/workspaces/manager.js", () => ({
   workspaceFindByLocalPath: vi.fn(async () => null),
   ensureNamedWorkspaceForLocalPath: vi.fn(async () => ({ id: "ws-test", isDefault: true })),
 }));
+// The agent's name goes on its contact card, which this file's stand-in store
+// cannot hold; the card has its own tests (flowdown/runtime/agent-card.test.ts).
+vi.mock("../../runtime/src/flowdown/runtime/agent-card.js", () => ({
+  ensureAgentCard: vi.fn(),
+  renameAgentCard: vi.fn(),
+  deleteAgentCard: vi.fn(() => false),
+}));
 vi.mock("../../runtime/src/player-one-db/orchestration-store.js", () => ({
   getOrchestrationDb: () => ({ prepare: () => ({ run: vi.fn() }) }),
 }));

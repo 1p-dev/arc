@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { nameAgentsForTests, useAgentCardStoreForTests } from "../../test/helpers/agent-cards.js";
 import type { ReplyPayload } from "../auto-reply/types.js";
 import type { PlayerOneConfig } from "../config/types.player-one.js";
 import {
@@ -12,6 +13,8 @@ import {
   getExecApprovalReplyMetadata,
   resolveExecApprovalAgentName,
 } from "./exec-approval-reply.js";
+
+useAgentCardStoreForTests();
 
 describe("exec approval reply helpers", () => {
   it("returns the approver DM notice text", () => {
@@ -174,9 +177,9 @@ describe("the approval question", () => {
   });
 
   it("reads an older request by the program it resolved to, and the agent by its name", () => {
-    const cfg = {
-      agents: { list: [{ id: "nova", name: "nova-agent", identity: { name: "Nova" } }] },
-    } as PlayerOneConfig;
+    // Its card's name, not a stale one left in the registration.
+    nameAgentsForTests({ nova: "Nova" });
+    const cfg = { agents: { list: [{ id: "nova", name: "nova-agent" }] } } as PlayerOneConfig;
     expect(resolveExecApprovalAgentName(cfg, "nova")).toBe("Nova");
     expect(resolveExecApprovalAgentName(cfg, "helper")).toBe("helper");
     expect(resolveExecApprovalAgentName(cfg, null)).toBeUndefined();

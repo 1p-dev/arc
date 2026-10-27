@@ -165,7 +165,7 @@ The operator's own coding tools (Claude Code, Codex, Cursor and the like), conne
 
 To hand work to one of these tools (a failing build to fix, code to write), send it with the `oc_message` tool: `channel: "mcp"` and `target` its contact's `mcp` address, the key id starting `ak_`. It is not pushed anywhere: the tool finds it in its inbox the next time it looks, which depends on the operator having it running and watching, and its answer arrives in the same chat, your chat with that tool, where it starts your next turn. Put what it needs in the message itself: it starts from that message, not from your conversation.
 
-When a check you performed shows two contacts are the same person or agent seen through two channels (the same order number, a code they received on both), merge them with `contact.merge`, `id` into `into`; never merge because the names match. It cannot be undone: `id`'s channels, tags and notes move onto `into`, and `id` and its handle name `into` from then on (`operator_card_protected` for the operator's card, `already_merged` for a contact already merged).
+When a check you performed shows two contacts are the same person or agent seen through two channels (the same order number, a code they received on both), merge them with `contact.merge`, `id` into `into`; never merge because the names match. It cannot be undone: `id`'s channels, tags and notes move onto `into`, and `id` and its handle name `into` from then on (`operator_card_protected` for the operator's card, `agent_card_protected` for an agent's own card, `already_merged` for a contact already merged).
 
 ## Setting a primary operator
 
@@ -183,6 +183,8 @@ index). Flows that fire `rt.ask_human({target:{kind:"operator"}})`
 without a `listId` resolve to the `list_main` primary by default.
 
 The primary operator in `list_main` is the operator's own card (`operatorCard: true`, always present): its `displayName`, `description` and picture are how the operator appears in chats, in the sidebar and to their connections. Edit its name and description with `contact.update` when the operator asks; it cannot be deleted, demoted, re-kinded or moved (`operator_card_protected`), so to name someone else as primary for another list, use that list. Its notes for agents, the operator's time zone and their language are kept with `operator_notes` (the `operator-notes` skill), not here.
+
+Each of this instance's own agents has a card too (`agentId` set, in `list_main`, an agent): its `displayName` is that agent's name, everywhere and in the agent's own prompt, so renaming the card renames the agent. It goes when the agent is deleted and never before: it cannot be deleted, merged, moved out of `list_main` or stop being an agent, and its `agent` channel row, which links it to the agent, is the platform's to write (`agent_card_protected`). Rename an agent here or with `site_admin` `update_agent` `name`; never write an agent's name anywhere else.
 
 ## Batch add — operator pastes a block of contacts
 

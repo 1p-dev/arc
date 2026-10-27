@@ -114,21 +114,15 @@ async function processGoogleChatEvent(event: GoogleChatEvent, target: WebhookTar
 }
 
 /**
- * Resolve bot display name with fallback chain:
- * 1. Account config name
- * 2. Agent name from config
- * 3. "Player One" as generic fallback
+ * Resolve bot display name: the account's configured name, else the agent's
+ * own (its contact card's).
  */
 function resolveBotDisplayName(params: { accountName?: string; agentId: string; config: PlayerOneConfig }): string {
   const { accountName, agentId, config } = params;
   if (accountName?.trim()) {
     return accountName.trim();
   }
-  const agent = config.agents?.list?.find((a) => a.id === agentId);
-  if (agent?.name?.trim()) {
-    return agent.name.trim();
-  }
-  return "Player One";
+  return getGoogleChatRuntime().agent.resolveAgentName(config, agentId);
 }
 
 async function processMessageWithPipeline(params: {

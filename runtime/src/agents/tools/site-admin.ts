@@ -24,6 +24,8 @@ import { resolvePlayerOneConfigPath, resolvePlayerOneStateDir } from "../../cano
 import { agentFilesMode, readAgentEntryFile, stripAgentsListForDisk } from "../../config/agent-files.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { acquireConfigLock, composeAgentsIntoConfig } from "../../config/mutate.js";
+import { agentCardNameFromText, readAgentCardName } from "../../flowdown/runtime/agent-card-names.js";
+import { renameAgentCard } from "../../flowdown/runtime/agent-card.js";
 import { updateGateCurrentVersion } from "../../infra/boot-state.js";
 import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
 import { getPlayerOneBuildInfo } from "../../platform/build-info.js";
@@ -34,6 +36,7 @@ import {
   UPDATE_LOCK_STALE_MS,
   type UpdateCompletionOutcome,
 } from "../../update-gate/index.js";
+import { agentNameFrom, isImportedAgentEntry } from "../agent-name.js";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agent-scope.js";
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
 import { resolveDefaultAgentWorkspaceDirSync } from "../registry/agent-workspace.js";
@@ -164,8 +167,11 @@ const SiteAdminInput = {
       description:
         "Identity, display, and skills fields to update on the agent (for update_agent). Per-agent tool policy is managed in Agents > Advanced > Tools and cannot be changed with site_admin.",
       properties: {
-        name: { type: "string", description: "Display name for the agent." },
-        "identity.name": { type: "string", description: "Identity name (shown in chat)." },
+        name: {
+          type: "string",
+          description: "The agent's name, shown everywhere and in its own prompt. Kept on its contact card.",
+        },
+        "identity.name": { type: "string", description: "Same as name (the older spelling)." },
         "identity.emoji": { type: "string", description: "Emoji shown next to agent name." },
         "identity.avatar": { type: "string", description: "Avatar filename (e.g. avatar.webp)." },
         "identity.theme": { type: "string", description: "Theme colour or style." },
@@ -649,7 +655,7 @@ function findAgent(config: Record<string, any>, agentId: string): Record<string,
 function summariseAgent(a: Record<string, any>): Record<string, any> {
   return {
     id: a.id,
-    name: a.name ?? a.identity?.name ?? a.id,
+    name: agentNameFrom({ agentId: a.id, entry: a, card: readAgentCardName(a.id) }),
     emoji: a.identity?.emoji ?? "",
     avatar: a.identity?.avatar ?? "",
     domain: a.domain ?? "",
@@ -851,13 +857,44 @@ function unresolvedSkillsMessage(unresolved: string[]): string {
   return `No skill named ${unresolved.map((name) => `'${name}'`).join(", ")} exists on this instance, so nothing was changed. Use the exact name skills_search returns.`;
 }
 
+/**
+ * The rename an update_agent payload carries, taken out of it. A local
+ * agent's name is its contact card's (`flowdown/runtime/agent-card.ts`), so it
+ * is applied by the caller once the rest has been written (`applyAgentRename`),
+ * never set on the entry. An imported A2A agent has no card: its name stays the
+ * registration's `name`. `identity.name` is the older spelling of `name`, still
+ * sent by agents whose transcripts or notes learned it.
+ */
+function takeAgentRename(
+  agent: { runtime?: { type?: unknown } },
+  updates: Record<string, unknown>,
+): { updates: Record<string, unknown>; rename?: string } {
+  const { name: rawName, "identity.name": rawIdentityName, ...rest } = updates;
+  const raw = typeof rawName === "string" ? rawName : typeof rawIdentityName === "string" ? rawIdentityName : null;
+  const name = agentCardNameFromText(raw);
+  if (!name) {
+    return { updates: rest };
+  }
+  if (isImportedAgentEntry(agent)) {
+    return { updates: { ...rest, name } };
+  }
+  return { updates: rest, rename: name };
+}
+
+/** Apply a rename `applyAgentOp` took out, after the config write it rode with. */
+export function applyAgentRename(agentId: string, rename: string | undefined): void {
+  if (rename) {
+    renameAgentCard({ agentId, name: rename });
+  }
+}
+
 /** Apply an update_agent operation to the in-memory config. Returns a result summary. */
 export function applyAgentOp(
   config: Record<string, any>,
   agentId: string,
   updates: Record<string, any>,
 ):
-  | { ok: true; agentId: string; changed: string[]; rejected: string[] }
+  | { ok: true; agentId: string; changed: string[]; rejected: string[]; rename?: string }
   | { ok: false; error: string; message: string } {
   if (!agentId) {
     return { ok: false, error: "missing_param", message: "agentId is required" };
@@ -887,9 +924,11 @@ export function applyAgentOp(
     return toolPolicyAuthorityError(toolPolicyKeys);
   }
 
+  const taken = takeAgentRename(agent, updates);
+  const renameChanges = taken.rename !== undefined && readAgentCardName(agentId)?.name !== taken.rename;
   const rejected: string[] = [];
   const safeUpdates: Record<string, any> = {};
-  for (const [key, value] of Object.entries(updates)) {
+  for (const [key, value] of Object.entries(taken.updates)) {
     const rootKey = key.includes(".") ? key.split(".")[0] : key;
     if (ALLOWED_AGENT_KEYS.has(rootKey)) {
       safeUpdates[key] = value;
@@ -905,7 +944,12 @@ export function applyAgentOp(
     safeUpdates["sandbox.backend"] = sandboxWrite.recordBackend;
   }
   const changed = applyUpdates(agent, safeUpdates);
-  return { ok: true, agentId, changed, rejected };
+  if (renameChanges) {
+    changed.unshift("name");
+  }
+  // The rename is handed back whenever one was asked for, so a batch can take
+  // the last one per agent; `changed` names it only when it moves the card.
+  return { ok: true, agentId, changed, rejected, ...(taken.rename !== undefined ? { rename: taken.rename } : {}) };
 }
 
 /**
@@ -1078,6 +1122,7 @@ export async function updateAgentFieldsSafely(
   }
   if (result.changed.length > 0) {
     await writeConfig(config, undefined, baseConfig);
+    applyAgentRename(agentId, result.rename);
     notifyAgentsChanged({ action: "update_agent", agentId });
   }
   return { changed: result.changed, rejected: result.rejected };
@@ -1235,6 +1280,7 @@ export function createSiteAdminTool(sessionKey?: string) {
             } catch (e: any) {
               return writeErr(e);
             }
+            applyAgentRename(agentId!, result.rename);
             notifyAgentsChanged({ action: "update_agent", agentId });
           }
 
@@ -1356,6 +1402,9 @@ export function createSiteAdminTool(sessionKey?: string) {
           const batchBefore = structuredClone(config);
           // Apply all operations to the in-memory config before writing
           const results: Array<Record<string, any>> = [];
+          // Renames go on the agents' cards, after the write (`applyAgentRename`):
+          // the last one asked for each agent, as the ops apply in order.
+          const renames = new Map<string, string>();
           for (let i = 0; i < ops.length; i++) {
             const op = ops[i];
             if (op.action === "update_agent") {
@@ -1369,6 +1418,9 @@ export function createSiteAdminTool(sessionKey?: string) {
                 changed: result.changed,
                 rejected: result.rejected,
               });
+              if (result.rename) {
+                renames.set(op.agentId, result.rename);
+              }
             } else if (op.action === "update_config") {
               const result = applyConfigOp(config, op.section, op.updates, op.replace === true);
               if (!result.ok) {
@@ -1399,7 +1451,12 @@ export function createSiteAdminTool(sessionKey?: string) {
             withoutGeneratedConfigMeta(stripAgentsListForDisk(batchBefore)),
             withoutGeneratedConfigMeta(stripAgentsListForDisk(config)),
           );
-          const netChange = batchRootDiff.changeCount > 0 || batchIntended.agentDiff.changeCount > 0;
+          // A rename that ends where the card already is (A, then back) is none.
+          const renamesToApply = [...renames].filter(
+            ([renamedId, rename]) => readAgentCardName(renamedId)?.name !== rename,
+          );
+          const netChange =
+            batchRootDiff.changeCount > 0 || batchIntended.agentDiff.changeCount > 0 || renamesToApply.length > 0;
           const changedAgent = results.some((result) => result.action === "update_agent" && result.changed.length > 0);
           if (!netChange) {
             let noWrite: WriteConfigResult;
@@ -1435,6 +1492,9 @@ export function createSiteAdminTool(sessionKey?: string) {
             bw = await writeConfig(config, writeOpts, baseConfig);
           } catch (e: any) {
             return writeErr(e);
+          }
+          for (const [renamedId, rename] of renamesToApply) {
+            applyAgentRename(renamedId, rename);
           }
           if (changedAgent) {
             notifyAgentsChanged({ action: "batch" });

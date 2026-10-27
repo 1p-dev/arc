@@ -1,3 +1,4 @@
+import { resolveGivenAgentName } from "../../agents/agent-name.js";
 import { resolveAgentConfig } from "../../agents/agent-scope.js";
 import { getChannelPlugin, normalizeChannelId } from "../../channels/plugins/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -105,7 +106,12 @@ function resolveMentionPatterns(cfg: PlayerOneConfig | undefined, agentId?: stri
   if (globalGroupChat && Object.hasOwn(globalGroupChat, "mentionPatterns")) {
     return globalGroupChat.mentionPatterns ?? [];
   }
-  const derived = deriveMentionPatterns(agentConfig?.identity);
+  // Only a name somebody gave the agent (its card's): a default or an id is
+  // no mention to match, and an agent with none falls back to the channel's own.
+  const derived = deriveMentionPatterns({
+    name: agentId ? resolveGivenAgentName(cfg, agentId) : undefined,
+    emoji: agentConfig?.identity?.emoji,
+  });
   return derived.length > 0 ? derived : [];
 }
 

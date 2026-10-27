@@ -18,6 +18,11 @@ import * as path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { createSiteAdminTool } from "../../runtime/src/agents/tools/site-admin.js";
+import { ensureAgentCard } from "../../runtime/src/flowdown/runtime/agent-card.js";
+import {
+  closeOrchestrationDb,
+  setOrchestrationDbPathForTests,
+} from "../../runtime/src/player-one-db/orchestration-store.js";
 
 let tempDir: string;
 let configPath: string;
@@ -153,7 +158,9 @@ describe("site_admin list_agents", () => {
     ]);
     expect(result.agents[0]).toEqual({
       id: "main",
-      name: "Main",
+      // No contact card in this fixture: main's default name, not the
+      // registration's old copy.
+      name: "Ready",
       emoji: "",
       avatar: "",
       domain: "",
@@ -167,19 +174,26 @@ describe("site_admin list_agents", () => {
     expect(result.agents[1]).toMatchObject({ id: "support", skills: [], workspace: "" });
   });
 
-  it("takes the display name from identity when the entry has no name", async () => {
-    writeConfig({
-      agents: {
-        list: [
-          { id: "a1", identity: { name: "From identity", emoji: "*" } },
-          { id: "a2" },
-        ],
-      },
-    });
-    const result = await run({ action: "list_agents" });
-    expect(result.agents[0]).toMatchObject({ name: "From identity", emoji: "*" });
-    // ...and falls back to the id when there is neither.
-    expect(result.agents[1]).toMatchObject({ name: "a2" });
+  it("takes the display name from the agent's contact card, never the old identity field", async () => {
+    setOrchestrationDbPathForTests(":memory:");
+    try {
+      ensureAgentCard({ agentId: "a1", name: "From card" });
+      writeConfig({
+        agents: {
+          list: [
+            { id: "a1", name: "Stale", identity: { name: "From identity", emoji: "*" } },
+            { id: "a2", identity: { name: "From identity" } },
+          ],
+        },
+      });
+      const result = await run({ action: "list_agents" });
+      expect(result.agents[0]).toMatchObject({ name: "From card", emoji: "*" });
+      // ...and falls back to the id when the agent has no card.
+      expect(result.agents[1]).toMatchObject({ name: "a2" });
+    } finally {
+      closeOrchestrationDb();
+      setOrchestrationDbPathForTests(null);
+    }
   });
 
   it("reports model.primary when the entry carries the structured form", async () => {

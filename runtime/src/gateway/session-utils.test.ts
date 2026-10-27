@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { nameAgentsForTests, useAgentCardStoreForTests } from "../../test/helpers/agent-cards.js";
 import { realCatalogue } from "../../test/helpers/models.js";
 import type { ModelCatalogEntry } from "../agents/model-catalog.js";
 import { addSubagentRunForTests, resetSubagentRegistryForTests } from "../agents/subagent-registry.js";
@@ -1838,25 +1839,37 @@ describe("loadCombinedSessionStoreForGateway includes disk-only agents (#32804)"
   });
 });
 
-describe("listAgentsForGateway names an unnamed main agent Ready (operator ruling, 2026-10-16)", () => {
-  test("a bootstrap main, and a main entry with no name, show as Ready", () => {
+describe("listAgentsForGateway names each agent from its contact card (operator rulings, 2026-10-16 and 2026-10-27)", () => {
+  useAgentCardStoreForTests();
+
+  test("a bootstrap main, and a main with no card, show as Ready; any other agent shows its id", () => {
     expect(listAgentsForGateway({} as PlayerOneConfig).agents[0]).toMatchObject({ id: "main", name: "Ready" });
     const cfg = { agents: { list: [{ id: "main", default: true }, { id: "helper" }] } } as PlayerOneConfig;
     const [main, helper] = listAgentsForGateway(cfg).agents;
     expect(main).toMatchObject({ id: "main", name: "Ready" });
-    // Only the main agent has a default; any other keeps no name.
-    expect(helper?.name).toBeUndefined();
+    expect(helper).toMatchObject({ id: "helper", name: "helper" });
+    expect(helper?.contactId).toBeUndefined();
   });
 
-  test("keeps a name the main agent already has, in either field", () => {
-    const olderInstall = { agents: { list: [{ id: "main", default: true, name: "Player One" }] } } as PlayerOneConfig;
-    expect(listAgentsForGateway(olderInstall).agents[0]?.name).toBe("Player One");
-    const identityOnly = {
-      agents: { list: [{ id: "main", default: true, identity: { name: "Nova" } }] },
-    } as PlayerOneConfig;
-    const [row] = listAgentsForGateway(identityOnly).agents;
-    expect(row?.name).toBeUndefined();
-    expect(row?.identity?.name).toBe("Nova");
+  test("the card's name wins over both old registration fields, which are no longer read", () => {
+    // The split this replaced: renamed on the Agent page, which wrote only `name`.
+    const split = {
+      agents: { list: [{ id: "main", default: true, name: "Tester", identity: { name: "Easy", emoji: "x" } }] },
+    } as unknown as PlayerOneConfig;
+    nameAgentsForTests({ main: "Tester" });
+    const [row] = listAgentsForGateway(split).agents;
+    expect(row).toMatchObject({ id: "main", name: "Tester", identity: { emoji: "x" } });
+    expect(row?.contactId).toMatch(/^contact_/);
+    expect(row?.identity).not.toHaveProperty("name");
+  });
+
+  test("an imported A2A agent keeps its share card's name, with no card of its own", () => {
+    const imported = {
+      agents: { list: [{ id: "peer-mai", name: "Mai", runtime: { type: "a2a" } }] },
+    } as unknown as PlayerOneConfig;
+    const row = listAgentsForGateway(imported).agents.find((agent) => agent.id === "peer-mai");
+    expect(row).toMatchObject({ name: "Mai" });
+    expect(row?.contactId).toBeUndefined();
   });
 });
 

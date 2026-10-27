@@ -1,8 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
+import { nameAgentsForTests, useAgentCardStoreForTests } from "../../test/helpers/agent-cards.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { resolveResponsePrefix, resolveEffectiveMessagesConfig } from "./identity.js";
 
 const makeConfig = <T extends PlayerOneConfig>(cfg: T) => cfg;
+
+useAgentCardStoreForTests();
 
 describe("resolveResponsePrefix with per-channel override", () => {
   // ─── Backward compatibility ─────────────────────────────────────────
@@ -19,9 +22,10 @@ describe("resolveResponsePrefix with per-channel override", () => {
     });
 
     it("resolves 'auto' to identity name at global level", () => {
+      nameAgentsForTests({ main: "TestBot" });
       const cfg: PlayerOneConfig = {
         agents: {
-          list: [{ id: "main", identity: { name: "TestBot" } }],
+          list: [{ id: "main" }],
         },
         messages: { responsePrefix: "auto" },
       };
@@ -68,9 +72,10 @@ describe("resolveResponsePrefix with per-channel override", () => {
     });
 
     it("resolves 'auto' at channel level to identity name", () => {
+      nameAgentsForTests({ main: "MyBot" });
       const cfg = makeConfig({
         agents: {
-          list: [{ id: "main", identity: { name: "MyBot" } }],
+          list: [{ id: "main" }],
         },
         channels: {
           whatsapp: { responsePrefix: "auto" },
@@ -164,9 +169,10 @@ describe("resolveResponsePrefix with per-channel override", () => {
     });
 
     it("resolves 'auto' at account level to identity name", () => {
+      nameAgentsForTests({ main: "BizBot" });
       const cfg = makeConfig({
         agents: {
-          list: [{ id: "main", identity: { name: "BizBot" } }],
+          list: [{ id: "main" }],
         },
         channels: {
           whatsapp: {
@@ -213,9 +219,10 @@ describe("resolveResponsePrefix with per-channel override", () => {
   // ─── Full cascade ─────────────────────────────────────────────────
 
   describe("full 4-level cascade", () => {
+    beforeEach(() => nameAgentsForTests({ main: "TestBot" }));
     const fullCfg = makeConfig({
       agents: {
-        list: [{ id: "main", identity: { name: "TestBot" } }],
+        list: [{ id: "main" }],
       },
       messages: { responsePrefix: "[L4-Global] " },
       channels: {

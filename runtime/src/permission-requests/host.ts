@@ -16,6 +16,7 @@
  * (`sharing/files/share-request-apply.ts`).
  */
 
+import { agentNameFrom, isImportedAgentEntry } from "../agents/agent-name.js";
 import { setSandboxAdminRights } from "../agents/sandbox/admin-rights.js";
 import { getAgentOwner } from "../agents/sandbox/ownership.js";
 import { isActiveSandboxMode } from "../agents/sandbox/sandboxed-agents.js";
@@ -25,6 +26,7 @@ import { isKnownGroup } from "../agents/tools/policy/agent-groups.js";
 import { applyAgentToolRequest, isKnownToolName, readAgentEntry } from "../agents/tools/rpc.js";
 import type { PermissionRequestChange } from "../canon/permission-requests.js";
 import { askOperator, cancelOperatorRequestByDedupeKey } from "../channels/operator/registry.js";
+import { readAgentCardName } from "../flowdown/runtime/agent-card-names.js";
 import { loadExecApprovals, saveExecApprovals } from "../infra/exec-approvals.js";
 import { applyShareRequest } from "../sharing/files/share-request-apply.js";
 import { workspaceGet } from "../workspaces/manager.js";
@@ -90,11 +92,14 @@ export function createPermissionRequestHost(deps: PermissionRequestHostDeps): Pe
       if (!entry) {
         return null;
       }
-      const identityName = typeof entry.identity?.name === "string" ? entry.identity.name.trim() : "";
-      const name = typeof entry.name === "string" ? entry.name.trim() : "";
       return {
         id: agentId,
-        name: identityName || name || agentId,
+        // Its contact card's name (`agents/agent-name.ts`).
+        name: agentNameFrom({
+          agentId,
+          entry,
+          card: isImportedAgentEntry(entry) ? undefined : readAgentCardName(agentId),
+        }),
         sandboxed: isActiveSandboxMode(entry.sandbox),
         // An agent nobody was named for is main's to configure, by convention.
         ownerId: getAgentOwner(agentId) ?? "main",

@@ -5,6 +5,7 @@ import { getProject } from "../../projects/store.js";
 import type { VaultToolContext } from "../../vault/access.js";
 import type { VaultSearchResult } from "../../vault/service.js";
 import type { VaultAction, VaultPrincipalType } from "../../vault/types.js";
+import { resolveAgentName } from "../agent-name.js";
 import { getAgentProfile } from "../registry/profiles.js";
 
 export const VAULT_USE_HELP = {
@@ -74,9 +75,10 @@ export function quotedDisplayText(value: string | undefined, fallback: string): 
   return `“${normalized}”`;
 }
 
+/** The agent's name, its contact card's (`agents/agent-name.ts`). */
 export function agentDisplayName(context: VaultToolContext, agentId: string): string {
-  const configured = context.config?.agents?.list?.find((entry) => entry.id === agentId)?.name;
-  return compactDisplayText(configured ?? getAgentProfile(agentId)?.name, agentId);
+  const named = context.config ? resolveAgentName(context.config, agentId) : getAgentProfile(agentId)?.name;
+  return compactDisplayText(named, agentId);
 }
 
 /**

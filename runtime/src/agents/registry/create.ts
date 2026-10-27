@@ -4,6 +4,7 @@ import * as path from "path";
 import { promisify } from "util";
 import { playerOneStatePath, playerOneWorkspaceDir, resolvePlayerOneConfigPath } from "../../canon/paths.js";
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
+import { ensureAgentCard } from "../../flowdown/runtime/agent-card.js";
 // `persistAgentProfile` was the seam's name for this; the runtime calls it
 // by its own.
 import { writeAgentProfile } from "../agent-registry.js";
@@ -496,7 +497,6 @@ export function createAgentCreateTool(
         // Persist profile + preloadSkills to plugin-state.json (NOT 1p.json -- validator rejects unknown keys)
         await writeAgentProfile({
           agentId: normalised,
-          name,
           domain,
           role: "worker",
           capabilities: [`${domain}-specialist`],
@@ -643,9 +643,12 @@ export function createAgentCreateTool(
         // construction and answered 404 until a restart's sweep rewrote them.
         const { resolveSandboxAgentTools } = await import("../tools/policy/sandbox-agent-tools.js");
         const sandboxToolConfig = resolveSandboxAgentTools(normalised);
+        // The agent's name lives on its contact card, made here before the
+        // registration so the agent is never live without one. A failed write
+        // below rolls back through the delete teardown, which removes it.
+        ensureAgentCard({ agentId: normalised, name });
         const agentEntry: Record<string, unknown> = {
           id: normalised,
-          name,
           workspace,
           agentDir: agDir,
           skills: skillList,
@@ -654,7 +657,6 @@ export function createAgentCreateTool(
           // surface exposed to public-facing LLMs).
           subagents: sandbox ? { allowAgents: [] } : { allowAgents: ["*"] },
           identity: {
-            name,
             emoji,
             avatar: AVATAR_FILENAME,
           },

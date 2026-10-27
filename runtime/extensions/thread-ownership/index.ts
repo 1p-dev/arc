@@ -21,18 +21,16 @@ function cleanExpiredMentions(): void {
   }
 }
 
-function resolveOwnershipAgent(config: PlayerOneConfig): { id: string; name: string } {
+function resolveOwnershipAgent(api: PlayerOnePluginApi): { id: string; name: string } {
+  const config = api.config;
   const list = Array.isArray(config.agents?.list)
     ? config.agents.list.filter((entry): entry is AgentEntry => Boolean(entry && typeof entry === "object"))
     : [];
   const selected = list.find((entry) => entry.default === true) ?? list[0];
 
   const id = typeof selected?.id === "string" && selected.id.trim() ? selected.id.trim() : "unknown";
-  const identityName = typeof selected?.identity?.name === "string" ? selected.identity.name.trim() : "";
-  const fallbackName = typeof selected?.name === "string" ? selected.name.trim() : "";
-  const name = identityName || fallbackName;
-
-  return { id, name };
+  // Its contact card's name (an agent's identity no longer carries one).
+  return { id, name: api.runtime.agent.resolveAgentName(config, id) };
 }
 
 export default definePluginEntry({
@@ -51,7 +49,7 @@ export default definePluginEntry({
       pluginCfg.abTestChannels ?? process.env.THREAD_OWNERSHIP_CHANNELS?.split(",").filter(Boolean) ?? [],
     );
 
-    const { id: agentId, name: agentName } = resolveOwnershipAgent(api.config);
+    const { id: agentId, name: agentName } = resolveOwnershipAgent(api);
     const botUserId = process.env.SLACK_BOT_USER_ID ?? "";
 
     api.on("message_received", async (event, ctx) => {

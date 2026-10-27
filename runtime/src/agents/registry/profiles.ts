@@ -74,7 +74,8 @@ function composeProfile(record: AgentRegistryRecord): AgentProfile | undefined {
   if (isReservedProfile(record.agentId)) {
     const reserved = builtinFor(record.agentId);
     if (reserved) {
-      return reserved;
+      // The name is still the agent's card's, as for every agent.
+      return { ...reserved, name: record.name };
     }
   }
   const builtin = builtinFor(record.agentId);
@@ -96,7 +97,9 @@ function composeProfile(record: AgentRegistryRecord): AgentProfile | undefined {
     ...(builtin ?? ({} as AgentProfile)),
     ...card,
     agentId: record.agentId,
-    name: card?.name?.trim() || builtin?.name || record.name,
+    // Its contact card's (`agents/agent-name.ts`), never a built-in's or a
+    // profile's copy.
+    name: record.name,
     domain: card?.domain || builtin?.domain || "general",
     role: (card?.role as AgentProfile["role"]) || builtin?.role || "worker",
     capabilities: card?.capabilities ?? builtin?.capabilities ?? [],

@@ -7,6 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { nameAgentsForTests, useAgentCardStoreForTests } from "../../test/helpers/agent-cards.js";
 import type { PermissionRequestRecord } from "./registry.js";
 
 const mocks = vi.hoisted(() => ({
@@ -67,9 +68,13 @@ const host = createPermissionRequestHost({
 });
 
 describe("who an agent is", () => {
+  useAgentCardStoreForTests();
+
   beforeEach(() => {
+    // Its name is its contact card's; the registration's copy is not read.
+    nameAgentsForTests({ main: "Nova" });
     mocks.entries = {
-      main: { id: "main", identity: { name: "Nova" } },
+      main: { id: "main", name: "Stale" },
       helper: { id: "helper", name: "Helper" },
       website: { id: "website", sandbox: { mode: "all" } },
     };

@@ -10,8 +10,10 @@ import { installFixtureCatalogue, realCatalogue } from "../../test/helpers/model
 import { OPENAI_REALTIME_DEFAULT_VOICE } from "../canon/voice-speech-models.js";
 import { installFixtureVoiceProviderAs } from "./voice-models.test-support.js";
 
-const { agentScope, instructions, operator, jail, cardFacts, loadConfig } = vi.hoisted(() => ({
-  agentScope: { resolveAgentConfig: vi.fn(), resolveAgentWorkspaceDir: vi.fn() },
+const { agentName, agentScope, instructions, operator, jail, cardFacts, loadConfig } = vi.hoisted(() => ({
+  // The agent's name is its contact card's (`agents/agent-name.ts`).
+  agentName: { resolveAgentName: vi.fn(() => "Ada") },
+  agentScope: { resolveAgentWorkspaceDir: vi.fn() },
   instructions: { readPresentInstructionScopes: vi.fn(), rendersInstructionHierarchy: vi.fn(() => true) },
   operator: { withholdsOperatorFacts: vi.fn(() => false) },
   jail: { isAgentJailed: vi.fn(() => false) },
@@ -19,6 +21,7 @@ const { agentScope, instructions, operator, jail, cardFacts, loadConfig } = vi.h
   loadConfig: vi.fn(() => ({})),
 }));
 
+vi.mock("../agents/agent-name.js", () => agentName);
 vi.mock("../agents/agent-scope.js", () => agentScope);
 vi.mock("../agents/prompt-config/instruction-files.js", () => instructions);
 vi.mock("../agents/prompt/operator-section.js", () => operator);
@@ -51,7 +54,6 @@ const elevenlabs = [{ provider: "elevenlabs" }];
 
 beforeEach(() => {
   workspace = mkdtempSync(path.join(tmpdir(), "player-one-fast-voice-"));
-  agentScope.resolveAgentConfig.mockReturnValue({ name: "Ada" });
   agentScope.resolveAgentWorkspaceDir.mockReturnValue(workspace);
   instructions.readPresentInstructionScopes.mockResolvedValue([]);
   operator.withholdsOperatorFacts.mockReturnValue(false);

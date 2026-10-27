@@ -147,15 +147,14 @@ describe("onboarding_complete", () => {
     expect(siteAdmin.calls).toEqual([]);
   });
 
-  it("hands the identity writer exactly the name/emoji field set", async () => {
-    siteAdmin.changed = ["name", "identity.name", "identity.emoji"];
+  it("hands the identity writer exactly the name/emoji field set, the name once", async () => {
+    siteAdmin.changed = ["name", "identity.emoji"];
     const t = createOnboardingCompleteTool("main", "agent:main:aa:k", ws);
     const out = payload(await t.execute("t", { name: "  Maple  ", emoji: "🍁" }));
     expect(out.ok).toBe(true);
-    expect(out.identityChanged).toEqual(["name", "identity.name", "identity.emoji"]);
-    expect(siteAdmin.calls).toEqual([
-      ["main", { name: "Maple", "identity.name": "Maple", "identity.emoji": "🍁" }],
-    ]);
+    expect(out.identityChanged).toEqual(["name", "identity.emoji"]);
+    // `name` alone: the writer puts it on the agent's contact card.
+    expect(siteAdmin.calls).toEqual([["main", { name: "Maple", "identity.emoji": "🍁" }]]);
   });
 
   it("rolls everything back when the identity write fails: docs byte-identical, fresh marker unlinked, card empty again", async () => {

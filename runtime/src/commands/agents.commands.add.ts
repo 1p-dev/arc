@@ -6,6 +6,7 @@ import { resolveAuthStorePath } from "../agents/auth-profiles/paths.js";
 import { isSamePath } from "../canon/paths.js";
 import { writeConfigFile } from "../config/config.js";
 import { logConfigUpdated } from "../config/logging.js";
+import { ensureAgentCard } from "../flowdown/runtime/agent-card.js";
 import { ENGRAM_AGENT_ID } from "../projects/types.js";
 import { DEFAULT_AGENT_ID, normalizeAgentId } from "../routing/session-key.js";
 import { type RuntimeEnv, writeRuntimeJson } from "../runtime.js";
@@ -99,7 +100,6 @@ export async function agentsAddCommand(
     const model = opts.model?.trim();
     const nextConfig = applyAgentConfig(cfg, {
       agentId,
-      name: nameInput,
       workspace: workspaceDir,
       agentDir,
       ...(model ? { model } : {}),
@@ -121,6 +121,8 @@ export async function agentsAddCommand(
         : { config: nextConfig, added: [], updated: [], skipped: [], conflicts: [] };
 
     await writeConfigFile(bindingResult.config, { agentFileReviveIds: [agentId] });
+    // Its name lives on its contact card, not in the registration.
+    ensureAgentCard({ agentId, name: nameInput });
     if (!opts.json) {
       logConfigUpdated(runtime);
     }
@@ -224,7 +226,6 @@ export async function agentsAddCommand(
 
     let nextConfig = applyAgentConfig(cfg, {
       agentId,
-      name: agentName,
       workspace: workspaceDir,
       agentDir,
     });
@@ -332,6 +333,7 @@ export async function agentsAddCommand(
     }
 
     await writeConfigFile(nextConfig, { agentFileReviveIds: [agentId] });
+    ensureAgentCard({ agentId, name: agentName });
     logConfigUpdated(runtime);
     await ensureWorkspaceAndSessions(workspaceDir, runtime, {
       skipBootstrap: Boolean(nextConfig.agents?.defaults?.skipBootstrap),

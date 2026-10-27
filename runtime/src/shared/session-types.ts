@@ -1,7 +1,7 @@
 import type { AgentExecutionKind } from "../canon/agent-execution-kind.js";
 
+/** How an agent looks. Its name is not here: it is the row's `name`, from the agent's contact card. */
 export type GatewayAgentIdentity = {
-  name?: string;
   theme?: string;
   emoji?: string;
   avatar?: string;
@@ -10,7 +10,10 @@ export type GatewayAgentIdentity = {
 
 export type GatewayAgentRow = {
   id: string;
-  name?: string;
+  /** The agent's name, always present: its contact card's (`agents/agent-name.ts`). */
+  name: string;
+  /** The id of a local agent's contact card, which holds its name; absent for an imported agent. */
+  contactId?: string;
   identity?: GatewayAgentIdentity;
   /**
    * How this agent's turns are executed. Absent means the entry declares a kind

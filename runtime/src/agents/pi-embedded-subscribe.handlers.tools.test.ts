@@ -1,5 +1,6 @@
 import type { AgentEvent } from "@earendil-works/pi-agent-core";
 import { describe, expect, it, vi } from "vitest";
+import { nameAgentsForTests, useAgentCardStoreForTests } from "../../test/helpers/agent-cards.js";
 import { EXEC_APPROVAL_WAITING_IN_PLAYER_ONE_LINE } from "../infra/exec-approval-reply.js";
 import type { MessagingToolSend } from "./pi-embedded-messaging.js";
 import { handleToolExecutionEnd, handleToolExecutionStart } from "./pi-embedded-subscribe.handlers.tools.js";
@@ -53,6 +54,8 @@ function createTestContext(): {
 
   return { ctx, warn, onBlockReplyFlush };
 }
+
+useAgentCardStoreForTests();
 
 describe("handleToolExecutionStart read path checks", () => {
   it("does not warn when read tool uses file_path alias", async () => {
@@ -291,7 +294,8 @@ describe("handleToolExecutionEnd exec approval prompts", () => {
     const { ctx } = createTestContext();
     const onToolResult = vi.fn();
     ctx.params.onToolResult = onToolResult;
-    ctx.params.config = { agents: { list: [{ id: "main", identity: { name: "Nova" } }] } } as never;
+    nameAgentsForTests({ main: "Nova" });
+    ctx.params.config = { agents: { list: [{ id: "main" }] } } as never;
 
     await handleToolExecutionEnd(
       ctx as never,
@@ -329,7 +333,8 @@ describe("handleToolExecutionEnd exec approval prompts", () => {
     const { ctx } = createTestContext();
     const onToolResult = vi.fn();
     ctx.params.onToolResult = onToolResult;
-    ctx.params.config = { agents: { list: [{ id: "main", identity: { name: "Nova" } }] } } as never;
+    nameAgentsForTests({ main: "Nova" });
+    ctx.params.config = { agents: { list: [{ id: "main" }] } } as never;
 
     await handleToolExecutionEnd(
       ctx as never,

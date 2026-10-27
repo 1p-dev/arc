@@ -31,6 +31,8 @@ export type PluginRuntimeCore = {
     resolveAgentDir: typeof import("../../agents/agent-scope.js").resolveAgentDir;
     resolveAgentWorkspaceDir: typeof import("../../agents/agent-scope.js").resolveAgentWorkspaceDir;
     resolveAgentIdentity: typeof import("../../agents/identity.js").resolveAgentIdentity;
+    /** The agent's name: its contact card's (an agent's identity no longer carries one). */
+    resolveAgentName: (cfg: import("../../config/config.js").PlayerOneConfig, agentId: string) => string;
     resolveThinkingDefault: typeof import("../../agents/model-selection.js").resolveThinkingDefault;
     runEmbeddedPiAgent: typeof import("../../agents/pi-embedded.js").runEmbeddedPiAgent;
     resolveAgentTimeoutMs: typeof import("../../agents/timeout.js").resolveAgentTimeoutMs;

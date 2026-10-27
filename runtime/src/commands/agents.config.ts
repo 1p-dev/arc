@@ -1,3 +1,4 @@
+import { resolveAgentName } from "../agents/agent-name.js";
 import {
   listAgentEntries,
   resolveAgentDir,
@@ -11,8 +12,8 @@ import { normalizeAgentId } from "../routing/session-key.js";
 
 export type AgentSummary = {
   id: string;
-  name?: string;
-  identityName?: string;
+  /** The agent's name: its contact card's (`agents/agent-name.ts`). */
+  name: string;
   identityEmoji?: string;
   identitySource?: "config";
   workspace: string;
@@ -52,11 +53,6 @@ export function findAgentEntryIndex(list: AgentEntry[], agentId: string): number
   return list.findIndex((entry) => normalizeAgentId(entry.id) === id);
 }
 
-function resolveAgentName(cfg: PlayerOneConfig, agentId: string) {
-  const entry = listAgentEntries(cfg).find((agent) => normalizeAgentId(agent.id) === normalizeAgentId(agentId));
-  return entry?.name?.trim() || undefined;
-}
-
 function resolveAgentModel(cfg: PlayerOneConfig, agentId: string) {
   const entry = listAgentEntries(cfg).find((agent) => normalizeAgentId(agent.id) === normalizeAgentId(agentId));
   if (entry?.model) {
@@ -94,13 +90,11 @@ export function buildAgentSummaries(fileConfig: PlayerOneConfig): AgentSummary[]
   return ordered.map((id) => {
     const workspace = resolveAgentWorkspaceDir(cfg, id);
     const configIdentity = configuredAgents.find((agent) => normalizeAgentId(agent.id) === id)?.identity;
-    const identityName = configIdentity?.name?.trim();
     const identityEmoji = configIdentity?.emoji?.trim();
-    const identitySource = identityName || identityEmoji ? "config" : undefined;
+    const identitySource = identityEmoji ? "config" : undefined;
     return {
       id,
       name: resolveAgentName(cfg, id),
-      identityName,
       identityEmoji,
       identitySource,
       workspace,
@@ -116,6 +110,11 @@ export function applyAgentConfig(
   cfg: PlayerOneConfig,
   params: {
     agentId: string;
+    /**
+     * An imported A2A agent's name only: the copy of the other side's share
+     * card. A local agent's name is its contact card's
+     * (`flowdown/runtime/agent-card.ts`) and never goes in its registration.
+     */
     name?: string;
     workspace?: string;
     agentDir?: string;

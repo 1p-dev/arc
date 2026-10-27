@@ -7,9 +7,11 @@ describe("thread-ownership plugin", () => {
     pluginConfig: {},
     config: {
       agents: {
-        list: [{ id: "test-agent", default: true, identity: { name: "TestBot" } }],
+        list: [{ id: "test-agent", default: true }],
       },
     },
+    // The agent's name comes from its contact card, through the runtime.
+    runtime: { agent: { resolveAgentName: () => "TestBot" } },
     id: "thread-ownership",
     name: "Thread Ownership",
     logger: { info: vi.fn(), warn: vi.fn(), debug: vi.fn() },

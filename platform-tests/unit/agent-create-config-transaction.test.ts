@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { ensureAgentCard } from "../../runtime/src/flowdown/runtime/agent-card.js";
 
 const configWrite = vi.hoisted(() => ({
   mutateConfigFile: vi.fn(),
@@ -40,6 +41,13 @@ vi.mock("../../runtime/src/agents/sandbox/ownership.js", async (importOriginal) 
 vi.mock("../../runtime/src/workspaces/manager.js", () => ({
   workspaceFindByLocalPath: vi.fn(async () => null),
   ensureNamedWorkspaceForLocalPath: vi.fn(async () => ({ id: "ws-test", isDefault: true })),
+}));
+// The agent's name goes on its contact card, which this file's stand-in store
+// cannot hold; the card has its own tests (flowdown/runtime/agent-card.test.ts).
+vi.mock("../../runtime/src/flowdown/runtime/agent-card.js", () => ({
+  ensureAgentCard: vi.fn(),
+  renameAgentCard: vi.fn(),
+  deleteAgentCard: vi.fn(() => false),
 }));
 vi.mock("../../runtime/src/player-one-db/orchestration-store.js", () => ({
   getOrchestrationDb: () => ({ prepare: () => ({ run: vi.fn() }) }),
@@ -170,8 +178,10 @@ describe("plugin agent_create config transaction", () => {
       expect.objectContaining({ agentFileReviveIds: [id] }),
     );
     expect(fs.existsSync(tombstone.tombstone)).toBe(false);
-    expect(JSON.parse(fs.readFileSync(agentFilePath(id), "utf8"))).toMatchObject({
-      agent: { id, name: "Revive Success" },
-    });
+    const written = JSON.parse(fs.readFileSync(agentFilePath(id), "utf8")) as { agent: Record<string, unknown> };
+    expect(written.agent).toMatchObject({ id });
+    // Its name goes on its contact card, never into the registration.
+    expect(written.agent).not.toHaveProperty("name");
+    expect(ensureAgentCard).toHaveBeenCalledWith({ agentId: id, name: "Revive Success" });
   });
 });

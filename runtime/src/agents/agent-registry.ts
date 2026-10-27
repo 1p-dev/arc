@@ -35,7 +35,6 @@
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { defaultAgentName } from "../canon/default-names.js";
 import { resolvePlayerOneAgentDir, resolvePlayerOneAgentsDir } from "../canon/paths.js";
 // Type-only import: erased at compile time, so it cannot reintroduce the
 // runtime cycle that agent-files' invalidation call would otherwise create.
@@ -43,6 +42,7 @@ import type { AgentEntry } from "../config/agent-files.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { normalizeAgentId } from "../routing/session-key.js";
 import { runTasksWithConcurrency } from "../utils/run-with-concurrency.js";
+import { resolveAgentName } from "./agent-name.js";
 import { isRegisteredAgentId, listAgentEntries, listAgentIds } from "./agent-scope.js";
 import { isActiveSandboxMode } from "./sandbox/sandboxed-agents.js";
 
@@ -50,10 +50,11 @@ export const AGENT_PROFILE_BASENAME = "profile.json";
 
 /** The routing card an agent carries, as written by writeAgentProfile. Every
  *  field is optional here: a partial or hand-edited profile must degrade
- *  rather than throw. */
+ *  rather than throw. It carries no name: an agent's name is its contact
+ *  card's (`agents/agent-name.ts`), and a `name` an older build wrote here is
+ *  dropped on read and on write. */
 export type AgentProfileRecord = {
   agentId: string;
-  name?: string;
   domain?: string;
   role?: string;
   capabilities?: string[];
@@ -116,12 +117,13 @@ export function agentProfilePath(agentId: string, env: NodeJS.ProcessEnv = proce
  * sees the new bytes through the stat check; nothing is invalidated by hand.
  */
 export async function writeAgentProfile(
-  profile: AgentProfileRecord & { name: string },
+  profile: AgentProfileRecord,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {
-  const filePath = agentProfilePath(profile.agentId, env);
+  const { name: _nameIsTheCards, ...card } = profile as AgentProfileRecord & { name?: unknown };
+  const filePath = agentProfilePath(card.agentId, env);
   await fsp.mkdir(path.dirname(filePath), { recursive: true });
-  await fsp.writeFile(filePath, JSON.stringify(profile, null, 2) + "\n", "utf-8");
+  await fsp.writeFile(filePath, JSON.stringify(card, null, 2) + "\n", "utf-8");
 }
 
 /**
@@ -199,7 +201,7 @@ export function readAgentProfile(agentId: string, env: NodeJS.ProcessEnv = proce
   try {
     const parsed = JSON.parse(fs.readFileSync(filePath, "utf-8")) as unknown;
     if (parsed && typeof parsed === "object") {
-      const candidate = parsed as AgentProfileRecord;
+      const { name: _nameIsTheCards, ...candidate } = parsed as AgentProfileRecord & { name?: unknown };
       // A profile that disagrees with its directory is not this agent's card.
       // Treat it as absent rather than letting it describe the wrong agent.
       if (!candidate.agentId || normalizeAgentId(candidate.agentId) === id) {
@@ -344,7 +346,7 @@ function buildRecord(cfg: PlayerOneConfig, agentId: string, env: NodeJS.ProcessE
     agentId,
     entry,
     profile,
-    name: entry.name?.trim() || profile?.name?.trim() || defaultAgentName(agentId) || agentId,
+    name: resolveAgentName(cfg, agentId),
     role: RESERVED_AGENT_ROLES[agentId] ?? profile?.role,
     domain: profile?.domain,
     // The block's VALUE, never its presence: `sandbox: {mode: "off"}` is the

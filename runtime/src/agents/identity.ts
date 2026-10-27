@@ -1,4 +1,5 @@
 import type { PlayerOneConfig, HumanDelayConfig, IdentityConfig } from "../config/config.js";
+import { resolveGivenAgentName } from "./agent-name.js";
 import { resolveAgentConfig } from "./agent-scope.js";
 
 const DEFAULT_ACK_REACTION = "👀";
@@ -42,17 +43,18 @@ export function resolveAckReaction(
   return emoji || DEFAULT_ACK_REACTION;
 }
 
+/**
+ * The agent's name in brackets, for an `auto` response prefix, or undefined
+ * for an agent nobody named. The name is its card's (`agent-name.ts`).
+ */
 export function resolveIdentityNamePrefix(cfg: PlayerOneConfig, agentId: string): string | undefined {
-  const name = resolveAgentIdentity(cfg, agentId)?.name?.trim();
-  if (!name) {
-    return undefined;
-  }
-  return `[${name}]`;
+  const name = resolveGivenAgentName(cfg, agentId);
+  return name ? `[${name}]` : undefined;
 }
 
-/** Returns just the identity name (without brackets) for template context. */
+/** The agent's given name (without brackets) for template context: its card's (`agent-name.ts`). */
 export function resolveIdentityName(cfg: PlayerOneConfig, agentId: string): string | undefined {
-  return resolveAgentIdentity(cfg, agentId)?.name?.trim() || undefined;
+  return resolveGivenAgentName(cfg, agentId);
 }
 
 export function resolveMessagePrefix(

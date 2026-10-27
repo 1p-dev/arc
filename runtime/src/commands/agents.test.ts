@@ -1,6 +1,7 @@
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { nameAgentsForTests, useAgentCardStoreForTests } from "../../test/helpers/agent-cards.js";
 import { listAgentTargetedBindings } from "../config/bindings.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
@@ -13,7 +14,11 @@ import {
 } from "./agents.js";
 
 describe("agents helpers", () => {
+  useAgentCardStoreForTests();
+
   it("buildAgentSummaries includes default + configured agents", () => {
+    // Its name is its contact card's; the registration's copy is not read.
+    nameAgentsForTests({ work: "Work" });
     const cfg: PlayerOneConfig = {
       agents: {
         defaults: {
@@ -25,7 +30,7 @@ describe("agents helpers", () => {
           {
             id: "work",
             default: true,
-            name: "Work",
+            name: "Stale",
             workspace: "/work-ws",
             agentDir: "/state/agents/work/agent",
             model: "openai/gpt-4.1",

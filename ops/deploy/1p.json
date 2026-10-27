@@ -69,7 +69,6 @@
       {
         "id": "main",
         "default": true,
-        "name": "Ready",
         "workspace": "/home/node/.1p/workspaces/main",
         "subagents": {
           "allowAgents": [
@@ -77,7 +76,6 @@
           ]
         },
         "identity": {
-          "name": "Ready",
           "emoji": "\ud83e\udd16"
         }
       }

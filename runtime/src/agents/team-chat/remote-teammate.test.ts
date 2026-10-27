@@ -23,6 +23,7 @@ import path from "node:path";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { nameAgentsForTests } from "../../../test/helpers/agent-cards.js";
 import { createA2aTestEnvironment, createA2aTestKeys, type A2aTestEnvironment } from "../../a2a/a2a.test-helpers.js";
 import { resolveA2aOutboundAuthor } from "../../a2a/conversation/outbound.js";
 import { getA2aInstanceTransfer, resetA2aInstanceTransferForTests } from "../../a2a/files/instance-transfer-adapter.js";
@@ -138,7 +139,9 @@ describe("who the other side is told is speaking", () => {
   it("hands the sending agent's name down, so the message does not cross under a person's role word", async () => {
     // The config the turn was built with, handed over as the tool hands it:
     // the loaded config is cached across a file write within one process.
-    const named = { agents: { list: [{ id: COORDINATOR, name: "Wanda" }] } } as PlayerOneConfig;
+    // Its name is its contact card's, in this test's own state directory.
+    nameAgentsForTests({ [COORDINATOR]: "Wanda" });
+    const named = { agents: { list: [{ id: COORDINATOR }] } } as PlayerOneConfig;
 
     await answerRemoteTeammateAction({
       action: "send",

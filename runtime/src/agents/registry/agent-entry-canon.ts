@@ -14,7 +14,9 @@ import { type AgentRole } from "./agent-workspace-bootstrap.js";
 import { type AgentProfile, BUILTIN_PROFILES } from "./builtin-profiles.js";
 
 export const AVATAR_FILENAME = "avatar.webp";
-const ENGRAM_AGENT_ENTRY_KEYS = new Set(["id", "name", "workspace", "agentDir", "skills", "identity", "tools"]);
+// No `name`: Engram's name is its contact card's, like every agent's
+// (`agents/agent-name.ts`, 2026-10-27), so a copy here is removed.
+const ENGRAM_AGENT_ENTRY_KEYS = new Set(["id", "workspace", "agentDir", "skills", "identity", "tools"]);
 
 export type AgentDef = {
   id: string;
@@ -71,7 +73,6 @@ export function findAgent(config: Record<string, any>, agentId: string): Record<
 export function canonicaliseEngramAgentEntry(
   entry: Record<string, any>,
   params: {
-    name: string;
     emoji: string;
     workspace: string;
     agentDir: string;
@@ -94,7 +95,6 @@ export function canonicaliseEngramAgentEntry(
     changed = true;
   };
   set("id", ENGRAM_AGENT_ID);
-  set("name", params.name);
   set("workspace", params.workspace);
   set("agentDir", params.agentDir);
   if (!Array.isArray(entry.skills) || entry.skills.length > 0) {
@@ -109,13 +109,11 @@ export function canonicaliseEngramAgentEntry(
   if (
     !entry.identity ||
     typeof entry.identity !== "object" ||
-    entry.identity.name !== params.name ||
     entry.identity.emoji !== params.emoji ||
     entry.identity.avatar !== AVATAR_FILENAME ||
-    identityKeys.some((key) => !["name", "emoji", "avatar"].includes(key))
+    identityKeys.some((key) => !["emoji", "avatar"].includes(key))
   ) {
     entry.identity = {
-      name: params.name,
       emoji: params.emoji,
       avatar: AVATAR_FILENAME,
     };

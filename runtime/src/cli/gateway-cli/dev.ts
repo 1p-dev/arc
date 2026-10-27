@@ -5,6 +5,7 @@ import { resolveWorkspaceTemplateDir } from "../../agents/workspace-templates.js
 import { resolveDefaultAgentWorkspaceDir } from "../../agents/workspace.js";
 import { handleReset } from "../../commands/onboard-helpers.js";
 import { createConfigIO, writeConfigFile } from "../../config/config.js";
+import { ensureAgentCard } from "../../flowdown/runtime/agent-card.js";
 import { defaultRuntime } from "../../runtime.js";
 import { resolveUserPath, shortenHomePath } from "../../utils.js";
 
@@ -58,8 +59,9 @@ async function ensureDevWorkspace(dir: string) {
   await fs.promises.mkdir(resolvedDir, { recursive: true });
 
   // Only AGENTS.md is seeded. SOUL/TOOLS/IDENTITY/USER are not read; the dev
-  // agent's name/theme/emoji come from config.identity below, and what agents
-  // know about the operator comes from the operator's contact card.
+  // agent's theme/emoji come from config.identity below, its name from its
+  // contact card, and what agents know about the operator from the operator's
+  // contact card.
   const agents = await loadDevTemplate(
     "AGENTS.dev.md",
     `# AGENTS.md - Player One Dev Workspace\n\nDefault dev workspace for 1p gateway --dev.\n`,
@@ -97,7 +99,6 @@ export async function ensureDevGatewayConfig(opts: { reset?: boolean }) {
           default: true,
           workspace,
           identity: {
-            name: DEV_IDENTITY_NAME,
             theme: DEV_IDENTITY_THEME,
             emoji: DEV_IDENTITY_EMOJI,
           },
@@ -106,6 +107,7 @@ export async function ensureDevGatewayConfig(opts: { reset?: boolean }) {
     },
   });
   await ensureDevWorkspace(workspace);
+  ensureAgentCard({ agentId: "dev", name: DEV_IDENTITY_NAME });
   defaultRuntime.log(`Dev config ready: ${shortenHomePath(configPath)}`);
   defaultRuntime.log(`Dev workspace ready: ${shortenHomePath(resolveUserPath(workspace))}`);
 }

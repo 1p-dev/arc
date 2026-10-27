@@ -34,7 +34,7 @@ describe("normalizeConfigPaths", () => {
               workspace: "~/ws-agent",
               agentDir: "~/.1p/agents/main",
               identity: {
-                name: "~not-a-path",
+                theme: "~not-a-path",
               },
               sandbox: { workspaceRoot: "~/sandbox-root" },
             },
@@ -57,7 +57,7 @@ describe("normalizeConfigPaths", () => {
       expect(cfg.agents?.list?.[0]?.sandbox?.workspaceRoot).toBe(path.join(home, "sandbox-root"));
 
       // Non-path key => do not treat "~" as home expansion.
-      expect(cfg.agents?.list?.[0]?.identity?.name).toBe("~not-a-path");
+      expect(cfg.agents?.list?.[0]?.identity?.theme).toBe("~not-a-path");
     });
   });
 });

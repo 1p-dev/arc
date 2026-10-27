@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { nameAgentsForTests, useAgentCardStoreForTests } from "../../../test/helpers/agent-cards.js";
 
 // The operator reads these sentences in the notification bell, where there is
 // no "current project": the project has to be named by its own name.
@@ -11,10 +12,14 @@ const { accessRequestQuestion, useRequestQuestion } = await import("./oc-vault-t
 const context = {
   agentId: "ze-coach",
   projectId: "project-voice",
-  config: { agents: { list: [{ id: "ze-coach", name: "Ze" }] } },
+  config: { agents: { list: [{ id: "ze-coach" }] } },
 } as never;
 
 const item = { title: "Managed voice key" } as never;
+
+useAgentCardStoreForTests();
+// The agent by its contact card's name.
+beforeEach(() => nameAgentsForTests({ "ze-coach": "Ze" }));
 
 describe("vault request notifications (#753)", () => {
   it("names the project a use request is for, not 'the current project'", () => {

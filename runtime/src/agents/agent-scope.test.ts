@@ -94,7 +94,6 @@ describe("resolveAgentConfig", () => {
     };
     const result = resolveAgentConfig(cfg, "main");
     expect(result).toEqual({
-      name: "Main Agent",
       workspace: "~/player-one",
       agentDir: "~/.1p/agents/main",
       model: "anthropic/claude-sonnet-4-6",

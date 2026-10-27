@@ -1,12 +1,12 @@
 import * as nodePath from "path";
 import { buildA2aHostedTurnContext } from "../../a2a/conversation/hosted-turn.js";
-import { defaultAgentName } from "../../canon/default-names.js";
 import {
   resolvePlayerOneConfigPath,
   resolvePlayerOneManagedSkillsDir,
   resolvePlayerOneStateDir,
 } from "../../canon/paths.js";
 import { renderOpenOperatorQuestionsSection } from "../../channels/operator/open-questions.js";
+import { readAgentCardName } from "../../flowdown/runtime/agent-card-names.js";
 import { renderPendingAsksSection as renderPendingAsksSectionV4 } from "../../flowdown/runtime/pending-asks-prompt.js";
 import { updateGateCurrentVersion, updateGateMainWorkspace } from "../../infra/boot-state.js";
 import type { SidekickLineEntry } from "../../infra/sidekick-session-lines.js";
@@ -30,6 +30,7 @@ import {
   getPendingLargeUploadsForDir,
   renderLargeUploadSection,
 } from "../../workspaces/large-upload-tracker.js";
+import { agentNameFrom, isImportedAgentEntry } from "../agent-name.js";
 import { recordPromptBuildPhase, turnTimingEnabled } from "../pi-embedded-runner/turn-timing-hooks.js";
 import { isAgentJailed } from "../policy/local-resource-principal.js";
 import {
@@ -550,10 +551,15 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
 
     // --- Compact runtime footer (replaces Player One's verbose ## Runtime).
     // One line. Full status is available via oc_session_status / /status.
-    // Includes the agent's friendly name so the LLM knows what to call
-    // itself even when ROLE.md is empty or doesn't carry an identity anchor.
-    // The main agent nobody has named yet is Ready (operator ruling, 2026-10-16).
-    const agentFriendlyName = agentEntry?.identity?.name ?? agentEntry?.name ?? defaultAgentName(agentId) ?? agentId;
+    // Includes the agent's name so the LLM knows what to call itself even when
+    // ROLE.md is empty or doesn't carry an identity anchor. It is its contact
+    // card's, the one name the UI shows too (operator ruling, 2026-10-27); the
+    // main agent nobody has named yet is Ready (2026-10-16).
+    const agentFriendlyName = agentNameFrom({
+      agentId: agentEntry?.id ?? agentId,
+      entry: agentEntry,
+      card: isImportedAgentEntry(agentEntry) ? undefined : readAgentCardName(agentEntry?.id ?? agentId),
+    });
     const runtimeFooter = (() => {
       // `promptSource` is the coarse bucket (webchat / voice / subagent / channel / unknown).
       // `channel` is the specific transport when we can derive it (telegram, slack,

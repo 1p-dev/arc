@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { setImmediate as setImmediatePromise } from "node:timers/promises";
 import { findA2aSharedAvatarPath } from "../a2a/profile/avatar-store.js";
+import { agentNameFrom, isImportedAgentEntry } from "../agents/agent-name.js";
 import {
   isBootstrapAgentRegistration,
   listAgentIds,
@@ -36,9 +37,9 @@ import {
   DEFAULT_AGENT_EXECUTION_KIND,
   resolveAgentExecutionKind,
 } from "../canon/agent-execution-kind.js";
-import { defaultAgentName } from "../canon/default-names.js";
 import type { ThinkingSource } from "../canon/thinking-precedence.js";
 import { sessionKeysMatchingFirstText } from "../chat-catalog/first-text-search.js";
+import type { AgentEntry } from "../config/agent-files.js";
 import { type PlayerOneConfig, loadConfig } from "../config/config.js";
 import {
   buildGroupDisplayName,
@@ -57,6 +58,7 @@ import {
   type SessionScope,
   sessionUsageOnAccountPlan,
 } from "../config/sessions.js";
+import { readAgentCardNames } from "../flowdown/runtime/agent-card-names.js";
 import { openBoundaryFileSync } from "../infra/boundary-file-read.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { normalizeAgentId, normalizeMainKey, parseAgentSessionKey } from "../routing/session-key.js";
@@ -548,8 +550,10 @@ export function listAgentsForGateway(cfg: PlayerOneConfig): {
   const scope = cfg.session?.scope ?? "per-sender";
   const configuredById = new Map<
     string,
-    { name?: string; identity?: GatewayAgentRow["identity"]; executionKind?: AgentExecutionKind }
+    { entry: AgentEntry; identity?: GatewayAgentRow["identity"]; executionKind?: AgentExecutionKind }
   >();
+  // Every agent's card in one read: the name lives there (`agents/agent-name.ts`).
+  const cards = readAgentCardNames();
   for (const entry of cfg.agents?.list ?? []) {
     if (!entry?.id) {
       continue;
@@ -567,7 +571,6 @@ export function listAgentsForGateway(cfg: PlayerOneConfig): {
     const identity =
       entry.identity || sharedAvatarUrl
         ? {
-            name: entry.identity?.name?.trim() || undefined,
             theme: entry.identity?.theme?.trim() || undefined,
             emoji: entry.identity?.emoji?.trim() || undefined,
             avatar: entry.identity?.avatar?.trim() || undefined,
@@ -577,7 +580,7 @@ export function listAgentsForGateway(cfg: PlayerOneConfig): {
           }
         : undefined;
     configuredById.set(agentId, {
-      name: typeof entry.name === "string" && entry.name.trim() ? entry.name.trim() : undefined,
+      entry,
       identity,
       // Undefined when the entry names a kind this build does not know. The
       // roster then shows no execution badge rather than the wrong one, and a
@@ -596,11 +599,14 @@ export function listAgentsForGateway(cfg: PlayerOneConfig): {
   const bootstrapOnly = isBootstrapAgentRegistration(cfg);
   const agents = listAgentIds(cfg).map((id) => {
     const meta = configuredById.get(id);
+    const imported = isImportedAgentEntry(meta?.entry);
+    const card = imported ? undefined : cards.get(id);
     return {
       id,
-      // The main agent nobody has named yet shows as Ready (operator ruling,
-      // 2026-10-16); a name in either field is kept.
-      name: meta?.name ?? (meta?.identity?.name ? undefined : defaultAgentName(id)),
+      // The card's name, the one the agent's own prompt carries too; the main
+      // agent nobody has named yet shows as Ready (operator ruling, 2026-10-16).
+      name: agentNameFrom({ agentId: id, entry: meta?.entry, card }),
+      ...(card ? { contactId: card.contactId } : {}),
       identity: meta?.identity,
       executionKind: meta ? meta.executionKind : bootstrapOnly ? DEFAULT_AGENT_EXECUTION_KIND : undefined,
     };

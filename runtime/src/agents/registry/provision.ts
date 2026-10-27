@@ -3,6 +3,7 @@ import * as path from "path";
 import { resolveAvatarAssetsDir } from "../../canon/avatar-assets.js";
 import { resolvePlayerOneConfigPath } from "../../canon/paths.js";
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
+import { ensureAgentCard } from "../../flowdown/runtime/agent-card.js";
 /**
  * Agent provisioning -- ensures core agents exist on plugin startup.
  *
@@ -371,7 +372,7 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
   let configChanged = false;
   const createdCoreAgentIds: string[] = [];
   let engramCanonicalParams:
-    | { name: string; emoji: string; workspace: string; agentDir: string; tools: ResolvedToolConfig }
+    | { emoji: string; workspace: string; agentDir: string; tools: ResolvedToolConfig }
     | undefined;
   for (const def of CORE_AGENTS) {
     deps.signal?.throwIfAborted();
@@ -427,7 +428,6 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
         // "restored Engram's canonical system configuration" line verify-09 saw
         // on every boot on mai.
         engramCanonicalParams = {
-          name: def.name,
           emoji: def.emoji,
           workspace: existingWorkspace,
           agentDir: canonicalAgentDir,
@@ -541,15 +541,15 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
     const workspace = agentWorkspaceDir(def.id);
     const agDir = agentDir(def.id);
 
+    // Its name is its contact card's, made with the agent.
+    ensureAgentCard({ agentId: def.id, name: def.name });
     const entry: Record<string, any> = {
       id: def.id,
-      name: def.name,
       workspace,
       agentDir: agDir,
       skills: def.role === "engram" ? [] : def.skills,
       ...(def.role === "engram" ? {} : { subagents: { allowAgents: ["*"] } }),
       identity: {
-        name: def.name,
         emoji: def.emoji,
         avatar: AVATAR_FILENAME,
       },

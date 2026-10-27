@@ -327,6 +327,9 @@ export const DmConfigSchema = z
 
 export const IdentitySchema = z
   .object({
+    // DEPRECATED, unread: an agent's name lives on its contact card
+    // (`agents/agent-name.ts`, 2026-10-27). Kept parseable so registrations an
+    // older build wrote, and a rollback to it, still load. Do not add readers.
     name: z.string().optional(),
     theme: z.string().optional(),
     emoji: z.string().optional(),

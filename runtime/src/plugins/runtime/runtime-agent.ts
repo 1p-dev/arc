@@ -1,3 +1,4 @@
+import { resolveAgentName } from "../../agents/agent-name.js";
 import { resolveAgentDir, resolveAgentWorkspaceDir } from "../../agents/agent-scope.js";
 import { resolveAgentIdentity } from "../../agents/identity.js";
 import { resolveConfiguredModelRef, resolveThinkingDefault } from "../../agents/model-selection.js";
@@ -37,6 +38,7 @@ export function createRuntimeAgent(): PluginRuntime["agent"] {
     resolveAgentDir,
     resolveAgentWorkspaceDir,
     resolveAgentIdentity,
+    resolveAgentName,
     resolveThinkingDefault,
     resolveAgentTimeoutMs,
     ensureAgentWorkspace,

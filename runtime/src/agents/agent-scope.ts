@@ -30,7 +30,6 @@ export { resolveAgentIdFromSessionKey };
 type AgentEntry = NonNullable<NonNullable<PlayerOneConfig["agents"]>["list"]>[number];
 
 type ResolvedAgentConfig = {
-  name?: string;
   workspace?: string;
   agentDir?: string;
   model?: AgentEntry["model"];
@@ -171,7 +170,6 @@ export function resolveAgentConfig(cfg: PlayerOneConfig, agentId: string): Resol
     return undefined;
   }
   return {
-    name: typeof entry.name === "string" ? entry.name : undefined,
     workspace: typeof entry.workspace === "string" ? entry.workspace : undefined,
     agentDir: typeof entry.agentDir === "string" ? entry.agentDir : undefined,
     model:

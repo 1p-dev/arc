@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { nameAgentsForTests, useAgentCardStoreForTests } from "../../test/helpers/agent-cards.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import {
   briefFromProfile,
@@ -47,6 +48,8 @@ afterEach(() => {
   fs.rmSync(stateDir, { recursive: true, force: true });
 });
 
+useAgentCardStoreForTests();
+
 describe("registration authority", () => {
   it("never admits an agent that only has a profile on disk", () => {
     writeProfile("ghost", { agentId: "ghost", name: "Ghost", role: "worker" });
@@ -56,7 +59,8 @@ describe("registration authority", () => {
     expect([...registry.keys()]).toEqual(["main"]);
   });
 
-  it("lists a registered agent that carries no profile", () => {
+  it("lists a registered agent that carries no profile, by its card's name", () => {
+    nameAgentsForTests({ main: "Mai" });
     const registry = loadAgentRegistry(cfgWith({ id: "main", name: "Mai" }), { env });
 
     expect(registry.get("main")).toMatchObject({
@@ -145,7 +149,7 @@ describe("cache invalidation", () => {
 
     writeProfile("wanda", { agentId: "wanda", name: "Wanda", role: "worker" });
 
-    expect(readAgentProfile("wanda", env)?.name).toBe("Wanda");
+    expect(readAgentProfile("wanda", env)?.role).toBe("worker");
   });
 
   it("picks up an out-of-process rewrite without an explicit clear", () => {
@@ -258,6 +262,7 @@ describe("admission is listAgentIds, not the raw array", () => {
   it("does not let a malformed entry overwrite main", () => {
     // An entry with no id normalises to "main"; iterating the raw array would
     // hand main another agent's name, workspace and tools.
+    nameAgentsForTests({ main: "Mai" });
     const cfg = {
       agents: { list: [{ id: "main", name: "Mai" }, { name: "Broken" }] },
     } as PlayerOneConfig;
@@ -284,7 +289,7 @@ describe("admission is listAgentIds, not the raw array", () => {
       },
     } as PlayerOneConfig;
 
-    expect(loadAgentRegistry(cfg, { env }).get("w")?.name).toBe("First");
+    expect(loadAgentRegistry(cfg, { env }).get("w")?.entry.name).toBe("First");
   });
 
   it("keeps the platform's bootstrap main for an empty list", () => {

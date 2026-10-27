@@ -22,7 +22,8 @@
  */
 
 import { createHash } from "node:crypto";
-import { resolveAgentConfig, resolveDefaultAgentId } from "../../agents/agent-scope.js";
+import { resolveOwnAgentName } from "../../agents/agent-name.js";
+import { resolveDefaultAgentId } from "../../agents/agent-scope.js";
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import { appendSystemEntryInSessionLane } from "../../gateway/system-entry.js";
 import { buildAgentMainSessionKey } from "../../routing/session-key.js";
@@ -65,8 +66,7 @@ import type { A2aPublishedAgent } from "../store/types.js";
  *
  * On an EXPORT the publication is OURS, and the notice is read by our own
  * operator, who knows the agent by the name the agent list gives it: its
- * configured `identity.name`, then its `name` (the roster's own order,
- * `listAgentsForGateway`). That comes first, then the share's name, and
+ * contact card's (`agents/agent-name.ts`). That comes first, then the share's name, and
  * `hostAgentId` only when the agent has no name at all: it is this instance's
  * own id for its own agent, so it is safe, but it is not a name (operator,
  * 2026-09-23: a row that said "eira" was an agent the roster calls something
@@ -82,18 +82,12 @@ export function a2aPairingNoticeAgentLabel(notice: A2aPairingNotice, cfg?: Playe
   const named = notice.publication?.displayName?.trim();
   if (notice.direction === "export" && notice.publication) {
     return (
-      (cfg ? configuredAgentName(cfg, notice.publication.hostAgentId) : undefined) ||
+      (cfg ? resolveOwnAgentName(cfg, notice.publication.hostAgentId) : undefined) ||
       named ||
       notice.publication.hostAgentId
     );
   }
   return named || A2A_NEUTRAL_SHARE_NAME;
-}
-
-/** The name the agent list shows for one of our agents, or undefined when it has none. */
-function configuredAgentName(cfg: PlayerOneConfig, agentId: string): string | undefined {
-  const agent = resolveAgentConfig(cfg, agentId);
-  return agent?.identity?.name?.trim() || agent?.name?.trim() || undefined;
 }
 
 type A2aPairingNoticeCommon = {

@@ -234,9 +234,8 @@ export async function generateVoiceResponse(params: VoiceResponseParams): Promis
   // Resolve thinking level
   const thinkLevel = agentRuntime.resolveThinkingDefault({ cfg, provider, model });
 
-  // Resolve agent identity for personalized prompt
-  const identity = agentRuntime.resolveAgentIdentity(cfg, agentId);
-  const agentName = identity?.name?.trim() || "assistant";
+  // The agent's name, for a personal prompt
+  const agentName = agentRuntime.resolveAgentName(cfg, agentId);
 
   // Build system prompt with conversation history
   const basePrompt =

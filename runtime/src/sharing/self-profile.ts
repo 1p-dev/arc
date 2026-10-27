@@ -7,7 +7,7 @@
 
 import { resolveA2aExpectedOrigin } from "../a2a/http/request-url.js";
 import { a2aOperatorPicture } from "../a2a/profile/own-picture.js";
-import { getAgentProfile } from "../agents/registry/profiles.js";
+import { resolveOwnAgentName } from "../agents/agent-name.js";
 import { loadConfig } from "../config/config.js";
 import { getOperatorIdentity } from "../flowdown/runtime/operator-card.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -43,18 +43,12 @@ export function shareSelfProfile(): ShareProfile {
   }
 }
 
-/** The agent's name as members see it: configured, else its profile's, never its id. */
+/** The agent's name as members see it: its contact card's, never its id. */
 export function shareAgentName(agentId: string): string {
   try {
-    const configured = loadConfig()
-      .agents?.list?.find((entry) => entry.id === agentId)
-      ?.name?.trim();
-    if (configured) {
-      return configured;
-    }
-    const profiled = getAgentProfile(agentId)?.name?.trim();
-    if (profiled && profiled !== agentId) {
-      return profiled;
+    const named = resolveOwnAgentName(loadConfig(), agentId);
+    if (named) {
+      return named;
     }
   } catch {
     // The fallback below.

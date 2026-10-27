@@ -41,6 +41,19 @@ const promptMocks = vi.hoisted(() => ({
   resolveSkill: vi.fn(),
 }));
 
+// An agent's name is its contact card's (`agents/agent-name.ts`), so the
+// fixtures name their agents here rather than in a registration field.
+const agentCardNames = vi.hoisted(
+  () => new Map<string, string>([["assistant", "Helper"], ["helper", "Helper"], ["jailbot", "Jailbot"], ["owner", "Owner"]]),
+);
+vi.mock("../../runtime/src/flowdown/runtime/agent-card-names.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/flowdown/runtime/agent-card-names.js")>()),
+  readAgentCardName: (agentId: string) => {
+    const name = agentCardNames.get(agentId);
+    return name ? { contactId: `contact_${agentId}`, name } : undefined;
+  },
+}));
+
 vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/canon/paths.js")>()),
   resolvePlayerOneConfigPath: () => "/state/1p.json",
@@ -379,7 +392,6 @@ describe("sandbox prompt tool catalogue", () => {
         list: [
           {
             id: "jailbot",
-            identity: { name: "Jailbot" },
             workspace: "/workspaces/jailbot",
           },
         ],
@@ -420,7 +432,6 @@ describe("Site Assist skill scope", () => {
         list: [
           {
             id: "assistant",
-            identity: { name: "Helper" },
             workspace: "/workspaces/assistant",
           },
         ],
@@ -561,7 +572,6 @@ describe("custom prompt stability", () => {
           list: [
             {
               id: "assistant",
-              identity: { name: "Helper" },
               workspace: "/workspaces/assistant",
             },
           ],
@@ -674,7 +684,6 @@ describe("custom prompt stability", () => {
             list: [
               {
                 id: "assistant",
-                identity: { name: "Helper" },
                 workspace: workspaceDir,
               },
             ],
@@ -723,10 +732,9 @@ describe("low-disk safeguard prompt", () => {
       agents: {
         default: "owner",
         list: [
-          { id: "owner", identity: { name: "Owner" }, workspace: "/workspaces/owner" },
+          { id: "owner", workspace: "/workspaces/owner" },
           {
             id: "assistant",
-            identity: { name: "Assistant" },
             workspace: "/workspaces/assistant",
           },
         ],
@@ -918,8 +926,8 @@ describe("the host rules", () => {
     config: {
       agents: {
         list: [
-          { id: "assistant", identity: { name: "Assistant" }, workspace: "/workspaces/assistant" },
-          { id: "helper", identity: { name: "Helper" }, workspace: "/workspaces/helper" },
+          { id: "assistant", workspace: "/workspaces/assistant" },
+          { id: "helper", workspace: "/workspaces/helper" },
         ],
       },
     },

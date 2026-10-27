@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isDiscordExecApprovalClientEnabled } from "../../extensions/discord/src/exec-approvals.js";
 import { buildTelegramExecApprovalButtons } from "../../extensions/telegram/src/approval-buttons.js";
 import { isTelegramExecApprovalClientEnabled } from "../../extensions/telegram/src/exec-approvals.js";
+import { nameAgentsForTests, useAgentCardStoreForTests } from "../../test/helpers/agent-cards.js";
 import type { ChannelPlugin } from "../channels/plugins/types.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { buildExecApprovalPendingReplyPayload } from "../infra/exec-approval-reply.js";
@@ -187,6 +188,8 @@ async function expectSessionFilterRequestResult(params: {
   expect(deliver).toHaveBeenCalledTimes(params.expectedDeliveryCount);
 }
 
+useAgentCardStoreForTests();
+
 describe("exec approval forwarder", () => {
   beforeEach(() => {
     setActivePluginRegistry(defaultRegistry);
@@ -335,7 +338,8 @@ describe("exec approval forwarder", () => {
     await Promise.resolve();
 
     const text = getFirstDeliveryText(deliver);
-    expect(text).toContain("🔒 Can main run this command?");
+    // An unnamed main goes by the name every surface shows for it.
+    expect(text).toContain("🔒 Can Ready run this command?");
     expect(text).toContain("Command: `echo hello`");
     expect(text).toContain("Reply /approve req-1 once, always or no.");
     // Quiet, like the card: no countdown or policy block.
@@ -345,7 +349,8 @@ describe("exec approval forwarder", () => {
 
   it("asks the card's question, by the agent's name, with Always for a confirmed forced delete", async () => {
     vi.useFakeTimers();
-    const cfg = { ...TARGETS_CFG, agents: { list: [{ id: "main", identity: { name: "Nova" } }] } } as PlayerOneConfig;
+    nameAgentsForTests({ main: "Nova" });
+    const cfg = { ...TARGETS_CFG, agents: { list: [{ id: "main" }] } } as PlayerOneConfig;
     const { deliver, forwarder } = createForwarder({ cfg });
 
     await forwarder.handleRequested({

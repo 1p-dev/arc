@@ -262,6 +262,10 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // of the main list; the sentence says to edit its name, description or
   // picture instead.
   "operator_card_protected",
+  // `contacts_manage`: an agent's own card (its name) stays while the agent
+  // does, and its `agent` link row is the runtime's to write; the sentence
+  // says to edit the card's name instead.
+  "agent_card_protected",
   // `contacts_manage` merge (`ContactMergeRefusal`): each sentence says what
   // to do instead (pick another contact, trim the notes, drop the address).
   "same_contact",

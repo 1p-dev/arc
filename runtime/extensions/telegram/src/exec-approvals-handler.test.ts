@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../../src/config/config.js";
+import { nameAgentsForTests, useAgentCardStoreForTests } from "../../../test/helpers/agent-cards.js";
 import { TelegramExecApprovalHandler } from "./exec-approvals-handler.js";
 
 const baseRequest = {
@@ -41,10 +42,13 @@ function createHandler(cfg: PlayerOneConfig) {
   return { handler, sendTyping, sendMessage, editReplyMarkup };
 }
 
+useAgentCardStoreForTests();
+
 describe("TelegramExecApprovalHandler", () => {
   it("sends approval prompts to the originating telegram topic when target=channel", async () => {
+    nameAgentsForTests({ main: "Nova" });
     const cfg = {
-      agents: { list: [{ id: "main", identity: { name: "Nova" } }] },
+      agents: { list: [{ id: "main" }] },
       channels: {
         telegram: {
           execApprovals: {
@@ -95,8 +99,9 @@ describe("TelegramExecApprovalHandler", () => {
   // Operator ruling 2026-10-20: a card for an rm -rf the agent has confirmed
   // offers Always like any other command.
   it("asks a recursive forced delete as a delete, with an Always that says what it keeps", async () => {
+    nameAgentsForTests({ main: "Nova" });
     const cfg = {
-      agents: { list: [{ id: "main", identity: { name: "Nova" } }] },
+      agents: { list: [{ id: "main" }] },
       channels: {
         telegram: {
           execApprovals: {

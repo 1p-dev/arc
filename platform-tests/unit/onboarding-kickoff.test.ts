@@ -155,10 +155,12 @@ describe("the onboarding opening line (operator ruling, 2026-10-16)", () => {
     expect(naming).toBeGreaterThan(opening);
     expect(language).toBeGreaterThan(naming);
     expect(stage1).toContain("exactly this and nothing else");
-    // The answer renames the agent through the same writer the rename always used.
+    // The answer renames the agent through the same writer the rename always
+    // used, and the name lands on the agent's contact card, its one home.
     expect(stage1.slice(naming, language)).toContain(
-      "`site_admin` `update_agent` on `main`: set `name`, `identity.name` and `identity.emoji`",
+      "`site_admin` `update_agent` on `main`: set `name` to the new name and `identity.emoji` to a matching emoji",
     );
+    expect(stage1.slice(naming, language)).not.toContain("identity.name");
     // The old greeting, which named the agent Player One, is gone.
     expect(bootstrap).not.toContain("Hey, I'm Player One");
   });

@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { isImportedAgentEntry } from "../../agents/agent-name.js";
 import { listAgentIds, resolveAgentDir, resolveAgentWorkspaceDir } from "../../agents/agent-scope.js";
 import { workspaceFileSaveRefusal } from "../../agents/always-on-workspace-files.js";
 import { forgetDeletedAgentRows } from "../../agents/registry/delete.js";
@@ -22,6 +23,8 @@ import {
 import { type PlayerOneConfig, isConfigWriteConflictError, loadConfig } from "../../config/config.js";
 import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { resolveSessionTranscriptsDirForAgent } from "../../config/sessions/paths.js";
+import { agentCardNameFromText } from "../../flowdown/runtime/agent-card-names.js";
+import { ensureAgentCard, renameAgentCard } from "../../flowdown/runtime/agent-card.js";
 import { sameFileIdentity } from "../../infra/file-identity.js";
 import { SafeOpenError, readLocalFileSafely, writeFileWithinRoot } from "../../infra/fs-safe.js";
 import { assertNoPathAliasEscape } from "../../infra/path-alias-guards.js";
@@ -625,8 +628,9 @@ export const agentsHandlers: GatewayRequestHandlers = {
 
     // The entry is built on the fresh config under the lock. agentDir is
     // resolved against the config being persisted, so later resolutions cannot
-    // disagree about the agent's directory; name and emoji/avatar persist to
-    // config.identity (the authoritative store).
+    // disagree about the agent's directory; emoji/avatar persist to
+    // config.identity. The name goes on the agent's contact card, after the
+    // commit.
     let outcome: Awaited<ReturnType<typeof mutateAgentConfigOrRespond>>;
     try {
       outcome = await mutateAgentConfigOrRespond(
@@ -636,7 +640,6 @@ export const agentsHandlers: GatewayRequestHandlers = {
           }
           const named = applyAgentConfig(fresh, {
             agentId,
-            name: rawName,
             workspace: workspaceDir,
             ...(emoji ? { emoji } : {}),
             ...(avatar ? { avatar } : {}),
@@ -681,6 +684,16 @@ export const agentsHandlers: GatewayRequestHandlers = {
     // acting on `ok` finds the workspace. A failure is said and not thrown: the
     // agent is committed, a throw would refuse a create that a retry can only
     // answer "already exists", and boot registers what this could not.
+    // Its name, on its own contact card. After the commit for the same reason
+    // as the workspace row below: a write that lost made no agent to name.
+    try {
+      ensureAgentCard({ agentId, name: rawName });
+    } catch (error) {
+      log.warn(
+        `agents.create: contact card failed for ${agentId}; it shows its id until renamed: ${textFromUnknown(error)}`,
+      );
+    }
+
     try {
       await ensureAgentWorkspaces([{ id: agentId, name: rawName, workspace: workspaceDir }]);
     } catch (error) {
@@ -731,6 +744,15 @@ export const agentsHandlers: GatewayRequestHandlers = {
 
     const model = resolveOptionalStringParam(params.model);
     const avatar = resolveOptionalStringParam(params.avatar);
+    const name = typeof params.name === "string" ? agentCardNameFromText(params.name) : undefined;
+    // A local agent's rename is its contact card's, the one home of its name
+    // (`flowdown/runtime/agent-card.ts`). An imported agent has no card yet:
+    // its name stays the registration's copy of the share card's.
+    const entries = listAgentEntries(cfg);
+    const imported = isImportedAgentEntry(entries[findAgentEntryIndex(entries, agentId)]);
+    if (name && !imported) {
+      renameAgentCard({ agentId, name });
+    }
 
     let skipBootstrap = false;
     const outcome = await mutateAgentConfigOrRespond(
@@ -740,7 +762,7 @@ export const agentsHandlers: GatewayRequestHandlers = {
         }
         const next = applyAgentConfig(fresh, {
           agentId,
-          ...(typeof params.name === "string" && params.name.trim() ? { name: params.name.trim() } : {}),
+          ...(name && imported ? { name } : {}),
           ...(workspaceDir ? { workspace: workspaceDir } : {}),
           ...(model ? { model } : {}),
           ...(avatar ? { avatar } : {}),

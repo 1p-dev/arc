@@ -2,6 +2,8 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { useAgentCardStoreForTests } from "../../test/helpers/agent-cards.js";
+import { readAgentCardName } from "../flowdown/runtime/agent-card-names.js";
 import { withEnvAsync } from "../test-utils/env.js";
 import { createTestRuntime } from "./test-runtime-config-helpers.js";
 
@@ -96,6 +98,8 @@ async function withTempAgentConfig(
 }
 
 describe("agents add transaction", () => {
+  useAgentCardStoreForTests();
+
   beforeEach(() => {
     snapshotGate.mockReset().mockResolvedValue(undefined);
     wizardMocks.createClackPrompter.mockReset();
@@ -121,7 +125,10 @@ describe("agents add transaction", () => {
       const persistedAgent = JSON.parse(await fs.readFile(agentFilePath("work"), "utf8")) as {
         agent?: { id?: string; name?: string };
       };
-      expect(persistedAgent.agent).toEqual(expect.objectContaining({ id: "work", name: "Work" }));
+      expect(persistedAgent.agent).toEqual(expect.objectContaining({ id: "work" }));
+      // The name is the agent's contact card's, never the registration's.
+      expect(persistedAgent.agent).not.toHaveProperty("name");
+      expect(readAgentCardName("work")?.name).toBe("Work");
       const composed = loadConfig();
       expect(composed.agents?.list?.some((agent) => agent.id === "work")).toBe(true);
     });

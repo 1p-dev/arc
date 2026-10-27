@@ -38,7 +38,6 @@ let env: NodeJS.ProcessEnv;
 
 const scout = {
   agentId: "scout",
-  name: "Scout",
   domain: "research",
   role: "worker",
   capabilities: ["search"],
@@ -71,20 +70,31 @@ describe("writeAgentProfile", () => {
 
   it("a rewrite is visible to the reader without any cache clearing", async () => {
     await writeAgentProfile(scout, env);
-    expect(readAgentProfile("scout", env)?.name).toBe("Scout");
+    expect(readAgentProfile("scout", env)?.strengths).toBe("fast");
     // Make the rewrite unambiguously newer than the cached stat.
     const filePath = agentProfilePath("scout", env);
-    await writeAgentProfile({ ...scout, name: "Scout II" }, env);
+    await writeAgentProfile({ ...scout, strengths: "faster" }, env);
     const future = new Date(Date.now() + 5_000);
     fs.utimesSync(filePath, future, future);
-    expect(readAgentProfile("scout", env)?.name).toBe("Scout II");
+    expect(readAgentProfile("scout", env)?.strengths).toBe("faster");
+  });
+
+  it("carries no name, on write or on read: an agent's name is its contact card's", async () => {
+    await writeAgentProfile({ ...scout, name: "Scout" } as typeof scout, env);
+    const filePath = agentProfilePath("scout", env);
+    expect(JSON.parse(fs.readFileSync(filePath, "utf-8"))).not.toHaveProperty("name");
+    // A profile an older build wrote, name and all.
+    fs.writeFileSync(filePath, JSON.stringify({ ...scout, name: "Old Copy" }));
+    const future = new Date(Date.now() + 5_000);
+    fs.utimesSync(filePath, future, future);
+    expect(readAgentProfile("scout", env)).not.toHaveProperty("name");
   });
 });
 
 describe("listPersistedAgentProfiles", () => {
   it("returns every parseable profile carrying an agentId and skips the rest", async () => {
     await writeAgentProfile(scout, env);
-    await writeAgentProfile({ ...scout, agentId: "bay", name: "Bay" }, env);
+    await writeAgentProfile({ ...scout, agentId: "bay" }, env);
     fs.mkdirSync(path.join(stateDir, "agents", "empty"), { recursive: true });
     fs.mkdirSync(path.join(stateDir, "agents", "broken"), { recursive: true });
     fs.writeFileSync(path.join(stateDir, "agents", "broken", "profile.json"), "{not json");
@@ -100,7 +110,7 @@ describe("listPersistedAgentProfiles", () => {
     // boot was holding: 19 to 27 s of wall on tenant-1a2b3c4e for ~22 agents.
     const ids = Array.from({ length: 12 }, (_, i) => `agent-${String(i).padStart(2, "0")}`);
     for (const agentId of ids) {
-      await writeAgentProfile({ ...scout, agentId, name: agentId }, env);
+      await writeAgentProfile({ ...scout, agentId }, env);
     }
     profileReads.inFlight = 0;
     profileReads.max = 0;

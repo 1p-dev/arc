@@ -84,6 +84,15 @@ export const A2A_PEER_LABEL_MAX_CHARS = 64;
  */
 const UNSAFE_PEER_TEXT = /[\p{Cc}\u061C\u180E\u200B\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/u;
 
+/**
+ * `text` without the characters `readA2aPeerText` refuses, for a name this
+ * instance writes itself and may later send (an agent's card name), so the
+ * other side never refuses it.
+ */
+export function withoutUnsafePeerText(text: string): string {
+  return text.replace(new RegExp(UNSAFE_PEER_TEXT.source, "gu"), "");
+}
+
 /** Line breaks, and the two Unicode separators that are also line breaks. */
 const LINE_BREAKS = /[\r\n\u2028\u2029]+/g;
 

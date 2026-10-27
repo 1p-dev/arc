@@ -32,13 +32,15 @@ describe("the default names", () => {
 });
 
 describe("the copies a fresh install starts from", () => {
-  it("seeds the main agent as Ready in the seed config, by both of its name fields", () => {
+  it("seeds the main agent with no name in the seed config: its card has it, Ready until it is named", () => {
     const seed = JSON.parse(read("ops/deploy/1p.json")) as {
       agents: { list: Array<{ id: string; name?: string; identity?: { name?: string } }> };
     };
     const main = seed.agents.list.find((entry) => entry.id === "main");
-    expect(main?.name).toBe(DEFAULT_MAIN_AGENT_NAME);
-    expect(main?.identity?.name).toBe(DEFAULT_MAIN_AGENT_NAME);
+    expect(main).toBeDefined();
+    expect(main?.name).toBeUndefined();
+    expect(main?.identity?.name).toBeUndefined();
+    expect(defaultAgentName(main?.id)).toBe(DEFAULT_MAIN_AGENT_NAME);
   });
 
   it("seeds the main agent's profile as Ready", () => {

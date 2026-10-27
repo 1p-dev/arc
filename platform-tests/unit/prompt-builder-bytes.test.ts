@@ -83,6 +83,19 @@ const state = vi.hoisted(() => ({
 // evaluates cleanly, so a partial double cannot strand a sibling export.
 // ---------------------------------------------------------------------------
 
+// An agent's name is its contact card's (`agents/agent-name.ts`), so the
+// fixtures name their agents here rather than in a registration field.
+const agentCardNames = vi.hoisted(
+  () => new Map<string, string>([["assistant", "Helper"]]),
+);
+vi.mock("../../runtime/src/flowdown/runtime/agent-card-names.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/flowdown/runtime/agent-card-names.js")>()),
+  readAgentCardName: (agentId: string) => {
+    const name = agentCardNames.get(agentId);
+    return name ? { contactId: `contact_${agentId}`, name } : undefined;
+  },
+}));
+
 vi.mock("node:fs", async (importOriginal) => {
   const real = await importOriginal<typeof import("node:fs")>();
   const patched = {
@@ -402,7 +415,7 @@ const CONFIG = {
   agents: {
     default: "assistant",
     list: [
-      { id: "assistant", identity: { name: "Helper" }, workspace: "/workspaces/assistant" },
+      { id: "assistant", workspace: "/workspaces/assistant" },
       { id: "coordinator", workspace: "/workspaces/coordinator" },
       { id: "main", workspace: "/workspaces/main" },
       {

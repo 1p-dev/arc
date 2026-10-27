@@ -6,6 +6,7 @@ import { buildThreadingToolContext } from "../../../../../src/auto-reply/reply/a
 import type { TemplateContext } from "../../../../../src/auto-reply/templating.js";
 import { expectChannelInboundContextContract as expectInboundContextContract } from "../../../../../src/channels/plugins/contracts/suites.js";
 import type { PlayerOneConfig } from "../../../../../src/config/config.js";
+import { nameAgentsForTests, useAgentCardStoreForTests } from "../../../../../test/helpers/agent-cards.js";
 
 let capturedCtx: unknown;
 let capturedDispatchParams: unknown;
@@ -113,6 +114,8 @@ import { updateLastRouteInBackground } from "./last-route.js";
 let processMessage: typeof import("./process-message.js").processMessage;
 
 describe("web processMessage inbound context", () => {
+  useAgentCardStoreForTests();
+
   beforeEach(async () => {
     vi.resetModules();
     ({ processMessage } = await import("./process-message.js"));
@@ -275,14 +278,16 @@ describe("web processMessage inbound context", () => {
     });
   }
 
-  it("defaults responsePrefix to identity name in self-chats when unset", async () => {
+  it("defaults responsePrefix to the agent's name in self-chats when unset", async () => {
+    // The name the operator gave it, on its contact card.
+    nameAgentsForTests({ main: "Mainbot" });
     await processSelfDirectMessage({
       agents: {
         list: [
           {
             id: "main",
             default: true,
-            identity: { name: "Mainbot", emoji: "🦞", theme: "space lobster" },
+            identity: { emoji: "🦞", theme: "space lobster" },
           },
         ],
       },

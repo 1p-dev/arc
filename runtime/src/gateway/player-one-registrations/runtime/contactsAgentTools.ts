@@ -54,7 +54,7 @@ import {
   listContacts,
   MAIN_LIST_ID,
   mergeContacts,
-  OperatorCardProtectedError,
+  ContactCardProtectedError,
   resolveContactRef,
   updateChannel,
   updateContact,
@@ -496,7 +496,7 @@ function doContactUpdate(params: Record<string, unknown>): ToolResult {
     }
     return ok({ contact: presentContact(updated) });
   } catch (e) {
-    if (e instanceof OperatorCardProtectedError) {
+    if (e instanceof ContactCardProtectedError) {
       return err(e.code, e.message);
     }
     return err("db_error", (e as Error).message);
@@ -516,7 +516,7 @@ function doContactDelete(params: Record<string, unknown>): ToolResult {
   try {
     removed = deleteContact(resolved.id);
   } catch (e) {
-    if (e instanceof OperatorCardProtectedError) {
+    if (e instanceof ContactCardProtectedError) {
       return err(e.code, e.message);
     }
     throw e;
@@ -612,6 +612,9 @@ function doChannelAdd(params: Record<string, unknown>, verifiedBy: string): Tool
     });
     return ok({ channel: presentChannel(ch) });
   } catch (e) {
+    if (e instanceof ContactCardProtectedError) {
+      return err(e.code, e.message);
+    }
     if (e instanceof ContactChannelAddressInUseError) {
       return err(
         "address_in_use",
@@ -672,6 +675,9 @@ function doChannelUpdate(params: Record<string, unknown>, verifiedBy: string): T
     }
     return ok({ channel: presentChannel(updated) });
   } catch (e) {
+    if (e instanceof ContactCardProtectedError) {
+      return err(e.code, e.message);
+    }
     if (e instanceof ContactChannelAddressInUseError) {
       return err(
         "address_in_use",
@@ -687,7 +693,15 @@ function doChannelDelete(params: Record<string, unknown>): ToolResult {
   if (!id) {
     return err("missing_field", "id is required");
   }
-  const removed = deleteChannel(id);
+  let removed: boolean;
+  try {
+    removed = deleteChannel(id);
+  } catch (e) {
+    if (e instanceof ContactCardProtectedError) {
+      return err(e.code, e.message);
+    }
+    throw e;
+  }
   return removed ? ok({ deletedId: id }) : err("not_found", `Channel row ${id} not found`);
 }
 

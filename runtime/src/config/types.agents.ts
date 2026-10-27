@@ -96,6 +96,12 @@ export type AgentBinding = AgentRouteBinding | AgentAcpBinding | AgentDeliveryBi
 export type AgentConfig = {
   id: string;
   default?: boolean;
+  /**
+   * An imported A2A agent's name: the copy of the other side's share card. Not
+   * read for a local agent, whose name lives on its contact card
+   * (`agents/agent-name.ts`, operator ruling 2026-10-27); one an older build
+   * wrote stays on disk for a rollback.
+   */
   name?: string;
   workspace?: string;
   agentDir?: string;

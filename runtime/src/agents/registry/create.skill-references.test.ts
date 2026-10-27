@@ -43,6 +43,8 @@ vi.mock("../../workspaces/manager.js", () => ({
   workspaceFindByLocalPath: vi.fn(async () => null),
   ensureNamedWorkspaceForLocalPath: vi.fn(async () => ({ id: "ws-test", isDefault: true })),
 }));
+// The agent's name goes on its contact card; this file is about skills.
+vi.mock("../../flowdown/runtime/agent-card.js", () => ({ ensureAgentCard: vi.fn() }));
 vi.mock("../../player-one-db/orchestration-store.js", () => ({
   getOrchestrationDb: () => ({ prepare: () => ({ run: vi.fn() }) }),
 }));

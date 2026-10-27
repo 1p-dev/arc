@@ -357,14 +357,9 @@ export function runPlayerOneBootSequence({
           if (persistedIds.has(builtin.agentId)) {
             continue;
           }
-          // The built-in name is a default: an agent its registration already
-          // names keeps that name (an older install's main is not renamed Ready).
-          const configuredName = configAgents
-            .find((entry: { id?: string }) => entry.id === builtin.agentId)
-            ?.name?.trim();
+          // No name goes into the profile: the agent's name is its card's.
           const profile = {
             ...builtin,
-            ...(configuredName ? { name: configuredName } : {}),
             preloadSkills: preloadMap[builtin.agentId] ?? builtin.preloadSkills ?? [],
           };
           signal.throwIfAborted();
@@ -383,7 +378,6 @@ export function runPlayerOneBootSequence({
           const domain = domainSkill ? domainSkill.replace("job-worker-", "") : "general";
           const profile = {
             agentId: entry.id,
-            name: entry.name || entry.id,
             domain,
             role: "worker" as const,
             capabilities: [`${domain}-specialist`],

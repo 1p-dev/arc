@@ -201,6 +201,12 @@ export type Contact = {
    */
   isAgent: boolean;
   /**
+   * Present on an agent's own card: the id of the local agent whose name this
+   * card holds (`agent-card-names.ts`). The card cannot be deleted, merged or
+   * moved out of the main list while it is set.
+   */
+  agentId?: string;
+  /**
    * The contact's picture, as a bare path this instance serves
    * (`/__avatars__/shared/...`). Absent when there is none. Set by the A2A
    * ingress from the speaker's imported picture, or by the operator's upload
