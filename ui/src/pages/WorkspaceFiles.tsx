@@ -385,7 +385,13 @@ export default function WorkspaceFiles() {
           <h2 className="text-[15px] font-bold text-foreground truncate min-w-0">
             Workspace <span className="text-brand-icon">{workspaceName}</span>
           </h2>
-          <div className="ml-auto">
+        </div>
+
+        {/* Tabs — same underline style as the Active page. The workspace's menu
+            ends the row, as the Jobs and Agents pages end theirs (operator, 2026-10-27). */}
+        <ResponsiveTabHeader
+          className="bg-transparent px-0 sm:px-0"
+          persistentActions={(
             <WorkspaceActionsMenu
               workspace={detail.workspace}
               mounts={detail.mounts}
@@ -397,11 +403,8 @@ export default function WorkspaceFiles() {
               onUpload={handleUploadClick}
               onCreateFolder={handleNewFolderClick}
             />
-          </div>
-        </div>
-
-        {/* Tabs — same underline style as the Active page */}
-        <ResponsiveTabHeader className="bg-transparent px-0 sm:px-0">
+          )}
+        >
           {WORKSPACE_TABS.filter((t) => projectsEnabled || t.key !== "projects").map((t) => {
             const badge =
               t.key === "cloud" && failingMounts > 0
@@ -507,24 +510,21 @@ export default function WorkspaceFiles() {
                 }}
               />
             </div>
-            <div className="rounded-lg border border-border bg-card overflow-hidden">
-              <CloudMountsPanel
-                workspaceId={workspaceId}
-                mounts={detail.mounts ?? []}
-                remotes={remotes}
-                defaultExpanded
-                onAddFolders={() => {
-                  setCloudDialogRemoteId(null);
-                  setCloudDialogOpen(true);
-                }}
-                onChanged={() => void loadDetail()}
-              />
-              {remotes.length === 0 && mountCount === 0 && (
-                <p className="px-4 py-6 text-sm text-muted-foreground text-center">
-                  No cloud storage connected yet.
-                </p>
-              )}
-            </div>
+            <CloudMountsPanel
+              workspaceId={workspaceId}
+              mounts={detail.mounts ?? []}
+              remotes={remotes}
+              onAddFolders={() => {
+                setCloudDialogRemoteId(null);
+                setCloudDialogOpen(true);
+              }}
+              onChanged={() => void loadDetail()}
+              onOpenFolder={(path) => {
+                // The explorer stays mounted across tabs, so drive it in place.
+                setTab("files");
+                explorerRef.current?.navigateTo(path, { directory: true });
+              }}
+            />
           </div>
         )}
 

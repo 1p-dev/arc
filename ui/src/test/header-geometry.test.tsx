@@ -275,6 +275,15 @@ describe("the one sidebar icon", () => {
   });
 });
 
+describe("the workspace page's menu", () => {
+  it("ends the tab row, as the Jobs and Agents pages end theirs, not the title row (operator, 2026-10-27)", () => {
+    const page = read("pages/WorkspaceFiles.tsx");
+    expect(page).toMatch(/<ResponsiveTabHeader[^>]*?persistentActions=\{\(\s*<WorkspaceActionsMenu/);
+    expect(page).not.toMatch(/ml-auto">\s*<WorkspaceActionsMenu/);
+    expect(page.match(/<WorkspaceActionsMenu\b/g)).toHaveLength(1);
+  });
+});
+
 describe("back buttons", () => {
   it("give each detail page its own back control at every width, with the bar's icon and label", () => {
     expect(read("pages/Jobs.tsx")).toContain('<PageBackButton to="/jobs" label="Back to Jobs"');

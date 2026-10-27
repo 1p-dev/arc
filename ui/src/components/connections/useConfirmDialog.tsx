@@ -34,9 +34,11 @@ export type ConfirmQuestion = {
   description: string;
   /** The verb on the button that goes ahead. Names the act, never "OK". */
   action: string;
+  /** "default" for an act that loses nothing (a full resync); destructive otherwise. */
+  tone?: "default" | "destructive";
 };
 
-export function useConfirmDialog(): {
+export function useConfirmDialog(surface = `Admin › ${CONNECTIONS_PAGE_LABEL} › Confirm`): {
   confirm: (question: ConfirmQuestion) => Promise<boolean>;
   dialog: ReactNode;
 } {
@@ -67,7 +69,7 @@ export function useConfirmDialog(): {
         if (!open) settle(false);
       }}
     >
-      <AlertDialogContent data-assist-surface={`Admin › ${CONNECTIONS_PAGE_LABEL} › Confirm`}>
+      <AlertDialogContent data-assist-surface={surface}>
         <AlertDialogHeader>
           <AlertDialogTitle>{question?.title}</AlertDialogTitle>
           <AlertDialogDescription>{question?.description}</AlertDialogDescription>
@@ -75,7 +77,9 @@ export function useConfirmDialog(): {
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
           <AlertDialogAction
-            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            className={
+              question?.tone === "default" ? undefined : "bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            }
             onClick={() => settle(true)}
           >
             {question?.action}
