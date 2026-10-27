@@ -2,7 +2,13 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { buildControlUiCspHeader, computeInlineScriptHashes, sanitizeFrameAncestors } from "./control-ui-csp.js";
+import {
+  buildControlUiCspHeader,
+  buildWasmWorkerCspHeader,
+  computeInlineScriptHashes,
+  isWasmWorkerAsset,
+  sanitizeFrameAncestors,
+} from "./control-ui-csp.js";
 
 describe("buildControlUiCspHeader", () => {
   it("blocks inline scripts while allowing inline styles", () => {
@@ -56,6 +62,54 @@ describe("buildControlUiCspHeader", () => {
     expect(csp).toContain("script-src 'self' blob:");
     // The part that matters stays pinned: no inline execution on this branch.
     expect(csp).not.toMatch(/script-src[^;]*'unsafe-inline'/);
+  });
+
+  it("lets the page compile WebAssembly for the 3D viewer's CAD parsers, and still allows no eval", () => {
+    for (const csp of [buildControlUiCspHeader(), buildControlUiCspHeader({ inlineScriptHashes: ["sha256-aaa"] })]) {
+      const scriptSrc = csp.split("; ").find((d) => d.startsWith("script-src")) ?? "";
+      expect(scriptSrc).toContain("'wasm-unsafe-eval'");
+      // 'wasm-unsafe-eval' is the narrow keyword; 'unsafe-eval' would allow eval and new Function as well.
+      expect(scriptSrc).not.toMatch(/'unsafe-eval'/);
+      // The parsers are served from the UI's own origin: no CDN joins script-src.
+      expect(scriptSrc).not.toMatch(/https?:|\*/);
+    }
+  });
+});
+
+describe("the 3D viewer's CAD worker policy", () => {
+  it("allows the eval its parser needs and nothing the worker does not use", () => {
+    const csp = buildWasmWorkerCspHeader();
+    expect(csp).toBe("default-src 'none'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'; connect-src 'self'");
+    expect(csp).not.toMatch(/https?:|\*|blob:|data:/);
+  });
+
+  it("is for a worker script under assets/3d/ and nothing else", () => {
+    expect(isWasmWorkerAsset("assets/3d/occt-import-js@0.0.22/dist/occt-import-js-worker.js")).toBe(true);
+    for (const relPath of [
+      "assets/3d/occt-import-js@0.0.22/dist/occt-import-js.js",
+      "assets/3d/occt-import-js@0.0.22/dist/occt-import-js.wasm",
+      "assets/3d/x-worker.js",
+      "assets/3d/draco3d@1.5.7/draco-worker.js",
+      "assets/3d/occt-import-js@0.0.22/dist/other-worker.js",
+      "assets/3d/occt-import-js@0.0.22/occt-import-js-worker.js",
+      "assets/3d/occt-import-js@0.0.22/x/dist/occt-import-js-worker.js",
+      "assets/pdf-worker.js",
+      "assets/3d/x/y-worker.js.map",
+      "index.html",
+    ]) {
+      expect(isWasmWorkerAsset(relPath), relPath).toBe(false);
+    }
+  });
+
+  it("names the worker the UI serves (o3dv-libs.ts), so the two cannot drift apart", () => {
+    const table = readFileSync(
+      fileURLToPath(new URL("../../../ui/src/components/workspace/viewers/model/o3dv-libs.ts", import.meta.url)),
+      "utf8",
+    );
+    const occt = /export const O3DV_OCCT[^=]*=\s*\{\s*pkg: "([^"]+)",\s*version: "([^"]+)",\s*worker: "([^"]+)"/u.exec(table);
+    expect(occt).not.toBeNull();
+    const [, pkg, version, worker] = occt ?? [];
+    expect(isWasmWorkerAsset(`assets/3d/${pkg}@${version}/${worker}`)).toBe(true);
   });
 });
 

@@ -15,6 +15,8 @@
  *   - buildControlUiCspHeader / computeInlineScriptHashes  -> the CSP itself
  *   - SIDEKICK_EXTENSION_ORIGINS                              -> who may frame
  *   - SIDEKICK_PRESENTATION_ROUTES                            -> where
+ *   - WASM_WORKER_ASSET / buildWasmWorkerCspHeader            -> the 3D
+ *     viewer's CAD worker, which runs under a policy of its own
  *   - KNOWN_UI_ROUTE_PREFIXES, ASSET_FILE_EXTENSIONS and
  *     DOWNLOAD_FILE_EXTENSIONS, in classifyUiMiss's order    -> which misses
  *     get the app shell with 200, the shell with 404, or a plain 404 (#9)
@@ -27,7 +29,12 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { buildControlUiCspHeader, computeInlineScriptHashes } from "../src/gateway/control-ui-csp.js";
+import {
+  buildControlUiCspHeader,
+  buildWasmWorkerCspHeader,
+  computeInlineScriptHashes,
+  WASM_WORKER_ASSET,
+} from "../src/gateway/control-ui-csp.js";
 import {
   ASSET_FILE_EXTENSIONS,
   DOWNLOAD_FILE_EXTENSIONS,
@@ -93,6 +100,23 @@ function routeRegex(base: string, presentation: string): string {
 }
 
 /**
+ * The nginx `map` key matching a request for the 3D viewer's CAD worker
+ * script, off `$request_uri` like the route map: the gateway's own
+ * WASM_WORKER_ASSET (a bundle-relative path) anchored at the root. Every
+ * segment is fixed but the version, which takes no slash, percent or other
+ * path character, so no other file can be dressed up as the worker; any query
+ * is allowed.
+ */
+function wasmWorkerRegex(): string {
+  const { source } = WASM_WORKER_ASSET;
+  if (source !== String.raw`^assets\/3d\/occt-import-js@[0-9A-Za-z.+-]+\/dist\/occt-import-js-worker\.js$`) {
+    // A changed gateway pattern has to be carried here by hand: nginx sees the raw request line.
+    throw new Error(`WASM_WORKER_ASSET changed (${source}): update wasmWorkerRegex`);
+  }
+  return String.raw`~^/assets/3d/occt-import-js@[0-9A-Za-z.+-]+/dist/occt-import-js-worker\.js(\?|$)`;
+}
+
+/**
  * The nginx `map` key matching every path under a known UI route: the first
  * segment, case-insensitively (React Router matches that way, and so does
  * isKnownUiRoutePath), followed by a slash or the end of the path.
@@ -121,6 +145,7 @@ function generate(indexHtmlPath: string): { maps: string; headers: string } {
   }
 
   const lockedCsp = buildControlUiCspHeader({ inlineScriptHashes });
+  const workerCsp = buildWasmWorkerCspHeader();
   const sidekickCsp = buildControlUiCspHeader({
     inlineScriptHashes,
     frameAncestors: [...SIDEKICK_EXTENSION_ORIGINS, TENANT_ANCESTORS_VAR],
@@ -166,9 +191,21 @@ map $host ${TENANT_ANCESTORS_VAR} {
     include  ${EXTRA_DIR}/*.conf;
 }
 
-map $sidekick_presentation $player_one_content_security_policy {
+# The 3D viewer's CAD worker script: a dedicated worker takes its CSP from its
+# own response, and this one runs under a policy of its own that allows the
+# eval its parser needs and nothing else (runtime/src/gateway/control-ui-csp.ts,
+# buildWasmWorkerCspHeader). Off $request_uri, as the route map is.
+map $request_uri $player_one_wasm_worker {
+    default  0;
+    "${wasmWorkerRegex()}"  1;
+}
+
+# Keyed by both answers: the presentation route, then the worker. A worker
+# script is never a presentation route, so "01" is the only worker key.
+map "$sidekick_presentation$player_one_wasm_worker" $player_one_content_security_policy {
     default  "${lockedCsp}";
-    1        "${sidekickCsp}";
+    10       "${sidekickCsp}";
+    01       "${workerCsp}";
 }
 
 # X-Frame-Options has no origin-list form -- DENY or nothing -- so it is sent
@@ -252,6 +289,7 @@ function main(): void {
 export {
   generate,
   routeRegex,
+  wasmWorkerRegex,
   knownRouteRegex,
   fileLikeRegex,
   TENANT_ANCESTORS_VAR,

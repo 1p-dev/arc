@@ -1,4 +1,5 @@
 import mime from "mime";
+import { isModelMime, modelMimeForName } from "@/lib/model-formats";
 
 // Extensions the mime library maps to null or to application/* -- we want text/*.
 export const CODE_EXT_OVERRIDES: Record<string, string> = {
@@ -49,10 +50,12 @@ export const CODE_EXT_OVERRIDES: Record<string, string> = {
   adoc: "text/x-asciidoc",
 };
 
-/** Infer MIME type, preferring our code overrides then falling back to the mime library. */
+/** Infer MIME type, preferring our code and 3D model overrides then falling back to the mime library. */
 export function inferMimeType(fileName: string): string {
   const ext = fileName.split(".").pop()?.toLowerCase();
   if (ext && CODE_EXT_OVERRIDES[ext]) return CODE_EXT_OVERRIDES[ext];
+  const model = modelMimeForName(fileName);
+  if (model) return model;
   // Also check bare filename (e.g. "Makefile", "Dockerfile")
   const base = (fileName.split("/").pop() ?? fileName).toLowerCase();
   if (CODE_EXT_OVERRIDES[base]) return CODE_EXT_OVERRIDES[base];
@@ -111,7 +114,8 @@ function hasBinaryViewer(mimeType: string): boolean {
     m === "application/vnd.ms-excel" ||
     m === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
     m === "application/msword" ||
-    isPowerPointMime(m)
+    isPowerPointMime(m) ||
+    isModelMime(m)
   );
 }
 

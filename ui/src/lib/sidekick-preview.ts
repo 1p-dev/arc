@@ -16,6 +16,7 @@
  * uses, so the panel adds no transport of its own.
  */
 import { inferMimeType, isPowerPointMime, isTextMime } from "@/lib/file-mime";
+import { isModelMime } from "@/lib/model-formats";
 
 /**
  * What one viewer window was asked to show.
@@ -48,6 +49,7 @@ export type SidekickPreviewKind =
   | "pdf"
   | "video"
   | "audio"
+  | "model"
   | "document"
   | "text"
   | "unsupported";
@@ -64,12 +66,14 @@ const DOCUMENT_MIMES: ReadonlySet<string> = new Set([
 
 /** Kinds the viewer renders from a URL alone, with no bytes pulled through
  *  the gateway: the `<img>`, `<video>`, `<audio>` and PDF `<iframe>` branches
- *  of FileViewer. The rest need the file downloaded first. */
+ *  of FileViewer, and the 3D viewer, which fetches the file itself. The rest
+ *  need the file downloaded first. */
 const STREAMS_FROM_URL: ReadonlySet<SidekickPreviewKind> = new Set<SidekickPreviewKind>([
   "image",
   "pdf",
   "video",
   "audio",
+  "model",
 ]);
 
 /**
@@ -91,6 +95,7 @@ export function sidekickPreviewKind(fileName: string, mimeType?: string): Sideki
   if (mime === "application/pdf" || isPowerPointMime(mime)) return "pdf";
   if (mime.startsWith("video/")) return "video";
   if (mime.startsWith("audio/")) return "audio";
+  if (isModelMime(mime)) return "model";
   if (DOCUMENT_MIMES.has(mime)) return "document";
   if (isTextMime(mime)) return "text";
   return "unsupported";

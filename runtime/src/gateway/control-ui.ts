@@ -9,7 +9,13 @@ import { AVATAR_MAX_BYTES } from "../shared/avatar-policy.js";
 import { resolveRuntimeServiceVersion } from "../version.js";
 import { DEFAULT_ASSISTANT_IDENTITY, resolveAssistantIdentity } from "./assistant-identity.js";
 import { CONTROL_UI_BOOTSTRAP_CONFIG_PATH, type ControlUiBootstrapConfig } from "./control-ui-contract.js";
-import { buildControlUiCspHeader, computeInlineScriptHashes, sanitizeFrameAncestors } from "./control-ui-csp.js";
+import {
+  buildControlUiCspHeader,
+  buildWasmWorkerCspHeader,
+  computeInlineScriptHashes,
+  isWasmWorkerAsset,
+  sanitizeFrameAncestors,
+} from "./control-ui-csp.js";
 import {
   isReadHttpMethod,
   respondNotFound as respondControlUiNotFound,
@@ -76,6 +82,10 @@ function contentTypeForExt(ext: string): string {
       return "image/x-icon";
     case ".txt":
       return "text/plain; charset=utf-8";
+    // The 3D viewer's CAD parsers (ui/src/components/workspace/viewers/model/o3dv-libs.ts): browsers compile
+    // WebAssembly as it streams in only when it arrives as application/wasm.
+    case ".wasm":
+      return "application/wasm";
     default:
       return "application/octet-stream";
   }
@@ -324,6 +334,11 @@ function serveControlUiFile(
     }
     res.setHeader("Content-Type", contentTypeForExt(ext));
     res.setHeader("Cache-Control", cacheControlFor(params.relPath));
+    // The 3D viewer's CAD parser runs in this worker under a policy of its own (control-ui-csp.ts), in place of
+    // the page's.
+    if (isWasmWorkerAsset(params.relPath)) {
+      res.setHeader("Content-Security-Policy", buildWasmWorkerCspHeader());
+    }
     if (compressible) {
       res.setHeader("Vary", "Accept-Encoding");
     }

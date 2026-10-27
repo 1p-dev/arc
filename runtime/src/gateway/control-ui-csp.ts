@@ -72,6 +72,33 @@ export function sanitizeFrameAncestors(values: readonly string[] | undefined): s
   return clean;
 }
 
+/**
+ * The worker script the UI serves for the 3D viewer's CAD parser, OpenCascade's, at any version
+ * (ui/src/components/workspace/viewers/model/o3dv-libs.ts, `O3DV_OCCT`). That one file and no other, so a library
+ * added beside it later never inherits the worker's policy. The path is the bundle-relative one the gateway serves;
+ * nginx matches the same file (runtime/scripts/generate-ui-nginx-policy.ts).
+ */
+export const WASM_WORKER_ASSET = /^assets\/3d\/occt-import-js@[0-9A-Za-z.+-]+\/dist\/occt-import-js-worker\.js$/;
+
+export function isWasmWorkerAsset(relPath: string): boolean {
+  return WASM_WORKER_ASSET.test(relPath);
+}
+
+/**
+ * The policy a CAD parser's worker runs under, sent with the worker's own script: a dedicated worker started from a
+ * URL takes its CSP from that response, not from the page. OpenCascade (occt-import-js) is Emscripten with embind,
+ * which builds its call wrappers with `new Function`, so the worker needs 'unsafe-eval' as well as
+ * 'wasm-unsafe-eval'. Nothing else: no frames, no images, scripts and fetches from this origin only. The page's own
+ * policy keeps refusing eval (operator, 2026-10-27).
+ */
+export function buildWasmWorkerCspHeader(): string {
+  return [
+    "default-src 'none'",
+    "script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'",
+    "connect-src 'self'",
+  ].join("; ");
+}
+
 export function buildControlUiCspHeader(opts?: {
   inlineScriptHashes?: string[];
   frameAncestors?: readonly string[];
@@ -112,7 +139,14 @@ export function buildControlUiCspHeader(opts?: {
     // bundled assets, none of which execute inline script, and bundle code runs
     // under 'self'. The srcdoc rationale it carried does not apply either;
     // nothing in the served UI uses srcdoc.
-    `${scriptSrc} blob:`,
+    //
+    // 'wasm-unsafe-eval' lets the page compile WebAssembly, and nothing more:
+    // it does not allow eval or new Function. The 3D model viewer decodes
+    // compressed glTF with the Draco decoder's WebAssembly on the page, served
+    // from this origin under assets/3d/ (ui/src/components/workspace/viewers/
+    // model/o3dv-libs.ts; operator, 2026-10-27). Its CAD parser also needs
+    // eval, so it runs in a worker under buildWasmWorkerCspHeader instead.
+    `${scriptSrc} blob: 'wasm-unsafe-eval'`,
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "img-src 'self' data: https: blob:",
     "font-src 'self' https://fonts.gstatic.com",

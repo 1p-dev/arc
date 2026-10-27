@@ -3,7 +3,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { buildControlUiCspHeader, computeInlineScriptHashes } from "../../runtime/src/gateway/control-ui-csp.js";
+import {
+  buildControlUiCspHeader,
+  buildWasmWorkerCspHeader,
+  computeInlineScriptHashes,
+  isWasmWorkerAsset,
+} from "../../runtime/src/gateway/control-ui-csp.js";
 import {
   ASSET_FILE_EXTENSIONS,
   classifyUiMiss,
@@ -144,6 +149,7 @@ function evaluate(map: NginxMap, input: string): string {
 }
 
 const routeMap = parseMap(OUT.maps, "sidekick_presentation");
+const workerMap = parseMap(OUT.maps, "player_one_wasm_worker");
 const cspMap = parseMap(OUT.maps, "player_one_content_security_policy");
 const xfoMap = parseMap(OUT.maps, "player_one_x_frame_options");
 const fallbackMap = parseMap(OUT.maps, UI_FALLBACK_VAR.slice(1));
@@ -152,7 +158,8 @@ const fallbackMap = parseMap(OUT.maps, UI_FALLBACK_VAR.slice(1));
  *  A header whose value evaluates to empty is not added at all. */
 function headersFor(requestUri: string): { csp: string; xfo: string | undefined } {
   const presentation = evaluate(routeMap, requestUri);
-  const csp = evaluate(cspMap, presentation).replace(TENANT_ANCESTORS_VAR, "").replace(/ +;/gu, ";");
+  const worker = evaluate(workerMap, requestUri);
+  const csp = evaluate(cspMap, `${presentation}${worker}`).replace(TENANT_ANCESTORS_VAR, "").replace(/ +;/gu, ";");
   const xfo = evaluate(xfoMap, presentation);
   return { csp, xfo: xfo || undefined };
 }
@@ -164,6 +171,40 @@ const SIDEKICK_CSP = buildControlUiCspHeader({
 });
 
 describe("the generated policy is the one the gateway sends", () => {
+  it("gives the 3D viewer's CAD worker its own policy, and nothing else that policy", () => {
+    // ui/src/components/workspace/viewers/model/o3dv-libs.ts: OpenCascade needs eval, which the page's policy
+    // refuses, so its worker script carries the policy it runs under (buildWasmWorkerCspHeader).
+    expect(workerMap.source).toBe("$request_uri");
+    expect(cspMap.source).toBe("$sidekick_presentation$player_one_wasm_worker");
+    const worker = "/assets/3d/occt-import-js@0.0.22/dist/occt-import-js-worker.js";
+    for (const uri of [worker, `${worker}?v=1`]) {
+      expect(headersFor(uri), uri).toEqual({ csp: buildWasmWorkerCspHeader(), xfo: "DENY" });
+    }
+    // The worker's own script is the only one: the parser it loads, any other asset, a dot segment or an encoded
+    // byte dressing another file up as the worker, and a worker anywhere else all get the page's policy.
+    for (const uri of [
+      "/assets/3d/occt-import-js@0.0.22/dist/occt-import-js.js",
+      "/assets/3d/occt-import-js@0.0.22/dist/occt-import-js.wasm",
+      "/assets/index-abc123.js",
+      "/assets/3d/../index-abc123-worker.js",
+      "/assets/3d/./x/y-worker.js",
+      "/assets/3d/x/..%2f..%2findex-worker.js",
+      "/assets/3d/x%2fy-worker.js",
+      "/assets/pdf-worker.js",
+      "/3d/x/y-worker.js",
+      "/assets/3d/x/y-worker.js.map",
+      "/assets/3d/draco3d@1.5.7/draco-worker.js",
+      "/assets/3d/occt-import-js@0.0.22/dist/other-worker.js",
+      "/assets/3d/occt-import-js@0.0.22/x/dist/occt-import-js-worker.js",
+      "/assets/3d/occt-import-js@0.0.22%2fdist/occt-import-js-worker.js",
+    ]) {
+      expect(headersFor(uri), uri).toEqual({ csp: LOCKED_CSP, xfo: "DENY" });
+    }
+    // And the gateway reads the same file the same way, off the path it serves.
+    expect(isWasmWorkerAsset(worker.slice(1))).toBe(true);
+    expect(isWasmWorkerAsset("assets/3d/occt-import-js@0.0.22/dist/occt-import-js.js")).toBe(false);
+  });
+
   it("reads the route map off $request_uri and nothing else", () => {
     // Not $uri, which try_files rewrites to /index.html, and NOT
     // $arg_presentation, which try_files empties: it splits the args off its
@@ -211,7 +252,7 @@ describe("the generated policy is the one the gateway sends", () => {
     // includes it, and the variable is spliced into frame-ancestors by
     // buildControlUiCspHeader itself, so this file never edits a CSP string.
     expect(OUT.maps).toContain("include  /etc/nginx/player-one/extra.d/*.conf;");
-    expect(evaluate(cspMap, "1")).toContain(`${SIDEKICK_EXTENSION_ORIGINS.join(" ")} ${TENANT_ANCESTORS_VAR}`);
+    expect(evaluate(cspMap, "10")).toContain(`${SIDEKICK_EXTENSION_ORIGINS.join(" ")} ${TENANT_ANCESTORS_VAR}`);
     // The locked branch has no tenant variable at all: no chart can widen it.
     expect(cspMap.fallback).not.toContain(TENANT_ANCESTORS_VAR);
     expect(cspMap.fallback).toContain("frame-ancestors 'none'");
@@ -219,7 +260,7 @@ describe("the generated policy is the one the gateway sends", () => {
 
   it("carries the extension origins their owner declares", () => {
     for (const origin of SIDEKICK_EXTENSION_ORIGINS) {
-      expect(evaluate(cspMap, "1")).toContain(origin);
+      expect(evaluate(cspMap, "10")).toContain(origin);
     }
   });
 

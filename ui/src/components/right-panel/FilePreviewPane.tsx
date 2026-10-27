@@ -32,6 +32,7 @@ import {
   isTextMime,
   type TextFileFormat,
 } from "@/lib/file-mime";
+import { isModelMime } from "@/lib/model-formats";
 import { PANEL_BAND_BUTTON, PanelBandControls, usePanelControlsSlot } from "@/components/panels/panel-controls-slot";
 import { PREVIEW_CONTROL_BUTTON, PREVIEW_CONTROLS_SURFACE } from "./preview-controls";
 import { usePillPosition, savePillPos } from "./preview-pill-position";
@@ -59,7 +60,8 @@ function canStreamDirect(mimeType: string): boolean {
     m.startsWith("audio/") ||
     m.startsWith("image/") ||
     m.startsWith("video/") ||
-    m === "application/pdf"
+    m === "application/pdf" ||
+    isModelMime(m)
   );
 }
 

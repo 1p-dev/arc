@@ -3,6 +3,7 @@ import type { IncomingMessage } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { buildWasmWorkerCspHeader } from "./control-ui-csp.js";
 import { IMMUTABLE_CACHE_CONTROL, REVALIDATE_CACHE_CONTROL } from "./control-ui-static.js";
 import { handleControlUiHttpRequest } from "./control-ui.js";
 import { makeMockHttpResponse } from "./test-http-response.js";
@@ -156,6 +157,42 @@ describe("control UI pre-compressed encodings", () => {
     expect(absent.header("Content-Encoding")).toBe("gzip");
     expect(absent.header("Content-Type")).toBe("text/css; charset=utf-8");
     expect(absent.body()).toBe("css-gz");
+  });
+
+  it("serves the 3D viewer's WebAssembly from its versioned folder as application/wasm, compressed when it can", async () => {
+    // ui/src/components/workspace/viewers/model/o3dv-libs.ts: a browser compiles WebAssembly as it streams in only
+    // when it arrives typed application/wasm.
+    const dir = "assets/3d/occt-import-js@0.0.22/dist";
+    await fs.mkdir(path.join(root, dir), { recursive: true });
+    await write(`${dir}/occt-import-js.wasm`, "wasm-bytes");
+    await write(`${dir}/occt-import-js.wasm.br`, "wasm-br");
+    const r = request(`/${dir}/occt-import-js.wasm`, { "accept-encoding": "br" });
+    expect(r.status()).toBe(200);
+    expect(r.header("Content-Type")).toBe("application/wasm");
+    expect(r.header("Content-Encoding")).toBe("br");
+    expect(r.body()).toBe("wasm-br");
+    // Named for its version, not hashed: revalidated here (nginx caches assets/ for a year on k8s).
+    expect(r.header("Cache-Control")).toBe(REVALIDATE_CACHE_CONTROL);
+  });
+
+  it("sends the 3D viewer's CAD worker its own policy, and every other file the page's", async () => {
+    // control-ui-csp.ts, buildWasmWorkerCspHeader: a worker takes its CSP from its own script's response.
+    const dir = "assets/3d/occt-import-js@0.0.22/dist";
+    await fs.mkdir(path.join(root, dir), { recursive: true });
+    await write(`${dir}/occt-import-js-worker.js`, "importScripts('occt-import-js.js');");
+    await write(`${dir}/occt-import-js-worker.js.br`, "worker-br");
+    await write(`${dir}/occt-import-js.js`, "var occtimportjs;");
+    const page = request(`/assets/${HASHED_JS}`).header("Content-Security-Policy");
+    expect(page).toContain("script-src 'self'");
+    expect(page).not.toContain("'unsafe-eval'");
+    const encodings: Record<string, string>[] = [{}, { "accept-encoding": "br" }];
+    for (const headers of encodings) {
+      const worker = request(`/${dir}/occt-import-js-worker.js`, headers);
+      expect(worker.status()).toBe(200);
+      expect(worker.header("Content-Security-Policy")).toBe(buildWasmWorkerCspHeader());
+    }
+    // The parser the worker loads is an ordinary file of the bundle.
+    expect(request(`/${dir}/occt-import-js.js`).header("Content-Security-Policy")).toBe(page);
   });
 
   it("falls back to the file as is when no accepted sibling exists, still varying by encoding", () => {

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { formatBytes } from "@/lib/bytes";
 import { isTextMime } from "@/lib/file-mime";
+import { isModelMime } from "@/lib/model-formats";
 import { canShowPdfInFrame, pdfDownloadName } from "@/lib/inline-pdf";
 import { cn } from "@/lib/utils";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
@@ -28,6 +29,8 @@ import { DelayedViewerLoader, ViewerLoading } from "./viewers/ViewerLoading";
 const AudioPlayer = lazyWithRetry(() => import("./viewers/AudioPlayer"));
 const VideoPlayer = lazyWithRetry(() => import("./viewers/VideoPlayer"));
 const ImageViewer = lazyWithRetry(() => import("./viewers/ImageViewer"));
+// three.js and Online 3D Viewer, about 1 MB, for 3D model and CAD files only.
+const ModelViewer = lazyWithRetry(() => import("./viewers/model/ModelViewer"));
 // The rich markdown editor (Plate on Slate, about 1.7 MB before minification)
 // is only for editing a markdown file. The chat's markdown renderer imports this
 // viewer for inline file previews, so a static import here put the editor on
@@ -818,6 +821,20 @@ export default function FileViewer({
     return (
       <Suspense fallback={<ViewerSpinner label="Loading audio..." />}>
         <AudioPlayer src={src} fileName={fileName} directUrl={directUrl} visualiserEnabled={visualiserEnabled} />
+      </Suspense>
+    );
+  }
+
+  if (isModelMime(mime)) {
+    return (
+      <Suspense fallback={<ViewerSpinner label="Loading model..." />}>
+        <ModelViewer
+          directUrl={directUrl}
+          directUrlToken={directUrlToken} // secret-scan-ok: passes the prop through, holds no secret
+          content={content}
+          fileName={fileName ?? "model"}
+          className={className}
+        />
       </Suspense>
     );
   }

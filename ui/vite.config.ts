@@ -7,6 +7,7 @@ import fs from "fs";
 import { constants as zlibConstants } from "node:zlib";
 import { jsonSchemaStub } from "./src/components/ui-cards/host/gates/json-schema-stub-plugin";
 import { pureSchemas } from "./src/components/ui-cards/host/gates/pure-schemas-plugin";
+import { o3dvLocalLibs } from "./src/components/workspace/viewers/model/o3dv-libs-plugin";
 
 // Emit pre-compressed .gz and .br alongside each JS/CSS/HTML/SVG/JSON/wasm
 // asset Vite produces. nginx serves them via gzip_static/brotli_static so the
@@ -84,8 +85,10 @@ export default defineConfig(({ mode }) => ({
     // wavesurfer.js reach the page only through them. A late discovery of
     // react-zoom-pan-pinch re-optimised under an open tab, which then loaded
     // a second React from the new chunks and the image viewer threw "Cannot
-    // read properties of null (reading 'useRef')" (2026-10-16).
-    include: ["react-masonry-css", "react-zoom-pan-pinch", "plyr-react", "wavesurfer.js"],
+    // read properties of null (reading 'useRef')" (2026-10-16). The 3D model
+    // viewer's online-3d-viewer is the same case, and must be pre-bundled for
+    // o3dvLocalLibs to rewrite its parser addresses in dev.
+    include: ["react-masonry-css", "react-zoom-pan-pinch", "plyr-react", "wavesurfer.js", "online-3d-viewer"],
     exclude: [
       "@pipecat-ai/client-js",
       "@pipecat-ai/small-webrtc-transport",
@@ -183,6 +186,9 @@ export default defineConfig(({ mode }) => ({
     // ... and the schemas web_core builds at its top level that the cards never read
     // (src/components/ui-cards/host/gates/pure-schemas-plugin.ts).
     pureSchemas(),
+    // The 3D model viewer's CAD parsers, served from the UI's own origin instead of jsDelivr
+    // (src/components/workspace/viewers/model/o3dv-libs.ts).
+    o3dvLocalLibs(),
     // Pre-compress text assets at build time. brotli wins ~20% over gzip on
     // JS bundles; gzip remains as a fallback for any client that doesn't
     // negotiate br. Both files are written next to the original asset; the
