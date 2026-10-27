@@ -275,14 +275,28 @@ export async function deliverOwedLeave(share: ShareRecord, now: number): Promise
   return answered ? "reached" : settled ? "given_up" : "missed";
 }
 
-/** A removed member is off the roster, so it is told at the address it had, once, detached. */
-export function tellRemovedShareMember(params: { address: string; shareId: string; signed: SignedShareRoster }): void {
+/**
+ * A removed member is off the roster, so it is told at the address it had,
+ * once, detached. One the owner never reached is still `asked` there and takes
+ * a roster only with its welcome, which the caller passes.
+ */
+export function tellRemovedShareMember(params: {
+  address: string;
+  shareId: string;
+  signed: SignedShareRoster;
+  welcome?: { requestId: string };
+}): void {
   track(
     postShareVerbToAddress({
       address: params.address,
       shareId: params.shareId,
       verb: "roster",
-      body: { v: SHARE_WIRE_VERSION, kind: "roster", roster: params.signed },
+      body: {
+        v: SHARE_WIRE_VERSION,
+        kind: "roster",
+        roster: params.signed,
+        ...(params.welcome ? { welcome: params.welcome } : {}),
+      },
     }).then((result) => {
       if (!result.ok) {
         log.info(`evt=share-removed-tell-missed share=${params.shareId} reason=${result.reason}`);

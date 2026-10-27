@@ -371,3 +371,36 @@ describe("the sweep counts refusals and leaves by how each came out, never by ha
     expect(getShareByLocalId(row.localId)?.leaveSettledAt).not.toBeNull();
   });
 });
+
+describe("a newcomer the owner removes before reaching it is told with its welcome (the Opus review of the live fixes, R5)", () => {
+  it("the removal's one tell carries the approved request's welcome and a roster that no longer names it", async () => {
+    const { share, requestId } = await pendingRequest();
+    await answerPendingShareRequest({ requestId, answer: "approve", now: Date.now() });
+    await vi.waitFor(() => expect(held).toHaveLength(1));
+    releaseHeld();
+    await settleShareDeliveries();
+    const participantId = getShareRequest(requestId)?.participantId ?? "";
+    expect(listShareRoster(share.localId).find((row) => row.participantId === participantId)).toMatchObject({
+      ackedRosterNumber: 0,
+    });
+    const posted: Array<{ host: string; body: Record<string, unknown> }> = [];
+    setShareTransportForTests(async ({ url, body }) => {
+      posted.push({ host: new URL(url).host, body: body as Record<string, unknown> });
+      return new Response(JSON.stringify({ v: 1, ok: true, accepted: 1_000 }), { status: 200 });
+    });
+    const current = getShareByLocalId(share.localId);
+    if (!current) {
+      throw new Error("no share");
+    }
+    expect(await removeOwnedShareMember(current, participantId, "operator", Date.now())).toMatchObject({ ok: true });
+    await settleShareDeliveries();
+    const tells = posted.filter((call) => call.host === "joiner.example");
+    expect(tells).toHaveLength(1);
+    const tell = tells[0]?.body ?? {};
+    expect(tell).toMatchObject({ kind: "roster", welcome: { requestId } });
+    const roster = JSON.parse((tell.roster as { body: string }).body) as {
+      members: Array<{ participantId: string }>;
+    };
+    expect(roster.members.map((entry) => entry.participantId)).not.toContain(participantId);
+  });
+});

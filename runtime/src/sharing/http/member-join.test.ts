@@ -13,6 +13,12 @@
  * instead: one line in the chat the ask was made from, and no share chat, no
  * joined bell, no files hook, no faces.
  *
+ * R5 (the Opus review of the live fixes): an asked member the owner removed
+ * before reaching it waited thirty days on `asked` with nothing in its chat.
+ * The owner's tell, an active roster that no longer names it, carrying its
+ * welcome, ends the ask with one `removed` line; the same roster without the
+ * welcome is refused, as any roster to an ask is.
+ *
  * Doubled: the operator bell registry (a spy, as the route's other tests do),
  * the face fetch (a spy: it would call the owner's address) and the files
  * hooks (core's seam, a spy).
@@ -123,12 +129,21 @@ async function askedShare() {
   return row;
 }
 
-/** The owner's push of roster `number`, signed and welcomed as the owner's sender sends it. */
+/**
+ * The owner's push of roster `number`, signed and welcomed as the owner's
+ * sender sends it; `namesSelf: false` is the roster that removed this
+ * instance, and `welcome: false` the same body with no welcome.
+ */
 async function pushRoster(
   row: Awaited<ReturnType<typeof askedShare>>,
   number: number,
   state: "active" | "ended" | "expired",
+  options: { namesSelf?: boolean; welcome?: boolean } = {},
 ) {
+  const members = [member(owner, OWNER_PID, true)];
+  if (options.namesSelf !== false) {
+    members.push(member(selfKeys(), SELF_PID, false));
+  }
   const signed = signRoster(
     buildRosterBody({
       shareId: row.shareId,
@@ -139,14 +154,19 @@ async function pushRoster(
       expiresAt: null,
       ownerParticipantId: OWNER_PID,
       ownerKeyId: owner.keyId,
-      members: [member(owner, OWNER_PID, true), member(selfKeys(), SELF_PID, false)],
+      members,
       documents: [{ filename: "agreement.md", state: "on" }],
     }),
     owner.privateKeyPem,
   );
   return await harness.post({
     path: `/__a2a__/shares/${row.shareId}/roster`,
-    body: JSON.stringify({ v: 1, kind: "roster", roster: signed, welcome: { requestId: row.requestId } }),
+    body: JSON.stringify({
+      v: 1,
+      kind: "roster",
+      roster: signed,
+      ...(options.welcome === false ? {} : { welcome: { requestId: row.requestId } }),
+    }),
     signer: owner,
   });
 }
@@ -234,4 +254,36 @@ describe("an asked member never joins on a closing roster (the second live journ
       expect(chatsOfAgent()).toEqual(before);
     },
   );
+});
+
+describe("an asked member the owner removed before reaching it ends its ask (the Opus review of the live fixes, R5)", () => {
+  it("the owner's welcomed roster that no longer names it ends the ask as removed, with one line in the asking chat and no share chat, bell, hook or faces", async () => {
+    const row = await askedShare();
+    const before = chatsOfAgent();
+
+    // Without its welcome, nobody's roster moves an ask: refused as from a stranger, nothing changes.
+    const unwelcomed = await pushRoster(row, 3, "active", { namesSelf: false, welcome: false });
+    expect(unwelcomed.status).toBe(401);
+    expect(getShareByLocalId(row.localId)).toMatchObject({ state: "asked", rosterNumber: 0 });
+
+    const reply = await pushRoster(row, 3, "active", { namesSelf: false });
+    expect(reply.status, reply.body).toBe(200);
+    expect(JSON.parse(reply.body)).toMatchObject({ ok: true, accepted: 3 });
+    const share = getShareByLocalId(row.localId);
+    expect(share).toMatchObject({ state: "removed", rosterNumber: 3, name: SHARE_NAME, localSessionKey: null });
+    expect(share?.endedAt).toEqual(expect.any(Number));
+    const notices = await shareNoticesIn(askingChat);
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toContain("This instance was removed from the share");
+
+    expect(chatsOfAgent()).toEqual(before);
+    expect(vi.mocked(askOperator)).not.toHaveBeenCalled();
+    expect(onShareJoined).not.toHaveBeenCalled();
+    expect(vi.mocked(fetchShareMemberFace)).not.toHaveBeenCalled();
+
+    // A removed row answers the owner as a stranger, as one removed after joining does.
+    const again = await pushRoster(row, 4, "active");
+    expect(again.status).toBe(401);
+    expect(getShareByLocalId(row.localId)).toMatchObject({ state: "removed", rosterNumber: 3 });
+  });
 });

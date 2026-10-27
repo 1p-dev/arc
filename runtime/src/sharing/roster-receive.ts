@@ -161,18 +161,20 @@ async function endHere(
 
 /**
  * An ask the owner approved but had not reached when the share closed (the
- * second live journey, F4): the closing roster ends the ask, recorded on the
- * asked row with its members, with one line in the chat the ask was made
+ * second live journey, F4), or when the owner removed this instance (the Opus
+ * review of the live fixes, R5): the closing roster ends the ask, recorded on
+ * the asked row with its members, with one line in the chat the ask was made
  * from. It is no join: no share chat, no joined line or bell, no files hook,
- * no faces, for a share that no longer exists. The members are kept so the
- * owner's next push of the same roster is answered `share_ended` (or
- * `share_expired`), on which it stops owing it (security code review S2).
+ * no faces. The members are kept so the owner's next push of a closed share's
+ * roster is answered `share_ended` (or `share_expired`), on which it stops
+ * owing it (security code review S2); a removed row answers every call as a
+ * stranger, as one removed after joining does.
  */
 async function endAsk(
   share: ShareRecord,
   body: ShareRosterBody,
   signed: SignedShareRoster,
-  state: "ended" | "expired",
+  state: "ended" | "expired" | "removed",
   selfKeyId: string,
   now: number,
 ): Promise<RosterReceiveResult> {
@@ -181,7 +183,7 @@ async function endAsk(
     setReceivedRosterInTransaction(database, share.localId, { number: body.number, ...signed }, now);
     replaceRosterRowsInTransaction(database, share.localId, rowsFrom(body, selfKeyId));
   });
-  const event: ShareNoticeEvent = state === "ended" ? "share-ended" : "share-expired";
+  const event: ShareNoticeEvent = state === "removed" ? "removed" : state === "ended" ? "share-ended" : "share-expired";
   await appendShareNotice({
     sessionKey: share.askedFromSessionKey,
     event,
@@ -292,7 +294,12 @@ export async function receiveRosterOnMember(params: {
     if (body.state !== "active") {
       return await endAsk(share, body, signed, body.state, selfKeyId, now);
     }
-    return self ? await join(share, body, signed, self, selfKeyId, now) : { ok: true, accepted: share.rosterNumber };
+    // A roster reaches an ask only with the welcome of the request it made
+    // (verbs.ts), and the owner sends that welcome only with a roster naming
+    // this instance, or with the one that removed it before reaching it (R5).
+    return self
+      ? await join(share, body, signed, self, selfKeyId, now)
+      : await endAsk(share, body, signed, "removed", selfKeyId, now);
   }
   if (share.state !== "active") {
     return { ok: true, accepted: share.rosterNumber };

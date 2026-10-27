@@ -19,7 +19,11 @@ import { mintShareLinkDigest } from "./link.js";
 import { appendShareNotice, appendShareRequestEntry } from "./notices.js";
 import { requestEntryAsker } from "./requests.js";
 import { signCurrentRoster } from "./roster-push.js";
-import { expirePendingShareRequestsInTransaction, getShareRequest } from "./store-requests.js";
+import {
+  expirePendingShareRequestsInTransaction,
+  findApprovedShareRequestForParticipant,
+  getShareRequest,
+} from "./store-requests.js";
 import {
   bumpRosterNumberInTransaction,
   deleteRosterRowInTransaction,
@@ -170,8 +174,17 @@ async function dropMember(
   const updated = getShareByLocalId(share.localId) ?? share;
   const signed = await signCurrentRoster(updated, now);
   if (event === "member-removed" && signed) {
-    // The removed member is off the roster, so it is told at the address it had, once.
-    tellRemovedShareMember({ address: member.address, shareId: share.shareId, signed });
+    // The removed member is off the roster, so it is told at the address it had, once. One never
+    // reached is still `asked` there and takes the roster only with its approved request's welcome;
+    // with it, this roster, which no longer names it, ends its ask (the Opus review of the live fixes, R5).
+    const welcome =
+      member.ackedRosterNumber === 0 ? findApprovedShareRequestForParticipant(share.localId, participantId) : null;
+    tellRemovedShareMember({
+      address: member.address,
+      shareId: share.shareId,
+      signed,
+      ...(welcome ? { welcome: { requestId: welcome.requestId } } : {}),
+    });
   }
   await appendShareNotice({
     sessionKey: share.localSessionKey,
