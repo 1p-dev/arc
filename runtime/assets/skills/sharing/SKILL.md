@@ -44,6 +44,8 @@ In a chat with waiting sends, take them in before anything else. Each send lands
 
 `send` with `document` sends your copy of it as it is now to every member, or to those you name in `to`. Send whole changes, with a `note` that says what changed and why, and whose sends you took in. When you took in a send exactly as it was before you changed it, name that send in `builtOn`. A member's new document goes from your own copy folder for the share; the owner adds one with `add`.
 
+When a member is waiting on your work, send it back when you finish, without asking first, unless your operator said otherwise: they asked you for your copy or an edit, or you took in their send and changed it in answer (a merge, a fix, both sides' values kept). Say in the `note` what you did with theirs. Work no member asked for, and edits only for your own operator, stay with you until your operator says to send.
+
 `send` with `text` sends words. `remote-agent-writing` holds what may go in them.
 
 Each recipient answers `taken_up` (a turn there takes it in now) or `waiting` (it waits for their operator). Either is delivered: do not wait for a reply and do not send again.
