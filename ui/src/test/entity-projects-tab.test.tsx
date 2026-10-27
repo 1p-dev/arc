@@ -182,15 +182,20 @@ describe("EntityProjectsTab", () => {
     ["memory", "memory-1", "this memory"],
     ["workspace", "workspace-1", "this workspace"],
   ] as const)(
-    "uses the flat page-scrolling project list for a %s",
+    "uses the page-scrolling project list on a card for a %s",
     async (entityType, entityId, entityLabel) => {
       renderTab({ entityType, entityId, entityLabel });
 
       const list = await screen.findByTestId("entity-projects-list");
-      expect(list).toHaveClass("divide-y", "divide-border");
+      // On the Dashboard's card, its rows on the card's 16px inset and parted by hairlines (2026-10-27).
+      expect(list).toHaveClass("rounded-2xl", "bg-card", "shadow-surface");
+      expect(list.firstElementChild).toHaveClass("border-t", "first:border-t-0", "px-4");
       expect(list).not.toHaveClass("overflow-y-auto");
       expect(list.className).not.toContain("max-h-");
-      expect(screen.getByTestId("project-knowledge-toolbar")).toBeInTheDocument();
+      // The search row stays on screen on opaque paint: no translucent band, blur or shadow line.
+      const toolbar = screen.getByTestId("project-knowledge-toolbar");
+      expect(toolbar).toHaveClass("sticky", "bg-background");
+      expect(toolbar.className).not.toMatch(/bg-background\/|backdrop-blur|shadow-/);
     },
   );
 

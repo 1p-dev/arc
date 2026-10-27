@@ -30,9 +30,9 @@ import {
 } from "@/gateway/contextConnectionsApi";
 import { useGateway } from "@/gateway/hooks";
 import { projectsMonitor } from "@/monitors/instances";
-import ProjectKnowledgeStickyHeader, {
-  PROJECT_KNOWLEDGE_SCOPE_NOTE_CLASS,
-} from "@/pages/projects/ProjectKnowledgeStickyHeader";
+import { PROJECT_KNOWLEDGE_SCOPE_NOTE_CLASS } from "@/pages/projects/ProjectKnowledgeStickyHeader";
+import { RUN_TABLE_ROW_HOVER } from "@/components/dashboard/run-table-grid";
+import { cn } from "@/lib/utils";
 import {
   DEFAULT_PROJECT_ID,
   DEFAULT_PROJECT_NAME,
@@ -44,6 +44,17 @@ import {
 import { Notice, NoticeText } from "@/components/ui/notice";
 
 type Eligibility = "checking" | "mutable" | "owner-bound" | "unavailable";
+
+/**
+ * The tab's frame (operator, 2026-10-27: "bad margins, looks wrong in
+ * general"): the note and the search row stay on screen on the page's own
+ * opaque paint, with no translucent band, and the projects sit on the
+ * Dashboard's card with the rows on its 16px inset (planning/ui-shell B72).
+ */
+const TOOLBAR = "sticky top-0 z-[9] space-y-3 bg-background pb-3";
+const LIST_CARD = "overflow-hidden rounded-2xl bg-card shadow-surface";
+const ROW =
+  "flex min-h-14 items-center gap-3 border-t border-border px-4 py-2.5 transition-colors first:border-t-0 [content-visibility:auto] [contain-intrinsic-size:0_56px]";
 
 type EntityAuthority = {
   key: string;
@@ -306,13 +317,10 @@ export function EntityProjectsTab({
     return (
       <label
         key={project.id}
-        className={`flex min-h-14 items-center gap-3 px-4 py-2 transition-colors [content-visibility:auto] [contain-intrinsic-size:0_56px] ${
-          locked
-            ? "cursor-not-allowed opacity-75"
-            : isSoleDefault
-              ? "cursor-default hover:bg-accent/40"
-              : "cursor-pointer hover:bg-accent/40"
-        }`}
+        className={cn(
+          ROW,
+          locked ? "cursor-not-allowed opacity-75" : isSoleDefault ? `cursor-default ${RUN_TABLE_ROW_HOVER}` : `cursor-pointer ${RUN_TABLE_ROW_HOVER}`,
+        )}
         title={
           locked
             ? entityType === "agent"
@@ -381,12 +389,12 @@ export function EntityProjectsTab({
         : "its owner";
     return (
       <div>
-        <ProjectKnowledgeStickyHeader className="top-0">
+        <div data-testid="project-knowledge-toolbar" className={TOOLBAR}>
           <p className={PROJECT_KNOWLEDGE_SCOPE_NOTE_CLASS}>
             Project membership for this {resourceName} is managed through its owner.
           </p>
-        </ProjectKnowledgeStickyHeader>
-        <div className="py-10 text-center">
+        </div>
+        <div className={cn(LIST_CARD, "px-4 py-10 text-center")}>
           <FolderKanban className="mx-auto h-5 w-5 text-brand-icon" />
           <p className="mt-3 text-sm font-medium">Follows {ownerName}</p>
           <p className="mx-auto mt-1 max-w-xl text-xs text-muted-foreground">
@@ -416,12 +424,12 @@ export function EntityProjectsTab({
   if (eligibilityValue === "unavailable") {
     return (
       <div>
-        <ProjectKnowledgeStickyHeader className="top-0">
+        <div data-testid="project-knowledge-toolbar" className={TOOLBAR}>
           <p className={PROJECT_KNOWLEDGE_SCOPE_NOTE_CLASS}>
             This agent is not available in Project Connections.
           </p>
-        </ProjectKnowledgeStickyHeader>
-        <div className="py-10 text-center text-sm text-muted-foreground">
+        </div>
+        <div className={cn(LIST_CARD, "px-4 py-10 text-center text-sm text-muted-foreground")}>
           Refresh the agent list, then try again.
         </div>
       </div>
@@ -430,7 +438,7 @@ export function EntityProjectsTab({
 
   return (
     <div>
-      <ProjectKnowledgeStickyHeader className="top-0">
+      <div data-testid="project-knowledge-toolbar" className={TOOLBAR}>
         <p className={PROJECT_KNOWLEDGE_SCOPE_NOTE_CLASS}>
           {entityType === "agent"
             ? "Choose the projects this agent works in. Its primary Memory Space and own Workspace follow automatically."
@@ -440,7 +448,7 @@ export function EntityProjectsTab({
                 ? `Choose the project that owns ${entityLabel}. Selecting another project moves it.`
                 : `Choose where ${entityLabel} appears. Removing its final assignment moves it to ${DEFAULT_PROJECT_NAME}.`}
         </p>
-        <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <div className="flex min-w-0 flex-1 items-center gap-3">
             {projects.length > 7 ? (
               <>
@@ -470,25 +478,25 @@ export function EntityProjectsTab({
                     </button>
                   ) : null}
                 </div>
-                <span className="whitespace-nowrap text-xs text-muted-foreground">
-                  {visibleProjects.length} results
+                <span className="whitespace-nowrap text-xs tabular-nums text-muted-foreground">
+                  {visibleProjects.length} {visibleProjects.length === 1 ? "result" : "results"}
                 </span>
               </>
             ) : (
-              <p className="text-sm text-muted-foreground">
+              <span className="text-xs text-muted-foreground">
                 {projects.length} {projects.length === 1 ? "project" : "projects"}
-              </p>
+              </span>
             )}
           </div>
-          <span className="whitespace-nowrap text-xs text-muted-foreground">
+          <span className="whitespace-nowrap text-xs tabular-nums text-muted-foreground">
             {projectIds === null ? "Loading assignments" : `${projectIds.length} assigned`}
           </span>
         </div>
-      </ProjectKnowledgeStickyHeader>
+      </div>
 
       {(projectIds === null || eligibilityValue === "checking") &&
       error === null ? (
-        <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
+        <div className={cn(LIST_CARD, "flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground")}>
           <Loader2 className="h-4 w-4 animate-spin" /> Loading projects...
         </div>
       ) : null}
@@ -515,23 +523,20 @@ export function EntityProjectsTab({
             value={projectIds[0]}
             onValueChange={(projectId) => void toggleProject(projectId, true)}
             data-testid="entity-projects-list"
-            className="divide-y divide-border gap-0"
+            className={cn(LIST_CARD, "gap-0")}
           >
             {selectionRows}
             {visibleProjects.length === 0 ? (
-              <p className="px-4 py-10 text-center text-sm text-muted-foreground">
+              <p className="border-t border-border px-4 py-10 text-center text-sm text-muted-foreground first:border-t-0">
                 No projects found.
               </p>
             ) : null}
           </RadioGroup>
         ) : (
-          <div
-            data-testid="entity-projects-list"
-            className="divide-y divide-border"
-          >
+          <div data-testid="entity-projects-list" className={LIST_CARD}>
             {selectionRows}
             {visibleProjects.length === 0 ? (
-              <p className="px-4 py-10 text-center text-sm text-muted-foreground">
+              <p className="border-t border-border px-4 py-10 text-center text-sm text-muted-foreground first:border-t-0">
                 No projects found.
               </p>
             ) : null}
