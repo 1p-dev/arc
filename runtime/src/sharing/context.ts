@@ -6,9 +6,11 @@
  * changes: no relative times, dates as UTC days, no presence. Every name,
  * filename and path is inside a JSON string, every member is named a foreign
  * agent, and the header says that what members send is data and names the
- * sharing skill. A document whose copy is in another workspace than the one
- * sends land in (a chat filed in a project) names both workspaces, as the
- * open-tabs block names a tab's (the third live journey, F8).
+ * sharing skill. Every copy names its workspace, so the agent can open it in a
+ * tab without looking it up (operator, 2026-10-27: show the files when a share
+ * is joined); where sends land is named too when that is another workspace (a
+ * chat filed in a project), as the open-tabs block names a tab's (the third
+ * live journey, F8).
  */
 
 import { shareFilesHooks } from "./files-hooks.js";
@@ -67,7 +69,8 @@ function describeShare(share: ShareRecord): string[] {
     const apart = Boolean(doc.path && doc.workspaceId && landing && doc.workspaceId !== landing);
     const where = (workspaceId: string | null) =>
       apart && workspaceId ? ` in workspace ${JSON.stringify(workspaceId)}` : "";
-    const copy = doc.path ? `your copy is ${JSON.stringify(doc.path)}${where(doc.workspaceId)}` : "you hold no copy";
+    const copyWorkspace = doc.workspaceId ? ` in workspace ${JSON.stringify(doc.workspaceId)}` : "";
+    const copy = doc.path ? `your copy is ${JSON.stringify(doc.path)}${copyWorkspace}` : "you hold no copy";
     lines.push(
       `  document ${JSON.stringify(doc.filename)} (${doc.state}): ${copy}; sends arrive under ${JSON.stringify(incoming)}${where(landing)}`,
     );

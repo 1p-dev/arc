@@ -96,7 +96,7 @@ describe("in a chat filed in a project, the incoming and the copy name their wor
     );
   });
 
-  it("a chat whose copy is in the agent's own workspace names no workspace in either text", async () => {
+  it("a chat whose copy is in the agent's own workspace names no workspace in the announcement, and the block names the copy's alone", async () => {
     world = await setupShareFilesWorld();
     const incomingPath = await sendArrives();
 
@@ -104,8 +104,12 @@ describe("in a chat filed in a project, the incoming and the copy name their wor
     expect(text).toContain(`It is at ${JSON.stringify(incomingPath)}; your copy is "docs/agreement.md".`);
     expect(text).not.toContain("in workspace");
 
+    // The copy's workspace is always named, so the agent can open it in a tab (operator, 2026-10-27);
+    // where sends land only when it is another one.
     const block = buildShareContext(world.sessionKey);
-    expect(block).toContain(`your copy is "docs/agreement.md"; sends arrive under ${JSON.stringify(incomingFolder())}`);
-    expect(block).not.toContain("in workspace");
+    expect(block).toContain(
+      `your copy is "docs/agreement.md" in workspace ${JSON.stringify(world.workspaceId)}; sends arrive under ${JSON.stringify(incomingFolder())}`,
+    );
+    expect(block.match(/in workspace/g)).toHaveLength(1);
   });
 });
