@@ -18,6 +18,7 @@ import { shareMemberProvenance } from "../labels.js";
 import { getShareRosterMember } from "../store-roster.js";
 import type { ShareRecord, ShareRosterMember } from "../store-rows.js";
 import { getShareByLocalId } from "../store.js";
+import { SHARE_WAKE_SOURCE_TOOL } from "../types.js";
 import { shareFilesDeps } from "./deps.js";
 import { liveSharesOfChat, readShareChatWakeState, type ShareWakeCard } from "./wake-state.js";
 import { composeShareWakeText, type ShareWakeReason, type ShareWakeTextCard } from "./wake-text.js";
@@ -111,7 +112,9 @@ export async function deliverShareRemoteWake(params: {
       input: {
         kind: "user",
         text: composeShareWakeText({ reason: "always", cards }),
-        inputProvenance: shareMemberProvenance(share.shareId, sender),
+        // Marked as the wake, not the member's words, so the chat draws nothing for it (as for
+        // Wake now's typed entry): the operator saw this text drawn as a member's message (2026-10-27).
+        inputProvenance: { ...shareMemberProvenance(share.shareId, sender), sourceTool: SHARE_WAKE_SOURCE_TOOL },
       },
       steerMode: "defer",
     });

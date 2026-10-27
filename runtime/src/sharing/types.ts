@@ -101,6 +101,11 @@ export const SHARE_MEMBER_PATH_PREFIX = "/__a2a__/shares/";
 export const SHARE_PEER_ID_PREFIX = "share:";
 /** The A2A session-input principal and channel a member's words arrive under (D10). */
 export const SHARE_INPUT_CHANNEL = "share";
+/**
+ * The `sourceTool` of an Always wake's input: the member's provenance, so the turn runs as
+ * theirs (L1), marked as the wake so the chat draws no row for it (operator, 2026-10-27).
+ */
+export const SHARE_WAKE_SOURCE_TOOL = "share-wake";
 
 /** Refusal codes a `shares.*` RPC answers as `{ ok: false, code, message }` (A24). */
 export const SHARE_RPC_REFUSALS = [

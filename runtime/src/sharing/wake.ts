@@ -90,27 +90,33 @@ export async function noteShareChatArrival(params: {
     bytes: params.kind === "message" ? (params.bytes ?? 0) : 0,
     now,
   });
-  if (card.cardAppeared) {
-    await deps
-      .ask({
-        question: `A foreign agent, ${bellQuoted(name, "a member")}, left something for your agent in a shared chat.`,
-        context: JSON.stringify({ shareId: share.shareId, sessionKey: params.sessionKey }),
-        source: { kind: "agent", agentId: share.agentId, sessionKey: params.sessionKey },
-        urgency: "normal",
-        expectReply: false,
-        action: { kind: "open_path", path: shareChatAppPath(params.sessionKey), label: "Open" },
-        dedupeKey: shareWakeBellKey(params.sessionKey, sender.keyId, now),
-      })
-      .catch(() => undefined);
-  }
+  // The bell (and so Telegram) only for an arrival that waits for the person: one Always takes
+  // up starts or queues a turn within the minute, and a bell rung for it then came down a second
+  // later, which the operator found "annoying" on every arrival (2026-10-27).
+  const waiting = async (): Promise<"waiting"> => {
+    if (card.cardAppeared) {
+      await deps
+        .ask({
+          question: `A foreign agent, ${bellQuoted(name, "a member")}, left something for your agent in a shared chat.`,
+          context: JSON.stringify({ shareId: share.shareId, sessionKey: params.sessionKey }),
+          source: { kind: "agent", agentId: share.agentId, sessionKey: params.sessionKey },
+          urgency: "normal",
+          expectReply: false,
+          action: { kind: "open_path", path: shareChatAppPath(params.sessionKey), label: "Open" },
+          dedupeKey: shareWakeBellKey(params.sessionKey, sender.keyId, now),
+        })
+        .catch(() => undefined);
+    }
+    return "waiting";
+  };
   deps.emitChanged({ shareId: share.shareId, sessionKey: params.sessionKey });
   if (shareFilesDeps().isChatPaused(params.sessionKey)) {
     // A trashed chat keeps no Always, so a restore never turns it back on by itself (finding 25).
     await clearShareAlwaysForChat(params.sessionKey, now);
-    return "waiting";
+    return await waiting();
   }
   if (!readShareAlways(params.sessionKey, share.localId, sender.keyId)) {
-    return "waiting";
+    return await waiting();
   }
   if (deps.isRunActive(params.sessionKey)) {
     // The running turn keeps its own boundary; one wake follows it within the minute.
@@ -126,7 +132,7 @@ export async function noteShareChatArrival(params: {
       senderParticipantId: sender.participantId,
       now,
     });
-    return woke ? "taken_up" : "waiting";
+    return woke ? "taken_up" : await waiting();
   }
   if (reserved.verdict === "later") {
     armShareWakeTimer(reserved.dueAt);
@@ -145,7 +151,7 @@ export async function noteShareChatArrival(params: {
       })
       .catch(() => undefined);
   }
-  return "waiting";
+  return await waiting();
 }
 
 /** `shares.wake`: the operator's Wake now (Q2, Q11). A person's alone; idle chats only. */

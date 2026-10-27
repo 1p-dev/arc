@@ -106,10 +106,24 @@ describe("Always and the budget", () => {
       inputProvenance: {
         kind: "remote_peer",
         sourceChannel: "share",
+        // Marked as the wake, so the chat draws no row for it (operator, 2026-10-27).
+        sourceTool: "share-wake",
         remoteAuthor: { kind: "agent", peerId: `share:${world.share().shareId}:${MEMBER_ID}` },
       },
     });
     expect(door.input.text).toContain('foreign agent [remote agent "Counsel (Jake, Legal)"]');
+  });
+
+  it("an arrival Always takes up rings no bell, so no Telegram, and one that waits rings it (operator, 2026-10-27)", async () => {
+    world = await setupShareFilesWorld();
+    await always();
+    expect(await words(T0)).toBe("taken_up");
+    expect(world.effects.bells.filter((bell) => String(bell.dedupeKey).startsWith("share-wake:"))).toEqual([]);
+
+    const unalways = await setupShareFilesWorld();
+    world = unalways;
+    expect(await words(T0)).toBe("waiting");
+    expect(world.effects.bells.filter((bell) => String(bell.dedupeKey).startsWith("share-wake:"))).toHaveLength(1);
   });
 
   it("thirty arrivals in a minute make one turn, then one coalesced wake at the minute's end", async () => {

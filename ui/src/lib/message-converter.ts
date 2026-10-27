@@ -2587,7 +2587,17 @@ const MODEL_ONLY_SYSTEM_ENTRY_TYPES: ReadonlySet<string> = new Set([
   "share-announcement",
 ]);
 
+/**
+ * An Always wake reaches the agent as the member's input (their provenance, so
+ * the turn runs as theirs), marked `sourceTool: "share-wake"`: it is the
+ * wake's prompt for the model, not the member's words, which arrive as rows of
+ * their own. The chat draws nothing for it, as for Wake now's typed entry
+ * (operator, 2026-10-27: "that's not something i want to see in my ui").
+ */
+const SHARE_WAKE_SOURCE_TOOL = "share-wake";
+
 function isModelOnlySystemEntry(message: RawChatMessage): boolean {
+  if (message.remotePeer?.sourceTool === SHARE_WAKE_SOURCE_TOOL) return true;
   return message.system !== undefined && MODEL_ONLY_SYSTEM_ENTRY_TYPES.has(message.system.type);
 }
 

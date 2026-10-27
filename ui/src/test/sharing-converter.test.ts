@@ -20,6 +20,26 @@ function reply(seq: number, text: string) {
 }
 
 describe("the share converter rules", () => {
+  it("an Always wake, the member's input marked share-wake, draws no row; the member's own words still do (operator, 2026-10-27)", () => {
+    const author = { kind: "agent", displayName: "Tester (Player One, host.example.com)", peerId: "share:s-1:p-1" };
+    const fromMember = (seq: number, text: string, sourceTool: string) => ({
+      role: "user",
+      content: text,
+      provenance: { kind: "remote_peer", sourceChannel: "share", sourceTool, remoteAuthor: author },
+      __playerOne: { seq },
+    });
+    const messages = convertToThreadMessages(
+      mapRawChatMessages([
+        fromMember(1, "Here is my edit.", "share"),
+        fromMember(2, "A member this chat always wakes for left something for you.", "share-wake"),
+        reply(3, "Taken in."),
+      ]),
+    );
+    const text = JSON.stringify(messages);
+    expect(text).toContain("Here is my edit.");
+    expect(text).not.toContain("always wakes for left something");
+  });
+
   it("a steered share-announcement never splits a reply into two rows", () => {
     const messages = convertToThreadMessages(
       mapRawChatMessages([
