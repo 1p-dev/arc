@@ -161,3 +161,12 @@ describe("the share notice and the wake in the transcript", () => {
     expect(container.textContent).toBe("");
   });
 });
+
+describe("a request that expires a month out", () => {
+  it("stays open with Approve and No, since a timer that long would fire at once (mai, 2026-10-27)", async () => {
+    card({ expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000 });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(screen.queryByText(/Nobody answered/)).toBeNull();
+    expect(screen.getByRole("button", { name: /Approve/ })).toBeTruthy();
+  });
+});

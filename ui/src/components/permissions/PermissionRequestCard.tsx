@@ -137,6 +137,14 @@ function readChange(value: unknown): Change {
 }
 
 /** Re-renders at the given instants and at no other time, and says what the time is. */
+/**
+ * The longest delay a timer keeps: a browser (and Node) runs a longer one at
+ * once. A share's join request lives as long as the share, 30 days by default,
+ * so its card scheduled its expiry 30 days out, the timer fired at once, and the
+ * card read "Nobody answered" the moment it appeared (mai, 2026-10-27).
+ */
+const MAX_TIMER_DELAY_MS = 2_147_483_647;
+
 export function useNowAt(instants: ReadonlyArray<number | undefined>): number {
   const [now, setNow] = useState(() => Date.now());
   const next = instants
@@ -144,7 +152,12 @@ export function useNowAt(instants: ReadonlyArray<number | undefined>): number {
     .reduce<number | undefined>((soonest, at) => (soonest === undefined || at < soonest ? at : soonest), undefined);
   useEffect(() => {
     if (next === undefined) return;
-    const timer = window.setTimeout(() => setNow(Math.max(Date.now(), next)), Math.max(0, next - Date.now()));
+    const delay = Math.max(0, next - Date.now());
+    // Beyond the longest delay, wake at it and read the clock again, which schedules the rest.
+    const timer =
+      delay > MAX_TIMER_DELAY_MS
+        ? window.setTimeout(() => setNow(Date.now()), MAX_TIMER_DELAY_MS)
+        : window.setTimeout(() => setNow(Math.max(Date.now(), next)), delay);
     return () => window.clearTimeout(timer);
   }, [next]);
   return now;
