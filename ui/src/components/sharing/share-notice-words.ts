@@ -27,7 +27,7 @@ function listOf(items: readonly string[]): ShareNoticePart[] {
 }
 
 /** The sentence's parts, or null for an event this browser does not know. */
-export function shareNoticeParts(data: Record<string, unknown> | undefined): ShareNoticeShareNoticePart[] | null {
+export function shareNoticeParts(data: Record<string, unknown> | undefined): ShareNoticePart[] | null {
   if (!data || data.source !== "share-notice") return null;
   const event = readString(data.event);
   const name = readString(data.shareName).trim();
