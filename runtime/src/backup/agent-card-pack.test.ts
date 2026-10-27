@@ -386,7 +386,7 @@ describe("a hostile pack", () => {
     fs.writeFileSync(outside, await solid("#123456"));
     for (const [agentId, avatar] of [
       ["up", "../secret.png"],
-      ["abs", secret],
+      ["abs", outside],
       ["web", "https://tracker.example/pixel.png"],
       ["home", "~/secret.png"],
     ] as const) {
