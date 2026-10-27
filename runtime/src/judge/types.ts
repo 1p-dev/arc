@@ -43,6 +43,8 @@ export type JudgementFailureKind =
   | "invalid_request"
   /** The vendor refused the credential. */
   | "auth"
+  /** The vendor took the credential but not the account: a spent quota, a billing limit, no access to the model. */
+  | "account"
   /** Rate limit, overload, timeout, network. Safe to retry later. */
   | "transient"
   /** The vendor answered with something this adapter cannot read. */
@@ -57,4 +59,13 @@ export class JudgementError extends Error {
     this.kind = kind;
     this.status = status;
   }
+}
+
+/**
+ * A message with the API key struck out. An error built from a library's own
+ * text can echo a header value (undici does for a malformed one), and an error
+ * reaches the tool result, the transcript and the logs.
+ */
+export function withoutKey(message: string, apiKey: string): string {
+  return apiKey ? message.split(apiKey).join("[key]") : message;
 }

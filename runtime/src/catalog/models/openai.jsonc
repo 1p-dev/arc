@@ -159,7 +159,14 @@
       "grades": { "power": 6, "speed": 6, "powerOff": 3 },
       // Unverified, exactly as GPT-6 Astra's note says.
       "tokenizerFamily": "openai-o200k",
-      "capabilities": { "agentic": "native", "coding": "native" },
+      // Also a judgement model through OpenAI's Decisions API (POST /v1/decisions, gpt-6-luna the only model it takes;
+      // developers.openai.com/api/docs/guides/decisions, read and probed live on 2026-10-27): typed choice, score and
+      // yes/no questions in, probabilities out, $0.10 per 1M input tokens and no output charge. Graded `limited`, not
+      // `native`, on purpose: the judge never takes a `limited` row by default, only when a call pins it or the operator
+      // chooses it on Admin > Judgement Models. A `native` grade would put it in the judgement chain, where connecting
+      // an OpenAI key would silently move search ranking off the chat pick for every tenant, and would make a routing
+      // rule that names gpt-6-luna for search ranking run as a judgement model.
+      "capabilities": { "agentic": "native", "coding": "native", "judgement": "limited" },
       "effort": {
         "levels": ["off", "low", "medium", "high", "xhigh", "max"],
         "native": "medium",
@@ -172,7 +179,7 @@
       "compat": { "supportsToolSearch": true, "supportsExplicitPromptCacheMode": true },
       "releasedAt": "2026-09-22",
       "tagline": "OpenAI's most efficient model for high-volume work",
-      "description": "GPT-6 Luna (22 Sep 2026): OpenAI's most efficient model for focused, high-volume tasks such as summarisation, extraction and focused coding, built on GPT-6 Astra's advances. 1.05M-token context (922k of it input), 128k-token output cap and reasoning effort from none through max. $0.10/$0.50 per 1M tokens.",
+      "description": "GPT-6 Luna (22 Sep 2026): OpenAI's most efficient model for focused, high-volume tasks such as summarisation, extraction and focused coding, built on GPT-6 Astra's advances. 1.05M-token context (922k of it input), 128k-token output cap and reasoning effort from none through max. $0.10/$0.50 per 1M tokens. It also answers typed judgement questions through OpenAI's Decisions API, when chosen under Admin, Models, Judgement Models.",
       "docs": "https://developers.openai.com/api/docs/models/gpt-6-luna",
       // "May 18, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6-luna)
       "knowledgeCutoff": "2026-05-18",

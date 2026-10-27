@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 192,
+  "revision": 193,
   "news": null,
   "newsHistory": [
     {
@@ -32,8 +32,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "openai",
-      "sha256": "7276640e9b48290779d3a22e177ebfc9755bba4c8813cdeabeb3bd6976ea2676",
-      "url": "openai.7276640e9b482907.json"
+      "sha256": "aa359e1d6347ba4d9ea5e60814f089f706669c4440ccd29b0a2e6f21964dbc2c",
+      "url": "openai.aa359e1d6347ba4d.json"
     },
     {
       "id": "openai-codex",
@@ -1514,7 +1514,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "tokenizerFamily": "openai-o200k",
       "capabilities": {
         "agentic": "native",
-        "coding": "native"
+        "coding": "native",
+        "judgement": "limited"
       },
       "effort": {
         "levels": [
@@ -1541,7 +1542,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "releasedAt": "2026-09-22",
       "tagline": "OpenAI's most efficient model for high-volume work",
-      "description": "GPT-6 Luna (22 Sep 2026): OpenAI's most efficient model for focused, high-volume tasks such as summarisation, extraction and focused coding, built on GPT-6 Astra's advances. 1.05M-token context (922k of it input), 128k-token output cap and reasoning effort from none through max. $0.10/$0.50 per 1M tokens.",
+      "description": "GPT-6 Luna (22 Sep 2026): OpenAI's most efficient model for focused, high-volume tasks such as summarisation, extraction and focused coding, built on GPT-6 Astra's advances. 1.05M-token context (922k of it input), 128k-token output cap and reasoning effort from none through max. $0.10/$0.50 per 1M tokens. It also answers typed judgement questions through OpenAI's Decisions API, when chosen under Admin, Models, Judgement Models.",
       "docs": "https://developers.openai.com/api/docs/models/gpt-6-luna",
       "knowledgeCutoff": "2026-05-18"
     },

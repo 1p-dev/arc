@@ -1,0 +1,161 @@
+import { describe, expect, it, vi } from "vitest";
+import type { JudgementQuestions } from "../canon/judgement-contract.js";
+import { curatedJudgementChain, curatedJudgementOptInRefs } from "../catalog/curated-models.js";
+import type { PlayerOneConfig } from "../config/config.js";
+import { judge, judgementAdapterProviders, resolveJudgementTarget, type JudgeServiceDeps } from "./service.js";
+import type { JudgementAdapter } from "./types.js";
+
+// A chat model that can also judge (OpenAI's gpt-6-luna) is an opt-in: graded
+// `judgement: "limited"`, never in the chain, reached only by an exact pin or choice.
+
+const questions: JudgementQuestions = { refund: { type: "noul", instructions: "Refund asked?" } };
+
+function adapter(provider: string, judgeFn?: JudgementAdapter["judge"]): JudgementAdapter {
+  return {
+    provider,
+    supports: ["choice", "score", "noul"],
+    judge: judgeFn ?? (async ({ model }) => ({ model, answers: { refund: { type: "noul" as const, noul: 0.9 } } })),
+  };
+}
+
+function deps(overrides: Partial<JudgeServiceDeps> = {}): JudgeServiceDeps {
+  return {
+    chain: () => ["specialist/judge-1"],
+    optIns: () => ["generalist/chat-1"],
+    adapters: [adapter("specialist"), adapter("generalist")],
+    isConnected: () => true,
+    isSwitchedOff: () => false,
+    resolveApiKey: async () => "k",
+    resolveBaseUrl: () => undefined,
+    sleep: async () => {},
+    now: () => 0,
+    ...overrides,
+  };
+}
+
+const choosing = (judgementModel: string): PlayerOneConfig => ({ agents: { defaults: { judgementModel } } });
+
+describe("opt-in judgement models", () => {
+  it("are never the default: connecting their provider alone changes nothing", () => {
+    expect(resolveJudgementTarget({}, deps())).toEqual({ provider: "specialist", model: "judge-1" });
+    // With the specialist gone there is no default at all, though the generalist is connected.
+    expect(resolveJudgementTarget({}, deps({ chain: () => [] }))).toBeNull();
+    expect(resolveJudgementTarget({}, deps({ isConnected: (provider) => provider === "generalist" }))).toBeNull();
+  });
+
+  it("answer when a call pins them exactly, by ref or by bare id", () => {
+    expect(resolveJudgementTarget({ model: "generalist/chat-1" }, deps())).toEqual({
+      provider: "generalist",
+      model: "chat-1",
+    });
+    expect(resolveJudgementTarget({ model: "chat-1" }, deps())).toEqual({ provider: "generalist", model: "chat-1" });
+    expect(resolveJudgementTarget({ model: "generalist/chat-1" }, deps({ chain: () => [] }))).toEqual({
+      provider: "generalist",
+      model: "chat-1",
+    });
+  });
+
+  it("are never handed to another vendor by a bare-id pin, even when their own provider is unusable", () => {
+    const generalistOff = deps({ isConnected: (provider) => provider !== "generalist" });
+    expect(resolveJudgementTarget({ model: "chat-1" }, generalistOff)).toBeNull();
+    // An ordinary bare id still falls to the chain, as it always did.
+    expect(resolveJudgementTarget({ model: "judge-2" }, generalistOff)).toEqual({
+      provider: "specialist",
+      model: "judge-2",
+    });
+  });
+
+  it("refuse a pin that names another model of their provider, which the Decisions endpoint would reject", () => {
+    expect(resolveJudgementTarget({ model: "generalist/chat-2" }, deps())).toBeNull();
+    expect(resolveJudgementTarget({ model: "generalist/chat-2" }, deps({ chain: () => [] }))).toBeNull();
+  });
+
+  it("answer when the operator chose them, and fall back to the chain when the choice names no offered model", () => {
+    expect(resolveJudgementTarget({ cfg: choosing("generalist/chat-1") }, deps())).toEqual({
+      provider: "generalist",
+      model: "chat-1",
+    });
+    expect(resolveJudgementTarget({ cfg: choosing("generalist/chat-2") }, deps())).toEqual({
+      provider: "specialist",
+      model: "judge-1",
+    });
+    expect(resolveJudgementTarget({ cfg: choosing("generalist/chat-2") }, deps({ chain: () => [] }))).toBeNull();
+  });
+
+  it("follow the same account rules as the chain: not connected, switched off, no usable account", () => {
+    const pin = { model: "generalist/chat-1" };
+    expect(resolveJudgementTarget(pin, deps({ isConnected: (provider) => provider !== "generalist" }))).toBeNull();
+    expect(resolveJudgementTarget(pin, deps({ isSwitchedOff: (provider) => provider === "generalist" }))).toBeNull();
+    expect(
+      resolveJudgementTarget(
+        pin,
+        deps({
+          account: (provider) =>
+            provider === "generalist" ? { usable: false, reason: "accounts-off" } : { usable: true },
+        }),
+      ),
+    ).toBeNull();
+    // A choice on a provider the judge cannot use falls to the chain, as it does for any provider.
+    expect(
+      resolveJudgementTarget(
+        { cfg: choosing("generalist/chat-1") },
+        deps({ isSwitchedOff: (provider) => provider === "generalist" }),
+      ),
+    ).toEqual({ provider: "specialist", model: "judge-1" });
+  });
+
+  it("tell a caller its pin was refused, naming what is usable, instead of saying nothing is connected", async () => {
+    const error = await judge({ state: { text: "hi" }, questions, model: "generalist/chat-2" }, deps()).catch(
+      (e: unknown) => e,
+    );
+    expect(error).toMatchObject({ kind: "invalid_request" });
+    expect((error as Error).message).toContain("Usable now: specialist/judge-1, generalist/chat-1");
+    // With nothing usable at all it is still "not connected", which the tool turns into "use your own reasoning".
+    await expect(
+      judge({ state: { text: "hi" }, questions, model: "generalist/chat-1" }, deps({ isConnected: () => false })),
+    ).rejects.toMatchObject({ kind: "not_connected" });
+  });
+
+  it("run through their own adapter with their own provider's key", async () => {
+    const judgeSpy = vi.fn(async ({ model }: { model: string }) => ({
+      model,
+      answers: { refund: { type: "noul" as const, noul: 0.9 } },
+    }));
+    const resolveApiKey = vi.fn(async (provider: string) => `key-of-${provider}`);
+    const result = await judge(
+      { state: { text: "hi" }, questions, model: "generalist/chat-1" },
+      deps({ adapters: [adapter("specialist"), adapter("generalist", judgeSpy)], resolveApiKey }),
+    );
+    expect(result).toMatchObject({ provider: "generalist", model: "chat-1" });
+    expect(resolveApiKey).toHaveBeenCalledWith("generalist", undefined);
+    expect(judgeSpy).toHaveBeenCalledOnce();
+  });
+});
+
+describe("opt-in judgement models in the shipped catalogue", () => {
+  it("leave a tenant holding only that provider's key with no judge until the model is chosen or pinned", () => {
+    const optIns = curatedJudgementOptInRefs();
+    const provider = (optIns[0] ?? "").split("/")[0] ?? "";
+    const real = (overrides: Partial<JudgeServiceDeps> = {}) =>
+      deps({
+        chain: curatedJudgementChain,
+        optIns: curatedJudgementOptInRefs,
+        adapters: judgementAdapterProviders().map((id) => adapter(id)),
+        isConnected: (id) => id === provider,
+        ...overrides,
+      });
+    expect(resolveJudgementTarget({}, real())).toBeNull();
+    expect(resolveJudgementTarget({ model: optIns[0] }, real())).toMatchObject({ provider });
+    expect(resolveJudgementTarget({ cfg: choosing(optIns[0] ?? "") }, real())).toMatchObject({ provider });
+  });
+
+  it("each have an adapter, and none is in the chain the judge takes by default", () => {
+    const optIns = curatedJudgementOptInRefs();
+    expect(optIns.length).toBeGreaterThan(0);
+    const chain = new Set(curatedJudgementChain());
+    for (const ref of optIns) {
+      expect(judgementAdapterProviders(), ref).toContain(ref.slice(0, ref.indexOf("/")));
+      expect(chain.has(ref), `${ref} must not lead the judgement chain`).toBe(false);
+    }
+  });
+});

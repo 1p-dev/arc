@@ -15,7 +15,7 @@ import {
   curatedDefaultFor,
   curatedDispatchModelId,
   curatedJudgementChain,
-  curatedJudgementModelIdsForProvider,
+  curatedJudgementOfferedModelIdsForProvider,
   curatedKindDispatchId,
   curatedKindModel,
   curatedKindModels,
@@ -295,7 +295,8 @@ const VOICE_MODELS_KEY = {
 /** A purpose's rows on one provider. */
 function rowsFor(purpose: ModelPurpose, provider: string): PurposeRow[] {
   if (purpose === "judgement") {
-    const ids = new Set(curatedJudgementModelIdsForProvider(provider));
+    // The native rows, and the opt-in ones the operator may choose though the judge never takes them by default.
+    const ids = new Set(curatedJudgementOfferedModelIdsForProvider(provider));
     return curatedRowsForProvider(provider)
       .filter((row) => ids.has(row.id))
       .map(chatRow);

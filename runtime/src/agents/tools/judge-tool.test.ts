@@ -79,6 +79,27 @@ describe("the judge tool", () => {
     expect(details.errorContext).toMatchObject({ kind: "unsupported" });
   });
 
+  it("tells the agent a spent quota or a missing model access is the account's to fix, not a key to reconnect", async () => {
+    failWith(new JudgementError("account", "OpenAI: You exceeded your current quota.", 429));
+    const context = (await run()).errorContext as { kind: string; remedy: string };
+    expect(context.kind).toBe("config");
+    expect(context.remedy).toContain("quota or billing");
+    expect(context.remedy).not.toContain("reconnecting");
+    expect(context.remedy).toContain("your own reasoning");
+  });
+
+  it("says a refused pin is the caller's to fix, naming the models that are usable", async () => {
+    failWith(
+      new JudgementError(
+        "invalid_request",
+        'the judge cannot use "openai/gpt-6-sol" here. Usable now: typesafe/jev-1.13.0',
+      ),
+    );
+    const details = await run();
+    expect(details.error).toContain("Usable now: typesafe/jev-1.13.0");
+    expect((details.errorContext as { remedy: string }).remedy).toContain("the pinned model");
+  });
+
   it("lets an unexpected failure surface rather than dressing it as a judgement error", async () => {
     failWith(new Error("boom"));
     await expect(run()).rejects.toThrow("boom");

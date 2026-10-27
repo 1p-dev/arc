@@ -11,8 +11,9 @@ import {
   type JudgementResult,
   type JudgementState,
 } from "../canon/judgement-contract.js";
-import { curatedDispatchModelId, curatedJudgementChain } from "../catalog/curated-models.js";
+import { curatedDispatchModelId, curatedJudgementChain, curatedJudgementOptInRefs } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
+import { openAiJudgementAdapter } from "./openai-adapter.js";
 import { JudgementError, type JudgementAdapter } from "./types.js";
 import { typeSafeJudgementAdapter } from "./typesafe-adapter.js";
 
@@ -29,13 +30,20 @@ import { typeSafeJudgementAdapter } from "./typesafe-adapter.js";
  * judgementModel`, Admin > Judgement Models). A second vendor is a
  * catalogue group plus one entry in ADAPTERS.
  *
+ * A chat model that can also judge (OpenAI's gpt-6-luna, through its Decisions
+ * API) is graded `judgement: "limited"` and is an OPT-IN: it is never taken
+ * from the chain, so connecting its provider changes nothing, and it answers
+ * only when a call pins it or the operator chose it. The default matters:
+ * search ranking takes the connected judgement model before the chat pick, so
+ * a default would move ranking for every tenant holding that provider's key.
+ *
  * Every call carries an OVERALL deadline. TypeSafe's own SDK allows ten seconds
  * per attempt with two retries and no total budget, which is thirty seconds a
  * flow step or an agent turn cannot afford; here the deadline bounds the
  * retries, not the other way round.
  */
 
-const ADAPTERS: readonly JudgementAdapter[] = [typeSafeJudgementAdapter];
+const ADAPTERS: readonly JudgementAdapter[] = [typeSafeJudgementAdapter, openAiJudgementAdapter];
 
 /** The catalogue providers the judge can call: the ones with an adapter here. */
 export function judgementAdapterProviders(): string[] {
@@ -96,6 +104,8 @@ export function judgementAccountFor(
 /** Seams a test replaces; production uses the real catalogue, auth and store. */
 export interface JudgeServiceDeps {
   chain: () => string[];
+  /** The `provider/model` refs that can judge only when chosen or pinned (never from the chain). Absent: none. */
+  optIns?: () => string[];
   adapters: readonly JudgementAdapter[];
   isConnected: (provider: string) => boolean;
   isSwitchedOff: (provider: string) => boolean;
@@ -123,6 +133,7 @@ function productionDeps(params: { cfg?: PlayerOneConfig; agentDir?: string }): J
   };
   return {
     chain: curatedJudgementChain,
+    optIns: curatedJudgementOptInRefs,
     adapters: ADAPTERS,
     isConnected: (provider) => hasAuthForProvider({ provider, agentDir: params.agentDir, cfg: params.cfg }),
     isSwitchedOff: (provider) => readStore(provider)?.enabled === false,
@@ -169,6 +180,33 @@ function usableTargets(deps: JudgeServiceDeps): JudgementTarget[] {
     .filter((target) => blockedBy(target.provider, deps) === undefined);
 }
 
+/** Whether a model id is one the catalogue lists as an opt-in, usable or not. */
+function isOptInModel(model: string, deps: JudgeServiceDeps): boolean {
+  return (deps.optIns?.() ?? []).some((ref) => splitRef(ref).model === model);
+}
+
+/** The opt-in models whose provider the judge can use right now. */
+function usableOptIns(deps: JudgeServiceDeps): JudgementTarget[] {
+  return (deps.optIns?.() ?? []).map(splitRef).filter((target) => blockedBy(target.provider, deps) === undefined);
+}
+
+/**
+ * The refusal when a call's pin names something the judge cannot use while other
+ * models are usable: the caller's to fix, so it is not "not connected" (which the
+ * tool turns into "use your own reasoning" and hides). Undefined when nothing is
+ * usable at all, or the call pinned nothing.
+ */
+function pinNotUsable(pin: string | undefined, deps: JudgeServiceDeps): JudgementError | undefined {
+  const wanted = pin?.trim();
+  if (!wanted) {
+    return undefined;
+  }
+  const usable = [...usableTargets(deps), ...usableOptIns(deps)].map((target) => `${target.provider}/${target.model}`);
+  return usable.length === 0
+    ? undefined
+    : new JudgementError("invalid_request", `the judge cannot use "${wanted}" here. Usable now: ${usable.join(", ")}`);
+}
+
 /**
  * The refusal when nothing can answer: which provider is blocked and why,
  * past "not connected", and the operator's choice when it names one.
@@ -205,15 +243,18 @@ function splitRef(ref: string): JudgementTarget {
  * the catalogue chain's first usable provider with its leading model. A choice
  * on a provider that is not connected, switched off, has no account that can
  * serve or has no adapter falls to the chain, as if nothing were chosen.
+ *
+ * An opt-in model (see the top of this file) is reached by a pin or a choice
+ * that names it exactly, and by nothing else.
  */
 export function resolveJudgementTarget(
   params: { cfg?: PlayerOneConfig; agentDir?: string; model?: string },
   deps: JudgeServiceDeps = productionDeps(params),
 ): JudgementTarget | null {
   const usable = usableTargets(deps);
-  if (usable.length === 0) {
-    return null;
-  }
+  // Looked up only when a pin or a choice needs it: the default path never does.
+  let optInCache: JudgementTarget[] | undefined;
+  const optIn = () => (optInCache ??= usableOptIns(deps));
   const pinned = params.model?.trim();
   if (!pinned) {
     const chosen = params.cfg?.agents?.defaults?.judgementModel?.trim();
@@ -222,16 +263,32 @@ export function resolveJudgementTarget(
     if (host && choice?.model) {
       return { provider: host.provider, model: (deps.dispatchModelId ?? keepModel)(host.provider, choice.model) };
     }
-    return usable[0] ?? null;
+    const chosenOptIn = choice
+      ? optIn().find(
+          (target) =>
+            target.provider === choice.provider &&
+            target.model === (deps.dispatchModelId ?? keepModel)(choice.provider, choice.model),
+        )
+      : undefined;
+    return chosenOptIn ?? usable[0] ?? null;
   }
   // A caller may pin `provider/model` or a bare model id. The pin must name a
   // connected provider; the model id itself is the vendor's to accept or
   // refuse, so a newer pinned version works before the catalogue lists it.
+  // An opt-in model must be named exactly.
   const wanted = pinned.includes("/") ? splitRef(pinned) : { provider: "", model: pinned };
   const host = wanted.provider
     ? usable.find((target) => target.provider === wanted.provider)
-    : (usable.find((target) => target.model === wanted.model) ?? usable[0]);
-  return host ? { provider: host.provider, model: wanted.model } : null;
+    : (usable.find((target) => target.model === wanted.model) ??
+      optIn().find((target) => target.model === wanted.model) ??
+      // A bare id that names an opt-in model is never handed to another vendor, even when that model is unusable.
+      (isOptInModel(wanted.model, deps) ? undefined : usable[0]));
+  if (host) {
+    return { provider: host.provider, model: wanted.model };
+  }
+  return wanted.provider
+    ? (optIn().find((target) => target.provider === wanted.provider && target.model === wanted.model) ?? null)
+    : null;
 }
 
 export async function judge(
@@ -253,7 +310,7 @@ export async function judge(
   }
   const target = resolveJudgementTarget(params, deps);
   if (!target) {
-    throw new JudgementError("not_connected", notUsableMessage(params, deps));
+    throw pinNotUsable(params.model, deps) ?? new JudgementError("not_connected", notUsableMessage(params, deps));
   }
   const adapter = deps.adapters.find((candidate) => candidate.provider === target.provider);
   if (!adapter) {

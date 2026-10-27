@@ -133,6 +133,26 @@ describe("Admin > Judgement Models", () => {
     expect(automatic(list).getAttribute("aria-pressed")).toBe("false");
   });
 
+  it("says Automatic has nothing to use when the only usable provider is offered by choice, with no default", async () => {
+    const provider = judgement();
+    delete provider.default;
+    renderPage();
+    const list = await waitFor(() => screen.getByRole("group", { name: "Judgement models" }));
+    expect(
+      screen.getByText(
+        "Automatic has no judgement provider to use. Pick a model below to use it, or connect a judgement provider under Admin > Providers.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText("Needs a judgement provider connected under Admin > Providers.")).toBeNull();
+    // The model is still pickable.
+    fireEvent.click(cardFor(list, provider.provider, provider.rows[0].id));
+    await waitFor(() =>
+      expect(patches()).toEqual([
+        { agents: { defaults: { judgementModel: `${provider.provider}/${provider.rows[0].id}` } } },
+      ]),
+    );
+  });
+
   it("greys out a provider that is not connected, says what it needs, and cannot pick it", async () => {
     const provider = judgement();
     Object.assign(provider, { usable: false, reason: "not-connected" });

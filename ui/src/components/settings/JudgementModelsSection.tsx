@@ -24,6 +24,9 @@ import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 // pick only while its provider is connected and switched on.
 
 const NEEDS_PROVIDER = "Needs a judgement provider connected under Admin > Providers.";
+// A provider offered only by choice (OpenAI's GPT-6 Luna) has no default, so Automatic never takes it.
+const AUTOMATIC_HAS_NONE =
+  "Automatic has no judgement provider to use. Pick a model below to use it, or connect a judgement provider under Admin > Providers.";
 
 const JUDGEMENT_ASSIST_DEF = defineAssist({
   id: "settings-judgement-models",
@@ -68,6 +71,7 @@ export function JudgementModelsSection() {
   }, [answer]);
   const saved = savedProvider(answer);
   const anyUsable = groups.some((group) => group.usable);
+  const automaticRuns = groups.some((group) => group.usable && group.defaultId);
 
   const apply = useCallback(
     async (pick: ModelChoicePick | null) => {
@@ -109,8 +113,10 @@ export function JudgementModelsSection() {
           call that names its own model still uses that one.
         </p>
       </div>
-      {groups.length > 0 && !anyUsable ? (
-        <p className="rounded-md border border-border bg-muted/30 p-3 text-xs text-muted-foreground">{NEEDS_PROVIDER}</p>
+      {groups.length > 0 && !automaticRuns ? (
+        <p className="rounded-md border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
+          {anyUsable ? AUTOMATIC_HAS_NONE : NEEDS_PROVIDER}
+        </p>
       ) : null}
       {saved?.current?.status === "replaced" ? (
         <p className="rounded-md border border-[hsl(var(--status-warn)/0.3)] p-3 text-xs text-[hsl(var(--status-warn))]">
@@ -120,8 +126,8 @@ export function JudgementModelsSection() {
       ) : null}
       {saved?.current?.status === "not-offered" ? (
         <p className="rounded-md border border-[hsl(var(--status-warn)/0.3)] p-3 text-xs text-[hsl(var(--status-warn))]">
-          The saved model {saved.current.saved} is not one the catalogue lists. The judge still sends it while its
-          provider is connected; pick one here, or choose Automatic.
+          The saved model {saved.current.saved} is not one the catalogue lists, so the judge may not use it. Pick one
+          here, or choose Automatic.
         </p>
       ) : null}
       <ModelChoiceList

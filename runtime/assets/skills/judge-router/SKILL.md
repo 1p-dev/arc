@@ -1,8 +1,8 @@
 ---
 name: judge-router
-description: "Judgement models and the judge tool: typed questions about a piece of text, answered with probabilities in a fraction of a second (TypeSafe's Jev). Has a worked call you can copy. Load when the user asks for TypeSafe, a judgement model or the judge tool by name, or when you are about to call judge. Beta: TypeSafe is in private preview."
+description: "Judgement models and the judge tool: typed questions about a piece of text, answered with probabilities in a fraction of a second (TypeSafe's Jev, or OpenAI's Decisions API). Has a worked call you can copy. Load when the user asks for TypeSafe, OpenAI's Decisions API, a judgement model or the judge tool by name, or when you are about to call judge. Beta: TypeSafe is in private preview."
 tier: deferred
-tags: [judge, judgement, judgment, typesafe, type-safe, jev, system-one, noul, calibrated, probabilities]
+tags: [judge, judgement, judgment, typesafe, type-safe, jev, system-one, noul, calibrated, probabilities, openai, decisions]
 metadata:
   player-one:
     emoji: "⚖️"
@@ -10,9 +10,9 @@ metadata:
 
 # Judge
 
-A judgement model takes a piece of evidence and a set of narrow typed questions, and returns answers with probabilities. It writes no text and calls no tools. It answers in under a second for a fraction of a cent, so a decision an automation makes on every email, every poll or every row can be a `judge` call instead of an agent turn. TypeSafe (model Jev) is the one provider today.
+A judgement model takes a piece of evidence and a set of narrow typed questions, and returns answers with probabilities. It writes no text and calls no tools. It answers in under a second for a fraction of a cent, so a decision an automation makes on every email, every poll or every row can be a `judge` call instead of an agent turn. TypeSafe (model Jev) is the provider built for it, and OpenAI's Decisions API (GPT-6 Luna) answers too, once the customer picks it on Admin > Judgement Models.
 
-**Beta, and only when asked.** TypeSafe is in private preview: a key needs an invitation and the API may change. Say so when you offer to build with it. Bring it up only when the user names TypeSafe, a judgement model or `judge`, or when `providers_info` already lists `typesafe`. If `judge` answers "no judgement provider is connected", make the judgement yourself and carry on; `judge-typesafe` has the connect steps if the user wants them.
+**Beta, and only when asked.** TypeSafe is in private preview: a key needs an invitation and the API may change. Say so when you offer to build with it. Bring it up only when the user names TypeSafe, a judgement model or `judge`, or when `providers_info` already lists `typesafe`. If `judge` answers "no judgement provider is connected", make the judgement yourself and carry on; `judge-typesafe` has the connect steps if the user wants them, and `judge-openai` covers an OpenAI API key, which needs no invitation.
 
 ## Use it
 
@@ -102,3 +102,4 @@ Write the finished `state` shape, the `questions` and the thresholds, including 
 | Patterns to build from: inbox triage, a watcher that fires on meaning, batch classification, reading a human's reply, a draft check, use inside a flow | `judge-recipes` |
 | Threshold tuning, what injection can and cannot move, languages, the limits, what each failure kind means | `judge-questions` |
 | Connecting TypeSafe, what leaves the customer's Player One, price, pinning a model | `judge-typesafe` |
+| Using an OpenAI API key for `judge`: how it is chosen, what leaves, price, limits | `judge-openai` |

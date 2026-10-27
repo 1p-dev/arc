@@ -15,6 +15,7 @@ import {
 } from "../../../test/helpers/models.js";
 import { accountKindForCredential } from "../../agents/account-plan-predicate.js";
 import { speaksOnLiveCalls, VOICE_CALL_PROVIDERS } from "../../canon/voice-speech-models.js";
+import { curatedJudgementOptInRefs } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { BUNDLED_MEDIA_UNDERSTANDING_PROVIDERS } from "../../media-understanding/bundled-providers.js";
 import type { MediaUnderstandingProvider } from "../../media-understanding/types.js";
@@ -689,5 +690,21 @@ describe("models.purposes on the real catalogue", () => {
     const elevenlabs = provider(payload, "speech", "elevenlabs");
     expect(elevenlabs.rows.some((row) => row.liveCalls === false)).toBe(true);
     expect(elevenlabs.rows.find((row) => row.id === elevenlabs.default)).not.toHaveProperty("liveCalls");
+  });
+});
+
+describe("models.purposes: judgement choices on the real catalogue", () => {
+  it("offers a chat model graded judgement-limited as a choice, with no default, so the judge never takes it unasked", () => {
+    const refs = curatedJudgementOptInRefs();
+    expect(refs.length).toBeGreaterThan(0);
+    const [providerId, ...rest] = (refs[0] ?? "").split("/");
+    const id = rest.join("/");
+    const payload = modelPurposesPayload({
+      ...deps({ connected: [providerId ?? ""] }),
+      judgementProviders: () => [providerId ?? ""],
+    });
+    const entry = provider(payload, "judgement", providerId ?? "");
+    expect(entry.rows.map((row) => row.id)).toContain(id);
+    expect(entry.default).toBeUndefined();
   });
 });

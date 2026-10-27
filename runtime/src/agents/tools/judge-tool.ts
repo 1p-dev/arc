@@ -74,7 +74,7 @@ const JudgeInput = Type.Object(
 );
 
 const NOT_CONNECTED_REMEDY =
-  "Make this judgement with your own reasoning instead and carry on. Do not suggest a judgement provider unless the user asked for one by name. If they did: TypeSafe is supported and is in private preview (a key needs an invitation); it is connected under Admin > Providers or with the providers tool.";
+  "Make this judgement with your own reasoning instead and carry on. Do not suggest a judgement provider unless the user asked for one by name. If they did: TypeSafe is supported and is in private preview (a key needs an invitation); it is connected under Admin > Providers or with the providers tool. An OpenAI API key also works once GPT-6 Luna is picked under Admin > Judgement Models.";
 
 export function createJudgeTool(options?: { config?: PlayerOneConfig; agentDir?: string }): AnyAgentTool {
   return {
@@ -116,6 +116,15 @@ export function createJudgeTool(options?: { config?: PlayerOneConfig; agentDir?:
               "The judgement provider refused its key. Tell the user it needs reconnecting under Admin > Providers, then make this judgement with your own reasoning.",
           });
         }
+        if (error.kind === "account") {
+          return errorResult({
+            tool: "judge",
+            message: error.message,
+            kind: "config",
+            remedy:
+              "The judgement provider took the key but not the account: its quota or billing is used up, or the key has no access to this model. Tell the user to check that account with the provider, then make this judgement with your own reasoning.",
+          });
+        }
         if (error.kind === "transient") {
           return errorResult({
             tool: "judge",
@@ -130,7 +139,8 @@ export function createJudgeTool(options?: { config?: PlayerOneConfig; agentDir?:
           tool: "judge",
           message: error.message,
           kind: "unsupported",
-          remedy: "Fix the named question or send less state, then call again.",
+          remedy:
+            "Fix the problem the message names (a question, the amount of state, or the pinned model), then call again.",
         });
       }
     },

@@ -1,5 +1,5 @@
 import type { JudgementAnswer } from "../canon/judgement-contract.js";
-import { JudgementError, type JudgementAdapter, type JudgementAdapterResponse } from "./types.js";
+import { JudgementError, withoutKey, type JudgementAdapter, type JudgementAdapterResponse } from "./types.js";
 
 /**
  * TypeSafe (Jev) on the wire. The ONLY place TypeSafe's endpoint, field names
@@ -51,15 +51,16 @@ function numberMap(value: unknown): Record<string, number> | undefined {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return undefined;
   }
-  const out: Record<string, number> = {};
+  // From entries, so a key named `__proto__` is an own key and not the prototype.
+  const out: Array<[string, number]> = [];
   for (const [key, v] of Object.entries(value)) {
     const n = num(v);
     if (n === undefined) {
       return undefined;
     }
-    out[key] = n;
+    out.push([key, n]);
   }
-  return out;
+  return Object.fromEntries(out);
 }
 
 function readAnswer(id: string, raw: unknown): JudgementAnswer {
@@ -111,7 +112,10 @@ export const typeSafeJudgementAdapter: JudgementAdapter = {
     } catch (error) {
       throw new JudgementError(
         "transient",
-        `could not reach TypeSafe: ${error instanceof Error ? error.message : String(error)}`,
+        withoutKey(
+          `could not reach TypeSafe: ${error instanceof Error ? error.message : String(error)}`,
+          request.apiKey,
+        ),
       );
     }
 
@@ -138,13 +142,14 @@ export const typeSafeJudgementAdapter: JudgementAdapter = {
     if (typeof rawAnswers !== "object" || rawAnswers === null || Array.isArray(rawAnswers)) {
       throw new JudgementError("bad_response", "TypeSafe returned no answers");
     }
-    const answers: Record<string, JudgementAnswer> = {};
-    for (const id of Object.keys(request.questions)) {
-      if (!(id in rawAnswers)) {
-        throw new JudgementError("bad_response", `TypeSafe returned no answer for "${id}"`);
-      }
-      answers[id] = readAnswer(id, (rawAnswers as Record<string, unknown>)[id]);
-    }
+    const answers: Record<string, JudgementAnswer> = Object.fromEntries(
+      Object.keys(request.questions).map((id) => {
+        if (!(id in rawAnswers)) {
+          throw new JudgementError("bad_response", `TypeSafe returned no answer for "${id}"`);
+        }
+        return [id, readAnswer(id, (rawAnswers as Record<string, unknown>)[id])];
+      }),
+    );
     const usage = payload.usage as { input_tokens?: unknown; output_tokens?: unknown } | undefined;
     const inputTokens = num(usage?.input_tokens);
     return {

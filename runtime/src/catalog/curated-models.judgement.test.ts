@@ -6,6 +6,8 @@ import {
   CURATED,
   curatedJudgementChain,
   curatedJudgementModelIdsForProvider,
+  curatedJudgementOfferedModelIdsForProvider,
+  curatedJudgementOptInRefs,
   type ModelRole as CatalogueRole,
 } from "./curated-models.js";
 
@@ -68,6 +70,23 @@ describe("judgment models in the curated catalogue", () => {
     const withoutJudgement = realCatalogue.providers().find((id) => !judgementRows.some((row) => row.provider === id));
     expect(withoutJudgement).toBeDefined();
     expect(curatedJudgementModelIdsForProvider(withoutJudgement ?? "")).toEqual([]);
+  });
+
+  it("offers chat models graded judgement-limited as opt-ins, kept out of the chain and the ids search ranking trusts", () => {
+    const limited = Object.values(CURATED)
+      .flat()
+      .filter((row) => row.capabilities?.judgement === "limited");
+    expect(limited.length).toBeGreaterThan(0);
+    expect(curatedJudgementOptInRefs()).toEqual(limited.map((row) => `${row.provider}/${row.id}`));
+    for (const row of limited) {
+      const ref = `${row.provider}/${row.id}`;
+      // A chat model: an opt-in must stay dispatchable to chat, since its id is shared with the chat row.
+      expect(row.api, `${ref} is a chat model`).toBeDefined();
+      expect(curatedJudgementChain(), ref).not.toContain(ref);
+      // Search ranking treats an id in this list as a judgement model, so an opt-in must not be in it.
+      expect(curatedJudgementModelIdsForProvider(row.provider), ref).not.toContain(row.id);
+      expect(curatedJudgementOfferedModelIdsForProvider(row.provider), ref).toContain(row.id);
+    }
   });
 
   it("lists a plugin-less judgment provider for the agent providers tool, once", () => {

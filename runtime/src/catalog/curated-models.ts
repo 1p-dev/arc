@@ -1230,6 +1230,31 @@ export function curatedJudgementModelIdsForProvider(provider: string): string[] 
 }
 
 /**
+ * The chat models that can also answer judgement questions but are never the
+ * judge by default: rows graded `judgement: "limited"`, as `provider/id`, in
+ * catalogue order. OpenAI's gpt-6-luna is one (its Decisions API). They stay out
+ * of the chain, so connecting the provider changes nothing: the judge uses one
+ * only when a call pins it or the operator chose it (`agents.defaults.
+ * judgementModel`). Kept apart from the `native` rows because a chat model's id
+ * is also a judgement id there, and `curatedJudgementModelIdsForProvider` is how
+ * search ranking tells a judgement model from a chat model.
+ */
+export function curatedJudgementOptInRefs(): string[] {
+  return view()
+    .rowGroups.flat()
+    .filter((m) => effectiveCapabilities(m).judgement === "limited" && !isDisabledModel(`${m.provider}/${m.id}`))
+    .map((m) => `${m.provider}/${m.id}`);
+}
+
+/** The judgement models one provider offers for choosing: the `native` rows, then the opt-in ones. */
+export function curatedJudgementOfferedModelIdsForProvider(provider: string): string[] {
+  const optIn = curatedJudgementOptInRefs()
+    .filter((ref) => ref.startsWith(`${provider}/`))
+    .map((ref) => ref.slice(provider.length + 1));
+  return [...curatedJudgementModelIdsForProvider(provider), ...optIn];
+}
+
+/**
  * FIRST-CLASS PROVIDER CHAIN for image generation: the leading `image: "native"`
  * row per provider, in catalogue provider order, flagship-first within each
  * provider.
