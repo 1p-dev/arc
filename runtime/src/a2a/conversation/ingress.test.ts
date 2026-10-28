@@ -41,18 +41,16 @@ import {
   type DeliverSessionInputResult,
 } from "../../agents/session-input/types.js";
 import { createSessionTranscriptHeader } from "../../config/sessions.js";
-import { CONNECTIONS_LIST_ID, listContacts } from "../../flowdown/runtime/contacts.js";
+import { ensureAgentCard } from "../../flowdown/runtime/agent-card.js";
+import { contactAvatarKey } from "../../flowdown/runtime/contact-avatar-key.js";
+import { CONNECTIONS_LIST_ID, getContact, listContacts } from "../../flowdown/runtime/contacts.js";
 import { validateAgentParams } from "../../gateway/protocol/index.js";
 import { getPlayerOneDb } from "../../player-one-db/database.js";
 import { closeOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import { buildVisitorRemoteAuthor } from "../../sessions/remote-author.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
-import {
-  A2A_SHARED_AVATAR_TYPES,
-  findA2aSharedAvatar,
-  findA2aSharedAvatarPath,
-  writeA2aSharedAvatar,
-} from "../profile/avatar-store.js";
+import { A2A_SHARED_AVATAR_TYPES, findA2aSharedAvatar, findA2aSharedAvatarPath } from "../profile/avatar-store.js";
+import { storeImportedAgentPicture } from "../profile/imported-agent-picture.js";
 import { resetA2aPeerPictureMemory } from "../profile/peer-picture.js";
 import { ensureSelfA2aPeer } from "../service.js";
 import { mintA2aShareToken } from "../share-token.js";
@@ -704,12 +702,14 @@ describe("receiving a peer's message", () => {
   /**
    * THE IMPORTING SIDE WEARS THE FACE IT ALREADY KEEPS. A local agent asked
    * an imported one with `teammate`, and the reply comes back into the LOCAL
-   * agent's chat as a remote author. The imported agent's picture was stored
-   * at import under its local id and the roster already draws it from there,
-   * so the row points at that same served path and nothing is fetched.
+   * agent's chat as a remote author. The imported agent's picture lives on its
+   * contact card (operator ruling, 2026-10-27; `profile/imported-agent-picture.ts`):
+   * stored under the CARD's key, never its local id, and named by the card's
+   * `avatarRef`, which the roster already draws it from. So the row points at
+   * that same served path and nothing is fetched.
    */
   describe("a reply from an imported agent into a local agent's chat", () => {
-    async function setUpTeammateReply(card?: { cardUrl: string; shareToken: string }) {
+    async function setUpTeammateReply(shareCard?: { cardUrl: string; shareToken: string }) {
       const self = await ensureSelfA2aPeer();
       if (!self.ok) {
         throw new Error("self peer unavailable");
@@ -718,7 +718,7 @@ describe("receiving a peer's message", () => {
       const publication = await upsertA2aPublishedAgent({
         hostPeerId: peer.peerId,
         hostAgentId: "researcher",
-        ...card,
+        ...shareCard,
       });
       const grant = await createA2aGrant({
         direction: "import",
@@ -728,6 +728,9 @@ describe("receiving a peer's message", () => {
       });
       await registerA2aImportedAgent({ localAgentId: "acme-researcher", grantId: grant.grantId });
       env.writeAgentsConfig([{ id: "wanda" }, { id: "acme-researcher", runtime: { type: "a2a" } }]);
+      // The `external` card the registration makes once the import is mapped
+      // (`pairing/register-imported.ts`): the one home of its name and picture.
+      const card = ensureAgentCard({ agentId: "acme-researcher", name: "Researcher", kind: "external" });
       // The CALLER's chat: a local agent's, which is what makes this the input
       // arm rather than the imported agent's own direct chat.
       await openA2aContext({
@@ -738,7 +741,15 @@ describe("receiving a peer's message", () => {
         localAgentId: "wanda",
         returnRoute: A2A_LOCAL_ONLY_RETURN_ROUTE,
       });
-      return { grant };
+      return { grant, card: { id: card.id, key: contactAvatarKey(card.id) } };
+    }
+
+    /** The picture the share card arrived with, filed on the card the way a claim files it (`pairing/outgoing.ts`). */
+    async function storeShareCardPicture(version?: string) {
+      await storeImportedAgentPicture({
+        localAgentId: "acme-researcher",
+        picture: { bytes: ONE_PIXEL_PNG, type: A2A_SHARED_AVATAR_TYPES[0], ...(version ? { version } : {}) },
+      });
     }
 
     const noFetch = {
@@ -752,9 +763,12 @@ describe("receiving a peer's message", () => {
       return input?.kind === "user" ? input.inputProvenance?.remoteAuthor : undefined;
     }
 
-    it("carries the stored picture's local path", async () => {
-      const { grant } = await setUpTeammateReply();
-      await writeA2aSharedAvatar({ key: "acme-researcher", bytes: ONE_PIXEL_PNG, type: A2A_SHARED_AVATAR_TYPES[0] });
+    it("carries the local path of the picture its card keeps", async () => {
+      const { grant, card } = await setUpTeammateReply();
+      await storeShareCardPicture();
+      // On the card, as the peer's, under the card's key and not the local id.
+      expect(getContact(card.id)).toMatchObject({ avatarSource: "peer" });
+      expect(findA2aSharedAvatar("acme-researcher")).toBeNull();
       const outcome = await receiveA2aPeerMessage(
         { grantId: grant.grantId, event: peerMessage(), publishedAgentName: "Researcher" },
         { deliverSessionInput: fakeDeliver(), peerPicture: noFetch },
@@ -762,10 +776,12 @@ describe("receiving a peer's message", () => {
       expect(outcome.disposition).toBe("input");
       const author = deliveredAuthor();
       expect(author).toMatchObject({ kind: "agent", displayName: "Rae" });
-      // The same path the roster and the Connections page draw it with: local,
+      // The same path the roster and the Connections page draw it with: the
+      // card's own, served from the shared store under the card's key, local,
       // beginning with one slash, never a peer's address.
-      expect(author?.avatarRef).toBe(findA2aSharedAvatarPath("acme-researcher"));
-      expect(author?.avatarRef).toMatch(/^\/(?!\/)/);
+      expect(author?.avatarRef).toBe(getContact(card.id)?.avatarRef);
+      expect(author?.avatarRef).toBe(findA2aSharedAvatarPath(card.key));
+      expect(author?.avatarRef).toMatch(new RegExp(`^/__avatars__/shared/${card.key}\\?v=`));
       // And the contact the imported agent is filed under here carries it.
       expect(listContacts({ listId: CONNECTIONS_LIST_ID })).toEqual([
         expect.objectContaining({ isAgent: true, avatarRef: author?.avatarRef }),
@@ -781,16 +797,11 @@ describe("receiving a peer's message", () => {
      */
     it("fetches the card's picture once when a reply names a new version, and nothing for the one it keeps", async () => {
       const shareToken = mintA2aShareToken();
-      const { grant } = await setUpTeammateReply({
+      const { grant, card } = await setUpTeammateReply({
         cardUrl: "https://acme.example/__a2a__/agents/researcher",
         shareToken,
       });
-      await writeA2aSharedAvatar({
-        key: "acme-researcher",
-        bytes: ONE_PIXEL_PNG,
-        type: A2A_SHARED_AVATAR_TYPES[0],
-        version: "version-one-0123456789",
-      });
+      await storeShareCardPicture("version-one-0123456789");
       const urls: string[] = [];
       const peerPicture = {
         fetchPicture: async (params: { url: string }) => {
@@ -826,10 +837,14 @@ describe("receiving a peer's message", () => {
       expect(urls).toEqual([`https://acme.example/__a2a__/share/${shareToken}/picture`]);
       const last = delivered.at(-1)?.input;
       const author = last?.kind === "user" ? last.inputProvenance?.remoteAuthor : undefined;
-      expect(author?.avatarRef).toBe(findA2aSharedAvatarPath("acme-researcher"));
-      expect(fs.readFileSync(findA2aSharedAvatar("acme-researcher")!.filePath)).toEqual(
+      // The new copy replaced the old one under the CARD's key, and the card
+      // names it, where every reader finds it.
+      expect(author?.avatarRef).toBe(findA2aSharedAvatarPath(card.key));
+      expect(getContact(card.id)).toMatchObject({ avatarSource: "peer", avatarRef: author?.avatarRef });
+      expect(fs.readFileSync(findA2aSharedAvatar(card.key)!.filePath)).toEqual(
         Buffer.concat([ONE_PIXEL_PNG, Buffer.from("new")]),
       );
+      expect(findA2aSharedAvatar("acme-researcher")).toBeNull();
       expect(listContacts({ listId: CONNECTIONS_LIST_ID })).toEqual([
         expect.objectContaining({ avatarRef: author?.avatarRef }),
       ]);
@@ -848,7 +863,8 @@ describe("receiving a peer's message", () => {
 
     it("does not put the agent's face on a person from the other side", async () => {
       const { grant } = await setUpTeammateReply();
-      await writeA2aSharedAvatar({ key: "acme-researcher", bytes: ONE_PIXEL_PNG, type: A2A_SHARED_AVATAR_TYPES[0] });
+      // The agent has a face on its card, so the person not wearing it is the point.
+      await storeShareCardPicture();
       const fromAPerson = readPlayerOneWireEnvelope({
         [A2A_PLAYER_ONE_METADATA_KEY]: {
           v: A2A_PLAYER_ONE_WIRE_VERSION,
