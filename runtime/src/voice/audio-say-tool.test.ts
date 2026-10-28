@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * Everything here is agent-visible or operator-visible. The error codes are a
  * contract the tool's own description tells the agent to react to
  * (`no_credential` -> collect a key with a form card's secret field, save it through
- * `voice_setup`, retry), and the `audioTag` and `compact` fields are what the
- * web UI renders at the tool call's position.
+ * `voice_setup`, retry), and the `audioTag` field is what the web UI renders at
+ * the tool call's position.
  *
  * Doubled at the modules the tool imports, not at a seam: it is runtime code
  * now and reaches workspaces, domain events and the voice modules directly.
@@ -684,7 +684,7 @@ describe("what it writes and what the UI is told", () => {
     expect(events.emitWorkspaceFilesUpdated).not.toHaveBeenCalled();
   });
 
-  it("marks a short clip compact and opts it into autoplay", async () => {
+  it("gives a short clip the compact player and opts it into autoplay", async () => {
     stubFetch();
     files.writeWorkspaceFileFromBuffer.mockResolvedValue({
       path: "audio/short.mp3",
@@ -692,7 +692,7 @@ describe("what it writes and what the UI is told", () => {
       modifiedAt: "2026-08-29T00:00:00.000Z",
     });
     const result = await run({ text: "hi" });
-    expect(result).toMatchObject({ compact: true, approxSeconds: 2 });
+    expect(result).toMatchObject({ approxSeconds: 2 });
     // These exact attributes are what the web UI keys its compact player and
     // its autoplay gate on.
     expect(result.audioTag).toBe(
@@ -700,16 +700,20 @@ describe("what it writes and what the UI is told", () => {
     );
   });
 
-  it("gives a long clip the full player and no autoplay", async () => {
+  // #77: a 66 s Speak back reply (1,059,569 bytes) crossed the old 1 MiB cutoff,
+  // got the full file viewer and stayed silent. Length never picks the player.
+  it("gives a clip over 1 MiB the same compact player and autoplay", async () => {
     stubFetch();
     files.writeWorkspaceFileFromBuffer.mockResolvedValue({
       path: "audio/long.mp3",
-      size: 1024 * 1024 + 1,
+      size: 1_059_569,
       modifiedAt: "2026-08-29T00:00:00.000Z",
     });
     const result = await run({ text: "hi" });
-    expect(result).toMatchObject({ compact: false });
-    expect(result.audioTag).toBe(`<audio controls src="${textFromUnknown(result.workspaceUrl)}"></audio>`);
+    expect(result).toMatchObject({ approxSeconds: 66 });
+    expect(result.audioTag).toBe(
+      `<audio controls data-compact="1" data-autoplay="1" src="${textFromUnknown(result.workspaceUrl)}"></audio>`,
+    );
   });
 
   it("addresses the clip by workspace URL, and links it by basename", async () => {

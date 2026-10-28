@@ -582,22 +582,17 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
       const workspaceUrl = workspaceFileUrl(workspaceId, relPath);
       const workspaceLink = workspaceMarkdownLink(path.basename(relPath), workspaceId, relPath);
 
-      // Pick the player widget based on rough duration. ElevenLabs and OpenAI
-      // both default to ~128 kbps MP3, so ~16 KB/s. Clips at or under 60 s
-      // (~960 KB) render with the compact native HTML5 player; longer clips
-      // get the full WaveSurfer viewer with speed controls. The 1 MB cutoff
-      // is forgiving for jitter in bitrate/encoder padding.
-      const COMPACT_THRESHOLD_BYTES = 1024 * 1024;
-      const compact = written.size <= COMPACT_THRESHOLD_BYTES;
+      // ElevenLabs and OpenAI both default to ~128 kbps MP3, so ~16 KB/s.
       const approxSeconds = Math.round(written.size / 16000);
-      // Autoplay opt-in only for compact (short) clips. The UI still gates
-      // autoplay against an authoritative history baseline and selects only a
-      // newly observed source in the latest turn, so this flag is permission
-      // to try, not a mandate. The tool-call arguments remain the transcript
-      // authority, so the generated player tag carries no caption or title.
-      const audioTag = compact
-        ? `<audio controls data-compact="1" data-autoplay="1" src="${workspaceUrl}"></audio>`
-        : `<audio controls src="${workspaceUrl}"></audio>`;
+      // Every clip gets the compact player and opts into autoplay, whatever
+      // its length: the compact player expands to the full timeline, speed
+      // and volume, and a Speak back reply that does not autoplay is not
+      // spoken (#77). The UI still gates autoplay against an authoritative
+      // history baseline and selects only a newly observed source in the
+      // latest turn, so the flag is permission to try, not a mandate. The
+      // tool-call arguments remain the transcript authority, so the generated
+      // player tag carries no caption or title.
+      const audioTag = `<audio controls data-compact="1" data-autoplay="1" src="${workspaceUrl}"></audio>`;
 
       return ok({
         provider,
@@ -612,11 +607,10 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
         path: written.path,
         sizeBytes: written.size,
         approxSeconds,
-        compact,
         workspaceUrl,
         workspaceLink,
         audioTag,
-        hint: "The web UI renders this successful result automatically at the tool call's position. Do not paste or reconstruct audioTag, and do not add workspaceLink unless the operator explicitly asks for the file. Now write the exact spoken wording as ordinary reply text after the player. Short clips appear as a compact speaker control with a rotating border while playing; its adjacent disclosure opens the full playback controls inline.",
+        hint: "The web UI renders this successful result automatically at the tool call's position. Do not paste or reconstruct audioTag, and do not add workspaceLink unless the operator explicitly asks for the file. Now write the exact spoken wording as ordinary reply text after the player. The clip appears as a compact speaker control with a rotating border while playing; its adjacent disclosure opens the full playback controls inline.",
       });
     },
   };

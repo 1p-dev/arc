@@ -693,8 +693,8 @@ function MarkdownAudio({
     }
   }
 
-  // `data-compact` (set by audio_say for clips up to about 60 seconds) opts
-  // into the small native player. `data-autoplay` is only permission to try;
+  // `data-compact` (set by audio_say on every clip) opts into the small
+  // native player. `data-autoplay` is only permission to try;
   // transcript state still selects one newly observed source. An optional
   // `data-autoplay-group` selects an independent target channel and defaults
   // to agent-audio. `data-caption` is retained for older transcript records
