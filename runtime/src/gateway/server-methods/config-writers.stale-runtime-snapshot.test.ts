@@ -114,9 +114,9 @@ type Case = {
   committed: (configPath: string) => boolean;
 };
 
-function agentName(agentId: string): unknown {
-  const parsed = JSON.parse(fsSync.readFileSync(agentFilePath(agentId), "utf-8")) as { agent?: { name?: unknown } };
-  return parsed.agent?.name;
+function agentModel(agentId: string): unknown {
+  const parsed = JSON.parse(fsSync.readFileSync(agentFilePath(agentId), "utf-8")) as { agent?: { model?: unknown } };
+  return parsed.agent?.model;
 }
 
 const CASES: Case[] = [
@@ -135,8 +135,9 @@ const CASES: Case[] = [
   {
     method: "agents.update",
     handlers: agentsHandlers,
-    params: () => ({ agentId: "helper", name: "Helper Renamed" }),
-    committed: () => agentName("helper") === "Helper Renamed",
+    // The model, which the update writes to the registration: a rename goes on the agent's contact card.
+    params: () => ({ agentId: "helper", model: "anthropic/helper-model" }),
+    committed: () => agentModel("helper") === "anthropic/helper-model",
   },
   {
     method: "agents.delete",

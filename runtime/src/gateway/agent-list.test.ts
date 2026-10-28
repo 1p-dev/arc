@@ -23,7 +23,7 @@ describe("listGatewayAgentsBasic", () => {
 
     const result = listGatewayAgentsBasic({} as PlayerOneConfig);
 
-    expect(result.agents).toEqual([{ id: "main", name: undefined }]);
+    expect(result.agents.map((agent) => agent.id)).toEqual(["main"]);
     fs.rmSync(stateDir, { recursive: true, force: true });
   });
 });

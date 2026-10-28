@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { nameAgentsForTests, useAgentCardStoreForTests } from "../../test/helpers/agent-cards.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { DEFAULT_ASSISTANT_IDENTITY, resolveAssistantIdentity } from "./assistant-identity.js";
 
@@ -41,6 +42,8 @@ describe("resolveAssistantIdentity avatar normalization", () => {
 });
 
 describe("resolveAssistantIdentity names an unnamed main agent Ready (operator ruling, 2026-10-16)", () => {
+  useAgentCardStoreForTests();
+
   const withAgents = (...list: Array<Record<string, unknown>>): PlayerOneConfig =>
     ({ agents: { list } }) as PlayerOneConfig;
 
@@ -49,15 +52,17 @@ describe("resolveAssistantIdentity names an unnamed main agent Ready (operator r
     expect(resolveAssistantIdentity({ cfg: withAgents({ id: "main", default: true }) }).name).toBe("Ready");
   });
 
-  it("keeps a name the main agent already has, in either field", () => {
-    const named = withAgents({ id: "main", default: true, identity: { name: "Nova" } });
-    expect(resolveAssistantIdentity({ cfg: named }).name).toBe("Nova");
-    const olderInstall = withAgents({ id: "main", default: true, name: "Player One" });
-    expect(resolveAssistantIdentity({ cfg: olderInstall }).name).toBe("Player One");
+  // The name lives on the agent's contact card (36c23b5cd3); the registration's
+  // old name fields are kept on disk for a rollback and never read.
+  it("keeps the name on the main agent's card, and reads neither old registration field", () => {
+    const olderInstall = withAgents({ id: "main", default: true, name: "Player One", identity: { name: "Easy" } });
+    expect(resolveAssistantIdentity({ cfg: olderInstall }).name).toBe("Ready");
+    nameAgentsForTests({ main: "Nova" });
+    expect(resolveAssistantIdentity({ cfg: olderInstall }).name).toBe("Nova");
   });
 
-  it("leaves any other unnamed agent on the generic fallback", () => {
+  it("names any other unnamed agent by its id, as every reader of the card does", () => {
     const cfg = withAgents({ id: "main", default: true }, { id: "helper" });
-    expect(resolveAssistantIdentity({ cfg, agentId: "helper" }).name).toBe(DEFAULT_ASSISTANT_IDENTITY.name);
+    expect(resolveAssistantIdentity({ cfg, agentId: "helper" }).name).toBe("helper");
   });
 });

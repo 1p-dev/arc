@@ -156,6 +156,8 @@ vi.mock("node:fs/promises", async () => {
 
 const { ConfigWriteConflictError } = await import("../../config/config.js");
 const { __testing: agentsTesting, agentsHandlers } = await import("./agents.js");
+const { readAgentCardName } = await import("../../flowdown/runtime/agent-card-names.js");
+const { useAgentCardStoreForTests } = await import("../../../test/helpers/agent-cards.js");
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                            */
@@ -292,6 +294,8 @@ beforeEach(() => {
 /* ------------------------------------------------------------------ */
 
 describe("agents.create", () => {
+  useAgentCardStoreForTests();
+
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.loadConfigReturn = {};
@@ -507,38 +511,54 @@ describe("agents.create", () => {
     );
   });
 
-  it("persists Name to config.identity even without emoji/avatar", async () => {
+  // An agent's name, emoji and picture live on its contact card (36c23b5cd3,
+  // 51eb4ddf58); the registration carries none of them.
+  it("puts the name on the agent's contact card, not on its registration", async () => {
     const { promise } = makeCall("agents.create", {
       name: "Plain Agent",
       workspace: "/tmp/ws",
     });
     await promise;
 
-    expect(mocks.applyAgentConfig).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({ name: "Plain Agent" }),
-    );
-    // IDENTITY.md is no longer written; identity lives in config.
+    expect(readAgentCardName("plain-agent")?.name).toBe("Plain Agent");
+    for (const [, opts] of mocks.applyAgentConfig.mock.calls) {
+      expect(opts).not.toHaveProperty("name");
+      expect(opts).not.toHaveProperty("emoji");
+    }
+    // IDENTITY.md is no longer written.
     expect(mocks.fsAppendFile).not.toHaveBeenCalled();
   });
 
-  it("persists emoji and avatar to config.identity when provided", async () => {
+  it("puts the emoji on the card beside the name", async () => {
     const { promise } = makeCall("agents.create", {
       name: "Fancy Agent",
       workspace: "/tmp/ws",
       emoji: "🤖",
+    });
+    await promise;
+
+    expect(readAgentCardName("fancy-agent")).toMatchObject({ name: "Fancy Agent", emoji: "🤖" });
+    for (const [, opts] of mocks.applyAgentConfig.mock.calls) {
+      expect(opts).not.toHaveProperty("emoji");
+      expect(opts).not.toHaveProperty("avatar");
+    }
+  });
+
+  it("refuses a picture given as a web address before it makes anything", async () => {
+    const { respond, promise } = makeCall("agents.create", {
+      name: "Fancy Agent",
+      workspace: "/tmp/ws",
       avatar: "https://example.com/avatar.png",
     });
     await promise;
 
-    expect(mocks.applyAgentConfig).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({
-        name: "Fancy Agent",
-        emoji: "🤖",
-        avatar: "https://example.com/avatar.png",
-      }),
+    expect(respond).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({ message: expect.stringContaining("not a web address") }),
     );
+    expect(mocks.writeConfigFile).not.toHaveBeenCalled();
+    expect(readAgentCardName("fancy-agent")).toBeUndefined();
   });
 });
 

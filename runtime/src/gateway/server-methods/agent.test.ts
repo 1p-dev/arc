@@ -2,11 +2,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { nameAgentsForTests } from "../../../test/helpers/agent-cards.js";
 import {
   clearAutoContinuationPending,
   markAutoContinuationPending,
 } from "../../agents/announce-suppression/auto-bump.js";
 import { peekSystemEvents, resetSystemEventsForTest } from "../../infra/system-events.js";
+import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import { applyTeamChatToPersistedMessage, type TeamChatRunContext } from "../../sessions/team-chat.js";
 import { agentHandlers } from "./agent.js";
 import type { GatewayRequestContext } from "./types.js";
@@ -2469,16 +2471,21 @@ describe("gateway agent handler", () => {
     mocks.listAgentIds.mockReturnValue(["main", "ada"]);
     mocks.loadConfigReturn = {
       agents: {
-        list: [
-          { id: "main", default: true },
-          { id: "ada", identity: { name: "Ada", emoji: "\u{1F9EE}" } },
-        ],
+        list: [{ id: "main", default: true }, { id: "ada" }],
       },
     };
+    // Its name is on its contact card (36c23b5cd3), in a store of this test's own.
+    setOrchestrationDbPathForTests(":memory:");
+    try {
+      nameAgentsForTests({ ada: "Ada" });
 
-    const respond = await invokeAgentIdentityGet({ agentId: "ada" }, { reqId: "identity-known" });
+      const respond = await invokeAgentIdentityGet({ agentId: "ada" }, { reqId: "identity-known" });
 
-    expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ agentId: "ada", name: "Ada" }), undefined);
+      expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ agentId: "ada", name: "Ada" }), undefined);
+    } finally {
+      closeOrchestrationDb();
+      setOrchestrationDbPathForTests(null);
+    }
   });
 
   it("CONTROL: with no agentId and no sessionKey it still answers for the default", async () => {

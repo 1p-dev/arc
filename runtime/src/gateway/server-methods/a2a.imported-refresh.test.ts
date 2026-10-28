@@ -25,6 +25,7 @@ import { mintA2aShareToken } from "../../a2a/share-token.js";
 import { createA2aGrant } from "../../a2a/store/grants.js";
 import { getA2aPeer, upsertA2aPeer } from "../../a2a/store/peers.js";
 import { upsertA2aPublishedAgent } from "../../a2a/store/publications.js";
+import { resolveAgentName } from "../../agents/agent-name.js";
 import { listAgentEntries } from "../../commands/agents.config.js";
 import { loadConfig } from "../../config/config.js";
 import { clearConfigCache } from "../../config/io.js";
@@ -186,22 +187,26 @@ describe("a2a.imported.refresh", () => {
  *
  * THE ROW IS NOT THE ROSTER, and this is the half that used to be missing.
  * `refreshProfileOnto` updates the publication row, which the Connections page
- * reads; the roster reads the agent's config entry, written once at
- * registration. Without the rename a refresh changed the face everywhere and
- * the name nowhere, which is the defect `register-imported.ts` says this button
- * exists to fix.
+ * reads; the roster reads the agent's own contact card (`agents/agent-name.ts`),
+ * made at registration (51eb4ddf58). Without the rename a refresh changed the
+ * face everywhere and the name nowhere, which is the defect
+ * `register-imported.ts` says this button exists to fix.
  */
+function rosterName(localAgentId: string): string {
+  return resolveAgentName(loadConfig(), localAgentId);
+}
+
 describe("what a refresh does to the roster", () => {
   it("renames the entry when the other side has renamed its agent", async () => {
     const localAgentId = await importAnAgent();
-    expect(listAgentEntries(loadConfig()).find((row) => row.id === localAgentId)?.name).toBe("Rae");
+    expect(rosterName(localAgentId)).toBe("Rae");
 
     card = { v: 1, displayName: "Rae Dalton", picture: false };
     await call(A2A_RPC_METHODS.importedRefresh, { localAgentId });
     clearConfigCache();
 
+    expect(rosterName(localAgentId)).toBe("Rae Dalton");
     const entry = listAgentEntries(loadConfig()).find((row) => row.id === localAgentId);
-    expect(entry?.name).toBe("Rae Dalton");
     // THE ID IS MINTED ONCE. A rename over there changes what we call the
     // agent, never which agent it is: recomputing the id would strand every
     // session, assignment and project membership keyed on it.
@@ -220,7 +225,7 @@ describe("what a refresh does to the roster", () => {
 
     // Somebody else's box being switched off must not rewrite what the operator
     // approved, and the neutral name must never arrive that way.
-    expect(listAgentEntries(loadConfig()).find((row) => row.id === localAgentId)?.name).toBe("Rae");
+    expect(rosterName(localAgentId)).toBe("Rae");
   });
 
   it("never lets the neutral name replace a real one, because an empty card does not read", async () => {
@@ -238,9 +243,9 @@ describe("what a refresh does to the roster", () => {
     clearConfigCache();
 
     expect(answer.result?.card).toMatchObject({ fetched: false });
-    const entry = listAgentEntries(loadConfig()).find((row) => row.id === localAgentId);
-    expect(entry?.name).toBe("Rae");
-    expect(entry?.name).not.toBe(A2A_NEUTRAL_SHARE_NAME);
-    expect(entry?.name).not.toContain("internal-research-bot");
+    const name = rosterName(localAgentId);
+    expect(name).toBe("Rae");
+    expect(name).not.toBe(A2A_NEUTRAL_SHARE_NAME);
+    expect(name).not.toContain("internal-research-bot");
   });
 });

@@ -16,7 +16,11 @@
 //
 // The window is real on a tenant: the channel-provider reconciler, the
 // secrets-runtime refresh and any other RPC write all write this file while an
-// operator is renaming an agent in the UI.
+// operator is changing an agent in the UI.
+//
+// The probe is the agent's model: a rename goes on the agent's contact card,
+// not this file (36c23b5cd3), and the model is a field the update still
+// writes here.
 import fsSync from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -55,7 +59,8 @@ import { setRuntimeConfigSnapshotRefreshHandler } from "../../config/io.js";
 import { respondRefusals, withBootedGateway } from "../../test-utils/booted-gateway-config.js";
 import { agentsHandlers } from "./agents.js";
 
-const CONCURRENT_NAME = "Renamed By Someone Else";
+const CONCURRENT_MODEL = "openai/set-by-someone-else";
+const UPDATE_MODEL = "anthropic/set-by-the-update";
 
 function callUpdate(params: Record<string, unknown>) {
   const respond = vi.fn();
@@ -76,20 +81,20 @@ function callUpdate(params: Record<string, unknown>) {
   return { promise, respond };
 }
 
-function readAgentName(agentId: string): unknown {
+function readAgentModel(agentId: string): unknown {
   const parsed = JSON.parse(fsSync.readFileSync(agentFilePath(agentId), "utf-8")) as {
-    agent?: { name?: unknown };
+    agent?: { model?: unknown };
   };
-  return parsed.agent?.name;
+  return parsed.agent?.model;
 }
 
 /** The edit a writer outside the lock makes to one agent's file. */
-function renameOnDisk(agentId: string): void {
+function editOnDisk(agentId: string): void {
   const file = agentFilePath(agentId);
   const parsed = JSON.parse(fsSync.readFileSync(file, "utf-8")) as {
     agent: Record<string, unknown>;
   };
-  parsed.agent.name = CONCURRENT_NAME;
+  parsed.agent.model = CONCURRENT_MODEL;
   fsSync.writeFileSync(file, `${JSON.stringify(parsed, null, 2)}\n`, "utf-8");
 }
 
@@ -121,47 +126,47 @@ afterEach(() => {
 describe("agents.update while another writer edits the config", () => {
   it("keeps an edit that lands before its locked read, and makes its own", async () => {
     await withBootedGateway(async () => {
-      loadHook.afterLoadOnce = () => renameOnDisk("helper");
+      loadHook.afterLoadOnce = () => editOnDisk("helper");
 
-      const { promise, respond } = callUpdate({ agentId: "main", name: "Main Renamed" });
+      const { promise, respond } = callUpdate({ agentId: "main", model: UPDATE_MODEL });
       await expect(promise).resolves.toBeUndefined();
 
       // The control: the edit has to have landed inside the handler.
       expect(loadHook.loads).toBeGreaterThanOrEqual(1);
       expect(loadHook.afterLoadOnce).toBeUndefined();
       // Asserted FIRST, because it is the defect the old shape had: a write
-      // derived from a roster that predates the rename puts "Helper" back.
-      expect(readAgentName("helper")).toBe(CONCURRENT_NAME);
-      expect(readAgentName("main")).toBe("Main Renamed");
+      // derived from a roster that predates the edit puts helper's old model back.
+      expect(readAgentModel("helper")).toBe(CONCURRENT_MODEL);
+      expect(readAgentModel("main")).toBe(UPDATE_MODEL);
       expect(respondRefusals(respond)).toEqual([]);
     });
   });
 
   it("re-reads and keeps an edit to another agent that lands between its read and its write", async () => {
     await withBootedGateway(async () => {
-      const hook = editAfterNextBaselineRead(() => renameOnDisk("helper"));
+      const hook = editAfterNextBaselineRead(() => editOnDisk("helper"));
 
-      const { promise, respond } = callUpdate({ agentId: "main", name: "Main Renamed" });
+      const { promise, respond } = callUpdate({ agentId: "main", model: UPDATE_MODEL });
       await expect(promise).resolves.toBeUndefined();
 
       expect(hook.fired()).toBe(true);
-      expect(readAgentName("helper")).toBe(CONCURRENT_NAME);
-      expect(readAgentName("main")).toBe("Main Renamed");
+      expect(readAgentModel("helper")).toBe(CONCURRENT_MODEL);
+      expect(readAgentModel("main")).toBe(UPDATE_MODEL);
       expect(respondRefusals(respond)).toEqual([]);
       expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ ok: true, agentId: "main" }), undefined);
     });
   });
 
-  it("refuses by name when the edit in that window renamed the same agent", async () => {
+  it("refuses by name when the edit in that window changed the same agent", async () => {
     await withBootedGateway(async () => {
-      const hook = editAfterNextBaselineRead(() => renameOnDisk("main"));
+      const hook = editAfterNextBaselineRead(() => editOnDisk("main"));
 
-      const { promise, respond } = callUpdate({ agentId: "main", name: "Main Renamed" });
+      const { promise, respond } = callUpdate({ agentId: "main", model: UPDATE_MODEL });
       await expect(promise).resolves.toBeUndefined();
 
       expect(hook.fired()).toBe(true);
-      // A re-run would have put "Main Renamed" over their rename and said ok.
-      expect(readAgentName("main")).toBe(CONCURRENT_NAME);
+      // A re-run would have put the update's model over theirs and said ok.
+      expect(readAgentModel("main")).toBe(CONCURRENT_MODEL);
       expect(respond).toHaveBeenCalledWith(
         false,
         undefined,
@@ -180,12 +185,12 @@ describe("agents.update while another writer edits the config", () => {
     await withBootedGateway(async () => {
       const helperBefore = fsSync.readFileSync(agentFilePath("helper"), "utf-8");
 
-      const { promise, respond } = callUpdate({ agentId: "main", name: "Main Renamed" });
+      const { promise, respond } = callUpdate({ agentId: "main", model: UPDATE_MODEL });
       await promise;
 
       expect(respondRefusals(respond)).toEqual([]);
       expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ ok: true, agentId: "main" }), undefined);
-      expect(readAgentName("main")).toBe("Main Renamed");
+      expect(readAgentModel("main")).toBe(UPDATE_MODEL);
       expect(fsSync.readFileSync(agentFilePath("helper"), "utf-8")).toBe(helperBefore);
     });
   });

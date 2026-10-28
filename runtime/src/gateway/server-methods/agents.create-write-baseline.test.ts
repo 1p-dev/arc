@@ -62,11 +62,15 @@ vi.mock("../../browser/trash.js", () => ({
   movePathToTrash: vi.fn(async () => "/trashed"),
 }));
 
+import { useAgentCardStoreForTests } from "../../../test/helpers/agent-cards.js";
 import { agentFilePath } from "../../config/agent-files.js";
 import * as io from "../../config/io.js";
 import { setRuntimeConfigSnapshotRefreshHandler } from "../../config/io.js";
+import { readAgentCardName } from "../../flowdown/runtime/agent-card-names.js";
 import { respondRefusals, withBootedGateway } from "../../test-utils/booted-gateway-config.js";
 import { agentsHandlers } from "./agents.js";
+
+useAgentCardStoreForTests();
 
 function callHandler(method: "agents.create" | "agents.delete" | "agents.update", params: Record<string, unknown>) {
   const respond = vi.fn();
@@ -143,7 +147,9 @@ describe("agents.create on a booted gateway", () => {
         agent?: Record<string, unknown>;
       };
       expect(persisted.agent?.id).toBe("work");
-      expect(persisted.agent?.name).toBe("Work");
+      // The name is on the agent's contact card, not its registration (36c23b5cd3).
+      expect(persisted.agent?.name).toBeUndefined();
+      expect(readAgentCardName("work")?.name).toBe("Work");
       expect(persisted.agent?.workspace).toBe(path.join(root, "workspace-work"));
 
       // #663: the candidate covers every file-backed agent, so the stage treats
@@ -225,9 +231,10 @@ describe("agents.create on a booted gateway", () => {
 describe("agents.update on a booted gateway (the #439 control)", () => {
   it("writes on the same fixture the create refuses on", async () => {
     await withBootedGateway(async ({ root }) => {
+      // The model, which the update writes to the registration: a rename goes on the agent's contact card.
       const { promise, respond } = callHandler("agents.update", {
         agentId: "helper",
-        name: "Helper Renamed",
+        model: "anthropic/helper-model",
       });
       await promise;
 
@@ -236,8 +243,8 @@ describe("agents.update on a booted gateway (the #439 control)", () => {
       const persisted = JSON.parse(readAgentFileBytes("helper")) as {
         agent?: Record<string, unknown>;
       };
-      expect(persisted.agent?.name).toBe("Helper Renamed");
-      // The rename is the only change: an authoritative roster still carries
+      expect(persisted.agent?.model).toBe("anthropic/helper-model");
+      // The model is the only change: an authoritative roster still carries
       // every other key.
       expect(persisted.agent?.skills).toEqual(["sandbox-admin"]);
       expect(persisted.agent?.workspace).toBe(path.join(root, "workspaces", "helper"));
