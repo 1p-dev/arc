@@ -26,9 +26,9 @@
  * than as wrong.
  *
  * `PLAYER_ONE_TEST_HARNESS_PROVIDER_PORT` is what separates them, and it must be
- * resolved per instance. `harnessProviderEnv` therefore takes a port the caller
- * reserved with the fixture's own `getFreePort`, and the fixture's `env`
- * callback form is how each instance is told its own.
+ * resolved per instance. `reserveHarnessProvider` therefore reserves a port per
+ * call, and the fixture's `env` callback form is how each instance is told its
+ * own.
  *
  * ## It needs a full boot
  *
@@ -37,10 +37,10 @@
  * a turn at all. `test/a2a/README.md` has the cost of a full boot.
  */
 
+import net from "node:net";
 import { TEST_HARNESS_PROVIDER_ID, testHarnessOrigin } from "../../src/agents/test-harness/catalog.js";
 import type { TestHarnessCapture, TestHarnessStep } from "../../src/agents/test-harness/scenario.js";
 import type { GatewayClient } from "../../src/gateway/client.js";
-import { getFreePort } from "./instance-process.js";
 import type { PlayerOneInstance } from "./player-one-instance.js";
 
 /**
@@ -62,14 +62,52 @@ export type HarnessProvider = {
 };
 
 /**
+ * Harness ports come from below the kernel's ephemeral range (32768 and up on
+ * Linux), and below the 30000 where `src/test-utils/ports.ts` starts its blocks.
+ *
+ * The child binds its harness port only when its model registry first loads,
+ * well into boot. A port taken with `listen(0)` and released is back in the
+ * ephemeral pool by then: in battery 40581617702 a flowdown local bridge, which
+ * listens on port 0, got it first, so the journey's scenario PUT reached the
+ * bridge and was refused with its 405. Nothing that asks the kernel for a port
+ * is handed one from this range.
+ */
+const HARNESS_PORT_FLOOR = 20_000;
+const HARNESS_PORT_SPAN = 10_000;
+/** Handed out in this process, so concurrent reservations never share one. */
+const reservedHarnessPorts = new Set<number>();
+
+async function canBind(port: number): Promise<boolean> {
+  return await new Promise((resolve) => {
+    const server = net.createServer();
+    server.once("error", () => resolve(false));
+    server.listen(port, "127.0.0.1", () => server.close(() => resolve(true)));
+  });
+}
+
+async function reserveHarnessPort(): Promise<number> {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    const port = HARNESS_PORT_FLOOR + Math.floor(Math.random() * HARNESS_PORT_SPAN);
+    if (reservedHarnessPorts.has(port)) {
+      continue;
+    }
+    reservedHarnessPorts.add(port);
+    // eslint-disable-next-line no-await-in-loop
+    if (await canBind(port)) {
+      return port;
+    }
+  }
+  throw new Error(`no free harness port in ${HARNESS_PORT_FLOOR}-${HARNESS_PORT_FLOOR + HARNESS_PORT_SPAN - 1}`);
+}
+
+/**
  * Reserve a port for ONE instance's harness and build the environment for it.
  *
- * Call it once per instance, never once per pair. `getFreePort` is the
- * fixture's, so a harness port cannot collide with a gateway port taken the
- * same way.
+ * Call it once per instance, never once per pair. The port is outside the range
+ * the fixture's `getFreePort` draws gateway ports from, so the two never collide.
  */
 export async function reserveHarnessProvider(): Promise<HarnessProvider> {
-  const port = await getFreePort();
+  const port = await reserveHarnessPort();
   return {
     port,
     origin: testHarnessOrigin(port),
