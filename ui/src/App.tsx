@@ -20,6 +20,7 @@ import { NotesProvider } from "./contexts/NotesContext";
 import { PresentationProvider } from "./contexts/PresentationContext";
 import { SidekickRouteGuard } from "./components/sidekick/SidekickRouteGuard";
 import { SidekickFrameBridge } from "./components/sidekick/SidekickFrameBridge";
+import { DocumentTitle } from "./components/shell/DocumentTitle";
 import { LEGACY_SIDEKICK_ROUTE, LEGACY_SIDEKICK_VIEW_ROUTE } from "./lib/chat-routes";
 import { PageSubtitleProvider } from "./contexts/PageSubtitleContext";
 import { SessionProvider } from "./contexts/SessionContext";
@@ -350,6 +351,8 @@ const App = () => (
         <BrowserTimezoneHint />
         <BrowserLanguageHint />
         <BrowserRouter future={{ v7_relativeSplatPath: true }}>
+        {/* The browser tab's title, for every route and gate. */}
+        <DocumentTitle />
         {/* Reads ?presentation off the chat routes and off /sidekick, so the
             layout can drop the app shell for a native Sidekick window or the
             extension side panel, the desktop panel can wear the host's face,

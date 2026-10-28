@@ -277,11 +277,16 @@ export function openGroupForPath(tree: readonly NavNode[], pathname: string): st
  * every single page. Only the deepest match is where the operator actually is.
  */
 export function activeNavRoute(tree: readonly NavNode[], pathname: string): string | null {
-  let best: string | null = null;
+  return activeNavNode(tree, pathname)?.to ?? null;
+}
+
+/** The node behind `activeNavRoute`, for callers that want its label too. */
+export function activeNavNode(tree: readonly NavNode[], pathname: string): NavNode | null {
+  let best: NavNode | null = null;
   const visit = (nodes: readonly NavNode[]) => {
     for (const node of nodes) {
       if (node.to && navPathMatches(pathname, node.to)) {
-        if (best === null || node.to.length > best.length) best = node.to;
+        if (!best?.to || node.to.length > best.to.length) best = node;
       }
       if (node.children) visit(node.children);
     }

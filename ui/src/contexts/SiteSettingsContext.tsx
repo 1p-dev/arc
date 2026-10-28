@@ -167,7 +167,8 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
       : undefined;
     const assetVersion = String(settings.updatedAt ?? 0);
 
-    document.title = fullTitle;
+    // The tab title is per page, so `DocumentTitle` owns it; the share metas
+    // name the installation.
     setMeta('meta[property="og:title"]', fullTitle);
     setMeta('meta[name="twitter:title"]', fullTitle);
     setMeta('meta[property="og:description"]', settings.siteDescription);
