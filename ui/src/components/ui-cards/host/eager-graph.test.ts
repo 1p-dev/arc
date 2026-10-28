@@ -39,6 +39,11 @@ function sourceFiles(dir: string): string[] {
 const isCards = (file: string) => file.startsWith("src/components/ui-cards/");
 /** The mount and its helpers are the only ui-cards files a page may load eagerly. */
 const isMount = (file: string) => file.startsWith("src/components/ui-cards/chat/");
+/**
+ * The cards' motion primitives, which the chat's todo card shares for its folding detail
+ * (8bb88149dd): no engine, surface or view, so the chat page may load them.
+ */
+const SHARED_MOTION = new Set(["src/components/ui-cards/components/motion.ts", "src/components/ui-cards/components/reveal.ts"]);
 const isEngine = (name: string) => name.startsWith("@a2ui/");
 
 describe("the cards chunk and the eager graph", () => {
@@ -85,7 +90,7 @@ describe("the cards chunk and the eager graph", () => {
     const home = graph.routes[HOME];
     expect(home.files).toContain(REGISTRATION);
     expect(home.files).toContain(MOUNT);
-    expect(home.files.filter((file) => isCards(file) && !isMount(file))).toEqual([]);
+    expect(home.files.filter((file) => isCards(file) && !isMount(file) && !SHARED_MOTION.has(file))).toEqual([]);
     expect(home.packages.filter(isEngine)).toEqual([]);
   });
 

@@ -106,7 +106,9 @@ describe("the 3D viewer's CAD worker policy", () => {
       fileURLToPath(new URL("../../../ui/src/components/workspace/viewers/model/o3dv-libs.ts", import.meta.url)),
       "utf8",
     );
-    const occt = /export const O3DV_OCCT[^=]*=\s*\{\s*pkg: "([^"]+)",\s*version: "([^"]+)",\s*worker: "([^"]+)"/u.exec(table);
+    const occt = /export const O3DV_OCCT[^=]*=\s*\{\s*pkg: "([^"]+)",\s*version: "([^"]+)",\s*worker: "([^"]+)"/u.exec(
+      table,
+    );
     expect(occt).not.toBeNull();
     const [, pkg, version, worker] = occt ?? [];
     expect(isWasmWorkerAsset(`assets/3d/${pkg}@${version}/${worker}`)).toBe(true);

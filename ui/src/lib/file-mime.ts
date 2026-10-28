@@ -1,5 +1,5 @@
 import mime from "mime";
-import { isModelMime, modelMimeForName } from "@/lib/model-formats";
+import { isModelMime, modelMimeForName } from "./model-formats";
 
 // Extensions the mime library maps to null or to application/* -- we want text/*.
 export const CODE_EXT_OVERRIDES: Record<string, string> = {

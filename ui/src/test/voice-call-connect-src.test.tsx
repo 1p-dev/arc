@@ -111,8 +111,10 @@ import VoiceOrb from "@/components/voice/VoiceOrb";
 /** The served `connect-src`, read from the one place both the gateway and the UI image take it. */
 function servedConnectSrc(): string[] {
   const source = readFileSync(path.join(process.cwd(), "../runtime/src/gateway/control-ui-csp.ts"), "utf8");
-  const directive = /"connect-src ([^"]+)"/u.exec(source)?.[1];
-  if (!directive) throw new Error("connect-src not found in runtime/src/gateway/control-ui-csp.ts");
+  // The page's policy, not the 3D viewer worker's, which comes first in the file.
+  const page = source.slice(source.indexOf("export function buildControlUiCspHeader"));
+  const directive = /"connect-src ([^"]+)"/u.exec(page)?.[1];
+  if (!directive) throw new Error("connect-src not found in buildControlUiCspHeader in runtime/src/gateway/control-ui-csp.ts");
   return directive.trim().split(/\s+/u);
 }
 

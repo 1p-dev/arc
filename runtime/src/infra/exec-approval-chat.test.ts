@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_MAIN_AGENT_NAME } from "../canon/default-names.js";
 import type { PlayerOneConfig } from "../config/types.player-one.js";
 import {
   __testing,
@@ -102,7 +103,8 @@ describe("the question in the operator's own chat", () => {
     expect(sent).toMatchObject({ channel: "telegram", to: OWNER, accountId: "default", threadId: 42 });
     // The layout the operator saw on mai: the question, then the command in a
     // code block, with no `[#hash]` reference (the buttons carry the id).
-    expect(sent.text).toBe("🔒 Can main use rsync?\n\n```\nrsync -a src/ backup/\n```");
+    // The main agent nobody has named yet goes by its default name.
+    expect(sent.text).toBe(`🔒 Can ${DEFAULT_MAIN_AGENT_NAME} use rsync?\n\n\`\`\`\nrsync -a src/ backup/\n\`\`\``);
     expect(sent.interactive.blocks[0]?.buttons.map((button) => [button.label, button.value])).toEqual([
       ["Once", `exa:allow-once:${APPROVAL_ID}`],
       ["Always", `exa:allow-always:${APPROVAL_ID}`],
@@ -129,8 +131,10 @@ describe("the question in the operator's own chat", () => {
       "Always allow rm",
       "No",
     ]);
-    expect(sent.text).toContain("Always lets main run rm in any form from now on without asking you.");
-    expect(sent.text).toContain("still needs main's own confirmation");
+    expect(sent.text).toContain(
+      `Always lets ${DEFAULT_MAIN_AGENT_NAME} run rm in any form from now on without asking you.`,
+    );
+    expect(sent.text).toContain(`still needs ${DEFAULT_MAIN_AGENT_NAME}'s own confirmation`);
   });
 
   it("never gives buttons to a sender who is not the operator", () => {

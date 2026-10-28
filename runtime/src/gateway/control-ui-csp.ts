@@ -92,11 +92,7 @@ export function isWasmWorkerAsset(relPath: string): boolean {
  * policy keeps refusing eval (operator, 2026-10-27).
  */
 export function buildWasmWorkerCspHeader(): string {
-  return [
-    "default-src 'none'",
-    "script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'",
-    "connect-src 'self'",
-  ].join("; ");
+  return ["default-src 'none'", "script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'", "connect-src 'self'"].join("; ");
 }
 
 export function buildControlUiCspHeader(opts?: {
