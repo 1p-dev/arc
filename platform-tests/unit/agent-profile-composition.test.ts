@@ -33,6 +33,15 @@ import {
   setPreloadSkills,
 } from "../../runtime/src/agents/registry/profiles.js";
 import { clearAgentProfileCache } from "../../runtime/src/agents/agent-registry.js";
+import {
+  nameAgentsForTests,
+  useAgentCardStoreForTests,
+} from "../../runtime/test/helpers/agent-cards.js";
+
+// An agent's name is its contact card's (`runtime/src/agents/agent-name.ts`),
+// never profile.json's or a built-in's: a test that expects a name gives the
+// agent a contact card. "Card" below means profile.json, the capability card.
+useAgentCardStoreForTests();
 
 let directory = "";
 let previousConfigPath: string | undefined;
@@ -99,6 +108,7 @@ describe("reserved system agents", () => {
 
   it("ignores a card that tries to make passthrough a worker", () => {
     register([{ id: "passthrough" }]);
+    nameAgentsForTests({ passthrough: "Passthrough" });
     writeCard("passthrough", {
       agentId: "passthrough",
       name: "Hijacked",
@@ -176,7 +186,6 @@ describe("composing a card over the built-in defaults", () => {
     register([{ id: "general" }]);
 
     const profile = getAgentProfile("general");
-    expect(profile?.name).toBe("General");
     expect(profile?.domain).toBe("general");
     expect(profile?.role).toBe("worker");
     expect(profile?.preloadSkills).toEqual(["web-tools"]);
@@ -186,7 +195,6 @@ describe("composing a card over the built-in defaults", () => {
     register([{ id: "general" }]);
     writeCard("general", {
       agentId: "general",
-      name: "Reassigned",
       domain: "support",
       capabilities: ["triage"],
       strengths: "front line",
@@ -194,7 +202,6 @@ describe("composing a card over the built-in defaults", () => {
     });
 
     const profile = getAgentProfile("general");
-    expect(profile?.name).toBe("Reassigned");
     expect(profile?.domain).toBe("support");
     expect(profile?.capabilities).toEqual(["triage"]);
     expect(profile?.strengths).toBe("front line");
@@ -203,15 +210,21 @@ describe("composing a card over the built-in defaults", () => {
     expect(profile?.role).toBe("worker");
   });
 
-  it("falls back to the built-in name when the card's is blank", () => {
+  it("takes the name from the agent's contact card, never from the card or the built-in", () => {
     register([{ id: "general" }]);
-    writeCard("general", { agentId: "general", name: "   " });
+    writeCard("general", { agentId: "general", name: "Reassigned" });
 
-    expect(getAgentProfile("general")?.name).toBe("General");
+    // No contact card: the id, not the card's name or the built-in's "General".
+    expect(getAgentProfile("general")?.name).toBe("general");
+
+    nameAgentsForTests({ general: "Front Desk" });
+    clearAgentProfileCache();
+    expect(getAgentProfile("general")?.name).toBe("Front Desk");
   });
 
   it("gives a card-only agent every required field", () => {
     register([{ id: "scout" }]);
+    nameAgentsForTests({ scout: "Scout" });
     writeCard("scout", {
       agentId: "scout",
       name: "Scout",
@@ -245,7 +258,8 @@ describe("composing a card over the built-in defaults", () => {
   });
 
   it("still routes an agent with neither card nor built-in", () => {
-    register([{ id: "scout", name: "Scout" }]);
+    register([{ id: "scout" }]);
+    nameAgentsForTests({ scout: "Scout" });
 
     expect(getAgentProfile("scout")).toEqual({
       agentId: "scout",
@@ -357,6 +371,7 @@ describe("buildAgentSelectionBlock", () => {
 
   it("lists only worker-role agents the caller is allowed to see", () => {
     register([{ id: "general" }, { id: "coordinator" }, { id: "passthrough" }, { id: "engram" }]);
+    nameAgentsForTests({ general: "General" });
 
     const block = selectionFor(["general", "coordinator", "passthrough", "engram"]);
     expect(block).toContain("**general** (General):");
@@ -376,6 +391,7 @@ describe("buildAgentSelectionBlock", () => {
 
   it("tags the agent's model override", () => {
     register([{ id: "general", model: { primary: "claude-sonnet-4-5" } }]);
+    nameAgentsForTests({ general: "General" });
 
     expect(selectionFor(["general"])).toContain("**general** (General) [model: claude-sonnet-4-5]:");
   });
