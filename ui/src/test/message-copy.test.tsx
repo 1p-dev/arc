@@ -20,6 +20,13 @@ describe("message copy text", () => {
     )).toBe("Before\n\nAfter");
   });
 
+  it("copies spoken words without the say markers that draw their voice quote", () => {
+    expect(toCopyableMessageText(
+      `${AUDIO_REPLY.split("\n")[0]}\n[[e:say]]Got it, test received.[[/e:say]]\nThe rest is in the notes.`,
+    )).toBe("Got it, test received.\nThe rest is in the notes.");
+    expect(toCopyableMessageText("[[e:say]]Hello there.[[/e:say]]")).toBe("Hello there.");
+  });
+
   it("preserves media tags when they are shown as code", () => {
     const inline = "Use `<audio controls></audio>` for native playback.";
     const fenced = "```html\n<audio controls></audio>\n```";

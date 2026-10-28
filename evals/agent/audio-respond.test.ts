@@ -52,8 +52,8 @@ describe("audio-respond agent behaviour", () => {
         sessionKey,
         testPrompt(
           "Load the 'audio-respond' skill, then send an inline audio reply saying " +
-          "exactly: 'The audio player is ready before this transcript.' Include " +
-          "the matching readable transcript as the skill requires.",
+          "exactly: 'The audio player is ready before this transcript.' Add the " +
+          "written note 'Nothing else to read.' as the skill describes.",
         ),
       );
 
@@ -68,6 +68,9 @@ describe("audio-respond agent behaviour", () => {
       const firstVisibleTextIndex = trace.events.findIndex((event) => visibleText(event).length > 0);
       expect(audioCallIndex).toBeGreaterThanOrEqual(0);
       expect(firstVisibleTextIndex).toBeGreaterThan(audioCallIndex);
+      // #78: the chat shows the spoken words in a voice quote; reply text is only what the agent adds.
+      const written = trace.events.map(visibleText).join(" ");
+      expect(written).not.toContain("The audio player is ready before this transcript");
 
       const audioResult = trace.events.find(
         (event) => event.type === "tool_result" && event.toolName === "audio_say",

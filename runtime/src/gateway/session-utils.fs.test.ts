@@ -202,6 +202,27 @@ describe("readLastMessagePreviewFromTranscript", () => {
     expect(readLastMessagePreviewFromTranscript("last-agent-marker", storePath)).not.toContain("<!--");
   });
 
+  // #78: the web chat shows what audio_say spoke in the voice quote, so a Speak back reply can carry no text of its own.
+  test("previews a Speak back reply by what audio_say spoke when the reply adds no text", () => {
+    const rows = [
+      { message: { role: "user", content: "What changed?" } },
+      {
+        message: {
+          role: "assistant",
+          content: [{ type: "toolCall", id: "call-1", name: "audio_say", arguments: { text: "No tubes now." } }],
+        },
+      },
+      { message: { role: "toolResult", toolCallId: "call-1", content: [{ type: "text", text: "{}" }] } },
+      { message: { role: "assistant", content: [] } },
+    ];
+    fs.writeFileSync(
+      path.join(tmpDir, "last-spoken-only.jsonl"),
+      rows.map((row) => JSON.stringify(row)).join("\n"),
+      "utf-8",
+    );
+    expect(readLastMessagePreviewFromTranscript("last-spoken-only", storePath)).toBe("No tubes now.");
+  });
+
   test("returns null for empty file", () => {
     const sessionId = "test-last-empty";
     const transcriptPath = path.join(tmpDir, `${sessionId}.jsonl`);

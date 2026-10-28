@@ -7,6 +7,7 @@ import {
   type UiSystemTimelineEntry,
 } from "@/lib/message-converter";
 import { extractAudioParts, extractImageParts } from "@/components/assistant-ui/thread/message-helpers";
+import { wrapSayBlock } from "@/components/assistant-ui/thread/parsing";
 import { hydrateMediaPathBlocks } from "@/lib/chat-attachment-row";
 import type { CompactionEpisode } from "@/lib/compaction-episode";
 import { withHiddenKickoff } from "@/lib/hiddenKickoff";
@@ -436,6 +437,7 @@ describe("message-converter audio_say presentation", () => {
   const canonicalAudioTag =
     '<audio controls data-compact="1" data-autoplay="1" src="workspace://voice-workspace/audio/malta.mp3"></audio>';
   const renderedAudioTag = canonicalAudioTag.replace("<audio", '<audio data-audio-say-result="1"');
+  const spokenQuote = wrapSayBlock(spokenText);
 
   function audioSayCall(prelude: string, id: string, seq: number): RawChatMessage {
     return {
@@ -553,7 +555,7 @@ describe("message-converter audio_say presentation", () => {
     const playerParts = textParts.filter((text) => text.includes("<audio"));
     const toolCallIndex = content.findIndex((part) => part.toolCallId === "say-success");
     const playerIndex = content.findIndex((part) => part.text === renderedAudioTag);
-    const finalTranscriptIndex = content.findIndex((part) => part.text === spokenText);
+    const finalTranscriptIndex = content.findIndex((part) => part.text === spokenQuote);
 
     expect(playerParts).toEqual([renderedAudioTag]);
     expect(visibleText.split(spokenText)).toHaveLength(2);
@@ -581,14 +583,15 @@ describe("message-converter audio_say presentation", () => {
     }[];
     const toolCallIndex = content.findIndex((part) => part.toolCallId === "say-first");
     const playerIndex = content.findIndex((part) => part.text === renderedAudioTag);
-    const transcriptIndex = content.findIndex((part) => part.text === spokenText);
+    const transcriptIndex = content.findIndex((part) => part.text === spokenQuote);
 
     expect(playerIndex).toBe(toolCallIndex + 1);
     expect(playerIndex).toBeLessThan(transcriptIndex);
     expect(renderedAudioTag).not.toContain("data-caption");
   });
 
-  it("adds the exact spoken wording when the model omits it from the reply", () => {
+  // #78: what audio_say spoke is in the voice quote; what the agent adds is text.
+  it("quotes the spoken words after the player and keeps the agent's own text as text", () => {
     const out = convertToThreadMessages([
       audioSayCall("", "say-no-transcript", 8_021),
       audioSayResult("say-no-transcript", 8_022, { audioTag: canonicalAudioTag }),
@@ -601,10 +604,63 @@ describe("message-converter audio_say presentation", () => {
     ]);
 
     const content = out[0].content as readonly { type: string; text?: string }[];
-    expect(content).toContainEqual({ type: "text", text: spokenText });
-    expect(content.findIndex((part) => part.text === renderedAudioTag)).toBeLessThan(
-      content.findIndex((part) => part.text === spokenText),
-    );
+    const playerIndex = content.findIndex((part) => part.text === renderedAudioTag);
+    const quoteIndex = content.findIndex((part) => part.text === spokenQuote);
+    const addedIndex = content.findIndex((part) => part.text === "Done.");
+    expect(quoteIndex).toBe(playerIndex + 1);
+    expect(addedIndex).toBeGreaterThan(quoteIndex);
+  });
+
+  it("quotes the spoken words when the reply has no text of its own", () => {
+    const out = convertToThreadMessages([
+      audioSayCall("", "say-only", 8_025),
+      audioSayResult("say-only", 8_026, { audioTag: canonicalAudioTag }),
+    ]);
+
+    const content = out[0].content as readonly { type: string; text?: string }[];
+    expect(content.filter((part) => part.type === "text").map((part) => part.text)).toEqual([
+      renderedAudioTag,
+      spokenQuote,
+    ]);
+  });
+
+  it("turns a reply's repeat of the spoken words into the quote, once, and keeps what follows", () => {
+    const added = "The **full plan** is in `script.md`.";
+    const out = convertToThreadMessages([
+      audioSayCall("", "say-repeated", 8_027),
+      audioSayResult("say-repeated", 8_028, { audioTag: canonicalAudioTag }),
+      {
+        role: "assistant",
+        // Formatting does not stop the match: the repeat is the same words.
+        content: [{ type: "text", text: `${spokenText.replace("Malta", "**Malta**")}\n\n${added}` }],
+        messageId: "audio-finish-8029",
+        transcriptSeqs: [8_029],
+      },
+    ]);
+
+    const texts = (out[0].content as readonly { type: string; text?: string }[])
+      .filter((part) => part.type === "text")
+      .map((part) => part.text);
+    expect(texts).toEqual([renderedAudioTag, `${spokenQuote}\n\n${added}`]);
+  });
+
+  it("leaves a reply that only mentions the spoken words inside a longer paragraph as text", () => {
+    const sentence = `As I said: ${spokenText} That is all.`;
+    const out = convertToThreadMessages([
+      audioSayCall("", "say-inline", 8_030),
+      audioSayResult("say-inline", 8_031, { audioTag: canonicalAudioTag }),
+      {
+        role: "assistant",
+        content: [{ type: "text", text: sentence }],
+        messageId: "audio-finish-8032",
+        transcriptSeqs: [8_032],
+      },
+    ]);
+
+    const texts = (out[0].content as readonly { type: string; text?: string }[])
+      .filter((part) => part.type === "text")
+      .map((part) => part.text);
+    expect(texts).toEqual([renderedAudioTag, spokenQuote, sentence]);
   });
 
   it("keeps failed tool results player-free", () => {

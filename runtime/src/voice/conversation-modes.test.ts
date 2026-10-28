@@ -140,8 +140,9 @@ describe("speak-back mode contract", () => {
       text:
         "Speak back is on: replies in this chat will include audio. " +
         "[e:INSTRUCTIONS] Speak-back mode is active. For every webchat reply, decide the exact " +
-        "wording, call audio_say first with that text, wait for the tool result, then write the " +
-        "same wording as ordinary reply text. Continue until a later mode-change entry says " +
+        "wording, call audio_say first with that text and wait for the tool result. The chat shows " +
+        "those words in a voice quote under the player; reply text is only for anything you add, " +
+        "such as detail, a list or a link. Continue until a later mode-change entry says " +
         "speak-back is off. Live voice mode takes precedence: while a live voice call is active, " +
         "do not call audio_say; follow channel-voice instead. Speak back resumes after the call " +
         "ends if it remains enabled. [/e:INSTRUCTIONS]",
@@ -199,7 +200,7 @@ describe("speak-back mode contract", () => {
     expect(buildConversationModeContext("main", sessionKey)).toBe(
       [
         "[Active conversation mode: Speak back]",
-        "Call audio_say once, first, with the exact reply wording, wait for it to finish, then write the same wording as ordinary text. Once audio_say has returned for this reply, do not call it again.",
+        "Call audio_say once, first, with the exact reply wording and wait for it to finish. The chat shows those words in a voice quote under the player; reply text is only for anything you add. Once audio_say has returned for this reply, do not call it again.",
         "The audio-respond skill and audio_say tool are loaded for this mode.",
       ].join("\n"),
     );

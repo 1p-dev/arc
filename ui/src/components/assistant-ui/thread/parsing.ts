@@ -296,6 +296,14 @@ const VOICE_INTERRUPT_MARKER = "[[e:voice-interrupt]]";
 // when there is no say block so callers can fast-path to plain rendering.
 export type SayPart = { type: "text" | "say"; content: string };
 
+export const SAY_BLOCK_OPEN = "[[e:say]]";
+export const SAY_BLOCK_CLOSE = "[[/e:say]]";
+
+/** Wrap words that were spoken aloud so they render as the voice quote. */
+export function wrapSayBlock(spoken: string): string {
+  return `${SAY_BLOCK_OPEN}${spoken}${SAY_BLOCK_CLOSE}`;
+}
+
 const VOICE_CONTROL_TAG_RE = /\[[^\][\r\n]{1,100}\]/g;
 
 /** Remove inline speech-engine controls from the user-visible voice quote.
@@ -311,8 +319,8 @@ export function stripVoiceControlTagsForDisplay(text: string): string {
 }
 
 export function parseSayBlocks(text: string): { parts: SayPart[]; hasSay: boolean } {
-  const OPEN = "[[e:say]]";
-  const CLOSE = "[[/e:say]]";
+  const OPEN = SAY_BLOCK_OPEN;
+  const CLOSE = SAY_BLOCK_CLOSE;
   if (!text.includes(OPEN)) return { parts: [{ type: "text", content: text }], hasSay: false };
 
   const parts: SayPart[] = [];

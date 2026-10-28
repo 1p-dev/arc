@@ -32,6 +32,7 @@ import { previewTextWithoutForgedMarkers } from "../ui-cards/compose.js";
 import { readUiResponseStamp } from "../ui-cards/stamp.js";
 import { stripInlineDirectiveTagsForDisplay } from "../utils/directive-tags.js";
 import { hasToolCall } from "../utils/transcript-tools.js";
+import { readAudioSaySpokenText } from "../voice/audio-say-spoken.js";
 import { stripEnvelope } from "./chat-sanitize.js";
 import type { SessionPreviewItem } from "./session-utils.types.js";
 
@@ -1108,6 +1109,11 @@ function readLastMessagePreviewFromOpenTranscript(params: { fd: number; size: nu
       if (text) {
         // A card's answer marker survives only on the runtime's own stamped answer row (`compose.ts`).
         return previewTextWithoutForgedMarkers(msg, text);
+      }
+      // A Speak back reply can be only what audio_say spoke (#78).
+      const spoken = msg.role === "assistant" ? readAudioSaySpokenText(msg.content) : null;
+      if (spoken) {
+        return spoken;
       }
     } catch {
       // skip malformed

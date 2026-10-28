@@ -15,7 +15,7 @@ For audio you want the operator to hear **inside the chat bubble**, use `audio_s
 
 ## Speak-back mode
 
-A typed conversation-mode entry says when Speak back is active. Whilst it is active, every webchat reply uses `audio_say`: decide the wording, make the tool call once, first, with exactly that text, wait for it to succeed, then write the same wording as ordinary reply text. Do not call it again for the same reply. A later mode-change entry saying Speak back is off ends this standing behaviour.
+A typed conversation-mode entry says when Speak back is active. Whilst it is active, every webchat reply uses `audio_say`: decide the wording, make the tool call once, first, with exactly that text, and wait for it to succeed. The chat shows those words in a voice quote under the player; reply text is only for anything you add, such as detail, a list or a link. Do not call it again for the same reply. A later mode-change entry saying Speak back is off ends this standing behaviour.
 
 Live voice takes precedence. Whilst a `live-voice` mode is active, pause Speak
 back: do not call `audio_say` or create an inline player. Follow the
@@ -79,13 +79,7 @@ renders its media result automatically at the tool call's position. Treat the
 returned player metadata as internal. Do not paste an audio tag or workspace
 link into the reply unless the operator explicitly asks for the file itself.
 
-After the tool succeeds, write the exact wording passed to `audio_say` as
-ordinary reply text. This is the readable transcript and must match what the
-operator hears. The operator sees the tool activity and compact speaker button
-first, followed by that transcript at normal message size. The speaker plays or
-pauses the clip and gains a rotating border while playback is active. The
-adjacent disclosure opens the full timeline, speed, and volume controls inline.
-The player has no separate title or caption.
+After the tool succeeds, the operator sees the tool activity and the compact speaker button, then the words passed to `audio_say` in a voice quote (a speaker icon and an accent bar, the same quote a live call's spoken words wear). That quote is the readable transcript, so leave those words out of the reply text. Write reply text only for what you add: detail, a list, a link, anything better read than heard. The speaker plays or pauses the clip and gains a rotating border while playback is active. The adjacent disclosure opens the full timeline, speed, and volume controls inline. The player has no separate title or caption.
 
 ### 2. Handle `no_credential`
 

@@ -1,6 +1,7 @@
 // Pure extractors and shape types for message content parts.
 
 import type { MessageState } from "@assistant-ui/react";
+import { SAY_BLOCK_CLOSE, SAY_BLOCK_OPEN } from "./parsing";
 
 /** Extract raw text from a message's content parts in transcript order. */
 export function extractMessageText(content: readonly { type: string; text?: string; [key: string]: unknown }[]): string {
@@ -29,16 +30,19 @@ function protectCopyCode(
   });
 }
 
-/** Remove rich-media HTML which renders as a player rather than message text.
+/** Remove rich-media HTML which renders as a player rather than message text,
+ * and the say markers around spoken words, which render as the voice quote.
  * Markdown code spans and fences remain byte-for-byte copyable. */
 export function toCopyableMessageText(text: string): string {
-  if (!COPY_MEDIA_MARKUP_RE.test(text)) return text;
+  if (!COPY_MEDIA_MARKUP_RE.test(text) && !text.includes(SAY_BLOCK_OPEN)) return text;
 
   const protectedCode: string[] = [];
   let copyText = protectCopyCode(text, TILDE_CODE_FENCE_RE, protectedCode);
   copyText = protectCopyCode(copyText, BACKTICK_CODE_RE, protectedCode)
     .replace(COPY_MEDIA_ELEMENT_RE, "")
     .replace(COPY_MEDIA_TAG_RE, "")
+    .replaceAll(SAY_BLOCK_OPEN, "")
+    .replaceAll(SAY_BLOCK_CLOSE, "")
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();

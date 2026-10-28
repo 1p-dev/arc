@@ -3,9 +3,9 @@
  *
  * Render text to speech and save it as an MP3 in a workspace: a spoken reply,
  * a pronunciation, or a narration or voiceover file. The result includes audio
- * metadata consumed automatically by the web UI. The agent writes the spoken
- * wording as ordinary reply text and never predicts a media tag before the
- * tool has finished.
+ * metadata consumed automatically by the web UI, which shows the call's `text`
+ * in a voice quote under the player (#78); the agent's reply text is only what
+ * it adds, and it never predicts a media tag before the tool has finished.
  *
  * Provider selection is open: whichever credential is configured wins. Explicit
  * provider arg > agent voice-config ttsProvider > first available credential.
@@ -45,6 +45,7 @@ import { writeWorkspaceFileFromBuffer } from "../workspaces/files.js";
 import { ensureDefaultWorkspace, getAgentWorkspaceIdSync } from "../workspaces/manager.js";
 import { workspaceFileUrl, workspaceMarkdownLink } from "../workspaces/media-reference-grammar.js";
 import { revalidateWorkspaceCommit } from "../workspaces/tools/shared.js";
+import { AUDIO_SAY_TOOL_NAME } from "./audio-say-spoken.js";
 import { getAgentVoiceConfig } from "./config.js";
 import { listVoiceCredentials, resolveVoiceCredentials } from "./credentials.js";
 import { classifyElevenLabsFailure, type ElevenLabsFailure, readElevenLabsFailure } from "./elevenlabs-api.js";
@@ -338,7 +339,7 @@ async function synthesizeOpenAI(input: {
   }
 }
 
-export const AUDIO_SAY_TOOL_NAME = "audio_say";
+export { AUDIO_SAY_TOOL_NAME };
 
 /**
  * Whether an `audio_say` result spoke: a clip was made and the player shows.
@@ -365,7 +366,7 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
     name: AUDIO_SAY_TOOL_NAME,
     label: "Speak Inline",
     description:
-      "Render text to speech and save it as an MP3 in the workspace: a spoken reply, a pronunciation, or a narration or voiceover file. Call this before emitting reply text so the tool activity and successful inline player appear first in webchat. The web UI renders the result automatically at this tool call's position. Do not construct or paste an `<audio>` tag, and never announce a workspace path before this tool succeeds. After success, put the exact spoken wording in your normal reply text. The default model is the agent's fast reply model; pass `model: \"narration\"` when delivery matters (narration, voiceover, emphasis, emotion). The tool detects configured ElevenLabs or OpenAI credentials. On `error: no_credential`, collect the key with a secret field in a `form` card, pass its native `credentialRef` to `voice_setup save_credential`, then retry. Never use `oc_tts` for inline webchat audio; that tool attaches audio for messaging channels and produces nothing in webchat.",
+      "Render text to speech and save it as an MP3 in the workspace: a spoken reply, a pronunciation, or a narration or voiceover file. Call this before emitting reply text so the tool activity and successful inline player appear first in webchat. The web UI renders the result automatically at this tool call's position. Do not construct or paste an `<audio>` tag, and never announce a workspace path before this tool succeeds. After success the chat shows the spoken words in a voice quote under the player; reply text is only for anything you add. The default model is the agent's fast reply model; pass `model: \"narration\"` when delivery matters (narration, voiceover, emphasis, emotion). The tool detects configured ElevenLabs or OpenAI credentials. On `error: no_credential`, collect the key with a secret field in a `form` card, pass its native `credentialRef` to `voice_setup save_credential`, then retry. Never use `oc_tts` for inline webchat audio; that tool attaches audio for messaging channels and produces nothing in webchat.",
     parameters: AudioSayInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const text = typeof params.text === "string" ? params.text.trim() : "";
@@ -610,7 +611,7 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
         workspaceUrl,
         workspaceLink,
         audioTag,
-        hint: "The web UI renders this successful result automatically at the tool call's position. Do not paste or reconstruct audioTag, and do not add workspaceLink unless the operator explicitly asks for the file. Now write the exact spoken wording as ordinary reply text after the player. The clip appears as a compact speaker control with a rotating border while playing; its adjacent disclosure opens the full playback controls inline.",
+        hint: "The web UI renders this successful result automatically at the tool call's position. Do not paste or reconstruct audioTag, and do not add workspaceLink unless the operator explicitly asks for the file. The clip appears as a compact speaker control with a rotating border while playing, its adjacent disclosure opening the full playback controls inline, and the spoken words show in a voice quote under it. Write reply text only for anything you add, such as detail, a list or a link.",
       });
     },
   };

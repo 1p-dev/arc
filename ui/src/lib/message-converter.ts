@@ -5,6 +5,8 @@
  */
 
 import { readUiResponseStamp } from "@/components/ui-cards/chat/uiResponseEntry";
+import { wrapSayBlock } from "@/components/assistant-ui/thread/parsing";
+import { quoteSpokenParagraphs } from "./audio-say-quote";
 import { parseAssistantTaggedText } from "./sanitize-text";
 import { parseCallerSenderLabel, type CallerSender } from "@/lib/telephony-calls";
 import { localSourceKey, readLocalSource, type UiLocalSource } from "@/lib/localSources";
@@ -1258,15 +1260,6 @@ function markAudioSayResultTag(audioTag: string): string | null {
   return audioTag.replace(/<audio\b/i, '<audio data-audio-say-result="1"');
 }
 
-function normaliseComparableText(text: string): string {
-  return text
-    .normalize("NFKC")
-    .toLocaleLowerCase()
-    .replace(/[\p{P}\p{S}]+/gu, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
 function collectAudioSayPresentations(blocks: ChatContentBlock[]): {
   hasAudioSayCall: boolean;
   presentations: AudioSayPresentation[];
@@ -1669,34 +1662,34 @@ function convertContentBlocks(blocks: ChatContentBlock[]): ContentPart[] {
     if (block.messageStart === true && parts.length > before) markStart(before);
   }
 
-  if (audioSay.presentations.length > 0) {
-    let visibleText = parts
-      .filter((part): part is TextPart => part.type === "text")
-      .map((part) => part.text)
-      .join("\n");
-    let comparableVisibleText = normaliseComparableText(visibleText);
-
-    for (const presentation of audioSay.presentations) {
-      const spokenText = presentation.spokenText?.trim();
-      const comparableSpokenText = spokenText ? normaliseComparableText(spokenText) : "";
-      const presentationParts: TextPart[] = [{ type: "text", text: presentation.audioTag }];
-      if (
-        spokenText &&
-        comparableSpokenText &&
-        !comparableVisibleText.includes(comparableSpokenText)
-      ) {
-        presentationParts.push({ type: "text", text: spokenText });
-        visibleText = `${visibleText}\n${spokenText}`;
-        comparableVisibleText = normaliseComparableText(visibleText);
-      }
-      const toolCallIndex = parts.findIndex(
-        (part) => part.type === "tool-call" && part.toolCallId === presentation.toolCallId,
-      );
-      parts.splice(toolCallIndex >= 0 ? toolCallIndex + 1 : parts.length, 0, ...presentationParts);
+  // Each successful audio_say shows its player, then the words it spoke in
+  // the voice quote (#78). A reply that repeats them keeps its quote in place.
+  for (const presentation of audioSay.presentations) {
+    const spokenText = presentation.spokenText?.trim();
+    const presentationParts: TextPart[] = [{ type: "text", text: presentation.audioTag }];
+    if (spokenText && !quoteRepeatedSpokenText(parts, spokenText)) {
+      presentationParts.push({ type: "text", text: wrapSayBlock(spokenText) });
     }
+    const toolCallIndex = parts.findIndex(
+      (part) => part.type === "tool-call" && part.toolCallId === presentation.toolCallId,
+    );
+    parts.splice(toolCallIndex >= 0 ? toolCallIndex + 1 : parts.length, 0, ...presentationParts);
   }
 
   return parts;
+}
+
+/** Turn the first text part whose paragraphs repeat `spoken` into its quote. */
+function quoteRepeatedSpokenText(parts: ContentPart[], spoken: string): boolean {
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i];
+    if (part.type !== "text") continue;
+    const quoted = quoteSpokenParagraphs(part.text, spoken);
+    if (quoted === null) continue;
+    parts[i] = { ...part, text: quoted };
+    return true;
+  }
+  return false;
 }
 
 /** Compute a stable message id. A live team-chat preview and its later durable
