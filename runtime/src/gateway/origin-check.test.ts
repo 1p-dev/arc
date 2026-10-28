@@ -1,5 +1,6 @@
 import type { IncomingMessage } from "node:http";
 import { describe, expect, it } from "vitest";
+import { SIDEKICK_EXTENSION_IDS, SIDEKICK_EXTENSION_ORIGINS } from "../infra/sidekick-extension-ids.js";
 import { isLocalDirectRequest } from "./auth.js";
 import { checkBrowserOrigin } from "./origin-check.js";
 
@@ -161,6 +162,48 @@ describe("checkBrowserOrigin", () => {
     },
   ])("$name", ({ input, expected }) => {
     expect(checkBrowserOrigin(input)).toEqual(expected);
+  });
+});
+
+/**
+ * The Sidekick extensions open their node connection with their own Origin and
+ * are admitted without a config entry, as they are for framing. The case that
+ * found it: the Web Store build refused by an instance whose list named only the
+ * unpacked build, which every instance seeded before this did.
+ */
+describe("checkBrowserOrigin and the Sidekick extensions", () => {
+  const [unpacked, ...published] = SIDEKICK_EXTENSION_ORIGINS;
+  const id = SIDEKICK_EXTENSION_IDS[1];
+
+  it.each([...SIDEKICK_EXTENSION_ORIGINS])("admits %s with no allowlist at all", (origin) => {
+    expect(checkBrowserOrigin({ requestHost: "gateway.example.com", origin })).toEqual({
+      ok: true,
+      matchedBy: "sidekick-extension",
+    });
+  });
+
+  it.each(published)("admits %s when the allowlist names only the unpacked build", (origin) => {
+    expect(
+      checkBrowserOrigin({
+        requestHost: "gateway.example.com",
+        origin,
+        allowedOrigins: ["https://gateway.example.com", unpacked],
+      }),
+    ).toEqual({ ok: true, matchedBy: "sidekick-extension" });
+  });
+
+  it.each([
+    { name: "another extension", origin: `chrome-extension://${"a".repeat(32)}` },
+    { name: "the same id under another scheme", origin: `moz-extension://${id}` },
+    { name: "a host that starts with the id", origin: `chrome-extension://${id}.evil.example` },
+    { name: "a host that ends with the id", origin: `chrome-extension://evil.${id}` },
+    { name: "the id with a port", origin: `chrome-extension://${id}:443` },
+    { name: "the extension's sign-in address as a web origin", origin: `https://${id}.chromiumapp.org` },
+  ])("still refuses $name", ({ origin }) => {
+    expect(checkBrowserOrigin({ requestHost: "gateway.example.com", origin })).toEqual({
+      ok: false,
+      reason: "origin not allowed",
+    });
   });
 });
 

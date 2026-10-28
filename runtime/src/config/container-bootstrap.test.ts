@@ -297,6 +297,32 @@ describe("container config bootstrap", () => {
     expect(applied?.config.plugins.allow).toEqual(["email"]);
   });
 
+  it("seeds the instance's public origin and no Sidekick extension, which the gateway admits itself", () => {
+    // It used to add the unpacked extension's origin too, and only that one, so
+    // every tenant's list named the unpacked build and refused the store build.
+    writePluginManifest(path.join(bundledRoot, "dist", "extensions", "email"), "email");
+
+    const applied = applyContainerConfigBootstrap(
+      { gateway: { controlUi: { allowedOrigins: ["https://other.example.test"] } } },
+      { ...env, PLAYER_ONE_GATEWAY_PUBLIC_URL: "wss://tenant.example.test" },
+    );
+
+    expect(applied?.config.gateway.controlUi.allowedOrigins).toEqual([
+      "https://other.example.test",
+      "https://tenant.example.test",
+    ]);
+    expect(applied?.changes).toContain("updated control UI origins");
+  });
+
+  it("leaves the origin list alone when the instance has no public URL", () => {
+    writePluginManifest(path.join(bundledRoot, "dist", "extensions", "email"), "email");
+
+    const applied = applyContainerConfigBootstrap({}, env);
+
+    expect(applied?.config.gateway.controlUi.allowedOrigins).toBeUndefined();
+    expect(applied?.changes).not.toContain("updated control UI origins");
+  });
+
   it("keeps an allowlist that already names email unchanged", () => {
     writePluginManifest(path.join(bundledRoot, "dist", "extensions", "email"), "email");
 

@@ -4,7 +4,6 @@ import { PLAYER_ONE_STATE_DIRNAME } from "../canon/config-path.js";
 import { ALFE_GOOGLE_PLUGIN_PACKAGE, LEGACY_PLUGIN_IDS, LEGACY_STATE_DIRNAMES } from "../canon/legacy-names.js";
 import { isWithin } from "../canon/paths.js";
 import { resolvePluginManifestPathIn } from "../canon/plugin-manifest-filename.js";
-import { SIDEKICK_EXTENSION_ORIGINS } from "../infra/sidekick-extension-ids.js";
 import { ALWAYS_ALLOWED_BUNDLED_EXTENSION_IDS } from "../plugins/config-state.js";
 import { readConfigFileSnapshotForWrite, writeConfigFile } from "./io.js";
 import { resolveStateDir } from "./paths.js";
@@ -47,8 +46,6 @@ function retiredRootIds(id: string): string[] {
 // The config homes a patch alias of a retired plugin was written under: this
 // build's and the ones an older build used.
 const PATCH_ALIAS_STATE_DIRNAMES = [PLAYER_ONE_STATE_DIRNAME, ...LEGACY_STATE_DIRNAMES];
-// The extensions themselves are named in one place, infra/sidekick-extension-ids.ts.
-const SIDEKICK_ORIGIN = SIDEKICK_EXTENSION_ORIGINS[0];
 
 export interface ContainerConfigReconcileResult {
   changed: boolean;
@@ -311,33 +308,30 @@ export function applyContainerConfigBootstrap(
       controlUi.dangerouslyDisableDeviceAuth = false;
       changes.push("enabled device authentication");
     }
-    const desiredOrigins = [SIDEKICK_ORIGIN];
+    // The instance's own public origin is the one entry seeded here. The Sidekick
+    // extensions need none: the gateway admits their origins itself
+    // (gateway/origin-check.ts), and this used to seed only the unpacked build's,
+    // which is how the Web Store build came to be refused.
+    let publicOrigin: string | undefined;
     const publicUrlRaw = env.PLAYER_ONE_GATEWAY_PUBLIC_URL || env.PLAYER_ONE_GATEWAY_LISTEN_URL?.trim();
     if (publicUrlRaw) {
       try {
         const url = new URL(publicUrlRaw);
         const scheme = url.protocol === "wss:" ? "https:" : url.protocol === "ws:" ? "http:" : url.protocol;
-        desiredOrigins.unshift(`${scheme}//${url.host}`);
+        publicOrigin = `${scheme}//${url.host}`;
       } catch {
         // An invalid optional public URL must not block the rest of boot repair.
       }
     }
-    const origins = Array.isArray(controlUi.allowedOrigins)
-      ? controlUi.allowedOrigins.filter((entry: unknown): entry is string => typeof entry === "string")
-      : [];
-    const normalizedOrigins = new Set(origins.map((origin) => origin.trim().toLowerCase()));
-    let originsChanged = !Array.isArray(controlUi.allowedOrigins);
-    for (const origin of desiredOrigins) {
-      if (normalizedOrigins.has(origin.toLowerCase())) {
-        continue;
+    if (publicOrigin) {
+      const origins = Array.isArray(controlUi.allowedOrigins)
+        ? controlUi.allowedOrigins.filter((entry: unknown): entry is string => typeof entry === "string")
+        : [];
+      const wanted = publicOrigin.toLowerCase();
+      if (!origins.some((origin) => origin.trim().toLowerCase() === wanted)) {
+        controlUi.allowedOrigins = [...origins, publicOrigin];
+        changes.push("updated control UI origins");
       }
-      origins.push(origin);
-      normalizedOrigins.add(origin.toLowerCase());
-      originsChanged = true;
-    }
-    if (originsChanged) {
-      controlUi.allowedOrigins = origins;
-      changes.push("updated control UI origins");
     }
 
     const agents = ensureObject(config, "agents");

@@ -4,26 +4,29 @@
  * A Chromium extension's id is the fingerprint of the signing key in its
  * manifest (`browser/chromium/src/manifest.config.ts` in the Sidekick
  * repository), so it is the same on every install, every update and every
- * instance. Two sides of the platform have to know it and they must never
- * disagree: the gateway lets these origins frame its Sidekick presentations
- * (`gateway/sidekick-extension-origins.ts`), and the page acts on messages from
- * these origins alone (`ui/src/lib/sidekick-frame.ts`, which imports this file
- * through the `@sidekick-ids` alias). A disagreement is a blank side panel that
- * nothing in either log explains.
+ * instance. Three checks on the platform read it and they must never disagree:
+ * the gateway lets these origins frame its Sidekick presentations
+ * (`gateway/sidekick-extension-origins.ts`) and open its WebSocket
+ * (`gateway/origin-check.ts`, where the extension's node connection arrives),
+ * and the page acts on messages from these origins alone
+ * (`ui/src/lib/sidekick-frame.ts`, which imports this file through the
+ * `@sidekick-ids` alias). A disagreement is a blank side panel, or a connection
+ * the gateway refuses every few seconds, that nothing in the extension explains.
  *
  * TO CHANGE IT, EDIT THIS ARRAY AND NOTHING ELSE. The two cases that need it:
  *
  * - **The Chrome Web Store issues its own id** when the extension is first
  *   published, which is not the one our key produces. Add it here, ship, and
  *   only then let the listing go live: an installed extension whose id is not
- *   in this list finds the panel blank. Keeping both ids is correct for as
+ *   in this list finds the panel blank and its connection refused. Keeping both ids is correct for as
  *   long as anyone runs an unpacked build beside a store one.
  * - **Another engine.** A Firefox or Safari build has an id of its own and
  *   joins the list when it exists.
  *
  * Nothing here is a secret: an id is public, and it authorises nothing on its
  * own. It names which extension the page will talk to, and the gateway's
- * `ui.frameAncestors` setting still adds origins beyond these per instance.
+ * `ui.frameAncestors` and `gateway.controlUi.allowedOrigins` settings still add
+ * origins beyond these per instance.
  */
 export const SIDEKICK_EXTENSION_IDS: readonly string[] = [
   // The pinned development and unpacked build, from `key` in the manifest.

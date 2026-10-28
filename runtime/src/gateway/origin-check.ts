@@ -1,9 +1,10 @@
+import { isSidekickExtensionOrigin } from "../infra/sidekick-extension-ids.js";
 import { isLoopbackHost, normalizeHostHeader } from "./net.js";
 
 type OriginCheckResult =
   | {
       ok: true;
-      matchedBy: "allowlist" | "host-header-fallback" | "local-loopback";
+      matchedBy: "allowlist" | "sidekick-extension" | "host-header-fallback" | "local-loopback";
     }
   | { ok: false; reason: string };
 
@@ -61,6 +62,18 @@ export function checkBrowserOrigin(params: {
   const allowlist = new Set((params.allowedOrigins ?? []).map((value) => value.trim().toLowerCase()).filter(Boolean));
   if (allowlist.has("*") || allowlist.has(parsedOrigin.origin)) {
     return { ok: true, matchedBy: "allowlist" };
+  }
+
+  // The Sidekick browser extensions, built in, as they are for framing
+  // (`resolveControlUiFrameAncestors` in control-ui.ts). The extension's service
+  // worker opens its node connection with its own `chrome-extension://<id>`
+  // Origin, which a browser sends for that extension alone, and the id is the
+  // same on every install and instance, so no instance needs a config entry for
+  // it. When only a config entry let it in, the Web Store build was refused by
+  // every instance whose list named the unpacked build's id and not the id the
+  // store issued. Compared whole: a lookalike host or another scheme is not it.
+  if (isSidekickExtensionOrigin(parsedOrigin.origin)) {
+    return { ok: true, matchedBy: "sidekick-extension" };
   }
 
   const requestHost = normalizeHostHeader(params.requestHost);

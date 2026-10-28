@@ -9,6 +9,7 @@ import {
   publicKeyRawBase64UrlFromPem,
   signDevicePayload,
 } from "../infra/device-identity.js";
+import { SIDEKICK_EXTENSION_ORIGINS } from "../infra/sidekick-extension-ids.js";
 import { GATEWAY_CLIENT_MODES, GATEWAY_CLIENT_NAMES } from "../utils/message-channel.js";
 import { buildDeviceAuthPayload } from "./device-auth.js";
 import {
@@ -189,6 +190,44 @@ describe("gateway auth browser hardening", () => {
           expect((res.payload as { type?: string } | undefined)?.type).toBe("hello-ok");
         } else {
           expect(res.error?.message ?? "").toContain(expectedMessage ?? "");
+          expect((res.error?.details as { code?: string } | undefined)?.code).toBe(
+            ConnectErrorDetailCodes.CONTROL_UI_ORIGIN_NOT_ALLOWED,
+          );
+        }
+      } finally {
+        ws.close();
+      }
+    });
+  });
+
+  // The Web Store build of Sidekick was refused at this gate by an instance whose
+  // allowlist named only the unpacked build. The extensions are built in now, so
+  // the config below, which names neither, admits every one of them and still
+  // refuses an extension that is not ours.
+  test.each([
+    ...SIDEKICK_EXTENSION_ORIGINS.map((origin) => ({ name: `admits ${origin}`, origin, ok: true })),
+    { name: "refuses another extension", origin: `chrome-extension://${"a".repeat(32)}`, ok: false },
+  ])("Sidekick extensions need no config entry: $name", async ({ origin, ok }) => {
+    const { writeConfigFile } = await import("../config/config.js");
+    testState.gatewayAuth = { mode: "token", token: "secret" };
+    await writeConfigFile({
+      gateway: {
+        controlUi: {
+          allowedOrigins: [ALLOWED_BROWSER_ORIGIN],
+        },
+      },
+    });
+
+    await withGatewayServer(async ({ port }) => {
+      const ws = await openWs(port, { origin });
+      try {
+        const res = await connectReq(ws, {
+          token: "secret",
+          client: TEST_OPERATOR_CLIENT,
+          device: null,
+        });
+        expect(res.ok).toBe(ok);
+        if (!ok) {
           expect((res.error?.details as { code?: string } | undefined)?.code).toBe(
             ConnectErrorDetailCodes.CONTROL_UI_ORIGIN_NOT_ALLOWED,
           );
