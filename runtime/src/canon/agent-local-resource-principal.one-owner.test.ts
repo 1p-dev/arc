@@ -128,6 +128,10 @@ const ALLOWED_VOCABULARY = new Map<string, string>([
     "agents/session-agent-authority.ts",
     "dispatch, not a resource: it means `a2a` specifically, and a future kind with no local principal must not silently become an import to it",
   ],
+  [
+    "agents/agent-name.ts",
+    "naming, not a resource: `isImportedAgentEntry` decides whether an entry's contact card is `external` or `team`, for the card migrations and packs that hold entries rather than ids; it means `a2a` specifically and hands nothing over",
+  ],
   // THE ENTRY-SHAPED SANDBOX READERS IN THE FOUR NEWLY SCANNED DIRECTORIES.
   //
   // `agents/sandbox/` used to be excluded wholesale, with the reason written
