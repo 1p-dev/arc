@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MarkdownText } from "@/components/assistant-ui/thread/markdown";
 import { CompactAudio } from "@/components/chat/AudioMessagePart";
+import { AUDIO_PLAYBACK_RATE_STORAGE_KEY } from "@/lib/audio-playback-rate";
 
 const gateway = vi.hoisted(() => ({
   httpBaseUrl: "https://gateway.example.test",
@@ -17,6 +18,7 @@ vi.mock("@/gateway/hooks", () => ({
 
 afterEach(() => {
   cleanup();
+  window.localStorage.clear();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -129,6 +131,36 @@ describe("assistant audio rendering", () => {
     expect(screen.getByRole("button", { name: "Play voice reply" })).toBeVisible();
     expect(frame).toHaveClass("max-w-[94px]");
     expect(controls).toHaveClass("hidden");
+  });
+
+  it("remembers the playback speed for the clips on the page, the next clip and the next visit", () => {
+    const { container } = render(
+      <>
+        <CompactAudio src="https://media.example.test/speed-first.mp3" variant="assistant" />
+        <CompactAudio src="https://media.example.test/speed-second.mp3" variant="assistant" />
+      </>,
+    );
+    const [first, second] = Array.from(container.querySelectorAll("audio"));
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Show playback controls" })[0]);
+    fireEvent.click(screen.getByRole("button", { name: "Playback speed 1×" }));
+    expect(first).toHaveProperty("playbackRate", 1.25);
+    expect(second).toHaveProperty("playbackRate", 1.25);
+    expect(window.localStorage.getItem(AUDIO_PLAYBACK_RATE_STORAGE_KEY)).toBe("1.25");
+
+    // A speed picked from the native controls' menu counts the same.
+    second.playbackRate = 1.5;
+    fireEvent(second, new Event("ratechange"));
+    expect(first).toHaveProperty("playbackRate", 1.5);
+    expect(window.localStorage.getItem(AUDIO_PLAYBACK_RATE_STORAGE_KEY)).toBe("1.5");
+
+    // Speak back's next reply, or a reload, starts at the remembered speed,
+    // including when it autoplays, and keeps it when the source loads.
+    const next = render(
+      <CompactAudio src="https://media.example.test/speed-next.mp3" variant="assistant" />,
+    ).container.querySelector("audio");
+    expect(next).toHaveProperty("playbackRate", 1.5);
+    expect(next).toHaveProperty("defaultPlaybackRate", 1.5);
   });
 
   it("preserves the compact frame while the signed media URL is pending", () => {

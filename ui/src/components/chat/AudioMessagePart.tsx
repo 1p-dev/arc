@@ -26,6 +26,7 @@
 import { forwardRef, memo, useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import { ChevronRight, Loader2, Volume2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { readAudioPlaybackRate, rememberAudioPlaybackRate } from "@/lib/audio-playback-rate";
 import { bumpRender, isRenderDebugEnabled } from "@/lib/render-debug";
 import { cn } from "@/lib/utils";
 
@@ -135,8 +136,14 @@ export function getOrCreatePersistentAudio(src: string): HTMLAudioElement {
     el = document.createElement("audio");
     el.controls = true;
     el.preload = "metadata";
+    // The remembered speed, as the default too, so loading the source keeps it.
+    const rate = readAudioPlaybackRate();
+    el.defaultPlaybackRate = rate;
+    el.playbackRate = rate;
     el.src = src;
     audioElementCache.set(src, el);
+    // A speed picked from the native controls' menu is remembered as well.
+    el.addEventListener("ratechange", () => setPlaybackRateForAllAudio(el!.playbackRate));
 
     if (isRenderDebugEnabled()) {
       const label = src.split("/").pop()?.split("?")[0] ?? src;
@@ -150,6 +157,26 @@ export function getOrCreatePersistentAudio(src: string): HTMLAudioElement {
   el.className = "compact-chat-audio block h-11 w-full min-w-0 bg-transparent";
   el.style.borderRadius = "0";
   return el;
+}
+
+/** Set while the remembered rate is being applied: each element's own
+ *  `ratechange` (synchronous in some engines, and fired for
+ *  `defaultPlaybackRate` too) would otherwise apply it again, without end. */
+let applyingPlaybackRate = false;
+
+/** Plays every chat clip at `rate`, the ones already loaded and the ones to
+ *  come, and remembers it in this browser. */
+function setPlaybackRateForAllAudio(rate: number): void {
+  if (applyingPlaybackRate || !rememberAudioPlaybackRate(rate)) return;
+  applyingPlaybackRate = true;
+  try {
+    for (const el of audioElementCache.values()) {
+      if (el.playbackRate !== rate) el.playbackRate = rate;
+      if (el.defaultPlaybackRate !== rate) el.defaultPlaybackRate = rate;
+    }
+  } finally {
+    applyingPlaybackRate = false;
+  }
 }
 
 /** Attach the cached audio element to the given container span. Returns
@@ -246,7 +273,7 @@ export const CompactAudio = memo(forwardRef<HTMLAudioElement, CompactAudioProps>
       const el = getOrCreatePersistentAudio(src);
       const nextRate = PLAYBACK_RATES.find((rate) => rate > el.playbackRate + Number.EPSILON)
         ?? PLAYBACK_RATES[0];
-      el.playbackRate = nextRate;
+      setPlaybackRateForAllAudio(nextRate);
       setPlaybackRate(nextRate);
     }, [src]);
 
