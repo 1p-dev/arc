@@ -325,6 +325,41 @@ describe("sandbox_search", () => {
       },
       10_000,
     );
+
+    // The deadline's timer and the budget's `now` are different clocks, so the
+    // timer can fire a moment before `now` reaches the deadline (1 in 300
+    // searches idle, 4 in 300 under load). A clock that never moves makes that
+    // moment last: only the deadline firing can spend the budget here.
+    it.each(TOOLS)(
+      "a %s search whose deadline fires before its clock reaches it still reports a timeout, not a failure",
+      async (_kind, makeTool) => {
+        fs.writeFileSync(path.join(root, "a.txt"), "needle\n");
+        const frozen = () => 1_000;
+        const hangingListing: SandboxFsBridge = {
+          ...createHostSandboxFsBridge(root),
+          listFiles: () => new Promise<string[]>(() => {}),
+        };
+        const listed = parseResult(
+          await makeTool({ bridge: hangingListing, deadlineMs: 50, now: frozen }).execute("t", { query: "needle" }),
+        );
+        expect(listed).toMatchObject({ ok: true, timedOut: true, hits: [], filesScanned: 0 });
+
+        const host = createHostSandboxFsBridge(root);
+        const hangingRead: SandboxFsBridge = { ...host, readFile: () => new Promise<Buffer>(() => {}) };
+        const read = parseResult(
+          await makeTool({ bridge: hangingRead, deadlineMs: 50, now: frozen }).execute("t", { query: "needle" }),
+        );
+        expect(read).toMatchObject({ ok: true, timedOut: true });
+      },
+      10_000,
+    );
+  });
+
+  it("spends the budget when its own deadline fires, whatever its clock reads", async () => {
+    const budget = createSearchBudget({ timeoutMs: 20, now: () => 1_000 });
+    await expect(budget.within(() => new Promise<never>(() => {}))).rejects.toThrow("sandbox_search timed out");
+    expect(budget.spent()).toBe(true);
+    expect(budget.remainingMs()).toBeLessThanOrEqual(0);
   });
 
   describe("an unjailed agent keeps regex, run off the gateway's thread", () => {

@@ -14,7 +14,7 @@
  * thread. Anything the search awaits (the bridge's listing and reads, the
  * regex worker) runs through `within`, so the deadline ends the wait too.
  */
-import { withTimeout } from "../infra/timeout.js";
+import { TimeoutError, withTimeout } from "../infra/timeout.js";
 
 /** The longest line a matcher sees. The rest of a longer line is not searched. */
 export const MAX_SEARCH_LINE_CHARS = 4096;
@@ -42,12 +42,36 @@ export function createSearchBudget(params: {
 }): SearchBudget {
   const { now, signal } = params;
   const deadlineAt = now() + params.timeoutMs;
-  const remainingMs = () => deadlineAt - now();
+  // Set when `within`'s own deadline fires. Its timer runs on the monotonic
+  // clock and `now` is another (Date.now by default), so the timer can fire
+  // while `now` still reads a moment short of `deadlineAt`: measured at 1 in
+  // 300 searches idle and 4 in 300 under CPU load. The budget was then not
+  // spent, so a listing the deadline cut short read as a failed listing
+  // (ok: false) and a read it cut short as a finished scan with no timedOut,
+  // which is how the deadline tests went red on the NAS battery runners.
+  let expired = false;
+  const remainingMs = () => (expired ? 0 : deadlineAt - now());
   return {
     signal,
     remainingMs,
     spent: () => signal?.aborted === true || remainingMs() <= 0,
-    within: (work) => withTimeout(work, { timeoutMs: remainingMs(), signal, label: "sandbox_search" }),
+    within: async (work) => {
+      let handed: AbortSignal | undefined;
+      try {
+        return await withTimeout(
+          (deadline) => {
+            handed = deadline;
+            return work(deadline);
+          },
+          { timeoutMs: remainingMs(), signal, label: "sandbox_search" },
+        );
+      } catch (err) {
+        if (handed?.aborted && TimeoutError.is(handed.reason)) {
+          expired = true;
+        }
+        throw err;
+      }
+    },
   };
 }
 
