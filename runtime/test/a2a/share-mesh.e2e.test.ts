@@ -1698,10 +1698,10 @@ describe("three instances share a document by link", () => {
 
       // The link's token: only its digest is kept, it is in no log of any instance, and no proxy carried it.
       const token = tokenOf(formed.link); // secret-scan-ok: cut from a link the run minted, not a literal
-      expectNoHits(findInInstance(a.instance, [token]), "the link's token on the owner");
+      expectNoHits(await findInInstance(a.instance, [token]), "the link's token on the owner");
       for (const member of [b, c]) {
         expectNoHits(
-          findInInstance(member.instance, [token]).filter((hit) => hit.where.endsWith(".log")),
+          (await findInInstance(member.instance, [token])).filter((hit) => hit.where.endsWith(".log")),
           `the link's token in ${member.name}'s logs`,
         );
         expectNoHits(findInProxy(member, [token]), `the link's token through ${member.name}'s proxy`);
@@ -1721,7 +1721,7 @@ async function expectNothingCrossed(): Promise<void> {
   expect.soft(ownerRows.some((row) => row.role === "user" && rowText(row).includes(CHAT_NONCE))).toBe(true);
   expect.soft(ownerRows.some((row) => row.role === "assistant" && rowText(row).includes(REPLY_NONCE))).toBe(true);
   expect
-    .soft(findInInstance(a.instance, [CHAT_NONCE]).length, "the owner's scan finds its own secret")
+    .soft((await findInInstance(a.instance, [CHAT_NONCE])).length, "the owner's scan finds its own secret")
     .toBeGreaterThan(0);
   expect
     .soft((await findInCaptures(a, [CHAT_NONCE])).length, "the owner's model was shown its secret")
@@ -1730,6 +1730,6 @@ async function expectNothingCrossed(): Promise<void> {
   for (const member of [b, c]) {
     expectNoHits(findInProxy(member, needles), `what crossed ${member.name}'s proxy`);
     expectNoHits(await findInCaptures(member, needles), `what ${member.name}'s model was shown`);
-    expectNoHits(findInInstance(member.instance, needles), `what ${member.name} holds`);
+    expectNoHits(await findInInstance(member.instance, needles), `what ${member.name} holds`);
   }
 }

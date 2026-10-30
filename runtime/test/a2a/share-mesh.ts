@@ -993,21 +993,36 @@ function scanDatabase(file: string, needles: readonly string[]): ScanHit[] {
  * Every row of every database (row by row, so an overflow page never splits a
  * needle and the WAL's committed rows are seen) and the raw bytes of every
  * file under the instance's home, its WAL files included.
+ *
+ * ASYNCHRONOUS ON PURPOSE. The synchronous walk held this process's event loop
+ * for over a minute on the NAS battery runners' disks, longer than a gateway
+ * client's dead-connection limit (twice the 31 s tick). When it ended, every
+ * open client's tick watch ran before the ticks waiting in its socket were
+ * read, and each closed its own healthy connection: the RPC in flight failed
+ * with "gateway closed (4000): tick timeout" and the next case with "gateway
+ * not connected" (run 40423722304). Each read now yields, so the clients keep
+ * their ticks. The roots nest (the home holds the state dir and the config
+ * home), so a directory is walked once, not once per root.
  */
-export function findInInstance(instance: PlayerOneInstance, needles: readonly string[]): ScanHit[] {
+export async function findInInstance(instance: PlayerOneInstance, needles: readonly string[]): Promise<ScanHit[]> {
   const hits: ScanHit[] = [];
   const buffers = needles.map((needle) => ({ needle, bytes: Buffer.from(needle, "utf8") }));
-  const walk = (dir: string, depth: number): void => {
+  const walked = new Set<string>();
+  const walk = async (dir: string, depth: number): Promise<void> => {
+    if (walked.has(dir)) {
+      return;
+    }
+    walked.add(dir);
     let entries: fs.Dirent[] = [];
     try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
+      entries = await fs.promises.readdir(dir, { withFileTypes: true });
     } catch {
       return;
     }
     for (const entry of entries) {
       const full = path.join(dir, entry.name);
       if (entry.isDirectory() && depth < 24) {
-        walk(full, depth + 1);
+        await walk(full, depth + 1);
         continue;
       }
       if (!entry.isFile()) {
@@ -1018,7 +1033,7 @@ export function findInInstance(instance: PlayerOneInstance, needles: readonly st
       }
       let bytes: Buffer;
       try {
-        bytes = fs.readFileSync(full);
+        bytes = await fs.promises.readFile(full);
       } catch {
         continue;
       }
@@ -1029,10 +1044,12 @@ export function findInInstance(instance: PlayerOneInstance, needles: readonly st
       }
     }
   };
-  for (const root of new Set([instance.homeDir, instance.stateDir, instance.configHome, instance.workspacesDir])) {
-    walk(root, 0);
+  const roots = [instance.homeDir, instance.stateDir, instance.configHome, instance.workspacesDir];
+  for (const root of new Set(roots.map((root) => path.resolve(root)))) {
+    await walk(root, 0);
   }
-  // One home holds the others; a hit seen twice through two roots is one hit.
+  // A root spelled differently from the path the walk reached it by is walked
+  // twice; a hit seen through both is one hit.
   return [...new Map(hits.map((hit) => [`${hit.needle}\0${hit.where}`, hit])).values()];
 }
 
