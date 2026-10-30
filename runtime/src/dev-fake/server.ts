@@ -416,43 +416,45 @@ export function buildCompactionFixtureReply(
 //   - a leading "Sender (untrusted metadata):" fenced-json envelope
 //   - a bracketed timestamp, e.g. "[Tue 2026-06-02 17:27 GMT+2] "
 //   - UI correlation comments, e.g. "<!-- clientId:<uuid> -->"
-// Strip all three so `time` / `lorem N` / `fail <mode>` match the trailing
+//   - the hidden time context, "[system] time: ... [/system]", which a later
+//     turn carries in the same message, in front of the operator's text
+// Strip them so `time` / `lorem N` / `fail <mode>` match the trailing
 // command, and so the echo reply is the clean message. Raw API callers (curl)
 // send none of this, so it is a no-op for them.
 function cleanUserText(text: string): string {
   return text
     .replace(/Sender \(untrusted metadata\):\s*```json[\s\S]*?```/g, "")
     .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/\[system\]\s+time:[^\r\n]+?\s+\[\/system\]/gi, "")
     .trim()
     .replace(/^\[[^\]]*\d{4}-\d{2}-\d{2}[^\]]*\]\s*/, "")
     .trim();
 }
 
-const HIDDEN_TIME_CONTEXT = /^\[system\]\s+time:[^\r\n]+?\s+\[\/system\]$/i;
-const SYSTEM_MESSAGE_MODEL_PREFIX = "[System message]";
-const SYSTEM_MESSAGE_MODEL_EXPLANATION =
-  "System messages provide platform context. The operator interface may omit them for convenience. Use their contents normally when relevant.";
-const PRE_COMPACTION_NOTICE_OPEN = "[Pre-compaction notice]";
-const PRE_COMPACTION_NOTICE_CLOSE = "The platform controls compaction. Do not attempt to start, defer or cancel it.";
-
-function stripSystemMessageWrapper(text: string): string {
-  let body = text.trim();
-  if (!body.startsWith(SYSTEM_MESSAGE_MODEL_PREFIX)) {
-    return body;
-  }
-  body = body.slice(SYSTEM_MESSAGE_MODEL_PREFIX.length).trimStart();
-  if (body.startsWith(SYSTEM_MESSAGE_MODEL_EXPLANATION)) {
-    body = body.slice(SYSTEM_MESSAGE_MODEL_EXPLANATION.length).trimStart();
-  }
-  return body.trim();
+// A platform entry on the wire: "[System message]" once the runner relabels a
+// typed entry, "[system]" as stored. Nothing the operator typed.
+function isPlatformContext(cleaned: string): boolean {
+  return cleaned === "" || cleaned.startsWith("[System message]") || /^\[system\]\s/i.test(cleaned);
 }
 
-function isHiddenRuntimeUserContext(text: string): boolean {
-  const body = stripSystemMessageWrapper(text);
-  return (
-    HIDDEN_TIME_CONTEXT.test(body) ||
-    (body.startsWith(`${PRE_COMPACTION_NOTICE_OPEN}\n`) && body.endsWith(PRE_COMPACTION_NOTICE_CLOSE))
-  );
+/**
+ * The operator's text in the current turn, cleaned: the newest user message
+ * after the last reply that is not a platform entry. A session's first turn
+ * ends with one (the component versions), so the newest user message is not
+ * the command; on 2026-10-30 that turned every `lorem N` into an echo and the
+ * compaction probes' sessions never grew. A turn made only of platform entries
+ * (an internal turn) still gets its newest one, as before.
+ */
+export function currentTurnText(messages: ChatMessage[] | undefined): string {
+  if (Array.isArray(messages)) {
+    for (let index = messages.length - 1; index >= 0 && messages[index]?.role === "user"; index -= 1) {
+      const cleaned = cleanUserText(extractText(messages[index]?.content));
+      if (!isPlatformContext(cleaned)) {
+        return cleaned;
+      }
+    }
+  }
+  return cleanUserText(lastUserText(messages));
 }
 
 /** Parse `tool <name> <json-object>` for the tool-capable fake model. */
@@ -590,7 +592,7 @@ function findLatestToolCommand(
       continue;
     }
     const text = cleanUserText(extractText(message.content));
-    if (isHiddenRuntimeUserContext(text)) {
+    if (isPlatformContext(text)) {
       continue;
     }
     const command = parseToolSequenceCommand(text);
@@ -696,7 +698,7 @@ function resolveToolSimulation(
  * injected so callers (and tests) control the timestamp.
  */
 export function buildReply(messages: ChatMessage[] | undefined, nowIso: string): string {
-  const text = cleanUserText(lastUserText(messages));
+  const text = currentTurnText(messages);
   const command = text.trim().toLowerCase();
 
   if (command === "time") {
@@ -953,7 +955,7 @@ function handleChatCompletions(
   // Failure injection: a per-request override (?fail / header), an in-band
   // `fail <mode>` user-message directive, or the env fail-every cadence. Decided
   // here so the message directive can be read from the parsed body.
-  const messageDirective = parseFailDirective(cleanUserText(lastUserText(req.messages)));
+  const messageDirective = parseFailDirective(currentTurnText(req.messages));
   const failMode = decideFailure({
     override: opts?.override ?? null,
     messageDirective,
@@ -1053,7 +1055,7 @@ function handleChatCompletions(
   // `slow` / `slow <seconds>`: stream a long reply paced out over N seconds
   // (default 10, capped 60) so a client can abort it mid-stream -- the only way
   // to exercise the abort path against this otherwise-instant provider.
-  const slowSeconds = parseSlowCommand(cleanUserText(lastUserText(req.messages)));
+  const slowSeconds = parseSlowCommand(currentTurnText(req.messages));
   if (slowSeconds !== null && req.stream) {
     const reply = Array.from({ length: 30 }, () => LOREM_PARAGRAPH).join("\n\n");
     const wordCount = Math.max(1, reply.split(/\s+/).length);

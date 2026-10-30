@@ -319,13 +319,10 @@ describe("a turn on the dev-fake provider, credentialled only by the inline key"
     expect(served.at(-1)?.model).toBe("echo-128k");
 
     // ...and the echo is what separates the fake provider from any other. It
-    // mirrors the LAST user message, which on a first turn is the hidden
-    // `[system] time: ... [/system]` block the timestamp system injects ahead
-    // of the first provider call -- so the pin is against what the provider was
-    // actually sent, not against what the operator typed.
-    const echoed = served.at(-1)?.lastUserText ?? "";
-    expect(echoed.length).toBeGreaterThan(0);
-    expect(await lastAssistantText(DEV_FAKE_SESSION_KEY)).toBe(echoed);
+    // mirrors the operator's text in the turn, not the platform entries the
+    // runtime sends around it (the time context, a first turn's component
+    // versions), which it mirrored until 2026-10-30.
+    expect(await lastAssistantText(DEV_FAKE_SESSION_KEY)).toBe(message);
   });
 
   it("does not settle ok when the turn dies before it reaches a provider", { timeout: CASE_BUDGET_MS }, async () => {

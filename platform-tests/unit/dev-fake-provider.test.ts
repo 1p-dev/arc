@@ -153,6 +153,24 @@ describe("dev-fake-provider command parsing", () => {
     expect(buildReply([{ role: "user", content: wrap("hello there") }], ISO)).toBe("hello there");
   });
 
+  // Live 2026-10-30: the compaction probes' `lorem 15` came back as an echo of
+  // these platform entries, and their sessions never grew.
+  it("takes the command from the operator's text, not the platform entries around it", () => {
+    const versions = finalizeSystemMessagesForModel([
+      buildSystemEntryMessage({ type: "system-events", text: "## Component versions\n- Gateway: v10.30.0738" }),
+    ]).at(-1) as { role: string; content: unknown };
+    // A session's first turn: an entry after the operator's message.
+    expect(buildReply([{ role: "user", content: "lorem 3" }, versions], ISO).split("\n\n")).toHaveLength(3);
+    // A later turn: the time context in front of it, in the same message.
+    const timed = (body: string) => `[system] time: 10:30:01am 30/Oct/2026 Europe/Malta [/system]\n\n ${body}`;
+    expect(buildReply([{ role: "user", content: timed("lorem 3") }], ISO).split("\n\n")).toHaveLength(3);
+    expect(buildReply([{ role: "user", content: timed("hello there") }], ISO)).toBe("hello there");
+    // A turn made only of entries (an internal turn) keeps its newest one.
+    expect(
+      buildReply([{ role: "user", content: "lorem 3" }, { role: "assistant", content: "done" }, versions], ISO),
+    ).toContain("## Component versions");
+  });
+
   it("parses a deterministic tool command with canonical JSON arguments", () => {
     expect(parseToolCallCommand('tool exec {"command":"printf ok"}')).toEqual({
       ok: true,
@@ -602,7 +620,8 @@ describe("dev-fake-provider compaction fixture", () => {
     const reply = buildCompactionFixtureReply(v2CompactionMessages("DO_NOT_COPY_SOURCE_BODY"), {
       transportProof: true,
     });
-    const checkpoint = reply.match(/<player-one-checkpoint>([\s\S]*?)<\/player-one-checkpoint>/)?.[1] ?? "";
+    // The whole reply is the checkpoint: there is no wrapper since 2026-10-30.
+    const checkpoint = reply;
 
     expect(reply.length).toBeLessThan(2_400);
     expect(checkpoint.length).toBeLessThanOrEqual(PLAYER_ONE_COMPACTION_CHECKPOINT_TARGET_CHARS);
@@ -957,7 +976,8 @@ describe("dev-fake-provider HTTP server", () => {
       messages,
     });
     expect(status).toBe(200);
-    expect(json.choices[0].message.content).toContain("<player-one-checkpoint>");
+    expect(json.choices[0].message.content).toMatch(/^## Goal$/mu);
+    expect(json.choices[0].message.content).not.toContain("<player-one-checkpoint>");
     expect(json.choices[0].message.content).not.toContain("<player-one-compaction-history>");
     expect(json.choices[0].message.content).not.toContain("fromEntryId");
     expect(json.choices[0].message.content).not.toContain(DEV_FAKE_COMPACTION_TRANSPORT_PROOF);
