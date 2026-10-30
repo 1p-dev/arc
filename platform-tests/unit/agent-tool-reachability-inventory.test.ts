@@ -174,25 +174,39 @@ function topLevelInitializers(sourceFile: ts.SourceFile): Map<string, ts.Express
   return initializers;
 }
 
+/**
+ * A string constant a module imports by name, one hop: a factory may name
+ * itself with a constant another module owns (`audio_say`'s
+ * AUDIO_SAY_TOOL_NAME lives in voice/audio-say-spoken.ts). Without the hop
+ * that factory read as nameless, and the delegate search below followed its
+ * other calls through five modules to a function that names no tool (the
+ * v4.0.15 battery).
+ */
+function importedStringConstant(sourceFile: ts.SourceFile, local: string): ts.Expression | undefined {
+  const binding = collectImportBindings(sourceFile).get(local);
+  const modulePath = binding && resolveSourceModule(sourceFile.fileName, binding.moduleSpecifier);
+  if (!binding || !modulePath) return undefined;
+  const initializer = topLevelInitializers(parseSource(modulePath)).get(binding.importedName);
+  return initializer && ts.isStringLiteralLike(initializer) ? initializer : undefined;
+}
+
 function staticStrings(
   expression: ts.Expression,
-  initializers: ReadonlyMap<string, ts.Expression>,
+  resolve: (name: string) => ts.Expression | undefined,
   seen: ReadonlySet<string> = new Set(),
 ): string[] {
   if (ts.isStringLiteralLike(expression)) return [expression.text];
   if (ts.isConditionalExpression(expression)) {
     return [
-      ...staticStrings(expression.whenTrue, initializers, seen),
-      ...staticStrings(expression.whenFalse, initializers, seen),
+      ...staticStrings(expression.whenTrue, resolve, seen),
+      ...staticStrings(expression.whenFalse, resolve, seen),
     ];
   }
-  if (
-    ts.isIdentifier(expression) &&
-    initializers.has(expression.text) &&
-    !seen.has(expression.text)
-  ) {
-    const nextSeen = new Set(seen).add(expression.text);
-    return staticStrings(initializers.get(expression.text)!, initializers, nextSeen);
+  if (ts.isIdentifier(expression) && !seen.has(expression.text)) {
+    const initializer = resolve(expression.text);
+    if (initializer) {
+      return staticStrings(initializer, resolve, new Set(seen).add(expression.text));
+    }
   }
   return [];
 }
@@ -291,13 +305,15 @@ function staticToolNamesFromFactory(
   }
 
   const initializers = topLevelInitializers(sourceFile);
+  const resolve = (name: string) =>
+    initializers.get(name) ?? importedStringConstant(sourceFile, name);
   const names = new Set<string>();
   const visit = (node: ts.Node): void => {
     if (ts.isPropertyAssignment(node)) {
       const propertyName =
         ts.isIdentifier(node.name) || ts.isStringLiteral(node.name) ? node.name.text : undefined;
       if (propertyName === "name") {
-        for (const name of staticStrings(node.initializer, initializers)) names.add(name);
+        for (const name of staticStrings(node.initializer, resolve)) names.add(name);
       }
     }
     ts.forEachChild(node, visit);
@@ -316,7 +332,10 @@ function staticToolNamesFromFactory(
       );
     }
     throw new Error(
-      `Static tool factory ${factoryName} in ${path.relative(repoRoot, modulePath)} has no resolvable name`,
+      `Static tool factory ${factoryName} in ${path.relative(repoRoot, modulePath)} has no resolvable name` +
+        (seen.size > 0
+          ? ` (reached through ${[...seen].map((p) => path.relative(repoRoot, p)).join(" -> ")})`
+          : ""),
     );
   }
   return [...names];
