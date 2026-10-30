@@ -54,7 +54,7 @@ import {
 import type { AgentEntry } from "@/monitors/agents";
 import { NewChatAgentNote } from "@/components/chat/NewChatAgentNote";
 import { PlatformUpgradeNotice } from "@/components/platform/PlatformUpgradeNotice";
-import { PlayerOneSwoosh } from "@/components/PlayerOneSwoosh";
+import { PlayerOneInlineMark } from "@/components/PlayerOneInlineMark";
 import { ExamplePromptBox } from "@/components/chat-home/ExamplePromptBox";
 import { ChatPageLoadingState } from "@/components/chat/OpenedChatLoadingState";
 import HomeAnnouncementModal from "@/components/HomeAnnouncementModal";
@@ -1294,11 +1294,10 @@ export default function Dashboard() {
               // the hero sits where it did relative to the composer.
               <div className="w-full space-y-10 pb-10 pt-[15vh] md:pt-0">
                 <HomeAnnouncementModal />
-                {/* Hero: the three brand swooshes, then the big serif greeting
+                {/* Hero: the Player One mark, then the big serif greeting
                     with the current agent's name as a clickable, underlined
-                    picker. The swooshes are the ones trailing the "y" of the
-                    wordmark, not the bracket-and-bars player-one-mark.svg, which
-                    stays where it is on agent avatars and the sidebar.
+                    picker. The mark is drawn inline (PlayerOneInlineMark) so
+                    its three bars can draw in as the greeting sweeps in.
 
                     Sized by height in `em` with the width left to follow, so it
                     tracks the greeting across the breakpoint and through any
@@ -1317,14 +1316,14 @@ export default function Dashboard() {
                   </div>
                   <h1 className={cn(
                     // items-baseline, not items-center: a replaced element's baseline is its
-                    // bottom edge, so the swooshes sit ON the text baseline. Centring
+                    // bottom edge, so the mark sits ON the text baseline. Centring
                     // aligned them to the middle of the line box instead, which includes
                     // the descender space and floated them above the letters.
                     "flex items-baseline justify-center gap-2 sm:gap-3",
                     "font-display font-normal tracking-[-0.025em] text-[color-mix(in_srgb,hsl(var(--foreground))_92%,hsl(var(--background)))] text-[1.85rem] leading-[1.06] sm:text-[2.55rem] sm:leading-[1.02]",
                     !heroFontReady ? "opacity-0" : playHeroIntro ? "hero-sweep" : "opacity-100",
                   )}>
-                    <PlayerOneSwoosh
+                    <PlayerOneInlineMark
                       className="relative top-[1px] h-[0.62em] w-auto shrink-0 select-none"
                       animate={heroFontReady && playHeroIntro}
                     />

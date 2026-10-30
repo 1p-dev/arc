@@ -131,10 +131,10 @@ export default function AdminSidebar({
   const content = (
     <>
       {/* The way back to the main site, laid out as the first menu row: the
-          swoosh sits in the icon column and "Back to site" in the label
+          mark sits in the icon column and "Back to site" in the label
           column, in the rows' own colour, so the head reads as part of the
           menu rather than a badge above it (operator, 2026-09-15). The rail
-          keeps the swoosh only, with the label as the link's accessible name. */}
+          keeps the mark only, with the label as the link's accessible name. */}
       {/* The band is the sub-tab strip's height plus the clearance under the
           row, and it holds BOTH. That clearance used to be pt-5 on the <nav>,
           which lives inside the scroll container -- so it scrolled away and the

@@ -120,11 +120,11 @@ describe("the sweep's geometry", () => {
     expect(right[60 * 4 + 3]).toBeGreaterThan(0);
     expect(right[60 * 4 + 3]).toBeLessThan(right[67 * 4 + 3]);
     expect(right[5 * 4 + 3]).toBe(0);
-    // The head is gold, the tail turns towards magenta.
+    // The head is the brand red, the tail turns towards its lighter step.
     const [hr, hg, hb] = [right[67 * 4], right[67 * 4 + 1], right[67 * 4 + 2]];
-    expect(hr).toBeGreaterThan(hb);
+    expect(hr).toBeGreaterThan(hg);
     expect(hg).toBeGreaterThan(hb);
-    expect(right[60 * 4 + 1]).toBeLessThan(hg);
+    expect(right[60 * 4 + 1]).toBeGreaterThan(hg);
   });
 
   it("keeps the head at the same travel when the field is resized", () => {
@@ -141,9 +141,9 @@ describe("the sweep's geometry", () => {
     // Every bar shares one strength; nothing is a head.
     for (let i = 0; i < 31; i++) expect(rest[i * 4 + 3]).toBeCloseTo(0.3);
     for (let i = 0; i < 31; i++) expect(later[i * 4 + 3]).toBeCloseTo(0.46);
-    // The colour runs gold to purple across the field and does not move.
-    expect(rest[0]).toBeCloseTo(220 / 255);
-    expect(rest[30 * 4 + 2]).toBeCloseTo(119 / 255);
+    // The colour runs from the brand red to its deeper step across the field and does not move.
+    expect(rest[0]).toBeCloseTo(242 / 255);
+    expect(rest[30 * 4 + 2]).toBeCloseTo(15 / 255);
     for (let i = 0; i < 31; i++) expect(later[i * 4]).toBeCloseTo(rest[i * 4]);
   });
 
@@ -164,7 +164,7 @@ describe("the sweep's geometry", () => {
     expect(context.roundRect.mock.calls[0]).toEqual([7, 5, 6, 30, 2]);
     expect(context.roundRect.mock.calls[4]).toEqual([47, 5, 6, 30, 2]);
     const [red, green, blue, alpha] = context.fills[0].match(/[\d.]+/g)!.map(Number);
-    expect([red, green, blue, alpha].map((v) => Math.round(v))).toEqual([220, 163, 87, 1]);
+    expect([red, green, blue, alpha].map((v) => Math.round(v))).toEqual([242, 48, 27, 1]);
     expect(context.shadowBlur).toBe(10);
   });
 

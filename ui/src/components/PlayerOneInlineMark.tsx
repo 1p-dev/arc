@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 
 /*
- * PlayerOneSwoosh -- the brand mark: the Player One app icon (a navy rounded
- * square, a white "1P" and three bars), inline so the three bars can draw in on
- * the new-chat hero. The artwork is the same as the mark in
- * lib/player-one-mark.ts. The admin head and the sign-in screen use the
- * operator's approved PNGs instead (lib/brand-assets.ts).
+ * PlayerOneInlineMark -- the brand mark: the Player One app icon (a navy
+ * rounded square, a white "1P" and three bars), inline so the three bars can
+ * draw in on the new-chat hero. The artwork is the same as the mark in
+ * lib/player-one-mark.ts, which PlayerOneMark draws as an image. The admin
+ * head and the sign-in screen use the operator's approved PNGs instead
+ * (lib/brand-assets.ts).
  */
 
 /** The three bars' top edges, in the icon's 512 x 512 box. */
@@ -20,7 +21,7 @@ const STAGGER_MS = 65;
  */
 const ENTRANCE_DELAY_MS = 0;
 
-export interface PlayerOneSwooshProps {
+export interface PlayerOneInlineMarkProps {
   className?: string;
   /** Name the mark for assistive tech when it stands alone (the sign-in panel); decorative otherwise. */
   label?: string;
@@ -33,7 +34,7 @@ export interface PlayerOneSwooshProps {
   animate?: boolean;
 }
 
-export function PlayerOneSwoosh({ className = "", label, animate = false }: PlayerOneSwooshProps) {
+export function PlayerOneInlineMark({ className = "", label, animate = false }: PlayerOneInlineMarkProps) {
   // Latched: the hero drops its intro flag 600ms in, which is barely after
   // these have started moving. Reading the prop directly would pull the class
   // mid-draw and snap all three bars to full width.
@@ -71,7 +72,7 @@ export function PlayerOneSwoosh({ className = "", label, animate = false }: Play
             y={y}
             width="380"
             height="22"
-            className={started ? "player-one-swoosh__line" : undefined}
+            className={started ? "player-one-mark__bar" : undefined}
             style={started ? { animationDelay: `${ENTRANCE_DELAY_MS + i * STAGGER_MS}ms` } : undefined}
           />
         ))}
@@ -80,4 +81,4 @@ export function PlayerOneSwoosh({ className = "", label, animate = false }: Play
   );
 }
 
-export default PlayerOneSwoosh;
+export default PlayerOneInlineMark;

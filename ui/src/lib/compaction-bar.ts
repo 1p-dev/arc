@@ -95,14 +95,15 @@ const TAIL_SAMPLES = 128;
 
 export type Rgb = readonly [number, number, number];
 
-/** The prototype's approved trail: gold through magenta to purple. The product's
- *  swoosh tokens override these at runtime when they are defined. */
-export const SWEEP_GOLD: Rgb = [220, 163, 87];
-export const SWEEP_MAGENTA: Rgb = [183, 36, 133];
-export const SWEEP_PURPLE: Rgb = [97, 49, 119];
+/** The trail: the brand's red, a lighter and a deeper step, the colours of the
+ *  `--player-one-bar-*` tokens, which override these at runtime when they are
+ *  defined. */
+export const SWEEP_RED: Rgb = [242, 48, 27];
+export const SWEEP_LIGHT: Rgb = [255, 106, 77];
+export const SWEEP_DEEP: Rgb = [196, 33, 15];
 
 export type SweepPalette = readonly [Rgb, Rgb, Rgb];
-export const DEFAULT_SWEEP_PALETTE: SweepPalette = [SWEEP_GOLD, SWEEP_MAGENTA, SWEEP_PURPLE];
+export const DEFAULT_SWEEP_PALETTE: SweepPalette = [SWEEP_RED, SWEEP_LIGHT, SWEEP_DEEP];
 
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
 const mix = (a: Rgb, b: Rgb, t: number): Rgb => [
@@ -327,9 +328,9 @@ export function createSweepEngine(options: SweepEngineOptions): SweepEngine {
     const token = (name: string, fallback: Rgb): Rgb =>
       parseCssColour(rootStyle.getPropertyValue(name)) ?? fallback;
     palette = [
-      token("--player-one-swoosh-amber", SWEEP_GOLD),
-      token("--player-one-swoosh-magenta", SWEEP_MAGENTA),
-      token("--player-one-swoosh-purple", SWEEP_PURPLE),
+      token("--player-one-bar-red", SWEEP_RED),
+      token("--player-one-bar-light", SWEEP_LIGHT),
+      token("--player-one-bar-deep", SWEEP_DEEP),
     ];
   }
 

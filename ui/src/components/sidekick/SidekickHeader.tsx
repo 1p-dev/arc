@@ -14,7 +14,7 @@ import { usePresentation } from "@/contexts/PresentationContext";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { agentLine } from "@/lib/agentLine";
 import { AVATAR_STACK_BUTTON_CLASS, AVATAR_STACK_FACE_CLASS, AVATAR_STACK_ROW_CLASS } from "@/lib/avatarStack";
-import { PlayerOneSwoosh } from "@/components/PlayerOneSwoosh";
+import { PlayerOneInlineMark } from "@/components/PlayerOneInlineMark";
 import { sidekickAgentChips, type SidekickFont } from "@/lib/sidekick-panel";
 import { cn } from "@/lib/utils";
 import type { AgentUsageMap } from "@/hooks/useAgentUsage";
@@ -177,7 +177,7 @@ export function SidekickHeader({
       aria-label="New chat"
       className="flex h-8 shrink-0 items-center rounded-md px-0.5 transition-opacity hover:opacity-80"
     >
-      <PlayerOneSwoosh className="h-6 w-auto" />
+      <PlayerOneInlineMark className="h-6 w-auto" />
     </button>
   );
   return (
@@ -185,13 +185,12 @@ export function SidekickHeader({
       data-sidekick-drag={shellOwnsTheWindow ? "" : undefined}
       className="flex h-[52px] shrink-0 items-center gap-2 overflow-hidden border-b border-border bg-background px-3"
     >
-      {/* The three swooshes, not the bracket mark: the brand's own gesture,
-          drawn at the faces' scale rather than as a 20 px glyph beside 32 px
-          circles (operator, 2026-09-13: "should be the new three-line swoosh
-          logo, and it's the wrong size, looks tiny next to the avatars").
-          24 px tall and 34 wide by its ratio. A button, as the site's mark
-          is: a new chat with the open agent ("clicking the top menu bar's
-          logo should go to new chat"), so it is out of the drag region. */}
+      {/* The Player One mark, drawn at the faces' scale rather than as a
+          20 px glyph beside 32 px circles (operator, 2026-09-13: "it's the
+          wrong size, looks tiny next to the avatars"). 24 px square. A
+          button, as the site's mark is: a new chat with the open agent
+          ("clicking the top menu bar's logo should go to new chat"), so it
+          is out of the drag region. */}
       {newChatBlocked ? (
         <Popover open={noticeOpen} onOpenChange={setNoticeOpen}>
           <PopoverTrigger asChild>{mark}</PopoverTrigger>
