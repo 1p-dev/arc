@@ -251,24 +251,31 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
     expect(mesh.map((e) => e.shards)).toEqual([2, 2]);
   });
 
-  it("runs every job on the NAS runners but the boot matrix, which is pinned to their Ubuntu", () => {
+  it("runs every job on the NAS runners, the boot matrix in a guest of their Ubuntu", () => {
     // Operator, 2026-10-30: the release battery always runs on the NAS
-    // runners. There is no input that sends it to GitHub's hosted runners.
+    // runners. There is no input that sends any of it to GitHub's hosted runners.
     const yaml = readFileSync(WORKFLOW, "utf8");
     expect(yaml).not.toContain("inputs.runner");
     const runsOn = [...yaml.matchAll(/^  (\w+):\n(?:    .*\n)*?    runs-on: (.+)$/gm)].map((m) => [m[1], m[2]]);
     expect(Object.fromEntries(runsOn)).toEqual({
       lanes: "[self-hosted, mai-battery]",
       lane: "[self-hosted, mai-battery]",
-      boot_matrix: expect.stringMatching(/^ubuntu-\d{2}\.\d{2}$/),
+      boot_matrix: "[self-hosted, mai-battery-docker]",
       summary: "[self-hosted, mai-battery]",
     });
-    // The boot matrix needs a Docker daemon the NAS runners do not have, so it
-    // stays hosted, on the release the runner image is built on.
+    // The boot matrix needs Docker, and mai's own would make the job root on
+    // mai, so it runs in the VM slot's KVM guest (ops/ci-runner/vm/), the one
+    // slot that carries its label. The guest is baked from the cloud image of
+    // the release the lane runners' image is built on, so the two halves of a
+    // battery do not drift apart.
+    const service = readFileSync(join(ROOT, "ops/ci-runner/ci-runners.sh"), "utf8");
+    expect(service).toContain(`LABELS='["self-hosted","Linux","X64","mai-battery"]'`);
+    expect(service).toContain(`VM_LABELS='["self-hosted","Linux","X64","mai-battery-docker"]'`);
     const dockerfile = readFileSync(join(ROOT, "ops/ci-runner/Dockerfile"), "utf8");
     const base = /^FROM ubuntu:(\d{2}\.\d{2})\b/m.exec(dockerfile)?.[1];
     expect(base).toBeDefined();
-    expect(Object.fromEntries(runsOn).boot_matrix).toBe(`ubuntu-${base}`);
+    const bake = readFileSync(join(ROOT, "ops/ci-runner/vm/bake.sh"), "utf8");
+    expect(/^IMG=ubuntu-(\d{2}\.\d{2})-server-cloudimg-amd64\.img$/m.exec(bake)?.[1]).toBe(base);
   });
 
   it("names its runner image's release in every workflow, never a -latest label", () => {
