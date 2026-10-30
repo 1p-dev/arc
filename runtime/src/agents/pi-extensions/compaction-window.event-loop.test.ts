@@ -18,6 +18,7 @@ import { prepareCompaction } from "@earendil-works/pi-coding-agent/core/compacti
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent/core/extensions/types";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { afterEach, describe, expect, it } from "vitest";
+import { scaleTestTimeout } from "../../../test/helpers/timeout-scale.js";
 import { takeBusiestLoopHolderSinceLastRead } from "../../infra/loop-holders.js";
 import { resolveCompactionPolicy } from "../compaction-policy.js";
 import { collectCompactionBranchTurns, estimateCompactionBranchSuffixTokens } from "../compaction-turn-cut.js";
@@ -225,20 +226,27 @@ async function runCompactionWindow(params: { dottedRunChars: number; qualityGuar
   return { request, maxGapMs, holder: takeBusiestLoopHolderSinceLastRead(), keepRecentTokens };
 }
 
+// The longest the loop may stall while the window is prepared. Before the fix
+// it was one ~7 s block, so the budget only has to tell that apart from a
+// healthy run: 500 ms on the dev box, widened by the battery's per-lane scale
+// on the NAS runners, where sibling jobs share the CPUs and a healthy run
+// measured 609 ms and 1144 ms (battery runs 40387543532 and 40581617702).
+const MAX_LOOP_GAP_MS = scaleTestTimeout(500);
+
 describe("compaction window at the #776 shape", () => {
   it("does not hold the event loop when the compacted tail carries a long run of dots", async () => {
     const { request, maxGapMs } = await runCompactionWindow({ dottedRunChars: 2_000 });
 
     expect(request).toBeDefined();
     // Before the fix this stretch was one ~7 s block for two 2,000-char runs.
-    expect(maxGapMs).toBeLessThan(500);
+    expect(maxGapMs).toBeLessThan(MAX_LOOP_GAP_MS);
   }, 60_000);
 
   it("stays responsive with the quality guard on, which still extracts identifiers", async () => {
     const { request, maxGapMs } = await runCompactionWindow({ dottedRunChars: 2_000, qualityGuardEnabled: true });
 
     expect(request).toBeDefined();
-    expect(maxGapMs).toBeLessThan(500);
+    expect(maxGapMs).toBeLessThan(MAX_LOOP_GAP_MS);
   }, 60_000);
 
   it("names its synchronous preparation for the event-loop monitor", async () => {
