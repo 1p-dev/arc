@@ -4,7 +4,11 @@ import baseConfig from "./vitest.config.ts";
 
 const base = baseConfig as unknown as Record<string, unknown>;
 const isCI = process.env.CI === "true" || process.env.GITHUB_ACTIONS === "true";
-const cpuCount = os.cpus().length;
+// The CPUs this process may use, which is what vitest sizes its own pools from.
+// In a mai battery container `os.cpus()` counts the host's 8 threads while the
+// cgroup allows 2, so it gave 2 workers there against 1 on a hosted runner, and
+// a mesh file's instances booted beside another file's.
+const cpuCount = os.availableParallelism();
 // Keep e2e runs deterministic and cheap by default; callers can still override via PLAYER_ONE_E2E_WORKERS.
 const defaultWorkers = isCI ? Math.min(2, Math.max(1, Math.floor(cpuCount * 0.25))) : 1;
 const requestedWorkers = Number.parseInt(process.env.PLAYER_ONE_E2E_WORKERS ?? "", 10);

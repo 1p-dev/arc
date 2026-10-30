@@ -71,6 +71,51 @@ export async function connectOperatorClient(params: {
 }
 
 /**
+ * A client's refusal to send while its socket is down. `request` throws it
+ * before anything leaves, so the call can be made again on another client
+ * without running it twice.
+ */
+export function isGatewayNotConnected(error: unknown): boolean {
+  return error instanceof Error && error.message.includes("gateway not connected");
+}
+
+/**
+ * One RPC on a client a helper keeps and reuses, replaced once if its socket
+ * is down.
+ *
+ * A reused client whose socket closed under it is still reconnecting on its
+ * own backoff, which grows to 30 s, when the next call comes. It happens when
+ * its instance restarts under it, and when the test process holds its event
+ * loop past the gateway's tick: the client's watchdog then closes its own
+ * healthy socket ("tick timeout"), and the next call threw "gateway not
+ * connected" at once (share-mesh, run 40423722304). A fresh client connects
+ * straight away, and its connect is the bound on the wait. Any other failure,
+ * including a request that was sent and then lost with its socket, is the
+ * caller's to see: it may have run.
+ */
+export async function requestOnReusedClient<T>(params: {
+  /** The kept client, connected first if there is none. */
+  client: () => Promise<GatewayClient>;
+  /** Stop keeping this client, if it is still the kept one, so `client` connects a fresh one. */
+  forget: (dead: GatewayClient) => Promise<void> | void;
+  method: string;
+  params: Record<string, unknown>;
+}): Promise<T> {
+  const client = await params.client();
+  try {
+    return await client.request<T>(params.method, params.params);
+  } catch (error) {
+    if (!isGatewayNotConnected(error)) {
+      throw error;
+    }
+    await params.forget(client);
+    // The dead client is dropped whatever its stop says: it is being replaced.
+    await client.stopAndWait().catch(() => {});
+    return await (await params.client()).request<T>(params.method, params.params);
+  }
+}
+
+/**
  * Try to open an operator connection with an arbitrary token, and say what
  * happened.
  *

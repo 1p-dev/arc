@@ -23,6 +23,7 @@ import type { GatewayClient } from "../../src/gateway/client.js";
 import { connectGatewayClient } from "../../src/gateway/test-helpers.e2e.js";
 import { loadOrCreateDeviceIdentity } from "../../src/infra/device-identity.js";
 import { GATEWAY_CLIENT_MODES, GATEWAY_CLIENT_NAMES } from "../../src/utils/message-channel.js";
+import { requestOnReusedClient } from "./instance-clients.js";
 import type { PlayerOneInstance } from "./player-one-instance.js";
 
 const clients = new WeakMap<PlayerOneInstance, Promise<GatewayClient>>();
@@ -61,22 +62,21 @@ export async function personRpc<T = unknown>(
   method: string,
   params: Record<string, unknown> = {},
 ): Promise<T> {
-  const client = await personClient(instance);
-  try {
-    return await client.request<T>(method, params);
-  } catch (error) {
-    // AN INSTANCE THAT RESTARTED UNDER THIS CLIENT. Its socket died with the
-    // old process and it is still reconnecting on its own backoff when the
-    // next call comes, which throws before anything is sent. A person reloads
-    // the page: a fresh client, once. `pairing-lifecycle` met this straight
-    // after `restart()` in CI (run 36194571024).
-    if (!(error instanceof Error) || !error.message.includes("gateway not connected")) {
-      throw error;
-    }
-    // The old client is dropped whatever its stop says: it is being replaced.
-    await stopPersonClient(instance).catch(() => {});
-    return await (await personClient(instance)).request<T>(method, params);
-  }
+  // AN INSTANCE THAT RESTARTED UNDER THIS CLIENT. Its socket died with the old
+  // process and it is still reconnecting on its own backoff when the next call
+  // comes. A person reloads the page: a fresh client, once. `pairing-lifecycle`
+  // met this straight after `restart()` in CI (run 36194571024).
+  return await requestOnReusedClient<T>({
+    client: async () => await personClient(instance),
+    forget: async (dead) => {
+      const pending = clients.get(instance);
+      if (pending && (await pending.catch(() => null)) === dead && clients.get(instance) === pending) {
+        clients.delete(instance);
+      }
+    },
+    method,
+    params,
+  });
 }
 
 /** Close a person's client, if this instance has one. Safe to call twice. */

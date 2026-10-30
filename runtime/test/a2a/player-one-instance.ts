@@ -25,7 +25,7 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import type { GatewayClient } from "../../src/gateway/client.js";
-import { connectOperatorClient } from "./instance-clients.js";
+import { connectOperatorClient, requestOnReusedClient } from "./instance-clients.js";
 import {
   type GatewayChild,
   START_TIMEOUT_MS,
@@ -93,7 +93,10 @@ export type PlayerOneInstance = {
   stderr: string[];
   /** A fresh operator client bound to a device identity under THIS instance's home. */
   connect: (label?: string) => Promise<GatewayClient>;
-  /** One lazily connected operator client, reused across calls. */
+  /**
+   * One lazily connected operator client, reused across calls, and replaced
+   * once when its socket is down (see `requestOnReusedClient`).
+   */
   rpc: <T = unknown>(method: string, params?: Record<string, unknown>) => Promise<T>;
   /**
    * Stop the gateway and bring it back on the same home, port, config and
@@ -174,10 +177,17 @@ export async function startPlayerOneInstance(options: PlayerOneInstanceOptions):
     stdout,
     stderr,
     connect,
-    rpc: async <T = unknown>(method: string, params: Record<string, unknown> = {}): Promise<T> => {
-      shared ??= await connect("rpc");
-      return await shared.request<T>(method, params);
-    },
+    rpc: async <T = unknown>(method: string, params: Record<string, unknown> = {}): Promise<T> =>
+      await requestOnReusedClient<T>({
+        client: async () => (shared ??= await connect("rpc")),
+        forget: (dead) => {
+          if (shared === dead) {
+            shared = undefined;
+          }
+        },
+        method,
+        params,
+      }),
     restart: async (restartOptions) => {
       await instance.stop({ keepHome: true });
       instance.child = await spawnGateway({

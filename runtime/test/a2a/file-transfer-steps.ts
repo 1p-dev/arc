@@ -14,6 +14,7 @@ import path from "node:path";
 import { A2A_TWO_INSTANCE_TEST_ENV } from "../../src/a2a/two-instance-test-mode.js";
 import { requireNodeSqlite } from "../../src/memory/sqlite.js";
 import type { ChatAttachmentManifestRef } from "../../src/sessions/chat-attachment-manifest-codec.js";
+import { isGatewayNotConnected } from "./instance-clients.js";
 import { personRpc } from "./person-client.js";
 import type { PlayerOneInstance } from "./player-one-instance.js";
 
@@ -275,7 +276,7 @@ export async function personRpcWhenConnected<T>(
       try {
         return { reply: await personRpc<T>(instance, method, params) };
       } catch (error) {
-        if (error instanceof Error && error.message.includes("gateway not connected")) {
+        if (isGatewayNotConnected(error)) {
           return undefined;
         }
         throw new Settled(`${method} was refused: ${error instanceof Error ? error.message : String(error)}`);
