@@ -1,4 +1,5 @@
 import {
+  effectiveProgramIndex,
   isDynamicProgramWord,
   isRecursiveForceDelete,
   mentionsRecursiveForceDelete,
@@ -8,17 +9,19 @@ import {
   segmentMayRecursivelyForceDelete,
 } from "../../canon/exec-permission-modes.js";
 import type { ExecCommandSegment } from "../../infra/exec-approvals-analysis.js";
-import { looselyDeletesRecursively } from "./loose-delete-scan.js";
+import { COMPOUND_KEYWORDS, looselyDeletesRecursively } from "./loose-delete-scan.js";
+import { ATTACHED_REDIRECT, BARE_REDIRECT, pinnedToPlainDelete } from "./pinned-arguments.js";
 import type { ClassOperands, ConfirmLine, ExecConfirmClass } from "./types.js";
 
 /**
  * The first confirm class: a recursive forced delete (`rm` with a recursive
  * and a force flag, however spelled or hidden). Detection is the reading the
  * permission modes have used since 2026-09-24 (section 4 of the plan): the
- * text scan, every parsed segment's argv, and, when the parse was refused, a
- * program came from an expansion or a here-document feeds a shell, a looser
- * scan of each simple command whose program is or could be `rm`
- * (`loose-delete-scan.ts`).
+ * text scan, every parsed segment's argv (an `rm` with an argument from an
+ * expansion counts unless the line pins that argument), and, when the parse
+ * was refused, a program came from an expansion or a here-document feeds a
+ * shell, a looser scan of each simple command whose program is or could be
+ * `rm` (`loose-delete-scan.ts`).
  */
 
 function argvOf(segment: ExecCommandSegment): readonly string[] {
@@ -32,10 +35,21 @@ function matchesRecursiveForceDelete(line: ConfirmLine): boolean {
   const segments = line.segments ?? [];
   if (
     segments.some((segment) =>
-      segmentMayRecursivelyForceDelete(argvOf(segment), {
-        programDynamic: segment.programDynamic,
-        argDynamic: segment.argDynamic,
-      }),
+      segmentMayRecursivelyForceDelete(argvOf(segment), { programDynamic: segment.programDynamic }),
+    )
+  ) {
+    return true;
+  }
+  // An rm argument from an expansion or a glob could be `-rf`, unless the line
+  // pins it (pinned-arguments.ts). Until 2026-10-30 any expansion counted, so `TMPF=/tmp/x.jpg ...
+  // rm -f "$TMPF"` was asked about as a recursive forced delete (mai, an agent
+  // tidying one temporary file).
+  if (
+    segments.some(
+      (segment) =>
+        segment.argDynamic === true &&
+        programNameOf(argvOf(segment)[0] ?? "") === "rm" &&
+        !pinnedToPlainDelete(line.command, segments, segment),
     )
   ) {
     return true;
@@ -58,10 +72,31 @@ function bare(word: string): string {
 }
 
 const ASSIGNMENT = /^[A-Za-z_]\w*\+?=/u;
-const ATTACHED_REDIRECT = /^\d*(?:>>?|<<?<?|>\||&>>?|>&|<&)./u;
-const BARE_REDIRECT = /^\d*(?:>>?|<<?<?|>\||&>>?|>&|<&)$/u;
 /** What ends a `find -exec` command; no operand. */
 const EXEC_TERMINATORS = new Set([";", "+"]);
+/** The `find` actions that run the next word as a program. */
+const FIND_EXEC_ACTIONS = new Set(["-exec", "-execdir", "-ok", "-okdir"]);
+
+/**
+ * Where a program the line builds sits: a dynamic word in the program's place,
+ * past launchers (`sudo $c`, `env $c`), or after a `find -exec`. A dynamic
+ * argument to a fixed program (`file "$f"`) is no program; until 2026-10-30 it
+ * was taken for one, and every command with a `$` argument was listed as "may
+ * be rm".
+ */
+function dynamicProgramIndex(words: readonly string[]): number {
+  // A segment's raw words keep the `{`, `do` or `then` that opens it.
+  let start = 0;
+  while (start < words.length && COMPOUND_KEYWORDS.has(words[start] ?? "")) {
+    start += 1;
+  }
+  const found = effectiveProgramIndex(words.slice(start).map((word) => bare(word)));
+  const program = found < 0 ? -1 : start + found;
+  return words.findIndex(
+    (word, index) =>
+      isDynamicProgramWord(word) && (index === program || FIND_EXEC_ACTIONS.has(bare(words[index - 1] ?? ""))),
+  );
+}
 
 /**
  * The operands of one simple command if it is a recursive forced delete: the
@@ -78,7 +113,7 @@ function recursiveForceDeleteOperands(words: readonly string[], segment?: ExecCo
   let program = rest.findIndex((word) => programNameOf(bare(word)) === "rm");
   const dynamic = program < 0;
   if (dynamic) {
-    program = rest.findIndex((word) => isDynamicProgramWord(word));
+    program = dynamicProgramIndex(rest);
     if (program < 0) {
       return null;
     }
@@ -88,7 +123,7 @@ function recursiveForceDeleteOperands(words: readonly string[], segment?: ExecCo
   if (before.some((word) => programNameOf(word) === "xargs")) {
     notes.push("xargs adds more operands from its input, which are known only when it runs");
   }
-  const fromFind = before.some((word) => ["-exec", "-execdir", "-ok", "-okdir"].includes(word));
+  const fromFind = before.some((word) => FIND_EXEC_ACTIONS.has(word));
   if (dynamic) {
     notes.push("the program is built when the line runs, so it may be rm");
   }

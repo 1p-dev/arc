@@ -19,6 +19,14 @@ import { lexShellWords } from "./shell-lex.js";
  * 2026-10-20 the scan pooled every flag on the line, so `curl -fsS ... | jq -r`
  * with a `$q` anywhere read as a forced delete (mai, a read-only lookup).
  *
+ * A literal `rm` also counts when one of its arguments could be any flag: a
+ * name the line never sets, `$1`, `$@` or `${a[@]}`, a value that is itself an
+ * expansion or a glob, or a glob in the word (`rm -f *` beside a file named
+ * `-rf`). These values are a loose reading, for the whole line and not in
+ * order, which is fine for finding a delete but never for clearing one: a
+ * parsed `rm` is cleared only by the strict reading in
+ * `recursive-force-delete.ts`.
+ *
  * A quoted string with spaces in it is read as code too, since that is how
  * code reaches a shell or an interpreter (`sh -c '...'`, `os.execute('...')`
  * in a here-document); a string that holds no `rm` and no dynamic program with
@@ -27,7 +35,20 @@ import { lexShellWords } from "./shell-lex.js";
  */
 
 /** Words that open or close a compound command; the program comes after them. */
-const KEYWORDS = new Set(["if", "then", "else", "elif", "fi", "do", "done", "while", "until", "!", "{", "}"]);
+export const COMPOUND_KEYWORDS = new Set([
+  "if",
+  "then",
+  "else",
+  "elif",
+  "fi",
+  "do",
+  "done",
+  "while",
+  "until",
+  "!",
+  "{",
+  "}",
+]);
 const DECLARATIONS = new Set(["export", "local", "declare", "typeset", "readonly"]);
 const ASSIGNMENT = /^([A-Za-z_]\w*)\+?=(.*)$/su;
 const REDIRECT = /^\d*(?:>>?|<<?<?|>\||&>>?|>&|<&)/u;
@@ -49,24 +70,35 @@ function addValue(values: Values, name: string, value: string): void {
   values.set(name, known);
 }
 
-/** What one word can expand to with the line's own values; `unknown` when a part of it has none. */
+/** A glob outside quotes, which can match a file named like a flag (`rm -f *` beside `-rf`). */
+function globs(word: string): boolean {
+  return /[*?[]/u.test(word.replace(/'[^']*'|"(?:[^"\\]|\\.)*"|\\./gsu, ""));
+}
+
+/**
+ * What one word can expand to with the line's own values; `unknown` unless the
+ * line pins every part of it. A name the line never sets comes from the
+ * environment, `$1`, `$@` and `${a[@]}` are not followed, and a value that is
+ * itself an expansion or a glob is not pinned either.
+ */
 function expand(word: string, values: Values): { words: string[]; unknown: boolean } {
   const plain = bare(word);
   if (/\$\(|`/u.test(plain)) {
     return { words: [plain], unknown: true };
   }
-  let unknown = false;
+  let unknown = globs(word) || plain.replace(VARIABLE, "").includes("$");
   let results = [""];
   let last = 0;
   for (const match of plain.matchAll(VARIABLE)) {
     const literal = plain.slice(last, match.index);
     const name = match[1] ?? match[3] ?? "";
-    const options = new Set(values.get(name) ?? []);
+    const known = values.get(name) ?? new Set<string>();
+    unknown ||= known.size === 0 || [...known].some((value) => /[$`*?[]/u.test(value));
+    const options = new Set(known);
     if (match[2] !== undefined) {
       options.add(match[2]);
     }
     if (options.size === 0) {
-      unknown = true;
       options.add("");
     }
     results = results
@@ -86,7 +118,7 @@ function collectValues(pieces: readonly (readonly string[])[]): Values {
   const values: Values = new Map();
   for (const words of pieces) {
     let at = 0;
-    while (at < words.length && KEYWORDS.has(words[at] ?? "")) {
+    while (at < words.length && COMPOUND_KEYWORDS.has(words[at] ?? "")) {
       at += 1;
     }
     const first = bare(words[at] ?? "");
@@ -149,7 +181,7 @@ function forcesRecursively(args: readonly string[]): boolean {
 
 function pieceDeletes(words: readonly string[], values: Values): boolean {
   let at = 0;
-  while (at < words.length && KEYWORDS.has(words[at] ?? "")) {
+  while (at < words.length && COMPOUND_KEYWORDS.has(words[at] ?? "")) {
     at += 1;
   }
   const rest = words.slice(at);

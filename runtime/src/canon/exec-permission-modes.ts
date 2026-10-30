@@ -720,17 +720,19 @@ export function segmentHasDynamicProgramWord(argv: readonly string[], programDyn
 
 /**
  * Whether a parsed segment could be a recursive forced delete, given whether
- * its program or an argument came from an expansion. `rm` with a recursive and
- * force flag is one; so is `rm` with a dynamic argument (which could be `-rf`),
- * and a program the parse could not pin (from an expansion or brace) that
- * carries a recursive flag (`$c -rf`, where `$c` could be `rm`).
+ * its program came from an expansion. `rm` with a recursive and force flag is
+ * one, and so is a program the parse could not pin (from an expansion or
+ * brace) that carries a recursive flag (`$c -rf`, where `$c` could be `rm`).
+ * An `rm` whose argument comes from an expansion (`f=-rf; rm $f zz`) is judged
+ * by the confirm class with the values the line gives its variables, since
+ * argv alone cannot tell `-rf` from `/tmp/x.jpg` (agents/exec-confirm/).
  */
 export function segmentMayRecursivelyForceDelete(
   argv: readonly string[],
-  flags: { programDynamic?: boolean; argDynamic?: boolean },
+  flags: { programDynamic?: boolean },
 ): boolean {
   if (programNameOf(argv[0] ?? "") === "rm") {
-    return isRecursiveForceDelete(argv) || flags.argDynamic === true;
+    return isRecursiveForceDelete(argv);
   }
   if (flags.programDynamic === true) {
     // A program that could be `rm` (`$c -rf`): a recursive and a force flag

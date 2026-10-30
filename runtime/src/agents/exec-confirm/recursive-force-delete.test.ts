@@ -8,6 +8,16 @@
  * that let it fire. Now only a command whose program is or could be `rm` counts,
  * and only its own words are its flags.
  *
+ * mai, 2026-10-30: `TMPF=/tmp/...` then `rm -f "$TMPF"` at the end of a copy
+ * was answered with confirm-required. Any rm argument from an expansion counted
+ * as possibly `-rf`, though the line pinned its value; and the facts listed the
+ * line's `scp`, `file` and `md5sum "$TMPF"` as "may be rm", taking their `$`
+ * argument for a program. Now a parsed rm argument counts only when the line
+ * does not pin it, read strictly, and only a word in the program's place is a
+ * built program. The first version of that fix pinned through the loose scan's
+ * values, and its review found real deletes cleared that way: the
+ * PINNING_HOLES below.
+ *
  * Each line is judged twice: with the parser's own reading, and with the parse
  * taken as refused, which forces the loose scan, so a must-not line proves the
  * loose scan itself stays quiet.
@@ -16,6 +26,7 @@
 import { describe, expect, it } from "vitest";
 import { analyzeCompleteShellCommand } from "../../infra/exec-approvals-allowlist.js";
 import { looselyDeletesRecursively } from "./loose-delete-scan.js";
+import { collectOperands } from "./operands.js";
 import { RECURSIVE_FORCE_DELETE } from "./recursive-force-delete.js";
 
 function judged(command: string): { parsed: boolean; refused: boolean } {
@@ -25,6 +36,17 @@ function judged(command: string): { parsed: boolean; refused: boolean } {
     refused: RECURSIVE_FORCE_DELETE.matches({ command, segments: null }),
   };
 }
+
+/** The shape of the mai copy: a temporary file fetched, checked, sent on and removed. */
+const MAI_TEMP_COPY = [
+  "set -e",
+  "TMPF=/tmp/icon.jpg",
+  "ssh -o BatchMode=yes tv@host-a 'ls -la \"$HOME/icons/\"'",
+  'scp -q -o BatchMode=yes "tv@host-a:icons/a.jpg" "$TMPF"',
+  'file "$TMPF"; md5sum "$TMPF"',
+  'scp -q -o BatchMode=yes "$TMPF" "tv@host-b:icons/b.jpg"',
+  'rm -f "$TMPF"',
+].join("\n");
 
 const WEB_LOOKUP =
   'for q in \'Alpha\' \'Bravo\'; do printf \'%s: \' "$q"; curl -fsS --max-time 20 "https://api.example.invalid/banks?country=XX" 2>/dev/null | jq -r --arg q "$q" \'[.aspsps[]? | select(.name|test($q;"i")) | "\\(.name) (\\(.country)) psu=\\(.psu_types|join("/"))"] | join("; ")\' || echo \'needs auth\'; done';
@@ -70,6 +92,16 @@ const MUST_NOT_FLAG = [
   "git log --format=%rf -n 3",
   "${X:-production} deploy",
   'command -v "$x"',
+  // An rm argument whose value the line pins (mai, 2026-10-30).
+  MAI_TEMP_COPY,
+  'T=/tmp/x.jpg; rm -f "$T"',
+  "T=/tmp/x.jpg; rm $T",
+  'd=build; rm -f "$d/out.txt"',
+  "a=x.log && rm -f $a",
+  "n=old.log; for i in 1 2; do rm -f $n; done",
+  "f=old.log; tar -cf out.tar src; rm -f $f",
+  "T=x.log; command -v scp >/dev/null && echo ok; rm -f $T",
+  "T=x.log; printf '%s\\n' hi; rm -f \"$T\"",
 ];
 
 /** Every hidden form of a recursive forced rm the permission modes have caught. */
@@ -123,6 +155,106 @@ const MUST_FLAG = [
   "rm -r 2>&1 -f /tmp/p",
   "ls | xargs rm -rf",
   "find . -name tmp -exec rm -rf {} \\;",
+  // An rm argument the line does not pin could be `-r`.
+  'rm -f "$X" zz',
+  'f=a.txt; rm -f "$f" "$g" zz',
+  'rm -f "$1" zz',
+  'rm -f "${files[@]}"',
+  "rm -f ${f:-a.txt} zz",
+  "T=$(mktemp); rm -f $T zz",
+  "rm -f $(cat list.txt)",
+  "for f in *.log; do rm -f $f zz; done",
+  "rm -f * zz",
+  "f=-r; rm -f $f zz",
+  "f=old.log; f=-r; rm -f $f zz",
+];
+
+/**
+ * Real recursive forced deletes (bash passes rm a recursive and a force flag)
+ * where a name looks set on the line but is not pinned where rm runs: the
+ * review of the first fix, 2026-10-30. Judged as parsed: the loose scan's own
+ * reading of a refused line misses several of these shapes (a redirect's `&`,
+ * an rm inside `$(...)`), as it did before.
+ */
+const PINNING_HOLES = [
+  "X=-r; rm -f 2>&1 $X zz",
+  "rm -f &>/dev/null $X zz",
+  'rm -f >&2 "$X" zz',
+  "out=$(rm -f $X zz 2>&1)",
+  "X=-r; out=$(rm -f $X zz 2>&1)",
+  'out=$(rm -f "$@" 2>&1)',
+  "x=`rm -f $X zz`",
+  "printf '%s\\n' \"-r build\" | while read -r f; do rm -f $f; done",
+  "read f < opts.txt; rm -f $f zz",
+  "read f <<EOF\n-r\nEOF\nrm -f $f zz",
+  "OPTS=-f; [ -d build ] && OPTS+=r; rm $OPTS build",
+  "T=/tmp/x make; rm -f $T zz",
+  "X=old.log rm -f $X zz",
+  "cat > env.sh <<EOF\nT=/tmp/x\nEOF\nrm -f $T zz",
+  "bash <<EOF\nf=old.log\nEOF\nrm -f $f zz",
+  "rm -f $f zz; f=old.log",
+  "f=old.log; printf -v f %s -r; rm -f $f zz",
+  "f=old.log; eval f=-r; rm -f $f zz",
+  "f=old.log; source env.sh; rm -f $f zz",
+  "f=old.log; . ./env.sh; rm -f $f zz",
+  "f=old.log; mapfile -t f < list; rm -f $f zz",
+  "f=old.log; for f; do rm -f $f zz; done",
+  "f=old.log; getopts ab f; rm -f $f zz",
+  "f=; : ${f:=-r}; rm -f $f zz",
+  "IFS=_; f=a_-r; rm -f $f zz",
+  "f=old.log; for f in {a,-r}; do rm -f $f zz; done",
+  "rm -f -{r,} zz",
+  "x && f=old.log; rm -f $f zz",
+  "f=old.log | true; rm -f $f zz",
+  "false && { :; f=old.log; }; rm -f $f zz",
+  "if x; then f=old.log; fi; rm -f $f zz",
+  // The second review: a redirect stuck to the word, a pin in a comment, the
+  // names bash sets itself, a quoted `source`, an alias.
+  "F=-rf; rm $F>/dev/null build",
+  'F=-rf; rm "$F">/dev/null build',
+  "F=-rf; rm $F>&2 build",
+  "F=-rf; rm $F<in.txt build",
+  "T=-r; rm -f $T&>/dev/null zz",
+  "# defaults; T=old.log\nrm -f $T zz",
+  "echo start # ; T=old.log\nrm -f $T zz",
+  "REPLY=old.log; while read; do rm -f $REPLY zz; done < list",
+  'REPLY=old.log; read -r <<< "-r"; rm -f $REPLY zz',
+  "MAPFILE=old.log; mapfile -t < list; rm -f $MAPFILE zz",
+  "OPTARG=old.log; getopts r: o; rm -f $OPTARG zz",
+  "PWD=old.log; cd -- -r; rm -f $PWD zz",
+  'T=old.log; "source" env.sh; rm -f $T zz',
+  "T=old.log; \\. ./env.sh; rm -f $T zz",
+  "T=old.log; '.' env.sh; rm -f $T zz",
+  "T=old.log; s'ource' env.sh; rm -f $T zz",
+  "T=old.log\nshopt -s expand_aliases\nalias rm='rm -r'\nrm -f $T zz",
+  // The third review: a name joined to an option, an array element's default,
+  // `source` behind a built program word; and a dynamic name to an assigning
+  // builtin.
+  "T=old.log; read -aT < list; rm -f $T zz",
+  "T=old.log; printf -vT %s -r; rm -f $T zz",
+  "T=; : ${T[0]:=-r}; rm -f $T zz",
+  "T=old.log; s=source; $s ./env.sh; rm -f $T zz",
+  'T=old.log; s=source; "$s" ./env.sh; rm -f $T zz',
+  "T=old.log; command $s ./env.sh; rm -f $T zz",
+  // The fourth: an option cluster split by a quote or backslash, and `jobs -x`
+  // running a built program in this shell. Since then any builtin that can
+  // assign or run code pins nothing (pinned-arguments.ts).
+  'T=old.log; printf -"vT" %s -r; rm -f $T zz',
+  "T=old.log; printf -\\vT %s -r; rm -f $T zz",
+  'T=old.log; read -"aT" < list; rm -f $T zz',
+  'T=old.log; read -r"aT" < list; rm -f $T zz',
+  'T=old.log; s=source; jobs -x "$s" ./env.sh; rm -f $T zz',
+  // The fifth: a builtin inside a `{ ...; }` group.
+  "T=old.log; { read -aT < list; }; rm -f $T zz",
+  "T=old.log; { printf -vT %s -r; }; rm -f $T zz",
+  "T=old.log; { builtin read -aT < list; }; rm -f $T zz",
+  'T=old.log; s=source; { jobs -x "$s" ./env.sh; }; rm -f $T zz',
+  "T=old.log\nshopt -s expand_aliases\n{ alias rm='rm -r'; }\nrm -f $T zz",
+  // The sixth: a built program word inside a group.
+  "T=old.log; s=source; { $s ./env.sh; }; rm -f $T zz",
+  'T=old.log; s=source; { "$s" ./env.sh; }; rm -f $T zz',
+  "T=old.log; d=.; { $d ./env.sh; }; rm -f $T zz",
+  "T=old.log; s=source; { command $s ./env.sh; }; rm -f $T zz",
 ];
 
 describe("a recursive forced delete, for the agent-confirm gate", () => {
@@ -137,5 +269,38 @@ describe("a recursive forced delete, for the agent-confirm gate", () => {
 
   it.each(MUST_FLAG)("flags %j, however it is read", (command) => {
     expect(judged(command)).toEqual({ parsed: true, refused: true });
+  });
+
+  it.each(PINNING_HOLES)("flags %j: the line does not pin the argument where rm runs", (command) => {
+    expect(judged(command).parsed).toBe(true);
+  });
+});
+
+describe("what a recursive forced delete acts on", () => {
+  function operandsOf(command: string) {
+    const segments = analyzeCompleteShellCommand({ command, cwd: "/w", env: {}, platform: "linux" });
+    return collectOperands(RECURSIVE_FORCE_DELETE, { command, segments }, { cwd: "/w", env: {}, platform: "linux" });
+  }
+
+  it("takes no `$` argument of another program for a program that may be rm (mai, 2026-10-30)", () => {
+    const scan = operandsOf(
+      'T=$(mktemp -d)\nscp -q "host-a:a.jpg" "$T/a.jpg"\nfile "$T/a.jpg"; md5sum "$T/a.jpg"\nscp -q "$T/a.jpg" "host-b:b.jpg"\nrm -rf "$T"',
+    );
+    expect(scan.refs.map((ref) => ref.word)).toEqual(['"$T"']);
+    expect(scan.unresolved).toEqual([]);
+  });
+
+  it.each([
+    ["c=rm; $c -rf zz", ["zz"]],
+    ["c=rm; sudo $c -rf zz", ["zz"]],
+    ["c=rm; find . -exec $c -rf {} +", []],
+    // The segment's raw words keep the `{` that opens the group.
+    ["rm -rf build; c=rm; { $c -rf other; }", ["build", "other"]],
+  ])("still reads %j as a program that may be rm", (command, operands) => {
+    const scan = operandsOf(command);
+    expect(scan.refs.map((ref) => ref.word)).toEqual(operands);
+    expect(scan.unresolved.map((entry) => entry.reason)).toContain(
+      "the program is built when the line runs, so it may be rm",
+    );
   });
 });

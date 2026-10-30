@@ -271,9 +271,11 @@ describe("the one thing Everything asks about (section 4)", () => {
 // 2026-10-20 (agents/exec-confirm/loose-delete-scan.ts), with its cases, in
 // agents/exec-confirm/recursive-force-delete.test.ts.
 describe("the recursive forced delete under Everything (second review)", () => {
-  it("segmentMayRecursivelyForceDelete catches rm with a dynamic arg and a dynamic program with a recursive flag", () => {
-    // A dynamic argument to rm could be `-rf`.
-    expect(segmentMayRecursivelyForceDelete(["rm", "$f", "zz"], { argDynamic: true })).toBe(true);
+  it("segmentMayRecursivelyForceDelete catches rm -rf and a dynamic program with a recursive flag", () => {
+    expect(segmentMayRecursivelyForceDelete(["rm", "-rf", "zz"], {})).toBe(true);
+    // An rm whose argument is an expansion is judged with the line's values by
+    // the confirm class (agents/exec-confirm/recursive-force-delete.test.ts).
+    expect(segmentMayRecursivelyForceDelete(["rm", "$f", "zz"], {})).toBe(false);
     // A plain rm of a named file is not.
     expect(segmentMayRecursivelyForceDelete(["rm", "file.txt"], {})).toBe(false);
     // A program from an expansion, carrying a recursive flag, could be rm.
