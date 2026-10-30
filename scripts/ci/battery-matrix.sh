@@ -87,6 +87,7 @@
 #   runtime-agents        3           90                  45
 #   runtime-channels      2           90                  60
 #   runtime-e2e           6          180                  45
+#   runtime-e2e-mesh      2           60                  45
 #
 # The slicing is test-all.sh's (`--shard=<i>/<n>`), which also says HOW each
 # lane slices and refuses one it cannot -- so a count added here for a lane that
@@ -102,6 +103,10 @@ shards_for() {
     # three slices one reached 42 of its 45 minutes and another ran out
     # (run 35853871959, after the team-room and web SDK journeys landed).
     runtime-e2e) echo 6 ;;
+    # The two three-instance share journeys, one file per slice: 7 to 9.5
+    # minutes each on the NAS runners, and side by side on one 2-CPU runner
+    # they would be the load that turned them red in runtime-e2e.
+    runtime-e2e-mesh) echo 2 ;;
     runtime-channels) echo 2 ;;
     *) echo 1 ;;
   esac
@@ -149,8 +154,8 @@ if [ -n "$FILTER" ]; then
       refuse "'${token}' is not a lane or a slice. Name a lane (runtime-unit) or one slice of it (runtime-unit:2/4)."
     fi
     if ! printf '%s\n' "$declared" | grep -qxF "$lane"; then
-      if [ "$lane" = "runtime-e2e" ] && printf '%s\n' "$declared_e2e" | grep -qxF "$lane"; then
-        refuse "'${token}' names runtime-e2e, which exists only with with_e2e=yes (BATTERY_WITH_E2E=1). Set it, or leave the lane out."
+      if printf '%s\n' "$declared_e2e" | grep -qxF "$lane"; then
+        refuse "'${token}' names ${lane}, which exists only with with_e2e=yes (BATTERY_WITH_E2E=1). Set it, or leave the lane out."
       fi
       refuse "'${token}' names no lane scripts/test-all.sh declares. Lanes: $(printf '%s' "$declared" | tr '\n' ' ')"
     fi
@@ -282,6 +287,12 @@ while read -r lane; do
     # first turn in a cold worker. ~4 min at the runtime lanes' measured 3.5x,
     # and 20 is the ceiling the other cheap runtime lanes carry.
     runtime-turn-path) t=20 ;;
+    # Two files broken out of runtime-agents, seconds on the dev box; the
+    # ceiling the other cheap runtime lanes carry.
+    runtime-agents-timing) t=20 ;;
+    # Two journeys of 7 to 9.5 minutes on the NAS runners, one per slice
+    # (shards_for), so each slice gets 60 / 2 + 15 = 45.
+    runtime-e2e-mesh) t=60 ;;
     runtime-commands) t=30 ;;
     runtime-browser) t=25 ;;
     # The ui lane grew to 756 files, and on a 2-CPU runner vitest runs one

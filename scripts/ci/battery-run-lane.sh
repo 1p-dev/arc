@@ -79,9 +79,9 @@ mkdir -p "$OUT_DIR" "$ROWS_DIR"
 
 transcript="$SCRATCH/battery-lane-$LANE.out"
 rc=0
-# runtime-e2e exists only under --with-e2e; any other lane is unaffected by it.
+# The e2e lanes exist only under --with-e2e; any other lane is unaffected by it.
 extra=()
-[ "$LANE" = "runtime-e2e" ] && extra+=(--with-e2e)
+case "$LANE" in runtime-e2e | runtime-e2e-mesh) extra+=(--with-e2e) ;; esac
 # A changed-files battery: test-all.sh decides whether this lane runs whole,
 # runs only its affected tests, or runs nothing (UNAFFECTED), from the list in
 # TEST_ALL_CHANGED_FILES that the lanes job computed.

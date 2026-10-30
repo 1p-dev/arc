@@ -360,9 +360,20 @@ set_select runtime-commands "graph:$RUNTIME_REACH"
 # everyone to stop reading the output.
 add_lane runtime-line       runtime "pnpm vitest run --config vitest.config.ts --passWithNoTests src/line"
 set_select runtime-line "graph:$RUNTIME_REACH"
+# BROKEN OUT OF runtime-agents: the two files that measure wall clock and kept
+# turning a whole runtime-agents slice red on the NAS runners' load (the
+# compaction window's event-loop gap, 609 and 1144 ms against 500, in runs
+# 40387543532 and 40581617702; the search deadlines in runs 40180290260 and
+# 40387543532). On their own lane a red names them, nothing else runs beside
+# them, and a re-run costs a minute rather than a 13-minute slice. The
+# exclusion is in runtime-agents' COMMAND, the same way runtime-e2e leaves out
+# the timing files that own lanes, so the config still collects them here.
+AGENTS_TIMING_FILES="src/agents/pi-extensions/compaction-window.event-loop.test.ts src/agents/pi-tools.search.test.ts"
 if ! ( cd "$ROOT/runtime" && agents_claimed_by_unit ); then
-  add_lane runtime-agents   runtime "pnpm vitest run --config vitest.config.ts src/agents" tests vitest
+  add_lane runtime-agents   runtime "pnpm vitest run --config vitest.config.ts src/agents$(printf ' --exclude %s' $AGENTS_TIMING_FILES)" tests vitest
   set_select runtime-agents "graph:$RUNTIME_REACH"
+  add_lane runtime-agents-timing runtime "pnpm vitest run --config vitest.config.ts $AGENTS_TIMING_FILES"
+  set_select runtime-agents-timing "graph:$RUNTIME_REACH"
 fi
 # THE LINTER, which nothing else here ran. `runtime`'s own `pnpm check` runs it,
 # but no lane ran `check`, so `oxlint --type-aware` was outside every gate the
@@ -437,13 +448,23 @@ set_select web-sdk "graph:packages/web-sdk/**"
 # rather than on the code (run 35783009423: `expected 300 to be less than 130`,
 # while its own lane passed). The exclusion lives in THIS command, not in
 # vitest.e2e.config.ts, because the two lanes above run through that config.
+#
+# The three-instance share journeys are left out too, for runtime-e2e-mesh
+# below: 7 to 9.5 minutes each, and the e2e files most often red on the NAS
+# runners' load (runs 40387543532 and 40423722304), where one slow case left
+# ten more failing on its preconditions and took a 45-minute slice with them.
+E2E_MESH_FILES="test/a2a/share-mesh.e2e.test.ts test/a2a/share-mesh-restart.e2e.test.ts"
 if [ "$WITH_E2E" = "1" ]; then
-  add_lane runtime-e2e      runtime "pnpm test:e2e --exclude src/gateway/turn-path-scan-budget.e2e.test.ts --exclude src/gateway/concurrency-readiness.e2e.test.ts" tests vitest
+  add_lane runtime-e2e      runtime "pnpm test:e2e --exclude src/gateway/turn-path-scan-budget.e2e.test.ts --exclude src/gateway/concurrency-readiness.e2e.test.ts$(printf ' --exclude %s' $E2E_MESH_FILES)" tests vitest
   # WHOLE in every changed-files run. The base a changed-files run names is
   # usually one that ran without --with-e2e (the dispatch router-testing
   # recommends sets with_e2e=no), so a skip here would cite as evidence a run
   # that never ran this lane, and nothing can check what the base ran.
   set_select runtime-e2e "whole:opt-in-lane-base-unchecked"
+  # One file per slice in CI (scripts/ci/battery-matrix.sh), so each journey
+  # has a runner to itself and a red one re-runs alone.
+  add_lane runtime-e2e-mesh runtime "pnpm test:e2e $E2E_MESH_FILES" tests vitest
+  set_select runtime-e2e-mesh "whole:opt-in-lane-base-unchecked"
 fi
 
 # A lane whose fixtures install OUTSIDE its own package says so before it runs.
@@ -457,11 +478,11 @@ fi
 # has to work out from a failing test that the fixture was never installed.
 lane_note() {
   case "$1" in
-    runtime-e2e)
+    runtime-e2e | runtime-e2e-mesh)
       if [ ! -d "$ROOT/planning/a2a-agent-sharing/sdk-proof/node_modules/@a2a-js/sdk" ]; then
         echo "NOTE: the A2A peer fixture is not installed, so the test/a2a files that start a peer will fail. Install it with: npm --prefix planning/a2a-agent-sharing/sdk-proof ci --ignore-scripts --no-audit --no-fund"
       fi
-      if [ ! -d "$ROOT/packages/web-sdk/node_modules/@a2a-js/sdk" ]; then
+      if [ "$1" = runtime-e2e ] && [ ! -d "$ROOT/packages/web-sdk/node_modules/@a2a-js/sdk" ]; then
         echo "NOTE: the web SDK is not installed, so test/a2a/web-sdk-journey.e2e.test.ts will fail to import it. Install it with: npm --prefix packages/web-sdk ci --no-audit --no-fund"
       fi
       ;;

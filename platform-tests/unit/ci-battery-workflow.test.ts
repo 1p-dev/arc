@@ -30,7 +30,7 @@
  * and what gates it), where the text is the fact.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -216,6 +216,74 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
     for (const file of Object.values(timing)) expect(config).not.toContain(file);
   });
 
+  it("breaks the files that kept failing on load out into lanes of their own", () => {
+    // The compaction window's event-loop gap and the search deadlines turned a
+    // whole runtime-agents slice red on the NAS runners' load, and the two
+    // three-instance share journeys did the same to runtime-e2e slices (runs
+    // 40180290260 to 40581617702). Each now runs in a lane of its own, so a red
+    // names it and a re-run costs that lane only, and its source lane's command
+    // leaves it out so it does not run twice.
+    const rows = sh(join(ROOT, "scripts/test-all.sh"), ["--list", "--with-e2e"]).split("\n");
+    const command = (lane: string) => rows.find((line) => line.startsWith(`${lane} `)) ?? "";
+    const brokenOut = {
+      "runtime-agents-timing": {
+        from: "runtime-agents",
+        files: [
+          "src/agents/pi-extensions/compaction-window.event-loop.test.ts",
+          "src/agents/pi-tools.search.test.ts",
+        ],
+      },
+      "runtime-e2e-mesh": {
+        from: "runtime-e2e",
+        files: ["test/a2a/share-mesh.e2e.test.ts", "test/a2a/share-mesh-restart.e2e.test.ts"],
+      },
+    };
+    for (const [lane, { from, files }] of Object.entries(brokenOut)) {
+      for (const file of files) {
+        expect(existsSync(join(ROOT, "runtime", file)), file).toBe(true);
+        expect(command(lane), lane).toContain(file);
+        expect(command(from), from).toContain(`--exclude ${file}`);
+      }
+    }
+    // One mesh journey per runner: side by side on one 2-CPU runner they would
+    // be the load that turned them red.
+    const mesh = matrixEntries("runtime-e2e-mesh", { BATTERY_WITH_E2E: "1" });
+    expect(mesh.map((e) => e.shards)).toEqual([2, 2]);
+  });
+
+  it("runs every job on the NAS runners but the boot matrix, which is pinned to their Ubuntu", () => {
+    // Operator, 2026-10-30: the release battery always runs on the NAS
+    // runners. There is no input that sends it to GitHub's hosted runners.
+    const yaml = readFileSync(WORKFLOW, "utf8");
+    expect(yaml).not.toContain("inputs.runner");
+    const runsOn = [...yaml.matchAll(/^  (\w+):\n(?:    .*\n)*?    runs-on: (.+)$/gm)].map((m) => [m[1], m[2]]);
+    expect(Object.fromEntries(runsOn)).toEqual({
+      lanes: "[self-hosted, mai-battery]",
+      lane: "[self-hosted, mai-battery]",
+      boot_matrix: expect.stringMatching(/^ubuntu-\d{2}\.\d{2}$/),
+      summary: "[self-hosted, mai-battery]",
+    });
+    // The boot matrix needs a Docker daemon the NAS runners do not have, so it
+    // stays hosted, on the release the runner image is built on.
+    const dockerfile = readFileSync(join(ROOT, "ops/ci-runner/Dockerfile"), "utf8");
+    const base = /^FROM ubuntu:(\d{2}\.\d{2})\b/m.exec(dockerfile)?.[1];
+    expect(base).toBeDefined();
+    expect(Object.fromEntries(runsOn).boot_matrix).toBe(`ubuntu-${base}`);
+  });
+
+  it("names its runner image's release in every workflow, never a -latest label", () => {
+    // Operator, 2026-10-30: "pin the correct ubuntu also". A -latest label
+    // moves to a new release when GitHub decides, so a job's image changes
+    // under it with no commit to point at.
+    const dir = join(ROOT, ".github/workflows");
+    for (const name of readdirSync(dir).filter((file) => /\.ya?ml$/.test(file))) {
+      const code = readFileSync(join(dir, name), "utf8")
+        .split("\n")
+        .filter((line) => !/^\s*#/.test(line));
+      expect(code.filter((line) => /\b(ubuntu|windows|macos)-latest\b/.test(line)), name).toEqual([]);
+    }
+  });
+
   it("the workflow matrix IS that lane list, lane for lane", () => {
     const lanes = declaredLanes();
     const entries = matrixEntries();
@@ -239,6 +307,7 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
       "runtime-agents": 3,
       "runtime-channels": 2,
       "runtime-e2e": 6,
+      "runtime-e2e-mesh": 2,
     };
     for (const [lane, n] of Object.entries(expected)) {
       const slices = slicesOf(lane);
@@ -296,7 +365,7 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
       "PLAYER_ONE_TEST_SHARDS=2 PLAYER_ONE_TEST_SHARD_INDEX=1 pnpm test:channels",
     );
     // A plain vitest run takes the flag; behind `npm run` it needs a `--`.
-    expect(listed("runtime-agents", "3/3")).toMatch(/src\/agents --shard=3\/3$/);
+    expect(listed("runtime-agents", "3/3")).toMatch(/src\/agents( --exclude \S+)* --shard=3\/3$/);
     expect(listed("tests-unit", "4/4")).toMatch(/npm run test:unit -- --shard=4\/4$/);
     expect(listed("runtime-e2e", "1/3", "--with-e2e")).toMatch(/--shard=1\/3$/);
     // 1/1 is the whole lane, unchanged: a local run is exactly what it was.
@@ -1029,6 +1098,7 @@ describe("every lane has a setup rule, and an unknown lane refuses", () => {
     // installed for the peer fixture", because the peer keeps its own lockfile
     // in planning/a2a-agent-sharing/sdk-proof and no other install reaches it.
     expect(plan("runtime-e2e").a2a_peer).toBe("1");
+    expect(plan("runtime-e2e-mesh").a2a_peer).toBe("1");
     for (const lane of declaredLanes()) {
       expect(plan(lane).a2a_peer, lane).toBe("0");
     }
@@ -1036,11 +1106,7 @@ describe("every lane has a setup rule, and an unknown lane refuses", () => {
     expect(yaml).toMatch(
       /if: steps\.plan\.outputs\.a2a_peer == '1'\s*\n\s+run: npm --prefix planning\/a2a-agent-sharing\/sdk-proof ci /,
     );
-    // Cached with the other npm installs, and keyed on the lockfile it installs
-    // from, so a bumped peer dependency cannot restore a stale cache as current.
-    // On hosted runners only: a self-hosted runner keeps its npm cache locally.
-    expect(yaml).toContain("steps.plan.outputs.a2a_peer == '1') && runner.environment == 'github-hosted' }}");
-    expect(yaml).toContain("'planning/a2a-agent-sharing/sdk-proof/package-lock.json'");
+    // `npm ci` installs from this lockfile, so it must exist.
     expect(existsSync(join(ROOT, "planning/a2a-agent-sharing/sdk-proof/package-lock.json"))).toBe(true);
   });
 
@@ -1052,8 +1118,6 @@ describe("every lane has a setup rule, and an unknown lane refuses", () => {
     expect(plan("runtime-e2e").web_sdk).toBe("1");
     const yaml = readFileSync(WORKFLOW, "utf8");
     expect(yaml).toMatch(/if: steps\.plan\.outputs\.web_sdk == '1'\s*\n\s+run: npm --prefix packages\/web-sdk ci /);
-    expect(yaml).toContain("steps.plan.outputs.web_sdk == '1' ||");
-    expect(yaml).toContain("'packages/web-sdk/package-lock.json'");
     expect(existsSync(join(ROOT, "packages/web-sdk/package-lock.json"))).toBe(true);
   });
 
