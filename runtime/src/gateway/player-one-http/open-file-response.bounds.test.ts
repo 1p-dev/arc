@@ -75,8 +75,24 @@ async function openFile(filePath: string, size: number): Promise<OpenFile> {
   return { handle, size, mtimeMs: 1_000, mtime: new Date(1_000) };
 }
 
-function openDescriptors(): number {
-  return fs.readdirSync("/proc/self/fd").length;
+/**
+ * The descriptors open on files under `dirs`. Not every descriptor in the
+ * process: the worker opens and closes its own (sockets, an earlier file's
+ * handles) while a test runs, and on a loaded battery runner one closed during
+ * this one, reading 22 against 23 (run 41116359801).
+ */
+function descriptorsOn(dirs: string[]): number {
+  const roots = dirs.map((dir) => fs.realpathSync(dir) + path.sep);
+  let count = 0;
+  for (const fd of fs.readdirSync("/proc/self/fd")) {
+    try {
+      const target = fs.readlinkSync(path.join("/proc/self/fd", fd));
+      count += roots.some((root) => target.startsWith(root)) ? 1 : 0;
+    } catch {
+      // Closed between the listing and the read.
+    }
+  }
+  return count;
 }
 
 describe("answerFromOpenFile bounds the body to the declared length", () => {
@@ -101,13 +117,16 @@ describe("answerFromOpenFile bounds the body to the declared length", () => {
   });
 
   it.skipIf(process.platform !== "linux")("leaves no descriptor open for whole, range or empty answers", async () => {
-    const before = openDescriptors();
+    // The probe sees a handle this test holds, so a zero below means closed.
+    const held = await openFile(tmpFile("x"), 1);
+    expect(descriptorsOn(made)).toBe(1);
+    await held.handle.close();
     await answer(await openFile(tmpFile("0123456789ABCDEFGHIJ"), 5));
     await answer(await openFile(tmpFile("0123456789"), 10), { range: "bytes=2-5" });
     await answer(await openFile(tmpFile(""), 0));
-    for (let tries = 0; tries < 50 && openDescriptors() !== before; tries += 1) {
+    for (let tries = 0; tries < 50 && descriptorsOn(made) !== 0; tries += 1) {
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
-    expect(openDescriptors()).toBe(before);
+    expect(descriptorsOn(made)).toBe(0);
   });
 });
