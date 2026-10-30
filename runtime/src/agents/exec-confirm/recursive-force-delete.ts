@@ -1,16 +1,15 @@
 import {
-  effectiveProgramIndex,
   isDynamicProgramWord,
   isRecursiveForceDelete,
   mentionsRecursiveForceDelete,
   programNameOf,
   runsCode,
-  segmentHasDynamicProgramWord,
   segmentMayRecursivelyForceDelete,
 } from "../../canon/exec-permission-modes.js";
 import type { ExecCommandSegment } from "../../infra/exec-approvals-analysis.js";
-import { COMPOUND_KEYWORDS, looselyDeletesRecursively } from "./loose-delete-scan.js";
-import { ATTACHED_REDIRECT, BARE_REDIRECT, pinnedToPlainDelete } from "./pinned-arguments.js";
+import { looselyDeletesRecursively } from "./loose-delete-scan.js";
+import { pinnedToPlainDelete } from "./pinned-arguments.js";
+import { ATTACHED_REDIRECT, BARE_REDIRECT, FIND_EXEC_ACTIONS, programPlaces } from "./program-places.js";
 import type { ClassOperands, ConfirmLine, ExecConfirmClass } from "./types.js";
 
 /**
@@ -18,18 +17,34 @@ import type { ClassOperands, ConfirmLine, ExecConfirmClass } from "./types.js";
  * and a force flag, however spelled or hidden). Detection is the reading the
  * permission modes have used since 2026-09-24 (section 4 of the plan): the
  * text scan, every parsed segment's argv (an `rm` with an argument from an
- * expansion counts unless the line pins that argument), and, when the parse
- * was refused, a program came from an expansion or a here-document feeds a
- * shell, a looser scan of each simple command whose program is or could be
- * `rm` (`loose-delete-scan.ts`).
+ * expansion counts unless the line pins that argument), and a looser scan of
+ * each simple command whose program is or could be `rm`
+ * (`loose-delete-scan.ts`) when the parse was refused, a program came from an
+ * expansion, a here-document feeds a shell, or a shell or an interpreter is
+ * handed code in an argument.
  */
 
 function argvOf(segment: ExecCommandSegment): readonly string[] {
   return segment.resolution?.effectiveArgv ?? segment.argv;
 }
 
+/** Whether one of the programs a segment runs passes the test: its own past launchers, or a `find -exec` one. */
+function runsProgram(segment: ExecCommandSegment, test: (word: string) => boolean): boolean {
+  const argv = argvOf(segment);
+  return programPlaces(argv).some((place) => test(argv[place] ?? ""));
+}
+
+/**
+ * A line that turns aliases on and defines one can run `rm` with flags no
+ * word of it shows (`alias rm='rm -r'`, then `rm -f old.log zz`).
+ */
+function aliasesMayDelete(command: string): boolean {
+  const plain = command.replace(/['"\\]/gu, "");
+  return /\bexpand_aliases\b/u.test(plain) && /\balias\b/u.test(plain) && /\brm\b/u.test(plain);
+}
+
 function matchesRecursiveForceDelete(line: ConfirmLine): boolean {
-  if (mentionsRecursiveForceDelete(line.command)) {
+  if (mentionsRecursiveForceDelete(line.command) || aliasesMayDelete(line.command)) {
     return true;
   }
   const segments = line.segments ?? [];
@@ -41,29 +56,39 @@ function matchesRecursiveForceDelete(line: ConfirmLine): boolean {
     return true;
   }
   // An rm argument from an expansion or a glob could be `-rf`, unless the line
-  // pins it (pinned-arguments.ts). Until 2026-10-30 any expansion counted, so `TMPF=/tmp/x.jpg ...
-  // rm -f "$TMPF"` was asked about as a recursive forced delete (mai, an agent
-  // tidying one temporary file).
+  // pins it (pinned-arguments.ts). Until 2026-10-30 any expansion counted, so
+  // `TMPF=/tmp/x.jpg ... rm -f "$TMPF"` was asked about as a recursive forced
+  // delete (mai, an agent tidying one temporary file); and only an rm in the
+  // first word was read, so `sudo rm -f "$X"` was not asked about at all. The
+  // parse keeps a `$"-r"` word as `$-r` and calls it no expansion.
   if (
     segments.some(
       (segment) =>
-        segment.argDynamic === true &&
-        programNameOf(argvOf(segment)[0] ?? "") === "rm" &&
+        (segment.argDynamic === true || /\$['"]/u.test(segment.raw)) &&
+        runsProgram(segment, (word) => programNameOf(word) === "rm") &&
         !pinnedToPlainDelete(line.command, segments, segment),
     )
   ) {
     return true;
   }
   // A dynamic program word is not always the segment's first word: a launcher
-  // builtin (`command $c`, `env $c`) runs the inner program.
-  const programDynamic = segments.some((segment) =>
-    segmentHasDynamicProgramWord(argvOf(segment), segment.programDynamic),
+  // builtin (`command $c`, `env $c`) or `find -exec $c` runs it.
+  const programDynamic = segments.some(
+    (segment) => segment.programDynamic === true || runsProgram(segment, isDynamicProgramWord),
   );
   // A here-document that feeds a shell or interpreter runs its body as code.
   const heredocToRunner = segments.some(
-    (segment) => segment.heredoc === true && runsCode(programNameOf(argvOf(segment)[0] ?? "")),
+    (segment) => segment.heredoc === true && runsProgram(segment, (word) => runsCode(programNameOf(word))),
   );
-  return (line.segments === null || programDynamic || heredocToRunner) && looselyDeletesRecursively(line.command);
+  if ((line.segments === null || programDynamic || heredocToRunner) && looselyDeletesRecursively(line.command)) {
+    return true;
+  }
+  // Code handed to a shell or an interpreter (`bash -c "rm -f $X zz"`) is one
+  // word to the parse; the loose scan reads it as code.
+  return segments.some(
+    (segment) =>
+      runsProgram(segment, (word) => runsCode(programNameOf(word))) && looselyDeletesRecursively(segment.raw),
+  );
 }
 
 /** A word with its quotes and escapes taken out, for judging flags and program names. */
@@ -74,8 +99,6 @@ function bare(word: string): string {
 const ASSIGNMENT = /^[A-Za-z_]\w*\+?=/u;
 /** What ends a `find -exec` command; no operand. */
 const EXEC_TERMINATORS = new Set([";", "+"]);
-/** The `find` actions that run the next word as a program. */
-const FIND_EXEC_ACTIONS = new Set(["-exec", "-execdir", "-ok", "-okdir"]);
 
 /**
  * Where a program the line builds sits: a dynamic word in the program's place,
@@ -85,17 +108,7 @@ const FIND_EXEC_ACTIONS = new Set(["-exec", "-execdir", "-ok", "-okdir"]);
  * be rm".
  */
 function dynamicProgramIndex(words: readonly string[]): number {
-  // A segment's raw words keep the `{`, `do` or `then` that opens it.
-  let start = 0;
-  while (start < words.length && COMPOUND_KEYWORDS.has(words[start] ?? "")) {
-    start += 1;
-  }
-  const found = effectiveProgramIndex(words.slice(start).map((word) => bare(word)));
-  const program = found < 0 ? -1 : start + found;
-  return words.findIndex(
-    (word, index) =>
-      isDynamicProgramWord(word) && (index === program || FIND_EXEC_ACTIONS.has(bare(words[index - 1] ?? ""))),
-  );
+  return programPlaces(words).find((place) => isDynamicProgramWord(words[place] ?? "")) ?? -1;
 }
 
 /**

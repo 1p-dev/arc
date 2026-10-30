@@ -85,8 +85,9 @@ export function scanBalanced(text: string, start: number, open: string, close: s
 /**
  * Split shell text into words, quotes and substitutions kept as written. With
  * `pieces`, the text is also cut into simple commands at unquoted `;`, `&`,
- * `|`, `(`, `)` and newlines, which is how the gate reads a line the parser
- * refused; without it, the result is one piece. A `#` that starts a word runs
+ * `|`, `(`, `)` and newlines (not at the `&` or `|` of a redirection), which
+ * is how the gate reads a line the parser refused; without it, the result is
+ * one piece. A `#` that starts a word runs
  * to the end of the line, and a backslash-newline joins two lines.
  */
 export function lexShellWords(text: string, options: { pieces?: boolean } = {}): string[][] {
@@ -163,6 +164,19 @@ export function lexShellWords(text: string, options: { pieces?: boolean } = {}):
     }
     if (/\s/u.test(ch)) {
       endWord();
+      index += 1;
+      continue;
+    }
+    // The `&` or `|` of a redirection (`2>&1`, `<&3`, `>|log`, `&>log`) ends
+    // no command (until 2026-10-30 it did, and `rm -f 2>&1 $X` lost its `$X`).
+    if (options.pieces && inWord && ((ch === "&" && /[<>]$/u.test(word)) || (ch === "|" && word.endsWith(">")))) {
+      take(index, index);
+      index += 1;
+      continue;
+    }
+    if (options.pieces && ch === "&" && next === ">") {
+      endWord();
+      take(index, index);
       index += 1;
       continue;
     }

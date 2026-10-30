@@ -96,6 +96,10 @@ export function resolveShellWord(raw: string, scope: WordScope): ResolvedWord {
     if (next === "(") {
       throw new Unresolvable("a command substitution decides this word when it runs");
     }
+    // `$'\x2dr'` and `$"..."` are decoded by the shell, so `$'-r'` is `-r`, not `$-r`.
+    if (!quoted && (next === "'" || next === '"')) {
+      throw new Unresolvable("a $'...' or $\"...\" quote is decoded only when the line runs");
+    }
     if (next === "{") {
       const end = scanBalanced(raw, index + 1, "{", "}");
       const inner = raw.slice(index + 2, end);

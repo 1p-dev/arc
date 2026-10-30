@@ -16,7 +16,11 @@
  * does not pin it, read strictly, and only a word in the program's place is a
  * built program. The first version of that fix pinned through the loose scan's
  * values, and its review found real deletes cleared that way: the
- * PINNING_HOLES below.
+ * PINNING_HOLES below. The same review found older gaps, closed the same day:
+ * an rm past a launcher or a group (`sudo rm -f "$X"`, `{ rm -f $X; }`), code
+ * handed to a shell (`bash -c "rm -f $X"`), `find -exec $c`, and a refused
+ * line's loose reading, which pooled its values and now reads rm arguments as
+ * strictly as a parsed line: OLDER_GAPS below.
  *
  * Each line is judged twice: with the parser's own reading, and with the parse
  * taken as refused, which forces the loose scan, so a must-not line proves the
@@ -102,6 +106,16 @@ const MUST_NOT_FLAG = [
   "f=old.log; tar -cf out.tar src; rm -f $f",
   "T=x.log; command -v scp >/dev/null && echo ok; rm -f $T",
   "T=x.log; printf '%s\\n' hi; rm -f \"$T\"",
+  'T=/tmp/x.jpg; rm -f "$T" 2>&1',
+  // The same past a launcher or a group, and literal deletes in code strings.
+  'T=/tmp/x.jpg; sudo rm -f "$T"',
+  'T=/tmp/x.jpg; env A=1 rm -f "$T"',
+  'T=/tmp/x.jpg; { rm -f "$T"; }',
+  'T=/tmp/x.jpg; xargs rm -f "$T" < list',
+  "sudo rm -f /tmp/x",
+  "bash -c 'rm -f /tmp/x'",
+  "find . -name '*.o' -exec rm -f {} +",
+  "find \"$d\" -name '*.tmp' -exec rm -f {} +",
 ];
 
 /** Every hidden form of a recursive forced rm the permission modes have caught. */
@@ -172,9 +186,7 @@ const MUST_FLAG = [
 /**
  * Real recursive forced deletes (bash passes rm a recursive and a force flag)
  * where a name looks set on the line but is not pinned where rm runs: the
- * review of the first fix, 2026-10-30. Judged as parsed: the loose scan's own
- * reading of a refused line misses several of these shapes (a redirect's `&`,
- * an rm inside `$(...)`), as it did before.
+ * review of the first fix, 2026-10-30.
  */
 const PINNING_HOLES = [
   "X=-r; rm -f 2>&1 $X zz",
@@ -257,6 +269,48 @@ const PINNING_HOLES = [
   "T=old.log; s=source; { command $s ./env.sh; }; rm -f $T zz",
 ];
 
+/**
+ * Real recursive forced deletes the gate missed before 2026-10-30, each
+ * checked in bash with rm swapped for an argument printer.
+ */
+const OLDER_GAPS = [
+  // An rm past a launcher or a group: only a first word of rm was read.
+  'sudo rm -f "$X" zz',
+  "sudo -u root rm -f $X zz",
+  "env A=1 rm -f $X zz",
+  "exec rm -f $X zz",
+  "command rm -f $X zz",
+  "ls | xargs rm -f $X",
+  "{ rm -f $X zz; }",
+  // Code handed to a shell, which the parse keeps as one word.
+  'bash -c "rm -f $X zz"',
+  "bash -c 'rm -f $X zz'",
+  "sudo bash -c 'rm -f \"$1\" zz' _ -r",
+  "sudo bash <<EOF\n$c -rf zz\nEOF",
+  // A built program run by find, or behind a redirection.
+  "c=rm; find . -exec $c -rf {} +",
+  "c=rm; find . -execdir $c -r -f {} \\;",
+  "c=rm; find . -name x -exec sudo $c -rf {} +",
+  "c=rm; f=-rf; 2>/dev/null $c $f zz",
+  'read c <<< "$1"; f=-; f+=rf; $c $f zz',
+  // The loose reading of a refused line: assignments in another shell, an rm
+  // inside `$(...)`, `$'...'` quoting.
+  "f=x & rm -f $f zz",
+  "(f=x); rm -f $f zz",
+  "echo $(rm -f $X zz)",
+  "X=-r; $'rm' -f $X zz",
+  "rm -f $'-r' zz",
+  'rm -f $"-r" zz',
+  // Names set where the earlier reviews' rules did not look.
+  "T=; : ${T[a[0]]:=-r}; rm -f $T zz",
+  "T=; ref=-T; r=${ref#-}; : ${!r:=-r}; rm -f $T zz",
+  "T=old.log; function g { read -aT < list; }; g; rm -f $T zz",
+  "T=old.log; o=-vT; printf $o %s -r; rm -f $T zz",
+  "T=old.log; 2>/dev/null read -aT < list; rm -f $T zz",
+  "T=old.log; <list read -aT; rm -f $T zz",
+  "shopt -s expand_aliases\nalias rm='rm -r'\nrm -f old.log zz",
+];
+
 describe("a recursive forced delete, for the agent-confirm gate", () => {
   it("does not read the mai lookup as a delete, the loose scan included", () => {
     expect(looselyDeletesRecursively(WEB_LOOKUP)).toBe(false);
@@ -272,7 +326,11 @@ describe("a recursive forced delete, for the agent-confirm gate", () => {
   });
 
   it.each(PINNING_HOLES)("flags %j: the line does not pin the argument where rm runs", (command) => {
-    expect(judged(command).parsed).toBe(true);
+    expect(judged(command)).toEqual({ parsed: true, refused: true });
+  });
+
+  it.each(OLDER_GAPS)("flags %j, which it once missed", (command) => {
+    expect(judged(command)).toEqual({ parsed: true, refused: true });
   });
 });
 

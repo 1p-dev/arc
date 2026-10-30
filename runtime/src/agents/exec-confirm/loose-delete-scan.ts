@@ -1,56 +1,42 @@
-import {
-  effectiveProgramIndex,
-  isDynamicProgramWord,
-  isRecursiveForceDelete,
-  programNameOf,
-} from "../../canon/exec-permission-modes.js";
-import { lexShellWords } from "./shell-lex.js";
+import { isDynamicProgramWord, isRecursiveForceDelete, programNameOf } from "../../canon/exec-permission-modes.js";
+import { linePinsNames, plainDelete } from "./pinned-arguments.js";
+import { COMPOUND_KEYWORDS, programPlaces } from "./program-places.js";
+import { lexShellWords, scanBacktick, scanBalanced, scanSingle } from "./shell-lex.js";
 
 /**
  * The loose reading of a line for a recursive forced delete, for the shapes the
  * parse cannot judge: a line it refused, a program word an expansion builds, a
- * here-document fed to a shell or an interpreter.
+ * here-document fed to a shell or an interpreter, code handed to one in an
+ * argument (`bash -c "..."`).
  *
- * Each simple command is judged on its own, and only one whose program is `rm`
- * or could be `rm` counts: a literal `rm` word, or a program word that comes
- * from an expansion or a brace list. Its flags are its own words after that
- * program, with the values the line gives its variables (`f=-rf; $c $f`, a
- * `${f:--rf}` default, `read c f <<< 'rm -rf'`, a `for` list). Until
- * 2026-10-20 the scan pooled every flag on the line, so `curl -fsS ... | jq -r`
- * with a `$q` anywhere read as a forced delete (mai, a read-only lookup).
+ * Each simple command is judged on its own, and only one that runs `rm` or
+ * could run it counts. A literal `rm` anywhere in it (`sudo rm`, `xargs rm`,
+ * `find -exec rm`) counts unless its words are a plain delete with the names
+ * the line pins, read as strictly as for a parsed line (`pinned-arguments.ts`).
+ * Only the line's top level pins a name: inside a quoted string or a `$(...)`,
+ * any expansion counts. Until 2026-10-30 this scan cleared an rm argument
+ * through its own values, which a review found unfit for that (`read f`,
+ * `f+=r`, `f=x &`, `(f=x)`, a redirect's `&`).
  *
- * A literal `rm` also counts when one of its arguments could be any flag: a
- * name the line never sets, `$1`, `$@` or `${a[@]}`, a value that is itself an
- * expansion or a glob, or a glob in the word (`rm -f *` beside a file named
- * `-rf`). These values are a loose reading, for the whole line and not in
- * order, which is fine for finding a delete but never for clearing one: a
- * parsed `rm` is cleared only by the strict reading in
- * `recursive-force-delete.ts`.
+ * A program word that comes from an expansion or a brace list, in the
+ * program's place or after `find -exec`, counts when the line can make it `rm`
+ * or when its own flags would make rm recursive and forced, with the values
+ * the line gives its variables (`f=-rf; $c $f`, a `${f:--rf}` default,
+ * `read c f <<< 'rm -rf'`, a `for` list, `f+=r`). These values are pooled over
+ * the whole line, which is fine for finding a delete and never used to clear
+ * one. Until 2026-10-20 the scan pooled every flag on the line, so `curl -fsS
+ * ... | jq -r` with a `$q` anywhere read as a forced delete (mai, a read-only
+ * lookup).
  *
- * A quoted string with spaces in it is read as code too, since that is how
- * code reaches a shell or an interpreter (`sh -c '...'`, `os.execute('...')`
- * in a here-document); a string that holds no `rm` and no dynamic program with
- * forcing flags adds nothing. The quote and escape characters inside a word
- * are dropped before it is judged, so `r""m` and `\rm` still read as `rm`.
+ * A quoted string with spaces in it, and the inside of a `$(...)` or
+ * backquotes, is read as code too, since that is how code reaches a shell or
+ * an interpreter (`sh -c '...'`, `os.execute('...')` in a here-document). The
+ * quote and escape characters inside a word are dropped before its program
+ * name is judged, so `r""m`, `\rm` and `$'\x72m'` still read as `rm`.
  */
 
-/** Words that open or close a compound command; the program comes after them. */
-export const COMPOUND_KEYWORDS = new Set([
-  "if",
-  "then",
-  "else",
-  "elif",
-  "fi",
-  "do",
-  "done",
-  "while",
-  "until",
-  "!",
-  "{",
-  "}",
-]);
+const ASSIGNMENT = /^([A-Za-z_]\w*)(\+?)=(.*)$/su;
 const DECLARATIONS = new Set(["export", "local", "declare", "typeset", "readonly"]);
-const ASSIGNMENT = /^([A-Za-z_]\w*)\+?=(.*)$/su;
 const REDIRECT = /^\d*(?:>>?|<<?<?|>\||&>>?|>&|<&)/u;
 const VARIABLE = /\$\{([A-Za-z_]\w*)(?::?[-=+?]([^{}]*))?\}|\$([A-Za-z_]\w*)/gu;
 /** Bounds the combinations one word can expand to. */
@@ -60,8 +46,46 @@ const MAX_DEPTH = 3;
 
 type Values = Map<string, Set<string>>;
 
+/** Where the line's top level pins names for an rm: its text, and whether it can pin any at all. */
+type Pinning = { text: string; pins: boolean };
+
 function bare(word: string): string {
   return word.replace(/['"\\]/gu, "");
+}
+
+const ANSI_C_ESCAPES: Record<string, string> = {
+  a: "\x07",
+  b: "\b",
+  e: "\x1b",
+  E: "\x1b",
+  f: "\f",
+  n: "\n",
+  r: "\r",
+  t: "\t",
+  v: "\v",
+};
+
+/** A word with its `$'\x72m'` and `$"rm"` quotes decoded as the shell decodes them, for judging a program name. */
+function decodeDollarQuotes(word: string): string {
+  return word
+    .replace(/\$'((?:[^'\\]|\\.)*)'/gsu, (_whole, body: string) =>
+      body.replace(
+        /\\(x[0-9a-fA-F]{1,2}|u[0-9a-fA-F]{1,4}|U[0-9a-fA-F]{1,8}|[0-7]{1,3}|c.|.)/gsu,
+        (_escape, code: string) => {
+          if (/^[xuU]/u.test(code)) {
+            return String.fromCodePoint(Number.parseInt(code.slice(1), 16));
+          }
+          if (/^[0-7]/u.test(code)) {
+            return String.fromCodePoint(Number.parseInt(code, 8));
+          }
+          if (code.startsWith("c") && code.length === 2) {
+            return String.fromCodePoint(code.toUpperCase().charCodeAt(1) & 0x1f);
+          }
+          return ANSI_C_ESCAPES[code] ?? code;
+        },
+      ),
+    )
+    .replace(/\$"/gu, '"');
 }
 
 function addValue(values: Values, name: string, value: string): void {
@@ -70,31 +94,15 @@ function addValue(values: Values, name: string, value: string): void {
   values.set(name, known);
 }
 
-/** A glob outside quotes, which can match a file named like a flag (`rm -f *` beside `-rf`). */
-function globs(word: string): boolean {
-  return /[*?[]/u.test(word.replace(/'[^']*'|"(?:[^"\\]|\\.)*"|\\./gsu, ""));
-}
-
-/**
- * What one word can expand to with the line's own values; `unknown` unless the
- * line pins every part of it. A name the line never sets comes from the
- * environment, `$1`, `$@` and `${a[@]}` are not followed, and a value that is
- * itself an expansion or a glob is not pinned either.
- */
-function expand(word: string, values: Values): { words: string[]; unknown: boolean } {
+/** What one word can expand to with the line's own values, pooled. */
+function expand(word: string, values: Values): string[] {
   const plain = bare(word);
-  if (/\$\(|`/u.test(plain)) {
-    return { words: [plain], unknown: true };
-  }
-  let unknown = globs(word) || plain.replace(VARIABLE, "").includes("$");
   let results = [""];
   let last = 0;
   for (const match of plain.matchAll(VARIABLE)) {
     const literal = plain.slice(last, match.index);
     const name = match[1] ?? match[3] ?? "";
-    const known = values.get(name) ?? new Set<string>();
-    unknown ||= known.size === 0 || [...known].some((value) => /[$`*?[]/u.test(value));
-    const options = new Set(known);
+    const options = new Set(values.get(name) ?? []);
     if (match[2] !== undefined) {
       options.add(match[2]);
     }
@@ -108,12 +116,12 @@ function expand(word: string, values: Values): { words: string[]; unknown: boole
   }
   const brace = /^\{([^{}]*,[^{}]*)\}$/u.exec(plain);
   if (brace) {
-    return { words: (brace[1] ?? "").split(","), unknown };
+    return (brace[1] ?? "").split(",");
   }
-  return { words: results.map((prefix) => `${prefix}${plain.slice(last)}`), unknown };
+  return results.map((prefix) => `${prefix}${plain.slice(last)}`);
 }
 
-/** The values the line assigns, wherever it assigns them: leading assignments, declarations, `for` lists, `read <<<`. */
+/** The values the line assigns, wherever it assigns them: leading assignments, declarations, `+=`, `for` lists, `read <<<`. */
 function collectValues(pieces: readonly (readonly string[])[]): Values {
   const values: Values = new Map();
   for (const words of pieces) {
@@ -144,16 +152,20 @@ function collectValues(pieces: readonly (readonly string[])[]): Values {
       if (!assignment) {
         break;
       }
-      addValue(values, assignment[1] ?? "", assignment[2] ?? "");
+      const [, name = "", append, value = ""] = assignment;
+      // `f+=r` adds to whatever `f` held, or to nothing.
+      const prefixes = append ? ["", ...(values.get(name) ?? [])] : [""];
+      for (const prefix of prefixes) {
+        addValue(values, name, `${prefix}${value}`);
+      }
     }
   }
   return values;
 }
 
-/** The words after a program, expanded and split, without redirections; `unknown` when one could be anything. */
-function argumentsAfter(words: readonly string[], from: number, values: Values): { args: string[]; unknown: boolean } {
+/** The words after a program, expanded with the pooled values and split, without redirections. */
+function argumentsAfter(words: readonly string[], from: number, values: Values): string[] {
   const args: string[] = [];
-  let unknown = false;
   for (let index = from; index < words.length; index += 1) {
     const word = words[index] ?? "";
     if (REDIRECT.test(word)) {
@@ -163,11 +175,9 @@ function argumentsAfter(words: readonly string[], from: number, values: Values):
       }
       continue;
     }
-    const expanded = expand(word, values);
-    unknown ||= expanded.unknown;
-    args.push(...expanded.words.flatMap((value) => value.split(/\s+/u).filter(Boolean)));
+    args.push(...expand(word, values).flatMap((value) => value.split(/\s+/u).filter(Boolean)));
   }
-  return { args, unknown };
+  return args;
 }
 
 /** Whether the words make `rm` recursive and forced; a glob in a flag can expand to one (`-[r]f`). */
@@ -179,35 +189,75 @@ function forcesRecursively(args: readonly string[]): boolean {
   return isRecursiveForceDelete(["rm", ...flags]);
 }
 
-function pieceDeletes(words: readonly string[], values: Values): boolean {
-  let at = 0;
-  while (at < words.length && COMPOUND_KEYWORDS.has(words[at] ?? "")) {
-    at += 1;
-  }
-  const rest = words.slice(at);
-  // A literal rm anywhere in the command (`sudo rm`, `find -exec rm`): its own
-  // flags, or an argument that could be any flag.
-  for (const [index, word] of rest.entries()) {
-    if (programNameOf(bare(word)) === "rm") {
-      const after = argumentsAfter(rest, index + 1, values);
-      if (forcesRecursively(after.args) || after.unknown) {
-        return true;
-      }
+/** One simple command; `start` is where it starts in the pinning text, or -1 inside quoted code. */
+function pieceDeletes(words: readonly string[], values: Values, pinning: Pinning, start: number): boolean {
+  // A literal rm anywhere in the command (`sudo rm`, `find -exec rm`): its
+  // words must be a plain delete with the names the line pins.
+  for (const [index, word] of words.entries()) {
+    if (
+      programNameOf(bare(decodeDollarQuotes(word))) === "rm" &&
+      !plainDelete(pinning.text, start, words.slice(index + 1), pinning.pins)
+    ) {
+      return true;
     }
-  }
-  const program = effectiveProgramIndex(rest.map((word) => bare(word)));
-  const word = rest[program] ?? "";
-  if (program < 0 || !isDynamicProgramWord(word)) {
-    return false;
   }
   // A program the line builds: rm when the line can make it rm, or a program
   // of unknown name whose own flags would make rm recursive and forced.
-  const names = expand(word, values).words.map((value) => programNameOf(value.trim().split(/\s+/u)[0] ?? ""));
-  return names.includes("rm") || forcesRecursively(argumentsAfter(rest, program + 1, values).args);
+  return programPlaces(words).some((program) => {
+    const word = words[program] ?? "";
+    if (!isDynamicProgramWord(word)) {
+      return false;
+    }
+    const names = expand(word, values).map((value) => programNameOf(value.trim().split(/\s+/u)[0] ?? ""));
+    return names.includes("rm") || forcesRecursively(argumentsAfter(words, program + 1, values));
+  });
+}
+
+/** The code inside each `$(...)` and backquote of a word. */
+function substitutions(word: string): string[] {
+  const found: string[] = [];
+  let quoted = false;
+  for (let index = 0; index < word.length; index += 1) {
+    const ch = word[index];
+    if (ch === "\\") {
+      index += 1;
+    } else if (ch === "'" && !quoted) {
+      index = scanSingle(word, index);
+    } else if (ch === '"') {
+      quoted = !quoted;
+    } else if (ch === "$" && word[index + 1] === "(") {
+      const end = scanBalanced(word, index + 1, "(", ")");
+      found.push(word.slice(index + 2, end));
+      index = end;
+    } else if (ch === "`") {
+      const end = scanBacktick(word, index);
+      found.push(word.slice(index + 1, end));
+      index = end;
+    }
+  }
+  return found;
+}
+
+/**
+ * Where each simple command starts in `text`, or earlier: its words are
+ * slices of the text, found in order. -1 once one is not found.
+ */
+function pieceStarts(text: string, pieces: readonly (readonly string[])[]): number[] {
+  let cursor = 0;
+  return pieces.map((words) => {
+    let start = -1;
+    for (const word of words) {
+      const at = cursor < 0 ? -1 : text.indexOf(word, cursor);
+      cursor = at < 0 ? -1 : at + word.length;
+      start = start < 0 ? at : start;
+    }
+    return cursor < 0 ? -1 : start;
+  });
 }
 
 function scan(text: string, outer: Values, depth: number): boolean {
-  const pieces = lexShellWords(text.replace(/\\\r?\n/gu, ""), { pieces: true });
+  const joined = text.replace(/\\\r?\n/gu, "");
+  const pieces = lexShellWords(joined, { pieces: true });
   // Code inside a string sees the line's values and its own.
   const known = collectValues(pieces);
   for (const [name, values] of outer) {
@@ -215,14 +265,25 @@ function scan(text: string, outer: Values, depth: number): boolean {
       addValue(known, name, value);
     }
   }
-  for (const words of pieces) {
-    if (pieceDeletes(words, known)) {
+  const pinning: Pinning = {
+    text: joined,
+    pins:
+      depth === 0 &&
+      linePinsNames(
+        joined,
+        pieces.map((words) => ({ argv: words })),
+      ),
+  };
+  const starts = depth === 0 ? pieceStarts(joined, pieces) : [];
+  for (const [index, words] of pieces.entries()) {
+    if (pieceDeletes(words, known, pinning, starts[index] ?? -1)) {
       return true;
     }
     if (depth < MAX_DEPTH) {
       for (const word of words) {
         const quoted = /^\$?['"]/u.test(word) && /\s/u.test(word);
-        if (quoted && scan(word.replace(/^\$?['"]|['"]$/gu, ""), known, depth + 1)) {
+        const code = [...substitutions(word), ...(quoted ? [word.replace(/^\$?['"]|['"]$/gu, "")] : [])];
+        if (code.some((inner) => scan(inner, known, depth + 1))) {
           return true;
         }
       }

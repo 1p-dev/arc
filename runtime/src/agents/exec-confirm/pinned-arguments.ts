@@ -4,8 +4,8 @@ import {
   programNameOf,
   segmentHasDynamicProgramWord,
 } from "../../canon/exec-permission-modes.js";
-import { isLookupBuiltinSegment, type ExecCommandSegment } from "../../infra/exec-approvals-analysis.js";
-import { COMPOUND_KEYWORDS } from "./loose-delete-scan.js";
+import type { ExecCommandSegment } from "../../infra/exec-approvals-analysis.js";
+import { ATTACHED_REDIRECT, BARE_REDIRECT, COMPOUND_KEYWORDS, wordsWithoutRedirects } from "./program-places.js";
 import { lexShellWords } from "./shell-lex.js";
 import { resolveShellWord } from "./shell-words.js";
 
@@ -33,9 +33,6 @@ import { resolveShellWord } from "./shell-words.js";
  * `${T[0]:=-r}` and a redirect stuck to the word (`$F>/dev/null`).
  */
 
-export const ATTACHED_REDIRECT = /^\d*(?:>>?|<<?<?|>\||&>>?|>&|<&)./u;
-export const BARE_REDIRECT = /^\d*(?:>>?|<<?<?|>\||&>>?|>&|<&)$/u;
-
 /**
  * bash's builtins (`enable -a`, bash 5.2) in two parts. The inert ones assign
  * no name and run no code (`command` and `builtin` run the program after them,
@@ -57,8 +54,11 @@ const UNSEEN_ASSIGNING_BUILTINS = new Set(
 /** Names bash assigns itself as the line runs (`read` with no name sets `REPLY`, `cd` sets `PWD`). */
 const SHELL_SET_NAME =
   /^(?:REPLY|MAPFILE|OPTARG|OPTIND|COPROC|PIPESTATUS|RANDOM|SRANDOM|SECONDS|LINENO|EPOCH\w*|PWD|OLDPWD|DIRSTACK|FUNCNAME|HISTCMD|BASH\w*)$/u;
-/** `IFS` re-splits values; the text is read too, since a nested line may not be in the segments. */
-const PINS_NOTHING_TEXT = /(?:^|[\s;&|(){}])(?:eval|source|\.)(?=\s)|\bIFS\b/u;
+/**
+ * `IFS` re-splits values, and `${!r:=x}` assigns the name `r` holds; the text
+ * is read too, since a nested line may not be in the segments.
+ */
+const PINS_NOTHING_TEXT = /(?:^|[\s;&|(){}])(?:eval|source|\.)(?=\s)|\bIFS\b|\$\{!/u;
 const PLAIN_ASSIGNMENT_TAIL = /^=([\w./:@%+,=-]*)[ \t]*(?:$|[;\n]|&&|\|\|)/u;
 const SEQUENTIAL_TEXT = /^[^&|(){}`'"\\<>#]*$/u;
 const COMPOUND_KEYWORD =
@@ -74,31 +74,36 @@ function argvOf(segment: ExecCommandSegment): readonly string[] {
   return segment.resolution?.effectiveArgv ?? segment.argv;
 }
 
-/** Whether a segment could change a name without the name appearing: a builtin that assigns or runs code. */
-function mayAssignUnseen(segment: ExecCommandSegment): boolean {
-  const argv = argvOf(segment);
+/**
+ * Whether one simple command could change a name without the name appearing:
+ * a builtin that assigns or runs code, or a program word built at run time.
+ * `argv` is a parsed argv or lexed words, quotes and all.
+ */
+function mayAssignUnseen(argv: readonly string[], programDynamic?: boolean): boolean {
   // The parse keeps the `{` that opens a group in front of the program, so
-  // every check reads past it (reviews five and six).
+  // every check reads past it (reviews five and six), and a lexed command
+  // keeps its redirections, wherever they sit.
+  const kept = wordsWithoutRedirects(argv).map((index) => argv[index] ?? "");
   let start = 0;
-  while (start < argv.length && COMPOUND_KEYWORDS.has(argv[start] ?? "")) {
+  while (start < kept.length && COMPOUND_KEYWORDS.has(kept[start] ?? "")) {
     start += 1;
   }
-  const words = argv.slice(start);
-  if (segmentHasDynamicProgramWord(words, segment.programDynamic)) {
+  const words = kept.slice(start).map((word) => bare(word));
+  // A function body runs wherever the function is called (`function g { read -aT; }; g`).
+  if (words[0] === "function" || segmentHasDynamicProgramWord(words, programDynamic)) {
     return true;
   }
-  if (isLookupBuiltinSegment(segment)) {
-    return false;
-  }
+  // A lookup (`command -v x`, `type x`) has no program past its first word.
   const at = effectiveProgramIndex(words);
   return [words[0], at < 0 ? undefined : words[at]].some((word) => {
     const name = programNameOf(word ?? "");
     if (INERT_BUILTINS.has(name)) {
       return false;
     }
-    // `printf` assigns only with `-v`, the one option it takes before the format.
+    // `printf` assigns only with `-v`, the one option it takes before the
+    // format, which an expansion can spell too (`o=-vT; printf $o`).
     if (name === "printf") {
-      return (words[(at < 0 ? 0 : at) + 1] ?? "").startsWith("-");
+      return /^-|[$`]/u.test(words[(at < 0 ? 0 : at) + 1] ?? "");
     }
     return UNSEEN_ASSIGNING_BUILTINS.has(name);
   });
@@ -116,11 +121,7 @@ function nameMentions(command: string, name: string): number[] {
 
 function pinnedValue(command: string, rmStart: number, name: string): string | null {
   const mentions = nameMentions(command, name);
-  if (
-    SHELL_SET_NAME.test(name) ||
-    mentions.length !== 1 ||
-    new RegExp(`\\$\\{${name}(?:\\[[^\\]]*\\])?:?=`, "u").test(command)
-  ) {
+  if (SHELL_SET_NAME.test(name) || mentions.length !== 1 || new RegExp(`\\$\\{${name}(?:\\[|:?=)`, "u").test(command)) {
     return null;
   }
   const at = mentions[0] ?? -1;
@@ -138,20 +139,32 @@ function pinnedValue(command: string, rmStart: number, name: string): string | n
   return tail[1] ?? "";
 }
 
-export function pinnedToPlainDelete(
+/**
+ * Whether a line can pin a name at all: it holds no `eval`, `source`, `.` or
+ * `IFS`, and none of its simple commands could set a name unseen. `commands`
+ * are the parsed segments, or the lexed simple commands of a line the parse
+ * refused.
+ */
+export function linePinsNames(
   command: string,
-  segments: readonly ExecCommandSegment[],
-  segment: ExecCommandSegment,
+  commands: readonly { argv: readonly string[]; programDynamic?: boolean }[],
 ): boolean {
-  const rmStart = command.indexOf(segment.raw);
-  const words = lexShellWords(segment.raw)[0] ?? [];
-  const program = words.findIndex((word) => programNameOf(bare(word)) === "rm");
-  if (PINS_NOTHING_TEXT.test(command) || segments.some(mayAssignUnseen) || rmStart < 0 || program < 0) {
-    return false;
-  }
+  return (
+    !PINS_NOTHING_TEXT.test(command) && !commands.some((entry) => mayAssignUnseen(entry.argv, entry.programDynamic))
+  );
+}
+
+/**
+ * Whether `rm` with these words after it, as written, is a plain delete once
+ * the names the line pins are filled in: each word resolves to one known word,
+ * and together they are not recursive and forced. `rmStart` is where the rm's
+ * simple command starts in `command`, or any earlier place; with `pins` false
+ * or `rmStart` below 0, any expansion leaves the delete to be confirmed.
+ */
+export function plainDelete(command: string, rmStart: number, args: readonly string[], pins: boolean): boolean {
   const argv = ["rm"];
-  for (let index = program + 1; index < words.length; index += 1) {
-    const word = words[index] ?? "";
+  for (let index = 0; index < args.length; index += 1) {
+    const word = args[index] ?? "";
     if (BARE_REDIRECT.test(word)) {
       index += 1;
       continue;
@@ -162,7 +175,9 @@ export function pinnedToPlainDelete(
     if (CUT_IN_WORD.test(word.replace(/'[^']*'|"(?:[^"\\]|\\.)*"|\\./gsu, ""))) {
       return false;
     }
-    const resolved = resolveShellWord(word, { variable: (name) => pinnedValue(command, rmStart, name) });
+    const resolved = resolveShellWord(word, {
+      variable: (name) => (pins && rmStart >= 0 ? pinnedValue(command, rmStart, name) : null),
+    });
     if (resolved.kind === "literal") {
       argv.push(resolved.value);
     } else if (resolved.kind !== "none") {
@@ -170,4 +185,20 @@ export function pinnedToPlainDelete(
     }
   }
   return !isRecursiveForceDelete(argv);
+}
+
+/** `plainDelete` for a parsed segment that runs `rm`, wherever in its words. */
+export function pinnedToPlainDelete(
+  command: string,
+  segments: readonly ExecCommandSegment[],
+  segment: ExecCommandSegment,
+): boolean {
+  const rmStart = command.indexOf(segment.raw);
+  const words = lexShellWords(segment.raw)[0] ?? [];
+  const program = words.findIndex((word) => programNameOf(bare(word)) === "rm");
+  if (rmStart < 0 || program < 0) {
+    return false;
+  }
+  const commands = segments.map((entry) => ({ argv: argvOf(entry), programDynamic: entry.programDynamic }));
+  return plainDelete(command, rmStart, words.slice(program + 1), linePinsNames(command, commands));
 }
