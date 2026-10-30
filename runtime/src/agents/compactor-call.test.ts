@@ -74,6 +74,28 @@ describe("runPlayerOneCompactorCall", () => {
     expect(options).toMatchObject({ maxRetries: 0, maxTokens: 8_000 });
   });
 
+  // The decoder keeps a finished reply without its wrapper but refuses a cut
+  // one, and only the provider's stop reason tells the two apart.
+  it("reports the provider's stop reason with the text", async () => {
+    const complete = vi.fn<CompleteSimpleLike>(async () => ({ ...response("summary"), stopReason: "length" }));
+    const request = buildPlayerOneCompactorRequest({
+      systemInstruction: "Summarize only.",
+      userEnvelope: "<conversation>source</conversation>",
+      estimatedFixedInputTokens: 1_000,
+      estimatedSourceInputTokens: 2_000,
+    });
+
+    const result = await runPlayerOneCompactorCall({
+      request,
+      model,
+      signal: new AbortController().signal,
+      contextWindowTokens: 32_000,
+      complete,
+    });
+
+    expect(result).toMatchObject({ text: "summary", stopReason: "length" });
+  });
+
   it("asks for the target, bounded only by what the model can emit", async () => {
     const complete = vi.fn<CompleteSimpleLike>(async () => response("summary"));
     const roomyModel = {

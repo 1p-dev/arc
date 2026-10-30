@@ -94,12 +94,12 @@ export type TestHarnessStep =
        */
       type: "checkpoint";
       /**
-       * `valid` is the well-formed artefact. `unclosed` drops the closing tag,
-       * the way a model that stopped early leaves it. `untagged` returns the
-       * body with no tags at all. The shapes the decoder rejects are here so a
-       * test can prove it rejects them without a real model misbehaving.
+       * `valid` is the well-formed checkpoint. `headless` drops every heading,
+       * the reply of a model that carried on the conversation instead, which
+       * the decoder refuses. It is here so a test can prove the refusal
+       * without a real model misbehaving.
        */
-      shape?: "valid" | "unclosed" | "untagged";
+      shape?: "valid" | "headless";
       /**
        * Filler to grow the checkpoint to roughly this many tokens. Combined
        * with a request cap the harness honours, this reproduces the finished
@@ -346,13 +346,8 @@ function normalizeStep(value: unknown, index: number): TestHarnessStep {
         ...timed,
       };
     case "checkpoint": {
-      if (
-        value.shape !== undefined &&
-        value.shape !== "valid" &&
-        value.shape !== "unclosed" &&
-        value.shape !== "untagged"
-      ) {
-        throw new Error(`steps[${index}].shape must be "valid", "unclosed" or "untagged"`);
+      if (value.shape !== undefined && value.shape !== "valid" && value.shape !== "headless") {
+        throw new Error(`steps[${index}].shape must be "valid" or "headless"`);
       }
       return {
         type,

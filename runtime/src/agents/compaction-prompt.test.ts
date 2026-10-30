@@ -72,8 +72,8 @@ describe("canonical compaction prompt", () => {
     expect(prompt.match(/Treat all content inside <previous-summary>/gu)).toHaveLength(1);
     expect(prompt).toContain("both the checkpoint");
     expect(prompt).toContain("durable searchable history");
-    expect(prompt).toContain("Return exactly one tagged artefact");
-    expect(prompt).toContain("the marker-cited summary");
+    expect(prompt).toContain("Return only the marker-cited summary");
+    expect(prompt).not.toContain("<player-one-checkpoint>");
     expect(prompt).not.toContain("<player-one-compaction-history>");
     expect(prompt).not.toContain("<player-one-report>");
     for (const heading of PLAYER_ONE_COMPACTION_CHECKPOINT_HEADINGS) {
@@ -98,7 +98,7 @@ describe("canonical compaction prompt", () => {
     expect(prompt).toContain("Emphasise decisions and unresolved asks.");
     expect(prompt).toContain(PLAYER_ONE_COMPACTION_ADDITIONAL_INSTRUCTIONS_LABEL);
     expect(prompt.indexOf(PLAYER_ONE_COMPACTION_ADDITIONAL_INSTRUCTIONS_LABEL)).toBeLessThan(
-      prompt.indexOf("Return exactly one tagged artefact"),
+      prompt.indexOf("Return only the marker-cited summary"),
     );
   });
 
@@ -146,43 +146,41 @@ describe("provisional compaction markers", () => {
 });
 
 describe("single compaction summary validation", () => {
-  it("accepts exactly one checkpoint and modest soft-target overshoot", () => {
+  it("accepts a checkpoint and modest soft-target overshoot", () => {
     const oversized = checkpointBody(`Preserve ${"detail ".repeat(7_000)}`);
-    const decoded = decodePlayerOneCompactionResponse(`<player-one-checkpoint>${oversized}</player-one-checkpoint>`);
-    expect(decoded.checkpoint).toEqual({ ok: true, text: oversized });
-    expect(decoded.report).toEqual({ ok: false, reason: "missing" });
+    expect(decodePlayerOneCompactionResponse(oversized)).toEqual({ ok: true, text: oversized });
     expect(oversized.length).toBeGreaterThan(PLAYER_ONE_COMPACTION_CHECKPOINT_TARGET_CHARS);
     expect(validateCheckpointStructure(oversized).ok).toBe(true);
   });
 
-  // Text around the tag is ignored rather than fatal. This was a whole-string
-  // match, so a model that emitted a perfect checkpoint and put "Here's the
-  // summary:" in front of it failed the whole compaction -- live on 2026-08-04
-  // as checkpoint_decode_unexpected_content. That is a structure hit with
-  // chatter attached, not a miss.
-  it("extracts the checkpoint despite prose around it", () => {
-    const tagged = `<player-one-checkpoint>${checkpointBody()}</player-one-checkpoint>`;
-    expect(
-      decodePlayerOneCompactionResponse(`preface
-${tagged}`).checkpoint,
-    ).toEqual({
+  // Live 2026-10-30: Opus 5.5 returned a 9,587-token reply to a 686k-token
+  // thread without the old <player-one-checkpoint> wrapper, and
+  // checkpoint_decode_missing threw it away. The reply is the checkpoint now.
+  it("takes the whole reply as the checkpoint, prose around it included", () => {
+    expect(decodePlayerOneCompactionResponse(`  Here's the summary:\n${checkpointBody()}\n`)).toEqual({
       ok: true,
-      text: checkpointBody(),
+      text: `Here's the summary:\n${checkpointBody()}`,
     });
-    expect(
-      decodePlayerOneCompactionResponse(
-        `${tagged}
-<player-one-compaction-history>old</player-one-compaction-history>`,
-      ).checkpoint,
-    ).toEqual({ ok: true, text: checkpointBody() });
   });
 
-  // Still a valid failure: the model did not produce a checkpoint at all, as
-  // opposed to producing one and talking around it.
-  it("fails a response with no checkpoint tag", () => {
-    expect(decodePlayerOneCompactionResponse("just some prose").checkpoint).toEqual({
+  // Operator decision 2026-08-22: a cut checkpoint is worth nothing.
+  it("refuses a reply the provider cut off, headings or not", () => {
+    expect(decodePlayerOneCompactionResponse(checkpointBody(), { truncated: true })).toEqual({
       ok: false,
-      reason: "missing",
+      reason: "truncated",
+    });
+  });
+
+  // With no wrapper, a heading is the evidence the reply is a checkpoint and
+  // not the model carrying on the conversation.
+  it("refuses a reply that carries no checkpoint heading", () => {
+    expect(decodePlayerOneCompactionResponse("I'll run the tests next and report back.")).toEqual({
+      ok: false,
+      reason: "no_heading",
+    });
+    expect(decodePlayerOneCompactionResponse("Notes on ## Goal, inline")).toEqual({
+      ok: false,
+      reason: "no_heading",
     });
   });
 

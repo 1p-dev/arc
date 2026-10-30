@@ -12,6 +12,7 @@ import * as compactionModule from "../compaction.js";
 import { buildEmbeddedExtensionFactories } from "../pi-embedded-runner/extensions.js";
 import { buildAgentTurnContextEntry } from "../pi-embedded-runner/trailing-model-context.js";
 import { castAgentMessage } from "../test-helpers/agent-message-fixtures.js";
+import { takeCompactionRefusal } from "./compaction-refusal.js";
 import { getCompactionSafeguardRuntime, setCompactionSafeguardRuntime } from "./compaction-safeguard-runtime.js";
 import compactionSafeguardExtension, { __testing } from "./compaction-safeguard.js";
 
@@ -2477,6 +2478,12 @@ describe("compaction-safeguard native summary coverage", () => {
 
     expect(result.cancel).toBe(true);
     expect(mockSummarizeInStagesV2).toHaveBeenCalledTimes(1);
+    // The chat shows the reasons. It used to show the error's constant
+    // outcome, "unsafe_to_discard", whatever the reason was.
+    expect(takeCompactionRefusal()).toMatchObject({
+      outcome: "failed",
+      reason: "checkpoint invalid: summary_invalid",
+    });
   });
 });
 

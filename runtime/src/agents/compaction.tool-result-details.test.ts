@@ -22,6 +22,7 @@ import { runPlayerOneCompactorCall as productionRunPlayerOneCompactorCall } from
 
 const runPlayerOneCompactorCall = vi.fn<typeof productionRunPlayerOneCompactorCall>(async () => ({
   text: "summary",
+  stopReason: "stop",
   inputTokens: 10,
   outputTokens: 2,
   summaryNotSmaller: false,
@@ -62,9 +63,10 @@ describe("compaction toolResult details stripping", () => {
   it("does not pass toolResult.details into the Player One compactor request", async () => {
     const messages: AgentMessage[] = [makeAssistantToolCall(1), makeToolResultWithDetails(2)];
 
-    // The stub answers with untagged text, so the checkpoint is rejected. That is
-    // deliberate: what matters here is what left the machine, and asserting on
-    // the request proves details never reach the provider whatever the outcome.
+    // The stub answers with untagged text carrying no checkpoint heading, so
+    // the checkpoint is rejected. That is deliberate: what matters here is what
+    // left the machine, and asserting on the request proves details never reach
+    // the provider whatever the outcome.
     await expect(
       summarizeInStagesV2({
         messages,

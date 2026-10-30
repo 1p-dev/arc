@@ -112,6 +112,8 @@ export const CHECKPOINT_HEADROOM_MARGIN_TOKENS = 5_000;
 
 export type PlayerOneCompactorCallResult = {
   text: string;
+  /** "length" means the provider cut the reply at the output cap. */
+  stopReason: AssistantMessage["stopReason"];
   inputTokens: number;
   outputTokens: number;
   summaryNotSmaller: boolean;
@@ -323,6 +325,7 @@ export async function runPlayerOneCompactorCall(params: {
 
   return {
     text,
+    stopReason: response.stopReason,
     inputTokens,
     outputTokens,
     summaryNotSmaller: outputTokens >= params.request.estimatedSourceInputTokens,

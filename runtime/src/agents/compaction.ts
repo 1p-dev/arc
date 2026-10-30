@@ -416,7 +416,16 @@ async function runV2CompactorPass(params: {
         `output=${result.outputTokens}.`,
     );
   }
-  return decodePlayerOneCompactionResponse(result.text).checkpoint;
+  const decoded = decodePlayerOneCompactionResponse(result.text, { truncated: result.stopReason === "length" });
+  if (!decoded.ok) {
+    // The reply's shape, never its text: enough to tell a cut reply from one
+    // that was not a checkpoint, which the 2026-10-30 failure could not.
+    log.warn(
+      `[compaction] evt=compaction-checkpoint-refused reason=${decoded.reason} ` +
+        `stopReason=${result.stopReason} outputTokens=${result.outputTokens} chars=${result.text.length}`,
+    );
+  }
+  return decoded;
 }
 
 /**

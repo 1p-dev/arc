@@ -64,9 +64,10 @@ function summaryForEnvelope(envelope: string, detail = "Current state"): string 
   ].join("\n");
 }
 
-function carrierResult(text: string) {
+function carrierResult(text: string, stopReason: "stop" | "length" = "stop") {
   return {
     text,
+    stopReason,
     inputTokens: 100,
     outputTokens: 20,
     summaryNotSmaller: false,
@@ -131,7 +132,7 @@ describe("envelope invariant end to end", () => {
     let seenUserMessage = "";
     const run = vi.fn<typeof productionRunPlayerOneCompactorCall>(async ({ request }) => {
       seenUserMessage = request.userMessage;
-      return carrierResult(`<player-one-checkpoint>${summaryForEnvelope(request.userMessage)}</player-one-checkpoint>`);
+      return carrierResult(summaryForEnvelope(request.userMessage));
     });
     __testing.setRunPlayerOneCompactorCallForTest(run);
 
@@ -197,9 +198,7 @@ describe("envelope invariant end to end", () => {
       let seen = "";
       const run = vi.fn<typeof productionRunPlayerOneCompactorCall>(async ({ request }) => {
         seen = request.userMessage;
-        return carrierResult(
-          `<player-one-checkpoint>${summaryForEnvelope(request.userMessage)}</player-one-checkpoint>`,
-        );
+        return carrierResult(summaryForEnvelope(request.userMessage));
       });
       __testing.setRunPlayerOneCompactorCallForTest(run);
       await summarizeInStagesV2(baseParams(messages));
@@ -259,7 +258,7 @@ describe("tool-call argument cap in the serialised source", () => {
     let seenUserMessage = "";
     const run = vi.fn<typeof productionRunPlayerOneCompactorCall>(async ({ request }) => {
       seenUserMessage = request.userMessage;
-      return carrierResult(`<player-one-checkpoint>${summaryForEnvelope(request.userMessage)}</player-one-checkpoint>`);
+      return carrierResult(summaryForEnvelope(request.userMessage));
     });
     __testing.setRunPlayerOneCompactorCallForTest(run);
 
@@ -323,7 +322,7 @@ describe("thinking cap in the serialised source", () => {
     let seenUserMessage = "";
     const run = vi.fn<typeof productionRunPlayerOneCompactorCall>(async ({ request }) => {
       seenUserMessage = request.userMessage;
-      return carrierResult(`<player-one-checkpoint>${summaryForEnvelope(request.userMessage)}</player-one-checkpoint>`);
+      return carrierResult(summaryForEnvelope(request.userMessage));
     });
     __testing.setRunPlayerOneCompactorCallForTest(run);
 
@@ -355,7 +354,7 @@ describe("single-pass v2 compaction", () => {
 
   it("uses one semantic request even when the old staged thresholds are exceeded", async () => {
     const run = vi.fn<typeof productionRunPlayerOneCompactorCall>(async ({ request }) =>
-      carrierResult(`<player-one-checkpoint>${summaryForEnvelope(request.userMessage)}</player-one-checkpoint>`),
+      carrierResult(summaryForEnvelope(request.userMessage)),
     );
     __testing.setRunPlayerOneCompactorCallForTest(run);
     const long = "natural source detail ".repeat(300);
@@ -374,7 +373,7 @@ describe("single-pass v2 compaction", () => {
     expect(result.reportFragments).toEqual([]);
     expect(result.reportStatus).toBe("valid");
     expect(run).toHaveBeenCalledTimes(1);
-    expect(run.mock.calls[0]?.[0].request.systemPrompt).toContain("Return exactly one tagged artefact");
+    expect(run.mock.calls[0]?.[0].request.systemPrompt).toContain("Return only the marker-cited summary");
     expect(run.mock.calls[0]?.[0].request.systemPrompt).not.toContain("<player-one-compaction-history>");
   });
 
@@ -391,7 +390,7 @@ describe("single-pass v2 compaction", () => {
       if (calls === 1) {
         throw new Error("Your input exceeds the context window of this model.");
       }
-      return carrierResult(`<player-one-checkpoint>${summaryForEnvelope(request.userMessage)}</player-one-checkpoint>`);
+      return carrierResult(summaryForEnvelope(request.userMessage));
     });
     __testing.setRunPlayerOneCompactorCallForTest(run);
 
@@ -430,7 +429,7 @@ describe("single-pass v2 compaction", () => {
       expect(request.userMessage).toContain("Retained trail (remains verbatim after compaction): newest decision");
       const summary = summaryForEnvelope(request.userMessage);
       expect(summary).not.toContain("newest decision");
-      return carrierResult(`<player-one-checkpoint>${summary}</player-one-checkpoint>`);
+      return carrierResult(summary);
     });
     __testing.setRunPlayerOneCompactorCallForTest(run);
 
@@ -449,7 +448,7 @@ describe("single-pass v2 compaction", () => {
         /- Complete the task\. \{[^\n]+/u,
         `- Preserve prior decision. ${inherited}`,
       );
-      return carrierResult(`<player-one-checkpoint>${current}</player-one-checkpoint>`);
+      return carrierResult(current);
     });
     __testing.setRunPlayerOneCompactorCallForTest(run);
     const previousSummary = summaryForEnvelope(`${marker("old-first", 0)}\n${marker("old-last", 1)}`).replaceAll(
@@ -469,7 +468,7 @@ describe("single-pass v2 compaction", () => {
   it("warns but preserves a valid summary above the soft target", async () => {
     const run = vi.fn<typeof productionRunPlayerOneCompactorCall>(async ({ request }) => {
       const oversized = summaryForEnvelope(request.userMessage, `Preserved ${"detail ".repeat(7_000)}`);
-      return carrierResult(`<player-one-checkpoint>${oversized}</player-one-checkpoint>`);
+      return carrierResult(oversized);
     });
     __testing.setRunPlayerOneCompactorCallForTest(run);
 
@@ -486,18 +485,18 @@ describe("single-pass v2 compaction", () => {
   // we get text".
   it("keeps an uncited summary rather than cancelling the compaction", async () => {
     const run = vi.fn<typeof productionRunPlayerOneCompactorCall>(async () =>
-      carrierResult("<player-one-checkpoint>Rebuilt the carrier and shipped it.</player-one-checkpoint>"),
+      carrierResult("## Progress\nRebuilt the carrier and shipped it."),
     );
     __testing.setRunPlayerOneCompactorCallForTest(run);
 
     const result = await summarizeInStagesV2(baseParams([markedUser("entry-a", 0), markedUser("entry-b", 1)]));
 
-    expect(result.checkpoint).toBe("Rebuilt the carrier and shipped it.");
+    expect(result.checkpoint).toBe("## Progress\nRebuilt the carrier and shipped it.");
   });
 
   it("sends a large source whole rather than dividing it up front", async () => {
     const run = vi.fn<typeof productionRunPlayerOneCompactorCall>(async ({ request }) =>
-      carrierResult(`<player-one-checkpoint>${summaryForEnvelope(request.userMessage)}</player-one-checkpoint>`),
+      carrierResult(summaryForEnvelope(request.userMessage)),
     );
     __testing.setRunPlayerOneCompactorCallForTest(run);
 
@@ -520,13 +519,12 @@ describe("single-pass v2 compaction", () => {
   // Operator decision 2026-08-05: we do not structure-test the summary. Live
   // that day Haiku returned a usable 7,423-character checkpoint that was
   // discarded for omitting four headings, cancelling a compaction the session
-  // needed.
+  // needed. One heading is still required (2026-10-30): with no wrapper, it is
+  // the evidence the reply is a checkpoint at all.
   it("keeps a summary that ignores the heading grammar", async () => {
     const run = vi.fn<typeof productionRunPlayerOneCompactorCall>(async ({ request }) => {
       const citation = summaryForEnvelope(request.userMessage).match(/\{"fromEntryId[^}]*\}/u)?.[0] ?? "";
-      return carrierResult(
-        `<player-one-checkpoint>Worked on the carrier and landed it. ${citation}</player-one-checkpoint>`,
-      );
+      return carrierResult(`## Next steps\nWorked on the carrier and landed it. ${citation}`);
     });
     __testing.setRunPlayerOneCompactorCallForTest(run);
 
@@ -535,10 +533,33 @@ describe("single-pass v2 compaction", () => {
     expect(result.checkpoint).toContain("Worked on the carrier");
   });
 
-  it("still refuses an empty checkpoint, which would delete history for nothing", async () => {
+  // Live 2026-10-30: a reply without the old wrapper was discarded, so the
+  // wrapper went. A reply with no heading at all is still not a checkpoint.
+  it("refuses a reply that carries no checkpoint heading", async () => {
     const run = vi.fn<typeof productionRunPlayerOneCompactorCall>(async () =>
-      carrierResult("<player-one-checkpoint>   </player-one-checkpoint>"),
+      carrierResult("I'll run the tests next and report back."),
     );
+    __testing.setRunPlayerOneCompactorCallForTest(run);
+
+    const refused = summarizeInStagesV2(baseParams([markedUser("entry-a", 0), markedUser("entry-b", 1)]));
+
+    await expect(refused).rejects.toMatchObject({ reasons: ["checkpoint_decode_no_heading"] });
+  });
+
+  it("refuses a reply the provider cut off", async () => {
+    const run = vi.fn<typeof productionRunPlayerOneCompactorCall>(async () =>
+      carrierResult("## Goal\nLand the carr", "length"),
+    );
+    __testing.setRunPlayerOneCompactorCallForTest(run);
+
+    const refused = summarizeInStagesV2(baseParams([markedUser("entry-a", 0), markedUser("entry-b", 1)]));
+
+    await expect(refused).rejects.toBeInstanceOf(CompactionCheckpointInvalidError);
+    await expect(refused).rejects.toMatchObject({ reasons: ["checkpoint_decode_truncated"] });
+  });
+
+  it("still refuses an empty checkpoint, which would delete history for nothing", async () => {
+    const run = vi.fn<typeof productionRunPlayerOneCompactorCall>(async () => carrierResult("   "));
     __testing.setRunPlayerOneCompactorCallForTest(run);
 
     await expect(
@@ -558,7 +579,7 @@ describe("single-pass v2 compaction", () => {
         // compaction died one split away from succeeding.
         throw new CompactorEmptyResponseError();
       }
-      return carrierResult(`<player-one-checkpoint>${summaryForEnvelope(firstEnvelope)}</player-one-checkpoint>`);
+      return carrierResult(summaryForEnvelope(firstEnvelope));
     });
     __testing.setRunPlayerOneCompactorCallForTest(run);
 
@@ -592,7 +613,7 @@ describe("single-pass v2 compaction", () => {
       }
       // Cite the real source range on every pass: the combine pass is handed
       // partials, which carry citations but no markers of their own.
-      return carrierResult(`<player-one-checkpoint>${summaryForEnvelope(firstEnvelope)}</player-one-checkpoint>`);
+      return carrierResult(summaryForEnvelope(firstEnvelope));
     });
     __testing.setRunPlayerOneCompactorCallForTest(run);
 

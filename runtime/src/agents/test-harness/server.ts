@@ -536,8 +536,6 @@ function estimateTokens(value: unknown): number {
   return Math.ceil(JSON.stringify(value ?? []).length / CHARS_PER_TOKEN);
 }
 
-const CHECKPOINT_OPEN_TAG = "<player-one-checkpoint>";
-const CHECKPOINT_CLOSE_TAG = "</player-one-checkpoint>";
 const CHECKPOINT_PAD_LINE =
   "- Harness filler retained so the checkpoint reaches the requested size; it carries no state.";
 
@@ -579,22 +577,14 @@ function buildCheckpoint(wire: WireRequest, step: Extract<TestHarnessStep, { typ
     if (lines.length > 0) {
       lines.push("");
     }
-    lines.push(heading, `- ${bullets[heading]}${cite}`);
+    lines.push(...(step.shape === "headless" ? [] : [heading]), `- ${bullets[heading]}${cite}`);
     if (heading === "## Critical context") {
       for (let index = 0; index < padLines; index += 1) {
         lines.push(`${CHECKPOINT_PAD_LINE}${cite}`);
       }
     }
   }
-  const body = lines.join("\n");
-  switch (step.shape ?? "valid") {
-    case "untagged":
-      return body;
-    case "unclosed":
-      return `${CHECKPOINT_OPEN_TAG}\n${body}`;
-    default:
-      return `${CHECKPOINT_OPEN_TAG}\n${body}\n${CHECKPOINT_CLOSE_TAG}`;
-  }
+  return lines.join("\n");
 }
 
 function outputText(wire: WireRequest, step: TestHarnessStep): string {

@@ -1354,7 +1354,13 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
       const operationId = runtime?.activeOperationId;
       if (error instanceof CompactionCheckpointInvalidError) {
         log.warn(`Compaction outcome=${error.outcome}; cancelling compaction to preserve history: ${message}`);
-        recordCompactionRefusal({ operationId, outcome: "failed", reason: `checkpoint invalid: ${error.outcome}` });
+        // The reasons, not `outcome`: that is the same constant for every
+        // refusal, and the chat showed "unsafe_to_discard" for all of them.
+        recordCompactionRefusal({
+          operationId,
+          outcome: "failed",
+          reason: `checkpoint invalid: ${error.reasons.join(", ")}`,
+        });
       } else if (error instanceof Error && error.name === "AbortError") {
         log.warn(`Compaction cancelled; preserving history: ${message}`);
         recordCompactionRefusal({ operationId, outcome: "cancelled", reason: "aborted" });

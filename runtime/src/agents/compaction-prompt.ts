@@ -17,7 +17,7 @@ export const PLAYER_ONE_COMPACTION_CHECKPOINT_TARGET_CHARS = PLAYER_ONE_COMPACTI
 export const PLAYER_ONE_COMPACTION_HISTORY_TARGET_TOKENS = DEFAULT_REPORT_OUTPUT_ALLOWANCE_TOKENS; // secret-scan-ok -- deprecated token target
 /** @deprecated New compactions have no separate history artefact. */
 export const PLAYER_ONE_COMPACTION_HISTORY_TARGET_CHARS = PLAYER_ONE_COMPACTION_HISTORY_TARGET_TOKENS * 4;
-/** @deprecated Read compatibility only; canonical output uses player-one-checkpoint. */
+/** @deprecated Read compatibility only; canonical output is the checkpoint alone. */
 export const PLAYER_ONE_COMPACTION_HISTORY_TAG = "player-one-compaction-history";
 // Compatibility alias. This is a soft target, not a validation or persistence limit.
 export const PLAYER_ONE_COMPACTION_CHECKPOINT_MAX_CHARS = PLAYER_ONE_COMPACTION_CHECKPOINT_TARGET_CHARS;
@@ -58,12 +58,7 @@ export type CompactionReportCitation = {
   toEntryId: string;
 };
 
-export type DecodedCompactionArtifact =
-  | { ok: true; text: string }
-  | {
-      ok: false;
-      reason: "missing" | "duplicate" | "empty" | "unexpected_content";
-    };
+export type DecodedCompactionArtifact = { ok: true; text: string } | { ok: false; reason: "truncated" | "no_heading" };
 
 export type CheckpointStructureValidation = {
   ok: boolean;
@@ -287,42 +282,40 @@ export function prefixCompactionMarkerToMessage(message: AgentMessage, marker: s
   return cloned as unknown as AgentMessage;
 }
 
-function decodeTaggedArtifact(source: string, tag: "player-one-checkpoint"): DecodedCompactionArtifact {
-  const pattern = new RegExp(`<${tag}>([\\s\\S]*?)<\\/${tag}>`, "g");
-  const matches = [...source.matchAll(pattern)];
-  if (matches.length === 0) {
-    return { ok: false, reason: "missing" };
-  }
-  if (matches.length > 1) {
-    return { ok: false, reason: "duplicate" };
-  }
-  const text = matches[0]?.[1]?.trim() ?? "";
-  if (!text) {
-    return { ok: false, reason: "empty" };
-  }
-  return { ok: true, text };
-}
-
 /**
- * Pull the checkpoint out of a response.
+ * Read the checkpoint out of a compactor reply. The reply IS the checkpoint:
+ * there is no wrapper to find.
  *
- * Text AROUND the tag is ignored rather than fatal. This used to be a
- * whole-string match, so a model that emitted a perfect checkpoint and put
- * "Here's the summary:" in front of it failed the entire compaction --
- * `checkpoint_decode_unexpected_content`, live on 2026-08-04. That is a
- * complete structure hit with chatter attached, not a miss.
+ * There used to be one, `<player-one-checkpoint>`, left over from the
+ * two-output design retired on 2026-08-04, and a reply without it failed as
+ * `checkpoint_decode_missing`. Live on 2026-10-30 that discarded a 9,587-token
+ * Opus 5.5 reply to a 686k-token thread, and the operator removed the wrapper
+ * that day, overruling the 2026-08-05 decoder boundary. Its jobs went to
+ * better evidence:
  *
- * A response with NO tag still fails, and should: the model did not produce a
- * checkpoint at all, as opposed to producing one and talking around it.
+ * - A cut reply is the provider's stop reason (`truncated`), not a missing
+ *   closing tag. A cut checkpoint is worth nothing (operator decision
+ *   2026-08-22).
+ * - A reply is a checkpoint, and not the model carrying on the conversation,
+ *   when it carries at least one of the contract's headings. The prompt
+ *   requires them unchanged in every language, so this reads structure, not
+ *   English.
+ *
+ * Chatter around the summary ("Here's the summary:") is kept rather than
+ * fatal, as it has been since 2026-08-04.
  */
-export function decodePlayerOneCompactionResponse(source: string): {
-  checkpoint: DecodedCompactionArtifact;
-  report: DecodedCompactionArtifact;
-} {
-  return {
-    checkpoint: decodeTaggedArtifact(source, "player-one-checkpoint"),
-    report: { ok: false, reason: "missing" },
-  };
+export function decodePlayerOneCompactionResponse(
+  source: string,
+  options: { truncated?: boolean } = {},
+): DecodedCompactionArtifact {
+  if (options.truncated === true) {
+    return { ok: false, reason: "truncated" };
+  }
+  const text = source.trim();
+  const headings: readonly string[] = PLAYER_ONE_COMPACTION_CHECKPOINT_HEADINGS;
+  return text.split(/\r?\n/u).some((line) => headings.includes(line.trim()))
+    ? { ok: true, text }
+    : { ok: false, reason: "no_heading" };
 }
 
 function checkpointSections(

@@ -923,6 +923,9 @@ describe("test harness HTTP provider", () => {
         timestamp: "2026-08-22T10:00:00Z",
         nonce,
       });
+    // The harness checkpoint's first bullet: it shows a reply came from the
+    // checkpoint builder whether or not the headings are there.
+    const HARNESS_CHECKPOINT_GOAL = "Prove the Player One-managed compaction path against the test harness provider.";
     const envelope = [
       PLAYER_ONE_COMPACTION_REQUEST_OPEN_TAG,
       "<previous-summary></previous-summary>",
@@ -949,7 +952,7 @@ describe("test harness HTTP provider", () => {
       expect(response.status).toBe(200);
       const text = (await response.json()).choices[0].message.content as string;
 
-      const decoded = decodePlayerOneCompactionResponse(text).checkpoint;
+      const decoded = decodePlayerOneCompactionResponse(text);
       expect(decoded.ok).toBe(true);
       if (!decoded.ok) {
         return;
@@ -973,7 +976,7 @@ describe("test harness HTTP provider", () => {
         instructions: `${PLAYER_ONE_COMPACTION_PURPOSE_MARKER}\n\nSummarise.`,
         input: [{ role: "user", content: [{ type: "input_text", text: envelope }] }],
       });
-      expect((await responses.json()).output[0].content[0].text).toContain("<player-one-checkpoint>");
+      expect((await responses.json()).output[0].content[0].text).toContain(HARNESS_CHECKPOINT_GOAL);
 
       const anthropic = await post(`${origin}/v1/messages`, {
         model: "anthropic-128k",
@@ -981,7 +984,7 @@ describe("test harness HTTP provider", () => {
         system: [{ type: "text", text: `${PLAYER_ONE_COMPACTION_PURPOSE_MARKER}\n\nSummarise.` }],
         messages: [{ role: "user", content: envelope }],
       });
-      expect((await anthropic.json()).content[0].text).toContain("<player-one-checkpoint>");
+      expect((await anthropic.json()).content[0].text).toContain(HARNESS_CHECKPOINT_GOAL);
 
       // The envelope quoted in an ORDINARY turn, with no purpose marker in the
       // system instruction, is echoed like any other user text.
@@ -989,44 +992,39 @@ describe("test harness HTTP provider", () => {
         model: "chat-128k",
         messages: [{ role: "user", content: envelope }],
       });
-      expect((await quoted.json()).choices[0].message.content).not.toContain("<player-one-checkpoint>");
+      expect((await quoted.json()).choices[0].message.content).not.toContain(HARNESS_CHECKPOINT_GOAL);
     });
 
-    it("reproduces a finished checkpoint cut by the cap, and the shapes the decoder rejects", async () => {
+    it("reproduces a finished checkpoint cut by the cap, and the shape the decoder rejects", async () => {
       const { origin } = await start();
       await putScenario(origin, "session:shapes", [
         { type: "checkpoint", padTokens: 4_000 },
-        { type: "checkpoint", shape: "unclosed" },
-        { type: "checkpoint", shape: "untagged" },
+        { type: "checkpoint", shape: "headless" },
         { type: "checkpoint", padTokens: 4_000 },
       ]);
       const read = async (extra: Record<string, unknown> = {}) =>
         (await (await post(`${origin}/v1/chat/completions`, compactionChat(extra), "session:shapes")).json())
           .choices[0] as { message: { content: string }; finish_reason: string };
 
-      // old tracker #579: the model finished, the cap cut it, and the close
-      // tag was in the part that never arrived.
+      // old tracker #579: the model finished, the cap cut it, and the end of
+      // the checkpoint was in the part that never arrived.
       const cut = await read({ max_tokens: 1_000 });
       expect(cut.finish_reason).toBe("length");
-      expect(cut.message.content).toContain("<player-one-checkpoint>");
-      expect(cut.message.content).not.toContain("</player-one-checkpoint>");
-      expect(decodePlayerOneCompactionResponse(cut.message.content).checkpoint).toEqual({
-        ok: false,
-        reason: "missing",
-      });
+      expect(cut.message.content).toContain("## Goal");
+      expect(cut.message.content).not.toContain("## Exact identifiers");
+      expect(
+        decodePlayerOneCompactionResponse(cut.message.content, { truncated: cut.finish_reason === "length" }),
+      ).toEqual({ ok: false, reason: "truncated" });
 
-      const unclosed = await read();
-      expect(unclosed.finish_reason).toBe("stop");
-      expect(decodePlayerOneCompactionResponse(unclosed.message.content).checkpoint.ok).toBe(false);
-
-      const untagged = await read();
-      expect(untagged.message.content).not.toContain("<player-one-checkpoint>");
-      expect(untagged.message.content).toContain("## Goal");
+      const headless = await read();
+      expect(headless.finish_reason).toBe("stop");
+      expect(headless.message.content).toContain(HARNESS_CHECKPOINT_GOAL);
+      expect(decodePlayerOneCompactionResponse(headless.message.content)).toEqual({ ok: false, reason: "no_heading" });
 
       // The same padded checkpoint under a generous cap arrives whole.
       const whole = await read({ max_tokens: 100_000 });
       expect(whole.finish_reason).toBe("stop");
-      expect(decodePlayerOneCompactionResponse(whole.message.content).checkpoint.ok).toBe(true);
+      expect(decodePlayerOneCompactionResponse(whole.message.content).ok).toBe(true);
       expect(Math.ceil(whole.message.content.length / 4)).toBeGreaterThan(4_000);
     });
 
@@ -1035,7 +1033,7 @@ describe("test harness HTTP provider", () => {
       // Scripted for the compactor alone. An agent turn on the same session
       // must not consume it, or a test could not script the compaction without
       // knowing exactly which turn triggers it.
-      await putScenario(origin, "session:split#compaction", [{ type: "checkpoint", shape: "untagged" }]);
+      await putScenario(origin, "session:split#compaction", [{ type: "checkpoint", shape: "headless" }]);
       await putScenario(origin, "session:split", [{ type: "text", text: "ordinary turn" }]);
 
       const ordinary = await post(
@@ -1047,18 +1045,18 @@ describe("test harness HTTP provider", () => {
 
       const compaction = await post(`${origin}/v1/chat/completions`, compactionChat(), "session:split");
       const text = (await compaction.json()).choices[0].message.content as string;
-      expect(text).not.toContain("<player-one-checkpoint>");
-      expect(text).toContain("## Goal");
+      expect(text).toContain(HARNESS_CHECKPOINT_GOAL);
+      expect(text).not.toContain("## Goal");
 
       // The compaction-only scenario is now spent, so the next compaction
       // request falls through to the built-in default.
       const next = await post(`${origin}/v1/chat/completions`, compactionChat(), "session:split");
-      expect((await next.json()).choices[0].message.content).toContain("<player-one-checkpoint>");
+      expect((await next.json()).choices[0].message.content).toContain("## Goal");
     });
 
     it("rejects a checkpoint step with an unknown shape", () => {
       expect(() => parseTestHarnessScenario({ steps: [{ type: "checkpoint", shape: "mangled" }] })).toThrow(
-        '"valid", "unclosed" or "untagged"',
+        '"valid" or "headless"',
       );
       expect(parseTestHarnessScenario({ steps: [{ type: "checkpoint", padTokens: 10, delayMs: 5 }] }).steps[0]).toEqual(
         { type: "checkpoint", padTokens: 10, delayMs: 5 },
