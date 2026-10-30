@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   SHARE_DIFF_MAX_SIDE_BYTES,
   SHARE_PATCH_MAX_BYTES,
@@ -37,11 +37,21 @@ describe("send details", () => {
     // Every 10th line changes, far apart enough to make many hunks, each long enough to pass the cap together.
     const baseLines = Array.from({ length: 4000 }, (_, index) => `line ${index} ${"x".repeat(60)}`);
     const nextLines = baseLines.map((line, index) => (index % 10 === 0 ? `${line} changed` : line));
-    const details = buildSendDetails({
-      base: bytes(baseLines.join("\n")),
-      next: bytes(nextLines.join("\n")),
-      computedBy: "sender",
-    });
+    // This diff takes 70 to 160 ms on a dev box, against the diff library's
+    // 250 ms timeout, which it measures with Date.now. On a loaded battery
+    // runner it passed 250 ms and came back unmeasured (run 41116359801), so
+    // the clock stands still here: this case is about the cap, not the timeout.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    let details: ReturnType<typeof buildSendDetails>;
+    try {
+      details = buildSendDetails({
+        base: bytes(baseLines.join("\n")),
+        next: bytes(nextLines.join("\n")),
+        computedBy: "sender",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
     expect(details.kind).toBe("text");
     if (details.kind !== "text") {
       return;
