@@ -19,10 +19,11 @@
  */
 
 import path from "node:path";
+import { relativeWithin } from "../canon/paths.js";
 import { agentPictureDigest } from "../flowdown/runtime/agent-card-names.js";
 import { setAgentCardPicture } from "../flowdown/runtime/agent-card-picture.js";
 import { readSafeExistingFileBytesAsync } from "../knowledge/memory-space-safe-read.js";
-import { AVATAR_MAX_BYTES, isAvatarHttpUrl, isPathWithinRoot } from "../shared/avatar-policy.js";
+import { AVATAR_MAX_BYTES, isAvatarHttpUrl } from "../shared/avatar-policy.js";
 import { decodeAvatarUploadDataUrl, normaliseAvatarImage } from "./avatar-upload.js";
 
 export type AgentPictureParamRefusal = { ok: false; error: "invalid_avatar"; message: string };
@@ -52,7 +53,8 @@ export async function readAgentPictureParam(
   }
   const root = path.resolve(workspaceDir);
   const candidate = path.resolve(root, raw);
-  if (candidate === root || !isPathWithinRoot(root, candidate)) {
+  // "" is the workspace itself and null is outside it: both refused.
+  if (!relativeWithin(root, candidate)) {
     return refused("A picture file must stay inside the agent's workspace.");
   }
   try {

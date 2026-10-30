@@ -1240,17 +1240,20 @@ export function curatedJudgementModelIdsForProvider(provider: string): string[] 
  * search ranking tells a judgement model from a chat model.
  */
 export function curatedJudgementOptInRefs(): string[] {
+  return judgementOptInRows().map((m) => `${m.provider}/${m.id}`);
+}
+
+function judgementOptInRows() {
   return view()
     .rowGroups.flat()
-    .filter((m) => effectiveCapabilities(m).judgement === "limited" && !isDisabledModel(`${m.provider}/${m.id}`))
-    .map((m) => `${m.provider}/${m.id}`);
+    .filter((m) => effectiveCapabilities(m).judgement === "limited" && !isDisabledModel(`${m.provider}/${m.id}`));
 }
 
 /** The judgement models one provider offers for choosing: the `native` rows, then the opt-in ones. */
 export function curatedJudgementOfferedModelIdsForProvider(provider: string): string[] {
-  const optIn = curatedJudgementOptInRefs()
-    .filter((ref) => ref.startsWith(`${provider}/`))
-    .map((ref) => ref.slice(provider.length + 1));
+  const optIn = judgementOptInRows()
+    .filter((m) => m.provider === provider)
+    .map((m) => m.id);
   return [...curatedJudgementModelIdsForProvider(provider), ...optIn];
 }
 

@@ -391,10 +391,8 @@ const STORED_PICTURE_PATH = new RegExp(`^${A2A_SHARED_AVATAR_URL_PREFIX}/(${KEY_
  * was not written by this store.
  */
 export function a2aSharedAvatarKeyOfPath(value: unknown): string | null {
-  if (typeof value !== "string" || !value.startsWith(`${A2A_SHARED_AVATAR_URL_PREFIX}/`)) {
-    return null;
-  }
-  return STORED_PICTURE_PATH.exec(value)?.[1] ?? null;
+  // The pattern is anchored on the prefix, so it is the whole check.
+  return typeof value === "string" ? (STORED_PICTURE_PATH.exec(value)?.[1] ?? null) : null;
 }
 
 /** The path for whatever is stored under a key right now, or null. */
