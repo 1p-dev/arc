@@ -350,11 +350,10 @@ describe("EmailChannelRuntime — end-to-end", () => {
       });
 
       await rt.start();
-      // Give the poll loop a moment to drain
-      const deadline = Date.now() + 1000;
-      while (dispatched.length < 2 && Date.now() < deadline) {
-        await new Promise((r) => setTimeout(r, 10));
-      }
+      // Wait for the poll loop to drain both. A fixed 1 s deadline went red on
+      // the NAS battery runners under load (v4.0.15: the drain took 1.9 s and
+      // only alice had arrived), so the wait is on the condition, with room.
+      await vi.waitFor(() => expect(dispatched).toHaveLength(2), { timeout: 15_000, interval: 10 });
       await rt.stop();
 
       expect(dispatched.map((d) => d.senderId)).toEqual(["alice@customer.com", "bob@customer.com"]);
