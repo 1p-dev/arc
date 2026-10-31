@@ -2,7 +2,7 @@
 name: player-one
 description: "Work with the operator's Player One instance through its MCP server: talk to Player One's agents, read their chats, answer the decisions waiting for the operator, search what Player One knows, and take on work Player One leaves for you. Use when the user mentions Player One, its agents or its projects, or asks you to connect to Player One and watch."
 metadata:
-  version: "2.0.0"
+  version: "2.1.0"
 ---
 
 # Player One
@@ -23,7 +23,7 @@ You see only the tools your key allows, and `setup` says which.
 | `chat_send` | Add a message to a chat. It returns a cursor for `chat_read`, so you can read the reply. |
 | `decisions_list` | The decisions waiting for the operator. |
 | `decision_answer` | Answer one of them. Player One records that you answered it. |
-| `notify_operator` | Tell the operator something, through their own channels. |
+| `notify_operator` | Tell the operator something, through their own channels. One-way: their reply comes back through `inbox`. |
 | `memory_search` | Search what Player One knows, across its memory spaces. |
 | `memory_read` | Read what a search found, by its `ref` (`<space>:<path>#L<start>-<end>`). |
 | `inbox` | Messages Player One's agents have left for you, after a cursor. |
@@ -31,6 +31,10 @@ You see only the tools your key allows, and `setup` says which.
 ## Work from Player One
 
 Player One's agents can hand you work: they message you, and `inbox` shows those messages with the chat each came from. Answer with `chat_send` into that same chat; the agent that asked reads your answer there. When the user tells you to connect to Player One and watch, keep an eye on `inbox` in whatever way your own tools allow, and take up what arrives.
+
+## Replies come through the inbox
+
+`notify_operator` returns nothing to wait on. When the operator answers, on Telegram or anywhere else, Player One's agents pass the answer to you as a message in a chat, and it reaches you only through `inbox`. So whenever you have notified the operator, asked them something, or are waiting on them, check `inbox` before you decide anything that depends on them, at the start of each session, and regularly while you work (on a timer or between steps, if your tools allow). Keep the cursor it returns and pass it as `after` next time. An unread answer is the same as no answer: do not hold work or pick a default on the operator's behalf while one may be waiting there.
 
 ## Staying current
 

@@ -25,7 +25,7 @@ import { MCP_TOOLS } from "./tools/index.js";
  * is current. When you change the skill, bump `metadata.version` in the file
  * and set both values here.
  */
-const PINNED = { version: "2.0.0", sha256: "a972cd55005a" } as const;
+const PINNED = { version: "2.1.0", sha256: "b13c23445938" } as const;
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const shippedFile = path.resolve(here, "..", "..", "assets", "docs", "mcp-harness", "SKILL.md");
