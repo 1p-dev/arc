@@ -21,6 +21,7 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { scaleTestTimeout } from "../../../test/helpers/timeout-scale.js";
 import type { SharedInstanceTransfer } from "../../instance-transfer-host/consumers.js";
 import { composeInstanceTransferPorts } from "../../instance-transfer-host/dispatch.js";
 import { createInstanceTransfer, LIMITS, type InstanceTransferPorts } from "../../instance-transfer/index.js";
@@ -374,13 +375,19 @@ async function startSide(
   return side;
 }
 
+/**
+ * Waits for `condition`, ticking between looks. `ms` is the dev box's bound,
+ * widened by the lane's scale: the 201-part pull takes 38 s on the dev box
+ * and took 105 s on two contended cores, past its 100 s bound, so the wait is
+ * for the work to finish rather than a race against the machine's speed.
+ */
 async function until(
   what: string,
   condition: () => boolean | Promise<boolean>,
   tick?: () => Promise<void>,
   ms = 20_000,
 ) {
-  const deadline = Date.now() + ms;
+  const deadline = Date.now() + scaleTestTimeout(ms);
   while (!(await condition())) {
     if (Date.now() > deadline) {
       throw new Error(`timed out waiting for ${what}`);
