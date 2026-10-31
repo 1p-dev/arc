@@ -1818,7 +1818,7 @@ describe("a changed-files battery", () => {
     // GitHub refuses a matrix with no entries, so the lane job is gated on one.
     expect(yaml).toContain("if: ${{ needs.lanes.outputs.matrix != '[]' }}");
     // The lane job gets the resolved base and the list the lanes job made.
-    expect(yaml).toContain("BATTERY_CHANGED_SINCE: ${{ needs.lanes.outputs.since }}");
+    expect(yaml).toContain("BATTERY_CHANGED_SINCE: ${{ matrix.entry.since || needs.lanes.outputs.since }}");
     expect(yaml).toContain("name: battery-changes");
     // The list is a targeted, blob-less fetch and a tree diff, and the
     // workflow file running the battery is compared with the base's.
@@ -1833,7 +1833,7 @@ describe("a changed-files battery", () => {
     const yaml = readFileSync(WORKFLOW, "utf8");
     for (const line of [
       "BATTERY_SKIPPED_JSON: ${{ needs.lanes.outputs.skipped }}",
-      "BATTERY_CHANGED_SINCE: ${{ needs.lanes.outputs.since }}",
+      "BATTERY_CHANGED_SINCE: ${{ needs.lanes.outputs.since || (needs.lanes.outputs.per_lane == '1' && 'per-lane' || '') }}",
       "BATTERY_LANE_FILTER: ${{ inputs.lanes }}",
     ]) {
       expect(yaml).toContain(line);
@@ -2125,5 +2125,132 @@ describe("battery-changes.sh lists what differs between two commits", () => {
     const r = run(clone, ["0123456789abcdef0123456789abcdef01234567", tip]);
     expect(r.status).toBe(1);
     expect(r.out).toContain("::error title=changed_since cannot be read::");
+  });
+});
+
+describe("each lane against its own last pass", () => {
+  // Operator, 2026-10-31: "not re-run tests that just passed". GitHub's record
+  // of the runs is injected as a fixture (BATTERY_BASES_HISTORY) in the shape
+  // scripts/ci/battery-bases.py reads it into, newest run first.
+  const BASES = join(ROOT, "scripts/ci/battery-bases.py");
+  const A = "a".repeat(40);
+  const B = "b".repeat(40);
+  const C = "c".repeat(40);
+  type Job = { name: string; status?: string; conclusion: string };
+  const job = (name: string, conclusion = "success", status = "completed"): Job => ({ name, status, conclusion });
+  const history = (runs: Array<{ id: number; sha: string | null; jobs: Job[] }>) => {
+    const file = join(tempTree(), "history.json");
+    writeFileSync(file, JSON.stringify(runs));
+    return file;
+  };
+  const python = (args: string[], env: Record<string, string>) =>
+    execFileSync("python3", [BASES, ...args], { cwd: ROOT, encoding: "utf8", stdio: "pipe", env: batteryFreeEnv(env) });
+  type Base = { base: string | null; run: number | null; why: string };
+  const bases = (lanes: string[], file: string) =>
+    JSON.parse(python(["bases", ...lanes], { BATTERY_BASES_HISTORY: file })) as Record<string, Base>;
+
+  it("takes the newest run in which the WHOLE lane passed, and never a failed, cancelled or unfinished one", () => {
+    const file = history([
+      // One slice dispatched on its own says nothing about the other three.
+      { id: 4, sha: C, jobs: [job("runtime-unit 3/4"), job("tc-ui", "failure"), job("web-sdk", "", "in_progress")] },
+      {
+        id: 3,
+        sha: B,
+        jobs: [
+          ...[1, 2, 4].map((i) => job(`runtime-unit ${i}/4`)),
+          job("runtime-unit 3/4", "failure"),
+          job("tc-ui"),
+          job("web-sdk", "cancelled"),
+          // A lane whose name another lane's begins with is its own lane.
+          job("runtime-agents-timing"),
+          job("runtime-agents 1/3", "failure"),
+          job("runtime-agents 2/3"),
+          job("runtime-agents 3/3"),
+        ],
+      },
+      // A run whose tested sha is unknown cannot be anyone's base.
+      { id: 2, sha: null, jobs: [job("runtime-agents 1/3"), job("runtime-agents 2/3"), job("runtime-agents 3/3")] },
+      { id: 1, sha: A, jobs: [...[1, 2, 3, 4].map((i) => job(`runtime-unit ${i}/4`)), job("web-sdk"), job("tc-ui")] },
+    ]);
+    const got = bases(["runtime-unit", "tc-ui", "web-sdk", "runtime-agents", "runtime-agents-timing", "ui"], file);
+    expect(got["runtime-unit"]).toEqual({ base: A, run: 1, why: "passed in run 1" });
+    expect(got["tc-ui"]).toEqual({ base: B, run: 3, why: "passed in run 3" });
+    expect(got["web-sdk"]!.base).toBe(A);
+    expect(got["runtime-agents-timing"]!.base).toBe(B);
+    expect(got["runtime-agents"]).toEqual({ base: null, run: null, why: "no passing run in the last 4 batteries" });
+    expect(got.ui!.base).toBeNull();
+  });
+
+  it("reads an unreadable history as no bases, so every lane runs whole", () => {
+    const got = bases(["ui"], join(tempTree(), "missing.json"));
+    expect(got.ui).toEqual({ base: null, run: null, why: "battery history unreadable" });
+  });
+
+  it("plans each base's lanes through the changed-files machinery, and runs a lane with no base whole", () => {
+    const changes = tempTree();
+    // The changed list against A, as scripts/ci/battery-changes.sh writes it.
+    mkdirSync(join(changes, A), { recursive: true });
+    writeFileSync(join(changes, A, "changed.txt"), "ui/src/components/setup/SetupForm.tsx\n");
+    const side = join(tempTree(), "side");
+    const file = history([{ id: 7, sha: A, jobs: [job("ui"), job("runtime-lint"), job("tc-ui")] }]);
+    const out = python(["plan", C, "ui,runtime-lint,tc-ui,web-sdk"], {
+      BATTERY_BASES_HISTORY: file,
+      BATTERY_CHANGES_ROOT: changes,
+      BATTERY_MATRIX_SIDE: side,
+    });
+    const entries = JSON.parse(out) as Array<MatrixEntry & { scope?: string; reason?: string; since?: string }>;
+    const skipped = JSON.parse(readFileSync(join(side, "skipped.json"), "utf8")) as Array<{ lane: string; reason: string; since: string }>;
+    const entry = (lane: string) => entries.find((e) => e.lane === lane)!;
+    // Nothing runtime-lint lints changed since it passed at A: no runner.
+    expect(skipped).toEqual([{ lane: "runtime-lint", reason: "no-change-in-roots", since: A }]);
+    expect([entry("ui").scope, entry("ui").since]).toEqual(["candidate", A]);
+    expect([entry("tc-ui").scope, entry("tc-ui").reason, entry("tc-ui").since]).toEqual([
+      "full",
+      "root=ui/src/components/setup/SetupForm.tsx",
+      A,
+    ]);
+    // web-sdk never passed: whole, with no base for its job to compare against.
+    expect([entry("web-sdk").scope, entry("web-sdk").reason, entry("web-sdk").since]).toEqual(["full", "no-base", undefined]);
+    // In the full matrix's order, every lane in the matrix or named as skipped.
+    expect(entries.map((e) => e.lane)).toEqual(["ui", "web-sdk", "tc-ui"]);
+    const recorded = JSON.parse(readFileSync(join(side, "bases.json"), "utf8")) as Record<string, Base>;
+    expect(recorded["runtime-lint"]!.base).toBe(A);
+    expect(recorded["web-sdk"]!.base).toBeNull();
+  });
+
+  it("names each lane's own base in the summary, and a lane with none", () => {
+    const summary = join(ROOT, "scripts/ci/battery-summary.sh");
+    const dir = join(tempTree(), "rows");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "ui.tsv"), "ui\t0\t=== ui exit=0 files 3/0f tests 30/0f SCOPE:affected:3/800:3/0/0 ===\tRESULT: x\tpass\n");
+    writeFileSync(join(dir, "web-sdk.tsv"), "web-sdk\t0\t=== web-sdk exit=0 files 4/0f tests 66/0f ===\tRESULT: x\tpass\n");
+    const matrix = JSON.stringify([
+      { lane: "ui", id: "ui", since: A },
+      { lane: "web-sdk", id: "web-sdk", scope: "full", reason: "no-base" },
+    ]);
+    const table = sh(summary, [dir, matrix, "skipped", "abc1234"], ROOT, {
+      BATTERY_CHANGED_SINCE: "per-lane",
+      BATTERY_SKIPPED_JSON: JSON.stringify([{ lane: "runtime-lint", reason: "no-change-in-roots", since: B }]),
+    });
+    expect(table).toContain("Each lane against its own base, the newest sha it passed at in an earlier battery");
+    expect(table).toContain("affected-only (3 of 800; 3 by import, 0 by name, 0 opaque); base `aaaaaaaaaaaa` |");
+    expect(table).toContain("| `web-sdk` | 0 | 4/0f | 66/0f | files 0, tests 0 |   | full; no earlier pass |");
+    expect(table).toContain("skipped (no change in roots; evidence `bbbbbbbbbbbb`); base `bbbbbbbbbbbb` |");
+    expect(table).toContain("**RESULT: clean for what ran.** Each lane against its own base: 1 full, 1 affected-only, 1 skipped.");
+  });
+
+  it("is the default for a dispatch, never for a tag, and every job reads its own base", () => {
+    const yaml = readFileSync(WORKFLOW, "utf8");
+    expect(yaml).toContain(
+      "BATTERY_PER_LANE: ${{ github.event_name == 'workflow_dispatch' && inputs.changed_since == '' && inputs.since_last_pass != 'no' && '1' || '' }}",
+    );
+    expect(yaml).toMatch(/since_last_pass:\n(?:\s{8}.*\n)*?\s{8}default: 'yes'/);
+    // GitHub's record of the runs, and the tested sha where that record keeps it.
+    expect(yaml).toMatch(/permissions:\n\s+contents: read\n\s+actions: read/);
+    expect(yaml).toContain("- name: battery sha ${{ steps.resolve.outputs.sha }}");
+    expect(yaml).toContain("python3 scripts/ci/battery-bases.py plan \"$SHA\" \"$LANE_FILTER\"");
+    expect(yaml).toContain("BATTERY_CHANGED_SINCE: ${{ matrix.entry.since || needs.lanes.outputs.since }}");
+    expect(yaml).toContain("format('{0}/battery-changes/{1}/changed.txt', github.workspace, matrix.entry.since)");
+    expect(yaml).toContain("(needs.lanes.outputs.per_lane == '1' && 'per-lane' || '')");
   });
 });
