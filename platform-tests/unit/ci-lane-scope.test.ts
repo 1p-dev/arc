@@ -164,11 +164,40 @@ describe("what a change reaches", () => {
     }
   });
 
-  it("runs every lane whole when the battery's own machinery changes", async () => {
-    for (const path of ["scripts/ci/battery-plan.sh", "scripts/test-all.sh", ".github/workflows/battery.yml"]) {
+  it("runs every lane whole when what runs inside a lane job changes", async () => {
+    for (const path of [
+      "scripts/ci/battery-plan.sh",
+      "scripts/ci/battery-run-lane.sh",
+      "scripts/ci/battery-matrix.sh",
+      "scripts/ci/affected-tests.mjs",
+      "scripts/test-all.sh",
+      "ops/ci-runner/Dockerfile",
+    ]) {
       for (const [lane, scope] of Object.entries(await scopes([path]))) {
         expect(scope, `${path} ${lane}`).toBe(`full:global-trigger=${path}`);
       }
+    }
+  });
+
+  it("keeps every lane's scope when only the battery's report, its bases, the boot VM or the NAS host change", async () => {
+    // None of these changes what runs inside a lane job. The workflow file is
+    // judged by scripts/ci/battery-changes.sh instead, on its lane job and env
+    // only, since the copy that runs comes from the default branch.
+    for (const path of [
+      "scripts/ci/battery-summary.sh",
+      "scripts/ci/battery-bases.py",
+      "scripts/ci/battery-changes.sh",
+      "scripts/ci/ui-image-framing-smoke.sh",
+      "ops/ci-runner/vm/slot.sh",
+      "ops/ci-runner/ci-runners.sh",
+      ".github/workflows/battery.yml",
+    ]) {
+      const s = await scopes([path]);
+      for (const [lane, scope] of Object.entries(s)) {
+        expect(scope, `${path} ${lane}`).not.toMatch(/global-trigger/);
+      }
+      // A lane that builds or checks only its own roots has nothing to do.
+      expect(s["tc-runtime"], path).toMatch(/^skip:/);
     }
   });
 

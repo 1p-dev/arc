@@ -28,9 +28,9 @@
 
 The changed-files list is one repo-relative path per line. A line
 `#force-all: <reason>` makes every lane full (scripts/ci/battery-changes.sh
-writes it when the workflow file differs from the one that ran the base); a
-line `#deleted: <path>` says that path, also listed, is gone; other `#` lines
-are comments.
+writes it when the part of the workflow file that shapes a lane job differs
+from the base's); a line `#deleted: <path>` says that path, also listed, is
+gone; other `#` lines are comments.
 
 THE RULE BEHIND EVERY RULE BELOW: an uncertainty resolves to FULL. A lane is
 skipped only when nothing that changed can reach it; a graph lane is narrowed
@@ -72,13 +72,34 @@ DOC_GLOBS = ["engram/**", "planning/**", "build-chat/**", "TODO.md", "*.md", "de
 # boots. It is not prose.
 NOT_DOC_GLOBS = ["planning/a2a-agent-sharing/sdk-proof/**"]
 
-# A change to any of these changes HOW every lane runs, so every lane is full.
+# A change to any of these changes WHAT RUNS INSIDE A LANE JOB, so every lane
+# is full. Only those (2026-10-31: the old `scripts/ci/**` and
+# `ops/ci-runner/**` reset every lane on almost every day's CI change, which
+# decided how often anything was skipped): the lane runner and what it installs
+# and checks, the matrix that sets each lane's timeout scale, slices and pool,
+# the graph stage that picks a candidate lane's tests, and the lane runners'
+# image. Not here, because they cannot change a lane's result: the summary
+# (battery-summary.sh), how a battery finds its bases (battery-bases.py,
+# battery-changes.sh), the image smoke the UI build runs
+# (ui-image-framing-smoke.sh, in ui-build.yml, never in a lane), the boot
+# rehearsal's VM (ops/ci-runner/vm/**: the boot matrix always runs whole) and
+# the NAS host's service and firewall scripts. The workflow file is not here
+# either: the copy that runs comes from the default branch, not from the tested
+# sha, so scripts/ci/battery-changes.sh compares its lane job and top-level
+# `env:` with the base's and writes `#force-all:` when they differ.
 GLOBAL_TRIGGERS = [
     "scripts/test-all.sh",
     "scripts/lane-scope.py",
-    "scripts/ci/**",
-    ".github/workflows/battery.yml",
-    "ops/ci-runner/**",
+    "scripts/ci/battery-run-lane.sh",
+    "scripts/ci/battery-plan.sh",
+    "scripts/ci/battery-artefacts.sh",
+    "scripts/ci/install-runtime-principal.sh",
+    "scripts/ci/must-run-tests.txt",
+    "scripts/ci/battery-matrix.sh",
+    "scripts/ci/affected-tests.mjs",
+    "scripts/ci/opaque-edges.json",
+    "ops/ci-runner/Dockerfile",
+    "ops/ci-runner/entrypoint.sh",
     ".node-version",
     ".nvmrc",
 ]

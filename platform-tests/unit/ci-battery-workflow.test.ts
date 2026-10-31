@@ -2120,6 +2120,102 @@ describe("battery-changes.sh lists what differs between two commits", () => {
     expect(listed).toMatch(/^#force-all: \.github\/workflows\/battery\.yml running this battery/m);
   });
 
+  // Only the part of the workflow that shapes a lane job counts: its top-level
+  // env and its lane job. The copy that runs comes from the default branch at
+  // the workflow sha, never from the tested sha, so the base's copy is compared
+  // with that one.
+  const WORKFLOW_BASE = [
+    "name: Release battery",
+    "on:",
+    "  workflow_dispatch:",
+    "    inputs:",
+    "      lanes:",
+    "        type: string",
+    "env:",
+    '  NODE_VERSION: "22"',
+    "jobs:",
+    "  lanes:",
+    "    runs-on: [self-hosted, mai-battery]",
+    "    steps:",
+    "      - run: echo plan",
+    "  # The lane job.",
+    "  lane:",
+    "    needs: lanes",
+    "    runs-on: ubuntu-24.04",
+    "    steps:",
+    "      - run: |",
+    "          # Run the lane.",
+    "          bash scripts/ci/battery-run-lane.sh",
+    "  summary:",
+    "    runs-on: [self-hosted, mai-battery]",
+    "    steps:",
+    "      - run: echo summary",
+    "",
+  ].join("\n");
+  const workflowSetup = (variants: Record<string, (yaml: string) => string>) => {
+    const dir = tempTree();
+    const origin = join(dir, "origin");
+    const git = (cwd: string, ...args: string[]) =>
+      execFileSync("git", ["-c", "user.name=t", "-c", "user.email=fixture", ...args], { cwd, encoding: "utf8" }).trim();
+    mkdirSync(join(origin, ".github/workflows"), { recursive: true });
+    git(origin, "init", "-q");
+    writeFileSync(join(origin, ".github/workflows/battery.yml"), WORKFLOW_BASE);
+    git(origin, "add", "-A");
+    git(origin, "commit", "-q", "-m", "base");
+    const base = git(origin, "rev-parse", "HEAD");
+    const shas: Record<string, string> = {};
+    for (const [name, edit] of Object.entries(variants)) {
+      writeFileSync(join(origin, ".github/workflows/battery.yml"), edit(WORKFLOW_BASE));
+      git(origin, "commit", "-q", "-am", name);
+      shas[name] = git(origin, "rev-parse", "HEAD");
+    }
+    git(origin, "config", "uploadpack.allowAnySHA1InWant", "true");
+    git(origin, "config", "uploadpack.allowFilter", "true");
+    const clone = join(dir, "clone");
+    mkdirSync(clone);
+    git(clone, "init", "-q");
+    git(clone, "remote", "add", "origin", `file://${origin}`);
+    git(clone, "fetch", "-q", "--depth=1", "origin", base);
+    git(clone, "checkout", "-q", "FETCH_HEAD");
+    return { clone, base, shas };
+  };
+  const forced = (clone: string) =>
+    readFileSync(join(clone, "battery-changes/changed.txt"), "utf8")
+      .split("\n")
+      .filter((line) => line.startsWith("#force-all:"));
+
+  it("keeps every lane's scope when the workflow changed only outside the lane job and its env", () => {
+    const { clone, base, shas } = workflowSetup({
+      outside: (yaml) =>
+        yaml
+          .replace("echo plan", "echo plan, then the bases")
+          .replace("echo summary", "echo a longer summary")
+          .replace("        type: string", "        type: string\n      since_last_pass:\n        type: string")
+          // A comment, even inside the lane job, is not a new machine.
+          .replace("          # Run the lane.", "          # Run the lane, as test-all.sh does."),
+    });
+    const r = run(clone, [base, base], { BATTERY_WORKFLOW_SHA: shas.outside! });
+    expect(r.status, r.out).toBe(0);
+    expect(forced(clone)).toEqual([]);
+    expect(r.out).toContain("only outside the lane job and its env, so every lane keeps its scope");
+  });
+
+  it("runs every lane whole when the lane job or the top-level env changed", () => {
+    const { clone, base, shas } = workflowSetup({
+      lane: (yaml) => yaml.replace("bash scripts/ci/battery-run-lane.sh", "bash scripts/ci/battery-run-lane.sh --strict"),
+      env: (yaml) => yaml.replace('NODE_VERSION: "22"', 'NODE_VERSION: "24"'),
+      pool: (yaml) => yaml.replace("    runs-on: ubuntu-24.04", "    runs-on: [self-hosted, mai-battery]"),
+    });
+    for (const name of ["lane", "env", "pool"]) {
+      rmSync(join(clone, "battery-changes"), { recursive: true, force: true });
+      const r = run(clone, [base, base], { BATTERY_WORKFLOW_SHA: shas[name]! });
+      expect(r.status, r.out).toBe(0);
+      expect(forced(clone), name).toEqual([
+        `#force-all: the lane job or top-level env of .github/workflows/battery.yml running this battery (${shas[name]}) differs from the one at ${base}`,
+      ]);
+    }
+  });
+
   it("refuses a base it cannot read, by name", () => {
     const { clone, tip } = setup();
     const r = run(clone, ["0123456789abcdef0123456789abcdef01234567", tip]);
