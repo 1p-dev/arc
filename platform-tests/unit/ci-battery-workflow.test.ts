@@ -137,8 +137,9 @@ type MatrixEntry = {
   shards: number;
   id: string;
   name: string;
+  pool: "hosted" | "nas";
 };
-const matrixEntries = (filter?: string, env?: Record<string, string>): MatrixEntry[] =>
+const matrixEntries =(filter?: string, env?: Record<string, string>): MatrixEntry[] =>
   JSON.parse(sh(join(ROOT, "scripts/ci/battery-matrix.sh"), filter ? [filter] : [], ROOT, env)) as MatrixEntry[];
 /** The matrix's lanes once each, in order: what the summary's rows are. */
 const matrixLanes = (entries: MatrixEntry[]) => [...new Set(entries.map((e) => e.lane))];
@@ -251,18 +252,34 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
     expect(mesh.map((e) => e.shards)).toEqual([2, 2]);
   });
 
-  it("runs every job on the NAS runners, the boot matrix in a guest of their Ubuntu", () => {
-    // Operator, 2026-10-30: the release battery always runs on the NAS
-    // runners. There is no input that sends any of it to GitHub's hosted runners.
+  it("runs the heavy lanes on the NAS and the light ones on GitHub, the boot matrix in a guest of their Ubuntu", () => {
+    // Operator, 2026-10-31: "use the NAS for 3 heavy lanes, and run the light
+    // stuff on gh". Each lane's pool is the matrix's call, not an input.
     const yaml = readFileSync(WORKFLOW, "utf8");
     expect(yaml).not.toContain("inputs.runner");
     const runsOn = [...yaml.matchAll(/^  (\w+):\n(?:    .*\n)*?    runs-on: (.+)$/gm)].map((m) => [m[1], m[2]]);
     expect(Object.fromEntries(runsOn)).toEqual({
       lanes: "[self-hosted, mai-battery]",
-      lane: "[self-hosted, mai-battery]",
+      lane: `\${{ matrix.entry.pool == 'hosted' && 'ubuntu-24.04' || fromJSON('["self-hosted", "mai-battery"]') }}`,
       boot_matrix: "[self-hosted, mai-battery-docker]",
       summary: "[self-hosted, mai-battery]",
     });
+    // Every entry names its pool. The light lanes are a named list, so a lane
+    // added later runs on the NAS until someone decides otherwise, and the
+    // lanes that boot gateways or type-check the runtime never leave it.
+    const entries = matrixEntries(undefined, { BATTERY_WITH_E2E: "1" });
+    const poolOf = (lane: string) => [...new Set(entries.filter((e) => e.lane === lane).map((e) => e.pool))];
+    expect(new Set(entries.map((e) => e.pool))).toEqual(new Set(["hosted", "nas"]));
+    for (const lane of ["ui", "web-sdk", "tc-ui", "runtime-boundaries", "runtime-agents-timing"]) {
+      expect(poolOf(lane), lane).toEqual(["hosted"]);
+    }
+    for (const lane of ["runtime-unit", "runtime-e2e", "runtime-e2e-mesh", "tests-unit", "tc-runtime", "runtime-lint"]) {
+      expect(poolOf(lane), lane).toEqual(["nas"]);
+    }
+    // GitHub's cache serves the hosted lanes only: from the NAS it cost 4 to
+    // 10 minutes a job, and its own volume keeps the stores warm there.
+    expect(yaml).toContain("if: steps.plan.outputs.runtime == '1' && runner.environment == 'github-hosted'");
+    expect(yaml).toMatch(/- name: Cache the npm cache\n\s+if: \$\{\{ .*a2a_peer == '1'\) && runner\.environment == 'github-hosted' \}\}/);
     // The boot matrix needs Docker, and mai's own would make the job root on
     // mai, so it runs in the VM slot's KVM guest (ops/ci-runner/vm/), the one
     // slot that carries its label. The guest is baked from the cloud image of
@@ -1769,7 +1786,7 @@ describe("a changed-files battery", () => {
 
   it("leaves a full battery's entries exactly as they were", () => {
     for (const entry of matrixEntries()) {
-      expect(Object.keys(entry).sort(), entry.id).toEqual(["id", "lane", "name", "scale", "shard", "shards", "timeout"]);
+      expect(Object.keys(entry).sort(), entry.id).toEqual(["id", "lane", "name", "pool", "scale", "shard", "shards", "timeout"]);
     }
   });
 
