@@ -15,6 +15,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { useAgentCardStoreForTests } from "../../test/helpers/agent-cards.js";
+import { scaleTestTimeout } from "../../test/helpers/timeout-scale.js";
 import { a2aSharedAvatarPath, findA2aSharedAvatar, writeA2aSharedAvatar } from "../a2a/profile/avatar-store.js";
 import { resolveAgentAvatarFile } from "../agents/identity-avatar.js";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -494,11 +495,16 @@ describe("Engram's card is the target's (review, 2026-10-27)", () => {
 describe("a crafted bundle costs linear time", () => {
   // Review, 2026-10-27: 5,000 copies of one self-merged row held the event
   // loop for 37 s, and 100,000 tombstones for 62 s, through a quadratic walk.
+  // A second on the dev box, widened by the lane's scale on a loaded battery
+  // runner, where a healthy linear walk measured 1.4 s on two contended
+  // cores: still far from the regression's tens of seconds.
+  const LINEAR_BUDGET_MS = scaleTestTimeout(1_000);
+
   it("answers 20,000 repeated self-merged rows and 100,000 tombstones in well under a second each", () => {
     const repeated = Array.from({ length: 20_000 }, () => ({ id: "x", mergedInto: "x" }));
     let started = performance.now();
     const rows = withRestoredContactAvatars(repeated);
-    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(performance.now() - started).toBeLessThan(LINEAR_BUDGET_MS);
     expect(rows).toHaveLength(20_000);
 
     const tombstones = [
@@ -507,7 +513,7 @@ describe("a crafted bundle costs linear time", () => {
     ];
     started = performance.now();
     withRestoredContactAvatars(tombstones);
-    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(performance.now() - started).toBeLessThan(LINEAR_BUDGET_MS);
   });
 
   it("counts a repeated id once and a self-merge as not merged, so neither claims another's picture", async () => {
