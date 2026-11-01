@@ -24,6 +24,14 @@ export type ProjectTreeSurface = keyof typeof SURFACES;
 
 const GUIDE =
   "before:pointer-events-none before:absolute before:inset-y-0 before:w-px before:content-['']";
+/**
+ * A filled row covers its guide: the current or chosen row (`aria-current`),
+ * the row the keyboard or pointer is on in a cmdk list (`data-selected`) and a
+ * hovered button row. The hairline drawn through the fill read as a stripe
+ * across the dark current row (live run, 2026-11-01).
+ */
+const GUIDE_COVERED =
+  "aria-[current=true]:before:hidden data-[selected=true]:before:hidden enabled:hover:before:hidden";
 /** The filter menu's hairline tone on a popover. */
 const GUIDE_ON_POPOVER = "before:bg-input";
 /** The sidebar panel's hairline tone (`SIDEBAR_PANEL_HAIRLINE_TONE`), on the guide. */
@@ -36,5 +44,5 @@ export function projectTreeIndentClass(depth: number, surface: ProjectTreeSurfac
   const level = Math.max(0, Math.min(Math.floor(depth), steps.length - 1));
   const indent = steps[level];
   if (level === 0 || surface === "list") return indent;
-  return `${indent} ${GUIDE} ${surface === "sidebar" ? GUIDE_ON_SIDEBAR_PANEL : GUIDE_ON_POPOVER}`;
+  return `${indent} ${GUIDE} ${surface === "sidebar" ? GUIDE_ON_SIDEBAR_PANEL : GUIDE_ON_POPOVER} ${GUIDE_COVERED}`;
 }

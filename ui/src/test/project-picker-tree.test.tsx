@@ -115,6 +115,33 @@ describe("ProjectPickerPanel's project tree", () => {
     expect(screen.getByRole("button", { name: "House move" })).not.toHaveAttribute("aria-describedby");
   });
 
+  it("the chosen row's avatar shows on its fill, and the fill covers the tree guide", () => {
+    renderPanel({ value: "acme" });
+
+    // The fill is the primary, which is the brand tone itself, so the glyph
+    // takes the row's foreground there and the brand tone elsewhere.
+    const acme = screen.getByRole("button", { name: "Acme Ltd" });
+    expect(acme).toHaveAttribute("aria-current", "true");
+    expect(acme).toHaveClass("bg-primary", "text-primary-foreground");
+    expect(acme.querySelector(".lucide-folder-kanban")).toHaveClass("text-current");
+    const europe = screen.getByRole("button", { name: "Europe" });
+    expect(europe.querySelector(".lucide-folder-kanban")).toHaveClass("text-brand-icon");
+    // The guide hides under the chosen row and a hovered one, never under a disabled row.
+    expect(acme).toHaveClass("aria-[current=true]:before:hidden");
+    expect(europe).not.toHaveAttribute("aria-current");
+    expect(europe).toHaveClass("before:w-px", "enabled:hover:before:hidden");
+  });
+
+  it("an excluded row is never the filled one, even when it is the value", () => {
+    renderPanel({ value: "europe", excludeIds: ["europe"] });
+
+    const europe = screen.getByRole("button", { name: "Europe" });
+    expect(europe).toBeDisabled();
+    expect(europe).not.toHaveAttribute("aria-current");
+    expect(europe).not.toHaveClass("bg-primary");
+    expect(europe.querySelector(".lucide-folder-kanban")).toHaveClass("text-brand-icon");
+  });
+
   it("separates the pinned groups by their top-level project only", () => {
     state.pinnedProjectIds = new Set(["g1", "acme"]);
     renderPanel();

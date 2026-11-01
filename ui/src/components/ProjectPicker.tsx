@@ -154,7 +154,8 @@ export function ProjectPickerPanel({
             </button>
           ) : null}
           {filtered.map(({ project, depth, excluded }, index) => {
-            const isSelected = project.id === value;
+            // The chosen row is filled; an excluded one never is.
+            const isSelected = project.id === value && !excluded;
             const description = projectRowDescription(projects, project.id, { current: excluded });
             // The pinned groups are already first (projectTreeRows); the
             // separator under them is the filter menu's hairline (B51), as in
@@ -175,15 +176,19 @@ export function ProjectPickerPanel({
                 disabled={excluded}
                 data-project-tree-depth={depth}
                 aria-describedby={description ? `${descriptionId}-${project.id}` : undefined}
+                aria-current={isSelected ? "true" : undefined}
                 className={cn(
                   ROW,
                   projectTreeIndentClass(depth, "picker"),
                   excluded
                     ? "cursor-default opacity-50"
-                    : isSelected ? "bg-primary" : "hover:bg-accent",
+                    : isSelected ? "bg-primary text-primary-foreground" : "hover:bg-accent",
                 )}
               >
-                <ProjectAvatar project={withAvatar(project)} size="md" />
+                {/* On the chosen row a glyph takes the row's foreground, as
+                    the sidebar's current row does: the brand tone is the
+                    primary, the row's own fill. */}
+                <ProjectAvatar project={withAvatar(project)} size="md" tone={isSelected ? "inherit" : "brand"} />
                 {/* The name alone: a description under some rows and not
                     others gave the list two row heights (operator,
                     2026-09-13: "remove the descriptions from the project

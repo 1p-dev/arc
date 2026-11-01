@@ -127,6 +127,10 @@ function fromAbove(fromProject: ReturnType<typeof from>, extra: Record<string, u
   };
 }
 
+function available() {
+  return { linked: false, membership: "available", membershipMutable: true, linkPolicy: null };
+}
+
 /** Acme Ltd's rows, in the order the runtime gives them: its own, then Europe's, then Northwind Holding's. */
 function seedAcme() {
   state.items.set("acme:memory_spaces", [
@@ -177,8 +181,19 @@ function seedEurope() {
   ]);
 }
 
+/**
+ * The runtime's membership filter (`knowledgeMembershipMatches`): In project
+ * keeps every row from above, removed ones included; Available never lists them.
+ */
+function matchesMembership(item: Record<string, unknown>, membership: string): boolean {
+  const fromProject = item.membership === "from_project";
+  if (membership === "linked") return item.linked === true || fromProject;
+  if (membership === "available") return item.linked !== true && !fromProject;
+  return true;
+}
+
 function inspectResponse(project: string, kind: string, membership: string) {
-  const items = state.items.get(`${project}:${kind}`) ?? [];
+  const items = (state.items.get(`${project}:${kind}`) ?? []).filter((item) => matchesMembership(item, membership));
   return {
     type: "res",
     id: "test",
@@ -423,6 +438,70 @@ describe("the Knowledge page on a project tree", () => {
       { project: "acme", itemType: "memory", itemId: "brand-tone", access: "use" },
       { project: "acme", itemType: "memory", itemId: "group-policies", access: "manage" },
     ]);
+  });
+
+  it("the removed line sits straight after the rows from above, ahead of the Available rows, in every filter", async () => {
+    // The runtime's order on a project that gets rows from above: its own,
+    // then each level above, then every Available row (`sortKnowledgeItems`).
+    state.items.set("acme:memory_spaces", [
+      space("acme-customers", "Acme customers", own("manage")),
+      space("eu-regulations", "EU regulations", fromAbove(from("europe", "Europe", 1, "manage", "manage"))),
+      space("group-policies", "Group policies", fromAbove(from("g1", "Northwind Holding", 2, "none", "manage"))),
+      space("archive", "Archive", available()),
+      space("zeta-notes", "Zeta notes", available()),
+    ]);
+    renderKnowledge(ACME);
+
+    // All, the default: under the last row from above, not under every
+    // Available row, where a long list hid it.
+    const line = await screen.findByTestId("removed-inherited-line");
+    expect(line).toHaveTextContent("1 item from Northwind Holding removed · Show");
+    expect(row("EU regulations").nextElementSibling).toBe(line);
+    expect(line.nextElementSibling).toBe(row("Archive"));
+
+    // In project: the same place, which is the foot of that list.
+    fireEvent.click(screen.getByRole("combobox", { name: "Filter memory_spaces by project membership" }));
+    fireEvent.click(within(await screen.findByRole("listbox")).getByRole("option", { name: "In project" }));
+    await waitFor(() => {
+      expect(screen.queryByText("Archive")).not.toBeInTheDocument();
+      expect(screen.getByText("EU regulations")).toBeInTheDocument();
+    });
+    const inProject = screen.getByTestId("removed-inherited-line");
+    expect(row("EU regulations").nextElementSibling).toBe(inProject);
+    // Nothing after it but the list's scroll sentinel.
+    expect(inProject.nextElementSibling).toHaveAttribute("aria-hidden", "true");
+
+    // Available: a removed row is switched off, not unconnected, so no line.
+    fireEvent.click(screen.getByRole("combobox", { name: "Filter memory_spaces by project membership" }));
+    fireEvent.click(within(await screen.findByRole("listbox")).getByRole("option", { name: "Available" }));
+    await waitFor(() => {
+      expect(screen.queryByText("EU regulations")).not.toBeInTheDocument();
+      expect(screen.getByText("Archive")).toBeInTheDocument();
+    });
+    expect(screen.queryByTestId("removed-inherited-line")).not.toBeInTheDocument();
+  });
+
+  it("the result count is the rows the list shows: a removed line counts its own rows", async () => {
+    state.items.set("acme:memory_spaces", [
+      space("acme-customers", "Acme customers", own("manage")),
+      space("eu-regulations", "EU regulations", fromAbove(from("europe", "Europe", 1, "manage", "manage"))),
+      space("brand-tone", "Brand and tone", fromAbove(from("g1", "Northwind Holding", 2, "none", "use"))),
+      space("group-policies", "Group policies", fromAbove(from("g1", "Northwind Holding", 2, "none", "manage"))),
+      space("archive", "Archive", available()),
+    ]);
+    renderKnowledge(ACME);
+
+    // Five rows from the runtime: three shown, two folded into one line.
+    const metadata = await screen.findByTestId("project-connection-metadata");
+    await screen.findByTestId("removed-inherited-line");
+    expect(metadata).toHaveTextContent("3 results");
+    expect(screen.getByTestId("removed-inherited-line")).toHaveTextContent("2 items from Northwind Holding removed · Show");
+
+    // In project: two rows shown, the line holding the other two.
+    fireEvent.click(screen.getByRole("combobox", { name: "Filter memory_spaces by project membership" }));
+    fireEvent.click(within(await screen.findByRole("listbox")).getByRole("option", { name: "In project" }));
+    await waitFor(() => expect(screen.queryByText("Archive")).not.toBeInTheDocument());
+    await waitFor(() => expect(metadata).toHaveTextContent("2 results"));
   });
 
   it("the pass-on switch appears only on projects with sub-projects", async () => {

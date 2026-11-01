@@ -130,3 +130,27 @@ export function removedInheritedGroups(items: readonly ContextConnectionInspectI
     (a, b) => a.depth - b.depth || a.originName.localeCompare(b.originName),
   );
 }
+
+/**
+ * Where the removed lines sit among the rows shown: straight after the rows
+ * the project gets from above, in every filter. The runtime lists the rows a
+ * project uses first and its Available rows after them all whenever anything
+ * comes from above (`sortKnowledgeItems`), and a removed row always comes from
+ * above, so that is ahead of the first Available row, or after the last row
+ * loaded when there is none. At the foot of every loaded row the line sank
+ * out of sight under the default "All" filter (273 rows on the live run,
+ * 2026-11-01).
+ */
+export function removedLinePosition(rows: readonly ContextConnectionInspectItem[]): number {
+  const firstAvailable = rows.findIndex((row) => row.membership === "available");
+  return firstAvailable === -1 ? rows.length : firstAvailable;
+}
+
+/**
+ * How many rows the removed lines hold between them. The result count leaves
+ * them out: it counts the rows the list shows, and each line says how many it
+ * folds ("7 results" over six rows and one removed line, live run, 2026-11-01).
+ */
+export function removedRowCount(groups: readonly RemovedInheritedGroup[]): number {
+  return groups.reduce((count, group) => count + group.items.length, 0);
+}

@@ -12,6 +12,7 @@ import { toast } from "sonner";
 
 import { CreateProjectDialog } from "@/components/projects/CreateProjectDialog";
 import { ProjectAvatar } from "@/components/projects/ProjectAvatar";
+import { ProjectPathLine } from "@/components/projects/ProjectPathLine";
 import { projectTreeIndentClass } from "@/components/projects/project-tree-indent";
 import {
   Command,
@@ -230,12 +231,11 @@ export function ProjectSelector({
       selectedProject!.avatar?.kind !== "initials");
   // The row's muted line: where the project sits ("Northwind Holding › Europe") when
   // it has a parent, otherwise its description, when it has one. All projects
-  // has none.
-  const panelSubLine = allProjects
-    ? null
-    : projectBreadcrumb(projects, selectedProject!.id) ||
-      selectedProject!.description?.trim() ||
-      null;
+  // has none. The path is also the trigger's description, as a tree row's is.
+  const panelPath = allProjects ? "" : projectBreadcrumb(projects, selectedProject!.id);
+  const panelDescription =
+    allProjects || panelPath ? null : selectedProject!.description?.trim() || null;
+  const panelPathDescriptionId = `${descriptionId}-trigger`;
 
   const close = () => {
     setOpen(false);
@@ -421,7 +421,12 @@ export function ProjectSelector({
                         current && CURRENT_ROW,
                       )}
                     >
-                      <ProjectAvatar project={project} size="sm" />
+                      {/* On the current row a glyph takes the row's
+                          foreground: the brand tone is the primary, the
+                          row's own fill, so it vanished there. An initials
+                          tile or an image keeps its own colours, as the
+                          mock's current row keeps its tile. */}
+                      <ProjectAvatar project={project} size="sm" tone={current ? "inherit" : "brand"} />
                       {/* On desktop the name runs to the row's inset and the
                           controls float over its end, so they take room only
                           while the row is hovered or focused; the name then
@@ -612,6 +617,7 @@ export function ProjectSelector({
           ? "Choose project. Current scope: All projects"
           : `Choose project. Current project: ${triggerName}`
       }
+      aria-describedby={panelPath ? panelPathDescriptionId : undefined}
       aria-expanded={open}
       aria-controls={inline && open ? "project-picker-inline" : undefined}
       // The drawer's PopoverTrigger owns the press there.
@@ -626,9 +632,21 @@ export function ProjectSelector({
         >
           {triggerName}
         </span>
-        {panelSubLine ? (
+        {panelPath ? (
+          <>
+            {/* The parent stays in sight; the far ancestors give way first. */}
+            <ProjectPathLine
+              projects={projects}
+              projectId={selectedProject!.id}
+              className="text-[11px] font-normal text-muted-foreground"
+            />
+            <span id={panelPathDescriptionId} hidden>
+              {projectRowDescription(projects, selectedProject!.id)}
+            </span>
+          </>
+        ) : panelDescription ? (
           <span className="block truncate text-[11px] font-normal text-muted-foreground">
-            {panelSubLine}
+            {panelDescription}
           </span>
         ) : null}
       </span>

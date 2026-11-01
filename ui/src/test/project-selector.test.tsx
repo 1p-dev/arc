@@ -1057,6 +1057,59 @@ describe("ProjectSelector's project tree", () => {
     expect(screen.getByRole("option", { name: "Europe" })).not.toHaveAttribute("aria-current");
   });
 
+  it.each([
+    ["desktop", false],
+    ["phone", true],
+  ] as const)("the current row's avatar shows on its highlight, on the %s at every depth", async (_where, phone) => {
+    viewport.phone = phone;
+    for (const current of [g1, europe, acme]) {
+      const { unmount } = renderTree(current);
+      fireEvent.click(getPickerTrigger(current.name));
+      const row = await screen.findByRole("option", { name: current.name });
+
+      // The highlight is the primary, which is the brand tone itself, so the
+      // glyph takes the row's foreground there and the brand tone elsewhere.
+      expect(row).toHaveClass("!bg-primary", "!text-primary-foreground");
+      const glyph = row.querySelector(".lucide-folder-kanban");
+      expect(glyph).toHaveClass("text-current");
+      expect(glyph).not.toHaveClass("text-brand-icon");
+      expect(screen.getByRole("option", { name: "House move" }).querySelector(".lucide-folder-kanban")).toHaveClass(
+        "text-brand-icon",
+      );
+      unmount();
+    }
+
+    // An initials tile keeps its own colours there, as the mock's current row keeps its tile.
+    const initials = { ...acme, avatar: { kind: "initials" as const } };
+    state.value = {
+      ...state.value,
+      projects: [house, initials, beta, europe, g1],
+      selectedProject: initials,
+      selectedProjectId: initials.id,
+      lastProjectId: initials.id,
+    };
+    renderSelector();
+    fireEvent.click(getPickerTrigger("Acme Ltd"));
+    const tile = (await screen.findByRole("option", { name: /Acme Ltd/ })).querySelector("span[aria-hidden='true']");
+    expect(tile).toHaveTextContent("AL");
+    expect(tile?.className).toMatch(/\bbg-\w+-100\b/);
+  });
+
+  it("the tree guide hides on a filled row: the current one and the one the pointer or keyboard is on", async () => {
+    renderTree();
+    fireEvent.click(getPickerTrigger("Acme Ltd"));
+    const current = await screen.findByRole("option", { name: "Acme Ltd" });
+
+    // The hairline under the parent's avatar ran through the dark current row
+    // as a light stripe; a filled row covers it.
+    expect(current).toHaveAttribute("aria-current", "true");
+    expect(current).toHaveClass("before:w-px", "aria-[current=true]:before:hidden", "data-[selected=true]:before:hidden");
+    // An indented row that is not filled keeps its guide until it is hovered or reached by the keyboard.
+    const europeRow = screen.getByRole("option", { name: "Europe" });
+    expect(europeRow).not.toHaveAttribute("aria-current");
+    expect(europeRow).toHaveClass("before:w-px", "data-[selected=true]:before:hidden");
+  });
+
   it("a screen reader hears where an indented row sits, not only its name", async () => {
     renderTree(house);
     fireEvent.click(getPickerTrigger("House move"));
@@ -1075,6 +1128,38 @@ describe("ProjectSelector's project tree", () => {
     // The path, not the description, for a project with a parent.
     expect(trigger).toHaveTextContent("Northwind Holding › Europe");
     expect(trigger).not.toHaveTextContent("Customer accounts");
+  });
+
+  it("the trigger keeps the nearest parent in sight: the far ancestors give way first", () => {
+    renderTree();
+
+    const trigger = getPickerTrigger("Acme Ltd");
+    const line = trigger.querySelector("[data-project-path-line]");
+    // The whole path is the line's title and the trigger's description.
+    expect(line).toHaveAttribute("title", "Northwind Holding › Europe");
+    expect(trigger).toHaveAccessibleDescription("In Northwind Holding › Europe");
+    // The far part shrinks first, down to its ellipsis; the parent, separator
+    // first, keeps its width and is cut only after that.
+    const far = line?.querySelector("[data-project-path-far]");
+    const parent = line?.querySelector("[data-project-path-parent]");
+    expect(line).toHaveClass("flex", "min-w-0", "text-[11px]", "text-muted-foreground");
+    expect(far?.textContent).toBe("Northwind Holding");
+    expect(far).toHaveClass("truncate", "min-w-0");
+    expect(far).not.toHaveClass("shrink-0");
+    expect(far?.nextElementSibling).toBe(parent);
+    expect(parent?.textContent).toBe(" › Europe");
+    expect(parent).toHaveClass("shrink-0", "max-w-[calc(100%-2em)]", "overflow-hidden", "text-ellipsis", "whitespace-pre");
+  });
+
+  it("the trigger's path with one level above is the parent alone, cut at its end", () => {
+    renderTree(europe);
+
+    const trigger = getPickerTrigger("Europe");
+    const line = trigger.querySelector("[data-project-path-line]");
+    expect(line).toHaveAttribute("title", "Northwind Holding");
+    expect(line?.querySelector("[data-project-path-far]")).toBeNull();
+    expect(line?.querySelector("[data-project-path-parent]")).toHaveClass("min-w-0", "truncate");
+    expect(trigger).toHaveAccessibleDescription("In Northwind Holding");
   });
 
   it("indents children under their parent, a pinned child staying there with its pin", async () => {
