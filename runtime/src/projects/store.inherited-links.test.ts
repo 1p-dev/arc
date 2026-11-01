@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
+import { listProjectAncestors } from "./ancestry.js";
 import { setKnowledgeSetting } from "./knowledge-settings.js";
 import {
   createProject,
@@ -14,6 +15,7 @@ import {
   setSystemAgentIds,
   type ResolvedEntityLink,
 } from "./store.js";
+import { DEFAULT_PROJECT_ID } from "./types.js";
 
 /**
  * `resolveEntityLinks` is the one merge point for a project's Memory Spaces
@@ -205,5 +207,29 @@ describe("inherited links in resolveEntityLinks", () => {
 
     expect(memoryIds(level3.id)).toEqual(["second", "top"]);
     expect(memoryIds(level4.id)).toEqual(["second"]);
+  });
+
+  it("a hand-edited pointer never puts Default Project in the tree on the read path", () => {
+    const top = createProject({ name: "Top" });
+    const child = createProject({ name: "Child", parentId: top.id });
+    setProjectLink({ projectId: top.id, entityType: "memory", entityId: "top-memory", access: "manage" });
+    setProjectLink({ projectId: top.id, entityType: "workspace", entityId: "top-files", access: "manage" });
+    setProjectLink({ projectId: DEFAULT_PROJECT_ID, entityType: "memory", entityId: "default-memory", access: "use" });
+    const workspaceIds = (projectId: string) =>
+      resolveEntityLinks({ projectId, entityType: "workspace" }).map((link) => link.entityId);
+
+    // Default Project under Top: every unfiled session would get Top's knowledge.
+    forceParent(DEFAULT_PROJECT_ID, top.id);
+    expect(listProjectAncestors(DEFAULT_PROJECT_ID)).toEqual([]);
+    expect(memoryIds(DEFAULT_PROJECT_ID)).toEqual(["default-memory"]);
+    expect(workspaceIds(DEFAULT_PROJECT_ID)).not.toContain("top-files");
+    forceParent(DEFAULT_PROJECT_ID, null);
+
+    // Top under Default Project: Default's links would flow into Top and Child.
+    forceParent(top.id, DEFAULT_PROJECT_ID);
+    expect(listProjectAncestors(top.id)).toEqual([]);
+    expect(listProjectAncestors(child.id).map((level) => level.id)).toEqual([top.id]);
+    expect(memoryIds(top.id)).toEqual(["top-memory"]);
+    expect(memoryIds(child.id)).toEqual(["top-memory"]);
   });
 });

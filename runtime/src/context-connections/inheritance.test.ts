@@ -12,7 +12,13 @@ import {
   setOrchestrationDbPathForTests,
 } from "../player-one-db/orchestration-store.js";
 import { exportKnowledgeSettings } from "../projects/knowledge-settings.js";
-import { createProject, listLinksForProject, setProjectLink, setSystemAgentIds } from "../projects/store.js";
+import {
+  createProject,
+  listLinksForProject,
+  setGlobalLink,
+  setProjectLink,
+  setSystemAgentIds,
+} from "../projects/store.js";
 import { clearContextConnectionsServiceForTests, getContextConnectionsService } from "./default-service.js";
 import { createContextConnectionsTool } from "./tool.js";
 import type { ContextConnectionWorkspaceItem } from "./types.js";
@@ -166,6 +172,63 @@ describe("context_connections with project parents", () => {
       linkPolicy: "manage",
     });
     expect(exportKnowledgeSettings()).toEqual([]);
+  });
+
+  it("an item that is Global and connected to a parent keeps the parent's control on both pages", async () => {
+    const { g1, europe, acme } = tree();
+    setGlobalLink({ entityType: "workspace", entityId: "ws-group", access: "use" });
+
+    // Northwind Holding's own row: still its own, Global too, with its pass-on switch.
+    expect((await workspaces(g1.id)).find((row) => row.id === "ws-group")).toMatchObject({
+      membership: "direct",
+      global: true,
+      passOn: true,
+    });
+    // Europe and Acme get manage from Northwind Holding, more than Global's use: the
+    // row is from Northwind Holding, keeps its Global policy, and has the control.
+    for (const projectId of [europe.id, acme.id]) {
+      expect((await workspaces(projectId)).find((row) => row.id === "ws-group")).toMatchObject({
+        linked: true,
+        membership: "from_project",
+        global: true,
+        globalLinkPolicy: "use",
+        linkPolicy: "manage",
+        fromProject: { projectId: g1.id, access: "manage", ceiling: "manage" },
+      });
+    }
+    expect((await workspaces(europe.id)).find((row) => row.id === "ws-group")).toMatchObject({ passOn: true });
+
+    // Removed below, the row still says Global reaches it.
+    await update({ project: acme.id, itemType: "workspace", itemId: "ws-group", access: "none" });
+    expect((await workspaces(acme.id)).find((row) => row.id === "ws-group")).toMatchObject({
+      linked: true,
+      membership: "from_project",
+      linkPolicy: "use",
+      fromProject: { access: "none" },
+    });
+
+    // Global manage already gives everything Northwind Holding could: a plain Global row.
+    setGlobalLink({ entityType: "workspace", entityId: "ws-group", access: "manage" });
+    const plain = (await workspaces(acme.id)).find((row) => row.id === "ws-group");
+    expect(plain).toMatchObject({ membership: "inherited", global: true, linkPolicy: "manage" });
+    expect(plain).not.toHaveProperty("fromProject");
+    expect((await workspaces(g1.id)).find((row) => row.id === "ws-group")).toMatchObject({ passOn: true });
+  });
+
+  it("on the All filter, rows from above come before the unconnected ones; a top-level project keeps today's order", async () => {
+    const { g1, acme } = tree();
+    expect((await workspaces(acme.id, "all")).map((row) => [row.id, row.membership])).toEqual([
+      ["ws-acme", "direct"],
+      ["ws-europe", "from_project"],
+      ["ws-group", "from_project"],
+      ["ws-spare", "available"],
+    ]);
+    expect((await workspaces(g1.id, "all")).map((row) => row.id)).toEqual([
+      "ws-acme",
+      "ws-europe",
+      "ws-group",
+      "ws-spare",
+    ]);
   });
 
   it("inheritance_update refuses manage above the ceiling, unknown items, path-like, oversized and control-character ids, and items the project does not have", async () => {

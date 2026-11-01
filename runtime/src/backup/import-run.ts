@@ -725,11 +725,7 @@ export async function applyImport(
     }
     if (plan && v2Master) {
       validatePlannedGlobalLinkTargets(plan.globalLinks);
-      const importedSettings = mapImportedKnowledgeSettings(
-        v2Master.knowledgeSettings ?? [],
-        plan,
-        new Set(projectInputs.map((project) => project.targetId)),
-      );
+      const importedSettings = mapImportedKnowledgeSettings(v2Master.knowledgeSettings ?? [], plan, projectInputs);
       const graphResult = applyProjectGraph({
         projects: projectInputs.map((project) => ({ ...project, create: false })),
         memberships: plan.memberships.map((membership) => ({

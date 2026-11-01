@@ -9,6 +9,7 @@ import {
   listProjectDescendantIds,
   orderParentsFirst,
   validateProjectForest,
+  withProjectDescendants,
 } from "./ancestry.js";
 import { createProject, getProject, setProjectParent, updateProject } from "./store.js";
 import { DEFAULT_PROJECT_ID } from "./types.js";
@@ -82,6 +83,12 @@ describe("project ancestry", () => {
         "Projects go at most 3 levels deep. Northwind Holding is at level 1, so Beta GmbH and its sub-projects would reach level 4.",
       );
     }
+  });
+
+  it("a knowledge event for a project also names every project below it, each once", () => {
+    const { g1, europe, acme, beta } = holding();
+    expect(withProjectDescendants([g1.id, europe.id, beta.id])).toEqual([g1.id, europe.id, acme.id, beta.id]);
+    expect(withProjectDescendants([acme.id])).toEqual([acme.id]);
   });
 
   it("Default Project can neither have nor be a parent", () => {

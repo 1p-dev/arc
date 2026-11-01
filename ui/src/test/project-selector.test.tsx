@@ -1057,6 +1057,17 @@ describe("ProjectSelector's project tree", () => {
     expect(screen.getByRole("option", { name: "Europe" })).not.toHaveAttribute("aria-current");
   });
 
+  it("a screen reader hears where an indented row sits, not only its name", async () => {
+    renderTree(house);
+    fireEvent.click(getPickerTrigger("House move"));
+
+    expect(await screen.findByRole("option", { name: "Acme Ltd" })).toHaveAccessibleDescription(
+      "In Northwind Holding › Europe",
+    );
+    expect(screen.getByRole("option", { name: "Europe" })).toHaveAccessibleDescription("In Northwind Holding");
+    expect(screen.getByRole("option", { name: "Northwind Holding" })).not.toHaveAttribute("aria-describedby");
+  });
+
   it("the trigger shows the ancestor path for a project with a parent", () => {
     renderTree();
 

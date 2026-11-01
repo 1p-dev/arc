@@ -173,7 +173,10 @@ describe("knowledge settings in backups", () => {
         },
       ],
       plan,
-      new Set([g1.id, europe.id]),
+      [
+        { targetId: g1.id, create: true },
+        { targetId: europe.id, create: true },
+      ],
     );
     expect(mapped.settings).toEqual([
       { targetProjectId: g1.id, itemType: "memory", targetItemId: "policies", passOn: false, inheritedAccess: null },
@@ -214,6 +217,47 @@ describe("knowledge settings in backups", () => {
         .map((row) => `${row.projectId}:${row.itemId}`)
         .toSorted(),
     ).toEqual([`${g1.id}:policies`, `${europe.id}:fold:market`].toSorted());
+  });
+
+  it("an import never loosens the settings of a project that already exists here", () => {
+    const { g1, europe } = tree();
+    // Europe removed the source it got from Northwind Holding, and Northwind Holding does
+    // not pass Policies on. The archive says the opposite for both.
+    const before = exportKnowledgeSettings();
+    const sourceG1 = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const sourceEurope = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    const plan = {
+      projectIdMap: { [sourceG1]: g1.id, [sourceEurope]: europe.id },
+      entities: [{ sourceKey: "memorySystem:policies", targetId: "policies", operation: "create" }],
+      foldSourceConnections: [{ foldProjectId: FOLD_PROJECT, targetSourceId: "fold:market" }],
+    } as unknown as Pick<ImportPlan, "projectIdMap" | "entities" | "foldSourceConnections">;
+    const mapped = mapImportedKnowledgeSettings(
+      [
+        {
+          sourceProjectId: sourceG1,
+          itemType: "memory",
+          sourceItemId: "policies",
+          passOn: true,
+          inheritedAccess: "use",
+        },
+        {
+          sourceProjectId: sourceEurope,
+          itemType: "source",
+          sourceItemId: FOLD_PROJECT,
+          passOn: true,
+          inheritedAccess: null,
+        },
+      ],
+      plan,
+      [
+        { targetId: g1.id, create: false },
+        { targetId: europe.id, create: false },
+      ],
+    );
+    // Kept as they are here: neither applied nor reported as dropped.
+    expect(mapped).toEqual({ settings: [], dropped: [] });
+    applyProjectGraph({ projects: [], memberships: [], knowledgeSettings: mapped.settings });
+    expect(exportKnowledgeSettings()).toEqual(before);
   });
 
   it("the archive boundary refuses a path-like project or a control-character item in the settings section", () => {

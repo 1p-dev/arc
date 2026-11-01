@@ -183,6 +183,21 @@ export function projectBreadcrumb(
   return names.join(PROJECT_PATH_SEPARATOR);
 }
 
+/**
+ * What assistive technology hears after a tree row's name, since the indent
+ * alone says nothing to it: where the project sits ("In Northwind Holding › Europe")
+ * and, in a move picker, that the row is the current project. Empty for a
+ * top-level row that is not the current project.
+ */
+export function projectRowDescription(
+  projects: readonly ProjectTreeInput[],
+  projectId: string,
+  options: { current?: boolean } = {},
+): string {
+  const path = projectBreadcrumb(projects, projectId);
+  return [path ? `In ${path}` : "", options.current ? "The current project" : ""].filter(Boolean).join(". ");
+}
+
 /** A project's direct children, by name. */
 export function projectChildren<T extends ProjectTreeInput>(projects: readonly T[], projectId: string): T[] {
   return [...(groupByParent(projects).get(projectId) ?? [])].sort((a, b) => a.name.localeCompare(b.name));

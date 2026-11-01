@@ -424,16 +424,11 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
     },
 
     async emitUpdated(projectIds, payload) {
-      const [{ emitContextConnectionsUpdated }, { listProjectDescendantIds }] = await Promise.all([
+      const [{ emitContextConnectionsUpdated }, { withProjectDescendants }] = await Promise.all([
         import("../infra/domain-events/publishers.js"),
         import("../projects/ancestry.js"),
       ]);
-      // A parent's change is a change for its sub-projects: they inherit what
-      // it connects, so every update reaches the projects below it too.
-      const expanded = [
-        ...new Set(projectIds.flatMap((projectId) => [projectId, ...listProjectDescendantIds(projectId)])),
-      ];
-      emitContextConnectionsUpdated(expanded, payload);
+      emitContextConnectionsUpdated(withProjectDescendants(projectIds), payload);
     },
   });
 }

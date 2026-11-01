@@ -1,8 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 import { getPlayerOneDb } from "../player-one-db/database.js";
-import { parentMoveViolation, walkDescendants, type ParentMoveViolation } from "./project-forest.js";
+import { parentMoveViolation, walkAncestors, walkDescendants, type ParentMoveViolation } from "./project-forest.js";
 import { ProjectRefusal, projectParentInvalid } from "./project-refusal.js";
-import { PROJECT_MAX_DEPTH } from "./types.js";
+import { DEFAULT_PROJECT_ID, PROJECT_MAX_DEPTH } from "./types.js";
 
 export { orderParentsFirst, validateProjectForest } from "./project-forest.js";
 
@@ -36,21 +36,27 @@ export function readProjectParentId(db: DatabaseSync, projectId: string): string
   return row?.parent_id ?? null;
 }
 
-/** The levels above a project, nearest first, at most `PROJECT_MAX_DEPTH - 1` of them. */
+/**
+ * The levels above a project, nearest first, at most `PROJECT_MAX_DEPTH - 1`
+ * of them. The walk is `walkAncestors`, the tree's one walk. Default Project
+ * stays outside the tree on this read path too, whatever the table holds: it
+ * has no levels above, and the walk stops before it, so a hand-edited pointer
+ * can neither give every unfiled session a parent's knowledge nor pass
+ * Default's links down.
+ */
 export function listProjectAncestors(projectId: string): ProjectAncestor[] {
+  if (projectId === DEFAULT_PROJECT_ID) {
+    return [];
+  }
   const db = getPlayerOneDb();
-  const read = db.prepare("SELECT id, name, parent_id FROM projects WHERE id = ?");
+  const read = db.prepare("SELECT name FROM projects WHERE id = ?");
   const ancestors: ProjectAncestor[] = [];
-  const seen = new Set([projectId]);
-  let current = readProjectParentId(db, projectId);
-  while (current !== null && ancestors.length < PROJECT_MAX_DEPTH - 1 && !seen.has(current)) {
-    const row = read.get(current) as { id: string; name: string; parent_id: string | null } | undefined;
+  for (const id of walkAncestors(readProjectParentIds(db), projectId, PROJECT_MAX_DEPTH - 1).ids) {
+    const row = id === DEFAULT_PROJECT_ID ? undefined : (read.get(id) as { name: string } | undefined);
     if (!row) {
       break;
     }
-    seen.add(row.id);
-    ancestors.push({ id: row.id, name: row.name, depth: ancestors.length + 1 });
-    current = row.parent_id ?? null;
+    ancestors.push({ id, name: row.name, depth: ancestors.length + 1 });
   }
   return ancestors;
 }
@@ -65,6 +71,16 @@ export function listProjectChildren(projectId: string): Array<{ id: string; name
 /** Every project below this one, breadth first. */
 export function listProjectDescendantIds(projectId: string): string[] {
   return walkDescendants(readProjectParentIds(getPlayerOneDb()), projectId).ids;
+}
+
+/**
+ * The projects and every project below them, each once. A change to what a
+ * project connects is a change for its sub-projects, which inherit it, so
+ * every knowledge update event names them too.
+ */
+export function withProjectDescendants(projectIds: readonly string[]): string[] {
+  const forest = readProjectParentIds(getPlayerOneDb());
+  return [...new Set(projectIds.flatMap((projectId) => [projectId, ...walkDescendants(forest, projectId).ids]))];
 }
 
 function projectName(db: DatabaseSync, projectId: string | null): string | null {

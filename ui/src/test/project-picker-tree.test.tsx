@@ -103,6 +103,18 @@ describe("ProjectPickerPanel's project tree", () => {
     expect(onChange).toHaveBeenCalledWith("acme");
   });
 
+  it("a screen reader hears each indented row's path, and why the excluded row can't be chosen", () => {
+    renderPanel({ excludeIds: ["europe"] });
+
+    expect(screen.getByRole("button", { name: "Acme Ltd" })).toHaveAccessibleDescription(
+      "In Northwind Holding › Europe",
+    );
+    expect(screen.getByRole("button", { name: "Europe" })).toHaveAccessibleDescription(
+      "In Northwind Holding. The current project",
+    );
+    expect(screen.getByRole("button", { name: "House move" })).not.toHaveAttribute("aria-describedby");
+  });
+
   it("separates the pinned groups by their top-level project only", () => {
     state.pinnedProjectIds = new Set(["g1", "acme"]);
     renderPanel();

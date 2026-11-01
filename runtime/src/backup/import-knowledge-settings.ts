@@ -12,6 +12,12 @@ import type { ImportPlan } from "./planner.js";
  * project or item did not make it across is dropped and reported, never
  * applied; `applyProjectGraph` then drops any whose item is still absent after
  * the entities are written.
+ *
+ * Only a project this import creates takes the archive's settings. A project
+ * that already exists here keeps its own, as it keeps its own parent
+ * (`import-project-parents.ts`): the archive's settings were made for the
+ * source instance's tree, and writing them over this one's could switch a
+ * pass-on back on or bring back an item a sub-project removed.
  */
 
 const ENTITY_KEY_PREFIX = { memory: "memorySystem", workspace: "workspace" } as const;
@@ -19,8 +25,10 @@ const ENTITY_KEY_PREFIX = { memory: "memorySystem", workspace: "workspace" } as 
 export function mapImportedKnowledgeSettings(
   settings: readonly ManifestKnowledgeSetting[],
   plan: Pick<ImportPlan, "projectIdMap" | "entities" | "foldSourceConnections">,
-  appliedProjectIds: ReadonlySet<string>,
+  projects: ReadonlyArray<{ targetId: string; create: boolean }>,
 ): { settings: ProjectGraphApplyKnowledgeSetting[]; dropped: ProjectGraphDroppedKnowledgeSetting[] } {
+  const createdProjectIds = new Set(projects.filter((project) => project.create).map((project) => project.targetId));
+  const keptProjectIds = new Set(projects.filter((project) => !project.create).map((project) => project.targetId));
   const plannedByKey = new Map(plan.entities.map((entity) => [entity.sourceKey, entity]));
   const sourceByFoldProject = new Map(
     plan.foldSourceConnections.map((connection) => [
@@ -41,7 +49,10 @@ export function mapImportedKnowledgeSettings(
       const planned = plannedByKey.get(`${ENTITY_KEY_PREFIX[setting.itemType]}:${setting.sourceItemId}`);
       targetItemId = planned && planned.operation !== "skip" ? planned.targetId : undefined;
     }
-    if (!targetProjectId || !appliedProjectIds.has(targetProjectId) || !targetItemId) {
+    if (targetProjectId && keptProjectIds.has(targetProjectId)) {
+      continue;
+    }
+    if (!targetProjectId || !createdProjectIds.has(targetProjectId) || !targetItemId) {
       dropped.push({
         projectId: targetProjectId ?? setting.sourceProjectId,
         itemType: setting.itemType,

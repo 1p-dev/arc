@@ -1,6 +1,7 @@
 import { knowledgeAccessCovers } from "../projects/knowledge-inheritance-rule.js";
 import { parseKnowledgeItemId, parseKnowledgeItemType } from "../projects/knowledge-item-ref.js";
 import { projectRefusalAnswer } from "../projects/project-refusal.js";
+import { PROJECT_MAX_DEPTH } from "../projects/types.js";
 import {
   ContextConnectionsError,
   type ContextConnectionFromProject,
@@ -57,32 +58,37 @@ export type KnowledgeRowState = Omit<LinkRowState, "membership"> & {
 };
 
 /**
- * Fold what reaches the project from above into a row. A Global row keeps its
- * `inherited` membership and never points at a parent: Global reaches every
- * project already. A direct row stays `direct` and carries `fromProject`, and
- * its project policy for the access preview is the higher of the two. A row
- * reached only from above is `from_project`, cannot be removed through
- * `bulk_update`, and stays listed when this project removed it.
+ * Fold what reaches the project from above into a row. A row of the project's
+ * own (a project link, Global too or not) stays as it is and carries
+ * `fromProject`, and its project policy for the access preview is the higher
+ * of the two. A row reached from above is `from_project`, cannot be removed
+ * through `bulk_update`, and stays listed when this project removed it; when
+ * the item is also Global it keeps its Global policy beside that. Only a
+ * Global row whose Global access already covers everything the level above
+ * could give stays a plain Global row: there is nothing left to choose.
  */
 export function knowledgeRowState(state: LinkRowState, from: ConnectionInheritedItem | undefined): KnowledgeRowState {
-  if (!from || state.global) {
+  if (!from) {
     return state;
   }
   const { itemId: _itemId, ...fromProject } = from;
-  if (state.linked) {
+  if (state.projectLinkPolicy !== null) {
     return {
       ...state,
       projectLinkPolicy: from.access === "manage" ? "manage" : state.projectLinkPolicy,
       fromProject,
     };
   }
+  if (state.globalLinkPolicy !== null && knowledgeAccessCovers(state.globalLinkPolicy, from.ceiling)) {
+    return state;
+  }
   const access = from.access === "none" ? null : from.access;
   return {
     ...state,
-    linked: access !== null,
+    linked: access !== null || state.globalLinkPolicy !== null,
     membership: "from_project",
     mutable: false,
-    linkPolicy: access ?? from.ceiling,
+    linkPolicy: access ?? state.globalLinkPolicy ?? from.ceiling,
     projectLinkPolicy: access,
     fromProject,
   };
@@ -90,14 +96,17 @@ export function knowledgeRowState(state: LinkRowState, from: ConnectionInherited
 
 /**
  * The pass-on switch, only on a project that has sub-projects and only on a
- * row the project actually has: its own, or one it gets from above.
+ * row the project has through a project: its own link, or one it gets from
+ * above, Global too or not. A row that is only Global has none, since Global
+ * already reaches every project and is never passed down.
  */
 export function passOnField(
   state: KnowledgeRowState,
   itemId: string,
   passOnOff: ReadonlySet<string> | null,
 ): { passOn?: boolean } {
-  if (!passOnOff || state.global || !state.linked || state.membership === "available") {
+  const throughProject = state.projectLinkPolicy !== null || state.fromProject !== undefined;
+  if (!passOnOff || !state.linked || !throughProject) {
     return {};
   }
   return { passOn: !passOnOff.has(itemId) };
@@ -119,12 +128,22 @@ export function knowledgeMembershipMatches(
   return filter === "linked" ? item.linked || fromProject : !item.linked && !fromProject;
 }
 
-/** Today's name order, with the rows reached only from above after them, nearest level first. */
-export function knowledgeItemOrder(a: ContextConnectionInspectItem, b: ContextConnectionInspectItem): number {
-  const depth = (item: ContextConnectionInspectItem): number =>
-    item.entityType !== "agent" && item.membership === "from_project" ? (item.fromProject?.depth ?? 0) : 0;
-  return (
-    depth(a) - depth(b) || a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || a.id.localeCompare(b.id)
+/**
+ * Today's name order. On a project that gets rows from above, those rows
+ * follow its own and its Global rows, nearest level first, and the
+ * unconnected (Available) rows come after them all, so on the "All" filter
+ * what the project uses stays together, as the mockup lists it. A project
+ * with no rows from above keeps today's order exactly.
+ */
+export function sortKnowledgeItems(items: readonly ContextConnectionInspectItem[]): ContextConnectionInspectItem[] {
+  const fromAbove = (item: ContextConnectionInspectItem): number | null =>
+    item.entityType !== "agent" && item.membership === "from_project" ? (item.fromProject?.depth ?? 1) : null;
+  const anyFromAbove = items.some((item) => fromAbove(item) !== null);
+  const rank = (item: ContextConnectionInspectItem): number =>
+    fromAbove(item) ?? (anyFromAbove && item.membership === "available" ? PROJECT_MAX_DEPTH : 0);
+  return items.toSorted(
+    (a, b) =>
+      rank(a) - rank(b) || a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || a.id.localeCompare(b.id),
   );
 }
 

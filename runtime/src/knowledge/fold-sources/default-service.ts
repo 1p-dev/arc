@@ -201,8 +201,12 @@ async function buildDefaultService(): Promise<FoldSourcesService> {
     },
 
     async emitUpdated(projectIds, payload) {
-      const { emitContextConnectionsUpdated } = await import("../../infra/domain-events/publishers.js");
-      emitContextConnectionsUpdated(projectIds, { ...payload, entityType: "source" });
+      const [{ emitContextConnectionsUpdated }, { withProjectDescendants }] = await Promise.all([
+        import("../../infra/domain-events/publishers.js"),
+        import("../../projects/ancestry.js"),
+      ]);
+      // Sub-projects inherit a parent's sources, so their open pages refresh too.
+      emitContextConnectionsUpdated(withProjectDescendants(projectIds), { ...payload, entityType: "source" });
     },
   });
 }

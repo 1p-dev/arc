@@ -4,11 +4,11 @@ import { sourceKindManageableAsProjectConnection } from "../knowledge/context-so
 import { resolveMemorySystemAccess } from "../knowledge/memory-system-access.js";
 import {
   inheritedCovers,
-  knowledgeItemOrder,
   knowledgeMembershipMatches,
   knowledgeRowState,
   parseInheritanceUpdate,
   passOnField,
+  sortKnowledgeItems,
   type ConnectionInheritanceUpdate,
   type ConnectionInheritanceUpdateResult,
   type ConnectionInheritedItem,
@@ -709,10 +709,9 @@ export function createContextConnectionsService(
         });
     }
 
-    const filtered = items
-      .filter((item) => knowledgeMembershipMatches(item, membership))
-      .filter((item) => searchable(item, query))
-      .toSorted(knowledgeItemOrder);
+    const filtered = sortKnowledgeItems(
+      items.filter((item) => knowledgeMembershipMatches(item, membership)).filter((item) => searchable(item, query)),
+    );
     const page = filtered.slice(offset, offset + limit);
     const nextOffset = offset + page.length;
     return {

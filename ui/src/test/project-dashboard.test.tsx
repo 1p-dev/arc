@@ -475,6 +475,24 @@ describe("ProjectDashboard", () => {
     expect(options).toEqual({ mode: "send" });
   });
 
+  it("refuses to start a deletion review while the project has sub-projects", () => {
+    state.projects = [
+      project,
+      defaultProject,
+      { ...project, id: "project-2", name: "Europe", parentId: project.id },
+      { ...project, id: "project-3", name: "Beta GmbH", parentId: project.id },
+    ];
+    renderDashboard("/project/advanced");
+
+    expect(screen.getByTestId("project-delete-has-sub-projects")).toHaveTextContent(
+      "Client Launch can't be deleted while Beta GmbH and Europe are under it. Move them first with Parent project on each one's Overview.",
+    );
+    const start = screen.getByRole("button", { name: "Review deletion with assistant" });
+    expect(start).toBeDisabled();
+    fireEvent.click(start);
+    expect(state.openWithPrompt).not.toHaveBeenCalled();
+  });
+
   it("prevents a duplicate project title in the inline editor", async () => {
     state.projects = [
       project,

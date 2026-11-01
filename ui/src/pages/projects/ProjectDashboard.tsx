@@ -64,6 +64,7 @@ import { useFlows } from "@/hooks/useFlows";
 import { useInfiniteSentinel } from "@/hooks/useInfiniteSentinel";
 import { PASSTHROUGH_AGENT_ID } from "@/lib/agent-project-policy";
 import { buildProjectDeletionPrompt } from "@/lib/project-deletion";
+import { projectChildren } from "@/lib/project-tree";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import {
   PROJECT_ADVANCED_ROUTE,
@@ -113,6 +114,7 @@ import { Notice, NoticeText } from "@/components/ui/notice";
 
 const ENTITY_PAGE_SIZE = 20;
 const RECENT_CHAT_LIMIT = 8;
+const NAME_LIST = new Intl.ListFormat("en-GB", { type: "conjunction" });
 
 type EntityItem = { id: string; name: string };
 type DashboardTab =
@@ -1448,6 +1450,9 @@ function ProjectAdvanced({
     (total, count) => total + count,
     0,
   );
+  // The runtime refuses to delete a project with sub-projects; say so before
+  // the review starts rather than at its end.
+  const subProjects = projectChildren(projects, project.id);
 
   return (
     <Card className="overflow-hidden border-destructive/30">
@@ -1517,9 +1522,19 @@ function ProjectAdvanced({
           conversation.
         </div>
 
+        {subProjects.length > 0 ? (
+          <p className="text-sm" data-testid="project-delete-has-sub-projects">
+            {project.name} can't be deleted while{" "}
+            {NAME_LIST.format(subProjects.map((child) => child.name))}{" "}
+            {subProjects.length === 1 ? "is" : "are"} under it. Move{" "}
+            {subProjects.length === 1 ? "it" : "them"} first with Parent project on{" "}
+            {subProjects.length === 1 ? "its" : "each one's"} Overview.
+          </p>
+        ) : null}
+
         <Button
           variant="destructive"
-          disabled={!destination}
+          disabled={!destination || subProjects.length > 0}
           onClick={() => destination && onStartReview(destination)}
         >
           Review deletion with assistant

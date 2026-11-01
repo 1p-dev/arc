@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ChevronDown,
   Globe2,
@@ -34,6 +34,7 @@ import { useRecentProjects } from "@/hooks/useRecentProjects";
 import {
   filterProjectTreeRows,
   projectBreadcrumb,
+  projectRowDescription,
   projectTreeRows,
   separatesPinnedGroup,
 } from "@/lib/project-tree";
@@ -158,6 +159,7 @@ export function ProjectSelector({
   const listRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const inline = !inDrawer;
+  const descriptionId = useId();
 
   // The project tree, children under their parent. The current project stays
   // in its place, highlighted: leaving it out would leave a gap in the tree
@@ -376,6 +378,7 @@ export function ProjectSelector({
             {visibleProjects.map(({ project, depth }, index) => {
               const pinned = pinnedProjectIds.has(project.id);
               const current = project.id === currentProjectId;
+              const description = projectRowDescription(projects, project.id);
               return (
                 <Fragment key={project.id}>
                   {/* Under the pinned groups, which a group's top-level project pins. */}
@@ -392,6 +395,9 @@ export function ProjectSelector({
                     <CommandItem
                       value={project.id}
                       data-project-tree-depth={depth}
+                      aria-describedby={
+                        description ? `${descriptionId}-${project.id}` : undefined
+                      }
                       data-current-project={current ? "" : undefined}
                       aria-current={current ? "true" : undefined}
                       onPointerLeave={() => setHighlightedProjectId("")}
@@ -503,6 +509,11 @@ export function ProjectSelector({
                         ) : null}
                       </div>
                     </CommandItem>
+                    {description ? (
+                      <span id={`${descriptionId}-${project.id}`} hidden>
+                        {description}
+                      </span>
+                    ) : null}
                   </div>
                 </Fragment>
               );

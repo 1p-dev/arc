@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactElement } from "react";
 import { ChevronDown, Globe, Search, type LucideIcon } from "lucide-react";
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -7,7 +7,12 @@ import { projectTreeIndentClass } from "@/components/projects/project-tree-inden
 import { useProject } from "@/contexts/ProjectContext";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useRecentProjects } from "@/hooks/useRecentProjects";
-import { filterProjectTreeRows, projectTreeRows, separatesPinnedGroup } from "@/lib/project-tree";
+import {
+  filterProjectTreeRows,
+  projectRowDescription,
+  projectTreeRows,
+  separatesPinnedGroup,
+} from "@/lib/project-tree";
 import { cn } from "@/lib/utils";
 import type { Project } from "@/monitors/projects";
 
@@ -61,6 +66,7 @@ export function ProjectPickerPanel({
   const [scrolled, setScrolled] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const isMobile = useIsMobile();
+  const descriptionId = useId();
 
   // The project tree: children under their parent, each level pinned first
   // and then by recent use. A search match keeps its ancestors, and an
@@ -149,6 +155,7 @@ export function ProjectPickerPanel({
           ) : null}
           {filtered.map(({ project, depth, excluded }, index) => {
             const isSelected = project.id === value;
+            const description = projectRowDescription(projects, project.id, { current: excluded });
             // The pinned groups are already first (projectTreeRows); the
             // separator under them is the filter menu's hairline (B51), as in
             // the sidebar's project picker (operator, 2026-09-13: "put the
@@ -167,6 +174,7 @@ export function ProjectPickerPanel({
                 onClick={() => choose(project.id)}
                 disabled={excluded}
                 data-project-tree-depth={depth}
+                aria-describedby={description ? `${descriptionId}-${project.id}` : undefined}
                 className={cn(
                   ROW,
                   projectTreeIndentClass(depth, "picker"),
@@ -188,6 +196,11 @@ export function ProjectPickerPanel({
                   {project.name}
                 </div>
               </button>
+              {description ? (
+                <span id={`${descriptionId}-${project.id}`} hidden>
+                  {description}
+                </span>
+              ) : null}
               </Fragment>
             );
           })}
