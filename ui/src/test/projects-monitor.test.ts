@@ -27,6 +27,7 @@ const PROJECT: Project = {
   description: null,
   avatar: { kind: "default" },
   defaultWorkspaceId: null,
+  parentId: null,
   createdAt: "2026-07-11T00:00:00.000Z",
   updatedAt: "2026-07-11T00:00:00.000Z",
   counts: { agent: 0, workspace: 0, memory: 0, job: 0, flow: 0, scheduled_task: 0, contact_list: 0 },
@@ -328,5 +329,65 @@ describe("project RPC helpers", () => {
         },
       }),
     );
+  });
+});
+
+describe("project parents on the wire (planning/projects/project-parents.md C7, C10)", () => {
+  it("reads each project's parent and the tree's depth from project.list", async () => {
+    const gateway = new MockGateway();
+    gateway.listPayload = [
+      PROJECT,
+      { ...PROJECT, id: "project-2", parentId: "project-1" },
+      // A malformed parent from the wire is the top level, never a crash.
+      { ...PROJECT, id: "project-3", parentId: 42 as unknown as string },
+    ];
+    const request = gateway.request.bind(gateway);
+    gateway.request = async (method: string, params: Record<string, unknown> = {}) => {
+      const response = await request(method, params);
+      if (method !== "project.list") return response;
+      return { ...response, payload: { ...(response.payload as object), maxProjectDepth: 3 } };
+    };
+    const monitor = new ProjectsMonitor();
+    monitor.start(gateway as never);
+
+    await vi.waitFor(() => expect(monitor.data?.projects).toHaveLength(3));
+    expect(monitor.data?.projects.map((project) => project.parentId)).toEqual([null, "project-1", null]);
+    expect(monitor.data?.maxProjectDepth).toBe(3);
+    monitor.stop();
+  });
+
+  it("assumes one level, so no parent is offered, when project.list names no depth", async () => {
+    const gateway = new MockGateway();
+    const monitor = new ProjectsMonitor();
+    monitor.start(gateway as never);
+
+    await vi.waitFor(() => expect(monitor.data?.projects).toEqual([PROJECT]));
+    expect(monitor.data?.maxProjectDepth).toBe(1);
+    monitor.stop();
+  });
+
+  it("sends parentId on create and update, null making a project top level", async () => {
+    const gateway = new MockGateway();
+    await createProjectSetup(gateway as never, { name: "Acme Ltd", parentId: "project-europe" });
+    await updateProject(gateway as never, PROJECT.id, { parentId: null });
+
+    expect(gateway.requests).toEqual([
+      ["project.setup.create", { name: "Acme Ltd", parentId: "project-europe" }],
+      ["project.update", { projectId: PROJECT.id, parentId: null }],
+    ]);
+  });
+
+  it("surfaces a tree refusal's sentence, which rides the payload", async () => {
+    const gateway = new MockGateway();
+    gateway.request = async () => ({
+      ok: false,
+      payload: {
+        error: "project_parent_too_deep",
+        message: "That would make the tree 4 levels deep; the most is 3.",
+      },
+    }) as never;
+
+    await expect(updateProject(gateway as never, PROJECT.id, { parentId: "project-deep" }))
+      .rejects.toThrow("That would make the tree 4 levels deep; the most is 3.");
   });
 });

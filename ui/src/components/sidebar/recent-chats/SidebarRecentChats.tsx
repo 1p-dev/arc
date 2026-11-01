@@ -915,10 +915,10 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     onNavigate,
   });
 
-  const destinationProjects = useMemo(
-    () => projects.filter((project) => project.id !== lastProjectId),
-    [lastProjectId, projects],
-  );
+  // The current project is left out of the move pickers, which keeps its
+  // parents and sub-projects in place in the tree (excludeIds).
+  const moveExcludeIds = useMemo(() => [lastProjectId], [lastProjectId]);
+  const hasDestinationProject = projects.some((project) => project.id !== lastProjectId);
   const selectionActions = useMemo<RowAction[]>(() => {
     const noSelection = selectedKeys.size === 0;
     const busy = selectionBusyAction !== null;
@@ -951,13 +951,14 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
         key: "move-selection",
         label: "Move to project…",
         icon: FolderInput,
-        disabled: noSelection || busy || !projectsEnabled || destinationProjects.length === 0,
-        hint: projectsEnabled && destinationProjects.length === 0 ? "No destination" : undefined,
+        disabled: noSelection || busy || !projectsEnabled || !hasDestinationProject,
+        hint: projectsEnabled && !hasDestinationProject ? "No destination" : undefined,
         submenuClassName: "z-[70] w-72 max-w-[calc(100vw-1rem)] p-0",
         submenuArrow: true,
         submenu: (closeMenu) => (
           <ProjectPickerPanel
-            projects={destinationProjects}
+            projects={projects}
+            excludeIds={moveExcludeIds}
             onChange={(projectId) => { void moveSelection(projectId); }}
             onRequestClose={closeMenu}
           />
@@ -984,7 +985,9 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   }, [
     clearSelection,
     createFolderForSelection,
-    destinationProjects,
+    hasDestinationProject,
+    moveExcludeIds,
+    projects,
     selectionFolders,
     hideSelection,
     moveSelection,
@@ -1348,24 +1351,25 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     session: TaggedSessionRow,
     isRunning: boolean,
   ): RowAction => {
-    const rowDestinationProjects = projects.filter(
-      (project) => project.id !== session.projectId,
-    );
+    // The chat's own project is left out, keeping its parents and
+    // sub-projects in place in the tree (excludeIds).
+    const rowHasDestination = projects.some((project) => project.id !== session.projectId);
     return {
     key: "project-picker",
     label: "Move to project…",
     icon: FolderInput,
-    disabled: isRunning || !projectsEnabled || rowDestinationProjects.length === 0,
+    disabled: isRunning || !projectsEnabled || !rowHasDestination,
     hint: isRunning
       ? "Running"
-      : projectsEnabled && rowDestinationProjects.length === 0
+      : projectsEnabled && !rowHasDestination
         ? "No destination"
         : undefined,
     submenuClassName: "z-[70] w-72 max-w-[calc(100vw-1rem)] p-0",
     submenuArrow: true,
     submenu: (closeMenu) => (
       <ProjectPickerPanel
-        projects={rowDestinationProjects}
+        projects={projects}
+        excludeIds={session.projectId ? [session.projectId] : undefined}
         onChange={(projectId) => {
           void moveChatToProject(session.key, projectId);
         }}
@@ -1549,7 +1553,8 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
           selectedCount={selectedKeys.size}
           busyAction={selectionBusyAction}
           projectsEnabled={projectsEnabled}
-          destinationProjects={destinationProjects}
+          destinationProjects={projects}
+          excludeProjectIds={moveExcludeIds}
           projectOrganisation={projectOrganisation && !!selectedFolderProjectId}
           folders={selectionFolders}
           selectedFolderId={selectedFolderId}

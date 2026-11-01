@@ -48,13 +48,14 @@ const SELECT_CLASS =
  */
 function NewChatsProjectSelect({
   id,
-  projects,
+  rows,
   value,
   onChange,
   disabled,
 }: {
   id: string;
-  projects: Array<{ id: string; name: string }>;
+  /** The project tree's rows; a native option cannot be padded, so a child is indented with spaces. */
+  rows: Array<{ project: { id: string; name: string }; depth: number }>;
   value: string;
   onChange: (projectId: string) => void;
   disabled?: boolean;
@@ -71,8 +72,9 @@ function NewChatsProjectSelect({
         disabled={disabled}
         className={SELECT_CLASS}
       >
-        {projects.map((project) => (
+        {rows.map(({ project, depth }) => (
           <option key={project.id} value={project.id}>
+            {"\u00a0\u00a0\u00a0".repeat(depth)}
             {project.name}
           </option>
         ))}
@@ -130,8 +132,10 @@ export function PublishSection({
   const projectContext = useProjectOptional();
   // Only offered where projects are on. The list is the one the rest of the UI
   // uses, default project included.
-  // In the selector's order: pinned, then most recently used.
-  const projects = useOrderedProjects(projectContext?.enabled ? projectContext.projects : NO_PROJECTS);
+  // In the selector's tree and order: children under their parent, each level
+  // pinned and then most recently used.
+  const projectRows = useOrderedProjects(projectContext?.enabled ? projectContext.projects : NO_PROJECTS);
+  const projects = useMemo(() => projectRows.map((row) => row.project), [projectRows]);
   const newChatsFormId = useId();
   /** The form's choice. Empty until touched, which means the project the person is in. */
   const [formProjectId, setFormProjectId] = useState("");
@@ -329,7 +333,7 @@ export function PublishSection({
           <div className="text-xs text-muted-foreground">
             <NewChatsProjectSelect
               id={newChatsFormId}
-              projects={projects}
+              rows={projectRows}
               value={formProject}
               onChange={setFormProjectId}
               disabled={publishing}
@@ -407,7 +411,7 @@ export function PublishSection({
                       {projects.length > 0 ? (
                         <NewChatsProjectSelect
                           id={`a2a-new-chats-${row.publicationId}`}
-                          projects={projects}
+                          rows={projectRows}
                           value={newChatsProjectId(row.projectId, projects)}
                           onChange={(projectId) => void moveNewChats(row, projectId)}
                           disabled={busyId === row.publicationId}

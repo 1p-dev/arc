@@ -42,6 +42,7 @@ export function SidebarChatSelectionControls({
   busyAction,
   projectsEnabled,
   destinationProjects,
+  excludeProjectIds,
   projectOrganisation = true,
   folders,
   selectedFolderId,
@@ -60,6 +61,8 @@ export function SidebarChatSelectionControls({
   busyAction: SidebarSelectionBusyAction;
   projectsEnabled: boolean;
   destinationProjects: ProjectPickerItem[];
+  /** Projects the chats are already in: left out of the picker, with their parents and sub-projects kept in place. */
+  excludeProjectIds?: string[];
   projectOrganisation?: boolean;
   folders: ChatFolder[];
   selectedFolderId: string | null | undefined;
@@ -103,7 +106,7 @@ export function SidebarChatSelectionControls({
     selectedCount === 0
     || busy
     || !projectsEnabled
-    || destinationProjects.length === 0
+    || !destinationProjects.some((project) => !excludeProjectIds?.includes(project.id))
   );
 
   return (
@@ -152,6 +155,7 @@ export function SidebarChatSelectionControls({
           /> : null}
           <ProjectPicker
             projects={destinationProjects}
+            excludeIds={excludeProjectIds}
             onChange={onMoveToProject}
             disabled={moveDisabled}
             placeholder="Move selected chats to a project"

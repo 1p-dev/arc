@@ -33,6 +33,8 @@ import PageShell from "@/components/PageShell";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
 import { CreateProjectDialog } from "@/components/projects/CreateProjectDialog";
 import { ProjectAvatarPicker } from "@/components/projects/ProjectAvatarPicker";
+import { ProjectOverviewParent } from "@/components/projects/ProjectOverviewParent";
+import { ProjectTreeLine } from "@/components/projects/ProjectTreeLine";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -1306,6 +1308,7 @@ function ProjectHeaderEditor({
       </div>
 
       <div className="mt-1 min-w-0 max-w-3xl">
+        <ProjectTreeLine project={project} />
         {editingDescription && editable ? (
           <div className="flex items-start gap-1.5">
             <Textarea
@@ -1381,6 +1384,12 @@ function ProjectHeaderEditor({
           </div>
         )}
       </div>
+
+      {editable ? (
+        <div className="col-start-2 mt-4 min-w-0">
+          <ProjectOverviewParent project={project} />
+        </div>
+      ) : null}
 
       <div className="col-start-2 mt-3 flex items-center md:col-start-3 md:row-span-2 md:row-start-1 md:mt-1.5">
         <Button

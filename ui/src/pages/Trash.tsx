@@ -40,7 +40,7 @@ import {
   type TrashProjectCount,
   type TrashedChat,
 } from "@/lib/chat-trash";
-import { orderProjectsByPinned } from "@/lib/project-ordering";
+import { projectTreeRows } from "@/lib/project-tree";
 import {
   errorMessage,
   showPersistentTrashError,
@@ -416,9 +416,12 @@ export default function Trash() {
     return () => window.cancelAnimationFrame(frame);
   }, [data.error, data.loading, data.loadingMore, data.sessions.length, hasMore, loadMore]);
 
+  // Groups in the project tree's order, so a sub-project's chats follow its
+  // parent's. The groups are not indented: a parent with nothing in the bin
+  // has no group to sit under.
   const projectOrderById = useMemo(() => new Map(
-    orderProjectsByPinned(projects, pinnedProjectIds, recentProjectUsage)
-      .map((project, index) => [project.id, index]),
+    projectTreeRows(projects, pinnedProjectIds, recentProjectUsage)
+      .map((row, index) => [row.project.id, index]),
   ), [pinnedProjectIds, projects, recentProjectUsage]);
 
   const grouped = useMemo(() => {

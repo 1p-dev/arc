@@ -1,23 +1,26 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { ChevronDown, Globe, Search } from "lucide-react";
+import { ChevronDown, Globe, Search, type LucideIcon } from "lucide-react";
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ProjectAvatar } from "@/components/projects/ProjectAvatar";
+import { projectTreeIndentClass } from "@/components/projects/project-tree-indent";
 import { useProject } from "@/contexts/ProjectContext";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useRecentProjects } from "@/hooks/useRecentProjects";
-import { orderProjectsByPinned } from "@/lib/project-ordering";
+import { filterProjectTreeRows, projectTreeRows, separatesPinnedGroup } from "@/lib/project-tree";
 import { cn } from "@/lib/utils";
 import type { Project } from "@/monitors/projects";
 
-/** Anything the picker needs to render a project row. */
+/** Anything the picker needs to render a project row; with `parentId`, children sit under their parent. */
 export type ProjectPickerItem = Pick<Project, "id" | "name"> &
-  Partial<Pick<Project, "description" | "avatar">>;
+  Partial<Pick<Project, "description" | "avatar" | "parentId">>;
 
 export type ProjectPickerSpecialOption = {
   value: string;
   label: string;
   hint?: string;
+  /** The row's glyph; the globe of an "All projects" scope when absent. */
+  icon?: LucideIcon;
 };
 
 export interface ProjectPickerPanelProps {
@@ -36,7 +39,7 @@ export interface ProjectPickerPanelProps {
  * thumb.
  */
 const ROW =
-  "flex min-h-11 w-full items-center gap-2.5 rounded-[9px] px-2 py-1 text-left text-sm tracking-normal transition-colors md:min-h-8";
+  "relative flex min-h-11 w-full items-center gap-2.5 rounded-[9px] px-2 py-1 text-left text-sm tracking-normal transition-colors md:min-h-8";
 
 /** ProjectAvatar requires the avatar key; fall back to the default glyph. */
 function withAvatar(project: ProjectPickerItem): Pick<Project, "id" | "name" | "avatar"> {
@@ -59,21 +62,18 @@ export function ProjectPickerPanel({
   const inputRef = useRef<HTMLInputElement>(null);
   const isMobile = useIsMobile();
 
-  const ordered = useMemo(
-    () => orderProjectsByPinned(projects, pinnedProjectIds, recentProjectUsage),
+  // The project tree: children under their parent, each level pinned first
+  // and then by recent use. A search match keeps its ancestors, and an
+  // excluded project (the chat's own) leaves its parents and children in place.
+  const rows = useMemo(
+    () => projectTreeRows(projects, pinnedProjectIds, recentProjectUsage),
     [projects, pinnedProjectIds, recentProjectUsage],
   );
-  const filtered = useMemo(() => {
-    const excluded = new Set(excludeIds ?? []);
-    const needle = search.trim().toLowerCase();
-    return ordered.filter(
-      (project) =>
-        !excluded.has(project.id) &&
-        (!needle ||
-          project.name.toLowerCase().includes(needle) ||
-          project.description?.toLowerCase().includes(needle)),
-    );
-  }, [ordered, search, excludeIds]);
+  const filtered = useMemo(
+    () => filterProjectTreeRows(rows, search, excludeIds),
+    [rows, search, excludeIds],
+  );
+  const SpecialIcon = specialOption?.icon ?? Globe;
 
   useEffect(() => {
     if (isMobile) return;
@@ -128,7 +128,7 @@ export function ProjectPickerPanel({
                   label lines up with the project names under it (operator,
                   2026-09-13: "'all projects' is badly aligned in the list"). */}
               <span className="flex h-5 w-5 shrink-0 items-center justify-center" aria-hidden="true">
-                <Globe
+                <SpecialIcon
                   className={cn(
                     "h-4 w-4",
                     value === specialOption.value ? "text-primary-foreground" : "text-brand-icon",
@@ -147,27 +147,32 @@ export function ProjectPickerPanel({
               </div>
             </button>
           ) : null}
-          {filtered.map((project, index) => {
+          {filtered.map(({ project, depth, excluded }, index) => {
             const isSelected = project.id === value;
-            // The pinned group is already first (orderProjectsByPinned); the
-            // separator under it is the filter menu's hairline (B51), as in
+            // The pinned groups are already first (projectTreeRows); the
+            // separator under them is the filter menu's hairline (B51), as in
             // the sidebar's project picker (operator, 2026-09-13: "put the
             // pinned projects first, as they have on the web's real project
-            // picker - with a separator").
-            const pinned = pinnedProjectIds.has(project.id);
-            const separatesPinnedGroup =
-              index > 0 && pinned !== pinnedProjectIds.has(filtered[index - 1].id);
+            // picker - with a separator"). A group is pinned by its top-level
+            // project (separatesPinnedGroup).
             return (
               <Fragment key={project.id}>
-              {separatesPinnedGroup ? (
+              {separatesPinnedGroup(filtered, index, pinnedProjectIds) ? (
                 <div data-testid="pinned-projects-separator" className="mx-1.5 my-1 h-px bg-input" aria-hidden="true" />
               ) : null}
+              {/* An excluded project (the chat's own) shows only where its
+                  children follow, to keep them under it; it cannot be chosen. */}
               <button
                 type="button"
                 onClick={() => choose(project.id)}
+                disabled={excluded}
+                data-project-tree-depth={depth}
                 className={cn(
                   ROW,
-                  isSelected ? "bg-primary" : "hover:bg-accent",
+                  projectTreeIndentClass(depth, "picker"),
+                  excluded
+                    ? "cursor-default opacity-50"
+                    : isSelected ? "bg-primary" : "hover:bg-accent",
                 )}
               >
                 <ProjectAvatar project={withAvatar(project)} size="md" />
@@ -217,6 +222,8 @@ export function ProjectPicker({
   trigger,
   excludeIds,
   specialOption,
+  id,
+  ariaLabel,
 }: {
   projects: ProjectPickerItem[];
   value?: string;
@@ -230,17 +237,23 @@ export function ProjectPicker({
   excludeIds?: string[];
   /** Extra first row above the projects (e.g. an "all projects" scope). */
   specialOption?: ProjectPickerSpecialOption;
+  /** The default trigger's id, for a form label. */
+  id?: string;
+  /** The default trigger's accessible name, when the chosen name alone would not say what it is for. */
+  ariaLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
   const selected = projects.find((project) => project.id === value);
   const selectedSpecial = specialOption?.value === value ? specialOption : undefined;
   const triggerLabel = selected?.name ?? selectedSpecial?.label ?? value ?? placeholder;
+  const SelectedSpecialIcon = selectedSpecial?.icon ?? Globe;
 
   const defaultTrigger = (
     <button
+      id={id}
       type="button"
       disabled={disabled}
-      aria-label={triggerLabel}
+      aria-label={ariaLabel ?? triggerLabel}
       className={cn(
         "group flex h-11 w-full min-w-0 items-center gap-2 rounded-md border border-border bg-card px-2.5 text-left text-xs transition-colors hover:bg-accent/50 disabled:cursor-not-allowed disabled:opacity-50 sm:h-8",
         triggerClassName,
@@ -249,7 +262,7 @@ export function ProjectPicker({
       {selected ? (
         <ProjectAvatar project={withAvatar(selected)} size="md" />
       ) : selectedSpecial ? (
-        <Globe className="h-4 w-4 shrink-0 text-brand-icon" aria-hidden="true" />
+        <SelectedSpecialIcon className="h-4 w-4 shrink-0 text-brand-icon" aria-hidden="true" />
       ) : null}
       <span className={cn("min-w-0 flex-1 truncate", !selected && !selectedSpecial && "text-muted-foreground")}>
         {triggerLabel}

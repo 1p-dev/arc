@@ -35,6 +35,8 @@ export interface Project {
   description: string | null;
   avatar: ProjectAvatar;
   defaultWorkspaceId: string | null;
+  /** The project's parent, or null at the top level. Read through `lib/project-tree.ts`. */
+  parentId: string | null;
   createdAt: string;
   updatedAt: string;
   counts: ProjectCounts;
@@ -58,6 +60,8 @@ export interface CreateProjectInput {
   name: string;
   description?: string;
   avatar?: Exclude<ProjectAvatar, { kind: "image" }>;
+  /** A project id to file the new project under; absent or null is the top level. */
+  parentId?: string | null;
 }
 
 export interface ProjectLink {
@@ -71,12 +75,22 @@ export interface ProjectLink {
 export interface ProjectsState {
   projects: Project[];
   pinnedProjectIds: string[];
+  /** How many levels the project tree may have (`project.list`'s `maxProjectDepth`). */
+  maxProjectDepth: number;
 }
 
-type ProjectWire = Omit<Project, "avatar" | "defaultWorkspaceId"> & {
+/**
+ * The tree depth assumed when `project.list` names none: one level, a runtime
+ * with no project parents, so no parent is ever offered.
+ */
+const FLAT_PROJECT_DEPTH = 1;
+
+type ProjectWire = Omit<Project, "avatar" | "defaultWorkspaceId" | "parentId"> & {
   avatar?: ProjectAvatar;
   /** Compatibility with runtimes from before Project Workspace defaults. */
   defaultWorkspaceId?: string | null;
+  /** Absent from runtimes from before project parents: the top level. */
+  parentId?: unknown;
   /** Compatibility with runtimes from before project avatars. */
   icon?: string | null;
 };
@@ -87,7 +101,14 @@ function normalizeProject(project: ProjectWire): Project {
       ? { kind: "icon" as const, value: `lucide:${project.icon}` }
       : { kind: "default" as const }
   );
-  return { ...project, avatar, defaultWorkspaceId: project.defaultWorkspaceId ?? null };
+  // The wire boundary: the one place outside lib/project-tree.ts that reads
+  // a project's parent, to parse it.
+  const parentId = typeof project.parentId === "string" && project.parentId ? project.parentId : null;
+  return { ...project, avatar, defaultWorkspaceId: project.defaultWorkspaceId ?? null, parentId };
+}
+
+function parseMaxProjectDepth(value: unknown): number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 ? value : FLAT_PROJECT_DEPTH;
 }
 
 /** Pauses before each retry of a failed first `project.list`; the last repeats. */
@@ -184,6 +205,7 @@ export class ProjectsMonitor extends ResourceMonitor<ProjectsState> {
     const payload = res.payload as {
       projects?: ProjectWire[];
       pinnedProjectIds?: unknown[];
+      maxProjectDepth?: unknown;
     };
     return {
       projects: (payload.projects ?? []).map(normalizeProject),
@@ -191,6 +213,7 @@ export class ProjectsMonitor extends ResourceMonitor<ProjectsState> {
         (payload.pinnedProjectIds ?? [])
           .filter((projectId): projectId is string => typeof projectId === "string"),
       )],
+      maxProjectDepth: parseMaxProjectDepth(payload.maxProjectDepth),
     };
   }
 
@@ -200,7 +223,14 @@ export class ProjectsMonitor extends ResourceMonitor<ProjectsState> {
 
 async function projectRequest<T>(gw: GatewayClient, method: string, params: Record<string, unknown>): Promise<T> {
   const res = await gw.request(method, params);
-  if (!res.ok || !res.payload) throw new Error(res.error?.message ?? `${method} failed`);
+  if (!res.ok || !res.payload) {
+    // A deliberate refusal (the project tree's, `project_not_found`) rides the
+    // payload as `{ error, message }`, and its message is the sentence to show.
+    const refusal = !res.ok && res.payload && typeof res.payload === "object"
+      ? (res.payload as { message?: unknown }).message
+      : undefined;
+    throw new Error(typeof refusal === "string" && refusal ? refusal : res.error?.message ?? `${method} failed`);
+  }
   return res.payload as T;
 }
 
@@ -232,7 +262,17 @@ export async function createProjectSetup(
   };
 }
 
-export async function updateProject(gw: GatewayClient, projectId: string, input: { name?: string; description?: string; avatar?: Exclude<ProjectAvatar, { kind: "image" }> }): Promise<Project> {
+export async function updateProject(
+  gw: GatewayClient,
+  projectId: string,
+  input: {
+    name?: string;
+    description?: string;
+    avatar?: Exclude<ProjectAvatar, { kind: "image" }>;
+    /** A project id to move the project (and its sub-projects) under; null is the top level. */
+    parentId?: string | null;
+  },
+): Promise<Project> {
   return normalizeProject(
     (await projectRequest<{ project: ProjectWire }>(gw, "project.update", { projectId, ...input })).project,
   );

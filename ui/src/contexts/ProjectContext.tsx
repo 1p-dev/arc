@@ -55,6 +55,8 @@ export interface ProjectContextValue {
   selectedProject: Project | null;
   projects: Project[];
   pinnedProjectIds: Set<string>;
+  /** How many levels the project tree may have; 1 on a runtime without project parents. */
+  maxProjectDepth: number;
   canPinProjects: boolean;
   setProjectPinned: (projectId: string, pinned: boolean) => Promise<void>;
   loading: boolean;
@@ -166,6 +168,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       ),
     [enabled, projectsSnapshotReady, snapshot.data?.pinnedProjectIds],
   );
+  const maxProjectDepth = snapshot.data?.maxProjectDepth ?? 1;
   const resolution = resolveProjectScope({
     featuresReady: features !== null,
     enabled,
@@ -341,6 +344,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       selectedProject,
       projects,
       pinnedProjectIds,
+      maxProjectDepth,
       canPinProjects,
       setProjectPinned,
       loading:
@@ -373,6 +377,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
     enabled,
     features,
     lastProjectId,
+    maxProjectDepth,
     pinnedProjectIds,
     projects,
     projectsSnapshotReady,

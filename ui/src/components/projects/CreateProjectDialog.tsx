@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { ProjectParentField } from "@/components/projects/ProjectParentField";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useProject } from "@/contexts/ProjectContext";
@@ -38,6 +39,7 @@ export function CreateProjectDialog({
   const { projects, setSelectedProjectId } = useProject();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
+  const [parentId, setParentId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const normalisedName = name.trim().toLocaleLowerCase();
   const duplicateName = Boolean(
@@ -51,6 +53,7 @@ export function CreateProjectDialog({
     if (!open) return;
     setName("");
     setDescription("");
+    setParentId(null);
   }, [open]);
 
   const save = async () => {
@@ -60,6 +63,7 @@ export function CreateProjectDialog({
       const { project } = await createProjectSetup(gateway, {
         name: name.trim(),
         description: description.trim() || undefined,
+        ...(parentId ? { parentId } : {}),
       });
       await projectsMonitor.refresh();
       setSelectedProjectId(project.id);
@@ -132,6 +136,14 @@ export function CreateProjectDialog({
               onChange={(event) => setDescription(event.target.value)}
             />
           </div>
+          <ProjectParentField
+            id="new-project-parent"
+            projectId={null}
+            projectName={name}
+            value={parentId}
+            onChange={setParentId}
+            disabled={saving}
+          />
         </div>
         <DialogFooter>
           <Button

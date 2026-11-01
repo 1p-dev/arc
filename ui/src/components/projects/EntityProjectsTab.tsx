@@ -5,6 +5,8 @@ import { toast } from "sonner";
 
 import { ProjectAvatar } from "@/components/projects/ProjectAvatar";
 import { useOrderedProjects } from "@/hooks/useOrderedProjects";
+import { filterProjectTreeRows } from "@/lib/project-tree";
+import { projectTreeIndentClass } from "@/components/projects/project-tree-indent";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -88,8 +90,9 @@ export function EntityProjectsTab({
   const navigate = useNavigate();
   const gateway = useGateway();
   const { enabled, projects: unorderedProjects } = useProject();
-  // The selector's order: pinned, then most recently used (useOrderedProjects).
-  const projects = useOrderedProjects(unorderedProjects);
+  // The selector's tree and order: children under their parent, each level
+  // pinned and then most recently used (useOrderedProjects).
+  const projectRows = useOrderedProjects(unorderedProjects);
   const [projectIds, setProjectIds] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [savingProjectId, setSavingProjectId] = useState<string | null>(null);
@@ -188,15 +191,11 @@ export function EntityProjectsTab({
     [gateway, refresh, savingProjectId],
   );
 
-  const visibleProjects = useMemo(() => {
-    const needle = query.trim().toLocaleLowerCase();
-    if (!needle) return projects;
-    return projects.filter(
-      (project) =>
-        project.name.toLocaleLowerCase().includes(needle) ||
-        project.description?.toLocaleLowerCase().includes(needle),
-    );
-  }, [projects, query]);
+  // A search match keeps its parents above it, so the list still says where it sits.
+  const visibleProjects = useMemo(
+    () => filterProjectTreeRows(projectRows, query),
+    [projectRows, query],
+  );
 
   const toggleProject = useCallback(
     async (
@@ -303,7 +302,7 @@ export function EntityProjectsTab({
     ],
   );
 
-  const selectionRows = projectIds === null ? null : visibleProjects.map((project) => {
+  const selectionRows = projectIds === null ? null : visibleProjects.map(({ project, depth }) => {
     const checked = projectIds.includes(project.id);
     const isSoleDefault =
       !contextManaged &&
@@ -317,8 +316,10 @@ export function EntityProjectsTab({
     return (
       <label
         key={project.id}
+        data-project-tree-depth={depth}
         className={cn(
           ROW,
+          projectTreeIndentClass(depth, "list"),
           locked ? "cursor-not-allowed opacity-75" : isSoleDefault ? `cursor-default ${RUN_TABLE_ROW_HOVER}` : `cursor-pointer ${RUN_TABLE_ROW_HOVER}`,
         )}
         title={
@@ -450,7 +451,7 @@ export function EntityProjectsTab({
         </p>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <div className="flex min-w-0 flex-1 items-center gap-3">
-            {projects.length > 7 ? (
+            {projectRows.length > 7 ? (
               <>
                 <div className="relative w-full max-w-md">
                   <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -484,7 +485,7 @@ export function EntityProjectsTab({
               </>
             ) : (
               <span className="text-xs text-muted-foreground">
-                {projects.length} {projects.length === 1 ? "project" : "projects"}
+                {projectRows.length} {projectRows.length === 1 ? "project" : "projects"}
               </span>
             )}
           </div>

@@ -754,8 +754,9 @@ describe("ProjectSelector", () => {
     expect(screen.getAllByRole("option")).toHaveLength(options.size);
     // It opens with sixty rows, more than the tallest column shows with the
     // sentinel's margin, so opening never chains reveals (2026-10-27: it blinked).
-    expect(screen.getByText("Project 61")).toBeInTheDocument();
-    expect(screen.queryByText("Project 62")).not.toBeInTheDocument();
+    // The current project is one of them: it stays in its place in the tree.
+    expect(screen.getByText("Project 60")).toBeInTheDocument();
+    expect(screen.queryByText("Project 61")).not.toBeInTheDocument();
     // The filter menu's row (planning/ui-shell B51): 32px at 13px with 9px
     // corners, 44px on a phone, and no divider under each row.
     expect(option("Project 02")).toHaveClass(
@@ -806,11 +807,11 @@ describe("ProjectSelector", () => {
       list.parentElement?.querySelector("[data-overlay-scrollbar]"),
     ).toHaveClass("opacity-100");
     await waitFor(() =>
-      expect(screen.getByText("Project 81")).toBeInTheDocument(),
+      expect(screen.getByText("Project 80")).toBeInTheDocument(),
     );
     readOptions();
     expect(option(longProjectName)).toHaveAttribute("title", longProjectName);
-    expect(screen.queryByText("Project 82")).not.toBeInTheDocument();
+    expect(screen.queryByText("Project 81")).not.toBeInTheDocument();
     // The list reveals more rows as it is scrolled; it never paginates. Asked as "no
     // control offers a page", because the previous form named one exact string,
     // "Next project page", that no component in this repository has ever rendered --
@@ -863,8 +864,8 @@ describe("ProjectSelector", () => {
     expect(panel?.querySelector("[cmdk-root]")).toHaveClass("bg-transparent");
     expect(createButton).toHaveClass("cursor-pointer");
     expect(
-      screen.queryByRole("option", { name: "Client Launch" }),
-    ).not.toBeInTheDocument();
+      screen.getByRole("option", { name: "Client Launch" }),
+    ).toHaveAttribute("aria-current", "true");
     expect(
       screen.getByRole("option", { name: "All projects" }),
     ).toBeInTheDocument();
@@ -892,7 +893,7 @@ describe("ProjectSelector", () => {
 
     fireEvent.click(getPickerTrigger("Project 01"));
     expect((await screen.findAllByRole("option"))[1]).toHaveTextContent(
-      "Project 02",
+      "Project 01",
     );
     // By label: both controls carry these strings as their own aria-label, and asking
     // by role and name recomputes the accessible name of all fifty buttons this
@@ -927,7 +928,7 @@ describe("ProjectSelector", () => {
     );
   });
 
-  it("omits the selected project, then orders pinned and unpinned projects by recent use", async () => {
+  it("orders pinned and unpinned projects by recent use, the current one among them", async () => {
     const projects = [
       { ...project, id: "project-alpha", name: "Alpha" },
       { ...project, id: "project-beta", name: "Beta" },
@@ -956,7 +957,7 @@ describe("ProjectSelector", () => {
     fireEvent.click(getPickerTrigger("Gamma"));
     expect(
       (await screen.findAllByRole("option")).map((option) => option.textContent),
-    ).toEqual(["All projects", "Beta", "Alpha", "Unused"]);
+    ).toEqual(["All projects", "Beta", "Gamma", "Alpha", "Unused"]);
     expect(localStorage.getItem("aa:pinnedProjectIds")).toBe('["project-alpha"]');
   });
 
@@ -1019,5 +1020,106 @@ describe("ProjectSelector in the phone drawer", () => {
 
     expect(state.value.setSelectedProjectId).toHaveBeenCalledWith("project-2");
     await waitFor(() => expect(trigger).toHaveAttribute("aria-expanded", "false"));
+  });
+});
+
+/**
+ * The project tree in the sidebar's picker (planning/projects/project-parents.md,
+ * U1; the approved mock .local/mockups/project-includes/final.html, section 1).
+ */
+describe("ProjectSelector's project tree", () => {
+  const g1 = { ...project, id: "g1", name: "Northwind Holding", parentId: null };
+  const europe = { ...project, id: "europe", name: "Europe", parentId: "g1" };
+  const acme = { ...project, id: "acme", name: "Acme Ltd", description: "Customer accounts", parentId: "europe" };
+  const beta = { ...project, id: "beta", name: "Beta GmbH", parentId: "g1" };
+  const house = { ...project, id: "house", name: "House move", parentId: null };
+
+  function renderTree(current = acme, pinned: string[] = []) {
+    state.value = {
+      ...state.value,
+      projects: [house, acme, beta, europe, g1],
+      selectedProject: current,
+      selectedProjectId: current.id,
+      lastProjectId: current.id,
+      pinnedProjectIds: new Set(pinned),
+    };
+    return renderSelector();
+  }
+
+  it("the current project stays in the list, highlighted", async () => {
+    renderTree();
+    fireEvent.click(getPickerTrigger("Acme Ltd"));
+
+    const current = await screen.findByRole("option", { name: "Acme Ltd" });
+    expect(current).toHaveAttribute("aria-current", "true");
+    expect(current).toHaveAttribute("data-current-project");
+    expect(current).toHaveClass("!bg-primary", "!text-primary-foreground");
+    expect(screen.getByRole("option", { name: "Europe" })).not.toHaveAttribute("aria-current");
+  });
+
+  it("the trigger shows the ancestor path for a project with a parent", () => {
+    renderTree();
+
+    const trigger = getPickerTrigger("Acme Ltd");
+    // The path, not the description, for a project with a parent.
+    expect(trigger).toHaveTextContent("Northwind Holding › Europe");
+    expect(trigger).not.toHaveTextContent("Customer accounts");
+  });
+
+  it("indents children under their parent, a pinned child staying there with its pin", async () => {
+    renderTree(house, ["acme"]);
+    fireEvent.click(getPickerTrigger("House move"));
+    await screen.findByRole("option", { name: "Acme Ltd" });
+
+    const rows = screen
+      .getAllByRole("option")
+      .filter((option) => option.hasAttribute("data-project-tree-depth"))
+      .map((option) => [option.textContent, option.getAttribute("data-project-tree-depth")]);
+    expect(rows).toEqual([
+      ["House move", "0"],
+      ["Northwind Holding", "0"],
+      ["Beta GmbH", "1"],
+      ["Europe", "1"],
+      ["Acme Ltd", "2"],
+    ]);
+    // The mock's indent: 18px a level on the column's 9px inset, with the
+    // hairline under the parent's avatar.
+    const acmeRow = screen.getByRole("option", { name: "Acme Ltd" });
+    expect(acmeRow).toHaveClass("pl-[45px]", "before:left-[35px]", "before:w-px");
+    expect(screen.getByRole("option", { name: "Europe" })).toHaveClass("pl-[27px]", "before:left-[17px]");
+    expect(acmeRow.querySelector("[data-project-pinned-mark]")).not.toBeNull();
+    expect(screen.getByRole("option", { name: "House move" }).querySelector("[data-project-pinned-mark]")).toBeNull();
+    // Acme is pinned but its group is not, so no separator splits the tree.
+    expect(screen.queryByTestId("pinned-projects-separator")).not.toBeInTheDocument();
+  });
+
+  it("a search match shows with its ancestors", async () => {
+    const many = Array.from({ length: 21 }, (_, index) => ({
+      ...project,
+      id: `filler-${index}`,
+      name: `Filler ${index}`,
+      parentId: null,
+    }));
+    state.value = {
+      ...state.value,
+      projects: [house, acme, beta, europe, g1, ...many],
+      selectedProject: house,
+      selectedProjectId: house.id,
+      lastProjectId: house.id,
+    };
+    renderSelector();
+    fireEvent.click(getPickerTrigger("House move"));
+    fireEvent.change(await screen.findByPlaceholderText("Search projects..."), {
+      target: { value: "acme" },
+    });
+
+    await waitFor(() =>
+      expect(
+        screen
+          .getAllByRole("option")
+          .filter((option) => option.hasAttribute("data-project-tree-depth"))
+          .map((option) => option.textContent),
+      ).toEqual(["Northwind Holding", "Europe", "Acme Ltd"]),
+    );
   });
 });

@@ -53,6 +53,7 @@ const project = {
   description: "Launch work",
   avatar: { kind: "default" as const },
   defaultWorkspaceId: null,
+  parentId: null,
   createdAt: "2026-07-16T00:00:00.000Z",
   updatedAt: "2026-07-16T00:00:00.000Z",
   counts: {

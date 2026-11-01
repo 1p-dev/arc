@@ -224,10 +224,13 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
   const ownerFolders = allProjectOrganisation && sessionProjectId
     ? allProjectFolders.foldersForProject(sessionProjectId)
     : folders.folders;
-  const destinationProjects = useMemo(
-    () => projects.filter((project) => project.id !== sessionProjectId),
-    [projects, sessionProjectId],
+  // The chat's own project is left out of the move picker, which keeps its
+  // parents and sub-projects in place in the tree (excludeIds).
+  const moveExcludeIds = useMemo(
+    () => (sessionProjectId ? [sessionProjectId] : []),
+    [sessionProjectId],
   );
+  const hasDestinationProject = projects.some((project) => project.id !== sessionProjectId);
   const activeKey = group?.activeKey;
   const participatingAgentCount = useMemo(() => {
     const ids = new Set<string>([agentId]);
@@ -382,7 +385,7 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
   const sheets = useSubmenusAsSheets();
   const [sheet, setSheet] = useState<"folder" | "project" | null>(null);
   const canMoveToFolder = projectOrganisation && (!allProjectOrganisation || !!sessionProjectId);
-  const canMoveToProject = projectsEnabled && !projectBusy && destinationProjects.length > 0;
+  const canMoveToProject = projectsEnabled && !projectBusy && hasDestinationProject;
   const folderPicker = (close: () => void) => (
     <FolderPickerPanel
       folders={ownerFolders}
@@ -409,7 +412,8 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
   );
   const projectPicker = (close: () => void) => (
     <ProjectPickerPanel
-      projects={destinationProjects}
+      projects={projects}
+      excludeIds={moveExcludeIds}
       onChange={(projectId) => { void handleProjectMove(projectId); }}
       onRequestClose={close}
     />

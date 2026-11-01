@@ -12,6 +12,7 @@ import { toast } from "sonner";
 
 import { CreateProjectDialog } from "@/components/projects/CreateProjectDialog";
 import { ProjectAvatar } from "@/components/projects/ProjectAvatar";
+import { projectTreeIndentClass } from "@/components/projects/project-tree-indent";
 import {
   Command,
   CommandEmpty,
@@ -30,7 +31,12 @@ import { useProject } from "@/contexts/ProjectContext";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useInfiniteSentinel } from "@/hooks/useInfiniteSentinel";
 import { useRecentProjects } from "@/hooks/useRecentProjects";
-import { orderProjectsByPinned } from "@/lib/project-ordering";
+import {
+  filterProjectTreeRows,
+  projectBreadcrumb,
+  projectTreeRows,
+  separatesPinnedGroup,
+} from "@/lib/project-tree";
 import { ALL_PROJECTS_SCOPE_SENTINEL } from "@/lib/project-scope";
 import {
   PROJECT_DASHBOARD_ROUTE,
@@ -72,6 +78,12 @@ const PICKER_ROW =
 const PICKER_HAIRLINE = "mx-1.5 my-2 h-px bg-input";
 /** The same hairline on the inline picker's recessed panel, a tone darker so it still reads there (2026-10-27). */
 const INLINE_PICKER_HAIRLINE = `mx-1.5 my-2 h-px ${SIDEBAR_PANEL_HAIRLINE_TONE}`;
+/**
+ * The current project's row: the primary tone, as the shared picker marks its
+ * chosen row, kept over the list's own hover and keyboard tone.
+ */
+const CURRENT_ROW =
+  "!bg-primary !text-primary-foreground data-[selected=true]:!bg-primary data-[selected=true]:!text-primary-foreground";
 const FOOTER_ROW =
   "flex min-h-11 w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-[9px] text-left text-sm tracking-normal md:min-h-8";
 /**
@@ -147,30 +159,19 @@ export function ProjectSelector({
   const sentinelRef = useRef<HTMLDivElement>(null);
   const inline = !inDrawer;
 
-  const filteredProjects = useMemo(() => {
-    const needle = query.trim().toLocaleLowerCase();
-    const filtered = [];
-    for (const project of orderProjectsByPinned(
-      projects,
-      pinnedProjectIds,
-      recentProjectUsage,
-    )) {
-      if (!allProjects && project.id === lastProjectId) continue;
-      const matchesQuery =
-        !needle ||
-        project.name.toLocaleLowerCase().includes(needle) ||
-        project.description?.toLocaleLowerCase().includes(needle);
-      if (matchesQuery) filtered.push(project);
-    }
-    return filtered;
-  }, [
-    pinnedProjectIds,
-    projects,
-    query,
-    recentProjectUsage,
-    allProjects,
-    lastProjectId,
-  ]);
+  // The project tree, children under their parent. The current project stays
+  // in its place, highlighted: leaving it out would leave a gap in the tree
+  // (planning/projects/project-parents.md, U1). A search match keeps its
+  // ancestors above it.
+  const treeRows = useMemo(
+    () => projectTreeRows(projects, pinnedProjectIds, recentProjectUsage),
+    [pinnedProjectIds, projects, recentProjectUsage],
+  );
+  const filteredProjects = useMemo(
+    () => filterProjectTreeRows(treeRows, query),
+    [query, treeRows],
+  );
+  const currentProjectId = allProjects ? null : lastProjectId;
   const visibleProjects = filteredProjects.slice(0, visibleCount);
   const canLoadMore = visibleCount < filteredProjects.length;
   const showSearch = projects.length > PROJECT_SEARCH_THRESHOLD;
@@ -225,9 +226,14 @@ export function ProjectSelector({
     allProjects ||
     (selectedProject!.avatar?.kind !== "image" &&
       selectedProject!.avatar?.kind !== "initials");
-  // The row's muted line: the project's description, when it has one. All
-  // projects has none.
-  const panelSubLine = allProjects ? null : selectedProject!.description?.trim() || null;
+  // The row's muted line: where the project sits ("Northwind Holding › Europe") when
+  // it has a parent, otherwise its description, when it has one. All projects
+  // has none.
+  const panelSubLine = allProjects
+    ? null
+    : projectBreadcrumb(projects, selectedProject!.id) ||
+      selectedProject!.description?.trim() ||
+      null;
 
   const close = () => {
     setOpen(false);
@@ -367,16 +373,13 @@ export function ProjectSelector({
                 aria-hidden="true"
               />
             ) : null}
-            {visibleProjects.map((project, index) => {
+            {visibleProjects.map(({ project, depth }, index) => {
               const pinned = pinnedProjectIds.has(project.id);
-              const previousPinned =
-                index > 0 &&
-                pinnedProjectIds.has(visibleProjects[index - 1].id);
-              const separatesPinnedGroup =
-                index > 0 && (pinned !== previousPinned);
+              const current = project.id === currentProjectId;
               return (
                 <Fragment key={project.id}>
-                  {separatesPinnedGroup ? (
+                  {/* Under the pinned groups, which a group's top-level project pins. */}
+                  {separatesPinnedGroup(visibleProjects, index, pinnedProjectIds) ? (
                     <div
                       data-testid="pinned-projects-separator"
                       className={hairline}
@@ -388,6 +391,9 @@ export function ProjectSelector({
                   <div className="relative w-full">
                     <CommandItem
                       value={project.id}
+                      data-project-tree-depth={depth}
+                      data-current-project={current ? "" : undefined}
+                      aria-current={current ? "true" : undefined}
                       onPointerLeave={() => setHighlightedProjectId("")}
                       onSelect={() => {
                         setSelectedProjectId(project.id);
@@ -399,7 +405,15 @@ export function ProjectSelector({
                         }
                       }}
                       title={project.name.length > 40 ? project.name : undefined}
-                      className={cn(PICKER_ROW, "group pr-0", inline ? "pl-[9px]" : "pl-2")}
+                      className={cn(
+                        PICKER_ROW,
+                        "group pr-0",
+                        projectTreeIndentClass(depth, inline ? "sidebar" : "popover"),
+                        // The current project, highlighted as the shared
+                        // picker marks its chosen row (the mock's `.cur`),
+                        // over the list's hover tone too.
+                        current && CURRENT_ROW,
+                      )}
                     >
                       <ProjectAvatar project={project} size="sm" />
                       {/* On desktop the name runs to the row's inset and the
@@ -418,6 +432,20 @@ export function ProjectSelector({
                       >
                         {project.name}
                       </span>
+                      {/* A pinned child stays under its parent, so its pin
+                          shows on the row; a pinned group says so by
+                          standing first. The row's own controls take its
+                          place while they show. */}
+                      {pinned && depth > 0 ? (
+                        <Pin
+                          data-project-pinned-mark
+                          aria-hidden="true"
+                          className={cn(
+                            "hidden h-3.5 w-3.5 shrink-0 fill-current md:mr-[9px] md:block md:group-hover:hidden md:group-focus-within:hidden",
+                            current ? "text-primary-foreground/80" : "text-muted-foreground",
+                          )}
+                        />
+                      ) : null}
                       <div
                         data-project-row-controls
                         className={cn(
@@ -428,8 +456,11 @@ export function ProjectSelector({
                         <button
                           type="button"
                           className={cn(
-                            "flex shrink-0 cursor-pointer items-center justify-center rounded-[9px] text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                            "flex shrink-0 cursor-pointer items-center justify-center rounded-[9px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                             "h-11 w-11 md:h-8 md:w-8",
+                            current
+                              ? "text-primary-foreground/80 hover:text-primary-foreground"
+                              : "text-muted-foreground hover:text-foreground",
                           )}
                           aria-label={`Edit ${project.name}`}
                           title="Manage project"
@@ -447,9 +478,13 @@ export function ProjectSelector({
                             type="button"
                             disabled={pendingPinIds.has(project.id)}
                             className={cn(
-                              "flex shrink-0 cursor-pointer items-center justify-center rounded-[9px] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-wait disabled:opacity-60",
+                              "flex shrink-0 cursor-pointer items-center justify-center rounded-[9px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-wait disabled:opacity-60",
                               "h-11 w-11 md:h-8 md:w-8",
-                              pinned ? "text-primary" : "text-muted-foreground",
+                              current
+                                ? "text-primary-foreground/80 hover:text-primary-foreground"
+                                : pinned
+                                  ? "text-primary hover:text-foreground"
+                                  : "text-muted-foreground hover:text-foreground",
                             )}
                             aria-label={`${pinned ? "Unpin" : "Pin"} ${project.name}`}
                             title={`${pinned ? "Unpin" : "Pin"} project`}

@@ -43,8 +43,9 @@ export function SidekickFooter({ onNewChat }: { onNewChat: () => void }) {
           agent picker leaves out the open agent: a list is for what you can
           move to (operator, 2026-09-13: "the currently selected project
           shouldnt be shown ... or maybe we make a mobile slideup for this
-          too?"). The order is the site's own, pinned first and then most
-          recently used (ProjectPickerPanel, orderProjectsByPinned). */}
+          too?"). The order is the site's own project tree, each level
+          pinned first and then most recently used (ProjectPickerPanel,
+          projectTreeRows). */}
       <button
         type="button"
         aria-label={`Project: ${label}`}
