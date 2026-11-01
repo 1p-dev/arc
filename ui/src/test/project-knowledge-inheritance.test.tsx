@@ -502,19 +502,30 @@ describe("the Knowledge page on a project tree", () => {
     expect(screen.getByText("Group policies")).toBeInTheDocument();
   });
 
-  it("a move anywhere in the tree refreshes the rows", async () => {
+  it("a change above the project refreshes the rows, and one beside it does not", async () => {
     seedAcme();
     renderKnowledge(ACME);
     await screen.findByText("Group policies");
+    const projectEvent = state.eventHandlers.get("projects.updated");
     const before = inspectCalls().length;
 
+    // Beta GmbH sits beside Europe: nothing Acme gets comes through it.
+    projectEvent?.({ action: "default_workspace_set", projectId: "beta" });
+    await Promise.resolve();
+    expect(inspectCalls()).toHaveLength(before);
+
+    // Northwind Holding's default Workspace is two levels up, and still Acme's to get.
+    projectEvent?.({ action: "default_workspace_set", projectId: "g1" });
+    await waitFor(() => expect(inspectCalls().length).toBeGreaterThan(before));
+
     // Europe moving changes what Acme gets, though the event names Europe.
-    state.eventHandlers.get("projects.updated")?.({
+    const afterGrandparent = inspectCalls().length;
+    projectEvent?.({
       action: "parent_set",
       projectId: "europe",
       parentId: null,
       previousParentId: "g1",
     });
-    await waitFor(() => expect(inspectCalls().length).toBeGreaterThan(before));
+    await waitFor(() => expect(inspectCalls().length).toBeGreaterThan(afterGrandparent));
   });
 });

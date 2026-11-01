@@ -72,6 +72,7 @@ import {
   useContextConnectionsEventRefresh,
   useContextConnectionsInspect,
 } from "@/gateway/contextConnectionsApi";
+import { useProjectOptional } from "@/contexts/ProjectContext";
 import { useInfiniteSentinel } from "@/hooks/useInfiniteSentinel";
 import { type ProjectKnowledgeSection } from "@/lib/project-routes";
 import { cn } from "@/lib/utils";
@@ -175,6 +176,8 @@ function flattenPages(
   return [...byId.values()];
 }
 
+const NO_PROJECTS: readonly Project[] = [];
+
 export default function ProjectContextPanel({
   project,
   section,
@@ -205,7 +208,11 @@ export default function ProjectContextPanel({
     setServerConfirmation(null);
   }
 
-  useContextConnectionsEventRefresh(project.id);
+  // The tree decides which changes elsewhere reach this page: a project above
+  // or below it changing is a change here. Outside the provider, only changes
+  // naming this project do.
+  const projects = useProjectOptional()?.projects;
+  useContextConnectionsEventRefresh(project.id, projects ?? NO_PROJECTS);
 
   const applyBulkUpdate = useCallback(
     async (request: ContextConnectionsBulkUpdateRequest, action: string) => {

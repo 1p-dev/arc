@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import type { AgentExecutionKind } from "@/lib/agentExecutionKind";
 import {
   useInfiniteQuery,
@@ -10,6 +10,11 @@ import {
 import type { GatewayClient } from "@/gateway/client";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
+import {
+  knowledgeEventConcernsProject,
+  type KnowledgeChangeEvent,
+} from "@/lib/project-knowledge-refresh";
+import type { ProjectTreeInput } from "@/lib/project-tree";
 
 export type ContextConnectionKind =
   | "agents"
@@ -531,102 +536,43 @@ export function useKnowledgeInheritanceMutation(project: string) {
 }
 
 /**
- * A move in the project tree can change what any project gets from above and
- * which projects have sub-projects, so every page refreshes on one.
+ * Refreshes an open Knowledge page when a change reaches it: one naming its
+ * project, a project above it or one below it, or a change to what every
+ * project can see (`knowledgeEventConcernsProject`). `projects` is the project
+ * tree the UI holds; read at each event, it is still the tree before the
+ * change, so a deleted or moved project is found where it was.
  */
-function isParentMove(payload: unknown): boolean {
-  return isRecord(payload) && payload.action === "parent_set";
-}
-
-export function useContextConnectionsEventRefresh(project: string): void {
+export function useContextConnectionsEventRefresh(
+  project: string,
+  projects: readonly ProjectTreeInput[],
+): void {
   const gateway = useGateway();
   const queryClient = useQueryClient();
-  const invalidateProject = useCallback(() => {
-    void queryClient.invalidateQueries({
-      queryKey: contextConnectionsKeys.project(project),
-    });
-  }, [project, queryClient]);
+  const projectsRef = useRef(projects);
+  useEffect(() => {
+    projectsRef.current = projects;
+  }, [projects]);
+
+  const refreshOn = useCallback(
+    (event: KnowledgeChangeEvent) => {
+      if (!knowledgeEventConcernsProject(event, project, projectsRef.current)) return;
+      void queryClient.invalidateQueries({
+        queryKey: contextConnectionsKeys.project(project),
+      });
+    },
+    [project, queryClient],
+  );
 
   useEffect(
     () =>
-      gateway.on("projects.updated", (payload) => {
-        if (isParentMove(payload)) {
-          invalidateProject();
-          return;
-        }
-        const event = isRecord(payload) ? payload : {};
-        const directProjectId =
-          typeof event.projectId === "string" ? event.projectId : null;
-        const linkedProjectIds =
-          event.action === "link" && Array.isArray(event.projectIds)
-            ? event.projectIds.filter(
-                (projectId): projectId is string => typeof projectId === "string",
-              )
-            : [];
-        const scopedProjectIds = [
-          ...(directProjectId ? [directProjectId] : []),
-          ...linkedProjectIds,
-        ];
-        if (
-          scopedProjectIds.length > 0 &&
-          !scopedProjectIds.includes(project)
-        ) {
-          return;
-        }
-        invalidateProject();
-      }),
-    [gateway, invalidateProject, project],
+      gateway.on("projects.updated", (payload) =>
+        refreshOn({
+          type: "projects.updated",
+          payload: isRecord(payload) ? payload : undefined,
+        }),
+      ),
+    [gateway, refreshOn],
   );
 
-  useOrchestrationEvents(
-    useCallback(
-      (event) => {
-        if (event.type === "context_connections.updated") {
-          const projectIds = Array.isArray(event.payload?.projectIds)
-            ? event.payload.projectIds.filter(
-                (projectId): projectId is string => typeof projectId === "string",
-              )
-            : [];
-          if (projectIds.length > 0 && !projectIds.includes(project)) return;
-        } else if (event.type === "projects.updated") {
-          if (isParentMove(event.payload)) {
-            invalidateProject();
-            return;
-          }
-          const payloadProjectIds = Array.isArray(event.payload?.projectIds)
-            ? event.payload.projectIds.filter(
-                (projectId): projectId is string => typeof projectId === "string",
-              )
-            : [];
-          const payloadProjectId =
-            typeof event.payload?.projectId === "string"
-              ? event.payload.projectId
-              : null;
-          const scopedProjectIds = [
-            ...(event.entityId && event.entityId !== "all" && event.entityId !== "*"
-              ? [event.entityId]
-              : []),
-            ...(payloadProjectId ? [payloadProjectId] : []),
-            ...payloadProjectIds,
-          ];
-          if (
-            scopedProjectIds.length > 0 &&
-            !scopedProjectIds.includes(project)
-          ) {
-            return;
-          }
-        } else if (
-          event.type !== "memory_systems.updated" &&
-          event.type !== "agents.updated" &&
-          event.type !== "workspace.updated" &&
-          event.type !== "workspace.deleted" &&
-          event.type !== "skills.updated"
-        ) {
-          return;
-        }
-        invalidateProject();
-      },
-      [invalidateProject, project],
-    ),
-  );
+  useOrchestrationEvents(refreshOn);
 }
