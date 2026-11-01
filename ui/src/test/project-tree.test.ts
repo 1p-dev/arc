@@ -5,6 +5,7 @@ import {
   projectAncestors,
   projectBreadcrumb,
   projectChildren,
+  projectDescendants,
   projectTreeRows,
   separatesPinnedGroup,
   validParentOptions,
@@ -188,5 +189,19 @@ describe("projectAncestors, projectBreadcrumb and projectChildren", () => {
     const a = { id: "a", name: "A", parentId: "b" };
     const b = { id: "b", name: "B", parentId: "a" };
     expect(projectAncestors([a, b], "a").map((project) => project.id)).toEqual(["b"]);
+  });
+});
+
+describe("projectDescendants", () => {
+  it("lists every level below a project, nearest level first", () => {
+    expect(projectDescendants(ALL, "g1").map((project) => project.name)).toEqual(["Beta GmbH", "Europe", "Acme Ltd"]);
+    expect(projectDescendants(ALL, "europe").map((project) => project.name)).toEqual(["Acme Ltd"]);
+    expect(projectDescendants(ALL, "acme")).toEqual([]);
+  });
+
+  it("ends on a parent cycle without listing the project itself", () => {
+    const a = { id: "a", name: "A", parentId: "b" };
+    const b = { id: "b", name: "B", parentId: "a" };
+    expect(projectDescendants([a, b], "a").map((project) => project.id)).toEqual(["b"]);
   });
 });

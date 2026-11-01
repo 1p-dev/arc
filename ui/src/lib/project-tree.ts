@@ -188,6 +188,27 @@ export function projectChildren<T extends ProjectTreeInput>(projects: readonly T
   return [...(groupByParent(projects).get(projectId) ?? [])].sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/**
+ * Every project below a project, nearest level first and by name inside a
+ * level: "Europe, Beta GmbH, Acme Ltd" under Northwind Holding. These are the
+ * projects that get what it passes on.
+ */
+export function projectDescendants<T extends ProjectTreeInput>(projects: readonly T[], projectId: string): T[] {
+  const descendants: T[] = [];
+  const seen = new Set([projectId]);
+  let level = [projectId];
+  while (level.length > 0) {
+    const next = level
+      .flatMap((id) => projectChildren(projects, id))
+      .filter((child) => !seen.has(child.id))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    for (const child of next) seen.add(child.id);
+    descendants.push(...next);
+    level = next.map((child) => child.id);
+  }
+  return descendants;
+}
+
 /** A project's descendants at every level below it, and how many levels they reach. */
 function projectSubtree(projects: readonly ProjectTreeInput[], projectId: string): { ids: Set<string>; height: number } {
   const children = groupByParent(projects);

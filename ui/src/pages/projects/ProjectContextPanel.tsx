@@ -77,6 +77,23 @@ import { type ProjectKnowledgeSection } from "@/lib/project-routes";
 import { cn } from "@/lib/utils";
 import type { Project } from "@/monitors/projects";
 import FoldSourcesPanel from "./FoldSourcesPanel";
+import { FromProjectChip } from "./knowledge/FromProjectChip";
+import { InheritedAccessSelect } from "./knowledge/InheritedAccessSelect";
+import {
+  inheritedOnlyFrom,
+  isKnowledgeItem,
+  isRemovedInherited,
+  knowledgeAccessLabel,
+  removedInheritedGroups,
+  type KnowledgeInspectItem,
+} from "./knowledge/inherited-row-options";
+import { NotPassedOnChip, PassOnMenu } from "./knowledge/PassOnMenu";
+import { usePassOnReceivers } from "./knowledge/pass-on";
+import { RemovedInheritedLine } from "./knowledge/RemovedInheritedLine";
+import {
+  type InheritanceActions,
+  useInheritanceActions,
+} from "./knowledge/useInheritanceActions";
 import ProjectKnowledgeStickyHeader, {
   PROJECT_KNOWLEDGE_SCOPE_NOTE_CLASS,
 } from "./ProjectKnowledgeStickyHeader";
@@ -130,6 +147,10 @@ function updateSelection(
   });
 }
 
+/**
+ * The membership badge. "Inherited" stays Global's word; a row from a project
+ * above wears its "From <Project>" chip instead (FromProjectChip).
+ */
 function describeMembership(item: ContextConnectionInspectItem): string {
   if (item.membership === "inherited") return "Inherited";
   if (item.membership === "direct") return "In project";
@@ -142,16 +163,6 @@ function describeItem(item: ContextConnectionInspectItem): string | null {
   if (item.entityType === "workspace") return item.workspaceKind;
   if (item.entityType === "source") return "Standalone Fold source";
   return item.sandboxed ? "Sandboxed agent" : null;
-}
-
-function knowledgePolicyLabel(
-  policy: ContextConnectionLinkPolicy,
-  entityType: "memory" | "workspace",
-): string {
-  if (entityType === "workspace") {
-    return policy === "manage" ? "Use and update files" : "Use files";
-  }
-  return policy === "manage" ? "Use and update" : "Use as knowledge";
 }
 
 function flattenPages(
@@ -480,15 +491,19 @@ function ProjectSelectionActions({
 
 function ConnectionPicker({
   projectId,
+  projectName,
   kind,
   description,
   selected,
   setSelected,
   policyUpdatingId,
   onLinkPolicyChange,
+  inheritance,
+  onRemoveItem,
   selectionActions,
 }: {
   projectId: string;
+  projectName: string;
   kind: ContextConnectionKind;
   description: string;
   selected: Set<string>;
@@ -498,6 +513,9 @@ function ConnectionPicker({
     entityId: string,
     policy: ContextConnectionLinkPolicy,
   ) => void;
+  inheritance: InheritanceActions;
+  /** Remove one of the project's own rows, from its ⋮ menu. */
+  onRemoveItem: (item: KnowledgeInspectItem) => void;
   selectionActions: ReactNode;
 }) {
   const [query, setQuery] = useState("");
@@ -516,6 +534,14 @@ function ConnectionPicker({
     () => flattenPages(result.data?.pages),
     [result.data?.pages],
   );
+  // Rows this project stopped getting from above fold into one line per
+  // project they come from (planning/projects/project-parents.md, U2).
+  const visibleItems = useMemo(
+    () => items.filter((item) => !isRemovedInherited(item)),
+    [items],
+  );
+  const removedGroups = useMemo(() => removedInheritedGroups(items), [items]);
+  const passOnReceivers = usePassOnReceivers(projectId);
   const selectableItems = useMemo(
     () => items.filter((item) => item.membershipMutable),
     [items],
@@ -665,7 +691,7 @@ function ConnectionPicker({
               Try again
             </Button>
           </div>
-        ) : items.length === 0 ? (
+        ) : visibleItems.length === 0 && removedGroups.length === 0 ? (
           <div className="flex min-h-48 flex-col items-center justify-center gap-2 p-4 text-center">
             <Search className="h-6 w-6 text-muted-foreground/60" />
             <p className="text-sm font-medium">No matching items</p>
@@ -674,8 +700,14 @@ function ConnectionPicker({
             </p>
           </div>
         ) : (
-          items.map((item) => {
+          visibleItems.map((item) => {
             const mutable = item.membershipMutable;
+            const fromAbove = inheritedOnlyFrom(item);
+            const knowledgeItem = isKnowledgeItem(item) ? item : null;
+            const directPolicy =
+              (item.entityType === "memory" || item.entityType === "workspace") &&
+              item.linked &&
+              item.membershipMutable;
             const checkboxId = `context-${kind}-${item.id}`;
             const itemDescription = describeItem(item);
             return (
@@ -684,30 +716,47 @@ function ConnectionPicker({
                 className="flex min-h-16 flex-col items-stretch gap-2 py-1 pr-2 [content-visibility:auto] [contain-intrinsic-size:0_64px] sm:flex-row sm:items-center sm:py-0"
               >
                 <label
-                  htmlFor={checkboxId}
+                  htmlFor={fromAbove ? undefined : checkboxId}
                   className={cn(
                     "flex min-h-16 min-w-0 flex-1 items-center gap-3 px-3 py-2 sm:px-4",
-                    mutable ? "cursor-pointer" : "cursor-not-allowed opacity-75",
+                    mutable
+                      ? "cursor-pointer"
+                      : fromAbove
+                        ? null
+                        : "cursor-not-allowed opacity-75",
                   )}
                 >
-                  <Checkbox
-                    id={checkboxId}
-                    checked={selected.has(item.id)}
-                    disabled={!mutable}
-                    onCheckedChange={(checked) =>
-                      updateSelection(setSelected, item.id, checked === true)
-                    }
-                  />
+                  {fromAbove ? (
+                    // A row from a project above is changed with its own
+                    // control, never in a bulk selection; the gap keeps it
+                    // in line with the rows that have a checkbox.
+                    <span className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <Checkbox
+                      id={checkboxId}
+                      checked={selected.has(item.id)}
+                      disabled={!mutable}
+                      onCheckedChange={(checked) =>
+                        updateSelection(setSelected, item.id, checked === true)
+                      }
+                    />
+                  )}
                   <span className="min-w-0 flex-1">
                     <span className="flex flex-wrap items-center gap-1.5">
                       <span className="truncate text-sm font-medium">{item.name}</span>
-                      <Badge
-                        variant={item.membership === "available" ? "outline" : "secondary"}
-                        className="text-[10px]"
-                      >
-                        {describeMembership(item)}
-                      </Badge>
-                      {!mutable ? (
+                      {fromAbove ? null : (
+                        <Badge
+                          variant={item.membership === "available" ? "outline" : "secondary"}
+                          className="text-[10px]"
+                        >
+                          {describeMembership(item)}
+                        </Badge>
+                      )}
+                      {knowledgeItem?.fromProject && knowledgeItem.membership !== "inherited" ? (
+                        <FromProjectChip fromProject={knowledgeItem.fromProject} />
+                      ) : null}
+                      {knowledgeItem?.passOn === false ? <NotPassedOnChip /> : null}
+                      {!mutable && !fromAbove ? (
                         <Badge variant="outline" className="text-[10px]">
                           <Lock className="mr-1 h-3 w-3" /> Locked
                         </Badge>
@@ -753,53 +802,84 @@ function ConnectionPicker({
                     ) : null}
                   </span>
                 </label>
-                {(item.entityType === "memory" || item.entityType === "workspace") &&
-                item.linked &&
-                item.membershipMutable ? (
-                  <div className="px-3 pb-2 sm:px-4 sm:pb-0 sm:pl-0">
-                    <Select
-                      value={item.linkPolicy ?? "use"}
-                      disabled={policyUpdatingId === item.id}
-                      onValueChange={(value) =>
-                        onLinkPolicyChange?.(
-                          item.id,
-                          value as ContextConnectionLinkPolicy,
-                        )
-                      }
-                    >
-                      <SelectTrigger
-                        className="h-11 w-full text-xs sm:h-8 sm:w-40"
-                        aria-label={`How agents use ${item.name}`}
-                      >
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="use">
-                          {item.entityType === "workspace"
-                            ? "Use files"
-                            : "Use as knowledge"}
-                        </SelectItem>
-                        <SelectItem value="manage">
-                          {item.entityType === "workspace"
-                            ? "Use and update files"
-                            : "Use and update"}
-                        </SelectItem>
-                      </SelectContent>
-                    </Select>
-                    <span className="sr-only" aria-live="polite">
-                      {policyUpdatingId === item.id
-                        ? `Updating ${item.name}`
-                        : knowledgePolicyLabel(
-                            item.linkPolicy ?? "use",
-                            item.entityType,
-                          )}
-                    </span>
+                {directPolicy || fromAbove || knowledgeItem?.passOn !== undefined ? (
+                  <div className="flex items-center gap-1 px-3 pb-2 sm:px-4 sm:pb-0 sm:pl-0">
+                    {(item.entityType === "memory" || item.entityType === "workspace") &&
+                    directPolicy ? (
+                      <>
+                        <Select
+                          value={item.linkPolicy ?? "use"}
+                          disabled={policyUpdatingId === item.id}
+                          onValueChange={(value) =>
+                            onLinkPolicyChange?.(
+                              item.id,
+                              value as ContextConnectionLinkPolicy,
+                            )
+                          }
+                        >
+                          <SelectTrigger
+                            className="h-11 min-w-0 flex-1 text-xs sm:h-8 sm:w-40 sm:flex-none"
+                            aria-label={`How agents use ${item.name}`}
+                          >
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="use">
+                              {knowledgeAccessLabel("use", item.entityType)}
+                            </SelectItem>
+                            <SelectItem value="manage">
+                              {knowledgeAccessLabel("manage", item.entityType)}
+                            </SelectItem>
+                          </SelectContent>
+                        </Select>
+                        <span className="sr-only" aria-live="polite">
+                          {policyUpdatingId === item.id
+                            ? `Updating ${item.name}`
+                            : knowledgeAccessLabel(
+                                item.linkPolicy ?? "use",
+                                item.entityType,
+                              )}
+                        </span>
+                      </>
+                    ) : null}
+                    {fromAbove && knowledgeItem ? (
+                      <InheritedAccessSelect
+                        itemName={item.name}
+                        entityType={knowledgeItem.entityType}
+                        fromProject={fromAbove}
+                        projectName={projectName}
+                        updating={inheritance.updatingIds.has(item.id)}
+                        onChange={(access) => inheritance.setAccess(knowledgeItem, access)}
+                      />
+                    ) : null}
+                    {knowledgeItem?.passOn !== undefined ? (
+                      <PassOnMenu
+                        itemName={item.name}
+                        passOn={knowledgeItem.passOn}
+                        receivers={passOnReceivers}
+                        updating={inheritance.updatingIds.has(item.id)}
+                        onPassOnChange={(passOn) => inheritance.setPassOn(knowledgeItem, passOn)}
+                        onRemove={
+                          knowledgeItem.membership === "direct" && knowledgeItem.membershipMutable
+                            ? () => onRemoveItem(knowledgeItem)
+                            : undefined
+                        }
+                      />
+                    ) : null}
                   </div>
                 ) : null}
               </div>
             );
           })
         )}
+        {result.isPending || result.isError ? null : removedGroups.map((group) => (
+          <RemovedInheritedLine
+            key={group.originId}
+            group={group}
+            updating={group.items.some((item) => inheritance.updatingIds.has(item.id))}
+            onShow={() => inheritance.restore(group)}
+          />
+        ))}
         <div ref={sentinelRef} className="h-px" aria-hidden="true" />
         {isFetchingNextPage ? (
           <div className="flex min-h-11 items-center justify-center gap-2 text-xs text-muted-foreground" role="status">
@@ -871,6 +951,7 @@ function ProjectConnectionPanel({
   const [linkPolicy, setLinkPolicy] =
     useState<ContextConnectionLinkPolicy>("use");
   const [policyUpdatingId, setPolicyUpdatingId] = useState<string | null>(null);
+  const inheritance = useInheritanceActions(projectId);
   const idsKey =
     kind === "agents"
       ? "agentIds"
@@ -948,16 +1029,43 @@ function ProjectConnectionPanel({
     [applyBulkUpdate, kind, policyItemLabel, projectId],
   );
 
+  const removeItem = useCallback(
+    (item: KnowledgeInspectItem) =>
+      onRemove({
+        request: {
+          project: projectId,
+          [idsKey]: [item.id],
+          membershipAction: "remove",
+        },
+        title: `Remove ${item.name} from this project?`,
+        description: `${
+          item.entityType === "source"
+            ? "This disconnects the Fold Source from this project."
+            : `This removes the ${itemLabel} from this project.`
+        } Sub-projects that get it from here stop getting it too.`,
+        onApplied: () =>
+          setSelected((current) => {
+            const next = new Set(current);
+            next.delete(item.id);
+            return next;
+          }),
+      }),
+    [idsKey, itemLabel, onRemove, projectId],
+  );
+
   return (
     <div>
       <ConnectionPicker
         projectId={projectId}
+        projectName={projectName}
         kind={kind}
         description={description}
         selected={selected}
         setSelected={setSelected}
         policyUpdatingId={policyUpdatingId}
         onLinkPolicyChange={changeLinkPolicy}
+        inheritance={inheritance}
+        onRemoveItem={removeItem}
         selectionActions={selected.size > 0 ? (
           <ProjectSelectionActions
             pendingAction={pendingAction}

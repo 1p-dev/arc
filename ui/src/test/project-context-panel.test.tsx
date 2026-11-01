@@ -650,6 +650,22 @@ describe("Project Knowledge context connections", () => {
     ).toBe(true);
   });
 
+  it("Global rows keep their Inherited badge", async () => {
+    // "Inherited" is Global's word (planning/projects/project-parents.md, U2):
+    // a row from a parent project says "From <Project>" instead, and a
+    // project outside the tree shows its rows exactly as before.
+    renderPanel("memory-spaces");
+
+    const globalRow = (await screen.findByRole("checkbox", { name: /Global handbook/ }))
+      .closest("label") as HTMLElement;
+    expect(within(globalRow).getByText("Inherited")).toBeInTheDocument();
+    expect(within(globalRow).getByText("Global")).toBeInTheDocument();
+    expect(screen.queryByTestId("from-project-chip")).not.toBeInTheDocument();
+    expect(screen.queryByText("Not passed on")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^More for/ })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("removed-inherited-line")).not.toBeInTheDocument();
+  });
+
   it("changes the stored use policy for an existing Memory Space", async () => {
     renderPanel("memory-spaces");
 

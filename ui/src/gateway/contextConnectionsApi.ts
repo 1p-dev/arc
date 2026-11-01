@@ -24,6 +24,48 @@ export type ContextConnectionMembershipFilter =
 
 export type ContextConnectionLinkPolicy = "use" | "manage";
 
+/**
+ * How a Memory Space, Workspace or Fold source sits in a project. `direct`: the
+ * project's own link. `inherited`: Global or system-derived. `from_project`:
+ * reached only from a project above (planning/projects/project-parents.md C7).
+ * `available`: not connected. Agents never take `from_project`.
+ */
+export type ContextConnectionKnowledgeMembership =
+  | "direct"
+  | "inherited"
+  | "from_project"
+  | "available";
+
+/** What a project takes of an item it gets from a project above. */
+export type ContextConnectionInheritedAccess = "use" | "manage" | "none";
+
+/**
+ * How an item reaches the project from a level above: the origin (the nearest
+ * level that connects it directly), what this project takes after its own
+ * setting, and the most the level above allows, with the level that sets it.
+ */
+export type ContextConnectionFromProject = {
+  projectId: string;
+  projectName: string;
+  /** 1 = parent, 2 = grandparent. */
+  depth: number;
+  access: ContextConnectionInheritedAccess;
+  ceiling: ContextConnectionLinkPolicy;
+  ceilingProjectId: string;
+  ceilingProjectName: string;
+  /** This project's own setting; null follows the level above. */
+  setting: "use" | "none" | null;
+};
+
+/** The parent-side and child-side fields a knowledge row carries. */
+type ContextConnectionKnowledgeFields = {
+  membership: ContextConnectionKnowledgeMembership;
+  /** Present when the item also reaches the project from a level above. */
+  fromProject?: ContextConnectionFromProject;
+  /** Present only on a project with sub-projects: whether it passes the item on. */
+  passOn?: boolean;
+};
+
 export type ContextConnectionAgentItem = {
   entityType: "agent";
   id: string;
@@ -51,7 +93,6 @@ export type ContextConnectionMemoryItem = {
   audience: string;
   owners: string[];
   linked: boolean;
-  membership: "direct" | "inherited" | "available";
   membershipMutable: boolean;
   sourceId: string | null;
   binding: "bound" | "missing";
@@ -66,7 +107,7 @@ export type ContextConnectionMemoryItem = {
     write: boolean;
     search: boolean;
   };
-};
+} & ContextConnectionKnowledgeFields;
 
 export type ContextConnectionWorkspaceItem = {
   entityType: "workspace";
@@ -76,14 +117,13 @@ export type ContextConnectionWorkspaceItem = {
   workspaceKind: string;
   agentId?: string;
   linked: boolean;
-  membership: "direct" | "inherited" | "available";
   membershipMutable: boolean;
   sourceId: string | null;
   binding: "bound" | "not_attached" | "source_unavailable";
   linkPolicy?: ContextConnectionLinkPolicy;
   globalLinkPolicy?: ContextConnectionLinkPolicy | null;
   global?: boolean;
-};
+} & ContextConnectionKnowledgeFields;
 
 export type ContextConnectionSourceItem = {
   entityType: "source";
@@ -92,9 +132,8 @@ export type ContextConnectionSourceItem = {
   description: string | null;
   sourceType: "fold";
   linked: boolean;
-  membership: "direct" | "inherited" | "available";
   membershipMutable: boolean;
-};
+} & ContextConnectionKnowledgeFields;
 
 export type ContextConnectionInspectItem =
   | ContextConnectionAgentItem
@@ -239,6 +278,28 @@ export type ContextConnectionsBulkUpdateRequest = {
   confirmSandboxTargets?: boolean;
 };
 
+/** One project's pass-on switch, or its own access to an item it inherits. */
+export type ContextConnectionsInheritanceUpdateRequest = {
+  project: string;
+  itemType: "memory" | "workspace" | "source";
+  itemId: string;
+  passOn?: boolean;
+  /** `manage` follows the level above; the runtime refuses it above the ceiling. */
+  access?: ContextConnectionInheritedAccess;
+};
+
+export type ContextConnectionsInheritanceUpdateResponse = {
+  ok: true;
+  projectId: string;
+  itemType: "memory" | "workspace" | "source";
+  itemId: string;
+  passOn: boolean;
+  /** The inherited access after the change; null when the item does not reach the project from above. */
+  access: ContextConnectionInheritedAccess | null;
+  /** The project and every project below it. */
+  affectedProjectIds: string[];
+};
+
 export type ContextConnectionsBulkResult = {
   type: "project_membership" | "project_source" | "memory_access";
   entityType: "agent" | "memory" | "workspace" | "source";
@@ -361,6 +422,17 @@ export function bulkUpdateContextConnections(
   );
 }
 
+export function updateKnowledgeInheritance(
+  gateway: GatewayClient,
+  request: ContextConnectionsInheritanceUpdateRequest,
+): Promise<ContextConnectionsInheritanceUpdateResponse> {
+  return requestPayload(
+    gateway,
+    "context_connections.inheritance_update",
+    request as Record<string, unknown>,
+  );
+}
+
 const contextConnectionsKeys = {
   all: ["context-connections"] as const,
   project: (project: string) =>
@@ -436,6 +508,36 @@ export function useContextConnectionsBulkMutation(project: string) {
   });
 }
 
+/**
+ * The inheritance write. A change at one level is a change for every project
+ * below it, so it refreshes the project and each one the runtime names.
+ */
+export function useKnowledgeInheritanceMutation(project: string) {
+  const gateway = useGateway();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (request: Omit<ContextConnectionsInheritanceUpdateRequest, "project">) =>
+      updateKnowledgeInheritance(gateway, { ...request, project }),
+    onSuccess: (result) =>
+      Promise.all(
+        [...new Set([project, ...result.affectedProjectIds])].map((projectId) =>
+          queryClient.invalidateQueries({
+            queryKey: contextConnectionsKeys.project(projectId),
+          }),
+        ),
+      ),
+  });
+}
+
+/**
+ * A move in the project tree can change what any project gets from above and
+ * which projects have sub-projects, so every page refreshes on one.
+ */
+function isParentMove(payload: unknown): boolean {
+  return isRecord(payload) && payload.action === "parent_set";
+}
+
 export function useContextConnectionsEventRefresh(project: string): void {
   const gateway = useGateway();
   const queryClient = useQueryClient();
@@ -448,6 +550,10 @@ export function useContextConnectionsEventRefresh(project: string): void {
   useEffect(
     () =>
       gateway.on("projects.updated", (payload) => {
+        if (isParentMove(payload)) {
+          invalidateProject();
+          return;
+        }
         const event = isRecord(payload) ? payload : {};
         const directProjectId =
           typeof event.projectId === "string" ? event.projectId : null;
@@ -483,6 +589,10 @@ export function useContextConnectionsEventRefresh(project: string): void {
             : [];
           if (projectIds.length > 0 && !projectIds.includes(project)) return;
         } else if (event.type === "projects.updated") {
+          if (isParentMove(event.payload)) {
+            invalidateProject();
+            return;
+          }
           const payloadProjectIds = Array.isArray(event.payload?.projectIds)
             ? event.payload.projectIds.filter(
                 (projectId): projectId is string => typeof projectId === "string",
