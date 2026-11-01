@@ -18,9 +18,12 @@ export default defineConfig({
     // Load .env.test for connection config
     env: {},
     setupFiles: ["./setup.ts"],
-    // Generous timeouts -- we're talking to a real runtime
-    testTimeout: 60_000,
-    hookTimeout: 60_000,
+    // Generous timeouts -- we're talking to a real runtime. 120 s rather than
+    // 60: on a busy NAS battery runner a case that drives the CI scripts took
+    // past 60 s (run 41185604433), and the operator asked for more room
+    // (2026-11-01). A test that really hangs still fails, a minute later.
+    testTimeout: 120_000,
+    hookTimeout: 120_000,
     // Sequential -- tests share a single SQLite database via the runtime.
     // Parallel execution causes "database is locked" errors and connection
     // exhaustion (WebSocket hookTimeout failures).
