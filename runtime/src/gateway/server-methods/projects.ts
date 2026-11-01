@@ -1,4 +1,8 @@
+import { listProjectAncestors, listProjectChildren } from "../../projects/ancestry.js";
+import { projectParentParam } from "../../projects/parent-param.js";
+import { projectRefusalAnswer } from "../../projects/project-refusal.js";
 import {
+  PROJECT_MAX_DEPTH,
   assertProjectEntityType,
   createProject,
   deleteLinksForEntity,
@@ -39,6 +43,13 @@ import type { GatewayRequestHandlers, RespondFn } from "./types.js";
  * code, and the sentence is new.
  */
 function fail(respond: RespondFn, error: unknown, projectId?: string): void {
+  // The project tree's refusals (planning/projects/project-parents.md C6) are
+  // answered the same way: the code, and a sentence naming what to change.
+  const refusal = projectRefusalAnswer(error);
+  if (refusal) {
+    respond(false, refusal);
+    return;
+  }
   const message = error instanceof Error ? error.message : String(error);
   if (message === "project_not_found") {
     const id = projectId?.trim();
@@ -83,7 +94,11 @@ function editableAvatar(value: unknown): ProjectAvatar | undefined {
 export const projectsHandlers: GatewayRequestHandlers = {
   "project.list": ({ respond }) => {
     try {
-      respond(true, { projects: listProjects(), pinnedProjectIds: listPinnedProjectIds() });
+      respond(true, {
+        projects: listProjects(),
+        pinnedProjectIds: listPinnedProjectIds(),
+        maxProjectDepth: PROJECT_MAX_DEPTH,
+      });
     } catch (error) {
       fail(respond, error);
     }
@@ -115,7 +130,11 @@ export const projectsHandlers: GatewayRequestHandlers = {
       if (!project) {
         return fail(respond, new Error("project_not_found"), projectId);
       }
-      respond(true, { project });
+      respond(true, {
+        project,
+        ancestors: listProjectAncestors(project.id),
+        children: listProjectChildren(project.id),
+      });
     } catch (error) {
       fail(respond, error, projectId);
     }
@@ -128,6 +147,7 @@ export const projectsHandlers: GatewayRequestHandlers = {
           name: text(params.name),
           description: typeof params.description === "string" ? params.description : null,
           avatar: editableAvatar(params.avatar),
+          parentId: projectParentParam(params.parentId) ?? null,
         }),
       });
     } catch (error) {
@@ -147,6 +167,7 @@ export const projectsHandlers: GatewayRequestHandlers = {
           description:
             params.description === null || typeof params.description === "string" ? params.description : undefined,
           avatar: editableAvatar(params.avatar),
+          parentId: projectParentParam(params.parentId),
         }),
       });
     } catch (error) {

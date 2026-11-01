@@ -557,6 +557,12 @@ export const CENSUS: readonly CensusEntry[] = [
   table("1p.db", "global_links", { owner: "projectGraph" }, "Global links travel in the project graph."),
   table(
     "1p.db",
+    "project_knowledge_settings",
+    { owner: "projectGraph" },
+    "Each project's knowledge pass-on and inherited-access exceptions travel in the project graph.",
+  ),
+  table(
+    "1p.db",
     "fold_sources",
     { owner: "projectGraph" },
     "Fold bindings travel as portable intent and are rebuilt on the target's Fold.",

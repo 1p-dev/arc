@@ -1,14 +1,25 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { prepareProjectInstructionsForDeleteSync } from "../instructions/store.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
 import { DEFAULT_AGENT_ID, parseAgentSessionKey } from "../routing/session-key.js";
+import {
+  assertProjectParentAllowed,
+  listProjectChildren,
+  orderParentsFirst,
+  readProjectParentId,
+  readProjectParentIds,
+  validateProjectForest,
+  writeProjectParent,
+} from "./ancestry.js";
 import {
   assertProjectEntityPresent,
   isProjectEntityAbsent,
   projectEntityTypesWithPresenceCheck,
 } from "./entity-presence.js";
 import { emitProjectsChanged } from "./events.js";
+import { ProjectRefusal, isProjectRefusalCode, projectParentInvalid } from "./project-refusal.js";
 import { assertProjectSkillRootEmpty } from "./skills-store.js";
 import {
   DEFAULT_PROJECT_ID,
@@ -28,6 +39,7 @@ import {
   type ProjectGraphApplyInput,
   type ProjectGraphApplyResult,
   type ProjectGraphDroppedMembership,
+  type ProjectGraphDroppedParent,
   type ProjectGraphScope,
   type ProjectGraphSnapshot,
   type ProjectEntityType,
@@ -52,6 +64,7 @@ export {
   PROJECT_AVATAR_KINDS,
   PROJECT_ENTITY_TYPES,
   PROJECT_LOCAL_ICON_NAMES,
+  PROJECT_MAX_DEPTH,
   RESOURCE_ACCESS_POLICIES,
 } from "./types.js";
 export type {
@@ -64,6 +77,7 @@ export type {
   ProjectGraphApplyInput,
   ProjectGraphApplyResult,
   ProjectGraphDroppedMembership,
+  ProjectGraphDroppedParent,
   ProjectGraphGlobalLink,
   ProjectGraphScope,
   ProjectGraphSnapshot,
@@ -99,6 +113,7 @@ type ProjectRow = {
 };
 
 const SINGLE_PROJECT_ENTITY_TYPES = new Set<ProjectEntityType>(["job", "scheduled_task"]);
+const log = createSubsystemLogger("projects");
 const systemAgentState = globalThis as typeof globalThis & {
   __playerOneProjectSystemAgentIds?: Set<string>;
 };
@@ -257,13 +272,14 @@ function selectProjectsSql(where = ""): string {
     GROUP BY p.id`;
 }
 
-function rowToProject(row: ProjectRow): Project {
+function rowToProject(row: ProjectRow, parentId: string | null): Project {
   return {
     id: row.id,
     name: row.name,
     description: row.description,
     avatar: avatarFromRow(row.avatar_kind, row.avatar_value),
     defaultWorkspaceId: row.default_workspace_id,
+    parentId,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     counts: {
@@ -280,6 +296,12 @@ function rowToProject(row: ProjectRow): Project {
       contact_list: row.contact_list_count ?? 0,
     },
   };
+}
+
+/** One read of the parent pointers per list, never one per row. */
+function projectsFromRows(db: DatabaseSync, rows: ProjectRow[]): Project[] {
+  const parents = readProjectParentIds(db);
+  return rows.map((row) => rowToProject(row, parents.get(row.id) ?? null));
 }
 
 function requireProject(db: DatabaseSync, projectId: string): void {
@@ -482,10 +504,11 @@ export function reconcileRequiredAgentProjectLinks(
 }
 
 export function listProjects(): Project[] {
-  const rows = getPlayerOneDb()
+  const db = getPlayerOneDb();
+  const rows = db
     .prepare(`${selectProjectsSql()} ORDER BY CASE WHEN p.id = ? THEN 0 ELSE 1 END, p.name COLLATE NOCASE, p.id`)
     .all(DEFAULT_PROJECT_ID) as unknown as ProjectRow[];
-  return rows.map(rowToProject);
+  return projectsFromRows(db, rows);
 }
 
 export function listPinnedProjectIds(): string[] {
@@ -498,8 +521,9 @@ export function listPinnedProjectIds(): string[] {
 
 export function getProject(projectIdValue: string): Project | null {
   const projectId = nonEmpty(projectIdValue, "project_id_required");
-  const row = getPlayerOneDb().prepare(selectProjectsSql("WHERE p.id = ?")).get(projectId) as ProjectRow | undefined;
-  return row ? rowToProject(row) : null;
+  const db = getPlayerOneDb();
+  const row = db.prepare(selectProjectsSql("WHERE p.id = ?")).get(projectId) as ProjectRow | undefined;
+  return row ? rowToProject(row, readProjectParentId(db, projectId)) : null;
 }
 
 export function resolveProjectIdByIdOrName(value: string): string {
@@ -521,20 +545,33 @@ export function resolveProjectIdByIdOrName(value: string): string {
   return byName[0].id;
 }
 
-export function createProject(input: { name: string; description?: string | null; avatar?: ProjectAvatar }): Project {
+export function createProject(input: {
+  name: string;
+  description?: string | null;
+  avatar?: ProjectAvatar;
+  /** Null or absent: a top-level project. */
+  parentId?: string | null;
+}): Project {
   const name = nonEmpty(input.name, "project_name_required");
   const description = input.description?.trim() || null;
   const avatar = normalizeProjectAvatar(input.avatar);
+  const parentId = input.parentId === undefined ? null : normalizeProjectParentId(input.parentId);
   const id = randomUUID();
   const now = new Date().toISOString();
   const db = getPlayerOneDb();
   assertProjectNameAvailable(db, name);
   db.exec("BEGIN IMMEDIATE");
   try {
+    // Asserted inside the same transaction as the insert, so a refused parent
+    // leaves no project behind and a concurrent move cannot slip between.
+    assertProjectParentAllowed(db, { projectId: null, parentId });
     db.prepare(
       `INSERT INTO projects (id, name, description, avatar_kind, avatar_value, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
     ).run(id, name, description, avatar.kind, "value" in avatar ? avatar.value : null, now, now);
+    if (parentId !== null) {
+      writeProjectParent(db, id, parentId);
+    }
     if (!isDerivedAgent("agent", DEFAULT_AGENT_ID)) {
       insertLinks(db, "agent", DEFAULT_AGENT_ID, [id], now);
     }
@@ -546,13 +583,82 @@ export function createProject(input: { name: string; description?: string | null
     db.exec("ROLLBACK");
     throw error;
   }
-  emitProjectsChanged({ action: "create", projectId: id });
+  emitProjectsChanged({ action: "create", projectId: id, ...(parentId !== null ? { parentId } : {}) });
   return getProject(id)!;
+}
+
+/** A parent from outside the store: null (top level) or a project id. Anything else is malformed. */
+function normalizeProjectParentId(value: unknown): string | null {
+  if (value === null) {
+    return null;
+  }
+  const parentId = typeof value === "string" ? value.trim() : "";
+  if (!PROJECT_ID_PATTERN.test(parentId)) {
+    throw projectParentInvalid();
+  }
+  return parentId;
+}
+
+/**
+ * Move a project, and with it its whole subtree, under `parentId` (null: top
+ * level). The caller holds `BEGIN IMMEDIATE` and has checked the project
+ * exists. Project content stays under `projects/<id>/`, so a move touches no
+ * file, and it writes nothing to any chat: a notice per chat in a subtree is
+ * the event-loop stall `sessions/session-project-change.ts` records.
+ */
+function moveProjectParent(
+  db: DatabaseSync,
+  projectId: string,
+  parentId: string | null,
+  now: string,
+): { changed: boolean; previousParentId: string | null } {
+  const previousParentId = readProjectParentId(db, projectId);
+  if (previousParentId === parentId) {
+    return { changed: false, previousParentId };
+  }
+  assertProjectParentAllowed(db, { projectId, parentId });
+  writeProjectParent(db, projectId, parentId);
+  db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(now, projectId);
+  return { changed: true, previousParentId };
+}
+
+function announceProjectParentSet(projectId: string, parentId: string | null, previousParentId: string | null): void {
+  log.info(
+    `evt=project_parent_set project=${projectId} parent=${parentId ?? "none"} previous=${previousParentId ?? "none"}`,
+  );
+  emitProjectsChanged({ action: "parent_set", projectId, parentId, previousParentId });
+}
+
+/** Give a project a parent, or make it top level with null. Its subtree moves with it. */
+export function setProjectParent(projectIdValue: string, parentIdValue: string | null): Project {
+  const projectId = nonEmpty(projectIdValue, "project_id_required");
+  const parentId = normalizeProjectParentId(parentIdValue);
+  const db = getPlayerOneDb();
+  let move: { changed: boolean; previousParentId: string | null } = { changed: false, previousParentId: null };
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    requireProject(db, projectId);
+    move = moveProjectParent(db, projectId, parentId, new Date().toISOString());
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+  if (move.changed) {
+    announceProjectParentSet(projectId, parentId, move.previousParentId);
+  }
+  return getProject(projectId)!;
 }
 
 export function updateProject(
   projectIdValue: string,
-  input: { name?: string; description?: string | null; avatar?: ProjectAvatar },
+  input: {
+    name?: string;
+    description?: string | null;
+    avatar?: ProjectAvatar;
+    /** Undefined leaves the parent; null makes the project top level. */
+    parentId?: string | null;
+  },
 ): Project {
   const projectId = nonEmpty(projectIdValue, "project_id_required");
   const current = getProject(projectId);
@@ -565,17 +671,34 @@ export function updateProject(
   }
   const description = input.description === undefined ? current.description : input.description?.trim() || null;
   const avatar = input.avatar === undefined ? current.avatar : normalizeProjectAvatar(input.avatar);
+  const parentId = input.parentId === undefined ? undefined : normalizeProjectParentId(input.parentId);
   const now = new Date().toISOString();
   const db = getPlayerOneDb();
   if (input.name !== undefined) {
     assertProjectNameAvailable(db, name, projectId);
   }
-  db.prepare(
-    `UPDATE projects
-        SET name = ?, description = ?, avatar_kind = ?, avatar_value = ?, updated_at = ?
-      WHERE id = ?`,
-  ).run(name, description, avatar.kind, "value" in avatar ? avatar.value : null, now, projectId);
+  let move: { changed: boolean; previousParentId: string | null } = { changed: false, previousParentId: null };
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    // The same move as setProjectParent, in this update's transaction, so a
+    // refused parent leaves the name and the rest untouched too.
+    if (parentId !== undefined) {
+      move = moveProjectParent(db, projectId, parentId, now);
+    }
+    db.prepare(
+      `UPDATE projects
+          SET name = ?, description = ?, avatar_kind = ?, avatar_value = ?, updated_at = ?
+        WHERE id = ?`,
+    ).run(name, description, avatar.kind, "value" in avatar ? avatar.value : null, now, projectId);
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
   emitProjectsChanged({ action: "update", projectId });
+  if (move.changed && parentId !== undefined) {
+    announceProjectParentSet(projectId, parentId, move.previousParentId);
+  }
   return getProject(projectId)!;
 }
 
@@ -652,6 +775,20 @@ export function setProjectPinned(projectIdValue: string, pinned: boolean): boole
   return changed;
 }
 
+function assertProjectHasNoChildren(db: DatabaseSync, projectId: string): void {
+  const children = listProjectChildren(projectId);
+  if (children.length === 0) {
+    return;
+  }
+  const row = db.prepare("SELECT name FROM projects WHERE id = ?").get(projectId) as { name: string } | undefined;
+  const names = new Intl.ListFormat("en", { style: "long", type: "conjunction" }).format(
+    children.map((child) => child.name),
+  );
+  throw new ProjectRefusal("project_has_children", `Move ${names} out of ${row?.name ?? "this project"} first.`, {
+    children,
+  });
+}
+
 export function deleteProject(projectIdValue: string): void {
   const projectId = nonEmpty(projectIdValue, "project_id_required");
   if (projectId === DEFAULT_PROJECT_ID) {
@@ -659,6 +796,9 @@ export function deleteProject(projectIdValue: string): void {
   }
   const db = getPlayerOneDb();
   requireProject(db, projectId);
+  // Before anything is touched: the operator moves the children first, and
+  // the parent pointer's foreign key would otherwise answer with a raw error.
+  assertProjectHasNoChildren(db, projectId);
   // The Project's own instruction file lives in the same content root as its
   // skills. Deletion is already confirmed and itemised by the time we get here,
   // so clear it -- but only when nothing else remains, so the skill-content
@@ -677,6 +817,8 @@ export function deleteProject(projectIdValue: string): void {
   const now = new Date().toISOString();
   db.exec("BEGIN IMMEDIATE");
   try {
+    // Again inside the write lock: a child filed under it since the check above.
+    assertProjectHasNoChildren(db, projectId);
     db.prepare("UPDATE session_projects SET project_id = ?, updated_at = ? WHERE project_id = ?").run(
       DEFAULT_PROJECT_ID,
       now,
@@ -1150,7 +1292,8 @@ export function listProjectsForEntity(entityTypeValue: ProjectEntityType, entity
     const wanted = new Set(derived);
     return listProjects().filter((project) => wanted.has(project.id));
   }
-  const rows = getPlayerOneDb()
+  const db = getPlayerOneDb();
+  const rows = db
     .prepare(
       `${selectProjectsSql(`WHERE EXISTS (
       SELECT 1 FROM project_links member
@@ -1158,7 +1301,7 @@ export function listProjectsForEntity(entityTypeValue: ProjectEntityType, entity
     )`)} ORDER BY CASE WHEN p.id = ? THEN 0 ELSE 1 END, p.name COLLATE NOCASE, p.id`,
     )
     .all(entityType, entityId, DEFAULT_PROJECT_ID) as unknown as ProjectRow[];
-  return rows.map(rowToProject);
+  return projectsFromRows(db, rows);
 }
 
 export function listLinksForProject(projectIdValue: string, entityTypeValue?: ProjectEntityType): ProjectLink[] {
@@ -1629,6 +1772,7 @@ export function snapshotProjectGraph(scope: ProjectGraphScope): ProjectGraphSnap
         ORDER BY entity_type, created_at, entity_id`,
       )
       .all() as Array<Record<string, unknown>>;
+    const parents = readProjectParentIds(db);
     db.exec("COMMIT");
     return {
       projects: projects.map((project) => ({
@@ -1638,6 +1782,9 @@ export function snapshotProjectGraph(scope: ProjectGraphScope): ProjectGraphSnap
         defaultWorkspaceSourceId: project.default_workspace_id,
         avatar: avatarFromRow(project.avatar_kind, project.avatar_value),
         isDefault: project.id === DEFAULT_PROJECT_ID,
+        // A one-project scope still names its parent: the importer keeps it
+        // only when the archive carries that parent too.
+        parentSourceId: parents.get(project.id) ?? null,
       })),
       memberships: memberships.map((membership) => ({
         sourceProjectId: membership.project_id,
@@ -1667,6 +1814,7 @@ export function applyProjectGraph(input: ProjectGraphApplyInput): ProjectGraphAp
     description: project.description?.trim() || null,
     avatar: normalizeProjectAvatar(project.avatar),
     create: project.create === true,
+    parentTargetId: project.parentTargetId,
   }));
   const requestedMemberships = input.memberships.map((membership) => ({
     targetProjectId: assertProjectId(membership.targetProjectId),
@@ -1703,6 +1851,7 @@ export function applyProjectGraph(input: ProjectGraphApplyInput): ProjectGraphAp
     assertMutableEntity(link.entityType, link.targetEntityId);
   }
 
+  const droppedParents: ProjectGraphDroppedParent[] = [];
   db.exec("BEGIN IMMEDIATE");
   try {
     const now = new Date().toISOString();
@@ -1734,6 +1883,7 @@ export function applyProjectGraph(input: ProjectGraphApplyInput): ProjectGraphAp
         throw new Error("project_not_found");
       }
     }
+    droppedParents.push(...applyGraphParents(db, projects));
 
     const grouped = new Map<string, typeof memberships>();
     for (const membership of memberships) {
@@ -1808,7 +1958,44 @@ export function applyProjectGraph(input: ProjectGraphApplyInput): ProjectGraphAp
     throw error;
   }
   emitProjectsChanged({ action: "import_graph" });
-  return { droppedMemberships };
+  return { droppedMemberships, droppedParents };
+}
+
+/**
+ * Set the parents an import asked for, after its projects exist and inside its
+ * transaction. Each is checked against the target's whole tree as it stands,
+ * parents first, so a deep or cyclic chain drops its lowest link. A refused
+ * parent leaves the project where it was (a created project stays top level)
+ * and is reported rather than thrown: one bad pointer must not abort a
+ * restore, and applying it would break the tree.
+ */
+function applyGraphParents(
+  db: DatabaseSync,
+  projects: ReadonlyArray<{ targetId: string; parentTargetId?: string | null }>,
+): ProjectGraphDroppedParent[] {
+  const dropped: ProjectGraphDroppedParent[] = [];
+  const requests = orderParentsFirst(
+    projects.flatMap((project) =>
+      project.parentTargetId === undefined ? [] : [{ id: project.targetId, parentId: project.parentTargetId }],
+    ),
+  );
+  for (const request of requests) {
+    if (readProjectParentId(db, request.id) === request.parentId) {
+      continue;
+    }
+    try {
+      const parentId = request.parentId === null ? null : normalizeProjectParentId(request.parentId);
+      assertProjectParentAllowed(db, { projectId: request.id, parentId });
+      writeProjectParent(db, request.id, parentId);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "";
+      if (!isProjectRefusalCode(reason) || request.parentId === null) {
+        throw error;
+      }
+      dropped.push({ projectId: request.id, parentId: request.parentId, reason });
+    }
+  }
+  return dropped;
 }
 
 /** Export the Projects-owned tables plus direct Fold source edges that would be
@@ -1882,6 +2069,7 @@ export function exportProjectsBackupState(): ProjectsBackupState {
       ORDER BY entity_type, created_at, entity_id`,
     )
     .all() as Array<Record<string, unknown>>;
+  const parents = readProjectParentIds(db);
   return {
     schemaVersion: 1,
     projects: projects.map((row) => ({
@@ -1891,6 +2079,7 @@ export function exportProjectsBackupState(): ProjectsBackupState {
       avatar: avatarFromRow(row.avatar_kind, row.avatar_value),
       pinned: row.is_pinned === 1,
       defaultWorkspaceId: row.default_workspace_id,
+      parentId: parents.get(row.id) ?? null,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     })),
@@ -1969,6 +2158,15 @@ export function restoreProjectsBackupState(state: ProjectsBackupState): void {
   if (!projectIds.has(DEFAULT_PROJECT_ID)) {
     throw new Error("default_project_missing");
   }
+  // Before any write: a snapshot without parentId restores flat, and a crafted
+  // one with a cycle, depth four, Default Project in the tree or an unknown
+  // parent is refused here.
+  const forest = state.projects.map((project) => ({
+    id: project.id.trim(),
+    parentId:
+      project.parentId === undefined || project.parentId === null ? null : normalizeProjectParentId(project.parentId),
+  }));
+  validateProjectForest(forest);
   const directManageWorkspaceLinks = new Set<string>();
   for (const link of state.links) {
     const projectId = assertProjectId(link?.projectId);
@@ -2056,7 +2254,14 @@ export function restoreProjectsBackupState(state: ProjectsBackupState): void {
           default_workspace_id, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
-    for (const project of state.projects) {
+    const parentById = new Map(forest.map((entry) => [entry.id, entry.parentId]));
+    for (const project of orderParentsFirst(
+      state.projects.map((entry) => ({
+        ...entry,
+        id: entry.id.trim(),
+        parentId: parentById.get(entry.id.trim()) ?? null,
+      })),
+    )) {
       const avatar = avatarFromBackup(project.avatar, project.icon);
       insertProject.run(
         project.id.trim(),
@@ -2071,6 +2276,9 @@ export function restoreProjectsBackupState(state: ProjectsBackupState): void {
         project.createdAt.trim(),
         project.updatedAt.trim(),
       );
+      if (project.parentId !== null) {
+        writeProjectParent(db, project.id.trim(), project.parentId);
+      }
     }
     const insertProjectFoldSource = db.prepare(
       // search-scope-allow: the backup RESTORE, the other half of the export

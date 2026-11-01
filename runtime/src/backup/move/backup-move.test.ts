@@ -25,13 +25,18 @@ import { scaleTestTimeout } from "../../../test/helpers/timeout-scale.js";
 import type { SharedInstanceTransfer } from "../../instance-transfer-host/consumers.js";
 import { composeInstanceTransferPorts } from "../../instance-transfer-host/dispatch.js";
 import { createInstanceTransfer, LIMITS, type InstanceTransferPorts } from "../../instance-transfer/index.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
+  orchestrationDataDir,
   setOrchestrationDbPathForTests,
+  sqlParams,
 } from "../../player-one-db/orchestration-store.js";
 import { migratePlayerOneDb } from "../../player-one-db/schema.js";
+import { createProject, deleteProject, getProject, setProjectLink } from "../../projects/store.js";
 import { VERSION } from "../../version.js";
+import { startExport } from "../export.js";
 import {
   MOVE_CODE_PREFIX,
   MOVE_CODE_TTL_MS,
@@ -48,6 +53,14 @@ import {
   type PreparedPartStatus,
 } from "../full-contracts.js";
 import { registerBackupGatewayMethods } from "../gateway.js";
+import {
+  applyImport,
+  createImportRecord,
+  importStagingDir,
+  onPartUploaded,
+  planImport,
+  previewImport,
+} from "../import.js";
 import { createImport, getImport, updateImportStatus } from "../registry.js";
 import { buildImportStatusResponse } from "../restore-state.js";
 import { moveKeyId, moveSigningKey, newMoveToken, signMoveRequest } from "./auth.js";
@@ -1402,5 +1415,85 @@ describe("the production seams", () => {
     await expect(refused).rejects.toMatchObject({ code: "passphrase_required" });
     await expect(deps.freshCheck()).resolves.toMatchObject({ fresh: true });
     expect(bound.checkFresh).toHaveBeenCalledOnce();
+  });
+});
+
+describe("what a move carries", () => {
+  it("Move by code carries the parent", async () => {
+    // A real backup of Northwind Holding > Europe, moved by code and restored on the
+    // other side: the parent rides the same manifest as any import.
+    const root = await tempDir("move-parents-");
+    const previousWorkspaceBase = process.env.WORKSPACE_BASE_PATH;
+    process.env.WORKSPACE_BASE_PATH = path.join(root, "workspace-base");
+    setPlayerOneDbPathForTests(path.join(root, "1p.db"));
+    cleanups.push(() => {
+      closePlayerOneDb();
+      setPlayerOneDbPathForTests(null);
+      if (previousWorkspaceBase === undefined) {
+        delete process.env.WORKSPACE_BASE_PATH;
+      } else {
+        process.env.WORKSPACE_BASE_PATH = previousWorkspaceBase;
+      }
+    });
+    const withWorkspace = (name: string, workspaceId: string, parentId?: string) => {
+      const project = createProject({ name, ...(parentId ? { parentId } : {}) });
+      const localPath = path.join(root, "workspaces", workspaceId);
+      fs.mkdirSync(localPath, { recursive: true });
+      const now = new Date().toISOString();
+      getOrchestrationDb()
+        .prepare(
+          `INSERT INTO workspaces (id, slug, name, description, localPath, isDefault, agentId, kind, createdAt, updatedAt)
+           VALUES (?, ?, ?, NULL, ?, 0, NULL, 'workspace', ?, ?)`,
+        )
+        .run(...sqlParams(workspaceId, workspaceId, workspaceId, localPath, now, now));
+      setProjectLink({ projectId: project.id, entityType: "workspace", entityId: workspaceId, access: "use" });
+      return project.id;
+    };
+    const g1 = withWorkspace("Northwind Holding", "g1-files");
+    const europe = withWorkspace("Europe", "europe-files", g1);
+    const exported = await new Promise<{ id: string }>((resolve, reject) => {
+      startExport({
+        selection: { workspaces: ["g1-files", "europe-files"] },
+        scope: { kind: "allProjects" },
+        flags: { includeDependencies: true, includeWorkspaceFiles: false, includeSecrets: false },
+        actor: "operator",
+        platformVersion: "test",
+        onComplete: (record) => (record.status === "ready" ? resolve(record) : reject(new Error(record.error ?? ""))),
+      });
+    });
+    const exportDir = path.join(orchestrationDataDir(), "backups", "exports", exported.id);
+    const partFiles = fs
+      .readdirSync(exportDir)
+      .filter((name) => name.startsWith("export-") && name.endsWith(".zip"))
+      .toSorted();
+    const contents = partFiles.map((name) => fs.readFileSync(path.join(exportDir, name)));
+
+    const clock = { now: Date.now() };
+    const prepared = await fakePreparedSet(contents);
+    const target = await fakeStaging();
+    const old = await startSide("old", { preparedSet: prepared.preparedSet }, clock);
+    const next = await startSide("new", { staging: target.staging }, clock);
+    const { code } = await old.move.source.issue({ exportId: EXPORT_ID, reauth }, null);
+    await next.move.puller.start({ code, reauth }, null);
+    await next.move.puller.confirm("imp1");
+    await until("the pull to finish", () => next.move.puller.status("imp1")?.state === "pulled", next.move.tick);
+
+    // The new instance: the projects are gone, and the moved parts restore them.
+    deleteProject(europe);
+    deleteProject(g1);
+    const restore = createImportRecord("operator");
+    for (const [index] of contents.entries()) {
+      const name = formatPartFileName(EXPORT_ID, index + 1, false);
+      const destination = path.join(importStagingDir(restore.id), name);
+      fs.copyFileSync(path.join(target.dir, "imp1", name), destination);
+      await onPartUploaded(restore.id, destination, name);
+    }
+    await previewImport(restore.id);
+    const resolution = { perEntity: {}, missingDeps: "abort" as const };
+    const plan = planImport(restore.id, resolution);
+    await applyImport(restore.id, { ...resolution, expectedPlan: plan! });
+
+    expect(getProject(g1)?.parentId).toBeNull();
+    expect(getProject(europe)?.parentId).toBe(g1);
   });
 });

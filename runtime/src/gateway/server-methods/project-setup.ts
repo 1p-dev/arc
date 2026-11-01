@@ -10,6 +10,8 @@
  * `runtime/src/projects/setup.ts`.
  */
 
+import { projectParentParam } from "../../projects/parent-param.js";
+import { projectRefusalAnswer } from "../../projects/project-refusal.js";
 import { createProvisionedProject, errorMessage, readAvatar, required } from "../../projects/setup.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
@@ -21,11 +23,12 @@ export const projectSetupHandlers: GatewayRequestHandlers = {
         name: required(input.name, "project_name_required"),
         description: typeof input.description === "string" || input.description === null ? input.description : null,
         ...(input.avatar !== undefined ? { avatar: readAvatar(input.avatar) } : {}),
+        parentId: projectParentParam(input.parentId) ?? null,
       });
       respond(true, { ...result, created: true });
     } catch (error) {
       const message = errorMessage(error);
-      respond(false, { error: message.split(":", 1)[0], message });
+      respond(false, projectRefusalAnswer(error) ?? { error: message.split(":", 1)[0], message });
     }
   },
 };

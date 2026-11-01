@@ -37,6 +37,7 @@ import {
   validateV6ProjectDefaultWorkspacePlan,
 } from "./import-legacy-shapes.js";
 import { bootDefaultWorkspaceTargets, buildPlanForApply, restorableManifest } from "./import-plan.js";
+import { mapImportedProjectParents, reportDroppedParents } from "./import-project-parents.js";
 import {
   countStagedParts,
   discardStagingOfApplied,
@@ -575,6 +576,12 @@ export async function applyImport(
   if (plan && v2Master) {
     validateV6ProjectDefaultWorkspacePlan(v2Master, plan, projectInputs);
   }
+  // Only a project this import creates takes the archive's parent; one that
+  // is already here keeps its own.
+  const importedParents =
+    plan && v2Master
+      ? mapImportedProjectParents(v2Master.projects, projectInputs, plan.projectIdMap)
+      : { parentTargets: new Map<string, string>(), dropped: [] };
   if (
     master.schemaVersion === 1 &&
     master.entities.some((entity) => ["agent", "workspace", "job", "flow"].includes(entity.type)) &&
@@ -624,7 +631,14 @@ export async function applyImport(
         );
       }
       // Create/map project containers before project-owned filesystem entities.
-      applyProjectGraph({ projects: projectInputs, memberships: [] });
+      const created = applyProjectGraph({
+        projects: projectInputs.map((project) => {
+          const parentTargetId = importedParents.parentTargets.get(project.targetId);
+          return parentTargetId === undefined ? project : { ...project, parentTargetId };
+        }),
+        memberships: [],
+      });
+      reportDroppedParents([...importedParents.dropped, ...created.droppedParents]);
       projectGraphApplied = true;
     }
     const entityByKey = new Map(master.entities.map((entity) => [`${entity.type}:${entity.id}`, entity]));

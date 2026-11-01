@@ -33,6 +33,8 @@ export type ProjectSetupCreateInput = {
   name: string;
   description?: string | null;
   avatar?: ProjectAvatar;
+  /** Checked by `createProject` before anything is provisioned; null or absent is top level. */
+  parentId?: string | null;
 };
 
 export type ProjectSetupResult = {

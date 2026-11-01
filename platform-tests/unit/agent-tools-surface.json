@@ -71,13 +71,14 @@
   ],
   "project_admin": [
     "Manage Projects",
-    "464ba547cab493d0",
+    "253b5d427a3df655",
     [
       "action",
       "avatar_kind",
       "avatar_value",
       "description",
       "name",
+      "parent",
       "project",
       "workspace"
     ]
@@ -91,7 +92,7 @@
   ],
   "project_get": [
     "Inspect Project",
-    "72ae8823d78ed1eb",
+    "98076316b4b074b5",
     [
       "entity_type",
       "project"
@@ -99,7 +100,7 @@
   ],
   "project_list": [
     "List Projects",
-    "b51cd0b2006a64bb",
+    "2a1df0288e2b86e5",
     []
   ],
   "project_membership": [

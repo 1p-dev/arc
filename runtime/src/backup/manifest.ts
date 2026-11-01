@@ -200,6 +200,13 @@ export type ManifestProject = {
   /** Legacy field from the short-lived icon-only implementation. */
   icon?: string | null;
   isDefault: boolean;
+  /**
+   * The project's parent, in this archive's source ids; null or absent at the
+   * top level. Optional with no schema bump: an older importer ignores it and
+   * lands a flat list. The importer keeps it only for a project it creates and
+   * a parent this archive also carries (planning/projects/project-parents.md C4).
+   */
+  parentSourceId?: string | null;
 };
 
 export type ProjectEntityType = "agent" | "workspace" | "memory" | "job" | "flow" | "scheduled_task" | "contact_list";
@@ -342,6 +349,9 @@ export function validateManifestProjectIds(manifest: MasterManifest): void {
   }
   for (const project of manifest.projects) {
     assertProjectId(project.sourceId);
+    if (project.parentSourceId !== undefined && project.parentSourceId !== null) {
+      assertProjectId(project.parentSourceId);
+    }
   }
   for (const membership of manifest.memberships) {
     assertProjectId(membership.sourceProjectId);

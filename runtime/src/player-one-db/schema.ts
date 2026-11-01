@@ -18,6 +18,7 @@ import {
   ENGRAM_AGENT_ID,
 } from "../projects/types.js";
 import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
+import { ensureProjectParentsSchema } from "./project-parents-schema.js";
 import { ensureShareKindTables } from "./share-kinds-schema.js";
 import { ensureShareTables } from "./share-schema.js";
 
@@ -134,7 +135,13 @@ const SHARING_SCHEMA_VERSION = A2A_LATE_SENDS_SCHEMA_VERSION + 1;
  * core's 57, never a literal.
  */
 const SHARE_KINDS_FOLD_SCHEMA_VERSION = SHARING_SCHEMA_VERSION + 1;
-export const PLAYER_ONE_DB_SCHEMA_VERSION = SHARE_KINDS_FOLD_SCHEMA_VERSION;
+/**
+ * Project parents (planning/projects/project-parents.md C1): the projects
+ * table's parent pointer and `project_knowledge_settings`, owned by
+ * `ensureProjectParentsSchema` in `project-parents-schema.ts`.
+ */
+const PROJECT_PARENTS_SCHEMA_VERSION = SHARE_KINDS_FOLD_SCHEMA_VERSION + 1;
+export const PLAYER_ONE_DB_SCHEMA_VERSION = PROJECT_PARENTS_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -2509,6 +2516,7 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
   ensureProjectPinnedColumn(db);
   ensureProjectDefaultWorkspaceColumn(db);
   ensureProjectLinkAccessColumn(db);
+  ensureProjectParentsSchema(db);
   ensureChatHistoryColumns(db);
   ensureSessionReportRepairColumns(db);
   ensureSessionIndexMetadataColumns(db);

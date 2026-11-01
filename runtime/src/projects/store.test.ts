@@ -1078,6 +1078,7 @@ describe("1p.db Projects store", () => {
           defaultWorkspaceSourceId: null,
           avatar: { kind: "icon", value: "lucide:brain" },
           isDefault: false,
+          parentSourceId: null,
         },
       ],
       memberships: [

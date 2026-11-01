@@ -1,0 +1,43 @@
+import type { DatabaseSync } from "node:sqlite";
+
+/**
+ * Project parents in 1p.db (schema version 59; planning/projects/project-parents.md
+ * C1). Called once from `migratePlayerOneDb`, the one migration owner, after
+ * `ensureProjectLinkAccessColumn`; a sibling module only because `schema.ts` is
+ * past any size a reader holds. `schema.ts`'s `CREATE TABLE projects` is not
+ * edited, so a fresh database and a migrated one take the same path here.
+ *
+ * `projects.parent_id` is NULL for a top-level project. It has no `ON DELETE`
+ * action and no `RESTRICT`: `restoreProjectsBackupState` deletes every project
+ * in one statement, which `RESTRICT` would refuse, while the default
+ * `NO ACTION` is checked at the end of that statement. The tree's rules (one
+ * parent, three levels, no cycles, Default Project outside the tree) are not
+ * CHECKs: they live in one owner, `projects/ancestry.ts`, the only module that
+ * reads or writes the column.
+ *
+ * `project_knowledge_settings` holds only the exceptions to the inheritance
+ * defaults (pass on; follow the level above), for a project's own items and for
+ * items it inherits, of all three kinds. `inherited_access` never stores
+ * `manage`: following the level above caps nothing.
+ *
+ * Each step is idempotent on its own, so a boot that dies between them repeats
+ * only what is missing.
+ */
+export function ensureProjectParentsSchema(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(projects)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "parent_id")) {
+    db.exec("ALTER TABLE projects ADD COLUMN parent_id TEXT REFERENCES projects(id)");
+  }
+  db.exec("CREATE INDEX IF NOT EXISTS idx_projects_parent ON projects(parent_id)");
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS project_knowledge_settings (
+      project_id       TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      item_type        TEXT NOT NULL CHECK (item_type IN ('memory', 'workspace', 'source')),
+      item_id          TEXT NOT NULL,
+      pass_on          INTEGER NOT NULL DEFAULT 1 CHECK (pass_on IN (0, 1)),
+      inherited_access TEXT CHECK (inherited_access IN ('use', 'none')),
+      updated_at       TEXT NOT NULL,
+      PRIMARY KEY (project_id, item_type, item_id)
+    )
+  `);
+}

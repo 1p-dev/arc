@@ -1,5 +1,11 @@
 export const DEFAULT_PROJECT_ID = "00000000-0000-0000-0000-000000000000";
 export const DEFAULT_PROJECT_NAME = "Default Project";
+/**
+ * The deepest a project tree goes: a top-level project is level 1, its child
+ * level 2, its grandchild level 3 (operator, 2026-11-01). `projects/ancestry.ts`
+ * enforces it; the UI reads it off the wire (`project.list`'s `maxProjectDepth`).
+ */
+export const PROJECT_MAX_DEPTH = 3;
 export const ENGRAM_AGENT_ID = "engram";
 export const PASSTHROUGH_AGENT_ID = "passthrough";
 /** Ordinary agents seeded into a project once, while remaining removable. */
@@ -72,6 +78,8 @@ export type Project = {
   avatar: ProjectAvatar;
   /** Null means this project has no local Workspace override. */
   defaultWorkspaceId: string | null;
+  /** The one parent project; null for a top-level project. */
+  parentId: string | null;
   createdAt: string;
   updatedAt: string;
   counts: ProjectLinkCounts;
@@ -151,6 +159,9 @@ export type ProjectsChangedEvent = {
   projectIds?: string[];
   skillName?: string;
   skillLibrary?: "skills" | "skill-data";
+  /** `parent_set`: the new parent (null for top level) and the one it replaced. */
+  parentId?: string | null;
+  previousParentId?: string | null;
 };
 
 export type ProjectGraphScope = { kind: "project"; projectId: string } | { kind: "allProjects" };
@@ -163,6 +174,8 @@ export type ProjectGraphProject = {
   defaultWorkspaceSourceId: string | null;
   avatar?: ProjectAvatar;
   isDefault: boolean;
+  /** Source-side parent. Portable import maps it through the archive's own project map. */
+  parentSourceId: string | null;
 };
 
 export type ProjectGraphMembership = {
@@ -190,6 +203,12 @@ export type ProjectGraphApplyProject = {
   description: string | null;
   avatar?: ProjectAvatar;
   create: boolean;
+  /**
+   * Undefined leaves the project's parent as it is; null makes it top level.
+   * A parent the tree refuses leaves the project top level and is reported in
+   * `droppedParents`.
+   */
+  parentTargetId?: string | null;
 };
 
 export type ProjectGraphApplyMembership = {
@@ -212,6 +231,15 @@ export type ProjectGraphDroppedMembership = {
  */
 export type ProjectGraphApplyResult = {
   droppedMemberships: ProjectGraphDroppedMembership[];
+  /** Parents the tree refused (a cycle, Default Project, an unknown parent, too deep). */
+  droppedParents: ProjectGraphDroppedParent[];
+};
+
+export type ProjectGraphDroppedParent = {
+  projectId: string;
+  parentId: string;
+  /** The refusal code, one of the `project_parent_*` codes. */
+  reason: string;
 };
 
 export type ProjectGraphApplyInput = {
@@ -237,6 +265,8 @@ export type ProjectsBackupState = {
     pinned?: boolean;
     /** Optional for compatibility with backups created before Project Workspace defaults. */
     defaultWorkspaceId?: string | null;
+    /** Optional for compatibility with snapshots created before project parents: absent means top level. */
+    parentId?: string | null;
     createdAt: string;
     updatedAt: string;
   }>;

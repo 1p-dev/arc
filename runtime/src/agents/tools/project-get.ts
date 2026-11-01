@@ -1,3 +1,4 @@
+import { listProjectAncestors, listProjectChildren } from "../../projects/ancestry.js";
 import {
   assertProjectEntityType,
   getProject,
@@ -12,7 +13,7 @@ export function createProjectGetTool(sessionKey?: string) {
     name: "project_get",
     label: "Inspect Project",
     description:
-      "Inspect one project and its members. Pass a project id or exact name; omit it to inspect the current chat's project.",
+      "Inspect one project, its members, its parent chain (ancestors, nearest first) and its sub-projects. Pass a project id or exact name; omit it to inspect the current chat's project.",
     parameters: {
       type: "object",
       properties: {
@@ -43,6 +44,8 @@ export function createProjectGetTool(sessionKey?: string) {
               text: JSON.stringify(
                 {
                   project,
+                  ancestors: listProjectAncestors(projectId),
+                  children: listProjectChildren(projectId),
                   defaultWorkspace,
                   members: listLinksForProject(projectId, entityType),
                 },

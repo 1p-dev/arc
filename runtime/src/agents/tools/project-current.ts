@@ -1,4 +1,5 @@
 import { getJobIdForSession } from "../../jobs/store/jobs.js";
+import { listProjectAncestors } from "../../projects/ancestry.js";
 import {
   getProject,
   getSessionProjectId,
@@ -58,7 +59,11 @@ export function createProjectCurrentTool(sessionKey?: string) {
           content: [
             {
               type: "text" as const,
-              text: JSON.stringify({ sessionKey, project: getProject(projectId) }, null, 2),
+              text: JSON.stringify(
+                { sessionKey, project: getProject(projectId), ancestors: listProjectAncestors(projectId) },
+                null,
+                2,
+              ),
             },
           ],
         };
