@@ -334,11 +334,12 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
       }));
     },
 
-    async getProjectSourceIds(projectId) {
-      const { getProjectSourceIds } = await import("../context-sources/service.js");
+    async getProjectDirectSourceIds(projectId) {
+      const { getProjectDirectSourceIds } = await import("../context-sources/service.js");
       // search-scope-allow: the read-back for the same management surface --
-      // the ids `setProjectSourceIds` writes, echoed to the editor.
-      return getProjectSourceIds(projectId);
+      // the ids `setProjectSourceIds` writes, echoed to the editor. Direct
+      // only, so a parent's edge is never written back into the child.
+      return getProjectDirectSourceIds(projectId);
     },
 
     async setProjectSourceIds(projectId, sourceIds) {
@@ -386,9 +387,53 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
       return removed;
     },
 
+    async listInheritedKnowledge(projectId, itemType) {
+      const items =
+        itemType === "source"
+          ? (await import("../context-sources/service.js")).listInheritedProjectSources(projectId)
+          : (await import("../projects/knowledge-inheritance.js")).listInheritedKnowledge(projectId, itemType);
+      return items.map((item) => ({
+        itemId: item.itemId,
+        projectId: item.fromProjectId,
+        projectName: item.fromProjectName,
+        depth: item.depth,
+        access: item.access,
+        ceiling: item.ceiling,
+        ceilingProjectId: item.ceilingProjectId,
+        ceilingProjectName: item.ceilingProjectName,
+        setting: item.setting,
+      }));
+    },
+
+    async hasSubProjects(projectId) {
+      const { listProjectChildren } = await import("../projects/ancestry.js");
+      return listProjectChildren(projectId).length > 0;
+    },
+
+    async listPassOnOff(projectId, itemType) {
+      const { readPassOnOffItemIds } = await import("../projects/knowledge-inheritance.js");
+      return [...readPassOnOffItemIds(projectId, itemType)];
+    },
+
+    async updateInheritance(input) {
+      const [{ updateKnowledgeInheritance }, { projectDirectSourceAccess }] = await Promise.all([
+        import("../projects/knowledge-inheritance-update.js"),
+        import("../context-sources/service.js"),
+      ]);
+      return updateKnowledgeInheritance(input, input.itemType === "source" ? projectDirectSourceAccess : undefined);
+    },
+
     async emitUpdated(projectIds, payload) {
-      const { emitContextConnectionsUpdated } = await import("../infra/domain-events/publishers.js");
-      emitContextConnectionsUpdated(projectIds, payload);
+      const [{ emitContextConnectionsUpdated }, { listProjectDescendantIds }] = await Promise.all([
+        import("../infra/domain-events/publishers.js"),
+        import("../projects/ancestry.js"),
+      ]);
+      // A parent's change is a change for its sub-projects: they inherit what
+      // it connects, so every update reaches the projects below it too.
+      const expanded = [
+        ...new Set(projectIds.flatMap((projectId) => [projectId, ...listProjectDescendantIds(projectId)])),
+      ];
+      emitContextConnectionsUpdated(expanded, payload);
     },
   });
 }

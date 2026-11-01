@@ -1,0 +1,120 @@
+import { createSubsystemLogger } from "../logging/subsystem.js";
+import { listProjectDescendantIds } from "./ancestry.js";
+import {
+  listInheritedKnowledge,
+  projectLinkKnowledgeReader,
+  type DirectKnowledgeReader,
+  type KnowledgeItemType,
+} from "./knowledge-inheritance.js";
+import { setKnowledgeSetting } from "./knowledge-settings.js";
+import { ProjectRefusal } from "./project-refusal.js";
+
+/**
+ * One project's change to how it passes an item on and how much of an
+ * inherited item it takes (`context_connections.inheritance_update`,
+ * planning/projects/project-parents.md C7). The item reference has already
+ * passed `knowledge-item-ref.ts` at the boundary; this decides whether the
+ * project may make the change, writes it, and reports what it now gets.
+ */
+
+const log = createSubsystemLogger("projects");
+
+export type KnowledgeInheritanceUpdateInput = {
+  projectId: string;
+  itemType: KnowledgeItemType;
+  itemId: string;
+  passOn?: boolean;
+  /** `manage` means follow the level above; it is stored as no cap. */
+  access?: "use" | "manage" | "none";
+};
+
+export type KnowledgeInheritanceUpdateResult = {
+  projectId: string;
+  itemType: KnowledgeItemType;
+  itemId: string;
+  passOn: boolean;
+  /** What the project gets from above after the change; null when nothing reaches it. */
+  access: "use" | "manage" | "none" | null;
+  /** The project and every project below it: their effective knowledge may have changed. */
+  affectedProjectIds: string[];
+};
+
+function storedAccess(
+  input: KnowledgeInheritanceUpdateInput,
+  ceiling: "use" | "manage",
+  ceilingProjectName: string,
+): "use" | "none" | null | undefined {
+  if (input.access === undefined) {
+    return undefined;
+  }
+  if (input.access === "none") {
+    return "none";
+  }
+  if (input.access === "manage") {
+    if (ceiling !== "manage") {
+      throw new ProjectRefusal(
+        "project_knowledge_access_above_parent",
+        input.itemType === "source"
+          ? "A Fold source can only be used as knowledge."
+          : `${ceilingProjectName} only uses this as knowledge, so this project can't update it.`,
+        { ceiling, ceilingProjectName },
+      );
+    }
+    return null;
+  }
+  // At a `use` ceiling, `use` is all the level above allows, so it is the same
+  // as following it and stores no row; that is also how "Show" brings back a
+  // removed row there. A Fold source has no write level, so its ceiling is
+  // always `use`. Only `use` below a `manage` ceiling is a real cap.
+  return ceiling === "use" ? null : "use";
+}
+
+export function updateKnowledgeInheritance(
+  input: KnowledgeInheritanceUpdateInput,
+  readDirect?: DirectKnowledgeReader,
+): KnowledgeInheritanceUpdateResult {
+  if (input.passOn === undefined && input.access === undefined) {
+    throw new ProjectRefusal("project_knowledge_setting_required", "Give pass on, access, or both.");
+  }
+  const reader = readDirect ?? (input.itemType === "source" ? undefined : projectLinkKnowledgeReader(input.itemType));
+  if (!reader) {
+    throw new Error("knowledge_source_reader_required");
+  }
+  const inherited = listInheritedKnowledge(input.projectId, input.itemType, reader).find(
+    (item) => item.itemId === input.itemId,
+  );
+  if (input.passOn !== undefined && !inherited && !reader(input.projectId).has(input.itemId)) {
+    throw new ProjectRefusal(
+      "project_knowledge_item_not_connected",
+      "This project neither connects that item nor gets it from a project above.",
+    );
+  }
+  if (input.access !== undefined && !inherited) {
+    throw new ProjectRefusal(
+      "project_knowledge_item_not_inherited",
+      "This project doesn't get that item from a project above.",
+    );
+  }
+  const inheritedAccess = inherited ? storedAccess(input, inherited.ceiling, inherited.ceilingProjectName) : undefined;
+  const stored = setKnowledgeSetting({
+    projectId: input.projectId,
+    itemType: input.itemType,
+    itemId: input.itemId,
+    ...(input.passOn !== undefined ? { passOn: input.passOn } : {}),
+    ...(inheritedAccess !== undefined ? { inheritedAccess } : {}),
+  });
+  log.info(
+    `evt=project_knowledge_inheritance_update project=${input.projectId} item_type=${input.itemType} item=${input.itemId} pass_on=${stored.passOn} inherited_access=${stored.inheritedAccess ?? "follow"}`,
+  );
+  const after = listInheritedKnowledge(input.projectId, input.itemType, reader).find(
+    (item) => item.itemId === input.itemId,
+  );
+  return {
+    projectId: input.projectId,
+    itemType: input.itemType,
+    itemId: input.itemId,
+    passOn: stored.passOn,
+    access: after?.access ?? null,
+    affectedProjectIds: [input.projectId, ...listProjectDescendantIds(input.projectId)],
+  };
+}

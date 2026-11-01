@@ -1102,6 +1102,7 @@ describe("1p.db Projects store", () => {
         },
       ],
       globalLinks: [{ entityType: "memory", sourceEntityId: "global-memory", access: "manage" }],
+      knowledgeSettings: [],
     });
     const all = snapshotProjectGraph({ kind: "allProjects" });
     expect(all.projects.map((project) => project.sourceId)).toEqual([DEFAULT_PROJECT_ID, one.id, two.id]);

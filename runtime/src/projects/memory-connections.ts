@@ -34,11 +34,21 @@ export type GlobalMemoryConnection = {
 
 export type ResolvedMemoryConnection = {
   memoryId: string;
+  /** The higher of `projectAccess`, `inherited.access` and `globalAccess`. */
   access: MemoryConnectionAccess;
+  /** Direct links only. */
   projectAccess: MemoryConnectionAccess | null;
   globalAccess: MemoryConnectionAccess | null;
+  /** Projects with a direct link; never an ancestor. */
   projectIds: string[];
   global: boolean;
+  /** What reaches the project from a level above (planning/projects/project-parents.md C4). */
+  inherited: {
+    access: MemoryConnectionAccess;
+    fromProjectId: string;
+    fromProjectName: string;
+    depth: number;
+  } | null;
 };
 
 export type SetProjectMemoryConnectionInput = {
@@ -53,9 +63,8 @@ export type SetGlobalMemoryConnectionInput = {
 };
 
 export type ResolveMemoryConnectionsInput = {
+  /** The project; its ancestors are walked by the project store, never supplied here. */
   projectId: string;
-  /** Ancestor or other effective project scopes supplied by a future hierarchy resolver. */
-  inheritedProjectIds?: string[];
 };
 
 function assertMemoryConnectionAccess(value: unknown): MemoryConnectionAccess {
@@ -141,12 +150,13 @@ export function deleteGlobalMemoryConnection(memoryId: string): boolean {
 }
 
 export function resolveMemoryConnections(input: ResolveMemoryConnectionsInput): ResolvedMemoryConnection[] {
-  return resolveEntityLinks({ ...input, entityType: "memory" }).map((link) => ({
+  return resolveEntityLinks({ projectId: input.projectId, entityType: "memory" }).map((link) => ({
     memoryId: link.entityId,
     access: toMemoryAccess(link.access),
     projectAccess: link.projectAccess ? toMemoryAccess(link.projectAccess) : null,
     globalAccess: link.globalAccess ? toMemoryAccess(link.globalAccess) : null,
     projectIds: link.projectIds,
     global: link.global,
+    inherited: link.inherited ? { ...link.inherited, access: toMemoryAccess(link.inherited.access) } : null,
   }));
 }

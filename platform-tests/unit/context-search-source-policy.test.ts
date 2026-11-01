@@ -40,7 +40,7 @@ import {
 } from "../../runtime/src/player-one-db/database.js";
 import { createManualFoldSource } from "../../runtime/src/plugin-sdk/context-sources.js";
 import {
-  getProjectSourceIds,
+  getProjectDirectSourceIds,
   listSources,
   setProjectSources,
   upsertSource,
@@ -587,7 +587,7 @@ describe("context_search project source policy", () => {
       action: "add_defaults",
       sourceIds: ["fold:ordinary"],
     });
-    expect(getProjectSourceIds(projectA)).toEqual(["fold:ordinary"]);
+    expect(getProjectDirectSourceIds(projectA)).toEqual(["fold:ordinary"]);
   });
 
   it.each(["set_defaults", "add_defaults", "remove_defaults"] as const)(
@@ -623,7 +623,7 @@ describe("context_search project source policy", () => {
       });
 
       expect(output).toContain("not an explicitly added custom standalone Fold source");
-      expect(getProjectSourceIds(projectA)).toEqual([]);
+      expect(getProjectDirectSourceIds(projectA)).toEqual([]);
     },
   );
 
@@ -663,7 +663,7 @@ describe("context_search project source policy", () => {
 
       const output = await tool.execute("call", { action, sourceIds: ["fold:test-p-map"] });
 
-      expect(getProjectSourceIds(projectId)).toEqual(["fold:test-p-map"]);
+      expect(getProjectDirectSourceIds(projectId)).toEqual(["fold:test-p-map"]);
       expect(output).toContain("* fold:test-p-map  | test-p-map index  (on this instance)");
     },
   );
@@ -702,7 +702,7 @@ describe("context_search project source policy", () => {
     expect(refusal).toContain(
       "resource-derived sources are managed through project Memory Space/Workspace links",
     );
-    expect(getProjectSourceIds(projectId)).toEqual([]);
+    expect(getProjectDirectSourceIds(projectId)).toEqual([]);
 
     // And the Space's own project still reaches it, through the Space.
     const spaceResolution = resolveContextSearchSources(

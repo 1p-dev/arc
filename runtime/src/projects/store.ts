@@ -19,6 +19,14 @@ import {
   projectEntityTypesWithPresenceCheck,
 } from "./entity-presence.js";
 import { emitProjectsChanged } from "./events.js";
+import { resolveInheritedAccess } from "./knowledge-inheritance.js";
+import { parseKnowledgeItemId, parseKnowledgeItemType } from "./knowledge-item-ref.js";
+import {
+  deleteKnowledgeSettingsForItem,
+  exportKnowledgeSettings,
+  insertKnowledgeSettings,
+  type KnowledgeSettingRow,
+} from "./knowledge-settings.js";
 import { ProjectRefusal, isProjectRefusalCode, projectParentInvalid } from "./project-refusal.js";
 import { assertProjectSkillRootEmpty } from "./skills-store.js";
 import {
@@ -70,15 +78,19 @@ export {
 export type {
   GlobalLink,
   GlobalLinkEntityType,
+  InheritedEntityAccess,
   Project,
   ProjectAvatar,
   ProjectBrowserProfile,
   ProjectLocalIconName,
   ProjectGraphApplyInput,
+  ProjectGraphApplyKnowledgeSetting,
   ProjectGraphApplyResult,
+  ProjectGraphDroppedKnowledgeSetting,
   ProjectGraphDroppedMembership,
   ProjectGraphDroppedParent,
   ProjectGraphGlobalLink,
+  ProjectGraphKnowledgeSetting,
   ProjectGraphScope,
   ProjectGraphSnapshot,
   ProjectEntityType,
@@ -1064,29 +1076,48 @@ export function deleteGlobalLink(entityTypeValue: GlobalLinkEntityType, entityId
   return changed;
 }
 
+/**
+ * The merge point for a project's Memory Space and Workspace links
+ * (planning/projects/project-parents.md C4): the project's direct links, those
+ * of its #285 member projects, Global links, and for Memory Spaces and
+ * Workspaces what reaches the project from the levels above it. `access` is the
+ * highest of the three; `projectAccess` and `projectIds` stay direct-only, so
+ * no caller mistakes an ancestor for a project the item is linked to. Items
+ * reached only from above are included. Jobs and every other entity type never
+ * inherit.
+ */
 export function resolveEntityLinks(input: ResolveEntityLinksInput): ResolvedEntityLink[] {
   const entityType = assertProjectEntityType(input.entityType);
   const projectIds = [
     ...new Set(
-      [input.projectId, ...(input.inheritedProjectIds ?? [])].map((projectId) => projectId.trim()).filter(Boolean),
+      [input.projectId, ...(input.memberProjectIds ?? [])].map((projectId) => projectId.trim()).filter(Boolean),
     ),
   ];
   if (projectIds.length === 0) {
     throw new Error("project_id_required");
   }
   const resolved = new Map<string, ResolvedEntityLink>();
+  const entry = (entityId: string): ResolvedEntityLink =>
+    resolved.get(entityId) ??
+    ({
+      entityType,
+      entityId,
+      access: "use",
+      projectAccess: null,
+      globalAccess: null,
+      projectIds: [],
+      global: false,
+      inherited: null,
+    } satisfies ResolvedEntityLink);
+  const settle = (current: ResolvedEntityLink) => {
+    current.access =
+      current.projectAccess === "manage" || current.globalAccess === "manage" || current.inherited?.access === "manage"
+        ? "manage"
+        : "use";
+    resolved.set(current.entityId, current);
+  };
   const merge = (link: ProjectLink | GlobalLink, source: { projectId?: string; global?: boolean }) => {
-    const current =
-      resolved.get(link.entityId) ??
-      ({
-        entityType,
-        entityId: link.entityId,
-        access: "use",
-        projectAccess: null,
-        globalAccess: null,
-        projectIds: [],
-        global: false,
-      } satisfies ResolvedEntityLink);
+    const current = entry(link.entityId);
     if (source.projectId && !current.projectIds.includes(source.projectId)) {
       current.projectIds.push(source.projectId);
     }
@@ -1097,12 +1128,26 @@ export function resolveEntityLinks(input: ResolveEntityLinksInput): ResolvedEnti
       current.global = true;
       current.globalAccess = link.access;
     }
-    current.access = current.projectAccess === "manage" || current.globalAccess === "manage" ? "manage" : "use";
-    resolved.set(link.entityId, current);
+    settle(current);
   };
   for (const projectId of projectIds) {
     for (const link of listLinksForProject(projectId, entityType)) {
       merge(link, { projectId });
+    }
+  }
+  if ((entityType === "memory" || entityType === "workspace") && input.inheritFromAncestors !== false) {
+    for (const item of resolveInheritedAccess(projectIds[0], entityType).values()) {
+      if (item.access === "none") {
+        continue;
+      }
+      const current = entry(item.itemId);
+      current.inherited = {
+        access: item.access,
+        fromProjectId: item.fromProjectId,
+        fromProjectName: item.fromProjectName,
+        depth: item.depth,
+      };
+      settle(current);
     }
   }
   const globalEntityType = GLOBAL_LINK_ENTITY_TYPES.find((candidate) => candidate === entityType);
@@ -1273,6 +1318,10 @@ export function deleteLinksForEntity(entityTypeValue: ProjectEntityType, entityI
       db.prepare("DELETE FROM global_links WHERE entity_type = ? AND entity_id = ?").run(entityType, entityId)
         .changes ?? 0,
     );
+    if (entityType === "memory" || entityType === "workspace") {
+      // A pass-on or inherited-access setting goes with the item it was for.
+      changed += deleteKnowledgeSettingsForItem(entityType, entityId);
+    }
     db.exec("COMMIT");
   } catch (error) {
     db.exec("ROLLBACK");
@@ -1549,6 +1598,9 @@ export function purgeAbsentProjectEntityLinks(): number {
     const remove = db.prepare("DELETE FROM project_links WHERE entity_type = ? AND entity_id = ?");
     for (const entity of absent) {
       changed += Number(remove.run(entity.entityType, entity.entityId).changes ?? 0);
+      if (entity.entityType === "memory" || entity.entityType === "workspace") {
+        changed += deleteKnowledgeSettingsForItem(entity.entityType, entity.entityId);
+      }
     }
     db.exec("COMMIT");
   } catch (error) {
@@ -1773,6 +1825,8 @@ export function snapshotProjectGraph(scope: ProjectGraphScope): ProjectGraphSnap
       )
       .all() as Array<Record<string, unknown>>;
     const parents = readProjectParentIds(db);
+    const inScope = new Set(projectIds);
+    const knowledgeSettings = exportKnowledgeSettings(db).filter((setting) => inScope.has(setting.projectId));
     db.exec("COMMIT");
     return {
       projects: projects.map((project) => ({
@@ -1796,6 +1850,13 @@ export function snapshotProjectGraph(scope: ProjectGraphScope): ProjectGraphSnap
         entityType: assertGlobalLinkEntityType(link.entity_type),
         sourceEntityId: String(link.entity_id),
         access: assertResourceAccessPolicy(link.access),
+      })),
+      knowledgeSettings: knowledgeSettings.map((setting) => ({
+        sourceProjectId: setting.projectId,
+        itemType: setting.itemType,
+        sourceItemId: setting.itemId,
+        passOn: setting.passOn,
+        inheritedAccess: setting.inheritedAccess,
       })),
     };
   } catch (error) {
@@ -1850,6 +1911,7 @@ export function applyProjectGraph(input: ProjectGraphApplyInput): ProjectGraphAp
   for (const link of globalLinks) {
     assertMutableEntity(link.entityType, link.targetEntityId);
   }
+  const { knowledgeSettings, droppedKnowledgeSettings } = presentKnowledgeSettings(input.knowledgeSettings ?? []);
 
   const droppedParents: ProjectGraphDroppedParent[] = [];
   db.exec("BEGIN IMMEDIATE");
@@ -1952,13 +2014,54 @@ export function applyProjectGraph(input: ProjectGraphApplyInput): ProjectGraphAp
     for (const link of globalLinks) {
       upsertGlobalLink.run(link.entityType, link.targetEntityId, link.access, now, now);
     }
+    for (const setting of knowledgeSettings) {
+      requireProject(db, setting.projectId);
+    }
+    insertKnowledgeSettings(db, knowledgeSettings);
     db.exec("COMMIT");
   } catch (error) {
     db.exec("ROLLBACK");
     throw error;
   }
   emitProjectsChanged({ action: "import_graph" });
-  return { droppedMemberships, droppedParents };
+  return { droppedMemberships, droppedParents, droppedKnowledgeSettings };
+}
+
+/**
+ * Knowledge settings an import asked for, split into those whose item is here
+ * after the entities were written and those whose item did not make it
+ * across. Dropped ones are reported, never applied: a setting for an item
+ * that is not here would be a stale exception waiting for a stranger.
+ */
+function presentKnowledgeSettings(requested: NonNullable<ProjectGraphApplyInput["knowledgeSettings"]>): {
+  knowledgeSettings: KnowledgeSettingRow[];
+  droppedKnowledgeSettings: ProjectGraphApplyResult["droppedKnowledgeSettings"];
+} {
+  const db = getPlayerOneDb();
+  const findSource = db.prepare("SELECT 1 FROM fold_sources WHERE id = ?");
+  const now = new Date().toISOString();
+  const knowledgeSettings: KnowledgeSettingRow[] = [];
+  const droppedKnowledgeSettings: ProjectGraphApplyResult["droppedKnowledgeSettings"] = [];
+  for (const setting of requested) {
+    const projectId = assertProjectId(setting.targetProjectId);
+    const itemType = parseKnowledgeItemType(setting.itemType);
+    const itemId = parseKnowledgeItemId(setting.targetItemId);
+    const absent = itemType === "source" ? !findSource.get(itemId) : isProjectEntityAbsent(itemType, itemId);
+    if (absent) {
+      droppedKnowledgeSettings.push({ projectId, itemType, itemId });
+      continue;
+    }
+    knowledgeSettings.push({
+      projectId,
+      itemType,
+      itemId,
+      passOn: setting.passOn !== false,
+      inheritedAccess:
+        setting.inheritedAccess === "use" || setting.inheritedAccess === "none" ? setting.inheritedAccess : null,
+      updatedAt: now,
+    });
+  }
+  return { knowledgeSettings, droppedKnowledgeSettings };
 }
 
 /**
@@ -2070,6 +2173,7 @@ export function exportProjectsBackupState(): ProjectsBackupState {
     )
     .all() as Array<Record<string, unknown>>;
   const parents = readProjectParentIds(db);
+  const knowledgeSettings = exportKnowledgeSettings(db);
   return {
     schemaVersion: 1,
     projects: projects.map((row) => ({
@@ -2109,6 +2213,7 @@ export function exportProjectsBackupState(): ProjectsBackupState {
       updatedAt: row.updated_at,
     })),
     globalLinks: globalLinks.map(globalLinkFromRow),
+    knowledgeSettings,
   };
 }
 
@@ -2124,7 +2229,8 @@ export function restoreProjectsBackupState(state: ProjectsBackupState): void {
     !Array.isArray(state.sessions) ||
     (state.projectFoldSources !== undefined && !Array.isArray(state.projectFoldSources)) ||
     (state.browserProfiles !== undefined && !Array.isArray(state.browserProfiles)) ||
-    (state.globalLinks !== undefined && !Array.isArray(state.globalLinks))
+    (state.globalLinks !== undefined && !Array.isArray(state.globalLinks)) ||
+    (state.knowledgeSettings !== undefined && !Array.isArray(state.knowledgeSettings))
   ) {
     throw new Error("invalid_projects_backup");
   }
@@ -2231,6 +2337,7 @@ export function restoreProjectsBackupState(state: ProjectsBackupState): void {
       defaultBrowserProjects.add(projectId);
     }
   }
+  const knowledgeSettings = restorableKnowledgeSettings(state.knowledgeSettings ?? [], projectIds);
   for (const link of state.globalLinks ?? []) {
     const entityType = assertGlobalLinkEntityType(link?.entityType);
     const entityId = nonEmpty(link?.entityId, "project_entity_id_required");
@@ -2335,6 +2442,9 @@ export function restoreProjectsBackupState(state: ProjectsBackupState): void {
         link.updatedAt.trim(),
       );
     }
+    // Deleting every project cascaded the settings away; the snapshot's own
+    // come back. An older snapshot without them restores the defaults.
+    insertKnowledgeSettings(db, knowledgeSettings);
     if (!isDerivedAgent("agent", DEFAULT_AGENT_ID)) {
       insertLinks(db, "agent", DEFAULT_AGENT_ID, [...projectIds], new Date().toISOString());
     }
@@ -2344,4 +2454,31 @@ export function restoreProjectsBackupState(state: ProjectsBackupState): void {
     throw error;
   }
   emitProjectsChanged({ action: "restore" });
+}
+
+/** Validate a snapshot's knowledge settings before any write. */
+function restorableKnowledgeSettings(
+  rows: NonNullable<ProjectsBackupState["knowledgeSettings"]>,
+  projectIds: ReadonlySet<string>,
+): KnowledgeSettingRow[] {
+  return rows.map((row) => {
+    const projectId = assertProjectId(row?.projectId);
+    if (!projectIds.has(projectId)) {
+      throw new Error("project_knowledge_setting_project_missing");
+    }
+    if (typeof row.passOn !== "boolean") {
+      throw new Error("invalid_project_knowledge_setting");
+    }
+    if (row.inheritedAccess !== null && row.inheritedAccess !== "use" && row.inheritedAccess !== "none") {
+      throw new Error("invalid_project_knowledge_setting");
+    }
+    return {
+      projectId,
+      itemType: parseKnowledgeItemType(row.itemType),
+      itemId: parseKnowledgeItemId(row.itemId),
+      passOn: row.passOn,
+      inheritedAccess: row.inheritedAccess,
+      updatedAt: nonEmpty(row.updatedAt, "project_knowledge_setting_updated_at_required"),
+    };
+  });
 }

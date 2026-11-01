@@ -443,6 +443,7 @@ export async function buildMasterManifest(params: {
     memberships: params.graph.memberships,
     globalLinks: params.graph.globalLinks,
     foldSourceConnections: params.graph.foldSourceConnections,
+    ...(params.graph.knowledgeSettings?.length ? { knowledgeSettings: params.graph.knowledgeSettings } : {}),
     entities: params.entities,
     ...(params.skipped.length > 0 ? { skipped: params.skipped } : {}),
     parts: [],

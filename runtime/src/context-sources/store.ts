@@ -766,8 +766,9 @@ export function replaceProjectFoldSources(projectId: string, sourceIds: string[]
 }
 
 /**
- * Resolve the effective source IDs for a project. This is direct-only today;
- * project hierarchy can expand this seam without materializing inherited rows.
+ * The project's own source edges, in priority order. Sources a project gets
+ * from the levels above it are never stored here: they are resolved by
+ * `getProjectEffectiveSourceBindings` in `service.ts`, the search input only.
  */
 export function resolveProjectFoldSourceIds(projectId: string): string[] {
   return listProjectFoldSources(projectId).map((entry) => entry.sourceId);

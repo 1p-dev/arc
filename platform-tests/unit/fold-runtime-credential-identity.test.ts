@@ -64,7 +64,7 @@ vi.mock("../../runtime/src/context-sources/service.js", () => ({
   resolveFoldEndpoints: async () => [{ url: ENDPOINT, tokenVar: "FOLD_TOKEN" }],
   sourceFoldProjectId: (source: { config: { projectId?: string } }) => source.config.projectId ?? null,
   syncSources: async () => undefined,
-  getProjectSourceIds: () => [],
+  getProjectDirectSourceIds: () => [],
 }));
 
 vi.mock("../../runtime/src/player-one-db/orchestration-store.js", () => ({

@@ -9,6 +9,14 @@ export type MemorySystemScopePolicy = {
   global: boolean;
   /** The global scope allows every agent to contribute. */
   globalWrite: boolean;
+  /**
+   * Set when the project-level access comes from a level above
+   * (planning/projects/project-parents.md C4) and no direct link reaches the
+   * Space. `projectLinked` and `projectWrite` already include that access, so
+   * every clamp below applies to it exactly as to a direct link. Absent or
+   * null means the project access, if any, is the project's own.
+   */
+  inheritedFrom?: { projectId: string; projectName: string; depth: number } | null;
 };
 
 export type EffectiveMemorySystemAccess = {
@@ -40,6 +48,7 @@ export const NO_MEMORY_SYSTEM_SCOPE: MemorySystemScopePolicy = {
   projectWrite: false,
   global: false,
   globalWrite: false,
+  inheritedFrom: null,
 };
 
 export type LegacyMemoryAccessUpdateValidation = { ok: true } | { ok: false; code: string; message: string };

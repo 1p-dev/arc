@@ -4,6 +4,7 @@
 // the master manifest (full entity list + dependency graph). Subsequent parts
 // carry a slim part manifest (export id, part number, file list, checksums).
 
+import { parseKnowledgeItemId, parseKnowledgeItemType } from "../projects/knowledge-item-ref.js";
 import { parseProjectSkillEntityId } from "../projects/skills-store.js";
 import type { GlobalLinkEntityType, ProjectAvatar, ResourceAccessPolicy } from "../projects/store.js";
 import { assertProjectId } from "../projects/store.js";
@@ -239,6 +240,22 @@ export type ManifestGlobalLink = {
   access: ResourceAccessPolicy;
 };
 
+/**
+ * One project's knowledge-inheritance exception (planning/projects/project-parents.md
+ * C4), in this archive's source ids like `memberships`. For a Fold source the
+ * item is the Fold project's durable UUID, the portable identity
+ * `foldSourceConnections` use, because local source ids never travel. Optional
+ * with no schema bump: an older importer ignores it and every project lands at
+ * the defaults.
+ */
+export type ManifestKnowledgeSetting = {
+  sourceProjectId: string;
+  itemType: "memory" | "workspace" | "source";
+  sourceItemId: string;
+  passOn: boolean;
+  inheritedAccess: "use" | "none" | null;
+};
+
 /** Portable intent only. Local source ids and connection configuration never travel. */
 export type ManifestFoldSourceConnection = {
   sourceProjectId: string;
@@ -276,6 +293,8 @@ export interface MasterManifest {
   foldSourceConnections?: ManifestFoldSourceConnection[];
   /** Required on V5 and later archives; absent on V1-V4. */
   globalLinks?: ManifestGlobalLink[];
+  /** Knowledge-inheritance exceptions; absent when there are none or the archive predates them. */
+  knowledgeSettings?: ManifestKnowledgeSetting[];
   entities: ManifestEntity[];
   parts: ManifestPart[];
   /**
@@ -358,6 +377,20 @@ export function validateManifestProjectIds(manifest: MasterManifest): void {
   }
   for (const connection of manifest.foldSourceConnections ?? []) {
     assertProjectId(connection.sourceProjectId);
+  }
+  if (manifest.knowledgeSettings !== undefined && !Array.isArray(manifest.knowledgeSettings)) {
+    throw new Error("invalid knowledge settings section");
+  }
+  for (const setting of manifest.knowledgeSettings ?? []) {
+    assertProjectId(setting?.sourceProjectId);
+    parseKnowledgeItemType(setting.itemType);
+    parseKnowledgeItemId(setting.sourceItemId);
+    if (typeof setting.passOn !== "boolean") {
+      throw new Error("invalid knowledge setting");
+    }
+    if (setting.inheritedAccess !== null && setting.inheritedAccess !== "use" && setting.inheritedAccess !== "none") {
+      throw new Error("invalid knowledge setting");
+    }
   }
   for (const entity of manifest.entities) {
     if (entity.type !== "projectSkill") {

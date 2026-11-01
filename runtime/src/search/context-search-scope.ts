@@ -17,7 +17,8 @@
 import { sessionIndexProjectMembershipSet } from "../chat-catalog/session-index.js";
 import {
   getContextSourceResourceBindings,
-  getProjectSourceIds,
+  getProjectDirectSourceIds,
+  getProjectEffectiveSourceBindings,
   type ContextSource,
   type ContextSourceProjectResourceScope,
   type ContextSourceResourceSnapshot,
@@ -29,6 +30,7 @@ import {
   type ContextSourceSelection,
   type EffectiveContextProjectScope,
   type EffectiveContextSources,
+  type ProjectContextSourceBinding,
 } from "../knowledge/context-source-resolver.js";
 import { foldEndpointKey, listInstanceFoldEndpoints } from "../knowledge/fold-instance-endpoints.js";
 import {
@@ -64,49 +66,52 @@ export type ProjectContextSearchScope = ProjectSearchMembership & {
   projectId: string;
   flows: Set<string>;
   memories: Set<string>;
-  foldSourceIds: string[];
+  /** The project's own source connections: management only, never searched. */
+  directFoldSourceIds: string[];
+  /** Own connections first, then those inherited from above by depth: the search input. */
+  projectSourceBindings: ProjectContextSourceBinding[];
   memoryRelations: Map<string, ContextProjectRelation>;
   memoryPolicies: ReturnType<typeof memorySystemScopePoliciesFromConnections>;
   workspaceRelations: Map<string, ContextProjectRelation>;
   workspaceConnections: NonNullable<ContextSourceProjectResourceScope["workspaceConnections"]>;
   ownedWorkspaceIds: Set<string>;
+  memoryInheritedDepths: Map<string, number>;
+  workspaceInheritedDepths: Map<string, number>;
 };
 
 /** Resource scope is always available, even when a session has no project.
  * Project-only edges then fail closed, whilst global resources and the
- * caller's canonical primary Memory/Workspace remain resolvable. */
+ * caller's canonical primary Memory/Workspace remain resolvable. A project's
+ * ancestors are walked by the project store; no caller hands them in. */
 export function buildContextSearchResourceScope(
   projectId?: string,
   agentId?: string,
-  inheritedProjectIds: readonly string[] = [],
 ): ContextSourceProjectResourceScope {
-  const inheritedIds = [
-    ...new Set(
-      inheritedProjectIds
-        .map((candidate) => candidate.trim())
-        .filter((candidate) => candidate && candidate !== projectId),
-    ),
-  ];
-  const inheritedSet = new Set(inheritedIds);
-  const relationFor = (connectionProjectIds: readonly string[]): ContextProjectRelation | null => {
-    if (projectId && connectionProjectIds.includes(projectId)) {
+  // `direct` for the project's own link, `inherited` for one reached only from
+  // a project above it (with its depth), nothing for a Global-only link.
+  const relationFor = (connection: {
+    projectIds: readonly string[];
+    inherited: { depth: number } | null;
+  }): ContextProjectRelation | null => {
+    if (projectId && connection.projectIds.includes(projectId)) {
       return "direct";
     }
-    return connectionProjectIds.some((candidate) => inheritedSet.has(candidate)) ? "inherited" : null;
+    return connection.inherited ? "inherited" : null;
   };
   const memoryRelations = new Map<string, ContextProjectRelation>();
+  const memoryInheritedDepths = new Map<string, number>();
   let memoryPolicies: ReturnType<typeof resolveMemorySystemScopePolicies>;
   try {
     if (projectId) {
-      const connections = resolveMemoryConnections({
-        projectId,
-        inheritedProjectIds: inheritedIds,
-      });
+      const connections = resolveMemoryConnections({ projectId });
       memoryPolicies = memorySystemScopePoliciesFromConnections(connections);
       for (const connection of connections) {
-        const relation = relationFor(connection.projectIds);
+        const relation = relationFor(connection);
         if (relation) {
           memoryRelations.set(connection.memoryId, relation);
+        }
+        if (relation === "inherited" && connection.inherited) {
+          memoryInheritedDepths.set(connection.memoryId, connection.inherited.depth);
         }
       }
     } else {
@@ -117,12 +122,12 @@ export function buildContextSearchResourceScope(
   }
 
   const workspaceRelations = new Map<string, ContextProjectRelation>();
+  const workspaceInheritedDepths = new Map<string, number>();
   let workspaceConnectionList: ResolvedEntityLink[] = [];
   try {
     if (projectId) {
       workspaceConnectionList = resolveEntityLinks({
         projectId,
-        inheritedProjectIds: inheritedIds,
         entityType: "workspace",
       });
     } else {
@@ -134,6 +139,7 @@ export function buildContextSearchResourceScope(
         globalAccess: link.access,
         projectIds: [],
         global: true,
+        inherited: null,
       }));
     }
     if (workspaceConnectionList.length > 0) {
@@ -143,9 +149,12 @@ export function buildContextSearchResourceScope(
       );
     }
     for (const connection of workspaceConnectionList) {
-      const relation = relationFor(connection.projectIds);
+      const relation = relationFor(connection);
       if (relation) {
         workspaceRelations.set(connection.entityId, relation);
+      }
+      if (relation === "inherited" && connection.inherited) {
+        workspaceInheritedDepths.set(connection.entityId, connection.inherited.depth);
       }
     }
   } catch {
@@ -170,18 +179,16 @@ export function buildContextSearchResourceScope(
     workspaceRelations,
     workspaceConnections: new Map(workspaceConnectionList.map((connection) => [connection.entityId, connection])),
     ownedWorkspaceIds,
+    memoryInheritedDepths,
+    workspaceInheritedDepths,
   };
 }
 
 /** Resolve the current chat's project once, then reuse the same membership
  * snapshot across every entity-backed provider in a context_search call. */
-export function buildProjectContextSearchScope(
-  projectId: string,
-  agentId?: string,
-  inheritedProjectIds: readonly string[] = [],
-): ProjectContextSearchScope {
+export function buildProjectContextSearchScope(projectId: string, agentId?: string): ProjectContextSearchScope {
   const agents = projectMembershipSet(projectId, "agent");
-  const resourceScope = buildContextSearchResourceScope(projectId, agentId, inheritedProjectIds);
+  const resourceScope = buildContextSearchResourceScope(projectId, agentId);
   const memories = new Set(resourceScope.memoryPolicies?.keys() ?? []);
   const workspaces = new Set(resourceScope.workspaceConnections?.keys() ?? []);
   for (const workspaceId of resourceScope.ownedWorkspaceIds ?? []) {
@@ -199,12 +206,17 @@ export function buildProjectContextSearchScope(
     // search-scope-allow: the membership half of the resolver's INPUT. It is
     // carried, not decided on: `resolveContextSearchSources` below is the only
     // reader, and it hands the list to the policy that applies ownership.
-    foldSourceIds: getProjectSourceIds(projectId),
+    directFoldSourceIds: getProjectDirectSourceIds(projectId),
+    // search-scope-allow: the same input with the sources inherited from the
+    // levels above appended, nearest first; read only by the hand-off below.
+    projectSourceBindings: getProjectEffectiveSourceBindings(projectId),
     memoryRelations: new Map(resourceScope.memoryRelations),
     memoryPolicies: new Map(resourceScope.memoryPolicies ?? []),
     workspaceRelations: new Map(resourceScope.workspaceRelations),
     workspaceConnections: new Map(resourceScope.workspaceConnections ?? []),
     ownedWorkspaceIds: new Set(resourceScope.ownedWorkspaceIds ?? []),
+    memoryInheritedDepths: new Map(resourceScope.memoryInheritedDepths ?? []),
+    workspaceInheritedDepths: new Map(resourceScope.workspaceInheritedDepths ?? []),
   };
 }
 
@@ -218,6 +230,8 @@ export function contextSourceResourceScope(projectScope: ProjectContextSearchSco
     workspaceRelations: projectScope.workspaceRelations,
     workspaceConnections: projectScope.workspaceConnections,
     ownedWorkspaceIds: projectScope.ownedWorkspaceIds,
+    memoryInheritedDepths: projectScope.memoryInheritedDepths,
+    workspaceInheritedDepths: projectScope.workspaceInheritedDepths,
   };
 }
 
@@ -249,9 +263,10 @@ function toPolicySources(sources: readonly ContextSource[]): ContextSourcePolicy
 
 /**
  * Build one source-policy snapshot from central project APIs, then resolve it
- * with the pure policy. Callers which already know effective ancestor project
- * IDs can pass them to buildProjectContextSearchScope; no inherited edge is
- * persisted.
+ * with the pure policy. A search sees the project's own sources and those it
+ * inherits from the levels above; a management listing sees the project's own
+ * connections only, because that is what a person edits there. No inherited
+ * edge is ever persisted.
  */
 export function resolveContextSearchSources(
   agentId: string,
@@ -270,14 +285,7 @@ export function resolveContextSearchSources(
   const effectiveProjectScope: EffectiveContextProjectScope | undefined = projectScope
     ? {
         projectId: projectScope.projectId,
-        // search-scope-allow: the hand-off itself -- membership shaped into
-        // `EffectiveContextProjectScope` and passed straight to
-        // `resolveEffectiveContextSources`. This expression's only consumer is
-        // the resolver, one call below.
-        projectSources: projectScope.foldSourceIds.map((sourceId) => ({
-          sourceId,
-          relation: "direct",
-        })),
+        projectSources: handedOffProjectSources(projectScope, selection),
       }
     : undefined;
   return resolveEffectiveContextSources({
@@ -287,6 +295,25 @@ export function resolveContextSearchSources(
     workspaceBindings: resourceBindings.workspaces,
     selection,
   });
+}
+
+/**
+ * The membership half of the resolver's input: the hand-off itself, shaped
+ * into `EffectiveContextProjectScope` and passed straight to
+ * `resolveEffectiveContextSources`, its only consumer.
+ */
+function handedOffProjectSources(
+  projectScope: ProjectContextSearchScope,
+  selection: ContextSourceSelection,
+): readonly ProjectContextSourceBinding[] {
+  if (selection.kind.startsWith("management-")) {
+    // search-scope-allow: a management listing is handed the project's OWN
+    // connections, the ones a person edits there; the resolver decides.
+    return projectScope.directFoldSourceIds.map((sourceId) => ({ sourceId, relation: "direct" as const }));
+  }
+  // search-scope-allow: a search is handed the effective bindings, own first
+  // and then each level above; the resolver applies ownership to them.
+  return projectScope.projectSourceBindings;
 }
 
 export function projectScopeIncludesFlow(

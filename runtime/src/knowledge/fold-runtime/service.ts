@@ -692,13 +692,13 @@ export class FoldRuntimeService {
     for (const playerOneProject of playerOneProjects) {
       let sourceIds: string[] = [];
       try {
-        const { getProjectSourceIds } = await import("../../context-sources/service.js");
+        const { getProjectDirectSourceIds } = await import("../../context-sources/service.js");
         // search-scope-allow: the Fold RUNTIME inventory, labelling each Fold
         // endpoint/project pair with the Player One projects that reference it. It is
         // an operator-facing display of what exists, not a set anything
         // searches, and it is built once for the whole install rather than per
         // caller -- there is no caller here to own anything.
-        sourceIds = getProjectSourceIds(playerOneProject.id);
+        sourceIds = getProjectDirectSourceIds(playerOneProject.id);
       } catch {
         sourceIds = [];
       }

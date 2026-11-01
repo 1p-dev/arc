@@ -150,11 +150,14 @@ export function createContextConnectionsTool(
     name: "context_connections",
     label: "Context Connections",
     description:
-      "Inspect and manage which agents, shared Memory Spaces, standalone Workspaces and standalone Fold sources apply to a project. Agent-owned and Memory-Space-owned Workspaces follow their owner and cannot be linked separately. Project default and ordinary standalone Workspaces are valid file areas without Fold; inspect reports not_attached and preview does not treat them as unavailable semantic sources. kind:sources covers standalone Fold sources: this instance's own Fold projects and any added with fold_sources. It excludes Memory Space and Workspace bindings, and projects on a Fold server this instance does not register. preview shows the exact effective context for an agent. Memory access follows project/global scope and canonical primary ownership; this tool does not create legacy per-agent Memory links. The current chat project is used unless project or all_current_projects is supplied. unmanaged lists, instance-wide, the shared Memory Spaces and standalone Workspaces whose every connection grants use only: they refuse edits and deletion until one is raised to manage. It is read-only and takes an optional kind of workspaces or memory_spaces, plus query to narrow by resource name or id. remove_stale takes kind:sources and deletes, instance-wide, every standalone Fold source whose Fold project no longer exists on its endpoint, together with its project connections; inspect kind:sources reports that state per source as availability, with the endpoint's reason. A source marked unreachable is never removed: its endpoint could not be asked, which is not evidence its project is gone.",
+      "Inspect and manage which agents, shared Memory Spaces, standalone Workspaces and standalone Fold sources apply to a project. Agent-owned and Memory-Space-owned Workspaces follow their owner and cannot be linked separately. Project default and ordinary standalone Workspaces are valid file areas without Fold; inspect reports not_attached and preview does not treat them as unavailable semantic sources. kind:sources covers standalone Fold sources: this instance's own Fold projects and any added with fold_sources. It excludes Memory Space and Workspace bindings, and projects on a Fold server this instance does not register. preview shows the exact effective context for an agent. Memory access follows project/global scope and canonical primary ownership; this tool does not create legacy per-agent Memory links. The current chat project is used unless project or all_current_projects is supplied. unmanaged lists, instance-wide, the shared Memory Spaces and standalone Workspaces whose every connection grants use only: they refuse edits and deletion until one is raised to manage. It is read-only and takes an optional kind of workspaces or memory_spaces, plus query to narrow by resource name or id. remove_stale takes kind:sources and deletes, instance-wide, every standalone Fold source whose Fold project no longer exists on its endpoint, together with its project connections; inspect kind:sources reports that state per source as availability, with the endpoint's reason. A source marked unreachable is never removed: its endpoint could not be asked, which is not evidence its project is gone. A project also gets the shared Memory Spaces, standalone Workspaces and standalone Fold sources its parent and grandparent pass on: inspect lists those rows as membership from_project with fromProject (the project it comes from, its access, the ceiling the level above allows and this project's own setting), and passOn on a project that has sub-projects. inheritance_update changes one item for this project: pass_on switches whether its sub-projects get it automatically, and inherited_access sets what this project takes of an item it gets from above (use, manage to follow the level above, or none to stop getting it here). It can never go higher than the level above, and bulk_update cannot remove a row the project only gets from above.",
     parameters: {
       type: "object",
       properties: {
-        action: { type: "string", enum: ["inspect", "preview", "bulk_update", "unmanaged", "remove_stale"] },
+        action: {
+          type: "string",
+          enum: ["inspect", "preview", "bulk_update", "inheritance_update", "unmanaged", "remove_stale"],
+        },
         project: { type: "string", description: "Project id or exact name. Defaults to the current chat project." },
         kind: { type: "string", enum: ["agents", "memory_spaces", "workspaces", "sources"] },
         membership: { type: "string", enum: ["linked", "available", "all"] },
@@ -201,6 +204,26 @@ export function createContextConnectionsTool(
           description: "Required when enabling global manage access because every agent can contribute.",
         },
         confirm_sandbox_targets: { type: "boolean" },
+        item_type: {
+          type: "string",
+          enum: ["memory", "workspace", "source"],
+          description: "inheritance_update only: the kind of item.",
+        },
+        item_id: {
+          type: "string",
+          description: "inheritance_update only: the Memory Space slug, Workspace id or Fold source id.",
+        },
+        pass_on: {
+          type: "boolean",
+          description:
+            "inheritance_update only: whether sub-projects get this item automatically. Any project can still connect it directly.",
+        },
+        inherited_access: {
+          type: "string",
+          enum: ["use", "manage", "none"],
+          description:
+            "inheritance_update only, for an item this project gets from a project above: use, manage (follow the level above; refused when it only allows use) or none.",
+        },
       },
       required: ["action"],
     },
@@ -272,6 +295,22 @@ export function createContextConnectionsTool(
                 connectionScope: raw.connection_scope as "project" | "global" | undefined,
                 confirmGlobalWrite: raw.confirm_global_write === true,
                 confirmSandboxTargets: raw.confirm_sandbox_targets === true,
+              },
+              context,
+            ),
+          );
+        }
+        if (action === "inheritance_update") {
+          return toolResult(
+            await service.inheritanceUpdate(
+              {
+                project: typeof raw.project === "string" ? raw.project : undefined,
+                itemType: raw.item_type as "memory" | "workspace" | "source",
+                itemId: raw.item_id as string,
+                ...(raw.pass_on !== undefined ? { passOn: raw.pass_on as boolean } : {}),
+                ...(raw.inherited_access !== undefined
+                  ? { access: raw.inherited_access as "use" | "manage" | "none" }
+                  : {}),
               },
               context,
             ),

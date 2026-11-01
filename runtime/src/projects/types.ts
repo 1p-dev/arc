@@ -125,18 +125,42 @@ export type SetGlobalLinkInput = {
 
 export type ResolveEntityLinksInput = {
   projectId: string;
-  inheritedProjectIds?: string[];
+  /**
+   * Further projects whose DIRECT links count, used only for #285 direct
+   * agent membership. Their ancestors are never walked.
+   */
+  memberProjectIds?: string[];
+  /**
+   * Walk `projectId`'s ancestors for inherited Memory Spaces and Workspaces
+   * (planning/projects/project-parents.md). Default true. False only for a
+   * caller with no current project, whose `projectId` is a member project.
+   */
+  inheritFromAncestors?: boolean;
   entityType: ProjectEntityType;
+};
+
+/** Access a project gets from a level above it, with where it comes from. */
+export type InheritedEntityAccess = {
+  access: ResourceAccessPolicy;
+  fromProjectId: string;
+  fromProjectName: string;
+  /** 1 = parent, 2 = grandparent. */
+  depth: number;
 };
 
 export type ResolvedEntityLink = {
   entityType: ProjectEntityType;
   entityId: string;
+  /** The higher of `projectAccess`, `inherited.access` and `globalAccess`. */
   access: ResourceAccessPolicy;
+  /** Direct links only. */
   projectAccess: ResourceAccessPolicy | null;
   globalAccess: ResourceAccessPolicy | null;
+  /** Projects with a direct link; never an ancestor. */
   projectIds: string[];
   global: boolean;
+  /** Memory Spaces and Workspaces only: what reaches the project from above. */
+  inherited: InheritedEntityAccess | null;
 };
 
 export type RequiredAgentProjectReconcileInput = {
@@ -191,10 +215,20 @@ export type ProjectGraphGlobalLink = {
   access: ResourceAccessPolicy;
 };
 
+/** A project's knowledge-inheritance exception, in source ids. */
+export type ProjectGraphKnowledgeSetting = {
+  sourceProjectId: string;
+  itemType: "memory" | "workspace" | "source";
+  sourceItemId: string;
+  passOn: boolean;
+  inheritedAccess: "use" | "none" | null;
+};
+
 export type ProjectGraphSnapshot = {
   projects: ProjectGraphProject[];
   memberships: ProjectGraphMembership[];
   globalLinks: ProjectGraphGlobalLink[];
+  knowledgeSettings: ProjectGraphKnowledgeSetting[];
 };
 
 export type ProjectGraphApplyProject = {
@@ -233,6 +267,22 @@ export type ProjectGraphApplyResult = {
   droppedMemberships: ProjectGraphDroppedMembership[];
   /** Parents the tree refused (a cycle, Default Project, an unknown parent, too deep). */
   droppedParents: ProjectGraphDroppedParent[];
+  /** Knowledge settings whose item is not present after the entities were written. */
+  droppedKnowledgeSettings: ProjectGraphDroppedKnowledgeSetting[];
+};
+
+export type ProjectGraphDroppedKnowledgeSetting = {
+  projectId: string;
+  itemType: "memory" | "workspace" | "source";
+  itemId: string;
+};
+
+export type ProjectGraphApplyKnowledgeSetting = {
+  targetProjectId: string;
+  itemType: "memory" | "workspace" | "source";
+  targetItemId: string;
+  passOn: boolean;
+  inheritedAccess: "use" | "none" | null;
 };
 
 export type ProjectGraphDroppedParent = {
@@ -250,6 +300,8 @@ export type ProjectGraphApplyInput = {
     targetEntityId: string;
     access?: ResourceAccessPolicy;
   }>;
+  /** Written after the memberships; one whose item did not arrive is dropped and reported. */
+  knowledgeSettings?: ProjectGraphApplyKnowledgeSetting[];
 };
 
 export type ProjectsBackupState = {
@@ -291,4 +343,17 @@ export type ProjectsBackupState = {
   browserProfiles?: ProjectBrowserProfile[];
   /** Optional for snapshots created before global resource links existed. */
   globalLinks?: GlobalLink[];
+  /**
+   * Knowledge-inheritance exceptions (planning/projects/project-parents.md C4).
+   * Optional for snapshots created before project parents; absent restores
+   * every project at the defaults.
+   */
+  knowledgeSettings?: Array<{
+    projectId: string;
+    itemType: "memory" | "workspace" | "source";
+    itemId: string;
+    passOn: boolean;
+    inheritedAccess: "use" | "none" | null;
+    updatedAt: string;
+  }>;
 };

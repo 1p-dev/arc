@@ -72,9 +72,9 @@ describe("Memory project connections", () => {
     ).toThrow("invalid_memory_connection_access");
   });
 
-  it("stores global policy independently and resolves the strongest effective access", () => {
+  it("stores global policy independently and resolves the strongest of direct, parent and Global access", () => {
     const parent = createProject({ name: "Parent" });
-    const child = createProject({ name: "Child" });
+    const child = createProject({ name: "Child", parentId: parent.id });
     setProjectMemoryConnection({ projectId: child.id, memoryId: "child-only" });
     setProjectMemoryConnection({ projectId: parent.id, memoryId: "shared" });
     setGlobalMemoryConnection({ memoryId: "shared", access: "knowledge_write" });
@@ -93,12 +93,10 @@ describe("Memory project connections", () => {
         .map((connection) => connection.memoryId)
         .toSorted(),
     ).toEqual(["global-only", "inherited-write", "shared"]);
-    expect(
-      resolveMemoryConnections({
-        projectId: child.id,
-        inheritedProjectIds: [parent.id],
-      }),
-    ).toEqual([
+    const fromParent = { fromProjectId: parent.id, fromProjectName: "Parent", depth: 1 };
+    // projectIds and projectAccess stay direct-only: the parent's links reach
+    // the child as `inherited`, never as a link the child holds.
+    expect(resolveMemoryConnections({ projectId: child.id })).toEqual([
       {
         memoryId: "child-only",
         access: "knowledge",
@@ -106,6 +104,7 @@ describe("Memory project connections", () => {
         globalAccess: null,
         projectIds: [child.id],
         global: false,
+        inherited: null,
       },
       {
         memoryId: "global-only",
@@ -114,24 +113,31 @@ describe("Memory project connections", () => {
         globalAccess: "knowledge",
         projectIds: [],
         global: true,
+        inherited: null,
       },
       {
         memoryId: "inherited-write",
         access: "knowledge_write",
-        projectAccess: "knowledge_write",
+        projectAccess: null,
         globalAccess: "knowledge",
-        projectIds: [parent.id],
+        projectIds: [],
         global: true,
+        inherited: { access: "knowledge_write", ...fromParent },
       },
       {
         memoryId: "shared",
         access: "knowledge_write",
-        projectAccess: "knowledge",
+        projectAccess: null,
         globalAccess: "knowledge_write",
-        projectIds: [parent.id],
+        projectIds: [],
         global: true,
+        inherited: { access: "knowledge", ...fromParent },
       },
     ]);
+    // Nothing flows up: the parent never sees the child's own connection.
+    expect(resolveMemoryConnections({ projectId: parent.id }).map((connection) => connection.memoryId)).not.toContain(
+      "child-only",
+    );
   });
 
   it("deletes exact project and global scopes without creating a Default Project fallback", () => {
@@ -157,9 +163,9 @@ describe("Memory project connections", () => {
     expect(deleteLinksForEntity("memory", "docs")).toBe(0);
   });
 
-  it("exposes the same project/global resolver for other resource types", () => {
+  it("exposes the same project, parent and global resolver for Workspaces", () => {
     const parent = createProject({ name: "Parent" });
-    const child = createProject({ name: "Child" });
+    const child = createProject({ name: "Child", parentId: parent.id });
     setProjectLink({
       projectId: parent.id,
       entityType: "workspace",
@@ -169,13 +175,7 @@ describe("Memory project connections", () => {
     setGlobalLink({ entityType: "workspace", entityId: "workspace-one", access: "manage" });
     setGlobalLink({ entityType: "workspace", entityId: "workspace-global" });
 
-    expect(
-      resolveEntityLinks({
-        projectId: child.id,
-        inheritedProjectIds: [parent.id],
-        entityType: "workspace",
-      }),
-    ).toEqual([
+    expect(resolveEntityLinks({ projectId: child.id, entityType: "workspace" })).toEqual([
       {
         entityType: "workspace",
         entityId: "workspace-global",
@@ -184,15 +184,17 @@ describe("Memory project connections", () => {
         globalAccess: "use",
         projectIds: [],
         global: true,
+        inherited: null,
       },
       {
         entityType: "workspace",
         entityId: "workspace-one",
         access: "manage",
-        projectAccess: "use",
+        projectAccess: null,
         globalAccess: "manage",
-        projectIds: [parent.id],
+        projectIds: [],
         global: true,
+        inherited: { access: "use", fromProjectId: parent.id, fromProjectName: "Parent", depth: 1 },
       },
     ]);
   });

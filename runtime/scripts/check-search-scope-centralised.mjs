@@ -21,8 +21,11 @@
  *   - reading an access fact off a resolved binding: `<x>.searchAccess`,
  *     `<x>.readAccess`. Filtering bindings on those IS the decision.
  *   - deriving a source-id list from project membership: a call to
- *     `getProjectSourceIds` / `getProjectSources`, or a read of
- *     `<x>.foldSourceIds` / `<x>.projectSources`.
+ *     `getProjectDirectSourceIds` / `getProjectEffectiveSourceBindings` /
+ *     `getProjectSources`, or a read of `<x>.directFoldSourceIds` /
+ *     `<x>.projectSourceBindings` / `<x>.projectSources`. The direct and
+ *     effective readers were split for project parents
+ *     (planning/projects/project-parents.md C5) so every reader has to choose.
  *   - SQL naming `project_fold_sources` -- reading the membership rows
  *     directly, outside the store that owns them.
  *
@@ -74,8 +77,12 @@ const INLINE_ALLOW = /search-scope-allow:\s*\S/;
 const ACCESS_FACTS = new Set(["searchAccess", "readAccess"]);
 
 /** Membership-derived source lists: the ingredient, and its two accessors. */
-const MEMBERSHIP_PROPERTIES = new Set(["foldSourceIds", "projectSources"]);
-const MEMBERSHIP_FUNCTIONS = new Set(["getProjectSourceIds", "getProjectSources"]);
+const MEMBERSHIP_PROPERTIES = new Set(["directFoldSourceIds", "projectSourceBindings", "projectSources"]);
+const MEMBERSHIP_FUNCTIONS = new Set([
+  "getProjectDirectSourceIds",
+  "getProjectEffectiveSourceBindings",
+  "getProjectSources",
+]);
 
 const MEMBERSHIP_TABLE = "project_fold_sources";
 

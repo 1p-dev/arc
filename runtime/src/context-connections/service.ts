@@ -3,6 +3,20 @@ import type { AgentExecutionKind } from "../canon/agent-execution-kind.js";
 import { sourceKindManageableAsProjectConnection } from "../knowledge/context-source-resolver.js";
 import { resolveMemorySystemAccess } from "../knowledge/memory-system-access.js";
 import {
+  inheritedCovers,
+  knowledgeItemOrder,
+  knowledgeMembershipMatches,
+  knowledgeRowState,
+  parseInheritanceUpdate,
+  passOnField,
+  type ConnectionInheritanceUpdate,
+  type ConnectionInheritanceUpdateResult,
+  type ConnectionInheritedItem,
+  type KnowledgeItemKind,
+  type KnowledgeRowState,
+  toConnectionsError,
+} from "./inheritance.js";
+import {
   CONTEXT_CONNECTION_ENTITY_KINDS,
   CONTEXT_CONNECTION_KINDS,
   CONTEXT_CONNECTION_MEMBERSHIP_FILTERS,
@@ -11,13 +25,14 @@ import {
   type ContextConnectionBulkSummary,
   type ContextConnectionInspectItem,
   type ContextConnectionLinkPolicy,
-  type ContextConnectionMembershipFilter,
   type ContextConnectionProject,
   type ContextConnectionsBulkUpdateInput,
   type ContextConnectionsBulkUpdateResult,
   type ContextConnectionsCallContext,
   type ContextConnectionsEntityProjectsInput,
   type ContextConnectionsEntityProjectsResult,
+  type ContextConnectionsInheritanceUpdateInput,
+  type ContextConnectionsInheritanceUpdateResult,
   type ContextConnectionsInspectInput,
   type ContextConnectionsInspectResult,
   type ContextConnectionsPreviewInput,
@@ -160,7 +175,7 @@ export type ContextConnectionsServiceDependencies = {
   listSources(): Awaitable<ConnectionSourceRecord[]>;
   listProjectSkills(projectId: string): Awaitable<ConnectionProjectSkillRecord[]>;
   listProjectSourceLinks(projectId: string): Awaitable<ConnectionProjectSourceLink[]>;
-  getProjectSourceIds(projectId: string): Awaitable<string[]>;
+  getProjectDirectSourceIds(projectId: string): Awaitable<string[]>;
   setProjectSourceIds(projectId: string, sourceIds: string[]): Awaitable<void>;
   resolveSources(
     agentId: string,
@@ -172,6 +187,18 @@ export type ContextConnectionsServiceDependencies = {
   /** Delete every source row the availability sweep has found missing, and the
    *  project links that go with it (#700). Returns what it removed. */
   removeStaleSources(): Awaitable<ContextConnectionsRemovedSource[]>;
+  /**
+   * Project parents (planning/projects/project-parents.md). Every item that
+   * reaches the project from above, removed ones included, nearest first.
+   * Absent in a port that predates parents: nothing is inherited.
+   */
+  listInheritedKnowledge?(projectId: string, itemType: KnowledgeItemKind): Awaitable<ConnectionInheritedItem[]>;
+  /** Whether the project has sub-projects, which is when rows carry `passOn`. */
+  hasSubProjects?(projectId: string): Awaitable<boolean>;
+  /** The items this project does not pass on to its sub-projects. */
+  listPassOnOff?(projectId: string, itemType: KnowledgeItemKind): Awaitable<string[]>;
+  /** Write one project's pass-on or inherited-access setting; throws the project refusal codes. */
+  updateInheritance?(input: ConnectionInheritanceUpdate): Awaitable<ConnectionInheritanceUpdateResult>;
 };
 
 export type ContextConnectionsRemovedSource = {
@@ -204,6 +231,10 @@ export type ContextConnectionsService = {
     context: ContextConnectionsCallContext,
   ): Promise<ContextConnectionsBulkUpdateResult>;
   removeStaleSources(context: ContextConnectionsCallContext): Promise<ContextConnectionsRemoveStaleResult>;
+  inheritanceUpdate(
+    input: ContextConnectionsInheritanceUpdateInput,
+    context: ContextConnectionsCallContext,
+  ): Promise<ContextConnectionsInheritanceUpdateResult>;
 };
 
 const DEFAULT_PAGE_SIZE = 30;
@@ -288,10 +319,6 @@ function appendValidationError(
   });
 }
 
-function membershipMatches(linked: boolean, filter: ContextConnectionMembershipFilter): boolean {
-  return filter === "all" || (filter === "linked" ? linked : !linked);
-}
-
 function linkMembership(
   link:
     | {
@@ -361,10 +388,6 @@ function searchable(item: ContextConnectionInspectItem, query: string): boolean 
   return haystack.join("\n").toLocaleLowerCase().includes(query);
 }
 
-function itemOrder(a: ContextConnectionInspectItem, b: ContextConnectionInspectItem): number {
-  return a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || a.id.localeCompare(b.id);
-}
-
 function isStandaloneWorkspace(workspace: ConnectionWorkspaceRecord): boolean {
   return workspace.kind === "workspace" && !workspace.agentId && workspace.memorySpaceIds.length === 0;
 }
@@ -400,7 +423,7 @@ function decodeCursor(cursor: string | undefined, signature: string): number {
 function effectiveAccess(
   memory: ConnectionMemoryRecord,
   agentId: string,
-  state: ReturnType<typeof linkMembership>,
+  state: Pick<KnowledgeRowState, "projectLinkPolicy" | "globalLinkPolicy">,
 ): {
   agentId: string;
   owner: boolean;
@@ -517,6 +540,20 @@ export function createContextConnectionsService(
     return project;
   }
 
+  /** What reaches the project from above, and its pass-on switches when it has sub-projects. */
+  async function inheritanceFor(
+    projectId: string,
+    itemType: KnowledgeItemKind,
+  ): Promise<{ inherited: Map<string, ConnectionInheritedItem>; passOnOff: Set<string> | null }> {
+    const [inherited, hasSubProjects] = await Promise.all([
+      deps.listInheritedKnowledge ? deps.listInheritedKnowledge(projectId, itemType) : [],
+      deps.hasSubProjects ? deps.hasSubProjects(projectId) : false,
+    ]);
+    const passOnOff =
+      hasSubProjects && deps.listPassOnOff ? new Set(await deps.listPassOnOff(projectId, itemType)) : null;
+    return { inherited: new Map(inherited.map((item) => [item.itemId, item])), passOnOff };
+  }
+
   async function inspect(
     input: ContextConnectionsInspectInput,
     context: ContextConnectionsCallContext,
@@ -562,10 +599,11 @@ export function createContextConnectionsService(
           }),
       );
     } else if (input.kind === "memory_spaces") {
-      const [memories, links, agents] = await Promise.all([
+      const [memories, links, agents, inheritance] = await Promise.all([
         deps.listMemories(),
         deps.listProjectLinks(project.id, "memory"),
         input.agentId ? deps.listAgents() : Promise.resolve([]),
+        inheritanceFor(project.id, "memory"),
       ]);
       const agentId = cleanString(input.agentId);
       if (agentId && (agentId === deps.passthroughAgentId || !agents.some((agent) => agent.id === agentId))) {
@@ -576,7 +614,7 @@ export function createContextConnectionsService(
         .filter((memory) => memory.spaceKind === "shared")
         .map((memory) => {
           const link = linksById.get(memory.id);
-          const state = linkMembership(link);
+          const state = knowledgeRowState(linkMembership(link), inheritance.inherited.get(memory.id));
           return {
             entityType: "memory" as const,
             id: memory.id,
@@ -593,17 +631,20 @@ export function createContextConnectionsService(
             sourceId: memory.sourceId,
             binding: memory.sourceId ? ("bound" as const) : ("missing" as const),
             ...(agentId ? { access: effectiveAccess(memory, agentId, state) } : {}),
+            ...(state.fromProject ? { fromProject: state.fromProject } : {}),
+            ...passOnField(state, memory.id, inheritance.passOnOff),
           };
         });
     } else if (input.kind === "workspaces") {
-      const [workspaces, links] = await Promise.all([
+      const [workspaces, links, inheritance] = await Promise.all([
         deps.listWorkspaces(),
         deps.listProjectLinks(project.id, "workspace"),
+        inheritanceFor(project.id, "workspace"),
       ]);
       const linksById = new Map(links.map((link) => [link.entityId, link]));
       items = workspaces.filter(isStandaloneWorkspace).map((workspace) => {
         const link = linksById.get(workspace.id);
-        const state = linkMembership(link);
+        const state = knowledgeRowState(linkMembership(link), inheritance.inherited.get(workspace.id));
         return {
           entityType: "workspace" as const,
           id: workspace.id,
@@ -623,14 +664,17 @@ export function createContextConnectionsService(
             : workspace.foldAttached
               ? ("source_unavailable" as const)
               : ("not_attached" as const),
+          ...(state.fromProject ? { fromProject: state.fromProject } : {}),
+          ...passOnField(state, workspace.id, inheritance.passOnOff),
         };
       });
     } else {
-      const [sources, , , sourceLinks] = await Promise.all([
+      const [sources, , , sourceLinks, inheritance] = await Promise.all([
         deps.listSources(),
         deps.listMemories(),
         deps.listWorkspaces(),
         deps.listProjectSourceLinks(project.id),
+        inheritanceFor(project.id, "source"),
       ]);
       const linksById = new Map(sourceLinks.map((link) => [link.sourceId, link]));
       items = sources
@@ -640,7 +684,10 @@ export function createContextConnectionsService(
         // visible and removable instead of silently absent (#700).
         .filter((source) => sourceKindManageableAsProjectConnection(source) && !source.resourceDerived)
         .map((source) => {
-          const state = linkMembership(linksById.get(source.id));
+          const state = knowledgeRowState(
+            linkMembership(linksById.get(source.id)),
+            inheritance.inherited.get(source.id),
+          );
           return {
             entityType: "source" as const,
             id: source.id,
@@ -656,14 +703,16 @@ export function createContextConnectionsService(
             availability: source.availability ?? "ok",
             ...(source.availabilityReason ? { availabilityReason: source.availabilityReason } : {}),
             ...(source.availabilityCheckedAt ? { availabilitySince: source.availabilityCheckedAt } : {}),
+            ...(state.fromProject ? { fromProject: state.fromProject } : {}),
+            ...passOnField(state, source.id, inheritance.passOnOff),
           };
         });
     }
 
     const filtered = items
-      .filter((item) => membershipMatches(item.linked, membership))
+      .filter((item) => knowledgeMembershipMatches(item, membership))
       .filter((item) => searchable(item, query))
-      .toSorted(itemOrder);
+      .toSorted(knowledgeItemOrder);
     const page = filtered.slice(offset, offset + limit);
     const nextOffset = offset + page.length;
     return {
@@ -877,6 +926,7 @@ export function createContextConnectionsService(
         description: source?.description ?? null,
         via: provenance.via,
         projectRelation: provenance.projectRelation,
+        ...(provenance.fromProjectId ? { fromProjectId: provenance.fromProjectId } : {}),
         resources: resourcesBySource.get(sourceId) ?? [],
       };
     };
@@ -1283,15 +1333,31 @@ export function createContextConnectionsService(
 
     const linksByProject = new Map<string, Map<"agent" | "memory" | "workspace", ConnectionProjectLink[]>>();
     const sourceLinksByProject = new Map<string, ConnectionProjectSourceLink[]>();
+    // What each target project gets from the projects above it. A bulk write
+    // never copies it into the project's own rows: an ensure it already
+    // satisfies changes nothing, and a remove of a row it only inherits is
+    // refused in favour of `inheritance_update`.
+    const inheritedByProject = new Map<string, Map<KnowledgeItemKind, Map<string, ConnectionInheritedItem>>>();
+    const inheritedFor = (projectId: string, itemType: KnowledgeItemKind, itemId: string) =>
+      inheritedByProject.get(projectId)?.get(itemType)?.get(itemId);
+    const reachesFromAbove = (projectId: string, itemType: KnowledgeItemKind, itemId: string): boolean => {
+      const item = inheritedFor(projectId, itemType, itemId);
+      return item !== undefined && item.access !== "none";
+    };
     if (membershipAction) {
       await Promise.all(
         targetProjects.map(async (project) => {
-          const [agentLinks, memoryLinks, workspaceLinks, sourceLinks] = await Promise.all([
+          const [agentLinks, memoryLinks, workspaceLinks, sourceLinks, ...inherited] = await Promise.all([
             deps.listProjectLinks(project.id, "agent"),
             deps.listProjectLinks(project.id, "memory"),
             deps.listProjectLinks(project.id, "workspace"),
             deps.listProjectSourceLinks(project.id),
+            ...(["memory", "workspace", "source"] as const).map(async (itemType) => {
+              const items = deps.listInheritedKnowledge ? await deps.listInheritedKnowledge(project.id, itemType) : [];
+              return [itemType, new Map(items.map((item) => [item.itemId, item]))] as const;
+            }),
           ]);
+          inheritedByProject.set(project.id, new Map(inherited));
           linksByProject.set(
             project.id,
             new Map([
@@ -1316,6 +1382,17 @@ export function createContextConnectionsService(
           const links = linksByProject.get(project.id)?.get(entityType) ?? [];
           for (const entityId of ids) {
             const link = links.find((candidate) => candidate.entityId === entityId);
+            if (!link && entityType !== "agent" && reachesFromAbove(project.id, entityType, entityId)) {
+              issues.push({
+                code: "project_knowledge_inherited_row",
+                message: `${entityType} ${entityId} comes from a project above ${project.name}. Use inheritance_update with access none to stop getting it here.`,
+                entityType,
+                entityId,
+                projectId: project.id,
+                ...(entityType === "memory" ? { memoryId: entityId } : {}),
+              });
+              continue;
+            }
             if (link && !linkMembership(link).mutable) {
               issues.push({
                 code: entityType === "agent" ? "system_agent_membership_immutable" : "inherited_membership_immutable",
@@ -1332,6 +1409,16 @@ export function createContextConnectionsService(
         const sourceLinks = sourceLinksByProject.get(project.id) ?? [];
         for (const sourceId of sourceIds) {
           const link = sourceLinks.find((candidate) => candidate.sourceId === sourceId);
+          if (!link && reachesFromAbove(project.id, "source", sourceId)) {
+            issues.push({
+              code: "project_knowledge_inherited_row",
+              message: `Source ${sourceId} comes from a project above ${project.name}. Use inheritance_update with access none to stop getting it here.`,
+              entityType: "source",
+              entityId: sourceId,
+              projectId: project.id,
+            });
+            continue;
+          }
           if (link && !linkMembership(link).mutable) {
             issues.push({
               code: "inherited_membership_immutable",
@@ -1488,6 +1575,11 @@ export function createContextConnectionsService(
               if (state.linked && (!state.mutable || satisfied)) {
                 continue;
               }
+              // Already reached from above at this level or higher: nothing to
+              // write, and a parent's link is never copied into the child.
+              if (inheritedCovers(inheritedFor(projectId, entityType, entityId), desiredPolicy)) {
+                continue;
+              }
               await deps.setProjectResourceLink(entityType, entityId, projectId, desiredPolicy);
               changed = true;
             } else if (state.linked && state.mutable) {
@@ -1546,7 +1638,12 @@ export function createContextConnectionsService(
       for (const projectId of projectIds) {
         try {
           const existingLinks = sourceLinksByProject.get(projectId) ?? [];
-          const effectiveExisting = new Set(existingLinks.map((link) => link.sourceId));
+          const effectiveExisting = new Set([
+            ...existingLinks.map((link) => link.sourceId),
+            // A source the project already gets from above is satisfied: an
+            // ensure must not write the parent's edge into this project.
+            ...sourceIds.filter((sourceId) => reachesFromAbove(projectId, "source", sourceId)),
+          ]);
           const current = connectableSourceIds(
             existingLinks.filter((link) => linkMembership(link).mutable).map((link) => link.sourceId),
           );
@@ -1612,5 +1709,34 @@ export function createContextConnectionsService(
     return { removed };
   }
 
-  return { entityProjects, inspect, preview, bulkUpdate, removeStaleSources };
+  /**
+   * Change how this project passes an item on, or how much of an inherited
+   * item it takes (planning/projects/project-parents.md C7). The update and
+   * the event cover the project and every project below it, because a
+   * parent's change is a change for its sub-projects.
+   */
+  async function inheritanceUpdate(
+    input: ContextConnectionsInheritanceUpdateInput,
+    context: ContextConnectionsCallContext,
+  ): Promise<ContextConnectionsInheritanceUpdateResult> {
+    const request = parseInheritanceUpdate(input);
+    const project = await resolveSingleProject(input.project, context);
+    if (!deps.updateInheritance) {
+      throw new ContextConnectionsError("inheritance_unavailable", "Knowledge inheritance is not available here.");
+    }
+    let result: ConnectionInheritanceUpdateResult;
+    try {
+      result = await deps.updateInheritance({ projectId: project.id, ...request });
+    } catch (error) {
+      throw toConnectionsError(error);
+    }
+    await deps.emitUpdated([project.id], {
+      action: "inheritance_update",
+      itemType: result.itemType,
+      itemId: result.itemId,
+    });
+    return { ok: true, ...result };
+  }
+
+  return { entityProjects, inspect, preview, bulkUpdate, removeStaleSources, inheritanceUpdate };
 }

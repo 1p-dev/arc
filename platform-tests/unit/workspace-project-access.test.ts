@@ -60,6 +60,8 @@ import { createFlowdownLintTool } from "../../runtime/src/agents/tools/flowdown/
 import { createFlowCompilationNotesTool } from "../../runtime/src/agents/tools/flowdown/flow-compilation-notes.js";
 import { createSaveMemoryTool } from "../../runtime/src/agents/memory/save-memory.js";
 import { setProjectMemoryAccess } from "../../runtime/src/projects/memory-access.js";
+import { setKnowledgeSetting } from "../../runtime/src/projects/knowledge-settings.js";
+import { setProjectParent } from "../../runtime/src/projects/store.js";
 import type { Workspace } from "../../runtime/src/orchestration/types.js";
 
 let directory: string;
@@ -583,9 +585,11 @@ describe("Workspace project access", () => {
     );
   });
 
-  it("consumes inherited project IDs through the central resolver", async () => {
+  it("passes a parent's Workspace down through the project tree, never up or sideways", async () => {
     const parent = createProject({ name: "Parent workspace project" });
-    const child = createProject({ name: "Child workspace project" });
+    const child = createProject({ name: "Child workspace project", parentId: parent.id });
+    const sibling = createProject({ name: "Sibling workspace project", parentId: parent.id });
+    const unrelated = createProject({ name: "Unrelated workspace project" });
     const workspace = await createWorkspace({ name: "Inherited", projectIds: [parent.id] });
     setProjectLink({
       projectId: parent.id,
@@ -593,17 +597,137 @@ describe("Workspace project access", () => {
       entityId: workspace.id,
       access: "manage",
     });
+    const childOnly = await createWorkspace({ name: "Child only", projectIds: [child.id] });
 
     await expect(
-      requireWorkspaceAccess(
-        workspace.id,
-        { agentId: "worker-a", projectId: child.id, inheritedProjectIds: [parent.id] },
-        "manage",
-      ),
+      requireWorkspaceAccess(workspace.id, { agentId: "worker-a", projectId: child.id }, "manage"),
     ).resolves.toBeDefined();
+    for (const projectId of [parent.id, sibling.id]) {
+      await expect(
+        requireWorkspaceAccess(childOnly.id, { agentId: "worker-a", projectId }, "use"),
+      ).rejects.toThrow("workspace_in_another_project");
+    }
     await expect(
-      requireWorkspaceAccess(workspace.id, { agentId: "worker-a", projectId: child.id }, "use"),
+      requireWorkspaceAccess(workspace.id, { agentId: "worker-a", projectId: unrelated.id }, "use"),
     ).rejects.toThrow("workspace_in_another_project");
+    // A caller can no longer name ancestor projects by hand: the field is not
+    // read, so an unrelated project gets nothing however the context is built.
+    const forged = workspaceCallerContext({
+      agentId: "worker-a",
+      projectId: unrelated.id,
+      inheritedProjectIds: [parent.id],
+    });
+    expect(forged).not.toHaveProperty("inheritedProjectIds");
+    await expect(requireWorkspaceAccess(workspace.id, forged, "use")).rejects.toThrow(
+      "workspace_in_another_project",
+    );
+  });
+
+  it("an inherited use Workspace refuses writes and an inherited manage one allows them", async () => {
+    const parent = createProject({ name: "Inherited policy parent" });
+    const child = createProject({ name: "Inherited policy child", parentId: parent.id });
+    const readOnly = await createWorkspace({ name: "Inherited read only", projectIds: [parent.id] });
+    const writable = await createWorkspace({ name: "Inherited writable", projectIds: [parent.id] });
+    setProjectLink({ projectId: parent.id, entityType: "workspace", entityId: readOnly.id, access: "use" });
+    setProjectLink({ projectId: parent.id, entityType: "workspace", entityId: writable.id, access: "manage" });
+    writeFileSync(join(readOnly.localPath, "note.txt"), "from the parent", "utf8");
+    const context: WorkspaceCallerContext = { agentId: "worker-a", projectId: child.id };
+
+    expect(
+      payload(
+        await createWorkspaceReadFileTool(context).execute("call", { workspaceId: readOnly.id, path: "note.txt" }),
+      ),
+    ).toMatchObject({ content: "from the parent" });
+    expect(
+      payload(
+        await createWorkspaceWriteFileTool(context).execute("call", {
+          workspaceId: readOnly.id,
+          path: "child.txt",
+          content: "child write",
+        }),
+      ),
+    ).toMatchObject({ error: "workspace_write_file_failed", message: "workspace_manage_access_required" });
+    expect(
+      payload(
+        await createWorkspaceWriteFileTool(context).execute("call", {
+          workspaceId: writable.id,
+          path: "child.txt",
+          content: "child write",
+        }),
+      ),
+    ).toMatchObject({ message: "File written: child.txt" });
+  });
+
+  it("the #285 direct-member write still works beside a parent, and a member project's parent is never walked", async () => {
+    const grandparentOfMember = createProject({ name: "Member's parent" });
+    const member = createProject({ name: "Direct member project", parentId: grandparentOfMember.id });
+    const currentParent = createProject({ name: "Current parent" });
+    const current = createProject({ name: "Current with parent", parentId: currentParent.id });
+    const shared = await createWorkspace({ name: "Member shared", projectIds: [member.id] });
+    const membersParentOnly = await createWorkspace({
+      name: "Member parent only",
+      projectIds: [grandparentOfMember.id],
+    });
+    setProjectLink({ projectId: member.id, entityType: "workspace", entityId: shared.id, access: "manage" });
+    setProjectLink({
+      projectId: grandparentOfMember.id,
+      entityType: "workspace",
+      entityId: membersParentOnly.id,
+      access: "manage",
+    });
+    setProjectLink({ projectId: member.id, entityType: "agent", entityId: "direct-helper", access: "use" });
+    setSessionProjectId("agent:direct-helper:beside-parent", current.id);
+    const context: WorkspaceCallerContext = {
+      agentId: "direct-helper",
+      sessionKey: "agent:direct-helper:beside-parent",
+      sandboxed: false,
+    };
+
+    expect(
+      payload(
+        await createWorkspaceWriteFileTool(context).execute("call", {
+          workspaceId: shared.id,
+          path: "direct-member.txt",
+          content: "direct membership",
+        }),
+      ),
+    ).toMatchObject({ message: "File written: direct-member.txt" });
+    await expect(requireWorkspaceAccess(membersParentOnly.id, context, "use")).rejects.toThrow(
+      "workspace_in_another_project",
+    );
+  });
+
+  it("a job's base-path grant never widens to an ancestor's jobs", async () => {
+    const parent = createProject({ name: "Job parent" });
+    const child = createProject({ name: "Job child", parentId: parent.id });
+    const shared = await createWorkspace({ name: "Parent jobs", projectIds: [DEFAULT_PROJECT_ID] });
+    const parentBasePath = "jobs/parent-job";
+    mkdirSync(join(shared.localPath, parentBasePath), { recursive: true });
+    writeFileSync(join(shared.localPath, parentBasePath, "brief.txt"), "parent job", "utf8");
+    insertJob({ id: "parent-job", workspaceId: shared.id, workspaceUri: shared.localPath, basePath: parentBasePath });
+    setProjectLink({ projectId: parent.id, entityType: "job", entityId: "parent-job", access: "manage" });
+
+    expect(
+      payload(
+        await createWorkspaceReadFileTool({ agentId: "worker-a", projectId: parent.id }).execute("call", {
+          workspaceId: shared.id,
+          basePath: parentBasePath,
+          path: "brief.txt",
+        }),
+      ),
+    ).toMatchObject({ content: "parent job" });
+    expect(
+      payload(
+        await createWorkspaceReadFileTool({ agentId: "worker-a", projectId: child.id }).execute("call", {
+          workspaceId: shared.id,
+          basePath: parentBasePath,
+          path: "brief.txt",
+        }),
+      ),
+    ).toMatchObject({
+      error: "workspace_read_file_failed",
+      message: expect.stringContaining("workspace_in_another_project"),
+    });
   });
 
   it("enforces scope at list, get, read, preview, and write tool boundaries", async () => {
@@ -928,7 +1052,7 @@ describe("Workspace project access", () => {
     ).toMatchObject({ message: "Edited memory-managed/existing.md (1 replacement)." });
   });
 
-  it("honours inherited project Memory policy in file tools and save_memory", async () => {
+  it("honours a parent's Memory policy in file tools and save_memory, and drops it when the parent stops passing it on", async () => {
     const parent = createProject({ name: "Parent Memory project" });
     const child = createProject({ name: "Child Memory project" });
     const workspace = await createWorkspace({
@@ -976,10 +1100,10 @@ describe("Workspace project access", () => {
       error: "write_access_denied",
     });
 
-    const inheritedContext: WorkspaceCallerContext = {
-      ...directChildContext,
-      inheritedProjectIds: [parent.id],
-    };
+    // The child becomes the parent's sub-project: the next call sees it,
+    // because nothing about the tree or the settings is cached.
+    setProjectParent(child.id, parent.id);
+    const inheritedContext = directChildContext;
     expect(
       payload(
         await createWorkspaceReadFileTool(inheritedContext).execute("call", {
@@ -1002,6 +1126,16 @@ describe("Workspace project access", () => {
         target_slug: "inherited-memory",
       }),
     ).toContain("# Memory System: `inherited-memory`");
+
+    setKnowledgeSetting({ projectId: parent.id, itemType: "memory", itemId: "inherited-memory", passOn: false });
+    expect(
+      payload(
+        await createWorkspaceReadFileTool(inheritedContext).execute("call", {
+          workspaceId: workspace.id,
+          path: "inherited-memory/existing.md",
+        }),
+      ),
+    ).toMatchObject({ error: "workspace_read_file_failed", message: "memory_read_access_required" });
   });
 
   it("blocks indirect Flowdown reads and writes to an unrelated Workspace", async () => {

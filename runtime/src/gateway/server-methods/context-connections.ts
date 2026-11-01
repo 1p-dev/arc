@@ -3,6 +3,7 @@ import {
   ContextConnectionsError,
   type ContextConnectionsBulkUpdateInput,
   type ContextConnectionsEntityProjectsInput,
+  type ContextConnectionsInheritanceUpdateInput,
   type ContextConnectionsInspectInput,
   type ContextConnectionsPreviewInput,
 } from "../../context-connections/types.js";
@@ -98,6 +99,23 @@ export const contextConnectionsHandlers: GatewayRequestHandlers = {
       }
       const service = await getContextConnectionsService();
       respond(true, await service.bulkUpdate(input, { actor: "ui" }));
+    } catch (error) {
+      respond(false, rpcError(error));
+    }
+  },
+
+  // Project parents (planning/projects/project-parents.md C7): one project's
+  // pass-on switch and its own access to an item it inherits. WRITE scope,
+  // beside bulk_update. The service validates the item reference.
+  "context_connections.inheritance_update": async ({ params, respond }) => {
+    try {
+      const input = (params ?? {}) as ContextConnectionsInheritanceUpdateInput;
+      if (typeof input.project !== "string" || !input.project.trim()) {
+        respond(false, { error: "project_required", message: "project is required" });
+        return;
+      }
+      const service = await getContextConnectionsService();
+      respond(true, await service.inheritanceUpdate(input, { actor: "ui" }));
     } catch (error) {
       respond(false, rpcError(error));
     }

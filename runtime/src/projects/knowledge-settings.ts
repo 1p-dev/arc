@@ -1,0 +1,183 @@
+import type { DatabaseSync } from "node:sqlite";
+import { getPlayerOneDb } from "../player-one-db/database.js";
+import type { KnowledgeItemType, KnowledgeSetting } from "./knowledge-inheritance-rule.js";
+
+/**
+ * Data access for `project_knowledge_settings` (planning/projects/project-parents.md
+ * C1, C3). The table holds only exceptions to the defaults (pass on; follow the
+ * level above): a missing row is the defaults and a write that returns to them
+ * deletes the row. `inherited_access` never stores `manage`, because following
+ * the level above caps nothing. Validation of item types and ids happens at the
+ * boundary (`knowledge-item-ref.ts`); this module trusts its input.
+ */
+
+export type KnowledgeSettingRow = {
+  projectId: string;
+  itemType: KnowledgeItemType;
+  itemId: string;
+  passOn: boolean;
+  inheritedAccess: "use" | "none" | null;
+  updatedAt: string;
+};
+
+type Row = {
+  project_id: string;
+  item_type: string;
+  item_id: string;
+  pass_on: number;
+  inherited_access: string | null;
+  updated_at: string;
+};
+
+const KNOWLEDGE_ITEM_TYPES: readonly KnowledgeItemType[] = ["memory", "workspace", "source"];
+
+function parseItemType(value: string): KnowledgeItemType | null {
+  return (KNOWLEDGE_ITEM_TYPES as readonly string[]).includes(value) ? (value as KnowledgeItemType) : null;
+}
+
+function parseInheritedAccess(value: string | null): "use" | "none" | null {
+  return value === "use" || value === "none" ? value : null;
+}
+
+/** Settings for these projects, keyed by project id and then item id. */
+export function readKnowledgeSettings(
+  db: DatabaseSync,
+  projectIds: readonly string[],
+  itemType: KnowledgeItemType,
+): Map<string, Map<string, KnowledgeSetting>> {
+  const out = new Map<string, Map<string, KnowledgeSetting>>();
+  if (projectIds.length === 0) {
+    return out;
+  }
+  const placeholders = projectIds.map(() => "?").join(", ");
+  const rows = db
+    .prepare(
+      `SELECT project_id, item_id, pass_on, inherited_access FROM project_knowledge_settings
+        WHERE item_type = ? AND project_id IN (${placeholders})`,
+    )
+    .all(itemType, ...projectIds) as Array<Pick<Row, "project_id" | "item_id" | "pass_on" | "inherited_access">>;
+  for (const row of rows) {
+    const settings = out.get(row.project_id) ?? new Map<string, KnowledgeSetting>();
+    settings.set(row.item_id, {
+      passOn: row.pass_on !== 0,
+      inheritedAccess: parseInheritedAccess(row.inherited_access),
+    });
+    out.set(row.project_id, settings);
+  }
+  return out;
+}
+
+/** One project's setting for one item, with the defaults filled in. */
+export function readKnowledgeSetting(
+  db: DatabaseSync,
+  projectId: string,
+  itemType: KnowledgeItemType,
+  itemId: string,
+): KnowledgeSetting {
+  return (
+    readKnowledgeSettings(db, [projectId], itemType).get(projectId)?.get(itemId) ?? {
+      passOn: true,
+      inheritedAccess: null,
+    }
+  );
+}
+
+/**
+ * Change one project's setting for one item. Undefined fields keep their
+ * stored value. The row is deleted when it is back at the defaults, so the
+ * write is safe to repeat. Returns the setting as stored.
+ */
+export function setKnowledgeSetting(input: {
+  projectId: string;
+  itemType: KnowledgeItemType;
+  itemId: string;
+  passOn?: boolean;
+  inheritedAccess?: "use" | "none" | null;
+}): KnowledgeSetting {
+  const db = getPlayerOneDb();
+  const current = readKnowledgeSetting(db, input.projectId, input.itemType, input.itemId);
+  const next: KnowledgeSetting = {
+    passOn: input.passOn ?? current.passOn,
+    inheritedAccess: input.inheritedAccess === undefined ? current.inheritedAccess : input.inheritedAccess,
+  };
+  if (next.passOn && next.inheritedAccess === null) {
+    db.prepare("DELETE FROM project_knowledge_settings WHERE project_id = ? AND item_type = ? AND item_id = ?").run(
+      input.projectId,
+      input.itemType,
+      input.itemId,
+    );
+    return next;
+  }
+  db.prepare(
+    `INSERT INTO project_knowledge_settings (project_id, item_type, item_id, pass_on, inherited_access, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(project_id, item_type, item_id) DO UPDATE SET
+       pass_on = excluded.pass_on,
+       inherited_access = excluded.inherited_access,
+       updated_at = excluded.updated_at`,
+  ).run(
+    input.projectId,
+    input.itemType,
+    input.itemId,
+    next.passOn ? 1 : 0,
+    next.inheritedAccess,
+    new Date().toISOString(),
+  );
+  return next;
+}
+
+/** Drop every project's setting for an item that no longer exists. */
+export function deleteKnowledgeSettingsForItem(itemType: KnowledgeItemType, itemId: string): number {
+  return Number(
+    getPlayerOneDb()
+      .prepare("DELETE FROM project_knowledge_settings WHERE item_type = ? AND item_id = ?")
+      .run(itemType, itemId).changes ?? 0,
+  );
+}
+
+/** Every stored setting, for the logical backup snapshot. */
+export function exportKnowledgeSettings(db: DatabaseSync = getPlayerOneDb()): KnowledgeSettingRow[] {
+  const rows = db
+    .prepare(
+      `SELECT project_id, item_type, item_id, pass_on, inherited_access, updated_at
+         FROM project_knowledge_settings
+        ORDER BY project_id, item_type, item_id`,
+    )
+    .all() as Row[];
+  return rows.flatMap((row) => {
+    const itemType = parseItemType(row.item_type);
+    return itemType
+      ? [
+          {
+            projectId: row.project_id,
+            itemType,
+            itemId: row.item_id,
+            passOn: row.pass_on !== 0,
+            inheritedAccess: parseInheritedAccess(row.inherited_access),
+            updatedAt: row.updated_at,
+          },
+        ]
+      : [];
+  });
+}
+
+/**
+ * Write restored or imported settings inside the caller's transaction. A row
+ * at the defaults is skipped, so the table keeps holding only exceptions.
+ */
+export function insertKnowledgeSettings(db: DatabaseSync, rows: readonly KnowledgeSettingRow[]): void {
+  const insert = db.prepare(
+    `INSERT INTO project_knowledge_settings (project_id, item_type, item_id, pass_on, inherited_access, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(project_id, item_type, item_id) DO UPDATE SET
+       pass_on = excluded.pass_on,
+       inherited_access = excluded.inherited_access,
+       updated_at = excluded.updated_at`,
+  );
+  for (const row of rows) {
+    if (row.passOn && row.inheritedAccess === null) {
+      continue;
+    }
+    insert.run(row.projectId, row.itemType, row.itemId, row.passOn ? 1 : 0, row.inheritedAccess, row.updatedAt);
+  }
+}

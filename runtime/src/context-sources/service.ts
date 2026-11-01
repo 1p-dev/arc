@@ -16,6 +16,7 @@ import {
   ContextProjectRelation,
   ContextSourceMemoryBinding,
   ContextSourceWorkspaceBinding,
+  type ProjectContextSourceBinding,
 } from "../knowledge/context-source-resolver.js";
 import { FoldClient, getFoldClient } from "../knowledge/fold-client.js";
 import {
@@ -31,6 +32,13 @@ import { memorySystemScopePolicy, resolveMemorySystemScopePolicies } from "../kn
 import { resolveMemorySystemAccess, type MemorySystemScopePolicy } from "../knowledge/memory-system-access.js";
 import { foldIndexedRoot, listMemorySystems } from "../knowledge/memory-systems.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
+import {
+  listInheritedKnowledge,
+  resolveInheritedAccess,
+  type InheritedKnowledgeItem,
+  type KnowledgeAccess,
+} from "../projects/knowledge-inheritance.js";
+import { deleteKnowledgeSettingsForItem } from "../projects/knowledge-settings.js";
 import { resolveProjectResourceAccess, type EffectiveProjectResourceConnection } from "../projects/resource-access.js";
 import { DEFAULT_PROJECT_ID, listProjectsForEntity } from "../projects/store.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
@@ -111,6 +119,10 @@ export type ContextSourceProjectResourceScope = {
   workspaceRelations: ReadonlyMap<string, ContextProjectRelation>;
   workspaceConnections?: ReadonlyMap<string, EffectiveProjectResourceConnection>;
   ownedWorkspaceIds?: ReadonlySet<string>;
+  /** Memory Spaces the project reaches only from above, with the distance (1 = parent). */
+  memoryInheritedDepths?: ReadonlyMap<string, number>;
+  /** Workspaces the project reaches only from above, with the distance (1 = parent). */
+  workspaceInheritedDepths?: ReadonlyMap<string, number>;
 };
 
 export type ContextSourceResourceBindings = {
@@ -494,6 +506,8 @@ export function upsertSource(source: {
 export function deleteSource(id: string): void {
   ensureContextSourceStoreReady();
   deleteFoldSource(id);
+  // A pass-on or inherited-access setting goes with the source it was for.
+  deleteKnowledgeSettingsForItem("source", id);
 }
 
 // ---------------------------------------------------------------------------
@@ -505,9 +519,71 @@ export function getProjectSources(projectId: string): ProjectFoldSource[] {
   return listProjectFoldSources(projectId);
 }
 
-export function getProjectSourceIds(projectId: string): string[] {
+/**
+ * The project's OWN source connections: the write path's read-back, the
+ * management list, the Fold runtime inventory and backups. Never the search
+ * input, and never widened with a parent's sources, or a write would copy a
+ * parent's edge into the child (planning/projects/project-parents.md C5).
+ */
+export function getProjectDirectSourceIds(projectId: string): string[] {
   ensureContextSourceStoreReady();
   return resolveProjectFoldSourceIds(projectId);
+}
+
+/** A level's own source edges as the inheritance rule reads them: an edge counts as `use`. */
+export function projectDirectSourceAccess(projectId: string): ReadonlyMap<string, KnowledgeAccess> {
+  ensureContextSourceStoreReady();
+  return new Map(listProjectFoldSources(projectId).map((edge) => [edge.sourceId, "use"] as const));
+}
+
+/** Every source that reaches the project from above, removed ones included. For the Knowledge page. */
+export function listInheritedProjectSources(projectId: string): InheritedKnowledgeItem[] {
+  return listInheritedKnowledge(projectId, "source", projectDirectSourceAccess);
+}
+
+/**
+ * The search input: the project's own source edges first, in today's order,
+ * then those it gets from its parent, then from its grandparent, each in its
+ * origin's own order. A source that is both direct and inherited stays with
+ * the direct group. A project with no parent gets exactly its direct edges.
+ */
+export function getProjectEffectiveSourceBindings(projectId: string): ProjectContextSourceBinding[] {
+  // search-scope-allow: this IS the effective membership reader; the resolver
+  // is its only consumer (through `buildProjectContextSearchScope`).
+  const direct = getProjectDirectSourceIds(projectId);
+  const directIds = new Set(direct);
+  const bindings: ProjectContextSourceBinding[] = direct.map((sourceId) => ({ sourceId, relation: "direct" }));
+  const inherited = [...resolveInheritedAccess(projectId, "source", projectDirectSourceAccess).values()].filter(
+    (item) => !directIds.has(item.itemId),
+  );
+  if (inherited.length === 0) {
+    return bindings;
+  }
+  const originOrder = new Map<string, Map<string, number>>();
+  const positionAtOrigin = (item: InheritedKnowledgeItem): number => {
+    let order = originOrder.get(item.fromProjectId);
+    if (!order) {
+      // search-scope-allow: the ORIGIN level's own order, used only to sort.
+      order = new Map(getProjectDirectSourceIds(item.fromProjectId).map((sourceId, index) => [sourceId, index]));
+      originOrder.set(item.fromProjectId, order);
+    }
+    return order.get(item.itemId) ?? Number.MAX_SAFE_INTEGER;
+  };
+  const ordered = inherited.toSorted(
+    (left, right) =>
+      left.depth - right.depth ||
+      positionAtOrigin(left) - positionAtOrigin(right) ||
+      left.itemId.localeCompare(right.itemId),
+  );
+  for (const item of ordered) {
+    bindings.push({
+      sourceId: item.itemId,
+      relation: "inherited",
+      depth: item.depth,
+      fromProjectId: item.fromProjectId,
+    });
+  }
+  return bindings;
 }
 
 export function setProjectSources(projectId: string, sourceIds: string[]): void {
@@ -521,8 +597,8 @@ export function addProjectSources(projectId: string, sourceIds: string[]): void 
   }
   // search-scope-allow: the write path's own read-back. It reads the current
   // connections in order to append to them; the result is persisted, never
-  // searched.
-  const existing = getProjectSourceIds(projectId);
+  // searched. Direct only, so a parent's edge is never written into the child.
+  const existing = getProjectDirectSourceIds(projectId);
   const seen = new Set(existing);
   const merged = [...existing];
   for (const id of sourceIds) {
@@ -545,7 +621,7 @@ export function removeProjectSources(projectId: string, sourceIds: string[]): vo
   setProjectSources(
     projectId,
     // search-scope-allow: the same read-back, on the removal side.
-    getProjectSourceIds(projectId).filter((id) => !drop.has(id)),
+    getProjectDirectSourceIds(projectId).filter((id) => !drop.has(id)),
   );
 }
 
@@ -665,6 +741,9 @@ export function getContextSourceResourceSnapshot(
       sourceId,
       memoryId: system.slug,
       projectRelation: scope?.memoryRelations.get(system.slug) ?? null,
+      // Only a Space reached through the project scope alone sorts by depth:
+      // primary, Global and legacy access come first, as they always have.
+      inheritedDepth: access.scope === "project" ? (scope?.memoryInheritedDepths?.get(system.slug) ?? 0) : 0,
       global: policy.global,
       readAccess: access.read,
       writeAccess: access.write,
@@ -711,6 +790,8 @@ export function getContextSourceResourceSnapshot(
         sourceId,
         workspaceId: row.id,
         projectRelation: scope?.workspaceRelations.get(row.id) ?? null,
+        inheritedDepth:
+          !owner && connection && !connection.global ? (scope?.workspaceInheritedDepths?.get(row.id) ?? 0) : 0,
         global: connection?.global ?? false,
         readAccess: jailed && !owner ? shared : access.use,
         writeAccess: jailed && !owner ? false : access.manage,

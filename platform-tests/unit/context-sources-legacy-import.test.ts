@@ -9,7 +9,7 @@ import { importLegacyFoldSourcesOnce } from "../../runtime/src/plugin-sdk/contex
 import {
   cleanupDeletedAgentLegacyContextDefaults,
   deleteSource,
-  getProjectSourceIds,
+  getProjectDirectSourceIds,
   listSources,
   repairOrphanedLegacyContextSourceImports,
 } from "../../runtime/src/context-sources/service.js";
@@ -156,9 +156,9 @@ describe("legacy context source import", () => {
     ]);
     // Resource-derived defaults are intentionally not imported as direct
     // project edges; the Memory Space link is the only authority for them.
-    expect(getProjectSourceIds(first.id)).toEqual(["fold:legacy"]);
-    expect(getProjectSourceIds(second.id)).toEqual(["fold:legacy"]);
-    expect(getProjectSourceIds(DEFAULT_PROJECT_ID)).toEqual([]);
+    expect(getProjectDirectSourceIds(first.id)).toEqual(["fold:legacy"]);
+    expect(getProjectDirectSourceIds(second.id)).toEqual(["fold:legacy"]);
+    expect(getProjectDirectSourceIds(DEFAULT_PROJECT_ID)).toEqual([]);
     expect(listSources().find((source) => source.id === "fold:orphaned")).toMatchObject({
       isManual: false,
     });
@@ -175,9 +175,9 @@ describe("legacy context source import", () => {
     deleteSource("fold:resource");
     closeDb();
     expect(listSources()).toEqual([]);
-    expect(getProjectSourceIds(first.id)).toEqual([]);
-    expect(getProjectSourceIds(second.id)).toEqual([]);
-    expect(getProjectSourceIds(DEFAULT_PROJECT_ID)).toEqual([]);
+    expect(getProjectDirectSourceIds(first.id)).toEqual([]);
+    expect(getProjectDirectSourceIds(second.id)).toEqual([]);
+    expect(getProjectDirectSourceIds(DEFAULT_PROJECT_ID)).toEqual([]);
   });
 
   it("repairs the legacy Default edge before deleting a removed agent's retry evidence", () => {
@@ -259,7 +259,7 @@ describe("legacy context source import", () => {
       removedProjectSourceCount: 1,
       skippedModifiedSourceCount: 0,
     });
-    expect(getProjectSourceIds(DEFAULT_PROJECT_ID)).toEqual([]);
+    expect(getProjectDirectSourceIds(DEFAULT_PROJECT_ID)).toEqual([]);
     expect(listSources().find((source) => source.id === "fold:agent-doomed")).toMatchObject({
       isManual: false,
     });
@@ -365,7 +365,7 @@ describe("legacy context source import", () => {
       removedProjectSourceCount: 0,
       skippedModifiedSourceCount: 0,
     });
-    expect(getProjectSourceIds(DEFAULT_PROJECT_ID)).toEqual(sources.map((source) => source.id));
+    expect(getProjectDirectSourceIds(DEFAULT_PROJECT_ID)).toEqual(sources.map((source) => source.id));
     expect(listSources().filter((source) => sources.some((item) => item.id === source.id)))
       .toEqual(expect.arrayContaining([
         expect.objectContaining({ id: sources[0].id, isManual: true }),
@@ -451,7 +451,7 @@ describe("legacy context source import", () => {
       removedProjectSourceCount: 1,
       skippedModifiedSourceCount: 0,
     });
-    expect(getProjectSourceIds(DEFAULT_PROJECT_ID)).toEqual([]);
+    expect(getProjectDirectSourceIds(DEFAULT_PROJECT_ID)).toEqual([]);
     expect(listSources().find((source) => source.id === "fold:deleted-agent")).toMatchObject({
       isManual: false,
     });

@@ -67,7 +67,9 @@ export function buildProjectSourceManagementSnapshot(agentId: string, projectId:
     // may see. Already intersected with the resolver's own answer
     // (`visibleIds`, a `management-visible` resolution), and Memory Spaces are
     // excluded from `customSources` before any of this. Nothing searches it.
-    selectedSourceIds: projectScope.foldSourceIds.filter((id) => visibleIds.has(id)),
+    // Direct only: a source the project inherits from a parent is not one of
+    // its own connections and does not count against the ceiling here.
+    selectedSourceIds: projectScope.directFoldSourceIds.filter((id) => visibleIds.has(id)),
   };
 }
 

@@ -5,6 +5,11 @@
  * scope with source/resource facts.
  */
 
+/**
+ * How a source reaches the effective project: `direct` through the project's
+ * own connection, `inherited` from a parent or grandparent project
+ * (planning/projects/project-parents.md).
+ */
 export type ContextProjectRelation = "direct" | "inherited";
 
 export type ContextSourcePolicySource = {
@@ -36,6 +41,10 @@ export type ContextSourcePolicySource = {
 export type ProjectContextSourceBinding = {
   sourceId: string;
   relation: ContextProjectRelation;
+  /** Absent or 0 for the project's own connection; 1 = parent, 2 = grandparent. */
+  depth?: number;
+  /** The project above that connects it, for an inherited binding. */
+  fromProjectId?: string;
 };
 
 export type ContextSourceMemoryBinding = {
@@ -57,6 +66,11 @@ export type ContextSourceMemoryBinding = {
   publicAudience: boolean;
   /** Deterministic automatic fan-out order: primary, global, project, legacy. */
   priority: number;
+  /**
+   * 0 (or absent) unless the Space is reached only from a project above: not
+   * direct, not Global, not owned, not a legacy grant. Then 1 = parent.
+   */
+  inheritedDepth?: number;
 };
 
 export type ContextSourceWorkspaceBinding = {
@@ -69,6 +83,8 @@ export type ContextSourceWorkspaceBinding = {
   writeAccess: boolean;
   owner: boolean;
   priority: number;
+  /** As on a Memory Space binding: 0 unless reached only from a project above. */
+  inheritedDepth?: number;
 };
 
 export type ContextSourceSelection =
@@ -100,6 +116,8 @@ export type ContextSourceRejection = {
 export type ContextSourceProvenance = {
   via: "project_connection" | "memory" | "workspace" | "management_catalogue" | "instance_catalogue";
   projectRelation: ContextProjectRelation | null;
+  /** The project above a source comes from, for a source connection reached only from a parent. */
+  fromProjectId?: string;
 };
 
 export type EffectiveContextSources = {
@@ -115,9 +133,9 @@ export type EffectiveContextSources = {
 };
 
 /**
- * The caller builds this from central project APIs. Today those APIs return the
- * selected project's direct edges; future hierarchy support can return
- * inherited edges without changing or materialising anything in this policy.
+ * The caller builds this from central project APIs: the project's own edges
+ * and, after them, those it inherits from the levels above, each with its
+ * depth. Nothing inherited is ever materialised.
  */
 export type EffectiveContextProjectScope = {
   projectId: string;
@@ -239,8 +257,17 @@ function managementProvenance(source: ContextSourcePolicySource): "management_ca
   return source.custom === false ? null : "management_catalogue";
 }
 
+/**
+ * The automatic fan-out order before the source ceiling. Within one level it
+ * is today's order: Memory Spaces by priority, then connected Fold sources,
+ * then Workspaces. Levels run nearest first: the project's own and Global
+ * sources (depth 0), then the parent's, then the grandparent's, so a parent
+ * with many sources cannot push the project's own out from under the ceiling
+ * (planning/projects/project-parents.md, search order). With no parent every
+ * binding is depth 0 and the order is exactly what it always was.
+ */
 function automaticCandidates(input: ResolveEffectiveContextSourcesInput): string[] {
-  const connected = input.projectScope?.projectSources.map((binding) => binding.sourceId) ?? [];
+  const connected = input.projectScope?.projectSources ?? [];
   const memories = input.memoryBindings
     .filter((binding) => binding.searchAccess && memoryBindingInAutomaticScope(binding))
     .toSorted(
@@ -248,8 +275,7 @@ function automaticCandidates(input: ResolveEffectiveContextSourcesInput): string
         left.priority - right.priority ||
         left.memoryId.localeCompare(right.memoryId) ||
         left.sourceId.localeCompare(right.sourceId),
-    )
-    .map((binding) => binding.sourceId);
+    );
   const workspaces = input.workspaceBindings
     .filter((binding) => binding.readAccess)
     .toSorted(
@@ -257,16 +283,29 @@ function automaticCandidates(input: ResolveEffectiveContextSourcesInput): string
         left.priority - right.priority ||
         left.workspaceId.localeCompare(right.workspaceId) ||
         left.sourceId.localeCompare(right.sourceId),
-    )
-    .map((binding) => binding.sourceId);
-  return uniqueInOrder([...memories, ...connected, ...workspaces]);
+    );
+  const depths = [
+    ...new Set([
+      0,
+      ...memories.map((binding) => binding.inheritedDepth ?? 0),
+      ...connected.map((binding) => binding.depth ?? 0),
+      ...workspaces.map((binding) => binding.inheritedDepth ?? 0),
+    ]),
+  ].toSorted((left, right) => left - right);
+  return uniqueInOrder(
+    depths.flatMap((depth) => [
+      ...memories.filter((binding) => (binding.inheritedDepth ?? 0) === depth).map((binding) => binding.sourceId),
+      ...connected.filter((binding) => (binding.depth ?? 0) === depth).map((binding) => binding.sourceId),
+      ...workspaces.filter((binding) => (binding.inheritedDepth ?? 0) === depth).map((binding) => binding.sourceId),
+    ]),
+  );
 }
 
-function projectSourceRelation(
+function projectSourceBinding(
   scope: EffectiveContextProjectScope | undefined,
   sourceId: string,
-): ContextProjectRelation | null {
-  return scope?.projectSources.find((binding) => binding.sourceId === sourceId)?.relation ?? null;
+): ProjectContextSourceBinding | null {
+  return scope?.projectSources.find((binding) => binding.sourceId === sourceId) ?? null;
 }
 
 function allow(
@@ -404,7 +443,8 @@ export function resolveEffectiveContextSources(input: ResolveEffectiveContextSou
       continue;
     }
 
-    const relation = projectSourceRelation(input.projectScope, sourceId);
+    const binding = projectSourceBinding(input.projectScope, sourceId);
+    const relation = binding?.relation ?? null;
     if (management) {
       // The connectable catalogue: what this project may list and tick. Being
       // in it does not make a source effective -- that still takes a persisted
@@ -428,6 +468,7 @@ export function resolveEffectiveContextSources(input: ResolveEffectiveContextSou
       allow(allowedSourceIds, provenance, sourceId, {
         via: "project_connection",
         projectRelation: relation,
+        ...(relation === "inherited" && binding?.fromProjectId ? { fromProjectId: binding.fromProjectId } : {}),
       });
       continue;
     }

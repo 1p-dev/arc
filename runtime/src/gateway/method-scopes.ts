@@ -574,6 +574,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // allowlist is what admits it (planning/player-one-mcp/README.md).
     "operator.notify",
     "context_connections.bulk_update",
+    "context_connections.inheritance_update",
     "fold_sources.create",
     "fold_sources.update",
     "fold_sources.delete",

@@ -12,6 +12,7 @@ import {
   type ExportScope,
   type ManifestFoldSourceConnection,
   type ManifestGlobalLink,
+  type ManifestKnowledgeSetting,
   type ManifestMembershipV5,
   type ManifestProject,
   type ProjectEntityType,
@@ -101,6 +102,8 @@ export type ExportProjectGraph = {
   memberships: ManifestMembershipV5[];
   globalLinks: ManifestGlobalLink[];
   foldSourceConnections: ManifestFoldSourceConnection[];
+  /** Knowledge-inheritance exceptions of the graph's projects; absent means none. */
+  knowledgeSettings?: ManifestKnowledgeSetting[];
 };
 
 function selectedTypes(selection: Selection): EntityType[] {
@@ -173,9 +176,42 @@ export function captureExportProjectGraph(scope: ExportScope): ExportProjectGrap
     memberships: snapshot.memberships,
     globalLinks: snapshot.globalLinks,
     foldSourceConnections,
+    knowledgeSettings: portableKnowledgeSettings(snapshot, sourceById),
   };
   validateDefaultWorkspaceLinks(graph);
   return graph;
+}
+
+/**
+ * Knowledge settings in the archive's vocabulary. A Fold source setting names
+ * the Fold project's durable UUID, as `foldSourceConnections` do, because local
+ * source ids never travel; one whose source has no portable identity is left
+ * out, the way its connection would be.
+ */
+function portableKnowledgeSettings(
+  snapshot: ProjectGraphSnapshot,
+  sourceById: ReadonlyMap<string, FoldSource>,
+): ManifestKnowledgeSetting[] {
+  return snapshot.knowledgeSettings.flatMap((setting) => {
+    let sourceItemId = setting.sourceItemId;
+    if (setting.itemType === "source") {
+      const source = sourceById.get(setting.sourceItemId);
+      const foldProjectId = source ? durableFoldProjectId(source) : "";
+      if (!isFoldProjectUuid(foldProjectId)) {
+        return [];
+      }
+      sourceItemId = foldProjectId;
+    }
+    return [
+      {
+        sourceProjectId: setting.sourceProjectId,
+        itemType: setting.itemType,
+        sourceItemId,
+        passOn: setting.passOn,
+        inheritedAccess: setting.inheritedAccess,
+      },
+    ];
+  });
 }
 
 function validateDefaultWorkspaceLinks(graph: ExportProjectGraph): void {
@@ -357,6 +393,9 @@ export function filterGraphToExportedEntities(
     foldSourceConnections: graph.foldSourceConnections.filter((connection) =>
       includedProjectIds.has(connection.sourceProjectId),
     ),
+    knowledgeSettings: (graph.knowledgeSettings ?? []).filter((setting) =>
+      includedProjectIds.has(setting.sourceProjectId),
+    ),
     globalLinks: graph.globalLinks.filter((link) => {
       if (!isManifestGlobalLinkEntityType(link.entityType)) {
         return false;
@@ -382,5 +421,6 @@ export function filterGraphToProjects(graph: ExportProjectGraph, projectIds: Ite
     memberships: graph.memberships.filter((membership) => included.has(membership.sourceProjectId)),
     globalLinks: graph.globalLinks,
     foldSourceConnections: graph.foldSourceConnections.filter((connection) => included.has(connection.sourceProjectId)),
+    knowledgeSettings: (graph.knowledgeSettings ?? []).filter((setting) => included.has(setting.sourceProjectId)),
   };
 }

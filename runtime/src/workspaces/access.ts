@@ -28,9 +28,11 @@ import { workspaceGet, workspaceList } from "./manager.js";
 export type WorkspaceAccessRequirement = "use" | "manage";
 
 /**
- * Caller context for agent-facing Workspace tools. `inheritedProjectIds` is
- * deliberately part of the boundary so a future project hierarchy can feed
- * effective ancestors into the existing project-link resolver.
+ * Caller context for agent-facing Workspace tools. It carries no ancestor
+ * project ids: knowledge a project inherits from the levels above it is
+ * resolved by the project store from the project tree
+ * (planning/projects/project-parents.md), so no caller can widen access by
+ * naming projects by hand.
  */
 export type WorkspaceCallerContext = {
   agentId?: string;
@@ -40,7 +42,6 @@ export type WorkspaceCallerContext = {
   /** Must be explicitly false before direct agent membership can grant access. */
   sandboxed?: boolean;
   projectId?: string;
-  inheritedProjectIds?: readonly string[];
 };
 
 export function workspaceCallerContext(ctx: any): WorkspaceCallerContext {
@@ -50,9 +51,6 @@ export function workspaceCallerContext(ctx: any): WorkspaceCallerContext {
     sessionId: typeof ctx?.sessionId === "string" ? ctx.sessionId : undefined,
     sandboxed: typeof ctx?.sandboxed === "boolean" ? ctx.sandboxed : undefined,
     projectId: typeof ctx?.projectId === "string" ? ctx.projectId : undefined,
-    inheritedProjectIds: Array.isArray(ctx?.inheritedProjectIds)
-      ? ctx.inheritedProjectIds.filter((value: unknown): value is string => typeof value === "string")
-      : undefined,
   };
 }
 
@@ -75,10 +73,6 @@ export function resolveWorkspaceCallerProjectId(context: WorkspaceCallerContext)
   }
   const sessionKey = clean(context.sessionKey);
   return sessionKey ? getSessionProjectId(sessionKey) : null;
-}
-
-function inheritedProjectIds(context: WorkspaceCallerContext): string[] {
-  return [...new Set((context.inheritedProjectIds ?? []).map((projectId) => projectId.trim()).filter(Boolean))];
 }
 
 /**
@@ -105,20 +99,23 @@ function directAgentProjectIds(context: WorkspaceCallerContext): string[] {
     .map((project) => project.id);
 }
 
+/**
+ * The current project, whose ancestors pass knowledge down, plus the #285
+ * direct-member projects, whose own links count and whose ancestors are never
+ * walked. With no current project the first member stands in as `projectId`
+ * and nothing is inherited.
+ */
 function workspaceLinkProjectScope(context: WorkspaceCallerContext): {
   projectId: string;
-  inheritedProjectIds: string[];
+  memberProjectIds: string[];
+  inheritFromAncestors: boolean;
 } | null {
   const currentProjectId = resolveWorkspaceCallerProjectId(context);
-  const projectIds = [
-    ...new Set([
-      ...(currentProjectId ? [currentProjectId] : []),
-      ...inheritedProjectIds(context),
-      ...directAgentProjectIds(context),
-    ]),
-  ];
+  const projectIds = [...new Set([...(currentProjectId ? [currentProjectId] : []), ...directAgentProjectIds(context)])];
   const projectId = projectIds[0];
-  return projectId ? { projectId, inheritedProjectIds: projectIds.slice(1) } : null;
+  return projectId
+    ? { projectId, memberProjectIds: projectIds.slice(1), inheritFromAncestors: currentProjectId !== null }
+    : null;
 }
 
 function normaliseBasePath(value: string | undefined): string | undefined {
@@ -184,6 +181,7 @@ function workspaceConnectionMap(context: WorkspaceCallerContext): Map<string, Re
           globalAccess: link.access,
           projectIds: [],
           global: true,
+          inherited: null,
         },
       ]),
   );
@@ -354,6 +352,7 @@ export async function requireWorkspaceAccess(
                 globalAccess: globalLink.access,
                 projectIds: [],
                 global: true,
+                inherited: null,
               }
             : null;
         })();
@@ -376,10 +375,12 @@ function jobBasePathConnection(input: {
   if (!projectId) {
     return null;
   }
+  // A job's base-path grant is its own project's jobs, and nothing else:
+  // entity type `job` never inherits from a parent project, and no member or
+  // ancestor project is consulted.
   const connections = resolveEntityLinks({
     entityType: "job",
     projectId,
-    inheritedProjectIds: inheritedProjectIds(input.context),
   }).filter((connection) => connection.projectIds.length > 0);
   if (connections.length === 0) {
     return null;
@@ -530,10 +531,7 @@ function memoryAccessForPath(
   if (!memory) {
     return { matched: false, read: false, write: false };
   }
-  const policies = resolveMemorySystemScopePolicies(
-    resolveWorkspaceCallerProjectId(context) ?? undefined,
-    inheritedProjectIds(context),
-  );
+  const policies = resolveMemorySystemScopePolicies(resolveWorkspaceCallerProjectId(context) ?? undefined);
   const access = resolveMemorySystemAccess({
     agentId: clean(context.agentId),
     spaceKind: memory.space_kind,

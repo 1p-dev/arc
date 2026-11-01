@@ -266,9 +266,9 @@ describe("project-aware memory source fan-out", () => {
     ]);
   });
 
-  it("threads inherited project IDs into Memory and Workspace source provenance", () => {
+  it("threads a parent's Memory and Workspace into the child's source provenance with depth", () => {
     const parent = createProject({ name: "Context parent" });
-    const child = createProject({ name: "Context child" });
+    const child = createProject({ name: "Context child", parentId: parent.id });
     const now = new Date().toISOString();
     const memoryFoldProjectId = "33333333-3333-4333-8333-333333333333";
     const workspaceFoldProjectId = "44444444-4444-4444-8444-444444444444";
@@ -330,16 +330,22 @@ describe("project-aware memory source fan-out", () => {
       foldProjectId: workspaceFoldProjectId,
     });
 
-    const scope = buildProjectContextSearchScope(child.id, "main", [parent.id]);
+    const scope = buildProjectContextSearchScope(child.id, "main");
     expect(scope.memoryRelations.get("inherited-memory")).toBe("inherited");
     expect(scope.memoryPolicies.get("inherited-memory")).toMatchObject({
       projectLinked: true,
       projectWrite: true,
+      inheritedFrom: { projectId: parent.id, projectName: "Context parent", depth: 1 },
     });
+    expect(scope.memoryInheritedDepths.get("inherited-memory")).toBe(1);
     expect(scope.workspaceRelations.get("inherited-workspace")).toBe("inherited");
+    expect(scope.workspaceInheritedDepths.get("inherited-workspace")).toBe(1);
+    // Direct-only: the parent's link reaches the child as `inherited`, never
+    // as a project the Workspace is linked to.
     expect(scope.workspaceConnections.get("inherited-workspace")).toMatchObject({
       access: "manage",
-      projectIds: [parent.id],
+      projectIds: [],
+      inherited: { access: "manage", fromProjectId: parent.id, depth: 1 },
     });
 
     const resolution = resolveContextSearchSources(

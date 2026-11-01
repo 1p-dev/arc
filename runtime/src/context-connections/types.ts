@@ -44,6 +44,35 @@ export type ContextConnectionAgentItem = {
   executionKind?: AgentExecutionKind;
 };
 
+/**
+ * How a Memory Space, Workspace or Fold source reaches a project from a level
+ * above it (planning/projects/project-parents.md C7). Never used for Global
+ * links, which keep the `inherited` membership they always had.
+ */
+export type ContextConnectionFromProject = {
+  /** The origin: the nearest level that connects the item directly. */
+  projectId: string;
+  projectName: string;
+  /** 1 = parent, 2 = grandparent. */
+  depth: number;
+  /** What this project gets from above after its own setting. */
+  access: "use" | "manage" | "none";
+  /** The most the level above allows. */
+  ceiling: "use" | "manage";
+  /** The level that sets the ceiling; the UI names it. */
+  ceilingProjectId: string;
+  ceilingProjectName: string;
+  /** This project's own setting; null follows the level above. */
+  setting: "use" | "none" | null;
+};
+
+/**
+ * `direct`: the project's own link. `inherited`: Global or system-derived, as
+ * always. `from_project`: reached only from a project above. `available`: not
+ * connected.
+ */
+export type ContextConnectionKnowledgeMembership = "direct" | "inherited" | "from_project" | "available";
+
 export type ContextConnectionMemoryAccess = {
   agentId: string;
   owner: boolean;
@@ -61,7 +90,7 @@ export type ContextConnectionMemoryItem = {
   audience: "internal" | "public";
   owners: string[];
   linked: boolean;
-  membership: "direct" | "inherited" | "available";
+  membership: ContextConnectionKnowledgeMembership;
   membershipMutable: boolean;
   linkPolicy: ContextConnectionLinkPolicy;
   globalLinkPolicy: ContextConnectionLinkPolicy | null;
@@ -69,6 +98,10 @@ export type ContextConnectionMemoryItem = {
   sourceId: string | null;
   binding: "bound" | "missing";
   access?: ContextConnectionMemoryAccess;
+  /** Present when the Space also reaches the project from a level above. */
+  fromProject?: ContextConnectionFromProject;
+  /** Present only when the project has sub-projects: whether it passes the Space on. */
+  passOn?: boolean;
 };
 
 export type ContextConnectionWorkspaceItem = {
@@ -79,13 +112,17 @@ export type ContextConnectionWorkspaceItem = {
   workspaceKind: "workspace" | "agent" | "files";
   agentId?: string;
   linked: boolean;
-  membership: "direct" | "inherited" | "available";
+  membership: ContextConnectionKnowledgeMembership;
   membershipMutable: boolean;
   linkPolicy: ContextConnectionLinkPolicy;
   globalLinkPolicy: ContextConnectionLinkPolicy | null;
   global: boolean;
   sourceId: string | null;
   binding: "bound" | "not_attached" | "source_unavailable";
+  /** Present when the Workspace also reaches the project from a level above. */
+  fromProject?: ContextConnectionFromProject;
+  /** Present only when the project has sub-projects: whether it passes the Workspace on. */
+  passOn?: boolean;
 };
 
 export type ContextConnectionSourceItem = {
@@ -95,8 +132,12 @@ export type ContextConnectionSourceItem = {
   description: string | null;
   sourceType: "fold";
   linked: boolean;
-  membership: "direct" | "inherited" | "available";
+  membership: ContextConnectionKnowledgeMembership;
   membershipMutable: boolean;
+  /** Present when the source also reaches the project from a level above. */
+  fromProject?: ContextConnectionFromProject;
+  /** Present only when the project has sub-projects: whether it passes the source on. */
+  passOn?: boolean;
   /** Whether the source's Fold project still exists, as the availability sweep
    *  last found it. `missing` is not connectable and is skipped by search;
    *  `unreachable` means the endpoint could not be asked (#700). */
@@ -170,6 +211,8 @@ export type ContextSourceResolution = {
     {
       via: ContextSourceProvenance["via"];
       projectRelation: ContextProjectRelation | null;
+      /** The project above an inherited source connection comes from. */
+      fromProjectId?: string;
     }
   >;
   rejected: Array<{
@@ -196,6 +239,8 @@ export type ContextPreviewSourceItem = {
   description: string | null;
   via: ContextSourceProvenance["via"];
   projectRelation: ContextProjectRelation | null;
+  /** The project above an inherited source connection comes from. */
+  fromProjectId?: string;
   resources: ContextPreviewResource[];
 };
 
@@ -264,6 +309,28 @@ export type ContextConnectionsBulkUpdateInput = {
   connectionScope?: ContextConnectionScope;
   confirmSandboxTargets?: boolean;
   confirmGlobalWrite?: boolean;
+};
+
+export type ContextConnectionsInheritanceUpdateInput = {
+  project?: string;
+  itemType: "memory" | "workspace" | "source";
+  itemId: string;
+  /** Pass the item on to sub-projects. */
+  passOn?: boolean;
+  /** What this project takes of an inherited item; `manage` follows the level above. */
+  access?: "use" | "manage" | "none";
+};
+
+export type ContextConnectionsInheritanceUpdateResult = {
+  ok: true;
+  projectId: string;
+  itemType: "memory" | "workspace" | "source";
+  itemId: string;
+  passOn: boolean;
+  /** The inherited access after the change; null when the item does not reach the project from above. */
+  access: "use" | "manage" | "none" | null;
+  /** The project and every project below it. */
+  affectedProjectIds: string[];
 };
 
 export type ContextConnectionBulkResult = {

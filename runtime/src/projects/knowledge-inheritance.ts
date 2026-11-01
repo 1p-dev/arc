@@ -1,0 +1,110 @@
+import { getPlayerOneDb } from "../player-one-db/database.js";
+import { listProjectAncestors } from "./ancestry.js";
+import {
+  resolveInheritance,
+  type InheritedKnowledgeItem,
+  type KnowledgeAccess,
+  type KnowledgeItemType,
+  type KnowledgeLevel,
+} from "./knowledge-inheritance-rule.js";
+import { readKnowledgeSettings } from "./knowledge-settings.js";
+
+export type {
+  InheritedKnowledgeItem,
+  KnowledgeAccess,
+  KnowledgeItemType,
+  KnowledgeSetting,
+} from "./knowledge-inheritance-rule.js";
+
+/**
+ * The only module that computes inherited knowledge access
+ * (planning/projects/project-parents.md C3). It gathers the facts (the ancestor
+ * chain from `ancestry.ts`, each level's direct items and the stored settings)
+ * and hands them to the one rule in `knowledge-inheritance-rule.ts`.
+ *
+ * Nothing is cached: `context-sources/service.ts` forbids caching project and
+ * ACL facts, so a move or a setting takes effect on the next call. A project
+ * with no parent costs one read of its parent pointer and nothing else.
+ *
+ * Inherited items are never written into the child's rows (`project_links`,
+ * `project_fold_sources`); they exist only as the answer of this module.
+ */
+
+/** A level's own connections to one kind of item. */
+export type DirectKnowledgeReader = (projectId: string) => ReadonlyMap<string, KnowledgeAccess>;
+
+/**
+ * The default reader for Memory Spaces and Workspaces: the project's own
+ * `project_links` rows. Fold sources live in `context-sources/`, which supplies
+ * its own reader, so `projects/` never imports it.
+ */
+export function projectLinkKnowledgeReader(itemType: "memory" | "workspace"): DirectKnowledgeReader {
+  return (projectId) => {
+    const rows = getPlayerOneDb()
+      .prepare("SELECT entity_id, access FROM project_links WHERE project_id = ? AND entity_type = ?")
+      .all(projectId, itemType) as Array<{ entity_id: string; access: string }>;
+    return new Map(rows.map((row) => [row.entity_id, row.access === "manage" ? "manage" : "use"] as const));
+  };
+}
+
+function readerFor(itemType: KnowledgeItemType, readDirect: DirectKnowledgeReader | undefined): DirectKnowledgeReader {
+  if (readDirect) {
+    return readDirect;
+  }
+  if (itemType === "source") {
+    // A broken invariant, not an input error: every source caller passes the
+    // context-sources reader.
+    throw new Error("knowledge_source_reader_required");
+  }
+  return projectLinkKnowledgeReader(itemType);
+}
+
+/**
+ * Every item that reaches the project from above, including those it removed
+ * (`access: "none"`), nearest level first. For the Knowledge page and for
+ * `inheritance_update`'s checks.
+ */
+export function listInheritedKnowledge(
+  projectId: string,
+  itemType: KnowledgeItemType,
+  readDirect?: DirectKnowledgeReader,
+): InheritedKnowledgeItem[] {
+  const ancestors = listProjectAncestors(projectId);
+  if (ancestors.length === 0) {
+    return [];
+  }
+  const reader = readerFor(itemType, readDirect);
+  const chain = ancestors.toReversed();
+  const settings = readKnowledgeSettings(getPlayerOneDb(), [...chain.map((level) => level.id), projectId], itemType);
+  const levels: KnowledgeLevel[] = chain.map((level) => ({
+    projectId: level.id,
+    projectName: level.name,
+    direct: reader(level.id),
+    settings: settings.get(level.id) ?? new Map(),
+  }));
+  // The target's own connections never feed its inherited access, and its
+  // name is never reported: provenance always names a level above.
+  levels.push({ projectId, projectName: "", direct: new Map(), settings: settings.get(projectId) ?? new Map() });
+  return [...resolveInheritance(levels, itemType).values()].toSorted(
+    (left, right) => left.depth - right.depth || left.itemId.localeCompare(right.itemId),
+  );
+}
+
+/** Only the items the project actually gets from above, keyed by item id. For resolvers. */
+export function resolveInheritedAccess(
+  projectId: string,
+  itemType: KnowledgeItemType,
+  readDirect?: DirectKnowledgeReader,
+): Map<string, InheritedKnowledgeItem> {
+  return new Map(
+    listInheritedKnowledge(projectId, itemType, readDirect)
+      .filter((item) => item.access !== "none")
+      .map((item) => [item.itemId, item]),
+  );
+}
+
+/** The project's pass-on switch per item it has stored an exception for (off). */
+export function readPassOnOffItemIds(projectId: string, itemType: KnowledgeItemType): Set<string> {
+  const settings = readKnowledgeSettings(getPlayerOneDb(), [projectId], itemType).get(projectId);
+  return new Set([...(settings ?? new Map()).entries()].filter(([, setting]) => !setting.passOn).map(([id]) => id));
+}

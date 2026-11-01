@@ -391,7 +391,7 @@ function makeHarness(options: {
       mutable: true,
       relation: "direct",
     })),
-    getProjectSourceIds: () => [...projectSourceIds],
+    getProjectDirectSourceIds: () => [...projectSourceIds],
     setProjectSourceIds(projectId, ids) {
       sourceWrites.push({ projectId, sourceIds: [...ids] });
       projectSourceIds.splice(0, projectSourceIds.length, ...ids);
@@ -1228,7 +1228,7 @@ describe("context connections adapters", () => {
     expect(TOOLS_ANY_ACTIVE).toContain("context_connections");
   });
 
-  it("serves the four RPC methods and preserves structured validation errors", async () => {
+  it("serves the five RPC methods and preserves structured validation errors", async () => {
     const entityProjectCalls: unknown[] = [];
     const service = {
       entityProjects: async (input: unknown, context: unknown) => {
@@ -1247,6 +1247,7 @@ describe("context connections adapters", () => {
       "context_connections.entity_projects",
       "context_connections.preview",
       "context_connections.bulk_update",
+      "context_connections.inheritance_update",
     ]);
     let response: { ok: boolean; payload: any } | undefined;
     await handlers.get("context_connections.inspect")!({
@@ -1382,6 +1383,7 @@ describe("context connections adapters", () => {
       preview: async () => { called = true; return {} as never; },
       bulkUpdate: async () => { called = true; return {} as never; },
       removeStaleSources: async () => { called = true; return {} as never; },
+      inheritanceUpdate: async () => { called = true; return {} as never; },
     } as ContextConnectionsService;
     const tool = createContextConnectionsTool(caller, "session", service, () => "p1");
     const result = await tool.execute("call", { action: "inspect", kind: "agents" });
@@ -1414,8 +1416,11 @@ describe("context connections tool surface", () => {
     // instance's own Fold projects (fold-sources lane, 2026-09-03).
     // 1205 -> 1604 and 2232 -> 2247 when sources gained an availability state
     // and the remove_stale action that clears the missing ones (#700).
-    expect(Buffer.byteLength(tool.description, "utf8")).toBe(1604);
-    expect(Buffer.byteLength(JSON.stringify(tool.parameters), "utf8")).toBe(2247);
+    // 1604 -> 2347 and 2247 -> 2923 when projects gained parents: from_project
+    // rows in inspect and the inheritance_update action with its four
+    // parameters (planning/projects/project-parents.md C8).
+    expect(Buffer.byteLength(tool.description, "utf8")).toBe(2347);
+    expect(Buffer.byteLength(JSON.stringify(tool.parameters), "utf8")).toBe(2923);
   });
 
   it("pins the parameter surface: names, order, enums and required", () => {
@@ -1438,10 +1443,14 @@ describe("context connections tool surface", () => {
       "connection_scope",
       "confirm_global_write",
       "confirm_sandbox_targets",
+      "item_type",
+      "item_id",
+      "pass_on",
+      "inherited_access",
     ]);
     expect(tool.parameters.required).toEqual(["action"]);
     expect(tool.parameters.properties.action.enum)
-      .toEqual(["inspect", "preview", "bulk_update", "unmanaged", "remove_stale"]);
+      .toEqual(["inspect", "preview", "bulk_update", "inheritance_update", "unmanaged", "remove_stale"]);
     expect(tool.parameters.properties.kind.enum)
       .toEqual(["agents", "memory_spaces", "workspaces", "sources"]);
     expect(tool.parameters.properties.membership.enum).toEqual(["linked", "available", "all"]);

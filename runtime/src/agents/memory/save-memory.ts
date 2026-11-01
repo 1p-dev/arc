@@ -461,7 +461,7 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
         const projectId = context.projectId?.trim() || (sessionKey ? getSessionProjectId(sessionKey) : undefined);
         let memoryPolicies: ReturnType<typeof resolveMemorySystemScopePolicies> | undefined;
         try {
-          memoryPolicies = resolveMemorySystemScopePolicies(projectId, context.inheritedProjectIds);
+          memoryPolicies = resolveMemorySystemScopePolicies(projectId);
         } catch {
           // Primary ownership and legacy direct grants remain resolvable if
           // project/global policy storage is temporarily unavailable.
@@ -777,7 +777,15 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
             );
           }
           const resolved = await resolveMemoryWorkspaceTargets(accessible);
-          if (accessible.length === 1 && resolved[0].target) {
+          // Never fall back silently into a Space this project only gets from
+          // a project above it: when that is the only writable one, the agent
+          // sees the list, labelled with where the Space comes from, and names
+          // the target itself (planning/projects/project-parents.md).
+          if (
+            accessible.length === 1 &&
+            resolved[0].target &&
+            !inheritedWriteSource(resolved[0].row, agentId, memoryPolicies)
+          ) {
             console.log(
               `[memory-systems] save_memory agent=${agentId} guide_for=${accessible[0].slug} (sole writable)`,
             );
@@ -877,14 +885,48 @@ export function accessibleSystems(
     });
 }
 
+/**
+ * The project a writable Space comes from when this project only gets it from
+ * a level above, or null when the write is the project's own (or not a
+ * project write at all).
+ */
+function inheritedWriteSource(
+  row: MemorySystemRow,
+  agentId?: string,
+  policies?: ReturnType<typeof resolveMemorySystemScopePolicies>,
+): { projectName: string; depth: number } | null {
+  const policy = memorySystemScopePolicy(policies, row.slug);
+  if (row.space_kind !== "shared" || !policy.projectWrite || !policy.inheritedFrom) {
+    return null;
+  }
+  const access = resolveMemorySystemAccess({
+    agentId,
+    spaceKind: row.space_kind,
+    ownerAgentId: row.owner_agent_id,
+    access: row.access_json,
+    policy,
+  });
+  return access.write && access.scope === "project" ? policy.inheritedFrom : null;
+}
+
+/**
+ * Write order: the project's own Spaces, then those it gets from the levels
+ * above (nearest first), then the agent's primary, then Global, then legacy.
+ * With no parent there is nothing inherited, so the order is the one flat
+ * projects always had.
+ */
 function memoryWritePriority(
   row: MemorySystemRow,
   agentId?: string,
   policies?: ReturnType<typeof resolveMemorySystemScopePolicies>,
 ): number {
   const policy = memorySystemScopePolicy(policies, row.slug);
-  if (row.space_kind === "shared" && policy.projectLinked && policy.projectWrite) {
+  if (row.space_kind === "shared" && policy.projectLinked && policy.projectWrite && !policy.inheritedFrom) {
     return 0;
+  }
+  const inherited = inheritedWriteSource(row, agentId, policies);
+  if (inherited) {
+    return 1 + inherited.depth / 10;
   }
 
   const access = resolveMemorySystemAccess({
@@ -895,12 +937,12 @@ function memoryWritePriority(
     policy,
   });
   if (access.primaryOwner) {
-    return 1;
-  }
-  if (row.space_kind === "shared" && policy.global && policy.globalWrite) {
     return 2;
   }
-  return 3;
+  if (row.space_kind === "shared" && policy.global && policy.globalWrite) {
+    return 3;
+  }
+  return 4;
 }
 
 function memoryWriteScopeLabel(
@@ -917,7 +959,10 @@ function memoryWriteScopeLabel(
     policy,
   });
   const labels: string[] = [];
-  if (row.space_kind === "shared" && policy.projectLinked && policy.projectWrite) {
+  const inherited = inheritedWriteSource(row, agentId, policies);
+  if (inherited) {
+    labels.push(`from project ${inherited.projectName}`);
+  } else if (row.space_kind === "shared" && policy.projectLinked && policy.projectWrite) {
     labels.push("current project");
   }
   if (access.primaryOwner) {
@@ -1126,6 +1171,11 @@ function renderSystemList(
   lines.push(
     "For project-specific knowledge, prefer a **current project** Memory Space. Use **primary agent** for personal, cross-project or role-specific knowledge.",
   );
+  if (entries.some(({ row }) => inheritedWriteSource(row, agentId, policies))) {
+    lines.push(
+      "A Space marked **from project <name>** comes from a project above this one, and every project under that one reads it: save there only what is about that project.",
+    );
+  }
   lines.push("");
   entries.forEach(({ row, target, error }, i) => {
     const audienceTag = row.audience === "public" ? "public ⚠️" : "internal";

@@ -32,6 +32,7 @@ import { getApplier, hasApplier } from "./apply.js";
 import { writeAudit } from "./audit.js";
 import { INSTANCE_ENTITY_TYPE } from "./full-contracts.js";
 import { MAX_MANIFEST_BYTES, StagedArchive, isStagingOwnName, safeStagingPath } from "./import-archive.js";
+import { mapImportedKnowledgeSettings, reportDroppedKnowledgeSettings } from "./import-knowledge-settings.js";
 import {
   provisionLegacyImportedProjectDefaults,
   validateV6ProjectDefaultWorkspacePlan,
@@ -724,23 +725,29 @@ export async function applyImport(
     }
     if (plan && v2Master) {
       validatePlannedGlobalLinkTargets(plan.globalLinks);
-      reportDroppedMemberships(
-        applyProjectGraph({
-          projects: projectInputs.map((project) => ({ ...project, create: false })),
-          memberships: plan.memberships.map((membership) => ({
-            targetProjectId: membership.targetProjectId,
-            entityType: membership.entityType,
-            targetEntityId: membership.targetEntityId,
-            mode: membership.mode,
-            access: membership.access,
-          })),
-          globalLinks: plan.globalLinks.map((link) => ({
-            entityType: link.entityType,
-            targetEntityId: link.targetEntityId,
-            access: link.access,
-          })),
-        }).droppedMemberships,
+      const importedSettings = mapImportedKnowledgeSettings(
+        v2Master.knowledgeSettings ?? [],
+        plan,
+        new Set(projectInputs.map((project) => project.targetId)),
       );
+      const graphResult = applyProjectGraph({
+        projects: projectInputs.map((project) => ({ ...project, create: false })),
+        memberships: plan.memberships.map((membership) => ({
+          targetProjectId: membership.targetProjectId,
+          entityType: membership.entityType,
+          targetEntityId: membership.targetEntityId,
+          mode: membership.mode,
+          access: membership.access,
+        })),
+        globalLinks: plan.globalLinks.map((link) => ({
+          entityType: link.entityType,
+          targetEntityId: link.targetEntityId,
+          access: link.access,
+        })),
+        knowledgeSettings: importedSettings.settings,
+      });
+      reportDroppedMemberships(graphResult.droppedMemberships);
+      reportDroppedKnowledgeSettings([...importedSettings.dropped, ...graphResult.droppedKnowledgeSettings]);
       if (projectInputs.length > 0 || plan.memberships.length > 0 || plan.globalLinks.length > 0) {
         projectGraphApplied = true;
       }

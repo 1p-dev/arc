@@ -29,14 +29,22 @@ describe("what the guard must catch", () => {
     ]);
   });
 
-  it("catches a source list derived from project membership", () => {
+  it("catches a source list derived from project membership, direct or effective (project parents split the reader)", () => {
     expect(at("const ids = scope.projectSources.map((binding) => binding.sourceId);")).toEqual([
       "project-membership source list",
     ]);
-    expect(at("const ids = [...projectScope.foldSourceIds];")).toEqual(["project-membership source list"]);
-    expect(at("const ids = getProjectSourceIds(projectId);")).toEqual(["project-membership source list"]);
+    expect(at("const ids = [...projectScope.directFoldSourceIds];")).toEqual(["project-membership source list"]);
+    expect(at("const bindings = scope.projectSourceBindings.filter(Boolean);")).toEqual([
+      "project-membership source list",
+    ]);
+    expect(at("const bindings = getProjectEffectiveSourceBindings(projectId);")).toEqual([
+      "project-membership source list",
+    ]);
+    expect(at("const ids = getProjectDirectSourceIds(projectId);")).toEqual(["project-membership source list"]);
     expect(at("const links = getProjectSources(projectId);")).toEqual(["project-membership source list"]);
-    expect(at("const ids = await ports.getProjectSourceIds(projectId);")).toEqual(["project-membership source list"]);
+    expect(at("const ids = await ports.getProjectDirectSourceIds(projectId);")).toEqual([
+      "project-membership source list",
+    ]);
   });
 
   it("catches a direct read of the membership rows", () => {
@@ -61,8 +69,12 @@ describe("what the guard must NOT catch (the cry-wolf controls)", () => {
 
   it("ignores type declarations", () => {
     expect(at("type Binding = { searchAccess: boolean; readAccess: boolean };")).toEqual([]);
-    expect(at("type Scope = { projectSources: readonly Binding[]; foldSourceIds: string[] };")).toEqual([]);
-    expect(at("interface Port { getProjectSourceIds(projectId: string): Promise<string[]>; }")).toEqual([]);
+    expect(
+      at(
+        "type Scope = { projectSources: readonly Binding[]; directFoldSourceIds: string[]; projectSourceBindings: B[] };",
+      ),
+    ).toEqual([]);
+    expect(at("interface Port { getProjectDirectSourceIds(projectId: string): Promise<string[]>; }")).toEqual([]);
   });
 
   it("ignores a local that merely shares the name", () => {
@@ -71,7 +83,7 @@ describe("what the guard must NOT catch (the cry-wolf controls)", () => {
   });
 
   it("ignores a method DEFINITION of the accessor", () => {
-    expect(at("const port = {\n  async getProjectSourceIds(projectId) {\n    return [];\n  },\n};")).toEqual([]);
+    expect(at("const port = {\n  async getProjectDirectSourceIds(projectId) {\n    return [];\n  },\n};")).toEqual([]);
   });
 
   it("ignores unrelated SQL and unrelated property names", () => {
@@ -83,20 +95,22 @@ describe("what the guard must NOT catch (the cry-wolf controls)", () => {
 
 describe("the allowance", () => {
   it("honours a marker with a reason, on the line and in the block above", () => {
-    expect(at("const ids = getProjectSourceIds(projectId); // search-scope-allow: management read-back")).toEqual([]);
+    expect(at("const ids = getProjectDirectSourceIds(projectId); // search-scope-allow: management read-back")).toEqual(
+      [],
+    );
     expect(
       at(
         [
           "// search-scope-allow: the backup export copies these rows into an",
           "// archive; nothing reads them back as a search set.",
-          "const ids = getProjectSourceIds(projectId);",
+          "const ids = getProjectDirectSourceIds(projectId);",
         ].join("\n"),
       ),
     ).toEqual([]);
   });
 
   it("refuses a bare marker with no reason", () => {
-    expect(at("const ids = getProjectSourceIds(projectId); // search-scope-allow:")).toEqual([
+    expect(at("const ids = getProjectDirectSourceIds(projectId); // search-scope-allow:")).toEqual([
       "project-membership source list",
     ]);
   });
@@ -107,7 +121,7 @@ describe("the allowance", () => {
         [
           "// search-scope-allow: this reason belongs to the line below it",
           "const first = getProjectSources(projectId);",
-          "const second = getProjectSourceIds(projectId);",
+          "const second = getProjectDirectSourceIds(projectId);",
         ].join("\n"),
       ),
     ).toEqual(["project-membership source list"]);

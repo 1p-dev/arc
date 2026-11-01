@@ -184,12 +184,14 @@ describe("effective Memory Space access", () => {
       globalAccess: "knowledge",
       projectIds: ["project-a"],
       global: true,
+      inherited: null,
     }]);
     expect(scoped.get("mixed")).toEqual({
       projectLinked: true,
       projectWrite: true,
       global: true,
       globalWrite: false,
+      inheritedFrom: null,
     });
     expect(globalMemorySystemScopePolicies([{
       scope: "global",
@@ -208,12 +210,14 @@ describe("effective Memory Space access", () => {
       globalAccess: "knowledge_write",
       projectIds: ["project-a"],
       global: true,
+      inherited: null,
     }]);
     expect(scoped.get("mixed")).toEqual({
       projectLinked: true,
       projectWrite: false,
       global: true,
       globalWrite: true,
+      inheritedFrom: null,
     });
   });
 
