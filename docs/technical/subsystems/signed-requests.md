@@ -18,7 +18,7 @@ A destination is a service the operator approved. It lives in the config under `
 
 An agent can only cause a signed request to an enabled destination, at its origin, under one of its prefixes. Everything else is refused with a reason (`unknown_destination`, `destination_disabled`, `wrong_origin`, `path_not_allowed`, `invalid_request`, `identity_unavailable`, `destination_not_reachable`) and nothing is signed. A request path is judged after the URL parser has normalised it, and it must then be plain: letters, digits and `-._~!$&'()*+,=:@/`, with no empty segment. Any `%` escape is refused (escaped slashes and dots, double encodings, `%u` escapes, and non-ASCII characters such as fullwidth dots, which arrive percent-encoded), and so is `;`, which some servers read as a path parameter (`..;/`). Those are the spellings a server, or a proxy in front of it, could decode into a path outside the prefix. The rules are `runtime/src/signed-requests/destination-rules.ts` and `destinations.ts`.
 
-Destinations are re-read from the live config on every request, so disabling one stops the next request of a running MCP session, not only the next session.
+Destinations are re-read from the live config on every request, so disabling one stops the next request of a running MCP session, not only the next session. Saving a destination, or an MCP server, needs no gateway restart.
 
 ### Adding a destination
 
@@ -116,5 +116,5 @@ Every signed request logs one line under `[signed-requests]`: `evt=signed-reques
 ## Limits
 
 - The key is readable by anything that runs as the runtime's user. Under the single-user model an unsandboxed agent's `exec` runs as that user, so such an agent could read the identity file; the house position is that an agent that can run shell as the operator is the operator. Sandboxed agents load no MCP servers, and `signed_request` is in the main agent's tool group only.
-- MCP servers connect on every agent turn, so a bound server costs a handshake (about four signed requests) per owner turn of every unsandboxed agent.
+- MCP servers connect on every agent turn, so a bound server costs a handshake (about four sequential signed requests, about 2 s from mai to Meme) per owner turn of every unsandboxed agent.
 - An agent may still add an unsigned stdio MCP server through `site_admin`, and a stdio server runs its command on the host without exec approval. That predates this work and is an open decision; see the engram note of 2026-11-01.
