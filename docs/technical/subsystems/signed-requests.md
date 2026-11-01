@@ -68,6 +68,8 @@ The server's URL must be under one of the destination's prefixes, or every reque
 
 Only the operator's own `mcp.servers` may sign: a bundle plugin's server that asks for `instance-signature` is dropped with a warning. A signed server's tools are loaded only for a turn whose sender is the owner, as `signed_request` is owner-only; a channel contact, a peer or a harness without Owner gets none. Otherwise a bound server is loaded like every MCP server: for each agent run that is not sandboxed, with its tools added after the per-turn tool policy. Only the server's own fields are read, never inherited ones.
 
+A remote server's session is kept across runs, of any agent, so only the first run pays the handshake (`runtime/src/agents/mcp-remote-sessions.ts`). It is keyed on the server's config entry and, for a signed server, its destination's entry, so changing either connects afresh, and a server whose destination was disabled is refused at that fresh connect and offers no tools. A kept session closes ten minutes after the last run using it ended, is replaced at the first run after it turns an hour old, and is dropped after a tool call on it fails; one a run still holds is never closed under it. A server that failed to connect is not tried again for a minute. Keeping the session changes nothing about the checks: every request on it is still signed and checked against the live config one by one, so disabling a destination stops the next call of a run already holding it. A stdio server is still started and stopped with each run.
+
 Meme's creator MCP is stateless: every request is a POST, the SDK's one GET to open an event stream is answered 405, and there is no session to close.
 
 ## The `signed_request` tool
@@ -116,5 +118,5 @@ Every signed request logs one line under `[signed-requests]`: `evt=signed-reques
 ## Limits
 
 - The key is readable by anything that runs as the runtime's user. Under the single-user model an unsandboxed agent's `exec` runs as that user, so such an agent could read the identity file; the house position is that an agent that can run shell as the operator is the operator. Sandboxed agents load no MCP servers, and `signed_request` is in the main agent's tool group only.
-- MCP servers connect on every agent turn, so a bound server costs a handshake (about four sequential signed requests, about 2 s from mai to Meme) per owner turn of every unsandboxed agent.
+- A bound server's handshake is about four sequential signed requests, about 2 s from mai to Meme. The first run after the gateway starts, after the session went idle or turned an hour old, or after the config entry changed pays it; other runs reuse the kept session.
 - Agents may add their own MCP servers (only signed ones are the operator's), by the operator's decision of 2026-11-01. An unsandboxed agent can already read the filesystem and run commands as the runtime user, so a server it adds gives it nothing new. The one difference is that a stdio server's command does not wait for exec approval when the operator has switched approval on.

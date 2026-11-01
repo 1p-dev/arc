@@ -31,12 +31,21 @@ import {
 const KEY = identityFromSeed("33".repeat(32));
 const PLAIN_ORIGIN = "https://plain.example";
 
-type Seen = { url: string; method: string; headers: Headers };
+/** One request the fake network was sent, with its JSON-RPC method when it is a POST. */
+type Seen = { url: string; method: string; headers: Headers; rpc?: string };
 const seen: Seen[] = [];
 
 async function fakeNetwork(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const request = new Request(input as RequestInfo, init);
-  seen.push({ url: request.url, method: request.method, headers: new Headers(request.headers) });
+  let rpc: string | undefined;
+  if (request.method === "POST") {
+    try {
+      rpc = (JSON.parse(await request.clone().text()) as { method?: string }).method;
+    } catch {
+      rpc = undefined;
+    }
+  }
+  seen.push({ url: request.url, method: request.method, headers: new Headers(request.headers), rpc });
   const special = answerPlain?.(request);
   if (special) {
     return special;
@@ -90,6 +99,7 @@ vi.mock("../logger.js", async (importOriginal) => {
 });
 
 const { createBundleMcpToolRuntime } = await import("./pi-bundle-mcp-tools.js");
+const { closeAllRemoteMcpSessions } = await import("./mcp-remote-sessions.js");
 
 let workspaceDir: string;
 
@@ -102,6 +112,8 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  // Sessions are kept across runs; each test starts with none.
+  await closeAllRemoteMcpSessions();
   await fs.rm(workspaceDir, { recursive: true, force: true });
 });
 
@@ -272,5 +284,60 @@ describe("the review's findings on remote MCP servers", () => {
     expect(failures).toHaveLength(2);
     expect(failures.join("\n")).toContain("status=500");
     expect(failures.join("\n")).not.toContain("SECRET-RESPONSE-BODY");
+  });
+});
+
+describe("a remote MCP server's session, kept across runs", () => {
+  const meme = { url: `${MEME_TEST_ORIGIN}/owner/mcp`, auth: "instance-signature", destination: "meme" };
+
+  it("is connected once: a later run makes no new handshake, and its calls are still signed", async () => {
+    const cfg = withServers(memeTestConfig(), { meme });
+    await loadAndCall(cfg);
+    expect(seen.map((request) => request.rpc).filter(Boolean)).toEqual([
+      "initialize",
+      "notifications/initialized",
+      "tools/list",
+      "tools/call",
+    ]);
+
+    seen.length = 0;
+    expect(await loadAndCall(cfg)).toEqual(["my_agents"]);
+    expect(seen.map((request) => request.rpc)).toEqual(["tools/call"]);
+    expect(seen[0].headers.get("signature-input")).toMatch(/tag="meme-owner-v1"$/);
+  });
+
+  it("still checks every request against the live config: a destination disabled mid-run stops the next call", async () => {
+    const cfg = withServers(memeTestConfig(), { meme });
+    config = cfg;
+    const runtime = await createBundleMcpToolRuntime({ workspaceDir, cfg, senderIsOwner: true });
+    try {
+      seen.length = 0;
+      config = withServers(memeTestConfig({ enabled: false }), { meme });
+      await expect(runtime.tools[0].execute("call", {}, undefined, undefined)).rejects.toThrow(/destination_disabled/);
+      expect(seen).toHaveLength(0);
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
+  it("is not reused once its destination is disabled: the next run connects afresh, is refused, offers no tools", async () => {
+    await loadAndCall(withServers(memeTestConfig(), { meme }));
+    seen.length = 0;
+    expect(await loadAndCall(withServers(memeTestConfig({ enabled: false }), { meme }))).toEqual([]);
+    expect(seen).toHaveLength(0);
+  });
+
+  it("is not handed to the next run after a call on it failed", async () => {
+    const cfg = withServers({}, { plain: { url: `${PLAIN_ORIGIN}/mcp` } });
+    config = cfg;
+    const runtime = await createBundleMcpToolRuntime({ workspaceDir, cfg, senderIsOwner: true });
+    answerPlain = (request) => (request.method === "POST" ? new Response("gone", { status: 404 }) : null);
+    await expect(runtime.tools[0].execute("call", {}, undefined, undefined)).rejects.toThrow();
+    await runtime.dispose();
+
+    answerPlain = null;
+    seen.length = 0;
+    expect(await loadAndCall(cfg)).toEqual(["my_agents"]);
+    expect(seen.map((request) => request.rpc)).toContain("initialize");
   });
 });

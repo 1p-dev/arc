@@ -2,12 +2,24 @@ import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { logDebug, logWarn } from "../logger.js";
+import { listSignedRequestDestinations } from "../signed-requests/destinations.js";
 import { asksForInstanceSignature } from "../signed-requests/mcp-auth.js";
 import { loadEmbeddedPiMcpConfig } from "./embedded-pi-mcp.js";
-import { describeRemoteMcpServerConfig, isRemoteMcpServerEntry, resolveRemoteMcpServerConfig } from "./mcp-remote.js";
+import {
+  acquireRemoteMcpSession,
+  type RemoteMcpConnection,
+  type RemoteMcpLease,
+  remoteMcpSessionKey,
+} from "./mcp-remote-sessions.js";
+import {
+  describeRemoteMcpServerConfig,
+  isRemoteMcpServerEntry,
+  type RemoteMcpServerConfig,
+  resolveRemoteMcpServerConfig,
+} from "./mcp-remote.js";
 import {
   describeStdioMcpServerLaunchConfig,
   prepareStdioMcpServerLaunch,
@@ -29,7 +41,7 @@ type BundleMcpSession = {
 
 type McpClientRuntime = typeof import("./mcp-client.runtime.js");
 
-type OpenedTransport = { transport: Transport; description: string; detachStderr?: () => void; remote?: boolean };
+type OpenedTransport = { transport: Transport; description: string; detachStderr?: () => void };
 
 /**
  * What a failed start says in the log. A remote transport's error text carries
@@ -48,23 +60,65 @@ function describeStartFailure(error: unknown, remote: boolean): string {
   return typeof code === "number" ? `${name} status=${code}` : name;
 }
 
+function newClient(mcp: McpClientRuntime): Client {
+  return new mcp.Client({ name: "player-one-bundle-mcp", version: "0.0.0" }, {});
+}
+
 /**
- * A remote server's transport, signed when the server is bound to a
+ * A remote server's connection, signed when the server is bound to a
  * signed-request destination. The binding is the operator's config, read here;
- * the destination's rules are read again on every request by the signing fetch.
+ * the destination's rules are read again on every request by the signing fetch,
+ * for as long as the connection is kept (`mcp-remote-sessions.ts`).
  */
-function openRemoteTransport(serverName: string, rawServer: unknown, mcp: McpClientRuntime): OpenedTransport | null {
+async function connectRemoteServer(remote: RemoteMcpServerConfig, mcp: McpClientRuntime): Promise<RemoteMcpConnection> {
+  const destinationId = remote.signatureDestination;
+  const fetch = destinationId
+    ? mcp.createSignedDestinationFetch({ destinationId, via: "mcp" })
+    : mcp.createRemoteMcpFetch({ origin: remote.url.origin });
+  const transport = new mcp.StreamableHTTPClientTransport(remote.url, { fetch });
+  const client = newClient(mcp);
+  try {
+    await client.connect(transport);
+    return { client, transport, tools: await listAllTools(client) };
+  } catch (error) {
+    await client.close().catch(() => {});
+    await transport.close().catch(() => {});
+    throw error;
+  }
+}
+
+/** This run's hold on a remote server's kept session, connecting it if there is none. */
+async function acquireRemoteServer(
+  serverName: string,
+  rawServer: unknown,
+  cfg: PlayerOneConfig | undefined,
+  mcp: McpClientRuntime,
+): Promise<{ lease: RemoteMcpLease; description: string } | null> {
   const remote = resolveRemoteMcpServerConfig(rawServer);
   if (!remote.ok) {
     logWarn(`bundle-mcp: skipped server "${serverName}" because ${remote.reason}.`);
     return null;
   }
+  const description = describeRemoteMcpServerConfig(remote.config);
   const destinationId = remote.config.signatureDestination;
-  const fetch = destinationId
-    ? mcp.createSignedDestinationFetch({ destinationId, via: "mcp" })
-    : mcp.createRemoteMcpFetch({ origin: remote.config.url.origin });
-  const transport = new mcp.StreamableHTTPClientTransport(remote.config.url, { fetch });
-  return { transport, description: describeRemoteMcpServerConfig(remote.config), remote: true };
+  const destinations = destinationId ? listSignedRequestDestinations(cfg) : undefined;
+  const destination =
+    destinationId && destinations && Object.hasOwn(destinations, destinationId)
+      ? destinations[destinationId]
+      : undefined;
+  try {
+    const lease = await acquireRemoteMcpSession({
+      key: remoteMcpSessionKey(serverName, rawServer, destination),
+      serverName,
+      open: () => connectRemoteServer(remote.config, mcp),
+    });
+    return lease ? { lease, description } : null;
+  } catch (error) {
+    logWarn(
+      `bundle-mcp: failed to start server "${serverName}" (${description}): ${describeStartFailure(error, true)}`,
+    );
+    return null;
+  }
 }
 
 function openStdioTransport(
@@ -104,8 +158,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-async function listAllTools(client: Client) {
-  const tools: Awaited<ReturnType<Client["listTools"]>>["tools"] = [];
+async function listAllTools(client: Client): Promise<Tool[]> {
+  const tools: Tool[] = [];
   let cursor: string | undefined;
   do {
     const page = await client.listTools(cursor ? { cursor } : undefined);
@@ -190,6 +244,43 @@ function attachStderrLogging(serverName: string, transport: StdioClientTransport
   };
 }
 
+/** Add a server's tools to this run's tools, skipping any whose name is taken. */
+function addServerTools(params: {
+  serverName: string;
+  description: string;
+  listedTools: Tool[];
+  callTool: (name: string, args: Record<string, unknown>) => Promise<CallToolResult>;
+  reservedNames: Set<string>;
+  tools: AnyAgentTool[];
+}): void {
+  const { serverName, reservedNames } = params;
+  for (const tool of params.listedTools) {
+    const normalizedName = tool.name.trim().toLowerCase();
+    if (!normalizedName) {
+      continue;
+    }
+    if (reservedNames.has(normalizedName)) {
+      logWarn(`bundle-mcp: skipped tool "${tool.name}" from server "${serverName}" because the name already exists.`);
+      continue;
+    }
+    reservedNames.add(normalizedName);
+    params.tools.push({
+      name: tool.name,
+      label: tool.title ?? tool.name,
+      description: tool.description?.trim() || `Provided by bundle MCP server "${serverName}" (${params.description}).`,
+      parameters: tool.inputSchema,
+      execute: async (_toolCallId, input) => {
+        const result = await params.callTool(tool.name, isRecord(input) ? input : {});
+        return toAgentToolResult({
+          serverName,
+          toolName: tool.name,
+          result,
+        });
+      },
+    });
+  }
+}
+
 async function disposeSession(session: BundleMcpSession) {
   session.detachStderr?.();
   await session.client.close().catch(() => {});
@@ -224,7 +315,14 @@ export async function createBundleMcpToolRuntime(params: {
     Array.from(params.reservedToolNames ?? [], (name) => name.trim().toLowerCase()).filter(Boolean),
   );
   const sessions: BundleMcpSession[] = [];
+  const leases: RemoteMcpLease[] = [];
   const tools: AnyAgentTool[] = [];
+  const disposeAll = async () => {
+    for (const lease of leases) {
+      lease.release();
+    }
+    await Promise.allSettled(sessions.map((session) => disposeSession(session)));
+  };
 
   try {
     for (const [serverName, rawServer] of Object.entries(loaded.mcpServers)) {
@@ -233,20 +331,37 @@ export async function createBundleMcpToolRuntime(params: {
         continue;
       }
       const mcp = await import("./mcp-client.runtime.js");
-      const opened = isRemoteMcpServerEntry(rawServer)
-        ? openRemoteTransport(serverName, rawServer, mcp)
-        : openStdioTransport(serverName, rawServer, params, mcp);
+      if (isRemoteMcpServerEntry(rawServer)) {
+        const acquired = await acquireRemoteServer(serverName, rawServer, params.cfg, mcp);
+        if (!acquired) {
+          continue;
+        }
+        const { lease, description } = acquired;
+        leases.push(lease);
+        addServerTools({
+          serverName,
+          description,
+          listedTools: lease.tools,
+          reservedNames,
+          tools,
+          callTool: async (name, args) => {
+            try {
+              return (await lease.client.callTool({ name, arguments: args })) as CallToolResult;
+            } catch (error) {
+              // The next run connects afresh rather than reuse a session that failed.
+              lease.retire("a tool call failed");
+              throw error;
+            }
+          },
+        });
+        continue;
+      }
+      const opened = openStdioTransport(serverName, rawServer, params, mcp);
       if (!opened) {
         continue;
       }
       const { transport, description } = opened;
-      const client = new mcp.Client(
-        {
-          name: "player-one-bundle-mcp",
-          version: "0.0.0",
-        },
-        {},
-      );
+      const client = newClient(mcp);
       const session: BundleMcpSession = {
         serverName,
         client,
@@ -258,52 +373,25 @@ export async function createBundleMcpToolRuntime(params: {
         await client.connect(transport);
         const listedTools = await listAllTools(client);
         sessions.push(session);
-        for (const tool of listedTools) {
-          const normalizedName = tool.name.trim().toLowerCase();
-          if (!normalizedName) {
-            continue;
-          }
-          if (reservedNames.has(normalizedName)) {
-            logWarn(
-              `bundle-mcp: skipped tool "${tool.name}" from server "${serverName}" because the name already exists.`,
-            );
-            continue;
-          }
-          reservedNames.add(normalizedName);
-          tools.push({
-            name: tool.name,
-            label: tool.title ?? tool.name,
-            description: tool.description?.trim() || `Provided by bundle MCP server "${serverName}" (${description}).`,
-            parameters: tool.inputSchema,
-            execute: async (_toolCallId, input) => {
-              const result = (await client.callTool({
-                name: tool.name,
-                arguments: isRecord(input) ? input : {},
-              })) as CallToolResult;
-              return toAgentToolResult({
-                serverName,
-                toolName: tool.name,
-                result,
-              });
-            },
-          });
-        }
+        addServerTools({
+          serverName,
+          description,
+          listedTools,
+          reservedNames,
+          tools,
+          callTool: async (name, args) => (await client.callTool({ name, arguments: args })) as CallToolResult,
+        });
       } catch (error) {
         logWarn(
-          `bundle-mcp: failed to start server "${serverName}" (${description}): ${describeStartFailure(error, opened.remote === true)}`,
+          `bundle-mcp: failed to start server "${serverName}" (${description}): ${describeStartFailure(error, false)}`,
         );
         await disposeSession(session);
       }
     }
 
-    return {
-      tools,
-      dispose: async () => {
-        await Promise.allSettled(sessions.map((session) => disposeSession(session)));
-      },
-    };
+    return { tools, dispose: disposeAll };
   } catch (error) {
-    await Promise.allSettled(sessions.map((session) => disposeSession(session)));
+    await disposeAll();
     throw error;
   }
 }
