@@ -1,0 +1,311 @@
+/** @vitest-environment jsdom */
+
+import { readFileSync } from "node:fs";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MCP_PAGE_PATH } from "@/lib/harnessConnect";
+import { MEME_DESTINATION_PRESET, SIGNED_REQUESTS_METHODS } from "@/lib/signed-requests";
+
+/**
+ * Signed connections on Admin > Communications > MCP: this installation's
+ * public identity, which the operator gives a service such as Meme, and the
+ * services it signs requests to, each with its bound MCP server.
+ *
+ * Driven through the real page against the runtime's payload shape: every
+ * `signedRequests.*` call answers `{ instance, destinations, profiles }`, and a
+ * refusal is an ordinary error frame whose message the page shows.
+ */
+
+const KEY_ID = "3fa9".repeat(16);
+const PUBLIC_KEY = "Qm9vdHN0cmFwLXB1YmxpYy1rZXktZm9yLXRlc3RzMDE";
+
+type Destination = {
+  id: string;
+  label: string;
+  origin: string;
+  pathPrefixes: string[];
+  profile: string;
+  enabled: boolean;
+  mcpServers: Array<{ name: string; url: string }>;
+};
+
+const state = vi.hoisted(() => ({
+  instance: {} as Record<string, unknown>,
+  destinations: [] as Destination[],
+  calls: [] as Array<{ method: string; params: Record<string, unknown> }>,
+  refuse: {} as Record<string, string>,
+}));
+const mocks = vi.hoisted(() => ({
+  writeText: vi.fn(async (_text: string) => undefined),
+  toastError: vi.fn(),
+}));
+
+function meme(overrides: Partial<Destination> = {}): Destination {
+  return {
+    id: "meme",
+    label: "Meme",
+    origin: "https://us.meme.1p.dev",
+    pathPrefixes: ["/owner/", "/v1/"],
+    profile: "meme-owner-v1",
+    enabled: true,
+    mcpServers: [{ name: "meme", url: "https://us.meme.1p.dev/owner/mcp" }],
+    ...overrides,
+  };
+}
+
+// One client for the page's whole life, as the app's context gives it. The
+// writes apply to `state` the way the runtime applies them to the config.
+vi.mock("@/gateway/hooks", () => {
+  const status = () => ({ instance: state.instance, destinations: state.destinations, profiles: ["meme-owner-v1"] });
+  const client = {
+    httpBaseUrl: "",
+    request: vi.fn(async (method: string, params: Record<string, unknown>) => {
+      state.calls.push({ method, params });
+      if (state.refuse[method]) return { ok: false, error: { code: "INVALID_REQUEST", message: state.refuse[method] } };
+      if (method === "signedRequests.status") return { ok: true, payload: status() };
+      if (method === "signedRequests.destination.set") {
+        const { mcpPath, ...fields } = params as Omit<Destination, "mcpServers"> & { mcpPath?: string | null };
+        const before = state.destinations.find((row) => row.id === fields.id);
+        const mcpServers =
+          mcpPath === undefined
+            ? (before?.mcpServers ?? [])
+            : mcpPath
+              ? [{ name: fields.id, url: new URL(mcpPath, fields.origin).toString() }]
+              : [];
+        state.destinations = [...state.destinations.filter((row) => row.id !== fields.id), { ...fields, mcpServers }];
+        return { ok: true, payload: status() };
+      }
+      if (method === "signedRequests.destination.remove") {
+        state.destinations = state.destinations.filter((row) => row.id !== params.id);
+        return { ok: true, payload: status() };
+      }
+      if (method === "apikeys.list") return { ok: true, payload: { keys: [] } };
+      return { ok: true, payload: {} };
+    }),
+    on: () => () => undefined,
+  };
+  return { useGateway: () => client, useGatewayStatus: () => ({ status: "connected" }) };
+});
+
+vi.mock("@/site-assist/SiteAssistContext", () => ({
+  useAssistDefinition: () => undefined,
+}));
+
+vi.mock("@/site-assist/AssistPrompt", () => ({
+  AssistExplainButton: () => null,
+}));
+
+vi.mock("sonner", () => ({ toast: { error: mocks.toastError, success: vi.fn() } }));
+
+import Mcp from "@/pages/Mcp";
+
+function renderPage() {
+  render(
+    <MemoryRouter initialEntries={[MCP_PAGE_PATH]}>
+      <Mcp />
+    </MemoryRouter>,
+  );
+}
+
+function callsTo(method: string) {
+  return state.calls.filter((call) => call.method === method);
+}
+
+/** The text of the copy block a label names. */
+function codeIn(label: string): string {
+  return screen.getByRole("figure", { name: label }).querySelector("pre")?.textContent ?? "";
+}
+
+async function openAddDialog() {
+  const add = await screen.findByRole("button", { name: "Add" });
+  await waitFor(() => expect((add as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(add);
+  return screen.findByRole("dialog");
+}
+
+beforeEach(() => {
+  state.instance = { keyId: KEY_ID, publicKey: PUBLIC_KEY };
+  state.destinations = [];
+  state.calls = [];
+  state.refuse = {};
+  mocks.writeText.mockClear();
+  mocks.toastError.mockClear();
+  Object.defineProperty(globalThis.navigator, "clipboard", {
+    configurable: true,
+    value: { writeText: mocks.writeText },
+  });
+  Element.prototype.scrollIntoView = vi.fn();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe("this installation's identity", () => {
+  it("shows the key ID and public key with copy buttons, and says they are for the service", async () => {
+    renderPage();
+    await screen.findByRole("figure", { name: "Key ID" });
+    expect(screen.getByRole("heading", { name: "Signed connections" })).toBeTruthy();
+    expect(codeIn("Key ID")).toBe(KEY_ID);
+    expect(codeIn("Public key")).toBe(PUBLIC_KEY);
+    expect(screen.getByText(/Give both to the service so it can link this installation to your account/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy Key ID" }));
+    await waitFor(() => expect(mocks.writeText).toHaveBeenCalledWith(KEY_ID));
+    fireEvent.click(screen.getByRole("button", { name: "Copy Public key" }));
+    await waitFor(() => expect(mocks.writeText).toHaveBeenCalledWith(PUBLIC_KEY));
+    expect(callsTo(SIGNED_REQUESTS_METHODS.status)).toEqual([{ method: "signedRequests.status", params: {} }]);
+  });
+
+  it("says when the identity could not be read, and offers nothing to copy", async () => {
+    state.instance = { unavailable: true };
+    renderPage();
+    await screen.findByText(/identity could not be read/);
+    expect(screen.queryByRole("figure", { name: "Key ID" })).toBeNull();
+  });
+});
+
+describe("adding a destination", () => {
+  it("fills Meme from its button and saves exactly that, then draws the answer", async () => {
+    renderPage();
+    const dialog = await openAddDialog();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Meme" }));
+    expect((within(dialog).getByLabelText("ID") as HTMLInputElement).value).toBe("meme");
+    expect((within(dialog).getByLabelText("Origin") as HTMLInputElement).value).toBe("https://us.meme.1p.dev");
+    expect((within(dialog).getByLabelText("MCP server path") as HTMLInputElement).value).toBe("/owner/mcp");
+    expect(within(dialog).getByRole("switch", { name: "Enabled" }).getAttribute("aria-checked")).toBe("true");
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(callsTo(SIGNED_REQUESTS_METHODS.set)).toEqual([
+      {
+        method: "signedRequests.destination.set",
+        params: {
+          id: "meme",
+          label: "Meme",
+          origin: "https://us.meme.1p.dev",
+          pathPrefixes: ["/owner/", "/v1/"],
+          profile: "meme-owner-v1",
+          enabled: true,
+          mcpPath: "/owner/mcp",
+        },
+      },
+    ]);
+    const row = document.querySelector('[data-signed-destination="meme"]') as HTMLElement;
+    expect(row.textContent).toContain("https://us.meme.1p.dev");
+    expect(row.textContent).toContain("https://us.meme.1p.dev/owner/mcp");
+    expect(MEME_DESTINATION_PRESET.pathPrefixes).toEqual(["/owner/", "/v1/"]);
+  });
+
+  it("reads allowed paths separated by commas or lines, and sends no MCP path when none was given", async () => {
+    renderPage();
+    const dialog = await openAddDialog();
+    fireEvent.change(within(dialog).getByLabelText("ID"), { target: { value: "partner" } });
+    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Partner" } });
+    fireEvent.change(within(dialog).getByLabelText("Origin"), { target: { value: "https://api.partner.example" } });
+    fireEvent.change(within(dialog).getByLabelText("Allowed paths"), { target: { value: " /a/, /b/\n\n/c/ " } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(callsTo(SIGNED_REQUESTS_METHODS.set)).toHaveLength(1));
+    const params = callsTo(SIGNED_REQUESTS_METHODS.set)[0].params;
+    expect(params.pathPrefixes).toEqual(["/a/", "/b/", "/c/"]);
+    expect("mcpPath" in params).toBe(false);
+  });
+
+  it("shows the runtime's refusal in the dialog and keeps the form", async () => {
+    state.refuse[SIGNED_REQUESTS_METHODS.set] = "The origin must be an https origin such as https://us.meme.1p.dev, with no path.";
+    renderPage();
+    const dialog = await openAddDialog();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Meme" }));
+    fireEvent.change(within(dialog).getByLabelText("Origin"), { target: { value: "http://us.meme.1p.dev/x" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect((await within(dialog).findByRole("alert")).textContent).toBe(state.refuse[SIGNED_REQUESTS_METHODS.set]);
+    expect((within(dialog).getByLabelText("ID") as HTMLInputElement).value).toBe("meme");
+    expect(document.querySelector("[data-signed-destination]")).toBeNull();
+  });
+});
+
+describe("a destination's row", () => {
+  it("turns it off by sending the same fields with enabled false, leaving its MCP server be", async () => {
+    state.destinations = [meme()];
+    renderPage();
+    fireEvent.click(await screen.findByRole("switch", { name: "Meme enabled" }));
+    await waitFor(() => expect(callsTo(SIGNED_REQUESTS_METHODS.set)).toHaveLength(1));
+    const params = callsTo(SIGNED_REQUESTS_METHODS.set)[0].params;
+    expect(params).toEqual({
+      id: "meme",
+      label: "Meme",
+      origin: "https://us.meme.1p.dev",
+      pathPrefixes: ["/owner/", "/v1/"],
+      profile: "meme-owner-v1",
+      enabled: false,
+    });
+    expect("mcpPath" in params).toBe(false);
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Meme enabled" }).getAttribute("aria-checked")).toBe("false"));
+  });
+
+  it("shows a refused switch as a toast with the runtime's words", async () => {
+    state.destinations = [meme()];
+    state.refuse[SIGNED_REQUESTS_METHODS.set] = "Not changed: another process was writing the config at the same time. Try again.";
+    renderPage();
+    fireEvent.click(await screen.findByRole("switch", { name: "Meme enabled" }));
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith(state.refuse[SIGNED_REQUESTS_METHODS.set]));
+    expect(screen.getByRole("switch", { name: "Meme enabled" }).getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("edits with the ID fixed and the bound MCP path filled in, and removes the server when the path is cleared", async () => {
+    state.destinations = [meme()];
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Meme" }));
+    const dialog = await screen.findByRole("dialog");
+    expect((within(dialog).getByLabelText("ID") as HTMLInputElement).readOnly).toBe(true);
+    expect((within(dialog).getByLabelText("Allowed paths") as HTMLTextAreaElement).value).toBe("/owner/\n/v1/");
+    const path = within(dialog).getByLabelText("MCP server path") as HTMLInputElement;
+    expect(path.value).toBe("/owner/mcp");
+
+    fireEvent.change(path, { target: { value: "" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(callsTo(SIGNED_REQUESTS_METHODS.set)[0].params).toMatchObject({ id: "meme", mcpPath: null });
+    expect(document.querySelector('[data-signed-destination="meme"] [data-signed-mcp-server]')).toBeNull();
+  });
+
+  it("asks before removing, and removes only once confirmed", async () => {
+    state.destinations = [meme()];
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Remove Meme" }));
+    const confirm = await screen.findByRole("alertdialog");
+    expect(within(confirm).getByText("Remove Meme?")).toBeTruthy();
+    expect(within(confirm).getByText(/stops signing requests to https:\/\/us\.meme\.1p\.dev, and its MCP server/)).toBeTruthy();
+    fireEvent.click(within(confirm).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(callsTo(SIGNED_REQUESTS_METHODS.remove)).toEqual([]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove Meme" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(callsTo(SIGNED_REQUESTS_METHODS.remove)).toEqual([{ method: "signedRequests.destination.remove", params: { id: "meme" } }]);
+    expect(document.querySelector("[data-signed-destination]")).toBeNull();
+    expect(screen.getByText("No signed connections yet.")).toBeTruthy();
+  });
+});
+
+describe("a status that cannot be read", () => {
+  it("shows the runtime's message where the section would be", async () => {
+    state.refuse[SIGNED_REQUESTS_METHODS.status] = "missing scope: operator.read";
+    renderPage();
+    expect((await screen.findByRole("alert")).textContent).toBe("missing scope: operator.read");
+    expect((screen.getByRole("button", { name: "Add" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe("the method names", () => {
+  // The UI cannot import across the wire; this pins its copy to the runtime's.
+  it("are the ones the runtime registers", () => {
+    const source = readFileSync("../runtime/src/gateway/server-methods/signed-requests.ts", "utf8");
+    const body = /export const SIGNED_REQUESTS_METHODS = \{([\s\S]*?)\n\}/.exec(source)?.[1] ?? "";
+    const runtime = Object.fromEntries([...body.matchAll(/^\s*(\w+): "([^"]*)",$/gm)].map((match) => [match[1], match[2]]));
+    expect(runtime).toEqual({ ...SIGNED_REQUESTS_METHODS });
+  });
+});

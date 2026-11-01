@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { CopyBlock, HarnessConnect } from "@/components/mcp/HarnessSetup";
 import { HarnessKeyPicker } from "@/components/mcp/HarnessKeyPicker";
+import { SignedConnections } from "@/components/mcp/SignedConnections";
 import { useGateway } from "@/gateway/hooks";
 import { MCP_OWNER_LABEL, MCP_SCOPE_CHOICES } from "@/lib/apiKeyScopes";
 import { copyText } from "@/lib/copy-text";
@@ -42,7 +43,9 @@ import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
  *    command and a short prompt to do it by hand, all with the key filled in.
  * 3. Watch: the line that has the harness take up work Player One leaves for it.
  *
- * The detail sits in closed panels below. The page is instance-wide, so it
+ * The detail sits in closed panels below. Last come the signed connections
+ * (`components/mcp/SignedConnections`): the services this installation signs
+ * its requests to with its own identity. The page is instance-wide, so it
  * ignores the project scope.
  */
 
@@ -64,7 +67,10 @@ const MCP_ASSIST_DEF = defineAssist({
     "(one prompt to paste into the harness, which adds Player One's server to its own settings, says what the operator " +
     "must do for it to load, calls the setup tool, saves the Player One skill and says what it can do) and Do it myself " +
     "(the command or config, then a short setup prompt). 3, Watch: an optional line to paste when the harness " +
-    "should watch its Player One inbox. Below, closed panels: What a harness can do, The Player One skill, and Stdio-only clients.",
+    "should watch its Player One inbox. Below, closed panels: What a harness can do, The Player One skill, and Stdio-only clients. " +
+    "Last, Signed connections: this installation's public key ID and public key with copy buttons, to give a service such as " +
+    "Meme so it can link the installation to the operator's account, and the services it signs requests to (origin, allowed " +
+    "paths, bound MCP server, an on switch, Edit and Remove), added with Add, which has a Meme button that fills the form.",
   context:
     "Player One keeps only a fingerprint of each key, so an existing key's secret can never be shown again. Pasting it " +
     "keeps it in the page's memory only. Reissuing gives the same key (same id, contact, permissions and history) a " +
@@ -316,6 +322,8 @@ export default function Mcp() {
             />
           </Panel>
         </Accordion>
+
+        <SignedConnections />
       </div>
     </PageShell>
   );
