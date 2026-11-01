@@ -502,6 +502,11 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "player-one-db/schema.ts": { store: "1p.db", route: "sync" },
   "player-one-db/share-schema.ts": { store: "1p.db", route: "sync" },
   "player-one-db/share-kinds-schema.ts": { store: "1p.db", route: "sync" },
+  "player-one-db/project-parents-schema.ts": {
+    store: "1p.db",
+    route: "sync",
+    note: "schema step for project parents: adds projects.parent_id with its index and creates project_knowledge_settings, once from migratePlayerOneDb when 1p.db opens, before any handler or run exists.",
+  },
   "engram/store.ts": { store: "1p.db", route: "sync" },
   "engram/state-revision.ts": {
     store: "1p.db",
@@ -556,6 +561,16 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   },
   "projects/browser-profiles.ts": { store: "1p.db", route: "sync" },
   "projects/store.ts": { store: "1p.db", route: "sync" },
+  "projects/ancestry.ts": {
+    store: "1p.db",
+    route: "sync",
+    note: "the project tree's parent pointer: one UPDATE of projects.parent_id per created, moved, restored or imported project, inside the transaction projects/store.ts holds for the depth and cycle checks. Operator- and agent-paced.",
+  },
+  "projects/knowledge-settings.ts": {
+    store: "1p.db",
+    route: "sync",
+    note: "the per-item pass-on and inherited-access settings (project_knowledge_settings): one row upsert or delete per Knowledge page change, the item's rows dropped when it is deleted, and restored rows inside the backup import's transaction. Operator- and agent-paced.",
+  },
   "sessions/session-lineage-backfill.ts": {
     store: "1p.db",
     route: "sync",

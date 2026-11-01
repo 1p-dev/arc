@@ -127,6 +127,8 @@ export type ManifestProject = {
   };
   icon?: string | null;
   isDefault: boolean;
+  /** The parent project's id in the source instance; absent or null for a top-level project. */
+  parentSourceId?: string | null;
 };
 
 export type ProjectMappingProposal = {
