@@ -1967,6 +1967,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             workspaceDir: effectiveWorkspace,
             agentId: sessionAgentId,
             cfg: params.config,
+            senderIsOwner: params.senderIsOwner,
             reservedToolNames: [
               ...tools.map((tool) => tool.name),
               ...(clientTools?.map((tool) => tool.function.name) ?? []),

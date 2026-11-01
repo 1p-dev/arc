@@ -516,6 +516,8 @@ export const FIELD_LABELS: Record<string, string> = {
   "commands.allowFrom": "Command Elevated Access Rules",
   mcp: "MCP",
   "mcp.servers": "MCP Servers",
+  signedRequests: "Signed Requests",
+  "signedRequests.destinations": "Signed Request Destinations",
   ui: "UI",
   "ui.seamColor": "Accent Color",
   "ui.frameAncestors": "Compact Presentation Frame Ancestors",

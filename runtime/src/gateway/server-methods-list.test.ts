@@ -109,6 +109,7 @@ const ADVERTISED = [
   "config.set",
   "context_connections.bulk_update",
   "context_connections.entity_projects",
+  "context_connections.inheritance_update",
   "context_connections.inspect",
   "context_connections.preview",
   "cooldowns.clear",
@@ -447,6 +448,9 @@ const ADVERTISED = [
   "sessions.usage.timeseries",
   "set-sentry",
   "sidebar.chats.list",
+  "signedRequests.destination.remove",
+  "signedRequests.destination.set",
+  "signedRequests.status",
   "project.setup.create",
   // The workspace surface, moved out of the plugin in chunk 08, with
   // `workspace.cloudDrive.connect` over the gateway's own runtime getters.

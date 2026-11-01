@@ -57,6 +57,7 @@ The document type is `PlayerOneConfig` in `runtime/src/config/types.player-one.t
 | `audio`, `talk`, `broadcast` | Transcription, spoken replies, voice mode and broadcast fan-out | `config-audio-talk` |
 | `hooks` | Channel and event hooks, mail push subscriptions, handler modules loaded from disk | `config-hooks` |
 | `memory`, `mcp`, `acp` | Memory backend, MCP server definitions, ACP runtime and dispatch | `config-memory-mcp-acp` |
+| `signedRequests` | Services this instance signs HTTP requests to with its own identity; operator-only, agents' writes are refused | Admin > Communications > MCP > Signed connections; see [Signed requests](../subsystems/signed-requests.md) |
 | `browser`, `media`, `nodeHost` | Browser launch and profile routing, fetch policy, inbound media retention, node host and browser proxy | `config-browser` |
 | `logging`, `diagnostics` | Log level and style, redaction patterns, trace export, diagnostic flags | `config-logging-diag` |
 | `env`, `ui`, `web`, `canvasHost`, `discovery`, `cron`, `update`, `cli` | Environment injection, UI accent and assistant display, web and hosted-page surfaces, discovery, scheduled jobs, update channel, CLI behaviour | `config-misc` |

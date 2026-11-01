@@ -24,11 +24,16 @@ import { resolvePlayerOneConfigPath, resolvePlayerOneStateDir } from "../../cano
 import { agentFilesMode, readAgentEntryFile, stripAgentsListForDisk } from "../../config/agent-files.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { acquireConfigLock, composeAgentsIntoConfig } from "../../config/mutate.js";
+import { isBlockedObjectKey } from "../../config/prototype-keys.js";
 import { readAgentCardName } from "../../flowdown/runtime/agent-card-names.js";
 import { updateGateCurrentVersion } from "../../infra/boot-state.js";
 import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
 import { getPlayerOneBuildInfo } from "../../platform/build-info.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
+import {
+  changedOperatorOnlySignedRequestPaths,
+  SIGNED_REQUESTS_AGENT_WRITE_REFUSAL,
+} from "../../signed-requests/agent-write-guard.js";
 import {
   beginUpdateWalkthrough,
   clearUpdateGate,
@@ -745,6 +750,12 @@ function applyUpdates(agent: Record<string, any>, updates: Record<string, any>):
     if (value === undefined || value === null) {
       continue;
     }
+    // A prototype key anywhere in the path would walk onto Object.prototype
+    // ("__proto__.x" assigned x on every object in the gateway). No agent
+    // field is spelt that way, so the key is never applied.
+    if (key.split(".").some((part) => isBlockedObjectKey(part))) {
+      continue;
+    }
 
     if (key.includes(".")) {
       // Nested path like "identity.emoji"
@@ -1014,9 +1025,26 @@ export function applyConfigOp(
     };
   }
 
+  // A prototype key as a section or a key is an assignment onto an object's
+  // prototype (`config["__proto__"][key] = value` polluted Object.prototype in
+  // the gateway process). The schema never has one, so it is refused before
+  // anything is touched.
+  if (isBlockedObjectKey(section) || Object.keys(updates).some((key) => isBlockedObjectKey(key))) {
+    return { ok: false, error: "invalid_param", message: "That section or key is not a config key." };
+  }
+  if (section === "signedRequests") {
+    return {
+      ok: false,
+      error: "operator_only",
+      message: `Refusing update_config: ${SIGNED_REQUESTS_AGENT_WRITE_REFUSAL}.`,
+    };
+  }
+
   // Agents never change permissions (section 9 of agent-permission-modes.md):
   // a channel's exec-approval settings stay the operator's.
   const channelsBefore = section === "channels" ? structuredClone(config.channels) : undefined;
+  // Nor an MCP server bound to a signed-request destination.
+  const mcpBefore = section === "mcp" ? structuredClone(config.mcp) : undefined;
 
   const updated: string[] = [];
   const unchanged: string[] = [];
@@ -1116,6 +1144,22 @@ export function applyConfigOp(
         ok: false,
         error: "permission_authority",
         message: `Refusing update_config: ${describePermissionChange(`${CHANNEL_EXEC_APPROVALS_LABEL} (${changed.join(", ")})`)}.`,
+      };
+    }
+  }
+
+  if (section === "mcp") {
+    const changed = changedOperatorOnlySignedRequestPaths({ mcp: mcpBefore }, { mcp: config.mcp });
+    if (changed.length > 0) {
+      if (mcpBefore === undefined) {
+        delete config.mcp;
+      } else {
+        config.mcp = mcpBefore;
+      }
+      return {
+        ok: false,
+        error: "operator_only",
+        message: `Refusing update_config: ${SIGNED_REQUESTS_AGENT_WRITE_REFUSAL} (${changed.join(", ")}).`,
       };
     }
   }

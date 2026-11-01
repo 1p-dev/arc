@@ -601,7 +601,7 @@ function interpreterWrite(call: Call, simple: ShellSimpleCommand, scan: Scan): s
   return firstHit(positional, scan);
 }
 
-/** A write through the Player One CLI, which names no file: `1p config set`, `1p approvals set`. */
+/** A write through the Player One CLI, which names no file: `1p config set`, `1p mcp set`, `1p approvals set`. */
 function playerOneCliWrite(args: ShellWord[]): string | null {
   if (args.some((arg) => arg.text === "--help" || arg.text === "-h")) {
     return null;
@@ -622,6 +622,11 @@ function playerOneCliWrite(args: ShellWord[]): string | null {
     return first !== undefined && ["get", "file", "validate", "show", "schema", "help"].includes(first)
       ? null
       : CONFIG_LABEL;
+  }
+  if (area === "mcp" && (first === "set" || first === "unset")) {
+    // `1p mcp set|unset` writes `mcp.servers` in the config file, which may
+    // bind a server to a signed-request destination.
+    return CONFIG_LABEL;
   }
   if (area === "approvals") {
     if (

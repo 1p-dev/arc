@@ -1100,6 +1100,7 @@ export async function compactEmbeddedPiSessionDirect(
             workspaceDir: effectiveWorkspace,
             agentId: headerAgentId,
             cfg: params.config,
+            senderIsOwner: params.senderIsOwner,
             reservedToolNames: tools.map((tool) => tool.name),
           })
         : undefined;

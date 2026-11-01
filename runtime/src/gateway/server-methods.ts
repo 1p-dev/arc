@@ -79,6 +79,7 @@ import { sessionIndexHandlers } from "./server-methods/session-index.js";
 import { sessionMessagesOpenHandlers } from "./server-methods/session-messages-open.js";
 import { sessionsHandlers } from "./server-methods/sessions.js";
 import { sidebarHandlers } from "./server-methods/sidebar.js";
+import { signedRequestsHandlers } from "./server-methods/signed-requests.js";
 import { siteSettingsHandlers } from "./server-methods/site-settings.js";
 import { skillsHandlers } from "./server-methods/skills.js";
 import { surfaceHandlers } from "./server-methods/surface.js";
@@ -254,6 +255,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...usageHandlers,
   ...agentHandlers,
   ...a2aHandlers,
+  ...signedRequestsHandlers,
   ...agentsHandlers,
   ...agentTagsHandlers,
   ...apiKeysHandlers,

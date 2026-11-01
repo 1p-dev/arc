@@ -97,6 +97,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
   ],
   [READ_SCOPE]: [
     "health",
+    // This instance's public key and its signed-request destinations: public facts.
+    "signedRequests.status",
     // The platform link (planning/platform-sign-in): what the control plane
     // says about an upgrade for this instance, from the poller's cache. A read
     // like `status`; its sibling `platform.versions` sits in WRITE only because
@@ -886,6 +888,10 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "backup.import.plan",
   ],
   [ADMIN_SCOPE]: [
+    // Which services this instance signs requests to (signed-requests/). The
+    // operator's alone: person-only in the handler as well.
+    "signedRequests.destination.set",
+    "signedRequests.destination.remove",
     // The platform link (planning/platform-sign-in): asks the control plane to
     // upgrade this instance, which replaces the pod. A mutation of a customer
     // instance is the operator's to start, like `update.run` (ADMIN by prefix),

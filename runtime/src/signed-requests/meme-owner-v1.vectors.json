@@ -1,0 +1,59 @@
+[
+  {
+    "name": "get-without-query",
+    "seedHex": "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+    "publicKey": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+    "keyId": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+    "request": {
+      "method": "GET",
+      "url": "https://us.meme.1p.dev/owner/mcp",
+      "contentType": "application/json",
+      "body": ""
+    },
+    "created": 1767225600,
+    "nonce": "AAECAwQFBgcICQoLDA0ODw",
+    "expected": {
+      "contentDigest": "sha-256=:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=:",
+      "signatureInput": "meme=(\"@method\" \"@scheme\" \"@authority\" \"@path\" \"@query\" \"content-type\" \"content-digest\");created=1767225600;expires=1767226200;keyid=\"21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9\";alg=\"ed25519\";nonce=\"AAECAwQFBgcICQoLDA0ODw\";tag=\"meme-owner-v1\"",
+      "signature": "meme=:Z/lQRrXsnRkfhaFrr8R8S7Df5W8cY5FIkoHcal4xUhiW9kfnxtV640wDWyCnsmgqELNyXvrxBhYsUsNrM8okAA==:"
+    }
+  },
+  {
+    "name": "post-with-query",
+    "seedHex": "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+    "publicKey": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+    "keyId": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+    "request": {
+      "method": "POST",
+      "url": "https://us.meme.1p.dev/v1/agents/ask-meme/versions?dryRun=1&note=a%20b",
+      "contentType": "application/json",
+      "body": "{\"bytes\":1024}"
+    },
+    "created": 1767225600,
+    "nonce": "AAECAwQFBgcICQoLDA0ODw",
+    "expected": {
+      "contentDigest": "sha-256=:SOHwBy1amlD15zKnrvmERsSneC/eQn+AeMbYKW+UcwQ=:",
+      "signatureInput": "meme=(\"@method\" \"@scheme\" \"@authority\" \"@path\" \"@query\" \"content-type\" \"content-digest\");created=1767225600;expires=1767226200;keyid=\"21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9\";alg=\"ed25519\";nonce=\"AAECAwQFBgcICQoLDA0ODw\";tag=\"meme-owner-v1\"",
+      "signature": "meme=:ox79te1foBuanrDwYravzfTMKLPUWZN+lMH+qrV/EyVWFiOgVwD4pwsR/QgGUcWJ9GHAfKXkCR0NG5QNLH4gBg==:"
+    }
+  },
+  {
+    "name": "post-mcp-initialize",
+    "seedHex": "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+    "publicKey": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+    "keyId": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+    "request": {
+      "method": "POST",
+      "url": "https://us.meme.1p.dev/owner/mcp",
+      "contentType": "application/json",
+      "body": "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"player-one-bundle-mcp\",\"version\":\"0.0.0\"}}}"
+    },
+    "created": 1767225600,
+    "nonce": "AAECAwQFBgcICQoLDA0ODw",
+    "expected": {
+      "contentDigest": "sha-256=:wrZTNlvdaWurrmwTl1PxqrFr8IsweK5P4gnrs0OhnYY=:",
+      "signatureInput": "meme=(\"@method\" \"@scheme\" \"@authority\" \"@path\" \"@query\" \"content-type\" \"content-digest\");created=1767225600;expires=1767226200;keyid=\"21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9\";alg=\"ed25519\";nonce=\"AAECAwQFBgcICQoLDA0ODw\";tag=\"meme-owner-v1\"",
+      "signature": "meme=:lJjrylTPZCTontle3exg0k0HBRUr/oKp+uLVJjn3tHdTGHlFvgBTbTH8V5YsA3PDlAbLN4eXX2fC4Tn80sFWCA==:"
+    }
+  }
+]

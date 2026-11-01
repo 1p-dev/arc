@@ -1100,6 +1100,10 @@ export const FIELD_HELP: Record<string, string> = {
   mcp: "Global MCP server definitions managed by Player One. Embedded Pi and other runtime adapters can consume these servers without storing them inside Pi-owned project settings.",
   "mcp.servers":
     "Named MCP server definitions. Player One stores them in its own config and runtime adapters decide which transports are supported at execution time.",
+  signedRequests:
+    "Services this instance signs HTTP requests to with its own Ed25519 identity, so no shared secret is needed. Operator-only: an agent's config write that changes this section is refused.",
+  "signedRequests.destinations":
+    'Approved destinations by id: origin (https), pathPrefixes (such as "/owner/"), profile (the wire contract, such as "meme-owner-v1"), label and enabled. A request outside a destination\'s origin or paths, or to a disabled one, is refused and nothing is signed. Bind a remote MCP server with mcp.servers.<name> = { url, auth: "instance-signature", destination: "<id>" }.',
   session:
     "Global session routing, reset, delivery policy, and maintenance controls for conversation history behavior. Keep defaults unless you need stricter isolation, retention, or delivery constraints.",
   "session.scope":

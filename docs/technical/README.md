@@ -43,6 +43,7 @@ This documentation is being written. Pages marked as not yet written are listed 
 - [Resource awareness](subsystems/resources.md)
 - [Coding harness](subsystems/coding-harness.md)
 - [Player One MCP server](subsystems/player-one-mcp.md)
+- [Signed requests](subsystems/signed-requests.md)
 - [Managed browser](subsystems/browser.md)
 - [UI cards](subsystems/ui-cards.md)
 

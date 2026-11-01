@@ -16,6 +16,7 @@ import type { ModelsConfig } from "./types.models.js";
 import type { NodeHostConfig } from "./types.node-host.js";
 import type { PluginsConfig } from "./types.plugins.js";
 import type { SecretsConfig } from "./types.secrets.js";
+import type { SignedRequestsConfig } from "./types.signed-requests.js";
 import type { SkillsConfig } from "./types.skills.js";
 import type { ToolsConfig } from "./types.tools.js";
 
@@ -114,6 +115,7 @@ export type PlayerOneConfig = {
   gateway?: GatewayConfig;
   memory?: MemoryConfig;
   mcp?: McpConfig;
+  signedRequests?: SignedRequestsConfig;
 };
 
 export type ConfigValidationIssue = {

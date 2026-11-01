@@ -33,6 +33,10 @@ import {
 } from "../../infra/restart-sentinel.js";
 import { scheduleGatewaySigusr1Restart } from "../../infra/restart.js";
 import { loadPlayerOnePlugins } from "../../plugins/loader.js";
+import {
+  changedOperatorOnlySignedRequestPaths,
+  SIGNED_REQUESTS_AGENT_WRITE_REFUSAL,
+} from "../../signed-requests/agent-write-guard.js";
 import { liveTranscriptionRefusals } from "../../voice/voice-models.js";
 import { buildGatewayReloadPlan } from "../config-reload-plan.js";
 import { diffConfigPaths } from "../config-reload.js";
@@ -214,6 +218,36 @@ function requireAgentLeavesChannelExecApprovals(params: {
     errorShape(
       ErrorCodes.INVALID_REQUEST,
       `${params.methodName} refused: ${describePermissionChange(`${CHANNEL_EXEC_APPROVALS_LABEL} (${changed.join(", ")})`)}.`,
+    ),
+  );
+  return false;
+}
+
+/**
+ * Signed-request destinations, and the MCP servers bound to them, are the
+ * operator's (`signed-requests/agent-write-guard.ts`). An agent's write that
+ * changes any of them is refused; the operator's is not.
+ */
+function requireAgentLeavesSignedRequests(params: {
+  client: GatewayClient | null | undefined;
+  methodName: string;
+  currentSource: PlayerOneConfig;
+  next: PlayerOneConfig;
+  respond: RespondFn;
+}): boolean {
+  if (!isAgentConfigWriter(params.client)) {
+    return true;
+  }
+  const changed = changedOperatorOnlySignedRequestPaths(params.currentSource, params.next);
+  if (changed.length === 0) {
+    return true;
+  }
+  params.respond(
+    false,
+    undefined,
+    errorShape(
+      ErrorCodes.INVALID_REQUEST,
+      `${params.methodName} refused: ${SIGNED_REQUESTS_AGENT_WRITE_REFUSAL} (${changed.join(", ")}).`,
     ),
   );
   return false;
@@ -476,6 +510,17 @@ export const configHandlers: GatewayRequestHandlers = {
     ) {
       return;
     }
+    if (
+      !requireAgentLeavesSignedRequests({
+        client,
+        methodName: "config.set",
+        currentSource: snapshot.config,
+        next: parsed.config,
+        respond,
+      })
+    ) {
+      return;
+    }
     if (!requireStreamingLiveTranscription(snapshot.config, parsed.config, respond)) {
       return;
     }
@@ -556,6 +601,17 @@ export const configHandlers: GatewayRequestHandlers = {
     }
     if (
       !requireAgentLeavesChannelExecApprovals({
+        client,
+        methodName: "config.patch",
+        currentSource: snapshot.config,
+        next: validated.config,
+        respond,
+      })
+    ) {
+      return;
+    }
+    if (
+      !requireAgentLeavesSignedRequests({
         client,
         methodName: "config.patch",
         currentSource: snapshot.config,
@@ -695,6 +751,17 @@ export const configHandlers: GatewayRequestHandlers = {
     }
     if (
       !requireAgentLeavesChannelExecApprovals({
+        client,
+        methodName: "config.apply",
+        currentSource: snapshot.config,
+        next: parsed.config,
+        respond,
+      })
+    ) {
+      return;
+    }
+    if (
+      !requireAgentLeavesSignedRequests({
         client,
         methodName: "config.apply",
         currentSource: snapshot.config,

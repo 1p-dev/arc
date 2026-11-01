@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { parseByteSize } from "../cli/parse-bytes.js";
 import { parseDurationMs } from "../cli/parse-duration.js";
+import { INSTANCE_SIGNATURE_MCP_AUTH } from "../signed-requests/mcp-auth.js";
 import { ToolsSchema } from "./zod-schema.agent-runtime.js";
 import { AgentsSchema, AudioSchema, BindingsSchema, BroadcastSchema } from "./zod-schema.agents.js";
 import { ApprovalsSchema } from "./zod-schema.approvals.js";
@@ -10,6 +11,7 @@ import { PluginInstallRecordShape } from "./zod-schema.installs.js";
 import { ChannelsSchema } from "./zod-schema.providers.js";
 import { sensitive } from "./zod-schema.sensitive.js";
 import { CommandsSchema, MessagesSchema, SessionSchema, SessionSendPolicySchema } from "./zod-schema.session.js";
+import { SignedRequestsSchema } from "./zod-schema.signed-requests.js";
 
 const BrowserSnapshotDefaultsSchema = z
   .object({
@@ -208,6 +210,9 @@ const McpServerSchema = z
     cwd: z.string().optional(),
     workingDirectory: z.string().optional(),
     url: HttpUrlSchema.optional(),
+    /** Sign every request with this instance's identity, for `destination` (agents/mcp-remote.ts). */
+    auth: z.literal(INSTANCE_SIGNATURE_MCP_AUTH).optional(),
+    destination: z.string().optional(),
   })
   .catchall(z.unknown());
 
@@ -986,6 +991,7 @@ export const PlayerOneSchema = z
       .optional(),
     memory: MemorySchema,
     mcp: McpConfigSchema,
+    signedRequests: SignedRequestsSchema,
     skills: z
       .object({
         allowBundled: z.array(z.string()).optional(),

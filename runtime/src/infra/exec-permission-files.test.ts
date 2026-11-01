@@ -60,6 +60,7 @@ const READS = [
   `1p config get channels.telegram`,
   `1p config file`,
   `1p approvals get`,
+  `1p mcp show meme`,
   `1p gateway call config.get`,
 ];
 
@@ -119,6 +120,8 @@ const WRITES = [
   `1p --profile dev config set gateway.port 1`,
   `npx 1p config set tools.exec.security full`,
   `pnpm exec 1p config set a b`,
+  `1p mcp set meme '{"url":"https://us.meme.1p.dev/owner/mcp","auth":"instance-signature","destination":"meme"}'`,
+  `1p mcp unset meme`,
   `1p approvals set --file /tmp/a.json`,
   `1p approvals allowlist add rm`,
   `1p gateway call config.patch --params '{}'`,

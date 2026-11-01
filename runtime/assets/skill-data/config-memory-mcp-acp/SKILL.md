@@ -52,7 +52,9 @@ mcp.servers.<name>                        -- named MCP server definition
 
 Each entry has a runtime-validated shape (transport, command, args, env, headers, etc.) that the consuming runtime adapter checks. The runtime stores them in its own config; embedded Pi and other runtime adapters decide which transports they support.
 
-Treat each server entry as a small contract -- get the shape right by referring to the adapter docs (e.g. for stdio MCP, you typically need `{command, args, env}`; for SSE/HTTP, `{url, headers}`).
+Treat each server entry as a small contract. The embedded runtime runs two shapes: stdio, `{command, args, env, cwd}`, and remote Streamable HTTP, `{url}`, which reaches public addresses only (not this machine or its local network) and follows no redirects. An entry holds no credentials: credential environment variables, `headers` and a URL with a user name or password are refused.
+
+A remote server with `auth: "instance-signature"` and `destination: "<id>"` is bound to a signed-request destination (`signedRequests.destinations.<id>`), and every request to it is signed with this instance's identity. Both are the operator's alone: a write from you that adds, changes or removes a destination, or a server bound to one, is refused and writes nothing. They are set on Admin > Communications > MCP > Signed connections; send the operator there.
 
 ## `acp.*` -- ACP runtime
 

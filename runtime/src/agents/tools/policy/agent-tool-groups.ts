@@ -170,6 +170,9 @@ export const TOOLS_MANAGEMENT = [
   // the tool has no action that reads or enters a pairing code, so an agent in
   // this group can prepare and end a connection and still cannot complete one.
   "a2a_connections",
+  // Requests signed with this instance's identity, to destinations only the
+  // operator approves (signed-requests/). Owner-only in the tool itself.
+  "signed_request",
   // Backups, restores and moves between instances, read-only with deep links
   // (planning/backup-restore/full-export-import.md, decision 9). Owner-only in
   // the tool itself. Starting a backup, issuing a move code, entering a

@@ -29,11 +29,14 @@ Closed panels:
 - **The Player One skill**: the file `setup` hands over, with its version, to download or copy, and where each harness keeps it.
 - **Stdio-only clients**: the config for a client that runs only local servers, such as Claude Desktop, which bridges to Player One through `mcp-remote` and needs Node.js.
 
+**Signed connections** (the section at the bottom): services this installation signs its requests to with its own identity, so no key or token is shared. It shows the installation's key id and public key, with copy buttons, which are what a service such as Meme needs to link the installation to the operator's account; both are public. Below them is each service: its origin, the paths it may be signed for, its MCP server if one is bound, an on/off switch, Edit and Remove. Add opens a form; its **Meme** button fills in Meme's creator API (`https://us.meme.1p.dev`, paths `/owner/` and `/v1/`, MCP server `/owner/mcp`). Once Meme has linked the key, the bound MCP server's tools reach every agent that is not sandboxed, signed on every request.
+
 ## Your half
 
 - No agent tool creates, pastes, reissues or revokes a key, and you never see one. The operator does all of it on this page; never ask them to paste a key into the chat.
 - Help them pick their harness and the tab that suits them, and choose permissions. Recommend Owner only for a harness they trust as themselves.
 - A lost key is not a new key: reissuing keeps the harness's contact and history. Warn that every place still using the old secret stops working until it gets the new one, so the harness must be given the new prompt or config.
+- Signed connections are the operator's alone: no agent tool adds, changes or removes one, and a config write from an agent that touches them is refused. Explain the form; they press Save. A service that refuses every signed request (Meme answers one generic 401) has not linked this installation's key yet, or has the old one after a rotation: the operator gives it the key id and public key shown here.
 - A harness refused every call has a revoked, expired, mistyped or reissued-since key; one that sees fewer tools than expected has fewer permissions. Reissue it, or create a key with the right permissions, here.
 
 ## Related places

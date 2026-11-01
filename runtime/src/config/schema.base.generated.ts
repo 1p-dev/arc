@@ -12499,8 +12499,58 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                   type: "string",
                   format: "uri",
                 },
+                auth: {
+                  type: "string",
+                  const: "instance-signature",
+                },
+                destination: {
+                  type: "string",
+                },
               },
               additionalProperties: {},
+            },
+          },
+        },
+        additionalProperties: false,
+      },
+      signedRequests: {
+        type: "object",
+        properties: {
+          destinations: {
+            type: "object",
+            propertyNames: {
+              type: "string",
+              pattern: "^[a-z0-9][a-z0-9-]{0,62}$",
+            },
+            additionalProperties: {
+              type: "object",
+              properties: {
+                origin: {
+                  type: "string",
+                },
+                pathPrefixes: {
+                  minItems: 1,
+                  maxItems: 16,
+                  type: "array",
+                  items: {
+                    type: "string",
+                  },
+                },
+                profile: {
+                  type: "string",
+                  enum: ["meme-owner-v1"],
+                },
+                label: {
+                  type: "string",
+                  minLength: 1,
+                  maxLength: 80,
+                },
+                enabled: {
+                  type: "boolean",
+                },
+              },
+              required: ["origin", "pathPrefixes", "profile", "label", "enabled"],
+              additionalProperties: false,
             },
           },
         },
@@ -15744,6 +15794,16 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     "mcp.servers": {
       label: "MCP Servers",
       help: "Named MCP server definitions. Player One stores them in its own config and runtime adapters decide which transports are supported at execution time.",
+      tags: ["advanced"],
+    },
+    signedRequests: {
+      label: "Signed Requests",
+      help: "Services this instance signs HTTP requests to with its own Ed25519 identity, so no shared secret is needed. Operator-only: an agent's config write that changes this section is refused.",
+      tags: ["advanced"],
+    },
+    "signedRequests.destinations": {
+      label: "Signed Request Destinations",
+      help: 'Approved destinations by id: origin (https), pathPrefixes (such as "/owner/"), profile (the wire contract, such as "meme-owner-v1"), label and enabled. A request outside a destination\'s origin or paths, or to a disabled one, is refused and nothing is signed. Bind a remote MCP server with mcp.servers.<name> = { url, auth: "instance-signature", destination: "<id>" }.',
       tags: ["advanced"],
     },
     "ui.seamColor": {

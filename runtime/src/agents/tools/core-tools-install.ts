@@ -196,6 +196,7 @@ import { refreshSkillIndex as refreshSkillIndexWithRoots } from "../skills/sync.
 import { createA2aConnectionsTool } from "./a2a-connections.js";
 import { recordPluginTool } from "./registry/catalog.js";
 import { registryProbeContext } from "./registry/probe-context.js";
+import { createSignedRequestTool } from "./signed-request.js";
 import { createSkillsRefreshTool } from "./skills-refresh.js";
 import { createToolsListTool } from "./tools-list.js";
 import { createToolsManageTool } from "./tools-manage.js";
@@ -293,6 +294,7 @@ export function installCoreAgentTools(): void {
 
   // --- Agent tools ---
   api.registerTool((ctx: any) => createA2aConnectionsTool({ sessionKey: ctx?.sessionKey, agentId: ctx?.agentId }));
+  api.registerTool(() => createSignedRequestTool());
   api.registerTool((ctx: any) => createTodoTool({ sessionKey: ctx?.sessionKey, agentId: ctx?.agentId }));
   // The operator's notes and time zone, on their card: every non-sandboxed
   // agent's (TOOLS_ANY_ACTIVE), refused in-tool to a jailed agent and in a

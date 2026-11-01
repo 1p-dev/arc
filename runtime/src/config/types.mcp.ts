@@ -1,3 +1,5 @@
+import type { INSTANCE_SIGNATURE_MCP_AUTH } from "../signed-requests/mcp-auth.js";
+
 export type McpServerConfig = {
   command?: string;
   args?: string[];
@@ -5,6 +7,10 @@ export type McpServerConfig = {
   cwd?: string;
   workingDirectory?: string;
   url?: string;
+  /** A remote server's requests are signed with this instance's identity (`agents/mcp-remote.ts`). */
+  auth?: typeof INSTANCE_SIGNATURE_MCP_AUTH;
+  /** The signed-request destination a server with `auth: "instance-signature"` signs for. */
+  destination?: string;
   [key: string]: unknown;
 };
 
