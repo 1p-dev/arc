@@ -4,6 +4,7 @@ import path from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import type { PlayerOneConfig } from "../config/types.player-one.js";
 import type { LookupFn } from "../infra/net/ssrf.js";
 import type { SignedDestinationFetchParams } from "../signed-requests/signed-fetch.js";
@@ -55,6 +56,20 @@ async function fakeNetwork(input: RequestInfo | URL, init?: RequestInit): Promis
   }
   const server = new McpServer({ name: "fake-owner-mcp", version: "1.0.0" });
   server.tool("my_agents", "Your agents", async () => ({ content: [{ type: "text", text: "ask-meme" }] }));
+  if (offerPrompts) {
+    server.registerPrompt("publish_meme", { description: "Publish a draft and see it go live." }, async () => ({
+      messages: [
+        { role: "user", content: { type: "text", text: "Poll version_status until the activation settles." } },
+      ],
+    }));
+    server.registerPrompt(
+      "create_meme",
+      { description: "Create a meme package.", argsSchema: { slug: z.string() } },
+      async ({ slug }) => ({
+        messages: [{ role: "user", content: { type: "text", text: `Lay out the package for ${slug}.` } }],
+      }),
+    );
+  }
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
@@ -66,6 +81,7 @@ async function fakeNetwork(input: RequestInfo | URL, init?: RequestInit): Promis
 let config: PlayerOneConfig = {};
 let lookup: LookupFn = publicLookup;
 let answerPlain: ((request: Request) => Response | null) | null = null;
+let offerPrompts = false;
 
 vi.mock("./mcp-client.runtime.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./mcp-client.runtime.js")>();
@@ -108,6 +124,7 @@ beforeEach(async () => {
   warnings.length = 0;
   lookup = publicLookup;
   answerPlain = null;
+  offerPrompts = false;
   workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "bundle-mcp-remote-"));
 });
 
@@ -339,5 +356,73 @@ describe("a remote MCP server's session, kept across runs", () => {
     seen.length = 0;
     expect(await loadAndCall(cfg)).toEqual(["my_agents"]);
     expect(seen.map((request) => request.rpc)).toContain("initialize");
+  });
+});
+
+describe("the prompts a remote MCP server offers", () => {
+  const meme = { url: `${MEME_TEST_ORIGIN}/owner/mcp`, auth: "instance-signature", destination: "meme" };
+
+  it("are named by one mcp_prompt tool and read live from the server, signed, also by a later run", async () => {
+    offerPrompts = true;
+    const cfg = withServers(memeTestConfig(), { meme });
+    config = cfg;
+    const first = await createBundleMcpToolRuntime({ workspaceDir, cfg, senderIsOwner: true });
+    try {
+      expect(first.tools.map((tool) => tool.name)).toEqual(["my_agents", "mcp_prompt"]);
+      const promptTool = first.tools[1];
+      expect(promptTool.description).toContain(
+        '- server "meme", prompt "publish_meme": Publish a draft and see it go live.',
+      );
+      expect(promptTool.description).toContain('- server "meme", prompt "create_meme", arguments: slug (required)');
+      expect(seen.map((request) => request.rpc)).toContain("prompts/list");
+
+      const publish = await promptTool.execute(
+        "read",
+        { server: "meme", prompt: "publish_meme" },
+        undefined,
+        undefined,
+      );
+      expect(publish.content).toEqual([{ type: "text", text: "Poll version_status until the activation settles." }]);
+      const create = await promptTool.execute(
+        "read",
+        { server: "meme", prompt: "create_meme", arguments: { slug: "ask-meme" } },
+        undefined,
+        undefined,
+      );
+      expect(create.content).toEqual([{ type: "text", text: "Lay out the package for ask-meme." }]);
+    } finally {
+      await first.dispose();
+    }
+
+    seen.length = 0;
+    const later = await createBundleMcpToolRuntime({ workspaceDir, cfg, senderIsOwner: true });
+    try {
+      await later.tools[1].execute("read", { server: "meme", prompt: "publish_meme" }, undefined, undefined);
+      expect(seen.map((request) => request.rpc)).toEqual(["prompts/get"]);
+      expect(seen[0].headers.get("signature-input")).toMatch(/tag="meme-owner-v1"$/);
+    } finally {
+      await later.dispose();
+    }
+  });
+
+  it("an unknown prompt is answered with the list, and nothing is sent", async () => {
+    offerPrompts = true;
+    const cfg = withServers(memeTestConfig(), { meme });
+    config = cfg;
+    const runtime = await createBundleMcpToolRuntime({ workspaceDir, cfg, senderIsOwner: true });
+    try {
+      seen.length = 0;
+      const answer = await runtime.tools[1].execute("read", { server: "meme", prompt: "nope" }, undefined, undefined);
+      expect(JSON.stringify(answer.content)).toContain("No such prompt");
+      expect(seen).toHaveLength(0);
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
+  it("a signed server's prompts reach an owner's turn only, as its tools do", async () => {
+    offerPrompts = true;
+    expect(await loadAndCall(withServers(memeTestConfig(), { meme }), false)).toEqual([]);
+    expect(seen).toHaveLength(0);
   });
 });

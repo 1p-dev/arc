@@ -4,15 +4,15 @@
  * Every agent run builds its MCP tools afresh (`pi-bundle-mcp-tools.ts`). For a
  * stdio server that is a local process; for a remote one it is a handshake of
  * four sequential HTTP requests (initialize, the initialized notice, the
- * event-stream GET, tools/list), about 2 s from mai to Meme, before the model
- * is called. So a remote server is connected once and its session and tool
- * list are reused by later runs, of any agent, while its config entry is
+ * event-stream GET, tools/list with prompts/list), about 2 s from mai to Meme,
+ * before the model is called. So a remote server is connected once and its
+ * session, tool list and prompt list are reused by later runs, of any agent, while its config entry is
  * unchanged.
  *
  * A kept session closes:
  *   - 10 minutes after the last run using it ended (idle);
  *   - at the first run after it turned an hour old (max age), which also picks
- *     up a server whose tool list changed;
+ *     up a server whose tool or prompt list changed;
  *   - when a tool call on it throws (a closed transport throws too);
  *   - when its config entry changes or goes: a changed entry is a new key and
  *     connects afresh, and the old session, no longer used, closes when idle.
@@ -29,7 +29,7 @@
 
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
-import type { Tool } from "@modelcontextprotocol/sdk/types.js";
+import type { Prompt, Tool } from "@modelcontextprotocol/sdk/types.js";
 import { logDebug } from "../logger.js";
 
 export const REMOTE_MCP_IDLE_MS = 10 * 60_000;
@@ -40,12 +40,14 @@ export type RemoteMcpConnection = {
   client: Client;
   transport: Transport;
   tools: Tool[];
+  prompts: Prompt[];
 };
 
 /** One run's hold on a kept session. */
 export type RemoteMcpLease = {
   client: Client;
   tools: Tool[];
+  prompts: Prompt[];
   /** The run is done with the session. Safe to call more than once. */
   release: () => void;
   /** The session misbehaved: no later run gets it, and it closes once this run is done. */
@@ -190,6 +192,7 @@ export async function acquireRemoteMcpSession(params: {
   return {
     client: connection.client,
     tools: connection.tools,
+    prompts: connection.prompts,
     release: () => {
       if (!released) {
         released = true;

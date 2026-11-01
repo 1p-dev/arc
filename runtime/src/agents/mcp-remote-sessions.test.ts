@@ -27,6 +27,7 @@ function fakeOpen(): Promise<RemoteMcpConnection> {
     client: { close: clientClose } as unknown as Client,
     transport: { close: vi.fn(async () => {}) } as unknown as Transport,
     tools: [{ name: "my_agents", inputSchema: { type: "object" } }],
+    prompts: [],
     clientClose,
   };
   opened.push(connection);

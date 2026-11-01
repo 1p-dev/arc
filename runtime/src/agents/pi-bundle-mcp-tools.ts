@@ -8,6 +8,7 @@ import { logDebug, logWarn } from "../logger.js";
 import { listSignedRequestDestinations } from "../signed-requests/destinations.js";
 import { asksForInstanceSignature } from "../signed-requests/mcp-auth.js";
 import { loadEmbeddedPiMcpConfig } from "./embedded-pi-mcp.js";
+import { createMcpPromptTool, listAllPrompts, type McpPromptSource } from "./mcp-prompts.js";
 import {
   acquireRemoteMcpSession,
   type RemoteMcpConnection,
@@ -70,7 +71,11 @@ function newClient(mcp: McpClientRuntime): Client {
  * the destination's rules are read again on every request by the signing fetch,
  * for as long as the connection is kept (`mcp-remote-sessions.ts`).
  */
-async function connectRemoteServer(remote: RemoteMcpServerConfig, mcp: McpClientRuntime): Promise<RemoteMcpConnection> {
+async function connectRemoteServer(
+  serverName: string,
+  remote: RemoteMcpServerConfig,
+  mcp: McpClientRuntime,
+): Promise<RemoteMcpConnection> {
   const destinationId = remote.signatureDestination;
   const fetch = destinationId
     ? mcp.createSignedDestinationFetch({ destinationId, via: "mcp" })
@@ -79,7 +84,8 @@ async function connectRemoteServer(remote: RemoteMcpServerConfig, mcp: McpClient
   const client = newClient(mcp);
   try {
     await client.connect(transport);
-    return { client, transport, tools: await listAllTools(client) };
+    const [tools, prompts] = await Promise.all([listAllTools(client), listAllPrompts(client, serverName)]);
+    return { client, transport, tools, prompts };
   } catch (error) {
     await client.close().catch(() => {});
     await transport.close().catch(() => {});
@@ -110,7 +116,7 @@ async function acquireRemoteServer(
     const lease = await acquireRemoteMcpSession({
       key: remoteMcpSessionKey(serverName, rawServer, destination),
       serverName,
-      open: () => connectRemoteServer(remote.config, mcp),
+      open: () => connectRemoteServer(serverName, remote.config, mcp),
     });
     return lease ? { lease, description } : null;
   } catch (error) {
@@ -317,6 +323,7 @@ export async function createBundleMcpToolRuntime(params: {
   const sessions: BundleMcpSession[] = [];
   const leases: RemoteMcpLease[] = [];
   const tools: AnyAgentTool[] = [];
+  const promptSources: McpPromptSource[] = [];
   const disposeAll = async () => {
     for (const lease of leases) {
       lease.release();
@@ -354,6 +361,18 @@ export async function createBundleMcpToolRuntime(params: {
             }
           },
         });
+        promptSources.push({
+          serverName,
+          prompts: lease.prompts,
+          getPrompt: async (name, args) => {
+            try {
+              return await lease.client.getPrompt({ name, arguments: args });
+            } catch (error) {
+              lease.retire("a prompt read failed");
+              throw error;
+            }
+          },
+        });
         continue;
       }
       const opened = openStdioTransport(serverName, rawServer, params, mcp);
@@ -371,8 +390,13 @@ export async function createBundleMcpToolRuntime(params: {
 
       try {
         await client.connect(transport);
-        const listedTools = await listAllTools(client);
+        const [listedTools, prompts] = await Promise.all([listAllTools(client), listAllPrompts(client, serverName)]);
         sessions.push(session);
+        promptSources.push({
+          serverName,
+          prompts,
+          getPrompt: async (name, args) => await client.getPrompt({ name, arguments: args }),
+        });
         addServerTools({
           serverName,
           description,
@@ -389,6 +413,12 @@ export async function createBundleMcpToolRuntime(params: {
       }
     }
 
+    const promptTool = createMcpPromptTool(promptSources);
+    if (promptTool && reservedNames.has(promptTool.name)) {
+      logWarn(`bundle-mcp: skipped tool "${promptTool.name}" because the name already exists.`);
+    } else if (promptTool) {
+      tools.push(promptTool);
+    }
     return { tools, dispose: disposeAll };
   } catch (error) {
     await disposeAll();

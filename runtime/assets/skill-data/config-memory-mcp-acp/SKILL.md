@@ -54,6 +54,8 @@ Each entry has a runtime-validated shape (transport, command, args, env, headers
 
 Treat each server entry as a small contract. The embedded runtime runs two shapes: stdio, `{command, args, env, cwd}`, and remote Streamable HTTP, `{url}`, which reaches public addresses only (not this machine or its local network) and follows no redirects. An entry holds no credentials: credential environment variables, `headers` and a URL with a user name or password are refused.
 
+A server's tools are added to your own. The prompts it offers, its written guidance for a task with those tools, are listed in the `mcp_prompt` tool's description; before a task one of them covers, read it with `mcp_prompt` and follow it.
+
 A remote server with `auth: "instance-signature"` and `destination: "<id>"` is bound to a signed-request destination (`signedRequests.destinations.<id>`), and every request to it is signed with this instance's identity. Both are the operator's alone: a write from you that adds, changes or removes a destination, or a server bound to one, is refused and writes nothing. They are set on Admin > Communications > MCP > Signed connections; send the operator there.
 
 ## `acp.*` -- ACP runtime
