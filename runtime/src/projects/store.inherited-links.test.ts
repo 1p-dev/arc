@@ -323,6 +323,30 @@ describe("a project's default Workspace stays with it unless passed on", () => {
     expect(memoryIds(acme.id)).toEqual(["group-policies"]);
   });
 
+  it("re-pointing the parent's default Workspace changes nothing sub-projects get", () => {
+    const { g1, europe, acme } = tree();
+    setProjectLink({ projectId: g1.id, entityType: "workspace", entityId: "group-contacts", access: "manage" });
+    expect(workspaceLinks(acme.id).has("g1-files")).toBe(false);
+    expect(workspaceLinks(acme.id).has("group-contacts")).toBe(true);
+
+    setProjectDefaultWorkspace(g1.id, "group-contacts");
+
+    // The old default keeps holding G1's files and stays with G1; the new one keeps reaching sub-projects.
+    expect(getProject(g1.id)?.defaultWorkspaceId).toBe("group-contacts");
+    for (const projectId of [europe.id, acme.id]) {
+      expect(workspaceLinks(projectId).has("g1-files")).toBe(false);
+      expect(workspaceLinks(projectId).get("group-contacts")).toMatchObject({ inherited: { fromProjectId: g1.id } });
+    }
+
+    // Pointing back leaves both as they were, with no stored exceptions left over.
+    setProjectDefaultWorkspace(g1.id, "g1-files");
+    expect(workspaceLinks(acme.id).has("g1-files")).toBe(false);
+    expect(workspaceLinks(acme.id).has("group-contacts")).toBe(true);
+    expect(
+      getPlayerOneDb().prepare("SELECT COUNT(*) AS n FROM project_knowledge_settings WHERE project_id = ?").get(g1.id),
+    ).toEqual({ n: 0 });
+  });
+
   it("the child's own default Workspace is unaffected", () => {
     const { g1, europe, acme } = tree();
     setKnowledgeSetting({ projectId: g1.id, itemType: "workspace", itemId: "g1-files", passOn: true });

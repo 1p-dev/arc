@@ -25,6 +25,9 @@ import {
   deleteKnowledgeSettingsForItem,
   exportKnowledgeSettings,
   insertKnowledgeSettings,
+  readKnowledgeSetting,
+  readProjectDefaultWorkspaceIds,
+  setKnowledgeSetting,
   type KnowledgeSettingRow,
 } from "./knowledge-settings.js";
 import { ProjectRefusal, isProjectRefusalCode, projectParentInvalid } from "./project-refusal.js";
@@ -731,14 +734,38 @@ export function setProjectDefaultWorkspace(projectIdValue: string, workspaceIdVa
       throw new Error("project_default_workspace_requires_manage");
     }
   }
-  const result = db
-    .prepare(
-      `UPDATE projects
-          SET default_workspace_id = ?, updated_at = ?
-        WHERE id = ? AND default_workspace_id IS NOT ?`,
-    )
-    .run(defaultWorkspaceId, new Date().toISOString(), projectId, defaultWorkspaceId);
-  if (Number(result.changes ?? 0) > 0) {
+  // The pass-on default follows the default Workspace, so re-pointing it would
+  // silently change what sub-projects get. Both Workspaces keep their state.
+  // A first default (an import, a repair) takes the ruled default instead.
+  const previousDefaultId = readProjectDefaultWorkspaceIds(db, [projectId]).get(projectId) ?? null;
+  const keptPassOn =
+    previousDefaultId === null || previousDefaultId === defaultWorkspaceId
+      ? []
+      : [previousDefaultId, defaultWorkspaceId]
+          .filter((id): id is string => id !== null)
+          .map((id) => ({ id, passOn: readKnowledgeSetting(db, projectId, "workspace", id).passOn }));
+  let changes = 0;
+  // A savepoint, not BEGIN: a portable import calls this inside its own transaction.
+  db.exec("SAVEPOINT project_default_workspace");
+  try {
+    const result = db
+      .prepare(
+        `UPDATE projects
+            SET default_workspace_id = ?, updated_at = ?
+          WHERE id = ? AND default_workspace_id IS NOT ?`,
+      )
+      .run(defaultWorkspaceId, new Date().toISOString(), projectId, defaultWorkspaceId);
+    changes = Number(result.changes ?? 0);
+    for (const { id, passOn } of changes > 0 ? keptPassOn : []) {
+      setKnowledgeSetting({ projectId, itemType: "workspace", itemId: id, passOn });
+    }
+    db.exec("RELEASE project_default_workspace");
+  } catch (error) {
+    db.exec("ROLLBACK TO project_default_workspace");
+    db.exec("RELEASE project_default_workspace");
+    throw error;
+  }
+  if (changes > 0) {
     emitProjectsChanged({ action: "default_workspace_set", projectId });
   }
   return getProject(projectId)!;
