@@ -125,6 +125,13 @@ const BASE_RELOAD_RULES_TAIL: ReloadRule[] = [
   { prefix: "talk", kind: "none" },
   { prefix: "skills", kind: "none" },
   { prefix: "secrets", kind: "none" },
+  // Read from the live snapshot where they are used, so a new value applies
+  // without a restart: MCP servers when an agent turn starts
+  // (agents/embedded-pi-mcp.ts), signed-request destinations on every request
+  // (signed-requests/destinations.ts). Left to the default, an operator
+  // switching a destination off restarted the gateway (mai, 2026-11-01).
+  { prefix: "mcp", kind: "none" },
+  { prefix: "signedRequests", kind: "none" },
   { prefix: "plugins", kind: "restart" },
   { prefix: "ui", kind: "none" },
   { prefix: "gateway", kind: "restart" },

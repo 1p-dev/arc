@@ -123,6 +123,14 @@ describe("buildGatewayReloadPlan", () => {
     expect(plan.restartReasons).toContain("gateway.port");
   });
 
+  it("applies MCP server and signed-request destination changes without a restart", () => {
+    // Both are read from the live snapshot where they are used; on mai the
+    // default restart took the gateway down when the operator saved Meme.
+    const plan = buildGatewayReloadPlan(["mcp.servers.meme.url", "signedRequests.destinations.meme.enabled"]);
+    expect(plan.restartGateway).toBe(false);
+    expect(plan.restartReasons).toEqual([]);
+  });
+
   it("restarts the Gmail watcher for hooks.gmail changes", () => {
     const plan = buildGatewayReloadPlan(["hooks.gmail.account"]);
     expect(plan.restartGateway).toBe(false);

@@ -41,7 +41,9 @@ function describeStartFailure(error: unknown, remote: boolean): string {
   if (!remote) {
     return String(error);
   }
-  const name = error instanceof Error ? error.name || error.constructor.name : "unknown";
+  // A subclass that never sets `name` still says "Error"; its class says more.
+  const name =
+    error instanceof Error ? (error.name && error.name !== "Error" ? error.name : error.constructor.name) : "unknown";
   const code = (error as { code?: unknown } | null)?.code;
   return typeof code === "number" ? `${name} status=${code}` : name;
 }
