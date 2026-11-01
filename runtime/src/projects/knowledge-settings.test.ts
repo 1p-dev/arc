@@ -4,8 +4,16 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { updateKnowledgeInheritance } from "./knowledge-inheritance-update.js";
+import { readPassOnOffItemIds } from "./knowledge-inheritance.js";
 import { exportKnowledgeSettings, readKnowledgeSetting, setKnowledgeSetting } from "./knowledge-settings.js";
-import { createProject, deleteLinksForEntity, deleteProject, setProjectLink, setSystemAgentIds } from "./store.js";
+import {
+  createProject,
+  deleteLinksForEntity,
+  deleteProject,
+  setProjectDefaultWorkspace,
+  setProjectLink,
+  setSystemAgentIds,
+} from "./store.js";
 
 let directory = "";
 
@@ -90,5 +98,37 @@ describe("project_knowledge_settings", () => {
 
     deleteProject(child.id);
     expect(exportKnowledgeSettings()).toEqual([]);
+  });
+
+  it("the settings row is the exception in both directions", () => {
+    const project = createProject({ name: "Holding" });
+    setProjectLink({ projectId: project.id, entityType: "workspace", entityId: "holding-files", access: "manage" });
+    setProjectDefaultWorkspace(project.id, "holding-files");
+    setProjectLink({ projectId: project.id, entityType: "workspace", entityId: "contacts", access: "manage" });
+    const read = (itemId: string) => readKnowledgeSetting(getPlayerOneDb(), project.id, "workspace", itemId);
+    const write = (itemId: string, passOn: boolean) =>
+      setKnowledgeSetting({ projectId: project.id, itemType: "workspace", itemId, passOn });
+
+    // The defaults: the project's own default Workspace off, every other item on, and no rows.
+    expect(read("holding-files")).toEqual({ passOn: false, inheritedAccess: null });
+    expect(read("contacts")).toEqual({ passOn: true, inheritedAccess: null });
+    expect([...readPassOnOffItemIds(project.id, "workspace")]).toEqual(["holding-files"]);
+    write("holding-files", false);
+    write("contacts", true);
+    expect(rowCount()).toBe(0);
+
+    // On is the stored exception for the default Workspace, off for everything else.
+    write("holding-files", true);
+    write("contacts", false);
+    expect(exportKnowledgeSettings().map((row) => [row.itemId, row.passOn])).toEqual([
+      ["contacts", false],
+      ["holding-files", true],
+    ]);
+    expect([...readPassOnOffItemIds(project.id, "workspace")]).toEqual(["contacts"]);
+
+    // Back at the defaults, both rows go.
+    write("holding-files", false);
+    write("contacts", true);
+    expect(rowCount()).toBe(0);
   });
 });

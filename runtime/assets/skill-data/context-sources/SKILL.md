@@ -85,11 +85,11 @@ The older `context_search` actions `set_defaults`, `add_defaults` and `remove_de
 
 ## Knowledge from the levels above
 
-A project with a parent gets every shared Memory Space, standalone Workspace and standalone Fold source its parent and grandparent connect, resolved live on each call and never copied into the project's own connections. Nothing passes up or sideways. Agents and everything that is not one of those three kinds never pass down. A parent's default Workspace passes down as an ordinary standalone Workspace and never becomes the sub-project's default.
+A project with a parent gets every shared Memory Space, standalone Workspace and standalone Fold source its parent and grandparent connect, resolved live on each call and never copied into the project's own connections. Nothing passes up or sideways. Agents and everything that is not one of those three kinds never pass down. A project's own default Workspace is not passed on unless the operator switches it on; once on, it passes down as an ordinary standalone Workspace and never becomes the sub-project's default.
 
 Two settings shape it, both changed with `context_connections({ action: "inheritance_update", item_type: "memory"|"workspace"|"source", item_id, ... })`:
 
-- `pass_on: true|false` on the level that has the item, directly or from above: whether its sub-projects get it automatically. It is on by default. Off only leaves the item out of what they get automatically; any project can still connect it directly.
+- `pass_on: true|false` on the level that has the item, directly or from above: whether its sub-projects get it automatically. It is on by default, except for the level's own default Workspace (its working files), which is off until switched on; `inspect` reports each row's state as `passOn`. Off only leaves the item out of what they get automatically; any project can still connect it directly.
 - `inherited_access: "use"|"manage"|"none"` on a project that gets the item from above: `use` takes it as knowledge (or files, for a Workspace), `manage` follows the level above, and `none` stops getting it here. It can never go higher than the level above has: `manage` at a `use` limit is refused with `project_knowledge_access_above_parent`, and a Fold source only takes `use` or `none`.
 
 Effective access is the higher of the project's direct connection and what it gets from above, and what it gets from above is the lower of the parent's effective access and the project's own setting. A direct connection is never lowered by these settings, so a sub-project that needs more than the level above allows gets a direct connection.

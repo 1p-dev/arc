@@ -16,6 +16,7 @@ import {
 type LevelSpec = {
   direct?: Record<string, KnowledgeAccess>;
   settings?: Record<string, Partial<KnowledgeSetting>>;
+  defaultWorkspaceId?: string;
 };
 
 function level(projectId: string, projectName: string, spec: LevelSpec = {}): KnowledgeLevel {
@@ -29,6 +30,7 @@ function level(projectId: string, projectName: string, spec: LevelSpec = {}): Kn
         { passOn: setting.passOn ?? true, inheritedAccess: setting.inheritedAccess ?? null },
       ]),
     ),
+    defaultWorkspaceId: spec.defaultWorkspaceId ?? null,
   };
 }
 
@@ -89,10 +91,13 @@ describe("the knowledge-inheritance rule", () => {
     expect(spaces.get("pricing")).toMatchObject({ access: "manage", fromProjectName: "Northwind Holding", depth: 2 });
 
     const workspaces = resolve("workspace", [
-      g1({ direct: { "group-contacts": "manage" } }),
+      g1({ direct: { "group-contacts": "manage", "g1-files": "manage" }, defaultWorkspaceId: "g1-files" }),
       europe({ settings: { "group-contacts": { inheritedAccess: "use" } } }),
       acme({}),
     ]);
+    // G1 files: Northwind Holding's own default Workspace, which it does not pass on
+    // unless switched on, so it is not listed.
+    expect(workspaces.has("g1-files")).toBe(false);
     // Group contacts: Use files; the reason names Europe, the ceiling project.
     expect(workspaces.get("group-contacts")).toMatchObject({
       access: "use",

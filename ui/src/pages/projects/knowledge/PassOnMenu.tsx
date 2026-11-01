@@ -23,8 +23,9 @@ export function NotPassedOnChip() {
 
 /**
  * The ⋮ menu on a row of a project that has sub-projects: the "Pass on to
- * sub-projects" switch, on by default, and Remove from project on the
- * project's own rows. A middle level has the switch on what it gets from
+ * sub-projects" switch, and Remove from project on the project's own rows.
+ * The switch shows the row's `passOn` as the runtime reports it: on by
+ * default, except the project's own default Workspace, which starts off. A middle level has the switch on what it gets from
  * above too, so it can stop an item reaching the level below. The menu stays
  * open as the switch flips, as the approved mock has it.
  */

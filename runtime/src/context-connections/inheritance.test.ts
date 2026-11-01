@@ -16,6 +16,7 @@ import {
   createProject,
   listLinksForProject,
   setGlobalLink,
+  setProjectDefaultWorkspace,
   setProjectLink,
   setSystemAgentIds,
 } from "../projects/store.js";
@@ -213,6 +214,40 @@ describe("context_connections with project parents", () => {
     expect(plain).toMatchObject({ membership: "inherited", global: true, linkPolicy: "manage" });
     expect(plain).not.toHaveProperty("fromProject");
     expect((await workspaces(g1.id)).find((row) => row.id === "ws-group")).toMatchObject({ passOn: true });
+  });
+
+  it("a project's own default Workspace row starts Not passed on, and switching it on passes it on", async () => {
+    const { g1, europe } = tree();
+    setProjectLink({
+      projectId: g1.id,
+      entityType: "workspace",
+      entityId: standaloneWorkspace("ws-g1-files"),
+      access: "manage",
+    });
+    setProjectDefaultWorkspace(g1.id, "ws-g1-files");
+
+    const g1Row = async () => (await workspaces(g1.id)).find((row) => row.id === "ws-g1-files");
+    // The switch is off and the row carries the chip's state; the other row stays on.
+    expect(await g1Row()).toMatchObject({ membership: "direct", passOn: false });
+    expect((await workspaces(g1.id)).find((row) => row.id === "ws-group")).toMatchObject({ passOn: true });
+    expect((await workspaces(europe.id)).map((row) => row.id)).not.toContain("ws-g1-files");
+
+    const on = await update({ project: g1.id, itemType: "workspace", itemId: "ws-g1-files", passOn: true });
+    expect(on).toMatchObject({ ok: true, passOn: true });
+    expect(await g1Row()).toMatchObject({ passOn: true });
+    expect((await workspaces(europe.id)).find((row) => row.id === "ws-g1-files")).toMatchObject({
+      membership: "from_project",
+      fromProject: { projectId: g1.id, access: "manage" },
+      passOn: true,
+    });
+    expect(exportKnowledgeSettings()).toEqual([
+      expect.objectContaining({ projectId: g1.id, itemId: "ws-g1-files", passOn: true }),
+    ]);
+
+    // Off again is the default: the row goes and the chip comes back.
+    await update({ project: g1.id, itemType: "workspace", itemId: "ws-g1-files", passOn: false });
+    expect(exportKnowledgeSettings()).toEqual([]);
+    expect(await g1Row()).toMatchObject({ passOn: false });
   });
 
   it("on the All filter, rows from above come before the unconnected ones; a top-level project keeps today's order", async () => {

@@ -1,14 +1,20 @@
 import type { DatabaseSync } from "node:sqlite";
 import { getPlayerOneDb } from "../player-one-db/database.js";
-import type { KnowledgeItemType, KnowledgeSetting } from "./knowledge-inheritance-rule.js";
+import { passOnByDefault, type KnowledgeItemType, type KnowledgeSetting } from "./knowledge-inheritance-rule.js";
 
 /**
  * Data access for `project_knowledge_settings` (planning/projects/project-parents.md
- * C1, C3). The table holds only exceptions to the defaults (pass on; follow the
- * level above): a missing row is the defaults and a write that returns to them
- * deletes the row. `inherited_access` never stores `manage`, because following
- * the level above caps nothing. Validation of item types and ids happens at the
- * boundary (`knowledge-item-ref.ts`); this module trusts its input.
+ * C1, C3). The table holds only exceptions to the defaults (pass on as
+ * `passOnByDefault` says, which is off for the project's own default Workspace
+ * and on for everything else; follow the level above): a missing row is the
+ * defaults and a write that returns to them deletes the row. So a stored
+ * `pass_on = 1` is the exception for a project's default Workspace and
+ * `pass_on = 0` for every other item. A row holds its values outright, never
+ * relative to the default, so it keeps its meaning when the project changes its
+ * default Workspace. `inherited_access` never stores `manage`, because
+ * following the level above caps nothing. Validation of item types and ids
+ * happens at the boundary (`knowledge-item-ref.ts`); this module trusts its
+ * input.
  */
 
 export type KnowledgeSettingRow = {
@@ -67,6 +73,32 @@ export function readKnowledgeSettings(
   return out;
 }
 
+/** Each project's own default Workspace, which decides that item's pass-on default. */
+export function readProjectDefaultWorkspaceIds(
+  db: DatabaseSync,
+  projectIds: readonly string[],
+): Map<string, string | null> {
+  if (projectIds.length === 0) {
+    return new Map();
+  }
+  const placeholders = projectIds.map(() => "?").join(", ");
+  const rows = db
+    .prepare(`SELECT id, default_workspace_id FROM projects WHERE id IN (${placeholders})`)
+    .all(...projectIds) as Array<{ id: string; default_workspace_id: string | null }>;
+  return new Map(rows.map((row) => [row.id, row.default_workspace_id]));
+}
+
+/** What one project's setting for one item is when it has stored no row. */
+function knowledgeSettingDefaults(
+  db: DatabaseSync,
+  projectId: string,
+  itemType: KnowledgeItemType,
+  itemId: string,
+): KnowledgeSetting {
+  const defaultWorkspaceId = readProjectDefaultWorkspaceIds(db, [projectId]).get(projectId) ?? null;
+  return { passOn: passOnByDefault(itemType, itemId, defaultWorkspaceId), inheritedAccess: null };
+}
+
 /** One project's setting for one item, with the defaults filled in. */
 export function readKnowledgeSetting(
   db: DatabaseSync,
@@ -75,10 +107,8 @@ export function readKnowledgeSetting(
   itemId: string,
 ): KnowledgeSetting {
   return (
-    readKnowledgeSettings(db, [projectId], itemType).get(projectId)?.get(itemId) ?? {
-      passOn: true,
-      inheritedAccess: null,
-    }
+    readKnowledgeSettings(db, [projectId], itemType).get(projectId)?.get(itemId) ??
+    knowledgeSettingDefaults(db, projectId, itemType, itemId)
   );
 }
 
@@ -95,12 +125,14 @@ export function setKnowledgeSetting(input: {
   inheritedAccess?: "use" | "none" | null;
 }): KnowledgeSetting {
   const db = getPlayerOneDb();
-  const current = readKnowledgeSetting(db, input.projectId, input.itemType, input.itemId);
+  const defaults = knowledgeSettingDefaults(db, input.projectId, input.itemType, input.itemId);
+  const current =
+    readKnowledgeSettings(db, [input.projectId], input.itemType).get(input.projectId)?.get(input.itemId) ?? defaults;
   const next: KnowledgeSetting = {
     passOn: input.passOn ?? current.passOn,
     inheritedAccess: input.inheritedAccess === undefined ? current.inheritedAccess : input.inheritedAccess,
   };
-  if (next.passOn && next.inheritedAccess === null) {
+  if (next.passOn === defaults.passOn && next.inheritedAccess === null) {
     db.prepare("DELETE FROM project_knowledge_settings WHERE project_id = ? AND item_type = ? AND item_id = ?").run(
       input.projectId,
       input.itemType,
@@ -162,8 +194,11 @@ export function exportKnowledgeSettings(db: DatabaseSync = getPlayerOneDb()): Kn
 }
 
 /**
- * Write restored or imported settings inside the caller's transaction. A row
- * at the defaults is skipped, so the table keeps holding only exceptions.
+ * Write restored or imported settings inside the caller's transaction, every
+ * row as given: each was an exception where it was made. Whether a bare
+ * `pass_on` is one depends on the project's default Workspace, which a
+ * portable import sets only after the settings (`backup/import-run.ts`), so
+ * judging it here would drop a default Workspace the operator switched on.
  */
 export function insertKnowledgeSettings(db: DatabaseSync, rows: readonly KnowledgeSettingRow[]): void {
   const insert = db.prepare(
@@ -175,9 +210,6 @@ export function insertKnowledgeSettings(db: DatabaseSync, rows: readonly Knowled
        updated_at = excluded.updated_at`,
   );
   for (const row of rows) {
-    if (row.passOn && row.inheritedAccess === null) {
-      continue;
-    }
     insert.run(row.projectId, row.itemType, row.itemId, row.passOn ? 1 : 0, row.inheritedAccess, row.updatedAt);
   }
 }

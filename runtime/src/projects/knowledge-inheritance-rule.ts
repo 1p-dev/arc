@@ -11,6 +11,8 @@
  *                   = min(eff(parent(P), i), setting(P, i)) otherwise
  *
  * where `setting` is `use`, `none` or "follow" (null), and follow caps nothing.
+ * `passOn` is the level's stored switch, or `passOnByDefault` when it stored
+ * none: on, except the level's own default Workspace.
  * Global links stay outside the recursion: an agent's access is
  * `max(eff(P, i), global(i))`, which the resolvers take, and nothing here sees
  * a Global link. Nothing flows up or sideways, because a level only ever reads
@@ -23,7 +25,7 @@ export type KnowledgeAccess = "use" | "manage";
 
 /** One project's own setting for one item; absent fields are the defaults. */
 export type KnowledgeSetting = {
-  /** Pass the item on to sub-projects. Default on. */
+  /** Pass the item on to sub-projects. The default is `passOnByDefault`. */
   passOn: boolean;
   /** This project's cap on the item it inherits. Null follows the level above. */
   inheritedAccess: "use" | "none" | null;
@@ -36,6 +38,8 @@ export type KnowledgeLevel = {
   /** The level's own connections; a Fold source edge counts as `use`. */
   direct: ReadonlyMap<string, KnowledgeAccess>;
   settings: ReadonlyMap<string, KnowledgeSetting>;
+  /** The level's own default Workspace (`projects.default_workspace_id`), which it does not pass on by default. */
+  defaultWorkspaceId: string | null;
 };
 
 export type InheritedKnowledgeItem = {
@@ -78,8 +82,23 @@ function settingCap(setting: KnowledgeSetting | undefined): Level {
   return setting?.inheritedAccess ?? "manage";
 }
 
-function passesOn(level: KnowledgeLevel, itemId: string): boolean {
-  return level.settings.get(itemId)?.passOn ?? true;
+/**
+ * Whether a project passes an item on when it has stored no switch for it.
+ * Every item does, except the project's own default Workspace: its working
+ * files stay with it until the operator switches them on (operator ruling
+ * 2026-11-01). The only statement of that default; the settings store keeps
+ * its rows as exceptions to it.
+ */
+export function passOnByDefault(
+  itemType: KnowledgeItemType,
+  itemId: string,
+  defaultWorkspaceId: string | null,
+): boolean {
+  return !(itemType === "workspace" && itemId === defaultWorkspaceId);
+}
+
+function passesOn(level: KnowledgeLevel, itemType: KnowledgeItemType, itemId: string): boolean {
+  return level.settings.get(itemId)?.passOn ?? passOnByDefault(itemType, itemId, level.defaultWorkspaceId);
 }
 
 /**
@@ -111,13 +130,13 @@ export function resolveInheritance(
       const level = levels[index];
       const own = level.direct.get(itemId) ?? "none";
       const inherited =
-        index === 0 || !passesOn(levels[index - 1], itemId)
+        index === 0 || !passesOn(levels[index - 1], itemType, itemId)
           ? "none"
           : lowerKnowledgeAccess(eff[index - 1], settingCap(level.settings.get(itemId)));
       eff.push(higherKnowledgeAccess(own, inherited));
     }
     const ceiling = eff[parentIndex];
-    if (ceiling === "none" || !passesOn(levels[parentIndex], itemId)) {
+    if (ceiling === "none" || !passesOn(levels[parentIndex], itemType, itemId)) {
       continue;
     }
     // The origin: walk up from the parent while a level has no direct

@@ -10,12 +10,14 @@ import { addProjectSources, listSources } from "../context-sources/service.js";
 import { createManualFoldSource } from "../context-sources/store.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../player-one-db/orchestration-store.js";
+import { readPassOnOffItemIds } from "./knowledge-inheritance.js";
 import { exportKnowledgeSettings, setKnowledgeSetting } from "./knowledge-settings.js";
 import {
   applyProjectGraph,
   createProject,
   exportProjectsBackupState,
   restoreProjectsBackupState,
+  setProjectDefaultWorkspace,
   setProjectLink,
   setSystemAgentIds,
 } from "./store.js";
@@ -77,6 +79,41 @@ describe("knowledge settings in backups", () => {
     const { knowledgeSettings: _dropped, ...older } = snapshot;
     restoreProjectsBackupState(older);
     expect(exportKnowledgeSettings()).toEqual([]);
+  });
+
+  it("a default Workspace switched on survives a restore, and a portable import that sets the default afterwards", () => {
+    const { g1 } = tree();
+    setProjectLink({ projectId: g1.id, entityType: "workspace", entityId: "g1-files", access: "manage" });
+    setProjectDefaultWorkspace(g1.id, "g1-files");
+    setKnowledgeSetting({ projectId: g1.id, itemType: "workspace", itemId: "g1-files", passOn: true });
+    const snapshot = exportProjectsBackupState();
+    expect(snapshot.knowledgeSettings).toContainEqual(
+      expect.objectContaining({ projectId: g1.id, itemId: "g1-files", passOn: true, inheritedAccess: null }),
+    );
+    restoreProjectsBackupState(snapshot);
+    expect(exportProjectsBackupState()).toEqual(snapshot);
+    expect(readPassOnOffItemIds(g1.id, "workspace").has("g1-files")).toBe(false);
+
+    // import-run.ts applies the graph, settings included, before it records a
+    // created project's default Workspace: the switched-on row must not be
+    // judged against a default that is not there yet.
+    const lisbon = createProject({ name: "Lisbon" });
+    applyProjectGraph({
+      projects: [],
+      memberships: [],
+      knowledgeSettings: [
+        {
+          targetProjectId: lisbon.id,
+          itemType: "workspace",
+          targetItemId: "lisbon-files",
+          passOn: true,
+          inheritedAccess: null,
+        },
+      ],
+    });
+    setProjectLink({ projectId: lisbon.id, entityType: "workspace", entityId: "lisbon-files", access: "manage" });
+    setProjectDefaultWorkspace(lisbon.id, "lisbon-files");
+    expect(readPassOnOffItemIds(lisbon.id, "workspace").has("lisbon-files")).toBe(false);
   });
 
   it("a crafted snapshot's settings are refused before any write", () => {

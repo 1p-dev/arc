@@ -7,9 +7,11 @@ import { listProjectAncestors } from "./ancestry.js";
 import { setKnowledgeSetting } from "./knowledge-settings.js";
 import {
   createProject,
+  getProject,
   listLinksForProject,
   resolveEntityLinks,
   setGlobalLink,
+  setProjectDefaultWorkspace,
   setProjectLink,
   setProjectParent,
   setSystemAgentIds,
@@ -231,5 +233,111 @@ describe("inherited links in resolveEntityLinks", () => {
     expect(listProjectAncestors(child.id).map((level) => level.id)).toEqual([top.id]);
     expect(memoryIds(top.id)).toEqual(["top-memory"]);
     expect(memoryIds(child.id)).toEqual(["top-memory"]);
+  });
+});
+
+/** A project's own working files, as setup gives it: a standalone Workspace it manages, recorded as its default. */
+function withDefaultWorkspace(projectId: string, workspaceId: string): void {
+  setProjectLink({ projectId, entityType: "workspace", entityId: workspaceId, access: "manage" });
+  setProjectDefaultWorkspace(projectId, workspaceId);
+}
+
+function workspaceLinks(projectId: string): Map<string, ResolvedEntityLink> {
+  return byId(resolveEntityLinks({ projectId, entityType: "workspace" }));
+}
+
+/**
+ * Operator ruling 2026-11-01: a project's default Workspace is not passed on to
+ * sub-projects unless the operator switches it on, at every level. Every other
+ * item still is.
+ */
+describe("a project's default Workspace stays with it unless passed on", () => {
+  function tree() {
+    const g1 = createProject({ name: "Northwind Holding" });
+    const europe = createProject({ name: "Europe", parentId: g1.id });
+    const acme = createProject({ name: "Acme Ltd", parentId: europe.id });
+    withDefaultWorkspace(g1.id, "g1-files");
+    withDefaultWorkspace(europe.id, "europe-files");
+    withDefaultWorkspace(acme.id, "acme-files");
+    return { g1, europe, acme };
+  }
+
+  it("the parent's default Workspace does not reach the child by default", () => {
+    const { g1, europe, acme } = tree();
+    expect(workspaceLinks(europe.id).has("g1-files")).toBe(false);
+    expect(workspaceLinks(acme.id).has("g1-files")).toBe(false);
+    // The parent keeps its own files as before.
+    expect(workspaceLinks(g1.id).get("g1-files")).toMatchObject({
+      access: "manage",
+      projectAccess: "manage",
+      inherited: null,
+    });
+  });
+
+  it("switching it on passes it on", () => {
+    const { g1, europe, acme } = tree();
+    setKnowledgeSetting({ projectId: g1.id, itemType: "workspace", itemId: "g1-files", passOn: true });
+    expect(workspaceLinks(europe.id).get("g1-files")).toMatchObject({
+      access: "manage",
+      projectAccess: null,
+      inherited: { access: "manage", fromProjectId: g1.id, depth: 1 },
+    });
+    // At Europe it is an ordinary inherited Workspace, which passes on by default.
+    expect(workspaceLinks(acme.id).get("g1-files")).toMatchObject({
+      access: "manage",
+      inherited: { fromProjectId: g1.id, depth: 2 },
+    });
+
+    setKnowledgeSetting({ projectId: g1.id, itemType: "workspace", itemId: "g1-files", passOn: false });
+    expect(workspaceLinks(europe.id).has("g1-files")).toBe(false);
+    expect(workspaceLinks(acme.id).has("g1-files")).toBe(false);
+  });
+
+  it("a middle level's own default Workspace is also off by default", () => {
+    const { europe, acme } = tree();
+    expect(workspaceLinks(acme.id).has("europe-files")).toBe(false);
+
+    setKnowledgeSetting({ projectId: europe.id, itemType: "workspace", itemId: "europe-files", passOn: true });
+    expect(workspaceLinks(acme.id).get("europe-files")).toMatchObject({
+      access: "manage",
+      inherited: { fromProjectId: europe.id, depth: 1 },
+    });
+  });
+
+  it("other Workspaces still pass on by default", () => {
+    const { g1, europe, acme } = tree();
+    setProjectLink({ projectId: g1.id, entityType: "workspace", entityId: "group-contacts", access: "manage" });
+    setProjectLink({ projectId: europe.id, entityType: "workspace", entityId: "eu-contracts", access: "use" });
+    setProjectLink({ projectId: g1.id, entityType: "memory", entityId: "group-policies", access: "manage" });
+
+    const acmeWorkspaces = workspaceLinks(acme.id);
+    expect(acmeWorkspaces.get("group-contacts")).toMatchObject({
+      access: "manage",
+      inherited: { fromProjectId: g1.id, depth: 2 },
+    });
+    expect(acmeWorkspaces.get("eu-contracts")).toMatchObject({
+      access: "use",
+      inherited: { fromProjectId: europe.id, depth: 1 },
+    });
+    expect([...acmeWorkspaces.keys()].toSorted()).toEqual(["acme-files", "eu-contracts", "group-contacts"]);
+    expect(memoryIds(acme.id)).toEqual(["group-policies"]);
+  });
+
+  it("the child's own default Workspace is unaffected", () => {
+    const { g1, europe, acme } = tree();
+    setKnowledgeSetting({ projectId: g1.id, itemType: "workspace", itemId: "g1-files", passOn: true });
+    setKnowledgeSetting({ projectId: europe.id, itemType: "workspace", itemId: "europe-files", passOn: true });
+
+    // Acme's own files stay its direct `manage` connection and its default,
+    // whatever the levels above pass on, and never flow up.
+    expect(workspaceLinks(acme.id).get("acme-files")).toMatchObject({
+      access: "manage",
+      projectAccess: "manage",
+      projectIds: [acme.id],
+      inherited: null,
+    });
+    expect(getProject(acme.id)?.defaultWorkspaceId).toBe("acme-files");
+    expect(workspaceLinks(europe.id).has("acme-files")).toBe(false);
+    expect(workspaceLinks(g1.id).has("acme-files")).toBe(false);
   });
 });

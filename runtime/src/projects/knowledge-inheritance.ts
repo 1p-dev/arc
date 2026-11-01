@@ -1,13 +1,14 @@
 import { getPlayerOneDb } from "../player-one-db/database.js";
 import { listProjectAncestors } from "./ancestry.js";
 import {
+  passOnByDefault,
   resolveInheritance,
   type InheritedKnowledgeItem,
   type KnowledgeAccess,
   type KnowledgeItemType,
   type KnowledgeLevel,
 } from "./knowledge-inheritance-rule.js";
-import { readKnowledgeSettings } from "./knowledge-settings.js";
+import { readKnowledgeSettings, readProjectDefaultWorkspaceIds } from "./knowledge-settings.js";
 
 export type {
   InheritedKnowledgeItem,
@@ -75,16 +76,26 @@ export function listInheritedKnowledge(
   }
   const reader = readerFor(itemType, readDirect);
   const chain = ancestors.toReversed();
-  const settings = readKnowledgeSettings(getPlayerOneDb(), [...chain.map((level) => level.id), projectId], itemType);
+  const db = getPlayerOneDb();
+  const projectIds = [...chain.map((level) => level.id), projectId];
+  const settings = readKnowledgeSettings(db, projectIds, itemType);
+  const defaultWorkspaceIds = readProjectDefaultWorkspaceIds(db, projectIds);
   const levels: KnowledgeLevel[] = chain.map((level) => ({
     projectId: level.id,
     projectName: level.name,
     direct: reader(level.id),
     settings: settings.get(level.id) ?? new Map(),
+    defaultWorkspaceId: defaultWorkspaceIds.get(level.id) ?? null,
   }));
   // The target's own connections never feed its inherited access, and its
   // name is never reported: provenance always names a level above.
-  levels.push({ projectId, projectName: "", direct: new Map(), settings: settings.get(projectId) ?? new Map() });
+  levels.push({
+    projectId,
+    projectName: "",
+    direct: new Map(),
+    settings: settings.get(projectId) ?? new Map(),
+    defaultWorkspaceId: defaultWorkspaceIds.get(projectId) ?? null,
+  });
   return [...resolveInheritance(levels, itemType).values()].toSorted(
     (left, right) => left.depth - right.depth || left.itemId.localeCompare(right.itemId),
   );
@@ -103,8 +114,18 @@ export function resolveInheritedAccess(
   );
 }
 
-/** The project's pass-on switch per item it has stored an exception for (off). */
+/**
+ * The items whose pass-on switch is off at this project: those it stored off,
+ * and its own default Workspace unless it stored that on.
+ */
 export function readPassOnOffItemIds(projectId: string, itemType: KnowledgeItemType): Set<string> {
-  const settings = readKnowledgeSettings(getPlayerOneDb(), [projectId], itemType).get(projectId);
-  return new Set([...(settings ?? new Map()).entries()].filter(([, setting]) => !setting.passOn).map(([id]) => id));
+  const db = getPlayerOneDb();
+  const settings = readKnowledgeSettings(db, [projectId], itemType).get(projectId);
+  const defaultWorkspaceId = readProjectDefaultWorkspaceIds(db, [projectId]).get(projectId) ?? null;
+  const itemIds = new Set([...(settings?.keys() ?? []), ...(defaultWorkspaceId === null ? [] : [defaultWorkspaceId])]);
+  return new Set(
+    [...itemIds].filter(
+      (itemId) => !(settings?.get(itemId)?.passOn ?? passOnByDefault(itemType, itemId, defaultWorkspaceId)),
+    ),
+  );
 }

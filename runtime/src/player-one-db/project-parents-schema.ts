@@ -16,9 +16,12 @@ import type { DatabaseSync } from "node:sqlite";
  * reads or writes the column.
  *
  * `project_knowledge_settings` holds only the exceptions to the inheritance
- * defaults (pass on; follow the level above), for a project's own items and for
- * items it inherits, of all three kinds. `inherited_access` never stores
- * `manage`: following the level above caps nothing.
+ * defaults (pass on, except the project's own default Workspace, as
+ * `passOnByDefault` in `projects/knowledge-inheritance-rule.ts` says; follow the
+ * level above), for a project's own items and for items it inherits, of all
+ * three kinds. Every write names `pass_on`, so the column default decides
+ * nothing. `inherited_access` never stores `manage`: following the level above
+ * caps nothing.
  *
  * Each step is idempotent on its own, so a boot that dies between them repeats
  * only what is missing.
