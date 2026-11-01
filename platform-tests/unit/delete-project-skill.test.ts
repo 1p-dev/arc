@@ -22,6 +22,12 @@ describe("delete-project skill", () => {
     expect(skill).toContain("Delete the empty Project container with `project_admin` only after");
   });
 
+  it("gives every sub-project an outcome before the container is deleted", () => {
+    expect(skill).toContain("`project_has_children`");
+    expect(skill).toContain("Give each sub-project its own outcome in the proposal");
+    expect(skill).toContain("stops getting the Knowledge this project passed on");
+  });
+
   it("forbids direct database and filesystem deletion workarounds", () => {
     expect(skill).toContain("Never substitute raw SQLite or filesystem edits");
   });

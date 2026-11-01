@@ -21,6 +21,22 @@ describe("projects skill", () => {
     expect(skill).toContain("every helper chat under the same root");
   });
 
+  it("teaches one parent, three levels, and moving sub-projects before a delete", () => {
+    expect(skill).toContain("A project can have one parent, and a tree is at most three levels deep");
+    expect(skill).toContain("Default Project as a parent or a child");
+    expect(skill).toContain("a project with sub-projects cannot be deleted until they are moved");
+    expect(skill).toContain("`parent` (a project id or exact name, or an empty string for top level)");
+  });
+
+  it("explains inherited knowledge without promising privacy", () => {
+    expect(skill).toContain("Nothing passes up or sideways");
+    expect(skill).toContain("never higher than the level above");
+    expect(skill).toContain("inherited access works exactly like a direct connection");
+    expect(skill).toContain(
+      "never tell the operator that a parent, a switched-off item or a removed item keeps information private or separate",
+    );
+  });
+
   it("prices the visibility marks so no agent spends the prompt by accident", () => {
     expect(skill).toContain("Visibility is prompt budget");
     expect(skill).toContain("15-30 tokens of every prompt");

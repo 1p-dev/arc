@@ -88,6 +88,7 @@ A shared project Memory defaults to the current chat's project. It may instead b
 
 - your canonical primary Memory, in every project;
 - shared Memories connected to the current project (`use` or `manage`);
+- shared Memories the project's parent and grandparent pass on, at the access that level has unless this project lowered or removed them (the `context-sources` skill);
 - explicitly global shared Memories;
 - existing positive named legacy rows, plus legacy shared owners as read/search compatibility.
 
@@ -108,6 +109,8 @@ save_memory({ skill: "<name>", lesson: "<one-liner>" })   # writes to the skill'
 ```
 
 A bare `save_memory({ lesson })` with no target or skill is refused — there's no engram-core fallback any more. The tool uses the same primary/project/global/legacy resolver as `context_search` and surfaces the audience before sensitive content is saved.
+
+In a sub-project, `save_memory({})` lists the project's own writable Spaces first and labels a Space it gets from a level above **from project <name>**. That project and the other projects under it can read such a Space, so save there only what is about that project, and keep what belongs to this one in its own Space. When the only writable Space comes from above, the tool returns the list instead of that Space's guide, so the choice is always an explicit `target_slug`.
 
 Sandboxed agents get jailed equivalents: `sandbox_memory_search` + `sandbox_search_get_file` read the systems they're granted. They cannot WRITE memory at all — `save_memory` is off the jail floor and denied, because anything a jailed agent could store, a member of the public could plant. Their observations land via `suggestion_record`, a one-way channel to the owner they never read back — see `sandbox-remember`.
 
@@ -132,11 +135,11 @@ Keep it lean — every byte costs every turn. Rough budget: under 30 lines. When
 - The live tool catalogue
 - Flow matches
 - Team agents and Forge templates
-- Fold (semantic) — across standalone sources connected to the chat's project
+- Fold (semantic) — across standalone sources connected to the chat's project or passed on to it from a level above
 
 The caller's `query`, `query2` and `keywords` decide what is found. A ranker then reads the caller's `brief` against the deduplicated candidates and returns one list, best first, with the probability that the caller needs each item; `raw: true` returns the unranked per-source results instead. `player-one-context-search` covers writing the brief.
 
-Project-only resources fail closed when no project is resolved. Primary ownership, global connections and legacy direct Memory overlays still work. Automatic sources are ordered primary, global, project, legacy, then standalone and Workspace sources. More than eight automatic Fold sources are trimmed deterministically with a warning; any eligible Memory remains explicitly selectable.
+Project-only resources fail closed when no project is resolved. Primary ownership, global connections and legacy direct Memory overlays still work. Automatic sources are ordered primary, global, project, legacy, then standalone and Workspace sources; in a sub-project the parent's sources follow in the same order, then the grandparent's. More than eight automatic Fold sources are trimmed deterministically with a warning; any eligible Memory remains explicitly selectable.
 
 ## Fold — semantic search
 

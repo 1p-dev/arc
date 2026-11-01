@@ -44,21 +44,16 @@ operator can see where it went without having to recognise a path.
 
 ## Project and Global access
 
-An agent's canonical Workspace follows that owner through every project and also
-works when no project is attached to the chat. It is not shared merely because
-the agent belongs to a project.
+An agent's canonical Workspace follows that owner through every project and also works when no project is attached to the chat. It is not shared merely because the agent belongs to a project.
 
 A shared named Workspace needs an effective connection:
 
 - project `use` permits listing, reading, searching and previewing it;
 - project `manage` also permits writing and editing it;
+- a sub-project gets the standalone Workspaces its parent and grandparent pass on, at the level above's access unless it lowered or removed them, and that access works exactly like its own connection;
 - an explicit Global `use` or `manage` applies the same policy across projects.
 
-Workspace tools enforce this policy and filter unrelated Workspace IDs. With no
-project, only the caller's canonical Workspace and explicit Global Workspaces
-resolve. Use Project Knowledge or `context_connections` to change a shared
-connection. A Workspace created by an agent receives `manage` in its target
-project.
+Workspace tools enforce this policy and filter unrelated Workspace IDs. With no project, only the caller's canonical Workspace and explicit Global Workspaces resolve. Use Project Knowledge or `context_connections` to change a shared connection. A Workspace created by an agent receives `manage` in its target project. A job's own Workspace subtree and a project's default Workspace come only from the project's own records, never from a level above.
 
 This connection governs file access; it does not attach Fold. Project default and ordinary standalone Workspaces are intentionally unbound unless the operator chooses semantic indexing for their files. Durable searchable knowledge normally belongs in a Memory Space, which manages its own Fold binding.
 

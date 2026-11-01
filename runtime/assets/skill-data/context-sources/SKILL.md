@@ -21,6 +21,8 @@ Four relationships matter:
 3. A Workspace contributes a semantic source only when it has a durable Fold binding. Access comes from project/global policy, or from canonical ownership for an agent's own Workspace.
 4. A standalone Fold source is connected directly to the project.
 
+A sub-project also gets the shared Memory Spaces, standalone Workspaces and standalone Fold sources its parent and grandparent pass on (see "Knowledge from the levels above").
+
 Memory Space and Workspace sources are derived from their resource links. Never connect the same Fold source directly as a standalone project source. That would leave a stale path after the resource is removed.
 
 Project access and semantic indexing are separate. A Project default or other standalone Workspace is normally just a working file area and is intentionally created without a Fold binding. Its project policy still controls file access. Memory Spaces are the normal home for durable searchable knowledge and new ones receive their own Fold binding. Attach Fold to a Workspace only when the operator deliberately wants that Workspace's files to become a semantic source.
@@ -75,20 +77,36 @@ Use `fold_sources` to list, create, update or delete explicitly added custom Fol
 
 `all_current_projects: true` expands a bulk update to normal direct links for the projects which exist now and is mutually exclusive with `project`. It is not a permanent global rule and does not include projects created later.
 
-The service validates the complete batch before its first write. Global and inherited memberships, canonical owner resources and System agents are locked; passthrough is not manageable. A project connection targeting a sandboxed agent asks for `confirm_sandbox_targets`. Repeat the unchanged request with the requested confirmation only after the operator confirms.
+The service validates the complete batch before its first write. Global and system-derived (`inherited`) memberships, canonical owner resources and System agents are locked; passthrough is not manageable. A project connection targeting a sandboxed agent asks for `confirm_sandbox_targets`. Repeat the unchanged request with the requested confirmation only after the operator confirms.
 
 Standalone project connections are capped at eight. `bulk_update` rejects an addition which would exceed the cap before writing anything. Resource-derived Memory Space and Workspace sources do not consume or enter that editable list. `context_connections` source inspection and bulk updates cover the sources a project may connect: every project on this instance's own Fold, plus the ones added with `fold_sources`. A project on a Fold server this instance does not register is rejected until `fold_sources` registers it with its credential.
 
 The older `context_search` actions `set_defaults`, `add_defaults` and `remove_defaults` remain aliases for replacing, adding and removing the current project's standalone Fold connections. They do not change agent defaults and cannot manage resource-derived sources.
+
+## Knowledge from the levels above
+
+A project with a parent gets every shared Memory Space, standalone Workspace and standalone Fold source its parent and grandparent connect, resolved live on each call and never copied into the project's own connections. Nothing passes up or sideways. Agents and everything that is not one of those three kinds never pass down. A parent's default Workspace passes down as an ordinary standalone Workspace and never becomes the sub-project's default.
+
+Two settings shape it, both changed with `context_connections({ action: "inheritance_update", item_type: "memory"|"workspace"|"source", item_id, ... })`:
+
+- `pass_on: true|false` on the level that has the item, directly or from above: whether its sub-projects get it automatically. It is on by default. Off only leaves the item out of what they get automatically; any project can still connect it directly.
+- `inherited_access: "use"|"manage"|"none"` on a project that gets the item from above: `use` takes it as knowledge (or files, for a Workspace), `manage` follows the level above, and `none` stops getting it here. It can never go higher than the level above has: `manage` at a `use` limit is refused with `project_knowledge_access_above_parent`, and a Fold source only takes `use` or `none`.
+
+Effective access is the higher of the project's direct connection and what it gets from above, and what it gets from above is the lower of the parent's effective access and the project's own setting. A direct connection is never lowered by these settings, so a sub-project that needs more than the level above allows gets a direct connection.
+
+`inspect` lists an item the project only gets from above as `membership: "from_project"`, after the project's own rows and nearest level first, with `fromProject` (where it comes from, `depth` 1 for the parent and 2 for the grandparent, `access`, the `ceiling` and the project that sets it, and the project's own `setting`). The `linked` filter keeps removed rows, at `access: "none"`. A row the project also connects directly stays `direct` and may carry `fromProject` too. `passOn` appears only on a project that has sub-projects. `bulk_update` cannot remove a `from_project` row (`project_knowledge_inherited_row`); use `inheritance_update` with `inherited_access: "none"`.
+
+Inherited access behaves exactly like a direct connection at that level, under the same sandbox and imported-agent rules, so pass-on and removal are about what each project's Knowledge page and search include. Never present them to the operator as keeping information private or separate.
 
 ## Search rules
 
 - Automatic Memory fan-out follows canonical ownership, project/global policy, or an additive positive legacy direct row. Shared legacy owners retain read/search only. The wildcard row never creates normal scope.
 - Explicit Memory selection requires effective read access through the same resolver.
 - Fold-bound Workspace sources follow canonical ownership or project/global policy.
-- A standalone source requires a direct or inherited project connection.
+- A standalone source requires a direct project connection or one passed on from a level above.
 - Passing `sources` to `context_search` narrows the allowed set. It never widens project scope or permissions. A pinned source this chat cannot search is ignored, never searched: the search runs on the rest, or on the chat's own sources, under a first line naming it, why, and what is searchable here.
 - At most eight dynamic Fold sources run in one search. Automatic context is trimmed deterministically; an oversized explicit request fails before search.
+- Order before that limit: the caller's own primary Memory first and outside the limit, then the project's own and Global sources (Memory Spaces, standalone sources, then Workspaces), then the parent's in the same order, then the grandparent's. A project with no parent keeps exactly that first order, and the limit trims the furthest level first. The eight-connection cap on standalone sources counts only the project's own connections.
 - Without a resolved project, project-only resources fail closed. Primary, global and legacy-direct Memory plus the caller's canonical Workspace remain.
 
 Moving a chat changes its effective context. Re-run `context_search` and reload any task-specific project skill instead of relying on results from the old project.

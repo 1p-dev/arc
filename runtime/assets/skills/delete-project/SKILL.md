@@ -20,7 +20,7 @@ If `project-admin-set` is unavailable, prepare the review with the read tools yo
 
 ## Required workflow
 
-1. Inspect every supported resource type, all project chats, both project skill libraries, context connections, the Project default Workspace and each resource's other project memberships. Treat page counts as hints, not the inventory.
+1. Inspect the project's sub-projects (`project_get` `children`), every supported resource type, all project chats, both project skill libraries, context connections, the Project default Workspace and each resource's other project memberships. Treat page counts as hints, not the inventory.
 2. Produce a numbered, itemised proposal. Give every chat and resource exactly one outcome:
    - migrate to a named destination project;
    - unlink only from this project because it remains shared elsewhere;
@@ -30,6 +30,8 @@ If `project-admin-set` is unavailable, prepare the review with the read tools yo
 4. Ask for explicit confirmation of that numbered proposal before any write. If the proposal changes, ask again. A request to review deletion is not confirmation to execute it.
 5. Execute only confirmed outcomes, in small verifiable batches. Inspect after each batch. A confirmed default Workspace deletion must wait until its Project container has been deleted and released the Workspace guard; otherwise migrate or preserve it. Delete the empty Project container with `project_admin` only after all other Project memberships are settled.
 6. Report an audit summary: what moved, was unlinked, was preserved, was permanently deleted, or failed.
+
+A project with sub-projects cannot be deleted: `project_admin` refuses with `project_has_children` and names them. Give each sub-project its own outcome in the proposal: a new parent (`project_admin` `update` with `parent`) or top level (an empty `parent`). A moved sub-project stops getting the Knowledge this project passed on, so name in the proposal what it will lose and whether it needs a direct connection instead.
 
 Deleting the container moves any remaining chats and true membership orphans to Default Project. Project-owned skill content blocks container deletion until it has been moved, trashed or permanently deleted. Treat the membership fallback as a safety net, not as the migration plan.
 
