@@ -213,6 +213,7 @@ describe("workspaces", () => {
         globalAccess: null,
         projectIds: ["shared-project"],
         global: false,
+        inherited: null,
       },
     });
     expect(access).toEqual({ use: false, manage: false, scope: "none" });
