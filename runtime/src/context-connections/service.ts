@@ -1384,7 +1384,7 @@ export function createContextConnectionsService(
             if (!link && entityType !== "agent" && reachesFromAbove(project.id, entityType, entityId)) {
               issues.push({
                 code: "project_knowledge_inherited_row",
-                message: `${entityType} ${entityId} comes from a project above ${project.name}. Use inheritance_update with access none to stop getting it here.`,
+                message: `${entityType === "memory" ? "Memory Space" : "Workspace"} ${entityId} comes from a project above ${project.name}. Use inheritance_update with access none to stop getting it here.`,
                 entityType,
                 entityId,
                 projectId: project.id,

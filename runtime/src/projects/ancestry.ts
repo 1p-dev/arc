@@ -83,7 +83,11 @@ export function withProjectDescendants(projectIds: readonly string[]): string[] 
   return [...new Set(projectIds.flatMap((projectId) => [projectId, ...walkDescendants(forest, projectId).ids]))];
 }
 
-function projectName(db: DatabaseSync, projectId: string | null): string | null {
+/**
+ * A project's name, for the sentences that name it. Null for a project being
+ * created (no id yet) or an id that names no project.
+ */
+export function readProjectName(db: DatabaseSync, projectId: string | null): string | null {
   if (projectId === null) {
     return null;
   }
@@ -95,10 +99,12 @@ function refusalFor(
   violation: ParentMoveViolation,
   names: { project: string | null; parent: string | null; sameProject: boolean },
 ): ProjectRefusal {
-  const project = names.project ?? "A new project";
+  // Each stand-in for a missing name is cased for where it sits in its
+  // sentence: the live run read "so A new project would reach level 4."
   const parent = names.parent ?? "That project";
   if (violation.code === "project_parent_too_deep") {
     const reach = violation.parentDepth + 1 + violation.subtreeHeight;
+    const project = names.project ?? "a new project";
     const moved = violation.subtreeHeight > 0 ? `${project} and its sub-projects` : project;
     return new ProjectRefusal(
       violation.code,
@@ -110,8 +116,8 @@ function refusalFor(
     return new ProjectRefusal(
       violation.code,
       names.sameProject
-        ? `${project} can't be its own parent.`
-        : `${parent} is one of ${project}'s sub-projects, so it can't be its parent.`,
+        ? `${names.project ?? "This project"} can't be its own parent.`
+        : `${parent} is one of ${names.project ?? "this project"}'s sub-projects, so it can't be its parent.`,
     );
   }
   if (violation.code === "project_parent_invalid") {
@@ -122,13 +128,14 @@ function refusalFor(
 
 /**
  * Refuse a parent the tree does not allow, with the C6 codes. `projectId` is
- * null for a project being created. A null parent (top level) is always
+ * null for a project being created, and `name` is that project's name, which
+ * has no row to read it from yet. A null parent (top level) is always
  * allowed. Read inside the caller's `BEGIN IMMEDIATE`, so two moves cannot
  * race into a cycle.
  */
 export function assertProjectParentAllowed(
   db: DatabaseSync,
-  input: { projectId: string | null; parentId: string | null },
+  input: { projectId: string | null; parentId: string | null; name?: string },
 ): void {
   if (input.parentId === null) {
     return;
@@ -136,8 +143,8 @@ export function assertProjectParentAllowed(
   const violation = parentMoveViolation(readProjectParentIds(db), input.projectId, input.parentId);
   if (violation) {
     throw refusalFor(violation, {
-      project: projectName(db, input.projectId),
-      parent: projectName(db, input.parentId),
+      project: input.name ?? readProjectName(db, input.projectId),
+      parent: readProjectName(db, input.parentId),
       sameProject: input.projectId === input.parentId,
     });
   }

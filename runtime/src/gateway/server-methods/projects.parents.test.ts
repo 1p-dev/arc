@@ -70,7 +70,12 @@ describe("project parents over the gateway", () => {
     });
 
     const refusals: Array<[string, Record<string, unknown>, string, RegExp]> = [
-      ["project.create", { name: "Too Deep", parentId: acme }, "project_parent_too_deep", /at most 3 levels/],
+      [
+        "project.create",
+        { name: "Too Deep", parentId: acme },
+        "project_parent_too_deep",
+        /^Projects go at most 3 levels deep\. Acme Ltd is at level 3, so Too Deep would reach level 4\.$/,
+      ],
       ["project.update", { projectId: g1, parentId: acme }, "project_parent_cycle", /sub-projects/],
       ["project.update", { projectId: g1, parentId: g1 }, "project_parent_cycle", /own parent/],
       ["project.update", { projectId: g1, parentId: DEFAULT_PROJECT_ID }, "project_parent_default_project", /Default/],

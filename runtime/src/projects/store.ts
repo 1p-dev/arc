@@ -8,6 +8,7 @@ import {
   assertProjectParentAllowed,
   listProjectChildren,
   orderParentsFirst,
+  readProjectName,
   readProjectParentId,
   readProjectParentIds,
   validateProjectForest,
@@ -579,7 +580,7 @@ export function createProject(input: {
   try {
     // Asserted inside the same transaction as the insert, so a refused parent
     // leaves no project behind and a concurrent move cannot slip between.
-    assertProjectParentAllowed(db, { projectId: null, parentId });
+    assertProjectParentAllowed(db, { projectId: null, parentId, name });
     db.prepare(
       `INSERT INTO projects (id, name, description, avatar_kind, avatar_value, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -819,11 +820,11 @@ function assertProjectHasNoChildren(db: DatabaseSync, projectId: string): void {
   if (children.length === 0) {
     return;
   }
-  const row = db.prepare("SELECT name FROM projects WHERE id = ?").get(projectId) as { name: string } | undefined;
   const names = new Intl.ListFormat("en", { style: "long", type: "conjunction" }).format(
     children.map((child) => child.name),
   );
-  throw new ProjectRefusal("project_has_children", `Move ${names} out of ${row?.name ?? "this project"} first.`, {
+  const project = readProjectName(db, projectId) ?? "this project";
+  throw new ProjectRefusal("project_has_children", `Move ${names} out of ${project} first.`, {
     children,
   });
 }

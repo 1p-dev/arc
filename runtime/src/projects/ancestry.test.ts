@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import {
+  assertProjectParentAllowed,
   listProjectAncestors,
   listProjectChildren,
   listProjectDescendantIds,
@@ -34,6 +35,16 @@ function holding() {
   const acme = createProject({ name: "Acme Ltd", parentId: europe.id });
   const beta = createProject({ name: "Beta GmbH" });
   return { g1, europe, acme, beta };
+}
+
+/** The sentence a project refusal carries; fails when nothing was refused. */
+function refusalSentence(work: () => unknown): string | undefined {
+  try {
+    work();
+  } catch (error) {
+    return (error as { sentence?: string }).sentence;
+  }
+  throw new Error("expected a refusal");
 }
 
 const ID_A = "aaaaaaaa-0000-4000-8000-000000000001";
@@ -83,6 +94,26 @@ describe("project ancestry", () => {
         "Projects go at most 3 levels deep. Northwind Holding is at level 1, so Beta GmbH and its sub-projects would reach level 4.",
       );
     }
+  });
+
+  it("the depth refusal names a project being created, and reads right before it has a name", () => {
+    const { acme } = holding();
+    // The live run read "so A new project would reach level 4.": a stand-in
+    // capitalized for the start of a sentence, used in the middle of one.
+    expect(refusalSentence(() => createProject({ name: "Too Deep", parentId: acme.id }))).toBe(
+      "Projects go at most 3 levels deep. Acme Ltd is at level 3, so Too Deep would reach level 4.",
+    );
+    expect(
+      refusalSentence(() => assertProjectParentAllowed(getPlayerOneDb(), { projectId: null, parentId: acme.id })),
+    ).toBe("Projects go at most 3 levels deep. Acme Ltd is at level 3, so a new project would reach level 4.");
+  });
+
+  it("the cycle refusals name both projects", () => {
+    const { g1, europe } = holding();
+    expect(refusalSentence(() => setProjectParent(g1.id, g1.id))).toBe("Northwind Holding can't be its own parent.");
+    expect(refusalSentence(() => setProjectParent(g1.id, europe.id))).toBe(
+      "Europe is one of Northwind Holding's sub-projects, so it can't be its parent.",
+    );
   });
 
   it("a knowledge event for a project also names every project below it, each once", () => {

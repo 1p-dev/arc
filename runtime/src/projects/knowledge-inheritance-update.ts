@@ -1,5 +1,6 @@
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { listProjectDescendantIds } from "./ancestry.js";
+import { getPlayerOneDb } from "../player-one-db/database.js";
+import { listProjectDescendantIds, readProjectName } from "./ancestry.js";
 import {
   listInheritedKnowledge,
   projectLinkKnowledgeReader,
@@ -39,6 +40,21 @@ export type KnowledgeInheritanceUpdateResult = {
   affectedProjectIds: string[];
 };
 
+/**
+ * Why `manage` is refused below a `use` ceiling, naming the level that sets it
+ * and the project asking, in the words of the Knowledge page's disabled option
+ * (`ui/src/pages/projects/knowledge/inherited-row-options.ts`).
+ */
+function aboveCeilingSentence(input: KnowledgeInheritanceUpdateInput, ceilingProjectName: string): string {
+  if (input.itemType === "source") {
+    return "A Fold source can only be used as knowledge.";
+  }
+  const project = readProjectName(getPlayerOneDb(), input.projectId) ?? "this project";
+  return input.itemType === "workspace"
+    ? `${ceilingProjectName} only uses these files, so ${project} can't update them.`
+    : `${ceilingProjectName} only uses this as knowledge, so ${project} can't update it.`;
+}
+
 function storedAccess(
   input: KnowledgeInheritanceUpdateInput,
   ceiling: "use" | "manage",
@@ -54,9 +70,7 @@ function storedAccess(
     if (ceiling !== "manage") {
       throw new ProjectRefusal(
         "project_knowledge_access_above_parent",
-        input.itemType === "source"
-          ? "A Fold source can only be used as knowledge."
-          : `${ceilingProjectName} only uses this as knowledge, so this project can't update it.`,
+        aboveCeilingSentence(input, ceilingProjectName),
         { ceiling, ceilingProjectName },
       );
     }

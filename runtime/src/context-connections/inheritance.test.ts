@@ -270,8 +270,16 @@ describe("context_connections with project parents", () => {
     const { g1, europe, acme } = tree();
     const refused = (input: Record<string, unknown>) => expect(update(input)).rejects;
 
+    // The sentence names the level that sets the ceiling and the project
+    // asking, in the Knowledge page's words; the live run said "this project".
     await refused({ project: acme.id, itemType: "workspace", itemId: "ws-europe", access: "manage" }).toMatchObject({
       code: "project_knowledge_access_above_parent",
+      message: "Europe only uses these files, so Acme Ltd can't update them.",
+    });
+    setProjectLink({ projectId: europe.id, entityType: "memory", entityId: "brand-tone", access: "use" });
+    await refused({ project: acme.id, itemType: "memory", itemId: "brand-tone", access: "manage" }).toMatchObject({
+      code: "project_knowledge_access_above_parent",
+      message: "Europe only uses this as knowledge, so Acme Ltd can't update it.",
     });
     await refused({ project: acme.id, itemType: "agent", itemId: "ws-europe", access: "use" }).toMatchObject({
       code: "project_knowledge_item_invalid",
@@ -318,6 +326,11 @@ describe("context_connections with project parents", () => {
         { actor: "test" },
       ),
     ).rejects.toMatchObject({
+      // Like every bulk_update refusal, the request is validation_failed and
+      // the cause is the issue's code; the first issue's sentence leads.
+      code: "validation_failed",
+      message:
+        "Workspace ws-group comes from a project above Acme Ltd. Use inheritance_update with access none to stop getting it here.",
       issues: [expect.objectContaining({ code: "project_knowledge_inherited_row", entityId: "ws-group" })],
     });
     const ensured = await service.bulkUpdate(
