@@ -30,6 +30,7 @@ import {
 import { toast } from "sonner";
 
 import PageShell from "@/components/PageShell";
+import { ProjectPicker } from "@/components/ProjectPicker";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
 import { CreateProjectDialog } from "@/components/projects/CreateProjectDialog";
 import { ProjectAvatarPicker } from "@/components/projects/ProjectAvatarPicker";
@@ -41,13 +42,6 @@ import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useProject } from "@/contexts/ProjectContext";
@@ -64,7 +58,7 @@ import { useFlows } from "@/hooks/useFlows";
 import { useInfiniteSentinel } from "@/hooks/useInfiniteSentinel";
 import { PASSTHROUGH_AGENT_ID } from "@/lib/agent-project-policy";
 import { buildProjectDeletionPrompt } from "@/lib/project-deletion";
-import { projectChildren } from "@/lib/project-tree";
+import { projectChildren, projectDescendants } from "@/lib/project-tree";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import {
   PROJECT_ADVANCED_ROUTE,
@@ -439,7 +433,7 @@ const PROJECT_ASSIST_DEFS = [
 
 export function ProjectDashboard({ project }: { project: Project }) {
   const navigate = useNavigate();
-  const { projects } = useProject();
+  const { projects, setSelectedProjectId } = useProject();
   const { openWithPrompt } = useSiteAssist();
   const { "*": routePath = "" } = useParams<{ "*": string }>();
   const gateway = useGateway();
@@ -839,6 +833,10 @@ export function ProjectDashboard({ project }: { project: Project }) {
             project={project}
             projects={projects}
             chatTotal={chatTotal}
+            onOpenProject={(projectId) => {
+              setSelectedProjectId(projectId);
+              navigate(PROJECT_ROUTE);
+            }}
             onStartReview={(destination) =>
               openWithPrompt(
                 buildProjectDeletionPrompt({
@@ -1413,14 +1411,23 @@ function ProjectAdvanced({
   project,
   projects,
   chatTotal,
+  onOpenProject,
   onStartReview,
 }: {
   project: Project;
   projects: Project[];
   chatTotal: number;
+  /** Switches to another project and opens its Overview. */
+  onOpenProject: (projectId: string) => void;
   onStartReview: (destination: Project) => void;
 }) {
-  const destinations = projects.filter((candidate) => candidate.id !== project.id);
+  // Work can't move into the project being deleted or any project under it,
+  // which would go with it.
+  const excludedIds = useMemo(
+    () => [project.id, ...projectDescendants(projects, project.id).map((descendant) => descendant.id)],
+    [project.id, projects],
+  );
+  const destinations = projects.filter((candidate) => !excludedIds.includes(candidate.id));
   const preferredDestination =
     destinations.find((candidate) => candidate.id === DEFAULT_PROJECT_ID) ??
     destinations[0];
@@ -1496,18 +1503,16 @@ function ProjectAdvanced({
           <Label htmlFor="project-deletion-destination">
             Proposed migration destination
           </Label>
-          <Select value={destinationId} onValueChange={setDestinationId}>
-            <SelectTrigger id="project-deletion-destination" className="max-w-md">
-              <SelectValue placeholder="Select a project" />
-            </SelectTrigger>
-            <SelectContent>
-              {destinations.map((candidate) => (
-                <SelectItem key={candidate.id} value={candidate.id}>
-                  {candidate.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <ProjectPicker
+            id="project-deletion-destination"
+            projects={projects}
+            excludeIds={excludedIds}
+            value={destination?.id}
+            onChange={setDestinationId}
+            placeholder="Select a project"
+            ariaLabel={`Proposed migration destination: ${destination?.name ?? "none chosen"}`}
+            triggerClassName="max-w-md"
+          />
           <p className="text-xs text-muted-foreground">
             The assistant will still review each item. Shared items can be
             unlinked, owned items can be migrated, and selected items can be
@@ -1525,7 +1530,7 @@ function ProjectAdvanced({
         {subProjects.length > 0 ? (
           <p className="text-sm" data-testid="project-delete-has-sub-projects">
             {project.name} can't be deleted while{" "}
-            {NAME_LIST.format(subProjects.map((child) => child.name))}{" "}
+            <SubProjectLinks subProjects={subProjects} onOpenProject={onOpenProject} />{" "}
             {subProjects.length === 1 ? "is" : "are"} under it. Move{" "}
             {subProjects.length === 1 ? "it" : "them"} first with Parent project on{" "}
             {subProjects.length === 1 ? "its" : "each one's"} Overview.
@@ -1541,6 +1546,42 @@ function ProjectAdvanced({
         </Button>
       </div>
     </Card>
+  );
+}
+
+/**
+ * The sub-projects in the delete card's refusal, as a list ("Beta GmbH and
+ * Europe") whose names each open that project's Overview, where its Parent
+ * project field moves it.
+ */
+function SubProjectLinks({
+  subProjects,
+  onOpenProject,
+}: {
+  subProjects: Project[];
+  onOpenProject: (projectId: string) => void;
+}) {
+  // Listed by id, so each element part says which project it is.
+  const byId = new Map(subProjects.map((child) => [child.id, child]));
+  return (
+    <>
+      {NAME_LIST.formatToParts(subProjects.map((child) => child.id)).map((part, position) => {
+        const child = part.type === "element" ? byId.get(part.value) : undefined;
+        if (!child) return <span key={`literal-${position}`}>{part.value}</span>;
+        return (
+          <Button
+            key={child.id}
+            type="button"
+            variant="link"
+            className="h-auto p-0 align-baseline text-sm font-medium underline"
+            title={`Open ${child.name}'s Overview`}
+            onClick={() => onOpenProject(child.id)}
+          >
+            {child.name}
+          </Button>
+        );
+      })}
+    </>
   );
 }
 

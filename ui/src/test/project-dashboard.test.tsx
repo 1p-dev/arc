@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -15,6 +15,7 @@ const state = vi.hoisted(() => ({
   searchProjectAvatarIcons: vi.fn(),
   refreshProjects: vi.fn(),
   openWithPrompt: vi.fn(),
+  setSelectedProjectId: vi.fn(),
   projects: [] as Array<Record<string, unknown>>,
   listNamedWorkspaces: vi.fn(),
   listSessionIndex: vi.fn(),
@@ -29,7 +30,11 @@ const state = vi.hoisted(() => ({
 
 vi.mock("@/gateway/hooks", () => ({ useGateway: () => state.gateway }));
 vi.mock("@/contexts/ProjectContext", () => ({
-  useProject: () => ({ projects: state.projects }),
+  useProject: () => ({
+    projects: state.projects,
+    pinnedProjectIds: new Set<string>(),
+    setSelectedProjectId: state.setSelectedProjectId,
+  }),
 }));
 vi.mock("@/site-assist/SiteAssistContext", () => ({
   useSiteAssist: () => ({ openWithPrompt: state.openWithPrompt }),
@@ -491,6 +496,65 @@ describe("ProjectDashboard", () => {
     expect(start).toBeDisabled();
     fireEvent.click(start);
     expect(state.openWithPrompt).not.toHaveBeenCalled();
+  });
+
+  it("the refusal names each sub-project with a link to its Overview", async () => {
+    state.projects = [
+      project,
+      defaultProject,
+      { ...project, id: "project-2", name: "Europe", parentId: project.id },
+      { ...project, id: "project-3", name: "Beta GmbH", parentId: project.id },
+    ];
+    renderDashboard("/project/advanced");
+
+    const refusal = screen.getByTestId("project-delete-has-sub-projects");
+    expect(
+      within(refusal).getAllByRole("button").map((link) => link.textContent),
+    ).toEqual(["Beta GmbH", "Europe"]);
+
+    fireEvent.click(within(refusal).getByRole("button", { name: "Europe" }));
+
+    expect(state.setSelectedProjectId).toHaveBeenCalledWith("project-2");
+    await waitFor(() =>
+      expect(screen.getByLabelText("Current project route")).toHaveTextContent(/^\/project$/),
+    );
+  });
+
+  it("the migration destination is the shared tree picker, without the project or anything under it", async () => {
+    const holding = { ...project, id: "holding", name: "Northwind Holding", parentId: null };
+    const launch = { ...project, parentId: holding.id };
+    state.projects = [
+      holding,
+      launch,
+      { ...project, id: "launch-eu", name: "Launch Europe", parentId: launch.id },
+      { ...project, id: "beta", name: "Beta GmbH", parentId: holding.id },
+      defaultProject,
+    ];
+    renderDashboard("/project/advanced", launch);
+
+    const trigger = screen.getByRole("button", {
+      name: "Proposed migration destination: Default Project",
+    });
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    fireEvent.click(trigger);
+
+    const rows = [
+      ...document.querySelectorAll<HTMLButtonElement>("[data-project-tree-depth]"),
+    ].map((row) => [row.textContent, row.getAttribute("data-project-tree-depth")]);
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        ["Northwind Holding", "0"],
+        ["Beta GmbH", "1"],
+        ["Default Project", "0"],
+      ]),
+    );
+    expect(rows.map(([name]) => name)).not.toContain("Client Launch");
+    expect(rows.map(([name]) => name)).not.toContain("Launch Europe");
+
+    fireEvent.click(screen.getByRole("button", { name: "Beta GmbH" }));
+    expect(
+      screen.getByRole("button", { name: "Proposed migration destination: Beta GmbH" }),
+    ).toBeInTheDocument();
   });
 
   it("prevents a duplicate project title in the inline editor", async () => {
