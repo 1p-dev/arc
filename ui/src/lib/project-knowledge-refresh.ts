@@ -26,6 +26,16 @@ const INSTANCE_KNOWLEDGE_EVENTS = new Set([
  */
 const PROJECT_ID_FIELDS = ["projectId", "parentId", "previousParentId"] as const;
 
+/**
+ * Changes filed against one project that never alter another project's page:
+ * a chat filed (every new chat, cron run and subagent sends one), a pin, a
+ * managed-browser profile.
+ */
+const OWN_PROJECT_ACTIONS = new Set(["session_set", "session_delete", "pin_set"]);
+
+/** The only change below a project that its page shows: whether it has sub-projects. */
+const SUB_PROJECT_ACTIONS = new Set(["create", "parent_set", "delete"]);
+
 function stringIds(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : [];
 }
@@ -49,12 +59,13 @@ function namedProjectIds(event: KnowledgeChangeEvent): string[] {
 
 /**
  * Whether a change reaches an open Knowledge page. Knowledge passes down the
- * project tree, so a change that names the page's project, a project above it
- * (its links, pass-on settings, default Workspace, name or parent) or a project
- * below it (a child created, moved or deleted, which decides whether the page
- * offers pass-on switches) is a change for the page. A project change that
- * names no project reaches every page, and one that names only projects beside
- * this line reaches none.
+ * project tree, so a change that names the page's project or a project above it
+ * (its links, pass-on settings, default Workspace, name or parent) is a change
+ * for the page, unless it is a chat, pin or browser profile filed against that
+ * other project. From below, only a child created, moved or deleted counts,
+ * because that decides whether the page offers pass-on switches. A project
+ * change that names no project reaches every page, and one that names only
+ * projects beside this line reaches none.
  *
  * `projects` is the tree as the UI holds it when the event arrives, before the
  * project list refetches, so a deleted or moved project still sits where it
@@ -69,11 +80,12 @@ export function knowledgeEventConcernsProject(
     return INSTANCE_KNOWLEDGE_EVENTS.has(event.type);
   }
   const named = namedProjectIds(event);
-  if (named.length === 0) return true;
-  const line = new Set([
-    projectId,
-    ...projectAncestors(projects, projectId).map((project) => project.id),
-    ...projectDescendants(projects, projectId).map((project) => project.id),
-  ]);
-  return named.some((id) => line.has(id));
+  if (named.length === 0 || named.includes(projectId)) return true;
+  const action = typeof event.payload?.action === "string" ? event.payload.action : null;
+  if (action && (OWN_PROJECT_ACTIONS.has(action) || action.startsWith("browser_profile_"))) return false;
+  const above = new Set(projectAncestors(projects, projectId).map((project) => project.id));
+  if (named.some((id) => above.has(id))) return true;
+  if (event.type !== "projects.updated" || !action || !SUB_PROJECT_ACTIONS.has(action)) return false;
+  const below = new Set(projectDescendants(projects, projectId).map((project) => project.id));
+  return named.some((id) => below.has(id));
 }

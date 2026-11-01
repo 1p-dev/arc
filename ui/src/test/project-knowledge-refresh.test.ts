@@ -38,17 +38,19 @@ function reaches(event: KnowledgeChangeEvent, projectId: string): boolean {
 }
 
 describe("which changes reach an open Knowledge page", () => {
-  it("a Knowledge page refreshes when a change names its project, a project above it or one below it", () => {
+  it("a Knowledge page refreshes when a change names its project or a project above it", () => {
     const naming = (projectId: string) =>
       projectChange({ action: "default_workspace_set", projectId });
 
     expect(reaches(naming("europe"), "europe")).toBe(true);
     expect(reaches(naming("g1"), "europe")).toBe(true);
-    expect(reaches(naming("acme"), "europe")).toBe(true);
+    // Knowledge never flows up, so a project below changing its own does not reach the page.
+    expect(reaches(naming("acme"), "europe")).toBe(false);
     expect(reaches(naming("beta"), "europe")).toBe(false);
     expect(reaches(naming("northwind"), "europe")).toBe(false);
 
-    expect(reaches(connectionsChange(["acme"]), "g1")).toBe(true);
+    expect(reaches(connectionsChange(["acme"]), "g1")).toBe(false);
+    expect(reaches(connectionsChange(["g1", "europe", "beta", "acme"]), "acme")).toBe(true);
     expect(reaches(connectionsChange(["beta"]), "acme")).toBe(false);
     // An orchestration envelope names its project in entityId.
     expect(reaches({ type: "projects.updated", entityId: "g1" }, "acme")).toBe(true);
@@ -89,6 +91,15 @@ describe("which changes reach an open Knowledge page", () => {
     expect(reaches(deleted, "europe")).toBe(true);
     expect(reaches(deleted, "g1")).toBe(true);
     expect(reaches(deleted, "beta")).toBe(false);
+  });
+
+  it("chats, pins and browser profiles filed in another project of the line do not refresh a page", () => {
+    for (const action of ["session_set", "session_delete", "pin_set", "browser_profile_link", "browser_profile_unlink"]) {
+      expect(reaches(projectChange({ action, projectId: "g1" }), "acme")).toBe(false);
+      expect(reaches(projectChange({ action, projectId: "acme" }), "g1")).toBe(false);
+      // The page's own project still refreshes, as before.
+      expect(reaches(projectChange({ action, projectId: "acme" }), "acme")).toBe(true);
+    }
   });
 
   it("a change that names no project reaches every page, and a set counts as naming none", () => {
