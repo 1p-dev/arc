@@ -7,6 +7,7 @@ import {
   PROVIDER_DATA_TERMS_STORAGE_KEY,
   customEndpointProviderId,
   isProviderDataTermsConfirmed,
+  JUDGEMENT_DATA_SENTENCE,
   providerDataTermsCopy,
   providerDataTermsId,
   setProviderDataTermsConfirmed,
@@ -136,6 +137,9 @@ describe("the provider data terms memory", () => {
     expect(subscription.detail).toContain("may use your chats for training");
     expect(providerDataTermsCopy("Anthropic", "api_key").detail).toContain("API accounts usually have their own commercial terms");
     expect(providerDataTermsCopy("", "custom_endpoint").label).toContain("whoever runs this endpoint");
+    // A judgement provider is also sent browser pages (planning/browser-locate); a chat provider's copy says nothing of it.
+    expect(providerDataTermsCopy("TypeSafe", "api_key", { judgement: true }).detail).toContain(JUDGEMENT_DATA_SENTENCE);
+    expect(providerDataTermsCopy("Anthropic", "api_key").detail).not.toContain(JUDGEMENT_DATA_SENTENCE);
   });
 });
 

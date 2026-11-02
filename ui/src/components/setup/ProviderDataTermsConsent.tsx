@@ -18,6 +18,7 @@ export function ProviderDataTermsConsent({
   onChange,
   disabled,
   links,
+  judgement,
 }: {
   providerName: string;
   kind: ProviderConnectionKind;
@@ -26,9 +27,11 @@ export function ProviderDataTermsConsent({
   disabled?: boolean;
   /** The provider's terms and data-use pages for this kind of connection. */
   links?: { terms?: string; dataUse?: string };
+  /** A judgement provider, which is also sent the browser pages agents work on. */
+  judgement?: boolean;
 }) {
   const id = useId();
-  const copy = providerDataTermsCopy(providerName, kind);
+  const copy = providerDataTermsCopy(providerName, kind, { judgement });
   // A custom endpoint's copy has no link words: it has no catalogue provider.
   const terms = copy.links ? safeExternalUrl(links?.terms) : undefined;
   const dataUse = copy.links ? safeExternalUrl(links?.dataUse) : undefined;

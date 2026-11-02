@@ -75,6 +75,14 @@ describe("the TypeSafe provider card", () => {
     expect(Object.keys(stored)).toEqual(["typesafe:api_key"]);
   });
 
+  it("says before connecting that TypeSafe is also sent the browser pages agents work on (operator, 2026-11-02)", async () => {
+    render(<ProviderSetupScreen embedded initialProviderId="typesafe" recheck={() => {}} />);
+    await keyField();
+    const consent = screen.getByRole("checkbox");
+    expect(consent).toHaveAccessibleDescription(/also sent the web pages your agents work on in the browser/);
+    expect(consent).toHaveAccessibleDescription(/including pages you are signed in to/);
+  });
+
   it("has a named family, so its rows are never grouped under a prettified id", () => {
     expect(resolveProviderFamily("typesafe").label).toBe("TypeSafe");
   });

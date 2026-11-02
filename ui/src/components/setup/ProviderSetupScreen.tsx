@@ -69,6 +69,8 @@ interface ProviderDef {
   /** For api-key providers: a caveat shown in the enter-key modal, rendered in a
    *  warning box like CostWarning (e.g. a per-key usage limit). */
   apiKeyWarning?: string;
+  /** A judgement provider: its data-terms box says it is also sent the browser pages agents work on. */
+  judgement?: boolean;
   /** For api-key providers: a "where to get your key" link + guidance shown in
    *  the enter-key modal (where to create an account and find the API key). */
   apiKeyHelp?: { url: string; linkText: string; hint?: string };
@@ -318,6 +320,7 @@ const API_KEY_PROVIDERS: ProviderDef[] = [
     // until the first judge call fails.
     id: "typesafe",
     name: "TypeSafe (judgement)",
+    judgement: true,
     description: "Built-in TypeSafe -- fast typed judgements for flows, watchers and triage (private preview)",
     color: "bg-emerald-500/10 text-emerald-600",
     auth: "api-key",
@@ -1215,6 +1218,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
               {dataTermsKind && (
                 <ProviderDataTermsConsent
                   providerName={selected.name}
+                  judgement={selected.judgement}
                   kind={dataTermsKind}
                   checked={dataTermsConfirmed}
                   onChange={handleDataTermsChange}
@@ -1604,6 +1608,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
               {dataTermsKind && (
                 <ProviderDataTermsConsent
                   providerName={selected.name}
+                  judgement={selected.judgement}
                   kind={dataTermsKind}
                   checked={dataTermsConfirmed}
                   onChange={handleDataTermsChange}

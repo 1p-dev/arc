@@ -96,7 +96,20 @@ export interface ProviderDataTermsCopy {
  * Player One does not state another company's terms as fact. The models-providers
  * skill carries the same statement for an agent that connects a provider in chat.
  */
-export function providerDataTermsCopy(providerName: string, kind: ProviderConnectionKind): ProviderDataTermsCopy {
+/**
+ * What a judgement provider is sent beyond the text an agent asks it to judge:
+ * the web pages agents work on, when it picks what to click in the browser
+ * (planning/browser-locate). The operator ruled on 2026-11-02 that the data
+ * terms cover this, and that connecting the provider must say so.
+ */
+export const JUDGEMENT_DATA_SENTENCE =
+  "As a judgement model it is also sent the web pages your agents work on in the browser, so it can pick what to click or type into, including pages you are signed in to.";
+
+export function providerDataTermsCopy(
+  providerName: string,
+  kind: ProviderConnectionKind,
+  opts: { judgement?: boolean } = {},
+): ProviderDataTermsCopy {
   if (kind === "custom_endpoint") {
     return {
       label:
@@ -111,7 +124,9 @@ export function providerDataTermsCopy(providerName: string, kind: ProviderConnec
   const label =
     `I understand that ${name} handles my data under its own terms, not Player One's. ` +
     `I have checked how ${name} uses my data, including whether it trains on it, and I accept that.`;
-  const shared = `Everything sent to this provider (messages, files, tool results) leaves your Player One and is processed by ${name}. `;
+  const shared =
+    `Everything sent to this provider (messages, files, tool results) leaves your Player One and is processed by ${name}. ` +
+    (opts.judgement ? `${JUDGEMENT_DATA_SENTENCE} ` : "");
   return {
     label,
     links: { terms: `Read ${name}'s terms`, dataUse: `How ${name} uses your data` },
