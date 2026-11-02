@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   charsPerTokenForFamily,
+  countCjkChars,
   describeCalibration,
   estimateTokensFromChars,
+  estimateTokensFromText,
   LEGACY_CHARS_PER_TOKEN,
   recordCalibrationObservation,
   resetCalibrationForTest,
@@ -127,5 +129,38 @@ describe("describeCalibration", () => {
       recordCalibrationObservation({ family: POST_47, chars: 10_000, tokens: 2_000 });
     }
     expect(describeCalibration(POST_47)).toContain("observed over 3 turns");
+  });
+});
+
+describe("estimateTokensFromText (browser-locate benchmark, 2026-11-02)", () => {
+  it("charges CJK characters at their own, denser rate", () => {
+    const latin = "a".repeat(2300);
+    const japanese = "東".repeat(2300);
+    expect(countCjkChars(japanese)).toBe(2300);
+    // Jev measured 0.39 tokens a Latin character and 1.31 a CJK one; both
+    // seeds over-state, the safe direction for a hard per-request limit.
+    // Within a token: 2300 / 2.3 lands a hair over 1000 in floating point.
+    expect(estimateTokensFromText(latin, "typesafe")).toBeGreaterThanOrEqual(1000);
+    expect(estimateTokensFromText(latin, "typesafe")).toBeLessThanOrEqual(1001);
+    expect(estimateTokensFromText(japanese, "typesafe")).toBeGreaterThanOrEqual(Math.ceil(2300 * 1.31));
+    expect(estimateTokensFromText(japanese, "typesafe")).toBeGreaterThan(3 * estimateTokensFromText(latin, "typesafe"));
+  });
+
+  it("charges a mixed text by its parts", () => {
+    const mixed = estimateTokensFromText(`${"a".repeat(230)}${"東".repeat(100)}`, "typesafe");
+    expect(mixed).toBeGreaterThanOrEqual(100 + 145);
+    expect(mixed).toBeLessThanOrEqual(100 + 145 + 1);
+  });
+
+  it("over-states CJK for a family with no CJK seed, and is zero for no text", () => {
+    expect(estimateTokensFromText("東".repeat(10), "openai-o200k")).toBe(15);
+    expect(estimateTokensFromText("", "typesafe")).toBe(0);
+  });
+
+  it("follows a learned Latin ratio, leaving the CJK rate alone", () => {
+    for (let i = 0; i < 3; i++) {
+      recordCalibrationObservation({ family: "typesafe", chars: 5000, tokens: 2000 });
+    }
+    expect(estimateTokensFromText("a".repeat(2500), "typesafe")).toBe(1000);
   });
 });

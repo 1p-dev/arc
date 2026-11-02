@@ -53,7 +53,29 @@ const SEED_CHARS_PER_TOKEN: ReadonlyMap<string, number> = new Map([
   // through to the 3.33 legacy ratio and compaction logs printed estimates
   // ~30% high beside provider verdicts, which misdirected a live diagnosis.
   ["openai-o200k", 4.0],
+  // TypeSafe's Jev, measured 2026-11-02 by scripts/probes/browser-locate:
+  // Latin-script element lists (refs, quotes, separators) came to 2.58
+  // characters a token over 97 requests. Seeded below, per the convention.
+  ["typesafe", 2.3],
 ]);
+
+/**
+ * Tokens a CJK character costs, per family. One characters-per-token number
+ * cannot cover a page in Japanese: on Jev a CJK character cost 1.31 tokens
+ * while Latin text cost 0.39 a character (browser-locate benchmark,
+ * 2026-11-02), a threefold gap a pooled ratio would average away. Seeded
+ * above the measurement, the safe direction. A family with no seed takes
+ * the default, which over-states for every tokenizer measured so far.
+ */
+const SEED_TOKENS_PER_CJK_CHAR: ReadonlyMap<string, number> = new Map([["typesafe", 1.45]]);
+const DEFAULT_TOKENS_PER_CJK_CHAR = 1.5;
+
+const CJK_CHAR = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uff00-\uffef]/gu;
+
+/** How many characters of `text` are CJK, which tokenize far denser than the rest. */
+export function countCjkChars(text: string): number {
+  return text.match(CJK_CHAR)?.length ?? 0;
+}
 
 /** Ratios outside this band are not plausible for any tokenizer we have seen. */
 const MIN_PLAUSIBLE_CHARS_PER_TOKEN = 1;
@@ -131,6 +153,22 @@ export function estimateTokensFromChars(chars: number, family: string): number {
     return 0;
   }
   return Math.max(1, Math.ceil(chars / charsPerTokenForFamily(family)));
+}
+
+/**
+ * Estimate the tokens `text` costs in `family`, charging CJK characters by the
+ * family's CJK rate and everything else by its characters-per-token ratio.
+ * For sizing a request to a hard per-request limit, where a page in Japanese
+ * would otherwise be under-counted threefold.
+ */
+export function estimateTokensFromText(text: string, family: string): number {
+  if (!text) {
+    return 0;
+  }
+  const cjk = countCjkChars(text);
+  const rest = text.length - cjk;
+  const cjkTokens = cjk * (SEED_TOKENS_PER_CJK_CHAR.get(family) ?? DEFAULT_TOKENS_PER_CJK_CHAR);
+  return Math.max(1, Math.ceil(cjkTokens + (rest > 0 ? rest / charsPerTokenForFamily(family) : 0)));
 }
 
 /** Diagnostics: what the table currently believes, and on what evidence. */
