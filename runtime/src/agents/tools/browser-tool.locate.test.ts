@@ -7,12 +7,16 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LocateCandidate } from "../../browser/locate/candidates.js";
+import type { ExpectOutcome, ExpectParams } from "../../browser/locate/expect.runtime.js";
 import type { LocateOutcome, LocateParams } from "../../browser/locate/locate.runtime.js";
 import {
   __testing,
+  EXPECT_LOOK_WAITS_MS,
+  executeExpectedAct,
   executeLocateAct,
   isLocateRequest,
   LOCATE_MAX_STEPS,
+  readExpectation,
   readLocateSteps,
 } from "./browser-tool.locate.js";
 
@@ -316,5 +320,128 @@ describe("what an act with find or steps must say", () => {
     [{ steps: ["click it"] }, "steps[0]"],
   ])("refuses %j", (request, message) => {
     expect(() => readLocateSteps(request as Record<string, unknown>)).toThrow(message);
+  });
+});
+
+describe("an act that says what it expects", () => {
+  function scriptCheck(verdicts: Array<ExpectOutcome["verdict"]>, extra: Partial<ExpectOutcome> = {}) {
+    const checked: ExpectParams[] = [];
+    const pauses: number[] = [];
+    __testing.setDepsForTest({
+      browserSnapshot: vi.fn(async () => ({
+        ok: true as const,
+        format: "ai" as const,
+        targetId: "tab-1",
+        url: "https://shop.example/cart",
+        snapshot: SNAPSHOT,
+      })) as never,
+      executeActAction: vi.fn(async ({ request }: { request: unknown }) => {
+        acts.push(request);
+        return { content: [{ type: "text" as const, text: '{"ok":true}' }], details: { ok: true, targetId: "tab-1" } };
+      }) as never,
+      checkExpectation: vi.fn(async (_ctx: unknown, params: ExpectParams): Promise<ExpectOutcome> => {
+        const verdict = verdicts[checked.length] ?? verdicts.at(-1) ?? "unchecked";
+        checked.push(params);
+        return {
+          verdict,
+          ...(verdict === "unchecked" ? { reason: "no model is available" } : { p: verdict === "yes" ? 0.94 : 0.1 }),
+          route: "judgement",
+          model: "typesafe/jev-1.13.0",
+          parts: 1,
+          calls: 1,
+          ...extra,
+        };
+      }),
+      pause: async (ms: number) => {
+        pauses.push(ms);
+      },
+    });
+    return { checked, pauses };
+  }
+
+  it("checks the page after a find act and says yes in one line, without the page", async () => {
+    const probe = scriptCheck(["yes"]);
+    const result = await run({ kind: "click", find: "continue to payment", expect: "the payment form is shown" });
+    expect(acts).toHaveLength(1);
+    expect(probe.checked).toEqual([
+      { expect: "the payment form is shown", snapshot: SNAPSHOT, page: { url: "https://shop.example/cart" } },
+    ]);
+    const text = textOf(result);
+    expect(text).toContain(
+      'Checked "the payment form is shown" on https://shop.example/cart: yes (typesafe/jev-1.13.0, 0.94).',
+    );
+    expect(text).not.toContain("PRIVATE-PAGE-TEXT");
+    expect(result.details).toMatchObject({ ok: true, expect: { verdict: "yes", p: 0.94, looks: 1 } });
+  });
+
+  it("looks again while the page does not show it yet, then says no and suggests a snapshot", async () => {
+    const probe = scriptCheck(["no", "no", "no"]);
+    const result = await run({ kind: "click", find: "continue to payment", expect: "the payment form is shown" });
+    expect(probe.pauses).toEqual([...EXPECT_LOOK_WAITS_MS]);
+    expect(textOf(result)).toContain(
+      ": no (typesafe/jev-1.13.0, 0.10). Take a snapshot to see what the page shows instead.",
+    );
+    expect(result.details).toMatchObject({ expect: { verdict: "no", looks: 3 } });
+  });
+
+  it("looks once when a chat model checks, since each look takes it seconds", async () => {
+    const probe = scriptCheck(["unsure"], { route: "chat", model: "anthropic/claude-haiku-5-5" });
+    await run({ kind: "click", find: "continue to payment", expect: "the payment form is shown" });
+    expect(probe.checked).toHaveLength(1);
+  });
+
+  it("stops looking at the first yes", async () => {
+    const probe = scriptCheck(["unsure", "yes"]);
+    await run({ kind: "click", find: "continue to payment", expect: "the payment form is shown" });
+    expect(probe.checked).toHaveLength(2);
+  });
+
+  it("does not look again when no model can check, or the page speaks to automated readers", async () => {
+    const none = scriptCheck(["unchecked"]);
+    const result = await run({ kind: "click", find: "continue to payment", expect: "the payment form is shown" });
+    expect(none.checked).toHaveLength(1);
+    expect(textOf(result)).toContain(
+      'Could not check "the payment form is shown" on https://shop.example/cart: no model is available. Take a snapshot to read the page.',
+    );
+    const injected = scriptCheck(["unsure"], { injected: true, p: 0.95 });
+    const second = await run({ kind: "click", find: "continue to payment", expect: "the payment form is shown" });
+    expect(injected.checked).toHaveLength(1);
+    expect(textOf(second)).toContain("The page has text aimed at automated readers, so a yes was not trusted.");
+  });
+
+  it("does not check when a step did not run, and says why", async () => {
+    const probe = scriptCheck(["yes"]);
+    const result = await run({ kind: "click", find: "continue", expect: "the payment form is shown" });
+    expect(probe.checked).toEqual([]);
+    expect(textOf(result)).toContain('Did not check "the payment form is shown", because not every step ran.');
+  });
+
+  it("checks after an act by ref, sending the act without expect and keeping its result", async () => {
+    const probe = scriptCheck(["yes"]);
+    const result = await executeExpectedAct({
+      request: { kind: "click", ref: "e23", expect: "the payment form is shown" },
+      expect: "the payment form is shown",
+      baseUrl: "http://browser",
+      profile: "player-one",
+      proxyRequest: null,
+      locate: null,
+    });
+    expect(acts).toEqual([{ kind: "click", ref: "e23" }]);
+    expect(probe.checked).toHaveLength(1);
+    expect(textOf(result)).toContain('{"ok":true}');
+    expect(textOf(result)).toContain("yes (typesafe/jev-1.13.0, 0.94)");
+    expect(result.details).toMatchObject({ ok: true, targetId: "tab-1", expect: { verdict: "yes" } });
+  });
+
+  it.each([
+    [{ expect: "" }, "expect says what the page should show"],
+    [{ expect: 3 }, "expect says what the page should show"],
+    [{ expect: "x".repeat(301) }, "at most 300 characters"],
+  ])("refuses %j", (request, message) => {
+    expect(() => readExpectation(request as Record<string, unknown>)).toThrow(message);
+  });
+
+  it("reads no expectation from an act without one", () => {
+    expect(readExpectation({ kind: "click", ref: "e1" })).toBeUndefined();
   });
 });

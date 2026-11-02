@@ -65,7 +65,10 @@ export function buildLocateJudgeRequest(
 }
 
 /** Whether a request is inside both judgement budgets, counted in the model's tokenizer family. */
-export function fitsJudgeBudget(request: LocateJudgeRequest, tokenizerFamily: string): boolean {
+export function fitsJudgeBudget(
+  request: { state: unknown; questions: JudgementQuestions },
+  tokenizerFamily: string,
+): boolean {
   // Sizes are in tokens of the model's tokenizer family.
   const sizeOf = (value: unknown): number => estimateTokensFromText(JSON.stringify(value), tokenizerFamily);
   const stateSize = sizeOf(request.state);

@@ -8,6 +8,10 @@
  * is not the last step the remaining steps are located again against a fresh
  * snapshot, because a click can open or change the page; typing and choosing
  * cannot, so a login is one locate call.
+ *
+ * Any act may carry `expect` (layer 2): what the page should show once it has
+ * worked. After the act the page is looked at again, without the agent, and
+ * the result says yes, no or not sure in one line.
  */
 
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
@@ -15,6 +19,8 @@ import type { BrowserActRequest } from "../../browser/client-actions-core.js";
 import { browserSnapshot } from "../../browser/client.js";
 import type { LocateKind } from "../../browser/locate/candidates.js";
 import { actedLine, describeTarget, type LocateDecision, stoppedLine } from "../../browser/locate/decide.js";
+import { EXPECT_MAX_CHARS, expectLine } from "../../browser/locate/expect.js";
+import type { ExpectOutcome, ExpectParams } from "../../browser/locate/expect.runtime.js";
 import type { LocateContext, LocateOutcome, LocateParams } from "../../browser/locate/locate.runtime.js";
 import type { LocateStep } from "../../browser/locate/questions.js";
 import { wrapExternalContent } from "../../security/external-content.js";
@@ -65,15 +71,22 @@ async function runLocator(ctx: LocateContext | null, params: LocateParams): Prom
   return locateSteps(ctx, params);
 }
 
+/** The check, loaded only when an act says what it expects. */
+async function runCheck(ctx: LocateContext | null, params: ExpectParams): Promise<ExpectOutcome> {
+  const { checkExpectation } = await import("../../browser/locate/expect.runtime.js");
+  return checkExpectation(ctx, params);
+}
+
 const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
-const deps = { browserSnapshot, executeActAction, locateSteps: runLocator, pause };
+const deps = { browserSnapshot, executeActAction, locateSteps: runLocator, checkExpectation: runCheck, pause };
 
 export const __testing = {
   setDepsForTest(overrides: Partial<typeof deps> | null): void {
     deps.browserSnapshot = overrides?.browserSnapshot ?? browserSnapshot;
     deps.executeActAction = overrides?.executeActAction ?? executeActAction;
     deps.locateSteps = overrides?.locateSteps ?? runLocator;
+    deps.checkExpectation = overrides?.checkExpectation ?? runCheck;
     deps.pause = overrides?.pause ?? pause;
   },
 };
@@ -85,9 +98,138 @@ export const __testing = {
  */
 export const LOCATE_EMPTY_PAGE_WAIT_MS = 800;
 
+/**
+ * When to look at the page after an act, until it shows what was expected: a
+ * click that navigates is not finished when the click returns. The first look
+ * comes soon after the act, and a no or a not sure looks again.
+ */
+export const EXPECT_LOOK_WAITS_MS = [300, 1200, 2500] as const;
+
 /** Whether an act request names its element in words rather than by ref. */
 export function isLocateRequest(request: Record<string, unknown>): boolean {
   return typeof request.find === "string" || Array.isArray(request.steps);
+}
+
+/** The act's `expect`, checked once here; undefined when it has none. */
+export function readExpectation(request: Record<string, unknown>): string | undefined {
+  if (request.expect === undefined) {
+    return undefined;
+  }
+  const expect = typeof request.expect === "string" ? request.expect.trim() : "";
+  if (!expect) {
+    throw new ToolInputError("act: expect says what the page should show once the act has worked");
+  }
+  if (expect.length > EXPECT_MAX_CHARS) {
+    throw new ToolInputError(`act: expect is at most ${EXPECT_MAX_CHARS} characters`);
+  }
+  return expect;
+}
+
+type SnapshotPlace = {
+  baseUrl?: string;
+  profile?: string;
+  proxyRequest: BrowserProxyRequest | null;
+  targetId?: string;
+};
+
+/** An AI snapshot of the tab for a side call; it never reaches the agent. */
+async function takeSnapshot(place: SnapshotPlace): Promise<{ snapshot: string; url: string; targetId?: string }> {
+  const { baseUrl, profile, proxyRequest, targetId } = place;
+  const query = {
+    format: "ai" as const,
+    refs: "aria" as const,
+    maxChars: LOCATE_SNAPSHOT_MAX_CHARS,
+    ...(targetId ? { targetId } : {}),
+  };
+  const taken = proxyRequest
+    ? ((await proxyRequest({ method: "GET", path: "/snapshot", profile, query })) as Awaited<
+        ReturnType<typeof browserSnapshot>
+      >)
+    : await deps.browserSnapshot(baseUrl, { ...query, profile });
+  if (taken.format !== "ai") {
+    throw new Error("the browser returned no AI snapshot to read");
+  }
+  return { snapshot: taken.snapshot, url: taken.url, targetId: taken.targetId || targetId };
+}
+
+type ExpectReport = { verdict: ExpectOutcome["verdict"]; p?: number; model?: string; looks: number };
+
+/**
+ * Look at the page until it shows what was expected, or the looks run out,
+ * and say what the last look found in one line.
+ */
+async function checkAfterAct(
+  expect: string,
+  place: SnapshotPlace,
+  ctx: LocateContext | null,
+): Promise<{ line: string; report: ExpectReport }> {
+  let outcome: ExpectOutcome | undefined;
+  let url: string | undefined;
+  let looks = 0;
+  for (const wait of EXPECT_LOOK_WAITS_MS) {
+    await deps.pause(wait);
+    try {
+      const page = await takeSnapshot(place);
+      url = page.url;
+      looks++;
+      outcome = await deps.checkExpectation(ctx, { expect, snapshot: page.snapshot, page: { url: page.url } });
+    } catch (error) {
+      outcome = {
+        verdict: "unchecked",
+        route: "none",
+        reason: error instanceof Error ? error.message : String(error),
+        parts: 0,
+        calls: 0,
+      };
+    }
+    // Looking again changes nothing when no model answered or the page speaks
+    // to its reader, and a chat model takes seconds a look, not Jev's 0.2 s.
+    if (outcome.verdict === "yes" || outcome.verdict === "unchecked" || outcome.injected || outcome.route === "chat") {
+      break;
+    }
+  }
+  const last = outcome ?? { verdict: "unchecked" as const, route: "none" as const, parts: 0, calls: 0 };
+  return {
+    line: expectLine(expect, last, url),
+    report: {
+      verdict: last.verdict,
+      ...(last.p !== undefined ? { p: last.p } : {}),
+      ...(last.model ? { model: last.model } : {}),
+      looks,
+    },
+  };
+}
+
+/** An act by ref that says what it expects: the act as before, then the check's line. */
+export async function executeExpectedAct(params: {
+  request: Record<string, unknown>;
+  expect: string;
+  baseUrl?: string;
+  profile?: string;
+  proxyRequest: BrowserProxyRequest | null;
+  locate: LocateContext | null;
+}): Promise<AgentToolResult<unknown>> {
+  const { expect, baseUrl, profile, proxyRequest } = params;
+  const { expect: _expect, ...request } = params.request;
+  const acted = await deps.executeActAction({
+    request: request as BrowserActRequest,
+    baseUrl,
+    profile,
+    proxyRequest,
+  });
+  const details = (acted.details ?? {}) as Record<string, unknown>;
+  const targetId =
+    (typeof details.targetId === "string" && details.targetId) ||
+    (typeof request.targetId === "string" && request.targetId.trim()) ||
+    undefined;
+  const checked = await checkAfterAct(expect, { baseUrl, profile, proxyRequest, targetId }, params.locate);
+  return {
+    content: [
+      ...acted.content,
+      { type: "text", text: wrapExternalContent(checked.line, { source: "browser", includeWarning: false }) },
+    ],
+    details: { ...details, expect: checked.report },
+  };
 }
 
 function readStep(raw: unknown, where: string): ActStep {
@@ -189,24 +331,12 @@ export async function executeLocateAct(params: {
 }): Promise<AgentToolResult<unknown>> {
   const { request, baseUrl, profile, proxyRequest } = params;
   const steps = readLocateSteps(request);
+  const expect = readExpectation(request);
   let targetId = typeof request.targetId === "string" && request.targetId.trim() ? request.targetId.trim() : undefined;
 
   const look = async (): Promise<{ snapshot: string; url: string }> => {
-    const query = {
-      format: "ai" as const,
-      refs: "aria" as const,
-      maxChars: LOCATE_SNAPSHOT_MAX_CHARS,
-      ...(targetId ? { targetId } : {}),
-    };
-    const taken = proxyRequest
-      ? ((await proxyRequest({ method: "GET", path: "/snapshot", profile, query })) as Awaited<
-          ReturnType<typeof browserSnapshot>
-        >)
-      : await deps.browserSnapshot(baseUrl, { ...query, profile });
-    if (taken.format !== "ai") {
-      throw new Error("the browser returned no AI snapshot to locate in");
-    }
-    targetId = taken.targetId || targetId;
+    const taken = await takeSnapshot({ baseUrl, profile, proxyRequest, targetId });
+    targetId = taken.targetId;
     return { snapshot: taken.snapshot, url: taken.url };
   };
   const locate = async (from: number): Promise<{ outcome: LocateOutcome; offset: number }> => {
@@ -287,17 +417,27 @@ export async function executeLocateAct(params: {
   if (notRun > 0 && steps.length > 1) {
     lines.push(`${notRun} later step${notRun === 1 ? "" : "s"} did not run.`);
   }
+  const ok = reports.every((report) => report.outcome === "acted");
+  let expected: ExpectReport | undefined;
+  if (expect && ok) {
+    const checked = await checkAfterAct(expect, { baseUrl, profile, proxyRequest, targetId }, params.locate);
+    lines.push(checked.line);
+    expected = checked.report;
+  } else if (expect) {
+    lines.push(`Did not check "${expect}", because not every step ran.`);
+  }
   return {
     // Element names come from the page, so the report is marked as page content.
     content: [
       { type: "text", text: wrapExternalContent(lines.join("\n"), { source: "browser", includeWarning: false }) },
     ],
     details: {
-      ok: reports.every((report) => report.outcome === "acted"),
+      ok,
       targetId,
       route: firstOutcome.route,
       ...(firstOutcome.model ? { model: firstOutcome.model } : {}),
       steps: reports,
+      ...(expected ? { expect: expected } : {}),
     },
   };
 }

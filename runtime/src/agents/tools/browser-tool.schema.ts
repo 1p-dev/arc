@@ -81,11 +81,15 @@ const BrowserLocateStepSchema = Type.Object({
 const STEPS_DESCRIPTION =
   "Up to 8 steps run in order in one call, each naming its element with find: a login or a form. Every step is located at once; after a click that is not the last step the rest are located again. Stops at the first step it is not sure of and says which steps did not run.";
 
+const EXPECT_DESCRIPTION =
+  'What the page should show once this act has worked ("the cart shows 2 items", "a message says you are logged in"). Another model looks at the page after the act and the result says yes, no or not sure, so no snapshot is needed to confirm it. Say what should be there, not what should be gone. With steps, it is checked after the last one.';
+
 const BrowserActSchema = Type.Object({
   // Optional only for steps, which carry a kind per step; every other act names it.
   kind: Type.Optional(stringEnum(BROWSER_ACT_KINDS)),
   find: Type.Optional(Type.String({ description: FIND_DESCRIPTION })),
   steps: Type.Optional(Type.Array(BrowserLocateStepSchema, { maxItems: 8, description: STEPS_DESCRIPTION })),
+  expect: Type.Optional(Type.String({ description: EXPECT_DESCRIPTION })),
   // Common fields
   targetId: Type.Optional(Type.String()),
   ref: Type.Optional(
@@ -186,6 +190,7 @@ export const BrowserToolSchema = Type.Object({
   kind: Type.Optional(stringEnum(BROWSER_ACT_KINDS)),
   find: Type.Optional(Type.String({ description: FIND_DESCRIPTION })),
   steps: Type.Optional(Type.Array(BrowserLocateStepSchema, { maxItems: 8, description: STEPS_DESCRIPTION })),
+  expect: Type.Optional(Type.String({ description: EXPECT_DESCRIPTION })),
   doubleClick: Type.Optional(Type.Boolean()),
   button: Type.Optional(Type.String()),
   modifiers: Type.Optional(Type.Array(Type.String())),
