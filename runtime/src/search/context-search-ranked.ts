@@ -13,6 +13,7 @@
  * when a ranked search runs). Parameter validation is here and pure.
  */
 
+import type { HelperAttempt, HelperChoice } from "../agents/routing/helper-model.js";
 import { fromFoldPath } from "../canon/paths.js";
 import { PUBLIC_CHATS_PARAM, UNTRUSTED_CHAT_NOTICE } from "../sessions/public-chat.js";
 import {
@@ -50,8 +51,6 @@ import {
   type RankedCandidate,
   type RankedRow,
   type RankedSearchLog,
-  type RankerAttempt,
-  type RankerChoice,
 } from "./context-search-rankers.js";
 import { ALL_FTS5_TYPES, resultCap, type ContextSearchParams } from "./context-search-shared.js";
 
@@ -229,23 +228,23 @@ export type RankerRun =
       inputTokens?: number;
       outputTokens?: number;
       /** Chain entries that failed before the answer. */
-      attempts?: readonly RankerAttempt[];
+      attempts?: readonly HelperAttempt[];
     }
-  | { ok: false; reason: string; latencyMs: number; attempts?: readonly RankerAttempt[] };
+  | { ok: false; reason: string; latencyMs: number; attempts?: readonly HelperAttempt[] };
 
 /** A workspace as the search indexer sees it: its local root, and the lines
  *  it writes above each file's text (name, slug, description). */
 export type IndexedWorkspace = { root?: string; header: readonly string[] };
 
 export type RankedSearchDeps = {
-  chooseRanker: () => RankerChoice | null;
+  chooseRanker: () => HelperChoice | null;
   /**
    * Why `chooseRanker` found no ranker, when it knows more than "nothing is
    * connected": an operator's tools invoke on an account whose terms rule out
    * background use, say (agents/model-picks.ts). The failure line names it.
    */
   noRankerReason?: () => string | undefined;
-  runRanker: (choice: RankerChoice, brief: string, keyed: readonly KeyedCandidate[]) => Promise<RankerRun>;
+  runRanker: (choice: HelperChoice, brief: string, keyed: readonly KeyedCandidate[]) => Promise<RankerRun>;
   /** The tools attached to the calling agent now, or null when that cannot be
    *  told cheaply (then no row is marked). */
   attachedToolNames: () => Promise<ReadonlySet<string> | null>;

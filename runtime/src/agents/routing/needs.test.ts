@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 import {
   AUTO_TITLE_ROUTING_SCOPE,
+  BROWSER_LOCATE_ROUTING_SCOPE,
   BUILT_IN_NEEDS,
   builtInNeed,
   describeDefaultRules,
@@ -25,7 +26,12 @@ describe("the built-in needs", () => {
   it("give context_search's ranking the fast model", () => {
     expect(SEARCH_RANKING_ROUTING_SCOPE).toBe("search-ranking");
     expect(builtInNeed({ scope: SEARCH_RANKING_ROUTING_SCOPE })).toBe("fast");
-    expect(BUILT_IN_NEEDS).toHaveLength(4);
+  });
+
+  it("give the browser tool's element locate the fast model (planning/browser-locate)", () => {
+    expect(BROWSER_LOCATE_ROUTING_SCOPE).toBe("browser-locate");
+    expect(builtInNeed({ scope: BROWSER_LOCATE_ROUTING_SCOPE })).toBe("fast");
+    expect(BUILT_IN_NEEDS).toHaveLength(5);
   });
 
   it("name nothing for any other run", () => {
@@ -48,6 +54,7 @@ describe("the default rules the routing page lists", () => {
       { id: "scope:auto-title", job: expect.any(String), need: "cheap", scope: "auto-title" },
       { id: "scope:summarise-file", job: expect.any(String), need: "cheap", scope: "summarise-file" },
       { id: "scope:search-ranking", job: expect.any(String), need: "fast", scope: "search-ranking" },
+      { id: "scope:browser-locate", job: expect.any(String), need: "fast", scope: "browser-locate" },
     ]);
   });
 

@@ -13,6 +13,7 @@
  * thresholds and the deadlines.
  */
 
+import type { HelperAttempt, HelperChoice, HelperKind, HelperStep } from "../agents/routing/helper-model.js";
 import type { JudgementQuestions, JudgementResult } from "../canon/judgement-contract.js";
 import type { Candidate, CandidateKind } from "./context-search-candidates.js";
 
@@ -72,8 +73,6 @@ export const RANKED_BUCKETS = [
 ] as const;
 export const RANKED_SPARE_SHARE = 5;
 
-export type RankerKind = "judgement" | "chat";
-
 /**
  * Shown: everything at or above `upper`, then the band between `lower` and
  * `upper` best first, up to MAX_SHOWN in all. When nothing clears `lower`, the
@@ -83,7 +82,7 @@ export type RankerKind = "judgement" | "chat";
  * probabilities order well but are not calibrated. Judgement's values held on
  * the live set (2026-09-24); chat's wait for its own measurement.
  */
-export const RANKER_THRESHOLDS: Record<RankerKind, RankerThresholds> = {
+export const RANKER_THRESHOLDS: Record<HelperKind, RankerThresholds> = {
   judgement: { upper: 0.7, lower: 0.5, floor: 0.2, floorRows: 3 },
   chat: { upper: 0.7, lower: 0.5, floor: 0.2, floorRows: 3 },
 };
@@ -96,7 +95,7 @@ export const MAX_SHOWN = 10;
 
 /** Each ranker's deadline, inside the call's 12-second budget. The judge
  *  service's own default is 20 seconds, far too long for a search. */
-export const RANKER_DEADLINE_MS: Record<RankerKind, number> = {
+export const RANKER_DEADLINE_MS: Record<HelperKind, number> = {
   judgement: 3000,
   // The chat ranker's answer is generated text. 6 s timed out on nine live
   // searches in ten with Claude Haiku (mai, 2026-09-24).
@@ -131,90 +130,6 @@ export const CHAT_RANKER_MAX_TOKENS = 4000;
  */
 export function chatRankerMaxTokens(level: string | undefined): number {
   return level && level !== "off" && level !== "none" ? CHAT_RANKER_MAX_TOKENS * 2 : CHAT_RANKER_MAX_TOKENS;
-}
-
-// ---------------------------------------------------------------------------
-// Which model ranks
-// ---------------------------------------------------------------------------
-
-/** One entry of a routed chain: a model and the level it runs at. */
-export type RankerEntry = { provider: string; model: string; level?: string };
-
-/** Which step of the model choice picked the ranker, for the drop log. */
-export type RankerStep = "rule" | "judgement" | "fast" | "session";
-
-export type RankerChoice = RankerEntry & {
-  kind: RankerKind;
-  step: RankerStep;
-  /** The Advanced Routing rule that chose it, when `step` is `rule`. */
-  ruleId?: string;
-  /** The routed chain's further entries, which the chat ranker tries in order
-   *  when an entry fails. Absent when the chain has one entry. */
-  next?: readonly RankerEntry[];
-};
-
-type ModelRef = { provider: string; model: string };
-
-/** A routed chain, first entry first. */
-type RoutedChain = RankerEntry & { next?: readonly RankerEntry[] };
-
-export type RankerModelFacts = {
-  /** The chain of the operator's Advanced Routing rule for the
-   *  `search-ranking` scope, with the rule's id, when one matched. */
-  ruleModel: () => (RoutedChain & { ruleId: string }) | null;
-  /** Whether the catalogue grades a model for judgement. */
-  isJudgementModel: (provider: string, model: string) => boolean;
-  /** A usable judgement model (the judge service's own cheap check, which
-   *  honours `agents.defaults.judgementModel`), or null. */
-  judgementTarget: () => ModelRef | null;
-  /** The router's `need: "fast"` chain, led by `agents.defaults.modelPicks`. */
-  fastPick: () => RoutedChain | null;
-  /** The model the calling turn runs on. */
-  sessionModel: () => ModelRef | null;
-};
-
-function chatChoice(chain: RoutedChain, step: RankerStep, ruleId?: string): RankerChoice {
-  const { next, ...entry } = chain;
-  return {
-    kind: "chat",
-    ...entry,
-    step,
-    ...(ruleId ? { ruleId } : {}),
-    ...(next && next.length > 0 ? { next } : {}),
-  };
-}
-
-/**
- * The ranker's model, and with it the route, in the operator's order
- * (2026-09-25): an Advanced Routing rule for the `search-ranking` scope (a
- * judgement model there runs the judgement route with it, any other model the
- * chat route); otherwise the connected judgement model; otherwise the router's
- * fast pick; otherwise the model the turn runs on. The one place the choice
- * is made, and it says which step made it.
- */
-export function chooseRankerModel(facts: RankerModelFacts): RankerChoice | null {
-  const rule = facts.ruleModel();
-  if (rule) {
-    return facts.isJudgementModel(rule.provider, rule.model)
-      ? { kind: "judgement", provider: rule.provider, model: rule.model, step: "rule", ruleId: rule.ruleId }
-      : chatChoice(rule, "rule", rule.ruleId);
-  }
-  const judgement = facts.judgementTarget();
-  if (judgement) {
-    return { kind: "judgement", provider: judgement.provider, model: judgement.model, step: "judgement" };
-  }
-  const fast = facts.fastPick();
-  if (fast) {
-    return chatChoice(fast, "fast");
-  }
-  const session = facts.sessionModel();
-  return session ? { kind: "chat", provider: session.provider, model: session.model, step: "session" } : null;
-}
-
-/** An entry as the drop log and a failure reason name it:
- *  `provider/model`, with `[level]` when it has one. */
-export function rankerEntryName(entry: RankerEntry): string {
-  return `${entry.provider}/${entry.model}${entry.level ? `[${entry.level}]` : ""}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -861,22 +776,19 @@ export type RankedLogCandidate = {
   exact?: true;
 };
 
-/** A chain entry the chat ranker tried and moved past, and why. */
-export type RankerAttempt = RankerEntry & { reason: string };
-
 export type RankedSearchLog = {
   outcome: "ranked" | "failed" | "empty";
   reason?: string;
-  ranker?: RankerKind;
+  ranker?: HelperKind;
   /** Which step of the model choice picked the ranker. */
-  step?: RankerStep;
+  step?: HelperStep;
   /** The Advanced Routing rule, when a rule picked it. */
   ruleId?: string;
   provider?: string;
   model?: string;
   level?: string;
   /** Chain entries that failed, in the order they were tried. */
-  attempts?: RankerAttempt[];
+  attempts?: HelperAttempt[];
   latencyMs?: number;
   inputTokens?: number;
   outputTokens?: number;
@@ -897,8 +809,8 @@ export type RankedSearchLog = {
 export function buildRankedSearchLog(params: {
   outcome: RankedSearchLog["outcome"];
   reason?: string;
-  ranker?: Omit<RankerChoice, "next">;
-  attempts?: readonly RankerAttempt[];
+  ranker?: Omit<HelperChoice, "next">;
+  attempts?: readonly HelperAttempt[];
   latencyMs?: number;
   inputTokens?: number;
   outputTokens?: number;

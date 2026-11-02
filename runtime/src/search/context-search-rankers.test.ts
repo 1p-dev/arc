@@ -1,8 +1,9 @@
 /**
  * Ranked context_search, the ranker half (planning/context-search-ranking):
  * the judgement request, the chat prompt and its parser, the join, the
- * thresholds, what the agent reads, the failure text, the drop log and the
- * model choice. Pure; no mocks.
+ * thresholds, what the agent reads, the failure text and the drop log. The
+ * model choice is pinned beside its owner, agents/routing/helper-model.test.ts.
+ * Pure; no mocks.
  */
 import { describe, expect, it } from "vitest";
 import { validateJudgementRequest } from "../canon/judgement-contract.js";
@@ -15,7 +16,6 @@ import {
   CHAT_RANKER_FLOOR,
   CHAT_RANKER_MAX_TOKENS,
   chatRankerMaxTokens,
-  chooseRankerModel,
   formatRankedRow,
   joinRankerScores,
   KIND_GUIDE,
@@ -919,97 +919,6 @@ describe("the drop log", () => {
       reason: "timed out",
       candidates: [{ kind: "skill", id: "telegram-connect", source: "skills", shown: false }],
     });
-  });
-});
-
-describe("which model ranks", () => {
-  const JEV = { provider: "typesafe", model: "jev-1.13.0" };
-  const none = {
-    ruleModel: () => null,
-    isJudgementModel: () => false,
-    judgementTarget: () => null,
-    fastPick: () => null,
-    sessionModel: () => null,
-  };
-
-  it("is first the operator's search-ranking rule: a chat model runs the chat route", () => {
-    expect(
-      chooseRankerModel({
-        ...none,
-        ruleModel: () => ({ provider: "openai", model: "gpt-quick", ruleId: "ranker" }),
-        judgementTarget: () => JEV,
-      }),
-    ).toEqual({ kind: "chat", provider: "openai", model: "gpt-quick", step: "rule", ruleId: "ranker" });
-  });
-
-  it("and a judgement model in that rule runs the judgement route with it", () => {
-    expect(
-      chooseRankerModel({
-        ...none,
-        ruleModel: () => ({ provider: "typesafe", model: "jev-1.12.0", ruleId: "ranker" }),
-        isJudgementModel: (provider, model) => provider === "typesafe" && model.startsWith("jev"),
-      }),
-    ).toEqual({ kind: "judgement", provider: "typesafe", model: "jev-1.12.0", step: "rule", ruleId: "ranker" });
-  });
-
-  it("is otherwise the connected judgement model", () => {
-    expect(
-      chooseRankerModel({ ...none, judgementTarget: () => JEV, fastPick: () => ({ provider: "a", model: "b" }) }),
-    ).toEqual({
-      kind: "judgement",
-      ...JEV,
-      step: "judgement",
-    });
-  });
-
-  it("is otherwise the fast pick", () => {
-    expect(
-      chooseRankerModel({
-        ...none,
-        fastPick: () => ({ provider: "anthropic", model: "claude-fast" }),
-        sessionModel: () => ({ provider: "anthropic", model: "claude-big" }),
-      }),
-    ).toEqual({ kind: "chat", provider: "anthropic", model: "claude-fast", step: "fast" });
-  });
-
-  it("is otherwise the model this turn runs on", () => {
-    expect(
-      chooseRankerModel({ ...none, sessionModel: () => ({ provider: "anthropic", model: "claude-big" }) }),
-    ).toEqual({
-      kind: "chat",
-      provider: "anthropic",
-      model: "claude-big",
-      step: "session",
-    });
-  });
-
-  it("is nothing when there is nothing to run on", () => {
-    expect(chooseRankerModel(none)).toBeNull();
-  });
-
-  it("carries the rest of the routed chain, with each entry's level, for the chat ranker to fall through (#841)", () => {
-    const next = [
-      { provider: "ollama", model: "deepseek-v4.1-flash", level: "low" },
-      { provider: "ollama", model: "glm-5.3", level: "low" },
-    ];
-    expect(
-      chooseRankerModel({ ...none, fastPick: () => ({ provider: "ollama", model: "minimax-m3", level: "off", next }) }),
-    ).toEqual({
-      kind: "chat",
-      provider: "ollama",
-      model: "minimax-m3",
-      level: "off",
-      step: "fast",
-      next,
-    });
-    // A judgement model in a rule runs the judgement route alone.
-    expect(
-      chooseRankerModel({
-        ...none,
-        ruleModel: () => ({ provider: "typesafe", model: "jev-1.12.0", ruleId: "ranker", next }),
-        isJudgementModel: () => true,
-      }),
-    ).not.toHaveProperty("next");
   });
 });
 

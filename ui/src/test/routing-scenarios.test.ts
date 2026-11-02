@@ -33,6 +33,16 @@ describe("routing scenarios", () => {
     expect(predicateValueLabel("scope", "search-ranking")).toBe("Search ranking");
   });
 
+  it("offers Browser locate, the scope the browser tool's find and steps route under", () => {
+    const scenario = RULE_SCENARIOS.find((candidate) => candidate.id === "browser-locate");
+    expect(scenario).toMatchObject({
+      label: "Browser locate",
+      when: [{ provider: "scope", value: "browser-locate" }],
+    });
+    expect(scenario && matchScenario(scenario.when)).toBe(scenario);
+    expect(predicateValueLabel("scope", "browser-locate")).toBe("Browser locate");
+  });
+
   it("defines exact Flowdown planner, compiler, and coordinator contexts", () => {
     expect(FLOWDOWN_PREVIEW_SCENARIOS).toMatchObject([
       {

@@ -6,7 +6,8 @@
  * below is the committed row format lane B's guidance matches.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { KeyedCandidate, RankedSearchLog, RankerChoice } from "./context-search-rankers.js";
+import type { HelperChoice } from "../agents/routing/helper-model.js";
+import type { KeyedCandidate, RankedSearchLog } from "./context-search-rankers.js";
 
 const stubs = vi.hoisted(() => ({
   querySearchIndex: vi.fn(),
@@ -448,7 +449,7 @@ const SCORES: Record<string, number> = {
   travel: 0.05,
 };
 
-type Recorded = { choice?: RankerChoice; brief?: string; keyed?: readonly KeyedCandidate[]; logs: RankedSearchLog[] };
+type Recorded = { choice?: HelperChoice; brief?: string; keyed?: readonly KeyedCandidate[]; logs: RankedSearchLog[] };
 
 function fakeDeps(overrides: Partial<RankedSearchDeps> = {}): { deps: RankedSearchDeps; recorded: Recorded } {
   const recorded: Recorded = { logs: [] };

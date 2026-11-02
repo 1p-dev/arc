@@ -167,6 +167,16 @@ export const RULE_SCENARIOS: RuleScenario[] = [
     when: [{ provider: "scope", value: "search-ranking" }],
   },
   {
+    // The browser tool's locate step (find and steps on act) resolves its
+    // model under routingScope "browser-locate" (runtime:
+    // BROWSER_LOCATE_ROUTING_SCOPE). A rule here picks that model; a judgement
+    // model runs the judgement route.
+    id: "browser-locate",
+    label: "Browser locate",
+    description: "The model that picks which element on a web page an agent meant to click or type into (a fast or judgement model)",
+    when: [{ provider: "scope", value: "browser-locate" }],
+  },
+  {
     id: "telegram",
     label: "Telegram",
     description: "Messages arriving on the Telegram channel",
@@ -247,6 +257,7 @@ export const CHANNEL_LABELS: Record<string, string> = {
 export const SCOPE_LABELS: Record<string, string> = {
   "auto-title": "Chat titles",
   "search-ranking": "Search ranking",
+  "browser-locate": "Browser locate",
   "summarise-file": "File summaries",
   test: "Provider tests",
   aa: "Web chat",

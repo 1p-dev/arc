@@ -1,0 +1,159 @@
+/**
+ * The I/O half of a helper job's model choice (`helper-model.ts`): the facts
+ * the choice reads, gathered from the operator's routing rules, the judge
+ * service and the Model Router, for one job's routing scope.
+ *
+ * A `*.runtime.ts` boundary, loaded with a dynamic import only when a helper
+ * job runs, so the router, the routing store and the judge service stay out of
+ * every module that merely imports a tool (runtime/AGENTS.md, lazy loading).
+ */
+
+import { curatedJudgementModelIdsForProvider } from "../../catalog/curated-models.js";
+import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
+import type { RoutingPredicate } from "../../config/types.model-routing.js";
+import { resolveJudgementTarget } from "../../judge/service.js";
+import { accountAllowsJob } from "../model-picks.js";
+import {
+  type JobAccount,
+  jobAccount,
+  type JobModel,
+  type JobModelEntry,
+  resolveModelForJob,
+} from "../model-selection.js";
+import { chooseHelperModel, type HelperChoice, type HelperEntry, type RoutedChain } from "./helper-model.js";
+import { readRoutingTable } from "./store.js";
+
+export type HelperModelContext = {
+  agentId: string;
+  sessionKey?: string;
+  config?: PlayerOneConfig;
+  agentDir?: string;
+  /** The provider and model serving the calling agent's current turn. */
+  modelProvider?: string;
+  modelId?: string;
+  /** The clock deadlines and latencies read, in milliseconds; `Date.now`
+   *  unless a caller fixes it. */
+  now?: () => number;
+};
+
+/** The job: its routing scope, and its name in a sentence an operator reads. */
+export type HelperJob = { scope: string; label: string };
+
+/**
+ * Whether a rule's conditions name the job's scope themselves: a `scope`
+ * condition equal to it, or listing it. A rule that only happens to match the
+ * job's run (every run of one agent, say) is that agent's chat model, not a
+ * choice for the job (#841: an agent's general rule sent its searches to its
+ * flagship, which ranked in 7.4 s and showed nothing).
+ */
+export function ruleTargetsScope(when: readonly RoutingPredicate[] | undefined, scope: string): boolean {
+  return (when ?? []).some(
+    (predicate) =>
+      predicate.provider === "scope" &&
+      (Array.isArray(predicate.value)
+        ? (predicate.op ?? "in") !== "matches" && predicate.value.includes(scope)
+        : (predicate.op ?? "eq") === "eq" && predicate.value === scope),
+  );
+}
+
+/** A job's model and the rest of its chain, as helper entries. */
+function chainOf(job: JobModel): RoutedChain {
+  const entry = ({ ref, thinking }: JobModelEntry): HelperEntry => ({
+    provider: ref.provider,
+    model: ref.model,
+    ...(thinking ? { level: thinking } : {}),
+  });
+  const next = (job.fallbacks ?? []).map(entry);
+  return { ...entry(job), ...(next.length > 0 ? { next } : {}) };
+}
+
+export type HelperModelChooser = {
+  choose: () => HelperChoice | null;
+  /** Why `choose` found nothing, when the account's terms are the reason. */
+  noModelReason: () => string | undefined;
+};
+
+export function createHelperModelChooser(ctx: HelperModelContext, job: HelperJob): HelperModelChooser {
+  const cfg = () => ctx.config ?? loadConfig();
+  /** The job's account (`jobAccount`): the model the calling turn runs on,
+   *  attended; with no turn behind the call (the operator's tools invoke),
+   *  the model a turn of this agent would run on, unattended. */
+  const account = (): JobAccount | undefined => {
+    try {
+      return jobAccount({
+        cfg: cfg(),
+        agentId: ctx.agentId,
+        ...(ctx.modelProvider?.trim() && ctx.modelId?.trim()
+          ? { turn: { provider: ctx.modelProvider.trim(), model: ctx.modelId.trim() } }
+          : {}),
+      });
+    } catch {
+      return undefined;
+    }
+  };
+  let refusedReason: string | undefined;
+  /** The session's own model: the last resort. A call no person watches never
+   *  runs on an account whose terms rule out background use. */
+  const turnModel = (): { provider: string; model: string } | null => {
+    const found = account();
+    if (!found?.account.model) {
+      return null;
+    }
+    if (!accountAllowsJob(found.account.provider, found.attended)) {
+      refusedReason = `the account this agent runs on (${found.account.provider}) has terms that don't allow background use, so ${job.label} has no model. Add a routing rule for ${job.label} to choose one`;
+      return null;
+    }
+    return { provider: found.account.provider, model: found.account.model };
+  };
+  return {
+    choose: () => {
+      refusedReason = undefined;
+      return chooseHelperModel({
+        // The router's answer for the job (`resolveModelForJob`), taken only
+        // when the rule that chose it names the job's scope.
+        ruleModel: () => {
+          try {
+            const routed = resolveModelForJob({ cfg: cfg(), agentId: ctx.agentId, scope: job.scope, need: "fast" });
+            if (!routed?.ref || !routed.ruleId) {
+              return null;
+            }
+            const ruleId = routed.ruleId;
+            const rule = readRoutingTable().rules?.find((candidate) => candidate.id === ruleId);
+            return rule && ruleTargetsScope(rule.when, job.scope) ? { ...chainOf(routed), ruleId } : null;
+          } catch {
+            return null;
+          }
+        },
+        isJudgementModel: (provider, model) => curatedJudgementModelIdsForProvider(provider).includes(model),
+        judgementTarget: () => resolveJudgementTarget({ cfg: ctx.config, agentDir: ctx.agentDir }),
+        // The fast pick on the job's own account (`fastestFor` through
+        // resolveModelForJob; operator ruling), with the rest of that
+        // account's fast chain for the chat route to fall through to. A pick
+        // that fell back to the session's model is the step below.
+        fastPick: () => {
+          const found = account();
+          if (!found) {
+            return null;
+          }
+          try {
+            const pick = resolveModelForJob({
+              cfg: cfg(),
+              agentId: ctx.agentId,
+              scope: job.scope,
+              need: "fast",
+              account: found.account,
+              attended: found.attended,
+              pickOnly: true,
+            });
+            return pick?.ref && pick.needSource !== "session-model" ? chainOf(pick) : null;
+          } catch {
+            // No pick: the turn's own model below.
+            return null;
+          }
+        },
+        sessionModel: turnModel,
+      });
+    },
+    noModelReason: () => refusedReason,
+  };
+}
