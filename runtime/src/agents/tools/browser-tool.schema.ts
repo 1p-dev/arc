@@ -157,6 +157,12 @@ export const BrowserToolSchema = Type.Object({
   limit: Type.Optional(Type.Number()),
   maxChars: Type.Optional(Type.Number()),
   mode: optionalStringEnum(BROWSER_SNAPSHOT_MODES),
+  read: Type.Optional(
+    Type.String({
+      description:
+        'With snapshot: one question about the page ("the item total", "the error message"). Another model finds the passage that answers it and the result is that passage, copied from the page, instead of the whole page; or it says nothing on the page answers it. Take a snapshot without read to read widely.',
+    }),
+  ),
   snapshotFormat: optionalStringEnum(BROWSER_SNAPSHOT_FORMATS, {
     description:
       'Use "ai" for UI actions and actionable e... refs. "aria" returns inspection-only raw accessibility nodes with non-actionable ax... ids.',

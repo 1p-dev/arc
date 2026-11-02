@@ -11,7 +11,8 @@
  *
  * Any act may carry `expect` (layer 2): what the page should show once it has
  * worked. After the act the page is looked at again, without the agent, and
- * the result says yes, no or not sure in one line.
+ * the result says yes, no or not sure in one line. A snapshot's `read` is
+ * `browser-tool.read.ts`.
  */
 
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
@@ -79,7 +80,13 @@ async function runCheck(ctx: LocateContext | null, params: ExpectParams): Promis
 
 const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
-const deps = { browserSnapshot, executeActAction, locateSteps: runLocator, checkExpectation: runCheck, pause };
+const deps = {
+  browserSnapshot,
+  executeActAction,
+  locateSteps: runLocator,
+  checkExpectation: runCheck,
+  pause,
+};
 
 export const __testing = {
   setDepsForTest(overrides: Partial<typeof deps> | null): void {
@@ -125,7 +132,7 @@ export function readExpectation(request: Record<string, unknown>): string | unde
   return expect;
 }
 
-type SnapshotPlace = {
+export type SnapshotPlace = {
   baseUrl?: string;
   profile?: string;
   proxyRequest: BrowserProxyRequest | null;
@@ -133,7 +140,9 @@ type SnapshotPlace = {
 };
 
 /** An AI snapshot of the tab for a side call; it never reaches the agent. */
-async function takeSnapshot(place: SnapshotPlace): Promise<{ snapshot: string; url: string; targetId?: string }> {
+export async function takeSnapshot(
+  place: SnapshotPlace,
+): Promise<{ snapshot: string; url: string; targetId?: string }> {
   const { baseUrl, profile, proxyRequest, targetId } = place;
   const query = {
     format: "ai" as const,

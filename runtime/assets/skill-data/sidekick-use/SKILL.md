@@ -188,7 +188,7 @@ oc_browser { action: "snapshot" }
 oc_browser { action: "act", kind: "click", ref: "e13" }
 ```
 
-`find` names the element in words and needs no snapshot first, the same as in a managed browser; `steps` does a login or a form in one call, and `expect` says what the page should then show, so the result confirms it without a snapshot. A tab you have just opened may not be attached yet, and a ref can go stale when the extension attaches to the tab again: locate looks again and retries once for both. Read the page with a snapshot.
+`find` names the element in words and needs no snapshot first, the same as in a managed browser; `steps` does a login or a form in one call, and `expect` says what the page should then show, so the result confirms it without a snapshot. A snapshot with `read` asks one question and returns the passage that answers it, not the page. A tab you have just opened may not be attached yet, and a ref can go stale when the extension attaches to the tab again: locate looks again and retries once for both. Read the page with a snapshot.
 
 Two cases still take a name, and both are `node` with the browser's own:
 

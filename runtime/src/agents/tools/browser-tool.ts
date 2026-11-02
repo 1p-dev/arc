@@ -86,6 +86,7 @@ import {
   executeTabsAction,
 } from "./browser-tool.actions.js";
 import { executeExpectedAct, executeLocateAct, isLocateRequest, readExpectation } from "./browser-tool.locate.js";
+import { executeRead, readQuestion } from "./browser-tool.read.js";
 import { BrowserToolSchema } from "./browser-tool.schema.js";
 import { type AnyAgentTool, imageResultFromFile, jsonResult, readStringParam } from "./common.js";
 import { callGatewayTool } from "./gateway.js";
@@ -1108,7 +1109,7 @@ export function createBrowserTool(opts?: {
       "When the person is talking to you from their own browser (Sidekick in their Chrome, Brave or Edge), page work goes there on its own: the tab in front of them, signed in as them. They are asked before it is touched, may refuse, and see their browser's debugging banner while it is held. Every result from their browser carries browser=<its name>, so say which browser you worked in rather than assuming. Load sidekick-use before working there; tabs lists all of their tabs and a targetId from it works in another one, open, focus and close need a tick of their own, and stop lets go of their browser rather than stopping it.",
       "When using refs from snapshot (e.g. e12), keep the same tab: prefer passing targetId from the snapshot response into subsequent actions (act/click/type/etc).",
       'For actionable, self-resolving refs, use snapshotFormat="ai" with refs="aria" (Playwright aria-ref ids such as e12). snapshotFormat="aria" is inspection-only and returns raw Chrome AX node ids such as ax12, which cannot be passed to act. Requests containing refs are automatically normalised to snapshotFormat="ai".',
-      'To click, type into or choose something, name it with act find instead of a ref ({kind:"click", find:"the Continue button under the delivery address"}), and use act steps for a login or a form (up to 8 steps in one call). Another model picks the element from the page, so you need no snapshot first; the result says what was pressed, and when it is not sure it presses nothing and lists the closest elements to pass as ref. To confirm an act worked, add expect: what the page should then show ({kind:"click", find:"Add to cart", expect:"the cart shows 1 item"}); the result says yes, no or not sure without a snapshot. Take a snapshot to read the page, and use ref when you already hold one. Avoid act:wait by default; use only in exceptional cases when no reliable UI state exists.',
+      'To click, type into or choose something, name it with act find instead of a ref ({kind:"click", find:"the Continue button under the delivery address"}), and use act steps for a login or a form (up to 8 steps in one call). Another model picks the element from the page, so you need no snapshot first; the result says what was pressed, and when it is not sure it presses nothing and lists the closest elements to pass as ref. To confirm an act worked, add expect: what the page should then show ({kind:"click", find:"Add to cart", expect:"the cart shows 1 item"}); the result says yes, no or not sure without a snapshot. To read one thing from a page, ask it: {action:"snapshot", read:"the item total"} returns the passage that answers it, copied from the page, instead of the whole page. Take a full snapshot to read widely, and use ref when you already hold one. Avoid act:wait by default; use only in exceptional cases when no reliable UI state exists.',
       `target selects browser location (sandbox|host|node). Default: ${targetDefault}.`,
       hostHint,
     ].join(" "),
@@ -1723,13 +1724,25 @@ export function createBrowserTool(opts?: {
           }
           return jsonResult({ ok: true });
         }
-        case "snapshot":
+        case "snapshot": {
+          const question = readQuestion(params);
+          if (question) {
+            return await executeRead({
+              question,
+              targetId: readStringParam(params, "targetId"),
+              baseUrl,
+              profile,
+              proxyRequest,
+              locate: opts?.locate ?? null,
+            });
+          }
           return await executeSnapshotAction({
             input: params,
             baseUrl,
             profile,
             proxyRequest,
           });
+        }
         case "screenshot": {
           const targetId = readStringParam(params, "targetId");
           const fullPage = Boolean(params.fullPage);
