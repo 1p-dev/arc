@@ -362,13 +362,13 @@ describe("a remote MCP server's session, kept across runs", () => {
 describe("the prompts a remote MCP server offers", () => {
   const meme = { url: `${MEME_TEST_ORIGIN}/owner/mcp`, auth: "instance-signature", destination: "meme" };
 
-  it("are named by one mcp_prompt tool and read live from the server, signed, also by a later run", async () => {
+  it("are named by one server_prompt tool and read live from the server, signed, also by a later run", async () => {
     offerPrompts = true;
     const cfg = withServers(memeTestConfig(), { meme });
     config = cfg;
     const first = await createBundleMcpToolRuntime({ workspaceDir, cfg, senderIsOwner: true });
     try {
-      expect(first.tools.map((tool) => tool.name)).toEqual(["my_agents", "mcp_prompt"]);
+      expect(first.tools.map((tool) => tool.name)).toEqual(["my_agents", "server_prompt"]);
       const promptTool = first.tools[1];
       expect(promptTool.description).toContain(
         '- server "meme", prompt "publish_meme": Publish a draft and see it go live.',

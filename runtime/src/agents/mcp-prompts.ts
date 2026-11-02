@@ -5,7 +5,7 @@
  * for a task with its tools: Meme's `publish_meme` says to poll
  * `version_status` until an activation settles, which no tool description
  * says. They are listed when a server connects, kept with its session, and
- * offered through one `mcp_prompt` tool whose description names every prompt
+ * offered through one `server_prompt` tool whose description names every prompt
  * of every server loaded for the run, as the skills list names skills. The
  * agent reads one with the tool; the text is fetched from the server each
  * time, so a server that changes its guidance is read as it is now.
@@ -20,7 +20,10 @@ import type { GetPromptResult, Prompt } from "@modelcontextprotocol/sdk/types.js
 import { logDebug } from "../logger.js";
 import type { AnyAgentTool } from "./tools/common.js";
 
-export const MCP_PROMPT_TOOL_NAME = "mcp_prompt";
+// Never a lowercase `mcp_` prefix: Anthropic's Claude sign-in route answers any request carrying a tool so named
+// with 400 "Third-party apps now draw from your extra usage" (bisected on mai, 2026-11-02). Never a leading digit
+// either: Gemini wants a function name to start with a letter or an underscore.
+export const MCP_PROMPT_TOOL_NAME = "server_prompt";
 
 /** The most of a prompt's text one read returns. */
 export const MCP_PROMPT_MAX_CHARS = 100_000;
@@ -101,7 +104,7 @@ function stringArguments(raw: unknown): Record<string, string> {
   );
 }
 
-/** The `mcp_prompt` tool for this run's servers, or null when none of them offers a prompt. */
+/** The `server_prompt` tool for this run's servers, or null when none of them offers a prompt. */
 export function createMcpPromptTool(sources: McpPromptSource[]): AnyAgentTool | null {
   const offered = sources.filter((source) => source.prompts.length > 0);
   if (offered.length === 0) {

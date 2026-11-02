@@ -72,7 +72,7 @@ A remote server's session is kept across runs, of any agent, so only the first r
 
 Meme's creator MCP is stateless: every request is a POST, the SDK's one GET to open an event stream is answered 405, and there is no session to close.
 
-A server's prompts (MCP `prompts/list`), its written guidance for a task with its tools, reach the agent too (`runtime/src/agents/mcp-prompts.ts`). They are listed when the server connects and kept with its session, and one `mcp_prompt` tool names every prompt of every server loaded for the run; the agent reads one with it, and the text is fetched from the server on each read (`prompts/get`, signed like everything else). Meme offers `create_meme`, `improve_meme` and `publish_meme`. The tool reaches exactly the runs its server's tools reach, so a signed server's prompts are the owner's too. This applies to every MCP server, stdio included, not only signed ones.
+A server's prompts (MCP `prompts/list`), its written guidance for a task with its tools, reach the agent too (`runtime/src/agents/mcp-prompts.ts`). They are listed when the server connects and kept with its session, and one `server_prompt` tool names every prompt of every server loaded for the run; the agent reads one with it, and the text is fetched from the server on each read (`prompts/get`, signed like everything else). Meme offers `create_meme`, `improve_meme` and `publish_meme`. The tool reaches exactly the runs its server's tools reach, so a signed server's prompts are the owner's too. This applies to every MCP server, stdio included, not only signed ones.
 
 ## The `signed_request` tool
 

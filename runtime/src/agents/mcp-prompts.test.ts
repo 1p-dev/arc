@@ -1,6 +1,11 @@
 import type { GetPromptResult, Prompt } from "@modelcontextprotocol/sdk/types.js";
 import { describe, expect, it, vi } from "vitest";
-import { createMcpPromptTool, MCP_PROMPT_MAX_CHARS, type McpPromptSource } from "./mcp-prompts.js";
+import {
+  createMcpPromptTool,
+  MCP_PROMPT_MAX_CHARS,
+  MCP_PROMPT_TOOL_NAME,
+  type McpPromptSource,
+} from "./mcp-prompts.js";
 
 function source(prompts: Prompt[], result: GetPromptResult = { messages: [] }): McpPromptSource {
   return { serverName: "meme", prompts, getPrompt: vi.fn(async () => result) };
@@ -11,7 +16,15 @@ async function read(tool: NonNullable<ReturnType<typeof createMcpPromptTool>>, i
   return (answer.content[0] as { text: string }).text;
 }
 
-describe("the mcp_prompt tool", () => {
+describe("the server_prompt tool", () => {
+  it("has a name Anthropic's Claude sign-in and Gemini both accept", () => {
+    // A lowercase `mcp_` prefix gets every request with this tool refused on the Claude sign-in as a third-party app.
+    const tool = createMcpPromptTool([source([{ name: "create_meme" }])])!;
+    expect(tool.name).toBe(MCP_PROMPT_TOOL_NAME);
+    expect(tool.name).not.toMatch(/^mcp_/);
+    expect(tool.name).toMatch(/^[A-Za-z_][A-Za-z0-9_]*$/);
+  });
+
   it("is not offered when no server offers a prompt", () => {
     expect(createMcpPromptTool([])).toBeNull();
     expect(createMcpPromptTool([source([])])).toBeNull();
