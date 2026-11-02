@@ -97,3 +97,12 @@ export function chooseHelperModel(facts: HelperModelFacts): HelperChoice | null 
 export function helperEntryName(entry: HelperEntry): string {
   return `${entry.provider}/${entry.model}${entry.level ? `[${entry.level}]` : ""}`;
 }
+
+/**
+ * A chat route's token budget for an entry: twice the room when the entry
+ * runs at a thinking level, so the answer still fits after the thinking
+ * (#841). `off` and `none` do not think.
+ */
+export function chatBudgetForLevel(base: number, level: string | undefined): number {
+  return level && level !== "off" && level !== "none" ? base * 2 : base;
+}

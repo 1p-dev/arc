@@ -56,8 +56,32 @@ const BROWSER_IMAGE_TYPES = ["png", "jpeg"] as const;
 // NOTE: Using a flattened object schema instead of Type.Union([Type.Object(...), ...])
 // because Claude API on Vertex AI rejects nested anyOf schemas as invalid JSON Schema.
 // The discriminator (kind) determines which properties are relevant; runtime validates.
+const BROWSER_LOCATE_KINDS = ["click", "type", "select"] as const;
+
+const FIND_DESCRIPTION =
+  'Instead of ref: what to act on, in your own words ("the Continue button under the delivery address"). Another model picks the element from the page, so no snapshot is needed; the result says what was pressed. For click, type and select.';
+
+// One step of a sequence: what to act on in words, and the action's own fields.
+const BrowserLocateStepSchema = Type.Object({
+  kind: stringEnum(BROWSER_LOCATE_KINDS),
+  find: Type.String({ description: FIND_DESCRIPTION }),
+  text: Type.Optional(Type.String()),
+  submit: Type.Optional(Type.Boolean()),
+  slowly: Type.Optional(Type.Boolean()),
+  values: Type.Optional(Type.Array(Type.String())),
+  doubleClick: Type.Optional(Type.Boolean()),
+  button: Type.Optional(Type.String()),
+  modifiers: Type.Optional(Type.Array(Type.String())),
+});
+
+const STEPS_DESCRIPTION =
+  "Up to 8 steps run in order in one call, each naming its element with find: a login or a form. Every step is located at once; after a click that is not the last step the rest are located again. Stops at the first step it is not sure of and says which steps did not run.";
+
 const BrowserActSchema = Type.Object({
-  kind: stringEnum(BROWSER_ACT_KINDS),
+  // Optional only for steps, which carry a kind per step; every other act names it.
+  kind: Type.Optional(stringEnum(BROWSER_ACT_KINDS)),
+  find: Type.Optional(Type.String({ description: FIND_DESCRIPTION })),
+  steps: Type.Optional(Type.Array(BrowserLocateStepSchema, { maxItems: 8, description: STEPS_DESCRIPTION })),
   // Common fields
   targetId: Type.Optional(Type.String()),
   ref: Type.Optional(
@@ -156,6 +180,8 @@ export const BrowserToolSchema = Type.Object({
   promptText: Type.Optional(Type.String()),
   // Legacy flattened act params (preferred: request={...})
   kind: Type.Optional(stringEnum(BROWSER_ACT_KINDS)),
+  find: Type.Optional(Type.String({ description: FIND_DESCRIPTION })),
+  steps: Type.Optional(Type.Array(BrowserLocateStepSchema, { maxItems: 8, description: STEPS_DESCRIPTION })),
   doubleClick: Type.Optional(Type.Boolean()),
   button: Type.Optional(Type.String()),
   modifiers: Type.Optional(Type.Array(Type.String())),

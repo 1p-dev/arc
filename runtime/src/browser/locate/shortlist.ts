@@ -37,7 +37,8 @@ function tokens(text: string): Set<string> {
   return out;
 }
 
-type Scored = { candidate: LocateCandidate; score: number };
+/** `hits` counts the phrase's words the candidate shares, whatever their weight. */
+type Scored = { candidate: LocateCandidate; score: number; hits: number };
 
 /**
  * Candidates scored by word overlap with the phrase, best first, ties in page
@@ -64,12 +65,17 @@ function byPhrase(candidates: readonly LocateCandidate[], phrase: string): Score
   return docs
     .map((doc) => {
       let score = 0;
+      let hits = 0;
       for (const token of want) {
-        score += doc.label.has(token) ? 2 * weight(token) : doc.rest.has(token) ? weight(token) : 0;
+        const inLabel = doc.label.has(token);
+        if (inLabel || doc.rest.has(token)) {
+          hits += inLabel ? 2 : 1;
+          score += (inLabel ? 2 : 1) * weight(token);
+        }
       }
-      return { candidate: doc.candidate, score };
+      return { candidate: doc.candidate, score, hits };
     })
-    .toSorted((a, b) => b.score - a.score || a.candidate.order - b.candidate.order);
+    .toSorted((a, b) => b.score - a.score || b.hits - a.hits || a.candidate.order - b.candidate.order);
 }
 
 /** At most `limit` candidates, in page order: the first PAGE_TOP_KEPT, then the best by phrase. */
@@ -91,10 +97,15 @@ export function shortlist(
   );
 }
 
-/** The `count` candidates whose words best match the phrase, for a reply that names the closest. */
+/**
+ * The `count` candidates that share a word with the phrase, best first, for a
+ * reply that names the closest. A word every element shares weighs nothing in
+ * the ranking but still counts as shared: "continue" on a page whose only
+ * buttons both say Continue must name both.
+ */
 export function closest(candidates: readonly LocateCandidate[], phrase: string, count: number): LocateCandidate[] {
   return byPhrase(candidates, phrase)
-    .filter((entry) => entry.score > 0)
+    .filter((entry) => entry.hits > 0)
     .slice(0, count)
     .map((entry) => entry.candidate);
 }

@@ -13,7 +13,13 @@
  * thresholds and the deadlines.
  */
 
-import type { HelperAttempt, HelperChoice, HelperKind, HelperStep } from "../agents/routing/helper-model.js";
+import {
+  chatBudgetForLevel,
+  type HelperAttempt,
+  type HelperChoice,
+  type HelperKind,
+  type HelperStep,
+} from "../agents/routing/helper-model.js";
 import type { JudgementQuestions, JudgementResult } from "../canon/judgement-contract.js";
 import type { Candidate, CandidateKind } from "./context-search-candidates.js";
 
@@ -129,7 +135,7 @@ export const CHAT_RANKER_MAX_TOKENS = 4000;
  * (#841). `off` and `none` do not think.
  */
 export function chatRankerMaxTokens(level: string | undefined): number {
-  return level && level !== "off" && level !== "none" ? CHAT_RANKER_MAX_TOKENS * 2 : CHAT_RANKER_MAX_TOKENS;
+  return chatBudgetForLevel(CHAT_RANKER_MAX_TOKENS, level);
 }
 
 // ---------------------------------------------------------------------------

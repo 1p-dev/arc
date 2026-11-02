@@ -73,4 +73,13 @@ describe("closest", () => {
     ];
     expect(closest(page, "turn off email notifications", 5).map((entry) => entry.ref)).toEqual(["e3", "e2"]);
   });
+
+  it("still names elements that share a word every element shares (both buttons say Continue)", () => {
+    const page = [candidate(23, "Continue to payment"), candidate(34, "Continue Delete my account")];
+    expect(
+      closest(page, "continue", 5)
+        .map((entry) => entry.ref)
+        .toSorted(),
+    ).toEqual(["e23", "e34"]);
+  });
 });

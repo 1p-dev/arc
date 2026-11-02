@@ -336,6 +336,15 @@ export function createPlayerOneTools(
       allowHostControl: options?.allowHostBrowserControl,
       agentSessionKey: options?.agentSessionKey,
       operatorDeviceTurn,
+      locate: {
+        agentId: requesterAgentId,
+        sessionKey: options?.agentSessionKey,
+        config: options?.config,
+        agentDir: options?.agentDir,
+        modelProvider: options?.modelProvider,
+        modelId: options?.modelId,
+        jailed: isAgentJailed(requesterAgentId),
+      },
     }),
     ...(nodesTool ? [nodesTool] : []),
     // Agents never change permissions; they ask (planning/exec-approvals/

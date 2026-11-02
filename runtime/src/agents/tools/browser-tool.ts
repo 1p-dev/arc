@@ -45,6 +45,7 @@ import {
   startBrowserObserve,
   touchBrowserObserve,
 } from "../../browser/human-login.js";
+import type { LocateContext } from "../../browser/locate/locate.runtime.js";
 import { DEFAULT_UPLOAD_DIR, resolveExistingPathsWithinRoot } from "../../browser/paths.js";
 import { getBrowserProfileCapabilities } from "../../browser/profile-capabilities.js";
 import { applyBrowserProxyPaths, persistBrowserProxyFiles } from "../../browser/proxy-files.js";
@@ -84,6 +85,7 @@ import {
   executeSnapshotAction,
   executeTabsAction,
 } from "./browser-tool.actions.js";
+import { executeLocateAct, isLocateRequest } from "./browser-tool.locate.js";
 import { BrowserToolSchema } from "./browser-tool.schema.js";
 import { type AnyAgentTool, imageResultFromFile, jsonResult, readStringParam } from "./common.js";
 import { callGatewayTool } from "./gateway.js";
@@ -323,6 +325,8 @@ const LEGACY_BROWSER_ACT_REQUEST_KEYS = [
   "loadState",
   "fn",
   "timeoutMs",
+  "find",
+  "steps",
 ] as const;
 
 function readActRequestParam(params: Record<string, unknown>) {
@@ -332,11 +336,12 @@ function readActRequestParam(params: Record<string, unknown>) {
   }
 
   const kind = readStringParam(params, "kind");
-  if (!kind) {
+  // A sequence carries its kinds per step, so it is an act without one.
+  if (!kind && !Array.isArray(params.steps)) {
     return undefined;
   }
 
-  const request: Record<string, unknown> = { kind };
+  const request: Record<string, unknown> = kind ? { kind } : {};
   for (const key of LEGACY_BROWSER_ACT_REQUEST_KEYS) {
     if (!Object.hasOwn(params, key)) {
       continue;
@@ -1071,6 +1076,8 @@ export function createBrowserTool(opts?: {
    * from the session key alone, with no owner verdict.
    */
   operatorDeviceTurn?: OperatorDeviceTurn;
+  /** The turn act's find and steps run their locator for (planning/browser-locate). */
+  locate?: LocateContext;
 }): AnyAgentTool {
   const operatorDeviceTurn: OperatorDeviceTurn = opts?.operatorDeviceTurn ?? { sessionKey: opts?.agentSessionKey };
   const targetDefault = opts?.sandboxBridgeUrl ? "sandbox" : "host";
@@ -1881,6 +1888,9 @@ export function createBrowserTool(opts?: {
           const request = readActRequestParam(params);
           if (!request) {
             throw new Error("request required");
+          }
+          if (isLocateRequest(request)) {
+            return await executeLocateAct({ request, baseUrl, profile, proxyRequest, locate: opts?.locate ?? null });
           }
           return await executeActAction({
             request,

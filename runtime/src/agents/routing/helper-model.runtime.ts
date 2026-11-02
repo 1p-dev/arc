@@ -36,8 +36,13 @@ export type HelperModelContext = {
   now?: () => number;
 };
 
-/** The job: its routing scope, and its name in a sentence an operator reads. */
-export type HelperJob = { scope: string; label: string };
+/**
+ * The job: its routing scope, and its name in a sentence an operator reads.
+ * `judgement: false` keeps it off judgement models, whose vendor is not the
+ * agent's own: a sandboxed agent's browser locate never sends page text there,
+ * as `judge` itself is kept out of the sandbox.
+ */
+export type HelperJob = { scope: string; label: string; judgement?: boolean };
 
 /**
  * Whether a rule's conditions name the job's scope themselves: a `scope`
@@ -119,13 +124,23 @@ export function createHelperModelChooser(ctx: HelperModelContext, job: HelperJob
             }
             const ruleId = routed.ruleId;
             const rule = readRoutingTable().rules?.find((candidate) => candidate.id === ruleId);
-            return rule && ruleTargetsScope(rule.when, job.scope) ? { ...chainOf(routed), ruleId } : null;
+            if (!rule || !ruleTargetsScope(rule.when, job.scope)) {
+              return null;
+            }
+            if (
+              job.judgement === false &&
+              curatedJudgementModelIdsForProvider(routed.ref.provider).includes(routed.ref.model)
+            ) {
+              return null;
+            }
+            return { ...chainOf(routed), ruleId };
           } catch {
             return null;
           }
         },
         isJudgementModel: (provider, model) => curatedJudgementModelIdsForProvider(provider).includes(model),
-        judgementTarget: () => resolveJudgementTarget({ cfg: ctx.config, agentDir: ctx.agentDir }),
+        judgementTarget: () =>
+          job.judgement === false ? null : resolveJudgementTarget({ cfg: ctx.config, agentDir: ctx.agentDir }),
         // The fast pick on the job's own account (`fastestFor` through
         // resolveModelForJob; operator ruling), with the rest of that
         // account's fast chain for the chat route to fall through to. A pick
