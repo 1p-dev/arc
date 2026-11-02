@@ -30,7 +30,7 @@ Once connected, `providers_info` lists `typesafe` and `judge` answers. There is 
 
 Every `judge` call sends its `state` and its questions to TypeSafe, under the customer's own account and TypeSafe's own terms, not Player One's. For inbox triage that is the content of their mail. Say this plainly when you propose a recipe, and send only the fields the questions need. The customer checks TypeSafe's terms for retention and training; do not state them as fact.
 
-The browser sends it pages too. When an agent's `oc_browser` act names its element with `find` or `steps`, the page's interactive elements (their names and the text around them) go to the connected judgement model to pick the one meant, with no `judge` call in sight. That includes pages the agent is signed in to, which the data-terms confirmation covers. A sandboxed agent's pages never go to a judgement model.
+The browser sends it pages too, with no `judge` call in sight. When an agent's `oc_browser` act names its element with `find` or `steps`, the page's interactive elements (their names and the text around them) go to the connected judgement model to pick the one meant. When an act carries `expect`, or a snapshot carries `read`, the page's text goes to it to check the result or find the passage that answers the question. That includes pages the agent is signed in to, which the data-terms confirmation covers. A sandboxed agent's pages never go to a judgement model.
 
 ## Price and limits
 

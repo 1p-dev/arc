@@ -126,7 +126,7 @@ provider's name in it:
 
 For a custom endpoint, say "whoever runs this endpoint" in place of the name.
 
-For a judgement provider (TypeSafe), add: "As a judgement model it is also sent the web pages your agents work on in the browser, so it can pick what to click or type into, including pages you are signed in to." The Add provider screen says the same.
+For a judgement provider (TypeSafe), add: "As a judgement model it is also sent the web pages your agents work on in the browser, so it can pick what to click or type into, check that an action worked and find the answer to a question, including pages you are signed in to." The Add provider screen says the same.
 
 - **Ask once per provider AND per kind of account.** An API account and a
   subscription with the same company are separate confirmations. Once they have
