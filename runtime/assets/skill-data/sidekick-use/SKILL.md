@@ -183,9 +183,12 @@ Three accesses, not four: **Off**, **Observe only**, **Change things**. Three ti
 **It happens by itself.** While they are chatting with you from that browser, an ordinary `oc_browser` call lands in the tab this chat was last working in, or the tab in front of them when it has not worked in one yet. There is nothing to pass and nothing to name:
 
 ```
+oc_browser { action: "act", kind: "click", find: "the Save button" }
 oc_browser { action: "snapshot" }
 oc_browser { action: "act", kind: "click", ref: "e13" }
 ```
+
+`find` names the element in words and needs no snapshot first, the same as in a managed browser; `steps` does a login or a form in one call. A tab you have just opened may not be attached yet, and a ref can go stale when the extension attaches to the tab again: locate looks again and retries once for both. Read the page with a snapshot.
 
 Two cases still take a name, and both are `node` with the browser's own:
 
