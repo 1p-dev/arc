@@ -426,3 +426,26 @@ describe("the prompts a remote MCP server offers", () => {
     expect(seen).toHaveLength(0);
   });
 });
+
+describe("the passthrough agent", () => {
+  it("gets no MCP server's tools or prompts, and no server is called", async () => {
+    offerPrompts = true;
+    const cfg = withServers(memeTestConfig(), {
+      meme: { url: `${MEME_TEST_ORIGIN}/owner/mcp`, auth: "instance-signature", destination: "meme" },
+      plain: { url: `${PLAIN_ORIGIN}/mcp` },
+    });
+    config = cfg;
+    const runtime = await createBundleMcpToolRuntime({
+      workspaceDir,
+      cfg,
+      senderIsOwner: true,
+      agentId: "passthrough",
+    });
+    expect(runtime.tools).toEqual([]);
+    await runtime.dispose();
+    expect(seen).toHaveLength(0);
+
+    // The same config still serves any other agent.
+    expect(await loadAndCall(cfg)).toEqual(["my_agents", "server_prompt"]);
+  });
+});

@@ -26,6 +26,7 @@ import {
   prepareStdioMcpServerLaunch,
   resolveStdioMcpServerLaunchConfig,
 } from "./mcp-stdio.js";
+import { PASSTHROUGH_AGENT_ID } from "./policy/system-agents.js";
 import type { AnyAgentTool } from "./tools/common.js";
 
 type BundleMcpToolRuntime = {
@@ -305,6 +306,11 @@ export async function createBundleMcpToolRuntime(params: {
    */
   senderIsOwner?: boolean;
 }): Promise<BundleMcpToolRuntime> {
+  // Passthrough hands the raw model to a caller that brings its own tools (the
+  // search indexer's summaries, an OpenAI-compatible client), so it gets no server.
+  if (params.agentId === PASSTHROUGH_AGENT_ID) {
+    return { tools: [], dispose: async () => {} };
+  }
   const loaded = loadEmbeddedPiMcpConfig({
     workspaceDir: params.workspaceDir,
     cfg: params.cfg,
