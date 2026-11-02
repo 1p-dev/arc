@@ -20,6 +20,7 @@ import type { LocateStep } from "../../browser/locate/questions.js";
 import { wrapExternalContent } from "../../security/external-content.js";
 import { executeActAction } from "./browser-tool.actions.js";
 import { ToolInputError } from "./common.js";
+import { isSidekickStaleElementRefusal } from "./nodes-control.js";
 
 /** Steps one call may run: a form or a login, not a script (the oversight question in STEP-COST.md step 3). */
 export const LOCATE_MAX_STEPS = 8;
@@ -64,15 +65,25 @@ async function runLocator(ctx: LocateContext | null, params: LocateParams): Prom
   return locateSteps(ctx, params);
 }
 
-const deps = { browserSnapshot, executeActAction, locateSteps: runLocator };
+const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
+
+const deps = { browserSnapshot, executeActAction, locateSteps: runLocator, pause };
 
 export const __testing = {
   setDepsForTest(overrides: Partial<typeof deps> | null): void {
     deps.browserSnapshot = overrides?.browserSnapshot ?? browserSnapshot;
     deps.executeActAction = overrides?.executeActAction ?? executeActAction;
     deps.locateSteps = overrides?.locateSteps ?? runLocator;
+    deps.pause = overrides?.pause ?? pause;
   },
 };
+
+/**
+ * How long to wait before looking again at a page that showed no elements. A
+ * tab the Sidekick extension has just opened is not attached yet, and its
+ * first snapshot came back empty (live, 2026-11-02).
+ */
+export const LOCATE_EMPTY_PAGE_WAIT_MS = 800;
 
 /** Whether an act request names its element in words rather than by ref. */
 export function isLocateRequest(request: Record<string, unknown>): boolean {
@@ -199,15 +210,20 @@ export async function executeLocateAct(params: {
     return { snapshot: taken.snapshot, url: taken.url };
   };
   const locate = async (from: number): Promise<{ outcome: LocateOutcome; offset: number }> => {
-    const page = await look();
-    return {
-      outcome: await deps.locateSteps(params.locate, {
+    const run = async () => {
+      const page = await look();
+      return deps.locateSteps(params.locate, {
         steps: steps.slice(from),
         snapshot: page.snapshot,
         page: { url: page.url },
-      }),
-      offset: from,
+      });
     };
+    let outcome = await run();
+    if (outcome.candidateCount === 0) {
+      await deps.pause(LOCATE_EMPTY_PAGE_WAIT_MS);
+      outcome = await run();
+    }
+    return { outcome, offset: from };
   };
 
   const lines: string[] = [];
@@ -215,26 +231,44 @@ export async function executeLocateAct(params: {
   let current = await locate(0);
   const firstOutcome = current.outcome;
   for (const [index, step] of steps.entries()) {
-    const decision: LocateDecision | undefined = current.outcome.decisions[index - current.offset];
+    let decision: LocateDecision | undefined = current.outcome.decisions[index - current.offset];
+    let failure: string | undefined;
+    // One fresh look when Sidekick says its refs went stale: it checks the ref
+    // before it acts, so nothing happened, and the extension re-attaching to
+    // the tab mid-sequence is what makes them stale (live, 2026-11-02).
+    for (let attempt = 0; attempt < 2 && decision?.kind === "act"; attempt++) {
+      try {
+        await deps.executeActAction({
+          request: toActRequest(step, decision.candidate.ref, targetId),
+          baseUrl,
+          profile,
+          proxyRequest,
+        });
+        failure = undefined;
+        break;
+      } catch (error) {
+        failure = error instanceof Error ? error.message : String(error);
+        if (attempt > 0 || !isSidekickStaleElementRefusal(failure)) {
+          break;
+        }
+        current = await locate(index);
+        decision = current.outcome.decisions[0];
+      }
+    }
     if (!decision || decision.kind !== "act") {
       const stopped: Exclude<LocateDecision, { kind: "act" }> = decision ?? { kind: "unsure", options: [] };
       lines.push(stoppedLine(step, stopped));
+      if (current.outcome.candidateCount === 0) {
+        lines.push("The page showed no elements to act on; it may still have been loading.");
+      }
       if (current.outcome.reason) {
         lines.push(`The locator could not answer: ${current.outcome.reason}.`);
       }
       reports[index].outcome = stopped.kind;
       break;
     }
-    try {
-      await deps.executeActAction({
-        request: toActRequest(step, decision.candidate.ref, targetId),
-        baseUrl,
-        profile,
-        proxyRequest,
-      });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      lines.push(`${step.kind} on ${describeTarget(decision.candidate)} for "${step.find}" failed: ${message}`);
+    if (failure !== undefined) {
+      lines.push(`${step.kind} on ${describeTarget(decision.candidate)} for "${step.find}" failed: ${failure}`);
       reports[index] = { ...reports[index], outcome: "failed", ref: decision.candidate.ref };
       break;
     }

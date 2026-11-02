@@ -225,6 +225,74 @@ describe("an act with steps", () => {
   });
 });
 
+describe("through the Sidekick extension (live, 2026-11-02)", () => {
+  function scripted(params: { snapshots: string[]; actErrors: Array<string | null> }) {
+    const pauses: number[] = [];
+    let snapshotCalls = 0;
+    let actCalls = 0;
+    __testing.setDepsForTest({
+      browserSnapshot: vi.fn(async () => {
+        const snapshot = params.snapshots[Math.min(snapshotCalls, params.snapshots.length - 1)];
+        snapshotCalls++;
+        return { ok: true as const, format: "ai" as const, targetId: "tab-1", url: "https://example.test/", snapshot };
+      }) as never,
+      executeActAction: vi.fn(async ({ request }: { request: unknown }) => {
+        const error = params.actErrors[actCalls++] ?? null;
+        if (error) {
+          throw new Error(error);
+        }
+        acts.push(request);
+        return { content: [], details: { ok: true } };
+      }) as never,
+      pause: async (ms: number) => {
+        pauses.push(ms);
+      },
+    });
+    return { pauses, snapshots: () => snapshotCalls };
+  }
+
+  it("looks again after a pause when a just-opened tab shows no elements yet", async () => {
+    const probe = scripted({ snapshots: ["- generic [ref=e1]", SNAPSHOT], actErrors: [] });
+    const result = await run({ kind: "click", find: "continue to payment" });
+    expect(probe.pauses).toHaveLength(1);
+    expect(probe.snapshots()).toBe(2);
+    expect(acts).toEqual([{ kind: "click", ref: "e23", targetId: "tab-1" }]);
+    expect(result.details).toMatchObject({ ok: true });
+  });
+
+  it("says the page showed nothing when it is still empty after the second look", async () => {
+    scripted({ snapshots: ["- generic [ref=e1]"], actErrors: [] });
+    const result = await run({ kind: "click", find: "continue to payment" });
+    expect(acts).toEqual([]);
+    expect(textOf(result)).toContain("The page showed no elements to act on; it may still have been loading.");
+  });
+
+  it("locates again and retries once when Sidekick says its refs went stale", async () => {
+    const probe = scripted({
+      snapshots: [SNAPSHOT],
+      actErrors: ["SIDEKICK_STALE_ELEMENT: Sidekick has attached to this tab again since that snapshot was taken"],
+    });
+    const result = await run({ kind: "click", find: "continue to payment" });
+    expect(probe.snapshots()).toBe(2);
+    expect(acts).toEqual([{ kind: "click", ref: "e23", targetId: "tab-1" }]);
+    expect(result.details).toMatchObject({ ok: true, steps: [{ outcome: "acted" }] });
+  });
+
+  it("gives up after one retry, and never retries a failure that is not a stale ref", async () => {
+    const stale = "SIDEKICK_STALE_ELEMENT: refs no longer point anywhere";
+    scripted({ snapshots: [SNAPSHOT], actErrors: [stale, stale] });
+    expect((await run({ kind: "click", find: "continue to payment" })).details).toMatchObject({
+      steps: [{ outcome: "failed" }],
+    });
+    acts.length = 0;
+    const probe = scripted({ snapshots: [SNAPSHOT], actErrors: ["element is not visible"] });
+    expect((await run({ kind: "click", find: "continue to payment" })).details).toMatchObject({
+      steps: [{ outcome: "failed" }],
+    });
+    expect(probe.snapshots()).toBe(1);
+  });
+});
+
 describe("what an act with find or steps must say", () => {
   it("is recognised by find or steps, and only by them", () => {
     expect(isLocateRequest({ kind: "click", find: "x" })).toBe(true);
