@@ -65,10 +65,14 @@ const FIND_DESCRIPTION =
 const BrowserLocateStepSchema = Type.Object({
   kind: stringEnum(BROWSER_LOCATE_KINDS),
   find: Type.String({ description: FIND_DESCRIPTION }),
-  text: Type.Optional(Type.String()),
-  submit: Type.Optional(Type.Boolean()),
+  text: Type.Optional(Type.String({ description: "What a type step types." })),
+  submit: Type.Optional(
+    Type.Boolean({
+      description: "Press Enter after typing: needed where Enter is what adds or sends (a to-do, a search box).",
+    }),
+  ),
   slowly: Type.Optional(Type.Boolean()),
-  values: Type.Optional(Type.Array(Type.String())),
+  values: Type.Optional(Type.Array(Type.String({ description: "What a select step chooses." }))),
   doubleClick: Type.Optional(Type.Boolean()),
   button: Type.Optional(Type.String()),
   modifiers: Type.Optional(Type.Array(Type.String())),
