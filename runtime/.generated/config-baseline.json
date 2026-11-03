@@ -43436,6 +43436,16 @@
       "hasChildren": false
     },
     {
+      "path": "mcp.servers.*.auth",
+      "kind": "core",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
       "path": "mcp.servers.*.command",
       "kind": "core",
       "type": "string",
@@ -43447,6 +43457,16 @@
     },
     {
       "path": "mcp.servers.*.cwd",
+      "kind": "core",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "mcp.servers.*.destination",
       "kind": "core",
       "type": "string",
       "required": false,
@@ -61208,6 +61228,107 @@
       ],
       "label": "Session Typing Mode",
       "help": "Controls typing behavior timing: \"never\", \"instant\", \"thinking\", or \"message\" based emission points. Keep conservative modes in high-volume channels to avoid unnecessary typing noise.",
+      "hasChildren": false
+    },
+    {
+      "path": "signedRequests",
+      "kind": "core",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Signed Requests",
+      "help": "Services this instance signs HTTP requests to with its own Ed25519 identity, so no shared secret is needed. Operator-only: an agent's config write that changes this section is refused.",
+      "hasChildren": true
+    },
+    {
+      "path": "signedRequests.destinations",
+      "kind": "core",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Signed Request Destinations",
+      "help": "Approved destinations by id: origin (https), pathPrefixes (such as \"/owner/\"), profile (the wire contract, such as \"meme-owner-v1\"), label and enabled. A request outside a destination's origin or paths, or to a disabled one, is refused and nothing is signed. Bind a remote MCP server with mcp.servers.<name> = { url, auth: \"instance-signature\", destination: \"<id>\" }.",
+      "hasChildren": true
+    },
+    {
+      "path": "signedRequests.destinations.*",
+      "kind": "core",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "signedRequests.destinations.*.enabled",
+      "kind": "core",
+      "type": "boolean",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "signedRequests.destinations.*.label",
+      "kind": "core",
+      "type": "string",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "signedRequests.destinations.*.origin",
+      "kind": "core",
+      "type": "string",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "signedRequests.destinations.*.pathPrefixes",
+      "kind": "core",
+      "type": "array",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "signedRequests.destinations.*.pathPrefixes.*",
+      "kind": "core",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "signedRequests.destinations.*.profile",
+      "kind": "core",
+      "type": "string",
+      "required": true,
+      "enumValues": [
+        "meme-owner-v1"
+      ],
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
       "hasChildren": false
     },
     {
