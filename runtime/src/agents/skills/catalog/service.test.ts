@@ -169,7 +169,7 @@ describe("note homes", () => {
     await writeSkill(proj.rootDir, "helper", "project body", "project notes\n");
     const cat = await buildCatalog([custom, proj]);
 
-    const inProject = cat.noteHomesFor("helper", { projectId: "P" });
+    const inProject = cat.noteHomesFor("helper", { projectIds: ["P"] });
     expect(inProject).toHaveLength(1);
     expect(inProject[0]?.path).toContain("project-P");
 

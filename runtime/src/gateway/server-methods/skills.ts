@@ -10,6 +10,7 @@ import { installSkill } from "../../agents/skills-install.js";
 import { buildWorkspaceSkillStatus } from "../../agents/skills-status.js";
 import { loadWorkspaceSkillEntries, type SkillEntry } from "../../agents/skills.js";
 import { listUnresolvedDeclaredSkills } from "../../agents/skills/declared-status.js";
+import { projectSkillScope } from "../../agents/skills/project-skill-scope.js";
 import { listAgentWorkspaceDirs } from "../../agents/workspace-dirs.js";
 import type { PlayerOneConfig, SkillConfig } from "../../config/config.js";
 import { isConfigWriteConflictError, loadConfig } from "../../config/config.js";
@@ -17,7 +18,6 @@ import { mutateConfigFile } from "../../config/mutate.js";
 import { getRemoteSkillEligibility } from "../../infra/skills-remote.js";
 import { resolveProjectSkillLibraryRoot } from "../../projects/skills-store.js";
 import { getProject } from "../../projects/store.js";
-import { PASSTHROUGH_AGENT_ID } from "../../projects/types.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
 import { normalizeSecretInput } from "../../utils/normalize-secret-input.js";
 import {
@@ -113,10 +113,17 @@ export const skillsHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `unknown project id "${projectId}"`));
       return;
     }
-    const projectSkillsDir =
-      projectId && agentId !== PASSTHROUGH_AGENT_ID && resolveSandboxConfigForAgent(cfg, agentId).mode === "off"
-        ? resolveProjectSkillLibraryRoot(projectId, "skills")
-        : undefined;
+    // The native status reads one project library: the scope's nearest layer.
+    const nearestProject = projectId
+      ? projectSkillScope({
+          projectId,
+          agentId,
+          sandbox: resolveSandboxConfigForAgent(cfg, agentId).mode !== "off",
+        }).layers.at(0)
+      : undefined;
+    const projectSkillsDir = nearestProject
+      ? resolveProjectSkillLibraryRoot(nearestProject.projectId, "skills")
+      : undefined;
     const report = buildWorkspaceSkillStatus(workspaceDir, {
       config: cfg,
       eligibility: { remote: getRemoteSkillEligibility() },

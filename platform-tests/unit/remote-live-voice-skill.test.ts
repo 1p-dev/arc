@@ -39,9 +39,13 @@ vi.mock("../../runtime/src/agents/routing/voice-session.js", async (importOrigin
   endVoiceRoutingSession: vi.fn(),
 }));
 
-vi.mock("../../runtime/src/agents/skills/resolution.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/agents/skills/resolution-context.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   resolveActiveProjectId: () => undefined,
+}));
+
+vi.mock("../../runtime/src/agents/skills/resolution.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   resolveSkillWithContext: async (name: string) => {
     const skillFile = join(repoRoot, "runtime", "assets", "skills", name, "SKILL.md");
     return existsSync(skillFile)

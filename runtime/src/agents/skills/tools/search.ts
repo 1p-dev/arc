@@ -10,10 +10,9 @@
  * workspace for local SKILL.md files alongside the global index.
  */
 
-import { readProjectSkillsConfig } from "../../../projects/skills-store.js";
 import { resolveAgentSkillRole } from "../agent-skill-role.js";
 import { publicSkillLocationFields } from "../output.js";
-import { resolveActiveProjectId } from "../resolution.js";
+import { projectSkillScope, readScopeVisibility } from "../project-skill-scope.js";
 import { searchSkills } from "../sync.js";
 
 /**
@@ -70,10 +69,8 @@ export function createSkillsSearchTool(
         const sessionKey = ctx?.sessionKey || registrationSessionKey || undefined;
         const resolutionContext = { sessionKey, workspaceDir, agentId };
         const hintedSkills = agentId ? await resolveEffectiveHintedSkills(agentId, workspaceDir) : undefined;
-        const projectId = resolveActiveProjectId(resolutionContext);
-        if (projectId) {
-          const projectConfig = await readProjectSkillsConfig(projectId).catch(() => null);
-          for (const name of projectConfig?.hinted ?? []) hintedSkills?.add(name);
+        for (const name of (await readScopeVisibility(projectSkillScope(resolutionContext))).hinted) {
+          hintedSkills?.add(name);
         }
         const results = await searchSkills(query, limit, workspaceDir, agentRole, hintedSkills, resolutionContext);
 

@@ -30,7 +30,7 @@ const child = entry("web-tools", { kind: "child" });
 
 describe("rankEntry", () => {
   it("ranks project strongest, then workspace, role, custom, bundled, child", () => {
-    const ctx = { agentId: "blake", projectId: "A" };
+    const ctx = { agentId: "blake", projectIds: ["A"] };
     const ranks = [projA, wsBlake, roleMain, custom, bundled, child].map((e) => rankEntry(e, ctx));
     expect([...ranks].sort((a, b) => a - b)).toEqual(ranks);
   });
@@ -41,7 +41,7 @@ describe("rankEntry", () => {
 
   it("excludes a project body when that project is not active", () => {
     expect(rankEntry(projA, { agentId: "blake" })).toBe(Infinity);
-    expect(rankEntry(projA, { projectId: "B" })).toBe(Infinity);
+    expect(rankEntry(projA, { projectIds: ["B"] })).toBe(Infinity);
   });
 
   it("applies bundled/role/custom/child regardless of context", () => {
@@ -55,7 +55,7 @@ describe("pickWinner / overrideChain", () => {
   const all = [bundled, roleMain, custom, wsBlake, wsMona, projA, child];
 
   it("project wins when active", () => {
-    expect(pickWinner(all, { agentId: "blake", projectId: "A" })).toBe(projA);
+    expect(pickWinner(all, { agentId: "blake", projectIds: ["A"] })).toBe(projA);
   });
 
   it("workspace wins for its own agent when no project", () => {
@@ -91,10 +91,10 @@ describe("hasOverride", () => {
 
   it("is true when the winner is a workspace or project body", () => {
     expect(hasOverride([bundled, wsBlake], { agentId: "blake" })).toBe(true);
-    expect(hasOverride([bundled, projA], { projectId: "A" })).toBe(true);
+    expect(hasOverride([bundled, projA], { projectIds: ["A"] })).toBe(true);
   });
 
   it("is false when the stronger body belongs to someone else", () => {
-    expect(hasOverride([bundled, wsMona, projA], { agentId: "blake", projectId: "B" })).toBe(false);
+    expect(hasOverride([bundled, wsMona, projA], { agentId: "blake", projectIds: ["B"] })).toBe(false);
   });
 });

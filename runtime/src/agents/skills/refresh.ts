@@ -206,10 +206,12 @@ export function bumpProjectSkillsSnapshotVersion(projectId: string): number {
 
 /**
  * The version a session's skills snapshot must be at least: the global one,
- * its workspace's, and, for a session in a project, that project's (#854).
+ * its workspace's, and that of every project in its project skill scope
+ * (#854). `projectIds` is the scope's ids (`ProjectSkillScope.ids`), so a
+ * change in any layer's library makes the snapshot stale.
  */
-export function getSkillsSnapshotVersion(workspaceDir?: string, projectId?: string): number {
-  const project = projectId ? (projectVersions.get(projectId) ?? 0) : 0;
+export function getSkillsSnapshotVersion(workspaceDir?: string, projectIds: readonly string[] = []): number {
+  const project = Math.max(0, ...projectIds.map((projectId) => projectVersions.get(projectId) ?? 0));
   if (!workspaceDir) {
     return Math.max(globalVersion, project);
   }

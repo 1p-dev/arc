@@ -12,9 +12,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const stubs = vi.hoisted(() => ({ unresolvable: new Set<string>() }));
 
-vi.mock("./resolution.js", async (importOriginal) => ({
+vi.mock("./resolution-context.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   resolveActiveProjectId: () => undefined,
+}));
+vi.mock("./resolution.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   catalogSkillMeta: async () => null,
   resolveSkillWithContext: async (name: string) =>
     stubs.unresolvable.has(name)

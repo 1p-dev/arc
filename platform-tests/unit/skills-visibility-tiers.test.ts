@@ -24,8 +24,9 @@
  *    `os.homedir()` mock (AGENTS.md rule 4, and the reason T1's handed-in
  *    `legacy-memory-style-skills` case was red).
  *
- * What is stubbed, and why: the three modules the runtime resolver IMPORTS that
- * reach disk or process state -- the precedence chain (`./resolution.js`), the
+ * What is stubbed, and why: the modules the runtime resolver reaches that
+ * touch disk or process state -- the precedence chain (`./resolution.js`), the
+ * active project the project skill scope reads (`./resolution-context.js`), the
  * session loaded-skills accessor (`sessions/session-skill-state.js`) and the
  * project skills config (`projects/skills-store.js`). They are mocked at those
  * modules, not at the seams that re-export them: a mock aimed at a seam the
@@ -74,9 +75,15 @@ const stubs = vi.hoisted(() => ({
   skillFileFor: ((_name: string) => "") as (name: string) => string,
 }));
 
-vi.mock("../../runtime/src/agents/skills/resolution.js", async (importOriginal) => ({
+// The active project lives below the chain now (resolution-context.ts), where
+// the project skill scope reads it; a double on resolution.js would be inert.
+vi.mock("../../runtime/src/agents/skills/resolution-context.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   resolveActiveProjectId: () => stubs.activeProjectId,
+}));
+
+vi.mock("../../runtime/src/agents/skills/resolution.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   resolveSkillWithContext: async (name: string, context: Record<string, unknown>) => {
     stubs.resolveCalls.push({ name, context });
     if (stubs.unresolvable.has(name)) return null;

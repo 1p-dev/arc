@@ -45,7 +45,7 @@ export async function resolveCommandsSystemPromptBundle(
       return buildWorkspaceSkillSnapshot(workspaceDir, {
         config: params.cfg,
         eligibility: { remote: getRemoteSkillEligibility() },
-        snapshotVersion: getSkillsSnapshotVersion(workspaceDir, projectSkills?.projectId),
+        snapshotVersion: getSkillsSnapshotVersion(workspaceDir, projectSkills?.scope.ids),
         projectSkillsDir: projectSkills?.skillsDir,
       });
     } catch {

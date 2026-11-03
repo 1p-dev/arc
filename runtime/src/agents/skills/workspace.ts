@@ -790,8 +790,8 @@ export function buildWorkspaceSkillSnapshot(
 ): SkillSnapshot {
   const { eligible, prompt, resolvedSkills } = resolveWorkspaceSkillPromptState(workspaceDir, opts);
   const skillFilter = normalizeSkillFilter(opts?.skillFilter);
-  // Only a snapshot that actually read a project library carries that project's
-  // id, so the stamp cannot outrun the content it names.
+  // Only a snapshot that actually read a project library carries that scope's
+  // key, so the stamp cannot outrun the content it names.
   const projectId = opts?.projectSkillsDir ? opts?.projectId : undefined;
   return {
     prompt,
@@ -817,7 +817,8 @@ type WorkspaceSkillBuildOptions = {
   bundledSkillsDir?: string;
   projectSkillsDir?: string;
   /**
-   * Identity of the project whose library `projectSkillsDir` points at. Only
+   * Key of the project skill scope whose library `projectSkillsDir` points at
+   * (`ProjectSkillScope.key`; one project's key is its id). Only
    * `buildWorkspaceSkillSnapshot` reads it, and only to stamp the snapshot's
    * cache key (#657). Pass it with `projectSkillsDir` or not at all: the
    * builder ignores it without a directory, so a snapshot can never claim a

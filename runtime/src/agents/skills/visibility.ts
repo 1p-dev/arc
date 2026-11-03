@@ -20,7 +20,6 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { resolvePlayerOneManagedSkillsDir } from "../../canon/paths.js";
 import { getTaggedLogger } from "../../logging/tagged-log.js";
-import { readProjectSkillsConfig } from "../../projects/skills-store.js";
 import { getLoadedSkills } from "../../sessions/session-skill-state.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 // One definition of a searchable skill, owned by the module that builds the
@@ -28,11 +27,12 @@ import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import type { SearchableSkill } from "./sync.js";
 export type { SearchableSkill };
 import {
-  catalogSkillMeta,
-  resolveActiveProjectId,
-  resolveSkillWithContext,
-  type SkillResolutionContext,
-} from "./resolution.js";
+  NO_PROJECT_SKILL_SCOPE,
+  projectSkillScope,
+  readScopeVisibility,
+  type ProjectSkillScope,
+} from "./project-skill-scope.js";
+import { catalogSkillMeta, resolveSkillWithContext, type SkillResolutionContext } from "./resolution.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -82,8 +82,8 @@ export interface SkillVisibilityInputs {
   searchIndex: SearchableSkill[];
   /** Workspace-local skills under `<workspaceDir>/skills/`. */
   discoverWorkspaceSkills: (workspaceDir: string) => Promise<SearchableSkill[]>;
-  /** Searchable skills of the active project. */
-  discoverProjectSkills: (context: SkillResolutionContext) => Promise<SearchableSkill[]>;
+  /** Searchable skills of the project skill scope. */
+  discoverProjectSkills: (scope: ProjectSkillScope) => Promise<SearchableSkill[]>;
 }
 
 function promptScopeForResolvedSource(source: string): PromptSkillScope {
@@ -207,17 +207,11 @@ export async function resolveSkillVisibilityFromInputs(
   const resolutionContext: SkillResolutionContext = isSandbox
     ? { workspaceDir, agentId }
     : { sessionKey, workspaceDir, agentId };
-  const activeProjectId = isSandbox ? undefined : resolveActiveProjectId(resolutionContext);
-  const [projectSkills, projectConfig] = activeProjectId
-    ? await Promise.all([
-        inputs.discoverProjectSkills(resolutionContext),
-        readProjectSkillsConfig(activeProjectId).catch(() => ({
-          version: 1 as const,
-          forceLoaded: [],
-          hinted: [],
-        })),
-      ])
-    : [[], { version: 1 as const, forceLoaded: [], hinted: [] }];
+  const projectScope = isSandbox ? NO_PROJECT_SKILL_SCOPE : projectSkillScope(resolutionContext);
+  const [projectSkills, projectConfig] =
+    projectScope.layers.length > 0
+      ? await Promise.all([inputs.discoverProjectSkills(projectScope), readScopeVisibility(projectScope)])
+      : [[], { forceLoaded: [], hinted: [] }];
   // Non-sandbox agents see the global skill index with their workspace skills
   // merged on top; sandboxed (jailed) agents see ONLY their workspace skills.
   let allSkills = inputs.searchIndex;

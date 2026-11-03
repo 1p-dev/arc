@@ -75,7 +75,7 @@ describe("what a project skill change invalidates", () => {
     const epochBefore = getSkillsInvalidationEpoch();
     const globalBefore = getSkillsSnapshotVersion();
     const workspaceBefore = getSkillsSnapshotVersion(workspaceDir);
-    const projectBefore = getSkillsSnapshotVersion(workspaceDir, PROJECT);
+    const projectBefore = getSkillsSnapshotVersion(workspaceDir, [PROJECT]);
     await nextMillisecond();
 
     expect(await catalog.sweep()).toEqual([`project:${PROJECT}:skills`]);
@@ -83,10 +83,10 @@ describe("what a project skill change invalidates", () => {
     expect(getSkillsInvalidationEpoch(), "the shared list caches are untouched").toBe(epochBefore);
     expect(getSkillsSnapshotVersion(), "sessions outside any project stay fresh").toBe(globalBefore);
     expect(getSkillsSnapshotVersion(workspaceDir), "the workspace alone stays fresh").toBe(workspaceBefore);
-    expect(getSkillsSnapshotVersion(workspaceDir, OTHER_PROJECT), "another project's sessions stay fresh").toBe(
+    expect(getSkillsSnapshotVersion(workspaceDir, [OTHER_PROJECT]), "another project's sessions stay fresh").toBe(
       workspaceBefore,
     );
-    expect(getSkillsSnapshotVersion(workspaceDir, PROJECT), "this project's sessions go stale").toBeGreaterThan(
+    expect(getSkillsSnapshotVersion(workspaceDir, [PROJECT]), "this project's sessions go stale").toBeGreaterThan(
       projectBefore,
     );
 
@@ -94,7 +94,7 @@ describe("what a project skill change invalidates", () => {
     const staleFor = (projectId: string | undefined) =>
       isSkillsSnapshotStale({
         snapshot: { version: projectBefore, ...(projectId ? { projectId } : {}) },
-        snapshotVersion: getSkillsSnapshotVersion(workspaceDir, projectId),
+        snapshotVersion: getSkillsSnapshotVersion(workspaceDir, projectId ? [projectId] : []),
         projectId,
       });
     expect(staleFor(PROJECT)).toBe(true);

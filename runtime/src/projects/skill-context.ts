@@ -1,17 +1,27 @@
 import { resolveSandboxRuntimeStatus } from "../agents/sandbox/runtime-status.js";
+import { projectSkillScope, type ProjectSkillScope } from "../agents/skills/project-skill-scope.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { resolveProjectSkillLibraryRoot } from "./skills-store.js";
-import { getSessionProjectId } from "./store.js";
 import { PASSTHROUGH_AGENT_ID } from "./types.js";
 
 export type SessionProjectSkillsContext = {
-  projectId: string;
+  /**
+   * The session's project skill scope. Its key stamps the native snapshot and
+   * keys its staleness; its ids pick the snapshot version.
+   */
+  scope: ProjectSkillScope;
+  /**
+   * The nearest layer's searchable library root. The native skill builder
+   * reads one project library (`projectSkillsDir` in agents/skills/workspace.ts),
+   * so it must be widened before the scope can carry a second layer.
+   */
   skillsDir: string;
 };
 
 /**
- * Resolve the active project's searchable skill root for one live session.
- * Sandboxed and passthrough execution deliberately receives no project root.
+ * Resolve the project skill scope of one live session for the native skill
+ * builder. The jail is read here from the sandbox config; the scope decides
+ * what a sandboxed or passthrough session receives, which is no project root.
  */
 export function resolveSessionProjectSkillsContext(params: {
   cfg?: PlayerOneConfig;
@@ -23,15 +33,13 @@ export function resolveSessionProjectSkillsContext(params: {
     return null;
   }
   const sandbox = resolveSandboxRuntimeStatus({ cfg: params.cfg, sessionKey });
-  if (sandbox.sandboxed || sandbox.agentId === PASSTHROUGH_AGENT_ID) {
+  const scope = projectSkillScope({ sessionKey, agentId: sandbox.agentId, sandbox: sandbox.sandboxed });
+  const nearest = scope.layers.at(0);
+  if (!nearest) {
     return null;
   }
   try {
-    const projectId = getSessionProjectId(sessionKey);
-    return {
-      projectId,
-      skillsDir: resolveProjectSkillLibraryRoot(projectId, "skills"),
-    };
+    return { scope, skillsDir: resolveProjectSkillLibraryRoot(nearest.projectId, "skills") };
   } catch {
     return null;
   }

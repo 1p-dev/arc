@@ -97,8 +97,9 @@ export interface CatalogSnapshotFile {
   >;
 }
 
-/** Context for a resolution: which agent asks, and which project is active. */
+/** Context for a resolution: which agent asks, and which projects are in scope. */
 export interface ResolveContext {
   agentId?: string;
-  projectId?: string;
+  /** The project skill scope's ids, nearest first (`ProjectSkillScope.ids`). */
+  projectIds?: readonly string[];
 }

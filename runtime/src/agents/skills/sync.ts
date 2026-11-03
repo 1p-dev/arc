@@ -61,8 +61,9 @@ import {
   writeInstalledSkillsManifest,
 } from "./installed-skills-manifest.js";
 import { bumpSkillsInvalidationEpoch } from "./invalidation-epoch.js";
+import { projectSkillScope, readScopeSearchableSkills, type ProjectSkillScope } from "./project-skill-scope.js";
 import { RETIRED_SKILL_CATALOGUES, SKILL_CATALOGUE } from "./renamed-skills.js";
-import { listSearchableProjectSkills, type SkillResolutionContext } from "./resolution.js";
+import type { SkillResolutionContext } from "./resolution-context.js";
 
 /**
  * Candidate plugin-root directories holding `skills-index.json` and the
@@ -1216,9 +1217,9 @@ export interface SearchableSkill {
   role?: AgentSkillRole;
 }
 
-/** Read searchable metadata for the active project's ordinary skill library. */
-export async function discoverProjectSkills(context: SkillResolutionContext): Promise<SearchableSkill[]> {
-  const projectSkills = await listSearchableProjectSkills(context);
+/** Read searchable metadata for the project skill scope's ordinary skill libraries. */
+export async function discoverProjectSkills(scope: ProjectSkillScope): Promise<SearchableSkill[]> {
+  const projectSkills = await readScopeSearchableSkills(scope);
   return await Promise.all(
     projectSkills.map(async (skill) => {
       const content = await readProjectSkillFile({
@@ -1748,13 +1749,13 @@ export async function searchSkills(
     }
   }
 
-  // Active-project skills have the highest precedence. They stay out of the
+  // Project skills have the highest precedence. They stay out of the
   // process-global index so one project's catalogue can never leak into a
   // different project or a sandbox/passthrough context. Search is an explicit
-  // operation, so read only the active project's small SKILL.md manifests to
-  // match their descriptions and tags as well as their names.
+  // operation, so read only the project skill scope's small SKILL.md manifests
+  // to match their descriptions and tags as well as their names.
   if (context) {
-    const projectSkills = await discoverProjectSkills(context);
+    const projectSkills = await discoverProjectSkills(projectSkillScope(context));
     if (projectSkills.length > 0) {
       const projectNames = new Set(projectSkills.map((skill) => skill.name));
       const lowerEntries = entries.filter((entry) => !projectNames.has(entry.skill.name));

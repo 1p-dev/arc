@@ -13,10 +13,11 @@
  * (tools/load.ts) so the page shows what an agent would actually read.
  */
 
-import { readProjectSkillNotesAt, type ProjectSkillLibrary } from "../../projects/skills-store.js";
+import type { ProjectSkillLibrary } from "../../projects/skills-store.js";
 import { listConfiguredAgentWorkspaces } from "../registry/agent-workspace.js";
 import { groupSkillNoteSources, readSkillNoteSources, type SkillNoteSourceGroup } from "./notes.js";
-import { resolveActiveProjectId, resolveSkillWithContext } from "./resolution.js";
+import { projectSkillScope, readScopeNoteOverlay } from "./project-skill-scope.js";
+import { resolveSkillWithContext } from "./resolution.js";
 import type { RegisterGatewayMethod, SkillsRpcDeps } from "./rpc.js";
 
 export interface SkillNotesPayload {
@@ -86,20 +87,16 @@ export function registerSkillNotesRpc(register: RegisterGatewayMethod, deps: Ski
     // can still have a project note overlay on top of the shared and agent
     // homes. Same rule, same order as a load.
     if (!hit?.projectId) {
-      const overlayProjectId = resolveActiveProjectId({
-        sessionKey,
-        projectId: scopedProjectId,
-        workspaceDir: wsDir,
-        agentId: explicitAgentId || undefined,
-      });
-      if (overlayProjectId) {
-        const overlay = await readProjectSkillNotesAt({
-          projectId: overlayProjectId,
-          library: "skills",
-          name,
-        });
-        if (overlay.content?.trim()) sources.project = overlay.content;
-      }
+      const overlay = await readScopeNoteOverlay(
+        projectSkillScope({
+          sessionKey,
+          projectId: scopedProjectId,
+          workspaceDir: wsDir,
+          agentId: explicitAgentId || undefined,
+        }),
+        name,
+      );
+      if (overlay) sources.project = overlay;
     }
 
     const notesAgentId = await resolveNotesAgentId(explicitAgentId, wsDir);

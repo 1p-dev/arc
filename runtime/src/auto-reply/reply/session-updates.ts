@@ -84,11 +84,11 @@ export async function ensureSkillSnapshot(params: {
   let systemSent = sessionEntry?.systemSent ?? false;
   const remoteEligibility = getRemoteSkillEligibility();
   const projectSkills = resolveSessionProjectSkillsContext({ cfg, sessionKey });
-  // A session in a project reads that project's snapshot version too (#854).
-  const snapshotVersion = getSkillsSnapshotVersion(workspaceDir, projectSkills?.projectId);
+  // A session in a project reads its project skill scope's snapshot versions too (#854).
+  const snapshotVersion = getSkillsSnapshotVersion(workspaceDir, projectSkills?.scope.ids);
   ensureSkillsWatcher({ workspaceDir, config: cfg });
-  // One builder for all three sites, so the project a snapshot is stamped with
-  // is by construction the project whose library was read into it.
+  // One builder for all three sites, so the scope a snapshot is stamped with
+  // is by construction the scope whose library was read into it.
   const buildSnapshot = () =>
     buildWorkspaceSkillSnapshot(workspaceDir, {
       config: cfg,
@@ -96,15 +96,15 @@ export async function ensureSkillSnapshot(params: {
       eligibility: { remote: remoteEligibility },
       snapshotVersion,
       projectSkillsDir: projectSkills?.skillsDir,
-      projectId: projectSkills?.projectId,
+      projectId: projectSkills?.scope.key,
     });
-  // #657: the project is half the cache key. `projectSkills` is resolved above
-  // on every turn regardless, so this adds a string comparison to the per-turn
-  // path and no filesystem work.
+  // #657: the project skill scope is half the cache key. `projectSkills` is
+  // resolved above on every turn regardless, so this adds a string comparison
+  // to the per-turn path and no filesystem work.
   const shouldRefreshSnapshot = isSkillsSnapshotStale({
     snapshot: nextEntry?.skillsSnapshot,
     snapshotVersion,
-    projectId: projectSkills?.projectId,
+    projectId: projectSkills?.scope.key,
   });
 
   if (isFirstTurnInSession && sessionStore && sessionKey) {

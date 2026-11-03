@@ -20,12 +20,22 @@ const KIND_RANK: Record<string, number> = {
   child: 5,
 };
 
+/**
+ * A project body ranks by its layer in the project skill scope: nearer layers
+ * are stronger, and every layer stays inside the project tier, below the
+ * workspace. A project outside the scope does not apply.
+ */
+function projectRank(projectId: string | undefined, projectIds: readonly string[]): number {
+  const layer = projectId ? projectIds.indexOf(projectId) : -1;
+  return layer < 0 ? Infinity : KIND_RANK.project + layer / projectIds.length;
+}
+
 /** Lower is stronger. Entries not applicable to the context rank Infinity. */
 export function rankEntry(entry: CatalogEntry, ctx: ResolveContext): number {
   const { source } = entry;
   switch (source.kind) {
     case "project":
-      return ctx.projectId && source.projectId === ctx.projectId ? KIND_RANK.project : Infinity;
+      return projectRank(source.projectId, ctx.projectIds ?? []);
     case "workspace":
       return ctx.agentId && source.agentId === ctx.agentId ? KIND_RANK.workspace : Infinity;
     default:

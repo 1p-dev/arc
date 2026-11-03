@@ -1498,13 +1498,13 @@ async function agentCommandInternalAdmitted(
           sessionKey,
           agentId: sessionAgentId,
         });
-        // And a change inside the project's library moves the project's own
-        // version, which only this project's sessions read (#854).
-        const skillsSnapshotVersion = getSkillsSnapshotVersion(workspaceDir, projectSkills?.projectId);
+        // And a change inside a project's library moves that project's own
+        // version, which only sessions with it in scope read (#854).
+        const skillsSnapshotVersion = getSkillsSnapshotVersion(workspaceDir, projectSkills?.scope.ids);
         const staleSnapshot = isSkillsSnapshotStale({
           snapshot: sessionEntry?.skillsSnapshot,
           snapshotVersion: skillsSnapshotVersion,
-          projectId: projectSkills?.projectId,
+          projectId: projectSkills?.scope.key,
         });
         const needsPersistence = isNewSession || !sessionEntry?.skillsSnapshot || staleSnapshot;
         const skillFilter = resolveAgentSkillsFilter(cfg, sessionAgentId);
@@ -1516,7 +1516,7 @@ async function agentCommandInternalAdmitted(
                 snapshotVersion: skillsSnapshotVersion,
                 skillFilter,
                 projectSkillsDir: projectSkills?.skillsDir,
-                projectId: projectSkills?.projectId,
+                projectId: projectSkills?.scope.key,
               })
             : sessionEntry?.skillsSnapshot,
           needsPersistence,

@@ -3,7 +3,8 @@ import nodePath from "node:path";
 import { isAgentJailed } from "../../../agents/policy/local-resource-principal.js";
 import { getAllAgentProfiles } from "../../../agents/registry/profiles.js";
 import { FLOWDOWN_LINT_ROUTING_SCOPE } from "../../../agents/routing/needs.js";
-import { resolveActiveProjectId, type SkillResolutionContext } from "../../../agents/skills/resolution.js";
+import { projectSkillScope, readScopeSkillNames } from "../../../agents/skills/project-skill-scope.js";
+import type { SkillResolutionContext } from "../../../agents/skills/resolution.js";
 import { isWithin } from "../../../canon/paths.js";
 import {
   playerOneConfigHomePath as configHomePath,
@@ -25,7 +26,6 @@ import { buildPass2SystemPrompt, parsePass2Response } from "../../../flowdown/li
 import type { ParsedFlow, LintResult } from "../../../flowdown/lib/types.js";
 import { resolveWorkspaceIdForLocalPathSync } from "../../../jobs/model/coordination-context.js";
 import type { PluginRuntime } from "../../../plugins/runtime/types.js";
-import { listProjectSkills } from "../../../projects/skills-store.js";
 import {
   isPathWithinWorkspace,
   requireWorkspacePathAccess,
@@ -69,9 +69,9 @@ const KNOWN_SERVICE_KINDS = [
  * (skill references valid). Matches the resolution order documented in
  * the runtime skill resolver: workspace-local, role-scoped, global, child, and
  * plugin-bundled skills. Returns lowercase bare names suitable for
- * comparison against `**RUN SKILL:** \`<name>\`` targets. When a project is
- * active, its searchable skills and routed skill-data are both valid exact
- * Flowdown targets. Only the resolved project is inspected.
+ * comparison against `**RUN SKILL:** \`<name>\`` targets. The project skill
+ * scope's searchable skills and routed skill-data are both valid exact
+ * Flowdown targets. No other project is inspected.
  *
  * Best-effort: ignores roots that don't exist; never throws.
  */
@@ -129,16 +129,10 @@ export async function listInstalledSkillNames(
     }
   }
 
-  const projectId = resolveActiveProjectId(context);
-  if (projectId) {
-    try {
-      for (const skill of await listProjectSkills(projectId)) {
-        seen.add(skill.name.toLowerCase());
-      }
-    } catch {
-      // A deleted or temporarily unreadable project must not prevent linting
-      // against the remaining workspace and shared catalogue.
-    }
+  // A deleted or temporarily unreadable project reads as empty, so it never
+  // prevents linting against the remaining workspace and shared catalogue.
+  for (const name of await readScopeSkillNames(projectSkillScope(context))) {
+    seen.add(name.toLowerCase());
   }
   return [...seen];
 }

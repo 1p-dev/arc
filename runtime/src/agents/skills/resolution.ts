@@ -3,7 +3,8 @@
  *
  * Resolution order matches skills_load (the paths are illustrative, written in
  * bare-metal form; every one of them is resolved through the canon):
- *   1. Active-project skill (skills or routed skill-data)
+ *   1. Project skill (skills or routed skill-data), each layer of the
+ *      project skill scope nearest first (`project-skill-scope.ts`)
  *   2. Workspace-local SKILL.md (depth 1-2 under the agent workspace)
  *   3. <config-home>/skills-<role>/<name>/SKILL.md   (role-scoped)
  *   4. Instance custom skill
@@ -44,32 +45,17 @@ import {
 } from "../../canon/paths.js";
 import { operatorSkillLegs } from "../../plugins/operator-extensions/skills.js";
 import { getOperatorExtensions } from "../../plugins/operator-extensions/state.js";
-import {
-  listProjectSkills,
-  readProjectSkillFile,
-  resolveProjectSkill,
-  type ProjectSkillMetadata,
-} from "../../projects/skills-store.js";
-import { PASSTHROUGH_AGENT_ID, getSessionProjectId } from "../../projects/store.js";
+import { readProjectSkillFile, resolveProjectSkill, type ProjectSkillMetadata } from "../../projects/skills-store.js";
+import { PASSTHROUGH_AGENT_ID } from "../../projects/store.js";
 import { resolveAgentSkillRole, type AgentSkillRole } from "./agent-skill-role.js";
 import { catalogRefreshWorkspaceSource, catalogResolve, catalogWorkspaceSkillFileByDir } from "./catalog/wiring.js";
+import { projectSkillScope } from "./project-skill-scope.js";
+import type { SkillResolutionContext } from "./resolution-context.js";
 
-export interface SkillResolutionContext {
-  /** Live chat identity. The project is resolved from this on every call. */
-  sessionKey?: string;
-  /** Explicit project identity for non-chat runtimes such as Flowdown runs. */
-  projectId?: string;
-  workspaceDir?: string;
-  agentId?: string;
-  /** Sandboxed agents are deliberately limited to their workspace skills. */
-  sandbox?: boolean;
-  /**
-   * The role whose `skills-<role>` tree to read, for an agent that is not
-   * registered yet (provisioning checks the names it is about to persist).
-   * A registered agent's role is read from its registration instead.
-   */
-  role?: AgentSkillRole;
-}
+// The context type and the active project moved below this module so the
+// project skill scope can read them without importing the chain that reads
+// the scope. Re-exported for the modules that import them from here.
+export { resolveActiveProjectId, type SkillResolutionContext } from "./resolution-context.js";
 
 /** The role tree a lookup reads: the one handed in, else the registered agent's. */
 function lookupRole(context: SkillResolutionContext): AgentSkillRole | undefined {
@@ -218,8 +204,9 @@ export function describeSkillLookup(skillName: string, context: SkillResolutionC
       lines.push(`${path.join(leg.dir, "SKILL.md")} (${leg.source})`);
     }
   }
-  const projectId = resolveActiveProjectId(context);
-  if (projectId) lines.push(`project ${projectId}: skills/${skillName}/SKILL.md and skill-data/${skillName}/SKILL.md`);
+  for (const projectId of projectSkillScope(context).ids) {
+    lines.push(`project ${projectId}: skills/${skillName}/SKILL.md and skill-data/${skillName}/SKILL.md`);
+  }
   if (context.workspaceDir) {
     lines.push(
       `${path.join(context.workspaceDir, "skills", skillName, "SKILL.md")} (or a SKILL.md named ${skillName} up to two levels under ${context.workspaceDir})`,
@@ -240,33 +227,6 @@ export async function resolveSkill(
   return resolveSkillWithContext(skillName, { workspaceDir, agentId });
 }
 
-/**
- * Resolve the project attached to this execution context. Project state is
- * deliberately read live rather than captured when a tool is registered, so
- * moving an existing chat takes effect on its next tool call or prompt build.
- */
-export function resolveActiveProjectId(context: SkillResolutionContext): string | undefined {
-  if (context.sandbox || context.agentId === PASSTHROUGH_AGENT_ID) return undefined;
-  if (context.projectId?.trim()) return context.projectId.trim();
-  if (!context.sessionKey?.trim()) return undefined;
-  try {
-    return getSessionProjectId(context.sessionKey.trim());
-  } catch {
-    return undefined;
-  }
-}
-
-/** Searchable project skills for the active context. Routed skill-data stays hidden. */
-export async function listSearchableProjectSkills(context: SkillResolutionContext): Promise<ProjectSkillMetadata[]> {
-  const projectId = resolveActiveProjectId(context);
-  if (!projectId) return [];
-  try {
-    return (await listProjectSkills(projectId)).filter((skill) => skill.library === "skills");
-  } catch {
-    return [];
-  }
-}
-
 /** Resolve one skill using the complete project-aware precedence chain. */
 export async function resolveSkillWithContext(
   skillName: string,
@@ -285,8 +245,8 @@ export async function resolveSkillWithContext(
       if (content) return { dir: leg.dir, skillFile, content, source: leg.source };
     }
   }
-  const projectId = resolveActiveProjectId(context);
-  if (projectId) {
+  // The project leg: each layer of the scope, nearest first, both libraries.
+  for (const { projectId } of projectSkillScope(context).layers) {
     try {
       const projectSkill = await resolveProjectSkill(projectId, skillName);
       if (projectSkill) {

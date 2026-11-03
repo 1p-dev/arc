@@ -39,15 +39,14 @@ import * as path from "node:path";
 import { normalizeLegacySkillId } from "../../../canon/legacy-names.js";
 import { logDebug } from "../../../logger.js";
 import { getTaggedLogger } from "../../../logging/tagged-log.js";
-import { readProjectSkillNotesAt, readProjectSkillsConfig } from "../../../projects/skills-store.js";
 import { loadSkill } from "../../../sessions/session-skill-state.js";
 import { readAgentToolAllowlistDetailed } from "../../tools/policy/allowlist.js";
 import { resolveAgentSkillRole } from "../agent-skill-role.js";
 import { formatResolvedSkillSource } from "../output.js";
+import { projectSkillScope, readScopeNoteOverlay, readScopeVisibility } from "../project-skill-scope.js";
 import {
   describeSkillLookup,
   isSkillName,
-  resolveActiveProjectId,
   resolveSkillWithContext,
   resolveWorkspaceSkill,
   type ResolvedSkill,
@@ -496,10 +495,8 @@ export function createSkillsLoadTool(
   const suggest = async (name: string, limit: number, sessionKey: string): Promise<SearchableSkill[]> => {
     const hinted = agentId ? await resolveEffectiveHintedSkills(agentId, workspaceDir) : undefined;
     const resolutionContext = { sessionKey, workspaceDir, agentId, sandbox };
-    const projectId = resolveActiveProjectId(resolutionContext);
-    if (projectId) {
-      const projectConfig = await readProjectSkillsConfig(projectId).catch(() => null);
-      for (const skillName of projectConfig?.hinted ?? []) hinted?.add(skillName);
+    for (const skillName of (await readScopeVisibility(projectSkillScope(resolutionContext))).hinted) {
+      hinted?.add(skillName);
     }
     const results = await searchSkills(name, limit, workspaceDir, agentRole, hinted, resolutionContext);
     return sandbox ? results.filter((s) => s.isWorkspaceLocal === true) : results;
@@ -584,15 +581,8 @@ export function createSkillsLoadTool(
           // project-OWNED case above stays exclusive). Jailed agents never
           // see project overlays.
           if (!hit.projectId && !sandbox) {
-            const activeProjectId = resolveActiveProjectId({ sessionKey, workspaceDir, agentId });
-            if (activeProjectId) {
-              const overlay = await readProjectSkillNotesAt({
-                projectId: activeProjectId,
-                library: "skills",
-                name,
-              });
-              if (overlay.content?.trim()) notes.project = overlay.content;
-            }
+            const overlay = await readScopeNoteOverlay(projectSkillScope({ sessionKey, workspaceDir, agentId }), name);
+            if (overlay) notes.project = overlay;
           }
           const bundledGlobal =
             hit.source === "global" ? (await readCanonicalBundledSkill(name, deps.bundledRoots())) !== null : false;

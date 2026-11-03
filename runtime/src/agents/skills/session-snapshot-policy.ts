@@ -22,7 +22,12 @@ export function resolveAgentSkillsSnapshotForRun<T>(params: {
 export type SkillsSnapshotCacheKey = {
   /** Workspace skills version the snapshot was built at. */
   version?: number;
-  /** Player One project whose library was folded in; undefined means none was. */
+  /**
+   * Key of the project skill scope whose libraries were folded in
+   * (`ProjectSkillScope.key`); undefined means none was. The field keeps its
+   * stored name: one project's scope key is its id, so a stamp written before
+   * the scope existed still matches.
+   */
   projectId?: string;
 };
 
@@ -51,7 +56,10 @@ export type SkillsSnapshotCacheKey = {
 export function isSkillsSnapshotStale(params: {
   snapshot: SkillsSnapshotCacheKey | undefined;
   snapshotVersion: number;
-  /** Project the run will build with; undefined means it uses no project library. */
+  /**
+   * Key of the project skill scope the run will build with
+   * (`ProjectSkillScope.key`); undefined means it uses no project library.
+   */
   projectId: string | undefined;
 }): boolean {
   const versionStale = params.snapshotVersion > 0 && (params.snapshot?.version ?? 0) < params.snapshotVersion;

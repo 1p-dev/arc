@@ -14,6 +14,11 @@
 import { resolveEffectiveHintedSkills } from "../agents/prompt-config/config.js";
 import { resolveAgentSkillRole } from "../agents/skills/agent-skill-role.js";
 import {
+  projectSkillScope,
+  readScopeSearchableSkills,
+  readScopeVisibility,
+} from "../agents/skills/project-skill-scope.js";
+import {
   getContextSourceResourceSnapshot,
   getSource,
   listSources,
@@ -22,7 +27,6 @@ import {
 } from "../context-sources/service.js";
 import { withTimeout } from "../infra/timeout.js";
 import { memoryBindingOwnedByCaller } from "../knowledge/context-source-resolver.js";
-import { listProjectSkills, readProjectSkillsConfig } from "../projects/skills-store.js";
 import { foldRootLocations, formatError } from "./context-search-format.js";
 import {
   foldSourceSlug,
@@ -284,23 +288,22 @@ export async function runContextSearchFanOut(
   );
 
   const agentRole = resolveAgentSkillRole(agentId) ?? undefined;
-  const projectSkillNames = projectId
-    ? new Set(
-        (await listProjectSkills(projectId).catch(() => []))
-          .filter((skill) => skill.library === "skills")
-          .map((skill) => skill.name),
-      )
-    : undefined;
+  // Keyed on the chat's project alone, as these two reads always were: the
+  // skills strand and the FTS loadability filter pass the agent too, so a
+  // passthrough caller's project drops out of those and not out of these.
+  // Aligning them changes what a passthrough caller sees; not done here.
+  const skillScope = projectSkillScope({ projectId });
+  const projectSkillNames =
+    skillScope.layers.length > 0
+      ? new Set((await readScopeSearchableSkills(skillScope)).map((skill) => skill.name))
+      : undefined;
 
   // Resolve the agent's effective hint list once per call -- searchSkills
   // applies a small nudge to hinted skills so near-tie matches surface the
   // agent's own toolkit first. Cheap: getPromptConfigCached is cached.
   const hintedSkills = await resolveEffectiveHintedSkills(agentId, workspaceDir);
-  if (projectId) {
-    const projectConfig = await readProjectSkillsConfig(projectId).catch(() => null);
-    for (const skillName of projectConfig?.hinted ?? []) {
-      hintedSkills.add(skillName);
-    }
+  for (const skillName of (await readScopeVisibility(skillScope)).hinted) {
+    hintedSkills.add(skillName);
   }
 
   // Track skipped providers for time filtering (shared across both queries).
