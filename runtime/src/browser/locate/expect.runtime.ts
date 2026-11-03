@@ -157,7 +157,7 @@ export async function checkExpectation(ctx: LocateContext | null, params: Expect
     p: outcome.p !== undefined ? Number(outcome.p.toFixed(2)) : undefined,
     ms: now() - started,
     ...(outcome.injected ? { injected: true } : {}),
-    ...(outcome.partial ? { partial: true } : {}),
+    ...(outcome.partial ? { incomplete: true } : {}),
   });
   return outcome;
 }

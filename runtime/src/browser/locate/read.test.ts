@@ -74,7 +74,7 @@ describe("passagesForRead", () => {
     expect(passages[0]?.text.startsWith("Billing")).toBe(true);
     expect(passages[0]?.section).toBeUndefined();
     expect(passages[1]?.section).toBe("Billing");
-    expect(passageOption(passages[1] as ReadPassage)).toMatch(/^\(under "Billing"\) /);
+    expect(passageOption(passages[1])).toMatch(/^\(under "Billing"\) /);
   });
 
   it("cuts what a heading holds by size too, never one passage for a whole section", () => {

@@ -159,7 +159,7 @@ export async function readPage(ctx: LocateContext | null, params: ReadParams): P
     found: outcome.found.kind,
     p: "p" in outcome.found && outcome.found.p !== undefined ? Number(outcome.found.p.toFixed(2)) : undefined,
     ms: now() - started,
-    ...(outcome.partial ? { partial: true } : {}),
+    ...(outcome.partial ? { incomplete: true } : {}),
   });
   return outcome;
 }
