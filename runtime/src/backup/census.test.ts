@@ -422,6 +422,10 @@ describe("the census owns every table of the row-dump databases", () => {
     expect(censusConfigEntry("env")).toMatchObject({ owner: "instance", secret: true });
   });
 
+  it("moves the signed-request destinations only with secrets: each is approval to sign as the instance", () => {
+    expect(censusConfigEntry("signedRequests")).toMatchObject({ owner: "instance", secret: true });
+  });
+
   it("keeps the webhook tables secret: a path-mode name or a registration without a signing secret is a credential", () => {
     for (const table of ["webhook_endpoints", "webhook_registrations"]) {
       expect(censusTableEntry("orchestration.db", table), table).toMatchObject({ owner: "instance", secret: true });

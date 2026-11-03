@@ -839,6 +839,12 @@ export const CENSUS: readonly CensusEntry[] = [
     "Secret providers and references; carried only with secrets, because a provider can run a program on the target.",
     { secret: true },
   ),
+  configKey(
+    "signedRequests",
+    "instance",
+    "The destinations this instance signs HTTP requests to: each is standing approval to sign as the instance, so carried only with secrets (operator, 2026-11-03). The signing identity itself is the target's own and never moves.",
+    { secret: true },
+  ),
   configKey("skills", "instance", "Skill settings."),
   configKey("memory", "instance", "Memory settings."),
   configKey("mcp", "instance", "MCP servers; secret values redacted unless ticked."),
