@@ -189,15 +189,15 @@ describe("resolveCompactionBoundaries", () => {
     ];
 
     // The compacting family's currency, when the caller knows it: a 4.7+
-    // Claude costs ~2.9 chars per token, so the fixed 4 under-states the
-    // prompt by ~28% -- the direction that keeps too much and overflows.
+    // Claude costs ~2.5 chars per token, so the fixed 4 under-states the
+    // prompt by ~38% -- the direction that keeps too much and overflows.
     expect(
       estimateCompactionImmutablePromptTokens({
         systemPrompt: finalSystemPrompt,
         tools,
-        charsPerToken: 2.9,
+        charsPerToken: 2.5,
       }),
-    ).toBe(Math.ceil(finalSystemPrompt.length / 2.9) + Math.ceil(JSON.stringify(tools).length / 2.9));
+    ).toBe(Math.ceil(finalSystemPrompt.length / 2.5) + Math.ceil(JSON.stringify(tools).length / 2.5));
     expect(
       estimateCompactionImmutablePromptTokens({
         systemPrompt: finalSystemPrompt,

@@ -127,14 +127,14 @@ describe("the cost of the unconditional team-chat annotator", () => {
 
   it("costs, per provider request, the tokens recorded here", () => {
     // The runtime's estimator, per seeded family. `anthropic-4.7+` is the
-    // densest tokenizer in the table (2.9 chars/token) and so the worst case;
-    // the other two sit around 4 chars/token.
+    // densest of these three (2.5 chars/token) and so the worst case; the other
+    // two sit around 4 chars/token.
     const cost = (turns: number, family: string, fromAgentId = SHORT_ID) =>
       estimateTokensFromChars(charsAddedByAnnotator(turns, fromAgentId), family);
 
-    expect(cost(1, ANTHROPIC_RECOMMENDED_FAMILY)).toBe(22);
-    expect(cost(10, ANTHROPIC_RECOMMENDED_FAMILY)).toBe(214);
-    expect(cost(50, ANTHROPIC_RECOMMENDED_FAMILY)).toBe(1_069);
+    expect(cost(1, ANTHROPIC_RECOMMENDED_FAMILY)).toBe(25);
+    expect(cost(10, ANTHROPIC_RECOMMENDED_FAMILY)).toBe(248);
+    expect(cost(50, ANTHROPIC_RECOMMENDED_FAMILY)).toBe(1_240);
 
     expect(cost(1, ANTHROPIC_OTHER_FAMILY)).toBe(15);
     expect(cost(10, ANTHROPIC_OTHER_FAMILY)).toBe(148);
@@ -145,7 +145,7 @@ describe("the cost of the unconditional team-chat annotator", () => {
     expect(cost(50, OPENAI_FAMILY)).toBe(775);
 
     // The longest realistic sender id, worst family, fifty replayed turns.
-    expect(cost(50, ANTHROPIC_RECOMMENDED_FAMILY, LONG_ID)).toBe(1_259);
+    expect(cost(50, ANTHROPIC_RECOMMENDED_FAMILY, LONG_ID)).toBe(1_460);
   });
 
   it("is byte-stable across requests, which is what keeps it a cache read", () => {
@@ -239,7 +239,7 @@ describe("the cost of a shared chat's tags", () => {
     const tags = added - 10 * 2;
     expect(OLD_TAGS).toBe(1_025);
     expect(tags).toBe(344);
-    expect(estimateTokensFromChars(OLD_TAGS, ANTHROPIC_RECOMMENDED_FAMILY)).toBe(354);
-    expect(estimateTokensFromChars(tags, ANTHROPIC_RECOMMENDED_FAMILY)).toBe(119);
+    expect(estimateTokensFromChars(OLD_TAGS, ANTHROPIC_RECOMMENDED_FAMILY)).toBe(410);
+    expect(estimateTokensFromChars(tags, ANTHROPIC_RECOMMENDED_FAMILY)).toBe(138);
   });
 });

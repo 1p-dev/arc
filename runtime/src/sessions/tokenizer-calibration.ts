@@ -46,7 +46,13 @@ export const LEGACY_CHARS_PER_TOKEN = 4 / 1.2;
 const SEED_CHARS_PER_TOKEN: ReadonlyMap<string, number> = new Map([
   // secret-scan-ok -- chars-per-token table
   ["anthropic-pre-4.7", 4.2],
-  ["anthropic-4.7+", 2.9],
+  // Lowered from 2.9 (operator ruling, 2026-11-04). The 3.27 that seed came from
+  // was filler prose. Real Opus 5.5 chats measured 2.43 (1,667,511 chars against
+  // 685,830 tokens, 2026-10-30) and 2.0 (a tool-heavy chat refused at 1,084,448
+  // tokens, #82), so this one sits at the first measurement rather than 10%
+  // below it: lower still would trim and over-chunk every prose chat, and the
+  // provider's refusal remains the backstop for the denser ones.
+  ["anthropic-4.7+", 2.5],
   // Measured 2026-08-15 on a production gpt-5.6 session: 1.39M request chars
   // against a provider-recorded 323,841 tokens = ~4.3. Seeded below the
   // measurement per the convention above. Before this key existed, codex fell

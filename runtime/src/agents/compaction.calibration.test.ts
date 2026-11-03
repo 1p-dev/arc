@@ -14,8 +14,8 @@ function anthropicRowOn(tokenizerFamily: string): ModelArg {
 }
 
 describe("resolveCompactionCharsPerToken", () => {
-  it("charges the newer Anthropic tokenizer at 2.9 characters per token", () => {
-    expect(resolveCompactionCharsPerToken(anthropicRowOn("anthropic-4.7+"))).toBe(2.9);
+  it("charges the newer Anthropic tokenizer at 2.5 characters per token", () => {
+    expect(resolveCompactionCharsPerToken(anthropicRowOn("anthropic-4.7+"))).toBe(2.5);
   });
 
   it("falls back to the legacy ratio only for a genuinely unknown model", () => {
@@ -46,11 +46,11 @@ describe("resolveCompactionCharsPerToken", () => {
 describe("resolveCompactionCharsPerToken on the older Anthropic tokenizer", () => {
   useFixtureCatalogue();
 
-  it("charges the older Anthropic tokenizer at 4.2 characters per token, more than the newer one's 2.9", () => {
+  it("charges the older Anthropic tokenizer at 4.2 characters per token, more than the newer one's 2.5", () => {
     const { provider, id } = fixtureModel("pre-47-small");
     const pre = resolveCompactionCharsPerToken({ provider, id } as ModelArg);
     expect(pre).toBe(4.2);
-    // The whole point: the old single constant sat between 4.2 and 2.9 and was wrong in opposite directions for each.
-    expect(pre).toBeGreaterThan(2.9);
+    // The whole point: the old single constant sat between 4.2 and 2.5 and was wrong in opposite directions for each.
+    expect(pre).toBeGreaterThan(2.5);
   });
 });

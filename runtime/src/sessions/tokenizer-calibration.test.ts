@@ -21,7 +21,7 @@ beforeEach(() => {
 describe("seeds", () => {
   it("separates the two Anthropic tokenizer generations", () => {
     expect(seedCharsPerToken(PRE_47)).toBe(4.2);
-    expect(seedCharsPerToken(POST_47)).toBe(2.9);
+    expect(seedCharsPerToken(POST_47)).toBe(2.5);
     // The whole reason the table exists: one constant cannot serve both.
     expect(seedCharsPerToken(PRE_47)).toBeGreaterThan(seedCharsPerToken(POST_47));
   });
@@ -31,6 +31,12 @@ describe("seeds", () => {
     // An extra chunk beats a rejected request.
     expect(seedCharsPerToken(PRE_47)).toBeLessThan(4.74);
     expect(seedCharsPerToken(POST_47)).toBeLessThan(3.27);
+  });
+
+  it("puts the chat refused at 1.08M tokens over the guard's 900k threshold (#82)", () => {
+    // 2,284,393 characters as the guard counts them, beside about 60k tokens of
+    // fixed prompt. At the old 2.9 that came to 848k: no trim, then a refusal.
+    expect(estimateTokensFromChars(2_284_393, POST_47) + 60_000).toBeGreaterThan(900_000);
   });
 
   it("falls back to the compactor's historical assumption for an unseeded family", () => {
@@ -43,7 +49,7 @@ describe("learning from live traffic", () => {
   it("keeps the seed until there is enough evidence", () => {
     recordCalibrationObservation({ family: POST_47, chars: 100_000, tokens: 20_000 }); // 5.0
     recordCalibrationObservation({ family: POST_47, chars: 100_000, tokens: 20_000 });
-    expect(charsPerTokenForFamily(POST_47)).toBe(2.9);
+    expect(charsPerTokenForFamily(POST_47)).toBe(2.5);
   });
 
   it("switches to the observed ratio once it does", () => {
@@ -78,7 +84,7 @@ describe("learning from live traffic", () => {
       recordCalibrationObservation({ family: POST_47, chars: 10, tokens: 0 });
       recordCalibrationObservation({ family: POST_47, chars: Number.NaN, tokens: 10 });
     }
-    expect(charsPerTokenForFamily(POST_47)).toBe(2.9);
+    expect(charsPerTokenForFamily(POST_47)).toBe(2.5);
   });
 
   it("ignores a nameless family", () => {
@@ -103,7 +109,7 @@ describe("estimateTokensFromChars", () => {
     const post = estimateTokensFromChars(chars, POST_47);
     const pre = estimateTokensFromChars(chars, PRE_47);
     expect(post).toBeGreaterThan(pre);
-    expect(post).toBe(Math.ceil(chars / 2.9));
+    expect(post).toBe(Math.ceil(chars / 2.5));
     expect(pre).toBe(Math.ceil(chars / 4.2));
   });
 
