@@ -169,14 +169,23 @@ function formatChangeGuidance(
   route: SkillChangeRoute,
   notes: SkillNoteSources | null,
   preview: boolean,
+  ownerProjectId?: string,
 ): string {
   const notesAttached = hasNotes(notes);
+  // A project skill may belong to a parent project, and project_skills_admin
+  // defaults to the chat's own, so the owner is always named.
+  const tool =
+    route.mode === "direct" && route.tool === "project_skills_admin" && ownerProjectId
+      ? `\`project_skills_admin\` with \`project: "${ownerProjectId}"\``
+      : route.mode === "direct"
+        ? `\`${route.tool}\``
+        : "";
   if (preview) {
     const review = notesAttached
       ? "Load the full skill first so you can review its body and attached notes before changing it."
       : "Load the full skill before changing it.";
     return route.mode === "direct"
-      ? `Saving changes: this skill can be updated with \`${route.tool}\` (load that exact tool if needed). ${SKILL_CHANGE_ELIGIBILITY} ${review}`
+      ? `Saving changes: this skill can be updated with ${tool} (load that exact tool if needed). ${SKILL_CHANGE_ELIGIBILITY} ${review}`
       : route.mode === "owner"
         ? `Saving changes: this sandbox must report changes with \`suggestion_record\`. ${SKILL_CHANGE_ELIGIBILITY} ${review}`
         : `Saving changes: write changes as notes with \`save_memory({ skill: "${name}", lesson: "..." })\`. ${SKILL_CHANGE_ELIGIBILITY} ${review}`;
@@ -186,7 +195,7 @@ function formatChangeGuidance(
     const noteReview = notesAttached
       ? "Review every attached notes section first. Fold relevant guidance into the body, remove only notes made duplicate or outdated by this edit, and preserve unrelated notes."
       : "No attached notes need review.";
-    return `Saving changes: write changes directly to this skill with \`${route.tool}\` (load that exact tool if needed). ${SKILL_CHANGE_ELIGIBILITY} The edit is the save; do not add a note for the same change. ${noteReview}`;
+    return `Saving changes: write changes directly to this skill with ${tool} (load that exact tool if needed). ${SKILL_CHANGE_ELIGIBILITY} The edit is the save; do not add a note for the same change. ${noteReview}`;
   }
   if (route.mode === "owner") {
     const noteReview = notesAttached
@@ -265,7 +274,7 @@ function formatHit(
   changeRoute: SkillChangeRoute,
   workspaceDir: string | undefined,
 ): string {
-  const head = `# Skill: ${name}\n${formatResolvedSkillSource(hit)}${formatStrayWorkspaceNote(hit, workspaceDir)}\n${formatChangeGuidance(name, changeRoute, notes, false)}\n\n${content}`;
+  const head = `# Skill: ${name}\n${formatResolvedSkillSource(hit)}${formatStrayWorkspaceNote(hit, workspaceDir)}\n${formatChangeGuidance(name, changeRoute, notes, false, hit.projectId)}\n\n${content}`;
   // Attachment order is general -> specific (shared, agent, project) so the
   // most specific guidance reads last and wins conflicts in practice
   // (operator-pinned contract, planning/skills-resolution-rearchitecture).
@@ -342,7 +351,7 @@ function formatPreview(
       : "";
   const notesLimitWarnings = formatPreviewNotesLimitWarnings(limitSkillNoteForLoad, name, notes);
   const notesLimitSection = notesLimitWarnings ? `\n\n${notesLimitWarnings}` : "";
-  return `# Skill: ${name} (preview)\n${formatResolvedSkillSource(hit)}${formatStrayWorkspaceNote(hit, workspaceDir)}\n${formatChangeGuidance(name, changeRoute, notes, true)}${notesLimitSection}\n\n${frontmatter}\n\n${previewBody}${truncatedMarker}`;
+  return `# Skill: ${name} (preview)\n${formatResolvedSkillSource(hit)}${formatStrayWorkspaceNote(hit, workspaceDir)}\n${formatChangeGuidance(name, changeRoute, notes, true, hit.projectId)}${notesLimitSection}\n\n${frontmatter}\n\n${previewBody}${truncatedMarker}`;
 }
 
 function collectNames(params: Record<string, unknown>): string[] {

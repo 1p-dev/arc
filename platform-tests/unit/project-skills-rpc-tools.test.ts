@@ -181,7 +181,7 @@ describe("project skill RPCs and tools", () => {
     const loaded = await createSkillsLoadTool(bundledRoots, undefined, "main", sessionKey)
       .execute("load", { skill: "agent-created" });
     expect(loaded).toContain(`Source: project/skills (project ${project.id})`);
-    expect(loaded).toContain("Saving changes: write changes directly to this skill with `project_skills_admin`");
+    expect(loaded).toContain(`Saving changes: write changes directly to this skill with \`project_skills_admin\` with \`project: "${project.id}"\``);
     expect(loaded).toContain("Only reusable guidance that changes future use of this skill belongs in the skill or its notes");
     expect(loaded).toContain("## Skill notes from project");
     expect(loaded).toContain('save_memory({ skill: "agent-created", notes: "<full text to keep>" })');
@@ -192,7 +192,7 @@ describe("project skill RPCs and tools", () => {
     const preview = await createSkillsLoadTool(bundledRoots, undefined, "main", sessionKey)
       .execute("preview", { skill: "agent-created", preview: true });
     expect(preview).toContain(`Source: project/skills (project ${project.id})`);
-    expect(preview).toContain("Saving changes: this skill can be updated with `project_skills_admin`");
+    expect(preview).toContain(`Saving changes: this skill can be updated with \`project_skills_admin\` with \`project: "${project.id}"\``);
     expect(preview.indexOf("Source:")).toBeLessThan(preview.indexOf("Saving changes:"));
     expect(preview.indexOf("Saving changes:")).toBeLessThan(preview.indexOf("---\nname: agent-created"));
     expect(preview).not.toContain(process.env.PLAYER_ONE_STATE_DIR);

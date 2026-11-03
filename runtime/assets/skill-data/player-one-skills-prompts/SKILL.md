@@ -42,7 +42,7 @@ Child skills (sub-skills of a router like `player-one-system` or `google-workspa
 
 When multiple sources supply the same skill name, higher priority wins:
 
-1. **Active-project skills** (owned by the project this work runs in)
+1. **Active-project skills** (owned by the project this work runs in, then by its parent projects, nearest first)
 2. **Workspace skills** (inside the current workspace's `skills/`)
 3. **Agent skills** (the agent's own `skills/`)
 4. **Managed skills** (shipped with the platform)
