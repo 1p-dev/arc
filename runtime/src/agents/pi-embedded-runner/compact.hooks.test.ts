@@ -1265,6 +1265,89 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
     expect(createSystemPromptOverrideMock).toHaveBeenCalledWith("");
   });
 
+  it("reports the size after compaction with the measured fixed prompt, not observed minus the estimate (#82)", async () => {
+    // The overflow on mai: 1,084,448 tokens observed against a 566k transcript
+    // estimate, so the policy took 518k as the fixed prompt. Reused after the
+    // compaction, that phantom read as 523k of a 1M window in use, and the next
+    // request measured 63k.
+    const assistant = sessionMessages.find((message) => (message as { role?: string }).role === "assistant") as {
+      usage?: unknown;
+    };
+    assistant.usage = { input: 10, output: 20, cacheRead: 0, cacheWrite: 35_248 };
+    const branch = [
+      {
+        type: "message",
+        id: "turn-1-user",
+        parentId: null,
+        timestamp: 1,
+        message: { role: "user", content: "first request", timestamp: 1 },
+      },
+      {
+        type: "message",
+        id: "turn-1-assistant",
+        parentId: "turn-1-user",
+        timestamp: 2,
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "first answer" }],
+          stopReason: "stop",
+          timestamp: 2,
+        },
+      },
+      {
+        type: "message",
+        id: "turn-2-user",
+        parentId: "turn-1-assistant",
+        timestamp: 3,
+        message: { role: "user", content: "second request", timestamp: 3 },
+      },
+      {
+        type: "message",
+        id: "turn-2-assistant",
+        parentId: "turn-2-user",
+        timestamp: 4,
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "second answer" }],
+          stopReason: "stop",
+          timestamp: 4,
+        },
+      },
+    ];
+    sanitizeSessionHistoryMock.mockImplementation(async (params: { messages: unknown[] }) => {
+      Object.assign(sessionManagerRef.current ?? {}, { getBranch: vi.fn(() => branch) });
+      return params.messages;
+    });
+    sessionCompactImpl.mockResolvedValue({
+      summary: "summary",
+      firstKeptEntryId: "turn-2-user",
+      tokensBefore: 120,
+      details: { ok: true },
+    });
+    resolveCompactionPolicySpy.mockClear();
+
+    const result = await compactEmbeddedPiSessionDirect({
+      ...wrappedCompactionArgs({
+        config: { agents: { defaults: { compaction: { mode: "safeguard" } } } },
+      }),
+      trigger: "manual",
+      force: true,
+      tokenBudget: 1_000_000,
+      currentTokenCount: 600_000,
+    });
+
+    expect(result.ok, JSON.stringify(result)).toBe(true);
+    const policy = resolveCompactionPolicySpy.mock.results.at(-1)?.value as
+      | { immutablePromptTokens: number; immutablePromptSource: string }
+      | undefined;
+    // The policy still sizes its cut with the larger figure: that stays safe.
+    expect(policy?.immutablePromptSource).toBe("observed_minus_transcript");
+    expect(policy?.immutablePromptTokens).toBeGreaterThan(500_000);
+    const tokensAfter = result.result?.tokensAfter;
+    expect(tokensAfter).toBeGreaterThanOrEqual(35_248);
+    expect(tokensAfter).toBeLessThan(40_000);
+  });
+
   it("applies the Player One turn cut to forced manual compaction", async () => {
     const branch = [
       {

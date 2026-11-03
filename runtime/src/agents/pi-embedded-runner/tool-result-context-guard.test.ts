@@ -1,10 +1,12 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { castAgentMessage } from "../test-helpers/agent-message-fixtures.js";
+import { sanitizeToolCallIdsForCloudCodeAssist } from "../tool-call-id.js";
 import {
   CONTEXT_LIMIT_TRUNCATION_NOTICE,
   PREEMPTIVE_TOOL_RESULT_COMPACTION_PLACEHOLDER,
   installToolResultContextGuard,
+  rememberedTrimPosition,
   resetToolResultContextGuardStateForTest,
 } from "./tool-result-context-guard.js";
 
@@ -725,5 +727,117 @@ describe("installToolResultContextGuard sizes the request it sends (#783)", () =
       logger: makeLogger(),
     });
     expect(placeholderCount(await send(withPrompt, chat))).toBeGreaterThan(0);
+  });
+
+  describe("the cut survives what happens between runs (#82)", () => {
+    // Window 100k tokens, threshold 90k, target 54k. 40 results of 10k chars is
+    // 100k tokens, so the first run trims; 30 of them is 75k, which would not.
+    function buildChat(id: (i: number) => string, results = 40): AgentMessage[] {
+      const chat: AgentMessage[] = [makeUser("go")];
+      for (let i = 0; i < results; i++) {
+        chat.push(makeTimedToolResult(id(i), "r".repeat(10_000), T0 + i));
+      }
+      return chat;
+    }
+
+    async function trimFirstRun(chat: AgentMessage[], sessionId: string, at = T0 + 100_000): Promise<number> {
+      const agent = makeGuardableAgent();
+      const remove = installToolResultContextGuard({
+        agent,
+        contextWindowTokens: 100_000,
+        charsPerToken: 4,
+        model: CODEX,
+        sessionId,
+        logger: makeLogger(),
+        now: () => at,
+      });
+      const trimmed = placeholderCount(await send(agent, chat));
+      remove();
+      expect(trimmed).toBeGreaterThan(0);
+      return trimmed;
+    }
+
+    function installNextRun(
+      sessionId: string,
+      extra: Partial<Parameters<typeof installToolResultContextGuard>[0]> = {},
+    ) {
+      const agent = makeGuardableAgent();
+      installToolResultContextGuard({
+        agent,
+        contextWindowTokens: 100_000,
+        charsPerToken: 4,
+        model: CODEX,
+        sessionId,
+        logger: makeLogger(),
+        ...extra,
+      });
+      return agent;
+    }
+
+    it("keeps the cut when the next run loads the history with strict tool-call ids", async () => {
+      // Anthropic's raw ids, as a result made during the run carries them,
+      // each after the call that asked for it.
+      const chat: AgentMessage[] = [makeUser("go")];
+      for (let i = 0; i < 40; i++) {
+        chat.push(makeAssistantToolCall(`toolu_01Run${i}`, T0 + i * 10));
+        chat.push(makeTimedToolResult(`toolu_01Run${i}`, "r".repeat(10_000), T0 + i * 10 + 5));
+      }
+      const trimmed = await trimFirstRun(chat, "strict-ids");
+
+      // The next run loads the transcript, and the history pipeline rewrites
+      // the ids for the strict provider: `toolu_01Run18` becomes `toolu01Run18`.
+      const reloaded = sanitizeToolCallIdsForCloudCodeAssist(chat.slice(0, 61), "strict");
+      expect((reloaded[2] as { toolCallId?: string }).toolCallId).toBe("toolu01Run0");
+
+      const next = await send(installNextRun("strict-ids"), reloaded);
+
+      expect(placeholderCount(next)).toBe(trimmed);
+    });
+
+    it("does not trust a reply measured under a cut it can no longer resend", async () => {
+      const cutAt = T0 + 100_000;
+      await trimFirstRun(
+        buildChat((i) => `call_${i}`),
+        "lost-cut",
+        cutAt,
+      );
+
+      // A history the cut's key cannot find, whose last reply measured the
+      // trimmed request: 60k tokens, while what is about to go out is 100k.
+      const history = buildChat((i) => `rewritten_${i}`);
+      history.push(makeAssistantToolCall("after_cut", cutAt + 10, 60_000));
+      history.push(makeTimedToolResult("after_cut", "small", cutAt + 20));
+
+      const next = await send(installNextRun("lost-cut"), history);
+
+      expect(placeholderCount(next)).toBeGreaterThan(0);
+    });
+
+    it("resends the cut the transcript recorded when the gateway has restarted", async () => {
+      const chat = buildChat((i) => `call_${i}`);
+      const trimmed = await trimFirstRun(chat, "restart");
+      const recorded = rememberedTrimPosition("restart");
+      expect(recorded).toBeDefined();
+
+      // A new process remembers nothing: without the transcript's copy the
+      // smaller history goes out whole.
+      resetToolResultContextGuardStateForTest();
+      expect(placeholderCount(await send(installNextRun("restart"), chat.slice(0, 31)))).toBe(0);
+
+      resetToolResultContextGuardStateForTest();
+      const next = await send(installNextRun("restart", { loadPersistedPosition: () => recorded }), chat.slice(0, 31));
+
+      expect(placeholderCount(next)).toBe(trimmed);
+    });
+
+    it("prefers the cut this process holds over an older one the transcript recorded", async () => {
+      const chat = buildChat((i) => `call_${i}`);
+      const trimmed = await trimFirstRun(chat, "held");
+      const stale = { cutKey: "id:call0", advancedAt: T0 };
+
+      const next = await send(installNextRun("held", { loadPersistedPosition: () => stale }), chat.slice(0, 31));
+
+      expect(placeholderCount(next)).toBe(trimmed);
+    });
   });
 });

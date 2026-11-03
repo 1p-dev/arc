@@ -1,4 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { sanitizeToolCallId } from "../tool-call-id.js";
 import { derivePromptTokens, normalizeUsage, type UsageLike } from "../usage.js";
 import { log as embeddedLog } from "./logger.js";
 import {
@@ -137,25 +138,29 @@ function truncateToolResultToChars(msg: AgentMessage, maxChars: number, cache: M
  * call, and the next turn's new attempt, resend exactly the same history bytes
  * rather than re-deciding from scratch.
  */
-type TrimPosition = {
+export type TrimPosition = {
   cutKey: string;
   /** When the cut last moved. A usage measured before it sized a larger request. */
   advancedAt: number;
 };
 
-const trimPositionsBySession = new Map<string, TrimPosition>();
+// `null` records that the session has no cut, so a stale durable copy is not
+// loaded over a cut this process has already dropped.
+const trimPositionsBySession = new Map<string, TrimPosition | null>();
 
 /** Tests only: forget every remembered trim position. */
 export function resetToolResultContextGuardStateForTest(): void {
   trimPositionsBySession.clear();
 }
 
+/** The cut this process holds for a session, for the attempt to persist when it ends. */
+export function rememberedTrimPosition(sessionId: string): TrimPosition | undefined {
+  return trimPositionsBySession.get(sessionId) ?? undefined;
+}
+
 function rememberTrimPosition(sessionId: string, position: TrimPosition | undefined): void {
   trimPositionsBySession.delete(sessionId);
-  if (!position) {
-    return;
-  }
-  trimPositionsBySession.set(sessionId, position);
+  trimPositionsBySession.set(sessionId, position ?? null);
   while (trimPositionsBySession.size > MAX_REMEMBERED_TRIM_POSITIONS) {
     const oldest = trimPositionsBySession.keys().next().value;
     if (oldest === undefined) {
@@ -175,7 +180,13 @@ function toolResultCutKey(msg: AgentMessage, index: number): string {
         : undefined;
   // History only grows between compactions, so an index names the same legacy
   // result on every call; a compaction drops the cut either way.
-  return id ? `id:${id}` : `index:${index}`;
+  //
+  // The id is keyed in its strict form. A history loaded at the start of a run
+  // carries ids already rewritten for strict providers (Anthropic's
+  // `toolu_01...` becomes `toolu01...`), while a result made earlier in the
+  // same run still has its raw id. Keyed raw, a cut on such a result was lost
+  // on the next run and the whole history went out again (#82).
+  return id ? `id:${sanitizeToolCallId(id, "strict")}` : `index:${index}`;
 }
 
 function findCutIndex(messages: AgentMessage[], cutKey: string): number {
@@ -282,6 +293,8 @@ function projectRequestTokens(params: {
   fixedPromptTokens: number;
   anchor: CalibrationAnchor | undefined;
   cutAdvancedAt: number | undefined;
+  /** When a cut that can no longer be resent last moved. */
+  lostCutAdvancedAt: number | undefined;
 }): ContextProjection {
   const { messages, cache, charsPerToken, anchor } = params;
   const estimatedTokens = params.fixedPromptTokens + Math.ceil(estimateContextChars(messages, cache) / charsPerToken); // secret-scan-ok
@@ -292,6 +305,15 @@ function projectRequestTokens(params: {
   if (
     params.cutAdvancedAt !== undefined &&
     (anchor.timestamp === undefined || anchor.timestamp < params.cutAdvancedAt)
+  ) {
+    return estimated;
+  }
+  // A reply measured while a lost cut was in force sized a trimmed request,
+  // smaller than the one about to go out by everything the cut had removed.
+  // Trusting it once projected 500k for a 1.08M request (#82).
+  if (
+    params.lostCutAdvancedAt !== undefined &&
+    (anchor.timestamp === undefined || anchor.timestamp >= params.lostCutAdvancedAt)
   ) {
     return estimated;
   }
@@ -340,10 +362,12 @@ function createBoundedProviderContext(params: {
   // Resend the trims already made, byte for byte, so the cached prefix holds.
   let position = params.position;
   let cutIndex = -1;
+  let lostCutAdvancedAt: number | undefined;
   if (position) {
     cutIndex = findCutIndex(messages, position.cutKey);
     if (cutIndex < 0) {
       // The trimmed results are gone (compacted away): nothing to resend.
+      lostCutAdvancedAt = position.advancedAt;
       position = undefined;
     }
     for (let i = 0; i <= cutIndex; i++) {
@@ -360,6 +384,7 @@ function createBoundedProviderContext(params: {
     fixedPromptTokens: params.fixedPromptTokens,
     anchor: findCalibrationAnchor(messages, params.model),
     cutAdvancedAt: position?.advancedAt,
+    lostCutAdvancedAt,
   });
   if (projection.tokens <= params.trimThresholdTokens) {
     return { messages, position };
@@ -413,6 +438,12 @@ export function installToolResultContextGuard(params: {
   fixedPromptTokens?: () => number;
   /** Remembers the trim position across attempts, so a new turn resends the same history bytes. */
   sessionId?: string;
+  /**
+   * The cut the session's transcript last recorded, read when this process
+   * holds none for the session: after a gateway restart, the cut is resent
+   * rather than the whole history.
+   */
+  loadPersistedPosition?: () => TrimPosition | undefined;
   /** Compatibility only. This guard no longer preempts provider overflow confirmation. */
   allowProviderOverflowConfirmation?: () => boolean;
   onContextEstimate?: (estimate: {
@@ -437,6 +468,9 @@ export function installToolResultContextGuard(params: {
   const now = params.now ?? Date.now;
   const logger = params.logger ?? embeddedLog;
   const sessionId = params.sessionId?.trim() || undefined;
+  if (sessionId && params.loadPersistedPosition && !trimPositionsBySession.has(sessionId)) {
+    rememberTrimPosition(sessionId, params.loadPersistedPosition());
+  }
   // Without a session the position lives only as long as this attempt.
   let localPosition: TrimPosition | undefined;
   // Agent.transformContext is private in pi-coding-agent, so access it via a
@@ -451,7 +485,7 @@ export function installToolResultContextGuard(params: {
       : messages;
 
     const transformedMessages = Array.isArray(transformed) ? transformed : messages;
-    const previousPosition = sessionId ? trimPositionsBySession.get(sessionId) : localPosition;
+    const previousPosition = sessionId ? rememberedTrimPosition(sessionId) : localPosition;
     const bounded = createBoundedProviderContext({
       messages: transformedMessages,
       maxSingleToolResultChars,

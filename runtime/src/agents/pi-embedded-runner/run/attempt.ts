@@ -159,6 +159,7 @@ import type { CompactEmbeddedPiSessionParams } from "../compact.js";
 import { buildEmbeddedCompactionRuntimeContext } from "../compaction-runtime-context.js";
 import { resolveCompactionTimeoutMs } from "../compaction-safety-timeout.js";
 import { runContextEngineMaintenance } from "../context-engine-maintenance.js";
+import { appendContextGuardCutIfChanged, readPersistedTrimPosition } from "../context-guard-cut-entry.js";
 import { assertEngramSessionIsolation, createEmbeddedResourceLoader } from "../engram-resource-loader.js";
 import { buildEmbeddedExtensionFactories } from "../extensions.js";
 import { applyExtraParamsToAgent, resolveExtraParams } from "../extra-params.js";
@@ -192,7 +193,7 @@ import { queueTrailingTeamChatGuidance } from "../team-chat-guidance.js";
 import { wrapStreamFnAnnotateIncomingTeamChat } from "../team-chat-model-context.js";
 import { dropThinkingBlocks } from "../thinking.js";
 import { collectAllowedToolNames } from "../tool-name-allowlist.js";
-import { installToolResultContextGuard } from "../tool-result-context-guard.js";
+import { installToolResultContextGuard, rememberedTrimPosition } from "../tool-result-context-guard.js";
 import { splitSdkTools } from "../tool-split.js";
 import {
   carriesEphemeralModelContent,
@@ -2765,6 +2766,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         charsPerToken: resolveCompactionCharsPerToken(params.model),
         fixedPromptTokens: () => estimatedImmutablePromptTokens,
         sessionId: params.sessionId,
+        loadPersistedPosition: () => readPersistedTrimPosition(sessionManager),
         allowProviderOverflowConfirmation: () => preflightImpossibleFitReason !== undefined,
         ...(!engramCompactionSession
           ? {
@@ -4174,6 +4176,13 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           provider: params.provider,
           modelId: params.modelId,
           isCacheTtlEligibleProvider,
+        });
+        // Under the same rule as the cache-TTL entry: after the prompt, never after a compaction.
+        appendContextGuardCutIfChanged({
+          sessionManager,
+          position: rememberedTrimPosition(params.sessionId),
+          timedOutDuringCompaction,
+          compactionOccurredThisAttempt,
         });
 
         // If timeout occurred during compaction, use pre-compaction snapshot when available

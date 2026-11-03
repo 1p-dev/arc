@@ -1598,7 +1598,6 @@ export async function compactEmbeddedPiSessionDirect(
           Number.MAX_SAFE_INTEGER,
           measuredImmutablePromptTokens ?? estimatedImmutablePromptTokens,
         );
-        let effectiveImmutablePromptTokens = immutablePromptTokens;
         // The public /compact path reaches this function with force=true. Apply
         // Player One's model-relative cut there as well, otherwise Pi falls back to
         // its fixed keepRecentTokens default and small-window manual compaction
@@ -1693,7 +1692,6 @@ export async function compactEmbeddedPiSessionDirect(
             });
           }
           if (policy.ok) {
-            effectiveImmutablePromptTokens = policy.immutablePromptTokens;
             const firstRetainedTurn = compactableTurns[policy.cut.compactedTurns];
             if (!firstRetainedTurn) {
               if (durableCompactionStarted) {
@@ -1839,7 +1837,11 @@ export async function compactEmbeddedPiSessionDirect(
         // Estimate tokens after compaction by summing token estimates for remaining messages.
         tokensAfter = estimateTokensAfterCompaction({
           messagesAfter: session.messages,
-          immutablePromptTokens: effectiveImmutablePromptTokens, // secret-scan-ok -- token count
+          // The measured or estimated fixed prompt, never the policy's
+          // `observed - transcript`: that figure carries the transcript estimate's
+          // whole error, and after a compaction it read as 518k of a 1M window in
+          // use when the next request measured 63k (#82).
+          immutablePromptTokens, // secret-scan-ok -- token count
           observedTokenCount,
           fullSessionTokensBefore,
           estimateTokensFn: estimateTokens,

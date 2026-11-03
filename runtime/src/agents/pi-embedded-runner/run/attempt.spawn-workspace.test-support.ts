@@ -193,6 +193,7 @@ vi.mock("../../session-write-lock.js", () => ({
 
 vi.mock("../tool-result-context-guard.js", () => ({
   installToolResultContextGuard: () => () => {},
+  rememberedTrimPosition: () => undefined,
 }));
 
 vi.mock("../wait-for-idle-before-flush.js", () => ({
