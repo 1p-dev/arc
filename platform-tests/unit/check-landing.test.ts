@@ -1,0 +1,75 @@
+/**
+ * scripts/check-landing.sh is the one command a session runs before landing
+ * runtime or platform-test code, so what it selects is pinned here through its
+ * dry run. The v4.0.18 tag battery (run 41521990877) failed on whole-tree checks
+ * that `vitest related` cannot see: the first case names them.
+ */
+import { execFileSync } from "node:child_process";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+
+// vitest runs this suite with platform-tests/ as the working directory.
+const ROOT = resolve(process.cwd(), "..");
+
+const SCRIPT = resolve(ROOT, "scripts/check-landing.sh");
+
+const plan = (...paths: string[]): string =>
+  execFileSync("bash", [SCRIPT, "--list", ...paths], { cwd: ROOT, encoding: "utf8" });
+
+describe("check-landing", () => {
+  it("runs the boundaries, lint and the tests that walk the tree for a runtime source file", () => {
+    const out = plan("runtime/src/browser/locate/read.runtime.ts");
+    expect(out).toContain("boundaries: pnpm --dir runtime check:boundaries");
+    expect(out).toContain("lint (1):");
+    // On a widely imported module it selects most of the runtime.
+    expect(out).not.toContain("related");
+    for (const test of [
+      "src/channels/message-log-privacy.guard.test.ts",
+      "src/backup/census.test.ts",
+      "src/agents/tools/tool-refusal.platform-codes.test.ts",
+      "src/canon/agent-local-resource-principal.one-owner.test.ts",
+      "unit/agent-tool-reachability-inventory.test.ts",
+      "unit/tool-registry-advertised-list.test.ts",
+    ]) {
+      expect(out, test).toContain(test);
+    }
+    // They walk the repository, so the rules select them for every change, and
+    // they test nothing but the CI scripts.
+    expect(out).not.toContain("unit/ci-");
+  });
+
+  it("has nothing to check for prose", () => {
+    // AGENTS.md is also the name of a workspace file, which dozens of tests mention.
+    expect(plan("AGENTS.md", "engram/inbox/note.md")).toContain("Nothing to check.");
+  });
+
+  it("drops prose from a change that also holds code", () => {
+    const out = plan("AGENTS.md", "runtime/src/browser/locate/read.runtime.ts");
+    expect(out).toContain("1 changed file(s)");
+    expect(out).toContain("lint (1):");
+  });
+
+  it("runs the CI tests, and no runtime boundaries, for a CI script", () => {
+    const out = plan("scripts/ci/battery-summary.sh");
+    expect(out).toContain("unit/ci-battery-workflow.test.ts");
+    expect(out).not.toContain("boundaries:");
+  });
+
+  it("says what a battery would run whole, and runs the named whole-tree tests instead", () => {
+    // The runtime reads this file from disk, so no import graph can narrow it.
+    const out = plan("runtime/assets/docs/mcp-harness/SKILL.md");
+    expect(out).toContain("runtime-unit: non-module=runtime/assets/docs/mcp-harness/SKILL.md");
+    expect(out).toContain("src/channels/message-log-privacy.guard.test.ts");
+    expect(out).toContain("unit/tool-registry-advertised-list.test.ts");
+  });
+
+  it("refuses paths and --since together", () => {
+    expect(() =>
+      execFileSync("bash", [SCRIPT, "--list", "--since", "HEAD", "AGENTS.md"], {
+        cwd: ROOT,
+        encoding: "utf8",
+        stdio: "pipe",
+      }),
+    ).toThrow(/name paths or --since, not both/);
+  });
+});

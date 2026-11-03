@@ -1,0 +1,275 @@
+#!/usr/bin/env bash
+#
+# The one command to run before landing runtime or platform-test code.
+#
+#   scripts/check-landing.sh [path ...]          check the paths you changed
+#   scripts/check-landing.sh --since <rev>       or everything changed since <rev>
+#   scripts/check-landing.sh --list [...]        say what would run, run nothing
+#
+# With no path and no --since it reads everything that differs from origin/main,
+# uncommitted and untracked files included. This tree is shared, so that can
+# hold another session's work: name your own paths when others are working here.
+#
+# WHY IT EXISTS. `vitest related` follows imports, and the reds that come back
+# battery after battery read the tree instead: the boundary checks and the tests
+# that walk the source. The v4.0.18 tag battery (run 41521990877) failed on six
+# of them, every one new code that landed unchecked, and a list of steps in
+# AGENTS.md had not stopped that (operator, 2026-11-03: one command, before
+# landing, rather than a hook on every commit).
+#
+# WHAT IT RUNS, every step even after one fails:
+#   lint               oxlint --type-aware on the changed runtime files
+#   boundaries         pnpm --dir runtime check:boundaries, when runtime/ changed
+#   whole-tree tests   the tests scripts/lane-scope.py says name, walk or build a
+#                      path to a changed file: the battery's own rules, so this
+#                      is not a list to keep up to date. With them, the changed
+#                      test files and the PINS below, which import what they
+#                      check, so the rules do not find them
+#   CI tests           the ci-* platform tests, only when the CI scripts changed:
+#                      they walk the repository, so the rules select them for
+#                      every change, and they test nothing else
+#
+# WHAT IT LEAVES OUT. `vitest related`, which stays its own step (AGENTS.md): on a
+# widely imported module it selects most of the runtime, and in this script it held
+# the shared lock for 48 minutes on one file. The whole-package type-check (not on
+# this box), whole lanes, and e2e. A change that makes a battery lane run whole (a
+# manifest, a config, a file the runtime reads from disk) cannot be narrowed by the
+# rules, so this says so and adds FALLBACK_TESTS below. UI changes keep their own
+# checks (AGENTS.md).
+#
+# It takes the test-runner lock itself, and no step runs past STEP_LIMIT, so it
+# holds the lock for minutes. Exit 0 means every step passed.
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+TEST_ALL="$ROOT/scripts/test-all.sh"
+SCOPE="$ROOT/scripts/lane-scope.py"
+
+# Every runtime change runs these: they pin a whole list (the tools an agent is
+# offered), and they see a new entry through an import, not a walk.
+PINS=(
+  'platform-tests/unit/agent-tool-reachability-inventory.test.ts'
+  'platform-tests/unit/tool-registry-advertised-list.test.ts'
+)
+# The whole-tree tests to add when the rules cannot narrow a lane.
+FALLBACK_TESTS=(
+  'runtime/*.guard.test.ts'
+  'runtime/*.one-owner.test.ts'
+  'runtime/*.platform-codes.test.ts'
+  'runtime/src/backup/census.test.ts'
+)
+STEP_LIMIT=15m
+CI_TESTS=(unit/ci-battery-workflow.test.ts unit/ci-lane-scope.test.ts unit/ci-affected-tests.test.ts)
+
+SINCE=""
+LIST=0
+PATHS=()
+ARGS=("$@")
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --since)
+      SINCE="${2:?--since needs a revision}"
+      shift 2
+      ;;
+    --list)
+      LIST=1
+      shift
+      ;;
+    -h | --help)
+      sed -n '2,/^# It takes the test-runner lock/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+      exit 0
+      ;;
+    -*)
+      echo "check-landing: unknown argument: $1" >&2
+      exit 2
+      ;;
+    *)
+      PATHS+=("$1")
+      shift
+      ;;
+  esac
+done
+if [ -n "$SINCE" ] && [ "${#PATHS[@]}" -gt 0 ]; then
+  echo "check-landing: name paths or --since, not both." >&2
+  exit 2
+fi
+
+# lock.sh lets a nested call through, so running this under the lock is fine too.
+if [ "$LIST" = 0 ] && [ -z "${CHECK_LANDING_LOCKED:-}" ]; then
+  CHECK_LANDING_LOCKED=1 exec bash "$ROOT/scripts/lock.sh" run --for 20 test-runner "check-landing" -- \
+    bash "${BASH_SOURCE[0]}" ${ARGS[@]+"${ARGS[@]}"}
+fi
+
+WORK="$ROOT/.local/tmp/check-landing-$(date -u +%Y%m%dT%H%M%SZ)-$$"
+mkdir -p "$WORK"
+CHANGED="$WORK/changed.txt"
+[ "$LIST" = 0 ] || trap 'rm -rf "$WORK"' EXIT
+
+if [ "${#PATHS[@]}" -gt 0 ]; then
+  for path in "${PATHS[@]}"; do
+    # Relative to the repository, wherever this was started from.
+    path="$(realpath -m --relative-to="$ROOT" "$path")"
+    echo "$path" >> "$CHANGED"
+    [ -e "$ROOT/$path" ] || echo "#deleted: $path" >> "$CHANGED"
+  done
+else
+  python3 "$SCOPE" changed --root "$ROOT" --since "${SINCE:-origin/main}" > "$CHANGED" || exit 2
+fi
+
+# Prose is nobody's landing check. lane-scope's own list of what is prose, because
+# its reference rule reads a name like AGENTS.md as a reason to run every test that
+# mentions the workspace file of that name.
+python3 - "$SCOPE" "$CHANGED" <<'EOF'
+import importlib.util, sys
+
+scope_path, changed_path = sys.argv[1:]
+spec = importlib.util.spec_from_file_location("lane_scope", scope_path)
+scope = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(scope)
+lines = open(changed_path, encoding="utf-8").read().splitlines()
+def prose(path):
+    return scope.matches_any(path, scope.DOC_GLOBS) and not scope.matches_any(path, scope.NOT_DOC_GLOBS)
+kept = [l for l in lines if not prose(l[len("#deleted: "):] if l.startswith("#deleted: ") else l)]
+open(changed_path, "w", encoding="utf-8").write("".join(l + "\n" for l in kept))
+EOF
+[ $? -eq 0 ] || exit 2
+
+# The two packages' reach, read from test-all.sh: the lanes' own, not a copy.
+eval "$(grep -E '^(RUNTIME_REACH|TESTS_REACH)=' "$TEST_ALL")"
+printf 'runtime-unit\truntime\tpnpm vitest run --config vitest.config.ts\tgraph:%s\ntests-unit\tplatform-tests\tnpm run test:unit\tgraph:%s\n' \
+  "$RUNTIME_REACH" "$TESTS_REACH" > "$WORK/lanes.tsv"
+python3 "$SCOPE" scope --root "$ROOT" --changed "$CHANGED" --hits-out "$WORK/hits.json" \
+  < "$WORK/lanes.tsv" > "$WORK/scopes.tsv" || exit 2
+
+# One list per line of what to run, from the changed files and the rules' hits.
+python3 - "$ROOT" "$CHANGED" "$WORK" "${#PINS[@]}" "${PINS[@]}" "${FALLBACK_TESTS[@]}" <<'EOF'
+import json, os, re, subprocess, sys
+
+root, changed_path, work, pin_count, *rest = sys.argv[1:]
+pins, fallback = rest[: int(pin_count)], rest[int(pin_count) :]
+changed, deleted = [], set()
+for line in open(changed_path, encoding="utf-8"):
+    line = line.rstrip("\n")
+    if line.startswith("#deleted: "):
+        deleted.add(line[len("#deleted: "):])
+    elif line and not line.startswith("#"):
+        changed.append(line)
+live = [p for p in changed if p not in deleted]
+scopes = dict(line.rstrip("\n").split("\t", 1) for line in open(f"{work}/scopes.tsv", encoding="utf-8"))
+hits = json.load(open(f"{work}/hits.json", encoding="utf-8"))
+
+MODULE = re.compile(r"\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$")
+TEST = re.compile(r"\.test\.tsx?$")
+CI_PATH = re.compile(r"^(scripts/|\.github/|ops/ci-runner/)")
+
+def is_runnable(path):
+    return TEST.search(path) and ".e2e.test." not in path
+
+def from_rules(lane, prefix):
+    detail = hits.get(lane) or {}
+    found = set()
+    for key in ("reference", "walker", "rooted", "snapshotTests"):
+        found.update(p for p in detail.get(key, []) if is_runnable(p))
+    return {p for p in found if p.startswith(prefix)}
+
+full = {lane: scope for lane, scope in scopes.items() if scope.startswith("full:")}
+out = subprocess.run(["git", "-C", root, "ls-files", "--", *fallback], capture_output=True, text=True, check=True)
+named = {p for p in out.stdout.splitlines() if is_runnable(p)}
+# The named tests stand in only for the package whose lane the rules cannot narrow.
+runtime_whole = from_rules("runtime-unit", "runtime/")
+if "runtime-unit" in full:
+    runtime_whole |= {p for p in named if p.startswith("runtime/")}
+platform_whole = from_rules("tests-unit", "platform-tests/")
+runtime_changed = [p for p in live if p.startswith("runtime/")]
+if runtime_changed:
+    platform_whole |= set(pins)
+# The changed test files themselves.
+runtime_whole |= {p for p in runtime_changed if is_runnable(p)}
+platform_whole |= {p for p in live if p.startswith("platform-tests/") and is_runnable(p)}
+# The ci-* tests walk the repository, so the rules select them for every change.
+ci_changed = any(CI_PATH.search(p) for p in changed)
+platform_whole = {p for p in platform_whole if not os.path.basename(p).startswith("ci-")}
+
+lists = {
+    "lint": [p[len("runtime/"):] for p in runtime_changed if MODULE.search(p) and not p.startswith("runtime/.generated/")],
+    "runtime-whole": sorted(p[len("runtime/"):] for p in runtime_whole),
+    "platform-whole": sorted(p[len("platform-tests/"):] for p in platform_whole),
+}
+for name, items in lists.items():
+    with open(f"{work}/{name}.list", "w", encoding="utf-8") as fh:
+        fh.writelines(item + "\n" for item in items)
+with open(f"{work}/flags", "w", encoding="utf-8") as fh:
+    fh.write(f"BOUNDARIES={1 if any(p.startswith('runtime/') for p in changed) else 0}\n")
+    fh.write(f"CI_CHANGED={1 if ci_changed else 0}\n")
+    fh.write(f"NOTHING={1 if all(s.startswith('skip:') for s in scopes.values()) and not ci_changed else 0}\n")
+with open(f"{work}/full.txt", "w", encoding="utf-8") as fh:
+    fh.writelines(f"{lane}: {scope[len('full:'):]}\n" for lane, scope in full.items())
+EOF
+[ $? -eq 0 ] || exit 2
+# shellcheck disable=SC1091
+. "$WORK/flags"
+
+mapfile -t LINT < "$WORK/lint.list"
+mapfile -t RUNTIME_WHOLE < "$WORK/runtime-whole.list"
+mapfile -t PLATFORM_WHOLE < "$WORK/platform-whole.list"
+
+echo "check-landing: $(grep -cv '^#' "$CHANGED") changed file(s)$([ "$LIST" = 1 ] || echo ", log in ${WORK#"$ROOT"/}")"
+if [ "$NOTHING" = 1 ]; then
+  echo "check-landing: nothing here reaches the runtime or the platform tests. Nothing to check."
+  exit 0
+fi
+if [ -s "$WORK/full.txt" ]; then
+  echo "check-landing: a battery would run these whole, which is not for this box; the named whole-tree tests run instead:"
+  sed 's/^/  /' "$WORK/full.txt"
+fi
+
+if [ "$LIST" = 1 ]; then
+  plan() {
+    local title="$1"
+    shift
+    echo "$title"
+    [ $# -eq 0 ] || printf '  %s\n' "$@"
+  }
+  [ "$BOUNDARIES" = 1 ] && echo "boundaries: pnpm --dir runtime check:boundaries"
+  plan "lint (${#LINT[@]}):" ${LINT[@]+"${LINT[@]}"}
+  plan "runtime whole-tree tests (${#RUNTIME_WHOLE[@]}):" ${RUNTIME_WHOLE[@]+"${RUNTIME_WHOLE[@]}"}
+  plan "platform whole-tree tests (${#PLATFORM_WHOLE[@]}):" ${PLATFORM_WHOLE[@]+"${PLATFORM_WHOLE[@]}"}
+  [ "$CI_CHANGED" = 1 ] && plan "CI tests:" "${CI_TESTS[@]}"
+  exit 0
+fi
+
+FAILED=()
+# step <name> <dir> <command...>: the output goes to a log, the verdict to the screen.
+step() {
+  local name="$1" dir="$2" log started rc
+  shift 2
+  log="$WORK/$name.log"
+  started=$SECONDS
+  (cd "$ROOT/$dir" && timeout --kill-after=30s "$STEP_LIMIT" "$@") > "$log" 2>&1
+  rc=$?
+  [ "$rc" -lt 124 ] || [ "$rc" -gt 137 ] || echo "check-landing: ${name} stopped at the ${STEP_LIMIT} limit" >> "$log"
+  if [ "$rc" = 0 ]; then
+    printf 'PASS  %-18s %4ds\n' "$name" "$((SECONDS - started))"
+    return 0
+  fi
+  printf 'FAIL  %-18s %4ds  %s\n' "$name" "$((SECONDS - started))" "${log#"$ROOT"/}"
+  sed 's/\x1b\[[0-9;]*m//g' "$log" \
+    | grep -aE '^ FAIL |^AssertionError|^Error: |^check:boundaries: FAILED|reproduce with|^[^ ]+:[0-9]+:[0-9]+: error' \
+    | sort -u | head -20 | sed 's/^/      /'
+  FAILED+=("$name")
+}
+
+[ "${#LINT[@]}" -eq 0 ] || step lint runtime npx oxlint --type-aware "${LINT[@]}"
+[ "$BOUNDARIES" = 0 ] || step boundaries . pnpm --dir runtime -s check:boundaries
+[ "${#RUNTIME_WHOLE[@]}" -eq 0 ] \
+  || step runtime-whole-tree runtime pnpm vitest run --config vitest.config.ts --passWithNoTests "${RUNTIME_WHOLE[@]}"
+[ "${#PLATFORM_WHOLE[@]}" -eq 0 ] \
+  || step platform-whole-tree platform-tests npx vitest run --passWithNoTests "${PLATFORM_WHOLE[@]}"
+[ "$CI_CHANGED" = 0 ] || step ci-tests platform-tests npx vitest run "${CI_TESTS[@]}"
+
+if [ "${#FAILED[@]}" -gt 0 ]; then
+  echo "check-landing: FAILED: ${FAILED[*]}. Do not land this yet."
+  echo "  It reads the working tree: a failure in a file you did not touch may be another session's uncommitted work."
+  exit 1
+fi
+echo "check-landing: every step passed. vitest related on what you changed is still your own step."
