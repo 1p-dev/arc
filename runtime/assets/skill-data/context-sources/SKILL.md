@@ -85,7 +85,7 @@ The older `context_search` actions `set_defaults`, `add_defaults` and `remove_de
 
 ## Knowledge from the levels above
 
-A project with a parent gets every shared Memory Space, standalone Workspace and standalone Fold source its parent and grandparent connect, resolved live on each call and never copied into the project's own connections. Nothing passes up or sideways. Agents and everything that is not one of those three kinds never pass down. A project's own default Workspace is not passed on unless the operator switches it on; once on, it passes down as an ordinary standalone Workspace and never becomes the sub-project's default.
+A project with a parent gets every shared Memory Space, standalone Workspace and standalone Fold source its parent and grandparent connect, resolved live on each call and never copied into the project's own connections. Nothing passes up or sideways. Agents and every other kind of connection never pass down. Project skills pass down on their own terms: load `projects`. A project's own default Workspace is not passed on unless the operator switches it on; once on, it passes down as an ordinary standalone Workspace and never becomes the sub-project's default.
 
 Two settings shape it, both changed with `context_connections({ action: "inheritance_update", item_type: "memory"|"workspace"|"source", item_id, ... })`:
 

@@ -4201,7 +4201,7 @@ describe("agentCommand", () => {
 
         expect(buildWorkspaceSkillSnapshot).toHaveBeenCalledWith(
           expect.any(String),
-          expect.objectContaining({ projectSkillsDir: skillsDir, projectId }),
+          expect.objectContaining({ projectSkillsDirs: [skillsDir], projectId }),
         );
       });
     });

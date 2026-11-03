@@ -32,16 +32,43 @@ describe("native project skill loading", () => {
     writeSkill(projectSkills, "same-name", "PROJECT");
     writeSkill(projectSkills, "project-command", "PROJECT COMMAND");
 
-    const entries = loadWorkspaceSkillEntries(workspace, { projectSkillsDir: projectSkills });
+    const entries = loadWorkspaceSkillEntries(workspace, { projectSkillsDirs: [projectSkills] });
     expect(entries.find((entry) => entry.skill.name === "same-name")?.skill.sourceInfo.source).toBe(
       "player-one-project",
     );
     expect(entries.find((entry) => entry.skill.name === "same-name")?.skill.filePath).toContain(
       path.join("project", "skills", "same-name"),
     );
-    expect(buildWorkspaceSkillCommandSpecs(workspace, { projectSkillsDir: projectSkills })).toEqual(
+    expect(buildWorkspaceSkillCommandSpecs(workspace, { projectSkillsDirs: [projectSkills] })).toEqual(
       expect.arrayContaining([expect.objectContaining({ skillName: "project-command" })]),
     );
+  });
+
+  it("reads every level of a sub-project's scope, and the nearest level wins a name", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "native-project-layers-"));
+    roots.push(root);
+    const workspace = path.join(root, "workspace");
+    const [acme, europe, g1] = ["acme", "europe", "g1"].map((name) => path.join(root, name, "skills"));
+    writeSkill(path.join(workspace, "skills"), "same-name", "WORKSPACE");
+    writeSkill(g1, "same-name", "G1");
+    writeSkill(g1, "g1-only", "G1 ONLY");
+    writeSkill(europe, "same-name", "EUROPE");
+    writeSkill(europe, "europe-only", "EUROPE ONLY");
+    writeSkill(acme, "acme-only", "ACME ONLY");
+
+    const entries = loadWorkspaceSkillEntries(workspace, { projectSkillsDirs: [acme, europe, g1] });
+    const described = (name: string) => entries.find((entry) => entry.skill.name === name)?.skill.description;
+    expect(described("acme-only")).toBe("ACME ONLY");
+    expect(described("europe-only")).toBe("EUROPE ONLY");
+    expect(described("g1-only")).toBe("G1 ONLY");
+    expect(described("same-name")).toBe("EUROPE");
+
+    writeSkill(acme, "same-name", "ACME");
+    expect(
+      loadWorkspaceSkillEntries(workspace, { projectSkillsDirs: [acme, europe, g1] }).find(
+        (entry) => entry.skill.name === "same-name",
+      )?.skill.description,
+    ).toBe("ACME");
   });
 });
 
@@ -61,7 +88,7 @@ describe("the snapshot's project stamp (#657)", () => {
   it("records the project whose library it read", () => {
     const { workspace, projectSkills } = workspaceWithProject();
     const snapshot = buildWorkspaceSkillSnapshot(workspace, {
-      projectSkillsDir: projectSkills,
+      projectSkillsDirs: [projectSkills],
       projectId: "project-42",
     });
     expect(snapshot.projectId).toBe("project-42");

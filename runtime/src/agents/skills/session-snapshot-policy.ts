@@ -24,9 +24,10 @@ export type SkillsSnapshotCacheKey = {
   version?: number;
   /**
    * Key of the project skill scope whose libraries were folded in
-   * (`ProjectSkillScope.key`); undefined means none was. The field keeps its
-   * stored name: one project's scope key is its id, so a stamp written before
-   * the scope existed still matches.
+   * (`ProjectSkillScope.key`, the active project and every level above it);
+   * undefined means none was. The field keeps its stored name: a project with
+   * no levels above keys by its id alone, so a stamp written before the scope
+   * existed still matches, and re-parenting changes the key.
    */
   projectId?: string;
 };

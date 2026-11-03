@@ -46,7 +46,7 @@ export async function resolveCommandsSystemPromptBundle(
         config: params.cfg,
         eligibility: { remote: getRemoteSkillEligibility() },
         snapshotVersion: getSkillsSnapshotVersion(workspaceDir, projectSkills?.scope.ids),
-        projectSkillsDir: projectSkills?.skillsDir,
+        projectSkillsDirs: projectSkills?.skillsDirs,
       });
     } catch {
       return { prompt: "", skills: [], resolvedSkills: [] };

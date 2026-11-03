@@ -382,7 +382,7 @@ function loadSkillEntries(
     config?: PlayerOneConfig;
     managedSkillsDir?: string;
     bundledSkillsDir?: string;
-    projectSkillsDir?: string;
+    projectSkillsDirs?: readonly string[];
   },
 ): SkillEntry[] {
   const limits = resolveSkillsLimits(opts?.config);
@@ -643,13 +643,17 @@ function loadSkillEntries(
     dir: workspaceSkillsDir,
     source: "player-one-workspace",
   });
-  const projectSkills = opts?.projectSkillsDir
-    ? loadSkills({ dir: opts.projectSkillsDir, source: "player-one-project" })
-    : [];
+  // Every layer of the project skill scope, nearest first. Loaded farthest
+  // first so that, in the merge below, a nearer layer's name overwrites a
+  // farther one's: a sub-project's own skill wins over its parent's.
+  const projectSkills = (opts?.projectSkillsDirs ?? [])
+    .toReversed()
+    .flatMap((dir) => loadSkills({ dir, source: "player-one-project" }));
 
   const merged = new Map<string, Skill>();
   // Precedence: extra < bundled < managed < agents-skills-personal <
-  // agents-skills-project < workspace < active Player One project.
+  // agents-skills-project < workspace < the levels above the active Player One
+  // project < the active project itself.
   for (const skill of extraSkills) {
     merged.set(skill.name, skill);
   }
@@ -790,9 +794,9 @@ export function buildWorkspaceSkillSnapshot(
 ): SkillSnapshot {
   const { eligible, prompt, resolvedSkills } = resolveWorkspaceSkillPromptState(workspaceDir, opts);
   const skillFilter = normalizeSkillFilter(opts?.skillFilter);
-  // Only a snapshot that actually read a project library carries that scope's
-  // key, so the stamp cannot outrun the content it names.
-  const projectId = opts?.projectSkillsDir ? opts?.projectId : undefined;
+  // Only a snapshot that actually read the project libraries carries that
+  // scope's key, so the stamp cannot outrun the content it names.
+  const projectId = opts?.projectSkillsDirs?.length ? opts?.projectId : undefined;
   return {
     prompt,
     skills: eligible.map((entry) => ({
@@ -815,14 +819,19 @@ type WorkspaceSkillBuildOptions = {
   config?: PlayerOneConfig;
   managedSkillsDir?: string;
   bundledSkillsDir?: string;
-  projectSkillsDir?: string;
   /**
-   * Key of the project skill scope whose library `projectSkillsDir` points at
-   * (`ProjectSkillScope.key`; one project's key is its id). Only
-   * `buildWorkspaceSkillSnapshot` reads it, and only to stamp the snapshot's
-   * cache key (#657). Pass it with `projectSkillsDir` or not at all: the
-   * builder ignores it without a directory, so a snapshot can never claim a
-   * project whose skills are absent from it.
+   * The searchable library root of every layer of the project skill scope,
+   * nearest first (`resolveSessionProjectSkillsContext`). A nearer layer wins
+   * a name.
+   */
+  projectSkillsDirs?: readonly string[];
+  /**
+   * Key of the project skill scope whose libraries `projectSkillsDirs` holds
+   * (`ProjectSkillScope.key`). Only `buildWorkspaceSkillSnapshot` reads it,
+   * and only to stamp the snapshot's cache key (#657). Pass it with
+   * `projectSkillsDirs` or not at all: the builder ignores it without a
+   * directory, so a snapshot can never claim a project whose skills are
+   * absent from it.
    */
   projectId?: string;
   entries?: SkillEntry[];
@@ -901,7 +910,7 @@ export function loadWorkspaceSkillEntries(
     config?: PlayerOneConfig;
     managedSkillsDir?: string;
     bundledSkillsDir?: string;
-    projectSkillsDir?: string;
+    projectSkillsDirs?: readonly string[];
   },
 ): SkillEntry[] {
   return loadSkillEntries(workspaceDir, opts);
@@ -1012,7 +1021,7 @@ export function buildWorkspaceSkillCommandSpecs(
     config?: PlayerOneConfig;
     managedSkillsDir?: string;
     bundledSkillsDir?: string;
-    projectSkillsDir?: string;
+    projectSkillsDirs?: readonly string[];
     entries?: SkillEntry[];
     skillFilter?: string[];
     eligibility?: SkillEligibilityContext;

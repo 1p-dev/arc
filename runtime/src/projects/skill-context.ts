@@ -1,7 +1,10 @@
 import { resolveSandboxRuntimeStatus } from "../agents/sandbox/runtime-status.js";
-import { projectSkillScope, type ProjectSkillScope } from "../agents/skills/project-skill-scope.js";
+import {
+  projectSkillScope,
+  resolveScopeSkillLibraryDirs,
+  type ProjectSkillScope,
+} from "../agents/skills/project-skill-scope.js";
 import type { PlayerOneConfig } from "../config/config.js";
-import { resolveProjectSkillLibraryRoot } from "./skills-store.js";
 import { PASSTHROUGH_AGENT_ID } from "./types.js";
 
 export type SessionProjectSkillsContext = {
@@ -10,12 +13,8 @@ export type SessionProjectSkillsContext = {
    * keys its staleness; its ids pick the snapshot version.
    */
   scope: ProjectSkillScope;
-  /**
-   * The nearest layer's searchable library root. The native skill builder
-   * reads one project library (`projectSkillsDir` in agents/skills/workspace.ts),
-   * so it must be widened before the scope can carry a second layer.
-   */
-  skillsDir: string;
+  /** Every layer's searchable library root, nearest first, for `projectSkillsDirs`. */
+  skillsDirs: string[];
 };
 
 /**
@@ -34,13 +33,6 @@ export function resolveSessionProjectSkillsContext(params: {
   }
   const sandbox = resolveSandboxRuntimeStatus({ cfg: params.cfg, sessionKey });
   const scope = projectSkillScope({ sessionKey, agentId: sandbox.agentId, sandbox: sandbox.sandboxed });
-  const nearest = scope.layers.at(0);
-  if (!nearest) {
-    return null;
-  }
-  try {
-    return { scope, skillsDir: resolveProjectSkillLibraryRoot(nearest.projectId, "skills") };
-  } catch {
-    return null;
-  }
+  const libraries = scope.layers.length > 0 ? resolveScopeSkillLibraryDirs(scope) : null;
+  return libraries ? { scope, skillsDirs: libraries.map((library) => library.dir) } : null;
 }

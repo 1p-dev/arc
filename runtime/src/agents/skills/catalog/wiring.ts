@@ -194,7 +194,8 @@ async function registerProjectSources(catalog: SkillCatalog): Promise<void> {
 function invalidateForCatalogChange(changed: readonly SourceId[]): void {
   // A project's libraries are scoped the same way (#854): they load uncached
   // (`player-one-project` is not `shareable`) and only for a session in that
-  // project, which reads the project's snapshot version with its workspace's.
+  // project or one below it, whose scope reads the project's snapshot version
+  // with its workspace's.
   // A project change used to reach every agent: all of them re-walked the
   // bundled root on their next turn for a library none of them but the
   // project's sessions read.

@@ -194,8 +194,9 @@ export function bumpSkillsSnapshotVersion(params?: {
 
 /**
  * A change in one project's skill libraries (#854). Those libraries load
- * uncached and only for sessions in that project, so the change moves that
- * project's snapshot version and nothing shared: no epoch bump, no global one.
+ * uncached and only for sessions in that project or a project below it (whose
+ * scope carries its id), so the change moves that project's snapshot version
+ * and nothing shared: no epoch bump, no global one.
  */
 export function bumpProjectSkillsSnapshotVersion(projectId: string): number {
   const next = bumpVersion(projectVersions.get(projectId) ?? 0);

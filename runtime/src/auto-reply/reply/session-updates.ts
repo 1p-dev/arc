@@ -95,7 +95,7 @@ export async function ensureSkillSnapshot(params: {
       skillFilter,
       eligibility: { remote: remoteEligibility },
       snapshotVersion,
-      projectSkillsDir: projectSkills?.skillsDir,
+      projectSkillsDirs: projectSkills?.skillsDirs,
       projectId: projectSkills?.scope.key,
     });
   // #657: the project skill scope is half the cache key. `projectSkills` is

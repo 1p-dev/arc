@@ -1207,7 +1207,7 @@ export interface SearchableSkill {
   path: string; // absolute path to SKILL.md
   /** True if this skill was discovered from the calling agent's workspace. */
   isWorkspaceLocal?: boolean;
-  /** True when the skill belongs to the active project. */
+  /** True when the skill comes from the project skill scope: the active project or a level above it. */
   isProjectLocal?: boolean;
   projectId?: string;
   projectLibrary?: "skills" | "skill-data";
@@ -1792,8 +1792,8 @@ export async function searchSkills(
       let score = scoreSkill(entry, queryStemmed);
       // Small boost for workspace-local skills (more likely relevant)
       if (entry.skill.isWorkspaceLocal) score *= 1.15;
-      // The active project's own skill should win a near tie over every
-      // lower-precedence catalogue.
+      // A project skill (the active project's or a level above it) should
+      // win a near tie over every lower-precedence catalogue.
       if (entry.skill.isProjectLocal) score *= 1.25;
       // Nudge for skills the agent already has as hints. Deliberately
       // smaller than the workspace boost: hints are already in the prompt,

@@ -8,7 +8,7 @@ vi.mock("player-one/plugin-sdk/system-entry", () => ({
   appendSystemEntry: vi.fn(),
 }));
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
-import { createProjectSkill } from "../../runtime/src/plugin-sdk/projects.js";
+import { createProjectSkill, readProjectSkillFile } from "../../runtime/src/plugin-sdk/projects.js";
 import { createProject, setSessionProjectId } from "player-one/plugin-sdk/projects";
 import { buildSkillsHandlers } from "../../runtime/src/agents/skills/rpc.js";
 import { createProjectSkillsTool } from "../../runtime/src/agents/tools/project-skills.js";
@@ -202,5 +202,65 @@ describe("project skill RPCs and tools", () => {
     expect(suggestions).toContain(`Project ${project.id} · skills`);
     expect(suggestions).not.toContain(process.env.PLAYER_ONE_STATE_DIR);
 
+  });
+
+  it("lists a sub-project's inherited skills apart, with their owners, and edits only the named owner", async () => {
+    const g1 = createProject({ name: "Northwind Holding" });
+    const europe = createProject({ name: "Europe", parentId: g1.id });
+    const acme = createProject({ name: "Acme Ltd", parentId: europe.id });
+    const add = async (projectId: string, library: "skills" | "skill-data", name: string) =>
+      await createProjectSkill({ projectId, library, name, files: [{ filePath: "SKILL.md", content: body(name) }] });
+    await add(g1.id, "skills", "g1-playbook");
+    await add(g1.id, "skill-data", "g1-routed-child");
+    await add(g1.id, "skills", "pricing");
+    await add(europe.id, "skills", "pricing");
+    await add(acme.id, "skills", "acme-own");
+    const sessionKey = "agent:main:aa:project-skills-inherited";
+    setSessionProjectId(sessionKey, acme.id);
+    const tool = createProjectSkillsTool(sessionKey);
+    const parse = (value: { content: Array<{ text: string }> }) => JSON.parse(value.content[0]!.text);
+
+    const listed = parse(await tool.execute("list", { action: "list" }));
+    // The project's own skills stay where the delete workflow reads them.
+    expect(listed.skills.map((skill: { name: string }) => skill.name)).toEqual(["acme-own"]);
+    expect(listed.inherited).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ projectId: europe.id, projectName: "Europe", name: "pricing", visibility: "search" }),
+        expect.objectContaining({ projectId: g1.id, projectName: "Northwind Holding", name: "g1-playbook" }),
+        expect.objectContaining({ projectId: g1.id, name: "g1-routed-child", visibility: "routed" }),
+        expect.objectContaining({
+          projectId: g1.id,
+          name: "pricing",
+          shadowedBy: { projectId: europe.id, projectName: "Europe" },
+        }),
+      ]),
+    );
+    expect(listed.inherited).toHaveLength(4);
+    expect(JSON.stringify(listed)).not.toContain(process.env.PLAYER_ONE_STATE_DIR);
+    // The top of the tree inherits nothing, and says so by omission.
+    expect(parse(await tool.execute("list", { action: "list", project: g1.id }))).not.toHaveProperty("inherited");
+
+    // `get` finds the copy a load here resolves: the nearest level's.
+    expect(parse(await tool.execute("get", { action: "get", skill: "pricing" })).skill).toMatchObject({
+      projectId: europe.id,
+      inherited: true,
+    });
+    expect(parse(await tool.execute("get", { action: "get", skill: "acme-own" })).skill).toMatchObject({
+      projectId: acme.id,
+    });
+    expect(parse(await tool.execute("get", { action: "get", skill: "acme-own" })).skill).not.toHaveProperty(
+      "inherited",
+    );
+
+    // project_skills_admin writes only to the project it names: from Acme,
+    // without one, a parent's skill is not Acme's to update.
+    const admin = createProjectSkillsAdminTool(sessionKey);
+    const updated = { action: "update", skill: "g1-playbook", files: [{ path: "SKILL.md", content: body("g1-playbook") + "\nEDITED\n" }] };
+    expect(await admin.execute("update", updated)).toMatchObject({ isError: true });
+    const g1Body = async () =>
+      (await readProjectSkillFile({ projectId: g1.id, library: "skills", name: "g1-playbook", filePath: "SKILL.md" })).toString("utf8");
+    expect(await g1Body()).not.toContain("EDITED");
+    expect(await admin.execute("update", { ...updated, project: g1.id })).not.toMatchObject({ isError: true });
+    expect(await g1Body()).toContain("EDITED");
   });
 });

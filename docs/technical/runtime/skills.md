@@ -40,7 +40,7 @@ The config home is `~/.1p` on a fresh install. Every path above resolves through
 
 `resolveSkillWithContext` in `runtime/src/agents/skills/resolution.ts` takes a name and returns the first match:
 
-1. The active project's skill, in either library.
+1. A project skill, in either library: the active project's, then each level above it, nearest first (`project-skill-scope.ts`).
 2. The agent's own `<workspace>/skills/`.
 3. The role directory for that agent.
 4. The shared custom-skills directory.

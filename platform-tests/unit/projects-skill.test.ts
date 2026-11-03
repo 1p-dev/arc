@@ -37,6 +37,13 @@ describe("projects skill", () => {
     );
   });
 
+  it("passes project skills down as searchable and loadable only, nearest level first", () => {
+    expect(skill).toContain("A sub-project also gets the project skills of every level above it");
+    expect(skill).toContain("the nearest level's wins");
+    expect(skill).toContain("An inherited skill is never always-loaded or hinted");
+    expect(skill).not.toContain("instructions, project skills and the Vault never pass down");
+  });
+
   it("prices the visibility marks so no agent spends the prompt by accident", () => {
     expect(skill).toContain("Visibility is prompt budget");
     expect(skill).toContain("15-30 tokens of every prompt");

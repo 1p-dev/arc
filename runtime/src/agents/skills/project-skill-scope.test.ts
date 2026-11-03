@@ -1,6 +1,7 @@
 /**
  * The project skill scope of a context, against the real project store: what
- * each kind of context gets, and that an unreadable project fails open.
+ * each kind of context gets, what a sub-project gets from the levels above it,
+ * and that an unreadable project fails open.
  */
 
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -9,18 +10,21 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import {
+  appendProjectSkillOverlayNote,
   createProjectSkill,
   resolveProjectContentRoot,
   resolveProjectSkillLibraryRoot,
   setProjectSkillVisibility,
 } from "../../projects/skills-store.js";
-import { PASSTHROUGH_AGENT_ID, createProject, setSessionProjectId } from "../../projects/store.js";
+import { PASSTHROUGH_AGENT_ID, createProject, setProjectParent, setSessionProjectId } from "../../projects/store.js";
 import {
   projectSkillScope,
+  readScopeInheritedSkills,
   readScopeNoteOverlay,
   readScopeSearchableSkills,
   readScopeSkillNames,
   readScopeVisibility,
+  resolveScopeSkillLibraryDirs,
   type ProjectSkillScope,
 } from "./project-skill-scope.js";
 
@@ -125,5 +129,146 @@ describe("the project skill scope of a context", () => {
 
     expect(await readAll(projectSkillScope({ sessionKey, agentId: PASSTHROUGH_AGENT_ID }))).toEqual(EMPTY);
     expect(await readAll(projectSkillScope({ projectId: project.id, agentId: PASSTHROUGH_AGENT_ID }))).toEqual(EMPTY);
+  });
+});
+
+/**
+ * Operator ruling 2026-11-03: a sub-project gets the project skills of every
+ * level above it, searchable and loadable only; the nearest level wins a name;
+ * only the project's own config force-loads or hints; nothing passes up or
+ * sideways.
+ */
+describe("a sub-project's scope: the levels above it, nearest first", () => {
+  /** G1 › Europe › Acme, a sibling of Acme under Europe, and a separate tree. */
+  async function tree() {
+    const g1 = createProject({ name: "G1" });
+    const europe = createProject({ name: "Europe", parentId: g1.id });
+    const acme = createProject({ name: "Acme", parentId: europe.id });
+    const sibling = createProject({ name: "Sibling", parentId: europe.id });
+    const other = createProject({ name: "Other tree" });
+    await addSkill(g1.id, "skills", "g1-forced");
+    await addSkill(g1.id, "skills", "g1-hinted");
+    await addSkill(g1.id, "skills", "shared-name");
+    await addSkill(g1.id, "skill-data", "g1-routed");
+    await setProjectSkillVisibility({ projectId: g1.id, name: "g1-forced", visibility: "force" });
+    await setProjectSkillVisibility({ projectId: g1.id, name: "g1-hinted", visibility: "hint" });
+    await addSkill(europe.id, "skills", "shared-name");
+    await addSkill(europe.id, "skills", "europe-only");
+    await addSkill(acme.id, "skills", "acme-forced");
+    await addSkill(acme.id, "skill-data", "europe-only");
+    await setProjectSkillVisibility({ projectId: acme.id, name: "acme-forced", visibility: "force" });
+    await addSkill(sibling.id, "skills", "sibling-only");
+    await addSkill(other.id, "skills", "other-only");
+    return { g1, europe, acme, sibling, other };
+  }
+
+  it("orders the layers Acme, Europe, G1 and keys the scope by all three", async () => {
+    const { g1, europe, acme } = await tree();
+    const scope = projectSkillScope({ projectId: acme.id });
+    expect(scope.ids).toEqual([acme.id, europe.id, g1.id]);
+    expect(scope.key).toBe(`${acme.id}>${europe.id}>${g1.id}`);
+    expect(projectSkillScope({ projectId: g1.id }).ids).toEqual([g1.id]);
+  });
+
+  it("finds every level's searchable skills, and the nearest level wins a name in either library", async () => {
+    const { g1, europe, acme } = await tree();
+    const searchable = await readScopeSearchableSkills(projectSkillScope({ projectId: acme.id }));
+    expect(Object.fromEntries(searchable.map((skill) => [skill.name, skill.projectId]))).toEqual({
+      "acme-forced": acme.id,
+      // Europe's is hidden by Acme's routed child of the same name, the body a load resolves.
+      "shared-name": europe.id,
+      "g1-forced": g1.id,
+      "g1-hinted": g1.id,
+    });
+    const layerOrder = searchable.map((skill) => [acme.id, europe.id, g1.id].indexOf(skill.projectId));
+    expect(layerOrder).toEqual(layerOrder.toSorted());
+  });
+
+  it("names every level's skills, searchable and routed, for Flowdown", async () => {
+    const { acme } = await tree();
+    expect(new Set(await readScopeSkillNames(projectSkillScope({ projectId: acme.id })))).toEqual(
+      new Set(["acme-forced", "europe-only", "shared-name", "g1-forced", "g1-hinted", "g1-routed"]),
+    );
+  });
+
+  it("force-loads and hints only what the project's own config marks", async () => {
+    const { g1, acme } = await tree();
+    expect(await readScopeVisibility(projectSkillScope({ projectId: acme.id }))).toEqual({
+      forceLoaded: ["acme-forced"],
+      hinted: [],
+    });
+    expect(await readScopeVisibility(projectSkillScope({ projectId: g1.id }))).toEqual({
+      forceLoaded: ["g1-forced"],
+      hinted: ["g1-hinted"],
+    });
+  });
+
+  it("lists what Acme inherits with its owner, as searchable or routed, and what a nearer level shadows", async () => {
+    const { g1, europe, acme } = await tree();
+    const inherited = await readScopeInheritedSkills(projectSkillScope({ projectId: acme.id }));
+    const row = (name: string, projectId: string) =>
+      inherited.find((skill) => skill.name === name && skill.projectId === projectId);
+    expect(inherited.map((skill) => skill.projectId)).toEqual([europe.id, europe.id, g1.id, g1.id, g1.id, g1.id]);
+    expect(row("g1-forced", g1.id)).toMatchObject({ visibility: "search" });
+    expect(row("g1-forced", g1.id)).not.toHaveProperty("shadowedBy");
+    expect(row("g1-routed", g1.id)).toMatchObject({ visibility: "routed" });
+    expect(row("europe-only", europe.id)).toMatchObject({ shadowedBy: acme.id });
+    expect(row("shared-name", europe.id)).not.toHaveProperty("shadowedBy");
+    expect(row("shared-name", g1.id)).toMatchObject({ shadowedBy: europe.id });
+    expect(await readScopeInheritedSkills(projectSkillScope({ projectId: g1.id }))).toEqual([]);
+  });
+
+  it("reads the note overlay of the project itself, never a level above", async () => {
+    const { g1, acme } = await tree();
+    await appendProjectSkillOverlayNote({
+      projectId: g1.id,
+      library: "skills",
+      name: "a-shared-skill",
+      entry: "- G1 NOTE",
+    });
+    expect(await readScopeNoteOverlay(projectSkillScope({ projectId: g1.id }), "a-shared-skill")).toContain("G1 NOTE");
+    expect(await readScopeNoteOverlay(projectSkillScope({ projectId: acme.id }), "a-shared-skill")).toBeNull();
+  });
+
+  it("passes nothing up or sideways: a parent, a sibling and another tree see none of Acme's", async () => {
+    const { g1, europe, acme, sibling, other } = await tree();
+    const names = async (projectId: string) => new Set(await readScopeSkillNames(projectSkillScope({ projectId })));
+    for (const projectId of [g1.id, europe.id, sibling.id, other.id]) {
+      expect(await names(projectId)).not.toContain("acme-forced");
+    }
+    expect(await names(sibling.id)).toEqual(
+      new Set(["sibling-only", "shared-name", "europe-only", "g1-forced", "g1-hinted", "g1-routed"]),
+    );
+    expect(await names(other.id)).toEqual(new Set(["other-only"]));
+    expect(await names(acme.id)).not.toContain("sibling-only");
+    expect(projectSkillScope({ projectId: acme.id }).ids).not.toContain(sibling.id);
+  });
+
+  it("follows a move: re-parenting changes the layers and the key", async () => {
+    const { g1, acme, other } = await tree();
+    const before = projectSkillScope({ projectId: acme.id }).key;
+    setProjectParent(acme.id, other.id);
+    const after = projectSkillScope({ projectId: acme.id });
+    expect(after.ids).toEqual([acme.id, other.id]);
+    expect(after.key).not.toBe(before);
+    expect(after.ids).not.toContain(g1.id);
+  });
+
+  it("gives a sandboxed or passthrough context in a sub-project no layers", async () => {
+    const { acme } = await tree();
+    const sessionKey = "agent:main:aa:sub-project-jail";
+    setSessionProjectId(sessionKey, acme.id);
+    expect(await readAll(projectSkillScope({ sessionKey, agentId: "jailed", sandbox: true }))).toEqual(EMPTY);
+    expect(await readAll(projectSkillScope({ projectId: acme.id, agentId: PASSTHROUGH_AGENT_ID }))).toEqual(EMPTY);
+  });
+
+  it("hands the native builder every level's library root, nearest first", async () => {
+    const { g1, europe, acme } = await tree();
+    expect(resolveScopeSkillLibraryDirs(projectSkillScope({ projectId: acme.id }))).toEqual(
+      [acme.id, europe.id, g1.id].map((projectId) => ({
+        projectId,
+        dir: resolveProjectSkillLibraryRoot(projectId, "skills"),
+      })),
+    );
   });
 });

@@ -32,7 +32,7 @@ describe("skills.status wire entries", () => {
         baseDir: "/state/projects/project-a/skills/example",
         filePath: "/state/projects/project-a/skills/example/SKILL.md",
       }),
-      "project-a",
+      [{ projectId: "project-a", dir: "/state/projects/project-a/skills" }],
     );
 
     expect(result).toMatchObject({
@@ -43,6 +43,28 @@ describe("skills.status wire entries", () => {
     });
     expect(result).not.toHaveProperty("baseDir");
     expect(result).not.toHaveProperty("filePath");
+  });
+
+  it("names the level that owns an inherited project skill, not the project asked about", () => {
+    const libraries = [
+      { projectId: "acme", dir: "/state/projects/acme/skills" },
+      { projectId: "europe", dir: "/state/projects/europe/skills" },
+      { projectId: "g1", dir: "/state/projects/g1/skills" },
+    ];
+    const status = (owner: string) =>
+      formatSkillStatusEntryForWire(
+        entry({
+          source: "player-one-project",
+          baseDir: `/state/projects/${owner}/skills/example`,
+          filePath: `/state/projects/${owner}/skills/example/SKILL.md`,
+        }),
+        libraries,
+      );
+
+    expect(status("acme")).toMatchObject({ projectId: "acme", library: "skills" });
+    expect(status("g1")).toMatchObject({ projectId: "g1", library: "skills" });
+    expect(status("g1")).not.toHaveProperty("baseDir");
+    expect(status("elsewhere")).not.toHaveProperty("projectId");
   });
 
   it("preserves filesystem fields for non-project skills", () => {

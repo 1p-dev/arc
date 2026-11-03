@@ -224,7 +224,7 @@ export function buildWorkspaceSkillStatus(
   opts?: {
     config?: PlayerOneConfig;
     managedSkillsDir?: string;
-    projectSkillsDir?: string;
+    projectSkillsDirs?: readonly string[];
     entries?: SkillEntry[];
     eligibility?: SkillEligibilityContext;
   },
@@ -237,7 +237,7 @@ export function buildWorkspaceSkillStatus(
       config: opts?.config,
       managedSkillsDir,
       bundledSkillsDir: bundledContext.dir,
-      projectSkillsDir: opts?.projectSkillsDir,
+      projectSkillsDirs: opts?.projectSkillsDirs,
     });
   const prefs = resolveSkillsInstallPreferences(opts?.config);
   return {

@@ -1515,7 +1515,7 @@ async function agentCommandInternalAdmitted(
                 eligibility: { remote: getRemoteSkillEligibility() },
                 snapshotVersion: skillsSnapshotVersion,
                 skillFilter,
-                projectSkillsDir: projectSkills?.skillsDir,
+                projectSkillsDirs: projectSkills?.skillsDirs,
                 projectId: projectSkills?.scope.key,
               })
             : sessionEntry?.skillsSnapshot,

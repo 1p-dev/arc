@@ -38,7 +38,10 @@ vi.mock("../../runtime/src/gateway/system-entry.js", () => ({
   appendSystemEntryWarm: mocks.appendSystemEntry,
 }));
 
-import { bumpSkillsSnapshotVersion } from "../../runtime/src/agents/skills/refresh.js";
+import {
+  bumpProjectSkillsSnapshotVersion,
+  bumpSkillsSnapshotVersion,
+} from "../../runtime/src/agents/skills/refresh.js";
 import { ensureSkillSnapshot } from "../../runtime/src/auto-reply/reply/session-updates.js";
 import type { PlayerOneConfig } from "../../runtime/src/config/config.js";
 import { resolveStorePath, SessionStore } from "../../runtime/src/config/sessions.js";
@@ -48,6 +51,7 @@ import {
   closeOrchestrationDb,
   setOrchestrationDbPathForTests,
 } from "../../runtime/src/player-one-db/orchestration-store.js";
+import { setProjectParent } from "../../runtime/src/projects/store.js";
 import { changeSessionProject } from "../../runtime/src/sessions/session-project-change.js";
 import { createProject, resolveProjectSkillLibraryRoot } from "player-one/plugin-sdk/projects";
 
@@ -72,8 +76,12 @@ function writeSkill(skillsDir: string, name: string, marker: string): void {
   );
 }
 
-function makeProjectWithSkill(name: string, skillName: string): { id: string; skillsDir: string } {
-  const project = createProject({ name });
+function makeProjectWithSkill(
+  name: string,
+  skillName: string,
+  parentId?: string,
+): { id: string; skillsDir: string } {
+  const project = createProject({ name, ...(parentId ? { parentId } : {}) });
   const skillsDir = resolveProjectSkillLibraryRoot(project.id, "skills");
   writeSkill(skillsDir, skillName, `${skillName} description`);
   return { id: project.id, skillsDir };
@@ -248,5 +256,80 @@ describe("controls: the snapshot lifecycle is otherwise unchanged (#657)", () =>
     expect(first.systemSent).toBe(true);
     expect(first.skillsSnapshot?.prompt).toContain("zeta-skill");
     expect(read(sessionKey)?.skillsSnapshot?.prompt).toContain("zeta-skill");
+  });
+});
+
+/**
+ * A sub-project's snapshot is built from every level of its project skill
+ * scope (operator ruling 2026-11-03), so both halves of the key follow the
+ * levels above it: the version is the highest over the scope's ids, and the
+ * key joins them.
+ */
+describe("a sub-project's snapshot follows the levels above it", () => {
+  /** Past the millisecond the last version bump used, so a bump reads as a larger number. */
+  const nextMillisecond = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+  function holding() {
+    const g1 = makeProjectWithSkill("Northwind Holding", "g1-skill");
+    const europe = makeProjectWithSkill("Europe", "europe-skill", g1.id);
+    const acme = makeProjectWithSkill("Acme Ltd", "acme-skill", europe.id);
+    return { g1, europe, acme };
+  }
+
+  it("reads every level's library and is keyed by all of them, nearest first", async () => {
+    const { g1, europe, acme } = holding();
+    writeSkill(europe.skillsDir, "same-name", "EUROPE COPY");
+    writeSkill(g1.skillsDir, "same-name", "G1 COPY");
+    const sessionKey = "agent:main:aa:sub-project-build";
+    await changeSessionProject(sessionKey, acme.id);
+
+    const first = await turn({ sessionKey, isFirstTurnInSession: true });
+
+    for (const skill of ["acme-skill", "europe-skill", "g1-skill"]) {
+      expect(first.skillsSnapshot?.prompt).toContain(skill);
+    }
+    expect(first.skillsSnapshot?.prompt).toContain("EUROPE COPY");
+    expect(first.skillsSnapshot?.prompt).not.toContain("G1 COPY");
+    expect(first.skillsSnapshot?.projectId).toBe(`${acme.id}>${europe.id}>${g1.id}`);
+  });
+
+  it("goes stale when a skill changes at a level above it", async () => {
+    const { g1, acme } = holding();
+    const sessionKey = "agent:main:aa:sub-project-ancestor-change";
+    await changeSessionProject(sessionKey, acme.id);
+    await turn({ sessionKey, isFirstTurnInSession: true });
+
+    writeSkill(g1.skillsDir, "g1-late-skill", "G1 LATE SKILL");
+    // Control: with no version moved, the stored snapshot is served untouched.
+    const unchanged = read(sessionKey) as SessionEntry;
+    expect((await turn({ sessionKey, sessionEntry: unchanged })).skillsSnapshot).toBe(unchanged.skillsSnapshot);
+
+    // What the catalog sweep does for a change in G1's library
+    // (wiring.project-invalidation-scope.test.ts).
+    await nextMillisecond();
+    bumpProjectSkillsSnapshotVersion(g1.id);
+    const refreshed = await turn({ sessionKey, sessionEntry: read(sessionKey) });
+
+    expect(refreshed.skillsSnapshot?.prompt).toContain("g1-late-skill");
+    expect(read(sessionKey)?.skillsSnapshot?.prompt).toContain("g1-late-skill");
+  });
+
+  it("goes stale when it moves to another parent", async () => {
+    const { g1, acme } = holding();
+    const elsewhere = makeProjectWithSkill("Elsewhere", "elsewhere-skill");
+    const sessionKey = "agent:main:aa:sub-project-reparented";
+    await changeSessionProject(sessionKey, acme.id);
+    const first = await turn({ sessionKey, isFirstTurnInSession: true });
+    expect(first.skillsSnapshot?.prompt).toContain("g1-skill");
+
+    setProjectParent(acme.id, elsewhere.id);
+    const moved = await turn({ sessionKey, sessionEntry: read(sessionKey) });
+
+    expect(moved.skillsSnapshot?.prompt).toContain("elsewhere-skill");
+    expect(moved.skillsSnapshot?.prompt).toContain("acme-skill");
+    expect(moved.skillsSnapshot?.prompt).not.toContain("g1-skill");
+    expect(moved.skillsSnapshot?.prompt).not.toContain("europe-skill");
+    expect(moved.skillsSnapshot?.projectId).toBe(`${acme.id}>${elsewhere.id}`);
+    expect(moved.skillsSnapshot?.projectId).not.toContain(g1.id);
   });
 });

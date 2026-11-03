@@ -10,15 +10,19 @@ import { installSkill } from "../../agents/skills-install.js";
 import { buildWorkspaceSkillStatus } from "../../agents/skills-status.js";
 import { loadWorkspaceSkillEntries, type SkillEntry } from "../../agents/skills.js";
 import { listUnresolvedDeclaredSkills } from "../../agents/skills/declared-status.js";
-import { projectSkillScope } from "../../agents/skills/project-skill-scope.js";
+import {
+  projectSkillScope,
+  resolveScopeSkillLibraryDirs,
+  type ProjectSkillLibraryDir,
+} from "../../agents/skills/project-skill-scope.js";
 import { listAgentWorkspaceDirs } from "../../agents/workspace-dirs.js";
 import type { PlayerOneConfig, SkillConfig } from "../../config/config.js";
 import { isConfigWriteConflictError, loadConfig } from "../../config/config.js";
 import { mutateConfigFile } from "../../config/mutate.js";
 import { getRemoteSkillEligibility } from "../../infra/skills-remote.js";
-import { resolveProjectSkillLibraryRoot } from "../../projects/skills-store.js";
 import { getProject } from "../../projects/store.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
+import { isPathInside } from "../../security/scan-paths.js";
 import { normalizeSecretInput } from "../../utils/normalize-secret-input.js";
 import {
   ErrorCodes,
@@ -38,18 +42,24 @@ import type { GatewayRequestHandlers } from "./types.js";
 // code three times.
 const SKILLS_UPDATE_WRITER_LABEL = "gateway/skills.update";
 
+/**
+ * One status entry as the wire carries it. A project skill loses its paths and
+ * names the project that owns it: the library it was read from, which for a
+ * sub-project may be a level above it.
+ */
 export function formatSkillStatusEntryForWire(
   entry: ReturnType<typeof buildWorkspaceSkillStatus>["skills"][number],
-  projectId?: string,
+  libraries: readonly ProjectSkillLibraryDir[] = [],
 ) {
   const { requirements: _requirements, configChecks: _configChecks, ...rest } = entry;
   if (entry.source !== "player-one-project") {
     return rest;
   }
   const { baseDir: _baseDir, filePath: _filePath, ...projectEntry } = rest;
+  const owner = libraries.find((library) => isPathInside(library.dir, entry.baseDir));
   return {
     ...projectEntry,
-    ...(projectId ? { projectId, library: "skills" as const } : {}),
+    ...(owner ? { projectId: owner.projectId, library: "skills" as const } : {}),
   };
 }
 
@@ -113,21 +123,20 @@ export const skillsHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `unknown project id "${projectId}"`));
       return;
     }
-    // The native status reads one project library: the scope's nearest layer.
-    const nearestProject = projectId
-      ? projectSkillScope({
-          projectId,
-          agentId,
-          sandbox: resolveSandboxConfigForAgent(cfg, agentId).mode !== "off",
-        }).layers.at(0)
-      : undefined;
-    const projectSkillsDir = nearestProject
-      ? resolveProjectSkillLibraryRoot(nearestProject.projectId, "skills")
-      : undefined;
+    // The native status reads every layer's library, nearest first.
+    const projectLibraries = projectId
+      ? (resolveScopeSkillLibraryDirs(
+          projectSkillScope({
+            projectId,
+            agentId,
+            sandbox: resolveSandboxConfigForAgent(cfg, agentId).mode !== "off",
+          }),
+        ) ?? [])
+      : [];
     const report = buildWorkspaceSkillStatus(workspaceDir, {
       config: cfg,
       eligibility: { remote: getRemoteSkillEligibility() },
-      projectSkillsDir,
+      projectSkillsDirs: projectLibraries.map((library) => library.dir),
     });
     // For one agent: the names it declares that resolve to nothing, which the
     // listing cannot show because it lists only what exists (#899). A failure
@@ -148,7 +157,7 @@ export const skillsHandlers: GatewayRequestHandlers = {
     const slim = {
       workspaceDir: report.workspaceDir,
       managedSkillsDir: report.managedSkillsDir,
-      skills: report.skills.map((entry) => formatSkillStatusEntryForWire(entry, projectId)),
+      skills: report.skills.map((entry) => formatSkillStatusEntryForWire(entry, projectLibraries)),
       ...(unresolved ? { unresolved } : {}),
     };
     respond(true, slim, undefined);
