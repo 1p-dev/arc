@@ -20,6 +20,7 @@ import { splitFrontmatter } from "@/lib/markdown-frontmatter";
 import { classifyMarkdownLink } from "@/components/workspace/resolveMarkdownLink";
 import { MissingFileOr } from "@/components/MissingFileNotice";
 import { DelayedViewerLoader, ViewerLoading } from "./viewers/ViewerLoading";
+import DownloadCard from "./viewers/DownloadCard";
 
 // Heavy format viewers are lazy-loaded so their dependencies (wavesurfer.js,
 // plyr, react-zoom-pan-pinch) only download when a matching file is actually
@@ -958,9 +959,12 @@ export default function FileViewer({
   }
 
   return (
-    <div className={cn("flex flex-col items-center justify-center gap-3 w-full h-full min-h-[320px]", className)}>
-      <FileX className="h-16 w-16 text-muted-foreground/40" />
-      <span className="text-sm text-muted-foreground">Binary file -- download to view.</span>
-    </div>
+    <DownloadCard
+      content={content}
+      fileName={fileName}
+      directUrl={directUrl}
+      directUrlToken={directUrlToken} // secret-scan-ok: passes the prop through, holds no secret
+      className={className}
+    />
   );
 }

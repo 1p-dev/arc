@@ -60,7 +60,12 @@ const CODE_EXTENSIONS = new Set([
   "sql", "graphql", "gql", "proto",
   "yaml", "yml", "toml", "ini", "cfg", "conf", "env", "xml", "tf", "hcl", "nix",
 ]);
-const ARCHIVE_EXTENSIONS = new Set(["zip", "tar", "gz", "tgz", "bz2", "xz", "zst", "7z", "rar"]);
+/** Containers: compressed archives, packages and installers built on them, and disk images. */
+const ARCHIVE_EXTENSIONS = new Set([
+  "zip", "tar", "gz", "tgz", "bz2", "tbz2", "xz", "txz", "zst", "lz", "lzma", "7z", "rar", "cab",
+  "jar", "war", "apk", "deb", "rpm",
+  "iso", "dmg", "img",
+]);
 
 /** The last name of a path, without a trailing slash. */
 function lastName(path: string): string {
@@ -96,6 +101,18 @@ export function workspaceLinkKind(target: Pick<WorkspaceOpenTarget, "path" | "pr
   if (CODE_EXTENSIONS.has(ext)) return "code";
   if (ARCHIVE_EXTENSIONS.has(ext)) return "archive";
   return "file";
+}
+
+/** A compressed tarball's name ends in two extensions, and both say what it is. */
+const TARBALL = /\.(tar\.(?:gz|bz2|xz|zst|lz|lzma))$/i;
+
+/** What a file is, in words, from its name: "ZIP archive", "TAR.GZ archive", "BIN file", or "File" with no extension. */
+export function fileKindLabel(fileName: string): string {
+  const name = lastName(fileName.replace(/\\/g, "/"));
+  const dot = name.lastIndexOf(".");
+  const ext = (TARBALL.exec(name)?.[1] ?? (dot > 0 ? name.slice(dot + 1) : "")).toUpperCase();
+  if (!ext) return "File";
+  return `${ext} ${workspaceLinkKind({ path: name, preview: "standard" }) === "archive" ? "archive" : "file"}`;
 }
 
 /** The icon for each kind. A flow wears the icon the app's Flows pages use. */

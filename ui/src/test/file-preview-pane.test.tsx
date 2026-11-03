@@ -148,4 +148,47 @@ describe("FilePreviewPane", () => {
     expect(clicked[0]).toBe(new URL(`${resigned}&expires=1&sig=test`).href);
     click.mockRestore();
   });
+
+  // A zip has no viewer, only the download card: its bytes (up to 1 GB) were pulled through the RPC just to draw
+  // a Download button. It now gets a signed download link and nothing else.
+  it("gives an archive a signed download link and never fetches its bytes", async () => {
+    render(
+      <FilePreviewPane
+        target={{ workspaceId: "ws-1", path: "exports/site.zip" }}
+        mode="wide"
+        onClose={() => {}}
+        onOpenPath={() => {}}
+      />,
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(mocks.downloadNamedWorkspaceFile).not.toHaveBeenCalled();
+    const unsigned = new URL(mocks.signedUrl.mock.calls[0]?.[0] ?? "");
+    expect(unsigned.searchParams.get("path")).toBe("exports/site.zip");
+    expect(unsigned.searchParams.has("preview")).toBe(false);
+    const link = new URL(screen.getByTestId("file-viewer").getAttribute("data-direct-url") ?? "");
+    expect(link.searchParams.get("sig")).toBe("test");
+    expect(link.searchParams.get("download")).toBe("1");
+    expect(link.searchParams.get("filename")).toBe("site.zip");
+  });
+
+  it("still reads a file with no viewer and no archive name by its bytes, since it may be text", async () => {
+    mocks.downloadNamedWorkspaceFile.mockResolvedValue({ contentBase64: btoa("FROM node:22\n"), mimeType: "" });
+    render(
+      <FilePreviewPane
+        target={{ workspaceId: "ws-1", path: "build/Dockerfile" }}
+        mode="wide"
+        onClose={() => {}}
+        onOpenPath={() => {}}
+      />,
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(mocks.downloadNamedWorkspaceFile).toHaveBeenCalledWith("ws-1", "build/Dockerfile");
+    expect(mocks.signedUrl).not.toHaveBeenCalled();
+  });
 });

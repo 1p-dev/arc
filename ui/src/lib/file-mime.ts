@@ -127,6 +127,14 @@ export function base64ToBytes(base64: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
+/** How many bytes a base64 body (or a base64 data: URL) holds, without decoding it. */
+export function base64ByteLength(content: string): number | undefined {
+  const b64 = content.startsWith("data:") ? content.slice(content.indexOf(",") + 1) : content;
+  if (!b64) return undefined;
+  const padding = b64.endsWith("==") ? 2 : b64.endsWith("=") ? 1 : 0;
+  return Math.floor((b64.length * 3) / 4) - padding;
+}
+
 function bytesToBase64(bytes: Uint8Array): string {
   let binary = "";
   for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);

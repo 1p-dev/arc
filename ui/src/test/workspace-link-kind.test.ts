@@ -58,6 +58,10 @@ describe("what a workspace link opens, by its path", () => {
     ["deploy.sh", "code"],
     ["exports/all.zip", "archive"],
     ["backup.tar.gz", "archive"],
+    ["dist/app.jar", "archive"],
+    ["installers/tool.deb", "archive"],
+    ["images/ubuntu.iso", "archive"],
+    ["mac/Setup.dmg", "archive"],
     ["model.bin", "file"],
   ])("%s is a %s", (path, kind) => {
     expect(workspaceLinkKind({ path })).toBe(kind);

@@ -43,7 +43,7 @@ export type SidekickPreviewSource =
   | { kind: "url"; url: string; title?: string; blocked?: boolean };
 
 /** What the site's FileViewer would make of a file. `unsupported` is the
- *  "Binary file -- download to view" branch, which is no preview at all. */
+ *  download card (a Download button and nothing to preview). */
 export type SidekickPreviewKind =
   | "image"
   | "pdf"
@@ -149,9 +149,9 @@ export function sidekickPreviewFileName(source: SidekickPreviewSource): string {
  * An image the chat already has a URL for always gets a viewer window -- it is
  * a picture and the viewer is a picture viewer. A workspace file gets one when
  * one of the site's viewers can show it, and leaves when the only honest render
- * is "Binary file -- download to view": an archive, an installer, a font. That
- * is the "anything else keeps opening in the browser" half of the operator's
- * ruling, and it keeps the panel from claiming a file it cannot show.
+ * is the download card: an archive, an installer, a font. That is the
+ * "anything else keeps opening in the browser" half of the operator's ruling,
+ * and it keeps the panel from claiming a file it cannot show.
  */
 export function sidekickPreviewDestination(source: SidekickPreviewSource): "viewer" | "browser" {
   if (source.kind === "image") return "viewer";

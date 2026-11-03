@@ -33,6 +33,7 @@ import {
   type TextFileFormat,
 } from "@/lib/file-mime";
 import { isModelMime } from "@/lib/model-formats";
+import { workspaceLinkKind } from "@/lib/workspace-link-kind";
 import { PANEL_BAND_BUTTON, PanelBandControls, usePanelControlsSlot } from "@/components/panels/panel-controls-slot";
 import { PREVIEW_CONTROL_BUTTON, PREVIEW_CONTROLS_SURFACE } from "./preview-controls";
 import { usePillPosition, savePillPos } from "./preview-pill-position";
@@ -214,6 +215,9 @@ export default function FilePreviewPane({
   const isHtmlFile = mimeType === "text/html" || /\.html?$/i.test(fileName);
   const usePowerPointPreview = isPowerPointMime(inferredMime);
   const useDirectStream = canStreamDirect(inferredMime) || usePowerPointPreview;
+  // An archive has no viewer, only the download card: it gets a signed download link, and its bytes (up to 1 GB)
+  // are never pulled through the RPC just to draw a button.
+  const downloadOnly = !useDirectStream && workspaceLinkKind({ path: fileName, preview: "standard" }) === "archive";
 
   // Relative-link resolution for markdown previews. Links and images are
   // authored relative to the file's own directory, but the preview renders
@@ -241,10 +245,10 @@ export default function FilePreviewPane({
     [baseDir, handleOpenPath, resolveAssetUrl],
   );
 
-  // Build signed URL for direct-stream types
+  // Build signed URL for direct-stream types, and the download link for an archive
   useEffect(() => {
     if (!hasLoadedOnce.current) setSignedUrl(undefined);
-    if (!useDirectStream) return;
+    if (!useDirectStream && !downloadOnly) return;
     const base = gateway.httpBaseUrl;
     if (!base || !gateway.token) return;
 
@@ -257,7 +261,15 @@ export default function FilePreviewPane({
     let cancelled = false;
     gateway.signedUrl(u.toString()).then((signed) => {
       if (!cancelled) {
-        setSignedUrl(buildPreviewRefreshUrl(signed, String(revision)));
+        let href = buildPreviewRefreshUrl(signed, String(revision));
+        if (downloadOnly) {
+          // Outside the signature, as the Download button's own link: the server answers with an attachment.
+          const link = new URL(href);
+          link.searchParams.set("download", "1");
+          link.searchParams.set("filename", fileName);
+          href = link.toString();
+        }
+        setSignedUrl(href);
         setMimeType(usePowerPointPreview ? "application/pdf" : inferredMime);
         hasLoadedOnce.current = true;
         setLoading(false);
@@ -271,14 +283,16 @@ export default function FilePreviewPane({
     target.path,
     gateway,
     useDirectStream,
+    downloadOnly,
     usePowerPointPreview,
     inferredMime,
+    fileName,
     revision,
   ]);
 
   // Fetch file content for text-based types
   useEffect(() => {
-    if (useDirectStream) return;
+    if (useDirectStream || downloadOnly) return;
 
     const id = ++loadIdRef.current;
     if (!hasLoadedOnce.current) setLoading(true);
@@ -307,7 +321,7 @@ export default function FilePreviewPane({
     return () => {
       loadIdRef.current += 1;
     };
-  }, [target.workspaceId, target.path, api, useDirectStream, inferredMime, revision]);
+  }, [target.workspaceId, target.path, api, useDirectStream, downloadOnly, inferredMime, revision]);
 
   // Reset loaded state when target changes
   useEffect(() => {
@@ -509,7 +523,7 @@ export default function FilePreviewPane({
     // download through the streaming endpoint like the preview itself does;
     // the base64 RPC caps at 1GB and buffers the whole file through one
     // JSON-RPC frame.
-    if (useDirectStream && signedUrl) {
+    if ((useDirectStream || downloadOnly) && signedUrl) {
       const u = new URL(signedUrl);
       // A PowerPoint preview URL serves a converted PDF. Downloads must keep
       // returning the original editable deck, and the preview's signature
@@ -545,7 +559,7 @@ export default function FilePreviewPane({
     } finally {
       setDownloading(false);
     }
-  }, [api, gateway, fileName, target.workspaceId, target.path, useDirectStream, signedUrl]);
+  }, [api, gateway, fileName, target.workspaceId, target.path, useDirectStream, downloadOnly, signedUrl]);
 
   const handleRename = useCallback(async () => {
     const next = window.prompt("Rename file", fileName)?.trim();
