@@ -1,7 +1,8 @@
 /**
- * The `gmail-send` skill (`assets/skills/gmail-send/SKILL.md`) against the email draft card it teaches. The recipe
- * belongs to the skill (`Recipe.skill`), so the nano's Recipes line does not list it and the base prompt does not
- * grow; the skill lists it in its own text. Its Recipes lines are pinned to the recipe files, and the fields the
+ * The `email-draft` skill (`assets/skill-data/email-draft/SKILL.md`), the child of `gmail-send` that teaches the
+ * email draft card. It sits in skill-data, so search never lists it: an agent reaches it through `gmail-send`,
+ * which sets when the card is shown. The recipe belongs to it (`Recipe.skill`), so the nano's Recipes line does not
+ * list it and the base prompt does not grow. Its Recipes lines are pinned to the recipe files, and the fields the
  * answer carries to the recipe's own bindings.
  *
  * When this fails, the skill is what is wrong: change the skill to match the recipe, never the other way round.
@@ -15,11 +16,12 @@ import { composeUiResponseText, parseUiResponseMarkers } from "../../ui-cards/co
 import { describeSampleShape } from "../../ui-cards/recipes/fill.js";
 import { getRecipe, listRecipes, recipeHints, recipesOfSkill } from "../../ui-cards/recipes/index.js";
 
-const SKILL_NAME = "gmail-send";
-const SKILL = fs.readFileSync(
-  fileURLToPath(new URL(`../../../assets/skills/${SKILL_NAME}/SKILL.md`, import.meta.url)),
-  "utf8",
-);
+const SKILL_NAME = "email-draft";
+const PARENT = "gmail-send";
+const asset = (dir: string, name: string) =>
+  fileURLToPath(new URL(`../../../assets/${dir}/${name}/SKILL.md`, import.meta.url));
+const SKILL = fs.readFileSync(asset("skill-data", SKILL_NAME), "utf8");
+const PARENT_SKILL = fs.readFileSync(asset("skills", PARENT), "utf8");
 const FRONT = parseFrontmatterBlock(SKILL);
 const BODY = SKILL.replace(/^---\n[\s\S]*?\n---\n/, "");
 
@@ -32,10 +34,32 @@ function section(heading: string): string {
   return end < 0 ? rest : rest.slice(0, end);
 }
 
-describe("the gmail-send skill's email draft", () => {
-  it("is the skill the recipe names", () => {
+describe("the email-draft skill", () => {
+  it("is the skill the recipe names, a child of gmail-send that search does not list", () => {
     expect(FRONT.name).toBe(SKILL_NAME);
     expect(getRecipe("email-draft")?.skill).toBe(SKILL_NAME);
+    expect(FRONT.parent).toBe(PARENT);
+    expect(FRONT.tier).toBe("deferred");
+    expect(FRONT["disable-model-invocation"]).toBe("true");
+    expect(fs.existsSync(asset("skills", SKILL_NAME))).toBe(false);
+  });
+
+  it("is reached from gmail-send, which says when the card is shown and names it", () => {
+    expect(PARENT_SKILL).toContain("## Show the draft first");
+    expect(PARENT_SKILL).toContain(`Load \`${SKILL_NAME}\``);
+    // The card's own teaching lives in the child alone.
+    expect(PARENT_SKILL).not.toContain("ui_response");
+    expect(PARENT_SKILL).not.toContain("## Recipes");
+  });
+
+  it("names the card's buttons as the card labels them", () => {
+    const labels = (getRecipe("email-draft")?.components ?? [])
+      .filter((component) => component.component === "Button")
+      .map((component) => (component as { label?: string }).label);
+    expect(labels).toEqual(["Ask for changes", "Send"]);
+    for (const label of labels) {
+      expect(section("Recipes"), label).toContain(`**${label}**`);
+    }
   });
 
   it("lists its recipes as the recipe files say them, each with its hint and the shape of its data, and no other", () => {
@@ -68,7 +92,7 @@ describe("the gmail-send skill's email draft", () => {
       expect(recipes, pointer).toContain(`\`${pointer.slice(1)}\``);
     }
     for (const action of recipe?.finalActions ?? []) {
-      expect(recipes, action).toContain(`- **${action}**:`);
+      expect(recipes, action).toMatch(new RegExp(`^- \\*\\*${action}\\*\\*[ :]`, "m"));
     }
   });
 

@@ -61,7 +61,7 @@ const builder = createCardBuilder({
  * DECISIONS 75 (lane cards-recipe-shapes), in name order; the fanned cards retired (DECISIONS 84, lane
  * cards-retire-fan); then the quiz skill's three (DECISIONS 88, lane cards-quiz), which the nano does not list; then
  * the Table's and the Chart's (lane cards-table-recipes, rulings 86 and 92), named by their shape from the start; then
- * the gmail-send skill's email draft, which the nano does not list either.
+ * the email draft, owned by the email-draft child skill under gmail-send, which the nano does not list either.
  */
 const RECIPE_SET = [
   "bar-chart",
@@ -96,7 +96,7 @@ const RECIPE_SET = [
 /** The recipes a skill owns (DECISIONS 88): listed in its text, never in the nano's Recipes line. */
 const SKILL_RECIPES: Readonly<Record<string, readonly string[]>> = {
   quiz: ["flip-cards", "pick-and-reveal", "score-review"],
-  "gmail-send": ["email-draft"],
+  "email-draft": ["email-draft"],
 };
 const OWNED = new Set(Object.values(SKILL_RECIPES).flat());
 /** What the nano lists: every recipe no skill owns. */
@@ -238,9 +238,11 @@ describe("what each recipe is for", () => {
     expect(recipeHints().map((recipe) => recipe.name)).toEqual(NANO_SET);
     expect(recipesOfSkill("no-such-skill")).toEqual([]);
     for (const recipe of listRecipes().filter((each) => each.skill)) {
-      // The skill it names is a bundled skill, so the recipe is reached by loading it.
+      // The skill it names is a bundled skill, searchable or a child under a router, so the recipe is reached by loading it.
       expect(
-        fs.existsSync(path.join(resolveBundledRecipesDir(), "..", "..", "skills", recipe.skill as string, "SKILL.md")),
+        ["skills", "skill-data"].some((dir) =>
+          fs.existsSync(path.join(resolveBundledRecipesDir(), "..", "..", dir, recipe.skill as string, "SKILL.md")),
+        ),
         recipe.name,
       ).toBe(true);
       // A sandboxed agent cannot load a skill, so it is never offered one of its recipes.

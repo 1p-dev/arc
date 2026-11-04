@@ -21,16 +21,7 @@ If you're unsure, it's a plain send.
 
 ## Show the draft first
 
-In the web chat, show an email as a card before it goes, so the operator can check and change it: the recipients, the subject and the body are fields they edit. Skip the card when they said to just send it, for a scheduled or automated send, and on a channel (Telegram, email and the rest; `ui_show` answers `ui_unsupported_channel` there): write the draft in words and ask instead.
-
-## Recipes
-
-- `email-draft` (an email to check and edit before it goes): { to, cc, bcc, subject, body }
-
-Fill it with `ui_show { recipe: "email-draft", title: "Email to <name>", data }`, cc and bcc as empty strings when unused and the body in Markdown. The card holds a body of up to 4,000 characters; for a longer email, write the draft in words and ask. It waits for the answer: end your turn. The answer is the next message:
-
-- **send**: send exactly the values in the answer's `ui_response` marker (`to`, `cc`, `bcc`, `subject`, `body`), never your earlier draft, and leave out an empty cc or bcc. Read them from the marker's `values`: its JSON keeps the body's line breaks and the `<address>` brackets, which the `key: value` lines above it flatten.
-- **revise**: ask what to change, then show the changed draft as a new card.
+In the web chat, show an email as a card before it goes, so the operator can check and change it: the recipients, the subject and the body are fields they edit. Load `email-draft` for the card and what its answers mean. Skip the card when they said to just send it, for a scheduled or automated send, and on a channel (Telegram, email and the rest): write the draft in words and ask instead.
 
 ## Send via the connected inbox
 

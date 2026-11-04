@@ -1,6 +1,6 @@
 {
   "name": "email-draft",
-  "skill": "gmail-send",
+  "skill": "email-draft",
   "hint": "an email to check and edit before it goes",
   "when": "An email you are about to send for the operator: the recipients, subject and body in fields they can edit, then Send or ask for changes. Show it before every send from the web chat, never on a channel.",
   "vary": "Fill: data shaped like the sample (to, cc, bcc, subject, body); addresses comma-separated, cc and bcc empty strings when unused; the body in Markdown, which the send renders to text and HTML.",
