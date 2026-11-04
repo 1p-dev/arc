@@ -156,10 +156,11 @@ A recipe is a finished card to start from: one JSON file per recipe under `runti
 | | `fields` (several answers or a secret) | `submit` |
 | | `plan-to-approve` (a plan by week) | `approve`, `revise` |
 | The quiz skill's | `flip-cards`, `pick-and-reveal`, `score-review` | `done`; `answer`; `retry`, `more` |
+| The gmail-send skill's | `email-draft` (an email to check and edit before it goes) | `send`, `revise` |
 
 `table-rows` draws a `Table` and `bar-chart` and `line-chart` a `Chart`, so an agent picking from the `Recipes:` line meets the two components. A Table's headings are written in its `columns` (the canon refuses a binding there), so a fill keeps the sample's columns: a league fills as it is, its places as pills where the sample has them, and other records (a statement, scores) send the components with the columns changed. `line-chart` binds a second series (`compare`) under the first's labels, and its legend's names (`series`, "This year" and "Last year") are written too: a fill leaves `compare` out for one line, and another pair of names changes `series` in the components.
 
-A sandboxed agent may start only from `fields`, `one-tap`, `pick-one` and `yes-or-no` (`SANDBOX_RECIPES`). A recipe with a `skill` belongs to that skill: it is left out of the `Recipes:` line and listed in the skill's own text instead, and `ui_show` fetches and fills it like any other. The three quiz recipes are the only ones today.
+A sandboxed agent may start only from `fields`, `one-tap`, `pick-one` and `yes-or-no` (`SANDBOX_RECIPES`). A recipe with a `skill` belongs to that skill: it is left out of the `Recipes:` line and listed in the skill's own text instead, and `ui_show` fetches and fills it like any other. Today those are the three quiz recipes and the gmail-send skill's `email-draft`, which the skill shows before a send from the web chat and whose `send` carries the edited `to`, `cc`, `bcc`, `subject` and Markdown `body`.
 
 The names recipes had before they were named by shape (`stays`, `flights`, `confirm`, `form` and the rest) live in one table, `runtime/src/ui-cards/recipes/renames.json`. Migration `2026-10-10-ui-cards-recipe-shapes` renamed the stored cards by it, `ui_show` takes an old name for one release, and the store and the rebuild read an old name as its new one. The same file lists retired recipes: `fanned-cards`, and `deck` before it, now point to `pictures`; the `CardStack` component itself stays in the catalogue.
 
