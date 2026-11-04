@@ -19,6 +19,19 @@ Sending an email from the operator's connected inbox. The *how* lives in the `oc
 
 If you're unsure, it's a plain send.
 
+## Show the draft first
+
+In the web chat, show an email as a card before it goes, so the operator can check and change it: the recipients, the subject and the body are fields they edit. Skip the card when they said to just send it, for a scheduled or automated send, and on a channel (Telegram, email and the rest; `ui_show` answers `ui_unsupported_channel` there): write the draft in words and ask instead.
+
+## Recipes
+
+- `email-draft` (an email to check and edit before it goes): { to, cc, bcc, subject, body }
+
+Fill it with `ui_show { recipe: "email-draft", title: "Email to <name>", data }`, cc and bcc as empty strings when unused and the body in Markdown. It waits for the answer: end your turn. The answer is the next message:
+
+- **send**: send exactly the values it carries (`to`, `cc`, `bcc`, `subject`, `body`), never your earlier draft, and leave out an empty cc or bcc.
+- **revise**: ask what to change, then show the changed draft as a new card.
+
 ## Send via the connected inbox
 
 The `oc_message` tool is your standard cross-channel send tool; if it isn't already attached, `tools_load` it (its schema documents every field). Email send:

@@ -1,0 +1,29 @@
+{
+  "name": "email-draft",
+  "skill": "gmail-send",
+  "hint": "an email to check and edit before it goes",
+  "when": "An email you are about to send for the operator: the recipients, subject and body in fields they can edit, then Send or ask for changes. Show it before every send from the web chat, never on a channel.",
+  "vary": "Fill: data shaped like the sample (to, cc, bcc, subject, body); addresses comma-separated, cc and bcc empty strings when unused; the body in Markdown, which the send renders to text and HTML.",
+  "title": "Email to Frank",
+  "summary": "Check it, change anything, then send",
+  "components": [
+    {"id":"root","component":"Column","children":["to","copies","subject","body","actions"]},
+    {"id":"to","component":"TextField","label":"To","required":true,"variant":"shortText","value":{"path":"/to"}},
+    {"id":"copies","component":"Row","children":["cc","bcc"]},
+    {"id":"cc","component":"TextField","label":"Cc","variant":"shortText","value":{"path":"/cc"}},
+    {"id":"bcc","component":"TextField","label":"Bcc","variant":"shortText","value":{"path":"/bcc"}},
+    {"id":"subject","component":"TextField","label":"Subject","variant":"shortText","value":{"path":"/subject"}},
+    {"id":"body","component":"TextField","label":"Message","description":"Markdown works: **bold**, lists and links.","required":true,"variant":"longText","value":{"path":"/body"}},
+    {"id":"actions","component":"Row","children":["revise","send"],"justify":"end"},
+    {"id":"revise","component":"Button","label":"Ask for changes","action":{"event":{"name":"revise"}}},
+    {"id":"send","component":"Button","label":"Send","icon":"send","action":{"event":{"name":"send"}},"variant":"primary"}
+  ],
+  "data": {
+    "to": "Alex Morgan <frank@example.com>",
+    "cc": "",
+    "bcc": "",
+    "subject": "Quarterly numbers",
+    "body": "Hi Frank,\n\nHere is the summary you asked for:\n\n- **Revenue** up 12% on last quarter\n- Two new customers in October\n\nBest,\ncontributor"
+  },
+  "finalActions": ["send", "revise"]
+}

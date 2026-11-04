@@ -60,11 +60,13 @@ const builder = createCardBuilder({
  * then products (lane cards-products, after chat 0e3ee21c's desktops), each named by the shape of its card since
  * DECISIONS 75 (lane cards-recipe-shapes), in name order; the fanned cards retired (DECISIONS 84, lane
  * cards-retire-fan); then the quiz skill's three (DECISIONS 88, lane cards-quiz), which the nano does not list; then
- * the Table's and the Chart's (lane cards-table-recipes, rulings 86 and 92), named by their shape from the start.
+ * the Table's and the Chart's (lane cards-table-recipes, rulings 86 and 92), named by their shape from the start; then
+ * the gmail-send skill's email draft, which the nano does not list either.
  */
 const RECIPE_SET = [
   "bar-chart",
   "checklist",
+  "email-draft",
   "fields",
   "figures",
   "flip-cards",
@@ -94,6 +96,7 @@ const RECIPE_SET = [
 /** The recipes a skill owns (DECISIONS 88): listed in its text, never in the nano's Recipes line. */
 const SKILL_RECIPES: Readonly<Record<string, readonly string[]>> = {
   quiz: ["flip-cards", "pick-and-reveal", "score-review"],
+  "gmail-send": ["email-draft"],
 };
 const OWNED = new Set(Object.values(SKILL_RECIPES).flat());
 /** What the nano lists: every recipe no skill owns. */
@@ -105,7 +108,8 @@ const BORN_SHAPED = new Set(["table-rows", "bar-chart", "line-chart"]);
 // time-slots' pick is a ChoiceCards a template draws per day, its options bound under the day: the projection reads a
 // pick's options from the card's own data only, so the slots are the web card's (lane cards-recipe-fixes).
 // flip-cards: the marks are taken on the web card only, so a deck to turn over is a link with its fronts (DECISIONS 88).
-const SHOWN_AS_LINK = new Set(["fields", "plan-to-approve", "checklist", "time-slots", "flip-cards"]);
+// email-draft: its fields are edited on the web card; a channel turn writes the draft in words instead.
+const SHOWN_AS_LINK = new Set(["fields", "plan-to-approve", "checklist", "time-slots", "flip-cards", "email-draft"]);
 
 /** Id prefixes the retired expanders used internally (DECISIONS 60), which an example to adapt should not carry. */
 const EXPANDER_PREFIXES = /^((choice|deck)-|(head|row|field|week|stay)-\d)/;
