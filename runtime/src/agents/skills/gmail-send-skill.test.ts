@@ -9,7 +9,9 @@
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { LIMITS } from "../../canon/a2ui-chat-catalogue.mjs";
 import { parseFrontmatterBlock } from "../../markdown/frontmatter.js";
+import { composeUiResponseText, parseUiResponseMarkers } from "../../ui-cards/compose.js";
 import { describeSampleShape } from "../../ui-cards/recipes/fill.js";
 import { getRecipe, listRecipes, recipeHints, recipesOfSkill } from "../../ui-cards/recipes/index.js";
 
@@ -68,5 +70,33 @@ describe("the gmail-send skill's email draft", () => {
     for (const action of recipe?.finalActions ?? []) {
       expect(recipes, action).toContain(`- **${action}**:`);
     }
+  });
+
+  it("sends from the marker's values, because the readable lines flatten the body's line breaks and the address brackets", () => {
+    const recipe = getRecipe("email-draft");
+    const values = recipe?.data as Record<string, string>;
+    expect(values.body).toContain("\n");
+    expect(values.to).toMatch(/<[^>]+>/);
+    const { text } = composeUiResponseText({
+      card: { uiId: "ui_aaaaaaaaaaaaaaaaaaaa", title: recipe?.title ?? "" },
+      action: "send",
+      round: 1,
+      revision: 1,
+      values,
+    });
+    // What the answer's key: value lines say is not what was typed.
+    const lines = text.split("\n\n<!--")[0]?.split("\n") ?? [];
+    expect(lines).not.toContain(`to: ${values.to}`);
+    expect(lines.some((line) => line.startsWith("body: ") && line.length > 6)).toBe(true);
+    expect(lines.filter((line) => line.startsWith("body: "))).toHaveLength(1);
+    // The marker carries it exactly, and the skill says to read it there.
+    const [marker] = parseUiResponseMarkers(text);
+    expect(marker?.body.values).toEqual(values);
+    expect(section("Recipes")).toContain("`ui_response` marker");
+    expect(section("Recipes")).toContain("marker's `values`");
+  });
+
+  it("names the card's body limit, the per-field cap a press is held to", () => {
+    expect(section("Recipes")).toContain(`up to ${LIMITS.maxTextChars.toLocaleString("en-GB")} characters`);
   });
 });
