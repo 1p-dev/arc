@@ -1576,9 +1576,9 @@ export async function compactEmbeddedPiSessionDirect(
         // The AGENT's immutable prompt, in the AGENT's currency -- not the
         // compactor's (old tracker #634). Two sources, in order:
         //
-        // The provider's own count, when the thread was measured on a model
-        // that reports cache accounting. Exact, in the real tokeniser, and the
-        // ONLY source that works on the managed path, where the prompt built
+        // The provider's own count of the thread's first request, carried into
+        // this model's tokeniser when another model measured it. Exact up to
+        // that conversion, and the ONLY source that works on the managed path, where the prompt built
         // here is the compactor's base-promptless one with tools shed (plan
         // 12) and any estimate of the agent's prompt is structurally 0.
         //
@@ -1586,7 +1586,10 @@ export async function compactEmbeddedPiSessionDirect(
         // computes. It used to be `Buffer.byteLength(systemPrompt)` -- a byte
         // count used as a token count, roughly 4x the truth on a 4.7+ Claude.
         const measuredImmutablePromptTokens =
-          /* secret-scan-ok -- token count */ providerImmutablePrefixTokens(originalMessages);
+          /* secret-scan-ok -- token count */ providerImmutablePrefixTokens(originalMessages, {
+            to: { provider, id: modelId },
+            charsPerToken: resolveCompactionCharsPerToken,
+          });
         const estimatedImmutablePromptTokens =
           /* secret-scan-ok -- token count */ estimateCompactionImmutablePromptTokens({
             systemPrompt: systemPromptOverride(),

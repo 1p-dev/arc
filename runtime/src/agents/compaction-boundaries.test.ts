@@ -6,6 +6,7 @@ import {
   COMPACTOR_HEADROOM_TOKENS,
   DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS,
   estimateCompactionImmutablePromptTokens,
+  providerImmutablePrefixTokens,
   resolveCompactionBoundaries,
   WARNING_REARM_WINDOW_RATIO,
 } from "./compaction-boundaries.js";
@@ -507,5 +508,72 @@ describe("resolveCompactionBoundaries", () => {
     expect(WARNING_REARM_WINDOW_RATIO).toBe(0.05);
     expect(COMPACTOR_HEADROOM_TOKENS).toBe(1_000);
     expect(DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS).toBe(10_000);
+  });
+});
+
+/**
+ * The fixed prompt the size after compaction counts, read off the thread's
+ * first reply. It read only the cache halves, so a thread whose first reply
+ * came from an OpenAI model counted 8,192 of a 60k prompt, or nothing, and the
+ * gauge after compaction showed 14k and 5k when the next request measured 66k
+ * and 64k (mai, 2026-11-04 and 2026-11-05).
+ */
+describe("providerImmutablePrefixTokens", () => {
+  const user = { role: "user" };
+  /** Characters per token by model: a denser tokeniser for the Claude model. */
+  const charsPerToken = (model: { provider: string; id: string }) => (model.provider === "anthropic" ? 2.5 : 4.5);
+  const onOpus = { to: { provider: "anthropic", id: "claude-opus-5-5" }, charsPerToken };
+
+  it("counts the whole first request where the provider caches implicitly and reports only what it read", () => {
+    const messages = [
+      user,
+      {
+        role: "assistant",
+        provider: "openai-codex",
+        model: "gpt-6-sol",
+        usage: { input: 24_119, cacheRead: 8_192, cacheWrite: 0 },
+      },
+      { role: "assistant", provider: "openai-codex", model: "gpt-6-sol", usage: { input: 900, cacheRead: 40_000 } },
+    ];
+    expect(providerImmutablePrefixTokens(messages)).toBe(32_311);
+    // Nothing cached at all on the first reply still counts the request.
+    expect(providerImmutablePrefixTokens([{ role: "assistant", usage: { input: 31_000, cacheRead: 0 } }])).toBe(31_000);
+  });
+
+  it("counts the cache write where the provider writes the cache explicitly", () => {
+    expect(
+      providerImmutablePrefixTokens([
+        {
+          role: "assistant",
+          provider: "anthropic",
+          model: "claude-opus-5-5",
+          usage: { input: 12, cacheRead: 0, cacheWrite: 59_800 },
+        },
+      ]),
+    ).toBe(59_812);
+  });
+
+  it("carries a count from another model's tokeniser into the one the thread runs on now", () => {
+    const messages = [
+      { role: "assistant", provider: "openai-codex", model: "gpt-6-sol", usage: { input: 24_119, cacheRead: 8_192 } },
+    ];
+    expect(providerImmutablePrefixTokens(messages, onOpus)).toBe(Math.ceil((32_311 * 4.5) / 2.5));
+    // Measured on the model it runs on: no conversion.
+    const sameModel = [
+      { role: "assistant", provider: "anthropic", model: "claude-opus-5-5", usage: { cacheWrite: 60_000 } },
+    ];
+    expect(providerImmutablePrefixTokens(sameModel, onOpus)).toBe(60_000);
+    // A turn that does not say which model measured it is taken as it is.
+    expect(providerImmutablePrefixTokens([{ role: "assistant", usage: { input: 30_000 } }], onOpus)).toBe(30_000);
+  });
+
+  it("answers nothing rather than a zero when no reply measured any input", () => {
+    expect(providerImmutablePrefixTokens([user])).toBeUndefined();
+    expect(
+      providerImmutablePrefixTokens([{ role: "assistant", usage: { input: 0, cacheRead: 0, cacheWrite: 0 } }]),
+    ).toBeUndefined();
+    expect(
+      providerImmutablePrefixTokens([{ role: "assistant", usage: { input: Number.NaN, cacheRead: -5 } }]),
+    ).toBeUndefined();
   });
 });

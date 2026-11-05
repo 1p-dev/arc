@@ -86,9 +86,16 @@ export function estimateCompactionImmutablePromptTokens(params: {
   return systemPromptTokens + toolTokens;
 }
 
+/** A model as a message or a session names it, for converting a count between tokenisers. */
+export interface TokenizerModelRef {
+  provider: string;
+  id: string;
+}
+
 /**
- * The provider's OWN count of a thread's immutable prefix, from the first
- * assistant turn: `cacheRead + cacheWrite` before any history exists.
+ * The provider's OWN count of a thread's immutable prefix: the whole first
+ * request, `input + cacheRead + cacheWrite` on the first assistant turn, before
+ * any history exists.
  *
  * This estimates nothing -- it reads a measurement the provider already made,
  * in the model's real tokeniser, which is the only exact figure available. It
@@ -97,27 +104,55 @@ export function estimateCompactionImmutablePromptTokens(params: {
  * prompt is never built there and any estimate of it is structurally 0
  * (old tracker #634).
  *
- * On the first turn `cacheRead` is 0 and `cacheWrite` is the whole prefix; on
- * later turns the sum grows with history, which is why only the first turn
- * answers this question. The figure includes the first user message, so it
- * over-counts by that much -- tens of tokens against tens of thousands, and
- * bounded, unlike the 0 it replaces.
+ * All three parts, because providers split one request differently. Anthropic
+ * writes the cache explicitly, so the first turn is nearly all `cacheWrite`.
+ * OpenAI caches implicitly and reports only what it read, so the first turn is
+ * mostly uncached `input`, with a `cacheRead` that may be 0 or a partial 8,192
+ * carried over from another thread. Counting only the cache halves read 8,192
+ * of a 60k prefix there, and the size after compaction showed 14k when the next
+ * request measured 66k. Only the first turn answers this question: on later
+ * turns the sum grows with history. The figure includes the first user
+ * message, so it over-counts by that much -- tens of tokens against tens of
+ * thousands, and bounded, unlike the 0 it replaces.
  *
- * Returns undefined when no assistant turn carries usage, when the provider
- * reports no cache accounting, or when nothing had been cached yet: absent is
- * not zero, and a zero here would be a worse lie than an honest estimate.
+ * The count is in the measuring model's tokeniser. When `convert` names the
+ * model the thread runs on now and the first turn names another, the count is
+ * carried across by the two families' calibrated characters per token: the same
+ * prompt measured 32k on an OpenAI model and about 60k on Opus 5.5.
+ *
+ * Returns undefined when no assistant turn carries usage, or when its usage
+ * counts no input at all: absent is not zero, and a zero here would be a worse
+ * lie than an honest estimate.
  */
 export function providerImmutablePrefixTokens(
-  messages: readonly { role?: string; usage?: { cacheRead?: number; cacheWrite?: number } }[],
+  messages: readonly {
+    role?: string;
+    provider?: string;
+    model?: string;
+    usage?: { input?: number; cacheRead?: number; cacheWrite?: number };
+  }[],
+  convert?: { to: TokenizerModelRef; charsPerToken: (model: TokenizerModelRef) => number },
 ): number | undefined {
   const first = messages.find((message) => message?.role === "assistant" && message.usage !== undefined);
   if (!first?.usage) {
     return undefined;
   }
+  const input = normalizeNonNegativeInteger(first.usage.input) ?? 0;
   const read = normalizeNonNegativeInteger(first.usage.cacheRead) ?? 0;
   const written = normalizeNonNegativeInteger(first.usage.cacheWrite) ?? 0;
-  const total = read + written;
-  return total > 0 ? total : undefined;
+  const total = input + read + written;
+  if (total <= 0) {
+    return undefined;
+  }
+  if (!convert || !first.provider || !first.model) {
+    return total;
+  }
+  const measuredOn = convert.charsPerToken({ provider: first.provider, id: first.model });
+  const runsOn = convert.charsPerToken(convert.to);
+  if (!(measuredOn > 0) || !(runsOn > 0) || measuredOn === runsOn) {
+    return total;
+  }
+  return Math.ceil((total * measuredOn) / runsOn);
 }
 
 function normalizeNonNegativeInteger(value: unknown): number | undefined {

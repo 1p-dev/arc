@@ -1191,8 +1191,9 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
     // compactor's base-promptless prompt with tools shed, so the estimate is
     // structurally 0 -- as it was before #630's fix too, since the byte count
     // of "" is also 0. The cross-family residual used to be the only non-zero
-    // source and it was wrong by ~4x. The provider's first-turn cache figure
-    // is exact and in the agent's own tokeniser.
+    // source and it was wrong by ~4x. The provider's count of the first
+    // request is exact and in the agent's own tokeniser: all of it, the
+    // uncached input as well as the cache write.
     const assistant = sessionMessages.find((message) => (message as { role?: string }).role === "assistant") as {
       usage?: unknown;
     };
@@ -1260,7 +1261,7 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
 
     expect(result.ok, JSON.stringify(result)).toBe(true);
     const handed = resolveCompactionPolicySpy.mock.calls.at(-1)?.[0];
-    expect(handed?.immutablePromptTokens).toBe(35_248);
+    expect(handed?.immutablePromptTokens).toBe(35_258);
     // The managed prompt really is empty: the estimate alone would be 0.
     expect(createSystemPromptOverrideMock).toHaveBeenCalledWith("");
   });
