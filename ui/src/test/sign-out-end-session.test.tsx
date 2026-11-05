@@ -99,6 +99,7 @@ function Card() {
       drawer={false}
       userAvatar={<span>AE</span>}
       operatorName="Ada Example"
+      operatorCardPath="/manage/contacts"
       trashCount={0}
       gateway={state.gateway as never}
       setEmptyTrashOpen={() => undefined}

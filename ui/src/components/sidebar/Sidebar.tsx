@@ -604,6 +604,7 @@ export default function Sidebar({
         userAvatar={userAvatar}
         operatorName={operator.displayName}
         {...(operator.description ? { operatorDescription: operator.description } : {})}
+        operatorCardPath={operator.cardPath}
         trashCount={trashCount}
         gateway={gateway}
         setEmptyTrashOpen={setEmptyTrashOpen}

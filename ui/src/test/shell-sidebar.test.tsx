@@ -78,7 +78,7 @@ vi.mock("@/contexts/OperatorIdentityContext", () => ({
     displayName: "Ada Example",
     description: "Head of AI",
     initials: "AE",
-    cardPath: "/manage/contacts",
+    cardPath: "/manage/contacts?list=list_main&contact=op-card",
   }),
 }));
 vi.mock("@/components/sidebar/recent-chats/SidebarRecentChats", async () => {
@@ -755,14 +755,14 @@ describe("the footer", () => {
     await waitFor(() => expect(state()).toContain("/admin/gateway|"));
   });
 
-  it("opens the person's own page, Admin > User, from their name at the top of the menu (operator 2026-10-13)", async () => {
+  it("opens the person's own contact card from their name at the top of the menu (operator 2026-11-05)", async () => {
     render(<Harness />);
     fireEvent.keyDown(screen.getByRole("button", { name: /Ada Example/ }), { key: "Enter" });
     const menu = await screen.findByRole("menu");
     const head = menu.querySelector("[data-account-menu-head]")!;
     expect(head).toHaveAttribute("role", "menuitem");
     fireEvent.click(head);
-    await waitFor(() => expect(state()).toContain("/admin/user|"));
+    await waitFor(() => expect(state()).toContain("/manage/contacts?list=list_main&contact=op-card|"));
   });
 
   it("turns the card's chevron over while the menu is open, by transform only (operator 2026-10-13)", async () => {

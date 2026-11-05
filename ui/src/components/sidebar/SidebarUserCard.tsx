@@ -31,6 +31,8 @@ export interface SidebarUserCardProps {
   /** The operator's name and the line under it, from their contact card. */
   operatorName: string;
   operatorDescription?: string;
+  /** The operator's own contact card, which the menu's name row opens. */
+  operatorCardPath: string;
   trashCount: number;
   gateway: GatewayClient;
   setEmptyTrashOpen: (open: boolean) => void;
@@ -44,6 +46,7 @@ export function SidebarUserCard({
   userAvatar,
   operatorName,
   operatorDescription,
+  operatorCardPath,
   trashCount,
   gateway,
   setEmptyTrashOpen,
@@ -98,6 +101,7 @@ export function SidebarUserCard({
           userAvatar={userAvatar}
           operatorName={operatorName}
           {...(operatorDescription ? { operatorDescription } : {})}
+          operatorCardPath={operatorCardPath}
           onOpen={navigateAfterSidebarReveal}
           onHelp={onNavigate}
           onLogout={async () => {

@@ -149,6 +149,7 @@ describe("the operator's identity comes from their contact card", () => {
           userAvatar={<span>AE</span>}
           operatorName="Ada Example"
           operatorDescription="Head of AI"
+          operatorCardPath="/manage/contacts"
           trashCount={0}
           gateway={{} as never}
           setEmptyTrashOpen={() => undefined}
