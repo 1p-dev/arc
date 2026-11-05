@@ -63,6 +63,7 @@ import {
   isConfigRecoveryEnabled,
   recoverConfigFromBackupRing,
 } from "./io-recovery.js";
+import { aimPatchAtLegacyKeys } from "./legacy-patch-target.js";
 import { findLegacyConfigIssues } from "./legacy.js";
 import { applyMergePatch } from "./merge-patch.js";
 import { normalizeExecSafeBinProfilesInConfig } from "./normalize-exec-safe-bin.js";
@@ -2486,7 +2487,10 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
           let envRefMap: Map<string, string> | null = null;
           let changedPaths: Set<string> | null = null;
           if (snapshot.valid && snapshot.exists) {
-            const patch = createMergePatch(snapshot.config, cfg);
+            // Aimed at the names the file holds entries under, so an entry still
+            // under an old name is changed whole, not half-written under its new
+            // one (`aimPatchAtLegacyKeys`).
+            const patch = aimPatchAtLegacyKeys(snapshot.resolved, createMergePatch(snapshot.config, cfg));
             persistCandidate = applyMergePatch(snapshot.resolved, patch);
             try {
               const resolvedIncludes = resolveConfigIncludes(snapshot.parsed, configPath, {
