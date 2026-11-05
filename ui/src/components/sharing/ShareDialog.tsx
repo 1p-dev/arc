@@ -1,5 +1,5 @@
 /**
- * Share… (planning/shared-documents, the chat UI): every files share bound to
+ * Share… (private-repo/1p/shared-documents/, the chat UI): every files share bound to
  * this chat or asked from it, then New share; and, in a chat another
  * installation started with one of this installation's agents, the chat kind's
  * invite link (Q19). The chat itself never crosses: only the files turned on.

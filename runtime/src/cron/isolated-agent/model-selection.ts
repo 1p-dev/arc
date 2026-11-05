@@ -137,7 +137,7 @@ function supersedeRawModel(params: { cfg: PlayerOneConfig; raw: string; defaultP
  *
  * A payload model wins for the run it starts, above a pin on the session that
  * run happens in, and is never written to that pin (the operator's cron
- * ruling, 2026-09-09; planning/agent-model-choice/BRIEF.md). The run is a fact,
+ * ruling, 2026-09-09; private-repo/1p/agent-model-choice/PLAN.md). The run is a fact,
  * the pin is a wish: a nightly job keeps its configured model however the chat
  * has been repinned, and whoever uses that chat keeps their own choice.
  */

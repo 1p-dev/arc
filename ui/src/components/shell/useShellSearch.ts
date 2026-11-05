@@ -5,7 +5,7 @@ import { usePanelsOpen } from "@/lib/panels-open-store";
 import { headerSearchGroup, isHeaderFilterablePath } from "./header-search-pages";
 
 /**
- * The shell's search rules (planning/ui-shell, B6 and B7), mounted once in
+ * The shell's search rules (private-repo/1p/ui-shell/, B6 and B7), mounted once in
  * AppShellLayout so the ones that span pages keep running whichever page is
  * up. Since B6 there is no one shell input any more; there are three
  * surfaces, each drawn where it belongs:

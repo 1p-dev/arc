@@ -11,7 +11,7 @@
  * additional toolsets carve those constants into finer-grained surfaces
  * (e.g. job-admin vs job-manage).
  *
- * See planning/tiered-tools-visibility/README.md for the wider design.
+ * See private-repo/1p/tiered-tools-visibility/PLAN.md for the wider design.
  */
 
 import {

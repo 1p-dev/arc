@@ -48,7 +48,7 @@ const EXEC_APPROVAL_UNKNOWN_MESSAGE = "unknown or expired approval id";
 
 /**
  * Under a permission mode the request and resolution entries are the card's
- * alone (planning/exec-approvals/agent-permission-modes.md, decision 9): the
+ * alone (private-repo/1p/exec-approvals/sections/01-the-modes.md, decision 9): the
  * agent already has its one-line pending result and gets the outcome in the
  * follow-up, and a third telling is the approval chatter the operator asked to
  * be rid of. A paired computer keeps its own rules, so its entries stay.

@@ -6,7 +6,7 @@
  * (runtime/src/mcp-server/tools/*.ts, gathered as `MCP_TOOLS`), and
  * runtime/src/mcp-server/harness.ui-parity.test.ts fails when a tool's name
  * or scope here drifts from it. Tools from lanes that have not landed yet are
- * listed with their final names and scopes (planning/player-one-mcp/README.md,
+ * listed with their final names and scopes (private-repo/1p/easy-mcp/PLAN.md,
  * "Scopes"); the parity test names them until they arrive.
  *
  * No `@/` imports: the runtime's parity test loads this file by path.

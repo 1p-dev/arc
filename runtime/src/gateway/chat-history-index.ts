@@ -3428,7 +3428,7 @@ function selectColdCatchupCandidate(): SessionLocatorCatchupCandidate | null {
  * mid-promotion, and a session mid-promotion has both a `session_index` and a
  * `chat_history_index` row by construction, so it is never an orphan. Every
  * writer of this table is an upsert that starts from a fresh row. The locked
- * placement table in planning/session-locator agrees: `session_locator_state` is
+ * placement table in private-repo/1p/session-locator/ agrees: `session_locator_state` is
  * classed "Operational", backfill and checkpoint state, while the protective
  * latch a rebuild must never touch is `session_turn_state`, which this does not
  * go near.

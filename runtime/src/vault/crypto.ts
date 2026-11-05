@@ -27,7 +27,7 @@ export interface EncryptedVaultRecord {
  * (`key-provider.ts`). Every row of `vault_versions` and
  * `vault_system_secrets` is authenticated against these exact bytes, so the
  * label keeps the spelling it was first written with for good (operator ruling
- * 45, planning/rename-player-one/PLAN.md). Declared in `canon/legacy-names.ts`;
+ * 45, private-repo/1p/rename-player-one/PLAN.md). Declared in `canon/legacy-names.ts`;
  * pinned by `canon/held-stored-formats.test.ts`.
  */
 export { VAULT_RECORD_CONTEXT_LABEL };

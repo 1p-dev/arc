@@ -1,6 +1,6 @@
 /**
  * `task_spawn_worker` lets a coordinator name the model and the effort its
- * worker runs on (planning/agent-model-choice/BRIEF.md).
+ * worker runs on (private-repo/1p/agent-model-choice/PLAN.md).
  *
  * Two things are worth pinning here and nothing else: that the arguments exist
  * on the schema the coordinator reads, and that an unreadable effort is

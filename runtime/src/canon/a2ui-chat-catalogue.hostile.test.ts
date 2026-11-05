@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { countRenderedNodes, LIMITS, validateCardStructure, validateDataModel } from "./a2ui-chat-catalogue.mjs";
 
 /**
- * The hostile corpus (planning/ui-cards/DESIGN.md section 8, lanes/canon.md
+ * The hostile corpus (private-repo/1p/ui-cards/sections/03-tools-and-the-round-trip.md section 8, lanes/canon.md
  * step 6): what a model, a prompt injection or a bug can send. Every entry
  * must come back refused with a located error, and the validator must never
  * throw, however large or malformed the input, because a throw inside

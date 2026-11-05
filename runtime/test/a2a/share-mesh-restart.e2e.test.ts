@@ -1,6 +1,6 @@
 /**
  * A share's set survives either instance dying in the middle of it, and is
- * served from the send's snapshot, never the live copy (planning/shared-
+ * served from the send's snapshot, never the live copy (private-repo/1p/shared-
  * documents/lanes/e2e.md, "The restart proof"; D2, D15).
  *
  * Two instances: `keep-owner` owns the share and `keep-member` joins it, the

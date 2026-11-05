@@ -16,7 +16,7 @@
  * gone: plugin code resolves through `./paths.ts` via the `player-one-paths`
  * seam.
  *
- * Background: planning/single-source-of-truth/config-write-map.md (fact
+ * Background: private-repo/1p/single-source-of-truth/details/config-write-map.md (fact
  * "live config path resolution"), sections/config-write-authority.md D1/D2,
  * and canon.md ruling 16.
  */

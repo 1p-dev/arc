@@ -94,7 +94,7 @@ export const OPEN_TURN_TOOLS: readonly string[] = [
 
 /**
  * On the floor and WITHHELD from a public link, each for its own reason
- * (`planning/a2a-agent-sharing/docs/open-publications.md`): `ui_show` has no
+ * (`private-repo/1p/a2a-agent-sharing/sections/08-open-publications.md`): `ui_show` has no
  * renderer on the other end, `suggestion_record` is the write half of a
  * read-back through the owner, `call_say` speaks on the owner's phone line,
  * and `todo` is out because it is not in. One per-publication switch restores

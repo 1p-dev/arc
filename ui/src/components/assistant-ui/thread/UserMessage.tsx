@@ -158,7 +158,7 @@ export const UserMessage = memo(function UserMessage() {
   const workerInit = parseWorkerTaskInitMarker(rawText);
   const workerNotice = parseWorkerRuntimeNotice(rawText);
   const userPromptResponse = parseUserPromptResponse(rawText);
-  // A card press's entry (planning/ui-cards/BUILD.md S5): only a row whose
+  // A card press's entry (private-repo/1p/ui-cards/details/build-seams.md S5): only a row whose
   // metadata carries the press stamp the doors write (or this browser's own
   // press). A marker typed into a message, a visitor's included, stays words.
   const uiResponse = cardAnswerEntry(rawText, message.metadata?.custom as Record<string, unknown> | undefined);

@@ -273,20 +273,20 @@ const ADVERTISED = [
   "operator.listRequests",
   // Notices read or dismissed in the bell (#880).
   "operator.markNoticesRead",
-  // The one-way notification a harness sends through `/mcp` (planning/player-one-mcp).
+  // The one-way notification a harness sends through `/mcp` (private-repo/1p/easy-mcp/).
   "operator.notify",
   "operator.releaseAction",
   "operator.respondToRequest",
   "operator.setConfig",
   "operator.testChannel",
-  // A chat's tabs (planning/panels): read, and the person's own changes.
+  // A chat's tabs (private-repo/1p/panels/): read, and the person's own changes.
   "panels.close",
   "panels.focus",
   "panels.get",
   "panels.open",
   "panels.saveView",
   "panels.fileSaved",
-  // Sharing (planning/shared-documents D12): shares, their requests and sends.
+  // Sharing (private-repo/1p/shared-documents/ D12): shares, their requests and sends.
   "shares.create",
   "shares.end",
   "shares.get",
@@ -303,10 +303,10 @@ const ADVERTISED = [
   "shares.update",
   "shares.wake",
   // An agent asks for more access and the operator answers on a card
-  // (planning/exec-approvals/agent-permission-modes.md, section 9).
+  // (private-repo/1p/exec-approvals/sections/01-the-modes.md, section 9).
   "permission.request.list",
   "permission.request.resolve",
-  // The platform link (planning/platform-sign-in): the control plane's upgrade
+  // The platform link (private-repo/1p/platform-sign-in/): the control plane's upgrade
   // status for this instance, and the operator's button to start one.
   "platform.upgrade.start",
   "platform.upgrade.status",
@@ -623,14 +623,14 @@ describe("the gateway hello frame", () => {
   });
 
   it("advertises the card push beside the two card reads", () => {
-    // planning/ui-cards seam S6: a page that reads `ui.cards.get` hears
+    // private-repo/1p/ui-cards/ seam S6: a page that reads `ui.cards.get` hears
     // `ui.cards.changed` when the card moves (`server/ui-cards-events.ts`).
     expect(listGatewayMethods()).toEqual(expect.arrayContaining(["ui.cards.get", "ui.cards.list"]));
     expect(GATEWAY_EVENTS).toContain("ui.cards.changed");
   });
 
   it("advertises the platform upgrade pair beside their change event", () => {
-    // planning/platform-sign-in, "Platform link": a banner that reads
+    // private-repo/1p/platform-sign-in/, "Platform link": a banner that reads
     // `platform.upgrade.status` hears `platform.upgrade.changed` when the
     // control plane's answer moves (`platform/platform-link.ts`).
     expect(listGatewayMethods()).toEqual(expect.arrayContaining(["platform.upgrade.status", "platform.upgrade.start"]));

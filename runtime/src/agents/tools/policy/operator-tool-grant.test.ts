@@ -16,7 +16,7 @@ import { operatorToolRoleOf, operatorToolsGrantedInRun } from "./operator-tool-g
 import { OPERATOR_TOOL_ROLES } from "./operator-tool-roles.js";
 
 /**
- * The operator-tool grant (planning/install-extensions, phase 3): the tools an
+ * The operator-tool grant (private-repo/1p/install-extensions/, phase 3): the tools an
  * operator package's code registers reach every trusted, non-sandboxed agent,
  * narrowed by the manifest's `toolRoles`, and nothing else. These pin who is
  * granted (the role read off the stored policy), the allowlist reader's output

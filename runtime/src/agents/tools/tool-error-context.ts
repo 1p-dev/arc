@@ -10,7 +10,7 @@
  * Phase 1 (this change) only PRODUCES the envelope (the universal tool-error
  * boundary populates it; deliberate failures may set it via `errorResult`). No
  * consumer depends on it yet — that unification (replacing the duplicated
- * classifiers) is phase 2. See planning/tools/tool-error-context-global.md.
+ * classifiers) is phase 2. See private-repo/1p/tools/sections/05-tool-error-context.md.
  */
 
 export type ToolErrorKind =

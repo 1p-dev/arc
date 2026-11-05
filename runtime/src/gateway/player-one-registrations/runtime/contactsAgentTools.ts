@@ -29,7 +29,7 @@
 // WHO VERIFIED A CHANNEL is never an argument. The factory takes the calling
 // agent's id from the trusted tool context and every change to `verified` is
 // recorded as `agent:<that id>`, so an upgrade can be audited and undone
-// (`planning/a2a-agent-sharing/contacts-for-remote-parties.md` item 2). Having
+// (`private-repo/1p/a2a-agent-sharing/sections/11-contacts.md` item 2). Having
 // this tool is the permission: the sandbox jail floor leaves it out, so a
 // public chatbot cannot verify the visitor it is talking to.
 

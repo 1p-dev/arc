@@ -131,7 +131,7 @@ export async function buildToolsPhaseResult(params: {
     // the dispatcher (which matches real inbound channel messages
     // against pending asks) rather than by the host LLM acting on a
     // PENDING_FLOW_ASKS prompt injection. See
-    // planning/flowdown-v5/SKELETON.md § 10.
+    // private-repo/1p/flowdown-v5/ § 10.
 
     return { toolVisibilityInputs: visibilityInputs };
   } catch (err) {

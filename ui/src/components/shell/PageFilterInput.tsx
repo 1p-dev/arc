@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils";
 import { ShellSearchField } from "./ShellSearchField";
 
 /**
- * The live-filter pages' input (planning/ui-shell, B6): one component, drawn
+ * The live-filter pages' input (private-repo/1p/ui-shell/, B6): one component, drawn
  * by PageHeader in the page header row of every route in HEADER_SEARCH_PAGES
  * whose page has no box of its own (pageFilterFor), never a copy per page.
  * It writes HeaderSearchContext as it is typed, with no debounce and nothing

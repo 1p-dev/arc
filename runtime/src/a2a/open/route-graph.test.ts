@@ -77,7 +77,7 @@
  * ## The bound
  *
  * The closure is bounded to `a2a/` and `sharing/`: a public link is a share of
- * kind `agent` since the sharing round (planning/shared-documents D13), so its
+ * kind `agent` since the sharing round (private-repo/1p/shared-documents/ D13), so its
  * store reads the share row through `sharing/store.ts`, and the walk follows
  * it there. Measured, the unrestricted transitive
  * source graph of this route is 2,366 modules: the admission asks the canon

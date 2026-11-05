@@ -236,7 +236,7 @@ export type RemoteAgentControlPolicy = {
  * honest thing is to take the tab away and say why once, rather than to show
  * five controls that would either lie or fail. Info and Projects stay: a shared
  * agent can be organised into local projects, and membership grants it no local
- * resource access (`planning/a2a-agent-sharing/docs/access.md`).
+ * resource access (`private-repo/1p/a2a-agent-sharing/sections/01-identity-pairing.md`).
  *
  * The rule is hide-with-a-reason and not hide-quietly. `dev-skills/ui-design`
  * is firm that a missing control produces "where did it go"; the reason is
@@ -260,7 +260,7 @@ export function remoteAgentControlPolicy(
 }
 
 /**
- * What the agent's Permissions tab shows (planning/exec-approvals/
+ * What the agent's Permissions tab shows (private-repo/1p/exec-approvals/
  * agent-permission-modes.md, section 5).
  *
  * - `modes`: the mode control and the programs list; the agent runs commands here.

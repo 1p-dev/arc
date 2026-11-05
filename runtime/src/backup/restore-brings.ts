@@ -10,7 +10,7 @@
 // are about to run before they run it. The Restore tab words each line
 // (`backupWords.ts`).
 //
-// Plan: planning/backup-restore/full-export-import.md ("Arrive paused, then Go live").
+// Plan: private-repo/1p/backup-restore/sections/03-full-export-import.md ("Arrive paused, then Go live").
 
 import { censusKey, type InstanceBundle, type RestoreAccessStore } from "./full-contracts.js";
 import { HELD_CODE_STORES, resolveRestorableFile } from "./restore-census.js";

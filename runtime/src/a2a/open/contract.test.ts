@@ -1,6 +1,6 @@
 /**
  * Where a public link and a chat invite are managed from, since they became
- * shares of kinds `agent` and `chat` (planning/shared-documents D29): not the
+ * shares of kinds `agent` and `chat` (private-repo/1p/shared-documents/ D29): not the
  * pairing tool and not an `a2a.open.*` or `a2a.chat.*` method, but `shares.*`
  * and the `share` tool, whose own gate keeps widening for a person's
  * connection or an approved card.

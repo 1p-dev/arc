@@ -36,7 +36,7 @@
 // leaves out takes its default, so the hold reads each value through SQLite's
 // own conversion (`asStoredIntegers`) rather than comparing the archive's JSON.
 //
-// Plan: planning/backup-restore/full-export-import.md ("Arrive paused, then Go live").
+// Plan: private-repo/1p/backup-restore/sections/03-full-export-import.md ("Arrive paused, then Go live").
 
 import { cpSync, existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";

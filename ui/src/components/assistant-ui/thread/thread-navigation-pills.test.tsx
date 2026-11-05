@@ -4,7 +4,7 @@
  * Thread. jsdom lays nothing out, so the test gives the viewport and the reply the geometry Chrome would, then fires
  * the scroll the pills listen to.
  *
- * - They come and go by transform and opacity only, never by their size, padding or border (planning/panels B7):
+ * - They come and go by transform and opacity only, never by their size, padding or border (private-repo/1p/panels/ B7):
  *   the shown and hidden states differ in nothing else, and only those two properties transition.
  * - Under reduced motion only the opacity changes: a hidden pill keeps its shown scale and place.
  * - They hide while the sidebar's chat navigation is pending. They sit outside the transcript region the pending
@@ -153,7 +153,7 @@ describe("the thread's jump pills", () => {
     expect(startOfReply().className).not.toMatch(/translate-x-/);
   });
 
-  it("come and go by transform and opacity only, never by size, padding or border (planning/panels B7)", async () => {
+  it("come and go by transform and opacity only, never by size, padding or border (private-repo/1p/panels/ B7)", async () => {
     renderThread();
     await screen.findByText("Once upon a time.");
     act(() => layOut(2400, 2400));

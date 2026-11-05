@@ -1,6 +1,6 @@
 /**
  * What one coding harness may cost this instance through `/mcp`, in one place
- * (planning/player-one-mcp/README.md, "Load and overhead").
+ * (private-repo/1p/easy-mcp/PLAN.md, "Load and overhead").
  *
  * Every number the endpoint and its tools enforce is here and nowhere else,
  * pinned by `budget.test.ts`, so a change to any of them is a change to this

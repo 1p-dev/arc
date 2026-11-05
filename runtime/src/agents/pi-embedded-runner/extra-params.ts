@@ -314,7 +314,7 @@ export function applyExtraParamsToAgent(
   // Rewrite Anthropic thinking/output_config from the catalogue effort spec —
   // pi-ai only speaks adaptive thinking to 4.6-generation ids; Opus 4.7/4.8,
   // Fable 5 and Sonnet 5 reject its legacy budget shape and were silently
-  // failing over to thinking-off (planning/models/effort-control.md §6.1).
+  // failing over to thinking-off (private-repo/1p/models/sections/07-effort-control.md §6.1).
   agent.streamFn = createAnthropicEffortWrapper(agent.streamFn, thinkingLevel);
 
   // Re-emit typed system transcript entries as mid-conversation

@@ -441,7 +441,7 @@ async function cmdResult(args, transport) {
 }
 
 // ---------------------------------------------------------------------------
-// Flow Runtime v4 verbs — see planning/runtime/SURFACE.md § 3.
+// Flow Runtime v4 verbs — see private-repo/1p/runtime/PLAN.md § 3.
 //
 // Each command is a thin args-parser → callRuntime adapter. The
 // equivalent SDK methods live on FlowdownRuntime (in

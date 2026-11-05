@@ -1,5 +1,5 @@
 /**
- * The `share` tool's sends (planning/shared-documents D19, D20, A13, L10): a
+ * The `share` tool's sends (private-repo/1p/shared-documents/ D19, D20, A13, L10): a
  * document from this side's copy with a note, words to members, and a fetch of
  * what a member last sent. A send from a turn a member's words started carries
  * that member's chain one hop further and stops at the team-chat ceiling.

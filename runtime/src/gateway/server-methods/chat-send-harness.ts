@@ -28,7 +28,7 @@ import { readChatHistoryPage } from "./chat-history-page.js";
 
 /**
  * `chat.send` for a coding harness calling through `/mcp` with its API key
- * (planning/player-one-mcp/README.md, "Harness messages").
+ * (private-repo/1p/easy-mcp/PLAN.md, "Harness messages").
  *
  * A HARNESS'S WORDS ARE NEVER THE OPERATOR'S. The operator's own send runs the
  * turn directly, under the operator's authority and as the operator's words.

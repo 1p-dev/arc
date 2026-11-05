@@ -2,7 +2,7 @@ import type { FlowShape } from "@flowdown/types.js";
 
 // v6 multi-shape flows. The badge tells operators at a glance which kind of
 // flow they're looking at: a compiled state machine, an LLM-driven agent, or a
-// step-harnessed LLM. See planning/flowdown-v6/PLAN.md.
+// step-harnessed LLM. See private-repo/1p/flowdown-v6/PLAN.md.
 
 export const SHAPE_LABEL: Record<FlowShape, string> = {
   "state-machine": "state machine",

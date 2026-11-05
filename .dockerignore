@@ -36,7 +36,8 @@ runtime/.generated/
 # Repo content no image needs
 platform-tests/
 engram/
-planning/
+fixtures/
+runtime/scripts/avatar-gender-pool.json
 wrapper/
 services/voice-bot/
 services/search-indexer/

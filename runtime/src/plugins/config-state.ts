@@ -266,7 +266,7 @@ export function isTestDefaultMemorySlotDisabled(cfg: PlayerOneConfig, env: NodeJ
 
 /**
  * Bundled extensions every instance runs and nobody configures: today the
- * coding-harness channel (`mcp`, planning/player-one-mcp/README.md), through which an
+ * coding-harness channel (`mcp`, private-repo/1p/easy-mcp/PLAN.md), through which an
  * Player One agent leaves work for a harness.
  *
  * An operator's `plugins.allow` lists what they chose to run; an extension that

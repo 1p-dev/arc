@@ -5,7 +5,7 @@
 // appear once the panel is already showing something, so there was no way in
 // at all. These tests drive the real chat workspace, the real panels host and
 // the real chat header, and assert the operator's own Preview control opens
-// the workspace file browser as a folder tab (planning/panels) -- on both
+// the workspace file browser as a folder tab (private-repo/1p/panels/) -- on both
 // layouts. The runtime's half is a small fake: `panels.open` stores the tab
 // and `panels.get` answers it, as runtime/src/panels does.
 

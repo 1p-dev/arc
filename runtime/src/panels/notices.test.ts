@@ -112,7 +112,7 @@ describe("createPanelNotices", () => {
   });
 });
 
-describe("moving inside a tab (planning/panels phase 2)", () => {
+describe("moving inside a tab (private-repo/1p/panels/ phase 2)", () => {
   function filesTab() {
     // The agent's tab, so opening it is not part of the person's window.
     return ok(

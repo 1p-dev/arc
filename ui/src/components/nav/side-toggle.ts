@@ -1,5 +1,5 @@
 /**
- * The one look for a side panel's open and close control (planning/panels
+ * The one look for a side panel's open and close control (private-repo/1p/panels/
  * ruling 31, the operator's "Claude style" toggle, 2026-10-13): a round item on
  * the floating row's surface (B34), 32px, the muted glyph, the Hover tone under
  * the pointer. The chat's tabs toggle, the side chat's and the Admin menu's

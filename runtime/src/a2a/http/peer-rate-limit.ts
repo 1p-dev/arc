@@ -48,7 +48,7 @@ export const A2A_PEER_RATE_LIMIT_SCOPES = {
   pairing: "a2a-pairing",
   protocol: "a2a-protocol",
   share: "a2a-share",
-  // The sharing round's link and member routes (planning/shared-documents D1).
+  // The sharing round's link and member routes (private-repo/1p/shared-documents/ D1).
   shareJoin: "a2a-share-join",
   shareMember: "a2a-share-member",
 } as const;

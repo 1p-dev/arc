@@ -184,7 +184,7 @@ export function resolveSessionOwnerAuthority(params: {
 }): SessionOwnerAuthority {
   if (senderIsRemotePeer(params.senderProvenanceKind)) {
     // THE ONE ARM BEFORE THE REFUSAL: a coding harness the operator connected
-    // and let act for them (`mcp.owner`, planning/player-one-mcp/README.md "Owner
+    // and let act for them (`mcp.owner`, private-repo/1p/easy-mcp/PLAN.md "Owner
     // switch"). It arrives on the same `remote_peer` door as a connected
     // instance, and it is told apart by its channel, which the door asserts
     // together with the harness's own peer id namespace

@@ -21,7 +21,7 @@ export type PanelsApi = {
   focus: (tabId: string) => void;
   close: (tabId: string) => void;
   /**
-   * Save part of what a tab shows (planning/panels phase 2): each key replaces
+   * Save part of what a tab shows (private-repo/1p/panels/ phase 2): each key replaces
    * that key, `null` removes it, and the rest is kept. Patches to one tab within
    * a moment are sent as one, and anything pending is sent when the chat goes.
    */
@@ -44,7 +44,7 @@ const noopApi: PanelsApi = {
 };
 
 /**
- * A chat's tabs and the person's actions on them (planning/panels). Reads
+ * A chat's tabs and the person's actions on them (private-repo/1p/panels/). Reads
  * through `panels-store.ts`; changes go to the runtime, which tells the agent
  * silently. No session key (a new chat before its first message) means no
  * tabs and actions that do nothing.

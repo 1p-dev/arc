@@ -1,7 +1,7 @@
 import { DEFAULT_PROJECT_ID } from "@/monitors/projects";
 
 /**
- * The project tree as the UI lists it (planning/projects/project-parents.md,
+ * The project tree as the UI lists it (private-repo/1p/projects/sections/07-project-parents.md,
  * C10). A project has at most one parent and the runtime keeps the tree within
  * `maxProjectDepth` levels; this module turns the flat `project.list` into the
  * rows every picker and list draws, so the tree reads the same everywhere.

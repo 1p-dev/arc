@@ -17,7 +17,7 @@ import { chatRefusingSecrets } from "./secret-chats.js";
 import { getCardVaultTickets } from "./vault-tickets.js";
 
 /**
- * The boot call (planning/ui-cards, seams S1 to S6 wired together): the
+ * The boot call (private-repo/1p/ui-cards/, seams S1 to S6 wired together): the
  * catalogue's validator, data model rules and limits, the vendored A2UI
  * v0.9.1 schemas, and the project a chat is filed under. Called once from
  * `installPlayerOneRegistrations`, after the migrations (among them the one that

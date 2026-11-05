@@ -2,7 +2,7 @@
  * The draggable controls pill that floats over a preview (FilePreviewPane,
  * UrlPreviewPane). One owner, so the two panes cannot drift.
  *
- * It wears the floating row's surface (planning/ui-shell B34, `.shell-float`
+ * It wears the floating row's surface (private-repo/1p/ui-shell/ B34, `.shell-float`
  * in index.css): opaque bg-card on the raised tier with the inset square
  * backing, round ends, no frost and no border (ruling 4). It replaced a frosted
  * gray-900 pill with white glyphs, which ignored the theme. `.shell-float` is

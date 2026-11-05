@@ -8,7 +8,7 @@ import {
 } from "./knowledge-inheritance-rule.js";
 
 /**
- * The rule in planning/projects/project-parents.md section 1, as a pure
+ * The rule in private-repo/1p/projects/sections/07-project-parents.md section 1, as a pure
  * function. The worked example is the plan's table, row by row: Northwind Holding
  * (level 1) › Europe (level 2) › Acme Ltd (level 3).
  */

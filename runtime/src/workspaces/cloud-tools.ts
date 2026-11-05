@@ -9,7 +9,7 @@
 // Credentials NEVER pass through agents: a drive connects through the
 // connections tool's secure setup (the user's own OAuth app, or the Google
 // Workspace connection for Google Drive), and the gateway owns the token
-// exchange and refresh. See planning/cloud-drives/agent-cloud-tools.md.
+// exchange and refresh. See private-repo/1p/cloud-drives/PLAN.md.
 
 import { readdir } from "node:fs/promises";
 import nodePath from "node:path";

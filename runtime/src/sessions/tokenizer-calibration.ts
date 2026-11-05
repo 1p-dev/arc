@@ -19,7 +19,7 @@
 // investigation.
 //
 // Design and the measurements behind the seeds:
-// planning/compaction/10-token-accounting.md.
+// private-repo/1p/compaction/sections/09-token-accounting.md.
 
 /**
  * The compactor's historical assumption, kept as the fallback for a family we

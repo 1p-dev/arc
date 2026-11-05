@@ -174,7 +174,7 @@ describe("requestExecApprovalDecision", () => {
 
   /**
    * Under a permission mode a card waits 30 minutes
-   * (planning/exec-approvals/agent-permission-modes.md, decision 4), and the
+   * (private-repo/1p/exec-approvals/sections/01-the-modes.md, decision 4), and the
    * card is told what to ask. The wait on the gateway lasts as long as the
    * card, or it would give up at the old five minutes and read as a failure.
    */

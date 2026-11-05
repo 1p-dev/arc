@@ -79,12 +79,12 @@ interface FilePreviewPaneProps {
   onOpenPath: (path: string) => void;
   /** The file was renamed: where the pane goes to follow it. A file tab moves to the new path; without it, `onOpenPath`. */
   onRenamed?: (path: string) => void;
-  /** The person edited and saved the file in its tab; the tab tells the agent (planning/panels ruling 33). */
+  /** The person edited and saved the file in its tab; the tab tells the agent (private-repo/1p/panels/ ruling 33). */
   onSaved?: (path: string) => void;
   /** Lines to highlight and scroll to: a search hit, or a line the agent opened the file at. */
   line?: { start: number; end?: number } | null;
   /**
-   * The file tab's sharing (planning/shared-documents): `menuItem` is the More
+   * The file tab's sharing (private-repo/1p/shared-documents/): `menuItem` is the More
    * menu's Sharing submenu; `onSendChanges` adds Send changes before Save while
    * editing, which saves first and opens the send only once the write succeeded
    * (D19). Absent beside no chat.
@@ -96,7 +96,7 @@ const EVENT_DEBOUNCE_MS = 250;
 
 /**
  * The file menu's nub, the one every dropdown wears (DropdownMenuContent's
- * `arrow`, planning/ui-shell B45), pointing at the dots. The nub keeps clear
+ * `arrow`, private-repo/1p/ui-shell/ B45), pointing at the dots. The nub keeps clear
  * of the menu's ends only by the menu's 14px corner radius rather than the
  * default 40px: the dots sit near the panel's right edge (the last button of
  * the floating pill, a few buttons from the band's end), where the window's
@@ -115,7 +115,7 @@ export default function FilePreviewPane({
   sharing,
   line = null,
 }: FilePreviewPaneProps) {
-  // Inside the panels host the controls go on the band (planning/panels B5); elsewhere the pill floats as before.
+  // Inside the panels host the controls go on the band (private-repo/1p/panels/ B5); elsewhere the pill floats as before.
   const bandSlot = usePanelControlsSlot();
   const inBand = bandSlot !== undefined;
   const gateway = useGateway();

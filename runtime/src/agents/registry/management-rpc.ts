@@ -107,7 +107,7 @@ export type AgentManagementHost = {
 function registerAgentManagementRpcs(api: AgentManagementHost): void {
   // A chat started from a page (the Forge gallery, the flow editor) shows what
   // it was started for as a tab beside the chat, opened as the person's own
-  // (planning/panels ruling 27). A refusal is logged and the chat goes on.
+  // (private-repo/1p/panels/ ruling 27). A refusal is logged and the chat goes on.
   const openStartingTab = async (
     sessionKey: string,
     tab: { kind: "forge" | "flow"; title: string; source: Record<string, unknown> },
@@ -484,7 +484,7 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
     forgeActiveSessions.set(sessionKey, Date.now());
 
     // Title a pristine forge session "New Agent" for the sidebar, and show the
-    // gallery as a tab beside the chat (planning/panels ruling 27): the row is
+    // gallery as a tab beside the chat (private-repo/1p/panels/ ruling 27): the row is
     // made here, before the first message, so the tab has somewhere to live and
     // a reload restores it like any other. A chat with messages keeps whatever
     // tabs the person left, so a closed gallery stays closed.
@@ -555,7 +555,7 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
         kind: "flow-editor",
         agentId: parseAgentIdFromKey(sessionKey) ?? "main",
       });
-      // The flow being edited, as a tab beside the chat (planning/panels ruling 27).
+      // The flow being edited, as a tab beside the chat (private-repo/1p/panels/ ruling 27).
       await openStartingTab(sessionKey, {
         kind: "flow",
         title: flowName || flowPath.split("/").slice(-2, -1)[0] || "Flow",

@@ -12,7 +12,7 @@ import { useProject } from "@/contexts/ProjectContext";
 /**
  * The value the picker's first row carries. It is a sentinel, not a project
  * id: "All projects" is a scope, and ProjectContext owns it separately from
- * the selected project (planning/projects/all-projects-mode.md).
+ * the selected project (private-repo/1p/projects/sections/05-all-projects-mode.md).
  */
 export const SIDEKICK_ALL_PROJECTS = "__all_projects__";
 
@@ -23,7 +23,7 @@ export const NEW_CHAT_NEEDS_PROJECT = "Choose a project first: a new chat belong
 /**
  * The panel's footer, 60 px: the site's project picker at the left with "All
  * projects" as its first row and its default, and a navy "New chat" at the
- * right (planning/sidekick/SIDEBAR.md).
+ * right (private-repo/1p/sidekick/sections/24-side-panel.md).
  *
  * Choosing here moves the whole panel's scope, because the chat list, the
  * agents and a new chat all read the same ProjectContext the web app does.
@@ -100,7 +100,7 @@ export function SidekickFooter({ onNewChat }: { onNewChat: () => void }) {
       <div className="flex-1" />
       {/* A new chat belongs to one project, so under "All projects" the
           button waits, greyed, and says why on hover; the site hides it
-          there outright (planning/projects/all-projects-mode.md; operator,
+          there outright (private-repo/1p/projects/sections/05-all-projects-mode.md; operator,
           2026-09-13: "grayed out, with a popup notice"). The span carries the
           tooltip because a disabled button takes no pointer events. */}
       <Tooltip>

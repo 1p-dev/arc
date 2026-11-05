@@ -7,7 +7,7 @@
  * (`sas.ts`, now gone). Whatever answered the link therefore always knew it, so
  * it proved the asking key to the OWNER's person and proved nothing to the
  * asking side: an attacker holding the link answered `approved` by itself and
- * was imported (`planning/a2a-agent-sharing/docs/pairing-security.md`). It has to hold by mechanism.
+ * was imported (`private-repo/1p/a2a-agent-sharing/details/pairing-security-proofs.md`). It has to hold by mechanism.
  *
  * So the code is now a SECRET the asking installation mints and never sends.
  * Its person copies it to their friend; the friend enters it on their own
@@ -59,7 +59,7 @@ import { normalizeA2aPairingSecret } from "../pairing-code.js";
  *
  * Stored format: both sides of a pairing derive the key from it, including a
  * peer on an older build, so it keeps the spelling it was first written with
- * for good (operator ruling 45, planning/rename-player-one/PLAN.md). So does
+ * for good (operator ruling 45, private-repo/1p/rename-player-one/PLAN.md). So does
  * the transcript label, the first field of every transcript, so a MAC from
  * this scheme is no other's. Both are declared in `canon/legacy-names.ts` and
  * pinned by `canon/held-stored-formats.test.ts`.

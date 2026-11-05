@@ -15,7 +15,7 @@ import { materialisePack, specPackSource, PackVerifyError } from "./pack-source.
  * and no path can mint a blank/half-built shell.
  *
  * Extracted verbatim from the `agent.forge.commit` handler body
- * (planning/agent-forge-v2/unified-creation-build.md, step 2). The handler now
+ * (private-repo/1p/agent-forge-v2/sections/03-unified-creation.md, step 2). The handler now
  * just validates input shape, delegates here, and maps the outcome to its RPC
  * response.
  *
@@ -87,7 +87,7 @@ const slugify = (s: string): string =>
  * pack-less (craft / manual) spec. Bundled packs resolve via the template
  * registry; synthesised packs read the pack dir. The tag is AUTHORITATIVE for
  * the worker-vs-sandbox track decision -- see the guard in createAgentFromSpec
- * and planning/agent-forge-v2/sandboxed-agent-track.md.
+ * and private-repo/1p/agent-forge-v2/sections/04-sandboxed-agent-track.md.
  */
 async function resolvePackSandboxTag(spec: AgentSpec): Promise<boolean | undefined> {
   try {
@@ -210,7 +210,7 @@ export async function createAgentFromSpec(spec: AgentSpec, ctx: CreateAgentFromS
   //     agent.forge.commit, createFromTemplate, live synthesis) -- a schema/prompt
   //     can't be trusted to hold the line. A pack-less craft/manual spec skips this
   //     (hand-built sandbox agents are allowed). See
-  //     planning/agent-forge-v2/sandboxed-agent-track.md.
+  //     private-repo/1p/agent-forge-v2/sections/04-sandboxed-agent-track.md.
   const packSandboxTag = await resolvePackSandboxTag(spec);
   const packLabel = spec.sourceTemplateId || (spec.source?.kind === "bundled" ? spec.source.id : "this pack");
   if (packSandboxTag === true && spec.sandbox === false) {

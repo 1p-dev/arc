@@ -1,5 +1,5 @@
 /**
- * The responsive gallery (planning/ui-cards/lanes/responsive.md): cards the agent composed and cards shown before recipes, drawn
+ * The responsive gallery (private-repo/1p/ui-cards/): cards the agent composed and cards shown before recipes, drawn
  * as the chat draws them, in the mount (`ui-card uc-mount`, or the frame) through the real `UiSurface`, each between
  * two lines of a mock reply. The cases are written to the untracked `./responsive-cases.json` by
  * `gallery-responsive.shoot.mjs` from the live records (the operator's booking-style hotel card and the grid of hotel

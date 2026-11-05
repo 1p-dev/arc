@@ -3,7 +3,7 @@
 // A node that declares `system.run` and not `shell.run` still goes through
 // `system.run.prepare` and then `system.run` with an argv, and never sends the
 // new shell fields. This is the pin for that promise (gateway item 1 of
-// planning/sidekick/FULL-ACCESS.md: "The headless node host path is
+// private-repo/1p/sidekick/sections/05-full-access.md: "The headless node host path is
 // unchanged"), because the two paths now start from the same call.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";

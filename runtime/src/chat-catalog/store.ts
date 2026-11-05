@@ -197,7 +197,7 @@ function normalizeContextProjectionSource(value: unknown): ChatContextProjection
   return value as ChatContextProjectionSource;
 }
 
-/** The chat's tabs (planning/panels): JSON text the panels store owns, carried as it is. */
+/** The chat's tabs (private-repo/1p/panels/): JSON text the panels store owns, carried as it is. */
 function normalizePanels(value: unknown): string | null {
   const panels = nullableText(value, "chat_panels_invalid");
   if (panels === null) {

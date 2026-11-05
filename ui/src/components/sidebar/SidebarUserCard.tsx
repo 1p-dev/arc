@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 import { AccountMenuContent } from "./AccountMenuContent";
 
 /**
- * The bottom of the main sidebar (planning/ui-shell rulings 12 and 13, B11,
+ * The bottom of the main sidebar (private-repo/1p/ui-shell/ rulings 12 and 13, B11,
  * B32): the person's card (picture, name, the line under it, a chevron) that
  * opens the account menu, and Trash beside it while it holds something. The
  * mock's `.user-row`: a 4px gap, 8px side margins, the card at 7px by 8px

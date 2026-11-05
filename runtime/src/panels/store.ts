@@ -20,7 +20,7 @@ import {
  * not a valid tab is dropped, so an edited or imported row cannot put a shape
  * the browser does not expect on screen. A chat that never had tabs but still
  * carries the old pane's `currentPreview` reads as that preview, converted
- * into one tab (planning/panels B19); the next write stores it and clears the
+ * into one tab (private-repo/1p/panels/ B19); the next write stores it and clears the
  * old column.
  */
 

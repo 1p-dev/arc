@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeGateway, JAKE_PID, memberRow, SESSION, shareRow, SHARE_ID, type FakeGateway } from "./helpers/sharing-fixtures";
 
-// The sends of a shared document and Send changes (planning/shared-documents
+// The sends of a shared document and Send changes (private-repo/1p/shared-documents/
 // D15, D17 to D20 as amended, A13, A42, finding 7): who, when, to whom, what a
 // send was built on by hash, the copy's state, the diff, and no Go back.
 

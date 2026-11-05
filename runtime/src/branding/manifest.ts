@@ -27,7 +27,7 @@ export function buildWebManifest(input: ManifestInput): Record<string, unknown> 
     description: input.siteDescription,
     start_url: "/",
     display: "standalone",
-    // Both are the light page neutral on every tenant (#873, planning/ui-shell
+    // Both are the light page neutral on every tenant (#873, private-repo/1p/ui-shell/
     // B66): theme_color is the status bar an installed app shows over the
     // page, background_color its launch screen. Inside the app StatusBarFill
     // points theme-color at the current theme's page background.

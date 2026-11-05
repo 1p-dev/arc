@@ -17,7 +17,7 @@ const cfgWith = (providers: Record<string, unknown>): PlayerOneConfig =>
 
 // Write-path discrimination pin for the provider arm of the three-level
 // disable family (canon availability, ruling 22; audit record in
-// planning/single-source-of-truth/canon.md): the enabled bit is operator
+// private-repo/1p/single-source-of-truth/sections/01-the-canon.md): the enabled bit is operator
 // intent, and no automatic path may flip it. The seeder is the one automatic
 // writer that reaches upsertProvider, whose ON CONFLICT overwrites `enabled`
 // wholesale -- soundness rests on the seeder's skip-existing guard, and this

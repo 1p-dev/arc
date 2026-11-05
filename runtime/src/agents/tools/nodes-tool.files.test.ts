@@ -247,7 +247,7 @@ describe("createNodesTool Sidekick file actions", () => {
     // Full access advertises `sidekick.files.all:rw` and no folder token at all,
     // so reading only the grants left this refusal telling somebody to add a
     // folder on a connection page that shows no list to add it to
-    // (planning/sidekick/FULL-ACCESS.md, settled 2026-09-17).
+    // (private-repo/1p/sidekick/sections/05-full-access.md, settled 2026-09-17).
     nodeUtilsMocks.listNodes.mockResolvedValue([sidekickPc(["sidekick.mode:full-access", "sidekick.files.all:rw"])]);
     answerWith({ "fs.list": { ok: false, error: { code: "SIDEKICK_FS_OUTSIDE_ROOTS" } } });
     const tool = createNodesTool();

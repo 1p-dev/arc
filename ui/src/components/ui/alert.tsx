@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 import { Notice, type NoticeOptions } from "./notice";
 
 /**
- * shadcn's Alert, drawn on the notice surface (components/ui/notice.tsx, planning/ui-cards/DECISIONS.md 65). An alert
+ * shadcn's Alert, drawn on the notice surface (components/ui/notice.tsx, private-repo/1p/ui-cards/decisions/2026-oct/01-scope-and-standard.md 65). An alert
  * is a notice that announces itself (`role="alert"`); `variant="destructive"` is the danger tone with its accent bar.
  */
 type AlertProps = React.HTMLAttributes<HTMLDivElement> &

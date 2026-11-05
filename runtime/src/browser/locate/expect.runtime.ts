@@ -1,5 +1,5 @@
 /**
- * The I/O half of `expect` (planning/browser-locate, layer 2): the model
+ * The I/O half of `expect` (private-repo/1p/browser-locate/, layer 2): the model
  * chosen under the browser-locate routing scope, as for locate, the judgement
  * or chat call, and the one log line. The page text never leaves this side
  * call.

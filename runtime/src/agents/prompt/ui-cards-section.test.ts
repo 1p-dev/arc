@@ -1,4 +1,4 @@
-// What an agent that holds `ui_show` is told about cards (planning/ui-cards
+// What an agent that holds `ui_show` is told about cards (private-repo/1p/ui-cards/
 // DECISIONS 60 and 75, lanes cards-teach-4, cards-steering and
 // cards-recipe-shapes): three lines and the names of the a2ui recipes, each
 // with its hint, grouped by the shape of the data, read from the bundled set,

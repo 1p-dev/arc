@@ -66,7 +66,7 @@ export type SessionIndexRow = {
   /** Derived from `participantCount` (`sessionRoomOf`), never stored beside it. */
   room: SessionRoom | null;
   /** JSON of the single preview the old pane last had open, or null. No longer
-   *  written; read once to convert into the chat's first tab (planning/panels). */
+   *  written; read once to convert into the chat's first tab (private-repo/1p/panels/). */
   currentPreview: string | null;
   /** Disposable mirror of the sessions.db title provenance. Null means
    *  unknown or legacy and remains protected from machine replacement. */
@@ -1292,7 +1292,7 @@ export function sessionIndexOnCompaction(sessionKey: string, lastTurnPromptToken
  * The chat's tabs as stored, for `panels/store.ts`, which owns the JSON shape:
  * the `panels` column, and the `currentPreview` column the single-slot preview
  * pane used to write, read only so a chat's last preview converts into its
- * first tab (planning/panels B19). `exists` is false when the chat has no row.
+ * first tab (private-repo/1p/panels/ B19). `exists` is false when the chat has no row.
  */
 export function sessionIndexGetPanelsColumns(sessionKey: string): {
   exists: boolean;
@@ -1336,7 +1336,7 @@ export function sessionIndexSetPanels(sessionKey: string, panelsJson: string): b
 /**
  * Make sure a chat has its catalogue row, changing nothing in one that exists.
  * For a chat started from a page before its first message (the Forge gallery,
- * the flow editor), whose tabs need the row to live in (planning/panels).
+ * the flow editor), whose tabs need the row to live in (private-repo/1p/panels/).
  */
 export function sessionIndexEnsureRow(sessionKey: string): void {
   if (!sessionKey) {

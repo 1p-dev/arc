@@ -1,5 +1,5 @@
 /**
- * The agent's way to more access (planning/exec-approvals/
+ * The agent's way to more access (private-repo/1p/exec-approvals/
  * agent-permission-modes.md, section 9): it asks, and the operator answers on
  * a card. Only the operator's own chats may ask, by the same facts that decide
  * who may reach the operator's paired computer.

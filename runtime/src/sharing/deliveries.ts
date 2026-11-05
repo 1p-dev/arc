@@ -1,5 +1,5 @@
 /**
- * The detached sender (planning/shared-documents/LOG.md, the ruling of
+ * The detached sender (private-repo/1p/shared-documents/details/build-log.md, the ruling of
  * 2026-10-26 22:50, rule three): no tool call or RPC awaits a push to another
  * instance. Ending, expiring, removing, a member's leave, a settings change and
  * the answer to a join request write their local state, record what they owe

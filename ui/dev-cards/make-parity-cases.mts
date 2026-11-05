@@ -4,9 +4,9 @@
  * before recipes as the store keeps them (each fixture's `expected`, frozen by
  * DECISIONS 60, under the name the migration kept as its recipe), into card
  * records that `gallery-lists.html` draws between two lines of a mock reply. The fixtures
- * hold the v3 demo's own data (planning/ui-cards/demo/player-one-cards-v2.html),
+ * hold the v3 demo's own data (private-repo/1p/ui-cards/),
  * so each card can be set beside its demo section again
- * (planning/ui-cards/lanes/parity.md). Nothing here ships.
+ * (private-repo/1p/ui-cards/). Nothing here ships.
  *
  *   cd runtime && node --import tsx ../ui/dev-cards/make-parity-cases.mts
  *   cd ui && VITE_NO_HTTPS=1 npx vite --port 3291 --strictPort --host 127.0.0.1

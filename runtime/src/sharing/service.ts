@@ -1,6 +1,6 @@
 /**
  * The sharing service: the one facade every RPC, route and the share tool
- * call (planning/shared-documents D8, lanes/core.md "service.ts").
+ * call (private-repo/1p/shared-documents/ D8, lanes/core.md "service.ts").
  *
  * Every function takes an authority and answers `{ ok: true, ... }` or a
  * refusal `{ ok: false, code, message }`; nothing a caller can cause is

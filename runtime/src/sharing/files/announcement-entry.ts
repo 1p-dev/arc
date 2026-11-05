@@ -1,6 +1,6 @@
 /**
  * The silent `share-announcement` entry a send writes into a share chat
- * (planning/shared-documents D5, D17; lanes/files-and-wake.md L16; findings 5,
+ * (private-repo/1p/shared-documents/ D5, D17; lanes/files-and-wake.md L16; findings 5,
  * 8 and 26).
  *
  * Composed from THIS instance's own facts: the share's name and the paths this

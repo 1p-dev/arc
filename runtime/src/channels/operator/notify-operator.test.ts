@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 /**
  * One helper for "tell the operator something, one-way", and who an answer or
  * a notification is from when a coding harness sends it
- * (planning/player-one-mcp/README.md, "Reuse map" and Tools).
+ * (private-repo/1p/easy-mcp/PLAN.md, "Reuse map" and Tools).
  *
  * The same ask-then-close was written twice, in the `operator_notify` tool and
  * in the Communication page's test send; `notifyOperator` is it once, and all

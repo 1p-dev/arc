@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// Tabs beside a page with no chat (planning/panels ruling 35): a file the page
+// Tabs beside a page with no chat (private-repo/1p/panels/ ruling 35): a file the page
 // opens is a tab on the right, kept in this browser per page, with the chat's
 // toggle, sidebar float and phone behaviour. The workspace pop-up is retired.
 

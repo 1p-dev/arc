@@ -9,7 +9,7 @@
  * And the two shapes of the table (DECISIONS 76): the store works on one that
  * still has `template_json` (mai and host.example.com until the column is dropped by hand)
  * and on one without it, and the hand-run SQL in
- * planning/ui-cards/lanes/drop-template.md is pinned here against a store held
+ * private-repo/1p/ui-cards/ is pinned here against a store held
  * open across it, as the running gateway's is.
  */
 
@@ -310,7 +310,7 @@ describe("both shapes of the table: with the old template_json column and withou
     CREATE INDEX idx_ui_instances_pending ON ui_instances(transcript_path) WHERE state = 'pending';
   `;
 
-  /** The hand-run SQL (planning/ui-cards/lanes/drop-template.md), word for word. */
+  /** The hand-run SQL (private-repo/1p/ui-cards/), word for word. */
   const CHECK_SQL =
     "SELECT type, name, (length(sql) - length(replace(sql, 'template_json', ''))) / 13 AS mentions FROM sqlite_master WHERE sql LIKE '%template_json%' ORDER BY type, name";
   const DROP_SQL = "ALTER TABLE ui_instances DROP COLUMN template_json";

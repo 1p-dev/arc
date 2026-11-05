@@ -1,5 +1,5 @@
 /**
- * `rotate` and `end` of a share with no files, named by id (planning/shared-
+ * `rotate` and `end` of a share with no files, named by id (private-repo/1p/shared-
  * documents D29, Q21): a chat invite of this chat (fold's chat kind) and a
  * public link (the agent kind), which has no chat at all. The tool resolves the
  * id and acts with the agent's authority; whether that agent may is the

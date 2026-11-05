@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 /**
- * Opening a chat lands at its newest message (planning/ui-shell B52). Measured on 2026-10-12 on mai and the dev
+ * Opening a chat lands at its newest message (private-repo/1p/ui-shell/ B52). Measured on 2026-10-12 on mai and the dev
  * build alike: a card already in the transcript drew from its 96 px placeholder after the thread's reveal, the
  * reply-start hold (reply-start-hold.ts) took that growth for a live reply's and kept the view where the reply
  * starts, 350 to 1,250 px above the end. The chat now lands first (thread-landing.ts): until the person acts on the

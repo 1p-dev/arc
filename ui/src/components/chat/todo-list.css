@@ -2,9 +2,9 @@
  * The todo list: the chat's drawing of the `todo` tool (TodoCard.tsx), read as a part of the agent's reply.
  *
  * Owns the list's place in the reply, its title line, and how each row's mark and text are coloured by the item's
- * state. There is no box (planning/ui-cards/DECISIONS.md 46 and 47): the list keeps the reply's left edge and width
+ * state. There is no box (private-repo/1p/ui-cards/decisions/2026-oct/01-scope-and-standard.md 46 and 47): the list keeps the reply's left edge and width
  * and a paragraph's gap above and below, and its rows sit in the stream with no hairline between them, as the demo's
- * status list does (planning/ui-cards/demo/player-one-cards-v2.html). The states are coloured as that list and the demo's
+ * status list does (private-repo/1p/ui-cards/). The states are coloured as that list and the demo's
  * stepper colour theirs: a done item's mark in the success tone and its text dimmed through colour, the current
  * item's mark in the brand tone with its text at weight 600, a pending mark muted, a failed one in the danger tone.
  *

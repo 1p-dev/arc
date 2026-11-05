@@ -3,7 +3,7 @@
  * teaches.
  *
  * The skill is written by hand until the slice-7 generator writes it from the
- * canon catalogue (planning/ui-cards/AGENT-TEACHING.md, section 3). A hand copy
+ * canon catalogue (private-repo/1p/ui-cards/sections/05-teaching-agents.md, section 3). A hand copy
  * of the canon's facts is exactly what the one-owner rule forbids unless a
  * parity test pins it, so this file is that pin: every component, prop,
  * required mark, enum and list cap the skill lists is the canon's `COMPONENTS`;

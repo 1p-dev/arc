@@ -183,11 +183,11 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...channelPairingHandlers,
   ...chatAppendHandlers,
   ...chatHandlers,
-  // UI cards (planning/ui-cards, seam S6): the two read RPCs.
+  // UI cards (private-repo/1p/ui-cards/, seam S6): the two read RPCs.
   ...uiCardsHandlers,
-  // Panels (planning/panels): a chat's tabs, read and changed by the person.
+  // Panels (private-repo/1p/panels/): a chat's tabs, read and changed by the person.
   ...createPanelsHandlers({ service: getPanelsService }),
-  // Sharing (planning/shared-documents D12): shares, their requests and sends.
+  // Sharing (private-repo/1p/shared-documents/ D12): shares, their requests and sends.
   ...createSharesHandlers(),
   ...chatHistoryPageHandlers,
   ...inboxHandlers,
@@ -213,7 +213,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...routingHandlers,
   ...onboardHandlers,
   ...platformStatusHandlers,
-  // The platform link (planning/platform-sign-in): the control plane's upgrade
+  // The platform link (private-repo/1p/platform-sign-in/): the control plane's upgrade
   // status for this instance, and the operator's button to start one.
   ...platformUpgradeHandlers,
   ...providersHandlers,

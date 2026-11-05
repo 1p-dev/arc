@@ -1,6 +1,6 @@
 /**
  * The arrival side's `refused` and `failed` share-announcement entries reach a
- * chat without its session lane (planning/shared-documents/LOG.md,
+ * chat without its session lane (private-repo/1p/shared-documents/details/build-log.md,
  * "### live-fixes", Left).
  *
  * A refusal is written from the member route before it answers, so through the

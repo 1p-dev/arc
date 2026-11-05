@@ -14,7 +14,7 @@ import {
 import { DEFAULT_PROJECT_ID } from "@/monitors/projects";
 
 /**
- * The project tree the UI lists (planning/projects/project-parents.md, U1),
+ * The project tree the UI lists (private-repo/1p/projects/sections/07-project-parents.md, U1),
  * on the plan's worked example: Northwind Holding › Europe › Acme Ltd, with Beta
  * GmbH beside Europe, House move on its own and Default Project.
  */

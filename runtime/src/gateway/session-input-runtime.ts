@@ -83,7 +83,7 @@ const REMOTE_PEER_NOT_AUTHORIZED = "remote peer attribution is not authorized fo
  *
  * TWO PRINCIPALS, ONE DOOR. An A2A peer on a connected instance, and a coding
  * harness the operator connected over MCP with an API key
- * (planning/player-one-mcp/README.md, "Harness messages"). Both are somebody who is
+ * (private-repo/1p/easy-mcp/PLAN.md, "Harness messages"). Both are somebody who is
  * not the operator, named by what authenticated them, and everything below
  * the door (the steer, the queue, the `agent` method's attribution gate, the
  * annotator, the chat's card) already treats them alike. What tells them apart
@@ -112,7 +112,7 @@ const ATTRIBUTED_PEER_PRINCIPALS: Record<
     ownsPeerId: (peerId) => !isMcpHarnessPeerId(peerId) && !peerId.startsWith(SHARE_PEER_ID_PREFIX),
     refusal: "the A2A peer door takes a remote_peer delivery with an attributed peer, and nothing else.",
   },
-  // A member of a share (planning/shared-documents D10): its words and its
+  // A member of a share (private-repo/1p/shared-documents/ D10): its words and its
   // Always wakes, attributed to `share:<shareId>:<participantId>` on the
   // `share` channel, and an agent, since a share member is always one.
   share: {

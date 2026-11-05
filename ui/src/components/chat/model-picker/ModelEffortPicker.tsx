@@ -13,7 +13,7 @@ import { ModelPickerPanel } from "./ModelPickerPanel";
 import { NARROW_ROOM_HIDDEN, NARROW_ROOM_SR_ONLY, TOUCH_REACH, WARN_TEXT } from "./pickerStyles";
 
 /**
- * The composer's one model-and-effort picker (planning/ui-shell B53, design A
+ * The composer's one model-and-effort picker (private-repo/1p/ui-shell/ B53, design A
  * of model-picker-mock.html): one trigger reading "GPT-6 Sol · High", one
  * panel with the model list and the effort control. It replaces the split
  * model chip and effort chip. On a phone and in the Sidekick panel the same

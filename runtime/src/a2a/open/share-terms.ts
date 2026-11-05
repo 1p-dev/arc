@@ -1,6 +1,6 @@
 /**
  * The terms of a public link, as a share of kind `agent` takes them
- * (planning/shared-documents D29, lanes/fold.md F5, U11): the shape is read
+ * (private-repo/1p/shared-documents/ D29, lanes/fold.md F5, U11): the shape is read
  * once here, from whatever crossed a boundary (an RPC frame, a tool call, an
  * approved card), and the values are checked by the link's own validator, so
  * the share RPCs, the share tool's canon arms and the page refuse the same

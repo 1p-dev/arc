@@ -1,6 +1,6 @@
 /**
  * permission_request: how an agent gets more access, for itself or for
- * another agent (planning/exec-approvals/agent-permission-modes.md, section 9).
+ * another agent (private-repo/1p/exec-approvals/sections/01-the-modes.md, section 9).
  *
  * Agents never change permissions themselves. This tool asks: the operator
  * sees a card in this chat ("Nova asks to let Helper use Everything"), and the

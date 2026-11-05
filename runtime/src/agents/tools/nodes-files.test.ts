@@ -1,5 +1,5 @@
 // The Sidekick Files verbs as the `nodes` tool reads them (the wire contract
-// in planning/sidekick/PLAN.md section 6). The rules this file holds: a
+// in private-repo/1p/sidekick/PLAN.md section 6). The rules this file holds: a
 // payload is read tolerantly in one direction only, a cut listing or read says
 // so, and every refusal names a next move that is not a retry.
 

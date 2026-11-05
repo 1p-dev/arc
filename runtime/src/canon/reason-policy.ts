@@ -14,10 +14,10 @@
  * partitions of the reason union exist and deliberately stay put for now
  * (terminal-failure aggregation, system-entry mapping, discord presence, UI
  * wording, unavailable-reason priority) -- candidates for future columns, see
- * planning/single-source-of-truth/sections/classification-cooldowns-refresh.md
+ * private-repo/1p/single-source-of-truth/details/auth-map-classification-cooldowns-refresh.md
  * section 1.1.
  *
- * Background: planning/single-source-of-truth/PLAN.md (fact 2).
+ * Background: private-repo/1p/single-source-of-truth/PLAN.md (fact 2).
  */
 
 /** Canonical router verdict for a provider failure. Owned here; the

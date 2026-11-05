@@ -1,5 +1,5 @@
 /**
- * Schema 58: the share kinds' tables (planning/shared-documents D13).
+ * Schema 58: the share kinds' tables (private-repo/1p/shared-documents/ D13).
  *
  * The three retired tables are the migration runner's, the first drop and the
  * one after a rollback (`migrations/2026-10-26-share-kinds-fold.test.ts`);

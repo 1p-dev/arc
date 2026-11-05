@@ -11,7 +11,7 @@
  * the compositor, while `y` is stepped from the main thread every frame. A
  * card arrives while its reply is still streaming, when the main thread is
  * busiest, and the measured entrance on mai stepped at about 30 fps there
- * with `y` (planning/ui-cards/lanes/perf.md). At rest the transform is
+ * with `y` (private-repo/1p/ui-cards/). At rest the transform is
  * removed, so a settled card holds no transform and no layer.
  */
 import { useEffect, useState, type ReactNode } from "react";

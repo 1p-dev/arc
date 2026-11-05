@@ -1,5 +1,5 @@
 /**
- * Where a share's bytes come from and where they land (planning/shared-
+ * Where a share's bytes come from and where they land (private-repo/1p/shared-
  * documents D2, D4 as amended, D15; lanes/files-and-wake.md L4, L5; findings
  * 4 and 31): the local-resource ports of the `share-files` consumer.
  *

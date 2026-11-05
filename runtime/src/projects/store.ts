@@ -1106,7 +1106,7 @@ export function deleteGlobalLink(entityTypeValue: GlobalLinkEntityType, entityId
 
 /**
  * The merge point for a project's Memory Space and Workspace links
- * (planning/projects/project-parents.md C4): the project's direct links, those
+ * (private-repo/1p/projects/sections/07-project-parents.md C4): the project's direct links, those
  * of its #285 member projects, Global links, and for Memory Spaces and
  * Workspaces what reaches the project from the levels above it. `access` is the
  * highest of the three; `projectAccess` and `projectIds` stay direct-only, so

@@ -5,7 +5,7 @@
  * conversations, one per party that joined it, and the agent hosting it decides
  * whom each send is for. The model names a remote party by ONE id, the contact
  * handle its tags show (`c-7kq2`,
- * `planning/a2a-agent-sharing/contacts-for-remote-parties.md` item 11), and
+ * `private-repo/1p/a2a-agent-sharing/sections/11-contacts.md` item 11), and
  * never by a session key, a context key or a peer id.
  *
  * THE CHAIN, each link owned elsewhere: the handle names a contact

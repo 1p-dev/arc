@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 /**
- * A Grid's columns against its tiles (planning/ui-cards/lanes/layout-3.md, fault 1). The live check on mai drew the
+ * A Grid's columns against its tiles (private-repo/1p/ui-cards/, fault 1). The live check on mai drew the
  * agent's `Grid` with `columns: 2` of picture tiles four to a row with a lone fifth, because one rule made every Card
  * in a Grid a stat tile. A stat tile is the figure the status, stats and cooking cards draw (its name on an
  * overline, the figure under it): those grids keep the demo's four to a row. Any other grid of tiles honours the

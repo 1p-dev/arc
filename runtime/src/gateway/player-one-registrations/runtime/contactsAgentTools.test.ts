@@ -164,7 +164,7 @@ describe("contacts_manage for remote parties", () => {
 describe("contacts_manage for a coding harness", () => {
   it("takes the key id as the harness's persistent address, shows it to the agent, and refuses the other grammars", async () => {
     // The harness is filed on channel `mcp` with its API key's id as the
-    // address (planning/player-one-mcp/README.md). That id is what an agent names
+    // address (private-repo/1p/easy-mcp/PLAN.md). That id is what an agent names
     // to leave the harness work, so unlike a remote party's address it stays
     // on what the tool shows, and the channel takes no minted or session
     // address.

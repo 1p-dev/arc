@@ -1,5 +1,5 @@
 /**
- * `uiResponse` on the `agent` and `chat.send` parameter schemas (planning/ui-cards,
+ * `uiResponse` on the `agent` and `chat.send` parameter schemas (private-repo/1p/ui-cards/,
  * seam S5): the composer's shape passes both real validators, the field stays
  * optional, and a wrong-typed press is refused by the schema before any door
  * logic runs.

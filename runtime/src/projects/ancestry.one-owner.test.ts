@@ -1,6 +1,6 @@
 /**
  * ONE OWNER OF THE PROJECT TREE, enforced over the source text
- * (planning/projects/project-parents.md C3).
+ * (private-repo/1p/projects/sections/07-project-parents.md C3).
  *
  * `projects/ancestry.ts` is the only module that reads or writes the parent
  * pointer, apart from its DDL. A second reader would grow its own walk, and a

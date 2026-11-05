@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 /**
- * FactList's pairs (planning/ui-cards/lanes/responsive.md, fault 2). In the operator's booking-style card (chat
+ * FactList's pairs (private-repo/1p/ui-cards/, fault 2). In the operator's booking-style card (chat
  * bc30294b) a FactList with `columns: 2` sat in a column about 360 px wide: four tracks squeezed every value into a
  * stack ("Spa · three / restaurants"), and a value beside a taller one sat about half a line under its label, because
  * the value was a flex box centring its text in the grid row the taller value set.

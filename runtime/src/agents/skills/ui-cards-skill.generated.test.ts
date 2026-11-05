@@ -1,5 +1,5 @@
 /**
- * The `ui-cards` skill is generated (planning/ui-cards/AGENT-TEACHING.md,
+ * The `ui-cards` skill is generated (private-repo/1p/ui-cards/sections/05-teaching-agents.md,
  * section 3): `scripts/generate-ui-cards-skill.ts` writes
  * `assets/skills/ui-cards/SKILL.md` from the canon catalogue, the card
  * tools' schemas and the hand-written

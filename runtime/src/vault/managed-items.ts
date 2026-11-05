@@ -20,7 +20,7 @@ export const MANAGED_GROQ_ENV_NAME = "GROQ_API_KEY";
  * The auth profile id an earlier build linked the platform's Groq key as,
  * before it became Player One Provider's (`managed-infrastructure-credentials.ts`
  * removes that row at boot). Stored data, so it keeps the spelling it was
- * written with (operator ruling 45, planning/rename-player-one/PLAN.md).
+ * written with (operator ruling 45, private-repo/1p/rename-player-one/PLAN.md).
  * Declared in `canon/legacy-names.ts`, re-exported here so
  * `canon/held-stored-formats.test.ts` can pin it without loading the vault
  * runtime.

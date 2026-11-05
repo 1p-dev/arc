@@ -67,10 +67,10 @@ import sys
 # Paths that are prose and nothing reads at run time. They never make a lane
 # full. A graph lane still applies the reference and walker rules to them, so
 # a test that reads a skill or a README by name is still selected.
-DOC_GLOBS = ["engram/**", "planning/**", "build-chat/**", "TODO.md", "*.md", "dev-skills/**"]
-# planning/ holds one thing a test runs: the deterministic A2A peer runtime-e2e
-# boots. It is not prose.
-NOT_DOC_GLOBS = ["planning/a2a-agent-sharing/sdk-proof/**"]
+DOC_GLOBS = ["engram/**", "build-chat/**", "TODO.md", "*.md", "dev-skills/**"]
+# Prose paths that hold something a test runs. None today: the A2A peer
+# fixture lives in fixtures/a2a-peer/, outside every doc glob.
+NOT_DOC_GLOBS = []
 
 # A change to any of these changes WHAT RUNS INSIDE A LANE JOB, so every lane
 # is full. Only those (2026-10-31: the old `scripts/ci/**` and

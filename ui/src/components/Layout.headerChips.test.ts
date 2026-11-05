@@ -353,7 +353,7 @@ describe("consolidated header status", () => {
   it("keeps degraded provider tiles red independently of notification state", () => {
     // red-700, not the lighter --destructive: the dropdown's alert red matches
     // the All-projects pill in the project selector. The red is the text
-    // alone (planning/ui-shell B61): no red border, no ring, no tint.
+    // alone (private-repo/1p/ui-shell/ B61): no red border, no ring, no tint.
     // The keyboard's focus ring is the only ring a tile has.
     const unfocused = (classes: string) =>
       classes.split(/\s+/).filter((cls) => !cls.startsWith("focus-visible:")).join(" ");

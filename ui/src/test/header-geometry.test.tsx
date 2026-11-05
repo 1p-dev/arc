@@ -14,7 +14,7 @@ import { MOBILE_NAVIGATION_DRAWER_ID, SidebarToggle } from "@/components/sidebar
 import { SIDEBAR_HIDDEN_STORAGE_KEY, SidebarCollapseProvider, useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 
 /**
- * The shell's geometry (planning/ui-shell, B1 as overturned, Phase 3b). There
+ * The shell's geometry (private-repo/1p/ui-shell/, B1 as overturned, Phase 3b). There
  * is no top bar at any width: no `<header>`, no `--topbar-height`, nothing
  * hanging under a bar. The sidebar icon floats at the top left and the status
  * corner at the top right, 10px down and 12px in, on the desktop and on a
@@ -107,8 +107,8 @@ describe("there is no top bar", () => {
     // 10px down on a chat without tabs; away from chat, and on a chat with
     // tabs open (the pages' 43px header band), centred on that band from md
     // up (B49). Moved by transform only, so a change of band slides it
-    // (planning/panels B7).
-    // The full corner on the chat pages, the bell alone elsewhere and while tabs are open beside the chat (planning/panels ruling 9).
+    // (private-repo/1p/panels/ B7).
+    // The full corner on the chat pages, the bell alone elsewhere and while tabs are open beside the chat (private-repo/1p/panels/ ruling 9).
     expect(cornerLayer).toMatch(/data-shell-corner-anchor=\{isFullCornerRoute\(location\.pathname\) && !panelsOpen \? "full" : "bell"\}/);
     expect(cornerLayer).toContain("isFullCornerRoute(location.pathname) && !panelsOpen\n                  ? ");
     expect(cornerLayer).toContain('? "absolute right-3 top-0 translate-y-2.5 transition-transform duration-200 ease-out motion-reduce:transition-none"');
@@ -121,7 +121,7 @@ describe("there is no top bar", () => {
     // The desktop icon: Sidebar mounts it beside its aside. The holder carries
     // the position: `.shell-backed` makes the button itself `position:
     // relative`, which would beat `absolute` on it. It moves by transform, to
-    // centre on the tabs' header band while tabs are open (planning/panels B7).
+    // centre on the tabs' header band while tabs are open (private-repo/1p/panels/ B7).
     const sidebarSource = read("components/sidebar/Sidebar.tsx");
     expect(sidebarSource).toMatch(
       /<div\s+data-sidebar-toggle-holder\s+className=\{overrideHidden && panelsOpen \? TOGGLE_HOLDER_BAND_CLASS : TOGGLE_HOLDER_CLASS\}\s*>\s*<SidebarToggle ref=\{iconRef\} \/>/,
@@ -202,7 +202,7 @@ describe("the one sidebar icon", () => {
     expect(screen.getByTestId("state")).toHaveTextContent("pinned");
 
     // Tabs (a wide preview) have the sidebar's room (B10): there the icon only
-    // floats it, never pins it, whatever the operator's setting (planning/panels,
+    // floats it, never pins it, whatever the operator's setting (private-repo/1p/panels/,
     // operator 2026-10-13), and never touches the persisted choice.
     rerender(
       <SidebarCollapseProvider>

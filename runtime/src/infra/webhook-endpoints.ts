@@ -18,7 +18,7 @@
 // `<state>/jobs/orchestration.db`); its DDL is in the store's one migrator
 // (`player-one-db/orchestration-schema.ts`), and this module owns the rows.
 //
-// Build spec: planning/scheduling-automation/04-unified-webhooks.md section 11.
+// Build spec: private-repo/1p/scheduling-automation/sections/05-unified-webhooks.md section 11.
 
 import { createHash, randomBytes } from "node:crypto";
 import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";

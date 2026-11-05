@@ -1,6 +1,6 @@
 /**
  * Shots and measurements of the compare-rows gallery (gallery-compare-rows.tsx): the compare recipe whose rows come
- * from the data, beside the demo's compare (planning/ui-cards/demo/player-one-cards-v2.html, `.cmp`) and beside the recipe
+ * from the data, beside the demo's compare (private-repo/1p/ui-cards/, `.cmp`) and beside the recipe
  * as `main` shipped it (its five rows fixed components), at 1280 and 390 wide, light and dark. Run vite from `ui/` on a
  * free port first (`VITE_NO_HTTPS=1 npx vite --port 3481 --strictPort --host 127.0.0.1`), then:
  *
@@ -27,7 +27,7 @@ const OUT = path.resolve(process.argv[3] ?? ".local/cards-shots/compare-rows/gal
 const MAIN = process.argv[4] ? JSON.parse(readFileSync(path.resolve(process.argv[4]), "utf8")) : null;
 const WIDTHS = (process.argv[5] ?? "1280,390").split(",").map(Number);
 const THEMES = (process.argv[6] ?? "light,dark").split(",");
-const DEMO = `file://${path.resolve(here, "../../planning/ui-cards/demo/player-one-cards-v2.html")}`;
+const DEMO = `file://${path.resolve(here, "../../../private-repo/1p/ui-cards/details/demo/easy-cards-v2.html")}`;
 const CHROME = "/home/operator/.local/opt/google-chrome/opt/google/chrome/chrome";
 mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

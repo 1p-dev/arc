@@ -115,7 +115,7 @@ function LocationProbe() {
 }
 
 /**
- * The sidebar's project row (planning/ui-shell ruling 12, the mock's `.proj`),
+ * The sidebar's project row (private-repo/1p/ui-shell/ ruling 12, the mock's `.proj`),
  * the one form left now that the top bar is gone (B1 as overturned): the
  * desktop column and the phone drawer render it alike (B13).
  */
@@ -296,7 +296,7 @@ describe("ProjectSelector", () => {
     expect(state.value.setSelectedProjectId).toHaveBeenCalledWith(project.id);
   });
 
-  it("on a phone, dismisses the picker as an outside press, with no scrim (planning/ui-shell, B20)", async () => {
+  it("on a phone, dismisses the picker as an outside press, with no scrim (private-repo/1p/ui-shell/, B20)", async () => {
     viewport.phone = true;
     renderSelector();
 
@@ -757,7 +757,7 @@ describe("ProjectSelector", () => {
     // The current project is one of them: it stays in its place in the tree.
     expect(screen.getByText("Project 60")).toBeInTheDocument();
     expect(screen.queryByText("Project 61")).not.toBeInTheDocument();
-    // The filter menu's row (planning/ui-shell B51): 32px at 13px with 9px
+    // The filter menu's row (private-repo/1p/ui-shell/ B51): 32px at 13px with 9px
     // corners, 44px on a phone, and no divider under each row.
     expect(option("Project 02")).toHaveClass(
       "cursor-pointer",
@@ -1024,7 +1024,7 @@ describe("ProjectSelector in the phone drawer", () => {
 });
 
 /**
- * The project tree in the sidebar's picker (planning/projects/project-parents.md,
+ * The project tree in the sidebar's picker (private-repo/1p/projects/sections/07-project-parents.md,
  * U1; the approved mock .local/mockups/project-includes/final.html, section 1).
  */
 describe("ProjectSelector's project tree", () => {

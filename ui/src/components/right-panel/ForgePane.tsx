@@ -13,7 +13,7 @@
  * The pane never edits or commits -- agent creation is a chat action
  * (`agent_forge`). Forge awareness reaches the agent as a hidden site-context
  * marker built from forgeContextBus in ChatArtifactWorkspace's
- * transformUserMessage. See planning/forge-visualiser-unification/README.md.
+ * transformUserMessage. See private-repo/1p/forge-visualiser-unification/PLAN.md.
  */
 
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";

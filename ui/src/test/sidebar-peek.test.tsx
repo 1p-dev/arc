@@ -17,7 +17,7 @@ import {
 } from "@/hooks/useSidebarPeek";
 
 /**
- * The mock's geometry (planning/ui-shell/shell-mock.html, single column): the
+ * The mock's geometry (private-repo/1p/ui-shell/details/shell-mock.html, single column): the
  * icon 30px square at (12, 9), inside a 272px wide sidebar whose row starts
  * at the viewport origin. jsdom lays nothing out, so the boxes are stubbed.
  */
@@ -394,7 +394,7 @@ describe("useSidebarPeek", () => {
     expect(result.current.peeking).toBe(false);
   });
 
-  it("floats the sidebar while a wide preview (tabs) has its room, and never pins it there (planning/panels)", () => {
+  it("floats the sidebar while a wide preview (tabs) has its room, and never pins it there (private-repo/1p/panels/)", () => {
     const { result } = mountPeek();
     act(() => result.current.requestHide());
 

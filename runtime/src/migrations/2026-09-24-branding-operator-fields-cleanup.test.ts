@@ -72,7 +72,7 @@ function settingsFile(): string {
 }
 
 // `brandingCompletedAt` stands for a live setting. `accentColor` is one of
-// Branding's colours, retired on 2026-10-13 (planning/ui-shell B66) with no
+// Branding's colours, retired on 2026-10-13 (private-repo/1p/ui-shell/ B66) with no
 // migration of its own: it stays inert in the file until the next settings
 // write, so this cleanup must leave it exactly as it found it.
 const OTHER_SETTINGS = { brandingCompletedAt: "2026-09-01T00:00:00.000Z", accentColor: "#5354D8" };

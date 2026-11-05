@@ -1,5 +1,5 @@
 /**
- * Pure helpers behind the provider status panel (planning/ui-shell B28: moved
+ * Pure helpers behind the provider status panel (private-repo/1p/ui-shell/ B28: moved
  * verbatim out of Layout.tsx). No React here: the per-account chip fan-out,
  * the operator's ordering, the tab list, the compact values, the alert
  * resolution and the footer's freshness line, so each can be unit-tested
@@ -356,7 +356,7 @@ export function sortHeaderChipsByProviderOrder(
 export type HeaderStatusTab = {
   value: string;
   label: string;
-  /** The name the tile shows beside the logo (planning/ui-shell B61): the
+  /** The name the tile shows beside the logo (private-repo/1p/ui-shell/ B61): the
    *  account's own name, or "#N", when its family has more than one account,
    *  so several Claude tiles can be told apart. Null for a family with one
    *  account, whose logo says it all. The full name stays in the title. */

@@ -57,7 +57,7 @@ const STORAGE_KEY = "player-one.siteAssist.v1";
 
 interface StoredAssistState {
   /** Key of the continual site-assist session on the main agent. Per device
-   *  until session tags land (see planning/site-assist/README.md). */
+   *  until session tags land (see private-repo/1p/site-assist/PLAN.md). */
   sessionKey?: string;
   /** True once the session's first assist turn has carried the full
    *  ui-assistant load instruction; later turns only get the hint. */
@@ -69,7 +69,7 @@ interface StoredAssistState {
    *  tell the agent the operator has moved, across reloads too. */
   lastSent?: { defId: string; title: string; path: string };
   /** The workspace file this conversation is about, when it was started from
-   *  a file tab's "Chat about this file" (planning/panels ruling 37). */
+   *  a file tab's "Chat about this file" (private-repo/1p/panels/ ruling 37). */
   about?: AssistFileFocus;
 }
 
@@ -242,7 +242,7 @@ interface SiteAssistContextValue {
   /** The file the open conversation is about, if it was started from a file tab. */
   aboutFile: AssistFileFocus | null;
   /**
-   * "Chat about this file" (planning/panels ruling 37): open the side chat on
+   * "Chat about this file" (private-repo/1p/panels/ ruling 37): open the side chat on
    * a conversation about a workspace file. The conversation about that file
    * comes back if it is the one open; any other file starts a new one. Only a
    * key is made here: nothing is stored until the first message.

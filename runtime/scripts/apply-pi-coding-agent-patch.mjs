@@ -44,9 +44,12 @@ export const PI_CODING_AGENT_PATCH_PATH = "patches/@earendil-works__pi-coding-ag
 // them statically; without it npm fails closed at postinstall while pnpm fails
 // OPEN, silently installing the previous patch.
 export const PI_CODING_AGENT_PATCH_SHA256 = "b5e1f354ff3f7bd37fb5cbc7178dd977e2d6876f522863899be29bca13b3be33";
-export const PI_CODING_AGENT_PATCH_CONTRACT = "planning/coding-harness/pi-headless-runtime-patch.md";
+// The contract is a plan in private-repo since the plans moved there; the
+// patch payload's own marker comment keeps the old planning/ path until the
+// next Pi upgrade re-stamps the patch.
+export const PI_CODING_AGENT_PATCH_CONTRACT = "private-repo/1p/coding-harness/sections/03-headless-runtime-patch.md";
 export const PI_CODING_AGENT_PATCH_CONTRACT_URL =
-  "https://github.com/1p-dev/1p/blob/main/planning/coding-harness/pi-headless-runtime-patch.md";
+  "https://github.com/example-org/private-repo/blob/main/1p/coding-harness/sections/03-headless-runtime-patch.md";
 
 const PI_CODING_AGENT_INSTALL_ROOTS = [path.join("node_modules", "@earendil-works", "pi-coding-agent")];
 

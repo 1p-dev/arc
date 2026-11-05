@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 
 /**
  * An operator package's tool, end to end through the layers that decide what
- * an agent gets (planning/install-extensions, phase 3): the allowlist reader
+ * an agent gets (private-repo/1p/install-extensions/, phase 3): the allowlist reader
  * (L3), the visibility tiers, tools_search, tools_load and construction (L1).
  *
  * The package's registration goes through the real recorder

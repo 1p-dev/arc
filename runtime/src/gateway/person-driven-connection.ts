@@ -2,7 +2,7 @@
  * Whether a gateway connection is a person's own page: the one judgement every
  * human-only method reads (`a2a.pair.approve`, `a2a.pair.code`, and the sharing
  * round's `shares.create`, `shares.join`, `shares.requests.answer`,
- * `shares.wake`, planning/shared-documents finding 6). Lifted out of
+ * `shares.wake`, private-repo/1p/shared-documents/ finding 6). Lifted out of
  * `server-methods/a2a.ts` (B5) so the A2A handlers and the shares handlers read
  * one copy.
  *

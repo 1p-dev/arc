@@ -3,7 +3,7 @@ import { z } from "zod";
 import { defineMcpTool, type McpToolDefinition, type McpToolResult } from "../tool-definition.js";
 
 /**
- * Lane 2 of planning/player-one-mcp/README.md: the harness talks and acts.
+ * Lane 2 of private-repo/1p/easy-mcp/PLAN.md: the harness talks and acts.
  *
  * Each tool is one call onto a gateway RPC, made as the harness; the RPCs do
  * the work and decide who is speaking from the caller, never from these
@@ -143,5 +143,5 @@ const notifyOperator = defineMcpTool({
   },
 });
 
-/** Owned by lane 2 (chat, decisions, notify, owner switch) of planning/player-one-mcp/README.md. */
+/** Owned by lane 2 (chat, decisions, notify, owner switch) of private-repo/1p/easy-mcp/PLAN.md. */
 export const CHAT_TOOLS: readonly McpToolDefinition[] = [chatStart, chatSend, decisionAnswer, notifyOperator];

@@ -1,0 +1,12 @@
+{
+  "name": "player-one-a2a-sdk-proof",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test sdk.test.mjs"
+  },
+  "devDependencies": {
+    "@a2a-js/sdk": "1.1.0",
+    "express": "5.2.1"
+  }
+}

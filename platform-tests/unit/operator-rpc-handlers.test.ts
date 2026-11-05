@@ -455,7 +455,7 @@ describe("operator.listRequests (A7)", () => {
   });
 
   // `after` is how a coding harness catches up on the operator's decisions
-  // (planning/player-one-mcp/README.md, `decisions_list`): forward from the last one
+  // (private-repo/1p/easy-mcp/PLAN.md, `decisions_list`): forward from the last one
   // it saw, each new one once. Without it the order stays newest first, which
   // the bell and the Activity view rely on.
   describe("with an after cursor", () => {

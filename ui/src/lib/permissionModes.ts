@@ -1,6 +1,6 @@
 /**
  * Agent permission modes, as the UI draws them
- * (planning/exec-approvals/agent-permission-modes.md, decided 2026-09-24).
+ * (private-repo/1p/exec-approvals/sections/01-the-modes.md, decided 2026-09-24).
  *
  * A copy across the wire: the owner is runtime/src/canon/exec-permission-modes.ts
  * (the modes, their labels and one-line descriptions, the mode a new instance

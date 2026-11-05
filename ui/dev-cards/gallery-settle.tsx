@@ -1,5 +1,5 @@
 /**
- * The settle gallery: one card loading into a thread, frame by frame (planning/ui-cards/lanes/settle.md). The operator's
+ * The settle gallery: one card loading into a thread, frame by frame (private-repo/1p/ui-cards/). The operator's
  * chat 8885b3a2 on mai "is all over the place" when it loads; the shell session's probe found the card side of it in
  * the mount (the empty first render, the chunk loaded only after the record, the rounded remembered height, the
  * reserve on the placeholder rather than the mount). This page draws the same load locally, with nothing of mai: the

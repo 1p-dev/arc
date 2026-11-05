@@ -3,7 +3,7 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { VAULT_CAPTURE_TTL_MS } from "../vault/capture.js";
 
 /**
- * Capture tickets and staged values for a card's vault fields (planning/ui-cards,
+ * Capture tickets and staged values for a card's vault fields (private-repo/1p/ui-cards/,
  * DESIGN section 7, lane vault-field).
  *
  * A ticket is the right to stage one secret for one vault field of one card in

@@ -4,7 +4,7 @@
  * When a turn the operator started on a channel (Telegram first, then any
  * channel that shows buttons) needs an exec approval, the question goes into
  * that same chat with Once, Always and No, as the web card asks it
- * (planning/exec-approvals/agent-permission-modes.md, section 8, "Telegram and
+ * (private-repo/1p/exec-approvals/sections/01-the-modes.md, section 8, "Telegram and
  * `/approve`"; the operator's decision of 2026-09-27: buttons on Telegram). It
  * needs no `execApprovals` config: an explicit `execApprovals` block with
  * `enabled` set still decides for that channel (`enabled: false` turns the

@@ -352,7 +352,7 @@ export default function JobTeamPanel({ jobId, workspaces, agentMap, coordinatorA
               const idleLabel = rowIdleLabel(session);
               return (
                 <li key={`${session.sessionKey}:${session.taskId ?? "_"}`}>
-                  {/* The selected session is the sidebar's Active row (planning/ui-shell B23): the Active tone, one
+                  {/* The selected session is the sidebar's Active row (private-repo/1p/ui-shell/ B23): the Active tone, one
                       step past hover. The old tint was 10% of a colour the shell made pale, so it vanished. */}
                   <button
                     type="button"

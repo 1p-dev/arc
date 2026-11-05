@@ -25,7 +25,7 @@ export interface SidebarCollapseContextValue {
    */
   previewActive: boolean;
   /**
-   * The sidebar is off the page column (planning/ui-shell rulings 14 and 19):
+   * The sidebar is off the page column (private-repo/1p/ui-shell/ rulings 14 and 19):
    * only the top-left icon is left, and resting on it peeks the sidebar over
    * the page. The operator's choice, persisted under `aa:sidebarHidden` (B8),
    * unless a page has its own say while it is on (`setRouteHidden`, B9).
@@ -59,7 +59,7 @@ export interface SidebarCollapseContextValue {
 
 export const SIDEBAR_WIDTH_STORAGE_KEY = "aa:sidebarWidth";
 export const SIDEBAR_HIDDEN_STORAGE_KEY = "aa:sidebarHidden";
-/** The single column's width (planning/ui-shell ruling 12, the mock's .side.single); a stored width still wins. */
+/** The single column's width (private-repo/1p/ui-shell/ ruling 12, the mock's .side.single); a stored width still wins. */
 export const SIDEBAR_DEFAULT_WIDTH = 272;
 export const SIDEBAR_MIN_WIDTH = 220;
 export const SIDEBAR_MAX_WIDTH = 340;

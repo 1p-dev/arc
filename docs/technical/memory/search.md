@@ -50,7 +50,7 @@ The skill layer is not an index at all. `searchSkills` in `runtime/src/agents/sk
 
 ## context_search, the one read entry point
 
-`context_search` (`runtime/src/search/context-search.ts`) is in the tool kernel, so searching is an agent's first move rather than a tool it must load. Every search runs the same fan-out (`runtime/src/search/context-search-fanout.ts`); what differs is how many rows each source may return and what happens to them afterwards. Ranked mode is the default for every agent, and `raw: true` returns the unranked list (operator decisions of 2026-09-24, recorded in `planning/context-search-ranking/README.md`).
+`context_search` (`runtime/src/search/context-search.ts`) is in the tool kernel, so searching is an agent's first move rather than a tool it must load. Every search runs the same fan-out (`runtime/src/search/context-search-fanout.ts`); what differs is how many rows each source may return and what happens to them afterwards. Ranked mode is the default for every agent, and `raw: true` returns the unranked list (operator decisions of 2026-09-24, recorded in `private-repo/1p/context-search-ranking/PLAN.md`).
 
 The fan-out does this in both modes.
 

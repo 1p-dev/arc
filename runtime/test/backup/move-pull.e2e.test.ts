@@ -3,7 +3,7 @@
  * a code, beta pastes it, confirms, and pulls every part over the shared
  * instance transfer component, while alpha hears each receipt.
  *
- * Author: lane 6 of the full backup round (`planning/backup-restore/`). The
+ * Author: lane 6 of the full backup round (`private-repo/1p/backup-restore/`). The
  * two-instance fixture is the A2A harness's (`test/a2a/player-one-instance.ts`) and
  * nothing in it changes here.
  *

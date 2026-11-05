@@ -2,7 +2,7 @@ import { act, render, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Branding's topbar wordmark was retired on 2026-10-13 (planning/ui-shell
+ * Branding's topbar wordmark was retired on 2026-10-13 (private-repo/1p/ui-shell/
  * B69): there is no top bar to show it. A runtime that has not upgraded yet
  * still sends `hasTopbarLogo`, and an older one the `topbarLogoDataUrl`
  * itself. Neither may reach the UI's settings, and the context offers no

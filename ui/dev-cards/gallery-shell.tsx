@@ -1,5 +1,5 @@
 /**
- * The shell gallery (planning/ui-shell, Phase 3, Phase 4 and B14): the real desktop sidebar (`Sidebar.tsx`: the one
+ * The shell gallery (private-repo/1p/ui-shell/, Phase 3, Phase 4 and B14): the real desktop sidebar (`Sidebar.tsx`: the one
  * top-left icon, the title row, the project row, the nav, the real chat list, the person's card and its account menu)
  * beside the page column as `Layout.tsx` frames it today (the floating search pill's layer and the status corner's
  * layer with its anchor), over a fake gateway that answers every read with fixture data. Nothing here ships; it sits

@@ -104,7 +104,7 @@ export const contextConnectionsHandlers: GatewayRequestHandlers = {
     }
   },
 
-  // Project parents (planning/projects/project-parents.md C7): one project's
+  // Project parents (private-repo/1p/projects/sections/07-project-parents.md C7): one project's
   // pass-on switch and its own access to an item it inherits. WRITE scope,
   // beside bulk_update. The service validates the item reference.
   "context_connections.inheritance_update": async ({ params, respond }) => {

@@ -545,7 +545,7 @@ function ConnectionPicker({
     [result.data?.pages],
   );
   // Rows this project stopped getting from above fold into one line per
-  // project they come from (planning/projects/project-parents.md, U2).
+  // project they come from (private-repo/1p/projects/sections/07-project-parents.md, U2).
   const visibleItems = useMemo(
     () => items.filter((item) => !isRemovedInherited(item)),
     [items],

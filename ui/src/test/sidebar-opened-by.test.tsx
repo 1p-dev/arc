@@ -213,7 +213,7 @@ describe("a pinned helper whose root is not listed", () => {
     expect(opener).not.toHaveAttribute("aria-current");
     const label = opener.querySelector("[data-team-row-label]");
     expect(label?.textContent).toBe("Opened by");
-    // Dimmed through the colour, never opacity (ClearType, planning/ui-shell ruling 4).
+    // Dimmed through the colour, never opacity (ClearType, private-repo/1p/ui-shell/ ruling 4).
     expect(label?.className).toContain("color-mix(in_srgb,currentColor_70%,transparent)");
     expect(label?.className).not.toMatch(/opacity-/);
     expect(opener.querySelector("svg")).toBeNull();

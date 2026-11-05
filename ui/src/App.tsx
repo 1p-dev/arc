@@ -314,7 +314,7 @@ export const appRoutes = (
     {/* Sidekick's desktop side panel. Outside <Layout> because
         it IS its own shell -- header, chat list, pickers and the
         ordinary chat inside them -- and reached nowhere else in
-        the site's navigation (planning/sidekick/SIDEBAR.md). */}
+        the site's navigation (private-repo/1p/sidekick/sections/24-side-panel.md). */}
     {/* One file on its own, for the native viewer window the
         companion opens instead of handing a preview to the
         default browser (SIDEBAR.md, "Previews"). It sits before

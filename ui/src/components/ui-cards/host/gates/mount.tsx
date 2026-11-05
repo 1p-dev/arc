@@ -10,7 +10,7 @@
  * catalogue's version, so nothing here imports the cards chunk. A static
  * import of it from here would make the cards chunk a shared chunk with
  * minified export names, and the gates' boot script could no longer call
- * `mountGateSurface` by name (planning/ui-cards/lanes/chart.md, room.md).
+ * `mountGateSurface` by name (private-repo/1p/ui-cards/, room.md).
  */
 import { useState } from "react";
 import { createRoot } from "react-dom/client";

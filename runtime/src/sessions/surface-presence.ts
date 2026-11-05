@@ -10,7 +10,7 @@ import type { SystemEntryType } from "./system-entry.js";
  * (webchat, telegram, whatsapp, ...), viewed in the web UI, spoken over a
  * voice call, open beside the app in the site-assist panel. This module keeps
  * the LLM aware of the full set with two complementary parts
- * (planning/chat-surface/surface-presence.md):
+ * (private-repo/1p/chat-surface/sections/03-surface-presence.md):
  *
  * 1. A standing `[Active surfaces: ...]` block rebuilt on every turn
  *    (buildSurfaceContext) and delivered on the model-bound message TAIL, not
@@ -81,7 +81,7 @@ export type SurfaceAttachment = {
    * to say, which a pause, an Off connection, a tab on the never-capture list
    * and a browser without the extension all amount to.
    *
-   * `planning/sidekick/EXTENSION.md`, "Design: the surface says which tab
+   * `private-repo/1p/sidekick/sections/30-extension.md`, "Design: the surface says which tab
    * the person is on", is where the rules are.
    */
   frontTab?: { host: string; title: string; at: string };
@@ -152,7 +152,7 @@ const SURFACE_DESCRIPTORS: Record<string, SurfaceDescriptor> = {
     // Entry-worthy: a native companion window is a real arrival, and one
     // window is one long-lived viewer -- nothing like the site-assist remount
     // storm. The meta is the computer, so the model reads which machine the
-    // person is sitting at (planning/sidekick/PLAN.md section 6).
+    // person is sitting at (private-repo/1p/sidekick/PLAN.md section 6).
     label: "sidekick-desktop (native chat window in the Sidekick companion)",
     entryWorthy: true,
     withMeta: (meta) => `sidekick-desktop (native chat window on ${meta})`,
@@ -187,7 +187,7 @@ export const RPC_ATTACHABLE_SURFACES = new Set([
 
 /**
  * The environment identifiers an attachment may report, rendered as ONE extra
- * line under the surface fragment (planning/sidekick/PLAN.md section 6).
+ * line under the surface fragment (private-repo/1p/sidekick/PLAN.md section 6).
  * Allowlisted by name and capped by length: these are identifiers a client
  * knows about itself -- never credentials, never free text.
  *

@@ -1,5 +1,5 @@
 /**
- * Permission requests (planning/exec-approvals/agent-permission-modes.md,
+ * Permission requests (private-repo/1p/exec-approvals/sections/01-the-modes.md,
  * section 9): what an agent may ask for, and how the question and its answer
  * read.
  */

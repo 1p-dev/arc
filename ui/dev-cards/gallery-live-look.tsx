@@ -1,6 +1,6 @@
 /**
- * The live-look gallery: the look faults of the live check on mai of 2026-10-12 (planning/ui-cards/live-check-2026-10-12.md,
- * planning/ui-cards/lanes/live-look.md), each drawn as the chat draws its card: the mount with the chat's own head
+ * The live-look gallery: the look faults of the live check on mai of 2026-10-12 (private-repo/1p/ui-cards/details/live-check-2026-10-12.md,
+ * private-repo/1p/ui-cards/), each drawn as the chat draws its card: the mount with the chat's own head
  * (`chat/CardHead.tsx`) and the real `UiSurface`, every card first stored through the canon's `validateCardStructure`
  * as `ui_show` stores it. Nothing here ships; it sits outside the app's entry graph and is served by `vite` from `ui/`
  * at `/dev-cards/gallery-live-look.html`.

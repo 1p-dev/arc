@@ -1,6 +1,6 @@
 /**
  * The head the chat draws over a card composed from components (chat/head.ts, `cardHead`): the record's title and
- * summary, unless the card heads itself (planning/ui-cards/lanes/polish.md, recipes batches 1 and 2).
+ * summary, unless the card heads itself (private-repo/1p/ui-cards/, recipes batches 1 and 2).
  */
 import fs from "node:fs";
 import path from "node:path";

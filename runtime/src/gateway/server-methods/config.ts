@@ -191,7 +191,7 @@ function isAgentConfigWriter(client: GatewayClient | null | undefined): boolean 
 }
 
 /**
- * Agents never change permissions (planning/exec-approvals/
+ * Agents never change permissions (private-repo/1p/exec-approvals/
  * agent-permission-modes.md, section 9), and a channel's exec-approval
  * settings turn an approval client on and say who answers it. On mai,
  * 2026-09-27, the main agent's config.patch of one crashed the Telegram

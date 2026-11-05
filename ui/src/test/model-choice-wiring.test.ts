@@ -9,7 +9,7 @@ import { serverPinToRestore } from "@/lib/sessionPinSync";
 
 /**
  * The one list of gateway events that move a chat's model or effort choice
- * (planning/ui-shell B57), and the rule for a pin the server reports.
+ * (private-repo/1p/ui-shell/ B57), and the rule for a pin the server reports.
  */
 function fakeClient() {
   const handlers = new Map<string, Set<(payload: unknown) => void>>();

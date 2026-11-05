@@ -300,7 +300,7 @@ COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /usr/local/bin/
 # Supports per-agent Linux users with their own SSH keys and workspaces,
 # plus shared workspaces via Linux groups. Ordinary runtime principals reuse
 # the same local SSH and ACL boundary. See
-# planning/sandbox-agent-runtime/README.md for the design, and
+# private-repo/1p/sandbox-agent-runtime/PLAN.md for the design, and
 # runtime/assets/skills/sandbox-admin/SKILL.md for the main-agent surface.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     acl bash coreutils diffutils findutils libc-bin mawk \
@@ -359,7 +359,7 @@ RUN chmod 0755 /usr/local/bin/sandbox-agent /usr/local/bin/runtime-principal \
 # very first sandboxed-agent create fails with "sudo: a password is required"
 # and the operator is left with a cryptic mid-provision error (2026-07-03,
 # tenant 1a2b3c4e). Mirrors the bare-metal deploy's per-gateway-user rule and
-# the CLI's own `admin enable` sudoers shape (planning/sandbox-agent-runtime).
+# the CLI's own `admin enable` sudoers shape (private-repo/1p/sandbox-agent-runtime/).
 # Scoped to this one root-owned binary; sandboxed agents run as separate uids
 # and never receive this grant.
 RUN printf 'node ALL=(root) NOPASSWD: /usr/local/bin/sandbox-agent\n' \

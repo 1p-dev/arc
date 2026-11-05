@@ -3,7 +3,7 @@ import { DEFAULT_PROJECT_ID, PROJECT_MAX_DEPTH } from "./types.js";
 
 /**
  * The project tree's rules as pure functions over a parent map
- * (planning/projects/project-parents.md section 1): one parent, at most
+ * (private-repo/1p/projects/sections/07-project-parents.md section 1): one parent, at most
  * `PROJECT_MAX_DEPTH` levels, no cycles, and Default Project outside the tree.
  * `ancestry.ts` feeds them what it reads from 1p.db; restores and imports feed
  * them what an archive says. Every walk is bounded and keeps a visited set, so

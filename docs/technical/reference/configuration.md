@@ -1260,7 +1260,7 @@ State recorded by the last guided setup run. System managed; do not hand-edit.
 
 ## How this page is produced
 
-Generated from `runtime/src/config/schema.base.generated.ts` at commit `d5072acf9` by `planning/documentation/generate-config-keys.py`. That module is written from the Zod schema in `runtime/src/config/zod-schema.ts` by `runtime/scripts/generate-base-config-schema.ts`, and carries the key paths, types, enum values and field help. The Applies column mirrors the reload rules in `runtime/src/gateway/config-reload-plan.ts` and the reload prefixes each channel extension declares. The section summaries are written by hand from the `config-*` skills the runtime ships.
+Generated from `runtime/src/config/schema.base.generated.ts` at commit `d5072acf9` by `scripts/docs/generate-config-keys.py`. That module is written from the Zod schema in `runtime/src/config/zod-schema.ts` by `runtime/scripts/generate-base-config-schema.ts`, and carries the key paths, types, enum values and field help. The Applies column mirrors the reload rules in `runtime/src/gateway/config-reload-plan.ts` and the reload prefixes each channel extension declares. The section summaries are written by hand from the `config-*` skills the runtime ships.
 
 ## Related
 

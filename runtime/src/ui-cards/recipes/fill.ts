@@ -1,5 +1,5 @@
 /**
- * Using an a2ui recipe as it is (planning/ui-cards DECISIONS 68): `ui_show`
+ * Using an a2ui recipe as it is (private-repo/1p/ui-cards/ DECISIONS 68): `ui_show`
  * with `recipe` and `data` and no `components` shows the recipe's own
  * components over the agent's data. On mai the agent fetched the flights
  * recipe and rewrote its components (a Column of a Route, one caption with the

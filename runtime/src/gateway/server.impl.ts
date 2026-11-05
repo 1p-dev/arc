@@ -1090,7 +1090,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     // the plugins and the listener all come after (the 0.3.274 shakedown, ten
     // seconds of route.quarantine_fail_open on an upgraded tenant).
     await bringModelRoutingCurrent({ log });
-    // The host's required operator extensions (planning/install-extensions):
+    // The host's required operator extensions (private-repo/1p/install-extensions/):
     // a policy the host ships as a package must be loaded before any agent
     // can run, so a missing or refused one stops the boot here.
     enforceRequiredOperatorExtensions();
@@ -2126,7 +2126,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     warn: (message) => log.warn(message),
   });
 
-  // Permission requests (planning/exec-approvals/agent-permission-modes.md,
+  // Permission requests (private-repo/1p/exec-approvals/sections/01-the-modes.md,
   // section 9): the agent tool raises them through the registry, which holds
   // this function set rather than importing the session stack itself.
   configurePermissionRequests(
@@ -2360,7 +2360,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
 
   // Cards shown in a channel turn are sent there too, with buttons, and a
   // press answers through the `agent` door as the web card's press does
-  // (ui-cards/channels, planning/ui-cards slice 6).
+  // (ui-cards/channels, private-repo/1p/ui-cards/ slice 6).
   configureCardChannelHost(
     createCardChannelGatewayHost({
       getConfig: () => loadConfig(),
@@ -2423,7 +2423,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
           broadcast(GATEWAY_EVENT_UPDATE_AVAILABLE, payload, { dropIfSlow: true });
         },
       });
-  // The platform link (planning/platform-sign-in): asks the control plane with
+  // The platform link (private-repo/1p/platform-sign-in/): asks the control plane with
   // the instance credential whether an upgrade is waiting, thirty seconds after
   // boot and every five minutes with jitter, and broadcasts
   // `platform.upgrade.changed` to operators when the answer moves. Null, and

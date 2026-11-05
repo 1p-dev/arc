@@ -48,7 +48,7 @@ async function provisionSandbox(params: {
     await fs.access(SANDBOX_AGENT_CLI);
   } catch {
     throw new Error(
-      `sandbox-agent CLI not found at ${SANDBOX_AGENT_CLI}. Install the sandbox runtime on this pod before creating sandboxed agents. See planning/sandbox-agent-runtime/README.md.`,
+      `sandbox-agent CLI not found at ${SANDBOX_AGENT_CLI}. Install the sandbox runtime on this pod before creating sandboxed agents. See private-repo/1p/sandbox-agent-runtime/PLAN.md.`,
     );
   }
 
@@ -267,7 +267,7 @@ export function createAgentCreateTool(
       };
 
       // Admin rights over other sandboxes are the operator's to give
-      // (planning/exec-approvals/agent-permission-modes.md, section 9): the
+      // (private-repo/1p/exec-approvals/sections/01-the-modes.md, section 9): the
       // agent is made without them, and they are asked for once it exists.
       if (admin) {
         return {

@@ -115,7 +115,7 @@ describe("StatusBarFill hands its colour to the shell", () => {
   });
 });
 
-describe("the status bar without a top bar (planning/ui-shell, Phase 3b)", () => {
+describe("the status bar without a top bar (private-repo/1p/ui-shell/, Phase 3b)", () => {
   const layout = read("src/components/Layout.tsx");
 
   it("continues the page background into the strip on every tenant: Branding has no Topbar colour any more (B66)", () => {

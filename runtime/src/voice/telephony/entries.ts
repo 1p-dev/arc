@@ -1,7 +1,7 @@
 /**
  * The typed entries a telephone call writes into its chat, and the call data
  * they carry. The names are the ones settled in
- * planning/voice/telephony-bridge-log.md ("Shared names").
+ * private-repo/1p/voice/details/telephony-bridge-log.md ("Shared names").
  *
  * The call's own markers only: started and ended. The caller's words are an
  * ordinary user turn, not a typed entry (operator ruling, 2026-09-03); they

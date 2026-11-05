@@ -1,5 +1,5 @@
 /**
- * The wake card, Always and the chat's budget (planning/shared-documents D9,
+ * The wake card, Always and the chat's budget (private-repo/1p/shared-documents/ D9,
  * D27, Q2, Q11, Q16; lanes/files-and-wake.md L1, L11; findings 6, 9, 11, 25).
  *
  * Nothing a member sends starts a turn unless the operator chose so: an

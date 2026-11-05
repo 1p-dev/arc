@@ -2,7 +2,7 @@
  * The sub-tabs under Advanced on the agent page, and their paths.
  *
  * Permissions comes first and is the default at the bare `/agents/<id>/advanced`
- * path (planning/exec-approvals/agent-permission-modes.md, section 5); the
+ * path (private-repo/1p/exec-approvals/sections/01-the-modes.md, section 5); the
  * approval card's "Change what Nova can run" link names it explicitly
  * (`permissionTabPath` in lib/permissionModes), and both land on it. Engram
  * shows Models only, so its bare path stays Models.

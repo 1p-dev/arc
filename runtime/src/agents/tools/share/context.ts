@@ -1,5 +1,5 @@
 /**
- * What the `share` tool resolves before it acts (planning/shared-documents
+ * What the `share` tool resolves before it acts (private-repo/1p/shared-documents/
  * D28, L10, L12; findings 5 and 13): the chat's shares, a member by id or
  * name, documents by the tabs that show them, who prompted the turn, and the
  * causal chain a send carries. Every name the model gave is resolved against

@@ -14,7 +14,7 @@ import {
 
 /**
  * Knowledge a project gets from the projects above it, as the context
- * connections service shows and changes it (planning/projects/project-parents.md
+ * connections service shows and changes it (private-repo/1p/projects/sections/07-project-parents.md
  * C7). The rule itself lives in `projects/knowledge-inheritance-rule.ts`; this
  * only shapes rows and validates the `inheritance_update` request.
  */

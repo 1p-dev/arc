@@ -521,7 +521,7 @@ describe("the devices action end to end", () => {
 
 describe("a person's browser in the devices listing", () => {
   // The extension pairs as a node like a companion does, so it appears in this
-  // listing (operator ruling 2026-09-17, planning/sidekick/EXTENSION.md). It
+  // listing (operator ruling 2026-09-17, private-repo/1p/sidekick/sections/30-extension.md). It
   // reports the same kind of access text through the same describer, cut to
   // what a browser has.
   const BROWSER_CAPS = ["sidekick.surface:browser", "sidekick.mode:control", "sidekick.tool:page", "sidekick.tool:act"];

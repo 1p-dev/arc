@@ -6,7 +6,7 @@
  * along an ORDERED list of candidate paths and the first hit wins. The lists
  * were written from Vapi's custom-LLM request (its `call` object) with the
  * OpenAI `user` field last, as the fallback any provider can set. The mai
- * capture (planning/voice/telephony-bridge-log.md, Lane A) confirms the
+ * capture (private-repo/1p/voice/details/telephony-bridge-log.md, Lane A) confirms the
  * paths that matter.
  */
 import { createHash } from "node:crypto";
@@ -14,7 +14,7 @@ import { extractTextFromChatContent } from "../../shared/chat-content.js";
 import type { TelephonyCallDirection } from "./entries.js";
 import { samePhoneNumber } from "./phone-number.js";
 
-// The paths below were confirmed on mai on 2026-09-03 (planning/voice/
+// The paths below were confirmed on mai on 2026-09-03 (private-repo/1p/voice/
 // telephony-bridge-log.md, Lane A step 8): one inbound call of nine turns and
 // one prepared outbound call of six. The captured path comes first in each
 // list; `user` stays as the fallback any OpenAI-compatible provider can set.

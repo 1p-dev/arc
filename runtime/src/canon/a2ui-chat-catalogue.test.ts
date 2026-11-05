@@ -36,7 +36,7 @@ import {
 } from "./a2ui-chat-catalogue.mjs";
 
 /**
- * Every rule in planning/ui-cards/lanes/canon.md step 4, each with a case
+ * Every rule in private-repo/1p/ui-cards/ step 4, each with a case
  * that passes and one that is refused, plus the pins that tie this module to
  * what it cannot import: the vendored schemas, the installed lucide icons and
  * the vault's credential-name grammar.

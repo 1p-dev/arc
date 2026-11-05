@@ -6,7 +6,7 @@ import { remoteSpeakerKey } from "@/lib/remoteContacts";
 
 /**
  * Who speaks in a chat who is not the operator, read for ANY chat that has
- * somebody, not only a shared one (planning/player-one-mcp/README.md, "The UI"): a
+ * somebody, not only a shared one (private-repo/1p/easy-mcp/PLAN.md, "The UI"): a
  * coding harness writes into the operator's own chats, and is drawn there by
  * its contact's name and face. A chat nobody else has spoken in asks the
  * gateway nothing.

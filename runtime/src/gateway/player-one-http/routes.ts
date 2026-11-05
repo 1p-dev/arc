@@ -213,7 +213,7 @@ export function installPlayerOneHttpRoutes(): void {
   // ask) and the member verbs (`/__a2a__/shares/<shareId>/<verb>`), each on a
   // longer prefix than the pairing one, with its own denial path: a stranger's
   // self-certifying signature on the ask, the roster this instance holds on a
-  // verb (planning/shared-documents D1, D3).
+  // verb (private-repo/1p/shared-documents/ D1, D3).
   api.registerHttpRoute({
     path: SHARE_JOIN_ROUTE_PREFIX,
     handler: shareJoinHttpHandler,
@@ -227,7 +227,7 @@ export function installPlayerOneHttpRoutes(): void {
     match: "prefix",
   });
   // A coding harness (Claude Code, Codex, Cursor) reaches Player One here with its
-  // API key (planning/player-one-mcp/README.md). `auth: "plugin"` because the key,
+  // API key (private-repo/1p/easy-mcp/PLAN.md). `auth: "plugin"` because the key,
   // not an operator token, is the credential: the handler owns its whole
   // denial path, and loads the MCP server itself only past it.
   api.registerHttpRoute({
@@ -287,7 +287,7 @@ export function installPlayerOneHttpRoutes(): void {
   // function must not wait for. Idempotent like its neighbours, for the same
   // in-process restart.
   installBackupMove();
-  // Sharing (planning/shared-documents): the sweep, presence, and the share
+  // Sharing (private-repo/1p/shared-documents/): the sweep, presence, and the share
   // files consumer, registered before the transfer component is built below.
   installSharing();
   installA2aInstanceTransfer();

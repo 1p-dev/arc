@@ -1101,7 +1101,7 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
   });
 
   it("hands the policy the immutable prompt in the compacting family's tokens, not in bytes", async () => {
-    // planning/compaction/11: this call site passed Buffer.byteLength(systemPrompt)
+    // private-repo/1p/compaction/: this call site passed Buffer.byteLength(systemPrompt)
     // as immutablePromptTokens -- a byte count as a token count -- and the
     // resolver ate the window before any history was considered.
     const systemPrompt = "x".repeat(4_000);

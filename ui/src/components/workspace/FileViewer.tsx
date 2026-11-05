@@ -364,7 +364,7 @@ function PdfViewer({
     );
   }
 
-  // In a tab the band already carries the file's download; only Open joins it there, as an icon (planning/panels B5).
+  // In a tab the band already carries the file's download; only Open joins it there, as an icon (private-repo/1p/panels/ B5).
   if (bandSlot !== undefined) {
     return (
       <div className="flex h-full w-full min-w-0 flex-col">

@@ -10,7 +10,7 @@
  * minted, and only then does an imported agent appear in the roster.
  *
  * WHAT THAT BUYS, which is the whole reason for wire 4
- * (`planning/a2a-agent-sharing/docs/pairing-security.md`): a link that leads
+ * (`private-repo/1p/a2a-agent-sharing/details/pairing-security-proofs.md`): a link that leads
  * anywhere but the friend's installation CANNOT COMPLETE. Whatever answered it
  * never learns the secret, because our person sends that to their friend and
  * not to the link; so it cannot make the owner's proof; so an `approved` from

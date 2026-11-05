@@ -892,7 +892,7 @@ function resolveFallbackSession(params: ResolveOutboundSessionRouteParams): Outb
 }
 
 /**
- * A coding harness (planning/player-one-mcp/README.md, "Player One to the harness"). The
+ * A coding harness (private-repo/1p/easy-mcp/PLAN.md, "Player One to the harness"). The
  * target is the harness's API key id, the address of its contact on channel
  * `mcp`, and the chat is the sending agent's direct chat with that key:
  * `agent:<sender>:mcp:default:direct:<key id>`. The key id keeps its case in

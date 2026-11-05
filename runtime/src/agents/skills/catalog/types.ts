@@ -2,7 +2,7 @@
  * Skill catalog types -- the single source of truth for every skill the
  * runtime can see, across all sources, including note homes.
  *
- * Design contract (planning/skills-resolution-rearchitecture/README.md):
+ * Design contract (private-repo/1p/skills-resolution-rearchitecture/PLAN.md):
  * consumers resolve skills by catalog lookup only; directory traversal
  * happens at index time, never on the turn path.
  */

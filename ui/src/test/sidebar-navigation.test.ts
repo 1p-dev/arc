@@ -189,7 +189,7 @@ describe("sidebar navigation feedback", () => {
     );
   });
 
-  // Dashboard is a link and a section (planning/ui-shell B65). Its own page is
+  // Dashboard is a link and a section (private-repo/1p/ui-shell/ B65). Its own page is
   // where it is the selected row, so a click on it must not paint it in the
   // section tone, which outranks the selected tone in the stylesheet.
   it("paints a group row that is its own destination as selected, not as the section", () => {

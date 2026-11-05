@@ -1,6 +1,6 @@
 /**
  * What the Sidekick side panel does when someone opens a file in it
- * (planning/sidekick/SIDEBAR.md, "Previews").
+ * (private-repo/1p/sidekick/sections/24-side-panel.md, "Previews").
  *
  * A preview is its own window: the panel opens `/sidekick/view?...` and the
  * companion turns that one path into a native window around the site's own

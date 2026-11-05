@@ -41,7 +41,7 @@ function link(name: string): HTMLAnchorElement {
 }
 
 describe("PDF viewer on a desktop browser", () => {
-  it("in a tab, puts only Open on the band, since the band already carries the download (planning/panels)", async () => {
+  it("in a tab, puts only Open on the band, since the band already carries the download (private-repo/1p/panels/)", async () => {
     const slot = document.createElement("div");
     document.body.appendChild(slot);
     render(

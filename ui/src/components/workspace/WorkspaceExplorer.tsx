@@ -76,7 +76,7 @@ interface WorkspaceExplorerProps {
   /**
    * Open a file somewhere of the host's choosing instead of in the preview
    * modal. The Files tab beside the chat shows it in place of the listing
-   * (planning/panels); everywhere else the modal opens as before.
+   * (private-repo/1p/panels/); everywhere else the modal opens as before.
    */
   onOpenFile?: (entry: WorkspaceDirEntry, line?: { start: number; end?: number } | null) => void;
   // Actions to render on the right side of the breadcrumb header bar
@@ -196,7 +196,7 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
   const [downloadingPath, setDownloadingPath] = useState<string | null>(null);
   const [downloadingDirPath, setDownloadingDirPath] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
-  // A file opens as a tab (planning/panels rulings 25 and 35; the full-screen pop-up is retired): in the host's
+  // A file opens as a tab (private-repo/1p/panels/ rulings 25 and 35; the full-screen pop-up is retired): in the host's
   // own Files tab, beside the page when it has tabs, or on the workspace's own page, which has them.
   const pageTabs = usePageTabs();
   const navigate = useNavigate();
@@ -207,7 +207,7 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
       return;
     }
     if (!namedWorkspaceId) {
-      // A job's workspace on another provider has no Workspace to open it in (planning/panels ruling 29).
+      // A job's workspace on another provider has no Workspace to open it in (private-repo/1p/panels/ ruling 29).
       toast.info("This workspace's files can't be opened here. Download the file from its row's menu.");
       return;
     }

@@ -29,7 +29,7 @@ import { isExecAffectingEnvVarName } from "./host-env-security.js";
 export type { ShellSimpleCommand, ShellWord };
 
 /**
- * Agents never change permissions (planning/exec-approvals/
+ * Agents never change permissions (private-repo/1p/exec-approvals/
  * agent-permission-modes.md, section 9 and decision 5): a shell command that
  * would write one of the files permissions live in is refused, in every mode.
  *

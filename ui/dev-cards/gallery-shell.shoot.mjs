@@ -1,5 +1,5 @@
 /**
- * Shots of the shell gallery (gallery-shell.tsx, planning/ui-shell Phase 3, Phase 4 and B14): the real desktop sidebar
+ * Shots of the shell gallery (gallery-shell.tsx, private-repo/1p/ui-shell/ Phase 3, Phase 4 and B14): the real desktop sidebar
  * beside the page column with the search pill and the status corner, at 1280 and 1440 wide, light and dark. The Phase
  * 4 set is two pages in their states, each shot named `<width>-<theme>-<page>-<state>.png`:
  *

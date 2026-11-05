@@ -20,13 +20,13 @@ import {
  * own -- `?presentation=compact` on `/chat/<agentId>` or `/chat/<sessionPath>`
  * -- so every deep link the app, the agents and the shortcuts already write
  * keeps working, and one URL serves both Sidekick surfaces: the companion's
- * native window and the extension's side panel (planning/sidekick:
+ * native window and the extension's side panel (private-repo/1p/sidekick/:
  * INTEGRATION.md "Native agent shortcuts and chat windows", EXTENSION.md).
  *
  * The side panel (`?presentation=sidebar`) is the second value. It is a page
  * of its own -- `/sidekick`, made for the companion's desktop web view -- because
  * the panel draws a header, a chat list and the pickers AROUND the chat rather
- * than replacing the shell with it (planning/sidekick/SIDEBAR.md). It carries
+ * than replacing the shell with it (private-repo/1p/sidekick/sections/24-side-panel.md). It carries
  * the same surface and environment identifiers, and the gateway frames it the
  * same way.
  *
@@ -42,7 +42,7 @@ import {
 export const PRESENTATION_PARAM = "presentation";
 export const COMPACT_PRESENTATION = "compact";
 /**
- * The desktop side panel (planning/sidekick/SIDEBAR.md). Same identifiers as
+ * The desktop side panel (private-repo/1p/sidekick/sections/24-side-panel.md). Same identifiers as
  * the compact window and the same framing rule, but its own page: `/sidekick`,
  * built for the companion's web view and reached nowhere else in the site's
  * navigation. The panel draws the header, the chat list and the pickers around

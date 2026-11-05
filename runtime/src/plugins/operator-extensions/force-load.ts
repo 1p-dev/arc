@@ -1,6 +1,6 @@
 /**
  * What the install's operator packages do to the force-loaded skills, as
- * plain list logic (planning/install-extensions/PLAN.md, "Host rules").
+ * plain list logic (private-repo/1p/install-extensions/PLAN.md, "Host rules").
  *
  * The host rules are the skills that hold on every route where Player One
  * writes the prompt: the core `nano-guard`, then each package's

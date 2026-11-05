@@ -1418,7 +1418,7 @@ describe("context connections tool surface", () => {
     // and the remove_stale action that clears the missing ones (#700).
     // 1604 -> 2347 and 2247 -> 2923 when projects gained parents: from_project
     // rows in inspect and the inheritance_update action with its four
-    // parameters (planning/projects/project-parents.md C8).
+    // parameters (private-repo/1p/projects/sections/07-project-parents.md C8).
     expect(Buffer.byteLength(tool.description, "utf8")).toBe(2347);
     expect(Buffer.byteLength(JSON.stringify(tool.parameters), "utf8")).toBe(2923);
   });

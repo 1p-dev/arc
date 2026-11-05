@@ -1,5 +1,5 @@
 /**
- * The stored card as the UI reads it (planning/ui-cards/BUILD.md S2), and the
+ * The stored card as the UI reads it (private-repo/1p/ui-cards/details/build-seams.md S2), and the
  * engine messages that draw it. Pure types and one pure function: the chat
  * mount imports this file into the eager graph, so it carries no engine code.
  */

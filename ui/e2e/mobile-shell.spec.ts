@@ -119,7 +119,7 @@ test.describe("mobile shell", () => {
     }
   });
 
-  // A phone has the desktop's design (planning/ui-shell, B1 as overturned,
+  // A phone has the desktop's design (private-repo/1p/ui-shell/, B1 as overturned,
   // Phase 3b): no top bar, the one sidebar icon floating at the top left as
   // the drawer's trigger, the status corner floating at the top right on the
   // same row, 10px down and 12px in, and the page starting below that row.

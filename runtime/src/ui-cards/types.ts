@@ -1,5 +1,5 @@
 /**
- * UI cards, stage 1: the stored card (seam S2 in planning/ui-cards/BUILD.md)
+ * UI cards, stage 1: the stored card (seam S2 in private-repo/1p/ui-cards/details/build-seams.md)
  * and the signature of the collaborator this module codes against but does
  * not own: the canon catalogue's `validateCardStructure` (seam S1). Tests
  * inject a fake; boot wires the real one. Cards are their components: an

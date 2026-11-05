@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { convertToThreadMessages, mapRawChatMessages, type RawChatMessage } from "@/lib/message-converter";
 
-// The converter's share rules (planning/shared-documents D5, D23, A26 and B1):
+// The converter's share rules (private-repo/1p/shared-documents/ D5, D23, A26 and B1):
 // what a member sent is for the model only, a join request's card folds to its
 // latest state, and the wake that starts a turn is a row drawn as nothing.
 

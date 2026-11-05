@@ -8,7 +8,7 @@ import { clearPluginLoaderCache, loadPlayerOnePlugins } from "./loader.js";
 import type { OperatorExtension } from "./operator-extensions/load.js";
 import { setOperatorExtensionsForTest } from "./operator-extensions/state.js";
 
-// An operator package that carries code (planning/install-extensions, phase 3):
+// An operator package that carries code (private-repo/1p/install-extensions/, phase 3):
 // the plugin loader picks it up from the operator folder, and none of the
 // tenant's plugin settings can switch it off, re-configure it or mute its
 // prompt hook.

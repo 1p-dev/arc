@@ -4,7 +4,7 @@ import type { GatewayClient } from "./client";
 /**
  * Permission requests: an agent asks the operator for more access, for itself
  * or for another agent (a sandboxed agent's owner asks on its behalf), and the
- * operator answers on a card (planning/exec-approvals/agent-permission-modes.md,
+ * operator answers on a card (private-repo/1p/exec-approvals/sections/01-the-modes.md,
  * section 9). An agent can also ask to change one of the instance's model
  * defaults (`model-default`, raised by the models tool). Approving applies the
  * whole change at once; saying no changes nothing. Both gateway methods are admin-scoped: no agent tool reaches them.
@@ -30,7 +30,7 @@ export type PermissionRequestChange =
     }
   | {
       /**
-       * A share the agent asks to widen (planning/shared-documents D7; the canon's
+       * A share the agent asks to widen (private-repo/1p/shared-documents/ D7; the canon's
        * `ShareRequestChange`, files-and-wake's). The card reads it through
        * `components/sharing/share-permission-change.tsx`, never this type.
        */

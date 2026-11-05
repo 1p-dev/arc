@@ -658,7 +658,7 @@ export default function Dashboard() {
   // The side panel draws its own header, chat list and pickers around this
   // page, so the parts of it that would duplicate or escape that chrome are
   // rendering decisions keyed on the presentation, never a fork of the chat
-  // (planning/sidekick/SIDEBAR.md).
+  // (private-repo/1p/sidekick/sections/24-side-panel.md).
   const presentation = usePresentation();
   // Cross-device agent usage (recency + frequency), recorded when a chat is
   // actually started. Ranks the quick-switch row + the agent selector.

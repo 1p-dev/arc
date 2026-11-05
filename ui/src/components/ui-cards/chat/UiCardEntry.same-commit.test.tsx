@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 /**
- * Once the card chunk is in, a card draws in the commit its record arrives (planning/ui-cards/lanes/settle.md, cause
+ * Once the card chunk is in, a card draws in the commit its record arrives (private-repo/1p/ui-cards/, cause
  * 2). The surface was a `React.lazy` view: its first render suspended even with the module in the browser's cache,
  * so the record's commit drew the placeholder again and the card waited for a Suspense retry, a task (and on a busy
  * page a painted frame) later.

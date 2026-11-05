@@ -2,7 +2,7 @@
  * Two isolated Player One instances in one test.
  *
  * A2A sharing is two runtimes talking to each other, so every scenario in
- * `planning/a2a-agent-sharing/sections/07-validation.md` needs a pair that
+ * `private-repo/1p/a2a-agent-sharing/sections/07-validation.md` needs a pair that
  * shares nothing: its own state dir, its own config home, its own workspaces
  * root, its own auth. This composes the three pieces that make one:
  * [instance-roots](instance-roots.ts) decides where it keeps things and what it

@@ -5,7 +5,7 @@
 // errors), Running now, Ready, and Off. Each row says what starts the flow
 // and how its recent runs went, and opens the flow's own page. Two dropdowns
 // filter it (Status and Trigger, in the URL), as the Dashboard's list does
-// (planning/ui-shell B70). The model is flow-model.ts.
+// (private-repo/1p/ui-shell/ B70). The model is flow-model.ts.
 
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";

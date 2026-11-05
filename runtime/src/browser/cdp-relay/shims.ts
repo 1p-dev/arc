@@ -248,7 +248,7 @@ export function answerBrowserLevelFrame(frame: CdpClientFrame, state: CdpShimSta
     // Playwright's Chromium path does not send this at connect, but any CDP
     // client that enumerates before it attaches will, and the honest answer is
     // short: one tab. The person's other tabs are theirs and are never listed
-    // (`planning/sidekick/EXTENSION.md`: "`/tabs` reports that one tab, never
+    // (`private-repo/1p/sidekick/sections/30-extension.md`: "`/tabs` reports that one tab, never
     // the person's others").
     case "Target.getTargets":
       return { kind: "result", result: { targetInfos: [attachedTargetInfo(state)] } };
@@ -318,7 +318,7 @@ export function answerBrowserLevelFrame(frame: CdpClientFrame, state: CdpShimSta
     // `close` / `CRPage.bringToFront`'s browser-level twin. v1 works in the tab
     // the person attached and only there: it cannot open tabs of its own,
     // cannot close them, and has no second profile to put them in
-    // (`planning/sidekick/EXTENSION.md`, "Limits of v1").
+    // (`private-repo/1p/sidekick/sections/30-extension.md`, "Limits of v1").
     case "Target.createTarget":
     case "Target.closeTarget":
     case "Target.activateTarget":

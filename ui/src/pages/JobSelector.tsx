@@ -373,7 +373,7 @@ function ResolvedJobSelector() {
     <ResponsiveTabHeader
       // A view route (/jobs/view/<slug>) carries its own way back to the bare
       // list at every width, as the top bar did for every /jobs/ path
-      // (planning/ui-shell, B1 as overturned); /jobs itself has nowhere to go
+      // (private-repo/1p/ui-shell/, B1 as overturned); /jobs itself has nowhere to go
       // back to.
       leading={viewSlug ? <PageBackButton to="/jobs" label="Back to Jobs" className="mr-2" /> : undefined}
       actions={headlineTotal > 0 ? (

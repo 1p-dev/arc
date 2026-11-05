@@ -1,6 +1,6 @@
 /**
  * When an ACP coding harness is sent the host's rules: the install-neutral
- * guard and the operator packages' added skills (planning/install-extensions,
+ * guard and the operator packages' added skills (private-repo/1p/install-extensions/,
  * open question 2).
  *
  * A harness runs its own agent loop with its own system prompt, so the rules

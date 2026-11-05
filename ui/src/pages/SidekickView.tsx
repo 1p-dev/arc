@@ -12,7 +12,7 @@ import { readSidekickPanelState, sidekickFontStack } from "@/lib/sidekick-panel"
 import { parseSidekickViewerQuery } from "@/lib/sidekick-viewer";
 
 /**
- * One file, on its own (planning/sidekick/SIDEBAR.md, "Previews").
+ * One file, on its own (private-repo/1p/sidekick/sections/24-side-panel.md, "Previews").
  *
  * The Sidekick side panel is 460 px wide, which is why it has no pane beside
  * the chat. The operator ruled that a preview there is its OWN window: the
@@ -55,7 +55,7 @@ export default function SidekickView() {
   const page = item?.source.kind === "url" ? item.source : null;
   const file = useSidekickPreviewFile(page ? null : (item?.source ?? null));
   // A workspace file's own neighbours (an HTML page's CSS, JS and pictures, a Markdown file's pictures) load from its
-  // folder through signed links, as in a file tab (planning/panels ruling 43).
+  // folder through signed links, as in a file tab (private-repo/1p/panels/ ruling 43).
   const gateway = useGateway();
   const workspaceSource = item?.source.kind === "workspace" ? item.source : null;
   const mdLinkResolver = useMemo(() => {

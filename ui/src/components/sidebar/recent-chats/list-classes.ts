@@ -1,7 +1,7 @@
 /**
  * The chat list's headings, shared by the Pinned block, the Folders heading
  * and the day groups so they cannot drift apart. They are the demo's
- * `.recents-head` (planning/ui-shell/shell-mock.html, B37 and B38), one step
+ * `.recents-head` (private-repo/1p/ui-shell/details/shell-mock.html, B37 and B38), one step
  * larger at the operator's ask (B59): 12px medium sentence case in the muted tone, 10px above and 4px
  * below, starting on the rows' 9px inset. No rule line and no capitals.
  */

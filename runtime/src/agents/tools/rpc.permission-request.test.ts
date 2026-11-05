@@ -1,5 +1,5 @@
 /**
- * An approved permission request's tool change (planning/exec-approvals/
+ * An approved permission request's tool change (private-repo/1p/exec-approvals/
  * agent-permission-modes.md, section 9) goes through the same store and the
  * same resolution as the Tools tab's save, and is refused whole where the
  * agent cannot take it.

@@ -1,6 +1,6 @@
 /**
  * The `shell.run` wire contract, as agreed in
- * `planning/sidekick/FULL-ACCESS.md` ("Wire contract"), and the tolerant
+ * `private-repo/1p/sidekick/sections/05-full-access.md` ("Wire contract"), and the tolerant
  * parsing of what comes back.
  *
  * The companion is built to the same document in a separate repository, so this

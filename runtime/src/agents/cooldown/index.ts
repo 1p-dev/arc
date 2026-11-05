@@ -5,7 +5,7 @@
  * auth-profile store (`usageStats[profileId].usageCooldownUntil`); exclusion is
  * the existing auth-profile rotation, which serves the same model from a sibling
  * account and only falls back to another model when EVERY account of the
- * provider is cooled. Design: planning/providers/provider-cooldowns-per-account.md.
+ * provider is cooled. Design: private-repo/1p/providers/sections/03-account-cooldowns.md.
  *
  * There is no registry: an account whose provider links a UsageProvider takes
  * the meter path; one that does not takes the generic burst path.

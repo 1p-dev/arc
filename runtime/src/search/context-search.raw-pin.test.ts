@@ -1,6 +1,6 @@
 /**
  * `context_search` with `raw: true` returns today's output, byte for byte
- * (operator decision 6, 2026-09-24, planning/context-search-ranking).
+ * (operator decision 6, 2026-09-24, private-repo/1p/context-search-ranking/).
  *
  * This file landed BEFORE ranked mode, against the unranked tool, and the
  * expected strings below are what that tool printed for these inputs. Ranked

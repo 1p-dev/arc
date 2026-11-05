@@ -1,5 +1,5 @@
 /**
- * The layout-3 gallery: the four faults of the second live check on mai (planning/ui-cards/lanes/layout-3.md), drawn
+ * The layout-3 gallery: the four faults of the second live check on mai (private-repo/1p/ui-cards/), drawn
  * by the real chat mount (`UiCardEntry`, its lazy surface and the card chunk) under an assistant-ui external store and
  * a fake gateway that serves the live check's records and announces their moves. Nothing here ships; it sits outside
  * the app's entry graph and is served by `vite` from `ui/` at `/dev-cards/gallery-layout-3.html`.

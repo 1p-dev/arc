@@ -1,6 +1,6 @@
 /**
  * Creating an agent gives it no more than its template does
- * (planning/exec-approvals/agent-permission-modes.md, section 9): admin rights
+ * (private-repo/1p/exec-approvals/sections/01-the-modes.md, section 9): admin rights
  * for a sandboxed agent, or a sandboxed template made without its sandbox, are
  * the operator's to give, through a permission request.
  */

@@ -6,7 +6,7 @@ import type { SidebarSelectionBusyAction } from "./SidebarChatSelectionControls"
 
 /**
  * The pointer gestures of selection mode: click, shift-range, ctrl-additive,
- * and press-and-drag across rows; and the three ways into it (planning/ui-shell
+ * and press-and-drag across rows; and the three ways into it (private-repo/1p/ui-shell/
  * B40), now that the row's leading glyph that used to start it is gone: Select
  * in the row's menu (session-rows), Ctrl or Cmd click on a row
  * (`startsSelectionByClick`), and a long press on touch (`beginSelectionLongPress`).

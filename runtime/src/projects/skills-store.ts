@@ -1187,7 +1187,7 @@ export async function appendProjectSkillNote(
  * path (full staging + audit) is used instead, transparently.
  *
  * Contract (operator-pinned 2026-08-17,
- * planning/skills-resolution-rearchitecture/README.md): attachment is
+ * private-repo/1p/skills-resolution-rearchitecture/PLAN.md): attachment is
  * additive, general -> specific (shared, agent, project; most specific reads
  * last); copy-into-project merges an existing overlay into the bundle notes.
  */

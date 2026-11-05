@@ -100,7 +100,7 @@ export interface ProviderDataTermsCopy {
  * What a judgement provider is sent beyond the text an agent asks it to judge:
  * the web pages agents work on, when it picks what to click in the browser,
  * checks that an action worked, or finds the passage that answers a question
- * (planning/browser-locate: `find`, `expect` and `read`). The operator ruled
+ * (private-repo/1p/browser-locate/: `find`, `expect` and `read`). The operator ruled
  * on 2026-11-02 that the data terms cover this, and that connecting the
  * provider must say so; TypeSafe's terms were read the same day and do.
  */

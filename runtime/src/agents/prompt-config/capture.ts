@@ -240,7 +240,7 @@ export function getLlmInputCache(): Map<string, CapturedLlmInput> {
 }
 
 /**
- * Retention fix (planning/gateway-memory-retention): this Map is a hot cache,
+ * Retention fix (private-repo/1p/gateway-memory-retention/): this Map is a hot cache,
  * not the store -- disk holds every capture (per-session file plus agent-level
  * latest, see saveCapturedToDisk / loadCaptureFromDisk). Unbounded, it kept
  * one full system prompt (~200KB) plus tool schemas alive per (agent, session)

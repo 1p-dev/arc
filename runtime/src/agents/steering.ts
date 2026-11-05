@@ -320,7 +320,7 @@ export function steerIntoActiveRun(
     source?: MidTurnSteerSource;
     steerId?: string;
     clientMessageId?: string;
-    /** A card press (planning/ui-cards), recorded in the steer's details beside the client message id. */
+    /** A card press (private-repo/1p/ui-cards/), recorded in the steer's details beside the client message id. */
     uiResponse?: UiResponseStamp;
     replyToMessage?: boolean;
     onRejected?: (reason: MidTurnSteerRejectReason) => void;

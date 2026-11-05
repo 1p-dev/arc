@@ -1,7 +1,7 @@
 // The pure rule behind the side panel's previews: which files get a viewer
 // window of their own and which still leave for the default browser, the name
 // that window titles itself with, and the workspace-file URL both the viewer
-// and its "Open in browser" button are built from (planning/sidekick/
+// and its "Open in browser" button are built from (private-repo/1p/sidekick/
 // SIDEBAR.md, "Previews").
 
 import { describe, expect, it } from "vitest";

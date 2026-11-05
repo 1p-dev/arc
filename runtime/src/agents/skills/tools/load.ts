@@ -277,7 +277,7 @@ function formatHit(
   const head = `# Skill: ${name}\n${formatResolvedSkillSource(hit)}${formatStrayWorkspaceNote(hit, workspaceDir)}\n${formatChangeGuidance(name, changeRoute, notes, false, hit.projectId)}\n\n${content}`;
   // Attachment order is general -> specific (shared, agent, project) so the
   // most specific guidance reads last and wins conflicts in practice
-  // (operator-pinned contract, planning/skills-resolution-rearchitecture).
+  // (operator-pinned contract, private-repo/1p/skills-resolution-rearchitecture/).
   const sections: string[] = [];
   if (notes?.shared) {
     sections.push(

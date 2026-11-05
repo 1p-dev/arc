@@ -13,7 +13,7 @@
  *                            of the lock
  *
  * Showing a file or folder to the person is the `panels` tool
- * (`agents/tools/panels.ts`, planning/panels), which replaced workspace_show,
+ * (`agents/tools/panels.ts`, private-repo/1p/panels/), which replaced workspace_show,
  * workspace_preview and preview_url; `panel_command` lives beside it.
  *
  * `withWorkspaceFileLocks` and `lockKeyFor` are re-exported for their own tests

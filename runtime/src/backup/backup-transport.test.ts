@@ -1,5 +1,5 @@
 /**
- * The prepared backup and its transport (plan: planning/backup-restore/
+ * The prepared backup and its transport (plan: private-repo/1p/backup-restore/
  * full-export-import.md, "Transport"): whole set or rolling window chosen by
  * free space, parts offered as they are finalised and deleted once delivered,
  * resumable downloads by `Range`, parts identified by their own `part.json`

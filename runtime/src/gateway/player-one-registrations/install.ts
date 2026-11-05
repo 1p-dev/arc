@@ -161,7 +161,7 @@ import { startDispatcher as startDispatcherV4 } from "./runtime/dispatcher.js";
 // The mediator scaffolding (ensureMediatorAgent / complete_ask / fail_ask /
 // touch / extend tools / spawnFreshMediator / the flow-ask-mediator skill /
 // the auto-provisioned `mediator` system agent) is gone — see
-// planning/flowdown-v5/SKELETON.md § 10. ask_human now sends the question
+// private-repo/1p/flowdown-v5/ § 10. ask_human now sends the question
 // on the resolved channel and the dispatcher matches the next inbound on
 // that conversation to the pending ask. There is no LLM-in-the-middle that
 // can self-answer from context, so the verbs that existed to let it do
@@ -417,7 +417,7 @@ export function installPlayerOneRegistrations({ cfg, log, bootJobs }: PlayerOneR
     warn: (message: string) => api.logger?.warn?.(message),
   });
   installFlowRuntimeCredentialExecutor();
-  // UI cards (planning/ui-cards): the store over 1p.db, the acceptor the
+  // UI cards (private-repo/1p/ui-cards/): the store over 1p.db, the acceptor the
   // doors call, the per-run tool factories and the answer watcher, wired to
   // the catalogue, the expander and the vendored schemas. After the
   // migrations (the table is in place) and before the first run.
@@ -608,7 +608,7 @@ export function installPlayerOneRegistrations({ cfg, log, bootJobs }: PlayerOneR
 
   // complete_ask / fail_ask / touch / extend used to be mediator-LLM
   // verbs. Now that ask resolution doesn't route through an LLM
-  // mediator (see planning/flowdown-v5/SKELETON.md § 10), these tools
+  // mediator (see private-repo/1p/flowdown-v5/ § 10), these tools
   // are gone — completion happens in the dispatcher on inbound match,
   // touch happens on inbound activity. If a future flow needs an
   // operator-cancel verb, it should be a workspace-action tool, not a

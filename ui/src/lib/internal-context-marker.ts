@@ -8,7 +8,7 @@
  * Matched exactly, never by a loose pattern over a product name: the emitted
  * marker names no product, and the older spellings are what transcripts
  * written before the rename to Player One carry. They are read for good and
- * never written (operator ruling 45, planning/rename-player-one/PLAN.md). They
+ * never written (operator ruling 45, private-repo/1p/rename-player-one/PLAN.md). They
  * come from runtime/src/canon/legacy-names.ts, which imports nothing, so the
  * UI build takes the one declaration rather than a copy.
  */

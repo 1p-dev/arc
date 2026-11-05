@@ -1,5 +1,5 @@
 /**
- * The closed deck (lane cards-deck-a11y; the open item of the accessibility audit, planning/ui-cards/lanes/a11y.md): it
+ * The closed deck (lane cards-deck-a11y; the open item of the accessibility audit, private-repo/1p/ui-cards/): it
  * was a <button> holding every card's face, so a link or a button drawn on a face was inside a button, reachable by Tab
  * inside it, and a screen reader heard the whole deck as one button. Now the faces are a picture of the deck, hidden
  * from the tree and inert, beside a real control that opens it: an empty native button laid over the top card, named

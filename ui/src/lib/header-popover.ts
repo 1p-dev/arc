@@ -1,6 +1,6 @@
 /**
  * The gap below one of the floating status corner's h-8 triggers that its
- * popover opens at (planning/ui-shell B21): there is no bar edge to land on,
+ * popover opens at (private-repo/1p/ui-shell/ B21): there is no bar edge to land on,
  * so the panel simply hangs 8px under the control. The sidebar's project row
  * hangs its picker by the same gap.
  */

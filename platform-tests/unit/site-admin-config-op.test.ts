@@ -338,7 +338,7 @@ describe("applyConfigOp would_drop_keys guard", () => {
   });
 });
 
-// Agents never change permissions (planning/exec-approvals/agent-permission-modes.md,
+// Agents never change permissions (private-repo/1p/exec-approvals/sections/01-the-modes.md,
 // section 9). On mai, 2026-09-27, the main agent turned a Telegram account's approval
 // client on with a config write and it crashed the channel at start.
 describe("applyConfigOp leaves a channel's exec-approval settings to the operator", () => {

@@ -4,7 +4,7 @@
  * It costs no gateway boot, so it lives apart from the two-instance file: a
  * scenario that only needs a peer should not wait for two runtimes. What the
  * peer's protocol behaviour proves is settled by the SDK proof
- * (`planning/a2a-agent-sharing/sdk-proof/sdk.test.mjs`, which runs the same
+ * (`fixtures/a2a-peer/sdk.test.mjs`, which runs the same
  * `peer.mjs`); this file only proves the harness can start it, read what it was
  * sent, restart it and stop it.
  *

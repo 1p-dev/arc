@@ -172,7 +172,7 @@ type OperatorCardContext = {
 const KIND_OPTIONS: ContactKind[] = ["operator", "team", "customer", "external"];
 
 // One neutral outline chip for every kind: the label names the kind, and a
-// kind is not a status, so it takes no colour (planning/ui-shell ruling 7).
+// kind is not a status, so it takes no colour (private-repo/1p/ui-shell/ ruling 7).
 // The old pastels had no dark values.
 const KIND_BADGE_CLASS = "border-border text-muted-foreground";
 

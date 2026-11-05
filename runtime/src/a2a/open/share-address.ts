@@ -1,6 +1,6 @@
 /**
  * The address a share of the fold's kinds is reached at, for a token core's
- * link derivation hands it (planning/shared-documents D1, Q12, lanes/fold.md
+ * link derivation hands it (private-repo/1p/shared-documents/ D1, Q12, lanes/fold.md
  * F3 and F12): a public link keeps the open route, `/__a2a__/open/<token>`, so
  * the web SDK and stock A2A clients keep working; a chat invite is core's
  * `/__a2a__/join/<token>` carrying its host agent, `?agent=<hostAgentId>`, which

@@ -44,7 +44,7 @@ import { usePanelsOpen } from "@/lib/panels-open-store";
 const TOGGLE_HOLDER_CLASS =
   "absolute left-3 top-0 z-50 translate-y-2.5 transition-transform duration-200 ease-out motion-reduce:transition-none";
 /** While tabs hold the sidebar's room the chat has the pages' 43px header band, so the icon centres on it as the
- *  corner does (--shell-bell-top), sliding there by transform (planning/panels B7). */
+ *  corner does (--shell-bell-top), sliding there by transform (private-repo/1p/panels/ B7). */
 const TOGGLE_HOLDER_BAND_CLASS = `${TOGGLE_HOLDER_CLASS} md:translate-y-[var(--shell-bell-top)]`;
 export interface SidebarProps {
   presentation?: "desktop" | "drawer";
@@ -74,7 +74,7 @@ export default function Sidebar({
   // The phone drawer is the pinned desktop column: the sheet is open or
   // closed instead, so it never reads the hidden state and never writes it.
   // While tabs (a wide preview) hold the sidebar's room it is hidden whatever the operator chose, and only ever
-  // floats over the page on a peek (planning/panels, operator 2026-10-13).
+  // floats over the page on a peek (private-repo/1p/panels/, operator 2026-10-13).
   const hidden = drawer ? false : desktopHidden || overrideHidden;
   const panelsOpen = usePanelsOpen();
   // The one icon and the aside, for the peek controller (rulings 15 to 17).

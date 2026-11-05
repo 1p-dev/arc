@@ -25,7 +25,7 @@ import { MCP_BUDGET } from "../budget.js";
 import { defineMcpTool, McpToolError, type McpToolDefinition } from "../tool-definition.js";
 
 /**
- * The read tools (planning/player-one-mcp/README.md, "Tools"): who is here, what
+ * The read tools (private-repo/1p/easy-mcp/PLAN.md, "Tools"): who is here, what
  * they are saying, and what is waiting for the operator. Each is one or two
  * RPC calls and a rendering; the RPCs own every rule about what is visible.
  *
@@ -435,5 +435,5 @@ const decisionsList = defineMcpTool({
   },
 });
 
-/** Owned by lane 1 (keys, endpoint, read tools) of planning/player-one-mcp/README.md: agents_list, chats_list, chat_read, decisions_list. */
+/** Owned by lane 1 (keys, endpoint, read tools) of private-repo/1p/easy-mcp/PLAN.md: agents_list, chats_list, chat_read, decisions_list. */
 export const READ_TOOLS: readonly McpToolDefinition[] = [agentsList, chatsList, chatRead, decisionsList];

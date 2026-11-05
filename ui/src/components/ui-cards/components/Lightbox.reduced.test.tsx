@@ -1,5 +1,5 @@
 /**
- * The viewer under reduced motion (DECISIONS 56, planning/ui-cards/lanes/viewer-fit.md): it opens and closes at once.
+ * The viewer under reduced motion (DECISIONS 56, private-repo/1p/ui-cards/): it opens and closes at once.
  * No move is written to the picture, the scrim and the chrome are fully in from the start, and the thumbnail's own
  * picture is hidden while the viewer shows it and back the moment it closes. A file of its own because Motion reads
  * the reduced-motion preference once per module.

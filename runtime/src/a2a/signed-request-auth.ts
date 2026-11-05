@@ -3,7 +3,7 @@
  * origin the request arrived at, and the RFC 9421 signature against a key the
  * CALLER looks up, with its nonce spent.
  *
- * Lifted out of `service.ts` for the sharing round (planning/shared-documents
+ * Lifted out of `service.ts` for the sharing round (private-repo/1p/shared-documents/
  * D3): a paired peer's key comes from `a2a_peers`, a share member's from that
  * share's roster, and both run these statements in this order, so there is one
  * copy of them. What the signer may do is the caller's question, asked after

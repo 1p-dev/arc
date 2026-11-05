@@ -52,7 +52,7 @@ export function segmentBytes(bytes: number): string {
  * render no button rather than a dead indicator.
  *
  * Two triggers for one panel. `corner` (default) is the floating status
- * corner's h-8 round trigger (planning/ui-shell rulings 4 and 22, B21): opaque
+ * corner's h-8 round trigger (private-repo/1p/ui-shell/ rulings 4 and 22, B21): opaque
  * bg-card on the raised tier with the inset square backing, the readout dimmed
  * through colour when stale rather than opacity, the panel below at the
  * corner's placement with its nub and its rounding (CORNER_POPUP_PLACEMENT,

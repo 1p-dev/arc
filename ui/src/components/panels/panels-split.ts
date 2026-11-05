@@ -1,5 +1,5 @@
 /**
- * The split the person last dragged to with tabs open, per browser (planning/panels B6), as the tabs' share of the
+ * The split the person last dragged to with tabs open, per browser (private-repo/1p/panels/ B6), as the tabs' share of the
  * width. Beside a chat the default is the old wide preview's 73% (operator, 2026-10-13: 60 left too much chat beside
  * the tab); the key's v2 dropped any split saved against the first default. Beside a page (ruling 35) the page is
  * what the person works in, so the tabs start at half and keep a split of their own.

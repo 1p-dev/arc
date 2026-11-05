@@ -21,7 +21,7 @@
  * precedence over bundled ones on id collision. Packs take precedence over
  * simple templates on id collision.
  *
- * See planning/forge-redesign/README.md for the full format spec.
+ * See private-repo/1p/forge-redesign/PLAN.md for the full format spec.
  */
 
 import * as fs from "fs/promises";

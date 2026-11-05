@@ -12,7 +12,7 @@
  * through with no second palette. Dark values follow the app's theme class
  * (`.dark` on <html>, which next-themes sets, "system" included) and the demo's
  * `data-theme` attribute. Surfaces are the Family recipe
- * (planning/ui-cards/MOTION-AND-SURFACES.md): a contact shadow plus a soft glow,
+ * (private-repo/1p/ui-cards/sections/06-look-and-motion.md): a contact shadow plus a soft glow,
  * no rings; in the dark theme one step of lightness plus a faint white hairline.
  *
  * Loaded eagerly, with surfaces.css and chat.css: the chat's frame and answer
@@ -22,7 +22,7 @@
 
 .ui-card {
   /* Colours. The page is the app's page tone and a card's surface is the shell's own surface, the composer's `--card`:
-     white on the off-white page in light, one step lighter than the page in dark (planning/ui-shell B23; the same
+     white on the off-white page in light, one step lighter than the page in dark (private-repo/1p/ui-shell/ B23; the same
      mapping in both themes, so the dark block does not restate it). The shell moved `--background` to the page tone,
      which made every card the page colour in light (live check 2026-10-12, shell check S1) */
   --uc-bg: hsl(var(--background));

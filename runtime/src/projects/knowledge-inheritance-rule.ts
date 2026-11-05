@@ -1,5 +1,5 @@
 /**
- * The knowledge-inheritance rule (planning/projects/project-parents.md section
+ * The knowledge-inheritance rule (private-repo/1p/projects/sections/07-project-parents.md section
  * 1), as one pure function. It is the only implementation of the rule: the
  * resolvers, the Knowledge page and `inheritance_update` all reach it through
  * `knowledge-inheritance.ts`, which gathers the facts.

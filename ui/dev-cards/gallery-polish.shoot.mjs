@@ -1,6 +1,6 @@
 /**
  * Shots and measurements of the polish gallery (gallery-polish.tsx) and of the demo's sections it is judged against
- * (planning/ui-cards/demo/player-one-cards-v2.html: stays, the stack's opened card, places, menu), at 1280 and 390 wide,
+ * (private-repo/1p/ui-cards/: stays, the stack's opened card, places, menu), at 1280 and 390 wide,
  * light and dark. Run vite from `ui/` on a free port first (`VITE_NO_HTTPS=1 npx vite --port 3395 --strictPort`), then:
  *
  *   node ui/dev-cards/gallery-polish.shoot.mjs http://127.0.0.1:3395 .local/cards-shots/polish/gallery-before
@@ -69,7 +69,7 @@ for (const theme of themes) {
     const key = `${theme}-${width}`;
     result[key] = {};
     if (demo) {
-      await page.goto(pathToFileURL(path.join(repo, "planning/ui-cards/demo/player-one-cards-v2.html")).href, { waitUntil: "networkidle" });
+      await page.goto(pathToFileURL(path.join(repo, "..", "private-repo/1p/ui-cards/details/demo/easy-cards-v2.html")).href, { waitUntil: "networkidle" });
       await page.evaluate((t) => document.documentElement.setAttribute("data-theme", t), theme);
       await page.waitForSelector("#hotels");
       await page.evaluate(() => document.fonts.ready);

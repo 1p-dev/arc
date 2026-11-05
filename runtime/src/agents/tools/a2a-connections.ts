@@ -23,7 +23,7 @@
  * review of wire 4 proved it with three calls. The operator ruled that this is
  * not closed by mechanism. What stands against it is what the answers below and
  * the `agent-sharing` skill tell the model, and a sandbox for an agent nobody
- * would trust with that (`planning/a2a-agent-sharing/docs/pairing-security.md`,
+ * would trust with that (`private-repo/1p/a2a-agent-sharing/details/pairing-security-proofs.md`,
  * "What it guarantees, and the known limit").
  *
  * What it cannot do is not a check inside this file -- it is the ACTION UNION

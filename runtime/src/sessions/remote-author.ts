@@ -2,7 +2,7 @@
  * Who said it, when "who" is on somebody else's instance.
  *
  * ATTRIBUTION, NEVER AUTHORITY. A remote author is a display fact and a
- * model-facing fact, and nothing else reads it. `planning/a2a-agent-sharing/docs/access.md`
+ * model-facing fact, and nothing else reads it. `private-repo/1p/a2a-agent-sharing/sections/01-identity-pairing.md`
  * forbids remote identity metadata impersonating a local operator or agent
  * principal, and `docs/conversations.md` says the same from the other side:
  * "a remote human label confers no local operator permissions". The runtime
@@ -184,7 +184,7 @@ export function presentRemoteAuthorName(author: Pick<TeamChatRemoteAuthor, "kind
  * A visitor supplies no name and is never asked for one: the open endpoint
  * refuses the Player One envelope outright, so there is no field they could put one
  * in, and an invented person rendered beside their words is the impersonation
- * `planning/a2a-agent-sharing/docs/access.md` forbids. A constant is also what
+ * `private-repo/1p/a2a-agent-sharing/sections/01-identity-pairing.md` forbids. A constant is also what
  * keeps the model marker below free of anything the caller wrote.
  */
 export const VISITOR_REMOTE_AUTHOR_DISPLAY_NAME = "Visitor";
@@ -215,7 +215,7 @@ export function buildNoticeRemoteAuthor(input: { peerId: string; peerLabel: stri
 /**
  * A CODING HARNESS the operator connected over MCP (Claude Code, Codex, Cursor):
  * an agent on the operator's own machine, speaking into a chat here with an
- * API key (planning/player-one-mcp/README.md, "Harness messages").
+ * API key (private-repo/1p/easy-mcp/PLAN.md, "Harness messages").
  *
  * It rides the same `remote_peer` door and the same author block as a
  * connected instance, because it is the same fact: somebody who is not the

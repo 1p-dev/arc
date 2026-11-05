@@ -1,5 +1,5 @@
 /**
- * The recipes migration (planning/ui-cards DECISIONS 60) over a real `:memory:`
+ * The recipes migration (private-repo/1p/ui-cards/ DECISIONS 60) over a real `:memory:`
  * 1p.db in the shape the previous release left it: `ui_instances` with
  * `template_json` and no `recipe_json`, and the template registry's tables,
  * triggers and rows as `2026-10-08-ui-templates-registry` created them (the

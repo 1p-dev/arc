@@ -4,7 +4,7 @@
  * Every creation journey -- pick a catalogue/marketplace pack, craft by hand,
  * synthesise a fresh pack, or hybrid -- produces ONE `AgentSpec`, and one
  * pipeline (`createAgentFromSpec`) consumes it. This is the spine of the
- * unified-creation build (planning/agent-forge-v2/unified-creation-build.md).
+ * unified-creation build (private-repo/1p/agent-forge-v2/sections/03-unified-creation.md).
  *
  * Promoted from the old inline `ForgeDraft` (which is kept as a deprecated
  * alias so existing imports keep compiling).

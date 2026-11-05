@@ -1012,7 +1012,7 @@ describe("useChatFolders", () => {
     );
 
     // A filed chat starts on the folder name's edge: the folder chevron sits in
-    // the nav rows' 16px icon column (planning/ui-shell B37).
+    // the nav rows' 16px icon column (private-repo/1p/ui-shell/ B37).
     expect(screen.getByRole("button", { name: "Folder chat" })).toHaveAttribute("data-depth-padding", "26");
     expect(screen.queryByRole("button", { name: "Work folder actions" })).not.toBeInTheDocument();
   });

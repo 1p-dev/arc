@@ -1,7 +1,7 @@
 /**
  * The round trip through the real gateway handler path with the real store,
  * the real catalogue validator and the vendored schemas
- * (planning/ui-cards, DESIGN section 5):
+ * (private-repo/1p/ui-cards/, DESIGN section 5):
  *
  *   ui_show (the yes-or-no recipe's components) -> waiting
  *   a press through the agent door -> the server-composed text, the metadata

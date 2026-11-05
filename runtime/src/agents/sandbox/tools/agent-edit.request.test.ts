@@ -1,6 +1,6 @@
 /**
  * An owner configuring its sandboxed agent asks the operator for a workspace
- * share rather than making it (planning/exec-approvals/
+ * share rather than making it (private-repo/1p/exec-approvals/
  * agent-permission-modes.md, section 9): the agent's content it still edits
  * directly.
  */

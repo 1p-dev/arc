@@ -1,6 +1,6 @@
 /**
  * The owner facts a public link's or a chat invite's share row carries: this
- * instance's A2A key and its public address (planning/shared-documents D13).
+ * instance's A2A key and its public address (private-repo/1p/shared-documents/ D13).
  * Both kinds are owner-only, so the owner is always this instance; the row
  * needs the facts because every share row names its owner (finding 1).
  */

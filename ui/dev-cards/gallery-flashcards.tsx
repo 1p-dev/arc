@@ -1,5 +1,5 @@
 /**
- * The flashcards gallery (DECISIONS 93, planning/ui-cards/lanes/flashcards.md): the operator's live deck, twelve
+ * The flashcards gallery (DECISIONS 93, private-repo/1p/ui-cards/): the operator's live deck, twelve
  * honeybee cards from a pasted passage with long questions, drawn through the `flip-cards` recipe as the chat draws a
  * card: stored as `ui_show` stores it (the canon's own `validateCardStructure`), in the mount with the chat's head, then
  * the real `UiSurface`. The mount stands in for the chat's (chat/UiCardEntry.tsx): a press that settles the card is

@@ -1,5 +1,5 @@
 /**
- * What a send says it changed (planning/shared-documents D17, lanes/files-and-wake.md
+ * What a send says it changed (private-repo/1p/shared-documents/ D17, lanes/files-and-wake.md
  * L13 and L14): a unified patch against the bytes it was built on when the bytes
  * are text, sizes when they are not, and "unmeasured" when no diff can be
  * computed within bounds or the base bytes are not here.

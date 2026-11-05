@@ -1,6 +1,6 @@
 /**
- * The fixes-4 gallery: the four UI faults of the live-agent check on mai at 478cef247 (planning/ui-cards/lanes/
- * live-check-3.md, planning/ui-cards/lanes/fixes-4.md), drawn by the real chat mount (`UiCardEntry`, its lazy surface
+ * The fixes-4 gallery: the four UI faults of the live-agent check on mai at 478cef247 (private-repo/1p/ui-cards/
+ * live-check-3.md, private-repo/1p/ui-cards/), drawn by the real chat mount (`UiCardEntry`, its lazy surface
  * and the card chunk) under an assistant-ui external store and a fake gateway that serves the live records. Nothing
  * here ships; it sits outside the app's entry graph and is served by `vite` from `ui/` at
  * `/dev-cards/gallery-fixes-4.html`.

@@ -4,7 +4,7 @@
  * Lifted out of `workspaces/files.ts` (the protection lists) and
  * `agents/tools/host-site.ts` (`namesSecretBearingFile`) for the sharing round,
  * so `sharing/paths.ts` can refuse a document named like an instruction file or
- * a secret without importing either hub (planning/shared-documents/lanes/core.md,
+ * a secret without importing either hub (private-repo/1p/shared-documents/details/lane-core.md,
  * finding 26). Both modules import these back; nothing restates them.
  */
 

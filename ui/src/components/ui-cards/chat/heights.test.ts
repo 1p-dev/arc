@@ -16,7 +16,7 @@ describe("remembered card heights", () => {
   });
 
   it("keeps the height the card drew at, unrounded: a 647.875 px card holds 647.875, not 648", () => {
-    // The operator's chat (planning/ui-cards/lanes/settle.md): a 648 px place under a 647.875 px card moved the transcript a pixel.
+    // The operator's chat (private-repo/1p/ui-cards/): a 648 px place under a 647.875 px card moved the transcript a pixel.
     expect(rememberedHeight("ui_a", 720)).toBeUndefined();
     rememberHeight("ui_a", 720, 647.875);
     expect(rememberedHeight("ui_a", 720)).toBe(647.875);

@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 // #645: the desktop layout rendered its Thread without onPreviewUrlOpen, so a
 // preview-url:// button in chat had nothing to call. The mobile layout had it.
-// Since planning/panels the callback opens a tab through the chat's panels.
+// Since private-repo/1p/panels/ the callback opens a tab through the chat's panels.
 
 import type { ReactNode } from "react";
 import { act, render, waitFor } from "@testing-library/react";

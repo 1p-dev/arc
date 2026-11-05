@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { chatRowButtonClassName } from "@/components/sidebar/recent-chats/ChatRow";
 
-/** planning/ui-shell B38 and B47: an unread chat keeps its semibold title; its count pill (sidebar-chat-row-menu.test.tsx) leads it. */
+/** private-repo/1p/ui-shell/ B38 and B47: an unread chat keeps its semibold title; its count pill (sidebar-chat-row-menu.test.tsx) leads it. */
 describe("chat row title weight", () => {
   const base = { selectionMode: false, selectionDisabled: false, isActive: false, isUnread: false };
   it("is semibold for an unread chat", () => {

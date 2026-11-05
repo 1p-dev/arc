@@ -11,7 +11,7 @@ import { getReplyFromConfig } from "./reply.js";
 import { seedReplyRouting } from "./reply.test-harness.js";
 
 // A legacy user_prompt answer is verified by its door and provenance, warn-only
-// (planning/ui-cards, DECISIONS 37). This drives the real reply pipeline with
+// (private-repo/1p/ui-cards/, DECISIONS 37). This drives the real reply pipeline with
 // the context `chat.send` builds for the web chat (gateway/server-methods/chat.ts)
 // and a Telegram message's, with only the model runner faked: the note must
 // reach the run beside the message, and the message must reach it unchanged.

@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 /**
- * The composer's one model-and-effort picker (planning/ui-shell B53, B55,
+ * The composer's one model-and-effort picker (private-repo/1p/ui-shell/ B53, B55,
  * B56; design A of model-picker-mock.html). The context and the catalogue are
  * stubbed here; model-effort-live-updates.test.tsx drives the real ones.
  */

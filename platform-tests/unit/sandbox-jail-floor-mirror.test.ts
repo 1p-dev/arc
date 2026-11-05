@@ -49,7 +49,7 @@ describe("the invoke gate enforces the floor as a ceiling", () => {
   });
 
   it("never gives a jailed agent the contacts tools, so it cannot verify the visitor it talks to", () => {
-    // `planning/a2a-agent-sharing/contacts-for-remote-parties.md` item 2: having
+    // `private-repo/1p/a2a-agent-sharing/sections/11-contacts.md` item 2: having
     // `contacts_manage` is the permission to set a channel's `verified`. A public
     // chatbot must not be able to upgrade the stranger it is talking to, even
     // when its stored config names the tool.
@@ -76,7 +76,7 @@ describe("the invoke gate enforces the floor as a ceiling", () => {
     "never gives a jailed agent %s, so it cannot pair, share or invite anybody into its visitors' chats",
     (tool) => {
       // Pairing and publishing live on `a2a_connections`. Since the sharing
-      // fold (planning/shared-documents D29) a chat invite is no action of
+      // fold (private-repo/1p/shared-documents/ D29) a chat invite is no action of
       // that tool: it is a share of kind chat, made with Share... and rotated
       // or ended with the `share` tool. A public chatbot opening the chat it
       // holds with a stranger to other parties is what the jail exists to

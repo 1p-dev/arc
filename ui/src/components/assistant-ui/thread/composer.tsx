@@ -1429,7 +1429,7 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
   }, [composerIsEmpty, handleSend]);
 
   // The room under the composer changes with the layout (tabs beside the chat make it flat) and layout is instant
-  // (planning/panels B7). Animated over 300 ms, it changed the transcript's height on every frame as a chat with tabs
+  // (private-repo/1p/panels/ B7). Animated over 300 ms, it changed the transcript's height on every frame as a chat with tabs
   // opened, so the reveal's settle never saw three quiet frames and waited out its 450 ms cap (46b9349d at 1440).
   return (
     <div className={cn("relative z-30", flat ? "px-0 w-full" : compact ? "px-1 w-full" : "px-3 w-full max-w-[795px] mx-auto")} style={{ paddingBottom: isMobile && keyboardOpen ? "0px" : sidebarHidden ? "0px" : flat ? "0px" : compact ? "0px" : `calc(2rem + env(safe-area-inset-bottom, 0px))`, ...(voiceMode ? { pointerEvents: "none" as const } : undefined) }}>
@@ -1468,7 +1468,7 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
         )}
       >
         <QueuedMessagesPanel compact={compact} insideComposerFrame={!flat} />
-        {/* A share member's arrivals waiting for the person's choice, on a phone (planning/shared-documents D27). */}
+        {/* A share member's arrivals waiting for the person's choice, on a phone (private-repo/1p/shared-documents/ D27). */}
         <WakeCardSlot sessionKey={composerSessionKey} placement="composer" />
         {/*
          * The frame is the raised shadow, with no pseudo-elements and no focus
@@ -1494,7 +1494,7 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
               ? "rounded-none border-0 shadow-none"
               : cn(
                 // The raised tier on its own, as in the shell demo
-                // (planning/ui-shell/shell-mock.html .composer): no visible
+                // (private-repo/1p/ui-shell/details/shell-mock.html .composer): no visible
                 // border and no focus ring (operator, 2026-10-12: "remove this
                 // thick border that appears around the chat-input"). The
                 // transparent border keeps its width for the drag-over highlight.
@@ -1655,7 +1655,7 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
                     controls where they were. */}
                 <div data-composer-controls className="-mx-1 flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden px-1 md:gap-1">
                   {extra}
-                  {/* One model-and-effort picker (planning/ui-shell B53): one
+                  {/* One model-and-effort picker (private-repo/1p/ui-shell/ B53): one
                       trigger reading "GPT-6 Sol · High", one panel with the
                       models and the effort control; a bottom sheet on a phone.
                       Hidden entirely for ACP coding-harness chats: the harness

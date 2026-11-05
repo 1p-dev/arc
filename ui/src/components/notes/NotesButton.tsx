@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 
 /**
  * The Notes widget of the floating status corner: its h-8 round trigger
- * (planning/ui-shell rulings 4 and 22, B21) on the floating row's one surface
+ * (private-repo/1p/ui-shell/ rulings 4 and 22, B21) on the floating row's one surface
  * (.shell-float in index.css, B34: opaque bg-card on the raised tier with the
  * inset square backing), and the not-ready state dimmed through colour rather
  * than opacity.

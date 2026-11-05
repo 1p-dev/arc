@@ -600,7 +600,7 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
   }, [members, activeKey, toStripMember]);
 
   const hasTeam = !!parent || children.length > 0;
-  // A share chat's roster shows even with no team (planning/shared-documents D25).
+  // A share chat's roster shows even with no team (private-repo/1p/shared-documents/ D25).
   const shareMembers = useChatShares(sessionKey).members.length;
   const hasMembers = hasTeam || shareMembers > 0;
 

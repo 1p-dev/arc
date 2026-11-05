@@ -6,7 +6,7 @@ import type { SessionOwnerAuthoritySource } from "../session-owner-authority.js"
 
 /**
  * Verifying a legacy `user_prompt` answer by the door it came through and its
- * provenance (planning/ui-cards/DECISIONS.md, ruling 37). Warn-only: nothing
+ * provenance (private-repo/1p/ui-cards/decisions/2026-oct/01-scope-and-standard.md, ruling 37). Warn-only: nothing
  * here refuses anything.
  *
  * The web chat's form (`ui/src/components/chat/UserPromptCard.tsx`) sends the

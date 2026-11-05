@@ -474,7 +474,7 @@ function ScheduledJobPage({
       pageHeader={
         <div className="flex items-start gap-2 sm:gap-3">
           {/* The page carries its own way back to the list at every width
-              (planning/ui-shell, B1 as overturned). */}
+              (private-repo/1p/ui-shell/, B1 as overturned). */}
           <PageBackButton to="/cron" label="Back to Scheduled" className="mt-[9px]" />
           <PageHeader
             className="min-w-0 flex-1"

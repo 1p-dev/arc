@@ -1,7 +1,7 @@
 /**
  * Chat invites: the rows behind "invite to this chat".
  *
- * A chat invite is a share of kind `chat` (planning/shared-documents D13, the
+ * A chat invite is a share of kind `chat` (private-repo/1p/shared-documents/ D13, the
  * fold): the `shares` row holds the hosted chat (`local_session_key`), the
  * link's digest and generation, the expiry and whether it was ended, and
  * `share_rooms` holds the publication a joiner's grant must be for and the use

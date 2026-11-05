@@ -1,5 +1,5 @@
 /**
- * The component contract (planning/ui-cards/BUILD.md S8).
+ * The component contract (private-repo/1p/ui-cards/details/build-seams.md S8).
  *
  * Every card component is a React component under `components/<Name>.tsx`,
  * default-exported under the catalogue's name, and receives `ComponentProps<P>`.
@@ -44,7 +44,7 @@ export type ComponentProps<P> = P & {
    * Set by the host once the card is answered or closed: the action that
    * settled it, or `true` when the transcript does not say which. Every
    * affordance leaves and that action's button shows Done
-   * (planning/ui-cards/MOTION-AND-SURFACES.md, locking). Never an agent prop.
+   * (private-repo/1p/ui-cards/sections/06-look-and-motion.md, locking). Never an agent prop.
    */
   answered?: string | true;
   /** Set by the host while a press is on its way: the action being sent, whose button shows the spinner. Never an agent prop. */

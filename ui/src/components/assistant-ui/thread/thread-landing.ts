@@ -1,5 +1,5 @@
 /**
- * Opening a chat lands at its newest message, the bottom of the transcript, every time (planning/ui-shell B52):
+ * Opening a chat lands at its newest message, the bottom of the transcript, every time (private-repo/1p/ui-shell/ B52):
  * from the sidebar, from a link and on a cold load.
  *
  * The thread reveals once its height has held still for a few frames, or after a short cap (useThreadReveal.ts),

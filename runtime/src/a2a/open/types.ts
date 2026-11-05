@@ -3,7 +3,7 @@
  *
  * An open publication is the SECOND admission class: a sandboxed agent reachable
  * by anybody at a plain A2A endpoint, with no pairing, no signature and no
- * caller identity. `planning/a2a-agent-sharing/docs/open-publications.md` owns
+ * caller identity. `private-repo/1p/a2a-agent-sharing/sections/08-open-publications.md` owns
  * the design and the threat model; this file owns the words, the states, the
  * numbers and the one reserved identifier the whole thing hangs off.
  *
@@ -407,7 +407,7 @@ export type A2aOpenCounters = {
  * for a pairing code that is far weaker and lives for minutes.
  */
 export type A2aOpenPublication = {
-  /** The share of kind `agent` this link is (planning/shared-documents D13): `shares.share_id`. */
+  /** The share of kind `agent` this link is (private-repo/1p/shared-documents/ D13): `shares.share_id`. */
   shareId: string;
   /** The `a2a_published_agents` row this opens. One link per publication. */
   publicationId: string;

@@ -298,7 +298,7 @@ describe("surface.presence mark-read", () => {
 });
 
 describe("surface.presence environment", () => {
-  // planning/sidekick/PLAN.md section 6: identifiers only, allowlisted by
+  // private-repo/1p/sidekick/PLAN.md section 6: identifiers only, allowlisted by
   // name, capped per value, rendered as ONE extra line, static for the life of
   // the attachment. A client cannot write free text into the prompt through it.
   const env = {

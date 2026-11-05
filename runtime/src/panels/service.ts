@@ -23,7 +23,7 @@ import { readPanels, writePanels } from "./store.js";
 import { PANEL_TAB_KINDS, type PanelChange, type PanelsState, type PanelTabKind } from "./types.js";
 
 /**
- * The one writer of a chat's tabs (planning/panels B1). The agent's `panels`
+ * The one writer of a chat's tabs (private-repo/1p/panels/ B1). The agent's `panels`
  * tool and the browser's `panels.*` RPCs both come here, so the rules are the
  * same whoever asks:
  *

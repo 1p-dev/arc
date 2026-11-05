@@ -1078,7 +1078,7 @@ export function createBrowserTool(opts?: {
    * from the session key alone, with no owner verdict.
    */
   operatorDeviceTurn?: OperatorDeviceTurn;
-  /** The turn act's find and steps run their locator for (planning/browser-locate). */
+  /** The turn act's find and steps run their locator for (private-repo/1p/browser-locate/). */
   locate?: LocateContext;
 }): AnyAgentTool {
   const operatorDeviceTurn: OperatorDeviceTurn = opts?.operatorDeviceTurn ?? { sessionKey: opts?.agentSessionKey };

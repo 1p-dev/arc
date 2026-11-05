@@ -99,7 +99,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "health",
     // This instance's public key and its signed-request destinations: public facts.
     "signedRequests.status",
-    // The platform link (planning/platform-sign-in): what the control plane
+    // The platform link (private-repo/1p/platform-sign-in/): what the control plane
     // says about an upgrade for this instance, from the poller's cache. A read
     // like `status`; its sibling `platform.versions` sits in WRITE only because
     // the flip kept every plugin-registered method where it resolved.
@@ -208,16 +208,16 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // read-only operator clients from paging history even though they can read
     // it non-paged.
     "chat.history.page",
-    // UI cards (planning/ui-cards, seam S6): the card a tool result names and
+    // UI cards (private-repo/1p/ui-cards/, seam S6): the card a tool result names and
     // a chat's cards, rebuilt from the transcript when the table is behind.
     // Reads, like chat.history: the press itself goes through `agent` and
     // `chat.send`, which are WRITE below.
     "ui.cards.get",
     "ui.cards.list",
-    // Panels (planning/panels): a chat's tabs. A read, like the history; the
+    // Panels (private-repo/1p/panels/): a chat's tabs. A read, like the history; the
     // person's changes are the WRITE verbs below.
     "panels.get",
-    // Sharing (planning/shared-documents D12): what is shared, who asks, what
+    // Sharing (private-repo/1p/shared-documents/ D12): what is shared, who asks, what
     // was sent. The acts are WRITE below; the person-only ones are refused to
     // any other connection in `sharing/rpc.ts`.
     "shares.list",
@@ -263,9 +263,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // A file under a Memory Space's indexed root, through the jail boundary.
     // New in core rather than moved, so it is classified for what it does: it
     // reads and writes nothing. `mcp.memory` keys reach it through
-    // `memory_read` (planning/player-one-mcp/README.md).
+    // `memory_read` (private-repo/1p/easy-mcp/PLAN.md).
     "memory_systems.read_file",
-    // A coding harness's inbox (planning/player-one-mcp/README.md, "Player One to
+    // A coding harness's inbox (private-repo/1p/easy-mcp/PLAN.md, "Player One to
     // the harness"): rows other speakers wrote in the chats addressed to the key.
     // New in core and classified for what it does: it reads and writes nothing.
     // `mcp.read` keys reach it through `inbox`; any other caller is refused by
@@ -466,14 +466,14 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "search.query",
     "session_index.setProject",
     "session_index.assignInitial",
-    // Panels (planning/panels): the person opening, switching, closing and
+    // Panels (private-repo/1p/panels/): the person opening, switching, closing and
     // saving the view of a chat's tabs. Each is told to the agent silently.
     "panels.open",
     "panels.focus",
     "panels.close",
     "panels.saveView",
     "panels.fileSaved",
-    // Sharing (planning/shared-documents D12). `shares.create`, `shares.join`,
+    // Sharing (private-repo/1p/shared-documents/ D12). `shares.create`, `shares.join`,
     // `shares.requests.answer` and `shares.wake` are a person's alone, and a
     // widening `shares.update` or `shares.roster.always` too (finding 6).
     "shares.create",
@@ -573,7 +573,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "operator.setConfig",
     "operator.testChannel",
     // One-way notification; its caller is a harness through `/mcp`, whose key
-    // allowlist is what admits it (planning/player-one-mcp/README.md).
+    // allowlist is what admits it (private-repo/1p/easy-mcp/PLAN.md).
     "operator.notify",
     "context_connections.bulk_update",
     "context_connections.inheritance_update",
@@ -892,14 +892,14 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // operator's alone: person-only in the handler as well.
     "signedRequests.destination.set",
     "signedRequests.destination.remove",
-    // The platform link (planning/platform-sign-in): asks the control plane to
+    // The platform link (private-repo/1p/platform-sign-in/): asks the control plane to
     // upgrade this instance, which replaces the pod. A mutation of a customer
     // instance is the operator's to start, like `update.run` (ADMIN by prefix),
     // and the call is audited with the signed-in user.
     "platform.upgrade.start",
     // Backup and restore writes. A backup can carry every secret this instance
     // holds and a restore replaces its stores, so both are the operator's
-    // admin territory (planning/backup-restore/full-export-import.md, "Who may
+    // admin territory (private-repo/1p/backup-restore/sections/03-full-export-import.md, "Who may
     // press the buttons"). import.preview extracts the staged archive to disk,
     // validates it, and flips import state; import.unlock takes an encrypted
     // backup's passphrase (backup/import-unlock.ts), the first step of a restore.
@@ -947,7 +947,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // failure state, in-memory + TTL-bound) -- more than cooldowns.clear's
     // WRITE-grade reversible lift, so the whole family gates ADMIN, list
     // included: broad visibility of an active drill rides providers.health
-    // instead. planning/single-source-of-truth/fault-injection-spec.md s6.
+    // instead. private-repo/1p/single-source-of-truth/sections/09-fault-injection.md s6.
     "faults.set",
     "faults.clear",
     "faults.list",
@@ -1020,7 +1020,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
 };
 
 // `permission.request.` is the operator's answer to an agent asking for more
-// access (planning/exec-approvals/agent-permission-modes.md, section 9): an
+// access (private-repo/1p/exec-approvals/sections/01-the-modes.md, section 9): an
 // approval changes a mode, tools or shares, as `exec.approvals.set` and the
 // Tools tab do, so it is admin like them.
 const ADMIN_METHOD_PREFIXES = ["exec.approvals.", "permission.request.", "config.", "wizard.", "update."] as const;

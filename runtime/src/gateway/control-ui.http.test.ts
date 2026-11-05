@@ -143,7 +143,7 @@ describe("handleControlUiHttpRequest", () => {
     // The Sidekick extensions may frame the Sidekick presentation routes on every
     // instance, with no configuration; ui.frameAncestors adds to that; and
     // everything else keeps frame-ancestors 'none' whatever is configured
-    // (planning/sidekick/EXTENSION.md).
+    // (private-repo/1p/sidekick/sections/30-extension.md).
     const inlineHtml = "<html><head><script>var x=1;</script></head><body></body></html>\n";
     const ADDED_ORIGIN = "https://sidekick.example.com";
 

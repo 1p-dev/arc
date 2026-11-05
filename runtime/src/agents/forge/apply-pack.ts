@@ -120,7 +120,7 @@ export interface ApplyPackResult {
  * Extracted from `agent.forge.commit` so EVERY creation path (the Forge UI,
  * the conversational create-agent worker flow, and the live-synthesis hook)
  * runs the same layering -- no path can mint a blank shell. See
- * planning/agent-forge-v2/README.md §4.
+ * private-repo/1p/agent-forge-v2/PLAN.md §4.
  *
  * Every step is individually try/caught and best-effort: a failure in one
  * (e.g. avatar decode) must not abort the others. The agent already exists by

@@ -20,7 +20,7 @@ import { isToolAllowed } from "./tool-policy.js";
  * Returns `true` for a NON-sandboxed agent (mode `"off"`): the boundary only
  * applies to jailed agents, so callers can gate on `!isToolReachableBySandboxAgent(...)`.
  *
- * See planning/agent-forge-v2/sandboxed-agent-track.md.
+ * See private-repo/1p/agent-forge-v2/sections/04-sandboxed-agent-track.md.
  */
 export function isToolReachableBySandboxAgent(
   cfg: PlayerOneConfig | undefined,

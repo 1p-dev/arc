@@ -49,7 +49,7 @@ export function sidebarRestingBox(aside: HTMLElement): Box {
 }
 
 /**
- * The peek (planning/ui-shell rulings 15 to 17 and 19, ported from the mock):
+ * The peek (private-repo/1p/ui-shell/ rulings 15 to 17 and 19, ported from the mock):
  * while the sidebar is hidden, resting the pointer on the top-left icon for
  * PEEK_OPEN_MS shows the sidebar over the page; the pointer anywhere inside
  * the sidebar's resting box keeps it there; off the box for PEEK_CLOSE_MS and
@@ -80,7 +80,7 @@ export function useSidebarPeek({ iconRef, asideRef }: SidebarPeekOptions): void 
   const peekingRef = useRef(peeking);
   peekingRef.current = peeking;
   // While tabs (a wide preview) hold the sidebar's room it only ever floats: the peek works the same, and every
-  // press that would pin it holds the peek open instead, until a press outside it (planning/panels, operator
+  // press that would pin it holds the peek open instead, until a press outside it (private-repo/1p/panels/, operator
   // 2026-10-13: "it should only float in this mode no matter what setting the sidebar is in").
   const active = hidden || overrideHidden;
   const floatOnly = overrideHidden;

@@ -206,7 +206,7 @@ function readField(value: unknown, key: string): unknown {
 const MAX_MEDIA_URL_CHARS = 2_048;
 
 /**
- * A card media handle (seam S10 of planning/ui-cards/BUILD.md) for a picture
+ * A card media handle (seam S10 of private-repo/1p/ui-cards/details/build-seams.md) for a picture
  * Brave sent, or nothing: an https address with no whitespace or control
  * character in it (the URL parser drops tabs and newlines silently, so a
  * protocol check alone would pass prose through), within the card cap. It is

@@ -183,7 +183,7 @@ export const AgentParamsSchema = Type.Object(
     teamChat: Type.Optional(TeamChatRunContextSchema),
     idempotencyKey: NonEmptyString,
     label: Type.Optional(SessionLabelString),
-    /** A card press (planning/ui-cards, seam S5): the normal parameters plus this. */
+    /** A card press (private-repo/1p/ui-cards/, seam S5): the normal parameters plus this. */
     uiResponse: Type.Optional(UiResponseSchema),
   },
   { additionalProperties: false },

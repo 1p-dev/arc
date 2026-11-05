@@ -1,6 +1,6 @@
 /**
  * The fetched-picture store: every picture `web_search` and `web_fetch` hand
- * the agent is one a card can draw (lane web-pictures, planning/ui-cards).
+ * the agent is one a card can draw (lane web-pictures, private-repo/1p/ui-cards/).
  *
  * Brave's thumbnails on imgs.search.brave.com answer 403 to the browser, and a
  * page's own picture is whatever its metadata says, so an agent that put the

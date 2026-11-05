@@ -13,7 +13,7 @@ import {
 } from "./tool-result-char-estimator.js";
 
 // The guard is a last-resort safety net under demand-driven compaction
-// (planning/compaction/09-demand-driven-compaction.md), not a budget the chat
+// (private-repo/1p/compaction/sections/02-the-trigger.md), not a budget the chat
 // is managed to. Every trim rewrites history deep in the conversation, which
 // throws away the provider's prefix cache from that point on, so it trims only
 // when the request would really not fit, and then in one step (#783).

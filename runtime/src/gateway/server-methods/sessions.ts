@@ -2251,7 +2251,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `Cannot delete the main session (${mainKey}).`));
       return;
     }
-    // UI cards (planning/ui-cards): the chat's cards no longer match a
+    // UI cards (private-repo/1p/ui-cards/): the chat's cards no longer match a
     // transcript that is about to go; they rebuild from it on the next read.
     markUiCardsSessionStale(target.canonicalKey);
 
@@ -2764,7 +2764,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       });
     }
     if (deleted) {
-      // Shares bound to a chat deleted for good end with it (planning/shared-
+      // Shares bound to a chat deleted for good end with it (private-repo/1p/shared-
       // documents finding 25): an owned share ends, a joined one is left and
       // its owner told. Best effort, and never in the way of the delete.
       await endSharesForDeletedChat(target.canonicalKey ?? key).catch(() => 0);

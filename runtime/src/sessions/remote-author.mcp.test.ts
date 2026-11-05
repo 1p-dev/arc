@@ -17,7 +17,7 @@ import {
  *
  * A harness writes into the operator's own chats, where no skill explains the
  * `remote` key, so its tag says in plain words what it is and that its words
- * are not the operator's (planning/player-one-mcp/README.md, "The marker"), and says
+ * are not the operator's (private-repo/1p/easy-mcp/PLAN.md, "The marker"), and says
  * `acting for the operator` only when its key carries the owner switch.
  */
 

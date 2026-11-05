@@ -1,7 +1,7 @@
 /**
  * Everybody who talks to an agent here is a contact, found or made at ingress.
  *
- * `planning/a2a-agent-sharing/contacts-for-remote-parties.md` decided it: a
+ * `private-repo/1p/a2a-agent-sharing/sections/11-contacts.md` decided it: a
  * remote party is a row in the contacts directory, keyed by a channel whose
  * address is the stable id the speaker arrived with, created the first time
  * they speak. This module turns one arriving speaker into that address and

@@ -3,7 +3,7 @@ import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeGateway, memberRow, OTHER_SHARE_ID, SAM_PID, SESSION, shareRow, SHARE_ID, type FakeGateway } from "./helpers/sharing-fixtures";
 
-// The share members in the chat's faces row (planning/shared-documents D25,
+// The share members in the chat's faces row (private-repo/1p/shared-documents/ D25,
 // D26, findings 5 and 11): faces in the share colour, a popup and never a chat,
 // and the one thing to press there, Always for that sender on that share.
 

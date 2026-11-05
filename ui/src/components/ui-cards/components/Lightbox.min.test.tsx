@@ -1,5 +1,5 @@
 /**
- * The viewer never opens a picture smaller than the card drew it (DECISIONS 80, planning/ui-cards/lanes/viewer-min.md).
+ * The viewer never opens a picture smaller than the card drew it (DECISIONS 80, private-repo/1p/ui-cards/).
  * A small source drawn large in a card (a 160 px square picture filling a 355 px square product box) opened at its own
  * 160 px, so the click zoomed it smaller. The viewer's size for a picture is now the larger of its own size and the
  * size of the whole picture as its thumbnail draws it, capped by the screen, and the open and the close land on it.

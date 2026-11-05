@@ -19,7 +19,7 @@ import {
 } from "./projection.js";
 
 /**
- * Cards on channels, slice 6 (planning/ui-cards/CHANNELS.md, DECISIONS 40):
+ * Cards on channels, slice 6 (private-repo/1p/ui-cards/details/channel-projection-study.md, DECISIONS 40):
  * one central projection, Telegram first, on the operator channel's
  * machinery.
  *

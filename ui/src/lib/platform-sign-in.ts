@@ -1,7 +1,7 @@
 import type { SignInStatus } from "@/gateway/types";
 
 /**
- * The browser's half of "Sign in with Player One" (planning/platform-sign-in/PLAN.md).
+ * The browser's half of "Sign in with Player One" (private-repo/1p/platform-sign-in/PLAN.md).
  *
  * The gateway is the OpenID Connect client; this page never sees a platform
  * token. What it does hold is a PKCE verifier of its own, kept in

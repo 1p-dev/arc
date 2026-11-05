@@ -40,7 +40,7 @@ describe("active nav route", () => {
     expect(activeNavRoute(MAIN_NAV, "/agents/ada")).toBe("/agents");
     // "/" must never win over a longer route just by being a prefix.
     expect(activeNavRoute(MAIN_NAV, "/workspaces")).toBe("/workspaces");
-    // Dashboard is a link and a section (planning/ui-shell B65): its own page
+    // Dashboard is a link and a section (private-repo/1p/ui-shell/ B65): its own page
     // and every child's page, detail pages included, open it.
     expect(openGroupForPath(MAIN_NAV, "/dashboard")).toBe("dashboard");
     for (const path of [

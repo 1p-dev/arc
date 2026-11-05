@@ -1,5 +1,5 @@
 /**
- * The shell galleries' stand-in gateway (planning/ui-shell, Phase 3, Phase 4 and B14): the agents, projects, project
+ * The shell galleries' stand-in gateway (private-repo/1p/ui-shell/, Phase 3, Phase 4 and B14): the agents, projects, project
  * members, the chat pages, Trash's count, the operator's card, the site's settings, today's usage, the resources
  * snapshot and the provider accounts are fixtures; everything else answers an empty object, which every reader of the
  * shell treats as "nothing yet". Shared by `gallery-shell.tsx` (the desktop sidebar, the corner and the chat page) and

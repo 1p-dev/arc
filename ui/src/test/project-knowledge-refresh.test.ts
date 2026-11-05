@@ -1,5 +1,5 @@
 /**
- * Which changes reach an open Knowledge page (planning/projects/project-parents.md,
+ * Which changes reach an open Knowledge page (private-repo/1p/projects/sections/07-project-parents.md,
  * U2). Knowledge passes down the tree, so a page hears a change to its project,
  * to any project above it and to any project below it, and nothing beside it.
  * The tree is the plan's worked example: Northwind Holding › Europe › Acme Ltd, with

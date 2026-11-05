@@ -19,7 +19,7 @@ import { CARD_MARKS, cardChoiceValue } from "./values.js";
 export { CARD_MARKS };
 
 /**
- * A card as a channel message (slice 6, planning/ui-cards/CHANNELS.md): pure,
+ * A card as a channel message (slice 6, private-repo/1p/ui-cards/details/channel-projection-study.md): pure,
  * so the projection, the press that maps a button back to the card, and the
  * edit that settles the message all read the same card the same way.
  *

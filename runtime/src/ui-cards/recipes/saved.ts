@@ -14,7 +14,7 @@ import {
 import { renamedRecipe, retiredRecipe } from "./renames.js";
 
 /**
- * The recipes agents save for their own project (planning/ui-cards DECISIONS 100): a bundled recipe file's shape
+ * The recipes agents save for their own project (private-repo/1p/ui-cards/ DECISIONS 100): a bundled recipe file's shape
  * (`index.ts`, never a skill), one row per project and name in `ui_recipes`. `ui_show` makes one from a card it shows
  * with `save: { name, hint }` (`recipeFromCard`) and saves it (`saveRecipe`): checked as a bundled recipe is
  * (`recipeProblems`, then a fill with its own data that builds), refused under a name a bundled, skill, old or retired

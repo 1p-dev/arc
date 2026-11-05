@@ -1,5 +1,5 @@
 /**
- * One send on its way out (planning/shared-documents D2, D19; lanes/files-
+ * One send on its way out (private-repo/1p/shared-documents/ D2, D19; lanes/files-
  * and-wake.md "Send"): the sent row, then for each recipient, four at a time,
  * a transfer offer of the snapshot and the signed `announce` that carries it,
  * then each recipient's outcome on the row.

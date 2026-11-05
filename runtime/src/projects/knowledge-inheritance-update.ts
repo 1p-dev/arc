@@ -13,7 +13,7 @@ import { ProjectRefusal } from "./project-refusal.js";
 /**
  * One project's change to how it passes an item on and how much of an
  * inherited item it takes (`context_connections.inheritance_update`,
- * planning/projects/project-parents.md C7). The item reference has already
+ * private-repo/1p/projects/sections/07-project-parents.md C7). The item reference has already
  * passed `knowledge-item-ref.ts` at the boundary; this decides whether the
  * project may make the change, writes it, and reports what it now gets.
  */

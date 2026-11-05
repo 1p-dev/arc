@@ -12,7 +12,7 @@
  *   - validateEntryPointSchema — a declared `## Entry Point` must yield an
  *     inputSchema, else the build is accepted-but-not_direct_callable.
  *
- * See planning/flowdown-v6/catalogue-testing.md "Headline finding".
+ * See private-repo/1p/flowdown-v6/details/catalogue-testing.md "Headline finding".
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";

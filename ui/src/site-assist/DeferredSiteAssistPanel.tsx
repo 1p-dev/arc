@@ -26,7 +26,7 @@ import { useSiteAssist } from "./SiteAssistContext";
  * when it mounts.
  *
  * It starts at the top in every presentation, as the panel does: there is no
- * top bar (planning/ui-shell, B1 as overturned).
+ * top bar (private-repo/1p/ui-shell/, B1 as overturned).
  */
 function PanelFramePlaceholder() {
   const { widthPx } = useSiteAssist();

@@ -94,7 +94,7 @@ describe("TelegramExecApprovalHandler", () => {
   /**
    * A recursive forced delete is asked about as a delete, and Always is never
    * offered for it: it would switch the protection off for good
-   * (planning/exec-approvals/agent-permission-modes.md, section 4).
+   * (private-repo/1p/exec-approvals/sections/01-the-modes.md, section 4).
    */
   // Operator ruling 2026-10-20: a card for an rm -rf the agent has confirmed
   // offers Always like any other command.

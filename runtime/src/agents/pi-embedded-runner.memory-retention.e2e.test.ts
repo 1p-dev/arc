@@ -13,7 +13,7 @@ import {
 } from "./test-helpers/pi-embedded-runner-e2e-fixtures.js";
 
 // Retention regression for the class behind the runtime heap-OOM restarts
-// (planning/gateway-memory-retention/): a long-running runtime must hold
+// (private-repo/1p/gateway-memory-retention/): a long-running runtime must hold
 // memory proportional to what is LIVE, not to what has HAPPENED. The measured
 // failure mode was one retained copy of each prompt document per run
 // (549 AGENTS.md copies on one tenant); healthy steady state is 1-3.

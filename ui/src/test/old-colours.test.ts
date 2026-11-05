@@ -7,7 +7,7 @@ import { PERSON_AVATAR_DATA_URI } from "@/lib/person-avatar";
 import { CATEGORY_CHIP_CLASS } from "@/lib/templates";
 
 /**
- * The old colour scheme's leftovers (planning/ui-shell rulings 4 and 7, B24,
+ * The old colour scheme's leftovers (private-repo/1p/ui-shell/ rulings 4 and 7, B24,
  * B34). The navy, the cyan and the indigo are retired, the primary is the
  * warm near-black in light and the near-white in dark, and colour is kept for
  * meaning: status, severity, agent avatars, charts. These pin the sweep that
@@ -26,7 +26,7 @@ const RETIRED_PALETTE =
 
 describe("the side toggles wear the floating surface", () => {
   it("the one toggle for the chat's tabs, the side chat and the Admin menu is the floating row's round item", () => {
-    // The edge tabs they replace are gone (planning/panels ruling 31); the shared look keeps the old checks.
+    // The edge tabs they replace are gone (private-repo/1p/panels/ ruling 31); the shared look keeps the old checks.
     const classes = SIDE_TOGGLE_CLASS.split(/\s+/);
     for (const cls of ["shell-float", "text-muted-foreground", "hover:bg-accent", "hover:text-foreground"]) expect(classes).toContain(cls);
     expect(SIDE_TOGGLE_CLASS).not.toMatch(/bg-primary|text-primary-foreground|shadow-lg|text-white|brand-icon|\/\d{2}\b/);
@@ -80,7 +80,7 @@ describe("no decorative cool hue is left in the swept files", () => {
     expect(read(file)).not.toMatch(RETIRED_PALETTE);
   });
 
-  // Every sharing component, as it is added (planning/shared-documents D26):
+  // Every sharing component, as it is added (private-repo/1p/shared-documents/ D26):
   // the share colour is the `--share` token, never a palette class.
   const SHARING = readdirSync("src/components/sharing")
     .filter((name) => /\.tsx?$/.test(name))

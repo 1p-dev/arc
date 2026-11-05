@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // A text file in a tab can be edited and saved there (operator, 2026-10-13;
-// planning/panels ruling 33): Edit, Save and Cancel are on the band, Ctrl or
+// private-repo/1p/panels/ ruling 33): Edit, Save and Cancel are on the band, Ctrl or
 // Cmd + S saves and keeps editing, Save on the band saves and returns to the
 // file, the tab tells the agent through onSaved, and a change on disk while
 // editing is held, not loaded over the draft, and asked about.

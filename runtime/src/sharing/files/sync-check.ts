@@ -1,5 +1,5 @@
 /**
- * The sync check (planning/shared-documents D17, PLAN.md "the hash sync
+ * The sync check (private-repo/1p/shared-documents/ D17, PLAN.md "the hash sync
  * check"): where this side's copy stands against a send, from three hashes
  * this side holds. Pure.
  *

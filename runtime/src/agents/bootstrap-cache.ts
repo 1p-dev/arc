@@ -1,7 +1,7 @@
 import { createExpiringMapCache, resolveCacheTtlMs, type ExpiringMapCache } from "../config/cache-utils.js";
 import { loadWorkspaceBootstrapFiles, type WorkspaceBootstrapFile } from "./workspace.js";
 
-// Retention fix (planning/gateway-memory-retention): this snapshot used to be
+// Retention fix (private-repo/1p/gateway-memory-retention/): this snapshot used to be
 // a bare module Map keyed by sessionKey with rollover-only eviction. One-shot
 // session keys (subagent spawns and similar) never roll over, so every spawn
 // pinned a full copy of AGENTS.md and friends for the life of the process --

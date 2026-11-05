@@ -19,7 +19,7 @@
 // secrets) stay off, and the checklist says why: turning them on would stop
 // the gateway starting.
 //
-// Plan: planning/backup-restore/full-export-import.md ("Arrive paused, then Go live").
+// Plan: private-repo/1p/backup-restore/sections/03-full-export-import.md ("Arrive paused, then Go live").
 
 import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { dirname } from "node:path";

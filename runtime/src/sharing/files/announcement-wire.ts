@@ -1,5 +1,5 @@
 /**
- * A member's send announcement, read once where it enters (planning/shared-
+ * A member's send announcement, read once where it enters (private-repo/1p/shared-
  * documents D2, D16, D17; lanes/files-and-wake.md "Data and wire shapes";
  * findings 10 and 26).
  *

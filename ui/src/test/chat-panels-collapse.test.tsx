@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-// planning/panels: the flap collapses the whole tab stack (operator,
+// private-repo/1p/panels/: the flap collapses the whole tab stack (operator,
 // 2026-10-13). Collapsed, the tabs are unmounted, not hidden, so their pages
 // free their memory; the flap at the screen's edge brings them back; the
 // choice is kept per chat; and a tab the agent opens brings the stack back.

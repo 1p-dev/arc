@@ -8,7 +8,7 @@
 /**
  * How a source reaches the effective project: `direct` through the project's
  * own connection, `inherited` from a parent or grandparent project
- * (planning/projects/project-parents.md).
+ * (private-repo/1p/projects/sections/07-project-parents.md).
  */
 export type ContextProjectRelation = "direct" | "inherited";
 
@@ -263,7 +263,7 @@ function managementProvenance(source: ContextSourcePolicySource): "management_ca
  * then Workspaces. Levels run nearest first: the project's own and Global
  * sources (depth 0), then the parent's, then the grandparent's, so a parent
  * with many sources cannot push the project's own out from under the ceiling
- * (planning/projects/project-parents.md, search order). With no parent every
+ * (private-repo/1p/projects/sections/07-project-parents.md, search order). With no parent every
  * binding is depth 0 and the order is exactly what it always was.
  */
 function automaticCandidates(input: ResolveEffectiveContextSourcesInput): string[] {

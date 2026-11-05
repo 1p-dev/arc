@@ -2,7 +2,7 @@ import { z } from "zod";
 import { McpToolError, defineMcpTool, type McpToolDefinition } from "../tool-definition.js";
 
 /**
- * Owned by lane 3 (memory) of planning/player-one-mcp/README.md: memory_search, memory_read.
+ * Owned by lane 3 (memory) of private-repo/1p/easy-mcp/PLAN.md: memory_search, memory_read.
  *
  * Both are thin calls onto `memory_systems.*` RPCs, so a harness reaches Fold
  * only through Player One, only through one search, and only for a Memory Space:

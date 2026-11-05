@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// The approval card, redesigned small (planning/exec-approvals/agent-permission-modes.md,
+// The approval card, redesigned small (private-repo/1p/exec-approvals/sections/01-the-modes.md,
 // sections 4, 5 and 8): the program's icon and the question "Can Nova use
 // Python?", Once, Always and No, and a link to the agent's Permissions tab. No
 // countdown; "Expires soon" in the last minute of the 30-minute window; one

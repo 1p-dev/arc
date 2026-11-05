@@ -62,7 +62,7 @@ export type OperatorRequestSource =
   | { kind: "cron"; cronId: string }
   | { kind: "webhook"; webhookId: string }
   /**
-   * A coding harness the operator connected over MCP (planning/player-one-mcp):
+   * A coding harness the operator connected over MCP (private-repo/1p/easy-mcp/):
    * its contact in the directory and the name it goes by, both taken from the
    * API key the request arrived with and never from what it sent.
    */
@@ -1528,7 +1528,7 @@ export type OperatorRequestCursor = { createdAt: string; id: string };
  * the order they were made, so a reader that polls sees each new request once.
  * The two orders differ on purpose: the bell and the Activity view read the
  * newest, and a harness catching up reads forward from its cursor
- * (planning/player-one-mcp/README.md, `decisions_list`).
+ * (private-repo/1p/easy-mcp/PLAN.md, `decisions_list`).
  */
 export function listOperatorRequests(
   params: {

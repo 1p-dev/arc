@@ -1,5 +1,5 @@
 /**
- * The one process timer for coalesced Always wakes (planning/shared-documents
+ * The one process timer for coalesced Always wakes (private-repo/1p/shared-documents/
  * D9): arrivals inside a chat's minute, or during a running turn, are taken in
  * by one wake when the minute ends or the turn has ended. The due time lives
  * on the chat's budget row, so a restart inside the minute still wakes once

@@ -1,5 +1,5 @@
 /**
- * Opening a chat lands at its newest message, the bottom of the transcript, every time (planning/ui-shell B52): from
+ * Opening a chat lands at its newest message, the bottom of the transcript, every time (private-repo/1p/ui-shell/ B52): from
  * the sidebar and on a cold load of its URL, on the desktop and on a phone. Once the transcript is revealed and has
  * had a second and a half to settle, the viewport's end must be on screen.
  *

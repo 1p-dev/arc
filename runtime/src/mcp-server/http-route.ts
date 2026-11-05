@@ -13,7 +13,7 @@ import { MCP_BUDGET } from "./budget.js";
 import { isHarnessKey } from "./caller.js";
 
 /**
- * `/mcp`: one endpoint and one key for a coding harness (planning/player-one-mcp/README.md,
+ * `/mcp`: one endpoint and one key for a coding harness (private-repo/1p/easy-mcp/PLAN.md,
  * "Endpoint"). A core route with `auth: "plugin"`, so this handler does its
  * own refusals, as the A2A and webhook routes do.
  *

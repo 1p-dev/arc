@@ -338,7 +338,7 @@ describe("ChatHeaderControls", () => {
     expect(onOpenPreview).toHaveBeenCalledTimes(1);
   });
 
-  // planning/ui-shell B34: the chat's floating controls share the floating
+  // private-repo/1p/ui-shell/ B34: the chat's floating controls share the floating
   // row's one surface with the search pill and the corner, as the mock's
   // .chat-controls: an h-8 pill 4px in at the sides, 26px round buttons 4px
   // apart, the corner's 16px glyphs at its 1.75 stroke, opaque, no frost.

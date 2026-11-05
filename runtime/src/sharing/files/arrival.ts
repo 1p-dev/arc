@@ -1,5 +1,5 @@
 /**
- * A member's send, announced (planning/shared-documents D2, D16; lanes/files-
+ * A member's send, announced (private-repo/1p/shared-documents/ D2, D16; lanes/files-
  * and-wake.md L8, "Arrival"; findings 8, 10 and 26).
  *
  * Core's member route has proved the sender against the roster. This reads the
@@ -166,7 +166,7 @@ async function writeRefusalEntry(
   });
   // Steered into the chat's running turn, or recorded when it is idle; never
   // the lane append, where the member route's answer waited behind that turn
-  // (planning/shared-documents/LOG.md, "### live-fixes", Left). The member
+  // (private-repo/1p/shared-documents/details/build-log.md, "### live-fixes", Left). The member
   // route's per-key limit bounds how often this can land.
   await shareFilesDeps()
     .deliverPassive({ sessionKey: share.localSessionKey, ...entry }, async () => true)

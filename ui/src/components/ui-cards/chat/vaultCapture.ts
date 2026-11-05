@@ -1,5 +1,5 @@
 /**
- * The browser half of a card's vault field (planning/ui-cards, DESIGN 7, lane
+ * The browser half of a card's vault field (private-repo/1p/ui-cards/, DESIGN 7, lane
  * vault-field). The runtime hands the card's owner one capture ticket per
  * vault field on `ui.cards.get` (`vaultTickets`, never in the transcript). A
  * field's `captureSecret({ name, value, persist })` stages the value on the

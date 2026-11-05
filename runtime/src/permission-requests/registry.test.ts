@@ -1,5 +1,5 @@
 /**
- * The permission-request lifecycle (planning/exec-approvals/
+ * The permission-request lifecycle (private-repo/1p/exec-approvals/
  * agent-permission-modes.md, section 9): an agent asks, a card waits in its
  * chat, and the operator's answer is applied as one change or not at all.
  */

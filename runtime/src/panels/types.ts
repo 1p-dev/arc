@@ -1,5 +1,5 @@
 /**
- * Panels: the tabs beside a chat (planning/panels).
+ * Panels: the tabs beside a chat (private-repo/1p/panels/).
  *
  * One state per chat session, owned by the runtime and stored on the chat's
  * `session_index` row (`store.ts`). The agent changes it through the `panels`
@@ -19,7 +19,7 @@ export const PANEL_TAB_KINDS = [
 ] as const;
 export type PanelTabKind = (typeof PANEL_TAB_KINDS)[number];
 
-/** A tab's name as the person reads it on the band: short, one line (planning/panels B10). */
+/** A tab's name as the person reads it on the band: short, one line (private-repo/1p/panels/ B10). */
 export const PANEL_TITLE_MAX = 24;
 /** More than this is clutter, and the band's strip cannot show it. */
 export const PANEL_TABS_MAX = 12;

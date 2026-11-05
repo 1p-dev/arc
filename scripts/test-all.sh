@@ -471,7 +471,7 @@ fi
 # This script installs nothing for any lane -- every lane assumes its tree is
 # installed, and in CI scripts/ci/battery-plan.sh is the one place that decides
 # what a lane gets. But the deterministic A2A peer that runtime/test/a2a boots
-# lives in planning/a2a-agent-sharing/sdk-proof with its own lockfile, so an
+# lives in fixtures/a2a-peer with its own lockfile, so an
 # installed runtime tree does not include it, and without it four tests in two
 # files fail with a setup error that reads like a red (run 35783009423). The
 # note is printed on stdout and at the top of the lane log, so neither reader
@@ -479,8 +479,8 @@ fi
 lane_note() {
   case "$1" in
     runtime-e2e | runtime-e2e-mesh)
-      if [ ! -d "$ROOT/planning/a2a-agent-sharing/sdk-proof/node_modules/@a2a-js/sdk" ]; then
-        echo "NOTE: the A2A peer fixture is not installed, so the test/a2a files that start a peer will fail. Install it with: npm --prefix planning/a2a-agent-sharing/sdk-proof ci --ignore-scripts --no-audit --no-fund"
+      if [ ! -d "$ROOT/fixtures/a2a-peer/node_modules/@a2a-js/sdk" ]; then
+        echo "NOTE: the A2A peer fixture is not installed, so the test/a2a files that start a peer will fail. Install it with: npm --prefix fixtures/a2a-peer ci --ignore-scripts --no-audit --no-fund"
       fi
       if [ "$1" = runtime-e2e ] && [ ! -d "$ROOT/packages/web-sdk/node_modules/@a2a-js/sdk" ]; then
         echo "NOTE: the web SDK is not installed, so test/a2a/web-sdk-journey.e2e.test.ts will fail to import it. Install it with: npm --prefix packages/web-sdk ci --no-audit --no-fund"

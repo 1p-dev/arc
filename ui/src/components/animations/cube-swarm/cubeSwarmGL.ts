@@ -3,7 +3,7 @@ import { STREAM_GROUPS, STREAM_PALETTES, hexChannels } from "@/lib/stream-palett
 /**
  * Cube swarm: four schools of lit cubes migrating right together, braided over
  * and under one another in depth. Plain WebGL2, no scene library; the design
- * and its numbers came from the three.js demo kept in planning/animations/.
+ * and its numbers came from the three.js demo kept in private-repo/1p/animations/.
  *
  * The four schools follow the four strands of a slowly twisting rope. With n
  * strands showing, strand i sits i / n of a turn round a shared axis, so a

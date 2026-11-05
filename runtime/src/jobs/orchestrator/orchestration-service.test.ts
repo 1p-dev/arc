@@ -468,7 +468,7 @@ describe("a delete that lands during the tick", () => {
     // The tick reads `listJobs()` once and then awaits its way down the list.
     // A delete landing anywhere in that window leaves a live Job object behind
     // it -- which is how a deleted job got announced two minutes later, and how
-    // the store's upsert could have written it back (planning/job-stale-events.md).
+    // the store's upsert could have written it back (private-repo/1p/job-stale-events/PLAN.md).
     seedJob("job-first", "completed");
     seedJob("job-second", "completed");
     seedRun("job-first", "run-1", "done", "First finished.");

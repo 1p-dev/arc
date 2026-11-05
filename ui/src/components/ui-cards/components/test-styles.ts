@@ -5,7 +5,7 @@
  * Radix's own `getComputedStyle` calls hit on every commit, and with no id it reads `:has(+ x)` against the whole of
  * the parent rather than the next sibling. So a test reads the rules' selectors from components.css and matches them
  * against an element and its ancestors, each given a plain id for the match when it has none, as the strip and grid
- * tests read theirs. Browsers need none of this; the shots in planning/ui-cards/lanes/row-details-2.md are the real
+ * tests read theirs. Browsers need none of this; the shots in private-repo/1p/ui-cards/ are the real
  * cascade. Nothing here ships.
  */
 import fs from "node:fs";

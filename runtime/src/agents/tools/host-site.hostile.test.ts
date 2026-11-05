@@ -1,5 +1,5 @@
 /**
- * Hosting never serves what crossed from another instance (planning/shared-
+ * Hosting never serves what crossed from another instance (private-repo/1p/shared-
  * documents, security review finding 17): a share member's incoming send under
  * `shared/<tag>/incoming/` and the A2A transfer inbox answer as missing from a
  * mount of the workspace root, and a mount inside either tree is refused, so a

@@ -2,7 +2,7 @@
 // The Player One chat card catalogue: what an agent may put in a card, and the one
 // structural check every card passes before it is stored or drawn.
 //
-// A card is A2UI v0.9.1 (planning/ui-cards/DESIGN.md section 2): a flat list of
+// A card is A2UI v0.9.1 (private-repo/1p/ui-cards/sections/03-tools-and-the-round-trip.md section 2): a flat list of
 // components joined by id references, with exactly one component called
 // `root`. This module owns the facts three parties must agree on and none of
 // them may restate:
@@ -4206,7 +4206,7 @@ function renderedNodes(card, data, onList) {
  * refusal of a list over its cap, whether the list is written in the card or
  * bound to the data, at `ui_show`, at `ui_update` and in a recipe's fill, so
  * the rule reads the same however the list came. ChoiceCards' alternatives
- * are the operator's: steering round 32 (planning/ui-cards/lanes/steering.md),
+ * are the operator's: steering round 32 (private-repo/1p/ui-cards/),
  * where Opus bound a 17-item packing list to one, five items were never drawn
  * and nothing said so.
  *

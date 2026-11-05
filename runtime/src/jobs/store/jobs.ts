@@ -539,7 +539,7 @@ async function settleJobWorkspaces(
  * `[[e:job-needs-input]]` bubbles go out through the subagent-run dispatch,
  * which has no durable queue to purge -- the run is accepted and then waits as
  * an opaque task in the target chat's in-process lane -- so a bubble already
- * dispatched cannot be recalled from here. See `planning/job-stale-events.md`.
+ * dispatched cannot be recalled from here. See `private-repo/1p/job-stale-events/PLAN.md`.
  *
  * What this function does is make that remainder readable: the delete states,
  * once, which callbacks had already been handed to a queue and which chat they

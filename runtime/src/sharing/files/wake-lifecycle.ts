@@ -1,5 +1,5 @@
 /**
- * What a turn in a share chat does to the wake card (planning/shared-documents
+ * What a turn in a share chat does to the wake card (private-repo/1p/shared-documents/
  * D27, lanes/files-and-wake.md "Wake", L7): a run that starts takes in
  * everything that arrived before it, so the cards clear, their bells come down
  * and the waiting sends read as seen; a run that ends moves each document's

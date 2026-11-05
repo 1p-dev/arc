@@ -353,7 +353,7 @@ const NodeView: FC<{ node: EngineNode }> = memo(function NodeView({ node }) {
  * Renders one surface. Its resolver is made by the first read, during the first render, so the first commit already
  * draws the card's root: made in the store's subscribe, which React runs in a passive effect, the first commit had no
  * root and drew the empty line, and on a busy page the browser painted it (the card fell from 648 to 77 px for 30 to
- * 130 ms, planning/ui-cards/lanes/settle.md). Subscribing watches it; unsubscribing disposes it, and the next read
+ * 130 ms, private-repo/1p/ui-cards/). Subscribing watches it; unsubscribing disposes it, and the next read
  * makes another (React's rehearsal of a remount). A render React throws away before committing leaves its resolver to
  * the surface, which the engine disposes with the card (UiSurface.tsx makes the engine in render the same way).
  */

@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 /**
  * A card settles into the chat without moving anything (DECISIONS 41; the operator's chat 8885b3a2 on mai, "all over
- * the place, big shift of px" as it loads: planning/ui-cards/lanes/settle.md).
+ * the place, big shift of px" as it loads: private-repo/1p/ui-cards/).
  *
  * - The card chunk's download starts as the card first mounts, beside the read of its record, not after it (cause 2:
  *   the content popped into its blank place 147 to 787 ms after the thread showed).
@@ -145,7 +145,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("a card settling into the chat (planning/ui-cards/lanes/settle.md)", () => {
+describe("a card settling into the chat (private-repo/1p/ui-cards/)", () => {
   it("starts the chunk's download as it first mounts, holds its place on the mount at this width's height, and lets it go as it draws", async () => {
     // This browser saw the card draw at two widths; the chat is 720 px wide now.
     window.localStorage.setItem(HEIGHTS, JSON.stringify({ [`${UI_ID}@720`]: 647.875, [`${UI_ID}@348`]: 739.5625 }));

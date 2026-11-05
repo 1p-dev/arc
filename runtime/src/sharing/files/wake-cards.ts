@@ -1,5 +1,5 @@
 /**
- * The `share_chat_wake` rows (planning/shared-documents D9, D27; findings 8,
+ * The `share_chat_wake` rows (private-repo/1p/shared-documents/ D9, D27; findings 8,
  * 11 and 25): per chat, share and sender, whether that sender's arrivals may
  * wake the chat (Always), and the wake card's count of what waits. The sender
  * `*` stands for anyone in that share, and its row also carries the one join

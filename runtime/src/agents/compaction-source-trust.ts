@@ -13,7 +13,7 @@
 // one the thread grew in. Deciding therefore involves no estimation at all --
 // it is two lookups and two comparisons.
 //
-// Design: planning/compaction/12-self-sizing-compactor.md.
+// Design: private-repo/1p/compaction/sections/05-the-compactor.md.
 
 import { curatedContextWindow, sharesTokenizerFamily } from "../catalog/curated-models.js";
 

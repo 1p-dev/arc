@@ -12,7 +12,7 @@
  * and the card rebuild on the server. Until 2026-10-08 the note was put in
  * front of the first text block, and a JSON result after a recovered failure
  * reached all of them as a paragraph of prose followed by the JSON
- * (planning/ui-cards/lanes/ui-live.md, open item 2).
+ * (private-repo/1p/ui-cards/, open item 2).
  *
  * The model reads the note where history becomes model context
  * (`sanitizeSessionHistory`): `toolResultNotesForModel` puts it in a text

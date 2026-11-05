@@ -15,7 +15,7 @@
  * spawn-`artifact.mjs` path, registered behaviour-preserving by
  * `artifact-runner`). The agent + llm-stepped executors plug in later
  * (Slices 3 + 4) WITHOUT touching the shared layer. The interface is allowed
- * to evolve as those shapes land — see planning/flowdown-v6/platform.md.
+ * to evolve as those shapes land — see private-repo/1p/flowdown-v6/sections/02-platform.md.
  *
  * This module holds only the interface + registry. The concrete state-machine
  * executor lives in `artifact-runner` (which type-imports the param shapes),

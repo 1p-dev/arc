@@ -1,6 +1,6 @@
 /**
  * Ranked context_search: the default for every agent (operator decisions,
- * 2026-09-24, planning/context-search-ranking).
+ * 2026-09-24, private-repo/1p/context-search-ranking/).
  *
  * The same fan-out raw mode uses, with ranked-mode caps, then: build
  * candidates from the structured hits, drop what cannot be judged, merge

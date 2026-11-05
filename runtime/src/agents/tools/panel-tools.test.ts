@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * `panel_command` steers what an open tab shows (the flowdown visualiser, the
  * forge catalogue) and the operator's browser page: an allow-list, per-command
  * argument checks and a template-registry lookup. Opening and closing moved to
- * the `panels` tool (planning/panels); `preview_url`'s embeddability probe
+ * the `panels` tool (private-repo/1p/panels/); `preview_url`'s embeddability probe
  * moved with it and is pinned in `panels/sources.test.ts`.
  */
 

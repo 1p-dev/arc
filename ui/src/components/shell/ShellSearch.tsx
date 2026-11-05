@@ -10,7 +10,7 @@ import {
 } from "./useShellSearch";
 
 /**
- * The floating search pill (planning/ui-shell, rulings 4 and 8, B6, B7, B22,
+ * The floating search pill (private-repo/1p/ui-shell/, rulings 4 and 8, B6, B7, B22,
  * B32): on the new-chat page only, as the launcher. The mock's .search-pill,
  * class for class: an h-8 button on the raised tier (the floating tier on
  * hover), 12px in on the left and 8px on the right with a 9px gap, the search

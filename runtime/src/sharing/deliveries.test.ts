@@ -1,5 +1,5 @@
 /**
- * No tool call or RPC awaits a push to another instance (planning/shared-
+ * No tool call or RPC awaits a push to another instance (private-repo/1p/shared-
  * documents/LOG.md, the ruling of 2026-10-26 22:50, rule three).
  *
  * Every case plays the other instance with a transport that never answers on

@@ -2,7 +2,7 @@
  * Canon fact: the spellings data written before the rename to Player One
  * carries, and the spelling this build reads each of them as.
  *
- * Operator ruling 45 (planning/rename-player-one/PLAN.md): keep old
+ * Operator ruling 45 (private-repo/1p/rename-player-one/PLAN.md): keep old
  * spellings, but from now on write new ones. Stored data is not converted in
  * bulk. A reader of data an older build wrote, or of a value another system
  * sends back, accepts the old spelling in one of two ways: a field reader
@@ -1198,7 +1198,7 @@ function mapEach(values: readonly unknown[], map: (value: unknown) => unknown): 
 // checks them byte for byte. They keep their first spelling for everyone, new
 // installs included. Each owner exports its own under the name below; the
 // bytes are pinned by `held-stored-formats.test.ts` and listed in
-// planning/rename-player-one/held-names.md. The Mattermost button key and the
+// private-repo/1p/rename-player-one/sections/02-the-sweep.md#what-the-sweep-never-writes. The Mattermost button key and the
 // voice-bot's own copy of its labels are the two that cannot import this
 // module, and are pinned by source there instead.
 

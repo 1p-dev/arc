@@ -1,10 +1,10 @@
 /**
  * The motion constants the card components share, as the demo set them
- * (planning/ui-cards/MOTION-AND-SURFACES.md): one ease-out curve, critically
+ * (private-repo/1p/ui-cards/sections/06-look-and-motion.md): one ease-out curve, critically
  * damped springs, and reduced motion read from the user's setting so every
  * move can become instant.
  *
- * No card calls Motion's `animate` (planning/ui-cards/lanes/room.md): it brings
+ * No card calls Motion's `animate` (private-repo/1p/ui-cards/): it brings
  * its subject and sequence layers into the cards chunk, and Motion's core is
  * already loaded by the chat page. A move the compositor can draw runs on the
  * Web Animations API; a number the main thread must write every frame runs on

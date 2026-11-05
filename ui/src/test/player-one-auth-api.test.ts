@@ -2,7 +2,7 @@
 
 /**
  * The wiring of the platform sign-in calls in `createPlayerOneAuthApi`
- * (planning/platform-sign-in/PLAN.md, "UI"). Every consumer test replaces the
+ * (private-repo/1p/platform-sign-in/PLAN.md, "UI"). Every consumer test replaces the
  * client wholesale, so the path, method, body shape and headers the runtime
  * expects are pinned here against a stubbed fetch: a typo in the route or a
  * renamed body field would otherwise pass the whole suite.

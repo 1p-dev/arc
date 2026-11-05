@@ -3,7 +3,7 @@
 /**
  * A new turn must not remount what the thread already shows.
  *
- * Measured on mai on 2026-10-08 (planning/ui-cards/lanes/ui-live.md, open item
+ * Measured on mai on 2026-10-08 (private-repo/1p/ui-cards/, open item
  * 1): a plain "reply ok" removed all six card mounts in a chat 301 ms after it
  * was sent and drew them again, so anything typed into an open card was lost.
  * The cause was the thread list: assistant-ui keys its rows by position, and

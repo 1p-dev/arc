@@ -1,6 +1,6 @@
 /**
  * The telephone call derivation, against the entry shapes Lane A landed in
- * planning/voice/telephony-bridge-log.md (step 2): `mode-change` markers with
+ * private-repo/1p/voice/details/telephony-bridge-log.md (step 2): `mode-change` markers with
  * `data.event` call-started / call-ended and `mode: "live-voice"`, the started
  * one carrying `{ callId, lineId, direction, from, to, provider }`, and one
  * `caller` entry per utterance with `{ callId, from }` and the words as text.

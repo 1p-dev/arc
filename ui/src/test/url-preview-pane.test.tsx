@@ -344,7 +344,7 @@ describe("UrlPreviewPane", () => {
     expect(screen.getByTestId("preview-controls")).toHaveClass("zoom-in-95");
   });
 
-  it("zooms the controls on the tab band too when a view-only browser is clicked (planning/panels)", () => {
+  it("zooms the controls on the tab band too when a view-only browser is clicked (private-repo/1p/panels/)", () => {
     // In a tab the controls sit on the band, not on the floating pill; the bounce must follow them there.
     const slot = document.createElement("div");
     document.body.appendChild(slot);

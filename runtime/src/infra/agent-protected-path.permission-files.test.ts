@@ -1,5 +1,5 @@
 /**
- * Agents never change permissions (planning/exec-approvals/
+ * Agents never change permissions (private-repo/1p/exec-approvals/
  * agent-permission-modes.md, section 9 and decision 5), and a plain file write
  * must not be the way round the shell rule. The file tools (`write`, `edit`,
  * `apply_patch` and the host editor) all go through this policy, so the files

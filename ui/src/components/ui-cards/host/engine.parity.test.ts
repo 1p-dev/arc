@@ -1,6 +1,6 @@
 // The lean applier (engine.ts, "The applier") against the engine's own
 // `MessageProcessor`, which it replaced to keep the other protocol versions
-// out of the cards chunk (planning/ui-cards/lanes/perf.md). Every accepted
+// out of the cards chunk (private-repo/1p/ui-cards/). Every accepted
 // card fixture, and a set of refusals, is run through both: the same
 // outcome, the same error code, the same component validation text, and the
 // same surfaces afterwards (component types and props, and the data model).

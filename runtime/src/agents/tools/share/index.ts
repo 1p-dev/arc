@@ -1,5 +1,5 @@
 /**
- * `share`: an agent's hands on the shares of its chat (planning/shared-
+ * `share`: an agent's hands on the shares of its chat (private-repo/1p/shared-
  * documents D7, D8, D28; the operator's rulings "proper tools... operator has
  * to approve/reject" and "a platform thing, like with vault stuff").
  *

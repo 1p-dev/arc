@@ -36,7 +36,7 @@ list "team" is, which calendar to book) and corrections captured during the test
 phase. The compiler reads it and honours it **over** the FLOW.md where they differ,
 so corrections survive across compiles and small patches don't need a full
 recompile. Keep FLOW.md the plain-English business description; put operational
-resolutions/corrections in REVIEW.md. Format + the wider loop: `planning/flow-review/`.
+resolutions/corrections in REVIEW.md. Format + the wider loop: `private-repo/1p/flow-review/`.
 
 Technical hints go in `> Hint:` lines. The visible flow reads cleanly with hints suppressed.
 

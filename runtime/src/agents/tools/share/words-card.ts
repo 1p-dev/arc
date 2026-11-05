@@ -1,6 +1,6 @@
 /**
  * The teammate card for the agent's own words to a share's members
- * (planning/shared-documents D10, A13; the operator's labelling ruling): the
+ * (private-repo/1p/shared-documents/ D10, A13; the operator's labelling ruling): the
  * descriptor a tool result carries as `details.teamChatMessages`, which the
  * session guard writes into this chat as the outgoing card and takes off the
  * result before the model reads it (`sessions/team-chat.ts`,

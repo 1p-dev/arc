@@ -10,7 +10,7 @@ import { isMcpOwnerDelegationLive } from "./mcp-owner-delegation.js";
 /**
  * Whether a harness acts for the operator is read from its key at the moment
  * it matters, never from what it queued: a live key with `mcp.owner` does, a
- * revoked or expired one does not (planning/player-one-mcp/README.md, "Owner
+ * revoked or expired one does not (private-repo/1p/easy-mcp/PLAN.md, "Owner
  * switch"). Against the real key store.
  */
 

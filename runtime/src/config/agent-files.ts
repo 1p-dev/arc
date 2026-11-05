@@ -13,7 +13,7 @@
 // entries (arrays merge wholesale), and one malformed entry fails the whole
 // strict-schema config, crash-looping the runtime. Per-agent files make
 // concurrent creates safe by construction and shrink the blast radius of a
-// bad entry to that one agent. See planning/agent-storage/agent-storage-redesign.md.
+// bad entry to that one agent. See private-repo/1p/agent-storage/sections/01-per-agent-files.md.
 //
 // Gated by PLAYER_ONE_AGENT_FILES (opt-in: "1"/"true"/"yes"/"on"). When the
 // gate is off, or no files exist, every function here is a no-op and

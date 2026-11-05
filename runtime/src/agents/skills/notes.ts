@@ -15,7 +15,7 @@
  *
  * Attachment is additive, general -> specific: shared, then agent, then
  * project overlay, so the most specific note reads last and wins conflicts
- * in practice (operator-pinned, planning/skills-resolution-rearchitecture).
+ * in practice (operator-pinned, private-repo/1p/skills-resolution-rearchitecture/).
  *
  * A project-OWNED skill keeps NOTES.md inside its own project bundle. Those
  * notes travel with the project skill and are the only notes attached while

@@ -125,7 +125,7 @@ describe("the sandbox_agent_edit refusals", () => {
 
   // A sandboxed agent's tools are pinned by its jail, so a tool edit here was
   // stored and never used; and agents never change permissions
-  // (planning/exec-approvals/agent-permission-modes.md, section 9). It is
+  // (private-repo/1p/exec-approvals/sections/01-the-modes.md, section 9). It is
   // refused before anything else is written.
   it("refuses any tool change, before writing anything", async () => {
     for (const edits of [

@@ -42,7 +42,7 @@ const RASTER_FILES = new Set<string>([MASTER_FILE, ...ICONS.map((i) => i.file)])
 // Two hosted PNGs used to be served here with no generated fallback, and both
 // are gone: the operator's avatar (`user-avatar.png`), which is their contact
 // card's picture now, and the topbar wordmark (`topbar-logo.png`), retired
-// with the top bar (planning/ui-shell B69, 2026-10-13). A request for either
+// with the top bar (private-repo/1p/ui-shell/ B69, 2026-10-13). A request for either
 // name is the plain 404 at the end of the handler, even while an older
 // build's copy is still on disk, so a stale file is never served.
 

@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 /**
- * A card composed from components drawn as finished as the demo's (ruling 59, planning/ui-cards/lanes/polish.md): the
+ * A card composed from components drawn as finished as the demo's (ruling 59, private-repo/1p/ui-cards/): the
  * operator's hotel card (a header picture, the name and a badge in a Row, the place, the words, two facts, a note and
  * a link) and the shapes beside it, drawn by the real `UiSurface` with the card stylesheet's rules in a jsdom sheet.
  *

@@ -2095,7 +2095,7 @@ async function agentCommandInternalAdmitted(
           isNewSession,
         })
       : undefined;
-    // A user_prompt answer this turn cannot verify is noted beside it, warn-only (planning/ui-cards, DECISIONS 37).
+    // A user_prompt answer this turn cannot verify is noted beside it, warn-only (private-repo/1p/ui-cards/, DECISIONS 37).
     const userPromptNote = checkAgentCommandUserPromptAnswer({ body, opts, sessionFile, sessionKey });
     const turnEntryList = [systemEventsEntry, userPromptNote].filter((entry): entry is InboundSystemEntry => !!entry);
     const turnSystemEntries: InboundSystemEntry[] | undefined = turnEntryList.length > 0 ? turnEntryList : undefined;

@@ -138,7 +138,7 @@ export type RunEmbeddedPiAgentParams = {
   suppressAssistantDisplay?: boolean;
   /** Browser-generated identity attached only to the persisted user-message copy. */
   clientMessageId?: string;
-  /** A card press, attached only to the persisted user-message copy (planning/ui-cards). */
+  /** A card press, attached only to the persisted user-message copy (private-repo/1p/ui-cards/). */
   uiResponse?: UiResponseStamp;
   /** Provider-native Reply marker attached only to the persisted user-message copy. */
   replyToMessage?: boolean;

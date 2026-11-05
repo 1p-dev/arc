@@ -34,7 +34,7 @@ export interface BrandingIndex {
    *  A raw master logo can still be served when this is false. */
   hasIconAssets: boolean;
   // `hasTopbarLogo` was here until the topbar wordmark was retired
-  // (planning/ui-shell B69, 2026-10-13). An index an older build wrote may
+  // (private-repo/1p/ui-shell/ B69, 2026-10-13). An index an older build wrote may
   // still carry it; nothing reads it, and the next materialise drops it.
   sourceHash: string;
   generatedAt: number;
@@ -46,7 +46,7 @@ export function brandSourceHash(src: BrandSource): string {
   h.update(src.siteName).update("\0");
   h.update(src.siteDescription).update("\0");
   // The accent and topbar colours were hashed here until Branding's colours
-  // were retired (planning/ui-shell B66, 2026-10-13). Dropping them changed
+  // were retired (private-repo/1p/ui-shell/ B66, 2026-10-13). Dropping them changed
   // every stored hash once, so each instance re-materialises on its next boot
   // reconcile; that rewrite is what turns a once-coloured tenant's manifest
   // to the neutral default. File names and the `?v=` version (updatedAt) do
@@ -54,7 +54,7 @@ export function brandSourceHash(src: BrandSource): string {
   h.update(src.logo ?? Buffer.from("nologo")).update("\0icon\0");
   h.update(src.icon ?? Buffer.from("noicon"));
   // The topbar wordmark was hashed here too until it was retired
-  // (planning/ui-shell B69, 2026-10-13). Dropping it changes every stored hash
+  // (private-repo/1p/ui-shell/ B69, 2026-10-13). Dropping it changes every stored hash
   // once more, so each instance re-materialises on its next boot reconcile,
   // and that pass is what deletes an older build's `topbar-logo.png`.
   // The manifest's layout is hashed so that a change to what buildWebManifest
@@ -135,7 +135,7 @@ export async function materialiseBranding(stateDir: string, src: BrandSource): P
     await Promise.all(ICON_RASTER_FILES.map((file) => fs.rm(brandingFile(stateDir, file), { force: true })));
   }
 
-  // The topbar wordmark is not branding any more (planning/ui-shell B69,
+  // The topbar wordmark is not branding any more (private-repo/1p/ui-shell/ B69,
   // 2026-10-13): nothing writes or serves it, so an older build's copy is
   // dead bytes and goes here, on every pass, which is a no-op once it has
   // gone. The boot reconcile reaches this through the hash change above, so

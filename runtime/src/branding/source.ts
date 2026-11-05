@@ -5,7 +5,7 @@
  * avoids an import cycle). Callers pass a plain settings-shaped object; this
  * decodes the display-logo and square-icon dataURLs into raw bytes and stamps
  * the version. No colour is part of the brand: the manifest's colours are the
- * page neutral on every tenant (planning/ui-shell B66, 2026-10-13). Nor is the
+ * page neutral on every tenant (private-repo/1p/ui-shell/ B66, 2026-10-13). Nor is the
  * topbar wordmark, retired the same day (B69): a settings object that still
  * carries `topbarLogoDataUrl` gives the brand nothing from it. The dataURLs
  * are the current at-rest representation; when we later move the masters to

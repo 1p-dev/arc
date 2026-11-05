@@ -1,5 +1,5 @@
 /**
- * The sends of a share (`share_sends`, planning/shared-documents ruling 9 and
+ * The sends of a share (`share_sends`, private-repo/1p/shared-documents/ ruling 9 and
  * lanes/files-and-wake.md L6, L9, L16): every send this instance made and every
  * send a member announced to it, which together are the sends list. There are
  * no versions and no kept bytes: a row is what was said about a send, its

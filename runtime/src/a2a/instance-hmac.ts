@@ -33,7 +33,7 @@ import { loadA2aInstanceIdentity, resolveA2aIdentityPath } from "./identity.js";
  * Peers key our agents and our operator by the one digest, and returning
  * visitors' contacts are filed under the other, so both keep the spelling
  * they were first written with for good (operator ruling 45,
- * planning/rename-player-one/PLAN.md). Declared in `canon/legacy-names.ts`;
+ * private-repo/1p/rename-player-one/PLAN.md). Declared in `canon/legacy-names.ts`;
  * pinned by `canon/held-stored-formats.test.ts`.
  */
 export { A2A_OPEN_VISITOR_HMAC_PURPOSE, A2A_SUBJECT_HMAC_PURPOSE };

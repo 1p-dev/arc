@@ -226,7 +226,7 @@ async function handleSet(ctx: GatewayMethodContext, logger: Logger): Promise<voi
 // ── an approved permission request ───────────────────────────────────
 
 /**
- * An approved permission request's tool change (planning/exec-approvals/
+ * An approved permission request's tool change (private-repo/1p/exec-approvals/
  * agent-permission-modes.md, section 9), applied as the Tools tab's save is:
  * the stored override, widened by `allow` and narrowed by `deny`, then
  * reconciled through the one resolution path. No agent tool reaches this; the

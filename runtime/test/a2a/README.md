@@ -1,6 +1,6 @@
 # Two-instance A2A harness
 
-The foundation every scenario in [section 07](../../../planning/a2a-agent-sharing/sections/07-validation.md) runs on: two Player One instances that share nothing, and a deterministic A2A peer to put beside either of them.
+The foundation every scenario in [section 07](https://github.com/example-org/private-repo/blob/main/1p/a2a-agent-sharing/sections/07-validation.md) runs on: two Player One instances that share nothing, and a deterministic A2A peer to put beside either of them.
 
 There is no A2A production code here and no pairing or message assertion. Those arrive with sections 01 and 02; this layer exists so they have something honest to run on.
 
@@ -38,14 +38,14 @@ bash scripts/lock.sh run --for 15 test-runner "<lane>: a2a harness" -- \
 The peer needs its own dependencies, which are not part of any workspace and are installed once:
 
 ```sh
-cd planning/a2a-agent-sharing/sdk-proof && npm ci --ignore-scripts --no-audit --no-fund
+cd fixtures/a2a-peer && npm ci --ignore-scripts --no-audit --no-fund
 ```
 
 ## The two decisions worth knowing
 
 **A child process per instance, booted from source.** The canon resolver reads the environment at call time and the stores behind it are module-level singletons, so two gateways in one Node process resolve one state dir whatever the test stages: in-process isolation is not available at any price. The child runs `src/index.ts` through `tsx` rather than `dist/index.js`, because in a lane worktree `runtime/dist` is a symlink into the shared checkout and a harness for unmerged code cannot boot someone else's build.
 
-**`@a2a-js/sdk` stays out of `runtime/package.json`.** It is pinned at 1.1.0 in [sdk-proof](../../../planning/a2a-agent-sharing/sdk-proof/package.json) with its own lockfile, and the peer runs there so Node resolves it there. Whether the runtime takes an A2A dependency for production is section 01's call, and a test fixture must not settle it. A separate process is also the shape a real peer has, which makes "peer down" a `stop()`.
+**`@a2a-js/sdk` stays out of `runtime/package.json`.** It is pinned at 1.1.0 in [the peer fixture](../../../fixtures/a2a-peer/package.json) with its own lockfile, and the peer runs there so Node resolves it there. Whether the runtime takes an A2A dependency for production is section 01's call, and a test fixture must not settle it. A separate process is also the shape a real peer has, which makes "peer down" a `stop()`.
 
 ## What a full-boot instance does on its own
 

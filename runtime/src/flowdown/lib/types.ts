@@ -304,7 +304,7 @@ export type FlowRunStatus =
  * v6 multi-shape flows. A flow declares a shape; the shape decides WHO OWNS
  * THE CONTROL LOOP and therefore which executor runs it. All shapes share the
  * same platform (triggers, catalogue, runs, viewer); only build + execution
- * differ. See planning/flowdown-v6/PLAN.md.
+ * differ. See private-repo/1p/flowdown-v6/PLAN.md.
  *  - state-machine: a compiled artifact owns the loop (v5; the default).
  *  - agent:         the LLM owns the loop over a durable backbone (concierge).
  *  - llm-stepped:   the LLM does each step but a harness forces the order.

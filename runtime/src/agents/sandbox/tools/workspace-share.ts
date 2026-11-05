@@ -149,7 +149,7 @@ export function createSandboxWorkspaceShareTool(
         });
       }
 
-      // Agents never give access themselves (planning/exec-approvals/
+      // Agents never give access themselves (private-repo/1p/exec-approvals/
       // agent-permission-modes.md, section 9): the operator approves the share
       // on a card, and it is made then.
       const asked = await askForAccess({

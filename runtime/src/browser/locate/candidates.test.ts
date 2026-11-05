@@ -1,5 +1,5 @@
 /**
- * A page's interactive elements as locate options (planning/browser-locate):
+ * A page's interactive elements as locate options (private-repo/1p/browser-locate/):
  * each keeps its ref, role and label, and the text that tells two "Add to
  * cart" buttons apart. The fixture is the shape Playwright's AI snapshot has.
  */

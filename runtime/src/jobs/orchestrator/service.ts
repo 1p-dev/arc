@@ -126,7 +126,7 @@ export interface OrchestrationServiceDeps {
  * that window leaves live in-memory `Job` objects behind it, and the store's
  * upsert would write one of them back as a NEW row -- the job the operator
  * deleted, resurrected by the sweep that was announcing it
- * (planning/job-stale-events.md). The store refuses that outright; this check
+ * (private-repo/1p/job-stale-events/PLAN.md). The store refuses that outright; this check
  * is the cheap read that keeps the refusal off the normal path, and it is why
  * the sweep's own writes are re-checked rather than assumed.
  */

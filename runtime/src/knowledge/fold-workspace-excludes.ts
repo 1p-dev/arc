@@ -54,7 +54,7 @@ import { getFoldClient, isFoldConfigured } from "./fold-client.js";
 
 /**
  * Default excludes for an attachment rooted at a workspace ROOT: the legacy
- * prompt captures, every share's incoming folder (planning/shared-documents,
+ * prompt captures, every share's incoming folder (private-repo/1p/shared-documents/,
  * finding 27) and the A2A transfer inbox (sharing security code review
  * FB-A6). Both are another instance's bytes, landed for an agent to read and
  * judge, and crossed content everywhere else (hosting, serve, shares); an index

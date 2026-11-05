@@ -12,7 +12,7 @@ import { defineAssist } from "@/site-assist/schema";
  * TWO EDGES, and each tab says the one that is its own. A share widens only
  * with the operator: an agent's `share` tool asks, and the operator approves
  * or refuses the card, and a join request is answered by a person here and by
- * nobody else (planning/shared-documents D6, D7). And ENTERING a pairing code
+ * nobody else (private-repo/1p/shared-documents/ D6, D7). And ENTERING a pairing code
  * is what admits another installation to an agent for good, so it is the
  * owner's person who does it and no tool has an action for it (operator
  * ruling, 2026-09-21).

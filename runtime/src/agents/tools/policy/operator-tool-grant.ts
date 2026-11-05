@@ -1,6 +1,6 @@
 /**
  * The operator-tool grant: which agents get the tools an operator package's
- * code registers (planning/install-extensions, phase 3).
+ * code registers (private-repo/1p/install-extensions/, phase 3).
  *
  * A grant is a named addition to an agent's tool policy, made at read time
  * and never written to 1p.json. It joins policy at the two layers that decide

@@ -1,5 +1,5 @@
 /**
- * The recipes agents save for their own project (planning/ui-cards DECISIONS 100), over a real main db made by the
+ * The recipes agents save for their own project (private-repo/1p/ui-cards/ DECISIONS 100), over a real main db made by the
  * real migrator, with projects made and deleted by the real project store: the scope, the caps, the names a save may
  * not take, the map in memory, the cascade, the shadowing of a name a bundled recipe takes later, and the checks a
  * bundled recipe passes.

@@ -1,5 +1,5 @@
 /**
- * This side's own copy of a document, hashed (planning/shared-documents D17,
+ * This side's own copy of a document, hashed (private-repo/1p/shared-documents/ D17,
  * lanes/files-and-wake.md L7): read through the safe open as the share chat's
  * agent, so a copy that is a link or not a plain file reads as no copy. The
  * base of a document moves to a received send's hash when the copy now equals

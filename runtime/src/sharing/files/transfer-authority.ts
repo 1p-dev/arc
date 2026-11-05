@@ -1,5 +1,5 @@
 /**
- * Who may move a share's bytes (planning/shared-documents D2, D3; lanes/
+ * Who may move a share's bytes (private-repo/1p/shared-documents/ D2, D3; lanes/
  * files-and-wake.md L2, L3; findings 1 and 3): the authority ports of the
  * `share-files` transfer consumer.
  *

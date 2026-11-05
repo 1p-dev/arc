@@ -23,7 +23,7 @@ import {
 
 // How the permission modes look, wherever they appear (the Permissions tab,
 // the approval card, the notifications panel): section 5 of
-// planning/exec-approvals/agent-permission-modes.md. The words and the program
+// private-repo/1p/exec-approvals/sections/01-the-modes.md. The words and the program
 // map are pinned to the runtime canon by
 // runtime/src/canon/exec-permission-modes.ui-parity.test.ts; this file pins the
 // presentation the plan fixed and checks it reads in both themes.

@@ -1,5 +1,5 @@
 /**
- * Permission requests (planning/exec-approvals/agent-permission-modes.md,
+ * Permission requests (private-repo/1p/exec-approvals/sections/01-the-modes.md,
  * section 9): the one way an agent gets more access, for itself or for another
  * agent. Agents never change permissions themselves; they ask, the operator
  * answers on a card in the asking chat, and an approval is applied as one

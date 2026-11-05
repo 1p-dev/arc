@@ -154,7 +154,7 @@ export type FollowupRun = {
     blockReplyBreak: "text_end" | "message_end";
     ownerNumbers?: string[];
     clientMessageId?: string;
-    /** A card press (planning/ui-cards), carried to the user entry with the client message id. */
+    /** A card press (private-repo/1p/ui-cards/), carried to the user entry with the client message id. */
     uiResponse?: UiResponseStamp;
     replyToMessage?: boolean;
     inputProvenance?: InputProvenance;

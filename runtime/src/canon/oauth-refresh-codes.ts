@@ -9,8 +9,8 @@
  * into pi-ai's OAuth adapters, went with #14: the runtime now makes every
  * refresh exchange itself and reads the code with this vocabulary.
  *
- * Background: planning/single-source-of-truth/PLAN.md (fact 1) and
- * planning/single-source-of-truth/sections/classification-cooldowns-refresh.md
+ * Background: private-repo/1p/single-source-of-truth/PLAN.md (fact 1) and
+ * private-repo/1p/single-source-of-truth/details/auth-map-classification-cooldowns-refresh.md
  * section 1.4 (the copy census this module collapses).
  */
 

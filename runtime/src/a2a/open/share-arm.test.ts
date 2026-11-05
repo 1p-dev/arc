@@ -1,5 +1,5 @@
 /**
- * A public link managed as a share of kind `agent` (planning/shared-documents
+ * A public link managed as a share of kind `agent` (private-repo/1p/shared-documents/
  * D8, D13, D29; lanes/fold.md F4, F6, F7, F12), over the real stores, the real
  * lifecycle and the real admission.
  *

@@ -1,4 +1,4 @@
-// The standing per-computer line (planning/sidekick/PLAN.md section 6). The
+// The standing per-computer line (private-repo/1p/sidekick/PLAN.md section 6). The
 // rules it has to keep: only computers that report a mode get a line, the order
 // is stable so a reconnect does not rewrite the cached prompt prefix, and
 // nothing a companion sends can break the fragment apart.
@@ -501,7 +501,7 @@ describe("the name the model reads", () => {
 
 describe("the standing line for a person's browser", () => {
   // `[Sidekick in Brave on Windows: Change things: page, act]` (operator
-  // ruling 2026-09-17, planning/sidekick/EXTENSION.md). The name is what the
+  // ruling 2026-09-17, private-repo/1p/sidekick/sections/30-extension.md). The name is what the
   // extension's sign-in already uses; `in` rather than `on`, and none of the
   // computer's clauses, because a browser is not a machine.
   const BROWSER = "sidekick.surface:browser";

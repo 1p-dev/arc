@@ -1,6 +1,6 @@
 /**
  * Reading this side's own copy for a send, and the bytes a send was built on
- * (planning/shared-documents D15, D17, D19; lanes/files-and-wake.md L4, L14;
+ * (private-repo/1p/shared-documents/ D15, D17, D19; lanes/files-and-wake.md L4, L14;
  * finding 7).
  *
  * A copy is read the way a document was admitted: `admitShareDocument` (core's

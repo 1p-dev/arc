@@ -1,4 +1,4 @@
-// polish-measure (cards-polish lane, planning/ui-cards/lanes/polish.md): run in the page on a card's mount (or any root). Lists each drawn part in order with
+// polish-measure (cards-polish lane, private-repo/1p/ui-cards/): run in the page on a card's mount (or any root). Lists each drawn part in order with
 // its view, variant, type (size, weight, line height, letter-spacing, colour), its box and the gap to the part
 // before it in the same column, so a card's rhythm and type scale can be compared with the demo's in numbers.
 export function measureCard(root) {

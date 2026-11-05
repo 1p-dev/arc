@@ -1980,7 +1980,7 @@ export function SystemNoticeCard(
     return <VaultApprovalNoticeCard system={system} />;
   }
   if (system.type === "permission-request") return <PermissionRequestNoticeCard system={system} />;
-  // Sharing (planning/shared-documents D5, D23): a join request is a card, a
+  // Sharing (private-repo/1p/shared-documents/ D5, D23): a join request is a card, a
   // notice is one status line in the person's words (ShareNoticeLine, from the
   // notice's data; the runtime's text is the model's), and the wake that starts
   // a turn draws nothing. `share-announcement` never reaches here: the

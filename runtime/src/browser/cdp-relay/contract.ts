@@ -5,7 +5,7 @@
  * The Sidekick extension attaches to one tab with `chrome.debugger` and
  * relays the protocol; the runtime turns that into a CDP endpoint Playwright
  * can dial, so every browser tool works on the person's tab unchanged
- * (operator ruling 2026-09-20, `planning/sidekick/EXTENSION.md`).
+ * (operator ruling 2026-09-20, `private-repo/1p/sidekick/sections/30-extension.md`).
  *
  * Both halves are built from this file's shapes. It is the agreement, not the
  * runtime's private view: the verb itself lives in `infra/sidekick-contract.ts`

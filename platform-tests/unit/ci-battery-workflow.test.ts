@@ -1120,7 +1120,7 @@ describe("every lane has a setup rule, and an unknown lane refuses", () => {
   it("installs the A2A peer fixture for the e2e lane and for nothing else", () => {
     // Run 35783009423: four tests in test/a2a refused with "@a2a-js/sdk is not
     // installed for the peer fixture", because the peer keeps its own lockfile
-    // in planning/a2a-agent-sharing/sdk-proof and no other install reaches it.
+    // in fixtures/a2a-peer and no other install reaches it.
     expect(plan("runtime-e2e").a2a_peer).toBe("1");
     expect(plan("runtime-e2e-mesh").a2a_peer).toBe("1");
     for (const lane of declaredLanes()) {
@@ -1128,10 +1128,10 @@ describe("every lane has a setup rule, and an unknown lane refuses", () => {
     }
     const yaml = readFileSync(WORKFLOW, "utf8");
     expect(yaml).toMatch(
-      /if: steps\.plan\.outputs\.a2a_peer == '1'\s*\n\s+run: npm --prefix planning\/a2a-agent-sharing\/sdk-proof ci /,
+      /if: steps\.plan\.outputs\.a2a_peer == '1'\s*\n\s+run: npm --prefix fixtures\/a2a-peer ci /,
     );
     // `npm ci` installs from this lockfile, so it must exist.
-    expect(existsSync(join(ROOT, "planning/a2a-agent-sharing/sdk-proof/package-lock.json"))).toBe(true);
+    expect(existsSync(join(ROOT, "fixtures/a2a-peer/package-lock.json"))).toBe(true);
   });
 
   it("installs the web SDK for its own two lanes and the e2e lane, and for nothing else", () => {

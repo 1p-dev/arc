@@ -114,7 +114,7 @@ export function buildControlUiCspHeader(opts?: {
     // What the UI may frame: its own origin, blob: for documents built from
     // bytes in the page, such as a PDF preview (FileViewer's PdfViewer), and
     // any https page, because a tab beside the chat shows the page the agent
-    // or the person opened there in a frame (planning/panels; operator ruling
+    // or the person opened there in a frame (private-repo/1p/panels/; operator ruling
     // 2026-10-13, which replaced the 2026-09-26 "no other origins" that had
     // left every outside page saying "This content is blocked"). https: also
     // covers the Vimeo player (ProviderHelpVideo). Not http:: an https page

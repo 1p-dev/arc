@@ -3,7 +3,7 @@
  * (runtime/assets/ui-cards/recipes/product-tiles.json) drawn as the chat draws a
  * card an agent sent as components, between two lines of a mock reply, so it
  * can be set beside the demo's stays and its opened stack card
- * (planning/ui-cards/demo/player-one-cards-v2.html has no products section). The
+ * (private-repo/1p/ui-cards/ has no products section). The
  * case is the record `ui_show`'s own build makes of the recipe, read from
  * `./recipe-cases.json` beside this page (`make-recipe-cases.mts`, untracked).
  * It is mounted the way `chat/UiCardEntry.tsx` mounts a card: the frame from

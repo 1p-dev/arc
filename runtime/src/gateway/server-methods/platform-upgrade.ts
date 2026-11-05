@@ -1,7 +1,7 @@
 /**
  * `platform.upgrade.status` and `platform.upgrade.start`: the instance's own
  * view of a control-plane upgrade, and the operator's button to start one
- * (planning/platform-sign-in/PLAN.md, "Platform link").
+ * (private-repo/1p/platform-sign-in/PLAN.md, "Platform link").
  *
  * `status` is a READ (`method-scopes.ts`, classified by name beside
  * `platform.versions`): it answers the poller's cache in

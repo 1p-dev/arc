@@ -1,6 +1,6 @@
 /**
  * A public link as the e2e journeys drive it: a share of kind `agent`
- * (planning/shared-documents D29), made and managed through `shares.*` on a
+ * (private-repo/1p/shared-documents/ D29), made and managed through `shares.*` on a
  * person's own connection, because opening and widening one is a person's act
  * or an approved card's (security review finding 6). Narrowing (suspend,
  * rotate, end) works from any operator connection; the journeys use the

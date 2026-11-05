@@ -1,6 +1,6 @@
 /**
  * Ranked context_search, step two: what the ranker is asked, how its answer is
- * read, and what the calling agent sees (planning/context-search-ranking).
+ * read, and what the calling agent sees (private-repo/1p/context-search-ranking/).
  *
  * Two rankers produce the same output. A judgement model (Jev) gets one `noul`
  * question per candidate through the judge service; a cheap chat model gets one

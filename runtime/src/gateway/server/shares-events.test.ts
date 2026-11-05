@@ -16,7 +16,7 @@ function connection(connId: string, role: string, scopes: string[]) {
   return { client, socket };
 }
 
-describe("shares.changed (planning/shared-documents D30)", () => {
+describe("shares.changed (private-repo/1p/shared-documents/ D30)", () => {
   it("reaches every operator connection that may read, with ids and a rising revision only, and no node connection", () => {
     const reader = connection("conn-read", "operator", ["operator.read"]);
     const writer = connection("conn-write", "operator", ["operator.write"]);

@@ -12,7 +12,7 @@ const PopoverTrigger = PopoverPrimitive.Trigger;
 
 /**
  * The nub's two angled sides, in the tone the floating shadow gives a popup's
- * own edge (planning/ui-shell B36, B45): popups have no border, so the old
+ * own edge (private-repo/1p/ui-shell/ B36, B45): popups have no border, so the old
  * --border line drew an outline the panel lacks, and in the dark theme it was
  * darker than the panel itself. The text colour at 10% is the dark theme's
  * white hairline ring (rgb 255 / 0.1 in --shadow-floating) and, in the light

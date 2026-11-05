@@ -13,7 +13,7 @@
  * (gateway/sessions-patch.ts) and the agent's own switch (tools/models.ts).
  * Two of them disagreed about the order and two about the refusal wording, and
  * a spawned teammate or job worker could name no model at all
- * (planning/agent-model-choice/INVENTORY.md).
+ * (private-repo/1p/agent-model-choice/details/model-selection-inventory.md).
  *
  * The order, highest first (operator's rulings, 2026-09-08 and 2026-09-09):
  *

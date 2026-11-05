@@ -1,6 +1,6 @@
 /**
  * A pending `share ask`'s link, held beside the request rather than on it
- * (planning/shared-documents L12; security review finding 29).
+ * (private-repo/1p/shared-documents/ L12; security review finding 29).
  *
  * The permission record and `permission.request.list` carry only the link's
  * host and digest, so no admin-scoped client and no transcript entry reads a

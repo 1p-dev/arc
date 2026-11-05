@@ -27,7 +27,7 @@ export interface SiteSettings {
   hasSiteIcon?: boolean;
   /*
    * The three Branding colours (`topbarColor`, `accentColor`,
-   * `topbarIconColor`) were retired on 2026-10-13 (planning/ui-shell B66):
+   * `topbarIconColor`) were retired on 2026-10-13 (private-repo/1p/ui-shell/ B66):
    * nothing in the shell is tenant-coloured. The topbar wordmark
    * (`topbarLogoDataUrl`, `hasTopbarLogo` and the hosted `topbar-logo.png`)
    * went the same day (B69): there is no top bar to show it. A runtime that

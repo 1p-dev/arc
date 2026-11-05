@@ -98,7 +98,7 @@ interface AssistExplainButtonProps {
  * operator who learns it on one page recognises it on the next. It shines
  * twice as the page arrives (see .assist-shine) because a button that never
  * moves is a button nobody notices, then rests, since an idle page commits
- * nothing (planning/ui-shell B50); the sweep is compositor-only and respects
+ * nothing (private-repo/1p/ui-shell/ B50); the sweep is compositor-only and respects
  * prefers-reduced-motion.
  */
 /**

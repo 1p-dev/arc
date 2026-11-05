@@ -17,7 +17,7 @@ import { truncateUtf16Safe } from "../../utils.js";
  * Lifted out of the `sessions_history` tool so every reader of a chat renders
  * it the same way: the tool's `chat` and `summary` formats, and the MCP tools
  * a coding harness reads chats with (`chat_read`, and the inbox after it;
- * planning/player-one-mcp/README.md, "Rows"). The bodies are the tool's, unchanged.
+ * private-repo/1p/easy-mcp/PLAN.md, "Rows"). The bodies are the tool's, unchanged.
  */
 
 /** What a message with nothing readable in it renders as. */

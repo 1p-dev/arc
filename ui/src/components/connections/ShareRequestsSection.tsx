@@ -4,7 +4,7 @@ import type { ShareRequestView, ShareView } from "@/components/sharing/share-typ
 
 /**
  * Join requests on this installation's shares, on the Requests tab beside the
- * pairing requests (planning/shared-documents D6).
+ * pairing requests (private-repo/1p/shared-documents/ D6).
  *
  * One block per share with somebody waiting, drawn by the chat's own request
  * row (`ShareRequestsList`): the asker's name, installation, agent and host,

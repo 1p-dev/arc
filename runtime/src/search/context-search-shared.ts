@@ -224,7 +224,7 @@ export type UnifiedResult = {
 /**
  * The facts a ranked search needs about one hit, carried beside the rendered
  * `path` and `snippet` so the candidate builders never parse formatted text
- * back apart (planning/context-search-ranking). Providers fill what they have;
+ * back apart (private-repo/1p/context-search-ranking/). Providers fill what they have;
  * every field is optional because every kind uses a different handful.
  *
  * The text fields hold the source's own text, uncut and with any markup the

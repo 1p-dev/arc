@@ -461,7 +461,7 @@ export function contentPreviewCandidates(images: readonly ContentImage[]): strin
 
 /**
  * The page's preview picture as a card media handle (seam S10 of
- * planning/ui-cards/BUILD.md), or nothing. Through the picture store when it
+ * private-repo/1p/ui-cards/details/build-seams.md), or nothing. Through the picture store when it
  * can hand out addresses: the first of the page's own pictures (`og:image`,
  * `twitter:image`), else of its content's pictures, that is not a logo or an
  * icon, that the runtime fetches and keeps, and that is at least 200 pixels on

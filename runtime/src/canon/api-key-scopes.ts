@@ -8,7 +8,7 @@
  * Two families. The service scopes each open one existing HTTP surface
  * (`completions` the protocol proxies, `history.read` the search indexer's
  * history reader, `phone-line` one telephony line). The MCP scopes open
- * `/mcp` for a coding harness (planning/player-one-mcp/README.md, "Scopes"): a key
+ * `/mcp` for a coding harness (private-repo/1p/easy-mcp/PLAN.md, "Scopes"): a key
  * with any MCP scope carries only MCP scopes, so one key never opens two
  * surfaces.
  */

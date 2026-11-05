@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 
-// The share kind of the agent's approval card (planning/shared-documents D7)
+// The share kind of the agent's approval card (private-repo/1p/shared-documents/ D7)
 // and the prompted-by line on every kind (finding 5): documents drawn by path
 // and never by a title the agent chose (finding 13), no Permissions link, the
 // link once in a copy box on an approved create, an ask's host as text only

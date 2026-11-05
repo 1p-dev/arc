@@ -1,7 +1,7 @@
 /**
  * `site.settings.get` / `site.settings.set` -- the operator's site identity:
  * name, description, and the logo and icon sources. Branding's colours were
- * retired on 2026-10-13 (planning/ui-shell B66), and the topbar wordmark
+ * retired on 2026-10-13 (private-repo/1p/ui-shell/ B66), and the topbar wordmark
  * (`topbarLogoDataUrl`) with them (B69): `set` still answers ok to a patch that
  * names them and ignores those keys, so an old cached Branding page gets no
  * error (`writeSiteSettings`).

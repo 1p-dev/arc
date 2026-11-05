@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { providersFirst } from "./providers-first";
 
 /**
- * The status corner's ordering rule (planning/ui-shell B74): provider items
+ * The status corner's ordering rule (private-repo/1p/ui-shell/ B74): provider items
  * first, whatever order they arrive in, and every other item in the order it
  * arrived in.
  */

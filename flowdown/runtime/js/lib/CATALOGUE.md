@@ -111,5 +111,5 @@ resetConversationTestState();                                  // between scenar
 ```
 
 Production and test paths share byte-identical primitive code; only the
-I/O leaf swaps. See `planning/flowdown-v5/PLAN.md` §5 for the full testing
+I/O leaf swaps. See `private-repo/1p/flowdown-v5/PLAN.md` §5 for the full testing
 pattern (hook / recorder / replayer).

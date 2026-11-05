@@ -379,7 +379,7 @@ export async function runPreparedReply(
   const inboundMediaEntry = buildInboundMediaSystemEntry(ctx, inboundFiles);
   // The queued system events first, then this message's own entry: both are
   // model-only, each its own typed entry, written before the turn.
-  // A user_prompt answer it cannot verify gets a note, last, warn-only (planning/ui-cards, DECISIONS 37).
+  // A user_prompt answer it cannot verify gets a note, last, warn-only (private-repo/1p/ui-cards/, DECISIONS 37).
   const userPromptNote = checkReplyPipelineUserPromptAnswer({
     text: baseBodyTrimmedRaw,
     ctx,

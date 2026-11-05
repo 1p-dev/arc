@@ -1,5 +1,5 @@
 /**
- * Cards on Telegram, end to end through the gateway (planning/ui-cards slice
+ * Cards on Telegram, end to end through the gateway (private-repo/1p/ui-cards/ slice
  * 6): the real `ui_show`, the real store and acceptor (`installUiCardsAtBoot`
  * over `:memory:` 1p.db), the real `crd` handler reached through the real
  * core interactive dispatch, the real gateway host's press connection and

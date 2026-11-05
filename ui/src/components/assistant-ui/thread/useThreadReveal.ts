@@ -58,7 +58,7 @@ const CARD_HOLD_CAP_MS = 1_500;
 
 /**
  * A card still drawing: its mount holds the card's place and `[data-ui-cards="skeleton"]` lies over that place until
- * the record and the chunk are in (ui-cards/chat/UiCardEntry.tsx, planning/ui-cards/lanes/settle.md).
+ * the record and the chunk are in (ui-cards/chat/UiCardEntry.tsx, private-repo/1p/ui-cards/).
  */
 const CARD_DRAWING = '[data-ui-cards="skeleton"]';
 const CARD_MOUNT = '[data-ui-cards="mount"]';

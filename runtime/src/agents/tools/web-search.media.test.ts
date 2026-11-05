@@ -1,6 +1,6 @@
 /**
  * web_search hands Brave's thumbnails and site logos on as card media handles
- * (seam S10 in planning/ui-cards/BUILD.md, MEDIA.md "Stage 1, the lean
+ * (seam S10 in private-repo/1p/ui-cards/details/build-seams.md, MEDIA.md "Stage 1, the lean
  * approach"), so a results card can show them by link. Brave sends both on
  * every web result and the mapping used to throw them away.
  *

@@ -4,7 +4,7 @@ import type { PanelChange, PanelsState, PanelTab } from "./types.js";
 
 /**
  * What the person did with the tabs, told to the agent without waking it
- * (planning/panels ruling 12, B12 to B14).
+ * (private-repo/1p/panels/ ruling 12, B12 to B14).
  *
  * Only the person's changes are told: the agent learns its own from the tool
  * result. Changes are merged per chat over a short window, and only the net
@@ -12,7 +12,7 @@ import type { PanelChange, PanelsState, PanelTab } from "./types.js";
  * switching back and forth ends as "now visible", and a burst of opens is one
  * entry. Nothing is written when nothing changed. Where the person moved
  * inside a tab (the file they opened in a Files tab, the page a hosted site
- * went to: planning/panels phase 2) is told the same way, the latest per tab,
+ * went to: private-repo/1p/panels/ phase 2) is told the same way, the latest per tab,
  * and only when it ends somewhere other than where the window found it.
  *
  * The entry is a `panel-event` system entry, hidden from the chat, delivered

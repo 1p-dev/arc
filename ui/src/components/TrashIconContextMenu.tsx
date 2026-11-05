@@ -43,7 +43,7 @@ export function TrashIconContextMenu({
         arrow
         className="w-48 overflow-visible p-1.5"
       >
-        {/* The filter menu's row (planning/ui-shell B51): 32px at 13px with
+        {/* The filter menu's row (private-repo/1p/ui-shell/ B51): 32px at 13px with
             9px corners and a 10px gap, 44px on a phone for the thumb. */}
         <button
           type="button"

@@ -272,7 +272,7 @@ function steerQueuedSessionInputIntoActiveRun(params: {
       }
     : undefined;
   if (input.kind === "user") {
-    // A user_prompt answer it cannot verify is noted after it, warn-only (planning/ui-cards, DECISIONS 37).
+    // A user_prompt answer it cannot verify is noted after it, warn-only (private-repo/1p/ui-cards/, DECISIONS 37).
     const userPromptNote = checkQueuedSteerUserPromptAnswer({
       input,
       senderIsOperator: hasTrustedOwnerTurnAuthorization(item.payload),

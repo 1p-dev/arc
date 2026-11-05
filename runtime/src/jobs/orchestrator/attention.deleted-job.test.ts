@@ -4,7 +4,7 @@
  * `[[e:job-needs-input]]` is a card offering the operator three actions --
  * job_resume, job_close, job_cancel -- every one of which fails on a job that
  * no longer exists. The 0.3.212 shakedown of tenant-1a2b3c4e watched exactly that
- * card arrive after a `job_delete` (planning/job-stale-events.md).
+ * card arrive after a `job_delete` (private-repo/1p/job-stale-events/PLAN.md).
  *
  * This dispatch has no durable queue behind it: `subagentRun` returns as soon
  * as the run is ACCEPTED, and the turn then waits as an opaque task in the

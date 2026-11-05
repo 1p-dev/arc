@@ -1,6 +1,6 @@
 /**
  * The fold's one-time drop of the three tables public links and chat invites
- * lived in before they became shares (planning/shared-documents D13, lanes/fold.md
+ * lived in before they became shares (private-repo/1p/shared-documents/ D13, lanes/fold.md
  * F8, security review finding 16).
  *
  * NOTHING IS COPIED FORWARD (operator ruling 2 and group 6; the 1p.db backup the deploy takes is the rollback). The rows go,

@@ -19,7 +19,7 @@
 #   web_sdk         npm --prefix packages/web-sdk ci
 #   artefacts       scripts/ci/battery-artefacts.sh build && ... verify
 #   identity        scripts/ci/install-runtime-principal.sh
-#   a2a_peer        npm --prefix planning/a2a-agent-sharing/sdk-proof ci
+#   a2a_peer        npm --prefix fixtures/a2a-peer ci
 #                   (the deterministic A2A peer the runtime-e2e lane boots)
 #   mem_probe       battery-run-lane.sh samples memory and reports the lane's peak
 #   go_mem_limit    GOMEMLIMIT for the lane, a Go size such as 11GiB; empty is unset
@@ -108,7 +108,7 @@ case "$LANE" in
 esac
 
 # THE A2A PEER FIXTURE, the same kind of second axis. runtime/test/a2a boots a
-# deterministic A2A peer from planning/a2a-agent-sharing/sdk-proof, which owns
+# deterministic A2A peer from fixtures/a2a-peer, which owns
 # its own package-lock.json and belongs to no workspace, so the runtime install
 # does not reach it. Without it every file that starts a peer refuses with
 # "@a2a-js/sdk is not installed for the peer fixture" (run 35783009423: four

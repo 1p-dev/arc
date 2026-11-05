@@ -32,7 +32,7 @@
 
 /**
  * The access modes, in the order the companion's connection page lists them,
- * lowest first (operator ruling 2026-09-07, `planning/sidekick/PLAN.md`
+ * lowest first (operator ruling 2026-09-07, `private-repo/1p/sidekick/PLAN.md`
  * section 6).
  *
  * Four choices, not five: Off, Observe only, Change things (`control` on the
@@ -243,7 +243,7 @@ export const SIDEKICK_FILES_CAP_PREFIX = "sidekick.files:";
  * plus whatever UNC paths the account reaches, and it changes while the
  * connection is open. The companion's saved grants are a view it puts back on
  * the way out, never a limit while Full access is chosen
- * (`planning/sidekick/FULL-ACCESS.md`, settled 2026-09-17 on a beta tester's
+ * (`private-repo/1p/sidekick/sections/05-full-access.md`, settled 2026-09-17 on a beta tester's
  * Mac; Sidekick 0b070fe).
  *
  * A SIBLING of `SIDEKICK_FILES_CAP_PREFIX` rather than a value under it, and the
@@ -327,7 +327,7 @@ export const SIDEKICK_DESKTOP_PLATFORM_WIRE_NAMES = {
  *
  * Everything below belongs to the Sidekick browser extension, which is a
  * Sidekick companion whose computer is a browser (operator ruling 2026-09-17,
- * `planning/sidekick/EXTENSION.md`, "Ruling and design for stage 4"). It is
+ * `private-repo/1p/sidekick/sections/30-extension.md`, "Ruling and design for stage 4"). It is
  * kept in one block rather than threaded through the tables above so that the
  * desktop contract stays readable as the single thing it has always been, and
  * so a change to one surface does not land in the middle of the other's.
@@ -504,7 +504,7 @@ export const SIDEKICK_BROWSER_PROXY_VERB = "browser.proxy";
 
 /**
  * Raw Chrome DevTools Protocol frames, to and from the tab the extension
- * attached (operator ruling 2026-09-20, `planning/sidekick/EXTENSION.md`).
+ * attached (operator ruling 2026-09-20, `private-repo/1p/sidekick/sections/30-extension.md`).
  *
  * The relay is the platform's shape for a person's own browser: the extension
  * carries the FULL protocol, and Player One's own Playwright dials a CDP endpoint the

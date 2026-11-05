@@ -392,6 +392,6 @@ An existing fault has its own path: `heal` routes live problems, and this skill'
 
 ## Release checklist
 
-A behaviour-by-behaviour checklist of everything shipped from 0.3.176 to 0.3.238, one tickable line each with how to check it on a live install, is at `planning/shakedown-checklist-0.3.176-to-0.3.238.md` in the repo; work it beside the lanes when a run follows an upgrade, and record NOT-OBSERVABLE where an install cannot show the behaviour.
+A behaviour-by-behaviour checklist of everything shipped from 0.3.176 to 0.3.238, one tickable line each with how to check it on a live install, is at `private-repo/1p/shakedown-checklist-0.3.176-to-0.3.238/details/checklist.md` in the repo; work it beside the lanes when a run follows an upgrade, and record NOT-OBSERVABLE where an install cannot show the behaviour.
 
 Later fixes carry their own checks at the end of each deep dive, under a dated heading with the issue or commit on each row; the ones a person has to do are in `shakedown-operator`. After an upgrade, run the rows whose fix the build's `commit` contains, in that lane's slot, and name their verdict files `<lane>.<row>`.

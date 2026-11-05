@@ -13,7 +13,7 @@ export const TOOLS_COMMUNICATION = [
   // The only advertised agent-to-agent messaging surface.
   "teammate",
   "teammate_inbox",
-  // UI cards (planning/ui-cards): a question, a confirmation, a form or a
+  // UI cards (private-repo/1p/ui-cards/): a question, a confirmation, a form or a
   // result as a card in the chat, started from an a2ui recipe, and a change
   // to one already shown. A sandboxed agent holds `ui_show` alone, from
   // SANDBOX_BUILTINS.
@@ -34,7 +34,7 @@ export const TOOLS_WORKSPACE_USE = [
   "workspace_move_file",
   "workspace_delete_file",
   "workspace_search",
-  // Shows a workspace file or folder in a tab beside the chat (planning/panels).
+  // Shows a workspace file or folder in a tab beside the chat (private-repo/1p/panels/).
   "panels",
 ];
 
@@ -174,7 +174,7 @@ export const TOOLS_MANAGEMENT = [
   // operator approves (signed-requests/). Owner-only in the tool itself.
   "signed_request",
   // Backups, restores and moves between instances, read-only with deep links
-  // (planning/backup-restore/full-export-import.md, decision 9). Owner-only in
+  // (private-repo/1p/backup-restore/sections/03-full-export-import.md, decision 9). Owner-only in
   // the tool itself. Starting a backup, issuing a move code, entering a
   // passphrase, restoring and Go live stay in the operator's UI.
   "backup_status",
@@ -490,11 +490,11 @@ export const TOOLS_ANY_ACTIVE = [
   // every active agent must be allowed to load the tool it names.
   "oc_resource_status",
   // Agents never change permissions; they ask the operator, who answers on a
-  // card (planning/exec-approvals/agent-permission-modes.md, section 9). NOT
+  // card (private-repo/1p/exec-approvals/sections/01-the-modes.md, section 9). NOT
   // in SUPPORT_TOOLS or SANDBOX_BUILTINS: a sandboxed agent's owner asks on
   // its behalf, and the tool refuses a chat that is not the operator's.
   "permission_request",
-  // Shares of the chat's files with other instances (planning/shared-documents
+  // Shares of the chat's files with other instances (private-repo/1p/shared-documents/
   // D28): widening waits for the operator's card, so it is safe for every
   // active agent; a jailed agent is refused a share by the service itself.
   "share",
@@ -596,5 +596,5 @@ export const TOOLS_DYNAMIC_AUTHORING = [
 /** Channel admin (operator config + WhatsApp pairing). Main only. */
 export const TOOLS_CHANNEL_ADMIN = ["operator_channel_config", "whatsapp_connect"];
 
-/** The tabs beside the chat (planning/panels) and the in-tab steering commands. */
+/** The tabs beside the chat (private-repo/1p/panels/) and the in-tab steering commands. */
 export const TOOLS_UI_PANEL = ["panel_command", "panels"];

@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 /**
- * A card's new revision draws in place (planning/ui-cards/lanes/layout-3.md, fault 2). On mai the agent closed its
+ * A card's new revision draws in place (private-repo/1p/ui-cards/, fault 2). On mai the agent closed its
  * turn-1 card with `ui_update { close: true }`: the card dropped to its 96 px placeholder for 560 ms, then came back
  * wearing "Closed", though it never asked anything.
  *

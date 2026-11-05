@@ -1,6 +1,6 @@
 /**
  * The page's interactive elements as options a model can choose from, built
- * from the AI snapshot the managed browser already takes (planning/browser-locate).
+ * from the AI snapshot the managed browser already takes (private-repo/1p/browser-locate/).
  * Each option carries its ref, its role, its own label and the text around it
  * (the nearest landmark, the row above it in a table, nearby text), because a
  * button named "Add to cart" means nothing without the product beside it.

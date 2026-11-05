@@ -33,7 +33,7 @@ export const createZaiToolStreamWrapper = createToolStreamWrapper;
  * Send Z.AI's top-level `reasoning_effort` for the GLM models that support it
  * (GLM-5.2 and above; enum max|xhigh|high|medium|low|minimal|none, provider
  * default max, effective tiers skip/high/max — see
- * planning/models/effort-control-research.md). pi-ai treats zai as binary
+ * private-repo/1p/models/details/effort-research.md). pi-ai treats zai as binary
  * `enable_thinking` only, so the high-vs-max distinction was unreachable.
  * Binary GLMs (5/5.1/5-turbo/4.7) pass through untouched; "off" stays with
  * pi's enable_thinking=false; "adaptive" omits the param (provider

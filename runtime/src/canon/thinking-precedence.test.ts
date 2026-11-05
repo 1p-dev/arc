@@ -1,5 +1,5 @@
 /**
- * The precedence table from planning/models/routing-thinking-level.md,
+ * The precedence table from private-repo/1p/models/sections/08-thinking-level-on-routes.md,
  * section 3, one row per tier. Each row fills every slot below the one under
  * test with a different level, so a wrong order fails on the value and names
  * the tier that won.

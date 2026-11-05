@@ -24,7 +24,7 @@ A group whose children are all gated off disappears with them. One row, New chat
 
 **ID-bearing routes.** Routes are written exactly as `ui/src/App.tsx` declares them. A `:name` segment is a router parameter you replace with a real id, and a trailing `*` is a splat the page parses itself, so it covers more than one path. The two agent-facing route maps, the `web-ui-pages` and `admin-ui-pages` skills, write the same placeholders in angle brackets, as `/jobs/<jobId>`.
 
-Generated from commit `28ac56937` by `planning/documentation/generate-ui-routes.py`, which takes the worktree root as its one argument, and maintained by hand since; its routes were last checked against `ui/src/App.tsx` at `0bb49c25f`.
+Generated from commit `28ac56937` by `scripts/docs/generate-ui-routes.py`, which takes the worktree root as its one argument, and maintained by hand since; its routes were last checked against `ui/src/App.tsx` at `0bb49c25f`.
 
 ## Main menu routes
 

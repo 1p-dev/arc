@@ -80,7 +80,7 @@ describe("sidebar section stability", () => {
 
     expect(screen.getByTestId("open-key")).toHaveTextContent("manage");
 
-    // Dashboard is a section now (planning/ui-shell B65), so New chat is the
+    // Dashboard is a section now (private-repo/1p/ui-shell/ B65), so New chat is the
     // one standalone top-level row left.
     fireEvent.click(screen.getByRole("link", { name: /^New chat/ }));
 

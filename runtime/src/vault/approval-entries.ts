@@ -43,7 +43,7 @@ export type VaultApprovalEntryData = {
    * Drives whether the card may offer inline Approve/Deny. A `browser-site`
    * item's scope is a wildcard pattern list that does not fit in a card, so it
    * gets scope plus a review link and no inline decision. See
-   * `planning/vault-approval-chat-widget.md`.
+   * `private-repo/1p/vault-approval-chat-widget/PLAN.md`.
    */
   itemKind: string;
   requesterLabel: string;

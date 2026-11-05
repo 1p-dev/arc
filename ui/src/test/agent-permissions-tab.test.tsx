@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// The Permissions tab (planning/exec-approvals/agent-permission-modes.md,
+// The Permissions tab (private-repo/1p/exec-approvals/sections/01-the-modes.md,
 // section 5): one mode control, one sentence, one list, and the site default.
 // Everything it saves goes through exec.approvals.set with the hash it read.
 

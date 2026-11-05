@@ -1,5 +1,5 @@
 /**
- * A snapshot with `read` (planning/browser-locate, layer 3): the agent asks
+ * A snapshot with `read` (private-repo/1p/browser-locate/, layer 3): the agent asks
  * one question about the page, the page goes to a side call, and the agent
  * reads the passage that answers it, copied from the page, or that nothing on
  * the page does. The snapshot itself never reaches the agent.

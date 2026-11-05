@@ -4,7 +4,7 @@ import * as React from "react";
 import { cn } from "@/lib/utils";
 
 /**
- * The notice surface (planning/ui-cards/DECISIONS.md 65): one look for every notice, warning, error and status message
+ * The notice surface (private-repo/1p/ui-cards/decisions/2026-oct/01-scope-and-standard.md 65): one look for every notice, warning, error and status message
  * in the chat and around the site, the cards' quiet row. The rules live once, in `src/index.css` (the "notice
  * surface" block); this file only names them.
  *

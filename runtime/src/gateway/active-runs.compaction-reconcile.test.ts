@@ -1,7 +1,7 @@
 /**
  * The boot reconciliation has a call site.
  *
- * `planning/compaction-events.md` section 7 item 1: the decision
+ * `private-repo/1p/compaction-events/PLAN.md` section 7 item 1: the decision
  * (`reconcileInterruptedCompactions`) and the writer
  * (`applyCompactionReconciliation`) landed tested, and nothing called them at
  * startup -- so a compaction the process died in the middle of read as

@@ -4,7 +4,7 @@
  * `runtime/assets/avatars/pool/index.json`.
  *
  * Reads the enriched catalogue
- * (`planning/agent-template-catalogue/avatar-gender-pool.json`), keeps only
+ * (`runtime/scripts/avatar-gender-pool.json`), keeps only
  * entries whose `<slug>.webp` is actually present in
  * `runtime/assets/avatars/pool/`, and writes a slim metadata index
  * (`slug, name, gender, description, category`) -- NO image bytes.
@@ -35,7 +35,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // catalogue exists.
 const runtimePackageRoot = path.resolve(__dirname, "..");
 const repoRoot = path.resolve(runtimePackageRoot, "..");
-const cataloguePath = path.join(repoRoot, "planning", "agent-template-catalogue", "avatar-gender-pool.json");
+const cataloguePath = path.join(runtimePackageRoot, "scripts", "avatar-gender-pool.json");
 const avatarAssetsDir = path.join(runtimePackageRoot, "assets", "avatars");
 const poolDir = path.join(avatarAssetsDir, "pool");
 const outPath = path.join(poolDir, "index.json");

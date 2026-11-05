@@ -44,7 +44,7 @@
 
   /* Native checkboxes, radios, ranges and progress bars. Without this they
      keep the browser's own blue; with it they take the primary, near-black in
-     light and near-white in dark (planning/ui-shell ruling 7). Set on the
+     light and near-white in dark (private-repo/1p/ui-shell/ ruling 7). Set on the
      controls rather than inherited from the root, so a scope that redefines
      --primary (the phone login's dark scope) recolours them too; an
      `accent-*` utility on a control still wins, as utilities come after
@@ -89,7 +89,7 @@
      * point the shadcn token here at the right ramp step.
      */
     /* The neutrals are the per-channel midpoint of ChatGPT's and Claude's
-     * values (planning/ui-shell/DECISIONS.md, rulings 6 and 7, B23 to B27):
+     * values (private-repo/1p/ui-shell/decisions/2026-oct/03-sidebar.md, rulings 6 and 7, B23 to B27):
      * page #FCFCFA, sidebar #F5F4F0, surface #FFFFFF, hover #EAE9E4,
      * hairline #E5E4DF, text #111110, muted text #646360. Integer-percent
      * HSL triplets; the hexes round by at most one level per channel, and
@@ -109,7 +109,7 @@
 
     /* The page tone behind white surfaces: one step off white, so a card
      * reads as a white surface lifted off the page rather than a grey panel
-     * on white (Family, planning/ui-cards/MOTION-AND-SURFACES.md). Worn where
+     * on white (Family, private-repo/1p/ui-cards/sections/06-look-and-motion.md). Worn where
      * the chat stream sits (pages/Index.tsx); other pages stay on
      * `--background` until they move across. */
     --page: 60 25% 98%;                        /* #FCFCFA                  */
@@ -123,7 +123,7 @@
     --shadow-raised: 0 2px 8px rgb(0 0 0 / 0.06), 0 0 32px rgb(0 0 0 / 0.08);
     --shadow-floating: 0 3px 16px rgb(0 0 0 / 0.1), 0 0 40px rgb(0 0 0 / 0.08);
 
-    /* Tones (planning/ui-cards/DECISIONS.md 65): the hue a notice's accent bar
+    /* Tones (private-repo/1p/ui-cards/decisions/2026-oct/01-scope-and-standard.md 65): the hue a notice's accent bar
      * takes, and the shade its icon takes on a surface. The shades are the
      * cards' tone text (ui-cards/styles/tokens.css, ruling 59): the 700 of each
      * status hue in light, the 400 in dark. Danger's hue is red-500 in both
@@ -234,7 +234,7 @@
     --permission-everything: var(--accent-orange-600);
     --permission-custom: var(--accent-purple);
 
-    /* Sharing (planning/shared-documents D26): the one colour of a share, on
+    /* Sharing (private-repo/1p/shared-documents/ D26): the one colour of a share, on
        roster faces' borders and their activity ring, the share icon and the
        Foreign agent label. Fuchsia, apart from the job blue, the done green,
        the cron amber, the flow red, orange and violet. 5.7:1 on the card. */
@@ -374,9 +374,9 @@
 }
 
 /*
- * The notice surface (planning/ui-cards/DECISIONS.md 65): every notice,
+ * The notice surface (private-repo/1p/ui-cards/decisions/2026-oct/01-scope-and-standard.md 65): every notice,
  * warning, error and status message in the chat and around the site, drawn as
- * the cards' quiet rows are (planning/ui-cards/demo/player-one-cards-v2.html, `.row`):
+ * the cards' quiet rows are (private-repo/1p/ui-cards/, `.row`):
  * the surface tier's contact shadow and glow instead of a ring, a 12 px radius,
  * 12 by 14 px of padding, 13 px type. A tone colours an optional accent bar at
  * the left and the icon, never a fill. The one rule for every notice; a widget
@@ -625,7 +625,7 @@
      * app's status bar. With `black-translucent` (index.html) iOS writes white
      * text straight onto it, so it is painted on every page, the sign-in
      * page and the gates included (#873), in the page background: there is no
-     * top bar (planning/ui-shell, Phase 3b), so the status bar and the page
+     * top bar (private-repo/1p/ui-shell/, Phase 3b), so the status bar and the page
      * read as one surface. The rest stays the card colour for the side
      * insets. In the app shell StatusBarFill paints the same strip, in the
      * same page background (Branding has no Topbar colour since B66). */
@@ -1208,7 +1208,7 @@
   }
 }
 
-/* Animations stop at rest (planning/ui-shell B50, and the 2026-07-13 ruling
+/* Animations stop at rest (private-repo/1p/ui-shell/ B50, and the 2026-07-13 ruling
    before it): an alert rings, shakes or pulses three times when it appears or
    changes, then holds its red state still, so an idle page commits nothing.
    Replaying is the component's job: it keys the animated element on the alert
@@ -1243,7 +1243,7 @@
   animation: alert-text-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) 3;
 }
 
-/* The provider tile's unread alert dot (planning/ui-shell B61): three beats
+/* The provider tile's unread alert dot (private-repo/1p/ui-shell/ B61): three beats
    when it appears, then still. The tile keys it on the alert, so a new alert
    replays it and selecting another tile does not. */
 @keyframes alert-dot-pulse {
@@ -1718,7 +1718,7 @@
 /* Popups that open from the shell's floating row (data-header-popover: the
    corner's widgets, the bell, the sidebar's project row; lib/header-popover.ts)
    stand over the page and keep their rounding (data-shell-corner,
-   planning/ui-shell B28). The top bar they used to square up against is gone
+   private-repo/1p/ui-shell/ B28). The top bar they used to square up against is gone
    (B1 as overturned), and with it the square corners and the hidden nub
    outline that bar needed. Their content is backed as well as their wrapper.
    The wrapper's fill is enough for every popup but one: the Notes panel
@@ -1732,7 +1732,7 @@
 }
 /* The status corner's popups (data-shell-corner: notifications, provider
    status, resources, notes and the chevron's menu) keep all four corners at
-   the popup radius and hang a nub at their trigger (planning/ui-shell B45,
+   the popup radius and hang a nub at their trigger (private-repo/1p/ui-shell/ B45,
    CORNER_POPUP_PLACEMENT in shell/corner-segments.tsx). Two square things
    showed past the rounding. The wrapper's fill above, in the popup's colour,
    stood as a pale square corner wherever the page behind is another colour,
@@ -1752,7 +1752,7 @@
   border-bottom-left-radius: inherit;
   border-bottom-right-radius: inherit;
 }
-/* Where the corner's top sits away from chat (planning/ui-shell B49): there
+/* Where the corner's top sits away from chat (private-repo/1p/ui-shell/ B49): there
    it is the bell alone (B33), centred on the page's first header row, the
    sticky tab strip a page opens with (PageShell's, and the search page's
    scope strip), --subtab-height tall, rather than at the floating row's 10px.
@@ -1805,7 +1805,7 @@
   background-color: inherit;
   pointer-events: none;
 }
-/* The shell's floating chrome (planning/ui-shell, rulings 4 and 22): the
+/* The shell's floating chrome (private-repo/1p/ui-shell/, rulings 4 and 22): the
    search pill and the status corner are h-8 pills on the raised tier that
    float over a scrolling page, so they are composited the same way. The same
    square backing, inset 10px (just inside where a 32px pill's corners curve,
@@ -1822,7 +1822,7 @@
   background-color: inherit;
   pointer-events: none;
 }
-/* The floating row's one surface (planning/ui-shell B34): the search pill, the
+/* The floating row's one surface (private-repo/1p/ui-shell/ B34): the search pill, the
    status corner's pill and round items, and the chat's own controls at the
    top left all wear it. The mock's .pill and .round: h-8, a full radius,
    opaque bg-card on the raised tier, and the .shell-backed square backing
@@ -1897,7 +1897,7 @@
    ring swell so it doesn't read as an error. The class stays on until
    the first open (see ChatArtifactWorkspace.tsx — flag persisted in
    localStorage), but the motion plays three breaths each time the
-   nudge appears and then rests on the static ring (planning/ui-shell
+   nudge appears and then rests on the static ring (private-repo/1p/ui-shell/
    B50: an idle page commits nothing). Looping until the first open
    meant forever for most people, on every chat and the new-chat page.
    Compositor-only: the swell lives on ::after as transform + opacity,
@@ -2045,7 +2045,7 @@
 /* A shine on the "ask the assistant" buttons as a page arrives: a quiet
    reminder that the page can explain itself, for an operator who has not
    noticed the panel. Two sweeps, each after a short pause, about 5s in all,
-   and then the button rests (planning/ui-shell B50: an idle page commits
+   and then the button rests (private-repo/1p/ui-shell/ B50: an idle page commits
    nothing). It used to loop every 11s for as long as the page stayed open.
 
    The gradient is painted once on ::after and only translated, so the sweep
@@ -2205,7 +2205,7 @@
    chat surfaces want the same wash and do not use PageShell -- they run their
    own scroller and composer chrome. */
 .page-backdrop {
-  /* The demo's two washes (planning/ui-shell, shell-mock.html .main::before): a faint cool one top left and a faint
+  /* The demo's two washes (private-repo/1p/ui-shell/, shell-mock.html .main::before): a faint cool one top left and a faint
      warm one top right. They used to be tinted with --brand-icon, which B24 made the neutral primary, so they turned
      into a grey smudge. */
   background-image:
@@ -2312,7 +2312,7 @@ html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
   color: hsl(var(--sidebar-primary-foreground)) !important;
 }
 
-/* The pinned chat's pin stays muted through the switch (planning/ui-shell B38). */
+/* The pinned chat's pin stays muted through the switch (private-repo/1p/ui-shell/ B38). */
 [data-sidebar-navigation-row][data-navigation-active] svg:not([data-sidebar-chat-pin]) {
   color: currentColor !important;
 }
@@ -2402,7 +2402,7 @@ html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
 
 /* ---------------------------------------------------------------------------
  * The Sidekick side panel's type scale
- * (planning/sidekick/SIDEBAR.md, "Fonts")
+ * (private-repo/1p/sidekick/sections/24-side-panel.md, "Fonts")
  *
  * The panel is a desktop surface, 460 px wide in a native window wearing the
  * operating system's own face, so its text reads at the size that system sets
@@ -2730,7 +2730,7 @@ html[data-presentation="sidebar"] {
 
 /* ---------------------------------------------------------------------------
  * The side panel's header is the window's title bar
- * (planning/sidekick/SIDEBAR.md, "Moving it to another display")
+ * (private-repo/1p/sidekick/sections/24-side-panel.md, "Moving it to another display")
  *
  * A page cannot start a window drag, so the web view has to be told which part
  * of the page IS the title bar: `app-region: drag` on the header, `no-drag` on

@@ -41,7 +41,7 @@ const GENERIC_SIGN_IN_FAILED: ErrorInfo = {
 };
 
 // ---------------------------------------------------------------------------
-// Sign in with Player One (planning/platform-sign-in/PLAN.md, "UI")
+// Sign in with Player One (private-repo/1p/platform-sign-in/PLAN.md, "UI")
 // ---------------------------------------------------------------------------
 
 /** The one button on a platform-backed installation's login page. */

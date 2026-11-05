@@ -2,7 +2,7 @@
 
 Email as a first-class channel of the Player One gateway: IMAP IDLE inbound with polling fallback, SMTP outbound, a non-LLM filter pipeline, bounces surfaced to the operator inbox. A bundled extension, compiled by the gateway build into `dist/extensions/email` and loaded with origin `bundled` on every deployment.
 
-Canonical spec: [planning/email-channel/SPEC.md](../../../planning/email-channel/SPEC.md). Architecture decisions: `engram/concepts/decisions/email-channel-plugin.md`.
+Canonical spec: [private-repo/1p/email-channel/PLAN.md](https://github.com/example-org/private-repo/blob/main/1p/email-channel/PLAN.md). Architecture decisions: `engram/concepts/decisions/email-channel-plugin.md`.
 
 ## Layout
 

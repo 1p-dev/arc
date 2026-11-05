@@ -4,7 +4,7 @@ import { MAIN_NAV, navTreeForPresentation, openGroupForPath, type NavNode } from
 import { sidebarMenuStateForPath } from "@/components/sidebar/nav-items";
 
 /**
- * Automations folded into Dashboard (planning/ui-shell B65; operator,
+ * Automations folded into Dashboard (private-repo/1p/ui-shell/ B65; operator,
  * 2026-10-13: "put the active/flows/jobs/scheduled under Dashboard - remove
  * 'automations'", and "active agents under that too"). Dashboard is a link and
  * a section, the shape Automations had. No route moved, so every old URL is a

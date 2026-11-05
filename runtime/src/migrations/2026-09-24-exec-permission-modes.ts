@@ -1,7 +1,7 @@
 /**
  * Stamp each instance's permission mode from what it effectively does today,
  * once, at the first boot of the release that brings the modes
- * (planning/exec-approvals/agent-permission-modes.md, section 6, decided
+ * (private-repo/1p/exec-approvals/sections/01-the-modes.md, section 6, decided
  * 2026-09-24).
  *
  * WHY. Until this release a command that names no host skips the exec gate,

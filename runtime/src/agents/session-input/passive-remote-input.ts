@@ -13,7 +13,7 @@ import { acquireSessionWriteLock } from "../session-write-lock.js";
 import { steerIntoActiveRun } from "../steering.js";
 
 /**
- * A remote member's words, written without starting a turn (planning/shared-
+ * A remote member's words, written without starting a turn (private-repo/1p/shared-
  * documents D10): steered into the running turn when one is running and the
  * budget reserves an injection, otherwise appended in the session lane as a
  * passive `remote_peer` user row that waits for the next boundary.
@@ -84,7 +84,7 @@ function defaultResolveSessionId(sessionKey: string): { sessionId: string | null
  * none can have died owing them a reply. Without the stamp the interrupted-turn
  * closer read the row as a dangling turn and wrote "Response interrupted ...
  * finish anything still outstanding" before the next turn, telling the agent
- * to finish a foreign agent's request (planning/shared-documents/LOG.md, F2).
+ * to finish a foreign agent's request (private-repo/1p/shared-documents/details/build-log.md, F2).
  */
 export function appendRemoteRowToTranscript(params: {
   transcriptPath: string;

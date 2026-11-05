@@ -1,5 +1,5 @@
 /**
- * Whether a card belongs to a chat, for a card tab (planning/panels phase 3,
+ * Whether a card belongs to a chat, for a card tab (private-repo/1p/panels/ phase 3,
  * ruling 45): a tab may show only a card its own chat showed. The cards
  * runtime registers the lookup when it is installed (`ui-cards/index.ts`), so
  * panels and cards do not import each other. Before it is installed no card

@@ -38,7 +38,7 @@ import { expect, test, type BrowserContext, type Page } from "@playwright/test";
  * thing does not work. The UI never sends the shared gateway token on the
  * socket: it presents a stored per-device token, or a bootstrap token, and
  * nothing else (`ui/src/gateway/client.ts`, and the failed probe in
- * `planning/testing/browser-route-for-ui-verification.md`). So each context
+ * `private-repo/1p/testing/PLAN.md`). So each context
  * mints ONE bootstrap token from its instance's shared-token-only route and
  * seeds it into `oc:gateway`. Pairing with a bootstrap token is auto-approved,
  * and the browser holds a per-device token from then on.

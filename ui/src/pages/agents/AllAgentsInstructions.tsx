@@ -55,7 +55,7 @@ export default function AllAgentsInstructions() {
     <PageShell
       pageHeader={
         /* The page carries its own way back to the list at every width, where
-           the top bar used to (planning/ui-shell, B1 as overturned).
+           the top bar used to (private-repo/1p/ui-shell/, B1 as overturned).
            The button sits level with the title chip's middle, to the nearest
            step of the scale. */
         <div className="flex items-start gap-3">

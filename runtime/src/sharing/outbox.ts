@@ -1,5 +1,5 @@
 /**
- * A send's snapshot, held only for the life of its transfer (planning/shared-
+ * A send's snapshot, held only for the life of its transfer (private-repo/1p/shared-
  * documents D15 as amended, lanes/files-and-wake.md L4).
  *
  * A send copies the document once into `state/sharing/outbox/<sendTag>/snapshot`,

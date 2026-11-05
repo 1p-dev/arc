@@ -1,6 +1,6 @@
 /**
  * A roster member's face takes the share destination, through the REAL
- * outbound guard (planning/shared-documents/LOG.md, "### live-fixes", Left).
+ * outbound guard (private-repo/1p/shared-documents/details/build-log.md, "### live-fixes", Left).
  * DNS and the socket are stubbed underneath the guard the way
  * `client.reach.test.ts` stubs them, so the guard's own checks decide.
  *

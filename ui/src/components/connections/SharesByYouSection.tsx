@@ -18,7 +18,7 @@ import { useShareLinkActions } from "./useShareLinkActions";
 
 /**
  * Shared by you: every share this installation owns, newest first (the order
- * `shares.list` answers), whatever its kind (planning/shared-documents D29).
+ * `shares.list` answers), whatever its kind (private-repo/1p/shared-documents/ D29).
  *
  * A public link (kind `agent`) is drawn by `OpenLinkCard` with its limits and
  * counters, changed through `shares.update { agent }`; a files share or a chat

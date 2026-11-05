@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 
 /**
  * A tab's reading position, kept across a reload and across the flap's
- * collapse, which unmounts the tabs (planning/panels phase 2, B27). The panes
+ * collapse, which unmounts the tabs (private-repo/1p/panels/ phase 2, B27). The panes
  * draw their own scrollers, so this watches from outside: the scroller with the
  * most to scroll is the page, its position is saved as a fraction (the same
  * place whatever the width), and it is put back once the content is tall

@@ -1,5 +1,5 @@
 /**
- * The deck on a phone (DECISIONS 95 and 96, planning/ui-cards/lanes/phone-deck.md): three decks as the chat draws them,
+ * The deck on a phone (DECISIONS 95 and 96, private-repo/1p/ui-cards/): three decks as the chat draws them,
  * in a stream that scrolls on its own container, for the strip under the phone breakpoint and the fan above it.
  *
  * - `five`: the fanned-cards record stored before the recipe was retired (`retired-fanned-cards.json`), five car sites

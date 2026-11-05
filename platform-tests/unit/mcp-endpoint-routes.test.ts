@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 /**
  * `/mcp` must reach the runtime wherever Player One is served
- * (planning/player-one-mcp/README.md, "Routes"). Without a route in front of it the
+ * (private-repo/1p/easy-mcp/PLAN.md, "Routes"). Without a route in front of it the
  * UI catch-all answers a harness's POST, the harness never connects, and
  * nothing logs: the same class of break /__a2a__ and /webhooks had in Compose.
  */

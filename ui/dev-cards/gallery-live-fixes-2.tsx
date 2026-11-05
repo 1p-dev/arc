@@ -1,6 +1,6 @@
 /**
  * The live-fixes-2 gallery: the faults still open after the recheck of the live check on mai of 2026-10-12
- * (planning/ui-cards/live-check-2026-10-12.md, "Recheck after the fixes"; planning/ui-cards/lanes/live-fixes-2.md), each
+ * (private-repo/1p/ui-cards/details/live-check-2026-10-12.md, "Recheck after the fixes"; private-repo/1p/ui-cards/), each
  * drawn as the chat draws its card: the mount with the chat's own head (`chat/CardHead.tsx`) and the real `UiSurface`,
  * every card first stored through the canon's `validateCardStructure` as `ui_show` stores it. The cards are the ones mai
  * stored in the recheck, as read back with `ui.cards.get`, so what is drawn here is what failed there. Nothing here

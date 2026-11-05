@@ -25,7 +25,7 @@
  *     `getProjectSources`, or a read of `<x>.directFoldSourceIds` /
  *     `<x>.projectSourceBindings` / `<x>.projectSources`. The direct and
  *     effective readers were split for project parents
- *     (planning/projects/project-parents.md C5) so every reader has to choose.
+ *     (private-repo/1p/projects/sections/07-project-parents.md C5) so every reader has to choose.
  *   - SQL naming `project_fold_sources` -- reading the membership rows
  *     directly, outside the store that owns them.
  *

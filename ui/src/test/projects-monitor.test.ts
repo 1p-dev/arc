@@ -332,7 +332,7 @@ describe("project RPC helpers", () => {
   });
 });
 
-describe("project parents on the wire (planning/projects/project-parents.md C7, C10)", () => {
+describe("project parents on the wire (private-repo/1p/projects/sections/07-project-parents.md C7, C10)", () => {
   it("reads each project's parent and the tree's depth from project.list", async () => {
     const gateway = new MockGateway();
     gateway.listPayload = [

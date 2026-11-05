@@ -565,7 +565,7 @@ export function installCoreAgentTools(): void {
   api.registerTool((ctx: any) => createWorkspaceMoveFileTool(workspaceCallerContext(ctx)));
   api.registerTool((ctx: any) => createWorkspaceDeleteFileTool(workspaceCallerContext(ctx)));
   api.registerTool((ctx: any) => createWorkspaceSearchTool(workspaceCallerContext(ctx)));
-  // The tabs beside the chat (planning/panels); replaced workspace_show, workspace_preview and preview_url.
+  // The tabs beside the chat (private-repo/1p/panels/); replaced workspace_show, workspace_preview and preview_url.
   api.registerTool((ctx: any) =>
     createPanelsTool({
       ...workspaceCallerContext(ctx),
@@ -573,7 +573,7 @@ export function installCoreAgentTools(): void {
     }),
   );
   api.registerTool((ctx: any) => createPanelCommandTool(workspaceCallerContext(ctx)));
-  // Shares of this chat's files with other instances (planning/shared-documents D28).
+  // Shares of this chat's files with other instances (private-repo/1p/shared-documents/ D28).
   api.registerTool((ctx: any) =>
     createShareTool({
       agentId: ctx?.agentId,
@@ -686,7 +686,7 @@ export function installCoreAgentTools(): void {
   api.registerTool(() => createMemorySystemSettingsGetTool());
   api.registerTool(() => createMemorySystemSettingsSetTool());
   api.registerTool(() => createEngramStatusTool());
-  // Read-only backup, restore and move status with deep links (planning/backup-restore,
+  // Read-only backup, restore and move status with deep links (private-repo/1p/backup-restore/,
   // decision 9). Owner-only, main only (TOOLS_MANAGEMENT); nothing that moves data or secrets.
   api.registerTool(() => createBackupStatusTool());
   api.registerTool(() => createMemorySystemSleepTriggerTool());
@@ -734,7 +734,7 @@ export function installCoreAgentTools(): void {
   // after an LLM compiler produces an executable artifact.
   api.registerTool((ctx: any) => createListFlowsTool(workspaceCallerContext(ctx)));
 
-  // --- UI cards (planning/ui-cards): a question, a confirmation or a form is a
+  // --- UI cards (private-repo/1p/ui-cards/): a question, a confirmation or a form is a
   // card, started from an a2ui recipe (DECISIONS 60). The tools exist before
   // the boot install and run the installed runtime's tools, refusing by name
   // before it ---

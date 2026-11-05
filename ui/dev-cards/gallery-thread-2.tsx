@@ -1,5 +1,5 @@
 /**
- * The thread-2 gallery: the three faults of the live hotels check (planning/ui-cards/lanes/thread-2.md), drawn by
+ * The thread-2 gallery: the three faults of the live hotels check (private-repo/1p/ui-cards/), drawn by
  * the real chat mount (`UiCardEntry`, its lazy surface and the card chunk) under an assistant-ui external store
  * and a fake gateway that serves the records. Nothing here ships; it sits outside the app's entry graph and is
  * served by `vite` from `ui/` at `/dev-cards/gallery-thread-2.html`.

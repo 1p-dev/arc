@@ -1,11 +1,11 @@
 /**
- * The cards' surface and tone colours inside the shell's neutrals (planning/ui-cards/live-check-2026-10-12.md, "Shell
+ * The cards' surface and tone colours inside the shell's neutrals (private-repo/1p/ui-cards/details/live-check-2026-10-12.md, "Shell
  * check (UI f32b25c1b)", faults 1, 4, 5 and 6; lane cards-tones). The shell moved the app's `--background` to the page
  * tone and lightened the dark card and the dark `--destructive`; the cards' tokens were derived from the old neutrals,
  * so in light every card was the page colour and three tone badges and the answered Done fell under 4.5:1. Every
  * number here is computed from the stylesheets themselves, in both themes: the cards' tokens (tokens.css) over the
  * app's (index.css, figma-tokens.css), and every rule in the card sheets that sets a text colour on a fill. The
- * gallery's readings in real Chrome (planning/ui-cards/lanes/tones.md) are the other half: these are the computed
+ * gallery's readings in real Chrome (private-repo/1p/ui-cards/) are the other half: these are the computed
  * colours, not the pixels.
  */
 import { readFileSync } from "node:fs";

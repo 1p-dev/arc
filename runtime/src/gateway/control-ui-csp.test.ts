@@ -45,7 +45,7 @@ describe("buildControlUiCspHeader", () => {
     const frameSrc = csp.split("; ").filter((d) => d.startsWith("frame-src"));
     // Exactly one: a PDF built from bytes in the page is framed as a blob:
     // (FileViewer's PdfViewer); a page tab beside the chat frames the https
-    // page it shows (planning/panels, ruling of 2026-10-13), which also covers
+    // page it shows (private-repo/1p/panels/, ruling of 2026-10-13), which also covers
     // the provider help video's Vimeo player (ProviderHelpVideo).
     expect(frameSrc).toEqual(["frame-src 'self' blob: https:"]);
     expect(frameSrc[0]).not.toMatch(/\bhttp:|\*|data:/);
@@ -117,7 +117,7 @@ describe("the 3D viewer's CAD worker policy", () => {
 
 describe("frame ancestors", () => {
   // Default stays 'none'. An operator opens one origin for the compact
-  // presentation only (planning/sidekick/EXTENSION.md); control-ui.ts is what
+  // presentation only (private-repo/1p/sidekick/sections/30-extension.md); control-ui.ts is what
   // decides that a given request is that route.
   it("keeps 'none' when nothing is configured", () => {
     expect(buildControlUiCspHeader({ frameAncestors: [] })).toContain("frame-ancestors 'none'");

@@ -490,7 +490,7 @@ function AgentDetailContent({
     <>
       <div className={`flex items-start transition-all duration-150 ease-in-out ${compact ? "gap-3 items-center" : "gap-3 sm:gap-5"}`}>
         {/* The page carries its own way back to the list at every width,
-            where the top bar used to (planning/ui-shell, B1 as overturned). */}
+            where the top bar used to (private-repo/1p/ui-shell/, B1 as overturned). */}
         <PageBackButton to="/agents" label="Back to Agents" />
         <div className={`relative shrink-0 transition-all duration-150 ease-in-out ${compact ? "scale-[0.35] origin-top-left -mr-[88px] -mb-[88px]" : ""}`}>
           {/* Render md on mobile (64×64), lg on sm+ (136×136). Two
@@ -619,7 +619,7 @@ function AgentDetailContent({
   );
 
   return (
-    // A file in the agent's workspace opens as a tab beside the page (planning/panels ruling 35).
+    // A file in the agent's workspace opens as a tab beside the page (private-repo/1p/panels/ ruling 35).
     <PageWithTabs
       scope={agentId ? `agent:${agentId}` : null}
       files={agentWorkspace ? { workspaceId: agentWorkspace.workspace.id, title: agentWorkspace.workspace.name } : null}

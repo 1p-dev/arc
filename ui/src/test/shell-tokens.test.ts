@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 /**
- * The shell's neutrals (planning/ui-shell/DECISIONS.md, rulings 6 and 7, B23
+ * The shell's neutrals (private-repo/1p/ui-shell/decisions/2026-oct/03-sidebar.md, rulings 6 and 7, B23
  * to B27): every token is the per-channel midpoint of ChatGPT's and Claude's
  * values, as an integer-percent HSL triplet consumed as hsl(var(--x)). The
  * navy, the cyan and the indigo accent are retired, so index.css must not

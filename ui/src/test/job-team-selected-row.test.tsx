@@ -4,7 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 
 // The job's Team view: the session open in the chat is marked in the list, as
-// the sidebar marks the open chat (planning/ui-shell B23, the Active tone).
+// the sidebar marks the open chat (private-repo/1p/ui-shell/ B23, the Active tone).
 // The old marker was 10% of `--sidebar-primary`, which the shell made pale, so
 // nothing showed which session was open (operator, 2026-10-13).
 

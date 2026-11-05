@@ -254,7 +254,7 @@ const UNADVERTISED_METHODS = new Set([
   "connect",
   // Fault injection is an operator drill; the spec routes visibility of an
   // active one through providers.health, not through the method list.
-  // planning/single-source-of-truth/fault-injection-spec.md s6.
+  // private-repo/1p/single-source-of-truth/sections/09-fault-injection.md s6.
   "faults.set",
   "faults.clear",
   "faults.list",
@@ -300,10 +300,10 @@ export const GATEWAY_EVENTS = [
   // A card in a chat moved (answered, reopened, closed, updated); its numbers
   // only, to that chat's own subscribers, who read `ui.cards.get` again.
   "ui.cards.changed",
-  // A chat's tabs changed (planning/panels); its revision only, to that chat's
+  // A chat's tabs changed (private-repo/1p/panels/); its revision only, to that chat's
   // own subscribers, who read `panels.get` again.
   "panels.changed",
-  // A share changed (planning/shared-documents D30); ids and a revision only,
+  // A share changed (private-repo/1p/shared-documents/ D30); ids and a revision only,
   // to every operator page, which reads `shares.list` or `shares.get` again.
   "shares.changed",
   "session.tool",
@@ -336,6 +336,6 @@ export const GATEWAY_EVENTS = [
   GATEWAY_EVENT_UPDATE_AVAILABLE,
   // The control plane's upgrade status for this instance changed: the same
   // `status` the `platform.upgrade.status` reply carries. To operators only
-  // (planning/platform-sign-in, "Platform link"; `platform/platform-link.ts`).
+  // (private-repo/1p/platform-sign-in/, "Platform link"; `platform/platform-link.ts`).
   "platform.upgrade.changed",
 ];

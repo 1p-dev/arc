@@ -432,7 +432,7 @@ export const SIGN_IN_CLIENT_VERSION = /^(\d+)\.(\d+)\.(\d+)$/;
  * runtime validation/clamping, default resolution, dispatch translation); do NOT
  * reintroduce hardcoded per-model level tables elsewhere (the pre-2026-07
  * xhigh id lists in auto-reply/thinking.shared.ts were exactly that trap).
- * Facts per model are verified in planning/models/effort-control-research.md.
+ * Facts per model are verified in private-repo/1p/models/details/effort-research.md.
  */
 export interface EffortSpec {
   /**
@@ -788,7 +788,7 @@ export interface CuratedModel extends CuratedModelMeta {
    * model with no row: that fails SAFE, since an unrecognized model shares a
    * family with nothing it has not been measured against.
    *
-   * Background and consequences: planning/compaction/10-token-accounting.md.
+   * Background and consequences: private-repo/1p/compaction/sections/09-token-accounting.md.
    */
   tokenizerFamily?: string;
 }

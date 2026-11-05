@@ -568,7 +568,7 @@ export default function Webhooks() {
 }
 
 // One neutral outline badge for every kind: the label carries the kind, and a
-// kind is not a status, so it takes no colour (planning/ui-shell ruling 7).
+// kind is not a status, so it takes no colour (private-repo/1p/ui-shell/ ruling 7).
 const KIND_BADGE_CLASS = "border-border text-muted-foreground";
 
 function labelForKind(k: "all" | WebhookKind): string {

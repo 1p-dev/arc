@@ -1,6 +1,6 @@
 /**
  * Shots and measurements of the canon-4b gallery (gallery-canon-4b.tsx) beside the demo it is measured against
- * (planning/ui-cards/demo/player-one-cards-v2.html): the flights' airline mark (`.airline` against Mark), the question's
+ * (private-repo/1p/ui-cards/): the flights' airline mark (`.airline` against Mark), the question's
  * cards with no footer (`#choice` against the question recipe's one tap), the compare's Choose under each column
  * (`.cmp` against `layout: "columns"`) and a place's details opened under its row (`.more` against `detail`), at
  * 1280 and 390 wide, light and dark. Run vite from `ui/` on a free port first
@@ -27,7 +27,7 @@ const BASE = process.argv[2] ?? "http://127.0.0.1:3427";
 const OUT = path.resolve(process.argv[3] ?? ".local/cards-shots/canon-4b/gallery");
 const WIDTHS = (process.argv[4] ?? "1280,390").split(",").map(Number);
 const THEMES = (process.argv[5] ?? "light,dark").split(",");
-const DEMO = `file://${path.resolve(here, "../../planning/ui-cards/demo/player-one-cards-v2.html")}`;
+const DEMO = `file://${path.resolve(here, "../../../private-repo/1p/ui-cards/details/demo/easy-cards-v2.html")}`;
 const CHROME = "/home/operator/.local/opt/google-chrome/opt/google/chrome/chrome";
 const PICTURES = "/home/operator/git/g1/player-one/.local/cards-shots/parity/pictures";
 mkdirSync(OUT, { recursive: true });

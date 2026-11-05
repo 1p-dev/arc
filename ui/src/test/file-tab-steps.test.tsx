@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // A page's file tab steps through its folder, on the band and with ← and →,
-// in the order the person's listing shows (planning/panels ruling 39: the
+// in the order the person's listing shows (private-repo/1p/panels/ ruling 39: the
 // operator wanted the retired pop-up's slideshow back). A chat's file tab does
 // not: beside a chat the tabs are the way between files (operator, 2026-10-27).
 

@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-// Fault 2 of the second live check (mai at e09c68255, planning/ui-cards/lanes/live-check-2.md): a half-filled form
+// Fault 2 of the second live check (mai at e09c68255, private-repo/1p/ui-cards/): a half-filled form
 // went back to step 1 with empty values when the layout crossed the phone width, and on a reload. Crossing the
 // width remounts the whole thread (ChatArtifactWorkspace draws a different Thread on a phone), so the card's
 // surface, its engine and the data model holding what was typed are built again from the stored record. The

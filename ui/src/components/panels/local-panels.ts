@@ -3,7 +3,7 @@ import { EMPTY_PANELS, readPanelsState, type PanelsState, type PanelTab, type Pa
 import type { PanelOpenInput, PanelsApi } from "./usePanels";
 
 /**
- * Tabs beside a page that has no chat (planning/panels ruling 35): the
+ * Tabs beside a page that has no chat (private-repo/1p/panels/ ruling 35): the
  * Workspaces page, an agent's workspace, a memory space's files, a job's
  * workspace. They are the chat's tabs in every way the person sees (the same
  * host, band and file tab), but no agent is watching, so they live in this

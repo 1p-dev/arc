@@ -5,7 +5,7 @@
  * The 0.3.212 shakedown of tenant-1a2b3c4e watched a deleted job keep talking --
  * a completion announcement re-announcing success with links into a workspace
  * that had already been settled, arriving two minutes after `job_delete`
- * (planning/job-stale-events.md). Reading the paths found a worse sibling: the
+ * (private-repo/1p/job-stale-events/PLAN.md). Reading the paths found a worse sibling: the
  * store's upsert would let a save from a snapshot older than the delete
  * RE-CREATE the row.
  *

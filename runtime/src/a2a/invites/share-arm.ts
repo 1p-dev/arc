@@ -1,6 +1,6 @@
 /**
  * The `chat` kind's arm of the sharing service: a chat invite managed as a
- * share (planning/shared-documents D8, D13, D29; lanes/fold.md F3, F4, F6, F12).
+ * share (private-repo/1p/shared-documents/ D8, D13, D29; lanes/fold.md F3, F4, F6, F12).
  *
  * Every function checks the D8 authority FIRST, through core's helpers, then
  * runs the invite's own checks, which are today's (a hosted chat of a local

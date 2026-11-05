@@ -2238,7 +2238,7 @@ describe("the Sidekick standing line", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Cards (planning/ui-cards DECISIONS 60 and 75, lanes cards-teach-4,
+// Cards (private-repo/1p/ui-cards/ DECISIONS 60 and 75, lanes cards-teach-4,
 // cards-steering and cards-recipe-shapes): the nano layer and the names of the
 // a2ui recipes, each with its hint, grouped by the shape of the data, for an
 // agent that holds `ui_show`. The recipes are the bundled set, the same bytes

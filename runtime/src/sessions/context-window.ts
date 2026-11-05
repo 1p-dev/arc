@@ -19,7 +19,7 @@
 // catalogue records what we believe a surface serves while the rejection
 // records what it actually enforced.
 //
-// Design: planning/compaction/10-token-accounting.md.
+// Design: private-repo/1p/compaction/sections/09-token-accounting.md.
 
 import type { ModelRef } from "./thread-size.js";
 

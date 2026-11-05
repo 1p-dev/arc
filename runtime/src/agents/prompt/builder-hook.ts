@@ -199,7 +199,7 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     // registry names, speak-back mode, the persisted jail floor) and returns
     // them as `toolVisibilityInputs`. The runtime computes the allow list
     // from them (resolveTurnAllowList, agents/tools/policy/) at the
-    // attempt-site intersection. See planning/tiered-tools-visibility/README.md.
+    // attempt-site intersection. See private-repo/1p/tiered-tools-visibility/PLAN.md.
     if (event.phase === "tools") {
       return buildToolsPhaseResult({ agentId, sessionKey, runtimeConfig, ctx });
     }
@@ -232,7 +232,7 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     // call, web UI viewer, site-assist panel, Sidekick window) and the
     // machine line each attached window reports. It rides the model-bound tail,
     // not the system prompt: see volatileModelContext below, and
-    // planning/chat-surface/surface-presence.md.
+    // private-repo/1p/chat-surface/sections/03-surface-presence.md.
     const surfaceContext = buildSurfaceContext(sessionKey, isFirstTurn);
 
     // Speak-back on or off for this chat, and live voice taking precedence over
@@ -246,7 +246,7 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     // belongs next to what it is about, not because it moves.
     const hostedTurnContext = buildA2aHostedTurnContext(sessionKey);
 
-    // The tabs beside the chat (planning/panels B15): what the person has on
+    // The tabs beside the chat (private-repo/1p/panels/ B15): what the person has on
     // screen now. State, so on the tail with the surfaces, never in the prefix.
     const openTabsContext = buildOpenTabsContext(sessionKey);
 
@@ -349,7 +349,7 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     // here because it rides the custom base's tail as well as the others.
     const openOperatorQuestionsSection = sessionKey ? renderOpenOperatorQuestionsSection(sessionKey) : "";
 
-    // The host rules (planning/install-extensions): `nano-guard` and each
+    // The host rules (private-repo/1p/install-extensions/): `nano-guard` and each
     // operator package's added skills, read from the packages and the bundle
     // only. The standard path carries them already, in the shared force-loaded
     // skills. A custom base prompt and an agent without skill preload carry no
@@ -425,7 +425,7 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     // --- Tiered tools injection: render the `## Available Tools` table for
     // hinted tools. Force-loaded tools rely on the API tools field; the
     // per-turn filter that subsets the API tools list lands in Phase 2 via
-    // a small G1 patch (see planning/tiered-tools-visibility/README.md).
+    // a small G1 patch (see private-repo/1p/tiered-tools-visibility/PLAN.md).
     // Phase 1 only renders the hint table -- promotions are recorded in the
     // session map but have no observable effect until the patch ships.
     // Jailed agents have no tools_load, so hinting discoverable tools at them
@@ -593,7 +593,7 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     // fired ask_human() against this session, render the open-asks block
     // here so the LLM sees it alongside its normal context. Empty string
     // when no asks are open (the common case), so this is zero-cost.
-    // See planning/runtime/SURFACE.md § 7.
+    // See private-repo/1p/runtime/PLAN.md § 7.
     const pendingFlowAsksSection = sessionKey ? renderPendingAsksSectionV4(sessionKey) : "";
 
     // Large-attachment interrupt block (companion to the force-load above).

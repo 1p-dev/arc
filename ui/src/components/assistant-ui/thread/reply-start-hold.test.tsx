@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 /**
- * A tall card keeps the reply's start in view (planning/ui-cards/lanes/thread-2.md, fault 2). On the live hotels
+ * A tall card keeps the reply's start in view (private-repo/1p/ui-cards/, fault 2). On the live hotels
  * check the chat followed the bottom while the reply streamed, the card grew from its 96 px placeholder to 3,795 px
  * in one frame, and the view landed on the card's last line. The thread now asks two things each time its content
  * resizes: which block that holds the reply's start grew (`createBlockGrowthTracker`), and whether following the
@@ -121,7 +121,7 @@ describe("whether following the bottom would lose the start", () => {
 });
 
 /**
- * The Valletta card (planning/ui-cards/lanes/live-check-3.md, fault 2; chat f0429e84 on mai): on a wake turn the
+ * The Valletta card (private-repo/1p/ui-cards/, fault 2; chat f0429e84 on mai): on a wake turn the
  * card's row (`msg-seq-42`) was followed by a teammate's message (a user row carrying `teamChat`) and the reply's live
  * tail (`msg-17`). The thread read growth only inside the newest assistant row, the tail, so the card's growth from
  * 96 to 2,947 px was never seen and the view followed the bottom: the card's head ended 2,607 px above the screen.

@@ -78,7 +78,7 @@ export function createGatewayReloadHandlers(params: {
   // independent 1p.json writes (inject-curated-models, model-routing-check,
   // ...), each landing its own hot reload; coalescing the resets into one keeps
   // the event loop from paying N rebuilds during e.g. a voice call's
-  // models.list. See planning/models/boot-config-writes-model-catalogue-reprime-storm.md.
+  // models.list. See private-repo/1p/models/sections/10-catalogue-reloads.md.
   let catalogResetTimer: ReturnType<typeof setTimeout> | null = null;
   let pendingCatalogConfig: ReturnType<typeof loadConfig> | null = null;
   const runCatalogReset = (cfg: ReturnType<typeof loadConfig>) => {

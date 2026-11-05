@@ -16,7 +16,7 @@
 //     the restore waits for the operator to restart Player One; the journal is
 //     applied on whichever boot comes next.
 //
-// Plan: planning/backup-restore/full-export-import.md ("Restore", step 4; Unknowns 1).
+// Plan: private-repo/1p/backup-restore/sections/03-full-export-import.md ("Restore", step 4; Unknowns 1).
 
 /** How the restart will happen: by itself, or when the operator restarts Player One. */
 export type RestoreRestartMode = "restarting" | "manual";

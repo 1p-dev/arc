@@ -1,5 +1,5 @@
 /**
- * The provider status control and its tabbed panel (planning/ui-shell B28:
+ * The provider status control and its tabbed panel (private-repo/1p/ui-shell/ B28:
  * moved out of Layout.tsx with its behaviour unchanged).
  *
  * Shows instant local token counts and upgrades to provider rate-limit bars
@@ -386,7 +386,7 @@ function stripTrackMetrics(list: HTMLElement): { inner: number; gap: number } {
 const TILE_VALUE_CLASS = "whitespace-nowrap text-[12.5px] font-semibold leading-none tabular-nums tracking-[-0.015em]";
 
 /**
- * A tile's meter (planning/ui-shell B61): one short bar per usage window, in
+ * A tile's meter (private-repo/1p/ui-shell/ B61): one short bar per usage window, in
  * the order of the value's numbers, so "13/96/100" reads as fine, full, full
  * at a glance. The fills are UsageBar's colours, so a tile and the bars in its
  * panel never disagree. A tile without windows keeps an invisible groove, so
@@ -1133,7 +1133,7 @@ export function ProviderStatusIndicator({ variant = "corner" }: ProviderStatusIn
           className="z-[600] flex max-h-[calc(100vh-5rem)] w-auto max-w-[calc(100vw-2rem)] flex-col p-0"
         >
           <Tabs value={activeTab} onValueChange={setSelectedTab} className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[inherit]">
-            {/* The strip (planning/ui-shell B61): the demo's segmented control
+            {/* The strip (private-repo/1p/ui-shell/ B61): the demo's segmented control
                 at tile size. One recessed track in the sidebar tone holds flat
                 tiles; the selected one lifts as a surface card, the strip's
                 only shadow. No borders: the track's tone step separates the

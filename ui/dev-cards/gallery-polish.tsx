@@ -1,5 +1,5 @@
 /**
- * The polish gallery (planning/ui-cards/lanes/polish.md, ruling 59): cards composed from components, drawn as the chat
+ * The polish gallery (private-repo/1p/ui-cards/, ruling 59): cards composed from components, drawn as the chat
  * draws them (the mount, the record's head over a composed card, the real `UiSurface`), each between two lines of a
  * mock reply. The lane's own cases are written here: the operator's hotel card (its shape with the Grand Hotel Gozo
  * data), the same card in the block order of the operator's preferred card (chat e57f9f8b), a product with a price and

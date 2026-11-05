@@ -4,7 +4,7 @@
  * components, data and final actions through the runtime's own build, the
  * canon validating and normalising), the card being its components alone, for
  * `gallery-recipes.html`. The reply lines around each card are the v3 demo's
- * for the same section (planning/ui-cards/demo/player-one-cards-v2.html), so a card
+ * for the same section (private-repo/1p/ui-cards/), so a card
  * can be set beside its demo section. Nothing here ships.
  *
  *   cd runtime && node --import tsx ../ui/dev-cards/make-recipe-cases.mts

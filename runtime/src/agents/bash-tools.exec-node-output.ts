@@ -8,7 +8,7 @@ import { clampWithDefault, readEnvInt } from "./bash-tools.shared.js";
  * prevent. Before this, one `maxOutput` was sent to the companion as its own
  * cap, so asking for a smaller result made the computer throw the rest away and
  * `process log` had nothing left to page: the output was gone at the source,
- * not merely unshown. Ruling 5 of `planning/sidekick/FULL-ACCESS.md` wants the
+ * not merely unshown. Ruling 5 of `private-repo/1p/sidekick/sections/05-full-access.md` wants the
  * opposite -- complete output, bounded, with a marker naming what was cut and
  * how to read the rest -- so the three are separated here:
  *

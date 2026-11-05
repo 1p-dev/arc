@@ -1,5 +1,5 @@
 /**
- * The pure parts of the Sidekick side panel (planning/sidekick/SIDEBAR.md):
+ * The pure parts of the Sidekick side panel (private-repo/1p/sidekick/sections/24-side-panel.md):
  * what it remembers between openings, which face it sets, which agents get a
  * chip, and how one agent's chats are split and dated.
  *

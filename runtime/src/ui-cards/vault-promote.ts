@@ -17,7 +17,7 @@ import { type CardVaultField, collectVaultFields, isVaultValueKey } from "./vaul
 import { type CardVaultTicketGrant, type CardVaultTickets, isCardVaultTicketId } from "./vault-tickets.js";
 
 /**
- * The vault field end to end on the runtime side (planning/ui-cards, DESIGN
+ * The vault field end to end on the runtime side (private-repo/1p/ui-cards/, DESIGN
  * section 7, lane vault-field): tickets for the owner, promotion inside the
  * accepted press, discard on everything else.
  *

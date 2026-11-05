@@ -4,7 +4,7 @@
 // stateMachine.ts, no plugin deps) means the inline tool and the spawned backbone
 // resolve the next step + escalation IDENTICALLY — one source of truth for "where
 // does this flow go next" and "can this step run inline?". See
-// planning/flowdown-v6/conductor.md.
+// private-repo/1p/flowdown-v6/sections/07-conductor.md.
 
 import { buildBranchMap } from "./stateMachine.js";
 import type { FlowStep } from "./types.js";

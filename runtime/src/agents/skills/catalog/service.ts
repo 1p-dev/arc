@@ -3,7 +3,7 @@
  * runtime can see, across all registered sources, with per-source signatures,
  * a persisted snapshot for instant warm boot, and pure-lookup resolution.
  *
- * Invariants (planning/skills-resolution-rearchitecture/README.md):
+ * Invariants (private-repo/1p/skills-resolution-rearchitecture/PLAN.md):
  *  - consumers read this catalog; no directory traversal on the turn path
  *  - signature sweeps are authoritative; events/watchers only reduce latency
  *  - sources are dependency-injected root dirs resolved by the caller through

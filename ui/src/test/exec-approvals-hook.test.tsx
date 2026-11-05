@@ -237,7 +237,7 @@ describe("useExecApprovals", () => {
 });
 
 /**
- * Quiet (planning/exec-approvals/agent-permission-modes.md, section 8): a card
+ * Quiet (private-repo/1p/exec-approvals/sections/01-the-modes.md, section 8): a card
  * waits in its chat, and the bell takes it up only once it has gone
  * unanswered for two minutes. The window is 30 minutes under a mode.
  */

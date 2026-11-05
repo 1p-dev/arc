@@ -157,7 +157,7 @@ export async function buildRealtimeVoiceInstructions(params: {
     }
   }
 
-  // The frame, the host rules (planning/install-extensions) and the closing
+  // The frame, the host rules (private-repo/1p/install-extensions/) and the closing
   // line are never clipped: only the agent's part is. The call is saved, so
   // the rules hold here although the model has no tools.
   const hostRules = renderHostRuleBlocks(getOperatorExtensions().packages);

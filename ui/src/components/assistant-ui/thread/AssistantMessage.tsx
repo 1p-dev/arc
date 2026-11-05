@@ -81,7 +81,7 @@ type Segment =
   | { kind: "todo"; key: string; renderKey: string; result: unknown; isRunning: boolean }
   /** An old `user_prompt` call from history, drawn read-only. */
   | { kind: "user-prompt"; key: string; args: Record<string, unknown>; result: unknown }
-  /** An agent card (`ui_show`), drawn by the ui-cards mount (planning/ui-cards/BUILD.md S7). */
+  /** An agent card (`ui_show`), drawn by the ui-cards mount (private-repo/1p/ui-cards/details/build-seams.md S7). */
   | { kind: "ui-card"; key: string; toolCallId?: string; args: Record<string, unknown>; result: unknown; isRunning: boolean }
   | { kind: "console"; key: string; command: string; result: unknown; isRunning: boolean }
   | { kind: "team-reply"; key: string; sessionKey: string; reply: string }
@@ -142,7 +142,7 @@ function useMessageSegments(message: MessageState) {
   // on screen by a light rule, drawn before its first visible content (a
   // message of steps alone puts nothing on screen and draws none). After a
   // card the words run on with no rule: the card is part of the reply
-  // (planning/ui-cards/DECISIONS.md 47).
+  // (private-repo/1p/ui-cards/decisions/2026-oct/01-scope-and-standard.md 47).
   let dividerPending = false;
   const push = (segment: Segment) => {
     if (dividerPending) {

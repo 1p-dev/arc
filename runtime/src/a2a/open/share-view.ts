@@ -1,6 +1,6 @@
 /**
  * A public link as the Sharing page sees it: the `agent` slot of a share view
- * (planning/shared-documents A16, lanes/fold.md "Data shapes"). The old
+ * (private-repo/1p/shared-documents/ A16, lanes/fold.md "Data shapes"). The old
  * `a2a.open.list` row, keyed now by the share it is.
  *
  * NO TOKEN AND NO HASH: `hasLink` is the whole of what a page needs; the

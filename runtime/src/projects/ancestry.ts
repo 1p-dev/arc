@@ -7,7 +7,7 @@ import { DEFAULT_PROJECT_ID, PROJECT_MAX_DEPTH } from "./types.js";
 export { orderParentsFirst, validateProjectForest } from "./project-forest.js";
 
 /**
- * The one owner of `projects.parent_id` (planning/projects/project-parents.md
+ * The one owner of `projects.parent_id` (private-repo/1p/projects/sections/07-project-parents.md
  * C3): nothing else in `runtime/src` names the column, apart from its DDL in
  * `player-one-db/project-parents-schema.ts` (`ancestry.one-owner.test.ts`).
  *

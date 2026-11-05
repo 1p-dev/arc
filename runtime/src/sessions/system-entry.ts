@@ -72,7 +72,7 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   // `auto-reply/reply/session-system-events.ts`.
   "system-events",
   // A message carried a `user_prompt` answer marker that could not be verified
-  // by its door, its sender or its prompt (planning/ui-cards, DECISIONS 37).
+  // by its door, its sender or its prompt (private-repo/1p/ui-cards/, DECISIONS 37).
   // Warn-only: written beside the message, which is still delivered. PASSIVE and
   // hidden like `inbound-media`. Owned by `agents/tools/user-prompt-verify.ts`.
   "user-prompt-answer-unverified",
@@ -146,7 +146,7 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   // agent can retry the operation the missing grant blocked, which is why it
   // is listed in ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES.
   "vault-approval",
-  // An agent asked the operator for more access (planning/exec-approvals/
+  // An agent asked the operator for more access (private-repo/1p/exec-approvals/
   // agent-permission-modes.md, section 9). The requested entry is the card's
   // alone (`cardOnly`); the answer is delivered back into the asking chat so
   // the agent carries on with the access or without it, which is why it is
@@ -235,13 +235,13 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   // the contact they are here. PASSIVE: joining is not speaking, so nobody is
   // woken; the agent reads it with the joiner's first message.
   "a2a-chat-joined",
-  // What the person did with the tabs beside the chat (planning/panels): opened,
+  // What the person did with the tabs beside the chat (private-repo/1p/panels/): opened,
   // closed or switched tabs, merged over a short window. PASSIVE, and never a
   // turn: it joins a running turn at its next steering boundary, or is recorded
   // with no turn (`agents/session-input/passive-entry.ts`). Hidden from the
   // chat; the agent reads it as information about the person's screen.
   "panel-event",
-  // Sharing (planning/shared-documents D5). A member's send arrived or was
+  // Sharing (private-repo/1p/shared-documents/ D5). A member's send arrived or was
   // refused: model-only, silent, and never a turn on its own (files-and-wake
   // writes it). Every member is labelled a foreign agent in its text.
   "share-announcement",

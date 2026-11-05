@@ -1,5 +1,5 @@
 /**
- * The status corner's text readouts (planning/ui-shell, rulings 9 and 10,
+ * The status corner's text readouts (private-repo/1p/ui-shell/, rulings 9 and 10,
  * B16, B32): the segments of its one pill, and the classes every readout host
  * shares. Kept apart from the registry so that file exports only data (fast
  * refresh). Each built-in segment is a button that opens the page its figure

@@ -27,7 +27,7 @@ const ExecApprovalsPolicyFields = {
   askFallback: Type.Optional(Type.String()),
   autoAllowSkills: Type.Optional(Type.Boolean()),
   // The permission mode: the site default under `defaults`, an agent's own
-  // under `agents.<id>` (planning/exec-approvals/agent-permission-modes.md).
+  // under `agents.<id>` (private-repo/1p/exec-approvals/sections/01-the-modes.md).
   mode: Type.Optional(Type.Union(PERMISSION_MODES.map((mode) => Type.Literal(mode)))),
 };
 
@@ -146,7 +146,7 @@ export const ExecApprovalRequestParamsSchema = Type.Object(
     // The chat the card is raised in when it is not the run's own: the
     // operator's chat that started a teammate (agents/exec-approval-lead.ts).
     askSessionKey: Type.Optional(NonEmptyString),
-    // What the approval card asks (planning/exec-approvals/agent-permission-modes.md):
+    // What the approval card asks (private-repo/1p/exec-approvals/sections/01-the-modes.md):
     // the programs not allowed yet, whether it is a recursive forced delete, and
     // the agent's permission mode, which the card's link draws.
     programs: Type.Optional(Type.Array(Type.String())),

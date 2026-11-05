@@ -1,7 +1,7 @@
 /**
  * web_fetch hands on a page's preview picture (`og:image`, else
  * `twitter:image`) as a card media handle, `preview: { src }` (seam S10 in
- * planning/ui-cards/BUILD.md, MEDIA.md "Stage 1, the lean approach"), so a
+ * private-repo/1p/ui-cards/details/build-seams.md, MEDIA.md "Stage 1, the lean approach"), so a
  * card can show the page's own picture by link.
  *
  * This is a tool result shape change, so it is pinned at the bytes the model

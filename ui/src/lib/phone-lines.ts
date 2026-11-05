@@ -17,7 +17,7 @@ export const PHONE_LINE_UPDATE_METHOD = "phoneLine.update";
 export const PHONE_LINE_TEST_METHOD = "phoneLine.test";
 export const PHONE_LINE_REMOVE_METHOD = "phoneLine.remove";
 
-/** The setup skill the empty state points at; settled with Lane B (planning/voice/telephony-bridge-log.md). */
+/** The setup skill the empty state points at; settled with Lane B (private-repo/1p/voice/details/telephony-bridge-log.md). */
 export const PHONE_LINES_SKILL = "phone-lines";
 /** What one page of calls asks for; the runtime caps a page at 200. */
 export const PHONE_CALLS_PAGE_SIZE = 50;

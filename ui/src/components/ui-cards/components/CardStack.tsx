@@ -812,7 +812,7 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
   /**
    * The back's two marks (DECISIONS 96): a cross (not yet) and a tick (knew it), each in a 44 px circle in the cards' red
    * and green, in the order the arrow keys mark them, each word under its icon. The words stay: the cross alone is the
-   * glyph of the fan's own Close, a bar above it, and read as one at a glance (planning/ui-cards/lanes/phone-deck.md).
+   * glyph of the fan's own Close, a bar above it, and read as one at a glance (private-repo/1p/ui-cards/).
    * The button is the circle and its word, so a finger's press is never under 44 px.
    */
   const markButtons = (

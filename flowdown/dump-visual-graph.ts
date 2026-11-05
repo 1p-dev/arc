@@ -3,7 +3,7 @@
  * Dump the visualiser graph for a .flow.md file as readable text.
  *
  * Usage:
- *   npx tsx flowdown/dump-visual-graph.ts planning/flowdown/examples/client-onboarding.flow.md
+ *   npx tsx flowdown/dump-visual-graph.ts private-repo/1p/flowdown/
  *   npx tsx flowdown/dump-visual-graph.ts <path> --json
  *
  * Used for sanity-checking the graph decomposition during development.

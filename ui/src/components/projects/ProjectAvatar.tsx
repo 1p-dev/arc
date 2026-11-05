@@ -17,7 +17,7 @@ const SIZE_CLASSES = {
   sm: "h-4 w-4 rounded-[3px] text-[7px]",
   md: "h-5 w-5 rounded text-[9px]",
   header: "h-10 w-10 rounded-xl text-sm",
-  /** The sidebar's project row (planning/ui-shell, the mock's 26px round avatar). */
+  /** The sidebar's project row (private-repo/1p/ui-shell/, the mock's 26px round avatar). */
   panel: "h-[26px] w-[26px] rounded-full [corner-shape:round] text-[11px]",
   /** Fills PageHeader's icon chip on the project header. */
   chip: "h-[50px] w-[50px] rounded-lg text-lg",

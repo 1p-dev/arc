@@ -8,7 +8,7 @@ import { describeOfflineNodes } from "../shared/node-offline-note.js";
  *
  * The rule this replaces picked the first node in the list, which on a two-node
  * account silently ran the command on whichever one the registry happened to
- * sort first (`planning/sidekick/FULL-ACCESS.md`, gateway item 1). A command
+ * sort first (`private-repo/1p/sidekick/sections/05-full-access.md`, gateway item 1). A command
  * that runs on the wrong person's computer is not a defect a later message can
  * undo, so an ambiguous choice is an error naming the candidates, never a pick.
  *

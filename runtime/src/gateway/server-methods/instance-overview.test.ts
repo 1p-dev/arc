@@ -161,14 +161,14 @@ beforeEach(() => {
   mocks.readSiteSettings.mockResolvedValue({
     siteName: "Acme",
     siteDescription: "",
-    // Branding's accent was retired on 2026-10-13 (planning/ui-shell B66), and
+    // Branding's accent was retired on 2026-10-13 (private-repo/1p/ui-shell/ B66), and
     // readSiteSettings no longer returns one. A stray one here proves the
     // overview does not read it either.
     accentColor: "#123456",
     siteLogoDataUrl: "data:image/png;base64,AA",
   });
   // An index an older build wrote still carries `hasTopbarLogo`, retired with
-  // the topbar wordmark on 2026-10-13 (planning/ui-shell B69). The overview
+  // the topbar wordmark on 2026-10-13 (private-repo/1p/ui-shell/ B69). The overview
   // never sent it and must not start: `site` stays the name and `hasLogo`.
   mocks.readBrandingIndex.mockResolvedValue({
     hasLogo: true,

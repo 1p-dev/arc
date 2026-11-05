@@ -1,7 +1,7 @@
 /**
  * The card chunk (host/cards-chunk.ts: the engine, the surface and the views), loaded once per page and shared by
  * every card on it. A card's mount starts the download when it first mounts, beside the read of its record, and draws
- * from the module itself in the commit the later of the two arrives (planning/ui-cards/lanes/settle.md). Before, the
+ * from the module itself in the commit the later of the two arrives (private-repo/1p/ui-cards/). Before, the
  * chunk was a `React.lazy` view rendered only once the record was in: the download waited for the record, and even a
  * chunk already in the browser's cache suspended its first render, so the card's place stood blank 147 to 787 ms
  * after the thread showed. A module that is in draws at once; nothing waits on a Suspense retry.

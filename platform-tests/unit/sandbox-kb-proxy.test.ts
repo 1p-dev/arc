@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 // Sandbox KB proxy tools -- the host-side transport that replaced the
-// bind-mount share machinery (planning/sandbox-fixes/sandbox-kb-fix-B-proxy-transport-prompt.md).
+// bind-mount share machinery (private-repo/1p/sandbox-fixes/sections/01-knowledge-transport.md).
 // Contract under test:
 //   - resolveFileUnderRoot is the JAIL BOUNDARY for jailed-agent KB reads:
 //     traversal, absolute paths, backslashes, NUL bytes, and symlink escapes

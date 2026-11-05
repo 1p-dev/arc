@@ -146,7 +146,7 @@ export type A2aOutboundDestination = {
    * true; omitted, it is `"literal"`, the rule above, and every caller but one
    * leaves it out.
    *
-   * `"lan"` is sharing's (planning/shared-documents/LOG.md, the ruling of
+   * `"lan"` is sharing's (private-repo/1p/shared-documents/details/build-log.md, the ruling of
    * 2026-10-26 22:50: a person pasted the link, a person approved the join).
    * It opens the LOCAL NETWORK, the private IPv4 ranges and nothing else, by
    * a literal OR by a name whose every answer is public or on it, and it never

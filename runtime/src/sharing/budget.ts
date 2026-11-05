@@ -1,5 +1,5 @@
 /**
- * What a share chat lets its members cost (planning/shared-documents D9, Q11;
+ * What a share chat lets its members cost (private-repo/1p/shared-documents/ D9, Q11;
  * security review finding 9). Two pure deciders over the chat's one
  * `share_chat_budget` row; the reservations that read and write it in one
  * immediate transaction are `files/budget-store.ts`.

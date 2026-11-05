@@ -1,5 +1,5 @@
 /**
- * A received set settled (planning/shared-documents D17; lanes/files-and-
+ * A received set settled (private-repo/1p/shared-documents/ D17; lanes/files-and-
  * wake.md L9, L14, L15, L16; findings 8 and 9).
  *
  * Arrived: the row records where the file landed and waits for a turn; the

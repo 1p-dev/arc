@@ -7,7 +7,7 @@
  * (defaults to main). Its tools are pinned by its jail, and a new workspace
  * share is access to the operator's files, so the owner asks the operator
  * for a share (a permission request) rather than making it
- * (planning/exec-approvals/agent-permission-modes.md, section 9).
+ * (private-repo/1p/exec-approvals/sections/01-the-modes.md, section 9).
  *
  * This gives us one place to audit, one place to refuse, and one place
  * to extend when new editable aspects get added.
@@ -151,7 +151,7 @@ export function createSandboxAgentEditTool(
 
       // 1. Tools. A sandboxed agent's tools are pinned by its jail
       // (`resolveAgentTools`), so an edit here was stored and never used; and
-      // agents never change permissions (planning/exec-approvals/
+      // agents never change permissions (private-repo/1p/exec-approvals/
       // agent-permission-modes.md, section 9). Refused before anything else
       // is written.
       if (edits.clearToolOverride || edits.group || edits.alsoAllow || edits.deny) {

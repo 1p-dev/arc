@@ -114,7 +114,7 @@ function programLabels(programs: readonly string[]): string[] {
 /**
  * The question an approval asks, in one sentence: "Can Nova use Python?",
  * "Can Nova use Python and rsync?", "Can Nova delete build/?"
- * (planning/exec-approvals/agent-permission-modes.md, section 5). Telegram and
+ * (private-repo/1p/exec-approvals/sections/01-the-modes.md, section 5). Telegram and
  * the other chat channels ask it here; the web card asks it with a copy in
  * ui/src/lib/execApprovalQuestion.ts, pinned by
  * exec-approval-question.ui-parity.test.ts, so both ask the same question.

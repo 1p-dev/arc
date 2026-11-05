@@ -22,7 +22,7 @@ import type { SessionEntry, SessionTitleSource } from "./types.js";
  * (sync, fast point queries), WAL, one shared file `<state>/sessions.db`, the
  * runtime process is the single writer, and the store is fail-open -- if SQLite
  * is unavailable the runtime must keep booting (callers fall back to the legacy
- * file path). See planning/session-store/session-store-db-migration.md.
+ * file path). See private-repo/1p/session-store/sections/02-the-sqlite-store.md.
  *
  * Schema is hybrid: the indexed recency column (`updated_at`), dedicated title
  * authority columns, and the remaining `SessionEntry` in a `data_json` blob. A

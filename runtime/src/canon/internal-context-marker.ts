@@ -18,7 +18,7 @@
  *
  * Transcripts written before the marker named no product carry one of two
  * older spellings, which every reader still recognizes (operator ruling 45,
- * planning/rename-player-one/PLAN.md: keep old spellings, write new ones).
+ * private-repo/1p/rename-player-one/PLAN.md: keep old spellings, write new ones).
  * They are `LEGACY_INTERNAL_CONTEXT_MARKERS` in `legacy-names.ts`; this build
  * only ever emits the neutral one.
  *

@@ -83,7 +83,7 @@ export default function AudioPlayer({
 
     // WaveSurfer and the VU meter paint canvases, where var() does not
     // resolve, so they read the theme's triplets once here: the wave in the
-    // muted text tone, progress and cursor in the primary (planning/ui-shell
+    // muted text tone, progress and cursor in the primary (private-repo/1p/ui-shell/
     // ruling 7; it used to be blue).
     const styles = getComputedStyle(containerRef.current);
     const mutedTone = styles.getPropertyValue("--muted-foreground").trim() || "45 2% 38%";

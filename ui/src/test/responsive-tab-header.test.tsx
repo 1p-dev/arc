@@ -129,7 +129,7 @@ describe("ResponsiveTabHeader", () => {
 
   it("puts a leading control before the tabs, in the strip's own row", () => {
     // A detail page's back button leads its tab strip from md up
-    // (planning/ui-shell, B1); it is measured with the actions so the tabs
+    // (private-repo/1p/ui-shell/, B1); it is measured with the actions so the tabs
     // and the actions make room for it.
     render(
       <ResponsiveTabHeader

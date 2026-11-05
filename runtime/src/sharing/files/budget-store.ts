@@ -1,6 +1,6 @@
 /**
  * The chat's one `share_chat_budget` row, read and reserved in one
- * `BEGIN IMMEDIATE` (planning/shared-documents D9; finding 9; the
+ * `BEGIN IMMEDIATE` (private-repo/1p/shared-documents/ D9; finding 9; the
  * `acceptA2aOpenTurn` pattern): two arrivals racing for the minute count once.
  * The decisions are `sharing/budget.ts`'s, pure; this only reads, asks and
  * writes what they answer. A refusal writes nothing beyond the due time a

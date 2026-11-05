@@ -3,7 +3,7 @@ import { UI_INSTANCES_TABLE } from "../ui-cards/store.js";
 import type { PlayerOneMigration } from "./types.js";
 
 /**
- * Cards are a2ui recipes now, not templates (planning/ui-cards DECISIONS 60).
+ * Cards are a2ui recipes now, not templates (private-repo/1p/ui-cards/ DECISIONS 60).
  *
  * 1. Every card shown from a template is frozen as the components it was
  *    stored with. A stored card already holds its expanded components and
@@ -23,7 +23,7 @@ import type { PlayerOneMigration } from "./types.js";
  * The store neither creates nor reads the column any more (DECISIONS 76, lane
  * cards-drop-template), so a fresh table has none and every check here passes
  * over its absence; where it remains (mai and host.example.com) it is dropped by hand
- * (planning/ui-cards/lanes/drop-template.md). Every step is idempotent: a
+ * (private-repo/1p/ui-cards/). Every step is idempotent: a
  * column that exists is not added again, a row with a recipe is not
  * rewritten, a table that is gone is not dropped.
  */

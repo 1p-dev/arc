@@ -38,7 +38,7 @@ function writeCollapsed(scope: string | null, collapsed: boolean): void {
 }
 
 /**
- * A page with tabs beside it (planning/panels ruling 35): the chat's tabs,
+ * A page with tabs beside it (private-repo/1p/panels/ ruling 35): the chat's tabs,
  * band and file tab, for a page with no chat. A file the page opens (a click
  * in its workspace listing, a search hit) opens as a tab on the right instead
  * of the old pop-up, so several files can be open, edited and compared while

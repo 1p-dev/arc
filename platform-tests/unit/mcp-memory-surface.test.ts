@@ -1,5 +1,5 @@
 /**
- * The MCP memory surface (planning/player-one-mcp/README.md, decision 1 and lane 3).
+ * The MCP memory surface (private-repo/1p/easy-mcp/PLAN.md, decision 1 and lane 3).
  *
  * A harness key with `mcp.memory` reaches Player One's memory through two tools and
  * two RPCs, and reaches Fold only through Player One: one search per Memory Space,
@@ -18,7 +18,7 @@
  * call other than `search` is caught whichever path makes it. A refusal is
  * read back the way lane 1's `call` reads one (`resolveGatewayErrorShape`,
  * an MCP code passes through, anything else is `unavailable`), which is the
- * cross-lane contract recorded in planning/player-one-mcp/LOG.md.
+ * cross-lane contract recorded in private-repo/1p/easy-mcp/details/build-log.md.
  */
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

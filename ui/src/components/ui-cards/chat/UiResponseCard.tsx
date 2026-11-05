@@ -1,7 +1,7 @@
 /**
  * The answer a card press leaves in the chat, drawn in place of the raw user
  * entry the way UserPromptResponseCard draws a user_prompt answer. One answer
- * is the demo's answer chip (planning/ui-cards/demo/player-one-cards-v2.html,
+ * is the demo's answer chip (private-repo/1p/ui-cards/,
  * AnswerBubble): one line in a white chip with a tick, the words of the control
  * that was pressed and then what was chosen or typed ("Book · Harbour House"),
  * never the action name, the card's title read to a screen reader before it.

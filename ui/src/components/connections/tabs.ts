@@ -4,7 +4,7 @@ import { tabRoutePath } from "@/lib/tab-routes";
 /**
  * The Sharing page's tabs, and which tab a given row lives on.
  *
- * Everything an installation shares is a share now (planning/shared-documents):
+ * Everything an installation shares is a share now (private-repo/1p/shared-documents/):
  * files with a roster, a public link (kind `agent`) and a chat invite (kind
  * `chat`). So the strip follows the two questions a person arrives with, "what
  * have I shared" and "what have I been given", for shares; Requests holds the
@@ -23,7 +23,7 @@ export const CONNECTIONS_BASE_PATH = "/admin/agent-sharing";
 /**
  * What the page is called wherever a person or an agent reads it: the Admin
  * sidebar, the page header, the assist panel, the chat card's button. "Sharing"
- * since the sharing round (planning/shared-documents); it was "Agent Sharing"
+ * since the sharing round (private-repo/1p/shared-documents/); it was "Agent Sharing"
  * from 2026-09-23 and "Connections" before that. The address stays. The code
  * keeps the old word. The runtime's pinned copy is `A2A_CONNECTIONS_PAGE_LABEL`
  * in `a2a/contract.ts`.

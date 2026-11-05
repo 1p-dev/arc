@@ -38,7 +38,7 @@ export interface ProjectPickerPanelProps {
 }
 
 /**
- * A list row in the filter menu's size (planning/ui-shell B51, the demo's
+ * A list row in the filter menu's size (private-repo/1p/ui-shell/ B51, the demo's
  * `.menu-item`): 32px at 13px with 9px corners, inset in the list's 6px
  * padding, a 10px gap after the 20px avatar. On a phone it stays 44px for the
  * thumb.

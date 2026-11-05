@@ -1,6 +1,6 @@
 /**
  * The share mesh: N full Player One instances that share files by link and
- * nothing else (planning/shared-documents/lanes/e2e.md, "The fixture").
+ * nothing else (private-repo/1p/shared-documents/details/lane-e2e.md, "The fixture").
  *
  * Every member is a real boot with its own harness provider, the two-instance
  * test mode and, when named in `behindProxy`, a recording proxy as its public

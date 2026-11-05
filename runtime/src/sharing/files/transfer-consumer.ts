@@ -1,6 +1,6 @@
 /**
  * The `share-files` consumer of the shared instance transfer component
- * (planning/shared-documents D2): its registration, its one coarse timer, and
+ * (private-repo/1p/shared-documents/ D2): its registration, its one coarse timer, and
  * the offer, accept, cancel and revoke calls the send, fetch and arrival paths
  * make. The ports are `transfer-authority.ts` and `transfer-storage.ts`.
  *

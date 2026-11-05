@@ -1,7 +1,7 @@
 /**
  * A full backup restored into a fresh instance, by download and drop.
  *
- * The plan's two-instance end-to-end check (planning/backup-restore/
+ * The plan's two-instance end-to-end check (private-repo/1p/backup-restore/
  * full-export-import.md, "Verification"): seed alpha, back it up whole, drop
  * the parts on a freshly booted beta, restore, restart, and assert through RPC
  * that what alpha had arrived and arrived paused, that Go live releases exactly

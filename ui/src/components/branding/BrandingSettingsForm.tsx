@@ -150,7 +150,7 @@ export function BrandingSettingsForm({
   const [logoTouched, setLogoTouched] = useState(false);
   const [siteIconDataUrl, setSiteIconDataUrl] = useState<string | undefined>(undefined);
   const [siteIconTouched, setSiteIconTouched] = useState(false);
-  // The topbar wordmark had a slot here until 2026-10-13 (planning/ui-shell
+  // The topbar wordmark had a slot here until 2026-10-13 (private-repo/1p/ui-shell/
   // B69): there is no top bar to show it, so the page has two images and Save
   // never sends `topbarLogoDataUrl`.
   const [cropFile, setCropFile] = useState<{
@@ -343,7 +343,7 @@ export function BrandingSettingsForm({
       </div>
 
       {/* The Colours section (Topbar, Topbar icons, Accent) went on 2026-10-13
-          (planning/ui-shell B66): nothing in the shell is tenant-coloured, so
+          (private-repo/1p/ui-shell/ B66): nothing in the shell is tenant-coloured, so
           the page is identity only, and Save sends no colour keys. */}
       <div className="flex flex-wrap items-center gap-2 border-t border-border pt-6">
         <Button type="button" onClick={handleSave} disabled={!canSave || saving}>

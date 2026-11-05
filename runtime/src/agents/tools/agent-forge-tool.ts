@@ -22,7 +22,7 @@ function toolText(obj: unknown) {
  * installed + force-loaded, prompt-config, tags and avatar -- never a generic
  * job-worker shell.
  *
- * Build methods (planning/agent-forge-v2/unified-creation-build.md):
+ * Build methods (private-repo/1p/agent-forge-v2/sections/03-unified-creation.md):
  *   - PICK:  pass `pack` -> the catalogue pack supplies role + skills + avatar
  *            + knowledge; you usually only add `name`.
  *   - CRAFT: pass `roleBody` (+ `skills`) for a simple role that resolves to
@@ -41,7 +41,7 @@ export type AgentForgeDeps = {
 // would make that easy to forget at a registration site.
 /**
  * A sandboxed template stays sandboxed when an agent forges it
- * (planning/exec-approvals/agent-permission-modes.md, section 9): taking the
+ * (private-repo/1p/exec-approvals/sections/01-the-modes.md, section 9): taking the
  * sandbox away would give the new agent this computer, which is the
  * operator's to give. The operator can still make it from the Forge page.
  */

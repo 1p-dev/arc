@@ -1,6 +1,6 @@
 /**
  * Ranked context_search, step one: turn the fan-out's structured hits into the
- * candidates a ranker reads (planning/context-search-ranking, "Candidate text
+ * candidates a ranker reads (private-repo/1p/context-search-ranking/, "Candidate text
  * per kind").
  *
  * Built from `UnifiedResult` and its `rank` facts, never from the formatted

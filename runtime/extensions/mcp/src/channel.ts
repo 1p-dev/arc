@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { ChannelPlugin } from "player-one/plugin-sdk/core";
 
 /**
- * The coding-harness channel (planning/player-one-mcp/README.md): how a Player
+ * The coding-harness channel (private-repo/1p/easy-mcp/PLAN.md): how a Player
  * One agent leaves work for a harness the operator connected over MCP.
  *
  * NOTHING IS SENT ANYWHERE. A harness is passive: it pulls its inbox through

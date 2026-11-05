@@ -1,5 +1,5 @@
 /**
- * The a2ui recipes' old names (planning/ui-cards DECISIONS 75). The recipes
+ * The a2ui recipes' old names (private-repo/1p/ui-cards/ DECISIONS 75). The recipes
  * were named by the kind of thing they showed (stays, flights, results); a
  * kind name pigeonholes, so they are named by the shape of the card now
  * (picture-tiles, route-rows, linked-rows). The names are identifiers on

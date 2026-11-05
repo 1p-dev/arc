@@ -6,7 +6,7 @@ import { CANVAS_HOST_PATH, CANVAS_WS_PATH, injectCanvasLiveReload } from "./surf
 // loads, so its bytes are a contract with the shipped phone apps. sha256 of the
 // snippet injected into a minimal page, recorded 2026-08-30 before the move and
 // again on 2026-10-14 for the rename to Player One, where the bridge's handles
-// and paths renamed with their family (planning/rename-player-one/held-names.md)
+// and paths renamed with their family (private-repo/1p/rename-player-one/sections/02-the-sweep.md#what-the-sweep-never-writes)
 // and nothing else in the snippet changed.
 const INJECTED_PAGE_SHA256 = "f5293fde06157755bac9da3aa083310c8d26ebb3c6bc319c4d539b4586f48111";
 

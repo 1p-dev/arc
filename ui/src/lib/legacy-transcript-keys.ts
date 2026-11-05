@@ -1,7 +1,7 @@
 /**
  * Keys that transcripts written before the rename to Player One carry, read
  * beside the current ones and never written (operator ruling 45,
- * planning/rename-player-one/PLAN.md). The UI reads two of them on messages
+ * private-repo/1p/rename-player-one/PLAN.md). The UI reads two of them on messages
  * that reach it raw. They come from runtime/src/canon/legacy-names.ts, which
  * imports nothing, so the UI image copies that one file (Dockerfile.ui).
  */

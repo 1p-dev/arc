@@ -3,7 +3,7 @@
  * install's operator packages. A package's `skills/` are searchable and
  * loadable; its `skill-data/` children are loadable only, like the shipped
  * skill-data tree. Operator skills outrank every other source for the same
- * name (planning/install-extensions/PLAN.md), so the resolver asks here first.
+ * name (private-repo/1p/install-extensions/PLAN.md), so the resolver asks here first.
  *
  * Bodies are read in place from the root-owned package, never copied into the
  * config home, where the boot prune and the tenant's own writes could reach

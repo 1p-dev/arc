@@ -1,5 +1,5 @@
 /**
- * An approved `share` card, applied (planning/shared-documents D7, D8, L12;
+ * An approved `share` card, applied (private-repo/1p/shared-documents/ D7, D8, L12;
  * findings 13 and 29): the `share` arm of `permission-requests/host.ts`.
  *
  * Every widening act runs under the decision's own authority

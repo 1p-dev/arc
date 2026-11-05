@@ -1,6 +1,6 @@
 /**
  * The question an approval asks, in one sentence: "Can Nova use Python?"
- * (planning/exec-approvals/agent-permission-modes.md, section 5).
+ * (private-repo/1p/exec-approvals/sections/01-the-modes.md, section 5).
  *
  * A copy across the wire. The owner is `describeExecApprovalQuestion` in
  * runtime/src/infra/exec-approval-reply.ts, which Telegram and the other chat

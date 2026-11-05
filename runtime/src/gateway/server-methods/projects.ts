@@ -43,7 +43,7 @@ import type { GatewayRequestHandlers, RespondFn } from "./types.js";
  * code, and the sentence is new.
  */
 function fail(respond: RespondFn, error: unknown, projectId?: string): void {
-  // The project tree's refusals (planning/projects/project-parents.md C6) are
+  // The project tree's refusals (private-repo/1p/projects/sections/07-project-parents.md C6) are
   // answered the same way: the code, and a sentence naming what to change.
   const refusal = projectRefusalAnswer(error);
   if (refusal) {

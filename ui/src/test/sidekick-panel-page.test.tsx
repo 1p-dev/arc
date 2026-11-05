@@ -2,7 +2,7 @@
 
 // The Sidekick side panel in its agent-selected state: the header bar, the
 // agent sub-bar, the sidebar's own chat list scoped to that agent, and the
-// footer (planning/sidekick/SIDEBAR.md, "The page (site lane)").
+// footer (private-repo/1p/sidekick/sections/24-side-panel.md, "The page (site lane)").
 //
 // Everything the panel shows comes from the site's own parts, so those are
 // what this stubs: the agents monitor, the agent usage store, the project

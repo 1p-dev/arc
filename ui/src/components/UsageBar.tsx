@@ -26,14 +26,14 @@ import { useMinuteNow } from "@/hooks/useMinuteNow";
  * the ramp. Do not fold them together: a single map would have to mean both,
  * and the next palette ruling on one would silently repaint the other.
  *
- * The provider strip's tile meters read it too (planning/ui-shell B61), so a
+ * The provider strip's tile meters read it too (private-repo/1p/ui-shell/ B61), so a
  * tile and the bars in its panel never disagree.
  */
 export function usageBarColor(percent: number): string {
   if (percent >= 85) return "bg-destructive";
   if (percent >= 60) return "bg-[hsl(var(--status-warn))]";
   // Below the warning band the fill is the primary, not a hue: nothing is
-  // wrong yet (planning/ui-shell ruling 7).
+  // wrong yet (private-repo/1p/ui-shell/ ruling 7).
   return "bg-primary";
 }
 

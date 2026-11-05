@@ -1,5 +1,5 @@
 /**
- * The I/O half of `read` (planning/browser-locate, layer 3): the model chosen
+ * The I/O half of `read` (private-repo/1p/browser-locate/, layer 3): the model chosen
  * under the browser-locate routing scope, as for locate and `expect`, the
  * judgement or chat call, and the one log line. The page never leaves this
  * side call; the agent gets the passage that answers its question.

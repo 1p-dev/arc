@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 /**
  * Production SDK compatibility, pinned separately from the isolated fixture in
- * `planning/a2a-agent-sharing/sdk-proof/`.
+ * `fixtures/a2a-peer/`.
  *
  * The proof has its own `node_modules` and its own lockfile, so it can pass
  * against a version this runtime does not have. These cases read the version

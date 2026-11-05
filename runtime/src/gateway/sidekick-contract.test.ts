@@ -135,7 +135,7 @@ function connectParamsFromSidekickCore(overrides: Record<string, unknown> = {}) 
 
 describe("the Sidekick contract", () => {
   it("has four modes, in the order the connection page lists them", () => {
-    // The operator ruling of 2026-09-07 (planning/sidekick/PLAN.md section 6):
+    // The operator ruling of 2026-09-07 (private-repo/1p/sidekick/PLAN.md section 6):
     // Off, Observe only, Change things and Full access. There is no Advanced
     // access mode any more, and the wire spellings of the four that remain did
     // not move -- `control` is what Change things sends.
@@ -657,7 +657,7 @@ describe(GATE_VAULT, () => {
 
 /**
  * The browser surface: the same five gates, for a companion whose computer is a
- * browser (operator ruling 2026-09-17, `planning/sidekick/EXTENSION.md`).
+ * browser (operator ruling 2026-09-17, `private-repo/1p/sidekick/sections/30-extension.md`).
  *
  * Every assertion here has a twin above holding the desktop, because the point
  * of a second surface is that neither loosens the other: a browser offering

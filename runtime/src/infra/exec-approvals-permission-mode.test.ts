@@ -1,5 +1,5 @@
 /**
- * Where a permission mode is stored (planning/exec-approvals/
+ * Where a permission mode is stored (private-repo/1p/exec-approvals/
  * agent-permission-modes.md, section 7): `exec-approvals.json`, the site
  * default under `defaults.mode` and an agent's own under `agents.<id>.mode`.
  * No stored mode means the instance has not been through the migration, and

@@ -5,7 +5,7 @@ import { JudgementError, withoutKey, type JudgementAdapter, type JudgementAdapte
  * TypeSafe (Jev) on the wire. The ONLY place TypeSafe's endpoint, field names
  * and error shapes appear; everything above speaks the judgment contract.
  *
- * Verified against the live API on 2026-09-17 (planning/typesafe):
+ * Verified against the live API on 2026-09-17 (private-repo/1p/typesafe/):
  *   POST {base}/systemone  { model, state, questions } -> { model, answers, usage }
  *   the contract's question shapes ARE TypeSafe's, so the body passes through;
  *   `model` in the response is the resolved version even when an alias was sent;

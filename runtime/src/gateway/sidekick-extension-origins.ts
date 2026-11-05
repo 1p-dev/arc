@@ -1,6 +1,6 @@
 /**
  * The Sidekick browser extensions, by origin, as every instance allows them
- * to frame its Sidekick presentations (planning/sidekick/EXTENSION.md).
+ * to frame its Sidekick presentations (private-repo/1p/sidekick/sections/30-extension.md).
  *
  * The ids themselves live in `infra/sidekick-extension-ids.ts`, which is the one
  * place they are written and the one place to edit when the store issues its

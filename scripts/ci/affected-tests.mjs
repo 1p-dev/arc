@@ -373,8 +373,8 @@ function readChanged(file) {
     .filter((l) => l && !l.startsWith("#"));
 }
 
-const DOC_GLOBS = ["engram/**", "planning/**", "build-chat/**", "TODO.md", "*.md", "dev-skills/**"];
-const NOT_DOC_GLOBS = ["planning/a2a-agent-sharing/sdk-proof/**"];
+const DOC_GLOBS = ["engram/**", "build-chat/**", "TODO.md", "*.md", "dev-skills/**"];
+const NOT_DOC_GLOBS = [];
 const isDoc = (rel) => matchesAny(rel, DOC_GLOBS) && !matchesAny(rel, NOT_DOC_GLOBS);
 
 export function selectTests({ root, specsWithDeps, changed, reach, hits, edges }) {

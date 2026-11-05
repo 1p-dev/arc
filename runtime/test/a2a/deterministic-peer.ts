@@ -1,12 +1,12 @@
 /**
  * The deterministic A2A peer, started beside an instance.
  *
- * The peer itself is `planning/a2a-agent-sharing/sdk-proof/peer.mjs` -- the one
+ * The peer itself is `fixtures/a2a-peer/peer.mjs` -- the one
  * the SDK proof runs -- and it stays there because `@a2a-js/sdk` is pinned in
  * that directory's `package.json` and lockfile. Section 01 owns whether the
  * runtime takes an A2A dependency for production; a harness must not settle
  * that by adding one to `runtime/package.json`, so this starts the peer as a
- * child process whose Node resolves the SDK from `sdk-proof/node_modules`.
+ * child process whose Node resolves the SDK from `fixtures/a2a-peer/node_modules`.
  *
  * That boundary is not only bookkeeping: a real peer IS another process, which
  * makes `stop()` the "peer down" fault and `restart()` the "peer came back"
@@ -22,7 +22,7 @@ import { fileURLToPath } from "node:url";
 import { sleep } from "../../src/utils.js";
 
 const repoRoot = path.resolve(fileURLToPath(import.meta.url), "..", "..", "..", "..");
-const peerDir = path.join(repoRoot, "planning", "a2a-agent-sharing", "sdk-proof");
+const peerDir = path.join(repoRoot, "fixtures", "a2a-peer");
 const peerEntry = path.join(peerDir, "peer-process.mjs");
 
 const START_TIMEOUT_MS = 20_000;
@@ -70,7 +70,7 @@ export type DeterministicPeer = {
 };
 
 /**
- * `sdk-proof` installs its own dependencies and is not part of any workspace,
+ * `fixtures/a2a-peer` installs its own dependencies and is not part of any workspace,
  * so a missing tree is a setup step the caller skipped, not a bug. Say which.
  */
 function assertPeerInstalled(): void {

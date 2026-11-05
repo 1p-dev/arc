@@ -1,5 +1,5 @@
 /**
- * The `share` tool's widening actions (planning/shared-documents D7, D8; L12;
+ * The `share` tool's widening actions (private-repo/1p/shared-documents/ D7, D8; L12;
  * findings 5, 13 and 29): make a share, add documents, hand a share's link to a
  * member, ask to join a share, be woken by a member, widen a share's settings,
  * raise the chat's daily wake limit. None of them acts: each resolves what it

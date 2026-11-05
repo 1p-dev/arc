@@ -1,7 +1,7 @@
 /**
  * A contact made for a chat, and never touched, goes when the chat goes.
  *
- * `planning/a2a-agent-sharing/contacts-for-remote-parties.md` item 6: a contact
+ * `private-repo/1p/a2a-agent-sharing/sections/11-contacts.md` item 6: a contact
  * created automatically, with no verified channel, no name anybody gave it and
  * no tag, expires with its conversations. Everything else is kept: a contact
  * somebody renamed, tagged, verified or moved to another list is one somebody

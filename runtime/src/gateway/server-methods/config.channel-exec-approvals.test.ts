@@ -1,5 +1,5 @@
 /**
- * Agents never change permissions (planning/exec-approvals/
+ * Agents never change permissions (private-repo/1p/exec-approvals/
  * agent-permission-modes.md, section 9). On mai, 2026-09-27, the main agent
  * config.patch-ed `channels.telegram.accounts.main.execApprovals` on, which
  * started an approval client that crashed the Telegram channel. An agent's

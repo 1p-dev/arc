@@ -6,7 +6,7 @@ import type { GatewayRequestContext } from "./types.js";
  * A coding harness's `chat.send`, through the REAL session-input queue.
  *
  * A harness calls through `/mcp` with its API key, and the method sees a client
- * whose `internal.apiKeyCaller` names the key (planning/player-one-mcp/README.md).
+ * whose `internal.apiKeyCaller` names the key (private-repo/1p/easy-mcp/PLAN.md).
  * Its words must never be the operator's: they go through the attributed-peer
  * door onto the durable queue as `remote_peer` with the harness named, never
  * through the direct run below it. This file pins that through the real

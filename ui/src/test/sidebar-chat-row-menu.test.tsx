@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 /**
- * The chat row's right-click menu is reliable (planning/ui-shell B41).
+ * The chat row's right-click menu is reliable (private-repo/1p/ui-shell/ B41).
  *
  * The operator saw the browser's own menu on some right-clicks. The cause:
  * RowActionsContextMenu renders the bare row, with no trigger, when it is

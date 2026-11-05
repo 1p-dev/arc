@@ -780,7 +780,7 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
           // Never fall back silently into a Space this project only gets from
           // a project above it: when that is the only writable one, the agent
           // sees the list, labelled with where the Space comes from, and names
-          // the target itself (planning/projects/project-parents.md).
+          // the target itself (private-repo/1p/projects/sections/07-project-parents.md).
           if (
             accessible.length === 1 &&
             resolved[0].target &&

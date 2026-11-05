@@ -9,7 +9,7 @@ import { activeNavRoute, navPathMatches, type NavNode } from "./nav-tree";
  * the one-open-group accordion. The two menus differ in the tree they pass, the
  * ground they sit on (the `--sidebar-*` tokens) and the rows' shape: the Admin
  * menu keeps its pills, the main sidebar's single column takes the mock's rows
- * (planning/ui-shell, shell-mock.html `.row` and `.sub-rows`).
+ * (private-repo/1p/ui-shell/, shell-mock.html `.row` and `.sub-rows`).
  */
 export type NavMenuShape = "pill" | "row";
 
@@ -40,7 +40,7 @@ export interface NavMenuProps {
    * main sidebar's single column: 34px rows with 9px corners inside the
    * column's 8px gutter, 30px 13px sub-rows indented 26px, muted 16px icons
    * in every state, and the selected row on the Active ground in medium
-   * weight (planning/ui-shell ruling 12, B23, B32).
+   * weight (private-repo/1p/ui-shell/ ruling 12, B23, B32).
    */
   shape?: NavMenuShape;
 }

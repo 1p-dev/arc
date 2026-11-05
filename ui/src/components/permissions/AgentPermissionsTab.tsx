@@ -100,7 +100,7 @@ function listChanges(programs: ProgramRow[], toolChanges: ToolChanges | null): s
 }
 
 /**
- * Advanced > Permissions on the agent page (planning/exec-approvals/
+ * Advanced > Permissions on the agent page (private-repo/1p/exec-approvals/
  * agent-permission-modes.md, section 5): what this agent may run on this
  * computer. One control, one sentence and one list, then the site default.
  * Only the operator changes any of it; no agent tool reaches these settings.

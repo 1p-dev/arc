@@ -85,7 +85,7 @@ export type SessionAcpMeta = {
    */
   currentModel?: string;
   /**
-   * The install's host rules (planning/install-extensions) have not reached
+   * The install's host rules (private-repo/1p/install-extensions/) have not reached
    * this harness session yet, so the next turn leads with them. Set when Player
    * One starts a fresh harness session while there are host rules to send (a
    * resume that fell back to another harness session included), and cleared

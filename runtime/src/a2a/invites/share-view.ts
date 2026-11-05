@@ -1,6 +1,6 @@
 /**
  * A chat invite as a page or a tool may see it: the `chat` slot of a share
- * view (planning/shared-documents A16, lanes/fold.md "Data shapes"). No token
+ * view (private-repo/1p/shared-documents/ A16, lanes/fold.md "Data shapes"). No token
  * and no digest, ever: the owner's person reads the link through `shares.get`.
  */
 

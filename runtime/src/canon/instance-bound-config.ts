@@ -1,7 +1,7 @@
 /**
  * Canon fact: which config paths belong to the machine, not the customer.
  *
- * A full restore (planning/backup-restore/full-export-import.md) carries the
+ * A full restore (private-repo/1p/backup-restore/sections/03-full-export-import.md) carries the
  * customer's config to a new instance, and the new instance's boot seeder
  * (`applyContainerConfigBootstrap` in `config/container-bootstrap.ts`) shapes
  * the same config for the machine it runs on. The two must agree on which
