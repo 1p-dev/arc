@@ -1,12 +1,17 @@
 /**
- * TextField: one line, several lines or a number, with the question as its
- * label and the helper text under it. Built on the shadcn Input and Textarea,
- * restyled to the inset hairline; `readOnly` disables it. Its label may sit
- * inside its box or be for screen readers alone (`labelStyle`, components/field.tsx),
- * and it may start closed behind a link inside the box of the field before it
+ * TextField: one line, several lines, formatted text or a number, with the
+ * question as its label and the helper text under it. Built on the shadcn
+ * Input and Textarea, restyled to the inset hairline; `readOnly` disables it.
+ * `markdown` draws the rich editor (`RichTextField`), loaded on first use so
+ * the editor stays out of the cards chunk; until it arrives the field shows a
+ * read-only textarea of the same Markdown. Its label may sit inside its box or
+ * be for screen readers alone (`labelStyle`, components/field.tsx), and it may
+ * start closed behind a link inside the box of the field before it
  * (`collapsed`, components/collapsed-fields.ts), as an email's Cc in its To line.
  */
+import { Suspense } from "react";
 import { X } from "lucide-react";
+import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useContext, useEffect } from "react";
@@ -17,13 +22,15 @@ import { useFieldIds } from "./field-ids";
 import { useFormField } from "./form-context-b";
 import { failingChecks, weightStyle, type ComponentProps, type FieldProps } from "./types";
 
+const RichTextField = lazyWithRetry(() => import("./RichTextField"));
+
 export interface TextFieldProps extends FieldProps {
   label: string;
   /** Over the field (the default), inside its box before the text, or for screen readers alone. */
   labelStyle?: "above" | "inline" | "hidden";
   placeholder?: string;
   value?: string;
-  variant?: "shortText" | "longText" | "number";
+  variant?: "shortText" | "longText" | "markdown" | "number";
   onChange?: (value: string) => void;
 }
 
@@ -87,7 +94,7 @@ export default function TextField({
       held={held}
       answer={form.answered ? text : undefined}
       density={density}
-      as="label"
+      as={variant === "markdown" ? "group" : "label"}
       className={undefined}
       fieldRef={form.ref}
     >
@@ -96,7 +103,19 @@ export default function TextField({
         data-boxed={fold.links.length > 0 && labelStyle !== "inline" ? "" : undefined}
       >
         <div style={weightStyle(weight)}>
-          {variant === "longText" ? (
+          {variant === "markdown" ? (
+            <Suspense fallback={<Textarea {...shared} rows={6} readOnly />}>
+              <RichTextField
+                id={ids.control}
+                value={text}
+                disabled={locked}
+                placeholder={shared.placeholder}
+                describedBy={ids.describedBy}
+                label={accessibility?.label}
+                onChange={change}
+              />
+            </Suspense>
+          ) : variant === "longText" ? (
             <Textarea {...shared} rows={3} onChange={(event) => change(event.target.value)} />
           ) : (
             <Input

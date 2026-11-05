@@ -12,7 +12,7 @@
     {"id":"cc","component":"TextField","label":"Cc","variant":"shortText","value":{"path":"/cc"}},
     {"id":"bcc","component":"TextField","label":"Bcc","variant":"shortText","value":{"path":"/bcc"}},
     {"id":"subject","component":"TextField","label":"Subject","variant":"shortText","value":{"path":"/subject"}},
-    {"id":"body","component":"TextField","label":"Message","description":"Markdown works: **bold**, lists and links.","required":true,"variant":"longText","value":{"path":"/body"}},
+    {"id":"body","component":"TextField","label":"Message","required":true,"variant":"markdown","value":{"path":"/body"}},
     {"id":"actions","component":"Row","children":["revise","send"],"justify":"end"},
     {"id":"revise","component":"Button","label":"Ask for changes","action":{"event":{"name":"revise"}}},
     {"id":"send","component":"Button","label":"Send","icon":"send","action":{"event":{"name":"send"}},"variant":"primary"}

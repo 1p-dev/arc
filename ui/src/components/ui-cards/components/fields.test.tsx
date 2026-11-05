@@ -38,6 +38,26 @@ describe("TextField", () => {
     expect(screen.getByLabelText("Guests")).toHaveAttribute("type", "number");
   });
 
+  it("is the rich editor for markdown: formatted text, a toolbar of marks and lists, no underline", async () => {
+    render(<TextField {...host({ id: "m" })} label="Message" variant="markdown" value={"Hi **Frank**,\n\n- one\n- two"} />);
+    const toolbar = await screen.findByRole("toolbar", { name: "Formatting" });
+    const titles = Array.from(toolbar.querySelectorAll("button")).map((button) => button.getAttribute("title"));
+    expect(titles).toEqual(["Bold (Ctrl+B)", "Italic (Ctrl+I)", "Strikethrough", "Bulleted list", "Numbered list"]);
+    // Markdown is drawn formatted, never as its asterisks and dashes.
+    const editable = document.querySelector('[contenteditable="true"]') as HTMLElement;
+    expect(editable).not.toBeNull();
+    expect(editable.querySelector("strong")?.textContent).toBe("Frank");
+    expect(editable.textContent).not.toContain("**");
+    expect(editable.textContent).toContain("one");
+  });
+
+  it("draws the markdown editor read only, with no toolbar, when the card is read only", async () => {
+    render(<TextField {...host({ id: "r", readOnly: true })} label="Message" variant="markdown" value="**Done**" />);
+    await screen.findByText("Done");
+    expect(screen.queryByRole("toolbar", { name: "Formatting" })).toBeNull();
+    expect(document.querySelector('[contenteditable="true"]')).toBeNull();
+  });
+
   it("is disabled when the card is read only", () => {
     render(<TextField {...host({ readOnly: true })} label="Name" value="x" />);
     expect(screen.getByLabelText("Name")).toBeDisabled();
