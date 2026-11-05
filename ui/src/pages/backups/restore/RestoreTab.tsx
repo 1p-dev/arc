@@ -25,7 +25,7 @@ import {
 } from "@/gateway/backupApi";
 import ImportsPanel from "../ImportsPanel";
 import { MOVE_PANELS_WIRED, PullMount } from "../move-mount";
-import { usePasswordCheck } from "../PasswordCheck";
+import { useReauthCheck } from "../ReauthCheck";
 import { DropZone } from "./DropZone";
 import { BuiltInsReplaced, FreshFindings, ItemProblems } from "./PreviewLists";
 import {
@@ -280,7 +280,7 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
   );
   const flow = useRestoreFlow({ intent, importId: openedImportId, onImportId });
   const { state, dispatch } = flow;
-  const [passwordDialog, askReauth] = usePasswordCheck();
+  const [passwordDialog, askReauth] = useReauthCheck();
   const [restoring, setRestoring] = useState(false);
   const phase = state.phase;
   const server = state.server;
@@ -292,17 +292,17 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
 
   const restoreEverything = async () => {
     const replacesBuiltIns = describeReplacedBuiltIns(server?.preview?.replacesBuiltIns).length > 0;
-    const password = await askReauth({
+    const reauth = await askReauth({
       title: "Restore everything",
       description: replacesBuiltIns
-        ? "Player One restores the backup into this instance, puts the backup's versions in place of the built-in items listed, and restarts once. Enter your password to go ahead."
-        : "Player One restores the backup into this instance and restarts once. Enter your password to go ahead.",
+        ? "Player One restores the backup into this instance, puts the backup's versions in place of the built-in items listed, and restarts once."
+        : "Player One restores the backup into this instance and restarts once.",
       confirmLabel: "Restore",
     });
-    if (!password) return;
+    if (!reauth) return;
     setRestoring(true);
     try {
-      await flow.restoreEverything(password);
+      await flow.restoreEverything(reauth);
     } finally {
       setRestoring(false);
     }

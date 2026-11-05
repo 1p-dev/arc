@@ -26,8 +26,15 @@ vi.mock("@/gateway/hooks", () => ({
   useGatewayStatus: () => ({ status: "connected", error: null }),
 }));
 vi.mock("sonner", () => ({ toast: state.toast }));
+// The re-check dialog asks how this installation signs in (ReauthCheck.tsx): with a password, here.
+vi.mock("@/gateway/playerOneAuthApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/gateway/playerOneAuthApi")>()),
+  createPlayerOneAuthApi: () => ({
+    gatewayStatus: async () => ({ gatewayReachable: true, signIn: { methods: ["password"] } }),
+  }),
+}));
 
-import { measuringWords } from "@/gateway/backupWords";
+import { REAUTH_REFUSAL_WORDS, measuringWords } from "@/gateway/backupWords";
 import BackupTab, { PreparedDownload } from "@/pages/backups/BackupTab";
 import { FULL_BACKUP_SELECTION } from "@/pages/backups/full-backup";
 
@@ -203,7 +210,7 @@ function renderTab() {
 
 async function enterPassword(value = "hunter2", confirm = "Prepare backup") {
   const dialog = await screen.findByRole("dialog");
-  fireEvent.change(within(dialog).getByLabelText("Your password"), { target: { value } });
+  fireEvent.change(await within(dialog).findByLabelText("Your password"), { target: { value } });
   fireEvent.click(within(dialog).getByRole("button", { name: confirm }));
 }
 
@@ -782,7 +789,7 @@ describe("the download area", () => {
     renderTab();
     fireEvent.click(await openDownload());
     await enterPassword("wrong");
-    await waitFor(() => expect(state.toast.error).toHaveBeenCalledWith("That password is wrong. Try again."));
+    await waitFor(() => expect(state.toast.error).toHaveBeenCalledWith(REAUTH_REFUSAL_WORDS.reauth_failed));
   });
 
   it("refuses up front when not even two parts fit", async () => {

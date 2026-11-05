@@ -75,7 +75,7 @@ function renderReview(summary: ImportPreviewSummary, planned: ImportPlanResponse
   });
   return render(
     <MemoryRouter>
-      <ImportsPanel importId="imp1" preview={summary} askReauth={async () => "pw"} onApplied={() => undefined} />
+      <ImportsPanel importId="imp1" preview={summary} askReauth={async () => ({ password: "pw" })} onApplied={() => undefined} />
     </MemoryRouter>,
   );
 }

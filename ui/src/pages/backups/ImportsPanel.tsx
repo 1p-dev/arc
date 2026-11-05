@@ -269,15 +269,15 @@ export default function ImportsPanel({
 
   const runApply = async () => {
     if (!plan) return;
-    const password = await askReauth({
+    const reauth = await askReauth({
       title: "Import the chosen items",
-      description: `${plan.counts.create} new, ${plan.counts.overwrite} overwritten, ${plan.counts.keep + plan.counts.skip} left as they are. Nothing else is changed or deleted. Enter your password to go ahead.`,
+      description: `${plan.counts.create} new, ${plan.counts.overwrite} overwritten, ${plan.counts.keep + plan.counts.skip} left as they are. Nothing else is changed or deleted.`,
       confirmLabel: "Import",
     });
-    if (!password) return;
+    if (!reauth) return;
     setWorking("apply");
     try {
-      await api.applyImport({ importId, resolution, planDigest: plan.planDigest, reauth: { password } });
+      await api.applyImport({ importId, resolution, planDigest: plan.planDigest, reauth });
       await onApplied();
     } catch (err) {
       toast.error(describeBackupError(err));

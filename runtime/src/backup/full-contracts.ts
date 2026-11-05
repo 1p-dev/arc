@@ -631,13 +631,25 @@ export interface FinishChecklistItem {
 // RPC contracts
 // ---------------------------------------------------------------------------
 
-/** Fresh password check for secrets-ticked backups, move codes and restores; verified by the auth service, never stored or logged. */
-export interface ReauthProof {
-  /** The operator's password. */
+/**
+ * The re-check for secrets-ticked backups, move codes and restores: the
+ * signed-in administrator's password where the installation has passwords, or
+ * a fresh sign-in where it signs people in through Player One (#88). Verified
+ * once, for the one request it travels with; never stored or logged.
+ */
+export type ReauthProof = ReauthPasswordProof | ReauthSignInProof;
+
+/** The signed-in administrator's password. */
+export interface ReauthPasswordProof {
   password: string;
 }
 
-/** Why the password re-check refused, each worded by the UI and the backup skills. `reauth_locked` follows 5 wrong attempts per user, for 15 minutes; `reauth_unavailable` means the connection has no signed-in administrator: no signed-in user (token-only or command-line clients), or a signed-in user whose role is not admin. */
+/** A fresh platform sign-in: the one-time code the sign-in window handed back, with the page's own PKCE verifier. */
+export interface ReauthSignInProof {
+  signIn: { code: string; codeVerifier: string };
+}
+
+/** Why the re-check refused, each worded by the UI and the backup skills. `reauth_locked` follows 5 failed attempts per user, for 15 minutes; `reauth_unavailable` means the connection has no signed-in administrator: no signed-in user (token-only or command-line clients), or a signed-in user whose role is not admin. */
 export type ReauthRefusalCode = "reauth_required" | "reauth_failed" | "reauth_locked" | "reauth_unavailable";
 
 /** Why a backup passphrase was refused when starting a secrets-ticked or protected backup. */

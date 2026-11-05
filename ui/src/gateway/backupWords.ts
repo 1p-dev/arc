@@ -21,8 +21,8 @@ import {
   type RestoreAccessStoreKind,
   type UnlockRefusalCode,
 } from "./backupContracts";
+import type { PlatformReauthError } from "@/lib/platform-reauth";
 
-/** The password re-check's refusals, in plain words. Exhaustive over the contract's codes. */
 /** A failed backup's short reason in a list row; the full message is behind Details. */
 export const EXPORT_FAILURE_WORDS: Record<ExportFailureCode, string> = {
   credentialShaped: "A file looked like it held a password or key. Back up with secrets, or remove the file.",
@@ -31,12 +31,23 @@ export const EXPORT_FAILURE_WORDS: Record<ExportFailureCode, string> = {
   failed: "The backup stopped before it finished. Start it again.",
 };
 
+/** The re-check's refusals, in plain words, whichever proof was sent. Exhaustive over the contract's codes. */
 export const REAUTH_REFUSAL_WORDS: Record<ReauthRefusalCode, string> = {
-  reauth_required: "Enter your password to do this.",
-  reauth_failed: "That password is wrong. Try again.",
-  reauth_locked: "Too many wrong passwords. Wait 15 minutes, then try again.",
+  reauth_required: "Confirm it's you to do this.",
+  reauth_failed: "That didn't confirm it's you. Check your password, or sign in again as yourself, then try again.",
+  reauth_locked: "Too many failed attempts. Wait 15 minutes, then try again.",
   reauth_unavailable:
-    "This needs an administrator's password, and this connection isn't signed in as an administrator. Sign in to the web UI as an administrator, then try again.",
+    "This needs an administrator, and this connection isn't signed in as one. Sign in to the web UI as an administrator, then try again.",
+};
+
+/** Why the sign-in window could not confirm it's you, in plain words. Exhaustive over the gateway's codes. */
+export const PLATFORM_REAUTH_ERROR_WORDS: Record<PlatformReauthError, string> = {
+  reauth_unsupported:
+    "Player One's sign-in service can't confirm a fresh sign-in for this installation yet, so this can't go ahead here for now.",
+  access_denied: "Player One didn't let that account into this installation.",
+  login_required: "The sign-in didn't finish. Try again.",
+  exchange_failed: "The sign-in didn't finish. Try again.",
+  sign_in_failed: "The sign-in didn't finish. Try again.",
 };
 
 /** Why a backup passphrase was refused, in plain words. */

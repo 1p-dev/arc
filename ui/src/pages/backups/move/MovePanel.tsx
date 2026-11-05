@@ -1,5 +1,5 @@
 // "Move to another Player One" on the Backup tab: prepare a backup of the whole
-// instance, ask for the password again, and show a one-time code to paste on
+// instance, ask the operator to confirm it's them, and show a one-time code to paste on
 // the new instance; then the move from this side, part by part, with Revoke.
 // Mounted by lane 5's `move-mount.tsx`, which draws the section's heading.
 
@@ -17,7 +17,6 @@ import {
   type MoveStatusResponse,
 } from "@/gateway/backupApi";
 import { formatDecimalBytes } from "@/lib/bytes";
-import { FULL_BACKUP_SELECTION, fullBackupFlags } from "../full-backup";
 import type { MoveMountProps } from "../move-mount";
 import { PreparingLine } from "../PreparingLine";
 import { MOVE_PART_WORDS, formatClock, moveHeadline, moveIsLive } from "./move-view";
@@ -130,25 +129,20 @@ export default function MovePanel({
       toast.error(passphraseProblem);
       return;
     }
-    const password = await askReauth({
+    const reauth = await askReauth({
       title: "Move to another Player One",
       description: includeSecrets
-        ? "Player One prepares a backup of this whole instance, with every password, key and sign-in, and gives you a one-time code for the new instance. Enter your password to continue."
-        : "Player One prepares a backup of this whole instance and gives you a one-time code for the new instance. Enter your password to continue.",
+        ? "Player One prepares a backup of this whole instance, with every password, key and sign-in, and gives you a one-time code for the new instance."
+        : "Player One prepares a backup of this whole instance and gives you a one-time code for the new instance.",
       confirmLabel: "Get code",
     });
-    if (!password) return;
+    if (!reauth) return;
     setBusy(true);
     setError(null);
     try {
-      const started = await api.startExport({
-        scope: { kind: "instance" },
-        selection: FULL_BACKUP_SELECTION,
-        flags: fullBackupFlags(includeSecrets),
-        ...(passphrase ? { passphrase } : {}),
-        reauth: { password },
-      });
-      const code = await api.issueMove({ exportId: started.exportId, reauth: { password } });
+      // One request: the code is issued with the full backup it prepares, so
+      // the re-check is spent once (a fresh sign-in's code is single use).
+      const code = await api.issueMove({ includeSecrets, ...(passphrase ? { passphrase } : {}), reauth });
       setStatus(null);
       setIssued({ exportId: code.exportId, code: code.code, expiresAt: code.expiresAt });
     } catch (err) {

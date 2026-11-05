@@ -224,6 +224,8 @@ export type PlayerOnePlatformClaims = {
   email?: string | null;
   name?: string | null;
   appRole?: string | null;
+  /** When the person last entered their credentials at the auth server (`auth_time`), epoch seconds; null when the token carries none. */
+  authTime?: number | null;
 };
 
 /** A sign-in the browser started and the auth server has not answered yet. */
@@ -249,6 +251,29 @@ export type PlayerOneOidcFlow = {
    * flow of a person mid sign-in behind another.
    */
   client: string | null;
+  /**
+   * `reauth` for a fresh sign-in that proves an administrator is present
+   * before a backup with secrets, a move code or a restore: the callback
+   * records it (`PlayerOneOidcReauth`) and signs nobody in. Absent for an
+   * ordinary sign-in.
+   */
+  purpose?: "reauth";
+};
+
+/**
+ * A fresh platform sign-in the auth server answered, waiting for the backup
+ * request that spends it (`verifyReauthProof`). It names who signed in and
+ * when, and nothing more: no platform token is kept, and the roster is not
+ * touched.
+ */
+export type PlayerOneOidcReauth = {
+  /** The platform subject that signed in, which is the platform user's id here. */
+  sub: string;
+  /** The role the fresh ID token gives, as a sign-in would read it. */
+  role: string;
+  /** The page's own S256 challenge, which binds the proof to the page that started it. */
+  challenge: string;
+  createdAtMs: number;
 };
 
 /** A sign-in the auth server answered, waiting for the page to spend its code. */
@@ -379,6 +404,9 @@ export interface PlayerOneAuthService {
   /** A sign-in the auth server answered, keyed by the one-time completion code; single use, two minutes. */
   storeOidcCompletion(code: string, completion: PlayerOneOidcCompletion): void;
   takeOidcCompletion(code: string): PlayerOneOidcCompletion | null;
+  /** A fresh platform sign-in for a backup re-check, keyed by its one-time code; single use, two minutes, never a session. */
+  storeOidcReauth(code: string, reauth: PlayerOneOidcReauth): void;
+  takeOidcReauth(code: string): PlayerOneOidcReauth | null;
   validateToken(token: string): PlayerOneAuthUser | null;
   revokeToken(token: string): boolean;
   revokeDevice(deviceId: string): boolean;
@@ -867,7 +895,7 @@ function publicUser(user: StoredUser): PlayerOneAuthUser {
  * instances become applications at provisioning). Any role other than `admin`
  * is an ordinary user here, whatever the platform called it.
  */
-function platformRole(appRole: string | null | undefined): string {
+export function platformRole(appRole: string | null | undefined): string {
   const role = appRole?.trim();
   if (!role) {
     return "admin";
@@ -1016,6 +1044,7 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
   private readonly platformSessionEndedListeners = new Set<PlatformSessionEndedListener>();
   private readonly oidcFlows;
   private readonly oidcCompletions;
+  private readonly oidcReauths;
 
   private constructor(params: {
     gatewayUrl: string;
@@ -1040,6 +1069,11 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
       owner: (flow) => flow.client,
     });
     this.oidcCompletions = createExpiringStore<PlayerOneOidcCompletion>({
+      ttlMs: PLAYER_ONE_OIDC_COMPLETION_TTL_MS,
+      max: PLAYER_ONE_OIDC_PENDING_MAX,
+      now: params.now,
+    });
+    this.oidcReauths = createExpiringStore<PlayerOneOidcReauth>({
       ttlMs: PLAYER_ONE_OIDC_COMPLETION_TTL_MS,
       max: PLAYER_ONE_OIDC_PENDING_MAX,
       now: params.now,
@@ -1315,6 +1349,14 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
 
   takeOidcCompletion(code: string): PlayerOneOidcCompletion | null {
     return this.oidcCompletions.take(code);
+  }
+
+  storeOidcReauth(code: string, reauth: PlayerOneOidcReauth): void {
+    this.oidcReauths.put(code, reauth);
+  }
+
+  takeOidcReauth(code: string): PlayerOneOidcReauth | null {
+    return this.oidcReauths.take(code);
   }
 
   /**

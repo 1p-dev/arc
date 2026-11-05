@@ -53,11 +53,6 @@ function refuse(respond: Respond, error: unknown): void {
   });
 }
 
-function reauthFrom(value: unknown): ReauthProof {
-  const password = (value as { password?: unknown } | null)?.password;
-  return { password: typeof password === "string" ? password : "" };
-}
-
 export function registerBackupMoveGatewayMethods(api: MoveGatewayApi): void {
   api.registerGatewayMethod("backup.move.availability", ({ respond }) => {
     respond(true, backupMove().source.availability());
@@ -68,7 +63,8 @@ export function registerBackupMoveGatewayMethods(api: MoveGatewayApi): void {
       ...(typeof params?.exportId === "string" ? { exportId: params.exportId } : {}),
       ...(typeof params?.includeSecrets === "boolean" ? { includeSecrets: params.includeSecrets } : {}), // secret-scan-ok: a boolean flag name
       ...(typeof params?.passphrase === "string" ? { passphrase: params.passphrase } : {}),
-      reauth: reauthFrom(params?.reauth),
+      // As sent: `verifyReauthProof` reads and checks its shape, once.
+      reauth: params?.reauth as ReauthProof,
     };
     try {
       respond(true, await backupMove().source.issue(request, client));
@@ -99,7 +95,8 @@ export function registerBackupMoveGatewayMethods(api: MoveGatewayApi): void {
   api.registerGatewayMethod("backup.pull.start", async ({ params, respond, client }) => {
     const request: PullStartRequest = {
       code: typeof params?.code === "string" ? params.code : "",
-      reauth: reauthFrom(params?.reauth),
+      // As sent: `verifyReauthProof` reads and checks its shape, once.
+      reauth: params?.reauth as ReauthProof,
     };
     try {
       respond(true, await backupMove().puller.start(request, client));

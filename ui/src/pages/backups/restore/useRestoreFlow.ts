@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef, type Dispatch } from "react";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { BackupRpcError, describeBackupError, useBackupApi, type ImportResolutionV7 } from "@/gateway/backupApi";
+import type { ReauthProof } from "@/gateway/backupContracts";
 import { useWakeLock } from "@/hooks/useWakeLock";
 import { uploadWorkspaceFileHttp, type UploadCheckpoint } from "@/lib/chat-attachment-store";
 import { readDrop } from "./part-reader";
@@ -63,8 +64,8 @@ export interface RestoreFlow {
   confirmPull: () => Promise<void>;
   /** Run the check (the preview) again after it stopped. */
   checkAgain: () => Promise<void>;
-  /** Restore everything (a full restore on a fresh instance), after the password check. */
-  restoreEverything: (password: string) => Promise<boolean>;
+  /** Restore everything (a full restore on a fresh instance), after the re-check. */
+  restoreEverything: (reauth: ReauthProof) => Promise<boolean>;
   goLive: () => Promise<void>;
 }
 
@@ -282,7 +283,7 @@ export function useRestoreFlow({
   }, [api, refreshStatus]);
 
   const restoreEverything = useCallback(
-    async (password: string) => {
+    async (reauth: ReauthProof) => {
       const current = stateRef.current;
       if (!current.importId) return false;
       // The backup's version of everything wins. On a fresh instance the only
@@ -295,7 +296,7 @@ export function useRestoreFlow({
       };
       try {
         const plan = await api.planImport({ importId: current.importId, resolution });
-        await api.applyImport({ importId: current.importId, resolution, planDigest: plan.planDigest, reauth: { password } });
+        await api.applyImport({ importId: current.importId, resolution, planDigest: plan.planDigest, reauth });
         // The apply runs on the runtime; show it running now.
         await refreshStatus();
         return true;

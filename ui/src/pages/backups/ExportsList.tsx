@@ -22,12 +22,13 @@ import {
   type ExportStatusResponse,
   type Selection,
 } from "@/gateway/backupApi";
+import type { ReauthProof } from "@/gateway/backupContracts";
 import { additionsSummary, entitySummary } from "./export-summary";
 import { clickDownload } from "./downloads";
 import { ExportNotes } from "./ExportNotes";
 import { SET_DOWNLOAD_ICONS, SetDownloadButton, setDownloadChoices, useSetDownload } from "./set-download";
 import { PassphraseFields, passphraseProblem, EMPTY_PASSPHRASE, type PassphraseDraft } from "./PassphraseFields";
-import { usePasswordCheck } from "./PasswordCheck";
+import { useReauthCheck } from "./ReauthCheck";
 import { toSelectionMode, type PickerSelection } from "./selection";
 import { usePagedList } from "./usePagedList";
 
@@ -76,7 +77,7 @@ export function Part({
 
 /**
  * The "Secrets" option of a section. Ticked, the export is encrypted, so it
- * reveals the passphrase fields; the export then asks for the password again.
+ * reveals the passphrase fields; the export then asks the operator to confirm it's them.
  */
 export function SecretsOption({
   checked,
@@ -106,11 +107,11 @@ export function SecretsOption({
 /**
  * Starts a selective export from a section: selections go on the wire as
  * `"all"` plus exclusions or as the picked ids, a secrets export carries its
- * passphrase and the password check. Returns true when it started.
+ * passphrase and the re-check. Returns true when it started.
  */
 export function useSectionExport(onStarted?: () => void) {
   const api = useBackupApi();
-  const [passwordDialog, askReauth] = usePasswordCheck();
+  const [passwordDialog, askReauth] = useReauthCheck();
   const [creating, setCreating] = useState(false);
 
   const create = useCallback(
@@ -138,14 +139,14 @@ export function useSectionExport(onStarted?: () => void) {
         toast.error("Choose at least one item to export.");
         return false;
       }
-      let password: string | null = null;
+      let reauth: ReauthProof | null = null;
       if (flags.includeSecrets) {
-        password = await askReauth({
+        reauth = await askReauth({
           title: "Export with secrets",
-          description: "This export carries credentials. Enter your password to continue.",
+          description: "This export carries credentials.",
           confirmLabel: "Start export",
         });
-        if (!password) return false;
+        if (!reauth) return false;
       }
       setCreating(true);
       try {
@@ -154,7 +155,7 @@ export function useSectionExport(onStarted?: () => void) {
           selection,
           flags,
           ...(exclude ? { exclude } : {}),
-          ...(flags.includeSecrets ? { passphrase: passphrase.passphrase, reauth: { password: password ?? "" } } : {}),
+          ...(flags.includeSecrets && reauth ? { passphrase: passphrase.passphrase, reauth } : {}),
         });
         toast.success("Export started");
         onStarted?.();
@@ -373,7 +374,7 @@ function ExportRow({ item, onChange }: { item: ExportListItem; onChange: () => v
       ? [{ key: "parts", label: expanded ? "Hide parts" : "Show parts", icon: ListTree, onSelect: () => setExpanded((open) => !open) }]
       : []),
     // A backup of everything starts again from Back up now, behind the
-    // password and passphrase a re-run here cannot ask for.
+    // re-check and passphrase a re-run here cannot ask for.
     ...(item.kind !== "full" ? [{ key: "rerun", label: "Run again", icon: RefreshCw, onSelect: () => void rerun() }] : []),
     { key: "delete", label: "Delete", icon: Trash2, destructive: true, separatorBefore: true, onSelect: () => void del() },
   ];

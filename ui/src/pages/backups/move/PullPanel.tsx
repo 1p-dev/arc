@@ -73,16 +73,15 @@ export default function PullPanel({ state, dispatch, confirm, cancel, askReauth 
       return;
     }
     setInputError(null);
-    const password = await askReauth({
+    const reauth = await askReauth({
       title: "Pull from another Player One",
-      description:
-        "The backup comes straight from the old instance into this one. Enter your password to continue.",
+      description: "The backup comes straight from the old instance into this one.",
       confirmLabel: "Pull",
     });
-    if (!password) return;
+    if (!reauth) return;
     dispatch({ type: "pull/checking" });
     try {
-      const started = await api.startPull({ code: pasted, reauth: { password } });
+      const started = await api.startPull({ code: pasted, reauth });
       dispatch({
         type: "pull/started",
         importId: started.importId,
@@ -102,7 +101,7 @@ export default function PullPanel({ state, dispatch, confirm, cancel, askReauth 
         });
         return;
       }
-      // Not a refusal of the code (the password, or the runtime): back to the paste field, saying why.
+      // Not a refusal of the code (the re-check, or the runtime): back to the paste field, saying why.
       dispatch({ type: "reset" });
       setInputError(describeBackupError(err));
     }

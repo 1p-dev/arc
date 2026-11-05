@@ -29,6 +29,13 @@ vi.mock("@/contexts/ProjectContext", () => ({
   useProject: () => ({ projects: [{ id: "p1", name: "Project One" }], selectedProjectId: "p1", pinnedProjectIds: new Set() }),
 }));
 vi.mock("@/monitors/hooks", () => ({ useAgentList: () => [] }));
+// The re-check dialog asks how this installation signs in (ReauthCheck.tsx): with a password, here.
+vi.mock("@/gateway/playerOneAuthApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/gateway/playerOneAuthApi")>()),
+  createPlayerOneAuthApi: () => ({
+    gatewayStatus: async () => ({ gatewayReachable: true, signIn: { methods: ["password"] } }),
+  }),
+}));
 vi.mock("@/lib/chat-attachment-store", () => ({ uploadWorkspaceFileHttp: () => new Promise(() => undefined) }));
 
 import RestoreTab from "@/pages/backups/restore/RestoreTab";
@@ -107,7 +114,7 @@ describe("pressing Import on the merge review", () => {
     await waitFor(() => expect((screen.getByRole("button", { name: "Import" }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByRole("button", { name: "Import" }));
     const dialog = await screen.findByRole("dialog");
-    fireEvent.change(within(dialog).getByLabelText("Your password"), { target: { value: "hunter2" } });
+    fireEvent.change(await within(dialog).findByLabelText("Your password"), { target: { value: "hunter2" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Import" }));
 
     // The settled poll is ten seconds; the tab must not wait for it.

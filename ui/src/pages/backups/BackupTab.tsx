@@ -27,7 +27,7 @@ import { MOVE_PANELS_WIRED, MoveMount, type MoveMountProps } from "./move-mount"
 import { moveIsLive } from "./move/move-view";
 import { EMPTY_PASSPHRASE, PassphraseFields, passphraseProblem, type PassphraseDraft } from "./PassphraseFields";
 import { PreparingLine } from "./PreparingLine";
-import { usePasswordCheck } from "./PasswordCheck";
+import { useReauthCheck } from "./ReauthCheck";
 
 const STATUS_POLL_MS = 2000;
 
@@ -65,7 +65,7 @@ const NO_PUBLIC_ADDRESS = "This instance has no public address, so another Playe
  */
 export default function BackupTab() {
   const api = useBackupApi();
-  const [passwordDialog, askReauth] = usePasswordCheck();
+  const [passwordDialog, askReauth] = useReauthCheck();
   const [path, setPath] = useState<BackupPath | null>(null);
   // The move's area stays mounted once opened, hidden while another is shown,
   // so Change never loses a code that is shown only once.
@@ -234,14 +234,14 @@ export default function BackupTab() {
       toast.error(problem);
       return;
     }
-    const password = await askReauth({
+    const reauth = await askReauth({
       title: "Back up everything",
       description: includeSecrets
-        ? "This backup carries every password, key and sign-in on this instance. Enter your password to continue."
-        : "A full backup holds every chat, contact and file on this instance. Enter your password to continue.",
+        ? "This backup carries every password, key and sign-in on this instance."
+        : "A full backup holds every chat, contact and file on this instance.",
       confirmLabel: "Prepare backup",
     });
-    if (!password) return;
+    if (!reauth) return;
     setStarting(true);
     try {
       const started = await api.startExport({
@@ -249,7 +249,7 @@ export default function BackupTab() {
         selection: FULL_BACKUP_SELECTION,
         flags: fullBackupFlags(includeSecrets),
         ...(usePassphrase ? { passphrase: passphrase.passphrase } : {}),
-        reauth: { password },
+        reauth,
       });
       setExportId(started.exportId);
       setPastReload((n) => n + 1);

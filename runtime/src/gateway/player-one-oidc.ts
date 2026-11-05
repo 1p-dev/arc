@@ -96,6 +96,13 @@ export interface PlayerOneOidcClient {
     /** One of `redirectUris`: the flow's. */
     redirectUri: string;
     prompt?: "login";
+    /**
+     * `max_age`: 0 asks for credentials entered now, whatever session the
+     * browser holds at the auth server, and obliges it to say when in the ID
+     * token's `auth_time` (OpenID Connect Core 3.1.2.1). The caller checks that
+     * time itself (`exchangeCode` answers it in `claims.authTime`).
+     */
+    maxAge?: 0;
   }): Promise<string>;
   /**
    * The code exchange, with every check the library offers: the verifier, the
@@ -338,6 +345,7 @@ export function createPlayerOneOidcClient(
         code_challenge: params.codeChallenge,
         code_challenge_method: "S256",
         ...(params.prompt ? { prompt: params.prompt } : {}),
+        ...(params.maxAge !== undefined ? { max_age: String(params.maxAge) } : {}),
       });
       return url.toString();
     },
@@ -376,6 +384,7 @@ export function createPlayerOneOidcClient(
           email: claimString(claims, "email"),
           name: claimString(claims, "name"),
           appRole: claimString(claims, "app_role"),
+          authTime: typeof claims.auth_time === "number" && Number.isFinite(claims.auth_time) ? claims.auth_time : null,
         },
       };
     },

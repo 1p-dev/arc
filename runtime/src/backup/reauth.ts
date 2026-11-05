@@ -1,46 +1,58 @@
-// The password re-check (`ReauthProof`): a secrets-ticked backup, issuing a
-// move code and every restore ask for the operator's password again.
+// The re-check (`ReauthProof`): a secrets-ticked backup, issuing a move code
+// and every restore ask the signed-in administrator to prove they are there:
+// their password again, or, where the installation signs people in through
+// Player One and nobody has a password here, a fresh sign-in
+// (`gateway/platform-reauth.ts`, #88).
 //
 // The check is the instance's own sign-in, on the server: the gateway
 // connection names its browser device, the auth service names the user signed
 // in on that device (`getUserByDeviceId`), and the password is verified against
 // that user's stored hash (`validateCredentials`, salted scrypt, constant time).
-// The proof is single use and short-lived by construction: it travels with the
-// one request that needs it, is checked at that moment and is never kept, and
-// no token is minted that a later request could replay. The password is never
-// logged, stored, audited or echoed in an error.
+// The password proof is single use and short-lived by construction: it travels
+// with the one request that needs it, is checked at that moment and is never
+// kept, and no token is minted that a later request could replay. The password
+// is never logged, stored, audited or echoed in an error. The sign-in proof is
+// a one-time code the gateway minted at the fresh sign-in's callback, spent by
+// the request it travels with, two minutes at most, and worth nothing without
+// the verifier of the page that started that sign-in.
 //
 // Fails closed. A connection with no signed-in user behind it (a token-only or
 // CLI client, or an instance without sign-in) cannot prove a password, so it is
 // refused with `reauth_unavailable` rather than let through; so is a signed-in
 // user who is not an administrator (`role` "admin", or the seed user the
 // instance was created with), since only an administrator may back up with
-// secrets, issue a move code or restore. So is a user with no password at all,
-// which is everyone the platform signs in (`canVerifyPassword`): a platform
-// re-authentication through `prompt=login` is a later layer.
+// secrets, issue a move code or restore. A password proof for a user with no
+// password, which is everyone the platform signs in (`canVerifyPassword`), is
+// `reauth_required`: that user proves it with a fresh sign-in instead.
 //
-// Wrong passwords are counted per user. Each attempt is counted before the
-// password is checked, in the same synchronous step as the limit check, so
-// requests sent in parallel cannot all pass the check while the first ones are
-// still hashing; a right password clears the count.
+// Failed attempts are counted per user, whichever proof. Each attempt is
+// counted before it is checked, in the same synchronous step as the limit
+// check, so requests sent in parallel cannot all pass the check while the first
+// ones are still hashing; a proof that passes clears the count.
 
 import { createAuthRateLimiter, type AuthRateLimiter } from "../gateway/auth-rate-limit.js";
+import { spendPlatformReauth, type PlatformReauthProof } from "../gateway/platform-reauth.js";
 import { peekProcessPlayerOneAuthService } from "../gateway/player-one-auth-process.js";
 import type { PlayerOneAuthService, PlayerOneAuthUser } from "../gateway/player-one-auth-service.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
-import type { ReauthProof, ReauthRefusalCode } from "./full-contracts.js";
+import type { ReauthRefusalCode } from "./full-contracts.js";
 
-/** Wrong passwords allowed per user before the re-check refuses for a while. */
+/** Failed attempts allowed per user before the re-check refuses for a while. */
 const MAX_WRONG_PASSWORDS = 5;
 const WRONG_PASSWORD_WINDOW_MS = 15 * 60 * 1000;
 /** Longest password the check accepts, in characters, well above any real one. */
 const MAX_PASSWORD_CHARS = 1024;
+/** The gateway's one-time re-check code: base64url, bounded so a hostile value is refused before any lookup. */
+const SIGN_IN_CODE_PATTERN = /^[A-Za-z0-9_-]{16,256}$/;
+/** RFC 7636's verifier alphabet, at the lengths it allows. */
+const CODE_VERIFIER_PATTERN = /^[A-Za-z0-9\-._~]{43,128}$/;
 
 /** Plain wording of each refusal, for the RPC error message. */
 export const REAUTH_REFUSAL_MESSAGES: Record<ReauthRefusalCode, string> = {
-  reauth_required: "Enter your password to continue.",
-  reauth_failed: "That password is not right.",
-  reauth_locked: "Too many wrong passwords. Wait 15 minutes and try again.",
+  reauth_required:
+    "Confirm it is you first: enter your password, or sign in again where this installation signs in through Player One.",
+  reauth_failed: "That did not confirm it is you: the password is wrong, or the sign-in did not match. Try again.",
+  reauth_locked: "Too many failed attempts. Wait 15 minutes and try again.",
   reauth_unavailable:
     "This needs a signed-in administrator; sign in to Player One in the browser as an administrator and try again.",
 };
@@ -64,18 +76,39 @@ function limiter(): AuthRateLimiter {
   );
 }
 
-function readProof(proof: unknown): string | null {
+type ReadProof = { kind: "password"; password: string } | { kind: "sign-in"; signIn: PlatformReauthProof };
+
+/** The proof's shape, checked once here at the boundary; null for anything else. */
+function readProof(proof: unknown): ReadProof | null {
   if (!proof || typeof proof !== "object") {
     return null;
   }
-  const password = (proof as Partial<ReauthProof>).password;
-  return typeof password === "string" && password.length > 0 && password.length <= MAX_PASSWORD_CHARS ? password : null;
+  const { password, signIn } = proof as { password?: unknown; signIn?: unknown };
+  // One proof per request: both at once is not a stronger proof, only an ambiguous one.
+  if (password !== undefined && signIn !== undefined) {
+    return null;
+  }
+  if (typeof password === "string" && password.length > 0 && password.length <= MAX_PASSWORD_CHARS) {
+    return { kind: "password", password };
+  }
+  if (signIn && typeof signIn === "object") {
+    const { code, codeVerifier } = signIn as { code?: unknown; codeVerifier?: unknown };
+    if (
+      typeof code === "string" &&
+      SIGN_IN_CODE_PATTERN.test(code) &&
+      typeof codeVerifier === "string" &&
+      CODE_VERIFIER_PATTERN.test(codeVerifier)
+    ) {
+      return { kind: "sign-in", signIn: { code, codeVerifier } };
+    }
+  }
+  return null;
 }
 
 /**
- * Checks the password in `proof` against the user signed in on the requesting
- * connection's device. Resolves to that user's id, or a refusal; never throws
- * for a wrong or missing password.
+ * Checks `proof` for the user signed in on the requesting connection's device:
+ * their password, or a fresh sign-in as them. Resolves to that user's id, or a
+ * refusal; never throws for a wrong or missing proof.
  */
 export async function verifyReauthProof(params: {
   proof: unknown;
@@ -83,25 +116,38 @@ export async function verifyReauthProof(params: {
   /** The auth service; the process's own by default. */
   service?: PlayerOneAuthService;
 }): Promise<{ ok: true; userId: string } | { ok: false; refusal: ReauthRefusalCode }> {
-  const password = readProof(params.proof); // secret-scan-ok: reads the request field, holds no credential
-  if (!password) {
+  const proof = readProof(params.proof); // secret-scan-ok: reads the request field, holds no credential
+  if (!proof) {
     return { ok: false, refusal: "reauth_required" };
   }
   const deviceId = params.client?.connect?.device?.id?.trim();
   const service = params.service ?? peekProcessPlayerOneAuthService();
   const user = deviceId && service ? service.getUserByDeviceId(deviceId) : null;
-  if (!service || !user || !isAdministrator(user) || !service.canVerifyPassword(user.id)) {
+  if (!service || !user || !isAdministrator(user)) {
     return { ok: false, refusal: "reauth_unavailable" };
+  }
+  // Each user has one proof. Nobody the platform signs in has a password here,
+  // so a fresh sign-in is theirs; a password account proves itself with its
+  // password, never with a platform sign-in, as the ordinary sign-in refuses
+  // a subject that names a password account (`upsertPlatformUser`).
+  if ((proof.kind === "password") !== service.canVerifyPassword(user.id)) {
+    return { ok: false, refusal: "reauth_required" };
   }
   const subject = { identity: `user:${user.id}` };
   if (!limiter().check(subject).allowed) {
     return { ok: false, refusal: "reauth_locked" };
   }
-  // Counted now, before the hash is awaited, and cleared only by a right password.
+  // Counted now, before the hash is awaited, and cleared only by a proof that passes.
   limiter().recordFailure(subject);
-  const verified = await service.validateCredentials(user.username, password);
-  if (!verified || verified.id !== user.id) {
-    return { ok: false, refusal: "reauth_failed" };
+  if (proof.kind === "sign-in") {
+    if (!spendPlatformReauth({ service, proof: proof.signIn, userId: user.id })) {
+      return { ok: false, refusal: "reauth_failed" };
+    }
+  } else {
+    const verified = await service.validateCredentials(user.username, proof.password);
+    if (!verified || verified.id !== user.id) {
+      return { ok: false, refusal: "reauth_failed" };
+    }
   }
   limiter().reset(subject);
   return { ok: true, userId: user.id };

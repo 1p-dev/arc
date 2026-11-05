@@ -318,6 +318,8 @@ export const FULL_BACKUP_FLAGS = {
   includeDependencies: true,
   includeWorkspaceFiles: true,
   includeAgentSkills: true,
+  // As the Backup tab's `fullBackupFlags` sends it (ui/src/pages/backups/full-backup.ts).
+  skipOnError: true,
 } as const;
 
 /**

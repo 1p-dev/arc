@@ -10,12 +10,14 @@
 
 import type { Dispatch, ReactNode } from "react";
 import type { ExportEstimateReady } from "@/gateway/backupApi";
+import type { ReauthProof } from "@/gateway/backupContracts";
+import type { ReauthAsk } from "./ReauthCheck";
 import MovePanel from "./move/MovePanel";
 import PullPanel from "./move/PullPanel";
 import type { RestoreAction, RestoreState } from "./restore/restore-state";
 
-/** Asks for the operator's password again; resolves null when they cancel. */
-export type AskReauth = (ask: { title: string; description: string; confirmLabel: string }) => Promise<string | null>;
+/** Asks the operator to confirm it's them (`useReauthCheck`): resolves the proof, or null when they cancel. */
+export type AskReauth = (ask: ReauthAsk) => Promise<ReauthProof | null>;
 
 export interface MoveMountProps {
   /** "Include secrets" is ticked on the Backup tab. */

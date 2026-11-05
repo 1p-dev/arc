@@ -293,11 +293,8 @@ export class MoveSource {
 
   async issue(request: MoveIssueRequest, client: unknown): Promise<MoveIssueResponse> {
     const deps = this.ctx.deps();
-    const reauth = await deps.verifyReauth(request.reauth, client);
-    if (!reauth.ok) {
-      throw new MoveSourceError(reauth.code, reauth.message);
-    }
-    const actor = reauth.userId;
+    // The refusals that cost nothing come before the re-check, so a fresh
+    // sign-in (single use, #88) is not spent on a move that could never start.
     const shared = this.ctx.shared();
     if (!shared) {
       throw new MoveSourceError("unavailable", "Moving is not available yet: this instance is still starting.");
@@ -309,6 +306,11 @@ export class MoveSource {
         "This instance has no public address, so another instance cannot pull from it. Download the backup instead.",
       );
     }
+    const reauth = await deps.verifyReauth(request.reauth, client);
+    if (!reauth.ok) {
+      throw new MoveSourceError(reauth.code, reauth.message);
+    }
+    const actor = reauth.userId;
     let exportId = request.exportId;
     if (exportId === undefined) {
       try {

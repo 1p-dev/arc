@@ -150,6 +150,8 @@ export function clearFlow(): void {
 export interface PlatformSignInStartOptions {
   /** Ask the auth server for the password again: "sign in with another account". */
   prompt?: "login";
+  /** A fresh sign-in for the backup re-check, which signs nobody in (lib/platform-reauth.ts). */
+  purpose?: "reauth";
   /**
    * This page's own origin. The gateway holds one or more registered redirect
    * URIs and picks the one on this origin, so a sign-in started from the Vite
@@ -178,6 +180,7 @@ export function buildPlatformSignInStartUrl(
 ): string {
   const params = new URLSearchParams({ code_challenge: challenge });
   if (options.prompt === "login") params.set("prompt", "login");
+  if (options.purpose === "reauth") params.set("purpose", "reauth");
   const origin = options.origin ?? pageOrigin();
   if (origin && origin !== "null") params.set("origin", origin);
   return `${authBaseUrl.replace(/\/+$/, "")}${PLATFORM_SIGN_IN_START_PATH}?${params.toString()}`;

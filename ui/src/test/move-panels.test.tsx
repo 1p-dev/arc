@@ -15,7 +15,7 @@ import type {
   MoveStatusResponse,
   PullStatusResponse,
 } from "@/gateway/backupApi";
-import { ENGRAM_KEPT_WORDS, MOVE_REFUSAL_WORDS, PREVIEW_BLOCKER_WORDS } from "@/gateway/backupWords";
+import { ENGRAM_KEPT_WORDS, MOVE_REFUSAL_WORDS, PREVIEW_BLOCKER_WORDS, REAUTH_REFUSAL_WORDS } from "@/gateway/backupWords";
 import MovePanel from "@/pages/backups/move/MovePanel";
 import PullPanel from "@/pages/backups/move/PullPanel";
 import { looksLikeMoveCode, moveHeadline, pullProgress } from "@/pages/backups/move/move-view";
@@ -83,11 +83,11 @@ const moveProps = {
   passphrase: null,
   passphraseProblem: null,
   estimate: null,
-  askReauth: vi.fn(async () => "pw"),
+  askReauth: vi.fn(async () => ({ password: "pw" })),
 };
 
 beforeEach(() => {
-  moveProps.askReauth = vi.fn(async () => "pw");
+  moveProps.askReauth = vi.fn(async () => ({ password: "pw" }));
 });
 
 afterEach(() => {
@@ -205,7 +205,7 @@ describe("Move to another Player One", () => {
     ).toBe(true);
   });
 
-  it("prepares the backup, issues the code with one password, and follows the move until it is done", async () => {
+  it("issues the code with the backup it prepares in one request, so the re-check is spent once, and follows the move until it is done", async () => {
     let status = moveStatus();
     const calls: Array<[string, Record<string, unknown>]> = [];
     state.gateway = fakeGateway({
@@ -236,12 +236,9 @@ describe("Move to another Player One", () => {
     const field = (await screen.findByLabelText(/Your move code/)) as HTMLInputElement;
     expect(field.value).toBe(CODE);
     expect(moveProps.askReauth).toHaveBeenCalledTimes(1);
-    expect(calls.map(([method]) => method)).toEqual(["backup.export.start", "backup.move.issue"]);
-    expect(calls[0]?.[1]).toMatchObject({
-      scope: { kind: "instance" },
-      reauth: { password: "pw" },
-    });
-    expect(calls[1]?.[1]).toEqual({ exportId: "exp1", reauth: { password: "pw" } });
+    // A fresh sign-in's code is single use: a second request carrying it would be refused.
+    expect(calls.map(([method]) => method)).toEqual(["backup.move.issue"]);
+    expect(calls[0]?.[1]).toEqual({ includeSecrets: false, reauth: { password: "pw" } });
     expect(await screen.findByText(/^Waiting for the new instance\./)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: /Copy/ }));
@@ -284,7 +281,7 @@ describe("Move to another Player One", () => {
     await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(button);
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "That password is wrong. Try again.",
+      REAUTH_REFUSAL_WORDS.reauth_failed,
     );
   });
 });
@@ -310,7 +307,7 @@ function PullHarness({
       unlock={async () => undefined}
       confirm={confirm}
       cancel={() => cancel(dispatch)}
-      askReauth={async () => "pw"}
+      askReauth={async () => ({ password: "pw" })}
     />
   );
 }
@@ -505,7 +502,7 @@ describe("Pull from another Player One", () => {
     expect(await screen.findByLabelText("Move code")).toBeTruthy();
   });
 
-  it("goes back to the paste field, saying why, when the password is refused", async () => {
+  it("goes back to the paste field, saying why, when the re-check is refused", async () => {
     state.gateway = fakeGateway({
       "backup.pull.start": () => {
         throw rpcError("reauth_failed");
@@ -515,7 +512,7 @@ describe("Pull from another Player One", () => {
     fireEvent.change(screen.getByLabelText("Move code"), { target: { value: CODE } });
     fireEvent.click(screen.getByRole("button", { name: /Pull/ }));
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "That password is wrong. Try again.",
+      REAUTH_REFUSAL_WORDS.reauth_failed,
     );
     expect(screen.getByLabelText("Move code")).toBeTruthy();
   });
@@ -563,7 +560,7 @@ describe("Pull from another Player One", () => {
           unlock={async () => undefined}
           confirm={confirm}
           cancel={async () => undefined}
-          askReauth={async () => "pw"}
+          askReauth={async () => ({ password: "pw" })}
         />
       );
     };
@@ -613,7 +610,7 @@ describe("Pull from another Player One", () => {
             await act(async () => dispatch({ type: "pull/confirmed" }));
           }}
           cancel={async () => undefined}
-          askReauth={async () => "pw"}
+          askReauth={async () => ({ password: "pw" })}
         />
       );
     };

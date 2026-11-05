@@ -36,6 +36,13 @@ vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 vi.mock("@/hooks/useWakeLock", () => ({ useWakeLock: () => undefined }));
 vi.mock("@/contexts/ProjectContext", () => ({ useProject: () => ({ projects: [], selectedProjectId: "p1", pinnedProjectIds: new Set() }) }));
 vi.mock("@/monitors/hooks", () => ({ useAgentList: () => [] }));
+// The re-check dialog asks how this installation signs in (ReauthCheck.tsx): with a password, here.
+vi.mock("@/gateway/playerOneAuthApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/gateway/playerOneAuthApi")>()),
+  createPlayerOneAuthApi: () => ({
+    gatewayStatus: async () => ({ gatewayReachable: true, signIn: { methods: ["password"] } }),
+  }),
+}));
 vi.mock("@/lib/chat-attachment-store", () => ({ uploadWorkspaceFileHttp: () => new Promise(() => undefined) }));
 
 import RestoreTab from "@/pages/backups/restore/RestoreTab";
@@ -201,7 +208,7 @@ describe("the built-in items a full restore replaces", () => {
     fireEvent.click(screen.getByRole("button", { name: "Restore everything" }));
     expect(await screen.findByText(/puts the backup's versions in place of the built-in items listed/)).toBeInTheDocument();
     expect(plans).toEqual([]);
-    fireEvent.change(screen.getByLabelText("Your password"), { target: { value: "pw" } });
+    fireEvent.change(await screen.findByLabelText("Your password"), { target: { value: "pw" } });
     fireEvent.click(screen.getByRole("button", { name: "Restore" }));
     await waitFor(() => expect(plans).toHaveLength(1));
     expect(plans[0]).toMatchObject({ resolution: { defaultCollision: "overwrite", selection: { mode: "all", except: [] } } });

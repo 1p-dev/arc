@@ -1,11 +1,13 @@
-// The password re-check for a secrets-ticked backup, a move code and every
-// restore (reauth.ts), against a real auth service with a signed-in device.
+// The re-check for a secrets-ticked backup, a move code and every restore
+// (reauth.ts), against a real auth service with a signed-in device: the
+// password, and the fresh platform sign-in (#88).
 
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPlayerOneAuthService, type PlayerOneAuthService } from "../gateway/player-one-auth-service.js";
+import { deriveCodeChallenge } from "../infra/device-code.js";
 import { REAUTH_REFUSAL_MESSAGES, resetReauthLimiterForTests, signedInUserId, verifyReauthProof } from "./reauth.js";
 
 const PASSWORD = "operator reauth canary 41"; // secret-scan-ok: test credential
@@ -124,7 +126,7 @@ describe("the password re-check", () => {
     ).resolves.toEqual({ ok: true, userId: member!.id });
   });
 
-  it("refuses a user the platform signed in, who has no password to check, without hashing anything", async () => {
+  it("asks a user the platform signed in, who has no password to check, for a fresh sign-in, without hashing anything", async () => {
     const platformUser = service.upsertPlatformUser({ sub: "guid-1", email: "ann@example.com" });
     expect(platformUser).toMatchObject({ id: "guid-1", role: "admin" });
     service.generateToken(platformUser!, "browser-3", {
@@ -137,7 +139,7 @@ describe("the password re-check", () => {
         client: { connect: { device: { id: "browser-3" } } },
         service,
       }),
-    ).resolves.toEqual({ ok: false, refusal: "reauth_unavailable" });
+    ).resolves.toEqual({ ok: false, refusal: "reauth_required" });
     expect(spy).not.toHaveBeenCalled();
     expect(signedInUserId({ connect: { device: { id: "browser-3" } } }, service)).toBe("guid-1");
   });
@@ -175,5 +177,192 @@ describe("the password re-check", () => {
     ]);
     expect(JSON.stringify(results)).not.toContain(PASSWORD);
     expect(JSON.stringify(REAUTH_REFUSAL_MESSAGES)).not.toMatch(/canary/);
+  });
+});
+
+/** The page's PKCE verifier for a re-check, and the challenge its start carried. */
+const VERIFIER = "page-verifier-for-the-backup-recheck-0123456789abcdef";
+const CHALLENGE = deriveCodeChallenge(VERIFIER);
+const CODE = "recheck-code-0123456789abcdefghijklmnop";
+
+describe("the fresh sign-in re-check, for those the platform signs in (#88)", () => {
+  let baseDir: string;
+  let service: PlayerOneAuthService;
+  const onDevice = { connect: { device: { id: "browser-3" } } };
+
+  /** What the callback records after a fresh sign-in (platform-reauth.ts). */
+  function recorded(overrides: Partial<{ sub: string; role: string; challenge: string }> = {}, code = CODE): void {
+    service.storeOidcReauth(code, {
+      sub: "guid-1",
+      role: "admin",
+      challenge: CHALLENGE,
+      createdAtMs: Date.now(),
+      ...overrides,
+    });
+  }
+
+  function signInProof(code = CODE, codeVerifier = VERIFIER) {
+    return { signIn: { code, codeVerifier } };
+  }
+
+  beforeEach(async () => {
+    resetReauthLimiterForTests();
+    baseDir = mkdtempSync(path.join(tmpdir(), "backup-reauth-platform-"));
+    service = await createPlayerOneAuthService({
+      env: {},
+      seedUsername: "admin",
+      seedPassword: PASSWORD,
+      deviceBootstrapBaseDir: baseDir,
+    });
+    const platformUser = service.upsertPlatformUser({ sub: "guid-1", email: "ann@example.com" });
+    service.generateToken(platformUser!, "browser-3", {
+      platform: { refreshToken: "rt-1", idToken: "id-1", accessTokenExpiresAtMs: Date.now() + 300_000 }, // secret-scan-ok: inert fixture
+    });
+  });
+
+  afterEach(() => {
+    resetReauthLimiterForTests();
+    rmSync(baseDir, { recursive: true, force: true });
+  });
+
+  it("passes a fresh sign-in by the user signed in on the requesting device", async () => {
+    recorded();
+    await expect(verifyReauthProof({ proof: signInProof(), client: onDevice, service })).resolves.toEqual({
+      ok: true,
+      userId: "guid-1",
+    });
+  });
+
+  it("spends the code: the same proof sent again is refused", async () => {
+    recorded();
+    await expect(verifyReauthProof({ proof: signInProof(), client: onDevice, service })).resolves.toMatchObject({
+      ok: true,
+    });
+    await expect(verifyReauthProof({ proof: signInProof(), client: onDevice, service })).resolves.toEqual({
+      ok: false,
+      refusal: "reauth_failed",
+    });
+  });
+
+  it("refuses a code without the verifier of the page that started the sign-in, and spends it anyway", async () => {
+    recorded();
+    await expect(
+      verifyReauthProof({
+        proof: signInProof(CODE, "another-page-verifier-0123456789abcdefghijkl"),
+        client: onDevice,
+        service,
+      }),
+    ).resolves.toEqual({ ok: false, refusal: "reauth_failed" });
+    await expect(verifyReauthProof({ proof: signInProof(), client: onDevice, service })).resolves.toEqual({
+      ok: false,
+      refusal: "reauth_failed",
+    });
+  });
+
+  it("refuses a fresh sign-in by another account, though the platform admitted it", async () => {
+    recorded({ sub: "guid-2" });
+    await expect(verifyReauthProof({ proof: signInProof(), client: onDevice, service })).resolves.toEqual({
+      ok: false,
+      refusal: "reauth_failed",
+    });
+    // Nobody was added to the roster by it.
+    expect(service.getUser("guid-2")).toBeNull();
+  });
+
+  it("refuses a fresh sign-in whose token no longer makes the person an administrator", async () => {
+    recorded({ role: "user" });
+    await expect(verifyReauthProof({ proof: signInProof(), client: onDevice, service })).resolves.toEqual({
+      ok: false,
+      refusal: "reauth_failed",
+    });
+  });
+
+  it("refuses a sign-in completion code spent as a re-check code: each is good only for what it was minted for", async () => {
+    service.storeOidcCompletion(CODE, {
+      userId: "guid-1",
+      challenge: CHALLENGE,
+      platform: { refreshToken: "rt-2", idToken: "id-2", accessTokenExpiresAtMs: Date.now() + 300_000 }, // secret-scan-ok: inert fixture
+      createdAtMs: Date.now(),
+    });
+    await expect(verifyReauthProof({ proof: signInProof(), client: onDevice, service })).resolves.toEqual({
+      ok: false,
+      refusal: "reauth_failed",
+    });
+    // The completion is untouched by it: the two stores never meet.
+    expect(service.takeOidcCompletion(CODE)).not.toBeNull();
+  });
+
+  it("does not take a platform sign-in as the proof for a password account", async () => {
+    expect(await service.login("admin", PASSWORD, "browser-4")).not.toBeNull();
+    recorded({ sub: "seed-user" });
+    await expect(
+      verifyReauthProof({ proof: signInProof(), client: { connect: { device: { id: "browser-4" } } }, service }),
+    ).resolves.toEqual({ ok: false, refusal: "reauth_required" });
+  });
+
+  it("refuses a code that was never issued, or has lapsed", async () => {
+    await expect(verifyReauthProof({ proof: signInProof(), client: onDevice, service })).resolves.toEqual({
+      ok: false,
+      refusal: "reauth_failed",
+    });
+  });
+
+  it("reads only a well-formed sign-in proof, and asks again for anything else", async () => {
+    recorded();
+    for (const proof of [
+      { signIn: null },
+      { signIn: { code: CODE } },
+      { signIn: { codeVerifier: VERIFIER } },
+      { signIn: { code: "short", codeVerifier: VERIFIER } },
+      { signIn: { code: `${CODE}/../x`, codeVerifier: VERIFIER } },
+      { signIn: { code: CODE, codeVerifier: "too-short" } },
+      { signIn: { code: CODE, codeVerifier: `${VERIFIER} ` } },
+      { signIn: { code: "x".repeat(300), codeVerifier: VERIFIER } },
+      { signIn: { code: 42, codeVerifier: VERIFIER } },
+      { signIn: { code: CODE, codeVerifier: "v".repeat(129) } },
+      { signIn: { code: encodeURIComponent(`${CODE}/..`), codeVerifier: VERIFIER } },
+      // Both proofs at once is ambiguous, not stronger.
+      { password: PASSWORD, signIn: { code: CODE, codeVerifier: VERIFIER } },
+    ]) {
+      await expect(verifyReauthProof({ proof, client: onDevice, service }), JSON.stringify(proof)).resolves.toEqual({
+        ok: false,
+        refusal: "reauth_required",
+      });
+    }
+    // None of those touched the record: the real proof still passes.
+    await expect(verifyReauthProof({ proof: signInProof(), client: onDevice, service })).resolves.toMatchObject({
+      ok: true,
+    });
+  });
+
+  it("fails closed when no signed-in administrator is behind the connection, without spending the code", async () => {
+    recorded();
+    for (const client of [null, { connect: {} }, { connect: { device: { id: "someone-else" } } }]) {
+      await expect(verifyReauthProof({ proof: signInProof(), client, service })).resolves.toEqual({
+        ok: false,
+        refusal: "reauth_unavailable",
+      });
+    }
+    await expect(verifyReauthProof({ proof: signInProof(), client: onDevice, service })).resolves.toMatchObject({
+      ok: true,
+    });
+  });
+
+  it("counts failed sign-in proofs toward the same lockout as wrong passwords", async () => {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await expect(
+        verifyReauthProof({ proof: signInProof(`guessed-code-${attempt}-0123456789`), client: onDevice, service }),
+      ).resolves.toMatchObject({ refusal: "reauth_failed" });
+    }
+    recorded();
+    await expect(verifyReauthProof({ proof: signInProof(), client: onDevice, service })).resolves.toEqual({
+      ok: false,
+      refusal: "reauth_locked",
+    });
+    // Refused before the record was looked at: once the lock lifts, the code still works.
+    resetReauthLimiterForTests();
+    await expect(verifyReauthProof({ proof: signInProof(), client: onDevice, service })).resolves.toMatchObject({
+      ok: true,
+    });
   });
 });

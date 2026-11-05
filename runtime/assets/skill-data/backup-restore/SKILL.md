@@ -73,7 +73,7 @@ The `backup_status` tool gives what the fresh check found in the `not_fresh` blo
 | `teamChat` | Team chat threads |
 | `modelRouting` | Model routing settings |
 
-`reauth_unavailable` when restoring means the connection has no signed-in administrator: sign in to the web UI as an administrator to do this. The other password refusals are in the `backup-router` skill.
+`reauth_unavailable` when restoring means the connection has no signed-in administrator: sign in to the web UI as an administrator to do this. The other re-check refusals are in the `backup-router` skill.
 
 ## What the preview shows
 

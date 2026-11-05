@@ -360,9 +360,8 @@ export interface FinishChecklistItem {
 // RPC shapes
 // ---------------------------------------------------------------------------
 
-export interface ReauthProof {
-  password: string;
-}
+/** The re-check: the signed-in administrator's password, or a fresh platform sign-in's one-time code with this page's verifier (#88). */
+export type ReauthProof = { password: string } | { signIn: { code: string; codeVerifier: string } };
 
 export type ReauthRefusalCode = "reauth_required" | "reauth_failed" | "reauth_locked" | "reauth_unavailable";
 

@@ -609,7 +609,14 @@ describe("the real OIDC adapter against a fake issuer", () => {
       expectedState: state,
       expectedNonce: nonce,
     });
-    expect(exchanged.claims).toEqual({ sub: "user-guid-1", email: "ann@example.com", name: "Ann", appRole: "admin" });
+    expect(exchanged.claims).toEqual({
+      sub: "user-guid-1",
+      email: "ann@example.com",
+      name: "Ann",
+      appRole: "admin",
+      // The fake issuer's ID token says nothing of when the person signed in.
+      authTime: null,
+    });
     expect(exchanged.tokens.refreshToken).toMatch(/^rt_/);
     expect(exchanged.tokens.idToken.split(".")).toHaveLength(3);
     expect(exchanged.tokens.accessTokenExpiresAtMs).toBeGreaterThan(Date.now() + 290_000);
@@ -622,6 +629,37 @@ describe("the real OIDC adapter against a fake issuer", () => {
       code_verifier: verifier,
       client_id: CLIENT_ID,
     });
+  });
+
+  it("asks for credentials entered now with max_age=0, and reads when the person signed in off the ID token (#88)", async () => {
+    const client = createPlayerOneOidcClient(config);
+    const state = client.randomState();
+    const nonce = client.randomNonce();
+    const verifier = client.randomCodeVerifier();
+    const challenge = await client.codeChallenge(verifier);
+    const authorize = new URL(
+      await client.buildAuthorizationUrl({
+        state,
+        nonce,
+        codeChallenge: challenge,
+        redirectUri: REDIRECT_URI,
+        prompt: "login",
+        maxAge: 0,
+      }),
+    );
+    expect(authorize.searchParams.get("max_age")).toBe("0");
+    expect(authorize.searchParams.get("prompt")).toBe("login");
+
+    const signedInAt = Math.floor(Date.now() / 1000) - 3;
+    const code = issuer.issueCode({ nonce, challenge, claims: { sub: "user-guid-1", auth_time: signedInAt } });
+    const exchanged = await client.exchangeCode({
+      callbackQuery: `?code=${code}&state=${state}`,
+      redirectUri: REDIRECT_URI,
+      codeVerifier: verifier,
+      expectedState: state,
+      expectedNonce: nonce,
+    });
+    expect(exchanged.claims.authTime).toBe(signedInAt);
   });
 
   it("names the flow's own redirect URI in the authorize request and again in the exchange", async () => {

@@ -4,6 +4,7 @@ import { markInstalledApp } from "./lib/installed-app";
 import { migrateLegacyBrowserStorage } from "./lib/legacy-browser-storage";
 import { AppCrashScreen } from "./components/AppCrashScreen";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { relayPlatformReauth } from "./lib/platform-reauth";
 import "./index.css";
 
 // Before the first render: the installed app's fixed shell (index.css, #873).
@@ -13,13 +14,22 @@ markInstalledApp();
 migrateLegacyBrowserStorage();
 
 const rootEl = document.getElementById("root")!;
-// The last boundary: without it an uncaught render error blanks the whole app,
-// which an installed PWA can only escape by restarting (see AppCrashScreen).
-createRoot(rootEl).render(
-  <ErrorBoundary label="app" fallback={<AppCrashScreen />}>
-    <App />
-  </ErrorBoundary>,
-);
+// A backup re-check's sign-in window, back from the auth server: it hands the
+// answer to the page that asked and closes (lib/platform-reauth.ts). When the
+// browser keeps it open, it says so, and the app never starts in it.
+if (relayPlatformReauth()) {
+  createRoot(rootEl).render(
+    <p className="p-6 text-sm text-muted-foreground">You can close this window and go back to Player One.</p>,
+  );
+} else {
+  // The last boundary: without it an uncaught render error blanks the whole app,
+  // which an installed PWA can only escape by restarting (see AppCrashScreen).
+  createRoot(rootEl).render(
+    <ErrorBoundary label="app" fallback={<AppCrashScreen />}>
+      <App />
+    </ErrorBoundary>,
+  );
+}
 
 // Dismiss the inline boot splash (#app-loader in index.html) once the app shell
 // has mounted. This MUST live in the bundle (served under script-src 'self'),

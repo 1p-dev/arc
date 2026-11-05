@@ -9,6 +9,7 @@ import { getPlayerOneBuildInfo } from "../platform/build-info.js";
 import { getGatewayWarmupState, repairGatewayReadinessFiles } from "../platform/gateway-warmup.js";
 import { resolveRuntimeServiceVersion } from "../version.js";
 import { normalizeRateLimitClientIp } from "./auth-rate-limit.js";
+import { PLATFORM_REAUTH_PURPOSE, platformReauthPageUrl, recordPlatformReauth } from "./platform-reauth.js";
 import {
   createLoginThrottle,
   resolveLoginClient,
@@ -273,10 +274,8 @@ function loginPageUrl(redirectUri: string, name: "code" | "error", value: string
  * each ("no access to this instance", "sign in again"); everything else is
  * one failure the person can only retry.
  */
-const PASSTHROUGH_SIGN_IN_ERRORS = new Set(["access_denied", "login_required"]);
-
-function mapSignInError(error: string): string {
-  return PASSTHROUGH_SIGN_IN_ERRORS.has(error) ? error : "sign_in_failed";
+function mapSignInError(error: string): "access_denied" | "login_required" | "sign_in_failed" {
+  return error === "access_denied" || error === "login_required" ? error : "sign_in_failed";
 }
 
 const OIDC_CODE_CHALLENGE_LENGTH = 43;
@@ -1171,6 +1170,7 @@ async function handleOidcRoute(params: {
     const query = new URLSearchParams(parseQuery(req));
     const challenge = query.get("code_challenge");
     const prompt = query.get("prompt");
+    const purpose = query.get("purpose");
     if (!isBase64UrlOfLength(challenge, OIDC_CODE_CHALLENGE_LENGTH, OIDC_CODE_CHALLENGE_LENGTH)) {
       sendJson(res, 400, { error: "Invalid request" });
       return;
@@ -1182,6 +1182,13 @@ async function handleOidcRoute(params: {
       sendJson(res, 400, { error: "Invalid request" });
       return;
     }
+    // `reauth` is the backup re-check (platform-reauth.ts): credentials
+    // entered now, recorded at the callback, and nobody signed in.
+    if (purpose !== null && purpose !== PLATFORM_REAUTH_PURPOSE) {
+      sendJson(res, 400, { error: "Invalid request" });
+      return;
+    }
+    const reauth = purpose === PLATFORM_REAUTH_PURPOSE;
     // Which registered callback this flow uses: the one on the page's own
     // origin (the page sends `window.location.origin`), so a sign-in started
     // from the Vite dev server comes back to the dev server, else the
@@ -1198,7 +1205,8 @@ async function handleOidcRoute(params: {
         nonce,
         codeChallenge: await oidc.codeChallenge(verifier),
         redirectUri,
-        ...(prompt === "login" ? { prompt: "login" as const } : {}),
+        ...(prompt === "login" || reauth ? { prompt: "login" as const } : {}),
+        ...(reauth ? { maxAge: 0 as const } : {}),
       });
     } catch (error) {
       // Discovery has not succeeded. The page already shows that from
@@ -1221,6 +1229,7 @@ async function handleOidcRoute(params: {
       redirectUri,
       createdAtMs: params.now().getTime(),
       client: flowClient,
+      ...(reauth ? { purpose: PLATFORM_REAUTH_PURPOSE } : {}),
     });
     sendRedirect(res, authorizeUrl);
     return;
@@ -1248,7 +1257,13 @@ async function handleOidcRoute(params: {
       logInfo(
         `player-one-auth: platform sign-in refused: error=${describeForLog(error)} description=${describeForLog(query.get("error_description"))}`,
       );
-      sendRedirect(res, loginPageUrl(flow.redirectUri, "error", mapSignInError(error)));
+      const mapped = mapSignInError(error);
+      sendRedirect(
+        res,
+        flow.purpose === PLATFORM_REAUTH_PURPOSE
+          ? platformReauthPageUrl(flow.redirectUri, flow.challenge, { error: mapped })
+          : loginPageUrl(flow.redirectUri, "error", mapped),
+      );
       return;
     }
     let exchanged: Awaited<ReturnType<PlayerOneOidcClient["exchangeCode"]>>;
@@ -1263,7 +1278,26 @@ async function handleOidcRoute(params: {
     } catch (exchangeError) {
       const code = exchangeError instanceof PlayerOneOidcError ? exchangeError.code : "exchange_failed";
       logWarn(`player-one-auth: platform code exchange failed (${code}): ${describeError(exchangeError)}`);
-      sendRedirect(res, loginPageUrl(flow.redirectUri, "error", "exchange_failed"));
+      sendRedirect(
+        res,
+        flow.purpose === PLATFORM_REAUTH_PURPOSE
+          ? platformReauthPageUrl(flow.redirectUri, flow.challenge, { error: "exchange_failed" })
+          : loginPageUrl(flow.redirectUri, "error", "exchange_failed"),
+      );
+      return;
+    }
+    if (flow.purpose === PLATFORM_REAUTH_PURPOSE) {
+      sendRedirect(
+        res,
+        recordPlatformReauth({
+          flow,
+          exchanged,
+          code: randomBytes(32).toString("base64url"), // secret-scan-ok: generated one-time re-check code
+          service,
+          oidc,
+          nowMs: params.now().getTime(),
+        }),
+      );
       return;
     }
     const user = service.upsertPlatformUser(exchanged.claims);
