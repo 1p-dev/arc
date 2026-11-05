@@ -72,7 +72,8 @@ const lanes = async () =>
 // correctly -- make its lane a candidate for the change it pretends.
 const PROSE = {
   event: ["engram", "events", "2026-10-15-note.md"].join("/"),
-  plan: ["planning", "some-topic", "PLAN.md"].join("/"),
+  // The plans moved to private-repo (aaf25fd36a) and planning/ left the prose list with them.
+  concept: ["engram", "concepts", "some-topic.md"].join("/"),
   skill: ["dev-skills", "router-testing", "SKILL.md"].join("/"),
   chat: ["build-chat", "2026-10-15.md"].join("/"),
   todo: "TODO" + ".md",
