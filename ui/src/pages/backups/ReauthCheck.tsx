@@ -11,10 +11,9 @@ import {
 import { Input } from "@/components/ui/input";
 import type { ReauthProof } from "@/gateway/backupContracts";
 import { PLATFORM_REAUTH_ERROR_WORDS } from "@/gateway/backupWords";
-import { createPlayerOneAuthApi } from "@/gateway/playerOneAuthApi";
 import { getPlayerOneAuthUrl } from "@/gateway/settings";
 import { awaitPlatformReauth, preparePlatformReauth } from "@/lib/platform-reauth";
-import { usesPlatformSignIn } from "@/lib/platform-sign-in";
+import { loadSignInMode, type SignInMode } from "@/lib/sign-in-mode";
 
 export interface ReauthAsk {
   title: string;
@@ -23,35 +22,11 @@ export interface ReauthAsk {
   confirmLabel: string;
 }
 
-type SignInMode = "password" | "platform";
-
 type SignInPhase = { phase: "idle" } | { phase: "waiting" } | { phase: "failed"; message: string };
 
 /** The name the sign-in window opens under, so a second attempt reuses it rather than opening another. */
 const SIGN_IN_WINDOW = "player-one-reauth";
 const SIGN_IN_WINDOW_FEATURES = "popup,width=480,height=720";
-
-let signInModeLoad: Promise<SignInMode> | null = null;
-
-/**
- * How this installation signs people in, read once per page from the public
- * gateway status. An answer without the sign-in methods (the runtime could not
- * be reached) is not kept, so the next dialog asks again.
- */
-function loadSignInMode(): Promise<SignInMode> {
-  signInModeLoad ??= createPlayerOneAuthApi(getPlayerOneAuthUrl(), () => "")
-    .gatewayStatus()
-    .then((status) => {
-      if (!status.signIn) signInModeLoad = null;
-      return usesPlatformSignIn(status.signIn) ? "platform" : "password";
-    });
-  return signInModeLoad;
-}
-
-/** Test seam: forget the sign-in mode read for this page. */
-export function resetSignInModeForTests(): void {
-  signInModeLoad = null;
-}
 
 /**
  * The re-check before the steps that move data or secrets: a backup with

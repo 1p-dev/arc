@@ -25,7 +25,8 @@ import {
   relayPlatformReauth,
   type PlatformReauthAnswer,
 } from "@/lib/platform-reauth";
-import { resetSignInModeForTests, useReauthCheck } from "@/pages/backups/ReauthCheck";
+import { resetSignInModeForTests } from "@/lib/sign-in-mode";
+import { useReauthCheck } from "@/pages/backups/ReauthCheck";
 
 const state = vi.hoisted(() => ({ gatewayStatus: vi.fn() }));
 

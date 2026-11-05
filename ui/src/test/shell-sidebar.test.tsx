@@ -73,6 +73,11 @@ vi.mock("@/contexts/DevelopmentModeContext", () => ({
   useDevelopmentMode: () => ({ developmentMode: false }),
 }));
 vi.mock("@/hooks/usePromptCaptureEnabled", () => ({ usePromptCaptureEnabled: () => ({ enabled: false }) }));
+const signIn = vi.hoisted(() => ({ mode: null as "password" | "platform" | null }));
+vi.mock("@/lib/sign-in-mode", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/sign-in-mode")>()),
+  useSignInMode: () => signIn.mode,
+}));
 vi.mock("@/contexts/OperatorIdentityContext", () => ({
   useOperatorIdentity: () => ({
     displayName: "Ada Example",
@@ -763,6 +768,23 @@ describe("the footer", () => {
     expect(head).toHaveAttribute("role", "menuitem");
     fireEvent.click(head);
     await waitFor(() => expect(state()).toContain("/manage/contacts?list=list_main&contact=op-card|"));
+  });
+
+  it("offers the Player One dashboard where people sign in with a Player One account, and only there (operator 2026-11-05)", async () => {
+    signIn.mode = "platform";
+    const { unmount } = render(<Harness />);
+    fireEvent.keyDown(screen.getByRole("button", { name: /Ada Example/ }), { key: "Enter" });
+    const link = within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Dashboard" });
+    expect(link).toHaveAttribute("href", "https://dashboard.1p.dev");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    unmount();
+
+    signIn.mode = "password";
+    render(<Harness />);
+    fireEvent.keyDown(screen.getByRole("button", { name: /Ada Example/ }), { key: "Enter" });
+    expect(within(await screen.findByRole("menu")).queryByRole("menuitem", { name: "Dashboard" })).toBeNull();
+    signIn.mode = null;
   });
 
   it("turns the card's chevron over while the menu is open, by transform only (operator 2026-10-13)", async () => {
