@@ -306,6 +306,12 @@ export const MEDIA_PROTOCOLS = Object.freeze(["https:"]);
 const RETURN_TYPES = Object.freeze(["string", "number", "boolean", "array", "object", "any", "void"]);
 const MAX_ERRORS = 8;
 const MAX_PATH_CHARS = 256;
+/**
+ * An index into a list, as the browser's engine reads one: 0, or a figure with no leading 0. `01`, `0x1`, `1e0`, `-0`
+ * and `1.` name no item, where `Number()` would have read some of them as one, so the canon checked a file the browser
+ * never drew.
+ */
+const LIST_INDEX = /^(0|[1-9]\d*)$/;
 /** One segment of a binding path: letters and digits in any script, `_`, `-` and `.`; never `.` or `..` alone. */
 const PATH_SEGMENT = /^[\p{L}\p{M}\p{N}_.-]+$/u;
 const MAX_EXPRESSION_DEPTH = 12;
@@ -3315,6 +3321,72 @@ function checkFileChipBindings(all, ctx) {
   }
 }
 
+/**
+ * What hides a child from the person until they act, by the parent and the reference to the child: a tab's panel, a
+ * disclosure's body, a deck's cards, a form's later steps, a choice's rows and their detail. Undefined where the child
+ * is always drawn.
+ */
+function hidingContainer(parent, ref) {
+  switch (parent.component) {
+    case "Tabs":
+      return "a tab";
+    case "Disclosure":
+      return "a disclosure";
+    case "CardStack":
+      return "a deck";
+    case "ChoiceCards":
+      return "a choice";
+    case "FormFlow":
+      return ref.at.endsWith("/children/0") ? undefined : "a later step of a form";
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * A list of files sits where the person always sees it (`checkFileChips`): every file starts kept, so a list inside a
+ * tab, a disclosure, a deck, a form's later step or a choice, or one no part of the card draws, would send every file
+ * on a press by someone who never saw them. Refused at the list.
+ */
+function checkFileChipsInSight(all, byId, ctx) {
+  const lists = all.filter((component) => isFileChips(component.component, component));
+  if (lists.length === 0) {
+    return;
+  }
+  const inSight = new Set();
+  const hidden = new Map();
+  const visit = (id, hider, depth, trail) => {
+    const component = byId.get(id);
+    if (!component || depth > LIMITS.maxDepth || trail.has(id)) {
+      return;
+    }
+    if (hider) {
+      if (!hidden.has(id)) {
+        hidden.set(id, hider);
+      }
+    } else {
+      inSight.add(id);
+    }
+    const next = new Set(trail).add(id);
+    for (const ref of childReferences(component)) {
+      visit(ref.id, hider ?? hidingContainer(component, ref), depth + 1, next);
+    }
+  };
+  visit("root", undefined, 1, new Set());
+  for (const list of lists) {
+    if (inSight.has(list.id) && !hidden.has(list.id)) {
+      continue;
+    }
+    const where = hidden.get(list.id);
+    ctx.fail(
+      pointer("components", Math.max(0, list.index)),
+      `a list of files goes where the person always sees it, ${where ? `not inside ${where}` : "and no part of this card draws it"}: every file starts kept`,
+      "put it in the card's own column, or on a form's first step",
+    );
+    return;
+  }
+}
+
 /** Props dropped without a word, with the reason in the header. */
 const DROPPED_PROPS = new Set(["theme", "validationRegexp", "regex"]);
 
@@ -3902,6 +3974,7 @@ function validate(input, ctx) {
   checkDeckBacks(all, ctx);
   checkCardLinks(all, byId, parents, ctx);
   checkFileChipBindings(all, ctx);
+  checkFileChipsInSight(all, byId, ctx);
   if (ctx.errors.length > 0) {
     return undefined;
   }
@@ -4387,8 +4460,7 @@ function resolvePath(path, data, scope) {
       return undefined;
     }
     if (Array.isArray(current)) {
-      const index = Number(segment);
-      current = Number.isInteger(index) && index >= 0 ? current[index] : undefined;
+      current = LIST_INDEX.test(segment) ? current[Number(segment)] : undefined;
     } else {
       current = Object.prototype.hasOwnProperty.call(current, segment) ? current[segment] : undefined;
     }

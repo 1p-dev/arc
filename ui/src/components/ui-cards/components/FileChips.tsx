@@ -29,6 +29,7 @@ import { FieldShell } from "./field";
 import { useFieldIds } from "./field-ids";
 import { OpenFileContext } from "./file-opener";
 import { useFormField } from "./form-context-b";
+import { FilesDrawnContext } from "./files-drawn";
 import { RemovedFilesContext } from "./removed-files";
 import { LiveRegion } from "./shared-b";
 import { choiceOptions, failingChecks, weightStyle, type ChoiceOption, type ComponentProps } from "./types";
@@ -126,6 +127,10 @@ export default function FileChips({
     focusNext.current = null;
     (target === "undo" ? undoButton.current : removeButtons.current.get(target.remove))?.focus();
   });
+  // Drawn: the surface may now send this list's kept list with a press.
+  const drawn = useContext(FilesDrawnContext);
+  const offersFiles = files.length > 0;
+  useLayoutEffect(() => (offersFiles ? drawn?.(id) : undefined), [drawn, id, offersFiles]);
   if (files.length === 0) return null;
 
   const emit = (next: string[]) => {

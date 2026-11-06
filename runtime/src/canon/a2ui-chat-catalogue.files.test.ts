@@ -142,6 +142,53 @@ describe("a list of files in the canon", () => {
     });
   });
 
+  /** The list of files under `holder`, a component the root holds. */
+  function under(holder: Record<string, unknown>, more: Array<Record<string, unknown>> = []) {
+    const input = card();
+    const [root, files, send] = input.components;
+    const components: Array<Record<string, unknown>> = [
+      { ...root, children: [String(holder.id), "send"] },
+      holder,
+      ...more,
+      files,
+      send,
+    ];
+    return { ...input, components };
+  }
+
+  const HIDERS: Array<[string, Record<string, unknown>, Array<Record<string, unknown>>]> = [
+    ["a tab's panel", { id: "h", component: "Tabs", tabs: [{ title: "Files", child: "files" }] }, []],
+    ["a disclosure", { id: "h", component: "Disclosure", summary: "Attachments", child: "files" }, []],
+    ["a deck", { id: "h", component: "CardStack", children: ["files"] }, []],
+    [
+      "a later step of a form",
+      { id: "h", component: "FormFlow", action: { event: { name: "send" } }, children: ["step1", "files"] },
+      [{ id: "step1", component: "Text", text: "First" }],
+    ],
+  ];
+
+  it.each(HIDERS)(
+    "refuses a list of files inside %s, which the person may never open before sending",
+    (_what, holder, more) => {
+      const result = validateCardStructure(under(holder, more));
+      expect(result.ok ? undefined : result.errors[0]?.message).toMatch(/always sees/);
+    },
+  );
+
+  it("refuses a list of files no part of the card draws, since its files would go unseen", () => {
+    const input = card();
+    (input.components[0] as { children: string[] }).children = ["send"];
+    const result = validateCardStructure(input);
+    expect(result.ok ? undefined : result.errors[0]?.message).toMatch(/always sees/);
+  });
+
+  it("takes a list of files on a form's first step, in a column or in a card", () => {
+    const form = under({ id: "h", component: "FormFlow", action: { event: { name: "send" } }, children: ["files"] });
+    expect(validateCardStructure(form).ok).toBe(true);
+    const boxed = under({ id: "h", component: "Card", child: "files" });
+    expect(validateCardStructure(boxed).ok).toBe(true);
+  });
+
   it("refuses a list of files whose files and kept list sit one inside the other", () => {
     expect(refusedAt(card({ options: { path: "/kept/offered" } }, { kept: { offered: FILES } }))[0]?.message).toMatch(
       /apart in the data/,

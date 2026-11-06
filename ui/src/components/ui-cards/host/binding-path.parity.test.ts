@@ -23,7 +23,7 @@ function engineRead(path: string): unknown {
 }
 
 describe("the engine reads a binding path as the canon does", () => {
-  it.each(["/a/offered", "/a/b/c", "/list/1/name", "/list/0", "/prénom", "/a", "/missing/x"])("reads %s to the same value", (path) => {
+  it.each(["/a/offered", "/a/b/c", "/list/1/name", "/list/0", "/prénom", "/a", "/missing/x", "/list/01", "/list/0x1", "/list/1e0", "/list/-0", "/list/1."])("reads %s to the same value", (path) => {
     expect(engineRead(path)).toEqual(resolveBindingPath(path, DATA, ""));
   });
 });

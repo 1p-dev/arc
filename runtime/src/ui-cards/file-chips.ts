@@ -39,6 +39,25 @@ export function cardOffersFiles(spec: CardSpec): boolean {
 }
 
 /**
+ * The key of a list of files that offers files but whose kept list the press does not carry, or undefined. The chat
+ * leaves a kept list out of a press until its list has drawn (the chips load in a chunk of their own), and every file
+ * starts kept, so the door refuses a final press without it rather than send files the person never saw.
+ */
+export function unsentFileList(
+  card: Pick<CardRecord, "spec" | "data">,
+  values: Record<string, unknown>,
+): string | undefined {
+  const fields = collectDeclaredFields(card.spec, card.data);
+  for (const list of fileChipComponents(card.spec)) {
+    const key = list.keptPath?.slice(1);
+    if (key && (fields.get(key)?.options?.length ?? 0) > 0 && !Object.hasOwn(values, key)) {
+      return key;
+    }
+  }
+  return undefined;
+}
+
+/**
  * The paths each list of files a press carries offered, in their order, by the kept list's key. A list the press does
  * not carry is not named, so a reopen or a dismiss names none. The composer reads them beside the kept list
  * (`compose.ts`): it names the paths taken off, and says nothing of a list that offered none.

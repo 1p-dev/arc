@@ -27,6 +27,14 @@ describe("the runtime reads a binding path as the canon does", () => {
     },
   );
 
+  it.each(["/list/01", "/list/0x1", "/list/1e0", "/list/-0", "/list/1.", "/list/+1", "/list/1 "])(
+    "reads %s as no item of a list, as the browser does: an index is 0 or a figure with no leading 0",
+    (path) => {
+      expect(resolveBindingPath(path, DATA, "")).toBeUndefined();
+      expect(readDataPath(DATA, path)).toBeUndefined();
+    },
+  );
+
   it("reads a relative path under its template item's scope", () => {
     expect(resolveBindingPath("name", DATA, "/list/1")).toBe("second");
   });

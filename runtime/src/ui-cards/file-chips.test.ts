@@ -149,6 +149,25 @@ describe("the answer to a list of files", () => {
     );
   });
 
+  it("refuses a final press that carries no kept list for a list that offered files, in words the person reads", () => {
+    const result = accept({
+      uiResponse: { uiId: UI_ID, round: 1, revision: 1, action: "send", values: {}, idempotencyKey: "press-2" },
+      sessionKey: SESSION,
+      operatorConnection: true,
+      transcriptPath: "/tmp/main.jsonl",
+    });
+    expect(result).toMatchObject({ ok: false, reason: "invalid_values", message: expect.stringMatching(/files/) });
+    // A list that offered no files has nothing to carry.
+    showing([]);
+    const none = accept({
+      uiResponse: { uiId: UI_ID, round: 1, revision: 1, action: "send", values: {}, idempotencyKey: "press-3" },
+      sessionKey: SESSION,
+      operatorConnection: true,
+      transcriptPath: "/tmp/main.jsonl",
+    });
+    expect(none).toMatchObject({ ok: true });
+  });
+
   it("still refuses a path from a card that offered no files", () => {
     showing([]);
     expect(send(["outbox/q3.pdf"])).toMatchObject({ ok: false, reason: "invalid_values" });

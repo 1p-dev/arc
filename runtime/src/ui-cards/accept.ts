@@ -1,7 +1,7 @@
 import { choiceRevealed, DECK_MARKS } from "../canon/a2ui-chat-catalogue.mjs";
 import { answerData, reopenedNumbers, startOverData } from "./build.js";
 import { composeUiResponseText } from "./compose.js";
-import { offeredFiles } from "./file-chips.js";
+import { offeredFiles, unsentFileList } from "./file-chips.js";
 import { isUiId } from "./ids.js";
 import {
   collectActionContexts,
@@ -491,6 +491,15 @@ export function createUiResponseAcceptor(params: {
       : (checkValues(card, values, params.limits) ?? checkContext(card, response.action, context, params.limits));
     if (problem) {
       return refuse("invalid_values", problem.message, { ...details, path: problem.path });
+    }
+    // A list of files the chat has not drawn sends no kept list; a skip answers nothing, files included.
+    const unsent = isFinal && values[FORM_SKIPPED_KEY] !== true ? unsentFileList(card, values) : undefined;
+    if (unsent !== undefined) {
+      return refuse(
+        "invalid_values",
+        "The files to send were not shown yet. Wait until they appear, check them, then send again.",
+        { ...details, path: `/values/${unsent}` },
+      );
     }
     if (isFinal) {
       // The answer's values are written into the data model when it lands

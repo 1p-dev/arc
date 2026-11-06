@@ -28,12 +28,13 @@ import type { CaptureSecret, Density, OpenLink, UiEvent } from "./components/con
 import { CardSummaryContext } from "./components/card-summary";
 import { OpenFileContext, type OpenFile } from "./components/file-opener";
 import { RemovedFilesContext, type RemovedFilesStore } from "./components/removed-files";
+import { FilesDrawnContext, type FilesDrawn } from "./components/files-drawn";
 import { AnsweredSecretsContext, FormDraftContext, SecretsRefusedContext, type FormDraftApi } from "./components/form-context-b";
 import { HostProvider, SurfaceView, type View } from "./host/binding";
 import { cardData, cardMessages, type CardRecord } from "./host/cardRecord";
 import { clearDraft, readDraft, updateDraft } from "./host/draft";
 import { readRemovedFiles, writeRemovedFiles } from "./host/removed-files";
-import { collectFieldValues, declaredFieldPaths } from "./host/fieldValues";
+import { collectFieldValues, declaredFieldPaths, withoutUnseenFiles } from "./host/fieldValues";
 import { A2UI_VERSION, DISMISS_ACTION, REOPEN_ACTION, isAllowedLinkHref } from "./host/canon";
 import { Engine, type UiError } from "./host/engine";
 import { VIEWS } from "./host/registry";
@@ -84,6 +85,8 @@ type Mounted = {
   card: CardRecord;
   /** Whether a change in the data model is the person's typing on an open card, to be kept in its draft. */
   drafting: boolean;
+  /** The lists of files that have drawn their chips, by component id: an undrawn one's kept list is left out of a press. */
+  filesDrawn: Set<string>;
 };
 
 /** What decides the engine: the card and its spec. The revision only moves the data. */
@@ -139,6 +142,7 @@ function mountCard(card: CardRecord, views: View[], onAction: (press: UiPress) =
     listeners: new Set(),
     card,
     drafting: false,
+    filesDrawn: new Set(),
   };
   // The declared fields' values at the moment of the press, whichever way the press arrived.
   const press = (event: UiEvent): UiPress => {
@@ -150,7 +154,8 @@ function mountCard(card: CardRecord, views: View[], onAction: (press: UiPress) =
     // (the door's FORM_SKIPPED_KEY, runtime/src/ui-cards/spec-fields.ts).
     if (event.context?.skipped === true) return { ...event, values: { skipped: true } };
     const surface = mounted.engine.surface(card.uiId);
-    const values = surface ? collectFieldValues(card.spec, (path) => surface.dataModel.get(path)) : {};
+    const read = (path: string) => surface?.dataModel.get(path);
+    const values = surface ? withoutUnseenFiles(card.spec, collectFieldValues(card.spec, read), read, mounted.filesDrawn) : {};
     return { ...event, values };
   };
   mounted.press = press;
@@ -243,6 +248,14 @@ export default function UiSurface({
     [drafting, uiId, revision],
   );
 
+  // A list of files says when it has drawn its chips; until then a press leaves its kept list out.
+  const filesDrawn = useMemo<FilesDrawn>(
+    () => (listId) => {
+      current.filesDrawn.add(listId);
+      return () => current.filesDrawn.delete(listId);
+    },
+    [current],
+  );
   // The files the person took off a list of files, by card and round: they outlive the agent's revisions.
   const round = card.round;
   const removedFiles = useMemo<RemovedFilesStore | null>(
@@ -290,7 +303,9 @@ export default function UiSurface({
             <AnsweredSecretsContext.Provider value={answeredSecrets ?? null}>
               <SecretsRefusedContext.Provider value={card.secretsRefused === true}>
                 <OpenFileContext.Provider value={openFile ?? null}>
-                  <RemovedFilesContext.Provider value={removedFiles}>{surface ? <SurfaceView surface={surface} /> : null}</RemovedFilesContext.Provider>
+                  <RemovedFilesContext.Provider value={removedFiles}>
+                    <FilesDrawnContext.Provider value={filesDrawn}>{surface ? <SurfaceView surface={surface} /> : null}</FilesDrawnContext.Provider>
+                  </RemovedFilesContext.Provider>
                 </OpenFileContext.Provider>
               </SecretsRefusedContext.Provider>
             </AnsweredSecretsContext.Provider>

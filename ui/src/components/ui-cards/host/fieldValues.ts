@@ -38,6 +38,33 @@ export function declaredFieldPaths(spec: Pick<CardSpec, "components">): Map<stri
   return fields;
 }
 
+/**
+ * A press's values less the kept list of each list of files (a ChoicePicker with `displayStyle: "files"`) that offers
+ * files but has not drawn its chips (`drawn`, by component id): every file starts kept, so a list still loading, or
+ * failed to load, would send every file unseen. The door refuses a final press without the kept list.
+ */
+export function withoutUnseenFiles(
+  spec: Pick<CardSpec, "components">,
+  values: Record<string, unknown>,
+  read: (path: string) => unknown,
+  drawn: ReadonlySet<string>,
+): Record<string, unknown> {
+  let out = values;
+  for (const component of spec.components ?? []) {
+    if (component.component !== "ChoicePicker" || component.displayStyle !== "files" || drawn.has(component.id)) continue;
+    const kept = boundPath(component.value);
+    if (!kept) continue;
+    const optionsPath = boundPath(component.options);
+    const offered = optionsPath ? read(optionsPath) : component.options;
+    const key = kept.replace(/^\//, "");
+    if (Array.isArray(offered) && offered.length > 0 && Object.hasOwn(out, key)) {
+      out = { ...out };
+      delete out[key];
+    }
+  }
+  return out;
+}
+
 /** The declared fields' current values, by the acceptor's key; a field the model has no value for is left out. */
 export function collectFieldValues(spec: Pick<CardSpec, "components">, read: (path: string) => unknown): Record<string, unknown> {
   const values: Record<string, unknown> = {};
