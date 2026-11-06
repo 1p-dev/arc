@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { isThrownPlatformRefusal } from "../agents/tools/tool-refusal.js";
+import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { VaultAccessDeniedError } from "../vault/service.js";
 import { googleWorkspaceScopes, normalizeGoogleWorkspaceOptions } from "./google-workspace-config.js";
 import { GoogleWorkspaceAccessTokenProjector, serializeGoogleWorkspaceOAuthBundle } from "./google-workspace-oauth.js";
@@ -39,6 +40,85 @@ describe("generic connection service", () => {
       expect.objectContaining({ id: "microsoft-365" }),
       expect.objectContaining({ id: "onedrive" }),
     ]);
+  });
+
+  it("gives every built-in provider what it gives, its group and its terms", async () => {
+    const service = createConnectionService({
+      callbackUrl: "https://tenant.example.test/connections/google-workspace/callback",
+      deliver: vi.fn(),
+      store: {} as any,
+      service: {} as any,
+    });
+    const manifests = await service.runtime.catalogue();
+    for (const manifest of manifests) {
+      expect(manifest.presentation?.gives.length, manifest.id).toBeGreaterThan(0);
+      expect(manifest.presentation?.termsUrl, manifest.id).toMatch(/^https:/);
+    }
+    const gives = (id: string) => manifests.find((manifest) => manifest.id === id)?.presentation?.gives;
+    expect(gives("dropbox")).toEqual(["storage"]);
+    expect(gives("google-workspace")).toEqual(expect.arrayContaining(["email", "storage"]));
+  });
+
+  it("lets an adapter from an extension bring its own presentation", async () => {
+    const presentation = {
+      group: "storage" as const,
+      gives: ["storage" as const],
+      iconUrl: "https://example.test/i.png",
+    };
+    const service = createConnectionService({
+      callbackUrl: "https://tenant.example.test/connections/google-workspace/callback",
+      deliver: vi.fn(),
+      store: {} as any,
+      service: {} as any,
+      additionalAdapters: [
+        {
+          id: "acme",
+          manifest: { id: "acme", label: "Acme", presentation },
+          acceptsConnectionItem: () => false,
+        } as any,
+      ],
+    });
+    const manifests = await service.runtime.catalogue();
+    expect(manifests.find((manifest) => manifest.id === "acme")?.presentation).toEqual(presentation);
+  });
+
+  it("lists what is connected across adapters, with no secrets, as a project may see it", async () => {
+    const item = (id: string, projectId: string | undefined, tags: string[], accountHint?: string) => ({
+      id,
+      projectId,
+      status: "active",
+      currentVersion: 2,
+      updatedAt: 7,
+      metadata: { kind: "oauth-bundle", tags, provenance: { provider: tags[0], accountHint } },
+    });
+    const listItems = vi.fn(async () => [
+      item("dropbox-1", DEFAULT_PROJECT_ID, ["dropbox", "cloud-drive", "oauth-client"], "me@example.com"),
+      item("dropbox-2", "other-project", ["dropbox", "cloud-drive"], "other@example.com"),
+      item("unrelated", DEFAULT_PROJECT_ID, ["something-else"]),
+    ]);
+    const service = createConnectionService({
+      callbackUrl: "https://tenant.example.test/connections/google-workspace/callback",
+      deliver: vi.fn(),
+      store: {} as any,
+      service: { listItems } as any,
+      additionalAdapters: [],
+    });
+    const accounts = await service.runtime.list({ projectId: "project-1" });
+    // A named project's connection stays with it; the Default project's are instance-wide.
+    expect(accounts).toEqual([
+      {
+        adapter: "dropbox",
+        label: "Dropbox",
+        connectionRef: { source: "connection", provider: "player-one", adapter: "dropbox", id: "dropbox-1" },
+        accountEmail: "me@example.com",
+        projectId: DEFAULT_PROJECT_ID,
+        enabled: true,
+        gives: ["storage"],
+        connectedAt: 7,
+      },
+    ]);
+    // Without a project, the page sees every project's.
+    await expect(service.runtime.list()).resolves.toHaveLength(2);
   });
 
   it("turns an assigned connection capability into the requested Vault transport", async () => {

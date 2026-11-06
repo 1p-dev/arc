@@ -222,6 +222,7 @@ describe("plugin runtime command execution", () => {
   it("late-binds gateway connections by default through one shared facade", async () => {
     const requirements = vi.fn().mockResolvedValue({ callbackUrl: "https://tenant.test/callback" });
     const connections = {
+      list: vi.fn(),
       catalogue: vi.fn(),
       requirements,
       start: vi.fn(),

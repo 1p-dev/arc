@@ -50,7 +50,7 @@ After successfully sending to a **new** address that isn't already a saved conta
 
 ### Preflight: is an inbox connected?
 
-A send needs the operator's email connected. Confirm `gateway({ action: "channels.list" })` includes `email` **and** an account exists under `channels.email.accounts.*`. If not, nothing's connected -- load `email-connect` and, in operator-language, *"let's connect your email first -- which one, Gmail?"*, then come back and send.
+A send needs the operator's email connected. Call `connections({ action: "list" })` and look at `emailAccounts`, which any owner-run agent can do. If it is empty, nothing's connected -- load `email-connect` and, in operator-language, *"let's connect your email first -- which one, Gmail?"*, then come back and send. The operator can also see and manage it on the Connections page.
 
 Verify a send by the **actual send** (and receipt if you can), never by `operator_channel_config({ action: "test" })` -- that's the operator-alert path and reports unrelated results. If a send ever errors `Outbound not configured for channel: email` (old build, no send adapter) or `Channel "email" is not loaded on this instance` (plugin not loaded), email sending isn't wired up on this instance: tell the operator and stop. **Never** fall back to raw `smtplib`.
 

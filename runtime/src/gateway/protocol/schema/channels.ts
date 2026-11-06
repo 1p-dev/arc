@@ -220,6 +220,7 @@ export const ChannelsStatusResultSchema = Type.Object(
     channels: Type.Record(NonEmptyString, Type.Unknown()),
     channelAccounts: Type.Record(NonEmptyString, Type.Array(ChannelAccountSnapshotSchema)),
     channelDefaultAccountId: Type.Record(NonEmptyString, NonEmptyString),
+    channelCanDisconnect: Type.Optional(Type.Record(NonEmptyString, Type.Boolean())),
   },
   { additionalProperties: false },
 );

@@ -3,6 +3,7 @@ import { resolveConnectionRemoteFs } from "../workspaces/cloud-drive-bridge.js";
 import { buildCloudDriveSetupSessionKey } from "../workspaces/cloud-drive-setup.js";
 import { resetWorkspaceConnectionRuntimeForTests } from "../workspaces/connection-runtime-store.js";
 import {
+  CONNECTIONS_PAGE_SESSION,
   clearGatewayConnectionRuntime,
   getGatewayConnectionRuntime,
   initializeGatewayConnectionService,
@@ -17,6 +18,7 @@ import type { ConnectionRuntime } from "./types.js";
 function runtime() {
   return {
     catalogue: vi.fn(async () => []),
+    list: vi.fn(async () => []),
     requirements: vi.fn(async () => ({})),
     start: vi.fn(async () => ({})),
     status: vi.fn(async () => ({})),
@@ -188,5 +190,25 @@ describe("the Google Workspace Drive bridge at boot", () => {
     await expect(resolveConnectionRemoteFs(DRIVE_REMOTE, "Folder A")).rejects.toThrow(
       "The connections runtime is unavailable",
     );
+  });
+});
+
+describe("a connection started from the Connections page", () => {
+  it("delivers nothing to a chat, since the page reads the outcome itself, and leaves chats' deliveries alone", async () => {
+    const deliver = vi.fn(async () => ({ deliveryId: "d", status: "queued" as const }));
+    let wrapped: ((params: any) => Promise<unknown>) | undefined;
+    initializeGatewayConnectionService({
+      dependencies: { deliver } as any,
+      createService: ((dependencies: any) => {
+        wrapped = dependencies.deliver;
+        return { runtime: { catalogue: vi.fn(), list: vi.fn() } };
+      }) as any,
+    });
+    await expect(wrapped?.({ sessionKey: CONNECTIONS_PAGE_SESSION })).resolves.toEqual(
+      expect.objectContaining({ status: "dropped" }),
+    );
+    expect(deliver).not.toHaveBeenCalled();
+    await wrapped?.({ sessionKey: "agent:main:chat-1" });
+    expect(deliver).toHaveBeenCalledTimes(1);
   });
 });

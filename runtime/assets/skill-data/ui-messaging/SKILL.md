@@ -19,7 +19,7 @@ In the sidebar: Admin → Communications → Messaging. A card for every registe
 - **Set one up.** Load `config-channels` for shared channel setup and policy rules. Load `slack-connect` for Slack, `whatsapp-connect` for WhatsApp and `email-connect` for email. For other registered channels, use the catalogue-provided setup details alongside `config-channels`. Walk the operator through it.
 - **A channel the plugin settings keep off.** Its card says so in one of two ways. "Switched off on this installation. Setting it up switches it on." means **Set up** switches the channel on first (it reads "Switching on…", and Player One restarts for a moment) and then hands setup to you. **Off**, with "Off on this installation." and the reason (its plugin is not on the list of allowed plugins, is blocked or switched off in the plugin settings, or plugins are switched off on this installation), offers no Set up, Repair or Test; opened, the card says "Setup cannot switch this channel on. It needs a change to this installation's plugin settings." That change is the operator's decision: tell them which reason the card gives and leave it to them.
 - **Test one.** A connected card offers **Test**, which sends a message through the operator alert path -- the same check the Alerts page runs. It appears only on the channels that path can reach (Telegram, Slack, WhatsApp, Signal, Discord, LINE), so email has no Test button. A failure names the reason; read it back to the operator rather than repeating the test.
-- **Disconnect** is the page's logout control.
+- **Disconnect** is the page's logout control. An app with no logout of its own (Slack, Discord and email among them) shows **Disconnect with assistant** instead, which hands the removal to you: use `config-channels`, and confirm before you remove anything.
 
 ## The boundary (partial coverage)
 
@@ -29,6 +29,7 @@ Connecting finishes with a step only the operator can do in their browser or on 
 
 Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Provider settings](/admin/providers)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
 
+- Connections, the same state beside every other account -- `/admin/connections`
 - Voice Models -- `/admin/voice`
 - Contacts -- `/manage/contacts`
 - Alerts -- `/admin/alerts`

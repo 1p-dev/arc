@@ -87,6 +87,7 @@ Generated from commit `28ac56937` by `scripts/docs/generate-ui-routes.py`, which
 |---|---|---|---|
 | `/admin/agent-sharing` | Admin > Communications > Sharing | none | Everything this installation shares: shared files, public links to a sandboxed agent and chat invites with their links; join requests to answer; the shares it joined; agents paired with other installations (publish, ask from a link, approve with a code, the agents that arrived); and everybody who has talked to your agents from outside. |
 | `/admin/alerts` | Admin > Communications > Alerts | none | What the platform contacts you about, and where it arrives. |
+| `/admin/connections` | Admin > Communications > Connections | none | The accounts and apps agents can reach: state, connect, reconnect and disconnect. |
 | `/admin/channels` | Admin > Communications > Messaging | none | Messaging and email connections: connect, test and inspect status. |
 | `/admin/mcp` | Admin > Communications > MCP | none | Connect a coding harness to this installation over MCP in three steps: a key (create one, or paste or reissue an existing one, held in the page's memory only), the harness (Claude Code first; one prompt that has it set itself up, or the lines by hand), and the line that has it watch. What a harness can do, the Player One skill and stdio-only clients sit in closed panels. |
 | `/admin/phone-lines` | Admin > Communications > Phone lines | none | Telephone lines connected to this installation, and the calls they carried. |

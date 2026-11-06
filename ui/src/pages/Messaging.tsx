@@ -7,6 +7,7 @@ import PageShell from "@/components/PageShell";
 import PageHeader from "@/components/PageHeader";
 import EmptyState from "@/components/EmptyState";
 import { useGateway } from "@/gateway/hooks";
+import { bucketFor, isSetupStateMessage, type Bucket, type ChannelAccount } from "@/lib/channel-status";
 import { canTestOperatorChannel } from "@/lib/operator-test-channels";
 import {
   AlertTriangle,
@@ -26,27 +27,6 @@ import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
 // ---------------------------------------------------------------------------
 // channels.status payload shape (subset we use)
 // ---------------------------------------------------------------------------
-
-type ChannelAccount = {
-  accountId: string;
-  name?: string;
-  enabled?: boolean;
-  configured?: boolean;
-  linked?: boolean;
-  running?: boolean;
-  connected?: boolean;
-  healthState?: string;
-  lastError?: string | null;
-  /** Advice that is not an error: the account works, with less (Slack without agent names). */
-  notices?: string[];
-  lastInboundAt?: number | null;
-  lastOutboundAt?: number | null;
-  lastConnectedAt?: number | null;
-  reconnectAttempts?: number;
-  audience?: string;
-  audienceType?: string;
-  mode?: string;
-};
 
 /**
  * What `channels.inbound.get` reports for one account: the resolved
@@ -83,13 +63,14 @@ type StatusPayload = {
   channels?: Record<string, ChannelSummary>;
   channelAccounts?: Record<string, ChannelAccount[]>;
   channelDefaultAccountId?: Record<string, string>;
+  /** Which channels' plugins can log out; an older runtime leaves it out. */
+  channelCanDisconnect?: Record<string, boolean>;
 };
 
 // ---------------------------------------------------------------------------
 // Connection status -- one bucket per visible state.
 // ---------------------------------------------------------------------------
 
-type Bucket = "connected" | "configured" | "error" | "unconfigured" | "off";
 
 /** Why a hard-gated channel is off, by its `channels.status` code. */
 const PLUGIN_GATE_TEXT: Record<string, string> = {
@@ -101,28 +82,6 @@ const PLUGIN_GATE_TEXT: Record<string, string> = {
 
 function setupPromptFor(label: string): string {
   return `Help me set up ${label}. Follow the secure channel configuration guidance, store credentials with a SecretRef, and tell me exactly which operator-only step I need to complete.`;
-}
-
-// Plugins put setup-state strings in `lastError` (e.g. WhatsApp reports
-// "not linked" until QR pairing). Treat those as "needs setup", not "error".
-const SETUP_STATE_RE = /^(not\s*(linked|paired|logged\s*in|configured)|no\s+(auth|credentials|token|session)|missing\s+(token|credentials|auth)|unconfigured|disconnected)\.?$/i;
-
-function isSetupStateMessage(msg: string | null | undefined): boolean {
-  return !!msg && SETUP_STATE_RE.test(msg.trim());
-}
-
-const ERROR_HEALTH_STATES = new Set([
-  "auth-failed",
-  "cooldown",
-  "error",
-  "failed",
-  "logged-out",
-  "plugin-error",
-  "reconnecting",
-]);
-
-function isErrorHealthState(healthState: string | null | undefined): boolean {
-  return !!healthState && ERROR_HEALTH_STATES.has(healthState.trim().toLowerCase());
 }
 
 /**
@@ -158,21 +117,6 @@ function listActiveFilters(filters: Record<string, unknown> | undefined): string
     }
   }
   return on.sort();
-}
-
-function bucketFor(account: ChannelAccount): Bucket {
-  // An explicit connection is authoritative even if the plugin still carries
-  // an older error. `running` alone only means the worker is alive: retry and
-  // cooldown workers must continue to show that the account needs attention.
-  if (account.connected) return "connected";
-  // Plugin explicitly tells us it's not set up (e.g. WhatsApp "not linked").
-  // This overrides `configured: true` -- the auth dir might exist on disk but
-  // the channel itself says there's no usable session.
-  if (isSetupStateMessage(account.lastError)) return "unconfigured";
-  if (account.lastError || isErrorHealthState(account.healthState)) return "error";
-  if (account.running || account.linked) return "connected";
-  if (account.configured) return "configured";
-  return "unconfigured";
 }
 
 const BUCKET_META: Record<
@@ -835,7 +779,17 @@ export default function Messaging() {
                                   )}
                                 </div>
                               </div>
-                              {accBucket !== "unconfigured" && (
+                              {accBucket !== "unconfigured" && status?.channelCanDisconnect?.[id] === false && (
+                                <button
+                                  onClick={() => openWithPrompt(`Help me disconnect the ${label} account ${acc.name || acc.accountId}. Follow the secure channel configuration guidance.`, { mode: "send" })}
+                                  className="shrink-0 inline-flex items-center gap-1 rounded-xl border border-border bg-card px-2.5 py-1 text-xs font-medium text-foreground hover:bg-muted"
+                                  title="This app has no one-click disconnect, so the assistant removes it with you"
+                                >
+                                  <MessageCircleQuestion className="w-3 h-3" aria-hidden="true" />
+                                  Disconnect with assistant
+                                </button>
+                              )}
+                              {accBucket !== "unconfigured" && status?.channelCanDisconnect?.[id] !== false && (
                                 <button
                                   onClick={() => setConfirm({ channel: id, accountId: acc.accountId })}
                                   disabled={isBusy}

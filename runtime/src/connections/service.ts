@@ -7,6 +7,7 @@ import {
   createCloudDriveConnectionAdapter,
   type CloudDriveConnectionAdapter,
 } from "./cloud-drive/adapter.js";
+import { connectionOperatorContext } from "./google-workspace-config.js";
 import { createGoogleWorkspaceConnectionAdapter } from "./google-workspace.js";
 import type { GoogleWorkspaceConnectionAdapterDependencies } from "./google-workspace.js";
 import { createMicrosoft365ConnectionAdapter } from "./microsoft-365.js";
@@ -14,7 +15,10 @@ import type { Microsoft365ConnectionAdapterDependencies } from "./microsoft-365.
 import { resolvePlayerOneTestServiceReceiverUrl } from "./player-one-test-service-oauth.js";
 import { createPlayerOneTestServiceConnectionAdapter } from "./player-one-test-service.js";
 import type { PlayerOneTestServiceConnectionAdapterDependencies } from "./player-one-test-service.js";
+import { connectionVisibleToProject } from "./project-visibility.js";
+import { withProviderPack } from "./provider-packs.js";
 import type {
+  ConnectionAccount,
   ConnectionAdapter,
   ConnectionCallerContext,
   ConnectionRef,
@@ -206,7 +210,46 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
       const selected = params.adapter ? [get(params.adapter)] : [...adapters.values()];
       return selected
         .toSorted((left, right) => left.id.localeCompare(right.id))
-        .map((adapter) => structuredClone(adapter.manifest));
+        .map((adapter) => withProviderPack(structuredClone(adapter.manifest)));
+    },
+    list: async (params = {}) => {
+      const vault = dependencies.service ?? (await getVaultService());
+      const items = await vault.listItems(connectionOperatorContext());
+      const accounts: ConnectionAccount[] = [];
+      for (const item of items) {
+        if (!connectionVisibleToProject(item.projectId, params.projectId)) {
+          continue;
+        }
+        const view = {
+          id: item.id,
+          projectId: item.projectId,
+          status: item.status,
+          kind: item.metadata.kind,
+          tags: item.metadata.tags,
+          currentVersion: item.currentVersion,
+          provenance: item.metadata.provenance,
+        };
+        const adapter = [...adapters.values()].find((candidate) => candidate.acceptsConnectionItem(view));
+        if (!adapter) {
+          continue;
+        }
+        const manifest = withProviderPack(adapter.manifest);
+        const accountEmail = item.metadata.provenance?.accountHint;
+        accounts.push({
+          adapter: adapter.id,
+          label: manifest.label,
+          connectionRef: { source: "connection", provider: "player-one", adapter: adapter.id, id: item.id },
+          ...(accountEmail ? { accountEmail } : {}),
+          ...(item.projectId ? { projectId: item.projectId } : {}),
+          enabled: item.status === "active",
+          gives: [...(manifest.presentation?.gives ?? [])],
+          ...(item.updatedAt ? { connectedAt: item.updatedAt } : {}),
+        });
+      }
+      return accounts.toSorted(
+        (left, right) =>
+          left.label.localeCompare(right.label) || (left.accountEmail ?? "").localeCompare(right.accountEmail ?? ""),
+      );
     },
     requirements: async (params) => {
       const adapter = get(params.adapter);

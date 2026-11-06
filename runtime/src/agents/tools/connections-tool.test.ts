@@ -20,6 +20,40 @@ async function execute(tool: ReturnType<typeof createConnectionsTool>, args: unk
 }
 
 describe("connections tool", () => {
+  it("tells any agent the owner is talking to what is connected, and where to connect more", async () => {
+    const list = vi.fn(async () => [{ adapter: "dropbox", gives: ["storage"] }]);
+    const tool = createConnectionsTool(
+      { agentId: "general", sessionKey: "agent:general:chat-1", senderIsOwner: true },
+      { getRuntime: () => ({ list }) as any, getProjectId: () => "project-1", getEmailAccounts: () => ["work"] },
+    );
+    const result = JSON.stringify(await execute(tool, { action: "list" }));
+
+    expect(list).toHaveBeenCalledWith({ projectId: "project-1" });
+    expect(result).toContain("dropbox");
+    expect(result).toContain("work");
+    expect(result).toContain("/admin/connections");
+  });
+
+  it("refuses list to someone who is not the owner, and setup to an agent other than main, pointing at the page", async () => {
+    const list = vi.fn();
+    const stranger = createConnectionsTool(
+      { agentId: "main", sessionKey: "agent:main:chat-1", senderIsOwner: false },
+      { getRuntime: () => ({ list }) as any, getProjectId: () => "project-1", getEmailAccounts: () => [] },
+    );
+    expect(JSON.stringify(await execute(stranger, { action: "list" }))).toContain("access_denied");
+    expect(list).not.toHaveBeenCalled();
+
+    const start = vi.fn();
+    const worker = createConnectionsTool(
+      { agentId: "general", sessionKey: "agent:general:chat-1", senderIsOwner: true },
+      { getRuntime: () => ({ start }) as any, getProjectId: () => "project-1", getEmailAccounts: () => [] },
+    );
+    const refused = JSON.stringify(await execute(worker, { action: "start", adapter: "dropbox" }));
+    expect(refused).toContain("access_denied");
+    expect(refused).toContain("/admin/connections");
+    expect(start).not.toHaveBeenCalled();
+  });
+
   it("returns generic adapter manifests from the catalogue", async () => {
     const catalogue = vi.fn(async () => [{ id: "google-workspace", setup: { steps: [] } }]);
     const result = await execute(ownerTool({ catalogue }), {

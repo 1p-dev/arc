@@ -1,6 +1,7 @@
 import { Type } from "@sinclair/typebox";
+import { loadConfig } from "../../config/config.js";
 import { GOOGLE_WORKSPACE_SERVICES } from "../../connections/google-workspace-config.js";
-import { getGatewayConnectionRuntime } from "../../connections/runtime.js";
+import { CONNECTIONS_PAGE_PATH, getGatewayConnectionRuntime } from "../../connections/runtime.js";
 import type { ConnectionCallerContext, ConnectionRef, ConnectionRuntime } from "../../connections/types.js";
 import { getSessionProjectId } from "../../projects/store.js";
 import { formCard, type FormCardSource } from "../../ui-cards/form-card.js";
@@ -37,7 +38,7 @@ function withSetupCards<T>(adapters: T): T {
   }) as T;
 }
 
-const CONNECTION_ACTIONS = ["catalogue", "requirements", "start", "status", "disconnect"] as const;
+const CONNECTION_ACTIONS = ["list", "catalogue", "requirements", "start", "status", "disconnect"] as const;
 
 const VaultRefSchema = Type.Object(
   {
@@ -69,7 +70,7 @@ const ConnectionsInput = Type.Object(
   {
     action: stringEnum(CONNECTION_ACTIONS, {
       description:
-        "catalogue lists connection adapters and their setup steps, each with its form as a ready card: show it with ui_show, passing the step's card as it is. requirements resolves tenant-specific setup facts such as callbacks and scopes. start consumes a securely captured client reference. status checks an intent or stored connection. disconnect revokes active use while retaining reusable client setup where the adapter supports it.",
+        "list says what is connected and what each connection gives, and any agent may ask. catalogue lists connection adapters and their setup steps, each with its form as a ready card: show it with ui_show, passing the step's card as it is. requirements resolves tenant-specific setup facts such as callbacks and scopes. start consumes a securely captured client reference. status checks an intent or stored connection. disconnect revokes active use while retaining reusable client setup where the adapter supports it.",
     }),
     adapter: Type.Optional(
       Type.String({
@@ -133,6 +134,8 @@ export type ConnectionsToolCaller = {
 export type ConnectionsToolDependencies = {
   getRuntime?: () => ConnectionRuntime | undefined;
   getProjectId?: (sessionKey: string) => string;
+  /** The mailbox ids of the email channel, which connects outside the connection catalogue. */
+  getEmailAccounts?: () => string[];
 };
 
 function vaultRef(value: unknown): VaultRef | undefined {
@@ -193,6 +196,13 @@ export function createConnectionsTool(
 ): AnyAgentTool {
   const getRuntime = dependencies.getRuntime ?? getGatewayConnectionRuntime;
   const getProjectId = dependencies.getProjectId ?? getSessionProjectId;
+  const getEmailAccounts =
+    dependencies.getEmailAccounts ??
+    (() => {
+      const accounts = (loadConfig().channels as { email?: { accounts?: Record<string, unknown> } } | undefined)?.email
+        ?.accounts;
+      return Object.keys(accounts ?? {});
+    });
   return {
     name: "connections",
     label: "Connections",
@@ -201,11 +211,15 @@ export function createConnectionsTool(
       "Set up and manage tenant-owned external connections through one runtime-owned catalogue. Start with catalogue, then show each selected adapter setup step at the stated stage with ui_show, passing the step's card as it is (its title, components, data and finalActions). Pass form options through options and only the native Vault reference from its secret field to start. After setup, use the returned stable connectionRef. Player One owns OAuth state, token exchange, refresh storage, destination policy and disconnect; never ask for or accept raw tokens, client secrets or authorisation codes in chat.",
     parameters: ConnectionsInput,
     async execute(_id, args) {
-      if (caller.agentId !== "main" || caller.senderIsOwner !== true) {
+      const requestedAction =
+        typeof (args as Record<string, unknown>).action === "string" ? (args as Record<string, unknown>).action : "";
+      // Any agent the owner is talking to may see what is connected; setting one up stays with the main agent.
+      const readOnly = requestedAction === "list";
+      if (caller.senderIsOwner !== true || (caller.agentId !== "main" && !readOnly)) {
         return failure(
           "access_denied",
-          "Connections are restricted to the owner-facing main agent.",
-          "Continue in the owner's main chat.",
+          "Setting up a connection is restricted to the owner-facing main agent.",
+          `Tell the person they can connect it on the Connections page, ${CONNECTIONS_PAGE_PATH}, or in their main chat.`,
           "policy",
         );
       }
@@ -249,6 +263,16 @@ export function createConnectionsTool(
         (semanticRef ? { source: "vault" as const, provider: "player-one" as const, id: semanticRef.id } : undefined);
 
       try {
+        if (action === "list") {
+          const projectId = getProjectId(sessionKey);
+          return jsonResult({
+            status: "ok",
+            connections: await runtime.list(projectId ? { projectId } : {}),
+            emailAccounts: getEmailAccounts(),
+            connectPage: CONNECTIONS_PAGE_PATH,
+            hint: `Each connection gives what its gives list says. When what you need is not listed, tell the person they can connect it on the Connections page, ${CONNECTIONS_PAGE_PATH}.`,
+          });
+        }
         if (action === "catalogue") {
           return jsonResult({
             status: "ok",

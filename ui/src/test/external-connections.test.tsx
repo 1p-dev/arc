@@ -1,0 +1,289 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  firstProblem,
+  givesLine,
+  optionsFrom,
+  safeIcon,
+  safeLink,
+  secretName,
+  type ConnectionManifest,
+  type ConnectionStep,
+} from "@/components/connections/connection-model";
+import ExternalConnections from "@/pages/ExternalConnections";
+
+const request = vi.fn();
+const captureVaultMaterial = vi.fn();
+const openWithPrompt = vi.fn();
+
+vi.mock("@/gateway/hooks", () => ({
+  useGateway: () => ({ request, httpBaseUrl: "http://runtime.test", token: "operator-token" }) // secret-scan-ok: a test fixture,
+}));
+vi.mock("@/gateway/vaultApi", () => ({
+  captureVaultMaterial: (...args: unknown[]) => captureVaultMaterial(...args),
+}));
+vi.mock("@/site-assist/SiteAssistContext", () => ({
+  useAssistDefinition: vi.fn(),
+  useSiteAssist: () => ({ openWithPrompt }),
+}));
+
+const dropbox: ConnectionManifest = {
+  id: "dropbox",
+  label: "Dropbox",
+  description: "Sync folders.",
+  presentation: { group: "storage", gives: ["storage"], termsUrl: "https://dropbox.test/terms", iconUrl: "javascript:alert(1)" },
+  setup: {
+    steps: [
+      {
+        id: "options",
+        stage: "options",
+        form: {
+          title: "Connect Dropbox",
+          fields: [{ type: "text", id: "clientId", label: "App key", required: true }],
+        },
+      },
+      {
+        id: "credentials",
+        stage: "credentials",
+        form: {
+          title: "Add the app secret",
+          submitLabel: "Save and connect",
+          fields: [
+            {
+              type: "secret",
+              id: "credentialRef",
+              label: "App secret",
+              required: true,
+              persist: { name: "dropbox-app", kind: "credential-bundle", tags: ["dropbox"] },
+            },
+          ],
+        },
+      },
+    ],
+  },
+};
+
+function answers(overrides: Record<string, unknown> = {}) {
+  const table: Record<string, unknown> = {
+    "connections.catalogue": { adapters: [dropbox], signIn: { ready: true } },
+    "connections.list": { connections: [] },
+    "channels.status": {
+      channelOrder: ["telegram"],
+      channelLabels: { telegram: "Telegram" },
+      channels: { telegram: {} },
+      channelAccounts: { telegram: [{ accountId: "a", connected: true }] },
+    },
+    "connections.requirements": {
+      callbackUrl: "https://me.test/oauth/dropbox/callback",
+      consoleUrl: "https://dropbox.test/apps",
+      notes: ["Create a Scoped access app."],
+      permissions: ["files.content.read"],
+    },
+    "connections.start": { connectionId: "state-1", authorizationUrl: "https://dropbox.test/authorize?x=1" },
+    "connections.status": { status: "pending" },
+    "connections.disconnect": { ok: true },
+    ...overrides,
+  };
+  request.mockImplementation(async (method: string) =>
+    table[method] instanceof Error
+      ? { ok: false, error: { message: (table[method] as Error).message } }
+      : { ok: true, payload: table[method] },
+  );
+}
+
+const page = () =>
+  render(
+    <MemoryRouter>
+      <ExternalConnections />
+    </MemoryRouter>,
+  );
+
+describe("the Connections page", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    answers();
+  });
+
+  it("draws each row from the catalogue, and a messaging app with its state and a way to Messaging", async () => {
+    page();
+    expect(await screen.findByText("Dropbox")).toBeInTheDocument();
+    expect(screen.getByText(/Files/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Terms" })).toHaveAttribute("href", "https://dropbox.test/terms");
+    expect(screen.getByText("Telegram")).toBeInTheDocument();
+    expect(screen.getByText("Connected")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Manage" })).toHaveAttribute("href", "/admin/channels");
+  });
+
+  it("does not draw a mark from an address that is not an image", async () => {
+    const { container } = page();
+    await screen.findByText("Dropbox");
+    expect(container.querySelector("img")).toBeNull();
+  });
+
+  it("runs the steps: asks, shows what to set up, saves the secret through capture only, and sends to sign-in", async () => {
+    captureVaultMaterial.mockResolvedValue({ persisted: { ref: { id: "item-1" } } });
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: "Connect" }));
+
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Continue" }));
+    expect(await within(dialog).findByText("App key is needed.")).toBeInTheDocument();
+
+    fireEvent.change(within(dialog).getByLabelText("App key"), { target: { value: "key-1" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Continue" }));
+
+    expect(await within(dialog).findByText("https://me.test/oauth/dropbox/callback")).toBeInTheDocument();
+    expect(within(dialog).getByText("Create a Scoped access app.")).toBeInTheDocument();
+
+    fireEvent.change(within(dialog).getByLabelText("App secret"), { target: { value: "s3cret" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save and connect" }));
+
+    const link = await within(dialog).findByRole("link", { name: /Continue to Dropbox/ });
+    expect(link).toHaveAttribute("href", "https://dropbox.test/authorize?x=1");
+    expect(link).toHaveAttribute("rel", expect.stringContaining("noopener"));
+
+    expect(captureVaultMaterial).toHaveBeenCalledWith(
+      "http://runtime.test",
+      "operator-token",
+      "s3cret",
+      expect.objectContaining({
+        operation: "user-prompt",
+        agentId: "main",
+        persist: expect.objectContaining({ name: "dropbox-app", kind: "credential-bundle" }),
+      }),
+    );
+    expect(request).toHaveBeenCalledWith("connections.start", {
+      adapter: "dropbox",
+      credentialItemId: "item-1",
+      options: { clientId: "key-1" },
+    });
+    // The secret went to Vault and nowhere else.
+    expect(JSON.stringify(request.mock.calls)).not.toContain("s3cret");
+  });
+
+  it("gives a further account its own secret name, so it cannot land on the connected one", async () => {
+    answers({
+      "connections.list": {
+        connections: [{ adapter: "dropbox", label: "Dropbox", connectionRef: { id: "c1" }, accountEmail: "me@example.com", enabled: true, gives: ["storage"] }],
+      },
+    });
+    captureVaultMaterial.mockResolvedValue({ persisted: { ref: { id: "item-2" } } });
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: "Add another" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("App key"), { target: { value: "k" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Continue" }));
+    fireEvent.change(await within(dialog).findByLabelText("App secret"), { target: { value: "s" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save and connect" }));
+    await waitFor(() => expect(captureVaultMaterial).toHaveBeenCalled());
+    const intent = captureVaultMaterial.mock.calls[0][3] as { persist: { name: string } };
+    expect(intent.persist.name).toMatch(/^dropbox-app-/);
+  });
+
+  it("reconnects with the stored app, asking nothing when the server needs nothing", async () => {
+    answers({
+      "connections.list": {
+        connections: [{ adapter: "dropbox", label: "Dropbox", connectionRef: { id: "c1" }, accountEmail: "me@example.com", enabled: true, gives: ["storage"] }],
+      },
+    });
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: "Reconnect" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByRole("link", { name: /Continue to Dropbox/ })).toBeInTheDocument();
+    expect(request).toHaveBeenCalledWith("connections.start", { adapter: "dropbox", credentialItemId: "c1", options: {} });
+    expect(captureVaultMaterial).not.toHaveBeenCalled();
+  });
+
+  it("asks its questions on reconnect when the server refuses without them, and never asks the secret", async () => {
+    answers({
+      "connections.list": {
+        connections: [{ adapter: "dropbox", label: "Dropbox", connectionRef: { id: "c1" }, enabled: true, gives: ["storage"] }],
+      },
+      "connections.start": new Error("services are required"),
+    });
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: "Reconnect" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByLabelText("App key")).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText("App secret")).toBeNull();
+  });
+
+  it("says plainly why signing in is off, and keeps Connect off, with no public address", async () => {
+    answers({ "connections.catalogue": { adapters: [dropbox], signIn: { ready: false, reason: "no url" } } });
+    page();
+    expect(await screen.findByText("Signing in needs a public https address")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Connect" })).toBeDisabled();
+    expect(screen.queryByText("no url")).toBeNull();
+  });
+
+  it("confirms a disconnect, sends the connection's own id, and reads the list again", async () => {
+    answers({
+      "connections.list": {
+        connections: [{ adapter: "dropbox", label: "Dropbox", connectionRef: { id: "c1" }, accountEmail: "me@example.com", enabled: true, gives: ["storage"] }],
+      },
+    });
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: "Disconnect" }));
+    expect(request).not.toHaveBeenCalledWith("connections.disconnect", expect.anything());
+    const confirm = await screen.findByRole("dialog");
+    fireEvent.click(within(confirm).getByRole("button", { name: "Disconnect" }));
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith("connections.disconnect", { adapter: "dropbox", itemId: "c1" }),
+    );
+  });
+
+  it("still shows messaging apps when the connection service is down, with the reason", async () => {
+    answers({ "connections.catalogue": new Error("The connection service is not running.") });
+    page();
+    expect(await screen.findByText("Telegram")).toBeInTheDocument();
+    expect(screen.getByText("The connection service is not running.")).toBeInTheDocument();
+  });
+
+  it("hands a person to the assistant from a row", async () => {
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: "Ask the assistant" }));
+    expect(openWithPrompt).toHaveBeenCalledWith(expect.stringContaining("Dropbox"), { mode: "send" });
+  });
+});
+
+describe("the page's rules", () => {
+  const step: ConnectionStep = {
+    id: "s",
+    stage: "options",
+    form: {
+      title: "t",
+      fields: [
+        { type: "multi-choice", id: "services", label: "Services", required: true },
+        { type: "secret", id: "secret", label: "Secret" },
+      ],
+    },
+  };
+
+  it("names the first thing missing", () => {
+    expect(firstProblem(step, { services: [] })).toBe("Choose at least one: Services.");
+    expect(firstProblem(step, { services: ["mail"] })).toBeNull();
+  });
+
+  it("never puts a secret among the options", () => {
+    expect(optionsFrom([step], { services: ["mail"], secret: "s3cret" })).toEqual({ services: ["mail"] });
+  });
+
+  it("says what a provider gives in words", () => {
+    expect(givesLine(["email"])).toBe("Email");
+    expect(givesLine(["email", "storage", "calendar"])).toBe("Email, files and calendar");
+  });
+
+  it("only trusts https links, and images for marks", () => {
+    expect(safeLink("https://a.test/x")).toBe("https://a.test/x");
+    expect(safeLink("javascript:alert(1)")).toBeNull();
+    expect(safeLink("http://a.test")).toBeNull();
+    expect(safeIcon("data:image/svg+xml,x")).toBe("data:image/svg+xml,x");
+    expect(safeIcon("data:text/html,x")).toBeNull();
+  });
+
+  it("keeps a first attempt's secret name and gives a further account a new one", () => {
+    expect(secretName("dropbox-app", 0)).toBe("dropbox-app");
+    expect(secretName("dropbox-app", 1, 36)).toBe("dropbox-app-10");
+  });
+});

@@ -8,6 +8,15 @@ type ConnectionRuntimeLogger = {
 
 type ConnectionServiceFactory = (dependencies: ConnectionServiceDependencies) => ConnectionService;
 
+/**
+ * The session a connection started from the Connections page belongs to. The
+ * page reads the outcome itself, so there is no chat to tell and nothing to wake.
+ */
+export const CONNECTIONS_PAGE_SESSION = "connections:page";
+
+/** The page where a person connects, reconnects and disconnects everything. */
+export const CONNECTIONS_PAGE_PATH = "/admin/connections";
+
 let gatewayConnectionRuntime: ConnectionRuntime | undefined;
 
 export function getGatewayConnectionRuntime(): ConnectionRuntime | undefined {
@@ -27,7 +36,14 @@ export function initializeGatewayConnectionService(input: {
 }): ConnectionService | null {
   clearGatewayConnectionRuntime();
   try {
-    const service = (input.createService ?? createConnectionService)(input.dependencies);
+    const deliver = input.dependencies.deliver;
+    const service = (input.createService ?? createConnectionService)({
+      ...input.dependencies,
+      deliver: async (params) =>
+        params.sessionKey === CONNECTIONS_PAGE_SESSION
+          ? { deliveryId: CONNECTIONS_PAGE_SESSION, status: "dropped" }
+          : await deliver(params),
+    });
     gatewayConnectionRuntime = service.runtime;
     // The workspace cloud-drive bridge learns its runtime HERE, at boot, and
     // not from the `workspace.cloudDrive.connect` handler alone. The

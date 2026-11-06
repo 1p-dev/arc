@@ -332,6 +332,23 @@ export type VaultCaptureIntent =
       itemId: string;
       metadata: VaultItemMetadata;
       expiresAt?: number;
+    }
+  | {
+      /** A form's secret field: what a connection requires a client secret to have come through. */
+      operation: "user-prompt";
+      projectId?: string;
+      agentId?: string;
+      promptId: string;
+      fieldId: string;
+      fieldLabel: string;
+      persist: {
+        name: string;
+        title?: string;
+        description?: string;
+        kind?: string;
+        tags?: string[];
+        aliases?: string[];
+      };
     };
 
 export async function captureVaultMaterial(

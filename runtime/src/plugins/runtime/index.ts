@@ -149,6 +149,7 @@ function createUnavailableConnectionsRuntime(): PluginRuntime["connections"] {
   };
   return {
     catalogue: unavailable,
+    list: unavailable,
     requirements: unavailable,
     start: unavailable,
     status: unavailable,

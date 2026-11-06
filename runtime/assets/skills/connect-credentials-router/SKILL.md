@@ -15,6 +15,8 @@ disable-model-invocation: true
 
 A thin map for "connect / hook up / authenticate / store a key / add my secret." Start named business connections with the runtime-owned `connections` catalogue. It publishes the adapter's staged setup forms (shown as `form` cards) and capabilities, so a new service normally adds an adapter manifest rather than another agent tool. Load the named walkthrough skill when the catalogue adapter points to one.
 
+**To see what is connected**, call `connections` `list`: any owner-run agent can, and it answers for its project, with no secrets. Only the main agent runs a setup; any other agent sends the operator to the [Connections page](/admin/connections), where they can connect it themselves.
+
 ## The rule that fixes the common failure
 
 **A model-provider key** (OpenAI, Anthropic, Ollama, any OpenAI-compatible endpoint) goes to `models-providers`. Its `providers` tool stores the value in the encrypted vault, grants the provider use-only access and writes the native vault reference into the provider's auth profile. Do not create an unbound vault item or hand-write the key into config.

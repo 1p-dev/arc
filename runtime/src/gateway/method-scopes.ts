@@ -96,6 +96,11 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "a2a.imported.refresh",
   ],
   [READ_SCOPE]: [
+    // What can be connected and what is: no credential material.
+    "connections.catalogue",
+    "connections.list",
+    "connections.requirements",
+    "connections.status",
     "health",
     // This instance's public key and its signed-request destinations: public facts.
     "signedRequests.status",
@@ -1022,6 +1027,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // itself owner-only. A write-only request must not seed an ordinary durable
     // row under the stable setup idempotency key before an owner retries.
     "workspace.cloudDrive.connect",
+    // The Connections page starts and ends a connection the same way the owner's main agent does.
+    "connections.start",
+    "connections.disconnect",
   ],
 };
 

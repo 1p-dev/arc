@@ -77,6 +77,19 @@ export type ConnectionCapabilityManifest = {
   access: ConnectionAccess[];
 };
 
+/** What a provider gives, named the same across providers, so a feature asks for `storage` and not for Dropbox. */
+export type ConnectionGives = "email" | "storage" | "calendar" | "documents" | "tasks";
+
+/** How a provider is shown: a provider is data on the common core (`provider-packs.ts`). */
+export type ConnectionPresentation = {
+  group: "accounts" | "storage";
+  gives: ConnectionGives[];
+  /** The provider's mark, an `https:` or `data:image/` address; without one the page draws its own for the adapter. */
+  iconUrl?: string;
+  termsUrl?: string;
+  privacyUrl?: string;
+};
+
 /** Public, non-secret adapter contract used by tools, forms and flow compilation. */
 export type ConnectionManifest = {
   id: string;
@@ -90,6 +103,7 @@ export type ConnectionManifest = {
     steps: ConnectionSetupStep[];
   };
   capabilities: ConnectionCapabilityManifest[];
+  presentation?: ConnectionPresentation;
   defaults: {
     access?: ConnectionAccess;
     maxConcurrentRequests: number;
@@ -227,8 +241,22 @@ export type ConnectionMailboxAccessToken = {
   accountEmail?: string;
 };
 
+/** A connected account as the page and any agent see it: no credential material. */
+export type ConnectionAccount = {
+  adapter: string;
+  label: string;
+  connectionRef: ConnectionRef;
+  accountEmail?: string;
+  projectId?: string;
+  enabled: boolean;
+  gives: ConnectionGives[];
+  connectedAt?: number;
+};
+
 export type ConnectionRuntime = {
   catalogue(params?: { adapter?: string }): Promise<ConnectionManifest[]>;
+  /** What is connected, across every adapter, as seen from `projectId` (every project without one). */
+  list(params?: { projectId?: string }): Promise<ConnectionAccount[]>;
   requirements(params: { adapter: string; options: Record<string, unknown> }): Promise<Record<string, unknown>>;
   start(params: {
     adapter: string;
