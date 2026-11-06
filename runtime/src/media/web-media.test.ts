@@ -295,10 +295,15 @@ describe("web media loading", () => {
   });
 
   it("uses content-disposition filename when available", async () => {
+    // The body is exactly these bytes. `Buffer.from("%PDF-1.4").buffer` is the
+    // whole 8 KiB pool slab a small Buffer is cut from, so the loader sniffed
+    // whatever an earlier test's small read had left at its start: a JPEG, once
+    // the bounded media read (#92) allocated its small results from the pool.
+    const pdf = new TextEncoder().encode("%PDF-1.4");
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce({
       ok: true,
       body: true,
-      arrayBuffer: async () => Buffer.from("%PDF-1.4").buffer,
+      arrayBuffer: async () => pdf.buffer,
       headers: {
         get: (name: string) => {
           if (name === "content-disposition") {
