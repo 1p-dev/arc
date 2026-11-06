@@ -427,7 +427,9 @@ function PanelTabContent({
       );
     case "url":
       return url ? (
-        <PageTab url={url} tab={tab} visible={visible} refreshNonce={refreshNonce} onClose={onClose} panels={panels} />
+        // Keyed by the address: when the agent points the tab at another page (`panels update`), the page tab starts
+        // again from it. PageTab picks where it opens once, so without the key the frame stayed on the old page.
+        <PageTab key={url} url={url} tab={tab} visible={visible} refreshNonce={refreshNonce} onClose={onClose} panels={panels} />
       ) : (
         <Unsupported tab={tab} />
       );

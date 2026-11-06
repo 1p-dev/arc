@@ -314,6 +314,16 @@ describe("the Files tab and the Files button (operator, 2026-10-13)", () => {
     expect(urlPaneProps.at(-1)?.url).toBe("/__files__/site/");
   });
 
+  it("shows the new page when the agent points an open page tab at another address (panels update)", () => {
+    urlPaneProps.length = 0;
+    const page: PanelTab = { id: "t1", kind: "url", title: "test.com", source: { url: "https://test.com/" }, openedBy: "agent", openedAt: 1 };
+    const view = render(<PanelHost panels={api({ tabs: [page], activeTabId: "t1", rev: 1 })} />);
+    expect(urlPaneProps.at(-1)?.url).toBe("https://test.com/");
+    // The runtime drops the old page's view with the new source, and the tab keeps its id.
+    view.rerender(<PanelHost panels={api({ tabs: [{ ...page, title: "example.com", source: { url: "https://example.com/" } }], activeTabId: "t1", rev: 2 })} />);
+    expect(urlPaneProps.at(-1)?.url).toBe("https://example.com/");
+  });
+
   it("moves the focus to the tab now shown when a focused close button closes its tab (2026-10-13 audit)", async () => {
     const panels = api({ tabs: [tab("t1", "Report"), tab("t2", "Site")], activeTabId: "t2", rev: 2 });
     render(<PanelHost panels={panels} />);
