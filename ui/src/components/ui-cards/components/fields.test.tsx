@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { fireEvent, render, screen } from "@testing-library/react";
 import CheckBox from "./CheckBox";
 import ConfirmField from "./ConfirmField";
@@ -56,6 +58,15 @@ describe("TextField", () => {
     await screen.findByText("Done");
     expect(screen.queryByRole("toolbar", { name: "Formatting" })).toBeNull();
     expect(document.querySelector('[contenteditable="true"]')).toBeNull();
+  });
+
+  it("lets the markdown editor grow in a compact card, which holds other inputs to one line (#86, text spilled out of the card)", () => {
+    const css = fs.readFileSync(path.resolve(__dirname, "../styles/components.css"), "utf8");
+    const rule = /([^{}]*)\{([^{}]*)\}/g;
+    const grows = [...css.matchAll(rule)].some(
+      ([, selectors, body]) => selectors.includes('.uc-field[data-density="compact"] .uc-richtext') && /height:\s*auto/.test(body),
+    );
+    expect(grows).toBe(true);
   });
 
   it("is disabled when the card is read only", () => {

@@ -945,7 +945,8 @@
 .ui-card .uc-field[data-density="compact"] .uc-input {
   height: 34px;
 }
-.ui-card .uc-field[data-density="compact"] textarea.uc-input {
+.ui-card .uc-field[data-density="compact"] textarea.uc-input,
+.ui-card .uc-field[data-density="compact"] .uc-richtext {
   height: auto;
 }
 .ui-card .uc-input[data-size="sm"] {
