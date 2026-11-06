@@ -44,7 +44,13 @@ export type SafeLocalReadResult = {
 };
 
 const SUPPORTS_NOFOLLOW = process.platform !== "win32" && "O_NOFOLLOW" in fsConstants;
-const OPEN_READ_FLAGS = fsConstants.O_RDONLY | (SUPPORTS_NOFOLLOW ? fsConstants.O_NOFOLLOW : 0);
+// O_NONBLOCK: opening a FIFO for reading otherwise waits for a writer, on a
+// libuv worker; a FIFO swapped in after the type check below opens at once and
+// is refused by the fstat after it. A regular file reads the same either way.
+const OPEN_READ_FLAGS =
+  fsConstants.O_RDONLY |
+  (SUPPORTS_NOFOLLOW ? fsConstants.O_NOFOLLOW : 0) |
+  ("O_NONBLOCK" in fsConstants ? fsConstants.O_NONBLOCK : 0);
 const OPEN_WRITE_EXISTING_FLAGS = fsConstants.O_WRONLY | (SUPPORTS_NOFOLLOW ? fsConstants.O_NOFOLLOW : 0);
 const OPEN_WRITE_CREATE_FLAGS =
   fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | (SUPPORTS_NOFOLLOW ? fsConstants.O_NOFOLLOW : 0);
@@ -75,11 +81,15 @@ async function openVerifiedLocalFile(
     rejectHardlinks?: boolean;
   },
 ): Promise<SafeOpenResult> {
-  // Reject directories before opening so we never surface EISDIR to callers (e.g. tool
-  // results that get sent to messaging channels).
+  // Refuse anything that is not a regular file before opening it: a directory,
+  // so EISDIR never reaches a caller (e.g. tool results sent to messaging
+  // channels), and a FIFO, socket or device, whose open can wait for ever and
+  // hold a libuv worker while it does (#92 review: four FIFO attachments stalled
+  // every async file call in the gateway). A symlink goes on to the open, which
+  // refuses it by name.
   try {
     const preStat = await fs.lstat(filePath);
-    if (preStat.isDirectory()) {
+    if (!preStat.isFile() && !preStat.isSymbolicLink()) {
       throw new SafeOpenError("not-file", "not a file");
     }
   } catch (err) {
