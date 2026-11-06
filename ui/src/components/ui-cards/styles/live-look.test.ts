@@ -137,7 +137,7 @@ describe("a press on a touch screen (fault 9)", () => {
   it("gives every control an invisible layer, 44 by 44 px centred on it until hit-areas.ts fits it, only under a coarse pointer", () => {
     const layer = coarse.find((rule) => rule.selector.endsWith("::before"));
     expect(layer).toBeTruthy();
-    for (const control of [".uc-btn", ".uc-link", ".uc-chip", ".uc-disc-btn", ".uc-kv-remove", ".uc-audio-play", ".uc-answered-change", ".uc-track-item", ".uc-checkbox", ".uc-radio"]) {
+    for (const control of [".uc-btn", ".uc-link", ".uc-chip", ".uc-disc-btn", ".uc-kv-remove", "button.uc-file-open", ".uc-file-remove", ".uc-audio-play", ".uc-answered-change", ".uc-track-item", ".uc-checkbox", ".uc-radio"]) {
       expect(layer!.selector, control).toContain(control);
     }
     expect(declared(layer!.body, "content")).toBe('""');

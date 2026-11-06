@@ -11,6 +11,10 @@
  * seeded-type check takes the press. A single choice bound to a list (A2UI's
  * own shape, which a card composed by hand may seed) keeps answering with a
  * list.
+ *
+ * `displayStyle: "files"` is a list of files the agent prepared, which the
+ * person opens or takes off and never adds to: a view of its own
+ * (FileChips.tsx), drawn in place of the picks.
  */
 import { useId, useMemo, useState } from "react";
 import { Plus } from "lucide-react";
@@ -20,16 +24,17 @@ import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { FieldShell } from "./field";
 import { useFieldIds } from "./field-ids";
+import { FileChips } from "./FileChips";
 import { useFormField } from "./form-context-b";
 import { useRovingGroup } from "./roving";
-import { failingChecks, weightStyle, type ChoiceOption, type ComponentProps, type FieldProps } from "./types";
+import { choiceOptions, failingChecks, weightStyle, type ChoiceOption, type ComponentProps, type FieldProps } from "./types";
 
 export interface ChoicePickerProps extends FieldProps {
   options: ChoiceOption[];
   /** The pick: a list for `multipleSelection`; a string for one choice, or a list of one where the card binds it to a list. */
   value: string | string[];
   variant?: "multipleSelection" | "mutuallyExclusive";
-  displayStyle?: "checkbox" | "chips";
+  displayStyle?: "checkbox" | "chips" | "files";
   filterable?: boolean;
   allowCustom?: boolean;
   min?: number;
@@ -39,14 +44,12 @@ export interface ChoicePickerProps extends FieldProps {
 
 const CUSTOM = "\u0000custom";
 
-function cleanOptions(options: unknown): ChoiceOption[] {
-  if (!Array.isArray(options)) return [];
-  return options.filter(
-    (option): option is ChoiceOption => option && typeof option === "object" && typeof option.value === "string" && typeof option.label === "string",
-  );
+export default function ChoicePicker(props: ComponentProps<ChoicePickerProps>) {
+  return props.displayStyle === "files" ? <FileChips {...props} /> : <ChoicePicks {...props} />;
 }
 
-export default function ChoicePicker({
+/** The picks: chips, radios or ticks. */
+function ChoicePicks({
   id,
   label,
   description,
@@ -70,7 +73,7 @@ export default function ChoicePicker({
   const chips = displayStyle === "chips";
   const failing = failingChecks(checks);
   const customId = useId();
-  const all = useMemo(() => cleanOptions(options), [options]);
+  const all = useMemo(() => choiceOptions(options), [options]);
   const selected = useMemo(
     () => (Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : typeof value === "string" && value ? [value] : []),
     [value],

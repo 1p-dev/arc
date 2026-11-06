@@ -34,6 +34,11 @@ export type CardRecord = {
   answeredEntryId: string | null;
   /** Set by `ui.cards.get` for a card with a vault field in a chat that takes no secret: the field takes no value. */
   secretsRefused?: boolean;
+  /**
+   * Set by `ui.cards.get` for a card that offers files (a ChoicePicker with `displayStyle: "files"`): the workspace their
+   * paths are in, where the agent's file tools put them, so the chat can open one in a tab beside it.
+   */
+  filesWorkspaceId?: string;
 };
 
 /**

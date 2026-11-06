@@ -26,6 +26,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { CaptureSecret, Density, OpenLink, UiEvent } from "./components/contract";
 import { CardSummaryContext } from "./components/card-summary";
+import { OpenFileContext, type OpenFile } from "./components/file-opener";
 import { AnsweredSecretsContext, FormDraftContext, SecretsRefusedContext, type FormDraftApi } from "./components/form-context-b";
 import { HostProvider, SurfaceView, type View } from "./host/binding";
 import { cardData, cardMessages, type CardRecord } from "./host/cardRecord";
@@ -45,6 +46,8 @@ export type UiSurfaceProps = {
   onAction: (press: UiPress) => void;
   captureSecret?: CaptureSecret;
   openLink?: OpenLink;
+  /** Opens one of the card's files in a tab beside the chat (components/file-opener.ts); absent where nothing can. */
+  openFile?: OpenFile;
   readOnly?: boolean;
   density?: Density;
   live?: boolean;
@@ -168,6 +171,7 @@ export default function UiSurface({
   onAction,
   captureSecret,
   openLink,
+  openFile,
   readOnly = true,
   density = "comfortable",
   live = false,
@@ -269,7 +273,9 @@ export default function UiSurface({
         <CardSummaryContext.Provider value={typeof card.summary === "string" && card.summary.trim() ? card.summary.trim() : null}>
           <FormDraftContext.Provider value={formDraft}>
             <AnsweredSecretsContext.Provider value={answeredSecrets ?? null}>
-              <SecretsRefusedContext.Provider value={card.secretsRefused === true}>{surface ? <SurfaceView surface={surface} /> : null}</SecretsRefusedContext.Provider>
+              <SecretsRefusedContext.Provider value={card.secretsRefused === true}>
+                <OpenFileContext.Provider value={openFile ?? null}>{surface ? <SurfaceView surface={surface} /> : null}</OpenFileContext.Provider>
+              </SecretsRefusedContext.Provider>
             </AnsweredSecretsContext.Provider>
           </FormDraftContext.Provider>
         </CardSummaryContext.Provider>

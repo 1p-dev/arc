@@ -63,6 +63,14 @@ export function weightStyle(weight: number | undefined): CSSProperties | undefin
   return { flex: `${weight} 1 0%` };
 }
 
+/** The options a choice draws: those with a text value and label, in order; anything else a binding resolved to is left out. */
+export function choiceOptions(options: unknown): ChoiceOption[] {
+  if (!Array.isArray(options)) return [];
+  return options.filter(
+    (option): option is ChoiceOption => Boolean(option) && typeof option === "object" && typeof option.value === "string" && typeof option.label === "string",
+  );
+}
+
 /** The failing checks, in order; an empty list when every check passes. */
 export function failingChecks(checks: CheckResult[] | undefined): CheckResult[] {
   if (!Array.isArray(checks)) return [];

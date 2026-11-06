@@ -23,7 +23,7 @@
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useAuiState } from "@assistant-ui/store";
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
-import { CompactLayoutContext } from "@/components/assistant-ui/thread/contexts";
+import { CompactLayoutContext, MessageCallbacksContext } from "@/components/assistant-ui/thread/contexts";
 import { HOLD_REPLY_START } from "@/components/assistant-ui/thread/reply-start-hold";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { CardTabPointer } from "@/components/panels/CardTabPointer";
@@ -248,6 +248,14 @@ const UiCardMount = memo(function UiCardMount({ result, toolCallId, createdAt }:
   }, [drawn, toolCallId, uiId]);
   // The card's vault fields stage through the capture route with the owner's tickets (chat/vaultCapture.ts).
   const vault = useCardVaultCapture(gateway, record);
+  // A card's file chip opens its file in a tab beside the chat, through the thread's own opener, as a workspace link in
+  // a reply does, in the workspace `ui.cards.get` names; with either missing (a card in a tab) a chip opens nothing.
+  const { onWorkspaceOpen } = useContext(MessageCallbacksContext);
+  const filesWorkspaceId = record?.filesWorkspaceId;
+  const openFile = useMemo(
+    () => (filesWorkspaceId && onWorkspaceOpen ? (path: string) => onWorkspaceOpen({ workspaceId: filesWorkspaceId, path, preview: "standard" }) : undefined),
+    [filesWorkspaceId, onWorkspaceOpen],
+  );
   // Bumped when a press that carried secrets is refused: the runtime discarded them, so the fields ask again.
   const [surfaceEpoch, setSurfaceEpoch] = useState(0);
 
@@ -431,6 +439,7 @@ const UiCardMount = memo(function UiCardMount({ result, toolCallId, createdAt }:
               card={record}
               onAction={send}
               captureSecret={vault.captureSecret /* secret-scan-ok */}
+              openFile={openFile}
               readOnly={readOnly}
               density={density}
               answered={answered}

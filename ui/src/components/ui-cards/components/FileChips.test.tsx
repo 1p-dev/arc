@@ -1,0 +1,215 @@
+/** @vitest-environment jsdom */
+// A list of files (a ChoicePicker with `displayStyle: "files"`, FileChips.tsx): a chip per file the agent offered,
+// its name opening the file beside the chat and its × taking it off, never a way to add one; and, through the real
+// surface, a press that carries the files kept.
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { useState } from "react";
+import { describe, expect, it, vi } from "vitest";
+import UiSurface from "../UiSurface";
+import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../host/canon";
+import type { CardRecord, CardSpec } from "../host/cardRecord";
+import ChoicePicker, { type ChoicePickerProps } from "./ChoicePicker";
+import { OpenFileContext, type OpenFile } from "./file-opener";
+import { host } from "./test-host";
+import type { HostProps } from "./types";
+
+const FILES = [
+  { value: "outbox/q3.pdf", label: "q3.pdf", description: "240 KB" },
+  { value: "outbox/notes.txt", label: "notes.txt", description: "2 KB" },
+  { value: "outbox/budget.xlsx", label: "budget.xlsx", description: "18 KB" },
+];
+const PATHS = FILES.map((file) => file.value);
+
+function Files(props: Partial<ChoicePickerProps> & Partial<HostProps> & { openFile?: OpenFile; spy?: (value: unknown) => void }) {
+  const { openFile, spy, ...rest } = props;
+  const [value, setValue] = useState<string | string[]>(PATHS);
+  return (
+    <OpenFileContext.Provider value={openFile ?? null}>
+      <ChoicePicker
+        {...host()}
+        label="Attachments"
+        options={FILES}
+        variant="multipleSelection"
+        displayStyle="files"
+        {...rest}
+        value={value}
+        onChange={(next) => {
+          spy?.(next);
+          setValue(next as string[]);
+        }}
+      />
+    </OpenFileContext.Provider>
+  );
+}
+
+describe("a list of files", () => {
+  it("draws a chip per file with its icon, name and size, in a list named by the field", () => {
+    render(<Files openFile={vi.fn()} />);
+    const list = screen.getByRole("list", { name: "Attachments" });
+    const chips = within(list).getAllByRole("listitem");
+    expect(chips).toHaveLength(3);
+    expect(chips[0]).toHaveTextContent("q3.pdf240 KB");
+    expect(chips[0]).toHaveAttribute("title", "outbox/q3.pdf");
+    expect(chips[0].querySelector("svg.uc-icon")).toHaveAttribute("aria-hidden", "true");
+    // Nothing on a list of files picks or adds: no checkbox, no radio, no own answer.
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByRole("radio")).toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  it("names each × for its file, and every chip's buttons are in the tab order", () => {
+    render(<Files openFile={vi.fn()} />);
+    for (const file of FILES) {
+      const remove = screen.getByRole("button", { name: `Remove ${file.label}` });
+      expect(remove.tabIndex).toBe(0);
+      expect(screen.getByRole("button", { name: `${file.label} ${file.description}` }).tabIndex).toBe(0);
+    }
+  });
+
+  it("takes a file off with its ×, keeps the rest in order, says so and moves focus to the next file's ×", () => {
+    const spy = vi.fn();
+    render(<Files openFile={vi.fn()} spy={spy} />);
+    fireEvent.click(screen.getByRole("button", { name: "Remove notes.txt" }));
+    expect(spy).toHaveBeenLastCalledWith(["outbox/q3.pdf", "outbox/budget.xlsx"]);
+    expect(screen.queryByRole("button", { name: "Remove notes.txt" })).toBeNull();
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Remove budget.xlsx" })).toHaveFocus();
+    expect(document.querySelector('[aria-live="polite"]')).toHaveTextContent("Removed notes.txt");
+  });
+
+  it("puts the last file taken off back in its place with Undo", () => {
+    const spy = vi.fn();
+    render(<Files openFile={vi.fn()} spy={spy} />);
+    fireEvent.click(screen.getByRole("button", { name: "Remove q3.pdf" }));
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(spy).toHaveBeenLastCalledWith(PATHS);
+    expect(screen.getByRole("button", { name: "Remove q3.pdf" })).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("sends focus to Undo when the last file is taken off, and says there are none", () => {
+    const spy = vi.fn();
+    render(<Files openFile={vi.fn()} options={[FILES[0]]} spy={spy} />);
+    fireEvent.click(screen.getByRole("button", { name: "Remove q3.pdf" }));
+    expect(spy).toHaveBeenLastCalledWith([]);
+    expect(screen.queryByRole("list")).toBeNull();
+    expect(screen.getByText("No files")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Undo" })).toHaveFocus();
+  });
+
+  it("opens a file in the tab beside the chat by its path when its name is pressed", () => {
+    const openFile = vi.fn();
+    const spy = vi.fn();
+    render(<Files openFile={openFile} spy={spy} />);
+    fireEvent.click(screen.getByRole("button", { name: "budget.xlsx 18 KB" }));
+    expect(openFile).toHaveBeenCalledWith("outbox/budget.xlsx");
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("draws the names without a press where nothing can open a file", () => {
+    render(<Files />);
+    expect(screen.queryByRole("button", { name: /^q3\.pdf/ })).toBeNull();
+    expect(screen.getAllByRole("listitem")[0]).toHaveTextContent("q3.pdf240 KB");
+    expect(screen.getByRole("button", { name: "Remove q3.pdf" })).toBeInTheDocument();
+  });
+
+  it("shows the files kept with no × when read only, each still opening", () => {
+    const openFile = vi.fn();
+    const spy = vi.fn();
+    render(<Files openFile={openFile} readOnly spy={spy} />);
+    expect(screen.getAllByRole("listitem")).toHaveLength(3);
+    expect(screen.queryByRole("button", { name: /^Remove / })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "q3.pdf 240 KB" }));
+    expect(openFile).toHaveBeenCalledWith("outbox/q3.pdf");
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("shows only the kept files of what was offered, in the offered order", () => {
+    function Kept() {
+      return (
+        <OpenFileContext.Provider value={null}>
+          <ChoicePicker {...host({ readOnly: true })} label="Attachments" options={FILES} variant="multipleSelection" displayStyle="files" value={["outbox/budget.xlsx", "outbox/q3.pdf", "elsewhere.txt"]} />
+        </OpenFileContext.Provider>
+      );
+    }
+    render(<Kept />);
+    expect(screen.getAllByRole("listitem").map((item) => item.getAttribute("title"))).toEqual(["outbox/q3.pdf", "outbox/budget.xlsx"]);
+  });
+});
+
+const SPEC: CardSpec = {
+  root: "root",
+  components: [
+    { id: "root", component: "Column", children: ["files", "send"] },
+    {
+      id: "files",
+      component: "ChoicePicker",
+      label: "Attachments",
+      displayStyle: "files",
+      variant: "multipleSelection",
+      options: { path: "/attachments/offered" },
+      value: { path: "/attachments/kept" },
+    },
+    { id: "send", component: "Button", label: "Send", action: { event: { name: "send" } } },
+  ],
+};
+
+function record(over: Partial<CardRecord> = {}): CardRecord {
+  return {
+    version: A2UI_VERSION,
+    catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
+    uiId: "ui_filesfilesfilesfile",
+    sessionKey: "agent:main:main",
+    projectId: null,
+    title: "Email to Sam",
+    spec: SPEC,
+    data: { attachments: { offered: FILES, kept: PATHS } },
+    finalActions: ["send"],
+    wait: true,
+    round: 1,
+    revision: 1,
+    state: "open",
+    allowedSenders: null,
+    chatPending: false,
+    ownerAgentId: null,
+    notes: null,
+    createdAt: "t0",
+    updatedAt: "t0",
+    answeredEntryId: null,
+    ...over,
+  };
+}
+
+describe("a list of files on a card", () => {
+  it("sends the files kept with the card's action, and opens a file through the host", () => {
+    const onAction = vi.fn();
+    const openFile = vi.fn();
+    render(<UiSurface card={record()} onAction={onAction} openFile={openFile} readOnly={false} />);
+    fireEvent.click(screen.getByRole("button", { name: "Remove q3.pdf" }));
+    fireEvent.click(screen.getByRole("button", { name: "notes.txt 2 KB" }));
+    expect(openFile).toHaveBeenCalledWith("outbox/notes.txt");
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(onAction).toHaveBeenCalledWith({ name: "send", context: {}, values: { "attachments/kept": ["outbox/notes.txt", "outbox/budget.xlsx"] } });
+  });
+
+  it("shows an answered card's files kept with no ×", () => {
+    render(<UiSurface card={record({ state: "answered", data: { attachments: { offered: FILES, kept: [PATHS[1]] } } })} onAction={vi.fn()} answered="send" />);
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["notes.txt2 KB"]);
+    expect(screen.queryByRole("button", { name: /^Remove / })).toBeNull();
+  });
+
+  it("reads an answered form's files back as chips with no ×, under the field's label", () => {
+    const form: CardSpec = {
+      root: "root",
+      components: [
+        { id: "root", component: "FormFlow", action: { event: { name: "send" } }, children: ["files"], submitLabel: "Send" },
+        SPEC.components[1],
+      ],
+    };
+    render(<UiSurface card={record({ spec: form, state: "answered", data: { attachments: { offered: FILES, kept: [PATHS[0], PATHS[2]] } } })} onAction={vi.fn()} answered="send" />);
+    const field = document.querySelector('[data-view="ChoicePicker"][data-answered]');
+    expect(field).toHaveTextContent("Attachments");
+    expect(within(field as HTMLElement).getAllByRole("listitem").map((item) => item.getAttribute("title"))).toEqual(["outbox/q3.pdf", "outbox/budget.xlsx"]);
+    expect(screen.queryByRole("button", { name: /^Remove / })).toBeNull();
+  });
+});

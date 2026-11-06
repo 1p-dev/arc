@@ -15,6 +15,7 @@ import path from "node:path";
 import { useSyncExternalStore, type ReactNode } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MessageCallbacksContext } from "@/components/assistant-ui/thread/contexts";
 import { GatewayContext } from "@/gateway/store";
 import { useChatSync } from "@/hooks/useChatSync";
 import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../host/canon";
@@ -1437,5 +1438,42 @@ describe("focus and the answer's announcement as a card locks", () => {
     mount(later);
     expect(await screen.findByText("Answered")).toBeInTheDocument();
     expect(footer()).toBeEmptyDOMElement();
+  });
+});
+
+describe("a card's files, opened beside the chat", () => {
+  const FILES_SPEC: CardSpec = {
+    components: [
+      { id: "root", component: "Column", children: ["files", "send"] },
+      {
+        id: "files",
+        component: "ChoicePicker",
+        label: "Attachments",
+        displayStyle: "files",
+        variant: "multipleSelection",
+        options: { path: "/offered" },
+        value: { path: "/kept" },
+      },
+      { id: "send", component: "Button", label: "Send", action: { event: { name: "send" } } },
+    ],
+  };
+  const filesCard = (extra: Partial<CardRecord> = {}) =>
+    record({ title: "Email to Sam", spec: FILES_SPEC, data: { offered: [{ value: "outbox/q3.pdf", label: "q3.pdf", description: "240 KB" }], kept: ["outbox/q3.pdf"] }, finalActions: ["send"], ...extra });
+
+  it("opens a chip's file through the thread's opener, in the workspace the record names, as a file tab", async () => {
+    const gateway = new FakeGateway();
+    gateway.card = filesCard({ filesWorkspaceId: "ws-project" });
+    const onWorkspaceOpen = vi.fn();
+    render(<MessageCallbacksContext.Provider value={{ onWorkspaceOpen }}>{tree(gateway, JSON.stringify({ uiId: UI_ID, status: "waiting" }), OLD)}</MessageCallbacksContext.Provider>);
+    fireEvent.click(await screen.findByRole("button", { name: "q3.pdf 240 KB" }));
+    expect(onWorkspaceOpen).toHaveBeenCalledWith({ workspaceId: "ws-project", path: "outbox/q3.pdf", preview: "standard" });
+  });
+
+  it("draws a chip's name with no press when the record names no workspace", async () => {
+    const gateway = new FakeGateway();
+    gateway.card = filesCard();
+    render(<MessageCallbacksContext.Provider value={{ onWorkspaceOpen: vi.fn() }}>{tree(gateway, JSON.stringify({ uiId: UI_ID, status: "waiting" }), OLD)}</MessageCallbacksContext.Provider>);
+    expect(await screen.findByRole("button", { name: "Remove q3.pdf" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "q3.pdf 240 KB" })).toBeNull();
   });
 });

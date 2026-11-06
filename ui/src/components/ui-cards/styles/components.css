@@ -1059,6 +1059,106 @@
   background: var(--uc-muted);
   color: var(--uc-fg);
 }
+/* A list of files (ChoicePicker `displayStyle: "files"`, FileChips.tsx), as Gmail's compose draws attachments: a chip
+   per file, 8 px corners as an input's, its name opening the file beside the chat and its × taking it off */
+.ui-card .uc-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ui-card .uc-file {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-width: 0;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--uc-surface);
+  box-shadow: var(--uc-sh-chip);
+}
+.ui-card .uc-file-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 10px;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: var(--uc-fg);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+}
+.ui-card button.uc-file-open {
+  cursor: pointer;
+}
+.ui-card button.uc-file-open:hover {
+  box-shadow: var(--uc-sh-inner);
+}
+.ui-card .uc-file:has(> .uc-file-remove) > .uc-file-open {
+  padding-right: 4px;
+}
+.ui-card .uc-file-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-card .uc-file-size {
+  flex: none;
+  color: var(--uc-muted-fg);
+  font-variant-numeric: tabular-nums;
+}
+.ui-card .uc-file-remove {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-right: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--uc-muted-fg);
+  cursor: pointer;
+}
+.ui-card .uc-file-remove:hover {
+  background: var(--uc-muted);
+  color: var(--uc-fg);
+}
+.ui-card .uc-files-none {
+  margin: 0;
+  font-size: 13px;
+  color: var(--uc-muted-fg);
+}
+.ui-card .uc-files-undo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--uc-muted-fg);
+}
+.ui-card .uc-files-undo > button {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-weight: 600;
+  color: var(--uc-fg);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
 .ui-card .uc-custom {
   display: flex;
   flex-direction: column;
@@ -2394,10 +2494,10 @@
    their layers reach (a chip row 12 px over a disclosure), the gap is shared and neither covers the other's face. A
    strip or a table scrolls only sideways, so a layer reaching past its edge never makes it scroll up and down. */
 @media (pointer: coarse) {
-  .ui-card :is(.uc-link, .uc-disc-btn, .uc-kv-remove, .uc-audio-play, .uc-answered-change, .uc-checkbox, .uc-radio) {
+  .ui-card :is(.uc-link, .uc-disc-btn, .uc-kv-remove, button.uc-file-open, .uc-file-remove, .uc-audio-play, .uc-answered-change, .uc-checkbox, .uc-radio) {
     position: relative;
   }
-  .ui-card :is(.uc-btn, .uc-link, .uc-chip, .uc-disc-btn, .uc-kv-remove, .uc-audio-play, .uc-answered-change, .uc-track-item, .uc-checkbox, .uc-radio)::before {
+  .ui-card :is(.uc-btn, .uc-link, .uc-chip, .uc-disc-btn, .uc-kv-remove, button.uc-file-open, .uc-file-remove, .uc-audio-play, .uc-answered-change, .uc-track-item, .uc-checkbox, .uc-radio)::before {
     content: "";
     position: absolute;
     inset: var(--uc-hit, min(0px, 50% - 22px));

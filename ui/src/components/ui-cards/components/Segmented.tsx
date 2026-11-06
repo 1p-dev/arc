@@ -18,7 +18,7 @@ import { FieldShell } from "./field";
 import { useFieldIds } from "./field-ids";
 import { useFormField } from "./form-context-b";
 import { useTrack } from "./track";
-import { failingChecks, weightStyle, type ChoiceOption, type CommonProps, type ComponentProps, type FieldProps, type HostProps } from "./types";
+import { choiceOptions, failingChecks, weightStyle, type ChoiceOption, type CommonProps, type ComponentProps, type FieldProps, type HostProps } from "./types";
 
 export interface SegmentedProps extends FieldProps {
   options: ChoiceOption[];
@@ -37,13 +37,9 @@ interface ControlProps {
   required?: boolean;
 }
 
-function cleanOptions(options: unknown): ChoiceOption[] {
-  return Array.isArray(options) ? options.filter((option) => option && typeof option.value === "string" && typeof option.label === "string") : [];
-}
-
 /** The track, the thumb and the segments; no field chrome, no form registration. */
 export function SegmentedControl({ options, value, onChange, disabled, ariaLabel, labelledBy, describedBy, required }: ControlProps) {
-  const items = useMemo(() => cleanOptions(options), [options]);
+  const items = useMemo(() => choiceOptions(options), [options]);
   const values = useMemo(() => items.map((option) => option.value), [items]);
   const current = typeof value === "string" && values.includes(value) ? value : (values[0] ?? "");
   const track = useTrack(values, current);
@@ -120,7 +116,7 @@ export function SegmentedControl({ options, value, onChange, disabled, ariaLabel
 function SegmentedField({ id, label, description, required, options, value, checks, onChange, accessibility, weight, readOnly, density }: ComponentProps<SegmentedProps>) {
   const failing = failingChecks(checks);
   const ids = useFieldIds(description, failing);
-  const items = cleanOptions(options);
+  const items = choiceOptions(options);
   const values = items.map((option) => option.value);
   const current = typeof value === "string" && values.includes(value) ? value : (values[0] ?? "");
   // A segmented control always shows a chosen word, so only a failing check holds a submit; one press is an answer.
