@@ -110,6 +110,16 @@ function tools(overrides: Partial<Parameters<typeof createUiTools>[0]> = {}) {
 }
 
 describe("ui_show", () => {
+  it("records beside its result the project the card was shown in, for a rebuild after the chat moves", async () => {
+    const card = { title: "Send the report?", components: confirmSpec.components, data: { body: "Send it?" } };
+    const shown = await tools().uiShow({ sessionKey: SESSION, messageChannel: "webchat" }).execute("c", card);
+    expect(shown.details).toEqual({ projectId: "proj-1" });
+    const loose = await tools({ resolveProjectId: () => null })
+      .uiShow({ sessionKey: SESSION, messageChannel: "webchat" })
+      .execute("c", card);
+    expect(loose.details).toEqual({ projectId: null });
+  });
+
   it("takes components, validates them, stores the card open with no recipe behind it, and tells the agent to wait", async () => {
     const validate = vi.fn(passThrough);
     const uiShow = tools({ validate }).uiShow({ sessionKey: SESSION, agentId: "main", messageChannel: "webchat" });
@@ -310,7 +320,10 @@ describe("ui_show", () => {
     const stored = store.get(shown.uiId as string);
     expect(stored?.allowedSenders).toEqual(["operator", "telegram:5550001"]);
     expect(project).toHaveBeenCalledWith(stored, route);
-    expect(out.details).toEqual({ channel: { name: "telegram", allowedSenders: ["operator", "telegram:5550001"] } });
+    expect(out.details).toEqual({
+      channel: { name: "telegram", allowedSenders: ["operator", "telegram:5550001"] },
+      projectId: "proj-1",
+    });
     // Control: the same card in the web chat asks no route, names no senders, sends nothing and records nothing beside.
     const web = await tools({ channels: { routeFor, project } })
       .uiShow({ sessionKey: SESSION, messageChannel: "webchat" })
@@ -318,7 +331,7 @@ describe("ui_show", () => {
     expect(routeFor).toHaveBeenCalledTimes(1);
     expect(project).toHaveBeenCalledTimes(1);
     expect(store.get(result(web).uiId as string)?.allowedSenders).toBeNull();
-    expect(web.details).toBeUndefined();
+    expect(web.details).toEqual({ projectId: "proj-1" });
   });
 
   it("turns a store failure into a named tool error, not a crash", async () => {
@@ -567,6 +580,7 @@ describe("ui_show { recipe, data }: a recipe used as it is (DECISIONS 68)", () =
     expect(bare(fill)).toEqual(bare(store.get(result(composed).uiId as string)));
     // What the rebuild draws the card from, never sent to the model.
     expect(out.details).toEqual({
+      projectId: "proj-1",
       [FILL_DETAILS_KEY]: {
         recipe: "linked-rows",
         title: "Two car sites",
@@ -575,7 +589,7 @@ describe("ui_show { recipe, data }: a recipe used as it is (DECISIONS 68)", () =
         finalActions: [],
       },
     });
-    expect(composed.details).toBeUndefined();
+    expect(composed.details).toEqual({ projectId: "proj-1" });
   });
 
   it("takes the recipe's head and final actions where the agent gives none, and waits as the recipe does", async () => {
@@ -708,6 +722,7 @@ describe("ui_show { recipe, data }: a recipe used as it is (DECISIONS 68)", () =
     expect(project).toHaveBeenCalledWith(filled, route);
     expect(out.details).toEqual({
       channel: { name: "telegram", allowedSenders: route.allowedSenders },
+      projectId: "proj-1",
       [FILL_DETAILS_KEY]: {
         recipe: "route-rows",
         title: "London to Munich",

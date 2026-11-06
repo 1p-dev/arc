@@ -156,6 +156,20 @@ function shownAllowedSenders(message: Record<string, unknown>): string[] | null 
   return senders as string[];
 }
 
+/**
+ * The project a card was shown in, as its `ui_show` result recorded it (`details.projectId`): a project's id, or null
+ * for a chat with no project. Undefined for a transcript written before it was recorded, which the build reads from
+ * the chat as it is now.
+ */
+function shownProjectId(message: Record<string, unknown>): string | null | undefined {
+  const details = message.details;
+  if (!isPlainObject(details) || !Object.hasOwn(details, "projectId")) {
+    return undefined;
+  }
+  const projectId = details.projectId;
+  return typeof projectId === "string" && projectId ? projectId : null;
+}
+
 function toolResultPayload(message: Record<string, unknown>): Record<string, unknown> | null {
   const text = textOf(message.content);
   if (!text.trim()) {
@@ -303,9 +317,10 @@ export function rebuildSessionCards(params: {
         if (isRecipeFill(show.args) && !filled) {
           continue;
         }
+        const projectId = shownProjectId(message);
         const built = builder.build(
           filled ? filled.show : show.args,
-          { sessionKey: params.sessionKey, agentId: params.agentId },
+          { sessionKey: params.sessionKey, agentId: params.agentId, ...(projectId !== undefined ? { projectId } : {}) },
           { uiId, at: entry.timestamp },
         );
         if (built.ok) {

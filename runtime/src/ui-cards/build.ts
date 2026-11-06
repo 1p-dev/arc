@@ -40,6 +40,11 @@ export type CardBuildDeps = {
 export type CardBuildContext = {
   sessionKey: string;
   agentId?: string;
+  /**
+   * The project the card was shown in, as its `ui_show` result recorded it: the rebuild passes it, so a chat moved to
+   * another project since keeps the card's own. Absent, the chat's project now (`resolveProjectId`).
+   */
+  projectId?: string | null;
 };
 
 export type CardBuildResult =
@@ -115,7 +120,7 @@ export function createCardBuilder(deps: CardBuildDeps): {
     }
 
     const model = isPlainObject(args.data) ? args.data : {};
-    const projectId = deps.resolveProjectId?.(ctx.sessionKey) ?? null;
+    const projectId = ctx.projectId !== undefined ? ctx.projectId : (deps.resolveProjectId?.(ctx.sessionKey) ?? null);
     const finalActions: string[] = requestedFinal ?? [];
     const wait: boolean | undefined = typeof args.wait === "boolean" ? args.wait : undefined;
     const spec: CardSpec = { components: args.components as CardSpec["components"], root: "root" };

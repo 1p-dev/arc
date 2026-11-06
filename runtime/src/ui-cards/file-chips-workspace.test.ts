@@ -63,8 +63,12 @@ describe("the workspace a card's files are in", () => {
     expect(await cardFilesWorkspace(card({ projectId: "00000000-0000-0000-0000-000000000000" }), deps())).toBe(
       "ws-agent",
     );
-    // A project with no workspace of its own falls back the way the file tools do.
-    expect(await cardFilesWorkspace(card(), deps({ projectWorkspace: () => null }))).toBe("ws-agent");
+  });
+
+  it("is none for a card shown in a project that is gone or has no workspace now, never the agent's own", async () => {
+    const d = deps({ projectWorkspace: () => null });
+    expect(await cardFilesWorkspace(card(), d)).toBeNull();
+    expect(d.agentWorkspace).not.toHaveBeenCalled();
   });
 
   it("is none when the card's agent may not use it", async () => {

@@ -705,14 +705,16 @@ export function createUiTools(deps: UiToolsDeps): {
       }
       // Kept in the transcript beside the result (never sent to the model,
       // left out of the chat's history) for the rebuild (`ui-cards/rebuild.ts`):
-      // who may answer it on a channel, and a filled card as it was shown, with a saved recipe's sample.
+      // who may answer it on a channel, the project it was shown in (a chat moved since, or restored, keeps the card's
+      // own: its files open in that project's workspace), and a filled card as it was shown, with a saved recipe's sample.
       const details = {
         ...(route ? { channel: { name: route.channel, allowedSenders: route.allowedSenders } } : {}),
+        projectId: record.projectId,
         ...(filled
           ? { [FILL_DETAILS_KEY]: savedSample ? { ...filled.details, sample: savedSample } : filled.details }
           : {}),
       };
-      return Object.keys(details).length > 0 ? { ...shown, details } : shown;
+      return { ...shown, details };
     },
   });
 

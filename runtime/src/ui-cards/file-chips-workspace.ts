@@ -43,7 +43,8 @@ export const defaultFilesWorkspaceDeps: FilesWorkspaceDeps = {
  * The workspace a card's files are in, for the chat to open one in a tab beside it (`ui.cards.get` names it as
  * `filesWorkspaceId`). A list of files offers paths relative to the workspace the agent's file tools wrote to when a
  * call named none: the project the chat was in when the card was shown (the card's `projectId`, held at `ui_show`, so
- * a chat moved to another project later never points the chips at that project's files), else the agent's own. The
+ * a chat moved to another project later never points the chips at that project's files, and recorded in the
+ * `ui_show` result so a rebuild keeps it), else, for a card shown with no project, the agent's own. The
  * card's agent must be able to use it, and a chat closed to the operator's side (`chatRefusingSecrets`) names none.
  * Read when the card is read, never stored. Null for a card that offers no files, or when no workspace is known or
  * allowed; the chips then draw their names without opening anything.
@@ -56,9 +57,13 @@ export async function cardFilesWorkspace(
     return null;
   }
   const projectId = card.projectId && card.projectId !== DEFAULT_PROJECT_ID ? card.projectId : null;
-  const workspaceId =
-    (projectId ? deps.projectWorkspace(projectId) : null) ??
-    (card.ownerAgentId ? deps.agentWorkspace(card.ownerAgentId) : null);
+  // A card shown in a project opens that project's files or none: when the project is gone or has no workspace now,
+  // the agent's own workspace is not where its files were. Only a card shown with no project falls back to it.
+  const workspaceId = projectId
+    ? deps.projectWorkspace(projectId)
+    : card.ownerAgentId
+      ? deps.agentWorkspace(card.ownerAgentId)
+      : null;
   if (!workspaceId) {
     return null;
   }

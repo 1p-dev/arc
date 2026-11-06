@@ -556,6 +556,26 @@ describe("rebuildSessionCards", () => {
   });
 });
 
+describe("the project a card was shown in", () => {
+  /** The show entries, with the result's details as `ui_show` kept them. */
+  function shownWith(details: Record<string, unknown> | undefined): TranscriptEntry[] {
+    const [call, result] = showEntries(null);
+    const message = { ...(result.message as Record<string, unknown>), ...(details ? { details } : {}) };
+    return [call, { ...result, message }];
+  }
+  const rebuild = (entries: TranscriptEntry[]) =>
+    rebuildSessionCards({ entries, sessionKey: SESSION, deps: { ...deps, resolveProjectId: () => "p-now" } })[0];
+
+  it("is the one its ui_show result recorded, not the chat's project at the rebuild", () => {
+    expect(rebuild(shownWith({ projectId: "p-shown" }))?.projectId).toBe("p-shown");
+    expect(rebuild(shownWith({ projectId: null }))?.projectId).toBeNull();
+  });
+
+  it("is the chat's project for a card from before the result recorded one", () => {
+    expect(rebuild(shownWith(undefined))?.projectId).toBe("p-now");
+  });
+});
+
 describe("answers in the data model, and the change of mind", () => {
   const PICK = "ui_pickpickpickpickpick";
   const OPERATOR = { provenance: { kind: "external_user", sourceChannel: "webchat" } };
