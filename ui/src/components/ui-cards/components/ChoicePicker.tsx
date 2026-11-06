@@ -14,17 +14,17 @@
  *
  * `displayStyle: "files"` is a list of files the agent prepared, which the
  * person opens or takes off and never adds to: a view of its own
- * (FileChips.tsx), drawn in place of the picks.
+ * (FileChips.tsx), drawn in place of the picks from a chunk of its own.
  */
-import { useId, useMemo, useState } from "react";
+import { Suspense, useId, useMemo, useState } from "react";
 import { Plus } from "lucide-react";
+import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { FieldShell } from "./field";
 import { useFieldIds } from "./field-ids";
-import { FileChips } from "./FileChips";
 import { useFormField } from "./form-context-b";
 import { useRovingGroup } from "./roving";
 import { choiceOptions, failingChecks, weightStyle, type ChoiceOption, type ComponentProps, type FieldProps } from "./types";
@@ -44,8 +44,39 @@ export interface ChoicePickerProps extends FieldProps {
 
 const CUSTOM = "\u0000custom";
 
+/**
+ * A list of files' chips, loaded the first time a card offers files: most cards hold none, and the cards chunk had
+ * almost no room left under its gate. Through the app's retry policy, as the vault field's long shape is, so a chunk
+ * gone after a deploy does not take the card down.
+ */
+const FileChips = lazyWithRetry(() => import("./FileChips"));
+
 export default function ChoicePicker(props: ComponentProps<ChoicePickerProps>) {
-  return props.displayStyle === "files" ? <FileChips {...props} /> : <ChoicePicks {...props} />;
+  if (props.displayStyle !== "files") return <ChoicePicks {...props} />;
+  // A list that offers no files (an email with nothing attached) draws nothing and never loads the chips.
+  if (choiceOptions(props.options).length === 0) return null;
+  return (
+    <Suspense fallback={<FilesLoading label={props.label} />}>
+      <FileChips {...props} />
+    </Suspense>
+  );
+}
+
+/**
+ * The room a list of files takes while its chips load: its label and one row of chips' height, quiet and with no file
+ * named, so neither the card below it moves nor a bare name shows before its chip can.
+ */
+function FilesLoading({ label }: { label?: string }) {
+  return (
+    <div className="uc-field" data-view="ChoicePicker" data-loading="" aria-busy="true">
+      {label ? (
+        <div className="uc-field-head">
+          <span className="uc-field-label">{label}</span>
+        </div>
+      ) : null}
+      <div className="uc-files-loading" />
+    </div>
+  );
 }
 
 /** The picks: chips, radios or ticks. */

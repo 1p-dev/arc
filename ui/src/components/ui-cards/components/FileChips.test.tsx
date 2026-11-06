@@ -2,13 +2,14 @@
 // A list of files (a ChoicePicker with `displayStyle: "files"`, FileChips.tsx): a chip per file the agent offered,
 // its name opening the file beside the chat and its × taking it off, never a way to add one; and, through the real
 // surface, a press that carries the files kept.
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import UiSurface from "../UiSurface";
 import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../host/canon";
 import type { CardRecord, CardSpec } from "../host/cardRecord";
-import ChoicePicker, { type ChoicePickerProps } from "./ChoicePicker";
+import { type ChoicePickerProps } from "./ChoicePicker";
+import FileChips from "./FileChips";
 import { OpenFileContext, type OpenFile } from "./file-opener";
 import { host } from "./test-host";
 import { topRules } from "./test-styles";
@@ -26,7 +27,7 @@ function Files(props: Partial<ChoicePickerProps> & Partial<HostProps> & { openFi
   const [value, setValue] = useState<string | string[]>(initial ?? PATHS);
   return (
     <OpenFileContext.Provider value={openFile ?? null}>
-      <ChoicePicker
+      <FileChips
         {...host()}
         label="Attachments"
         options={FILES}
@@ -145,7 +146,7 @@ describe("a list of files", () => {
     function Kept() {
       return (
         <OpenFileContext.Provider value={null}>
-          <ChoicePicker {...host({ readOnly: true })} label="Attachments" options={FILES} variant="multipleSelection" displayStyle="files" value={["outbox/budget.xlsx", "outbox/q3.pdf", "elsewhere.txt"]} />
+          <FileChips {...host({ readOnly: true })} label="Attachments" options={FILES} variant="multipleSelection" displayStyle="files" value={["outbox/budget.xlsx", "outbox/q3.pdf", "elsewhere.txt"]} />
         </OpenFileContext.Provider>
       );
     }
@@ -197,11 +198,15 @@ function record(over: Partial<CardRecord> = {}): CardRecord {
   };
 }
 
+/** The chips' own chunk has loaded and drawn in place of its quiet placeholder (ChoicePicker loads it on first use). */
+const loaded = () => waitFor(() => expect(document.querySelector("[data-loading]")).toBeNull());
+
 describe("a list of files on a card", () => {
-  it("sends the files kept with the card's action, and opens a file through the host", () => {
+  it("sends the files kept with the card's action, and opens a file through the host", async () => {
     const onAction = vi.fn();
     const openFile = vi.fn();
     render(<UiSurface card={record()} onAction={onAction} openFile={openFile} readOnly={false} />);
+    await loaded();
     fireEvent.click(screen.getByRole("button", { name: "Remove q3.pdf" }));
     fireEvent.click(screen.getByRole("button", { name: "notes.txt, 2 KB" }));
     expect(openFile).toHaveBeenCalledWith("outbox/notes.txt");
@@ -209,13 +214,14 @@ describe("a list of files on a card", () => {
     expect(onAction).toHaveBeenCalledWith({ name: "send", context: {}, values: { "attachments/kept": ["outbox/notes.txt", "outbox/budget.xlsx"] } });
   });
 
-  it("shows an answered card's files kept with no ×", () => {
+  it("shows an answered card's files kept with no ×", async () => {
     render(<UiSurface card={record({ state: "answered", data: { attachments: { offered: FILES, kept: [PATHS[1]] } } })} onAction={vi.fn()} answered="send" />);
+    await loaded();
     expect(screen.getAllByRole("listitem").map((item) => item.querySelector(".uc-sr")?.textContent)).toEqual(["notes.txt, 2 KB"]);
     expect(screen.queryByRole("button", { name: /^Remove / })).toBeNull();
   });
 
-  it("reads an answered form's files back as chips with no ×, under the field's label", () => {
+  it("reads an answered form's files back as chips with no ×, under the field's label", async () => {
     const form: CardSpec = {
       root: "root",
       components: [
@@ -224,6 +230,7 @@ describe("a list of files on a card", () => {
       ],
     };
     render(<UiSurface card={record({ spec: form, state: "answered", data: { attachments: { offered: FILES, kept: [PATHS[0], PATHS[2]] } } })} onAction={vi.fn()} answered="send" />);
+    await loaded();
     const field = document.querySelector('[data-view="ChoicePicker"][data-answered]');
     expect(field).toHaveTextContent("Attachments");
     expect(within(field as HTMLElement).getAllByRole("listitem").map((item) => item.getAttribute("title"))).toEqual(["outbox/q3.pdf", "outbox/budget.xlsx"]);
@@ -234,10 +241,11 @@ describe("a list of files on a card", () => {
 describe("a list of files across the agent's updates", () => {
   const titles = () => screen.getAllByRole("listitem").map((item) => item.getAttribute("title"));
 
-  it("keeps a file the person took off taken off when a new revision replaces the data, and sends without it", () => {
+  it("keeps a file the person took off taken off when a new revision replaces the data, and sends without it", async () => {
     const onAction = vi.fn();
     const first = record();
     const view = render(<UiSurface card={first} onAction={onAction} readOnly={false} />);
+    await loaded();
     fireEvent.click(screen.getByRole("button", { name: "Remove notes.txt" }));
     // The agent's update elsewhere on the card: a new revision whose data still holds every file the agent offered.
     view.rerender(<UiSurface card={record({ revision: 2, data: { ...first.data, note: "Sent from the shared inbox" } })} onAction={onAction} readOnly={false} />);
@@ -246,9 +254,10 @@ describe("a list of files across the agent's updates", () => {
     expect(onAction).toHaveBeenCalledWith({ name: "send", context: {}, values: { "attachments/kept": ["outbox/q3.pdf", "outbox/budget.xlsx"] } });
   });
 
-  it("says what the agent added or took back, and keeps the person's removals among the new files", () => {
+  it("says what the agent added or took back, and keeps the person's removals among the new files", async () => {
     const first = record();
     const view = render(<UiSurface card={first} onAction={vi.fn()} readOnly={false} />);
+    await loaded();
     fireEvent.click(screen.getByRole("button", { name: "Remove q3.pdf" }));
     const contract = { value: "outbox/contract.pdf", label: "contract.pdf", description: "88 KB" };
     const offered = [...FILES.slice(0, 2), contract];

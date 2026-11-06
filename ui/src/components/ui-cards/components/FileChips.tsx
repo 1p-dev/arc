@@ -16,6 +16,8 @@
  * the person, `checkFileListUpdate`), so the list keeps the paths taken off and writes them back over each revision;
  * when the agent offers another file or takes one back, the live region says so.
  *
+ * Its own chunk, loaded by ChoicePicker the first time a card offers files (a default export for that loader).
+ *
  * A list that offers no files (an email with nothing attached) draws nothing at all, not even its label, whether open,
  * read only or answered, as Gmail shows no attachments row; it never holds a form back, and a press carries its empty
  * kept list.
@@ -43,7 +45,7 @@ function splitName(name: string): { stem: string; ext: string } {
 /** Where focus goes once the list has drawn again: a file's ×, by its path, or Undo. */
 type FocusTarget = { remove: string } | "undo";
 
-export function FileChips({
+export default function FileChips({
   id,
   label,
   description,
