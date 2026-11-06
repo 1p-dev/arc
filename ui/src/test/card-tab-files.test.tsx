@@ -99,13 +99,6 @@ describe("a card in a tab beside the chat", () => {
     expect(onWorkspaceOpen).toHaveBeenCalledWith({ workspaceId: "ws-project", path: "outbox/q3.pdf", preview: "standard" });
   });
 
-  it("opens the file as a tab of its own beside the card when the host is given no opener", async () => {
-    const api = panels();
-    render(<PanelHost panels={api} />);
-    fireEvent.click(await screen.findByRole("button", { name: "q3.pdf 240 KB" }));
-    expect(api.open).toHaveBeenCalledWith({ kind: "file", title: "q3.pdf", source: { workspaceId: "ws-project", path: "outbox/q3.pdf" } });
-  });
-
   it("draws the names with no press when the card's workspace is unknown", async () => {
     gateway.card = filesCard({ filesWorkspaceId: undefined });
     render(<PanelHost panels={panels()} onWorkspaceOpen={vi.fn()} />);

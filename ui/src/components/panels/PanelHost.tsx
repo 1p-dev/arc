@@ -60,8 +60,7 @@ export default function PanelHost({
   className?: string;
   /**
    * How the chat opens a workspace file (ChatArtifactWorkspace's `handleWorkspaceOpen`, the transcript's own opener):
-   * a card in a tab opens its files through it, as the same card in the transcript does. Without it, a file opens as a
-   * tab of this host.
+   * a card in a tab opens its files through it, as the same card in the transcript does.
    */
   onWorkspaceOpen?: (target: WorkspaceOpenTarget) => void;
   /** Opens the chat's workspace in a new Files tab; offered as the dashed "+" at the end of the tabs. */
@@ -397,17 +396,9 @@ function PanelTabContent({
     [panels, workspaceId],
   );
   // A card in a tab sits outside the transcript, so it is given the chat's opener the transcript's cards read
-  // (MessageCallbacksContext): a file chip on it opens its file in a tab of its own beside the card.
-  const cardCallbacks = useMemo<MessageCallbacks>(
-    () => ({
-      onWorkspaceOpen:
-        onWorkspaceOpen ??
-        ((target) => {
-          if (target.path) void panels.open({ kind: "file", title: fileTabTitle(target.path), source: { workspaceId: target.workspaceId, path: target.path } });
-        }),
-    }),
-    [onWorkspaceOpen, panels],
-  );
+  // (MessageCallbacksContext): a file chip on it opens its file in a tab of its own beside the card. Only a chat holds
+  // a card tab, and the chat always passes its opener; a page's tabs never hold a card.
+  const cardCallbacks = useMemo<MessageCallbacks>(() => ({ onWorkspaceOpen }), [onWorkspaceOpen]);
 
   switch (tab.kind) {
     case "file": {
