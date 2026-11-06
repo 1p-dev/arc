@@ -3,9 +3,9 @@
  * lists, so the person edits formatted text while the value stays Markdown. It loads as its own chunk through
  * `TextField`'s lazy import, never in the cards chunk: the editor is about 1.7 MB before minification.
  *
- * Underline is left out: Markdown has no underline, and the note editor's underline breaks a save (#83).
+ * Underline is saved as `<u>text</u>`, since Markdown has none (components/markdown/underline.ts).
  */
-import { Bold, Italic, List, ListOrdered, Strikethrough } from "lucide-react";
+import { Bold, Italic, List, ListOrdered, Strikethrough, Underline } from "lucide-react";
 import { toggleList } from "@platejs/list";
 import { useEditorRef } from "platejs/react";
 import { MarkButton, MarkdownEditorContent, MarkdownEditorRoot } from "@/components/MarkdownEditor";
@@ -49,6 +49,9 @@ export default function RichTextField({ id, value, disabled, placeholder, descri
             </MarkButton>
             <MarkButton mark="italic" title="Italic (Ctrl+I)">
               <Italic className="h-3.5 w-3.5" />
+            </MarkButton>
+            <MarkButton mark="underline" title="Underline (Ctrl+U)">
+              <Underline className="h-3.5 w-3.5" />
             </MarkButton>
             <MarkButton mark="strikethrough" title="Strikethrough">
               <Strikethrough className="h-3.5 w-3.5" />

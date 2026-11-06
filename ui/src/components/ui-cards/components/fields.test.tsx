@@ -40,12 +40,12 @@ describe("TextField", () => {
     expect(screen.getByLabelText("Guests")).toHaveAttribute("type", "number");
   });
 
-  it("is the rich editor for markdown: formatted text, a toolbar of marks and lists, no underline", async () => {
+  it("is the rich editor for markdown: formatted text, and a toolbar of marks and lists", async () => {
     render(<TextField {...host({ id: "m" })} label="Message" variant="markdown" value={"Hi **Frank**,\n\n- one\n- two"} />);
     // The editor is a lazy chunk of its own: under a full run's load its first import takes over findBy's default second.
     const toolbar = await screen.findByRole("toolbar", { name: "Formatting" }, { timeout: 5000 });
     const titles = Array.from(toolbar.querySelectorAll("button")).map((button) => button.getAttribute("title"));
-    expect(titles).toEqual(["Bold (Ctrl+B)", "Italic (Ctrl+I)", "Strikethrough", "Bulleted list", "Numbered list"]);
+    expect(titles).toEqual(["Bold (Ctrl+B)", "Italic (Ctrl+I)", "Underline (Ctrl+U)", "Strikethrough", "Bulleted list", "Numbered list"]);
     // Markdown is drawn formatted, never as its asterisks and dashes.
     const editable = document.querySelector('[contenteditable="true"]') as HTMLElement;
     expect(editable).not.toBeNull();
