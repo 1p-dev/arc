@@ -61,7 +61,7 @@ const builder = createCardBuilder({
  * DECISIONS 75 (lane cards-recipe-shapes), in name order; the fanned cards retired (DECISIONS 84, lane
  * cards-retire-fan); then the quiz skill's three (DECISIONS 88, lane cards-quiz), which the nano does not list; then
  * the Table's and the Chart's (lane cards-table-recipes, rulings 86 and 92), named by their shape from the start; then
- * the email draft, owned by the email-draft child skill under gmail-send, which the nano does not list either.
+ * the email draft, owned by the email-draft child skill under email-send, which the nano does not list either.
  */
 const RECIPE_SET = [
   "bar-chart",
