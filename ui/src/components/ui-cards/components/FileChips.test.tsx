@@ -231,6 +231,35 @@ describe("a list of files on a card", () => {
   });
 });
 
+describe("a list of files across the agent's updates", () => {
+  const titles = () => screen.getAllByRole("listitem").map((item) => item.getAttribute("title"));
+
+  it("keeps a file the person took off taken off when a new revision replaces the data, and sends without it", () => {
+    const onAction = vi.fn();
+    const first = record();
+    const view = render(<UiSurface card={first} onAction={onAction} readOnly={false} />);
+    fireEvent.click(screen.getByRole("button", { name: "Remove notes.txt" }));
+    // The agent's update elsewhere on the card: a new revision whose data still holds every file the agent offered.
+    view.rerender(<UiSurface card={record({ revision: 2, data: { ...first.data, note: "Sent from the shared inbox" } })} onAction={onAction} readOnly={false} />);
+    expect(titles()).toEqual(["outbox/q3.pdf", "outbox/budget.xlsx"]);
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(onAction).toHaveBeenCalledWith({ name: "send", context: {}, values: { "attachments/kept": ["outbox/q3.pdf", "outbox/budget.xlsx"] } });
+  });
+
+  it("says what the agent added or took back, and keeps the person's removals among the new files", () => {
+    const first = record();
+    const view = render(<UiSurface card={first} onAction={vi.fn()} readOnly={false} />);
+    fireEvent.click(screen.getByRole("button", { name: "Remove q3.pdf" }));
+    const contract = { value: "outbox/contract.pdf", label: "contract.pdf", description: "88 KB" };
+    const offered = [...FILES.slice(0, 2), contract];
+    view.rerender(<UiSurface card={record({ revision: 2, data: { attachments: { offered, kept: offered.map((file) => file.value) } } })} onAction={vi.fn()} readOnly={false} />);
+    expect(titles()).toEqual(["outbox/notes.txt", "outbox/contract.pdf"]);
+    const said = document.querySelector('[aria-live="polite"]');
+    expect(said).toHaveTextContent("Added contract.pdf");
+    expect(said).toHaveTextContent("No longer offered: budget.xlsx");
+  });
+});
+
 describe("a list that offers no files", () => {
   const NONE = { attachments: { offered: [], kept: [] } };
 

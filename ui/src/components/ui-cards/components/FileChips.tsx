@@ -11,6 +11,11 @@
  * buttons, each a tab stop, the × named "Remove <name>"; when one is pressed, focus goes to the next file's ×, else
  * the previous one's, else Undo, and the change is said in a polite live region.
  *
+ * What the person took off stays off across the agent's updates: a new revision replaces the data model with the
+ * agent's kept list, which on an open card is every file it offers (the runtime lets no update keep or drop a file for
+ * the person, `checkFileListUpdate`), so the list keeps the paths taken off and writes them back over each revision;
+ * when the agent offers another file or takes one back, the live region says so.
+ *
  * A list that offers no files (an email with nothing attached) draws nothing at all, not even its label, whether open,
  * read only or answered, as Gmail shows no attachments row; it never holds a form back, and a press carries its empty
  * kept list.
@@ -56,12 +61,16 @@ export function FileChips({
   const openFile = useContext(OpenFileContext);
   const failing = failingChecks(checks);
   const files = useMemo(() => choiceOptions(options), [options]);
-  // The kept list, in the options' order; a card that seeded none (the canon refuses one) shows every file it offers.
-  const kept = useMemo(() => {
+  // The files the person took off in this card, kept across the agent's updates (a new revision's data holds them again).
+  const [removed, setRemoved] = useState<ReadonlySet<string>>(() => new Set());
+  // The kept list in the data model, in the options' order; a card that seeded none (the canon refuses one) keeps all.
+  const fromModel = useMemo(() => {
     if (!Array.isArray(value)) return files.map((file) => file.value);
     const chosen = new Set(value);
     return files.filter((file) => chosen.has(file.value)).map((file) => file.value);
   }, [files, value]);
+  // The person's kept list: the model's, less what they took off.
+  const kept = useMemo(() => fromModel.filter((path) => !removed.has(path)), [fromModel, removed]);
   const need = Math.max(required === true ? 1 : 0, typeof min === "number" && Number.isFinite(min) ? Math.floor(min) : 0);
   const form = useFormField(id, {
     getValue: () => kept,
@@ -75,6 +84,33 @@ export function FileChips({
 
   const [lastRemoved, setLastRemoved] = useState<ChoiceOption | null>(null);
   const [said, setSaid] = useState("");
+  // A new revision put back a file the person took off: write their list over it, so a press and the draft carry it.
+  const stale = kept.length !== fromModel.length;
+  useLayoutEffect(() => {
+    if (stale && !readOnly) onChange?.(kept);
+  });
+  // The agent offered another file or took one back: say so, and forget a removal of a file no longer offered.
+  const previous = useRef<ChoiceOption[] | null>(null);
+  const offeredKey = files.map((file) => file.value).join("\n");
+  useLayoutEffect(() => {
+    const before = previous.current;
+    previous.current = files;
+    if (!before) return;
+    const added = files.filter((file) => !before.some((old) => old.value === file.value));
+    const gone = before.filter((old) => !files.some((file) => file.value === old.value));
+    if (added.length === 0 && gone.length === 0) return;
+    const words = [
+      ...(added.length > 0 ? [`Added ${added.map((file) => file.label).join(", ")}`] : []),
+      ...(gone.length > 0 ? [`No longer offered: ${gone.map((file) => file.label).join(", ")}`] : []),
+    ];
+    setSaid(words.join(". "));
+    if (gone.length > 0) {
+      setRemoved((current) => new Set([...current].filter((path) => files.some((file) => file.value === path))));
+      setLastRemoved((current) => (current && gone.some((old) => old.value === current.value) ? null : current));
+    }
+    // The offered paths are what this follows; `files` is a new list whenever the options are read again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [offeredKey]);
   const removeButtons = useRef(new Map<string, HTMLButtonElement>());
   const undoButton = useRef<HTMLButtonElement>(null);
   const focusNext = useRef<FocusTarget | null>(null);
@@ -97,6 +133,7 @@ export function FileChips({
     focusNext.current = neighbour ? { remove: neighbour.value } : "undo";
     setLastRemoved(file);
     setSaid(`Removed ${file.label}`);
+    setRemoved((current) => new Set(current).add(file.value));
     emit(kept.filter((path) => path !== file.value));
   };
   const restore = () => {
@@ -104,6 +141,7 @@ export function FileChips({
     focusNext.current = { remove: lastRemoved.value };
     setSaid(`Put back ${lastRemoved.label}`);
     setLastRemoved(null);
+    setRemoved((current) => new Set([...current].filter((path) => path !== lastRemoved.value)));
     emit(files.map((file) => file.value).filter((path) => path === lastRemoved.value || kept.includes(path)));
   };
 

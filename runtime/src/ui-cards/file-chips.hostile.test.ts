@@ -158,6 +158,64 @@ describe("a list of files offers only safe workspace paths", () => {
   });
 });
 
+describe("once shown, a list of files' kept list is the person's", () => {
+  /** The card as shown, or as answered with `kept`, offering FILES at /attachments. */
+  function card(kept?: string[]): CardRecord {
+    const shown = show(FILES);
+    if (!shown.ok) {
+      throw new Error(JSON.stringify(shown.errors));
+    }
+    return kept
+      ? {
+          ...shown.record,
+          state: "answered",
+          data: { ...shown.record.data, attachments: { offered: FILES, kept } },
+        }
+      : shown.record;
+  }
+  const update = (record: CardRecord, patches: unknown[]) => planCardUpdate(record, { patches }, { limits: LIMITS });
+
+  it("lets an update elsewhere on the card leave the kept list as it is", () => {
+    expect(update(card(), [{ op: "set", path: "/note", value: "Sent from the shared inbox" }])).toMatchObject({
+      ok: true,
+    });
+  });
+
+  it("refuses to keep again a file the person took off", () => {
+    const answered = card([PATHS[0]]);
+    expect(update(answered, [{ op: "set", path: "/attachments/kept", value: PATHS }])).toMatchObject({
+      ok: false,
+      errors: [{ message: expect.stringContaining(`"${PATHS[1]}"`) }],
+    });
+  });
+
+  it("refuses to take off a file the person kept", () => {
+    expect(update(card(), [{ op: "set", path: "/attachments/kept", value: [PATHS[0]] }])).toMatchObject({ ok: false });
+  });
+
+  it("refuses a newly offered file left out of the kept list, which the person would never have seen", () => {
+    expect(
+      update(card(), [{ op: "set", path: "/attachments/offered/2", value: file("outbox/contract.pdf") }]),
+    ).toMatchObject({ ok: false, errors: [{ message: expect.stringContaining("newly offered") }] });
+  });
+
+  it("takes a newly offered file kept, and a file taken back from both lists", () => {
+    const answered = card([PATHS[0]]);
+    expect(
+      update(answered, [
+        { op: "set", path: "/attachments/offered/2", value: file("outbox/budget.xlsx") },
+        { op: "set", path: "/attachments/kept/1", value: "outbox/budget.xlsx" },
+      ]),
+    ).toMatchObject({ ok: true });
+    expect(
+      update(card(), [
+        { op: "set", path: "/attachments/offered", value: [FILES[0]] },
+        { op: "set", path: "/attachments/kept", value: [PATHS[0]] },
+      ]),
+    ).toMatchObject({ ok: true });
+  });
+});
+
 describe("a press on a list of files", () => {
   let store: UiInstancesStore;
   let accept: UiResponseAcceptor;

@@ -240,6 +240,17 @@ export function checkQuestionPicks(card: unknown, data: unknown): { ok: true } |
  */
 export function checkFilesStartKept(card: unknown, data: unknown): { ok: true } | { ok: false; errors: CardError[] };
 
+/**
+ * Once shown, a list of files' kept list is the person's: between the data a card holds and the data an update would
+ * leave, a path offered in both is kept exactly as before, and a newly offered path is kept; else refused at
+ * `/data<kept path>`, one error per list.
+ */
+export function checkFileListUpdate(
+  card: unknown,
+  before: unknown,
+  after: unknown,
+): { ok: true } | { ok: false; errors: CardError[] };
+
 /** The most files a ChoicePicker with `displayStyle: "files"` offers, and keeps: a refusal past it, never a cut. */
 export const FILE_CHIPS_MAX: 10;
 /**

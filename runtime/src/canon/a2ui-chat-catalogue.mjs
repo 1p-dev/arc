@@ -5133,6 +5133,69 @@ export function checkQuestionPicks(card, data) {
   return errors.length > 0 ? { ok: false, errors } : { ok: true };
 }
 
+/**
+ * Once shown, a list of files' kept list is the person's (`checkFileChips`): `ui_update` may offer more files or take
+ * some back, but never keeps or drops one for them. A path offered before and after is kept after exactly when it was
+ * kept before (on an open card, the agent's seed, every file; the person's removals live in the chat until they
+ * answer, and the chat lays them over each new revision); a newly offered path is kept, so the person sees it and takes
+ * it off themselves, since one left out would read as taken off by someone who never saw it. A path taken back leaves
+ * both lists (`checkBoundLists` holds the kept list to the offered paths). Refused at the kept list in the data, one
+ * error per list, at most eight; never throws.
+ *
+ * @param {unknown} card
+ * @param {unknown} before the data the card holds
+ * @param {unknown} after the data the update would leave
+ * @returns {{ ok: true } | { ok: false, errors: Array<{ path: string, message: string, hint: string }> }}
+ */
+export function checkFileListUpdate(card, before, after) {
+  const components = isPlainObject(card) && Array.isArray(card.components) ? card.components : [];
+  const errors = [];
+  const offeredIn = (component, model) => {
+    const list = isBinding(component.options) ? resolvePath(component.options.path, model, "") : component.options;
+    return (Array.isArray(list) ? list : [])
+      .filter(isPlainObject)
+      .map((option) => option.value)
+      .filter((value) => typeof value === "string");
+  };
+  const keptIn = (component, model) => {
+    const list = resolvePath(component.value.path, model, "");
+    return Array.isArray(list) ? list : [];
+  };
+  for (const component of components) {
+    if (errors.length >= MAX_ERRORS) {
+      break;
+    }
+    if (
+      !isPlainObject(component) ||
+      !isFileChips(component.component, component) ||
+      !isBinding(component.value) ||
+      !component.value.path.startsWith("/")
+    ) {
+      continue;
+    }
+    const was = { offered: offeredIn(component, before), kept: keptIn(component, before) };
+    const now = { offered: offeredIn(component, after), kept: keptIn(component, after) };
+    for (const path of now.offered) {
+      const offeredBefore = was.offered.includes(path);
+      const keep = offeredBefore ? was.kept.includes(path) : true;
+      if (now.kept.includes(path) === keep) {
+        continue;
+      }
+      errors.push({
+        path: `/data${component.value.path}`,
+        message: !offeredBefore
+          ? `${JSON.stringify(path)} is newly offered, so it starts kept: add it to the kept list in the same update`
+          : keep
+            ? `${JSON.stringify(path)} is kept by the person; only they take it off`
+            : `${JSON.stringify(path)} was taken off by the person; only they keep it`,
+        hint: "offer a file by adding it to both lists in one update, and take one back by removing it from both",
+      });
+      break;
+    }
+  }
+  return errors.length > 0 ? { ok: false, errors } : { ok: true };
+}
+
 /** The data with the list at `pointer` cut to its first `count` items; the rest of the data as it was. */
 function withListCut(model, pointer, count) {
   const copy = JSON.parse(JSON.stringify(model));
