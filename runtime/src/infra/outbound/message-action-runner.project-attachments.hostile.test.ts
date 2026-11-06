@@ -726,3 +726,28 @@ describe("a project chat's profile avatar (#92 review, second round)", () => {
     expect(mail.actions[0].bytes).toBe(LEGIT_BYTES);
   });
 });
+
+describe("a link in the project that leads outside (#92 review, second round)", () => {
+  /** What the agent is told, with the path it named taken out. */
+  const refusal = async (filePath: string) =>
+    await send(projectChat, { filePath }).then(
+      () => "sent",
+      (error: Error) => error.message.replaceAll(filePath, "<path>"),
+    );
+
+  it("is refused in the same words whether what it leads to exists or not", async () => {
+    write(path.join(otherProject, "exists.txt"), "the other project's file");
+    const drafts = path.join(project, "drafts");
+    fs.symlinkSync(path.join(otherProject, "exists.txt"), path.join(drafts, "to-existing.txt"));
+    fs.symlinkSync(path.join(otherProject, "missing.txt"), path.join(drafts, "to-missing.txt"));
+    fs.symlinkSync(otherProject, path.join(drafts, "dir-existing"));
+    fs.symlinkSync(path.join(otherProject, "no-such-dir"), path.join(drafts, "dir-missing"));
+
+    const outside = await refusal(path.join(drafts, "to-existing.txt"));
+    expect(outside).toBe("Local media path is not under an allowed directory: <path>");
+    expect(await refusal(path.join(drafts, "to-missing.txt"))).toBe(outside);
+    expect(await refusal(path.join(drafts, "dir-existing", "anything.txt"))).toBe(outside);
+    expect(await refusal(path.join(drafts, "dir-missing", "anything.txt"))).toBe(outside);
+    expect(mail.sent).toHaveLength(0);
+  });
+});

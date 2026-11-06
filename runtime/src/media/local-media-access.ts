@@ -50,6 +50,44 @@ async function realpathOrResolve(target: string): Promise<string> {
   }
 }
 
+/**
+ * True when a component of `target` is a symbolic link that does not resolve.
+ *
+ * Such a path falls back above to its own spelling inside the root, so it was
+ * answered "not found" while a link to an outside file that does exist was
+ * answered "not under an allowed directory": an agent could learn whether any
+ * path on the host exists by linking to it (#92 review, second round). Where a
+ * link leads cannot be seen when it leads nowhere, so it is refused as outside.
+ */
+async function leadsThroughBrokenLink(target: string): Promise<boolean> {
+  try {
+    await fs.realpath(target);
+    return false;
+  } catch {
+    // Something on the way is missing or broken: find out which.
+  }
+  const { root } = path.parse(target);
+  let current = root;
+  for (const part of target.slice(root.length).split(path.sep).filter(Boolean)) {
+    current = path.join(current, part);
+    let isLink: boolean;
+    try {
+      isLink = (await fs.lstat(current)).isSymbolicLink();
+    } catch {
+      // A plain missing component: nothing past it exists, inside or out.
+      return false;
+    }
+    if (isLink) {
+      try {
+        await fs.realpath(current);
+      } catch {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 export async function assertLocalMediaAllowed(
   mediaPath: string,
   localRoots: readonly string[] | "any" | undefined,
@@ -66,6 +104,12 @@ export async function assertLocalMediaAllowed(
   }
   const roots = localRoots ?? getDefaultLocalRoots();
   const resolved = await realpathOrResolve(mediaPath);
+  if (await leadsThroughBrokenLink(path.resolve(mediaPath))) {
+    throw new LocalMediaAccessError(
+      "path-not-allowed",
+      `Local media path is not under an allowed directory: ${mediaPath}`,
+    );
+  }
 
   if (localRoots === undefined) {
     const workspaceRoot = roots.find((root) => path.basename(root) === "workspace");
