@@ -1,14 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { buildOutboundMediaLoadOptions, resolveOutboundMediaLocalRoots } from "./load-options.js";
+import { buildOutboundMediaLoadOptions } from "./load-options.js";
 
 describe("media load options", () => {
-  it("returns undefined localRoots when mediaLocalRoots is empty", () => {
-    expect(resolveOutboundMediaLocalRoots(undefined)).toBeUndefined();
-    expect(resolveOutboundMediaLocalRoots([])).toBeUndefined();
+  it("leaves localRoots out when no mediaLocalRoots are given, for the default roots", () => {
+    expect(buildOutboundMediaLoadOptions({ maxBytes: 1024 })).toEqual({ maxBytes: 1024 });
   });
 
-  it("keeps trusted mediaLocalRoots entries", () => {
-    expect(resolveOutboundMediaLocalRoots(["/tmp/workspace"])).toEqual(["/tmp/workspace"]);
+  it("keeps an empty mediaLocalRoots empty: nothing allowed, never the defaults (#92 review)", () => {
+    expect(buildOutboundMediaLoadOptions({ mediaLocalRoots: [] })).toEqual({ localRoots: [] });
   });
 
   it("builds loadWebMedia options from maxBytes and mediaLocalRoots", () => {

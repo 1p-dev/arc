@@ -10,15 +10,15 @@ export type OutboundMediaLoadOptions = {
   optimizeImages?: boolean;
 };
 
-export function resolveOutboundMediaLocalRoots(mediaLocalRoots?: readonly string[]): readonly string[] | undefined {
-  return mediaLocalRoots && mediaLocalRoots.length > 0 ? mediaLocalRoots : undefined;
-}
-
+/**
+ * `loadWebMedia` options for an outbound read. No roots given is the default
+ * roots, which `loadWebMedia` resolves; an empty list stays empty and allows
+ * nothing. It used to be turned into "the defaults" on the way (#92 review).
+ */
 export function buildOutboundMediaLoadOptions(params: OutboundMediaLoadParams = {}): OutboundMediaLoadOptions {
-  const localRoots = resolveOutboundMediaLocalRoots(params.mediaLocalRoots);
   return {
     ...(params.maxBytes !== undefined ? { maxBytes: params.maxBytes } : {}),
-    ...(localRoots ? { localRoots } : {}),
+    ...(params.mediaLocalRoots ? { localRoots: params.mediaLocalRoots } : {}),
     ...(params.optimizeImages !== undefined ? { optimizeImages: params.optimizeImages } : {}),
   };
 }

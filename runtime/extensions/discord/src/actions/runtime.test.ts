@@ -315,6 +315,43 @@ describe("handleDiscordMessagingAction", () => {
     expect(sendMessageDiscord).not.toHaveBeenCalled();
   });
 
+  // #92 review: a voice message and a components message read their file with
+  // the defaults alone.
+  it("forwards trusted mediaLocalRoots into a voice message", async () => {
+    sendVoiceMessageDiscord.mockClear();
+    await handleDiscordMessagingAction(
+      "sendMessage",
+      { to: "channel:123", path: "/tmp/agent-root/voice.mp3", asVoice: true },
+      enableAllActions,
+      { mediaLocalRoots: ["/tmp/agent-root"] },
+    );
+    expect(sendVoiceMessageDiscord).toHaveBeenCalledWith(
+      "channel:123",
+      "/tmp/agent-root/voice.mp3",
+      expect.objectContaining({ mediaLocalRoots: ["/tmp/agent-root"] }),
+    );
+  });
+
+  it("forwards trusted mediaLocalRoots into a components message", async () => {
+    sendDiscordComponentMessage.mockClear();
+    await handleDiscordMessagingAction(
+      "sendMessage",
+      {
+        to: "channel:123",
+        content: "hello",
+        mediaUrl: "/tmp/agent-root/report.pdf",
+        components: { text: "The report" },
+      },
+      enableAllActions,
+      { mediaLocalRoots: ["/tmp/agent-root"] },
+    );
+    expect(sendDiscordComponentMessage).toHaveBeenCalledWith(
+      "channel:123",
+      expect.anything(),
+      expect.objectContaining({ mediaLocalRoots: ["/tmp/agent-root"] }),
+    );
+  });
+
   it("forwards trusted mediaLocalRoots into sendMessageDiscord", async () => {
     sendMessageDiscord.mockClear();
     await handleDiscordMessagingAction(

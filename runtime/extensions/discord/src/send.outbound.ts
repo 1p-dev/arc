@@ -468,12 +468,17 @@ type VoiceMessageOpts = {
   replyTo?: string;
   retry?: RetryConfig;
   silent?: boolean;
+  /** The requesting session's roots; the defaults when none are given (#92 review). */
+  mediaLocalRoots?: readonly string[];
 };
 
-async function materializeVoiceMessageInput(mediaUrl: string): Promise<{ filePath: string }> {
+async function materializeVoiceMessageInput(
+  mediaUrl: string,
+  mediaLocalRoots: readonly string[] | undefined,
+): Promise<{ filePath: string }> {
   // Security: reuse the standard media loader so we apply SSRF guards + allowed-local-root checks.
   // Then write to a private temp file so ffmpeg/ffprobe never sees the original URL/path string.
-  const media = await loadWebMediaRaw(mediaUrl, maxBytesForKind("audio"));
+  const media = await loadWebMediaRaw(mediaUrl, { maxBytes: maxBytesForKind("audio"), localRoots: mediaLocalRoots });
   const extFromName = media.fileName ? path.extname(media.fileName) : "";
   const extFromMime = media.contentType ? extensionForMime(media.contentType) : "";
   const ext = extFromName || extFromMime || ".bin";
@@ -498,7 +503,7 @@ export async function sendVoiceMessageDiscord(
   audioPath: string,
   opts: VoiceMessageOpts = {},
 ): Promise<DiscordSendResult> {
-  const { filePath: localInputPath } = await materializeVoiceMessageInput(audioPath);
+  const { filePath: localInputPath } = await materializeVoiceMessageInput(audioPath, opts.mediaLocalRoots);
   let oggPath: string | null = null;
   let oggCleanup = false;
   let token: string | undefined;

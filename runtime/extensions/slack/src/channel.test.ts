@@ -146,6 +146,28 @@ describe("slackPlugin actions", () => {
     );
   });
 
+  // #92 review: the plugin's own invoke dropped the roots, so a message-tool
+  // send with a file read with the defaults alone.
+  it("hands a send's media roots on to the action handler", async () => {
+    handleSlackActionMock.mockResolvedValueOnce({ ok: true });
+    const handleAction = requireSlackHandleAction();
+
+    await handleAction({
+      action: "send",
+      channel: "slack",
+      accountId: "default",
+      cfg: {},
+      params: { to: "C123", message: "Here it is.", media: "/srv/workspaces/projects/p1/drafts/a.txt" },
+      mediaLocalRoots: ["/srv/workspaces/projects/p1"],
+    });
+
+    expect(handleSlackActionMock).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "sendMessage", mediaUrl: "/srv/workspaces/projects/p1/drafts/a.txt" }),
+      {},
+      expect.objectContaining({ mediaLocalRoots: ["/srv/workspaces/projects/p1"] }),
+    );
+  });
+
   it("forwards read threadId to Slack action handler", async () => {
     handleSlackActionMock.mockResolvedValueOnce({ messages: [], hasMore: false });
     const handleAction = requireSlackHandleAction();

@@ -57,7 +57,13 @@ export function createSlackActions(
         includeReadThreadId: true,
         invoke: async (action, cfg, toolContext) =>
           await (options?.invoke
-            ? options.invoke(action, cfg, toolContext)
+            ? // The plugin's own invoke takes the roots with the context (#92 review): it
+              // dropped them, and a message-tool send read its file with the defaults alone.
+              options.invoke(
+                action,
+                cfg,
+                ctx.mediaLocalRoots ? { ...toolContext, mediaLocalRoots: ctx.mediaLocalRoots } : toolContext,
+              )
             : handleSlackAction(action, cfg, {
                 ...(toolContext as SlackActionContext | undefined),
                 mediaLocalRoots: ctx.mediaLocalRoots,

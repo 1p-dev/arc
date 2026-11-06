@@ -701,6 +701,9 @@ async function handlePluginAction(ctx: ResolvedActionContext): Promise<MessageAc
     action,
     cfg,
     params,
+    // The requesting session's roots, as a send has them (#92 review): a
+    // channel action that reads a file read it with the defaults alone.
+    mediaLocalRoots: ctx.mediaLocalRoots,
     accountId: accountId ?? undefined,
     requesterSenderId: input.requesterSenderId ?? undefined,
     sessionKey: input.sessionKey,
@@ -851,5 +854,6 @@ export async function runMessageAction(input: RunMessageActionParams): Promise<M
     input,
     agentId: resolvedAgentId,
     abortSignal: input.abortSignal,
+    mediaLocalRoots,
   });
 }

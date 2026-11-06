@@ -1,0 +1,63 @@
+/**
+ * A local read with no roots meets the agent file policy too (#92 review).
+ *
+ * Slack's and Mattermost's sends, the plugin actions and the auto-replies call
+ * `loadWebMedia` with no roots, and that read went through the plain reader:
+ * root containment against the default roots and nothing else, so a hard link
+ * an agent made in a default root to the live config was sent. And an empty
+ * roots list was turned into "the defaults" on the way, where it means nothing.
+ */
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { buildOutboundMediaLoadOptions } from "./load-options.js";
+import { loadWebMedia } from "./web-media.js";
+
+let root: string;
+let stateDir: string;
+let liveConfig: string;
+
+beforeEach(() => {
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "media-default-roots-")));
+  stateDir = path.join(root, "state");
+  liveConfig = path.join(stateDir, "1p.json");
+  fs.mkdirSync(path.join(stateDir, "workspace"), { recursive: true });
+  fs.writeFileSync(liveConfig, JSON.stringify({ gateway: { auth: { token: "the gateway token" } } }));
+  vi.stubEnv("PLAYER_ONE_STATE_DIR", stateDir);
+  vi.stubEnv("PLAYER_ONE_CONFIG_PATH", liveConfig);
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+/** A file in `<stateDir>/workspace`, one of the default roots. */
+function inDefaultRoot(name: string): string {
+  return path.join(stateDir, "workspace", name);
+}
+
+describe("a local read with no roots", () => {
+  it("reads an ordinary file in a default root", async () => {
+    fs.writeFileSync(inDefaultRoot("note.txt"), "an ordinary note");
+    const media = await loadWebMedia(inDefaultRoot("note.txt"), buildOutboundMediaLoadOptions({ maxBytes: 1024 }));
+    expect(media.buffer.toString("utf8")).toBe("an ordinary note");
+  });
+
+  it("refuses a hard link in a default root to the live config", async () => {
+    fs.linkSync(liveConfig, inDefaultRoot("cfg.json"));
+    await expect(
+      loadWebMedia(inDefaultRoot("cfg.json"), buildOutboundMediaLoadOptions({ maxBytes: 1024 })),
+    ).rejects.toThrow(/hardlink/i);
+  });
+});
+
+describe("an empty roots list", () => {
+  it("allows nothing, not the defaults", async () => {
+    fs.writeFileSync(inDefaultRoot("note.txt"), "an ordinary note");
+    await expect(
+      loadWebMedia(inDefaultRoot("note.txt"), buildOutboundMediaLoadOptions({ maxBytes: 1024, mediaLocalRoots: [] })),
+    ).rejects.toThrow(/not under an allowed directory/);
+  });
+});

@@ -1,6 +1,6 @@
 import { createAgentProtectedPathPolicy } from "../infra/agent-protected-path.js";
 import { readOpenedAsync } from "../knowledge/memory-space-bounded-read.js";
-import { assertLocalMediaAllowed } from "./local-media-access.js";
+import { assertLocalMediaAllowed, getDefaultLocalRoots } from "./local-media-access.js";
 
 /**
  * Read a local file named on an agent's behalf, from inside the roots it may
@@ -20,25 +20,33 @@ import { assertLocalMediaAllowed } from "./local-media-access.js";
  * size at open (#92 review: a file the agent grew between the open and the read
  * was read whole), so neither a sparse nor a growing file can hold the gateway
  * reading gigabytes.
+ *
+ * `localRoots` undefined is the default roots, with their own rules
+ * (`assertLocalMediaAllowed`); an empty list allows nothing. Every local read
+ * `loadWebMedia` makes without a reader of its own comes here, roots or not
+ * (#92 review: a read with no roots took the plain reader, and sent a hard link
+ * to the config from a default root).
  */
 export async function readLocalMediaWithinRoots(params: {
   filePath: string;
-  localRoots: readonly string[];
+  localRoots: readonly string[] | undefined;
   maxBytes: number;
 }): Promise<Buffer> {
-  const opened = await createAgentProtectedPathPolicy({ capabilityRoots: params.localRoots }).openFile({
+  const capabilityRoots = params.localRoots ?? getDefaultLocalRoots();
+  const opened = await createAgentProtectedPathPolicy({ capabilityRoots }).openFile({
     path: params.filePath,
     operation: "source",
-    maxBytes: params.maxBytes,
   });
   let handedOn = false;
   try {
     await assertLocalMediaAllowed(opened.realPath, params.localRoots);
     handedOn = true;
-    // Closes the handle whatever happens.
+    // Refuses from the size at open first, then one byte past the limit if the
+    // file grew; closes the handle whatever happens. The message is the media
+    // loader's own ("Media exceeds"), since every local read it makes is this one.
     return await readOpenedAsync(
       { handle: opened.handle, stats: opened.stat },
-      `Local media file is larger than ${params.maxBytes} bytes, or could not be read`,
+      `Media exceeds the ${params.maxBytes}-byte read limit, or could not be read`,
       params.maxBytes,
     );
   } finally {

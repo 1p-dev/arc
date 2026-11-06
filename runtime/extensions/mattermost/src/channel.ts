@@ -105,7 +105,7 @@ const mattermostMessageActions: ChannelMessageActionAdapter = {
   supportsAction: ({ action }) => {
     return action === "send" || action === "react";
   },
-  handleAction: async ({ action, params, cfg, accountId }) => {
+  handleAction: async ({ action, params, cfg, accountId, mediaLocalRoots }) => {
     if (action === "react") {
       // Check reactions gate: per-account config takes precedence over base config
       const mmBase = cfg?.channels?.mattermost as Record<string, unknown> | undefined;
@@ -194,6 +194,8 @@ const mattermostMessageActions: ChannelMessageActionAdapter = {
       buttons: Array.isArray(params.buttons) ? params.buttons : undefined,
       attachmentText: typeof params.attachmentText === "string" ? params.attachmentText : undefined,
       mediaUrl,
+      // The requesting session's roots (#92 review): the file was read with the defaults alone.
+      mediaLocalRoots,
     });
 
     return {

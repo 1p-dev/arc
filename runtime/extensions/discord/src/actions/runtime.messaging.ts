@@ -327,6 +327,8 @@ export async function handleDiscordMessagingAction(
           agentId: agentId ?? undefined,
           mediaUrl: mediaUrl ?? undefined,
           filename: filename ?? undefined,
+          // The requesting session's roots (#92 review): read with the defaults alone before.
+          mediaLocalRoots: options?.mediaLocalRoots,
         });
         return jsonResult({ ok: true, result, components: true });
       }
@@ -347,6 +349,7 @@ export async function handleDiscordMessagingAction(
           ...(accountId ? { accountId } : {}),
           replyTo,
           silent,
+          ...(options?.mediaLocalRoots ? { mediaLocalRoots: options.mediaLocalRoots } : {}),
         });
         return jsonResult({ ok: true, result, voiceMessage: true });
       }

@@ -49,7 +49,7 @@ describe("the protected media read's limit", () => {
       (bytes) => `read ${bytes.length} bytes`,
       (error: Error) => `refused: ${error.message}`,
     );
-    expect(outcome).toMatch(/^refused: .*larger than/);
+    expect(outcome).toMatch(/^refused: Media exceeds/);
   });
 
   it("reads a file of exactly the limit", async () => {

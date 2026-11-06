@@ -20,6 +20,11 @@
  * each meeting every refusal above, and an adapter that carries several files in
  * one message (`sendMediaList`) is handed them all at once. A chat channel still
  * sends one message per file.
+ *
+ * The security review of #92: a sandboxed run reads only its sandbox, through
+ * every media key a channel reads; a delivery whose caller gave no roots reads
+ * with the agent's alone, never the conversation's project; and a plugin action
+ * is handed the requesting session's roots like a send.
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -27,6 +32,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { emailOutbound } from "../../../extensions/email/src/outbound-adapter.js";
 import { invalidateAgentLocalResourcePrincipalCache } from "../../agents/policy/local-resource-principal.js";
+import { jsonResult, readStringParam } from "../../agents/tools/common.js";
 import { resolvePlayerOneConfigHome } from "../../canon/paths.js";
 import type {
   ChannelOutboundContext,
@@ -40,6 +46,7 @@ import {
   setChatCatalogDbPathForTests,
 } from "../../chat-catalog/store.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { loadWebMedia } from "../../media/web-media.js";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
@@ -56,6 +63,7 @@ const mail = vi.hoisted(() => ({
   sent: [] as SentEmail[],
   roots: [] as Array<readonly string[] | undefined>,
   chat: [] as Array<{ text: string; mediaUrl?: string }>,
+  actions: [] as Array<{ action: string; roots?: readonly string[]; bytes?: string }>,
 }));
 
 vi.mock("../../../extensions/email/src/channel.js", () => ({
@@ -92,6 +100,42 @@ const emailPlugin: ChannelPlugin = {
     targetResolver: {
       looksLikeId: (raw) => raw.includes("@"),
       hint: "<address>",
+      resolveTarget: async ({ input }) => ({ to: input.trim(), kind: "user" as const, source: "directory" as const }),
+    },
+  },
+};
+
+/**
+ * A channel whose own message actions read the file, as Telegram's and
+ * Matrix's do: `mediaUrl` first, then `media`, then `avatarUrl`, with the roots
+ * it was handed.
+ */
+const actionsPlugin: ChannelPlugin = {
+  ...createChannelTestPluginBase({
+    id: "matrix",
+    config: { listAccountIds: () => ["default"], resolveAccount: () => ({ enabled: true }), isConfigured: () => true },
+  }),
+  actions: {
+    describeMessageTool: () => null,
+    handleAction: async (ctx) => {
+      const entry: (typeof mail.actions)[number] = { action: ctx.action, roots: ctx.mediaLocalRoots };
+      mail.actions.push(entry);
+      const source =
+        readStringParam(ctx.params, "mediaUrl") ??
+        readStringParam(ctx.params, "media") ??
+        readStringParam(ctx.params, "avatarUrl");
+      if (source) {
+        const media = await loadWebMedia(source, { maxBytes: 1024 * 1024, localRoots: ctx.mediaLocalRoots });
+        entry.bytes = media.buffer.toString("utf8");
+      }
+      return jsonResult({ ok: true });
+    },
+  },
+  messaging: {
+    normalizeTarget: (raw) => raw.trim() || undefined,
+    targetResolver: {
+      looksLikeId: () => true,
+      hint: "<room id>",
       resolveTarget: async ({ input }) => ({ to: input.trim(), kind: "user" as const, source: "directory" as const }),
     },
   },
@@ -213,6 +257,7 @@ beforeEach(() => {
   mail.sent.length = 0;
   mail.roots.length = 0;
   mail.chat.length = 0;
+  mail.actions.length = 0;
   root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "send-project-attachment-")));
   stateDir = path.join(root, "state");
   fs.mkdirSync(stateDir, { recursive: true });
@@ -220,7 +265,7 @@ beforeEach(() => {
   vi.stubEnv("PLAYER_ONE_CONFIG_PATH", path.join(stateDir, "1p.json"));
   vi.stubEnv("PLAYER_ONE_HOME", path.join(root, "home"));
   cfg = {
-    channels: { email: {}, telegram: {} },
+    channels: { email: {}, telegram: {}, matrix: {} },
     agents: {
       list: [
         { id: OPEN, default: true, workspace: workspaceOf(OPEN) },
@@ -253,6 +298,7 @@ beforeEach(() => {
     createTestRegistry([
       { pluginId: "email", source: "test", plugin: emailPlugin },
       { pluginId: "telegram", source: "test", plugin: chatPlugin },
+      { pluginId: "matrix", source: "test", plugin: actionsPlugin },
     ]),
   );
 });
@@ -535,5 +581,24 @@ describe("several files in one send (#93)", () => {
     await expect(send(projectChat, { filePaths: [LEGIT, filePath] })).rejects.toThrow();
     expect(mail.sent).toHaveLength(1);
     noEmailCarries(marker);
+  });
+});
+
+describe("a plugin action (#92 review)", () => {
+  it("is handed the requesting session's roots, so a project chat's file reaches it", async () => {
+    await runMessageAction({
+      cfg,
+      action: "thread-reply",
+      params: {
+        channel: "matrix",
+        target: "!room",
+        message: "In the thread.",
+        media: path.join(project, LEGIT),
+      } as never,
+      sessionKey: projectChat,
+    });
+    expect(mail.actions).toHaveLength(1);
+    expect(mail.actions[0].roots).toContain(project);
+    expect(mail.actions[0].bytes).toBe(LEGIT_BYTES);
   });
 });

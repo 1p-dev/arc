@@ -314,6 +314,29 @@ describe("mattermostPlugin", () => {
       );
     });
 
+    // #92 review: the send action read its file with the defaults alone.
+    it("hands a send's media roots on to the send", async () => {
+      const cfg = createMattermostTestConfig();
+
+      await mattermostPlugin.actions?.handleAction?.({
+        channel: "mattermost",
+        action: "send",
+        params: { to: "channel:CHAN1", message: "hello", media: "/srv/workspaces/projects/p1/drafts/a.txt" },
+        cfg,
+        accountId: "default",
+        mediaLocalRoots: ["/srv/workspaces/projects/p1"],
+      } as any);
+
+      expect(sendMessageMattermostMock).toHaveBeenCalledWith(
+        "channel:CHAN1",
+        "hello",
+        expect.objectContaining({
+          mediaUrl: "/srv/workspaces/projects/p1/drafts/a.txt",
+          mediaLocalRoots: ["/srv/workspaces/projects/p1"],
+        }),
+      );
+    });
+
     it("falls back to trimmed replyTo when replyToId is blank", async () => {
       const cfg = createMattermostTestConfig();
 

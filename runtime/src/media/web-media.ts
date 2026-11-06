@@ -1,6 +1,6 @@
 import path from "node:path";
 import { logVerbose, shouldLogVerbose } from "../globals.js";
-import { SafeOpenError, readLocalFileSafely } from "../infra/fs-safe.js";
+import { SafeOpenError } from "../infra/fs-safe.js";
 import { assertNoWindowsNetworkPath, safeFileURLToPath } from "../infra/local-file-access.js";
 import type { SsrFPolicy } from "../infra/net/ssrf.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
@@ -278,12 +278,15 @@ async function loadWebMediaInternal(mediaUrl: string, options: WebMediaOptions =
     data = await readFileOverride(mediaUrl);
   } else {
     try {
-      // Explicit roots are a path read on an agent's behalf: it meets the agent
-      // file policy as well as the roots (#92).
-      data =
-        localRoots && localRoots !== "any"
-          ? await readLocalMediaWithinRoots({ filePath: mediaUrl, localRoots, maxBytes: readCap })
-          : (await readLocalFileSafely({ filePath: mediaUrl })).buffer;
+      // Every local read meets the agent file policy as well as the roots, the
+      // default roots when the caller gave none (#92 and its review: a read with
+      // no roots sent a hard link to the config). "any" without a reader of its
+      // own was refused above, so it never reaches here.
+      data = await readLocalMediaWithinRoots({
+        filePath: mediaUrl,
+        localRoots: localRoots === "any" ? undefined : localRoots,
+        maxBytes: readCap,
+      });
     } catch (err) {
       if (err instanceof SafeOpenError) {
         if (err.code === "not-found") {
