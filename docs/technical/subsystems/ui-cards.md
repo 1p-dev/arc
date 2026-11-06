@@ -281,6 +281,24 @@ Handles are resolved when a card is read, never stored resolved. `resolveCardsFo
 
 **Pictures the web tools found.** Search thumbnails often answer 403 to a browser and a page's own picture is whatever its metadata says, so a card built from research used to draw nothing. The fetched-picture store (`runtime/src/web-pictures/`) fetches each picture `web_search` and `web_fetch` would hand the agent once, server side: the address is checked with `checkMediaSource` before any network, the fetch goes through the web tools' strict network guard (every hop resolved and pinned, private addresses refused), and the bytes are kept only when the answer is a JPEG, PNG, GIF or WebP within 2 MB, in 5 seconds and 3 redirects. Nothing is decoded or re-encoded. The agent is handed this instance's own address instead, `https://<origin>/__avatars__/web/<key>/<name>.<ext>`, where the key is a keyed hash of the source address (so the public route tells nobody what the instance fetched) and the name is the source's file name in lower-case words. The route reads without sign-in, because the address is stored in the transcript and the card and a signed address never is. A picture that will not fetch is left out of the tool result rather than handed on dead. The files live in `<state dir>/cache/web-pictures`, live a week from last use, are bounded by a 256 MB folder ceiling and a budget of 40 new pictures and 40 site icons per turn, and are left out of backups. Without a public https origin (`PLAYER_ONE_GATEWAY_PUBLIC_URL`, else `PLAYER_ONE_PUBLIC_URL`) the store is off and the tools hand addresses on as before.
 
+## Lists of files
+
+A `ChoicePicker` with `displayStyle: "files"` shows the files an agent prepared for the person to check before they go, as Gmail's compose shows an email's attachments: a chip per file with a file icon, its name and its size, and a close button. Pressing a chip's name opens the file in a tab beside the chat; its × takes the file off, and Undo puts the last one back. The person can only take files off. Adding a file is asking the agent in the chat, which offers it on a new card or `ui_update`s both lists.
+
+Each option is a file: `value` is its path relative to the workspace the agent's file tools write to when a call names none, `label` is the last part of that path, and `description` is its size as text. `value` binds the kept list, which starts as every path. The canon holds the shape (`checkFileChips`, `fileChipsInData`, `checkFilesStartKept`): `variant: "multipleSelection"`, no `allowCustom`, `filterable` or `max`, the kept list bound at an absolute path, options written or bound at an absolute path, at most `FILE_CHIPS_MAX` (10) files, each label the path's own file name (so a chip cannot show one name over another file), no path offered twice, every file kept when shown, and the kept list only ever holding offered paths. The runtime holds the paths at `ui_show` and `ui_update` (`runtime/src/ui-cards/file-chips-check.ts`) with the one rule a workspace picture's path is held to (`checkWorkspaceRelativePath` in `media.ts`), written exactly as the workspace tools write it, in Unicode's composed form, and never naming a credential or key store by name (the backup's `isSecretPath`).
+
+The press carries the kept list like any choice, and the acceptor takes it only when every path is offered, so a press can never add a file. The composer writes the paths taken off on a line after the kept list's (`compose.ts`, `REMOVED_FILES_WORD`), with no such line when none were; the marker is unchanged:
+
+```
+Email to Sam: send
+attachments/kept: outbox/notes.txt
+attachments/kept removed: outbox/q3.pdf, outbox/budget.xlsx
+
+<!-- ui_response:ui_abcdefghij234567klmn {"action":"send","round":1,"revision":1,"values":{"attachments/kept":["outbox/notes.txt"]}} -->
+```
+
+`ui.cards.get` names the workspace the files are in as `filesWorkspaceId`, resolved when the card is read the way the file tools resolve it (`resolveToolWorkspaceId`: the chat's project's workspace, else the agent's own), and the chat mount opens a chip's file through the thread's own opener (`onWorkspaceOpen`), as a workspace link in a reply does. A card drawn in a tab, or one whose workspace is unknown, draws the names without a press. Telegram shows the files as text lines and points to the web card.
+
 ## The renderer
 
 Everything on the UI side is under `ui/src/components/ui-cards/`.
