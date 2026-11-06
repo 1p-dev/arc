@@ -22,9 +22,10 @@ describe("Discord voice message input hardening", () => {
         expectedMessage: /Failed to fetch media|Blocked|private|internal/i,
       },
       {
+        // Refused by its scheme, before it can be read as a path (#92 review).
         name: "non-http URL scheme",
         candidate: "rtsp://example.com/voice.ogg",
-        expectedMessage: /Local media path is not under an allowed directory|ENOENT|no such file/i,
+        expectedMessage: /is not a file path or a URL it fetches/i,
       },
     ] as const;
 
