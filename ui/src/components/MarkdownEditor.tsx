@@ -1,7 +1,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { Plate, PlateContent, usePlateEditor, useEditorRef, useEditorSelector, type PlateEditor } from "platejs/react";
 import { toast } from "sonner";
-import { Heading1, Heading2, Heading3, Bold, Italic, Strikethrough, Code, Quote, Minus, Pilcrow } from "lucide-react";
+import { Heading1, Heading2, Heading3, Bold, Italic, Underline, Strikethrough, Code, Quote, Minus, Pilcrow } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { MARKDOWN_EDITOR_PLUGINS } from "@/components/markdown/plugins";
 import { firstValue, rememberNote, savedText, toggleTextBlocks } from "@/components/markdown/editor-io";
@@ -221,6 +221,9 @@ export function EditorToolbar() {
       </MarkButton>
       <MarkButton mark="italic" title="Italic (Ctrl+I)">
         <Italic className="w-3.5 h-3.5" />
+      </MarkButton>
+      <MarkButton mark="underline" title="Underline (Ctrl+U)">
+        <Underline className="w-3.5 h-3.5" />
       </MarkButton>
       <MarkButton mark="strikethrough" title="Strikethrough">
         <Strikethrough className="w-3.5 h-3.5" />

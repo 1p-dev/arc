@@ -5,6 +5,7 @@ import { TrailingBlockPlugin } from "platejs";
 import {
   BoldPlugin,
   ItalicPlugin,
+  UnderlinePlugin,
   StrikethroughPlugin,
   CodePlugin,
   H1Plugin,
@@ -23,9 +24,9 @@ import { classifyMarkdownLink } from "@/components/workspace/resolveMarkdownLink
 import { RAW_BLOCK, RAW_INLINE, RULES, STRINGIFY, remarkKeepRaw } from "./round-trip";
 
 /**
- * The rich Markdown editor's elements and plugins. Underline is left out: Markdown has none, and Plate writes it as an
- * MDX tag the writer cannot write, so one underline stopped every later save (#83). What the editor has no element for
- * comes in as a raw piece (round-trip.ts), shown as written and saved back byte for byte.
+ * The rich Markdown editor's elements and plugins. Underline is written as `<u>text</u>`, since Markdown has none
+ * (underline.ts). What the editor has no element for comes in as a raw piece (round-trip.ts), shown as written and saved
+ * back byte for byte.
  */
 
 const HrPlugin = HorizontalRulePlugin.configure({
@@ -159,6 +160,7 @@ export const MARKDOWN_EDITOR_PLUGINS = [
   CodeSyntaxPlugin,
   BoldPlugin,
   ItalicPlugin,
+  UnderlinePlugin,
   StrikethroughPlugin,
   CodePlugin,
   LinkPlugin.configure({ options: { defaultLinkAttributes: { target: "_blank", rel: "noreferrer noopener" } } }).withComponent(LinkElement),

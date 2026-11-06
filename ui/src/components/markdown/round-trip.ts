@@ -1,5 +1,6 @@
 import { convertChildrenDeserialize, convertNodesSerialize } from "@platejs/markdown";
 import type { Span } from "./restore-source";
+import { UNDERLINE_NODE, groupUnderlines, writeUnderline } from "./underline";
 
 /**
  * How the rich Markdown editor (notes, the file tab's visual mode, a card's markdown field) reads a text and writes it back without rewriting it (#83). Ported from Fold Enterprise's editor, which copied Player One's and fixed it there first.
@@ -10,7 +11,7 @@ import type { Span } from "./restore-source";
  * 2. A block enters the editor only if the writer gives back the same parse tree for it; any other comes in whole as a raw piece (`canonicalBlocks`, with the check in editor-io.ts). This is decided by evidence, not by a list, so a shape nobody thought of cannot be lost: a quote holding a list, a list starting at 3, a code block's title.
  * 3. Every top-level block the person did not change is written back as its original text, byte for byte (restore-source.ts), as GitLab's rich editor keeps the source of the blocks nobody touched.
  *
- * The writer also leaves wikilinks, tags and callout markers unescaped, and writes `-` bullets, `*` emphasis and tight lists (`STRINGIFY`).
+ * The writer also leaves wikilinks, tags and callout markers unescaped, writes `-` bullets, `*` emphasis and tight lists (`STRINGIFY`), and underline as `<u>text</u>` (underline.ts).
  */
 
 interface Point {
@@ -34,7 +35,7 @@ const RAW_FLOW = new Set(["html", "definition", "footnoteDefinition"]);
 /** Raw inside text: inline HTML, reference links and images, footnote references. */
 const RAW_PHRASING = new Set(["html", "linkReference", "imageReference", "footnoteReference"]);
 /** Nodes whose children are text-level. */
-const PHRASING = new Set(["paragraph", "heading", "tableCell", "emphasis", "strong", "delete", "link"]);
+const PHRASING = new Set(["paragraph", "heading", "tableCell", "emphasis", "strong", "delete", "link", UNDERLINE_NODE]);
 
 function sourceOf(node: MdNode, source: string): string {
   const start = node.position?.start.offset;
@@ -73,6 +74,7 @@ export function remarkKeepRaw() {
     const source = typeof file.value === "string" ? file.value : "";
     const walk = (node: MdNode, phrasing: boolean, top: boolean) => {
       if (!node.children) return;
+      if (phrasing) node.children = groupUnderlines(node.children);
       node.children = node.children.map((child, index) => {
         const raw = (node.type === "root" && rawBlocks.has(index)) || (phrasing ? rawInText(child, node, top) : RAW_FLOW.has(child.type));
         if (raw) return { type: phrasing ? "mdRawInline" : "mdRawBlock", value: sourceOf(child, source) };
@@ -104,6 +106,7 @@ export function canonicalBlocks(root: MdNode): string[] {
 }
 
 type Rule = {
+  mark?: true;
   deserialize?: (node: MdNode, deco: unknown, options: unknown) => unknown;
   serialize?: (node: Record<string, unknown>, options: unknown) => unknown;
 };
@@ -137,6 +140,13 @@ export const RULES: Record<string, Rule> = {
         type: "paragraph",
       };
     },
+  },
+  // Underline as `<u>text</u>` (underline.ts): Plate's own rule writes an MDX tag the writer cannot write.
+  underline: {
+    mark: true,
+    deserialize: (node, deco, options) =>
+      (convertChildrenDeserialize as unknown as ReadChildren)(node.children ?? [], { underline: true, ...(deco as object) }, options),
+    serialize: () => ({ type: UNDERLINE_NODE, children: [] }),
   },
   // A leading line break is kept: Plate's own rule strips it, which joins the words after a mark to the line before.
   text: { deserialize: (node, deco) => ({ ...(deco as object), text: node.value ?? "" }) },
@@ -223,6 +233,6 @@ export const STRINGIFY = {
   fences: true,
   listItemIndent: "one",
   join: [tightItems],
-  handlers: { text: writeText },
+  handlers: { text: writeText, [UNDERLINE_NODE]: writeUnderline },
 } as const;
 
