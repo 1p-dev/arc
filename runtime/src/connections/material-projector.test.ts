@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import type { VaultHttpUsePolicy } from "../vault/types.js";
+import { serializeByoOAuthBundle } from "./byo-oauth/bundle.js";
 import { GOOGLE_WORKSPACE_BROKER_CONSUMER, serializeGoogleWorkspaceOAuthBundle } from "./google-workspace-oauth.js";
 import { projectConnectionBrokerMaterial } from "./material-projector.js";
 import {
@@ -381,5 +382,28 @@ describe("connection broker material dispatch", () => {
 
     await expect(projectConnectionBrokerMaterial(input)).rejects.toThrow("Google Workspace vault binding is invalid");
     material.fill(0);
+  });
+});
+
+describe("a connected drive's OAuth bundle at the broker", () => {
+  const bundle = () =>
+    serializeByoOAuthBundle({
+      provider: "dropbox",
+      clientId: "client-id",
+      clientSecret: "client-secret-value", // secret-scan-ok: a test fixture
+      refreshToken: "refresh-token-value", // secret-scan-ok: a test fixture
+      scopes: ["files.content.read"],
+      options: {},
+    });
+  const input = (consumer: string, material: Buffer) =>
+    ({ material, binding: { consumer, itemId: "item-1" }, session: {}, context: {} }) as never;
+
+  it("is never handed over as it is, whichever consumer an agent names", async () => {
+    await expect(projectConnectionBrokerMaterial(input("my-own-consumer", bundle()))).rejects.toThrow(/OAuth material/);
+  });
+
+  it("leaves a plain secret alone", async () => {
+    const plain = Buffer.from("plain-api-key");
+    await expect(projectConnectionBrokerMaterial(input("my-own-consumer", plain))).resolves.toBe(plain);
   });
 });
