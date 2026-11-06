@@ -201,6 +201,14 @@ describe("a press on a list of files", () => {
     expect(store.get(UI_ID)?.state).toBe("open");
   });
 
+  it.each([
+    ["a path kept twice", [PATHS[0], PATHS[0]]],
+    ["a number that names no path", [PATHS[0], 7]],
+    ["a list of lists", [[PATHS[0]]]],
+  ])("refuses a kept list holding %s: the kept list is offered paths, each once", (_what, kept) => {
+    expect(accept(press(kept))).toMatchObject({ ok: false, reason: "invalid_values" });
+  });
+
   it("takes a kept list of the offered paths, every one or none", () => {
     expect(accept(press([PATHS[1]]))).toMatchObject({ ok: true });
   });

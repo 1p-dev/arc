@@ -260,6 +260,15 @@ function checkValues(
     } else if (typeof value !== "boolean") {
       return { path: `/values/${key}`, message: `"${key}" has an unsupported value` };
     }
+    // A list of files' kept list: offered paths, each once (the composer names each kept and each taken off).
+    if (
+      field.files &&
+      (!Array.isArray(value) ||
+        !value.every((item) => typeof item === "string") ||
+        new Set(value).size !== value.length)
+    ) {
+      return { path: `/values/${key}`, message: `"${key}" is a list of the offered files' paths, each once` };
+    }
     if (field.options) {
       const chosen = Array.isArray(value) ? value : [value];
       const outside = chosen.find((item) => !field.options?.includes(String(item)));

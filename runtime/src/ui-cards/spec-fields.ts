@@ -27,6 +27,11 @@ export type DeclaredField = {
    * `options`) to a mark in the canon's `DECK_MARKS`.
    */
   marks?: true;
+  /**
+   * A list of files' kept list (a ChoicePicker with `displayStyle: "files"`, `file-chips.ts`): the offered paths the
+   * person kept, each once, so the door takes a list of distinct strings only.
+   */
+  files?: true;
 };
 
 /**
@@ -164,6 +169,9 @@ export function collectDeclaredFields(spec: CardSpec, data: Record<string, unkno
         existing.options = options;
         if (cards) {
           existing.marks = true;
+        }
+        if (component.component === "ChoicePicker" && component.displayStyle === "files") {
+          existing.files = true;
         }
       }
       fields.set(key, existing);
