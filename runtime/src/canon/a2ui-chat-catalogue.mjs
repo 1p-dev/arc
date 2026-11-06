@@ -402,6 +402,12 @@ const CHART_SERIES_MAX_CHARS = 20;
  * cut, written in the card or bound to the data; the kept list is held to it too.
  */
 export const FILE_CHIPS_MAX = 10;
+/**
+ * Where a list of files binds its kept list: a plain pointer, since the answer names the list by it (`attachments/kept:`
+ * and `attachments/kept removed:`), so no prose, no space, no format character and no dot segment can make a line of
+ * the answer read as another.
+ */
+const FILE_KEPT_PATH = /^(?:\/[A-Za-z0-9_-]{1,40}){1,6}$/;
 
 /**
  * The 35 components: the 13 standard ones Player One keeps (with its changes), the
@@ -3145,6 +3151,13 @@ function checkFileChips(out, propAt, ctx) {
       propAt("value"),
       "a list of files binds value to the kept list, every file's path to start",
       FILE_CHIPS_EXAMPLE,
+    );
+    ok = false;
+  } else if (!FILE_KEPT_PATH.test(out.value.path)) {
+    ctx.fail(
+      propAt("value"),
+      "a list of files binds its kept list at a plain path: segments of letters, digits, _ and -",
+      '"value": { "path": "/attachments/kept" }',
     );
     ok = false;
   }

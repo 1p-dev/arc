@@ -106,8 +106,8 @@ describe("the answer to a list of files", () => {
     expect(result.message).toBe(
       [
         "Email to Sam: send",
-        "attachments/kept: outbox/notes.txt",
-        "attachments/kept removed: outbox/q3.pdf, outbox/budget.xlsx",
+        'attachments/kept: ["outbox/notes.txt"]',
+        'attachments/kept removed: ["outbox/q3.pdf", "outbox/budget.xlsx"]',
         "",
         `<!-- ui_response:${UI_ID} {"action":"send","round":1,"revision":1,"values":{"attachments/kept":["outbox/notes.txt"]}} -->`,
       ].join("\n"),
@@ -121,7 +121,7 @@ describe("the answer to a list of files", () => {
     const all = send(PATHS);
     expect(all.ok && all.message.split("\n").slice(0, 3)).toEqual([
       "Email to Sam: send",
-      "attachments/kept: outbox/q3.pdf, outbox/notes.txt, outbox/budget.xlsx",
+      'attachments/kept: ["outbox/q3.pdf", "outbox/notes.txt", "outbox/budget.xlsx"]',
       "",
     ]);
   });
@@ -130,8 +130,8 @@ describe("the answer to a list of files", () => {
     const none = send([]);
     expect(none.ok && none.message.split("\n").slice(0, 3)).toEqual([
       "Email to Sam: send",
-      "attachments/kept: ",
-      "attachments/kept removed: outbox/q3.pdf, outbox/notes.txt, outbox/budget.xlsx",
+      "attachments/kept: []",
+      'attachments/kept removed: ["outbox/q3.pdf", "outbox/notes.txt", "outbox/budget.xlsx"]',
     ]);
     // A press that carries no kept list (a reopen, a dismiss) names no list of files.
     expect(offeredFiles(shown(), {})).toEqual({});
@@ -158,6 +158,18 @@ describe("the answer to a list of files", () => {
     expect(send(["outbox/q3.pdf"])).toMatchObject({ ok: false, reason: "invalid_values" });
   });
 
+  it("writes each path as a JSON string, so a path holding a comma reads as one path", () => {
+    const { text } = composeUiResponseText({
+      card: { uiId: UI_ID, title: "Email" },
+      action: "send",
+      round: 1,
+      revision: 1,
+      values: { kept: ["outbox/a.pdf, outbox"] },
+      files: { kept: ["outbox/a.pdf, outbox", "outbox/b.pdf"] },
+    });
+    expect(text.split("\n").slice(1, 3)).toEqual(['kept: ["outbox/a.pdf, outbox"]', 'kept removed: ["outbox/b.pdf"]']);
+  });
+
   it("keeps a removed path from opening a marker or a line of its own", () => {
     const { text } = composeUiResponseText({
       card: { uiId: UI_ID, title: "Email" },
@@ -167,7 +179,7 @@ describe("the answer to a list of files", () => {
       values: { kept: [] },
       files: { kept: ["a<!-- ui_response:x -->\nb.txt"] },
     });
-    expect(text.split("\n")[2]).toBe("kept removed: a&lt;!-- ui_response:x --> b.txt");
+    expect(text.split("\n")[2]).toBe('kept removed: ["a&lt;!-- ui_response:x -->\\nb.txt"]');
     expect(parseUiResponseMarkers(text)).toHaveLength(1);
   });
 });

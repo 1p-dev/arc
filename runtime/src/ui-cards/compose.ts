@@ -82,6 +82,11 @@ export function buildUiResponseMarker(uiId: string, body: UiResponseMarkerBody):
  */
 export const REMOVED_FILES_WORD = "removed";
 
+/** A list of paths as the answer writes them: each a JSON string, so a path holding ", " reads as one path. */
+function readablePaths(paths: readonly unknown[]): string {
+  return escapeReadable(`[${paths.map((path) => JSON.stringify(path)).join(", ")}]`);
+}
+
 export function composeUiResponseText(params: {
   card: Pick<CardRecord, "uiId" | "title">;
   action: string;
@@ -103,11 +108,11 @@ export function composeUiResponseText(params: {
     if (offered && offered.length === 0) {
       continue;
     }
-    lines.push(`${escapeReadable(key)}: ${readableValue(value)}`);
     const kept: unknown[] = Array.isArray(value) ? value : [];
+    lines.push(`${escapeReadable(key)}: ${offered ? readablePaths(kept) : readableValue(value)}`);
     const removed = offered?.filter((path) => !kept.includes(path)) ?? [];
     if (removed.length > 0) {
-      lines.push(`${escapeReadable(key)} ${REMOVED_FILES_WORD}: ${readableValue(removed)}`);
+      lines.push(`${escapeReadable(key)} ${REMOVED_FILES_WORD}: ${readablePaths(removed)}`);
     }
   }
   // A context key a value already says, the same, is not said twice (the marker keeps both).

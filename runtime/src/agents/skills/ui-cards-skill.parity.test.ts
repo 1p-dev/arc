@@ -409,7 +409,7 @@ describe("the ui-cards skill", () => {
     const files = lineStarting(section("Building from components"), "- **Files**:");
     expect(files).toContain('`displayStyle: "files"` and `variant: "multipleSelection"`');
     expect(files).toContain(`none to ${FILE_CHIPS_MAX} files`);
-    expect(files).toContain(`\`<key> ${REMOVED_FILES_WORD}: <paths>\``);
+    expect(files).toContain(`\`<key> ${REMOVED_FILES_WORD}: [<paths>]\``);
     expect(COMPONENTS.ChoicePicker.props.displayStyle?.enum).toContain("files");
 
     // A card written as the line says, through the real ui_show: the path, its last part as the label, the size, the
