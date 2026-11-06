@@ -30,7 +30,7 @@
  */
 
 import { createHmac } from "node:crypto";
-import { COMPONENTS, type ComponentSpec, LIMITS } from "../canon/a2ui-chat-catalogue.mjs";
+import { COMPONENTS, type ComponentSpec, LIMITS, resolveBindingPath } from "../canon/a2ui-chat-catalogue.mjs";
 import { isValidAgentId, normalizeAgentId } from "../routing/session-key.js";
 import { signedFileLinkMessage } from "../workspaces/signed-file-link.js";
 import type { CardRecord, CardSpec, LocatedError } from "./types.js";
@@ -458,20 +458,9 @@ function unescapeSegment(segment: string): string {
   return segment.replace(/~1/g, "/").replace(/~0/g, "~");
 }
 
+/** The value at an absolute pointer: the canon's one reading of a binding path, as the door and the browser read it. */
 function readPointer(data: unknown, pointer: string): unknown {
-  let current = data;
-  for (const raw of pointer.split("/").slice(1)) {
-    const segment = unescapeSegment(raw);
-    if (Array.isArray(current)) {
-      const index = Number(segment);
-      current = Number.isInteger(index) && index >= 0 ? current[index] : undefined;
-    } else if (isPlainObject(current)) {
-      current = Object.prototype.hasOwnProperty.call(current, segment) ? current[segment] : undefined;
-    } else {
-      return undefined;
-    }
-  }
-  return current;
+  return resolveBindingPath(pointer, data, "");
 }
 
 function writePointer(data: Record<string, unknown>, pointer: string, value: unknown): void {

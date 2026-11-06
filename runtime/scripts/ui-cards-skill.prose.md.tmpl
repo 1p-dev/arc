@@ -45,7 +45,7 @@ Design for the narrow chat pane: readable text, clear hierarchy, no columns of p
 `components` is a flat list of `{ "id": "title", "component": "Text", "text": "Hello" }`: the type is the string value of `component`, the props sit beside it, and exactly one component has the id `root`. A component nested under its name, `surfaceUpdate`, `beginRendering` and `explicitList` are v0.8 and refused.
 
 - Children: `["a", "b"]`, or one component repeated per item, `{ "componentId": "row", "path": "/items" }`; inside it, `{ "path": "name" }` (no slash) is relative to the item.
-- Bindings: most props take `{ "path": "/plan" }` for a literal; enums are literal, except {{enums.bindable}}. An input writes back to its path, and the answer carries those paths.
+- Bindings: most props take `{ "path": "/plan" }` for a literal; enums are literal, except {{enums.bindable}}. A path is plain segments (letters, digits, `_`, `-`, `.`; no space, no empty segment): name data keys that way. An input writes back to its path, and the answer carries those paths.
 - Actions: `{ "event": { "name": "approve", "context": { "week": 2 } } }`.
 - Checks: `[{ "condition": { "call": "required", "args": { "value": { "path": "/email" } } }, "message": "Add an email" }]`. Functions: {{functions}}.
 

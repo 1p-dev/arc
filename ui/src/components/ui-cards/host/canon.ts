@@ -37,6 +37,7 @@ export {
   readRouteStops,
   readStepProgress,
   readTable,
+  resolveBindingPath,
 } from "@canon/a2ui-chat-catalogue.mjs";
 export type {
   ChartReading,

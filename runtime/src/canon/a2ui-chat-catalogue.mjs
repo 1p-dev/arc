@@ -306,6 +306,8 @@ export const MEDIA_PROTOCOLS = Object.freeze(["https:"]);
 const RETURN_TYPES = Object.freeze(["string", "number", "boolean", "array", "object", "any", "void"]);
 const MAX_ERRORS = 8;
 const MAX_PATH_CHARS = 256;
+/** One segment of a binding path: letters and digits in any script, `_`, `-` and `.`; never `.` or `..` alone. */
+const PATH_SEGMENT = /^[\p{L}\p{M}\p{N}_.-]+$/u;
 const MAX_EXPRESSION_DEPTH = 12;
 const MAX_CONTEXT_KEYS = 32;
 const MAX_TABS = 8;
@@ -1522,6 +1524,17 @@ function checkPath(path, at, ctx, vaultAllowed) {
   }
   if (path.length > MAX_PATH_CHARS || hasControlChars(path)) {
     ctx.fail(at, `a path is at most ${MAX_PATH_CHARS} characters with no control characters`);
+    return false;
+  }
+  // One reading only: the canon's checks, the runtime and the browser's engine each follow a path, and they differed on
+  // an empty segment, a trailing `/` and a `~` escape, so a path one of them could read another way is refused.
+  const segments = (path.startsWith("/") ? path.slice(1) : path).split("/");
+  if (segments.some((segment) => !PATH_SEGMENT.test(segment) || segment === "." || segment === "..")) {
+    ctx.fail(
+      at,
+      "a path is plain segments after an optional /: letters, digits, _, - and ., with no empty segment, trailing /, ~ escape or space",
+      '"/answers/email", or "name" inside a template',
+    );
     return false;
   }
   if (!vaultAllowed && /(^|\/)__vault(\/|$)/.test(path)) {
@@ -3197,8 +3210,12 @@ function checkFileChips(out, propAt, ctx) {
     ok = false;
   }
   if (isBinding(out.options)) {
-    if (!out.options.path.startsWith("/")) {
-      ctx.fail(propAt("options"), "a list of files binds its options at an absolute path", FILE_CHIPS_EXAMPLE);
+    if (!FILE_KEPT_PATH.test(out.options.path)) {
+      ctx.fail(
+        propAt("options"),
+        "a list of files binds its files at a plain path: segments of letters, digits, _ and -",
+        FILE_CHIPS_EXAMPLE,
+      );
       ok = false;
     }
   } else if (Array.isArray(out.options)) {
@@ -4340,6 +4357,20 @@ export function validateDataModel(data) {
 }
 
 // ── Rendered node count ────────────────────────────────────────────────────
+
+/**
+ * The one reading of a binding path, against `data`, a relative path against `scope` (a template item's pointer): the
+ * canon's checks, the door (`ui-cards/spec-fields.ts`) and the media walk read paths by it, and the browser's engine
+ * reads every path the canon takes the same way (pinned by the parity tests beside each reader).
+ *
+ * @param {string} path
+ * @param {unknown} data
+ * @param {string} scope
+ * @returns {unknown}
+ */
+export function resolveBindingPath(path, data, scope) {
+  return resolvePath(path, data, scope);
+}
 
 /** Resolve a JSON pointer against `data`, relative pointers against `scope`. */
 function resolvePath(path, data, scope) {

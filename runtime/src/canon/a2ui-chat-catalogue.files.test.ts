@@ -72,7 +72,7 @@ describe("a list of files in the canon", () => {
     ["a most", { max: 1 }, "/components/1/max", /every file starts kept/],
     ["a written kept list", { value: PATHS }, "/components/1/value", /binds value to the kept list/],
     ["a kept list bound in a template", { value: { path: "kept" } }, "/components/1/value", /binds value/],
-    ["files bound in a template", { options: { path: "files" } }, "/components/1/options", /absolute path/],
+    ["files bound in a template", { options: { path: "files" } }, "/components/1/options", /plain path/],
   ])("refuses %s, so the person can only take off what the agent offered", (_what, picker, path, message) => {
     const [error] = refusedAt(card(picker));
     expect(error?.path).toBe(path);
@@ -85,8 +85,11 @@ describe("a list of files in the canon", () => {
     ["a format character", "/a/kept\u{E0020}"],
     ["a dot segment", "/a/../kept"],
   ])("refuses a kept list bound at %s: the answer names it by its path, a plain pointer", (_what, path) => {
+    // Every binding is held to a plain pointer (binding-paths test); a kept list, which the answer names, to letters,
+    // digits, _ and - besides.
     const [error] = refusedAt(card({ value: { path } }, { files: FILES }));
-    expect(error).toMatchObject({ path: "/components/1/value", message: expect.stringMatching(/plain path/) });
+    expect(error?.path).toMatch(/^\/components\/1\/value/);
+    expect(error?.message).toMatch(/plain (path|segments)/);
   });
 
   /** The card with one more component beside the list of files, under the root. */
@@ -130,6 +133,13 @@ describe("a list of files in the canon", () => {
   ])("refuses %s: only the list of files binds its files and its kept list", (_what, other) => {
     const errors = refusedAt(beside(other));
     expect(errors[0]?.message).toMatch(/only the list of files binds/);
+  });
+
+  it("binds its files at a plain path too, as its kept list is", () => {
+    expect(refusedAt(card({ options: { path: "/files.v2" } }, { "files.v2": FILES, kept: PATHS }))[0]).toMatchObject({
+      path: "/components/1/options",
+      message: expect.stringMatching(/plain path/),
+    });
   });
 
   it("refuses a list of files whose files and kept list sit one inside the other", () => {

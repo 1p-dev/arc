@@ -259,6 +259,12 @@ export const FILE_CHIPS_MAX: 10;
  */
 export function checkRenderedNodes(card: unknown, data: unknown): { ok: true } | { ok: false; errors: CardError[] };
 
+/**
+ * The one reading of a binding path against `data`, a relative path against `scope` (a template item's pointer). The
+ * runtime's readers use it, and the browser's engine reads every path the canon takes the same way.
+ */
+export function resolveBindingPath(path: string, data: unknown, scope: string): unknown;
+
 /** The most points a Chart draws, by kind (DECISIONS 92): a refusal past it, written or bound, never a cut. */
 export const CHART_MAX_POINTS: Readonly<{ bar: 12; line: 60 }>;
 

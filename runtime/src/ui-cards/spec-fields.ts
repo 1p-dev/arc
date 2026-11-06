@@ -1,4 +1,4 @@
-import { VAULT_PATH_PATTERN } from "../canon/a2ui-chat-catalogue.mjs";
+import { resolveBindingPath, VAULT_PATH_PATTERN } from "../canon/a2ui-chat-catalogue.mjs";
 import type { CardSpec } from "./types.js";
 
 /**
@@ -56,19 +56,12 @@ function pathKey(path: string): string {
   return path.replace(/^\//, "");
 }
 
-/** The value at a JSON pointer in the data model, or undefined. */
+/**
+ * The value at a binding path in the data model, or undefined: the canon's one reading (`resolveBindingPath`), so the
+ * door reads a field's options and seed where the canon checked them and the browser draws them.
+ */
 export function readDataPath(data: Record<string, unknown>, path: string): unknown {
-  let current: unknown = data;
-  for (const segment of pathKey(path).split("/")) {
-    if (segment === "") {
-      continue;
-    }
-    if (!isPlainObject(current) && !Array.isArray(current)) {
-      return undefined;
-    }
-    current = (current as Record<string, unknown>)[segment];
-  }
-  return current;
+  return resolveBindingPath(path.startsWith("/") ? path : `/${path}`, data, "");
 }
 
 function optionValues(raw: unknown, data: Record<string, unknown>, nonEmpty = false): string[] | undefined {
