@@ -14,6 +14,7 @@ import {
   LocalMediaAccessError,
   type LocalMediaAccessErrorCode,
 } from "./local-media-access.js";
+import { readLocalMediaWithinRoots } from "./local-media-read.js";
 import { detectMime, extensionForMime, kindFromMime } from "./mime.js";
 
 export { getDefaultLocalRoots, LocalMediaAccessError };
@@ -233,13 +234,15 @@ async function loadWebMediaInternal(mediaUrl: string, options: WebMediaOptions =
     };
   };
 
+  // What may be read at all before the per-kind cap applies, so nothing is
+  // loaded without bound. For optimized images, allow larger payloads before
+  // compression.
+  const defaultReadCap = maxBytesForKind("document");
+  const readCap =
+    maxBytes === undefined ? defaultReadCap : optimizeImages ? Math.max(maxBytes, defaultReadCap) : maxBytes;
+
   if (/^https?:\/\//i.test(mediaUrl)) {
-    // Enforce a download cap during fetch to avoid unbounded memory usage.
-    // For optimized images, allow fetching larger payloads before compression.
-    const defaultFetchCap = maxBytesForKind("document");
-    const fetchCap =
-      maxBytes === undefined ? defaultFetchCap : optimizeImages ? Math.max(maxBytes, defaultFetchCap) : maxBytes;
-    const fetched = await fetchRemoteMedia({ url: mediaUrl, maxBytes: fetchCap, ssrfPolicy });
+    const fetched = await fetchRemoteMedia({ url: mediaUrl, maxBytes: readCap, ssrfPolicy });
     const { buffer, contentType, fileName } = fetched;
     const kind = kindFromMime(contentType);
     return await clampAndFinalize({ buffer, contentType, kind, fileName });
@@ -275,7 +278,12 @@ async function loadWebMediaInternal(mediaUrl: string, options: WebMediaOptions =
     data = await readFileOverride(mediaUrl);
   } else {
     try {
-      data = (await readLocalFileSafely({ filePath: mediaUrl })).buffer;
+      // Explicit roots are a path read on an agent's behalf: it meets the agent
+      // file policy as well as the roots (#92).
+      data =
+        localRoots && localRoots !== "any"
+          ? await readLocalMediaWithinRoots({ filePath: mediaUrl, localRoots, maxBytes: readCap })
+          : (await readLocalFileSafely({ filePath: mediaUrl })).buffer;
     } catch (err) {
       if (err instanceof SafeOpenError) {
         if (err.code === "not-found") {

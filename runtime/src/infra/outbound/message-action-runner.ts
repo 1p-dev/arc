@@ -7,7 +7,7 @@ import { dispatchChannelMessageAction } from "../../channels/plugins/message-act
 import type { ChannelId, ChannelMessageActionName, ChannelThreadingToolContext } from "../../channels/plugins/types.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { hasInteractiveReplyBlocks, hasReplyPayloadContent } from "../../interactive/payload.js";
-import { getAgentScopedMediaLocalRoots } from "../../media/local-roots.js";
+import { resolveSessionMediaLocalRoots } from "../../media/local-roots.js";
 import { hasPollCreationParams } from "../../poll-params.js";
 import { resolvePollMaxSelections } from "../../polls.js";
 import { buildChannelAccountBindings } from "../../routing/bindings.js";
@@ -21,6 +21,7 @@ import { listConfiguredMessageChannels, resolveMessageChannelSelection } from ".
 import type { OutboundSendDeps } from "./deliver.js";
 import { normalizeMessageActionInput } from "./message-action-normalization.js";
 import {
+  assertSendCarriesNoBuffer,
   hydrateAttachmentParamsForAction,
   normalizeSandboxMediaList,
   normalizeSandboxMediaParams,
@@ -300,6 +301,10 @@ type ResolvedActionContext = {
   agentId?: string;
   resolvedTarget?: ResolvedMessagingTarget;
   abortSignal?: AbortSignal;
+  /** What the requesting session may read, resolved once in `runMessageAction` (#92). */
+  mediaLocalRoots?: readonly string[];
+  /** The requesting session's own workspace, which a relative attachment path names a file in. */
+  workspaceDir?: string;
 };
 function resolveGateway(input: RunMessageActionParams): MessageActionRunnerGateway | undefined {
   if (!input.gateway) {
@@ -400,6 +405,7 @@ async function handleBroadcastAction(
 
 async function handleSendAction(ctx: ResolvedActionContext): Promise<MessageActionRunResult> {
   const { cfg, params, channel, accountId, dryRun, gateway, input, agentId, resolvedTarget, abortSignal } = ctx;
+  const { mediaLocalRoots, workspaceDir } = ctx;
   throwIfAborted(abortSignal);
   const action: ChannelMessageActionName = "send";
   const to = readStringParam(params, "to", { required: true });
@@ -454,6 +460,7 @@ async function handleSendAction(ctx: ResolvedActionContext): Promise<MessageActi
   const normalizedMediaUrls = await normalizeSandboxMediaList({
     values: mergedMediaUrls,
     sandboxRoot: input.sandboxRoot,
+    workspaceDir,
   });
   mergedMediaUrls.length = 0;
   mergedMediaUrls.push(...normalizedMediaUrls);
@@ -532,6 +539,7 @@ async function handleSendAction(ctx: ResolvedActionContext): Promise<MessageActi
       toolContext: input.toolContext,
       deps: input.deps,
       dryRun,
+      mediaLocalRoots,
       mirror:
         outboundRoute && !dryRun
           ? {
@@ -572,7 +580,7 @@ async function handleSendAction(ctx: ResolvedActionContext): Promise<MessageActi
 }
 
 async function handlePollAction(ctx: ResolvedActionContext): Promise<MessageActionRunResult> {
-  const { cfg, params, channel, accountId, dryRun, gateway, input, abortSignal } = ctx;
+  const { cfg, params, channel, accountId, dryRun, gateway, input, abortSignal, mediaLocalRoots } = ctx;
   throwIfAborted(abortSignal);
   const action: ChannelMessageActionName = "poll";
   const to = readStringParam(params, "to", { required: true });
@@ -609,6 +617,7 @@ async function handlePollAction(ctx: ResolvedActionContext): Promise<MessageActi
       toolContext: input.toolContext,
       dryRun,
       silent: silent ?? undefined,
+      mediaLocalRoots,
     },
     resolveCorePoll: () => {
       const question = readStringParam(params, "pollQuestion", {
@@ -721,6 +730,9 @@ export async function runMessageAction(input: RunMessageActionParams): Promise<M
     args: params,
     toolContext: input.toolContext,
   });
+  if (action === "send") {
+    assertSendCarriesNoBuffer(params);
+  }
 
   const channel = await resolveChannel(cfg, params, input.toolContext);
   let accountId = readStringParam(params, "accountId") ?? input.defaultAccountId;
@@ -735,10 +747,15 @@ export async function runMessageAction(input: RunMessageActionParams): Promise<M
     params.accountId = accountId;
   }
   const dryRun = Boolean(input.dryRun ?? readBooleanParam(params, "dryRun"));
-  const mediaLocalRoots = getAgentScopedMediaLocalRoots(cfg, resolvedAgentId);
+  // What this send may read, from the session that asked for it, once: the
+  // delivery below runs under the conversation's mirror session, which is not
+  // the requester's and knows nothing of its project (#92).
+  const sessionMedia = resolveSessionMediaLocalRoots({ cfg, agentId: resolvedAgentId, sessionKey: input.sessionKey });
+  const mediaLocalRoots = sessionMedia.roots;
   const mediaPolicy = resolveAttachmentMediaPolicy({
     sandboxRoot: input.sandboxRoot,
     mediaLocalRoots,
+    workspaceDir: sessionMedia.workspaceDir,
   });
 
   await normalizeSandboxMediaParams({
@@ -791,6 +808,8 @@ export async function runMessageAction(input: RunMessageActionParams): Promise<M
       agentId: resolvedAgentId,
       resolvedTarget,
       abortSignal: input.abortSignal,
+      mediaLocalRoots,
+      workspaceDir: sessionMedia.workspaceDir,
     });
   }
 
@@ -804,6 +823,7 @@ export async function runMessageAction(input: RunMessageActionParams): Promise<M
       gateway,
       input,
       abortSignal: input.abortSignal,
+      mediaLocalRoots,
     });
   }
 

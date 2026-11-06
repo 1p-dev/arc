@@ -36,8 +36,14 @@ export type MessageSendParams = {
   /** Email CC / BCC (email channel only). */
   cc?: string;
   bcc?: string;
-  /** Active agent id for per-agent outbound media root scoping. */
+  /** Active agent id, for routing and the transcript. */
   agentId?: string;
+  /**
+   * What the requesting session may read (#92). The message tool passes it:
+   * the delivery runs under the mirror's session, the conversation's, which is
+   * not the session that asked. A send with none reads as that conversation.
+   */
+  mediaLocalRoots?: readonly string[];
   channel?: string;
   mediaUrl?: string;
   mediaUrls?: string[];
@@ -251,6 +257,7 @@ export async function sendMessage(params: MessageSendParams): Promise<MessageSen
       cc: params.cc,
       bcc: params.bcc,
       session: outboundSession,
+      mediaLocalRoots: params.mediaLocalRoots,
       accountId,
       payloads: normalizedPayloads,
       replyToId: params.replyToId,

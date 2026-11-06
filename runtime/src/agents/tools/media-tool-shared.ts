@@ -4,9 +4,13 @@ import { curatedDispatchModelId } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { createAgentProtectedPathPolicy } from "../../infra/agent-protected-path.js";
 import { SafeOpenError } from "../../infra/fs-safe.js";
-import { ensureMediaLocalRoots, filterPresentMediaLocalRoots, getMediaScratchRoot } from "../../media/local-roots.js";
+import {
+  ensureMediaLocalRoots,
+  filterPresentMediaLocalRoots,
+  getMediaScratchRoot,
+  resolveSessionMediaLocalRoots,
+} from "../../media/local-roots.js";
 import { getDefaultLocalRoots, LocalMediaAccessError } from "../../media/web-media.js";
-import { resolveGeneratedMediaDir } from "../../sessions/generated-media-destination.js";
 import { chatAttachmentLocationHint } from "../chat-attachment-location.js";
 import { errorResult } from "./common.js";
 import type { ImageModelConfig } from "./image-tool.helpers.js";
@@ -67,70 +71,21 @@ function applyAgentDefaultModelConfig(
 }
 
 /**
- * Where the session's generated media lands, from the resolver that puts it
- * there.
+ * The roots a media tool accepts, from the resolver an outbound send reads with
+ * (`resolveSessionMediaLocalRoots`), so the two cannot drift (#92).
  *
  * A session that belongs to a project works in that PROJECT'S workspace, not
  * the agent's own (#598/#615), and `image_generate` stages a generated file
- * through `resolveGeneratedMediaDestination`, which honours that. The media
- * tools built their accepted roots from the tool's `workspaceDir` -- the AGENT
- * workspace -- plus the default local roots, and a project workspace lives
- * under the config home, so it was in neither. Under a workspace-only fs policy
- * the accepted roots are the agent workspace alone. One tool therefore wrote
- * where the other would not read, and the v0.3.193 shakedown got
- * `local_media_path_not_allowed` for `image_generate`'s own absolute path (N7).
+ * there. The media tools built their accepted roots from the tool's
+ * `workspaceDir` -- the AGENT workspace -- plus the default local roots, and a
+ * project workspace lives under the config home, so it was in neither; the
+ * v0.3.193 shakedown got `local_media_path_not_allowed` for `image_generate`'s
+ * own absolute path (N7).
  *
- * Acceptance now comes from the same resolver as the write, with the same
- * arguments, so the two cannot drift. It widens nothing on its own: with no
- * project workspace the resolver falls straight back to `runtimeWorkspaceDir`,
- * which is already a root.
- *
- * Two cases add nothing. No session key means no project to resolve and no
- * business guessing one. A sandboxed run works in a COPY of the workspace and
+ * A sandboxed run adds no session root: it works in a COPY of the workspace and
  * `image_generate` deliberately does not stage into the real one there, so
  * acceptance follows the writer and stays with the copy.
  */
-function resolveSessionGeneratedMediaRoot(
-  workspaceDirRaw: string | undefined,
-  options?: { sessionKey?: string; agentId?: string; config?: PlayerOneConfig; sandboxed?: boolean },
-): string | undefined {
-  const sessionKey = options?.sessionKey?.trim();
-  if (!sessionKey || options?.sandboxed) {
-    return undefined;
-  }
-  try {
-    return resolveGeneratedMediaDir({
-      sessionKey,
-      agentId: options?.agentId,
-      runtimeWorkspaceDir: workspaceDirRaw,
-      config: options?.config,
-    })?.workspaceDir;
-  } catch {
-    // Resolving a destination must never cost the tool its ordinary roots.
-    return undefined;
-  }
-}
-
-/**
- * A media tool's file reference, relative to the agent's workspace as `read`
- * resolves one. A chat's attachments are named by workspace path
- * (`media/inbound/report---<id>.pdf`, `attachments/2026/oct/02/photo.jpg`),
- * and the same path has to open in every file tool exactly as written; this
- * tool used to resolve it against the gateway's own working directory and
- * answer "not found" (mai, 2026-10-02). Absolute paths, `~` paths and URLs are
- * left as they are; the tool's local-root checks apply to the result as before.
- */
-export function resolveWorkspaceRelativeMediaPath(reference: string, workspaceDir: string | undefined): string {
-  const dir = workspaceDir?.trim();
-  if (!dir || !reference || path.isAbsolute(reference) || reference.startsWith("~")) {
-    return reference;
-  }
-  if (/^[a-z][a-z0-9+.-]*:/i.test(reference)) {
-    return reference;
-  }
-  return path.resolve(dir, reference);
-}
-
 export function resolveMediaToolLocalRoots(
   workspaceDirRaw: string | undefined,
   options?: {
@@ -143,17 +98,27 @@ export function resolveMediaToolLocalRoots(
   },
 ): string[] {
   const workspaceDir = normalizeWorkspaceDir(workspaceDirRaw);
-  const sessionRoot = normalizeWorkspaceDir(resolveSessionGeneratedMediaRoot(workspaceDirRaw, options));
+  const session = options?.sandboxed
+    ? undefined
+    : resolveSessionMediaLocalRoots({
+        cfg: options?.config,
+        agentId: options?.agentId,
+        sessionKey: options?.sessionKey,
+        runtimeWorkspaceDir: workspaceDirRaw,
+      });
   if (options?.workspaceOnly) {
-    return Array.from(new Set([workspaceDir, sessionRoot].filter((entry): entry is string => Boolean(entry))));
+    return uniqueRoots([workspaceDir, session?.projectWorkspaceDir]);
   }
   // Make the roots we are about to authorize real, so the guidance built from
   // them names directories that are on this instance (#429). Only the four this
   // module owns -- the caller's workspace dir belongs to the workspace
   // subsystem, and creating someone else's directory is not ours to do.
   ensureMediaLocalRoots();
-  const roots = getDefaultLocalRoots();
-  return Array.from(new Set([...roots, workspaceDir, sessionRoot].filter((entry): entry is string => Boolean(entry))));
+  return uniqueRoots([...(session?.roots ?? getDefaultLocalRoots()), workspaceDir]);
+}
+
+function uniqueRoots(entries: ReadonlyArray<string | null | undefined>): string[] {
+  return Array.from(new Set(entries.filter((entry): entry is string => Boolean(entry))));
 }
 
 export function createProtectedMediaSourceReadFile(params: {

@@ -179,7 +179,7 @@ describe("executeSendAction", () => {
     expect(mocks.sendPoll).not.toHaveBeenCalled();
   });
 
-  it("passes agent-scoped media local roots to plugin dispatch", async () => {
+  it("hands plugin dispatch the requesting session's roots, never ones rebuilt from the agent id (#92)", async () => {
     mocks.dispatchChannelMessageAction.mockResolvedValue(pluginActionResult("msg-plugin"));
 
     await executeSendAction({
@@ -189,16 +189,39 @@ describe("executeSendAction", () => {
         params: { to: "channel:123", message: "hello" },
         agentId: "agent-1",
         dryRun: false,
+        mediaLocalRoots: ["/tmp/session-roots", "/srv/workspaces/projects/lighthouse"],
       },
       to: "channel:123",
       message: "hello",
     });
 
-    expect(mocks.getAgentScopedMediaLocalRoots).toHaveBeenCalledWith({}, "agent-1");
+    expect(mocks.getAgentScopedMediaLocalRoots).not.toHaveBeenCalled();
     expect(mocks.dispatchChannelMessageAction).toHaveBeenCalledWith(
       expect.objectContaining({
-        mediaLocalRoots: ["/tmp/agent-roots"],
+        mediaLocalRoots: ["/tmp/session-roots", "/srv/workspaces/projects/lighthouse"],
       }),
+    );
+  });
+
+  it("hands the core send the requesting session's roots", async () => {
+    mocks.dispatchChannelMessageAction.mockResolvedValue(null);
+    mocks.sendMessage.mockResolvedValue({ channel: "email", to: "a@example.com", via: "direct", mediaUrl: null });
+
+    await executeSendAction({
+      ctx: {
+        cfg: {},
+        channel: "email",
+        params: { to: "a@example.com", message: "hello" },
+        agentId: "agent-1",
+        dryRun: false,
+        mediaLocalRoots: ["/srv/workspaces/projects/lighthouse"],
+      },
+      to: "a@example.com",
+      message: "hello",
+    });
+
+    expect(mocks.sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ mediaLocalRoots: ["/srv/workspaces/projects/lighthouse"] }),
     );
   });
 

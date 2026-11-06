@@ -20,7 +20,7 @@ import {
 } from "../../hooks/message-hook-mappers.js";
 import { hasReplyPayloadContent } from "../../interactive/payload.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { getAgentScopedMediaLocalRoots } from "../../media/local-roots.js";
+import { resolveSessionMediaLocalRoots } from "../../media/local-roots.js";
 import { getGlobalHookRunner } from "../../plugins/hook-runner-global.js";
 import { throwIfAborted } from "./abort.js";
 import { resolveOutboundChannelPlugin } from "./channel-resolution.js";
@@ -280,8 +280,15 @@ type DeliverOutboundPayloadsCoreParams = {
   bestEffort?: boolean;
   onError?: (err: unknown, payload: NormalizedOutboundPayload) => void;
   onPayload?: (payload: NormalizedOutboundPayload) => void;
-  /** Session/agent context used for hooks and media local-root scoping. */
+  /** Session/agent context used for hooks, and for the media roots when the caller gives none. */
   session?: OutboundSessionContext;
+  /**
+   * What the requesting session may read, when the caller resolved it (#92).
+   * A message-tool send does: its `session` here is the conversation's mirror,
+   * not the session that asked, so roots rebuilt from it would miss that
+   * session's project.
+   */
+  mediaLocalRoots?: readonly string[];
   mirror?: DeliveryMirror;
   silent?: boolean;
 };
@@ -554,7 +561,13 @@ async function deliverOutboundPayloadsCore(
   const accountId = params.accountId;
   const deps = params.deps;
   const abortSignal = params.abortSignal;
-  const mediaLocalRoots = getAgentScopedMediaLocalRoots(cfg, params.session?.agentId ?? params.mirror?.agentId);
+  const mediaLocalRoots =
+    params.mediaLocalRoots ??
+    resolveSessionMediaLocalRoots({
+      cfg,
+      agentId: params.session?.agentId ?? params.mirror?.agentId,
+      sessionKey: params.session?.key,
+    }).roots;
   const results: OutboundDeliveryResult[] = [];
   const handler = await createChannelHandler({
     cfg,

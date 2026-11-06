@@ -1,7 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
-import { resolveAgentWorkspaceDir } from "../agents/agent-scope.js";
-import { agentHasLocalResourcePrincipal } from "../agents/policy/local-resource-principal.js";
+import { resolveSessionAgentId } from "../agents/agent-scope.js";
+import { agentHasLocalResourcePrincipal, isAgentJailed } from "../agents/policy/local-resource-principal.js";
+import { resolveAgentWorkspaceDirSync } from "../agents/registry/agent-workspace.js";
+import { resolveSessionProjectWorkspace } from "../agents/session-project-workspace.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
 import { resolveManagedPlayerOneTmpDir } from "../infra/managed-temp.js";
@@ -35,26 +37,74 @@ export function getDefaultMediaLocalRoots(): readonly string[] {
   return buildMediaLocalRoots(resolveStateDir());
 }
 
-export function getAgentScopedMediaLocalRoots(cfg: PlayerOneConfig, agentId?: string): readonly string[] {
+/** What a read on a session's behalf may come from, and where its relative paths point. */
+export type SessionMediaLocalRoots = {
+  /** The roots a local path must sit inside. */
+  roots: string[];
+  /** The session's own workspace: its project's in a project chat, else its agent's. */
+  workspaceDir?: string;
+  /** The project's default workspace, when the session may read there. */
+  projectWorkspaceDir?: string;
+};
+
+/**
+ * The one answer to what a session's send, or its media tools, may read (#92).
+ *
+ * The default roots, the agent's own workspace from the registry (the authority
+ * on where it is), and in a project chat the project's default workspace: a
+ * session that belongs to a project works there (#598, #615), so a file it
+ * wrote there is one it can send. Outbound sends built their roots from the
+ * agent id alone, three times over, and refused the project chat's own file
+ * while every file tool had written it there (#92).
+ *
+ * Never the project for a jailed agent, whose jail cannot see it, and nothing
+ * past the defaults for an agent that runs on another instance: it has no
+ * workspace here, and resolving one would create a directory in its name and
+ * widen what a caller may read on its behalf. The same rule as
+ * `sessions/generated-media-destination.ts`.
+ */
+export function resolveSessionMediaLocalRoots(params: {
+  cfg?: PlayerOneConfig;
+  agentId?: string;
+  sessionKey?: string;
+  /** The run's own workspace, when the caller holds it: the registry's strongest answer. */
+  runtimeWorkspaceDir?: string;
+}): SessionMediaLocalRoots {
   const roots = buildMediaLocalRoots(resolveStateDir());
-  if (!agentId?.trim()) {
-    return roots;
+  const sessionKey = params.sessionKey?.trim() || undefined;
+  const agentId =
+    params.agentId?.trim() || (sessionKey ? resolveSessionAgentId({ sessionKey, config: params.cfg }) : undefined);
+  if (!agentId || !agentHasLocalResourcePrincipal(agentId)) {
+    return { roots };
   }
-  // No agent workspace is added for an imported agent: it has none here, and
-  // resolving one would both create a directory in its name and widen the set
-  // of local paths a caller may read on its behalf.
-  if (!agentHasLocalResourcePrincipal(agentId)) {
-    return roots;
+  const agentWorkspaceDir = resolvedDir(() =>
+    resolveAgentWorkspaceDirSync(agentId, { runtimeWorkspaceDir: params.runtimeWorkspaceDir, config: params.cfg }),
+  );
+  const projectWorkspaceDir =
+    sessionKey && !isAgentJailed(agentId)
+      ? resolvedDir(() => resolveSessionProjectWorkspace(sessionKey)?.workspaceDir)
+      : undefined;
+  for (const dir of [agentWorkspaceDir, projectWorkspaceDir]) {
+    if (dir && !roots.includes(dir)) {
+      roots.push(dir);
+    }
   }
-  const workspaceDir = resolveAgentWorkspaceDir(cfg, agentId);
-  if (!workspaceDir) {
-    return roots;
+  return { roots, workspaceDir: projectWorkspaceDir ?? agentWorkspaceDir, projectWorkspaceDir };
+}
+
+/** A workspace that cannot be resolved costs the caller that root, never its others. */
+function resolvedDir(resolve: () => string | undefined): string | undefined {
+  try {
+    const dir = resolve()?.trim();
+    return dir ? path.resolve(dir) : undefined;
+  } catch {
+    return undefined;
   }
-  const normalizedWorkspaceDir = path.resolve(workspaceDir);
-  if (!roots.includes(normalizedWorkspaceDir)) {
-    roots.push(normalizedWorkspaceDir);
-  }
-  return roots;
+}
+
+/** The roots for an agent with no session to read for: a channel's own reply path. */
+export function getAgentScopedMediaLocalRoots(cfg: PlayerOneConfig, agentId?: string): readonly string[] {
+  return resolveSessionMediaLocalRoots({ cfg, agentId }).roots;
 }
 
 let cachedScratchRoot: string | undefined;

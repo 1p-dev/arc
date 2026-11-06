@@ -3,7 +3,6 @@ import { dispatchChannelMessageAction } from "../../channels/plugins/message-act
 import type { ChannelId, ChannelThreadingToolContext } from "../../channels/plugins/types.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { appendAssistantMessageToSessionTranscript } from "../../config/sessions.js";
-import { getAgentScopedMediaLocalRoots } from "../../media/local-roots.js";
 import type { GatewayClientMode, GatewayClientName } from "../../utils/message-channel.js";
 import { throwIfAborted } from "./abort.js";
 import type { OutboundSendDeps } from "./deliver.js";
@@ -25,7 +24,7 @@ export type OutboundSendContext = {
   cfg: PlayerOneConfig;
   channel: ChannelId;
   params: Record<string, unknown>;
-  /** Active agent id for per-agent outbound media root scoping. */
+  /** Active agent id, for routing and the transcript. */
   agentId?: string;
   accountId?: string | null;
   gateway?: OutboundGatewayContext;
@@ -35,6 +34,12 @@ export type OutboundSendContext = {
   mirror?: OutboundMirror;
   abortSignal?: AbortSignal;
   silent?: boolean;
+  /**
+   * What the requesting session may read, resolved once by the caller from that
+   * session (#92). Never rebuilt here: the agent id alone does not know the
+   * session's project, and the mirror is a different session.
+   */
+  mediaLocalRoots?: readonly string[];
 };
 
 type PluginHandledResult = {
@@ -51,16 +56,12 @@ async function tryHandleWithPluginAction(params: {
   if (params.ctx.dryRun) {
     return null;
   }
-  const mediaLocalRoots = getAgentScopedMediaLocalRoots(
-    params.ctx.cfg,
-    params.ctx.agentId ?? params.ctx.mirror?.agentId,
-  );
   const handled = await dispatchChannelMessageAction({
     channel: params.ctx.channel,
     action: params.action,
     cfg: params.ctx.cfg,
     params: params.ctx.params,
-    mediaLocalRoots,
+    mediaLocalRoots: params.ctx.mediaLocalRoots,
     accountId: params.ctx.accountId ?? undefined,
     gateway: params.ctx.gateway,
     toolContext: params.ctx.toolContext,
@@ -145,6 +146,7 @@ export async function executeSendAction(params: {
     mirror: params.ctx.mirror,
     abortSignal: params.ctx.abortSignal,
     silent: params.ctx.silent,
+    mediaLocalRoots: params.ctx.mediaLocalRoots,
   });
 
   return {

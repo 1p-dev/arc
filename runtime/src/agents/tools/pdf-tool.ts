@@ -4,6 +4,7 @@ import { curatedMediaFallbackChain } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { extractPdfContent, type PdfExtractedContent } from "../../media/pdf-extract.js";
 import { loadWebMediaRaw } from "../../media/web-media.js";
+import { resolveWorkspaceRelativeMediaPath } from "../../media/workspace-relative-path.js";
 import { resolveUserPath } from "../../utils.js";
 import { complete } from "../pi-api-registry.js";
 import { BEDROCK_CONVERSE_API } from "../pi-embedded-runner/bedrock-request-shape.js";
@@ -14,7 +15,6 @@ import {
   resolveProviderVisionModelFromConfig,
 } from "./image-tool.helpers.js";
 import {
-  resolveWorkspaceRelativeMediaPath,
   applyImageModelConfigDefaults,
   buildLocalMediaPathErrorResult,
   describeMediaToolLocalRoots,

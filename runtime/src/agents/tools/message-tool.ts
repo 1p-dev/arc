@@ -96,20 +96,27 @@ function buildSendSchema(options: { includeInteractive: boolean }) {
     effect: Type.Optional(Type.String({ description: "Alias for effectId (e.g., invisible-ink, balloons)." })),
     media: Type.Optional(
       Type.String({
-        description: "Media URL or local path. data: URLs are not supported here, use buffer.",
+        description:
+          "Media URL or local path, absolute or relative to the chat's workspace. data: URLs are not supported: save the file and pass its path.",
       }),
     ),
     filename: Type.Optional(Type.String()),
     buffer: Type.Optional(
       Type.String({
-        description: "Base64 payload for attachments (optionally a data: URL).",
+        description:
+          'Base64 file content (optionally a data: URL), for sendAttachment and setGroupIcon only. A send refuses it: attach a file to a send with "filePath".',
       }),
     ),
     contentType: Type.Optional(Type.String()),
     mimeType: Type.Optional(Type.String()),
     caption: Type.Optional(Type.String()),
     path: Type.Optional(Type.String()),
-    filePath: Type.Optional(Type.String()),
+    filePath: Type.Optional(
+      Type.String({
+        description:
+          "A file to attach: an absolute path, or one relative to the chat's workspace (its project's in a project chat).",
+      }),
+    ),
     replyTo: Type.Optional(Type.String()),
     threadId: Type.Optional(Type.String()),
     asVoice: Type.Optional(Type.Boolean()),

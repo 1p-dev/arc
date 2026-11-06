@@ -6,6 +6,7 @@ import { defaultImageModelFor } from "../../media-understanding/defaults.js";
 import { getMediaUnderstandingProvider } from "../../media-understanding/provider-registry.js";
 import { buildProviderRegistry } from "../../media-understanding/runner.js";
 import { loadWebMedia } from "../../media/web-media.js";
+import { resolveWorkspaceRelativeMediaPath } from "../../media/workspace-relative-path.js";
 import type { MediaUnderstandingProvider } from "../../plugin-sdk/media-understanding.js";
 import { resolveUserPath } from "../../utils.js";
 import {
@@ -16,7 +17,6 @@ import {
   resolveProviderVisionModelFromConfig,
 } from "./image-tool.helpers.js";
 import {
-  resolveWorkspaceRelativeMediaPath,
   applyImageModelConfigDefaults,
   buildLocalMediaPathErrorResult,
   describeMediaToolLocalRoots,

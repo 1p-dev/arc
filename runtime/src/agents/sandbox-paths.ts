@@ -109,7 +109,8 @@ export async function assertSandboxPath(params: {
 export function assertMediaNotDataUrl(media: string): void {
   const raw = media.trim();
   if (DATA_URL_RE.test(raw)) {
-    throw new Error("data: URLs are not supported for media. Use buffer instead.");
+    // Not "use buffer": a send drops a buffer, and refuses one since #92.
+    throw new Error("data: URLs are not supported for media. Save the file and pass its path.");
   }
 }
 

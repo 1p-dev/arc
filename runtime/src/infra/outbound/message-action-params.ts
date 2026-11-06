@@ -1,11 +1,12 @@
 import { assertMediaNotDataUrl, resolveSandboxedMediaSource } from "../../agents/sandbox-paths.js";
-import { readStringParam } from "../../agents/tools/common.js";
+import { readStringParam, ToolInputError } from "../../agents/tools/common.js";
 import type { ChannelId, ChannelMessageActionName } from "../../channels/plugins/types.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { createRootScopedReadFile } from "../../infra/fs-safe.js";
 import { basenameFromMediaSource } from "../../infra/local-file-access.js";
 import { extensionForMime } from "../../media/mime.js";
 import { loadWebMedia } from "../../media/web-media.js";
+import { resolveWorkspaceRelativeMediaPath } from "../../media/workspace-relative-path.js";
 import { readBooleanParam as readBooleanParamShared } from "../../plugin-sdk/boolean-param.js";
 
 export const readBooleanParam = readBooleanParamShared;
@@ -72,11 +73,14 @@ export type AttachmentMediaPolicy =
   | {
       mode: "host";
       localRoots?: readonly string[];
+      /** The session's own workspace, which a relative path names a file in. */
+      workspaceDir?: string;
     };
 
 export function resolveAttachmentMediaPolicy(params: {
   sandboxRoot?: string;
   mediaLocalRoots?: readonly string[];
+  workspaceDir?: string;
 }): AttachmentMediaPolicy {
   const sandboxRoot = params.sandboxRoot?.trim();
   if (sandboxRoot) {
@@ -88,7 +92,23 @@ export function resolveAttachmentMediaPolicy(params: {
   return {
     mode: "host",
     localRoots: params.mediaLocalRoots,
+    workspaceDir: params.workspaceDir,
   };
+}
+
+/**
+ * A send attaches a file by path, never by `buffer` (#92).
+ *
+ * Only `sendAttachment` and `setGroupIcon` read `buffer`. On a send it was
+ * dropped without a word: the message went out with no attachment and the
+ * tool reported success, so the agent told the operator the file was attached.
+ */
+export function assertSendCarriesNoBuffer(args: Record<string, unknown>): void {
+  if (readStringParam(args, "buffer", { trim: false })?.trim()) {
+    throw new ToolInputError(
+      'A send does not take "buffer": the message would go without the attachment. Save the file in the chat\'s workspace and pass its path as "filePath".',
+    );
+  }
 }
 
 function buildAttachmentMediaLoadOptions(params: { policy: AttachmentMediaPolicy; maxBytes?: number }):
@@ -172,11 +192,18 @@ async function hydrateAttachmentPayload(params: {
   }
 }
 
+/**
+ * Where an attachment path points: inside the sandbox for a sandboxed run, and
+ * otherwise, for a relative path, inside the session's workspace as every file
+ * tool reads it (#92). It used to resolve against the gateway's working
+ * directory.
+ */
 export async function normalizeSandboxMediaParams(params: {
   args: Record<string, unknown>;
   mediaPolicy: AttachmentMediaPolicy;
 }): Promise<void> {
   const sandboxRoot = params.mediaPolicy.mode === "sandbox" ? params.mediaPolicy.sandboxRoot.trim() : undefined;
+  const workspaceDir = params.mediaPolicy.mode === "host" ? params.mediaPolicy.workspaceDir : undefined;
   const mediaKeys: Array<"media" | "path" | "filePath"> = ["media", "path", "filePath"];
   for (const key of mediaKeys) {
     const raw = readStringParam(params.args, key, { trim: false });
@@ -184,17 +211,21 @@ export async function normalizeSandboxMediaParams(params: {
       continue;
     }
     assertMediaNotDataUrl(raw);
-    if (!sandboxRoot) {
-      continue;
-    }
-    const normalized = await resolveSandboxedMediaSource({ media: raw, sandboxRoot });
+    const normalized = sandboxRoot
+      ? await resolveSandboxedMediaSource({ media: raw, sandboxRoot })
+      : resolveWorkspaceRelativeMediaPath(raw, workspaceDir);
     if (normalized !== raw) {
       params.args[key] = normalized;
     }
   }
 }
 
-export async function normalizeSandboxMediaList(params: { values: string[]; sandboxRoot?: string }): Promise<string[]> {
+export async function normalizeSandboxMediaList(params: {
+  values: string[];
+  sandboxRoot?: string;
+  /** The session's own workspace, for a relative path outside a sandbox. */
+  workspaceDir?: string;
+}): Promise<string[]> {
   const sandboxRoot = params.sandboxRoot?.trim();
   const normalized: string[] = [];
   const seen = new Set<string>();
@@ -204,7 +235,9 @@ export async function normalizeSandboxMediaList(params: { values: string[]; sand
       continue;
     }
     assertMediaNotDataUrl(raw);
-    const resolved = sandboxRoot ? await resolveSandboxedMediaSource({ media: raw, sandboxRoot }) : raw;
+    const resolved = sandboxRoot
+      ? await resolveSandboxedMediaSource({ media: raw, sandboxRoot })
+      : resolveWorkspaceRelativeMediaPath(raw, params.workspaceDir);
     if (seen.has(resolved)) {
       continue;
     }
