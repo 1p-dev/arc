@@ -1,6 +1,6 @@
 /**
- * The email sends the skills show (`gmail-send`, `channel-email`) are calls the `oc_message` tool accepts. Both once
- * showed the recipient as `to`, which the tool refuses ("Use `target` instead of `to`/`channelId`."), and gmail-send
+ * The email sends the skills show (`email-send`, `channel-email`) are calls the `oc_message` tool accepts. Both once
+ * showed the recipient as `to`, which the tool refuses ("Use `target` instead of `to`/`channelId`."), and email-send (then gmail-send)
  * said the opposite outright, so an agent that followed it failed its first send.
  *
  * When this fails, the skill is what is wrong: change its example to match the tool, never the other way round.
@@ -23,7 +23,7 @@ function emailSends(text: string): Record<string, string>[] {
 }
 
 describe("the email sends the skills show", () => {
-  for (const name of ["gmail-send", "channel-email"]) {
+  for (const name of ["email-send", "channel-email"]) {
     it(`${name}: names the recipient in target, and the tool takes it`, () => {
       const sends = emailSends(skill(name));
       expect(sends.length, name).toBeGreaterThan(0);
@@ -36,7 +36,7 @@ describe("the email sends the skills show", () => {
     });
   }
 
-  it("gmail-send says the tool refuses `to`, so the card's and the address book's `to` is not passed through", () => {
-    expect(skill("gmail-send")).toContain("The recipient goes in **`target`**: the tool refuses `to`.");
+  it("email-send says the tool refuses `to`, so the card's and the address book's `to` is not passed through", () => {
+    expect(skill("email-send")).toContain("The recipient goes in **`target`**: the tool refuses `to`.");
   });
 });

@@ -15,7 +15,7 @@ A thin map. When a request is about getting a message *to a human* -- the operat
 
 ## The one rule that fixes the common failure
 
-**"Send me an email" / "email this to X" is a native-email job, not a Google Workspace job.** Player One sends mail through the operator's own connected inbox. Do **not** load `google-workspace` (gws) for a plain send -- gws cannot send Gmail as a user on this platform, and trying burns the session in an OAuth dead end. Route plain sends to **`gmail-send`**.
+**"Send me an email" / "email this to X" is a native-email job, not a Google Workspace job.** Player One sends mail through the operator's own connected inbox. Do **not** load `google-workspace` (gws) for a plain send -- gws cannot send Gmail as a user on this platform, and trying burns the session in an OAuth dead end. Route plain sends to **`email-send`**.
 
 `gws` is only for the Google *APIs* (Drive, Sheets, Docs, Calendar, and Gmail read/search/labels) on an account already connected to a service. It is never the answer to "send an email".
 
@@ -23,7 +23,7 @@ A thin map. When a request is about getting a message *to a human* -- the operat
 
 | The request | Load |
 |---|---|
-| "Email me X", "send an email to Frank", "reply to that email" | `gmail-send` |
+| "Email me X", "send an email to Frank", "reply to that email" | `email-send` |
 | "Connect my email", "set up my Gmail", "add my inbox" | `email-connect` |
 | "Connect Slack", "create the Slack app", "update Slack permissions", "reconnect Slack" | `slack-connect` |
 | "Notify me", "alert me", "ask me when X", "which channels am I on?" (system → operator) | `communication` |
@@ -34,5 +34,5 @@ Pick the row that matches and load that skill. Each owns its own contract, tone,
 
 ## Two quick disambiguations
 
-- **Send vs. notify.** "Send Frank an email" is an *outbound message to a third party* → `gmail-send`. "Tell me / alert me / ask me when X", or choosing which channel the system reaches you on (Telegram, Slack, email, in-app), is the *system reaching the operator* → `communication`. "Email me the summary" is the operator messaging themselves, which is still a send → `gmail-send`.
-- **Send vs. connect.** A send assumes an inbox is already connected. You don't pre-check that here -- route to `gmail-send` and let it run its own preflight; if no inbox is connected it hands off to `email-connect`.
+- **Send vs. notify.** "Send Frank an email" is an *outbound message to a third party* → `email-send`. "Tell me / alert me / ask me when X", or choosing which channel the system reaches you on (Telegram, Slack, email, in-app), is the *system reaching the operator* → `communication`. "Email me the summary" is the operator messaging themselves, which is still a send → `email-send`.
+- **Send vs. connect.** A send assumes an inbox is already connected. You don't pre-check that here -- route to `email-send` and let it run its own preflight; if no inbox is connected it hands off to `email-connect`.

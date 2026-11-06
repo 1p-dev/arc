@@ -1,14 +1,14 @@
 ---
-name: gmail-send
+name: email-send
 tags: [email, gmail, send, mail, reply, cc, inbox, compose, outbox]
-description: "Send an email from the operator's own Gmail, or any connected inbox or sending service. Use when the user says email me, send an email to X, email Frank the summary, cc my accountant, reply to that email. For a plain send this is the skill, NOT google-workspace, which cannot send Gmail as the user. The Gmail API is for labels, threads and triage only."
+description: "Send an email from the operator's connected inbox (Gmail, Outlook, Fastmail or any other) or sending service. Use when the user says email me, send an email to X, email Frank the summary, cc my accountant, reply to that email. For a plain send this is the skill, NOT google-workspace, which cannot send Gmail as the user. The Gmail API is for labels, threads and triage only."
 metadata:
   player-one:
     emoji: "📤"
 disable-model-invocation: false
 ---
 
-# Gmail Send
+# Email Send
 
 Sending an email from the operator's connected inbox. The *how* lives in the `oc_message` tool's own schema once it's loaded -- this skill points you at the right surface (the obvious-looking Google Workspace CLI is a dead end for a plain send) and names the email-specific bits.
 
