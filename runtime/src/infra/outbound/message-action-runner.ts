@@ -766,8 +766,14 @@ export async function runMessageAction(input: RunMessageActionParams): Promise<M
   const dryRun = Boolean(input.dryRun ?? readBooleanParam(params, "dryRun"));
   // What this send may read, from the session that asked for it, once: the
   // delivery below runs under the conversation's mirror session, which is not
-  // the requester's and knows nothing of its project (#92).
-  const sessionMedia = resolveSessionMediaLocalRoots({ cfg, agentId: resolvedAgentId, sessionKey: input.sessionKey });
+  // the requester's and knows nothing of its project (#92). A sandboxed run
+  // reads its sandbox and the defaults only (#92 review).
+  const sessionMedia = resolveSessionMediaLocalRoots({
+    cfg,
+    agentId: resolvedAgentId,
+    sessionKey: input.sessionKey,
+    sandboxRoot: input.sandboxRoot,
+  });
   const mediaLocalRoots = sessionMedia.roots;
   const mediaPolicy = resolveAttachmentMediaPolicy({
     sandboxRoot: input.sandboxRoot,

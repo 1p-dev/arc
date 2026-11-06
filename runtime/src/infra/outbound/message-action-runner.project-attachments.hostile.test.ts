@@ -633,3 +633,50 @@ describe("a delivery its caller gave no roots (#92 review)", () => {
     noEmailCarries("the other project's contract");
   });
 });
+
+describe("a sandboxed project chat (#92 review)", () => {
+  let sandboxRoot: string;
+  const realFile = () => path.join(project, "private", "plan.txt");
+
+  beforeEach(() => {
+    sandboxRoot = path.join(stateDir, "sandboxes", "agent-main-abc");
+    write(path.join(sandboxRoot, "ok.txt"), "the sandbox's copy");
+    write(realFile(), "the real project file");
+  });
+
+  const act = async (action: string, params: Record<string, unknown>) =>
+    await runMessageAction({
+      cfg,
+      action: action as never,
+      params: { channel: "matrix", target: "!room", message: "hi", ...params } as never,
+      sessionKey: projectChat,
+      sandboxRoot,
+    });
+
+  const noChannelReadTheRealFile = () => {
+    expect(mail.actions.filter((entry) => entry.bytes === "the real project file")).toHaveLength(0);
+  };
+
+  it("hands a channel the sandbox and the defaults, never the session's workspaces", async () => {
+    await act("send", { mediaUrl: "ok.txt" });
+    expect(mail.actions[0].bytes).toBe("the sandbox's copy");
+    expect(mail.actions[0].roots).not.toContain(project);
+    expect(mail.actions[0].roots).not.toContain(workspaceOf(OPEN));
+  });
+
+  it.each([
+    ["send", "mediaUrl"],
+    ["send", "media"],
+    ["send", "filePath"],
+    ["thread-reply", "mediaUrl"],
+    ["set-profile", "avatarUrl"],
+  ])("refuses the real project file named by %s's %s", async (action, key) => {
+    await expect(act(action, { [key]: realFile() })).rejects.toThrow();
+    noChannelReadTheRealFile();
+  });
+
+  it.each(["filePaths", "mediaUrls"])("refuses the real project file listed in %s", async (key) => {
+    await expect(act("send", { [key]: ["ok.txt", realFile()] })).rejects.toThrow();
+    noChannelReadTheRealFile();
+  });
+});

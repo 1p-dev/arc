@@ -208,6 +208,18 @@ async function hydrateAttachmentPayload(params: {
 }
 
 /**
+ * Every parameter a channel reads a file from, not only the send's own (#92
+ * review): Telegram's and Matrix's sends read `mediaUrl` first, Discord's
+ * thread reply reads `mediaUrl`, Matrix's profile action reads `avatarUrl`. A
+ * key left out reaches the channel as the agent wrote it, outside the sandbox.
+ */
+const MEDIA_PARAM_KEYS = ["media", "mediaUrl", "path", "filePath", "avatarUrl"] as const;
+const MEDIA_LIST_PARAM_KEYS = ["filePaths", "mediaUrls"] as const;
+
+/** A URL that names no local file (`mxc://`, `https://`): the loader fetches or refuses it, never reads it from disk. */
+const NON_FILE_URL_RE = /^(?!file:|media:)[a-z][a-z0-9+.-]*:\/\//i;
+
+/**
  * Where an attachment path points: inside the sandbox for a sandboxed run, and
  * otherwise, for a relative path, inside the session's workspace as every file
  * tool reads it (#92). It used to resolve against the gateway's working
@@ -219,19 +231,31 @@ export async function normalizeSandboxMediaParams(params: {
 }): Promise<void> {
   const sandboxRoot = params.mediaPolicy.mode === "sandbox" ? params.mediaPolicy.sandboxRoot.trim() : undefined;
   const workspaceDir = params.mediaPolicy.mode === "host" ? params.mediaPolicy.workspaceDir : undefined;
-  const mediaKeys: Array<"media" | "path" | "filePath"> = ["media", "path", "filePath"];
-  for (const key of mediaKeys) {
+  const normalize = async (raw: string): Promise<string> => {
+    assertMediaNotDataUrl(raw);
+    if (!sandboxRoot) {
+      return resolveWorkspaceRelativeMediaPath(raw, workspaceDir);
+    }
+    return NON_FILE_URL_RE.test(raw.trim()) ? raw : await resolveSandboxedMediaSource({ media: raw, sandboxRoot });
+  };
+  for (const key of MEDIA_PARAM_KEYS) {
     const raw = readStringParam(params.args, key, { trim: false });
     if (!raw) {
       continue;
     }
-    assertMediaNotDataUrl(raw);
-    const normalized = sandboxRoot
-      ? await resolveSandboxedMediaSource({ media: raw, sandboxRoot })
-      : resolveWorkspaceRelativeMediaPath(raw, workspaceDir);
+    const normalized = await normalize(raw);
     if (normalized !== raw) {
       params.args[key] = normalized;
     }
+  }
+  for (const key of MEDIA_LIST_PARAM_KEYS) {
+    const list = params.args[key];
+    if (!Array.isArray(list)) {
+      continue;
+    }
+    params.args[key] = await Promise.all(
+      list.map(async (entry: unknown) => (typeof entry === "string" && entry.trim() ? await normalize(entry) : entry)),
+    );
   }
 }
 
