@@ -89,6 +89,64 @@ describe("a list of files in the canon", () => {
     expect(error).toMatchObject({ path: "/components/1/value", message: expect.stringMatching(/plain path/) });
   });
 
+  /** The card with one more component beside the list of files, under the root. */
+  function beside(other: Record<string, unknown>) {
+    const input = card();
+    (input.components[0] as { children: string[] }).children.push(String(other.id));
+    input.components.push(other);
+    return input;
+  }
+
+  it.each([
+    [
+      "a second picker writing the kept list (the reviewer's probe)",
+      {
+        id: "other",
+        component: "ChoicePicker",
+        variant: "multipleSelection",
+        options: [{ value: "../../state/devices/paired.json", label: "x" }],
+        value: { path: "/kept" },
+      },
+    ],
+    ["a field writing a kept path", { id: "other", component: "TextField", label: "x", value: { path: "/kept/0" } }],
+    [
+      "a field writing over both lists",
+      { id: "other", component: "KeyValueField", label: "x", value: { path: "/files/0" } },
+    ],
+    ["a text reading an offered name", { id: "other", component: "Text", text: { path: "/files/0/label" } }],
+    [
+      "a press carrying the kept list as its context",
+      {
+        id: "other",
+        component: "Button",
+        label: "Go",
+        action: { event: { name: "go", context: { files: { path: "/kept" } } } },
+      },
+    ],
+    [
+      "a list repeated over the offered files",
+      { id: "other", component: "List", children: { componentId: "send", path: "/files" } },
+    ],
+  ])("refuses %s: only the list of files binds its files and its kept list", (_what, other) => {
+    const errors = refusedAt(beside(other));
+    expect(errors[0]?.message).toMatch(/only the list of files binds/);
+  });
+
+  it("refuses a list of files whose files and kept list sit one inside the other", () => {
+    expect(refusedAt(card({ options: { path: "/kept/offered" } }, { kept: { offered: FILES } }))[0]?.message).toMatch(
+      /apart in the data/,
+    );
+  });
+
+  it("lets every other part of the card bind elsewhere, and the list read its own kept list", () => {
+    const other = { id: "other", component: "TextField", label: "To", value: { path: "/to" } };
+    expect(validateCardStructure({ ...beside(other), data: { files: FILES, kept: PATHS, to: "" } }).ok).toBe(true);
+    const checked = card({
+      checks: [{ condition: { call: "required", args: { value: { path: "/kept" } } }, message: "Attach a file" }],
+    });
+    expect(validateCardStructure(checked).ok).toBe(true);
+  });
+
   it("refuses a label that is not the file's own name, written or bound, so no chip hides another file", () => {
     const lying = [{ value: "private/diary.txt", label: "q3.pdf" }];
     expect(refusedAt(card({}, { files: lying, kept: ["private/diary.txt"] }))[0]).toMatchObject({

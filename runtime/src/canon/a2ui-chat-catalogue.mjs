@@ -3185,6 +3185,82 @@ function checkFileChips(out, propAt, ctx) {
   return ok;
 }
 
+/** Every absolute `{ path }` a prop holds at any depth (bindings, templates, contexts, calls' args), with its pointer. */
+function absoluteBindings(value, at, out, depth = 0) {
+  if (depth > MAX_EXPRESSION_DEPTH * 2 || !value || typeof value !== "object") {
+    return;
+  }
+  if (Array.isArray(value)) {
+    value.forEach((item, i) => absoluteBindings(item, at + pointer(i), out, depth + 1));
+    return;
+  }
+  if (typeof value.path === "string" && value.path.startsWith("/")) {
+    out.push({ path: value.path, at: at + pointer("path") });
+  }
+  for (const [key, inner] of Object.entries(value)) {
+    if (key !== "path") {
+      absoluteBindings(inner, at + pointer(key), out, depth + 1);
+    }
+  }
+}
+
+/** Whether two pointers name the same place, or one sits inside the other. */
+function nests(a, b) {
+  return a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
+}
+
+/**
+ * Only a list of files binds its files and its kept list (`checkFileChips`). The door reads a field's options off the
+ * last component bound to it, and the answer's lines off the list, so any other binding at, under or over either place
+ * could hand the person's kept list another set of paths: a second picker writing the kept list with its own options
+ * (a path never offered then passes), a field writing over both lists, a press carrying the kept list as its context,
+ * a template drawing the offered files elsewhere. The list's own props may read its kept list (a check), and its files
+ * and kept list sit apart. Refused at the first such binding.
+ */
+function checkFileChipBindings(all, ctx) {
+  const held = [];
+  for (const list of all.filter((component) => isFileChips(component.component, component))) {
+    const kept = isBinding(list.value) && list.value.path.startsWith("/") ? list.value.path : null;
+    const offered = isBinding(list.options) && list.options.path.startsWith("/") ? list.options.path : null;
+    if (kept && offered && nests(kept, offered)) {
+      ctx.fail(
+        pointer("components", list.index, "options"),
+        "a list of files keeps its files and its kept list apart in the data, neither inside the other",
+        FILE_CHIPS_EXAMPLE,
+      );
+      return;
+    }
+    for (const path of [kept, offered]) {
+      if (path) {
+        held.push({ path, owner: list.id });
+      }
+    }
+  }
+  if (held.length === 0) {
+    return;
+  }
+  for (const component of all) {
+    const at = component.index >= 0 ? pointer("components", component.index) : pointer("components");
+    const found = [];
+    for (const [key, value] of Object.entries(component)) {
+      if (key !== "id" && key !== "component" && key !== "index") {
+        absoluteBindings(value, at + pointer(key), found);
+      }
+    }
+    for (const binding of found) {
+      const clash = held.find((place) => place.owner !== component.id && nests(binding.path, place.path));
+      if (clash) {
+        ctx.fail(
+          binding.at,
+          `${binding.path} is where the list of files "${clash.owner}" keeps its files: only the list of files binds there`,
+          "bind this elsewhere in the data",
+        );
+        return;
+      }
+    }
+  }
+}
+
 /** Props dropped without a word, with the reason in the header. */
 const DROPPED_PROPS = new Set(["theme", "validationRegexp", "regex"]);
 
@@ -3771,6 +3847,7 @@ function validate(input, ctx) {
   checkChoiceAnswers(all, byId, parents, ctx);
   checkDeckBacks(all, ctx);
   checkCardLinks(all, byId, parents, ctx);
+  checkFileChipBindings(all, ctx);
   if (ctx.errors.length > 0) {
     return undefined;
   }
