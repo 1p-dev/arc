@@ -24,6 +24,7 @@ import { EmailChannelRuntime, type EmailAccountRuntimeStatus } from "./host-wiri
 import type { AcceptedEmailDispatcher } from "./host-wiring.js";
 import { InMemoryAlertEmitter, type OperatorAlertEmitter } from "./operator-alerts.js";
 import { emailOutbound } from "./outbound-adapter.js";
+import { getEmailRuntime } from "./runtime.js";
 import { canonicaliseSenders, checkAllowList } from "./security/sender-canonical.js";
 import { senderVerificationUnavailable } from "./security/sender-trust.js";
 import type { EmailChannelConfig, ResolvedEmailAccount } from "./types.js";
@@ -484,6 +485,30 @@ export const emailChannelPlugin = {
     },
   },
   gateway: {
+    /**
+     * An inbox is its entry in the config: there is no token to clear and keep the rest, so it goes
+     * whole. A password or connection it pointed at stays where it is, in Vault or on the
+     * Connections page.
+     */
+    async logoutAccount({ accountId, cfg }) {
+      const section = cfg.channels?.email as
+        | { accounts?: Record<string, unknown>; defaultAccount?: string }
+        | undefined;
+      if (!section?.accounts || !(accountId in section.accounts)) {
+        return { cleared: false, loggedOut: true };
+      }
+      const accounts = { ...section.accounts };
+      delete accounts[accountId];
+      const nextSection: Record<string, unknown> = { ...section, accounts };
+      if (section.defaultAccount === accountId) {
+        delete nextSection.defaultAccount;
+      }
+      await getEmailRuntime().config.writeConfigFile({
+        ...cfg,
+        channels: { ...cfg.channels, email: nextSection },
+      } as typeof cfg);
+      return { cleared: true, loggedOut: true };
+    },
     async startAccount(ctx) {
       let rt: EmailChannelRuntime | null = null;
       try {

@@ -118,6 +118,58 @@ export function deleteAccountFromConfigSection(params: {
   return nextCfg;
 }
 
+/**
+ * A channel account's credentials out of its config, keeping its other settings, so connecting it
+ * again finds them as they were. A Vault item behind a reference stays in Vault, for the person.
+ */
+export function clearChannelCredentials(params: {
+  cfg: PlayerOneConfig;
+  sectionKey: string;
+  accountId: string;
+  fields: string[];
+}): { cfg: PlayerOneConfig; changed: boolean; cleared: boolean } {
+  const accountKey = params.accountId || DEFAULT_ACCOUNT_ID;
+  const channels = params.cfg.channels as Record<string, unknown> | undefined;
+  const base = channels?.[params.sectionKey] as ChannelSection | undefined;
+  if (!base) {
+    return { cfg: params.cfg, changed: false, cleared: false };
+  }
+  const section = { ...(base as Record<string, unknown>) };
+  let changed = false;
+  let cleared = false;
+  if (accountKey === DEFAULT_ACCOUNT_ID) {
+    for (const field of params.fields) {
+      if (section[field] !== undefined) {
+        delete section[field];
+        changed = true;
+        cleared = true;
+      }
+    }
+  }
+  const accounts = clearAccountEntryFields({
+    accounts: section.accounts as Record<string, object> | undefined,
+    accountId: accountKey,
+    fields: params.fields,
+  });
+  if (accounts.changed) {
+    changed = true;
+    cleared = cleared || accounts.cleared;
+    if (accounts.nextAccounts) {
+      section.accounts = accounts.nextAccounts;
+    } else {
+      delete section.accounts;
+    }
+  }
+  if (!changed) {
+    return { cfg: params.cfg, changed: false, cleared: false };
+  }
+  return {
+    cfg: { ...params.cfg, channels: { ...params.cfg.channels, [params.sectionKey]: section } } as PlayerOneConfig,
+    changed,
+    cleared,
+  };
+}
+
 export function clearAccountEntryFields<TAccountEntry extends object>(params: {
   accounts?: Record<string, TAccountEntry>;
   accountId: string;

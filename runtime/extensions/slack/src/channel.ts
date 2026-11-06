@@ -10,7 +10,7 @@ import {
 import { createPairingPrefixStripper } from "player-one/plugin-sdk/channel-pairing";
 import { createOpenProviderConfiguredRouteWarningCollector } from "player-one/plugin-sdk/channel-policy";
 import { resolveTargetsWithOptionalToken } from "player-one/plugin-sdk/channel-targets";
-import { createChatChannelPlugin } from "player-one/plugin-sdk/core";
+import { clearChannelCredentials, createChatChannelPlugin } from "player-one/plugin-sdk/core";
 import {
   createChannelDirectoryAdapter,
   createRuntimeDirectoryLiveAdapter,
@@ -27,6 +27,7 @@ import {
   createComputedAccountStatusAdapter,
   createDefaultChannelRuntimeState,
 } from "player-one/plugin-sdk/status-helpers";
+import { inspectSlackAccount } from "./account-inspect.js";
 import {
   listEnabledSlackAccounts,
   resolveSlackAccount,
@@ -506,6 +507,22 @@ export const slackPlugin: ChannelPlugin<ResolvedSlackAccount, SlackProbe> = crea
       },
     }),
     gateway: {
+      logoutAccount: async ({ accountId, cfg }) => {
+        const result = clearChannelCredentials({
+          cfg,
+          sectionKey: "slack",
+          accountId,
+          fields: ["botToken", "appToken", "userToken", "signingSecret"],
+        });
+        if (result.changed) {
+          await getSlackRuntime().config.writeConfigFile(result.cfg);
+        }
+        // A token from the environment stays: only the person who set it can take it away.
+        const left = inspectSlackAccount({ cfg: result.cfg, accountId });
+        const fromEnv = left.botTokenSource === "env" || left.appTokenSource === "env";
+        const gone = left.botTokenSource === "none";
+        return { cleared: result.cleared, envToken: fromEnv, loggedOut: gone };
+      },
       startAccount: async (ctx) => {
         const account = ctx.account;
         const botToken = account.botToken?.trim();

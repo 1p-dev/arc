@@ -9,7 +9,7 @@ import { createPairingPrefixStripper } from "player-one/plugin-sdk/channel-pairi
 import { createOpenProviderConfiguredRouteWarningCollector } from "player-one/plugin-sdk/channel-policy";
 import { createAttachedChannelResultAdapter } from "player-one/plugin-sdk/channel-send-result";
 import { resolveTargetsWithOptionalToken } from "player-one/plugin-sdk/channel-targets";
-import { createChatChannelPlugin } from "player-one/plugin-sdk/core";
+import { clearChannelCredentials, createChatChannelPlugin } from "player-one/plugin-sdk/core";
 import {
   createChannelDirectoryAdapter,
   createRuntimeDirectoryLiveAdapter,
@@ -27,6 +27,7 @@ import {
   createComputedAccountStatusAdapter,
   createDefaultChannelRuntimeState,
 } from "player-one/plugin-sdk/status-helpers";
+import { inspectDiscordAccount } from "./account-inspect.js";
 import { listDiscordAccountIds, resolveDiscordAccount, type ResolvedDiscordAccount } from "./accounts.js";
 import { auditDiscordChannelPermissions, collectDiscordAuditChannelIds } from "./audit.js";
 import { listDiscordDirectoryGroupsFromConfig, listDiscordDirectoryPeersFromConfig } from "./directory-config.js";
@@ -589,6 +590,16 @@ export const discordPlugin: ChannelPlugin<ResolvedDiscordAccount, DiscordProbe> 
       },
     }),
     gateway: {
+      logoutAccount: async ({ accountId, cfg }) => {
+        const result = clearChannelCredentials({ cfg, sectionKey: "discord", accountId, fields: ["token"] });
+        if (result.changed) {
+          await getDiscordRuntime().config.writeConfigFile(result.cfg);
+        }
+        // A token from the environment stays: only the person who set it can take it away.
+        const left = inspectDiscordAccount({ cfg: result.cfg, accountId });
+        const source = left.tokenSource;
+        return { cleared: result.cleared, envToken: source === "env", loggedOut: source === "none" };
+      },
       startAccount: async (ctx) => {
         const account = ctx.account;
         const token = account.token.trim();
