@@ -24,16 +24,16 @@ If you're unsure, it's a plain send.
 The `oc_message` tool is your standard cross-channel send tool; if it isn't already attached, `tools_load` it (its schema documents every field). Email send:
 
 ```
-message({ action: "send", channel: "email",
-  to: "frank@example.com",         // also cc / bcc, comma-separated
+oc_message({ action: "send", channel: "email",
+  target: "frank@example.com",     // also cc / bcc, comma-separated
   subject: "Quarterly numbers",     // optional; omit -> first line of the body
   message: "Hi Frank,\n\nHere's the summary you asked for…" })
 ```
 
 Email-specific, on top of the tool's generic fields:
 
-- **`to` / `cc` / `bcc`** each take one or more addresses, comma-separated (`"a@example.com, B West <b@example.org>"`). The send reads **`to`**, not `target`.
-- **`to` also accepts a saved contact's name** (e.g. `"Frank"`): an `@`-address is sent as-is, anything else resolves through the operator's **contacts** directory. A bare name that isn't a saved contact errors `Unknown target` -- if you're not sure they're saved, use the address.
+- **`target` / `cc` / `bcc`** each take one or more addresses, comma-separated (`"a@example.com, B West <b@example.org>"`). The recipient goes in **`target`**: the tool refuses `to`.
+- **`target` also accepts a saved contact's name** (e.g. `"Frank"`): an `@`-address is sent as-is, anything else resolves through the operator's **contacts** directory. A bare name that isn't a saved contact errors `Unknown target` -- if you're not sure they're saved, use the address.
 - **`subject`** is optional -- leave it off and the first line of the body is used.
 - **Attach a file** by pointing the tool at it (the `filePath` / media field) -- it's sent as an email attachment and `message` becomes the body. Only files under the workspace are attachable (e.g. a report you just generated).
 - It goes out over SMTP from the operator's connected account, so it lands in their Sent and replies return to them.
@@ -65,4 +65,3 @@ Only for a Gmail-API feature a plain send can't give -- apply a **label**, act o
 
 - Don't reach for `gws` / Google Workspace for a plain send -- the dead end this skill exists to prevent.
 - Don't fall back to raw `smtplib` (or any side-channel) if a send errors -- say it's not wired up and stop.
-- Don't pass `target` instead of `to` -- the send reads `to`.

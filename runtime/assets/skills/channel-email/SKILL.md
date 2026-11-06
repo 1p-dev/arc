@@ -55,8 +55,8 @@ Most mail a mailbox receives is not written by a person: notifications (GitHub, 
 Your chat text is not mailed. To answer the sender, use the `oc_message` tool (`tools_load` it if it is not attached):
 
 ```
-message({ action: "send", channel: "email",
-  to: "<the From address>",
+oc_message({ action: "send", channel: "email",
+  target: "<the From address>",
   subject: "Re: <the subject>",   // optional; omit and the first line of the body is used
   message: "Hi <name>,\n\n...\n\nBest,\n<your name>" })
 ```
