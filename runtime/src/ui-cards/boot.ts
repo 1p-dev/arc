@@ -48,6 +48,6 @@ export function installUiCardsAtBoot(): UiCardsRuntime {
       closedChat: chatRefusingSecrets,
     },
     // A list of files offers paths in the workspace the agent's file tools default to, which the chat opens them in.
-    filesWorkspace: cardFilesWorkspace,
+    filesWorkspace: (card) => cardFilesWorkspace(card),
   });
 }

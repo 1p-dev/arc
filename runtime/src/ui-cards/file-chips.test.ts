@@ -12,14 +12,10 @@ import { createUiResponseAcceptor, type UiResponseAcceptor } from "./accept.js";
 import { createCardBuilder } from "./build.js";
 import { projectCard } from "./channels/projection.js";
 import { composeUiResponseText, parseUiResponseMarkers } from "./compose.js";
-import { cardFilesWorkspace } from "./file-chips-workspace.js";
 import { offeredFiles } from "./file-chips.js";
 import { createUiCardsHandlers, UI_CARDS_GET_METHOD } from "./rpc.js";
 import { createUiInstancesStore, type UiInstancesStore } from "./store.js";
 import type { CardRecord } from "./types.js";
-
-const resolveToolWorkspaceId = vi.hoisted(() => vi.fn());
-vi.mock("../workspaces/tools/shared.js", () => ({ resolveToolWorkspaceId }));
 
 const SESSION = "agent:main:main";
 const UI_ID = "ui_abcdefghijklmnopqrst";
@@ -184,28 +180,14 @@ describe("the answer to a list of files", () => {
   });
 });
 
-describe("the workspace a card's files are in", () => {
-  it("is where the agent's file tools write when a call names none, for a card that offers files", () => {
-    resolveToolWorkspaceId.mockReturnValueOnce({ ok: true, workspaceId: "ws-project", from: "project" });
-    expect(cardFilesWorkspace(shown())).toBe("ws-project");
-    expect(resolveToolWorkspaceId).toHaveBeenLastCalledWith(undefined, { sessionKey: SESSION, agentId: "mailer" });
-    resolveToolWorkspaceId.mockReturnValueOnce({ ok: false, code: "missing_workspace_id", message: "none" });
-    expect(cardFilesWorkspace(shown())).toBeNull();
-  });
-
-  it("is not looked up for a card that offers no files", () => {
-    resolveToolWorkspaceId.mockClear();
-    expect(cardFilesWorkspace({ ...shown(), spec: { components: [] } })).toBeNull();
-    expect(resolveToolWorkspaceId).not.toHaveBeenCalled();
-  });
-
+describe("the workspace a card's files are in, on the read", () => {
   it("is named by ui.cards.get, and a lookup that fails leaves the card readable", async () => {
     const db = new DatabaseSync(":memory:");
     migratePlayerOneDb(db);
     migration.run({ db, log: { info() {}, warn() {} } });
     const store = createUiInstancesStore({ db, now: () => 0 });
     store.create(shown());
-    const read = async (filesWorkspace: (card: CardRecord) => string | null) => {
+    const read = async (filesWorkspace: (card: CardRecord) => Promise<string | null>) => {
       const handlers = createUiCardsHandlers({
         runtime: () => ({ store, rebuild: () => null, filesWorkspace }),
         now: () => 0,
@@ -222,12 +204,16 @@ describe("the workspace a card's files are in", () => {
       const [, payload] = respond.mock.calls[0] ?? [];
       return (payload as { card: Record<string, unknown> }).card;
     };
-    expect((await read(() => "ws-project")).filesWorkspaceId).toBe("ws-project");
+    expect((await read(async () => "ws-project")).filesWorkspaceId).toBe("ws-project");
     const failed = await read(() => {
       throw new Error("db gone");
     });
     expect(failed.uiId).toBe(UI_ID);
     expect(failed).not.toHaveProperty("filesWorkspaceId");
+    const refused = await read(async () => {
+      throw new Error("workspace_not_found_or_inaccessible");
+    });
+    expect(refused).not.toHaveProperty("filesWorkspaceId");
   });
 });
 
