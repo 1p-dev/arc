@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   firstProblem,
@@ -93,6 +93,8 @@ function answers(overrides: Record<string, unknown> = {}) {
   );
 }
 
+const Where = () => <div data-testid="where">{useLocation().pathname}</div>;
+
 const page = (path = "/admin/connections") =>
   render(
     <MemoryRouter initialEntries={[path]}>
@@ -113,7 +115,10 @@ describe("the Connections page", () => {
     expect(screen.getByRole("link", { name: "Terms" })).toHaveAttribute("href", "https://dropbox.test/terms");
     expect(screen.getByText("Telegram")).toBeInTheDocument();
     expect(screen.getByText("Connected")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Manage" })).toHaveAttribute("href", "/admin/channels");
+    const telegram = screen.getByText("Telegram").closest("li") as HTMLElement;
+    expect(within(telegram).getByRole("link", { name: "Manage" })).toHaveAttribute("href", "/admin/channels");
+    const phones = screen.getByText("Phone lines").closest("li") as HTMLElement;
+    expect(within(phones).getByRole("link", { name: "Manage" })).toHaveAttribute("href", "/admin/phone-lines");
   });
 
   it("does not draw a mark from an address that is not an image", async () => {
@@ -256,6 +261,37 @@ describe("the Connections page", () => {
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByLabelText("App key")).toBeInTheDocument();
   });
+
+  it("comes back to where it was sent from, once connected, and never to another site", async () => {
+    answers({ "connections.status": { status: "complete", accountEmail: "me@example.com" } });
+    captureVaultMaterial.mockResolvedValue({ persisted: { ref: { id: "item-1" } } });
+    const steps = async () => {
+      const dialog = await screen.findByRole("dialog");
+      fireEvent.change(within(dialog).getByLabelText("App key"), { target: { value: "k" } });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Continue" }));
+      fireEvent.change(await within(dialog).findByLabelText("App secret"), { target: { value: "s" } });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Save and connect" }));
+      fireEvent.click(await within(dialog).findByRole("button", { name: "Done" }, { timeout: 6000 }));
+    };
+    const first = render(
+      <MemoryRouter initialEntries={["/admin/connections?connect=dropbox&back=%2Fworkspaces%2Fw1"]}>
+        <ExternalConnections />
+        <Where />
+      </MemoryRouter>,
+    );
+    await steps();
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/workspaces/w1"));
+    first.unmount();
+
+    render(
+      <MemoryRouter initialEntries={["/admin/connections?connect=dropbox&back=%2F%2Fevil.example"]}>
+        <ExternalConnections />
+        <Where />
+      </MemoryRouter>,
+    );
+    await steps();
+    expect(screen.getByTestId("where")).toHaveTextContent("/admin/connections");
+  }, 20000);
 
   it("does not open steps from a link to a provider it does not know, or with no way to sign in", async () => {
     page("/admin/connections?connect=nothing-like-this");

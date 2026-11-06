@@ -119,10 +119,23 @@ describe.each(TILES)("ConnectStorageButton $label tile", ({ provider, label, des
     await chooseTile(label, description);
 
     await waitFor(() => {
-      expect(state.connectCloudDrive).toHaveBeenCalledWith({ provider, projectId: "project-a" });
+      expect(state.connectCloudDrive).toHaveBeenCalledWith({ provider, projectId: "project-a", onPage: true });
     });
     expect(state.navigate).toHaveBeenCalledWith("/chat/agent/main/aa/11111111-1111-4111-8111-111111111111");
     expect(state.open).not.toHaveBeenCalled();
+  });
+
+  it("sends a person with nothing connected to the Connections page, to come back here", async () => {
+    state.connectCloudDrive.mockResolvedValue({ status: "connect_on_page", adapter: "the-adapter" });
+
+    render(<ConnectStorageButton />);
+    await chooseTile(label, description);
+
+    await waitFor(() => {
+      expect(state.navigate).toHaveBeenCalledWith(
+        expect.stringMatching(/^\/admin\/connections\?connect=the-adapter&back=%2F/u),
+      );
+    });
   });
 
   it("hands a connected remote straight to the folder picker", async () => {
@@ -163,6 +176,7 @@ describe.each(TILES)("ConnectStorageButton $label tile", ({ provider, label, des
         provider,
         projectId: "project-a",
         connectionId: "connection-b",
+        onPage: true,
       });
     });
   });

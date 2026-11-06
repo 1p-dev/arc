@@ -28,7 +28,8 @@ export type CloudDriveReadinessStep =
 
 export type CloudDriveConnectResult =
   | Exclude<CloudDriveReadinessStep, { status: "setup" }>
-  | { status: "setup_required"; reason: string; sessionKey: string };
+  | { status: "setup_required"; reason: string; sessionKey: string }
+  | { status: "connect_on_page"; adapter: string };
 
 export type CloudDriveConnectDependencies = {
   readiness(input: {
@@ -99,7 +100,7 @@ export async function connectWhenCloudDriveReady(
 }
 
 export async function connectCloudDriveForWorkspace(
-  input: { provider: OAuthProvider; projectId: string; connectionId?: string },
+  input: { provider: OAuthProvider; projectId: string; connectionId?: string; onPage?: boolean },
   dependencies: CloudDriveConnectDependencies,
 ): Promise<CloudDriveConnectResult> {
   const { provider } = input;
@@ -119,6 +120,11 @@ export async function connectCloudDriveForWorkspace(
   const step = await connectWhenCloudDriveReady({ provider, projectId, readiness }, dependencies);
   if (step.status !== "setup") {
     return step;
+  }
+  // A person at the storage picker with nothing connected yet goes to the Connections page, which
+  // runs these steps itself. Anything subtler, such as a connection missing Drive, still needs the chat.
+  if (input.onPage && readiness.status === "missing_connection") {
+    return { status: "connect_on_page", adapter };
   }
 
   await dependencies.assignInitialSessionProject(sessionKey, projectId);

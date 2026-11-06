@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
-import { Loader2, MessageCircle, PlugZap, RefreshCcw, Search } from "lucide-react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Loader2, MessageCircle, Phone, PlugZap, RefreshCcw, Search } from "lucide-react";
 import { toast } from "sonner";
 import EmptyState from "@/components/EmptyState";
 import PageHeader from "@/components/PageHeader";
@@ -149,18 +149,25 @@ export default function ExternalConnections() {
   // An agent's Connect card links here with ?connect=<adapter>: open that provider's steps once.
   const [searchParams, setSearchParams] = useSearchParams();
   const askedFor = searchParams.get("connect");
+  const navigate = useNavigate();
+  // Where to go back to after connecting, as the storage picker asks. Only a path in this app.
+  const [backTo, setBackTo] = useState<string | null>(null);
+  const [connected, setConnected] = useState(false);
   useEffect(() => {
     if (!askedFor || loading) return;
     const manifest = adapters.find((adapter) => adapter.id === askedFor);
     if (manifest && signIn.ready) setDialog({ manifest });
+    const back = searchParams.get("back");
+    if (back && /^\/(?![/\\])/u.test(back)) setBackTo(back);
     setSearchParams(
       (current) => {
         current.delete("connect");
+        current.delete("back");
         return current;
       },
       { replace: true },
     );
-  }, [adapters, askedFor, loading, setSearchParams, signIn.ready]);
+  }, [adapters, askedFor, loading, searchParams, setSearchParams, signIn.ready]);
 
   const accountsOf = useCallback((id: string) => accounts.filter((account) => account.adapter === id), [accounts]);
 
@@ -261,6 +268,18 @@ export default function ExternalConnections() {
             )}
             {channelRows.length > 0 && (
               <Group title="Messaging apps">
+                <li className="flex items-center gap-3 px-4 py-3">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-muted">
+                    <Phone className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-medium">Phone lines</div>
+                    <div className="text-xs text-muted-foreground">Lines your agents answer and call from</div>
+                  </div>
+                  <Button asChild size="sm" variant="outline" className="h-8 shrink-0 text-xs">
+                    <Link to="/admin/phone-lines">Manage</Link>
+                  </Button>
+                </li>
                 {channelRows.map((row) => (
                   <li key={row.id} className="flex items-center gap-3 px-4 py-3">
                     <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-muted">
@@ -301,8 +320,14 @@ export default function ExternalConnections() {
         <ConnectDialog
           manifest={dialog.manifest}
           reconnect={dialog.reconnect}
-          onClose={() => setDialog(null)}
-          onConnected={() => void load()}
+          onClose={() => {
+            setDialog(null);
+            if (connected && backTo) navigate(backTo);
+          }}
+          onConnected={() => {
+            setConnected(true);
+            void load();
+          }}
           onAskAssistant={() => askAssistant(dialog.manifest.label)}
         />
       )}

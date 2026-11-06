@@ -139,6 +139,22 @@ describe("connectCloudDriveForWorkspace", () => {
     });
   });
 
+  it("sends the picker to the Connections page when nothing is connected, opening no chat", async () => {
+    const { dependencies, order } = deps({ status: "missing_connection" } as CloudDriveReadiness);
+    await expect(
+      connectCloudDriveForWorkspace({ provider: "gdrive", projectId: "project-a", onPage: true }, dependencies),
+    ).resolves.toEqual({ status: "connect_on_page", adapter: "google-workspace" });
+    expect(order).toEqual([]);
+    expect(dependencies.deliver).not.toHaveBeenCalled();
+  });
+
+  it("keeps the chat for what the page cannot settle, such as a connection missing Drive", async () => {
+    const { dependencies } = deps({ status: "missing_scope" } as unknown as CloudDriveReadiness);
+    await expect(
+      connectCloudDriveForWorkspace({ provider: "gdrive", projectId: "project-a", onPage: true }, dependencies),
+    ).resolves.toMatchObject({ status: "setup_required" });
+  });
+
   it("gives every drive its own stable setup chat per project", () => {
     const providers: OAuthProvider[] = ["gdrive", "dropbox", "onedrive", "box"];
     const keys = providers.map((provider) => buildCloudDriveSetupSessionKey(provider, "project-a"));
