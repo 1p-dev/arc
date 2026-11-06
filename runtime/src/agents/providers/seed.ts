@@ -4,7 +4,7 @@ import { getProvider, type ProviderRecord, upsertProvider } from "./store.js";
 
 /**
  * Seeding migration for the providers store (model-system v2; see
- * private-repo/1p/providers/sections/01-providers-store.md). Projects the existing
+ * private-repo/1p/plans/providers/sections/01-providers-store.md). Projects the existing
  * `cfg.models.providers` CONNECTION map into connection-only store records, so
  * existing tenants get store-backed connections without re-entering anything
  * (operator decision: silent auto-seed).

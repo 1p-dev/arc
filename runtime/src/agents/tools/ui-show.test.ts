@@ -1197,7 +1197,7 @@ describe("ui_update", () => {
   });
 });
 
-describe('ui_show { placement: "tab" } (private-repo/1p/panels/ phase 3)', () => {
+describe('ui_show { placement: "tab" } (private-repo/1p/plans/panels/ phase 3)', () => {
   const card = {
     title: "Capital cities",
     components: confirmSpec.components,

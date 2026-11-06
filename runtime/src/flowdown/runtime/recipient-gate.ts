@@ -19,7 +19,7 @@
 //
 // Kept in its own module (depends only on fs/path + the contacts directory) so
 // it is unit-testable without pulling in the runtime's Player One plugin-sdk
-// imports. See private-repo/1p/flowdown-v6/details/catalogue-testing.md "Headline finding" +
+// imports. See private-repo/1p/plans/flowdown-v6/details/catalogue-testing.md "Headline finding" +
 // engram/inbox/2026-05-24-contact-list-recipient-nondeterminism-paging.md.
 
 import { existsSync, readFileSync } from "node:fs";
@@ -270,7 +270,7 @@ export function validateEntryPointSchema(params: {
 // decides severity. As of 2026-05-25 the wiring promotes any returned issue to
 // a hard build failure: the catalogue is clean (28/28) and this is a new system
 // with no fleet to migrate, so an accepted build must actually work. See
-// private-repo/1p/flow-review/PLAN.md → Piece 4.
+// private-repo/1p/plans/flow-review/PLAN.md → Piece 4.
 // ---------------------------------------------------------------------------
 
 /** Recipients-reachable: every contact-list the flow addresses must resolve to

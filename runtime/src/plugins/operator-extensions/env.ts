@@ -3,7 +3,7 @@
  *
  * Operator extensions are packages set by whoever runs the install (a hosting
  * provider on Kubernetes, or a self-hoster), loaded on every boot and out of
- * the tenant's reach (private-repo/1p/install-extensions/PLAN.md). Both names below
+ * the tenant's reach (private-repo/1p/plans/install-extensions/PLAN.md). Both names below
  * are host-only: `..._DIRS` through the runtime-location suffix rule, the
  * required list through `HOST_ONLY_ENV_KEYS`, so neither `1p.json` `env.vars`
  * nor the state-dir `.env` can set them (infra/runtime-location-env.ts).

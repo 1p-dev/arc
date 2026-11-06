@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ExamplePromptBox } from "@/components/chat-home/ExamplePromptBox";
 
 /**
- * An idle page commits nothing (private-repo/1p/ui-shell/ B50). The operator saw the
+ * An idle page commits nothing (private-repo/1p/plans/ui-shell/ B50). The operator saw the
  * dev tab at 41% CPU with four infinite animations running on settled pages:
  * the new-chat page's chevron hint under an opacity-0 wrapper, the right
  * panel's first-open nudge, the Active page's spinner (pinned in
@@ -134,7 +134,7 @@ describe("an idle page commits nothing (B50)", () => {
       // will-change would hold the layer for as long as the toggle is mounted.
       expect(body).not.toContain("will-change");
     }
-    // It marks the tabs' toggle in the corner until the first open (private-repo/1p/panels/ ruling 31; the divider flap
+    // It marks the tabs' toggle in the corner until the first open (private-repo/1p/plans/panels/ ruling 31; the divider flap
     // that carried it went in 149990730).
     expect(read("components/panels/PanelsToggle.tsx")).toContain('attention === "discover" && "panel-nudge-pulse');
     expect(read("components/chat-artifacts/ChatArtifactWorkspace.tsx")).toContain('!hasOpenedPanel ? "discover"');

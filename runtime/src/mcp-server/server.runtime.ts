@@ -28,7 +28,7 @@ function readContactHandle(contactId: string): string | null {
  * over budget).
  *
  * Stateless: a new server and transport per request, no session id, a plain
- * JSON answer, nothing kept between calls (private-repo/1p/easy-mcp/PLAN.md,
+ * JSON answer, nothing kept between calls (private-repo/1p/plans/easy-mcp/PLAN.md,
  * "Endpoint"). The server registers only the tools the key's scopes open, so
  * `tools/list` shows exactly those and a call to any other tool is answered
  * "not found" by the SDK itself. Each tool call is one or two in-process RPCs

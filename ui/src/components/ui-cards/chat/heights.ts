@@ -5,7 +5,7 @@
  * itself (chat/UiCardEntry.tsx), so the two are the same box.
  *
  * Kept unrounded, to the browser's layout unit (1/64 px): a card drawn at 647.875 px that held a 648 px place moved
- * the whole transcript a pixel when it replaced its placeholder (private-repo/1p/ui-cards/). Keyed by the
+ * the whole transcript a pixel when it replaced its placeholder (private-repo/1p/plans/ui-cards/). Keyed by the
  * mount's width (`<uiId>@<width>`), because a card is taller in a narrower column: a side panel opened, a phone and a
  * desktop in one browser. A card not yet seen at this width takes its height at the nearest width it was seen at, a
  * better guess than the placeholder's own; an entry from before the widths (`<uiId>` alone) is read the same way
@@ -57,7 +57,7 @@ export function rememberedHeight(uiId: string, width: number): number | undefine
 
 /**
  * The height the card last drew at here at exactly this width, or null when it has only been seen at other widths
- * (or never). The shell's reveal holds on a card whose reserve is a guess (private-repo/1p/ui-cards/details/build-seams.md, "Read by the
+ * (or never). The shell's reveal holds on a card whose reserve is a guess (private-repo/1p/plans/ui-cards/details/build-seams.md, "Read by the
  * shell"): a nearest-width height can still be off when the card draws, as on a chat seen at 1440 and opened at 820.
  */
 export function rememberedHeightExact(uiId: string, width: number): number | null {

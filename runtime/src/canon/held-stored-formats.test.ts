@@ -33,12 +33,12 @@ import {
  * Held stored formats: the names that keep the spelling they were first
  * written with, for good.
  *
- * Operator ruling 45 (private-repo/1p/rename-player-one/PLAN.md) reads old spellings
+ * Operator ruling 45 (private-repo/1p/plans/rename-player-one/PLAN.md) reads old spellings
  * and writes new ones. A name that cannot be read both ways is the exception:
  * it is inside a MAC, a key derivation or an AEAD's associated data, or a
  * second program checks it byte for byte, so a new spelling would make every
  * stored secret, digest and signature unreadable. Those names are held, and
- * listed in private-repo/1p/rename-player-one/sections/02-the-sweep.md#what-the-sweep-never-writes.
+ * listed in private-repo/1p/plans/rename-player-one/sections/02-the-sweep.md#what-the-sweep-never-writes.
  *
  * Each one is asserted here by its exact bytes. A rename sweep that touches
  * one fails this file; changing a value here is a decision to break stored

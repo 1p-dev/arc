@@ -10,7 +10,7 @@ agent wrote, and holds per-campaign state across calls and restarts.
 An agent flow does not compile its own artifact. It **instantiates this
 backbone**: the charter (a `shape: agent` FLOW.md — goal + playbook + the skills
 and contacts it needs) is wired onto this artifact as config. See
-`private-repo/1p/flowdown-v6/sections/05-shape-agent.md` and `private-repo/1p/concierge/PLAN.md`.
+`private-repo/1p/plans/flowdown-v6/sections/05-shape-agent.md` and `private-repo/1p/plans/concierge/PLAN.md`.
 
 ## Files
 
@@ -26,7 +26,7 @@ and contacts it needs) is wired onto this artifact as config. See
 
 Proven live end to end (email): single campaign, parallel isolation (no
 cross-talk), and restart recovery — see `platform-tests/concierge-*.mjs` and
-`private-repo/1p/concierge/PLAN.md`. The telegram path correlates by sender and uses
+`private-repo/1p/plans/concierge/PLAN.md`. The telegram path correlates by sender and uses
 the conversation-lock muzzle (`askHuman` honours `lock`).
 
 ## Provenance

@@ -15,7 +15,7 @@ import {
 /**
  * Admin > API keys > MCP (`/admin/api-keys/mcp`), the Harness access (MCP)
  * tab: seeing and revoking the keys a coding harness uses to connect to Player One
- * (private-repo/1p/easy-mcp/PLAN.md, "Keys and contacts"), and making or reissuing
+ * (private-repo/1p/plans/easy-mcp/PLAN.md, "Keys and contacts"), and making or reissuing
  * one with the same picker as the MCP page, in a dialog that then shows how to
  * connect with it. The model keys are the other tab, at the bare path.
  *

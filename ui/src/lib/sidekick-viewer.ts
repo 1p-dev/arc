@@ -1,5 +1,5 @@
 /**
- * The URL of a native viewer window (private-repo/1p/sidekick/sections/24-side-panel.md,
+ * The URL of a native viewer window (private-repo/1p/plans/sidekick/sections/24-side-panel.md,
  * "Previews").
  *
  * A preview in the Sidekick side panel is its own window: the panel opens

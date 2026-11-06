@@ -157,7 +157,7 @@ export async function buildSkillSections(params: {
   // routes through a host-LLM PENDING_FLOW_ASKS prompt injection at
   // all — the dispatcher matches real inbound channel messages
   // against pending asks and completes them directly. See
-  // private-repo/1p/flowdown-v5/ § 3c.
+  // private-repo/1p/plans/flowdown-v5/ § 3c.
 
   console.log(
     `[skills-visibility] agent=${agentId} force=${skillsVisibility.forceLoaded.map((s) => s.name).join(",")} hinted=${skillsVisibility.hinted.map((s) => s.name).join(",")} discoverable=${skillsVisibility.discoverable.length}`,

@@ -89,7 +89,7 @@ export function chatPathForSessionKey(sessionKey: string): string {
 /**
  * `/sidekick` -- the Sidekick side panel, a page of its own made for the
  * desktop web view and reached nowhere else in the site's navigation
- * (private-repo/1p/sidekick/sections/24-side-panel.md, "The page (site lane)").
+ * (private-repo/1p/plans/sidekick/sections/24-side-panel.md, "The page (site lane)").
  *
  * It is a second base for the SAME chats: `/sidekick/<agentId>` is that agent's
  * chat list, `/sidekick/<agentId>/<sessionId>` is one conversation, and both read

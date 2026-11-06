@@ -6,7 +6,7 @@ import {
 import type { PlayerOneMigration } from "./types.js";
 
 /**
- * Public links and chat invites become kinds of share (private-repo/1p/shared-documents/
+ * Public links and chat invites become kinds of share (private-repo/1p/plans/shared-documents/
  * D13, lanes/fold.md F8): the three tables they lived in are dropped and the
  * `@open` grants their rows name are revoked with their live conversations.
  * Nothing is copied forward (operator ruling 2 and group 6).

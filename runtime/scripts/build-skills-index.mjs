@@ -58,7 +58,7 @@ const RETIRED_UNIVERSAL = [
   "agent-core", // -> split into the nano-* skills (commit d405648b)
   "who-am-i", // -> moved to child of models-providers router
   "sandboxed-agent", // -> agent-sandboxed, moved universal -> main role (2026-08-18)
-  "agent-sharing", // -> sharing, which also covers shares of files (private-repo/1p/shared-documents/, 2026-10-26)
+  "agent-sharing", // -> sharing, which also covers shares of files (private-repo/1p/plans/shared-documents/, 2026-10-26)
   "sandbox-tune", // -> agent-tune-sandboxed, moved universal -> main role (2026-08-18)
   "sandboxed-agent-explain", // -> agent-sandboxed-explain, moved child -> universal (2026-08-18)
   "manage-sandbox-tools", // -> agent-tools-sandboxed, moved universal -> main role (2026-08-19)

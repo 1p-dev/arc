@@ -217,7 +217,7 @@ describe("a remote peer is never the session owner", () => {
 });
 
 /**
- * The owner switch (private-repo/1p/easy-mcp/PLAN.md, "Owner switch"): a coding
+ * The owner switch (private-repo/1p/plans/easy-mcp/PLAN.md, "Owner switch"): a coding
  * harness the operator connected over MCP is the owner, source `delegated`,
  * when the ingress looked its key up and found it live with `mcp.owner`. The
  * one arm before the remote-peer refusal, and the one pin that matters: an A2A

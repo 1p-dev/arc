@@ -1,6 +1,6 @@
 /**
  * `shares.changed { shareId?, sessionKey?, rev }`, from the sharing service's
- * writes to every operator page (private-repo/1p/shared-documents/ D30).
+ * writes to every operator page (private-repo/1p/plans/shared-documents/ D30).
  *
  * WHO HEARS IT. Every operator connection that may read shares (the READ guard
  * in `server-broadcast.ts`): a share is drawn on its chat's header and on the

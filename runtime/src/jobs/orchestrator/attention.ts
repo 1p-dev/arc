@@ -200,7 +200,7 @@ export async function bubbleAttentionToCaller(
   // The tick holds this job from a snapshot taken up to a whole sweep ago. A
   // bubble is a prompt offering job_resume / job_close / job_cancel, so sending
   // one for a job that has since been deleted hands the operator a card whose
-  // every option fails (private-repo/1p/job-stale-events/PLAN.md, the 0.3.212 abnormality).
+  // every option fails (private-repo/1p/plans/job-stale-events/PLAN.md, the 0.3.212 abnormality).
   // This dispatch has no durable queue behind it -- once accepted the run waits
   // as an opaque task in the target chat's lane, and `deleteJob` cannot reach
   // it -- so not sending it is the only point at which it can be stopped.

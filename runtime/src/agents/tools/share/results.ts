@@ -1,5 +1,5 @@
 /**
- * The `share` tool's three answers (private-repo/1p/shared-documents/ D7, D28): a
+ * The `share` tool's three answers (private-repo/1p/plans/shared-documents/ D7, D28): a
  * widening act waits for the operator's card, a narrowing act is done, and a
  * refusal is a coded envelope whose sentence names the next step. The codes
  * are registered in `tool-refusal.ts`; a service refusal rides as

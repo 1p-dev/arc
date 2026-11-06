@@ -1,5 +1,5 @@
 /**
- * The panels gallery (private-repo/1p/panels/): the real panels host (`PanelHost.tsx`, the band, the tab strip and the
+ * The panels gallery (private-repo/1p/plans/panels/): the real panels host (`PanelHost.tsx`, the band, the tab strip and the
  * tabs) beside a stand-in compact chat column, with a stand-in of the status corner's bell at the page's top right,
  * where the shell draws it while tabs are open (ruling 9). Nothing here ships; it is served by `vite` from `ui/` at
  * `/dev-cards/gallery-panels.html` and shot by `gallery-panels.shoot.mjs`.

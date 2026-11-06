@@ -1,5 +1,5 @@
 /**
- * The `share` tool's `list` (private-repo/1p/shared-documents/ PLAN.md "the sync
+ * The `share` tool's `list` (private-repo/1p/plans/shared-documents/ PLAN.md "the sync
  * check", L7): this chat's shares as the dialog sees them, and per document
  * where this side's copy stands: its hash, the hash it was last in step with,
  * and the newest send each member made of it with whether the copy equals it.

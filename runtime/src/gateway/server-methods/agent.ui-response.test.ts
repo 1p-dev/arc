@@ -1,5 +1,5 @@
 /**
- * A card press through the real `agent` door (private-repo/1p/ui-cards/, seam S5).
+ * A card press through the real `agent` door (private-repo/1p/plans/ui-cards/, seam S5).
  *
  * The run itself is the only thing stubbed (`agentCommandFromIngress`), which
  * is what lets each case read the message and the flags the door dispatched.

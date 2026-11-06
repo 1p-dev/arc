@@ -1,10 +1,10 @@
 /**
- * The chat thread keeps clear bands on a phone (private-repo/1p/ui-cards/decisions/2026-oct/01-scope-and-standard.md 97, lane shell-phone): nothing in the
+ * The chat thread keeps clear bands on a phone (private-repo/1p/plans/ui-cards/decisions/2026-oct/01-scope-and-standard.md 97, lane shell-phone): nothing in the
  * thread sits under the floating chat controls at any scroll position, nothing sits under the "Start of reply" or
  * jump pills when the thread rests at its end, the reply a "Start of reply" jump lands on starts in the open, and every
  * reply footer is whole (each piece shown entire or not at all, its actions menu on screen, no dangling separator), its
  * actions trigger never narrower than its own width, with a 44 px press on a touch screen (live phone check SHELL-11).
- * On a phone the chat's controls stand in the shell's floating lane (private-repo/1p/ui-shell/ B48), between the sidebar icon
+ * On a phone the chat's controls stand in the shell's floating lane (private-repo/1p/plans/ui-shell/ B48), between the sidebar icon
  * and the status corner on the same 10px row, and the thread starts right under the lane with no band of its own;
  * they stay there while the composer's field has focus. Where the corner's full set would reach them, the corner
  * keeps only the bell and the chevron and the controls keep their pill. At 320, 375, 390 and 430 wide, light and

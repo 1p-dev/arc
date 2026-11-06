@@ -1,5 +1,5 @@
 /**
- * The card stylesheet family (private-repo/1p/ui-cards/, BUILD.md S8
+ * The card stylesheet family (private-repo/1p/plans/ui-cards/, BUILD.md S8
  * and its amendment): one token block per theme, every rule scoped under
  * `.ui-card`, the shared rules written once, no class a component does not draw,
  * and the motion rules that bite (no `transition: all`, no `will-change`, no

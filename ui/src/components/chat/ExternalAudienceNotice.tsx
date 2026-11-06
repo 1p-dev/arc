@@ -1,6 +1,6 @@
 // The composer of a chat with a shared agent says who else will read it.
 //
-// `private-repo/1p/a2a-agent-sharing/sections/02-conversations.md`: "The shared composer must
+// `private-repo/1p/plans/a2a-agent-sharing/sections/02-conversations.md`: "The shared composer must
 // make its external audience clear." A person typing into a chat with an
 // imported agent is typing to another installation, and nothing else on the
 // screen says so at the moment they are typing -- the badge in the transcript

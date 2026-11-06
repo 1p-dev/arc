@@ -321,7 +321,7 @@ describe("Automations project scope", () => {
   });
 });
 
-// private-repo/1p/ui-shell/ B50: an idle page commits nothing. The list's spinner used
+// private-repo/1p/plans/ui-shell/ B50: an idle page commits nothing. The list's spinner used
 // to turn whenever more pages existed, so an Automations page that had not
 // been scrolled to its end spun forever; it turns only while a page loads.
 describe("the infinite-scroll spinner", () => {

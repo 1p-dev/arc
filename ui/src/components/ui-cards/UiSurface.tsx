@@ -1,5 +1,5 @@
 /**
- * The renderer (private-repo/1p/ui-cards/sections/03-tools-and-the-round-trip.md 3, BUILD.md S7): a pure surface
+ * The renderer (private-repo/1p/plans/ui-cards/sections/03-tools-and-the-round-trip.md 3, BUILD.md S7): a pure surface
  * over the engine adapter. It takes a stored card, feeds the engine from
  * `card.spec` and `card.data`, draws the resolved tree with the merged view
  * registry, and turns a press into `onAction({ name, context })` with the

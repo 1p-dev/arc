@@ -1,5 +1,5 @@
 /**
- * The words a wake brings into a share chat (private-repo/1p/shared-documents/ L1, Q11;
+ * The words a wake brings into a share chat (private-repo/1p/plans/shared-documents/ L1, Q11;
  * findings 5 and 26): who is waiting, each named as a foreign agent, how many
  * sends of which documents and how many messages, and the instruction to take
  * them in as the sharing skill says. One composer for Wake now, an Always wake

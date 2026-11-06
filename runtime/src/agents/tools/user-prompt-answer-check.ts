@@ -16,7 +16,7 @@ import {
 } from "./user-prompt-verify.js";
 
 /**
- * The wiring half of the `user_prompt` answer check (private-repo/1p/ui-cards/,
+ * The wiring half of the `user_prompt` answer check (private-repo/1p/plans/ui-cards/,
  * DECISIONS 37), called where an entry joins a turn: the `agent` command, the
  * reply pipeline (`chat.send` and every channel, idle or steering), and a
  * queued input steering a running turn. Warn-only.

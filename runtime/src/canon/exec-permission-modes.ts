@@ -1,6 +1,6 @@
 /**
  * Agent permission modes: what an agent may run on this computer, as the
- * operator chooses it (private-repo/1p/exec-approvals/sections/01-the-modes.md,
+ * operator chooses it (private-repo/1p/plans/exec-approvals/sections/01-the-modes.md,
  * decided 2026-09-24).
  *
  * One owner for the facts every surface of the feature reads: the three

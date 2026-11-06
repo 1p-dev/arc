@@ -1,5 +1,5 @@
 /**
- * The operator's side of a permission request (private-repo/1p/exec-approvals/
+ * The operator's side of a permission request (private-repo/1p/plans/exec-approvals/
  * agent-permission-modes.md, section 9): the card's Approve and Deny, and the
  * list of what is waiting. Both are admin-scoped; no agent tool reaches them.
  */

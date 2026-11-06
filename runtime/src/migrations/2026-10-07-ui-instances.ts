@@ -2,7 +2,7 @@ import { ensureUiInstancesTable, uiInstancesTableMatches } from "../ui-cards/sto
 import type { PlayerOneMigration } from "./types.js";
 
 /**
- * The `ui_instances` table for UI cards (private-repo/1p/ui-cards/, seam S2).
+ * The `ui_instances` table for UI cards (private-repo/1p/plans/ui-cards/, seam S2).
  *
  * Schema work only: one additive table and two indexes, created
  * `IF NOT EXISTS`, no data. The DDL's one owner is `ui-cards/store.ts`; this

@@ -1,7 +1,7 @@
 /**
  * The two file reads judge a file by what is on disk, not by the text of its
  * path: a symlink inside a workspace, or inside the media store, that leads out
- * of it is refused, while a symlink that stays inside is served (private-repo/1p/panels/
+ * of it is refused, while a symlink that stays inside is served (private-repo/1p/plans/panels/
  * B29: the handler checked containment lexically and followed whatever link was
  * there when the file was read).
  */

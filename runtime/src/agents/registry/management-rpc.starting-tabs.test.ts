@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 /**
  * A chat started from a page shows what it was started for as a tab beside
- * the chat (private-repo/1p/panels/ ruling 27): `forge.session.activate` opens the
+ * the chat (private-repo/1p/plans/panels/ ruling 27): `forge.session.activate` opens the
  * gallery and `flowEditor.session.activate` the flow, after making the chat's
  * catalogue row, and only while the chat has no messages, so a closed tab
  * stays closed.

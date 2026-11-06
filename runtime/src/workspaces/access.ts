@@ -31,7 +31,7 @@ export type WorkspaceAccessRequirement = "use" | "manage";
  * Caller context for agent-facing Workspace tools. It carries no ancestor
  * project ids: knowledge a project inherits from the levels above it is
  * resolved by the project store from the project tree
- * (private-repo/1p/projects/sections/07-project-parents.md), so no caller can widen access by
+ * (private-repo/1p/plans/projects/sections/07-project-parents.md), so no caller can widen access by
  * naming projects by hand.
  */
 export type WorkspaceCallerContext = {

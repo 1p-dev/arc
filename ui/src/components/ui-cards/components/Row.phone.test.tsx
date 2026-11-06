@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 /**
- * What a phone makes of the agent's layout components (private-repo/1p/ui-cards/, ruling 57). The
+ * What a phone makes of the agent's layout components (private-repo/1p/plans/ui-cards/, ruling 57). The
  * operator's booking-style card in chat bc30294b kept its picture beside the text at 390 px, so the text became a
  * column about 160 px wide: big pictures usually go on their own line at the top of the information.
  *

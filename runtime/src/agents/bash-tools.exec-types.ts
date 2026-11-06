@@ -118,7 +118,7 @@ export type ExecToolDetails =
   | ConfirmRequiredPayload;
 
 /**
- * What the approval asks, as the card asks it (private-repo/1p/exec-approvals/
+ * What the approval asks, as the card asks it (private-repo/1p/plans/exec-approvals/
  * agent-permission-modes.md, section 5), for the prompt a run's own chat gets:
  * the programs not allowed yet, a recursive forced delete and what it would
  * remove, and whether an Always would be kept.

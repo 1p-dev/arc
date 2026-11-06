@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 /**
- * Signing out of a platform-backed session (private-repo/1p/platform-sign-in/PLAN.md,
+ * Signing out of a platform-backed session (private-repo/1p/plans/platform-sign-in/PLAN.md,
  * "Logout"): the browser is sent to the auth server's end-session URL the
  * runtime answered with, so the platform session ends too and the next
  * sign-in asks for the password again. A password-backed session answers no

@@ -5,7 +5,7 @@
  * of a mock reply. Every card is first stored as `ui_show` would store it: through the canon's own
  * `validateCardStructure` (`@canon`), so a refused card shows its errors here instead of drawing.
  *
- * - `demo`: the recipe filled with the demo's own compare (private-repo/1p/ui-cards/, section 6: the
+ * - `demo`: the recipe filled with the demo's own compare (private-repo/1p/plans/ui-cards/, section 6: the
  *   three cars, five rows, the best of each in green), the pair the shooter measures against the demo.
  * - `before`: the compare recipe as `main` shipped it before this lane (five rows written as fixed components), with
  *   the same cars, when the shooter hands it in as `window.__COMPARE_MAIN`; its pixels are set against `demo`'s.

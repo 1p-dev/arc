@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeGateway, memberRow, OTHER_SHARE_ID, SESSION, shareRow, SHARE_ID, type FakeGateway } from "./helpers/sharing-fixtures";
 
-// The wake card (private-repo/1p/shared-documents/ D27, Q2, Q11, findings 5 and 11):
+// The wake card (private-repo/1p/plans/shared-documents/ D27, Q2, Q11, findings 5 and 11):
 // what a member's agent sent while the chat was idle, and the person's choice.
 
 const state = vi.hoisted(() => ({

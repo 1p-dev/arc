@@ -547,7 +547,7 @@ export function arePromptCataloguesHidden(): boolean {
 
 // ---------------------------------------------------------------------------
 // Tiered tools defaults (mirrors the skills tier model -- see
-// private-repo/1p/tiered-tools-visibility/PLAN.md). Force-loaded = full schema on
+// private-repo/1p/plans/tiered-tools-visibility/PLAN.md). Force-loaded = full schema on
 // the API tools field every turn. Hinted = a one-line `name -- description`
 // row in the `## Available Tools` table in the system prompt; agent calls
 // `tools_load` to pull the full schema in for the rest of the session.
@@ -785,7 +785,7 @@ export function getEffectiveToolsConfig(
   const configuredForce = stripDeprecatedForceLoadedToolNames(tools.forceLoaded).filter(
     (name) => !((isSandbox || agentId === "passthrough") && (name === "oc_vault" || name === "oc_vault_manage")),
   );
-  // Cards (private-repo/1p/ui-cards/, DECISIONS 5 and 48): every agent asks with a
+  // Cards (private-repo/1p/plans/ui-cards/, DECISIONS 5 and 48): every agent asks with a
   // card, so `ui_show` rides every turn the way `todo` and `timer` do, and an
   // ordinary agent also holds `ui_update`. A discoverable card tool was found
   // by tools_search and then passed over on the first live run (2026-10-08).

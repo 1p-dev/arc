@@ -29,7 +29,7 @@ export function UnreadCountText({ count }: { count: number }) {
 
 /**
  * The count and its words together, where the pill follows its label (a
- * folder heading). A chat row splits them (private-repo/1p/ui-shell/ B47): the pill
+ * folder heading). A chat row splits them (private-repo/1p/plans/ui-shell/ B47): the pill
  * at the left of the title, where it was before the restyle, and the words
  * after the title, so the row is read title first.
  */
@@ -44,7 +44,7 @@ export function UnreadCountBadge({ count }: { count: number }) {
 }
 
 /**
- * The muted pin at the right end of a pinned chat's row (private-repo/1p/ui-shell/
+ * The muted pin at the right end of a pinned chat's row (private-repo/1p/plans/ui-shell/
  * B38, the mock's `.recents .row .pin`): a mark, not a control, so the row's
  * own button and menu stay the only targets.
  */

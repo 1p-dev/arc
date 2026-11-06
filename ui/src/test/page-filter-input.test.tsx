@@ -10,7 +10,7 @@ import { HEADER_SEARCH_PAGES } from "@/components/shell/header-search-pages";
 import { HeaderSearchProvider, useHeaderSearch } from "@/contexts/HeaderSearchContext";
 
 /**
- * The live-filter pages' input (private-repo/1p/ui-shell/, B6): the page shell draws
+ * The live-filter pages' input (private-repo/1p/plans/ui-shell/, B6): the page shell draws
  * it in the page header row of every route in the filter table, from the one
  * shared component and with the table's placeholder, with no per-page code;
  * nowhere else; and not where the page has a box of its own.

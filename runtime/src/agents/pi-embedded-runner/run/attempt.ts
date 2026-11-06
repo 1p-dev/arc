@@ -1993,7 +1993,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     // `{ tools: { allow?, deny? } }` on the "tools" phase. Empty messages here
     // because the session manager has not loaded yet -- plugins computing prompt
     // context from messages branch on `event.phase === "context"` and skip this
-    // phase. See private-repo/1p/tiered-tools-visibility/PLAN.md and
+    // phase. See private-repo/1p/plans/tiered-tools-visibility/PLAN.md and
     // plugin/patches/README.md for the full design.
     const toolsPhaseResult = engramPromptBuild
       ? undefined

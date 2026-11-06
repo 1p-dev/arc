@@ -66,7 +66,7 @@ export function hasAdjustableEffort(spec: ModelEffortSpec | undefined): spec is 
 }
 
 /* -------------------------------------------------------------------------- */
-/* The composer picker's effort control (private-repo/1p/ui-shell/ B53, B55)          */
+/* The composer picker's effort control (private-repo/1p/plans/ui-shell/ B53, B55)          */
 /* -------------------------------------------------------------------------- */
 
 /**

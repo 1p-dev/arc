@@ -2,7 +2,7 @@
 // continues where the result stopped, expire on the run's own clock, and leave
 // a tombstone so an expired id is not mistaken for one that never existed.
 //
-// private-repo/1p/sidekick/sections/05-full-access.md gateway item 4 ("head is kept"), and the
+// private-repo/1p/plans/sidekick/sections/05-full-access.md gateway item 4 ("head is kept"), and the
 // standing rule that retention is memory this gateway holds
 // (engram/concepts/decisions/exec-memory-governance.md): every one of these
 // has a ceiling.

@@ -651,7 +651,7 @@ describe("Project Knowledge context connections", () => {
   });
 
   it("Global rows keep their Inherited badge", async () => {
-    // "Inherited" is Global's word (private-repo/1p/projects/sections/07-project-parents.md, U2):
+    // "Inherited" is Global's word (private-repo/1p/plans/projects/sections/07-project-parents.md, U2):
     // a row from a parent project says "From <Project>" instead, and a
     // project outside the tree shows its rows exactly as before.
     renderPanel("memory-spaces");

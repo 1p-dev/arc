@@ -31,7 +31,7 @@ await and resumes it onto the next step.
 ## Notes
 
 This is the Phase 2 spawned backbone for the llm-stepped shape (Option A — see
-`private-repo/1p/flowdown-v6/sections/07-conductor.md`). It is the step-coordination twin of the concierge
+`private-repo/1p/plans/flowdown-v6/sections/07-conductor.md`). It is the step-coordination twin of the concierge
 backbone (which coordinates a conversation). Soft escalation: the driver does ASK
 OPERATOR / RUN JOB / RUN FLOW inline; only a durable timer (delayed RETRY, standalone
 WAIT) escalates to the state-machine shape.

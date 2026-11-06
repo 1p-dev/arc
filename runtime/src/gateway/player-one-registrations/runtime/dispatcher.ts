@@ -95,7 +95,7 @@ export function startDispatcher(api: PlayerOnePluginApi): void {
     enrichInboundWithContact(e);
 
     // FIRST: check whether this inbound is the reply to a pending ask.
-    // Per private-repo/1p/flowdown-v5/, `ask` is "send + await
+    // Per private-repo/1p/plans/flowdown-v5/, `ask` is "send + await
     // matching inbound on the destination conversation". If there's an
     // open ask whose resolved destination matches this inbound's
     // (channel, accountId, senderAddress), the inbound IS the reply —

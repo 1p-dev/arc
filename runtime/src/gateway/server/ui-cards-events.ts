@@ -1,7 +1,7 @@
 /**
  * `ui.cards.changed { uiId, sessionKey, state, round, revision }`, from the
  * cards store's moves (`ui-cards/events.ts`) to the pages that have the card's
- * chat open (private-repo/1p/ui-cards/, seam S6).
+ * chat open (private-repo/1p/plans/ui-cards/, seam S6).
  *
  * A card changes without a new row in the chat: the agent patches it, resets
  * it or closes it with `ui_update`, the answer lands, the operator reopens it

@@ -692,7 +692,7 @@ function programsAskedAbout(evaluation: {
 
 /**
  * A program the operator blocked on the agent's Permissions tab never runs, in
- * any mode (private-repo/1p/exec-approvals/sections/01-the-modes.md). Every part of
+ * any mode (private-repo/1p/plans/exec-approvals/sections/01-the-modes.md). Every part of
  * the line is checked, by program name, however it was invoked.
  */
 function refuseBlockedPrograms(params: {
@@ -725,7 +725,7 @@ export async function processGatewayAllowlist(
     ask: params.ask,
     host: "gateway",
   });
-  // Under a permission mode (private-repo/1p/exec-approvals/sections/01-the-modes.md)
+  // Under a permission mode (private-repo/1p/plans/exec-approvals/sections/01-the-modes.md)
   // the strict gates -- inline code, heredocs, disguised commands -- ask under
   // Conservative alone. Without a stored mode they keep asking as before.
   const strictGates = permission ? permission.policy.strictGates : true;
@@ -1033,7 +1033,7 @@ export async function processGatewayAllowlist(
         ...buildExecApprovalTurnSourceContext(turnSource),
         ...(leadChat ? { askSessionKey: leadChat } : {}),
         // What the card asks ("Can Nova use Python and rsync?"), and under a
-        // mode the 30-minute window (private-repo/1p/exec-approvals/sections/01-the-modes.md).
+        // mode the 30-minute window (private-repo/1p/plans/exec-approvals/sections/01-the-modes.md).
         programs,
         ...(recursiveForceDelete ? { recursiveForceDelete: true } : {}),
         ...(permission ? { permissionMode: permission.mode, timeoutMs: PERMISSION_APPROVAL_WINDOW_MS } : {}),

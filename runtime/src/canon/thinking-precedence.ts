@@ -10,7 +10,7 @@
  * here (`agents/thinking-resolution.ts` does the gathering).
  *
  * Highest first, per the operator's rulings of 2026-09-03
- * (private-repo/1p/models/sections/08-thinking-level-on-routes.md, sections 1 to 3):
+ * (private-repo/1p/plans/models/sections/08-thinking-level-on-routes.md, sections 1 to 3):
  *
  *   once            a one-off level on the command; never persisted
  *   explicit        the level on the command itself; persists to the session

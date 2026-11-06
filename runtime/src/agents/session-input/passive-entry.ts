@@ -5,7 +5,7 @@ import { steerSystemEntryIntoActiveRun } from "../steering.js";
 /**
  * Tell a chat something without waking it: a typed system entry that joins
  * the running turn when there is one and is recorded with no turn when there
- * is not (private-repo/1p/panels/ B13).
+ * is not (private-repo/1p/plans/panels/ B13).
  *
  * The two halves already existed; nothing combined them:
  *

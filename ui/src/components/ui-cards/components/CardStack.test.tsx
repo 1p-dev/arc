@@ -215,7 +215,7 @@ describe("CardStack", () => {
   });
 
   it("covers the fan with the opened card at every width: the other cards leave the screen and the tab order until it is put back", async () => {
-    // The live check on mai (private-repo/1p/ui-cards/, item 8): at 390 the fanned cards showed beneath
+    // The live check on mai (private-repo/1p/plans/ui-cards/, item 8): at 390 the fanned cards showed beneath
     // the opened one. The opened card is the reading surface (DECISIONS 54); the fan behind it is hidden, at any width
     // the fan is drawn (under 700 px the deck opens as a strip, DECISIONS 95: CardStack.strip.test.tsx).
     const was = window.innerWidth;

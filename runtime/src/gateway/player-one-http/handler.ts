@@ -149,7 +149,7 @@ const WORKSPACE_MIME: Record<string, string> = {
   ".md": "text/markdown",
   ".json": "application/json",
   ".csv": "text/csv",
-  // What an HTML file previewed in a tab loads from its own folder (private-repo/1p/panels/ ruling 43): with `nosniff` a
+  // What an HTML file previewed in a tab loads from its own folder (private-repo/1p/plans/panels/ ruling 43): with `nosniff` a
   // stylesheet or a script served as octet-stream is refused. HTML itself stays a download here, so a page opened by
   // its link never runs on the instance's origin; a preview draws it in a sandboxed frame from its text.
   ".css": "text/css",
@@ -898,7 +898,7 @@ async function ensureWorkspaceUploadTarget(
  * symlink followed, must stay inside the root's real path. The lexical check
  * before it only catches `..` in the request; a symlink inside the tree that
  * leads out of it (planted, or swapped in after a link to the file was shared)
- * passed it and was followed (private-repo/1p/panels/ B29). Workspaces hold no
+ * passed it and was followed (private-repo/1p/plans/panels/ B29). Workspaces hold no
  * symlinks out by design: mounts are synced copies.
  */
 async function realFileWithin(
@@ -1857,7 +1857,7 @@ async function handleVault(req: IncomingMessage, res: ServerResponse, url: URL):
     try {
       const nonce = decodeURIComponent(action.slice("capture/".length));
       if (isCardVaultTicket(nonce)) {
-        // A card's vault field (private-repo/1p/ui-cards/, lane vault-field): the same
+        // A card's vault field (private-repo/1p/plans/ui-cards/, lane vault-field): the same
         // route with the card's ticket in place of a capture nonce. The value
         // is staged against the ticket, not saved; the card's accepted answer
         // promotes it. `persist=1` is the field's "Save permanently" tick; what

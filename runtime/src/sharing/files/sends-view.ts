@@ -1,5 +1,5 @@
 /**
- * The sends a person and the agent read (private-repo/1p/shared-documents/ A15, A17
+ * The sends a person and the agent read (private-repo/1p/plans/shared-documents/ A15, A17
  * as ruled; ruling 9): `shares.sends.list` for a shared tab's list, and the
  * per-document lines core's `[Shared]` block carries.
  *

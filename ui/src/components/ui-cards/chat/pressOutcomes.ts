@@ -1,5 +1,5 @@
 /**
- * How a refused card press reaches the card (private-repo/1p/ui-cards/details/build-seams.md S5).
+ * How a refused card press reaches the card (private-repo/1p/plans/ui-cards/details/build-seams.md S5).
  *
  * The press travels through `useChatSync.sendMessage` like typed text, and the
  * hook's queue is deliberately opaque to the sender. A press is different from

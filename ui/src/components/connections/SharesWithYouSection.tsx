@@ -17,7 +17,7 @@ import { shareStateWords } from "./share-row-words";
 
 /**
  * Shared with you: the shares this installation has joined or asked to join
- * (private-repo/1p/shared-documents/ PLAN.md part one).
+ * (private-repo/1p/plans/shared-documents/ PLAN.md part one).
  *
  * Each says who shared it, "Shared by <installation>", and where it stands in
  * words. A share still being asked about names only the host it waits on and

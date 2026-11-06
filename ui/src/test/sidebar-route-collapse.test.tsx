@@ -14,7 +14,7 @@ import {
   useSidebarRailState,
 } from "@/hooks/useSidebarRailState";
 
-// `collapsed` is the context's one `hidden` flag (private-repo/1p/ui-shell/, B8 and
+// `collapsed` is the context's one `hidden` flag (private-repo/1p/plans/ui-shell/, B8 and
 // B9), so the hook reads and writes it through the provider.
 const wrapper = ({ children }: { children: ReactNode }) => (
   <SidebarCollapseProvider>{children}</SidebarCollapseProvider>

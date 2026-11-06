@@ -92,7 +92,7 @@ export type PreviewCardTheme = {
 
 // One neutral accent for every section: the title and the icon name the
 // section, so its edge, icon and fill take no colour of their own
-// (private-repo/1p/ui-shell/ ruling 7). The keys stay so each section keeps a theme
+// (private-repo/1p/plans/ui-shell/ ruling 7). The keys stay so each section keeps a theme
 // to hang a meaningful colour on later.
 const NEUTRAL_PREVIEW_CARD_THEME: PreviewCardTheme = {
   border: "border-l-border",

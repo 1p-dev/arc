@@ -55,7 +55,7 @@ export async function signInToShell(page: Page): Promise<void> {
   }
 }
 
-/** The computed `--topbar-height` on the document: empty, since the token went with the bar (private-repo/1p/ui-shell/, B1 as overturned). */
+/** The computed `--topbar-height` on the document: empty, since the token went with the bar (private-repo/1p/plans/ui-shell/, B1 as overturned). */
 export async function topbarHeightToken(page: Page): Promise<string> {
   return page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--topbar-height").trim());
 }

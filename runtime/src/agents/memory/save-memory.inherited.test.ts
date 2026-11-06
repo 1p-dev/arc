@@ -14,7 +14,7 @@ import { workspaceCreate } from "../../workspaces/manager.js";
 import { createSaveMemoryTool } from "./save-memory.js";
 
 /**
- * save_memory with project parents (private-repo/1p/projects/sections/07-project-parents.md,
+ * save_memory with project parents (private-repo/1p/plans/projects/sections/07-project-parents.md,
  * save_memory): the project's own writable Spaces come first, a Space it gets
  * from above is labelled with that project, and the tool never falls back
  * silently into an inherited Space as the only writable target.

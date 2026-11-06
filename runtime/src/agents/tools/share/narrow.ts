@@ -1,5 +1,5 @@
 /**
- * The `share` tool's narrowing actions (private-repo/1p/shared-documents/ D8 and the
+ * The `share` tool's narrowing actions (private-repo/1p/plans/shared-documents/ D8 and the
  * operator's ruling on group 5): stop being woken, turn a document Off, bring
  * an expiry forward, lower the chat's daily wake limit, rotate the link, remove
  * a member, leave, end. The chat's own agent may do each at once, with the

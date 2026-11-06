@@ -125,7 +125,7 @@ export const ChatSendParamsSchema = Type.Object(
     systemInputProvenance: Type.Optional(InputProvenanceSchema),
     systemProvenanceReceipt: Type.Optional(Type.String()),
     idempotencyKey: NonEmptyString,
-    /** A card press (private-repo/1p/ui-cards/, seam S5): the normal parameters plus this. */
+    /** A card press (private-repo/1p/plans/ui-cards/, seam S5): the normal parameters plus this. */
     uiResponse: Type.Optional(UiResponseSchema),
   },
   { additionalProperties: false },

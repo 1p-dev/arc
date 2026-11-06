@@ -17,7 +17,7 @@ import { OpenLinkLimitsForm, type OpenLinkLimits } from "./OpenLinkLimitsForm";
 
 /**
  * One public link, with everything an operator needs to judge it: a share of
- * kind `agent` (private-repo/1p/shared-documents/ D29), drawn on Shared by you.
+ * kind `agent` (private-repo/1p/plans/shared-documents/ D29), drawn on Shared by you.
  *
  * WHAT IT DELIBERATELY DOES NOT SHOW is the address. A row carries `hasLink`
  * and nothing else; Copy link asks the runtime to re-derive it for this

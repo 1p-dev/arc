@@ -252,7 +252,7 @@ export async function recordA2aConversationParticipant(
  *
  * ANY CHAT, ANY SPEAKER WHO IS NOT THE OPERATOR. The A2A ingress writes a
  * connected instance's speakers here, and `chat.send` writes a coding harness
- * that spoke into an operator's chat (private-repo/1p/easy-mcp/PLAN.md), so the
+ * that spoke into an operator's chat (private-repo/1p/plans/easy-mcp/PLAN.md), so the
  * contact tag resolves wherever the speaker spoke
  * (`speaker-label.ts`). The participant's `id` is its conversation: an A2A
  * context key, or a harness's own peer id. A harness never makes the chat a

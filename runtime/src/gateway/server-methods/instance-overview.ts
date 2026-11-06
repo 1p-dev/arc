@@ -5,7 +5,7 @@
  * The Sidekick companion's Connections page needs a gateway's version and
  * uptime, its agents with names and avatars, session counts and the signed-in
  * user, and so will the browser extension and the chat windows. Operator ruling
- * (2026-09-06, private-repo/1p/sidekick/PLAN.md section 6): centralise that in one
+ * (2026-09-06, private-repo/1p/plans/sidekick/PLAN.md section 6): centralise that in one
  * gateway method rather than have each surface assemble it from four calls.
  *
  * It is callable by BOTH gateway roles -- the companion connects as a `node`,
@@ -60,7 +60,7 @@ export type InstanceOverview = {
   server: { version: string; commit?: string; builtAt?: string; uptimeMs: number; bootedAtMs: number };
   /**
    * `accentColor` was here until Branding's colours were retired
-   * (private-repo/1p/ui-shell/ B66, 2026-10-13). It is omitted now, exactly as it
+   * (private-repo/1p/plans/ui-shell/ B66, 2026-10-13). It is omitted now, exactly as it
    * always was for a tenant that never set one, which Sidekick's
    * `OverviewSite` reads as `accent_color: None`.
    */

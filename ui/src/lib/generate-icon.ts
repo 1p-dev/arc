@@ -11,7 +11,7 @@ export const PRODUCT_FAVICON_URL = "/favicon.png";
 export const PRODUCT_APPLE_TOUCH_ICON_URL = "/apple-touch-icon.png";
 
 /* The light theme's primary and its foreground (--primary and
- * --primary-foreground in index.css, private-repo/1p/ui-shell/ ruling 7). Written as
+ * --primary-foreground in index.css, private-repo/1p/plans/ui-shell/ ruling 7). Written as
  * hexes because the icon is a standalone SVG and PNG, outside the page's CSS. */
 const BG = "#262523";
 const FG = "#FCFCFA";

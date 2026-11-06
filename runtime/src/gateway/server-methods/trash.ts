@@ -382,7 +382,7 @@ export const trashHandlers: GatewayRequestHandlers = {
         for (const restoredKey of sessionKeys) {
           const indexed = sessionIndexGet(restoredKey);
           await refreshAuthoritativeSessionTitleCache(restoredKey, indexed?.agentId);
-          // UI cards (private-repo/1p/ui-cards/): a restored chat's cards rebuild from
+          // UI cards (private-repo/1p/plans/ui-cards/): a restored chat's cards rebuild from
           // the restored transcript on the next read.
           markUiCardsSessionStale(restoredKey);
         }

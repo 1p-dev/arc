@@ -8,7 +8,7 @@ import { readDismissedUpgradeVersion, writeDismissedUpgradeVersion } from "./upg
 /**
  * A quiet one-line card on the new-chat landing, directly above the "How can
  * <agent> help today?" greeting, while the control plane says a newer version
- * is ready for this instance (private-repo/1p/platform-sign-in/, "Platform link"). It
+ * is ready for this instance (private-repo/1p/plans/platform-sign-in/, "Platform link"). It
  * was a band across the top of every page until the operator ruled it belongs
  * here (2026-10-23); nothing else in the shell says an update exists.
  *

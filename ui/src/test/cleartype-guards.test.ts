@@ -75,7 +75,7 @@ describe("ClearType guards", () => {
   });
 
   it("popups from the floating row are marked and backed, and keep their rounding", () => {
-    // The top bar they squared up against is gone (private-repo/1p/ui-shell/, B1 as
+    // The top bar they squared up against is gone (private-repo/1p/plans/ui-shell/, B1 as
     // overturned), so nothing is square any more and no nub outline is hidden.
     expect(css).not.toContain(":not([data-shell-corner])");
     expect(css).not.toContain("[data-header-popover] [data-popup-arrow]");
@@ -162,7 +162,7 @@ describe("ClearType guards", () => {
     expect(words![0]).not.toContain("will-change");
   });
 
-  it("the sidebar column's text sits on opaque paint and dims through opaque tones (private-repo/1p/ui-shell/ ruling 4)", () => {
+  it("the sidebar column's text sits on opaque paint and dims through opaque tones (private-repo/1p/plans/ui-shell/ ruling 4)", () => {
     // The Dashboard row's flow-run count (once on Automations) drew its digits on status-running at 12%.
     const nav = readFileSync("src/components/nav/NavMenu.tsx", "utf8");
     const badge = nav.match(/<span className="[^"]*min-w-\[18px\][^"]*">\s*\{badge\}/);

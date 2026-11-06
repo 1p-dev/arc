@@ -8,7 +8,7 @@ import { SystemResourcesChip } from "@/components/system-resources/SystemResourc
 import { MockGatewayClient, resourceSnapshot } from "./system-resources-fixtures";
 
 /**
- * The resources chip's `readout` variant (private-repo/1p/ui-shell/ B16, B31): the
+ * The resources chip's `readout` variant (private-repo/1p/plans/ui-shell/ B16, B31): the
  * segment the status corner's pill shows. Its own file because the resources
  * monitor is module-level and keeps the pressure state the chip's main test
  * drives it into.
@@ -18,7 +18,7 @@ afterEach(() => {
 });
 
 describe("SystemResourcesChip readout", () => {
-  // The corner's segment (private-repo/1p/ui-shell/ B16, B31): the cpu glyph, the
+  // The corner's segment (private-repo/1p/plans/ui-shell/ B16, B31): the cpu glyph, the
   // memory amount and the muted percent in one row and the same panel below.
   // No active-jobs badge (B67): the running count is the jobs segment's.
   it("renders the glyph, the amount and the muted percent as a segment, with no badge", async () => {

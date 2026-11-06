@@ -1,6 +1,6 @@
 /**
  * The `agent` kind's arm of the sharing service: a public link managed as a
- * share (private-repo/1p/shared-documents/ D8, D13, D29; lanes/fold.md F4 to F7, F12).
+ * share (private-repo/1p/plans/shared-documents/ D8, D13, D29; lanes/fold.md F4 to F7, F12).
  *
  * Every function checks the D8 authority FIRST, through core's helpers, then
  * calls the link's own lifecycle, which keeps every check it had (eligibility,

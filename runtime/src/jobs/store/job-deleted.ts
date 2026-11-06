@@ -4,7 +4,7 @@
  * `persistJobRecord` is an `INSERT ... ON CONFLICT(id) DO UPDATE`, so a save
  * from a snapshot taken before a delete does not fail -- it RE-CREATES the job,
  * workspace links and all, from a copy of a row the operator asked to be gone
- * (private-repo/1p/job-stale-events/PLAN.md, "a second hazard found while reading"). The
+ * (private-repo/1p/plans/job-stale-events/PLAN.md, "a second hazard found while reading"). The
  * store therefore has to say no, and a resurrection attempt is the platform
  * deliberately refusing rather than a subsystem failing: it is a
  * {@link PlatformRefusalError} carrying a code, not a bare `Error` and

@@ -2,7 +2,7 @@
 import { act, render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-// "Chat about this file" (private-repo/1p/panels/ ruling 37): a file tab beside a page
+// "Chat about this file" (private-repo/1p/plans/panels/ ruling 37): a file tab beside a page
 // opens the side chat on a conversation about that file. Only a key is made:
 // nothing is stored until the first message. The file, and a save made since
 // the last message, ride on every turn's site-context marker.

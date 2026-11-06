@@ -28,7 +28,7 @@ const arg = (name, fallback) => {
 const base = process.argv[2] ?? "http://127.0.0.1:3391";
 const out = path.resolve(process.argv[3] ?? ".local/cards-shots/layout-3/after");
 const casesDir = path.resolve(arg("--cases", here));
-const demo = `file://${path.join(repo, "..", "private-repo/1p/ui-cards/details/demo/easy-cards-v2.html")}`;
+const demo = `file://${path.join(repo, "..", "private-repo/1p/plans/ui-cards/details/demo/easy-cards-v2.html")}`;
 const chrome = process.env.CARDS_CHROME ?? "/home/operator/.local/opt/google-chrome/opt/google/chrome/chrome";
 mkdirSync(out, { recursive: true });
 

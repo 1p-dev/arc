@@ -1,5 +1,5 @@
 /**
- * A chat invite managed as a share of kind `chat` (private-repo/1p/shared-documents/
+ * A chat invite managed as a share of kind `chat` (private-repo/1p/plans/shared-documents/
  * D8, D13, D29; lanes/fold.md F4, F6, F12), over the real stores and the real
  * host admission.
  *

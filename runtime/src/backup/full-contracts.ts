@@ -1,7 +1,7 @@
 // Shared contracts for full export and import: one-click Backup and Restore,
 // the `instance` packer, the prepared backup and the move between instances.
-// Plan: private-repo/1p/backup-restore/sections/03-full-export-import.md. Ownership and the change
-// rule: private-repo/1p/backup-restore/details/full-contracts.md.
+// Plan: private-repo/1p/plans/backup-restore/sections/03-full-export-import.md. Ownership and the change
+// rule: private-repo/1p/plans/backup-restore/details/full-contracts.md.
 //
 // Types, constants and tiny pure helpers only. Every lane of the full backup
 // round imports its shapes from here and no lane redefines one. A change to

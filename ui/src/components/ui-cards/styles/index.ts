@@ -1,5 +1,5 @@
 /**
- * The card stylesheet family, in cascade order (private-repo/1p/ui-cards/):
+ * The card stylesheet family, in cascade order (private-repo/1p/plans/ui-cards/):
  * the tokens and the `.ui-card` root, the shared surfaces, the chat chrome, each
  * component's own rules, then motion. The surface (UiSurface.tsx) imports this
  * once. The chat mount and the answer bubble import `tokens.css`, `surfaces.css`

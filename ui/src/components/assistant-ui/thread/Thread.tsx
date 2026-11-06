@@ -165,7 +165,7 @@ const SCROLL_LOCK_PX = 300;
 const THREAD_PILL_ROOM_CLASS = "pb-12";
 
 // How the jump pills come and go: by transform and opacity only, never their
-// size, padding or border (private-repo/1p/panels/ B7). The transform keeps its
+// size, padding or border (private-repo/1p/plans/panels/ B7). The transform keeps its
 // overshoot, the bounce; opacity eases out without one. Under reduced motion
 // only the opacity changes: a hidden pill keeps its shown scale and place, and
 // a move between the centre and its side beside the other pill is instant.
@@ -607,7 +607,7 @@ function ThreadNavigationPills({
   return (
     // Always mounted so the controls can animate both in and out; visibility
     // and interactivity toggle by class. Both pills share one grid cell at the
-    // centre and only ever move by transform and opacity (private-repo/1p/panels/ B7):
+    // centre and only ever move by transform and opacity (private-repo/1p/plans/panels/ B7):
     // their boxes never change size, and the side each takes beside the other
     // is a translate by half its own width. They sit outside the transcript
     // region, so the sidebar's pending chat navigation hides them by their own
@@ -943,7 +943,7 @@ const Thread = ({
   // until they're back at the very bottom (sending or tapping the pill both land
   // there and re-arm it).
   const lockReleasedRef = useRef(false);
-  // Opening a chat lands at its newest message (private-repo/1p/ui-shell/ B52). Until
+  // Opening a chat lands at its newest message (private-repo/1p/plans/ui-shell/ B52). Until
   // the person acts on the transcript or a run starts once it is on screen,
   // the chat is landing: the lock above holds whatever the distance, and the
   // reply-start hold stands aside, so a card in the transcript that draws
@@ -1490,7 +1490,7 @@ const Thread = ({
   // on whatever reaches the top of the view: a card's heading, a reply after a
   // "Start of reply" jump. In the app shell the chat's own controls (topLeft)
   // stand in the floating lane instead, between the sidebar icon and the
-  // status corner on the same 10px row (private-repo/1p/ui-shell/ B48,
+  // status corner on the same 10px row (private-repo/1p/plans/ui-shell/ B48,
   // shell/phone-lane): the page already starts under the lane, so the thread
   // starts right under it with no row of its own for them, and nothing in it
   // ever passes beneath them. Where there is no lane (outside Layout: the
@@ -1513,7 +1513,7 @@ const Thread = ({
   // and the corner hold it), so hiding them would give the thread nothing.
   const [composerTyping, setComposerTyping] = useState(false);
   const cornerBandAside = cornerBand && keyboardOpen && composerTyping;
-  // The desktop's floating corners (private-repo/1p/ui-shell/, Phase 3 and B34). The
+  // The desktop's floating corners (private-repo/1p/plans/ui-shell/, Phase 3 and B34). The
   // transcript keeps a clear band at its top so its first message never sits
   // under the floating chrome (the mock's .thread: 64px of top padding; the
   // phone has its lane or its band instead). The top-left cluster is the floating
@@ -1527,7 +1527,7 @@ const Thread = ({
   // Beside tabs (squeezed) the chat is a narrow column, too narrow for floating controls to clear its content: the
   // controls stand centred in a band of their own in flow, as tall as the tabs band (the pages' header strip,
   // --subtab-height plus its 1px border), so the transcript starts under them and both sides line up, as on a phone
-  // (private-repo/1p/panels/ ruling 24; the 2026-10-13 shell live check, S6, found them over a card at rest).
+  // (private-repo/1p/plans/panels/ ruling 24; the 2026-10-13 shell live check, S6, found them over a card at rest).
   const squeezedBand = !!squeezed && !isMobile && !sidekickPanel && !centered && (topLeft != null || topRight != null);
   const floatingCorners = !isMobile && !sidekickPanel && !centered && !squeezedBand && (topLeft != null || topRight != null);
   const topLeftClearsSidebarIcon = !isMobile && !sidekickPanel && (sidebarOff || sidebarHidden);
@@ -1591,7 +1591,7 @@ const Thread = ({
               className={cn(
                 "pointer-events-none absolute top-2.5",
                 // Beside tabs the chat is a narrow column: its controls sit at the column's centre, clear of the
-                // sidebar icon (private-repo/1p/panels/, operator 2026-10-13).
+                // sidebar icon (private-repo/1p/plans/panels/, operator 2026-10-13).
                 squeezed ? "left-1/2 -translate-x-1/2" : topLeftClearsSidebarIcon ? "left-[50px]" : "left-4",
                 "z-[60] flex items-center gap-2",
               )}
@@ -1652,7 +1652,7 @@ const Thread = ({
             // operator scroll-up to the release latch.
             // No transition: its padding changes with the layout (squeezed
             // beside tabs, the floating corners) and layout is instant
-            // (private-repo/1p/panels/ B7). Animated, the padding swept the content
+            // (private-repo/1p/plans/panels/ B7). Animated, the padding swept the content
             // width across the outboard-avatar threshold mid-way, so every
             // operator row lost or gained its avatar row 160-260ms after a
             // tabs toggle, and a cold load could reveal mid-sweep.
@@ -1738,7 +1738,7 @@ const Thread = ({
         <PrependAnchorKeeper viewportRef={viewportRef} topRoomRef={topRoomRef} active={prependHoldActive} makeRoom={makePrependRoom} onHeld={onPrependHeld} />
         <RemoteReplyWaitingLine />
         <StuckReplyLine />
-        {/* A share member's arrivals waiting for the person's choice (private-repo/1p/shared-documents/ D27): here on a desktop, inside the observed content so the end stays pinned; in the composer on a phone. */}
+        {/* A share member's arrivals waiting for the person's choice (private-repo/1p/plans/shared-documents/ D27): here on a desktop, inside the observed content so the end stays pinned; in the composer on a phone. */}
         {!readOnly ? <WakeCardSlot sessionKey={runtimeSessionKey} placement="transcript" /> : null}
         {/* The free-floating compaction banner lived here until 2026-09-16.
             It was the last of the three loose chips: it owned the "a compaction

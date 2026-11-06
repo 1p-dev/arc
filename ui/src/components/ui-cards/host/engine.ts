@@ -6,7 +6,7 @@
  * `validate-color` and an `unsafeHTML` markdown directive; the catalogue-agnostic
  * subpaths used here carry none of that. Measured on 0.12.0 by bundling each
  * subpath on its own with esbuild and listing the packages its closure reaches
- * (private-repo/1p/ui-cards/, "Subpath inventory"):
+ * (private-repo/1p/plans/ui-cards/, "Subpath inventory"):
  *
  *   subpath               reaches                                   unsafe idioms
  *   .                     @preact/signals-core, zod, zod-to-json-schema   none (the root index has no Lit either)
@@ -36,7 +36,7 @@
  * v0.9 and v1.0 adapters and their message schemas, and it brings the RPC
  * handler and the capabilities generator, about 57 KB minified (16 KB gzip)
  * of the cards chunk that a v0.9.1 card never runs
- * (private-repo/1p/ui-cards/). What the processor did for a v0.9 card
+ * (private-repo/1p/plans/ui-cards/). What the processor did for a v0.9 card
  * and this does too: every message's shape is checked before any is applied,
  * a component is validated before any is applied, an unknown type is admitted
  * (the default strictness: no validation config) and drawn as a diagnostic by

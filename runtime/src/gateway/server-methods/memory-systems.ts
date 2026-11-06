@@ -86,7 +86,7 @@ const log = createSubsystemLogger("memory-systems");
 // --- Memory Space search and read, for the Memories page and a harness key.
 //
 // `memory_search` and `memory_read` on `/mcp` are these two methods
-// (private-repo/1p/easy-mcp/PLAN.md, "Tools"). A caller names a Memory Space by its
+// (private-repo/1p/plans/easy-mcp/PLAN.md, "Tools"). A caller names a Memory Space by its
 // slug, never by a Fold project: the row is looked up here and only its own
 // resolved Fold source is searched, so a Fold project with no Memory Space
 // behind it, or a raw Fold id or slug, is refused before any Fold call. ---

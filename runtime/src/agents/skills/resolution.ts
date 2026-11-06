@@ -33,7 +33,7 @@
  * the search's own walk (a SKILL.md outside `skills/`). Nothing on the turn
  * path passes it: the prompt build resolves every force-loaded name each turn,
  * and a scan per miss there is the 858 ms defect the catalog was built to
- * remove (private-repo/1p/skills-resolution-rearchitecture/PLAN.md).
+ * remove (private-repo/1p/plans/skills-resolution-rearchitecture/PLAN.md).
  */
 
 import * as fs from "node:fs/promises";

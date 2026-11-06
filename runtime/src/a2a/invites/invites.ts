@@ -1,14 +1,14 @@
 /**
  * Inviting another connection into one hosted chat: the team room's door.
  *
- * THE RULE (`private-repo/1p/a2a-agent-sharing/sections/11-contacts.md`, "Team
+ * THE RULE (`private-repo/1p/plans/a2a-agent-sharing/sections/11-contacts.md`, "Team
  * room"): joining a specific chat is by an invite token bound to that chat and
  * published agent, usable only by an installation that already holds a live
  * grant for it. An invite never grants access to the agent itself; it only
  * places an already granted conversation in that chat. So creating one is
  * ordinary management, under the same authorisation as publishing: the people
  * it can reach have been approved already, by a person entering a code. Since
- * the sharing round an invite is a share of kind `chat` (private-repo/1p/shared-documents/
+ * the sharing round an invite is a share of kind `chat` (private-repo/1p/plans/shared-documents/
  * D13, D29), and who may make one is its share arm's question (`share-arm.ts`):
  * a person's own connection or an approved card.
  *

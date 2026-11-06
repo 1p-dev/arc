@@ -19,7 +19,7 @@
  * an active fault short-circuits the attempt with a synthetic canonical
  * failure instead of a real request, carrying `injected` provenance so an
  * injected verdict can never reach a durable writer
- * (private-repo/1p/single-source-of-truth/sections/09-fault-injection.md, section 4).
+ * (private-repo/1p/plans/single-source-of-truth/sections/09-fault-injection.md, section 4).
  *
  * Wiring status: the seam is live and tested standalone; production call
  * sites (the embedded runner's attempt boundary and

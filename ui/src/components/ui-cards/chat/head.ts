@@ -1,7 +1,7 @@
 /**
- * The head of a card an agent built from components, or filled from a recipe (private-repo/1p/ui-cards/,
+ * The head of a card an agent built from components, or filled from a recipe (private-repo/1p/plans/ui-cards/,
  * fault 1): the record's title, with the record's summary under it when it has one, and nothing when it has neither
- * (private-repo/1p/ui-cards/, fault 4).
+ * (private-repo/1p/plans/ui-cards/, fault 4).
  *
  * `ui_show` stores a title and a summary with every card (BUILD.md S2). The card's components do not carry them, so
  * the mount draws them over the card (chat/CardHead.tsx), the title as the reply's 15 px line and the summary as the

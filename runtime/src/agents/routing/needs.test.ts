@@ -28,7 +28,7 @@ describe("the built-in needs", () => {
     expect(builtInNeed({ scope: SEARCH_RANKING_ROUTING_SCOPE })).toBe("fast");
   });
 
-  it("give the browser tool's element locate the fast model (private-repo/1p/browser-locate/)", () => {
+  it("give the browser tool's element locate the fast model (private-repo/1p/plans/browser-locate/)", () => {
     expect(BROWSER_LOCATE_ROUTING_SCOPE).toBe("browser-locate");
     expect(builtInNeed({ scope: BROWSER_LOCATE_ROUTING_SCOPE })).toBe("fast");
     expect(BUILT_IN_NEEDS).toHaveLength(5);

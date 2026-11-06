@@ -35,7 +35,7 @@ import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 /**
  * Admin > Communications > MCP: connect a coding harness (Claude Code, Codex,
  * Cursor, VS Code, or any MCP client) to this instance, in three short steps
- * (private-repo/1p/easy-mcp/PLAN.md; lane 7 of private-repo/1p/easy-mcp/details/build-log.md).
+ * (private-repo/1p/plans/easy-mcp/PLAN.md; lane 7 of private-repo/1p/plans/easy-mcp/details/build-log.md).
  *
  * 1. Key: create one, or choose an existing one and paste or reissue it. The
  *    page then holds the secret in memory, and never in browser storage.

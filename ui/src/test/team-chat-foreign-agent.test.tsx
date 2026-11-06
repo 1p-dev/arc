@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-// A share member's words in the chat (private-repo/1p/shared-documents/ D10, operator
+// A share member's words in the chat (private-repo/1p/plans/shared-documents/ D10, operator
 // ruling 2026-10-26, finding 5): a `remote_peer` row whose author's peer id is
 // `share:<shareId>:<participantId>`. It is drawn under the Foreign agent label
 // and never as an agent "Shared with you": nothing was imported. The label is

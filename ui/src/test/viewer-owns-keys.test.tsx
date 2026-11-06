@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-// Fault 3 of the second live check (mai at e09c68255, private-repo/1p/ui-cards/): a reply that
+// Fault 3 of the second live check (mai at e09c68255, private-repo/1p/plans/ui-cards/): a reply that
 // started while the full-screen viewer was open took focus to the composer (assistant-ui's run-start focus), and
 // the next Esc stopped the reply and left the viewer open; the agent never acted on the report that had woken it.
 // The viewer owns Esc and focus while it is open: Esc is caught before anything in the thread sees it, focus that

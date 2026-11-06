@@ -1,6 +1,6 @@
 /**
  * The approval card: a small question in the chat that raised it
- * (private-repo/1p/exec-approvals/sections/01-the-modes.md, sections 4, 5 and 8).
+ * (private-repo/1p/plans/exec-approvals/sections/01-the-modes.md, sections 4, 5 and 8).
  *
  *   [program icon]  Can Nova use Python?
  *                   python3 scripts/report.py --month 9

@@ -3,7 +3,7 @@
 // on the way out and on the way home.
 //
 // The wire shape is the "Wire contract" section of
-// private-repo/1p/sidekick/sections/05-full-access.md, which the companion is built against in a
+// private-repo/1p/plans/sidekick/sections/05-full-access.md, which the companion is built against in a
 // separate repository. These assertions are the gateway half of that agreement,
 // so a change here that is not agreed there breaks a real integration.
 

@@ -224,7 +224,7 @@ export function installUiCards(params: UiCardsInstall): UiCardsRuntime {
     },
   };
   current = runtime;
-  // A card tab shows only a card its own chat showed (private-repo/1p/panels/ phase 3).
+  // A card tab shows only a card its own chat showed (private-repo/1p/plans/panels/ phase 3).
   setCardOwnerLookup((uiId, sessionKey) => {
     const card = store.get(uiId);
     return card !== null && canonicalSessionKey(card.sessionKey) === canonicalSessionKey(sessionKey);
@@ -351,7 +351,7 @@ export function uiCardsTools(): UiCardsRuntime["tools"] | null {
 }
 
 /**
- * A shown card into a tab beside its chat (private-repo/1p/panels/ phase 3, ruling 45): a new card tab, or, given the id of a
+ * A shown card into a tab beside its chat (private-repo/1p/plans/panels/ phase 3, ruling 45): a new card tab, or, given the id of a
  * card tab this chat has open, that tab showing the new card and brought forward (the next question of a quiz). An
  * id that is not one of this chat's card tabs opens a new tab rather than touching anything else.
  */

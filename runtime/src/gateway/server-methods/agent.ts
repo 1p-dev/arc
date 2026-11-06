@@ -417,7 +417,7 @@ export const agentHandlers: GatewayRequestHandlers = {
   agent: async ({ params, respond: respondToClient, context, client, isWebchatConnect }) => {
     const p = params;
     // A CARD PRESS holds the card's answer lock from the moment it is accepted
-    // (private-repo/1p/ui-cards/, seam S5). Every refusal this handler answers after
+    // (private-repo/1p/plans/ui-cards/, seam S5). Every refusal this handler answers after
     // that point, and the dispatch's own failure answer, gives the lock back,
     // so a press that never reached the agent is not an answer lost: the
     // operator presses again. One wrapper rather than forty call sites.
@@ -494,7 +494,7 @@ export const agentHandlers: GatewayRequestHandlers = {
       label?: string;
       inputProvenance?: InputProvenance;
       teamChat?: TeamChatRunContext;
-      /** A card press (private-repo/1p/ui-cards/, seam S5): the normal parameters plus this. */
+      /** A card press (private-repo/1p/plans/ui-cards/, seam S5): the normal parameters plus this. */
       uiResponse?: unknown;
     };
     if (request.inputSystemEntry && request.inputSystemEntries) {
@@ -524,7 +524,7 @@ export const agentHandlers: GatewayRequestHandlers = {
     // peer, a public link's visitor, a file transfer's notice, a coding
     // harness) and an app's turn on /v1, owned by `inputProvenanceAllowsCommands`.
     const textMayCommand = inputProvenanceAllowsCommands(declaredInputProvenance);
-    // A CODING HARNESS'S TURN (private-repo/1p/easy-mcp/PLAN.md, "Harness
+    // A CODING HARNESS'S TURN (private-repo/1p/plans/easy-mcp/PLAN.md, "Harness
     // messages"): a `remote_peer` row the harness door wrote, dispatched by the
     // durable queue, whose channel is the harness's. The door, not the
     // declaration, as for every peer below: only the queue's own dispatch

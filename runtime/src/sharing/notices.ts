@@ -7,7 +7,7 @@
  * notices are). Never the session-lane append: the share tool writes these
  * from inside that chat's own turn, and a lane append there waits on the turn
  * that is waiting on the tool, which is how `share end` hung on mai
- * (private-repo/1p/shared-documents/details/build-log.md, the ruling of 2026-10-26 22:50).
+ * (private-repo/1p/plans/shared-documents/details/build-log.md, the ruling of 2026-10-26 22:50).
  *
  * The text is composed from local facts; every peer string, filename and path
  * in it is JSON-quoted and every member is named by the foreign-agent marker

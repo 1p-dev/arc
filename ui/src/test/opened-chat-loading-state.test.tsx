@@ -74,7 +74,7 @@ describe("opened chat loading state", () => {
     expect(screen.getByRole("status", { name: "Loading chat" })).toBeInTheDocument();
   });
 
-  // The operator's "container behind the chat-input" (private-repo/1p/ui-shell/, 2026-10-12): an opaque overlay over the
+  // The operator's "container behind the chat-input" (private-repo/1p/plans/ui-shell/, 2026-10-12): an opaque overlay over the
   // transcript hid the page's wash there and left it showing only in the composer's row, a strip behind the input.
   it("paints no fill of its own as the overlay, and the page tone as the route's fallback", () => {
     const { container, unmount } = render(<OpenedChatLoadingState overlay />);
@@ -104,7 +104,7 @@ describe("opened chat loading state", () => {
     expect(thread).toMatch(/\{openedChatPending && \([\s\S]{0,700}?<div className="absolute inset-x-0 top-0 bottom-1 z-\[50\]">\s*<OpenedChatLoadingState/);
   });
 
-  it("gives the transcript's viewport no transition, so a change of layout is instant (private-repo/1p/panels/ B7)", () => {
+  it("gives the transcript's viewport no transition, so a change of layout is instant (private-repo/1p/plans/panels/ B7)", () => {
     // Animated, its padding swept the content width across the outboard-avatar
     // threshold after a tabs toggle, and a cold load could reveal mid-sweep.
     const thread = readFileSync(path.resolve(__dirname, "../components/assistant-ui/thread/Thread.tsx"), "utf8");

@@ -139,7 +139,7 @@ describe("canon config-path: resolution", () => {
 // `state-paths` seam, which the image resolves to the built dist. What is
 // pinned here is that it keeps doing so, and its remaining KNOWN divergence,
 // so closing it fails here and forces a conscious canon update (defect
-// candidate 3 in private-repo/1p/single-source-of-truth/details/config-write-map.md).
+// candidate 3 in private-repo/1p/plans/single-source-of-truth/details/config-write-map.md).
 describe("canon config-path: container preflight source pin", () => {
   const source = readRepoFile("ops/deploy/docker-setup.mjs");
 

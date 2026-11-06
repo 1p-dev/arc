@@ -398,7 +398,7 @@ const runPriority: Record<Run["status"], number> = {
 };
 
 /**
- * The bell: the floating status corner's h-8 round trigger (private-repo/1p/ui-shell/
+ * The bell: the floating status corner's h-8 round trigger (private-repo/1p/plans/ui-shell/
  * rulings 4 and 22, B21, B35), always on at every width. Opaque bg-card on the
  * raised tier with the inset square backing, neutral in every state; the red
  * and green tones are the badge's. The panel hangs at the corner's placement
@@ -445,7 +445,7 @@ export default function OperatorInbox() {
     finaliseAction,
     releaseAction,
   } = useOperatorRequests({ status: "pending", limit: 50, includeUnreadNotices: true });
-  // Join requests (private-repo/1p/shared-documents/ D6): their own section, first and at
+  // Join requests (private-repo/1p/plans/shared-documents/ D6): their own section, first and at
   // once. A share's bell row stands for the requests that section already shows,
   // so it is left out of the generic list and never offers a generic answer.
   const { requests: shareJoinRequests } = useShareJoinRequests();
@@ -484,7 +484,7 @@ export default function OperatorInbox() {
   );
   // A card waits in its chat first: the bell, the sound and this list take an
   // approval up only once it has gone unanswered for two minutes
-  // (private-repo/1p/exec-approvals/sections/01-the-modes.md, section 8).
+  // (private-repo/1p/plans/exec-approvals/sections/01-the-modes.md, section 8).
   const {
     overdue: execApprovals,
     expired: expiredExecApprovals = [],
@@ -1006,7 +1006,7 @@ export default function OperatorInbox() {
   //   green: only positive unread (no negatives, no pendings)
   //   neutral: nothing unread, nothing pending
   // The colour is the badge's alone: the bell itself stays the floating row's
-  // neutral circle, as the mock draws it (private-repo/1p/ui-shell/ B32).
+  // neutral circle, as the mock draws it (private-repo/1p/plans/ui-shell/ B32).
   // Earlier iterations also summed job.counts.tasksFailed/tasksDone, but
   // those are cumulative and a stale failure from days ago would keep
   // the bell red forever. The mailbox is delta-correct: Mark all read
@@ -1059,7 +1059,7 @@ export default function OperatorInbox() {
            *   quiet -> either count once it has been seen (the mock's
            *            .badge.quiet, the muted tone)
            * No badge when nothing's unread.
-           * The badge is the mock's (private-repo/1p/ui-shell/ B16, B32): a 16px pill
+           * The badge is the mock's (private-repo/1p/plans/ui-shell/ B16, B32): a 16px pill
            * on an opaque fill with 10px semibold digits at -3px top and right
            * of the circle, no ring, round rather than squircle.
           */}

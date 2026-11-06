@@ -2,7 +2,7 @@
 
 // The viewer window's own page: what it reads off its URL, which transport it
 // uses for which kind, what it titles itself, and the two ways out in its quiet
-// row (private-repo/1p/sidekick/sections/24-side-panel.md, "Previews").
+// row (private-repo/1p/plans/sidekick/sections/24-side-panel.md, "Previews").
 
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";

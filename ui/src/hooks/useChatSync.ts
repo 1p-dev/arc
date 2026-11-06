@@ -231,7 +231,7 @@ interface PendingSend extends PendingQueueItemBase {
    *  /model command turn, no second round-trip. Open key/value bag; validated
    *  runtime-side. Only set on the first message of a new chat. */
   sessionOverrides?: Record<string, unknown>;
-  /** A card press: the envelope the runtime reads beside the message (private-repo/1p/ui-cards/details/build-seams.md S5). */
+  /** A card press: the envelope the runtime reads beside the message (private-repo/1p/plans/ui-cards/details/build-seams.md S5). */
   uiResponse?: UiResponseEnvelope;
   /** Durable runtime session-input receipt for a workspace-reference voice turn. */
   serverDeliveryId?: string;
@@ -322,7 +322,7 @@ interface StoredPendingSend {
   displayText?: string;
   suppressPreview?: boolean;
   sessionOverrides?: Record<string, unknown>;
-  /** A card press: the envelope the runtime reads beside the message (private-repo/1p/ui-cards/details/build-seams.md S5). */
+  /** A card press: the envelope the runtime reads beside the message (private-repo/1p/plans/ui-cards/details/build-seams.md S5). */
   uiResponse?: UiResponseEnvelope;
   serverDeliveryId?: string;
   serverAttemptId?: string;
@@ -357,7 +357,7 @@ export interface SendMessageOptions {
   suppressPreview?: boolean;
   /** Session-mode overrides forwarded to the `agent` RPC (see PendingSend). */
   sessionOverrides?: Record<string, unknown>;
-  /** A card press: the envelope the runtime reads beside the message (private-repo/1p/ui-cards/details/build-seams.md S5). */
+  /** A card press: the envelope the runtime reads beside the message (private-repo/1p/plans/ui-cards/details/build-seams.md S5). */
   uiResponse?: UiResponseEnvelope;
   /** Fail before accepting a media hand-off unless its small outbox reference
    *  has been synchronously persisted. */
@@ -6382,7 +6382,7 @@ export function useChatSync(
       if (!res.ok) {
         settleFailedSend();
         if (pending.uiResponse) {
-          // A refused card press is final (private-repo/1p/ui-cards/details/build-seams.md S5): the
+          // A refused card press is final (private-repo/1p/plans/ui-cards/details/build-seams.md S5): the
           // card shows the reason and the person presses again. Nothing is
           // parked in Delivery, where a retry could only be refused again.
           syncPendingSends(pendingSendsRef.current.filter((candidate) => candidate.id !== pending.id));
@@ -6636,7 +6636,7 @@ export function useChatSync(
         const res = outcome.response;
         if (!res.ok) {
           if (outcome.pending.uiResponse) {
-            // A refused card press is final (private-repo/1p/ui-cards/details/build-seams.md S5); see sendImmediate.
+            // A refused card press is final (private-repo/1p/plans/ui-cards/details/build-seams.md S5); see sendImmediate.
             syncPendingSends(pendingSendsRef.current.filter((candidate) => candidate.id !== outcome.pending.id));
             reportPressOutcome(outcome.pending.uiResponse.idempotencyKey, { ok: false, reason: pressRefusalReason(res.error), code: pressRefusalCode(res.error) });
             continue;

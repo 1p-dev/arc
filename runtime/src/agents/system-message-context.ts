@@ -226,13 +226,13 @@ function isDuplicateVoiceInterruptionEntry(meta: SystemEntryMeta): boolean {
  * mode: a constant per-entry suppression like the voice duplicate above, not a
  * history mutation. The agent already reads the one-line pending result and
  * gets the outcome in the follow-up, and a third telling is the approval
- * chatter the operator asked to be rid of (private-repo/1p/exec-approvals/
+ * chatter the operator asked to be rid of (private-repo/1p/plans/exec-approvals/
  * agent-permission-modes.md, decision 9). The gateway marks them `cardOnly`.
  * A permission request's card (section 9) is the same: the agent reads its
  * pending result and is told the answer as a turn of its own.
  */
 function isCardOnlyApprovalEntry(meta: SystemEntryMeta): boolean {
-  // A share join request (private-repo/1p/shared-documents/ D6) is the operator's card
+  // A share join request (private-repo/1p/plans/shared-documents/ D6) is the operator's card
   // and never the agent's business: the bell and the card carry it.
   return (
     (meta.type === "exec-approval" || meta.type === "permission-request" || meta.type === "share-request") &&

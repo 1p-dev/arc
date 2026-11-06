@@ -24,7 +24,7 @@
 // access, what the source left behind, and whether every part was encrypted
 // (read from the parts, not the manifest).
 //
-// Plan: private-repo/1p/backup-restore/sections/03-full-export-import.md ("Restore", "Versions").
+// Plan: private-repo/1p/plans/backup-restore/sections/03-full-export-import.md ("Restore", "Versions").
 
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";

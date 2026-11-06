@@ -23,7 +23,7 @@ import { VOICE_BOT_CREDENTIAL_LABEL, VOICE_START_PROOF_LABEL } from "../canon/le
  * The gateway id a voice-bot knows this runtime by is a hash of the credential,
  * and the voice-bot checks every start with the same bytes, so both keep the
  * spelling they were first written with for good (operator ruling 45,
- * private-repo/1p/rename-player-one/PLAN.md). Declared in `canon/legacy-names.ts`;
+ * private-repo/1p/plans/rename-player-one/PLAN.md). Declared in `canon/legacy-names.ts`;
  * pinned by `canon/held-stored-formats.test.ts`.
  */
 export { VOICE_BOT_CREDENTIAL_LABEL, VOICE_START_PROOF_LABEL };

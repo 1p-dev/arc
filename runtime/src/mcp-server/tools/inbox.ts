@@ -4,7 +4,7 @@ import { MCP_BUDGET } from "../budget.js";
 import { defineMcpTool, type McpToolDefinition } from "../tool-definition.js";
 
 /**
- * Lane 4 of private-repo/1p/easy-mcp/PLAN.md, "Easy to the harness": the inbox.
+ * Lane 4 of private-repo/1p/plans/easy-mcp/PLAN.md, "Easy to the harness": the inbox.
  *
  * Player One's agents leave work for a harness by messaging it (the `message` tool,
  * channel `mcp`, target the harness's key id), and answer in the chats it
@@ -79,5 +79,5 @@ const inbox = defineMcpTool({
   },
 });
 
-/** Owned by lane 4 (Easy to the harness) of private-repo/1p/easy-mcp/PLAN.md: inbox. */
+/** Owned by lane 4 (Easy to the harness) of private-repo/1p/plans/easy-mcp/PLAN.md: inbox. */
 export const INBOX_TOOLS: readonly McpToolDefinition[] = [inbox];

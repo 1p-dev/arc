@@ -1,5 +1,5 @@
 /**
- * A tab switch holds the track on screen (private-repo/1p/ui-cards/). Each panel is its own height, so a
+ * A tab switch holds the track on screen (private-repo/1p/plans/ui-cards/). Each panel is its own height, so a
  * short tab leaves no space under it; instead the switch keeps the track where it was. The track's top is read
  * before the panels swap, and after the swap, in the same frame, the scroller is moved back by however far the
  * track moved, the thread's follow-to-bottom skips that frame, and when the scroller cannot move far enough (the

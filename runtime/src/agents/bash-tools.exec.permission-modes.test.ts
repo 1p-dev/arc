@@ -1,5 +1,5 @@
 /**
- * The exec gate under a permission mode (private-repo/1p/exec-approvals/
+ * The exec gate under a permission mode (private-repo/1p/plans/exec-approvals/
  * agent-permission-modes.md, decided 2026-09-24).
  *
  * Every case runs a real command through the exec tool with the gateway's

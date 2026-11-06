@@ -523,7 +523,7 @@ export function getProjectSources(projectId: string): ProjectFoldSource[] {
  * The project's OWN source connections: the write path's read-back, the
  * management list, the Fold runtime inventory and backups. Never the search
  * input, and never widened with a parent's sources, or a write would copy a
- * parent's edge into the child (private-repo/1p/projects/sections/07-project-parents.md C5).
+ * parent's edge into the child (private-repo/1p/plans/projects/sections/07-project-parents.md C5).
  */
 export function getProjectDirectSourceIds(projectId: string): string[] {
   ensureContextSourceStoreReady();

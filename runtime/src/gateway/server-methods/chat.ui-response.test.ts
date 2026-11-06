@@ -1,5 +1,5 @@
 /**
- * A card press through the real `chat.send` door (private-repo/1p/ui-cards/, seam
+ * A card press through the real `chat.send` door (private-repo/1p/plans/ui-cards/, seam
  * S5), the transport a mid-run press takes: the reply pipeline is stubbed
  * (`dispatchInboundMessage`), which is what lets each case read the context
  * the door built. The store and the acceptor are the real ones.

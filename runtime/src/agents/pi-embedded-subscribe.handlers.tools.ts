@@ -210,7 +210,7 @@ function readExecApprovalPendingDetails(result: unknown): {
     nodeId: typeof details.nodeId === "string" ? details.nodeId : undefined,
     warningText: typeof details.warningText === "string" ? details.warningText : undefined,
     presentedInChat: details.presentedInChat === true,
-    // What the card asks, as the gate told it (private-repo/1p/exec-approvals/
+    // What the card asks, as the gate told it (private-repo/1p/plans/exec-approvals/
     // agent-permission-modes.md, section 5).
     facts: {
       agentId: typeof details.agentId === "string" ? details.agentId : undefined,

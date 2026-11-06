@@ -4,7 +4,7 @@ const NAMES = new Intl.ListFormat("en-GB", { type: "conjunction" });
 /**
  * The line under the field: what a parent gives this project. Plain about what
  * it is, knowledge passed down, and never a promise of privacy or separation
- * (private-repo/1p/projects/sections/07-project-parents.md, U1).
+ * (private-repo/1p/plans/projects/sections/07-project-parents.md, U1).
  */
 export function projectParentHint(input: {
   projectName: string;

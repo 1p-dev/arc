@@ -10,7 +10,7 @@ import { GatewayContext } from "@/gateway/store";
 import { setPanelsOpen } from "@/lib/panels-open-store";
 
 /**
- * The floating status corner (private-repo/1p/ui-shell/, rulings 9 to 11, B16 to
+ * The floating status corner (private-repo/1p/plans/ui-shell/, rulings 9 to 11, B16 to
  * B22, B31 to B33). The widget registry (the built-ins, their defaults, and
  * registerCornerWidget for an agent's own), the `shell.corner` ui.prefs round
  * trip through uiPrefsCache (coercion against the live registry, the write

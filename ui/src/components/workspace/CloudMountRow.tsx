@@ -85,7 +85,7 @@ export interface CloudMountRowProps {
 }
 
 /**
- * One synced cloud folder, in the Dashboard's row style (private-repo/1p/ui-shell/
+ * One synced cloud folder, in the Dashboard's row style (private-repo/1p/plans/ui-shell/
  * B72, B73): the service's mark in a tile, the folder's name, then the
  * account, the direction and where the last sync stands in one muted line.
  * Sync now is the row's one button; history, full resync and detach are in

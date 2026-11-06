@@ -1,6 +1,6 @@
 /**
  * Where the approvals file lives, and how it is written, now that it holds the
- * permission modes (private-repo/1p/exec-approvals/sections/01-the-modes.md,
+ * permission modes (private-repo/1p/plans/exec-approvals/sections/01-the-modes.md,
  * section 7).
  *
  * - It sits under the config home like every other HOME-managed file

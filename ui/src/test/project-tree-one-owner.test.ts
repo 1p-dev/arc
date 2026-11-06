@@ -1,5 +1,5 @@
 /**
- * One owner for the project tree in the UI (private-repo/1p/projects/sections/07-project-parents.md,
+ * One owner for the project tree in the UI (private-repo/1p/plans/projects/sections/07-project-parents.md,
  * C10): `lib/project-tree.ts` is the only module that reads a project's
  * `parentId`. Every list draws the tree from its helpers, so a second walk of
  * the parent pointer, with its own order or its own idea of depth, cannot

@@ -1,5 +1,5 @@
 /**
- * Agents save their own recipes, per project (private-repo/1p/ui-cards/ DECISIONS 100), through the real callers: `ui_show`
+ * Agents save their own recipes, per project (private-repo/1p/plans/ui-cards/ DECISIONS 100), through the real callers: `ui_show`
  * over the real canon, schemas and card store on a main db made by the real migrator, chats filed under projects by
  * the real project store, and the rebuild from the transcript of a call and its result.
  *

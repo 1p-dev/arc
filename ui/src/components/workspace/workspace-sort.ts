@@ -3,7 +3,7 @@ import type { WorkspaceDirEntry } from "@/gateway/jobsApi";
 /**
  * The order a workspace listing shows its entries in, as the person last chose it (persisted per browser). Shared by
  * the listing and by a file tab's previous and next, so stepping through files beside a page follows the order the
- * person sees in the listing (private-repo/1p/panels/ ruling 39).
+ * person sees in the listing (private-repo/1p/plans/panels/ ruling 39).
  */
 export type WorkspaceSortKey = "name" | "size" | "date";
 export type WorkspaceSortDir = "asc" | "desc";

@@ -5,7 +5,7 @@
 // player-one-db/orchestration-schema.ts (tables `contacts` + `contact_channels`);
 // this module is the only
 // place that writes or reads those tables outside of the schema
-// migration itself. See private-repo/1p/runtime/sections/08-contacts.md § 2.
+// migration itself. See private-repo/1p/plans/runtime/sections/08-contacts.md § 2.
 //
 // Design notes:
 //   - Stored per-workspace via `workspaceId`. The orchestration DB is
@@ -2073,7 +2073,7 @@ function tagsOf(row: Row): string[] {
 /**
  * Merge `from` into `into`: the same person or agent seen through two
  * channels, linked by the operator or an agent after a real check, never by a
- * name match (`private-repo/1p/a2a-agent-sharing/sections/11-contacts.md`
+ * name match (`private-repo/1p/plans/a2a-agent-sharing/sections/11-contacts.md`
  * item 5).
  *
  * ONE TRANSACTION. `from`'s channels move onto `into` and into its list; where

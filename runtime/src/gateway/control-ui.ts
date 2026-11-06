@@ -120,7 +120,7 @@ function applyControlUiSecurityHeaders(res: ServerResponse, frameAncestors: read
  * on its own route): the Sidekick extensions, built in, plus whatever
  * `ui.frameAncestors` adds. Empty everywhere else, so the rest of the Control
  * UI keeps `frame-ancestors 'none'` whatever an operator configures
- * (private-repo/1p/sidekick/sections/30-extension.md).
+ * (private-repo/1p/plans/sidekick/sections/30-extension.md).
  */
 function resolveControlUiFrameAncestors(params: { config: PlayerOneConfig | undefined; compact: boolean }): string[] {
   if (!params.compact) {

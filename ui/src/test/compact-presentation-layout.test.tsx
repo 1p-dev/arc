@@ -2,7 +2,7 @@
 
 // The compact presentation hosts the real chat page with none of the app
 // shell around it: a native Sidekick window or the extension side panel
-// brings its own chrome (private-repo/1p/sidekick/sections/04-native-integration.md).
+// brings its own chrome (private-repo/1p/plans/sidekick/sections/04-native-integration.md).
 
 import { act, cleanup, render } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";

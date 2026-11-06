@@ -1,6 +1,6 @@
 # Two-instance A2A harness
 
-The foundation every scenario in [section 07](https://github.com/example-org/private-repo/blob/main/1p/a2a-agent-sharing/sections/07-validation.md) runs on: two Player One instances that share nothing, and a deterministic A2A peer to put beside either of them.
+The foundation every scenario in [section 07](https://github.com/example-org/private-repo/blob/main/1p/plans/a2a-agent-sharing/sections/07-validation.md) runs on: two Player One instances that share nothing, and a deterministic A2A peer to put beside either of them.
 
 There is no A2A production code here and no pairing or message assertion. Those arrive with sections 01 and 02; this layer exists so they have something honest to run on.
 

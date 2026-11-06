@@ -1,5 +1,5 @@
 /**
- * The three ways a share chat is woken (private-repo/1p/shared-documents/ L1, Q2, Q11,
+ * The three ways a share chat is woken (private-repo/1p/plans/shared-documents/ L1, Q2, Q11,
  * U8; findings 5 and 25), and nothing else ever starts a turn for a member:
  *
  * - Wake now: the operator's press, a typed `share-wake` system turn, only in

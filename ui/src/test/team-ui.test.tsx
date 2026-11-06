@@ -432,7 +432,7 @@ describe("the sidebar cog menu", () => {
   });
 
   it("is the scope row's 30px sliders button, and a heading's small glyph in the panel", () => {
-    // The demo's `.scope-row .icon-btn` (private-repo/1p/ui-shell/ B37): 30px, 2px in
+    // The demo's `.scope-row .icon-btn` (private-repo/1p/plans/ui-shell/ B37): 30px, 2px in
     // from the row's end, so the 16px glyph ends on the pins' right edge.
     const { rerender } = render(
       <SidebarFilterMenu filter={DEFAULT_SIDEBAR_FILTER} onChange={() => {}} onMarkAllRead={() => {}} />,

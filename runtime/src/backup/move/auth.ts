@@ -36,7 +36,7 @@ import { moveSourceSidePeerId } from "../full-contracts.js";
  * Stored formats: the two instances of a move may run different builds, and
  * a different label would make every code already issued unverifiable, so
  * both keep the spelling they were first written with for good (operator
- * ruling 45, private-repo/1p/rename-player-one/PLAN.md). Declared in
+ * ruling 45, private-repo/1p/plans/rename-player-one/PLAN.md). Declared in
  * `canon/legacy-names.ts`; pinned by `canon/held-stored-formats.test.ts`.
  */
 export { MOVE_SIGNATURE_LABEL, MOVE_SIGNING_KEY_LABEL };

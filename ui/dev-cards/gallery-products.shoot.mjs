@@ -1,6 +1,6 @@
 /**
  * Shots, measurements and pairs for the products gallery (gallery-products.tsx) against the demo's stays and its
- * opened stack card (private-repo/1p/ui-cards/ has no products section), at 1280 and 390 wide, light
+ * opened stack card (private-repo/1p/plans/ui-cards/ has no products section), at 1280 and 390 wide, light
  * and dark. Build the cases and run vite from `ui/` on a free port first:
  *
  *   cd runtime && node --import tsx ../ui/dev-cards/make-recipe-cases.mts
@@ -103,7 +103,7 @@ if (mode === "pair") {
       const key = `${theme}-${width}`;
       result[key] = {};
       if (mode === "demo") {
-        await page.goto(pathToFileURL(path.join(repo, "..", "private-repo/1p/ui-cards/details/demo/easy-cards-v2.html")).href, { waitUntil: "networkidle" });
+        await page.goto(pathToFileURL(path.join(repo, "..", "private-repo/1p/plans/ui-cards/details/demo/easy-cards-v2.html")).href, { waitUntil: "networkidle" });
         await page.evaluate((t) => document.documentElement.setAttribute("data-theme", t), theme);
         await page.waitForSelector("#hotels");
         await page.evaluate(() => document.fonts.ready);

@@ -1,5 +1,5 @@
 /**
- * `act` with find and steps (private-repo/1p/browser-locate/): the element is named in
+ * `act` with find and steps (private-repo/1p/plans/browser-locate/): the element is named in
  * words, located in a snapshot the agent never sees, and the result says what
  * was pressed. The browser and the act are fakes; the locator is the real one
  * with no model (the exact label and the closest by name), or a scripted one

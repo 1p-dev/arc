@@ -615,7 +615,7 @@ describe("deciding whether this boot pays for a profile", () => {
     // The record's `attributed` is what that boot did; it is not a reason for
     // this boot to go unread. The old rule read it as one, and the 0.3.244
     // boot of tenant-1a2b3c4e, following a profiled boot, left its 8580 ms block
-    // unnamed (private-repo/1p/event-loop-regression-210/PLAN.md saw the same latch at
+    // unnamed (private-repo/1p/plans/event-loop-regression-210/PLAN.md saw the same latch at
     // 0.3.208 to 0.3.210).
     expect(shouldArmBootCpuProfiler(record({ maxBootBlockMs: 9073, attributed: true }))).toBe(true);
   });

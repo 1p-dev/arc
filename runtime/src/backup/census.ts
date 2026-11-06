@@ -38,7 +38,7 @@
 // all three are one directory; the most specific entry wins wherever two roots
 // meet (`resolveCensusPathOwner`).
 //
-// Plan: private-repo/1p/backup-restore/sections/03-full-export-import.md, "The census and the
+// Plan: private-repo/1p/plans/backup-restore/sections/03-full-export-import.md, "The census and the
 // inventory".
 
 import { BUILTIN_PROFILES } from "../agents/registry/builtin-profiles.js";
@@ -610,7 +610,7 @@ export const CENSUS: readonly CensusEntry[] = [
   table("1p.db", "a2a_pairing_requests", { owner: "instance" }, "A2A pairing requests; domain-bound."),
   table("1p.db", "a2a_tasks", { owner: "instance" }, "A2A task history; domain-bound."),
   table("1p.db", "a2a_file_transfers", { owner: "leave" }, "A2A file transfers, in flight on the source."),
-  // Sharing (private-repo/1p/shared-documents/, schema 57): the share rows, their
+  // Sharing (private-repo/1p/plans/shared-documents/, schema 57): the share rows, their
   // rosters and documents are domain-bound like the A2A grants; the per-chat
   // wake counters are a budget, not the customer's data.
   table("1p.db", "shares", { owner: "instance" }, "Shares this instance owns or is a member of; domain-bound."),
@@ -652,7 +652,7 @@ export const CENSUS: readonly CensusEntry[] = [
   table("1p.db", "session_locator_state", { owner: "rebuild" }, "Session locator state."),
   table("1p.db", "session_turn_state", { owner: "rebuild" }, "Turn state."),
   table("1p.db", "media_audio_transcript_checkpoints", { owner: "rebuild" }, "Audio transcription checkpoints."),
-  // Cards in chats (private-repo/1p/ui-cards/). Created by boot migrations, not by
+  // Cards in chats (private-repo/1p/plans/ui-cards/). Created by boot migrations, not by
   // player-one-db's own schema; the census test runs those migrations to see them.
   table(
     "1p.db",

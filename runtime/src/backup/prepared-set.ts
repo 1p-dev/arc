@@ -1,6 +1,6 @@
 // The prepared backup: one export's parts, made ready for the three ways out
 // (download, move by code, and the parts a restore reads), as the plan's
-// "Transport" section describes (private-repo/1p/backup-restore/sections/03-full-export-import.md).
+// "Transport" section describes (private-repo/1p/plans/backup-restore/sections/03-full-export-import.md).
 //
 // Two modes, chosen by free space before the export starts:
 //

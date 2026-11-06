@@ -22,7 +22,7 @@
 // vault it cannot open may hold items the restore would sit beside, so the
 // check fails closed rather than calling the instance fresh.
 //
-// Plan: private-repo/1p/backup-restore/sections/03-full-export-import.md ("Restore", "Fresh, precisely").
+// Plan: private-repo/1p/plans/backup-restore/sections/03-full-export-import.md ("Restore", "Fresh, precisely").
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";

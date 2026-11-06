@@ -1,5 +1,5 @@
 /**
- * The shell galleries' chat (private-repo/1p/ui-shell/, Phase 4): the fixture thread, the assistant-ui external store that
+ * The shell galleries' chat (private-repo/1p/plans/ui-shell/, Phase 4): the fixture thread, the assistant-ui external store that
  * feeds it to the real `Thread`, and the stand-in for the chat's floating controls. Shared by
  * `gallery-shell-phone.tsx` (the phone's thread and its bands, DECISIONS 97) and `gallery-shell.tsx` (`?page=chat`, the
  * desktop chat beside the real sidebar), so both galleries show the same conversation. Nothing here ships; it sits
@@ -170,7 +170,7 @@ const FLOATING_REACH = "-bottom-[9px] -left-0.5 -right-0.5 -top-[9px]";
 
 /**
  * A copy of ChatHeaderControls' floating panel: its classes and its three triggers as a chat with a workspace has
- * them (files, information, actions; the files trigger opens a Files tab beside the chat, private-repo/1p/panels/), each with
+ * them (files, information, actions; the files trigger opens a Files tab beside the chat, private-repo/1p/plans/panels/), each with
  * its finger's reach.
  */
 export function ControlsStandIn() {

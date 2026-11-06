@@ -29,7 +29,7 @@ function refuse(code: string, message: string): PanelRefusal {
 /**
  * A tab's title: required, one line, at most `PANEL_TITLE_MAX` characters.
  * Refused rather than clipped, so the agent learns the rule from the error on
- * its first try instead of seeing its titles cut (private-repo/1p/panels/ B10).
+ * its first try instead of seeing its titles cut (private-repo/1p/plans/panels/ B10).
  */
 export function normalizePanelTitle(raw: unknown): { ok: true; title: string } | PanelRefusal {
   const title = typeof raw === "string" ? raw.replace(/\s+/g, " ").trim() : "";
@@ -48,7 +48,7 @@ export function normalizePanelTitle(raw: unknown): { ok: true; title: string } |
   return { ok: true, title };
 }
 
-/** Two opens of the same thing are one tab (private-repo/1p/panels/ B11); this is what "the same thing" means per kind. */
+/** Two opens of the same thing are one tab (private-repo/1p/plans/panels/ B11); this is what "the same thing" means per kind. */
 export function panelSourceKey(kind: PanelTabKind, source: PanelSourceByKind[PanelTabKind]): string {
   const s = source as Record<string, unknown>;
   switch (kind) {
@@ -219,7 +219,7 @@ export function closePanelTab(state: PanelsState, tabId: unknown): PanelResult {
   return { ok: true, state: bump(state, { tabs, activeTabId }), change: { type: "closed", tab } };
 }
 
-/** A tab's saved view (private-repo/1p/panels/ B9): a small flat bag of primitives, or refused. */
+/** A tab's saved view (private-repo/1p/plans/panels/ B9): a small flat bag of primitives, or refused. */
 export function normalizePanelView(raw: unknown): { ok: true; view: PanelTabView } | PanelRefusal {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return refuse("invalid_view", "view must be an object of strings, numbers, booleans or null.");
@@ -244,7 +244,7 @@ export function normalizePanelView(raw: unknown): { ok: true; view: PanelTabView
 }
 
 /**
- * A pane saves what it shows (private-repo/1p/panels/ phase 2) as a patch on the tab's
+ * A pane saves what it shows (private-repo/1p/plans/panels/ phase 2) as a patch on the tab's
  * view: each key it sends replaces that key, `null` removes it, and keys it
  * does not send are kept, so a Files tab's listing and its open file each keep
  * their own key.
@@ -327,7 +327,7 @@ function viewString(tab: PanelTab, key: string): string | null {
 }
 
 /**
- * Where the person is inside a tab, from what its pane saved (private-repo/1p/panels/
+ * Where the person is inside a tab, from what its pane saved (private-repo/1p/plans/panels/
  * phase 2), in words the agent reads: the file open in a Files tab or the
  * folder it lists, and the page a hosted site's tab moved on to. Null when the
  * tab shows what it opened with and `always` is not set; with `always`, a Files

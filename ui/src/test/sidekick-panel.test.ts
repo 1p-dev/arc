@@ -1,7 +1,7 @@
 // The pure parts of the side panel: which agents get a chip, how one agent's
 // chats are split and dated, the face the panel wears, what it remembers
 // between openings, and the fragment the pin writes for the shell to read
-// (private-repo/1p/sidekick/sections/24-side-panel.md).
+// (private-repo/1p/plans/sidekick/sections/24-side-panel.md).
 
 import { beforeEach, describe, expect, it } from "vitest";
 import {

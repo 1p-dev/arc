@@ -4,7 +4,7 @@
  * them sends nothing, brings the first such field forward (its step, its tab,
  * its disclosure) and focuses it.
  *
- * Seen live on mai on 2026-10-08 (private-repo/1p/ui-cards/, open
+ * Seen live on mai on 2026-10-08 (private-repo/1p/plans/ui-cards/, open
  * item 3): the agent built "A little about you" as a FormFlow holding a Tabs
  * with a required TextField in each tab, and Submit went through with both
  * empty.

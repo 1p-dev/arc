@@ -98,7 +98,7 @@ actually fire. So a build flows into a **testing phase with the user**:
    resolutions (which contact list is "the team", which calendar to book) and
    corrections from testing. Write each fix there. The compiler reads it and honours
    it over FLOW.md, so **corrections are never lost** and the next compile does not
-   re-litigate them. (See the `flowdown` skill + `private-repo/1p/flow-review/`.)
+   re-litigate them. (See the `flowdown` skill + `private-repo/1p/plans/flow-review/`.)
 4. **Handle the back-and-forth.** Expect several rounds: test → user flags something
    wrong → record it in `REVIEW.md` → recompile (the coordinator picks up REVIEW.md
    automatically) → re-test. Pre-flight resolutions in `REVIEW.md` also stop the
@@ -106,7 +106,7 @@ actually fire. So a build flows into a **testing phase with the user**:
 5. **Don't waste the prior compile.** A recompile already reuses the human input
    (it reads `REVIEW.md`, so nothing the user decided is thrown away). The cheaper
    patch path that reuses the generated files for a small change is the next build —
-   see `private-repo/1p/flow-review/` (Piece 3, revise/patch on existing compile data).
+   see `private-repo/1p/plans/flow-review/` (Piece 3, revise/patch on existing compile data).
 
 A flow is "done" when the user's real cases behave correctly, grounded — not when a
 one-shot acceptance smoke passes.

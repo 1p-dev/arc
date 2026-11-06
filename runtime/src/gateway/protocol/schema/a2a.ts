@@ -581,7 +581,7 @@ export const A2aImportedRefreshResultSchema = Type.Object(
 // Open publications: the second admission class
 //
 // A public link is a share of kind `agent` since the sharing round
-// (private-repo/1p/shared-documents/ D29): its methods are `shares.*`, and its own
+// (private-repo/1p/plans/shared-documents/ D29): its methods are `shares.*`, and its own
 // `a2a.open.*` methods and their schemas went with the fold. The caps, the
 // counters and the settings stay: they are the shape of a link's terms.
 // ---------------------------------------------------------------------------

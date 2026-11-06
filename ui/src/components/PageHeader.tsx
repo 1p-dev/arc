@@ -29,7 +29,7 @@ import { pageFilterFor } from "@/components/shell/header-search-pages";
  *   slot:       `actions` renders right-aligned controls (refresh button, etc.)
  *
  * On a live-filter route (header-search-pages.ts) the header row also carries
- * the shared filter input, first in the actions area (private-repo/1p/ui-shell/, B6):
+ * the shared filter input, first in the actions area (private-repo/1p/plans/ui-shell/, B6):
  * the page writes nothing for it, and a page with a box of its own is marked
  * in the table instead.
  */

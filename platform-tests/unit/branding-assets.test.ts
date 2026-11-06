@@ -97,7 +97,7 @@ describe("branding/manifest", () => {
       hasIconAssets: true,
     });
     expect(m.name).toBe("Meadow");
-    // Branding's colours were retired on 2026-10-13 (private-repo/1p/ui-shell/ B66):
+    // Branding's colours were retired on 2026-10-13 (private-repo/1p/plans/ui-shell/ B66):
     // every tenant's manifest wears the light page neutral.
     expect(m.theme_color).toBe(DEFAULT_THEME_COLOR);
     const icons = m.icons as Array<{ src: string; type: string }>;
@@ -228,7 +228,7 @@ describe("branding/source", () => {
 
   it("carries no colour, and hashes alike with or without one, from settings that still hold the retired ones", () => {
     // An older settings object may still carry Branding's retired colours
-    // (private-repo/1p/ui-shell/ B66). They are not part of the brand any more.
+    // (private-repo/1p/plans/ui-shell/ B66). They are not part of the brand any more.
     const plain = { siteName: "Meadow", siteDescription: "desc" };
     const coloured = {
       ...plain,
@@ -476,7 +476,7 @@ describe("branding: the operator's old avatar", () => {
 
 /**
  * The topbar wordmark, retired on 2026-10-13 (operator ruling,
- * private-repo/1p/ui-shell/ B69). Nothing materialises or serves `topbar-logo.png`
+ * private-repo/1p/plans/ui-shell/ B69). Nothing materialises or serves `topbar-logo.png`
  * any more, and `materialiseBranding` deletes the copy an older build left.
  * The boot reconcile reaches that deletion with no migration, because
  * dropping the wordmark from the source hash makes every older index stale.
@@ -719,7 +719,7 @@ describe("site-settings/toClientSettings", () => {
     expect(client.hasSiteIcon).toBe(true);
     expect(client.siteLogoDataUrl).toBeUndefined();
     expect(client.siteIconDataUrl).toBeUndefined();
-    // The topbar wordmark was retired on 2026-10-13 (private-repo/1p/ui-shell/ B69):
+    // The topbar wordmark was retired on 2026-10-13 (private-repo/1p/plans/ui-shell/ B69):
     // the shape has no flag for it at all.
     expect(client).not.toHaveProperty("hasTopbarLogo");
     expect(client).not.toHaveProperty("topbarLogoDataUrl");
@@ -870,7 +870,7 @@ describe("site-settings site-logo format migration", () => {
     });
     expect(settings).not.toHaveProperty("logoScale");
     // Branding's colours and the topbar wordmark were retired on 2026-10-13
-    // (private-repo/1p/ui-shell/ B66 and B69): a stored value is not read, like
+    // (private-repo/1p/plans/ui-shell/ B66 and B69): a stored value is not read, like
     // logoScale before them.
     for (const key of ["topbarColor", "accentColor", "topbarIconColor", "topbarLogoDataUrl"]) {
       expect(settings, key).not.toHaveProperty(key);

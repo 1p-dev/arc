@@ -6,7 +6,7 @@ import { resolvePlayerOneBundledContentDir } from "../canon/bundled-content-dir.
 /**
  * The skill a coding harness saves so it knows how to work with Player One: one
  * file, shipped with the runtime under its bundled `docs` content, served by
- * the `setup` tool and offered on the MCP page (private-repo/1p/easy-mcp/details/build-log.md,
+ * the `setup` tool and offered on the MCP page (private-repo/1p/plans/easy-mcp/details/build-log.md,
  * lane 6).
  *
  * Its version is `metadata.version` in the file's own front matter and

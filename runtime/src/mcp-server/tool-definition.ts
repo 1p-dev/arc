@@ -4,7 +4,7 @@ import type { ApiKeyCaller } from "../gateway/api-key-caller.js";
 
 /**
  * One MCP tool: a thin call onto gateway RPCs, made in-process as the harness
- * (private-repo/1p/easy-mcp/PLAN.md, decision 2). A tool holds no business logic;
+ * (private-repo/1p/plans/easy-mcp/PLAN.md, decision 2). A tool holds no business logic;
  * where an RPC lacks something, the RPC gains it.
  *
  * `methods` is the single source of the key's method allowlist: a key may reach

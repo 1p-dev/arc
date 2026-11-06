@@ -1,5 +1,5 @@
 /**
- * The permission modes (private-repo/1p/exec-approvals/sections/01-the-modes.md,
+ * The permission modes (private-repo/1p/plans/exec-approvals/sections/01-the-modes.md,
  * decided by the operator on 2026-09-24): three presets, the everyday list
  * Most things allows, and the one command Everything still asks about.
  */

@@ -106,7 +106,7 @@ export const LEGACY_USER_AVATAR_FILE = "user-avatar.png";
 /**
  * Where the light-on-dark topbar wordmark was materialised until 2026-10-13.
  * The top bar is gone and Branding's topbar logo with it (operator ruling,
- * private-repo/1p/ui-shell/ B69), so nothing writes or serves this file: a request
+ * private-repo/1p/plans/ui-shell/ B69), so nothing writes or serves this file: a request
  * for it is an ordinary 404. Named only so `materialiseBranding` can remove
  * the copy an older build left behind.
  */
@@ -115,7 +115,7 @@ export const LEGACY_TOPBAR_LOGO_FILE = "topbar-logo.png";
 /**
  * The manifest's theme and background colour on every tenant: the light page
  * neutral (`--background` in ui/src/index.css), as ui/index.html's light
- * theme-color. The navy header is gone (private-repo/1p/ui-shell/ rulings B2 and B3)
+ * theme-color. The navy header is gone (private-repo/1p/plans/ui-shell/ rulings B2 and B3)
  * and so is Branding's Topbar colour (B66, 2026-10-13), so an installed app's
  * status bar and launch screen sit on the page (#873). A manifest has one
  * colour, so it takes the light one.

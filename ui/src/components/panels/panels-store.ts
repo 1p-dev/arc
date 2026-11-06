@@ -4,7 +4,7 @@ import { EMPTY_PANELS, PANELS_CHANGED_EVENT, readPanelsState, type PanelsState }
  * The page's copy of each chat's tabs, one entry per session key, shared by
  * every mount (the chat, the band, the phone's Preview tab).
  *
- * The runtime is the owner (private-repo/1p/panels/ B1): the page reads `panels.get`
+ * The runtime is the owner (private-repo/1p/plans/panels/ B1): the page reads `panels.get`
  * when a chat is first drawn, and again whenever `panels.changed { sessionKey,
  * rev }` says the tabs moved past the copy it holds. That event reaches every
  * connection with the chat open, so a tab the agent opens, or one the person

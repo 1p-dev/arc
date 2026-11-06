@@ -2,7 +2,7 @@ import { describePanelTabs } from "./state.js";
 import { readPanels } from "./store.js";
 
 /**
- * The open tabs, for the model-bound trailing context (private-repo/1p/panels/ B15).
+ * The open tabs, for the model-bound trailing context (private-repo/1p/plans/panels/ B15).
  *
  * What the person has on screen beside the chat is state that changes between
  * turns, so it never enters the system prompt (the 2026-09-11 ruling): it rides

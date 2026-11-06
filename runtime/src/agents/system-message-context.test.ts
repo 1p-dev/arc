@@ -125,7 +125,7 @@ describe("system message model context", () => {
     expect(messageText(result[0])).not.toContain(SYSTEM_MESSAGE_MODEL_PREFIX);
   });
 
-  // private-repo/1p/exec-approvals/sections/01-the-modes.md, decision 9: under a
+  // private-repo/1p/plans/exec-approvals/sections/01-the-modes.md, decision 9: under a
   // permission mode the card's request and resolution entries are the card's
   // alone; the follow-up with the outcome still reaches the model.
   it("omits an approval card's own entries under a permission mode, and keeps the outcome", () => {

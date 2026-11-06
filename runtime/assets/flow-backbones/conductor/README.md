@@ -23,7 +23,7 @@ injected step on its own; and (b) the default flip (drop the opt-in), which is a
 operator call because it changes the default execution path. The plumbing is done and
 proven; only the skill polish + the flip remain.
 
-See `private-repo/1p/flowdown-v6/sections/07-conductor.md` for the full spec, the A/B decision, the
+See `private-repo/1p/plans/flowdown-v6/sections/07-conductor.md` for the full spec, the A/B decision, the
 control-loop wiring, and the live-cutover record.
 
 ## How it runs

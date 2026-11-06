@@ -55,7 +55,7 @@ const MSG_COLOURS = [
 ];
 
 // A result's type is told by its icon and its label chip, both neutral: a type
-// is not a status, so it takes no colour (private-repo/1p/ui-shell/ ruling 7). The
+// is not a status, so it takes no colour (private-repo/1p/plans/ui-shell/ ruling 7). The
 // agent avatars above keep their pastels.
 const HIT_TYPE_META: Record<string, { icon: typeof Bot; label: string }> = {
   job: { icon: Briefcase, label: "Job" },
@@ -464,7 +464,7 @@ export default function SearchPage() {
     // One page wash behind the input row and the results: each page-backdrop anchors its gradients to its own box,
     // so a row and a PageShell each wearing one met in a visible seam under the input (index.css, .search-page).
     <div className="search-page page-backdrop flex h-full flex-col bg-background">
-      {/* The page's own input (private-repo/1p/ui-shell/, B6), at every width. It
+      {/* The page's own input (private-repo/1p/plans/ui-shell/, B6), at every width. It
           sits above the result branches rather than inside them, so the
           first keystroke (which swaps the browse view for the results) and
           the project scope arriving never remount it and drop the caret. It

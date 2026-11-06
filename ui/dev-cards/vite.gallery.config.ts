@@ -1,7 +1,7 @@
 /**
  * A production build of one dev-cards gallery page: React's production build, minified, as the app ships it, so a
  * motion measured on the page costs what it costs in the app and not what it costs under vite's development server
- * (React's development build drew the fan's twenty faces about four times slower, private-repo/1p/ui-cards/).
+ * (React's development build drew the fan's twenty faces about four times slower, private-repo/1p/plans/ui-cards/).
  * The app's own config with one page as the only input; nothing here ships.
  *
  *   cd ui && GALLERY=gallery-fan-motion GALLERY_OUT=../.local/cards-shots/fan-motion/build npx vite build --config dev-cards/vite.gallery.config.ts

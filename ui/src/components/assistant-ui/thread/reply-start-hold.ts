@@ -1,5 +1,5 @@
 /**
- * A tall block keeps the reply's start in view (private-repo/1p/ui-cards/, fault 2).
+ * A tall block keeps the reply's start in view (private-repo/1p/plans/ui-cards/, fault 2).
  *
  * The thread follows the bottom while a reply streams (Thread.tsx, the streaming follow). A card arrives as a
  * 96 px placeholder and grows to its full height in one frame when its record is drawn; on the live hotels check
@@ -18,7 +18,7 @@
  * The block is looked for in the whole turn, everything after the operator's latest message
  * (`findLatestOperatorMessageId`), not only in the newest assistant row: on a wake turn the card's row can be
  * followed by a teammate's message and the reply's live tail, and reading the newest row alone missed the card's
- * growth (private-repo/1p/ui-cards/, fault 2: the Valletta card grew from 96 to 2,947 px and its head
+ * growth (private-repo/1p/plans/ui-cards/, fault 2: the Valletta card grew from 96 to 2,947 px and its head
  * ended 2,607 px above the screen). The start kept in view is the first line of the row that holds the block.
  */
 

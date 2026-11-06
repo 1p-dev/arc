@@ -1,5 +1,5 @@
 /**
- * The fold's one-time drop (private-repo/1p/shared-documents/ D13, lanes/fold.md F8):
+ * The fold's one-time drop (private-repo/1p/plans/shared-documents/ D13, lanes/fold.md F8):
  * a schema 57 database holding public links and chat invites in the three
  * retired tables, as an instance that ran the previous release has them.
  *

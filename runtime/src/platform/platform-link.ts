@@ -1,7 +1,7 @@
 /**
  * The platform link: the runtime asking the control plane, with the instance
  * credential it already holds, whether an upgrade is waiting, and starting one
- * from inside the instance (private-repo/1p/platform-sign-in/PLAN.md, "Platform link").
+ * from inside the instance (private-repo/1p/plans/platform-sign-in/PLAN.md, "Platform link").
  *
  * One poller for the whole gateway. It is wired from `server.impl.ts` beside the
  * npm update check and started only when `createPlayerOneAdminClientFromEnv()`

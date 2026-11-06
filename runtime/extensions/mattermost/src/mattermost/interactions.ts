@@ -179,7 +179,7 @@ let defaultInteractionSecret: string | undefined;
  * button already posted carries a token signed with the secret, and a click
  * on it can come years later, so the key keeps the spelling it was first
  * written with for good (operator ruling 45,
- * private-repo/1p/rename-player-one/PLAN.md). Pinned by
+ * private-repo/1p/plans/rename-player-one/PLAN.md). Pinned by
  * `src/canon/held-stored-formats.test.ts`.
  */
 export const MATTERMOST_INTERACTION_SECRET_KEY = "openclaw-mattermost-interactions";

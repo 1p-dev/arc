@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
  * dev-skills/accessibility); it is now a solid mid-grey, --focus-ring,
  * measured here from the tokens against the page, the card and the sidebar,
  * and the sidebar's hover and active rows, in both themes. Solid, so nothing
- * is blended (private-repo/1p/ui-shell/ ruling 4).
+ * is blended (private-repo/1p/plans/ui-shell/ ruling 4).
  */
 
 const css = readFileSync(path.join(process.cwd(), "src/index.css"), "utf8");

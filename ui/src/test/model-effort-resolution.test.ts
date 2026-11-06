@@ -11,7 +11,7 @@ import {
 import type { ModelEffortSpec } from "@/monitors/hooks";
 
 /**
- * The composer picker's effort rules (private-repo/1p/ui-shell/ B53, B55): the four
+ * The composer picker's effort rules (private-repo/1p/plans/ui-shell/ B53, B55): the four
  * shapes read off the catalogue row, the trigger's words for each, the level a
  * chat shows on a model, and what a model switch keeps.
  */

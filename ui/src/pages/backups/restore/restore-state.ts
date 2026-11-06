@@ -4,7 +4,7 @@
 // timers. The controller (useRestoreFlow.ts) turns RPC answers and browser
 // events into actions; the tab renders `state.phase`.
 //
-// Every state the plan lists (private-repo/1p/backup-restore/sections/03-full-export-import.md,
+// Every state the plan lists (private-repo/1p/plans/backup-restore/sections/03-full-export-import.md,
 // "UI") is a phase here. A phase is DERIVED after every action from the facts
 // the state holds (what was dropped, what is uploading, what the runtime last
 // said), so two sources of truth can never disagree about where we are.

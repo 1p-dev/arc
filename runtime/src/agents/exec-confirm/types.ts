@@ -2,7 +2,7 @@ import type { ExecCommandSegment } from "../../infra/exec-approvals-analysis.js"
 
 /**
  * The shapes the agent-confirm gate shares between its parts
- * (private-repo/1p/exec-approvals/sections/01-the-modes.md, section 4 as amended by
+ * (private-repo/1p/plans/exec-approvals/sections/01-the-modes.md, section 4 as amended by
  * the operator on 2026-10-20).
  */
 

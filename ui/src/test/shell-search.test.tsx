@@ -19,7 +19,7 @@ import {
 } from "@/components/shell/useShellSearch";
 
 /**
- * The shell's search after B6 (private-repo/1p/ui-shell/, rulings 4 and 8, B5 to B7,
+ * The shell's search after B6 (private-repo/1p/plans/ui-shell/, rulings 4 and 8, B5 to B7,
  * B32): the launcher pill on the new-chat page only and exactly the mock's,
  * /search's own input in the page (?q= with replace, the glow, the caret on
  * arrival), the live-filter input writing the shared context, the

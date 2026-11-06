@@ -1,5 +1,5 @@
 /**
- * The fan's motion measured (private-repo/1p/ui-cards/ DECISIONS 83, lane cards-fan-motion): the deck of a card stored from
+ * The fan's motion measured (private-repo/1p/plans/ui-cards/ DECISIONS 83, lane cards-fan-motion): the deck of a card stored from
  * the fanned-cards recipe (retired since, DECISIONS 84) at 8, 12 and 20 cards (gallery-fan-motion.tsx), on a desktop
  * and on a phone, through the fan's open, its close and leafing between faces (a face opened to the reading surface
  * and put back), each under a Chrome performance trace. Run vite from `ui/` on a free port first

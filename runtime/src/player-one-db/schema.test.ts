@@ -675,7 +675,7 @@ describe("1p.db schema", () => {
     db.close();
   });
 
-  it("adds the chats' tabs column to an existing chat catalogue, empty for every row it had (private-repo/1p/panels/)", () => {
+  it("adds the chats' tabs column to an existing chat catalogue, empty for every row it had (private-repo/1p/plans/panels/)", () => {
     // The first deploy declared `panels` only in the CREATE TABLE above, so an
     // existing 1p.db never had it and every panels call failed with
     // "no such column: panels" (mai, 2026-10-13). This is the upgrade path.

@@ -15,7 +15,7 @@ const log = createSubsystemLogger("model-router");
 
 /**
  * The routing store -- ALL Model Router data lives here as rows, none of it
- * in 1p.json (operator decision; see private-repo/1p/models/sections/05-model-router.md): rules,
+ * in 1p.json (operator decision; see private-repo/1p/plans/models/sections/05-model-router.md): rules,
  * lists, the default chain, per-chat routes, scoped activations, and
  * unavailable-model flags. SQLite via node:sqlite (sync, fast point queries),
  * file `<state>/routing.db`, runtime process is the single writer.

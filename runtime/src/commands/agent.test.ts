@@ -3814,7 +3814,7 @@ describe("agentCommand", () => {
     // Each entry in a chain carries its own level (`provider/model[level]`,
     // canon/chain-entry.ts). The attempt asks the ladder for the model it is
     // about to try, so the fallback runs at its own entry's level, and the
-    // chat's own level wins over any entry (private-repo/1p/models/sections/08-thinking-level-on-routes.md).
+    // chat's own level wins over any entry (private-repo/1p/plans/models/sections/08-thinking-level-on-routes.md).
     afterEach(() => {
       resetModelFallbackFixture();
       delete process.env.PLAYER_ONE_DEV_RATELIMIT_MODELS;
@@ -4479,7 +4479,7 @@ describe("agentCommand with no model to run on", () => {
 });
 
 // A legacy user_prompt answer is verified by its door and provenance where the
-// `agent` command builds its turn, warn-only (private-repo/1p/ui-cards/, DECISIONS 37):
+// `agent` command builds its turn, warn-only (private-repo/1p/plans/ui-cards/, DECISIONS 37):
 // the note rides the turn's inbound entries and the message is the prompt as sent.
 describe("agentCommand: a user_prompt answer", () => {
   const promptId = "3f2b8c1e-5d4a-4c7b-9e21-0a6f5b3d2c19";

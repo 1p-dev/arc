@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { cn } from "@/lib/utils";
 
 /**
- * The back control in a detail page's own header row (private-repo/1p/ui-shell/,
+ * The back control in a detail page's own header row (private-repo/1p/plans/ui-shell/,
  * "What moves where"): /jobs/:id, /agents/:id and /workspaces/:id took theirs
  * from the top bar, which no longer exists at any width (B1 as overturned), so
  * it shows on a phone as on the desktop, with the bar's icon and label.

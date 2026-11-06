@@ -26,7 +26,7 @@ import { tabRoutePath } from "@/lib/tab-routes";
  * the button on a card goes to Connections carrying the id. It cannot submit
  * anything, and there is deliberately nowhere on a card to type a code:
  * entering one is the owner's person, on the page
- * (`private-repo/1p/a2a-agent-sharing/sections/01-identity-pairing.md`).
+ * (`private-repo/1p/plans/a2a-agent-sharing/sections/01-identity-pairing.md`).
  *
  * THE BUTTON GOES TO THE TAB THAT HOLDS THE ROW, by the page's own tab list and
  * never a literal: a request somebody made of us is under Requests, one we made

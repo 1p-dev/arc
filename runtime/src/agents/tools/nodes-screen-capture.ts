@@ -420,7 +420,7 @@ export function sidekickScreenFailureText(params: {
  *
  * The wire contract puts what a sentence has to name -- the tool, the root, the
  * granted roots -- in `details` and leaves `message` as prose
- * (`private-repo/1p/sidekick/PLAN.md` section 6, settled 2026-09-07). Reading the
+ * (`private-repo/1p/plans/sidekick/PLAN.md` section 6, settled 2026-09-07). Reading the
  * prose for those facts is how a refusal ends up saying `Projects is read-only
  * is read-only`.
  */

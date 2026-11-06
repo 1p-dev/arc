@@ -276,7 +276,7 @@ describe("a shared chat, as the provider knows it", () => {
 
   it("reads an ordinary chat's participants once somebody who is not the operator speaks, and nothing else", async () => {
     // A coding harness over MCP writing into the operator's own chat
-    // (private-repo/1p/easy-mcp/PLAN.md): its rows arrive as a peer's do, and the
+    // (private-repo/1p/plans/easy-mcp/PLAN.md): its rows arrive as a peer's do, and the
     // chat reads who it is so the card can draw it by its contact. The chat is
     // still not a shared one: no view, no peer list.
     state.messages = [

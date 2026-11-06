@@ -313,7 +313,7 @@ describe("resolveCompactionPolicy", () => {
   });
 });
 
-describe("resolveCompactionPolicy immutable-prompt trust (private-repo/1p/compaction/)", () => {
+describe("resolveCompactionPolicy immutable-prompt trust (private-repo/1p/plans/compaction/)", () => {
   it("does not derive the immutable prompt from an observation the compacting family cannot read", () => {
     // A Sonnet-5 measurement minus an uncalibrated estimate is not a token count
     // of anything; on a prod tenant it inflated the immutable prompt 4x.

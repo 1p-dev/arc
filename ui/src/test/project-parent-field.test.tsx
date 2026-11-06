@@ -42,7 +42,7 @@ import { ProjectOverviewParent } from "@/components/projects/ProjectOverviewPare
 import { projectParentHint } from "@/components/projects/project-parent-hint";
 
 /**
- * The Parent project field (private-repo/1p/projects/sections/07-project-parents.md, U1; the
+ * The Parent project field (private-repo/1p/plans/projects/sections/07-project-parents.md, U1; the
  * mock's section 3): one field in the New project dialog and on the Overview,
  * offering only parents that keep the tree within its depth.
  */

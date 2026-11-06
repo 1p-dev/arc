@@ -34,7 +34,7 @@ export function sidebarAutoCollapseScope(pathname: string): SidebarAutoCollapseS
 /**
  * The route's say over the sidebar, and the reveal-before-navigate plumbing.
  *
- * `collapsed` means hidden (private-repo/1p/ui-shell/, B9): there is no rail any more
+ * `collapsed` means hidden (private-repo/1p/plans/ui-shell/, B9): there is no rail any more
  * (ruling 14), so a job's own page hides the sidebar outright while it is on
  * and the operator's choice comes back when they leave. The state itself
  * lives in SidebarCollapseContext, which owns the one `hidden` flag every
@@ -77,7 +77,7 @@ export function useSidebarRailState(pathname: string): {
   // peek (rulings 15 to 17). It pins the sidebar first and navigates once the
   // slide-in has ended (the aside's transitionend, or the fallback), so the
   // row the operator pressed does not vanish under the pointer mid-journey.
-  // While tabs hold the sidebar's room it only floats (private-repo/1p/panels/): a press inside the peek never pins it, and
+  // While tabs hold the sidebar's room it only floats (private-repo/1p/plans/panels/): a press inside the peek never pins it, and
   // a navigation from it goes straight away and lets the peek close.
   const shouldDeferNavigation = hidden && !overrideHidden;
   const runAfterSidebarReveal = useCallback((action: () => void): boolean => {

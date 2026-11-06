@@ -200,7 +200,7 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
   // A chat another installation started with one of our shared agents: the
   // key's shape, on an agent that runs HERE (an imported agent's direct chat
   // never is one). Only such a chat can have another connection invited in:
-  // the Share dialog offers the chat kind's link there (private-repo/1p/shared-documents/ Q19).
+  // the Share dialog offers the chat kind's link there (private-repo/1p/plans/shared-documents/ Q19).
   const hostedChat = isA2aHostedSessionKey(sessionKey) && !isRemoteAgent(agent);
   const createdDate = useMemo(() => {
     if (!meta?.createdAt) return null;
@@ -437,7 +437,7 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
           variant="ghost"
           size="icon"
           className={triggerClass}
-          // The chat's files, as a Files tab beside the chat (private-repo/1p/panels/, operator 2026-10-13: a files icon,
+          // The chat's files, as a Files tab beside the chat (private-repo/1p/plans/panels/, operator 2026-10-13: a files icon,
           // not the old pane icon).
           aria-label="Open files"
           title="Files"

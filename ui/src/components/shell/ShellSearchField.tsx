@@ -6,7 +6,7 @@ import { SHELL_PILL_CLASS } from "./ShellSearch";
 import { SHELL_SEARCH_TARGET_ATTR, useSearchQuery } from "./useShellSearch";
 
 /**
- * A typing surface in the launcher pill's look (private-repo/1p/ui-shell/, B6, B32):
+ * A typing surface in the launcher pill's look (private-repo/1p/plans/ui-shell/, B6, B32):
  * the same h-8 opaque pill, padding, gap and glyph, with an input where the
  * pill has its words. /search's own input and the live-filter pages' input
  * are this one field.

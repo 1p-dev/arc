@@ -16,7 +16,7 @@ import { defineMcpTool, MCP_ANY_SCOPE, type McpToolDefinition } from "../tool-de
  * call serves an update: a harness whose saved copy is older replaces it.
  * Nothing is gated on the version.
  *
- * Owned by lane 6 (private-repo/1p/easy-mcp/details/build-log.md).
+ * Owned by lane 6 (private-repo/1p/plans/easy-mcp/details/build-log.md).
  */
 
 /** The one place the tool's name is written; the instructions and the page's prompt name it from here. */

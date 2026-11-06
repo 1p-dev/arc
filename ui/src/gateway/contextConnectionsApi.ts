@@ -32,7 +32,7 @@ export type ContextConnectionLinkPolicy = "use" | "manage";
 /**
  * How a Memory Space, Workspace or Fold source sits in a project. `direct`: the
  * project's own link. `inherited`: Global or system-derived. `from_project`:
- * reached only from a project above (private-repo/1p/projects/sections/07-project-parents.md C7).
+ * reached only from a project above (private-repo/1p/plans/projects/sections/07-project-parents.md C7).
  * `available`: not connected. Agents never take `from_project`.
  */
 export type ContextConnectionKnowledgeMembership =

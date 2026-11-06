@@ -10,7 +10,7 @@ import { useSiteAssist } from "./SiteAssistContext";
  * The side chat open beside a page hides the sidebar to float only, as tabs
  * beside a chat do (operator, 2026-10-13: "it should contract the sidebar in
  * the same way we do on the chat pages when the panels are open"). It uses the
- * same override (`requestHide`, private-repo/1p/ui-shell/ B10), so the icon floats the
+ * same override (`requestHide`, private-repo/1p/plans/ui-shell/ B10), so the icon floats the
  * sidebar and never pins it, and the operator's own setting is never written.
  * Admin keeps its menu: the side chat is its standing column there. Mounted
  * inside Layout's SidebarCollapseProvider; renders nothing.

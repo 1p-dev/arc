@@ -27,7 +27,7 @@ describe("the context_search tool surface", () => {
     expect(tool.name).toBe("context_search");
     expect(tool.label).toBe("Context Search");
     // 460 until 2026-09-24, when ranking became the default
-    // (private-repo/1p/context-search-ranking/): the description now says what a
+    // (private-repo/1p/plans/context-search-ranking/): the description now says what a
     // brief does and what raw: true returns. 282 from 2026-09-25 (operator:
     // the tool definition is paid on every turn, make it tighter): it names
     // the sources and what the ranker does, and leaves the rest to the result.

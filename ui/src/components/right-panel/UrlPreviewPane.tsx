@@ -210,7 +210,7 @@ interface UrlPreviewPaneProps {
    * Whether this URL may be treated as a managed browser session (the
    * browser-login view: take control, hand back, the clipboard bridge). The
    * path alone decides it otherwise, whatever the origin, so a tab sets it
-   * only for a `browser` tab on Player One's own site (private-repo/1p/panels/, the
+   * only for a `browser` tab on Player One's own site (private-repo/1p/plans/panels/, the
    * 2026-10-13 review): a page tab on another origin with a look-alike path
    * gets no clipboard access and no controls.
    */
@@ -219,7 +219,7 @@ interface UrlPreviewPaneProps {
   active?: boolean;
 }
 
-/** A video service's player (the runtime turns YouTube and Vimeo pages into these, private-repo/1p/panels/). */
+/** A video service's player (the runtime turns YouTube and Vimeo pages into these, private-repo/1p/plans/panels/). */
 function isVideoPlayerUrl(url: string): boolean {
   try {
     const { hostname, pathname } = new URL(url, window.location.href);
@@ -740,7 +740,7 @@ export default function UrlPreviewPane({
   }, [setPillPos]);
 
   const isMobile = useIsMobile();
-  // Inside the panels host the controls go on the band (private-repo/1p/panels/ B5); elsewhere the pill floats as before.
+  // Inside the panels host the controls go on the band (private-repo/1p/plans/panels/ B5); elsewhere the pill floats as before.
   const bandSlot = usePanelControlsSlot();
   const inBand = bandSlot !== undefined;
 

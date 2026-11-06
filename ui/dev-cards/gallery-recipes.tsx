@@ -1,5 +1,5 @@
 /**
- * The recipes gallery (private-repo/1p/ui-cards/ DECISIONS 60): every recipe under
+ * The recipes gallery (private-repo/1p/plans/ui-cards/ DECISIONS 60): every recipe under
  * runtime/assets/ui-cards/recipes drawn as the chat draws a card an agent sent
  * as components, nothing behind it but those. The cases are the card records
  * `ui_show`'s own build makes of each recipe (`make-recipe-cases.mts`, written

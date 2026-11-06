@@ -1,5 +1,5 @@
 /**
- * Whether a change to a public link widens or narrows it (private-repo/1p/shared-documents/
+ * Whether a change to a public link widens or narrows it (private-repo/1p/plans/shared-documents/
  * D8, lanes/fold.md F5, A28): the one classifier for the agent kind, which core's
  * `classifyShareUpdate` delegates to and the share tool reaches through core.
  *

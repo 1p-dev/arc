@@ -8,7 +8,7 @@ export type ExecApprovalDecision = "allow-once" | "allow-always" | "deny";
  * Whether the card may offer Always, and which program it names.
  *
  * Always means the program, with any arguments, for good, interpreters
- * included (private-repo/1p/exec-approvals/sections/01-the-modes.md, section 8). The
+ * included (private-repo/1p/plans/exec-approvals/sections/01-the-modes.md, section 8). The
  * runtime is still the authority on whether it would keep the answer, and says
  * so per request in `alwaysAllowPersists`: a command the host cannot keep an
  * entry for is not kept. A recursive forced delete offers Always like any other

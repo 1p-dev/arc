@@ -1,5 +1,5 @@
 /**
- * The status corner's widget registry (private-repo/1p/ui-shell/, rulings 9 and 10,
+ * The status corner's widget registry (private-repo/1p/plans/ui-shell/, rulings 9 and 10,
  * B16, B31, B33, B35, B43, B44). A widget is one of two kinds: a `readout` is a text
  * segment inside the corner's one pill, an `icon` is a 32px round button
  * after it. Each declares its key, label, kind, icon, how it renders and an

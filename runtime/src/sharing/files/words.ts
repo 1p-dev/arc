@@ -1,5 +1,5 @@
 /**
- * Words to a share's members (private-repo/1p/shared-documents/ D10, A13): the
+ * Words to a share's members (private-repo/1p/plans/shared-documents/ D10, A13): the
  * agent's `share send` without a document, one signed `message` verb to each
  * recipient, four at a time. The receiving side writes them as a passive
  * `remote_peer` row under the foreign-agent label and decides on its own card

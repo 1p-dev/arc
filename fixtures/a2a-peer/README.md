@@ -1,6 +1,6 @@
 # A2A SDK proof
 
-A small transport feasibility test for the [agent-sharing plan](https://github.com/example-org/private-repo/blob/main/1p/a2a-agent-sharing/PLAN.md). It uses the official `@a2a-js/sdk` 1.1.0 client, discovery handler, request handler and JSON-RPC/SSE transport with Express 5.2.1. The deterministic peer listens only on `127.0.0.1` at an ephemeral port; tests close every server. No models, tenants or external services are involved.
+A small transport feasibility test for the [agent-sharing plan](https://github.com/example-org/private-repo/blob/main/1p/plans/a2a-agent-sharing/PLAN.md). It uses the official `@a2a-js/sdk` 1.1.0 client, discovery handler, request handler and JSON-RPC/SSE transport with Express 5.2.1. The deterministic peer listens only on `127.0.0.1` at an ephemeral port; tests close every server. No models, tenants or external services are involved.
 
 ## Run
 

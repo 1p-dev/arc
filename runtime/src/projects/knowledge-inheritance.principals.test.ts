@@ -20,7 +20,7 @@ import { createProject, setProjectLink, setSystemAgentIds } from "./store.js";
 
 /**
  * Inherited knowledge behaves exactly like a direct connection at that level,
- * and so do the clamps that decide by principal (private-repo/1p/projects/sections/07-project-parents.md
+ * and so do the clamps that decide by principal (private-repo/1p/plans/projects/sections/07-project-parents.md
  * section 1): a jailed agent and an imported one get nothing a grandchild
  * inherits, while an ordinary local agent gets all of it.
  */

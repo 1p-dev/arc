@@ -1,7 +1,7 @@
 /**
  * Sharing a workspace with a sandboxed agent gives it the operator's files, so
  * the owner's `sandbox_workspace_share` asks the operator rather than sharing
- * (private-repo/1p/exec-approvals/sections/01-the-modes.md, section 9). Taking a
+ * (private-repo/1p/plans/exec-approvals/sections/01-the-modes.md, section 9). Taking a
  * share away needs nobody's permission and is still immediate.
  */
 

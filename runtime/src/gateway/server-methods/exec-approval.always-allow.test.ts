@@ -125,7 +125,7 @@ describe("the resolved entry says which answer it was (#793)", () => {
 });
 
 /**
- * What the card asks (private-repo/1p/exec-approvals/sections/01-the-modes.md,
+ * What the card asks (private-repo/1p/plans/exec-approvals/sections/01-the-modes.md,
  * sections 4 and 5): the exec host names the programs it needs and flags a
  * recursive forced delete, and the gateway puts them on the card's entries,
  * with what the delete would remove read off the rendered command.

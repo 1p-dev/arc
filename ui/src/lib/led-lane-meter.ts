@@ -1,5 +1,5 @@
 /**
- * The voice-note meter drawn as one lane of the LED sea (private-repo/1p/animations/,
+ * The voice-note meter drawn as one lane of the LED sea (private-repo/1p/plans/animations/,
  * led-sea): a strip of square pixels three deep, seen from above and in front,
  * in which each bar of the level history rises as stacks of cubes (operator,
  * 2026-10-13). The data and the scroll are the level history's own

@@ -2251,7 +2251,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `Cannot delete the main session (${mainKey}).`));
       return;
     }
-    // UI cards (private-repo/1p/ui-cards/): the chat's cards no longer match a
+    // UI cards (private-repo/1p/plans/ui-cards/): the chat's cards no longer match a
     // transcript that is about to go; they rebuild from it on the next read.
     markUiCardsSessionStale(target.canonicalKey);
 

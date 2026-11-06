@@ -23,7 +23,7 @@ function WidthProbe() {
 describe("SidebarCollapseProvider geometry", () => {
   beforeEach(() => localStorage.clear());
 
-  it("defaults to the single column's 272px (private-repo/1p/ui-shell/ ruling 12, the mock's .side.single)", () => {
+  it("defaults to the single column's 272px (private-repo/1p/plans/ui-shell/ ruling 12, the mock's .side.single)", () => {
     expect(SIDEBAR_DEFAULT_WIDTH).toBe(272);
     render(
       <SidebarCollapseProvider>

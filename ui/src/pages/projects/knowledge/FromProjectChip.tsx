@@ -4,7 +4,7 @@ import type { ContextConnectionFromProject } from "@/gateway/contextConnectionsA
 /**
  * "From <Project>" on a row the project gets from a level above, naming the
  * nearest level that connects the item itself. Never "Inherited": that badge
- * already means Global (private-repo/1p/projects/sections/07-project-parents.md, U2).
+ * already means Global (private-repo/1p/plans/projects/sections/07-project-parents.md, U2).
  */
 export function FromProjectChip({ fromProject }: { fromProject: Pick<ContextConnectionFromProject, "projectName"> }) {
   return (

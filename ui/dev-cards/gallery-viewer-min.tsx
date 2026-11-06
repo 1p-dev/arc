@@ -1,5 +1,5 @@
 /**
- * The viewer-min gallery (private-repo/1p/ui-cards/, DECISIONS 80): small pictures drawn large in cards,
+ * The viewer-min gallery (private-repo/1p/plans/ui-cards/, DECISIONS 80): small pictures drawn large in cards,
  * opened in the full-screen viewer (components/Lightbox.tsx). The fault: a picture whose own pixel size is smaller
  * than the box the card drew it in (a small source scaled up to fill a product's square box) opened at its own pixel
  * size, so the click zoomed it smaller than it was. Nothing here ships; it sits outside the app's entry graph and is

@@ -1,5 +1,5 @@
 /**
- * The live-state gallery (private-repo/1p/ui-cards/details/live-check-2026-10-12.md, lane cards-live-state): the look of the state
+ * The live-state gallery (private-repo/1p/plans/ui-cards/details/live-check-2026-10-12.md, lane cards-live-state): the look of the state
  * faults the live check on mai found, drawn through the real `UiSurface` as the chat draws a card.
  *
  * - `deck-mid`: the operator's honeybee deck (the `flip-cards` recipe), five cards marked. The shooter opens the fan

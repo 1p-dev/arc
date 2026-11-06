@@ -1,5 +1,5 @@
 /**
- * The `share` tool's `ask` with a chat invite's link (private-repo/1p/shared-documents/
+ * The `share` tool's `ask` with a chat invite's link (private-repo/1p/plans/shared-documents/
  * Q19, fold's C3): it raises the operator's card like any ask, and only the
  * approved card joins, through fold's arm, FROM the chat that asked and with
  * its agent. Over the real store, the real permission registry and host, and

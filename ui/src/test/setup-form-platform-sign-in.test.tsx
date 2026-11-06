@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 /**
- * "Sign in with Player One" on the login form (private-repo/1p/platform-sign-in/PLAN.md, "UI").
+ * "Sign in with Player One" on the login form (private-repo/1p/plans/platform-sign-in/PLAN.md, "UI").
  *
  * A platform-backed installation has no password form: one button leaves for
  * the gateway's start route with a challenge over a verifier this tab keeps,

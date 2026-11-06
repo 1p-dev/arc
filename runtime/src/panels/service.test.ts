@@ -126,7 +126,7 @@ describe("the panels service", () => {
     service.focus({ sessionKey: KEY, tabId: "t1", opener: operator });
     service.saveView({ sessionKey: KEY, tabId: "t1", view: { selected: "docs/report.md" } });
     service.close({ sessionKey: KEY, tabId: "t2", opener: operator });
-    // Where the person moves inside a tab is theirs too (private-repo/1p/panels/ phase 2).
+    // Where the person moves inside a tab is theirs too (private-repo/1p/plans/panels/ phase 2).
     expect(recorded.map((r) => r.type)).toEqual(["opened", "focused", "view", "closed"]);
   });
 

@@ -1,5 +1,5 @@
 /**
- * `panels` -- the tabs beside the chat (private-repo/1p/panels/).
+ * `panels` -- the tabs beside the chat (private-repo/1p/plans/panels/).
  *
  * The agent opens, lists, focuses, updates and closes the tabs the person sees
  * beside the chat. The tabs are runtime state on the chat's own row, so they

@@ -4,7 +4,7 @@
  * host-side. Nothing is mounted.
  *
  * A share is access to the operator's files, so it is a permission: it is made
- * when the operator approves a permission request (private-repo/1p/exec-approvals/
+ * when the operator approves a permission request (private-repo/1p/plans/exec-approvals/
  * agent-permission-modes.md, section 9), never by an agent directly. Every
  * workspace is resolved before anything is written, so an approval shares all
  * of them or none.

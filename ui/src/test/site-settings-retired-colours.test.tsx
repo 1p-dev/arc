@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * Branding's three colours (Topbar, Topbar icons, Accent) were retired on
- * 2026-10-13 (private-repo/1p/ui-shell/ B66). A runtime that has not upgraded yet
+ * 2026-10-13 (private-repo/1p/plans/ui-shell/ B66). A runtime that has not upgraded yet
  * still returns them, and a device that once picked a Topbar icons colour
  * still has the old localStorage stopgap's key. Neither may reach the UI's
  * settings, and a save sends only what the caller passed.

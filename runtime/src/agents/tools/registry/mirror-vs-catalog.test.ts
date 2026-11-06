@@ -29,7 +29,7 @@ import { listTools } from "./catalog.js";
  * in the same way: 34, 34 and 28 shared, every list unchanged. The commit that
  * added it did not run this lane, so the full battery before 0.3.248 found it.
  *
- * Re-measured 2026-09-24 for `permission_request` (private-repo/1p/exec-approvals/
+ * Re-measured 2026-09-24 for `permission_request` (private-repo/1p/plans/exec-approvals/
  * agent-permission-modes.md, section 9), added to the mirror only, like
  * `channel_inbound` and `connections` beside it: 35 in the mirror, one more
  * only-mirror name, every other count and list unchanged.

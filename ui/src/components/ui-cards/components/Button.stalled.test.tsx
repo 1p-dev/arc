@@ -2,7 +2,7 @@
  * Done is drawn alone, whatever Motion's frames do (the form-keys lane's "Submit over Done", ported by hand onto the
  * measured Button). On the live chat page frames came 200 to 500 ms apart around an answer, and a Motion exit and a
  * Motion target were seen to stop there for good: an answered form kept its "Submit" face over "Done", and its Back
- * button drawn beside it (private-repo/1p/ui-cards/, runs before-1 and after-1). Here Motion gets no
+ * button drawn beside it (private-repo/1p/plans/ui-cards/, runs before-1 and after-1). Here Motion gets no
  * animation frame at all, the worst case of that page: what the button shows must not depend on a Motion animation
  * finishing. The label's roll lands on a timer as well as on its last frame, and a button leaving a locked card fades
  * in CSS (`data-leaving`, styles/motion.css) and is unmounted on a timer, with no presence exit to wait on.

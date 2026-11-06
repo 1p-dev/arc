@@ -10,7 +10,7 @@ import {
 
 /**
  * The automatic fan-out order with project parents
- * (private-repo/1p/projects/sections/07-project-parents.md, search order): the project's own and
+ * (private-repo/1p/plans/projects/sections/07-project-parents.md, search order): the project's own and
  * Global sources in today's order, then the parent's, then the grandparent's.
  * A project with no parent must keep exactly today's order, which the first
  * case freezes.

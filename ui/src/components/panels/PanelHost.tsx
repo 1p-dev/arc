@@ -23,7 +23,7 @@ import type { PanelsApi } from "./usePanels";
 import type { PanelTab } from "./types";
 
 /**
- * The tabs beside the chat (private-repo/1p/panels/): the header band and the tabs
+ * The tabs beside the chat (private-repo/1p/plans/panels/): the header band and the tabs
  * under it.
  *
  * The band (B3, B4) is 52px, the floating row's height, so the status corner's
@@ -57,7 +57,7 @@ export default function PanelHost({
   className?: string;
   /** Opens the chat's workspace in a new Files tab; offered as the dashed "+" at the end of the tabs. */
   onOpenFiles?: () => void;
-  /** On a phone, where the tabs cover the page: the way back to it, first on the band (private-repo/1p/panels/ ruling 35). */
+  /** On a phone, where the tabs cover the page: the way back to it, first on the band (private-repo/1p/plans/panels/ ruling 35). */
   onHide?: () => void;
   /** Beside a page with no chat: "Chat about this file" on a file's band, which opens the side chat about it (ruling 37). */
   onChatAboutFile?: (file: { workspaceId: string; path: string }) => void;
@@ -372,7 +372,7 @@ function PanelTabContent({
   const onClose = useCallback(() => closeTab(tab.id), [closeTab, tab.id]);
   const refreshNonce = tab.reloadAt ?? 0;
   const { workspaceId, path, url } = tab.source;
-  // A file tab beside a chat: Sharing, Send changes, Sends and Shared by (private-repo/1p/shared-documents/). Null otherwise;
+  // A file tab beside a chat: Sharing, Send changes, Sends and Shared by (private-repo/1p/plans/shared-documents/). Null otherwise;
   // a Files tab asks for its open file's in FolderTab.
   const fileSharing = useFileTabSharing(sessionKey, tab, tab.kind === "file" ? shownFilePath(tab) : undefined);
 
@@ -732,7 +732,7 @@ function FileTabSteps({
 
 /**
  * "Chat about this file" on the band, first among the file's controls: the side chat opens on a conversation about
- * the file (private-repo/1p/panels/ ruling 37). Offered beside a page with no chat; beside a chat, the chat is already there.
+ * the file (private-repo/1p/plans/panels/ ruling 37). Offered beside a page with no chat; beside a chat, the chat is already there.
  */
 function ChatAboutFileButton({ onClick }: { onClick: () => void }) {
   const slot = usePanelControlsSlot();
@@ -780,7 +780,7 @@ function PageTab({
   const ownSite = useOnEasysOwnSite(url);
   // A page on this site that the person moved on in (a hosted site's links):
   // where it is now is saved and told to the agent, and a reload or the flap
-  // brings the tab back there (private-repo/1p/panels/ phase 2). Only a page on this
+  // brings the tab back there (private-repo/1p/plans/panels/ phase 2). Only a page on this
   // origin can be read; another site's location is the browser's secret.
   const [shownUrl] = useState(() => restoredPageUrl(url, tab.view?.url));
   const lastAtRef = useRef<string | null>(null);

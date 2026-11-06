@@ -7852,7 +7852,7 @@ describe("stuck reply notice (#778)", () => {
 
 /**
  * The chat's model and effort settings reach the composer's picker between
- * full syncs (private-repo/1p/ui-shell/ B57). A full sync reads them, but it runs only
+ * full syncs (private-repo/1p/plans/ui-shell/ B57). A full sync reads them, but it runs only
  * on open, reset or a delta failure; these pin the live paths.
  */
 describe("useChatSync keeps the chat's model settings live", () => {

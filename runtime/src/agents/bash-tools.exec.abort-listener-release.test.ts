@@ -5,7 +5,7 @@ import { createExecTool } from "./bash-tools.exec.js";
 import { killProcessTree } from "./shell-utils.js";
 
 // Regression coverage for the dominant runtime heap leak
-// (private-repo/1p/gateway-memory-retention/details/retainer-hunt.md, retainer 3): the exec tool
+// (private-repo/1p/plans/gateway-memory-retention/details/retainer-hunt.md, retainer 3): the exec tool
 // adds an abort listener to its per-call signal, and that signal is typically
 // an AbortSignal.any() dependent, which Node pins in a process-global root
 // (gcPersistentSignals) for as long as a listener remains. A listener left

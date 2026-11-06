@@ -69,7 +69,7 @@ export const A2A_SIGNATURE_NAME = "a2a";
  *
  * Stored format: a peer on any build signs and verifies with these exact
  * bytes, so the tag keeps the spelling it was first written with for good
- * (operator ruling 45, private-repo/1p/rename-player-one/PLAN.md). Declared in
+ * (operator ruling 45, private-repo/1p/plans/rename-player-one/PLAN.md). Declared in
  * `canon/legacy-names.ts`; pinned by `canon/held-stored-formats.test.ts`.
  */
 export { A2A_SIGNATURE_TAG };

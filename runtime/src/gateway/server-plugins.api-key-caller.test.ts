@@ -6,7 +6,7 @@ import { __testing, dispatchGatewayMethodAs, setFallbackGatewayContext } from ".
 
 /**
  * A coding harness calls the gateway in-process as its key, over the REAL
- * dispatcher and the REAL authorization (private-repo/1p/easy-mcp/PLAN.md, "The
+ * dispatcher and the REAL authorization (private-repo/1p/plans/easy-mcp/PLAN.md, "The
  * caller identity" and "The allowlist").
  *
  * The case that bites is the one where the synthetic client's own authority

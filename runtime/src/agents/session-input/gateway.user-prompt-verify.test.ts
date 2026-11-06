@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 // A legacy user_prompt answer joining a running turn from the session-input
-// queue is verified by its door and provenance, warn-only (private-repo/1p/ui-cards/,
+// queue is verified by its door and provenance, warn-only (private-repo/1p/plans/ui-cards/,
 // DECISIONS 37): the note follows the message in the same ordered steer batch.
 // The real queue steer and the real steering module run; only the active run
 // handle and the session store lookup are doubled.

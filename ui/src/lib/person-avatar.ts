@@ -12,7 +12,7 @@
  * cannot fail, and it feeds the same `<img>` fallback chain as a URL. The
  * square fills the round avatar container, which clips it to a circle.
  */
-// The shell's warm neutrals (private-repo/1p/ui-shell/ ruling 6): the dark theme's
+// The shell's warm neutrals (private-repo/1p/plans/ui-shell/ ruling 6): the dark theme's
 // muted text tone behind the light sidebar tone, in place of a cool slate.
 const PERSON_AVATAR_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <rect width="64" height="64" fill="#a7a6a2"/>

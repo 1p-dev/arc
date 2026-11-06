@@ -1,6 +1,6 @@
 // Flow Runtime v4 — internal type definitions.
 //
-// Companion to private-repo/1p/runtime/PLAN.md. Keep this file the
+// Companion to private-repo/1p/plans/runtime/PLAN.md. Keep this file the
 // canonical TypeScript shape for v4 events, matchers, asks, and
 // pending-state rows. Other v4 modules import from here.
 

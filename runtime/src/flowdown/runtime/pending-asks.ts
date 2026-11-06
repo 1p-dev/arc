@@ -1,6 +1,6 @@
 // CRUD + sweep for the pending_asks table.
 //
-// See private-repo/1p/runtime/PLAN.md § 6 for the data model and timer
+// See private-repo/1p/plans/runtime/PLAN.md § 6 for the data model and timer
 // semantics. This module is the only place that writes the row;
 // touch/extend/complete/fail go through here so the deadlines stay
 // consistent.

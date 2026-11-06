@@ -6,7 +6,7 @@
  * outside the app's entry graph and is served by `vite` from `ui/` at `/dev-cards/gallery-notices.html`.
  *
  * `?only=<id,id>` draws only those cases, `?skip=<id,id>` leaves them out (the modal and the toasters overlay the page,
- * so the shooter takes them on their own), `?theme=dark`. The inventory is private-repo/1p/ui-cards/; the
+ * so the shooter takes them on their own), `?theme=dark`. The inventory is private-repo/1p/plans/ui-cards/; the
  * shooter is gallery-notices.shoot.mjs.
  */
 /* eslint-disable react-refresh/only-export-components */

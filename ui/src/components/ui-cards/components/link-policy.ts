@@ -1,7 +1,7 @@
 /**
  * The protocol allow-list for anything a card can open is the canon's
  * (`LINK_PROTOCOLS`, `https:`, `mailto:` and `tel:`, reached through `host/canon`;
- * private-repo/1p/ui-cards/sections/03-tools-and-the-round-trip.md section 1: `openUrl` is not registered and links
+ * private-repo/1p/plans/ui-cards/sections/03-tools-and-the-round-trip.md section 1: `openUrl` is not registered and links
  * go only through a Player One `Link`). A literal href is refused by the validator
  * before storage; a bound one reaches the renderer, which asks here before
  * drawing an anchor. This wrapper adds only the renderer's hygiene: the value

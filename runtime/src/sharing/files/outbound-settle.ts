@@ -1,5 +1,5 @@
 /**
- * One of this side's own sets settled (private-repo/1p/shared-documents/ D15): the
+ * One of this side's own sets settled (private-repo/1p/plans/shared-documents/ D15): the
  * recipient's outcome goes on the sent row, and the send's snapshot goes as
  * soon as no live set names it. A restart sweeps any snapshot no live set
  * names (`reconcileShareFiles`).

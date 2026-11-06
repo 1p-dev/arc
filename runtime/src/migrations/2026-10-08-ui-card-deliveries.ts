@@ -3,7 +3,7 @@ import type { PlayerOneMigration } from "./types.js";
 
 /**
  * The `ui_card_deliveries` table: where a card was projected to a channel
- * (private-repo/1p/ui-cards/ slice 6, `ui-cards/channels/deliveries.ts`).
+ * (private-repo/1p/plans/ui-cards/ slice 6, `ui-cards/channels/deliveries.ts`).
  *
  * Schema work only: one additive table and one index, created `IF NOT
  * EXISTS`, no data. The DDL's one owner is `ui-cards/channels/deliveries.ts`;

@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 /**
- * The provider status control's `readout` variant (private-repo/1p/ui-shell/ B16,
+ * The provider status control's `readout` variant (private-repo/1p/plans/ui-shell/ B16,
  * B31): the segment the status corner's pill shows. The plug glyph, the
  * account count and a muted "ok"; the red alert state with its count; nothing
  * until the accounts have been read; and the same panel opening below it.
@@ -243,7 +243,7 @@ describe("ProviderStatusIndicator readout", () => {
 });
 
 /**
- * The provider strip (private-repo/1p/ui-shell/ B61): the demo's segmented control.
+ * The provider strip (private-repo/1p/plans/ui-shell/ B61): the demo's segmented control.
  * Flat tiles on a recessed track with no borders or rings, the selected tile
  * lifted on the surface tier; the alert mute as a toggle in the selected
  * provider's header, keeping its labels and pressed state; and the unread dot

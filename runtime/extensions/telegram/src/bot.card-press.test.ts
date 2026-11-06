@@ -1,5 +1,5 @@
 /**
- * A card's button pressed in Telegram (private-repo/1p/ui-cards/ slice 6), through
+ * A card's button pressed in Telegram (private-repo/1p/plans/ui-cards/ slice 6), through
  * the real callback handler with a fake bot transport (the harness's grammY
  * double), into the real `crd` handler, the real cards runtime, the real
  * store and the real acceptor (`acceptUiResponseAtDoor`, on the connection

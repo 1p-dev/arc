@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 // A compact Sidekick window reports itself as its own surface and carries the
-// host environment with it (private-repo/1p/sidekick/PLAN.md section 6). The
+// host environment with it (private-repo/1p/plans/sidekick/PLAN.md section 6). The
 // runtime renders that as one static line under the standing surface fragment,
 // so it must arrive with the attach and must not churn: a re-render that
 // rebuilds an equal env object cannot re-attach the surface.

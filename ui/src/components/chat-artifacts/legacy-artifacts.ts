@@ -1,6 +1,6 @@
 /**
  * Replies written while the agent still emitted `:::artifact{...}` blocks
- * (retired by private-repo/1p/panels/ ruling 28: the agent writes a file and opens it
+ * (retired by private-repo/1p/plans/panels/ ruling 28: the agent writes a file and opens it
  * as a tab instead). The canvas that drew them is gone, so an old block shows
  * inline where it stood: a Markdown document as text under its title, anything
  * else as a titled code block. A block still open mid-stream is left as it is.

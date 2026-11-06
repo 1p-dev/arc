@@ -21,7 +21,7 @@ import { DEFAULT_PROJECT_ID } from "./types.js";
 
 /**
  * `resolveEntityLinks` is the one merge point for a project's Memory Spaces
- * and Workspaces (private-repo/1p/projects/sections/07-project-parents.md C4). These pin what it
+ * and Workspaces (private-repo/1p/plans/projects/sections/07-project-parents.md C4). These pin what it
  * takes from the project tree, what it never takes, and that it survives a
  * tree nobody should be able to build.
  */

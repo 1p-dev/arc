@@ -6,7 +6,7 @@ import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * The shell's sidebar as the single column (private-repo/1p/ui-shell/ rulings 12 to
+ * The shell's sidebar as the single column (private-repo/1p/plans/ui-shell/ rulings 12 to
  * 14, 19 and 20, B8 to B11, B13, B15, B29, B32, B34): the title row, the
  * project row, the nav as the mock's rows, the person's card with its account
  * menu and Trash, the one icon at the top left with its labels per state, the
@@ -133,7 +133,7 @@ function Controls() {
   );
 }
 
-/** The icon's holder: 10px down, moved by transform so a change of header band slides it (private-repo/1p/panels/ B7). */
+/** The icon's holder: 10px down, moved by transform so a change of header band slides it (private-repo/1p/plans/panels/ B7). */
 const TOGGLE_HOLDER = "absolute left-3 top-0 z-50 translate-y-2.5 transition-transform duration-200 ease-out motion-reduce:transition-none";
 
 function Harness({ path = "/dashboard", presentation }: { path?: string; presentation?: "desktop" | "drawer" }) {
@@ -386,7 +386,7 @@ describe("the one icon and the aside", () => {
     expect(screen.getByRole("button", { name: "Hide sidebar" })).toBeInTheDocument();
   });
 
-  it("only floats while tabs hold its room, whatever the operator's setting (private-repo/1p/panels/)", () => {
+  it("only floats while tabs hold its room, whatever the operator's setting (private-repo/1p/plans/panels/)", () => {
     // Tabs (a wide preview, B10) hide the sidebar; it stays mounted, off the
     // left edge, and the icon floats it over the page, never pinning. A second
     // click is ignored: the pointer resting there keeps it floating, and closing

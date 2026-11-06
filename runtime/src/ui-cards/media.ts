@@ -1,5 +1,5 @@
 /**
- * Pictures and sounds in cards (seam S10 in private-repo/1p/ui-cards/details/build-seams.md, with
+ * Pictures and sounds in cards (seam S10 in private-repo/1p/plans/ui-cards/details/build-seams.md, with
  * its 2026-10-08 amendment; MEDIA.md "Stage 1, the lean approach";
  * DECISIONS 23).
  *

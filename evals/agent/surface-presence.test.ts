@@ -2,7 +2,7 @@
  * Surface presence -- agent-level test.
  *
  * Verifies the agent actually changes its formatting when a surface
- * transition lands in its session (private-repo/1p/chat-surface/sections/03-surface-presence.md):
+ * transition lands in its session (private-repo/1p/plans/chat-surface/sections/03-surface-presence.md):
  *
  *   1. voice.session.start on a text session writes the "Voice call started"
  *      system entry, and the next reply follows the channel-voice speech

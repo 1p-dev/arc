@@ -84,7 +84,7 @@ function defaultResolveSessionId(sessionKey: string): { sessionId: string | null
  * none can have died owing them a reply. Without the stamp the interrupted-turn
  * closer read the row as a dangling turn and wrote "Response interrupted ...
  * finish anything still outstanding" before the next turn, telling the agent
- * to finish a foreign agent's request (private-repo/1p/shared-documents/details/build-log.md, F2).
+ * to finish a foreign agent's request (private-repo/1p/plans/shared-documents/details/build-log.md, F2).
  */
 export function appendRemoteRowToTranscript(params: {
   transcriptPath: string;

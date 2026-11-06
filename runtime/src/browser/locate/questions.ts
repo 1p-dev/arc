@@ -4,7 +4,7 @@
  *
  * Every step of a batch is asked in one call, one question per step. Each
  * option's description sits in the question's criteria ("layout A" in
- * private-repo/1p/browser-locate/): it scored 97/97 on Jev 1.13, and putting the list
+ * private-repo/1p/plans/browser-locate/): it scored 97/97 on Jev 1.13, and putting the list
  * in the state instead overflowed Jev's token limit on Japanese pages.
  */
 

@@ -2,7 +2,7 @@
  * What happens to a link after it exists: edit the terms, suspend it, resume
  * it, give it a new address, or end it.
  *
- * WHO MAY ASK IS THE SHARE ARM'S QUESTION (`share-arm.ts`; private-repo/1p/shared-documents/
+ * WHO MAY ASK IS THE SHARE ARM'S QUESTION (`share-arm.ts`; private-repo/1p/plans/shared-documents/
  * D8): a public link is a share of kind `agent`, and a change that widens it
  * (a cap raised, an allowlist widened, the notice changed, resume) takes a
  * person's own connection or an approved card, while one that narrows it

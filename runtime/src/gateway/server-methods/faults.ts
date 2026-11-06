@@ -30,7 +30,7 @@ import type { GatewayClient, GatewayRequestHandlers } from "./types.js";
  * restart is always a full reset. Every set, clear and expiry is logged at
  * info with who and why, per the operator's loudly-logged ruling.
  *
- * Design of record: private-repo/1p/single-source-of-truth/sections/09-fault-injection.md
+ * Design of record: private-repo/1p/plans/single-source-of-truth/sections/09-fault-injection.md
  * section 6.
  */
 

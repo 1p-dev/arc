@@ -5,7 +5,7 @@
 // `/chat/agent/<id>/aa/<uuid>`. Neither is a navigation -- the window is still
 // the same window, on the same conversation -- so the compact presentation has
 // to survive both, in the running document AND in the address it leaves behind
-// (private-repo/1p/sidekick/sections/04-native-integration.md; the gateway reads the same flag off the
+// (private-repo/1p/plans/sidekick/sections/04-native-integration.md; the gateway reads the same flag off the
 // document request in runtime/src/gateway/control-ui-routing.ts).
 
 import { readFileSync } from "node:fs";

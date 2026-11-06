@@ -76,7 +76,7 @@ function resolveHelpUrl(): string | undefined {
 
 /**
  * Branding's three colours, retired on 2026-10-13 (operator ruling,
- * private-repo/1p/ui-shell/ B66): `topbarColor` (the installed app's status strip,
+ * private-repo/1p/plans/ui-shell/ B66): `topbarColor` (the installed app's status strip,
  * theme colour and manifest colours), `accentColor` (an inline `--brand-icon`
  * override) and `topbarIconColor` (nothing since the top bar went). They are
  * not settings any more. A patch naming them is accepted and changes nothing,
@@ -88,7 +88,7 @@ function resolveHelpUrl(): string | undefined {
  * a runtime rollback still finds the colours.
  *
  * `topbarLogoDataUrl`, the light-on-dark wordmark for the old navy top bar,
- * went the same way the same day (operator ruling, private-repo/1p/ui-shell/ B69):
+ * went the same way the same day (operator ruling, private-repo/1p/plans/ui-shell/ B69):
  * same rules, so a patch naming it is answered ok and stores nothing, a
  * stored value is never read, and neither `hasTopbarLogo` nor
  * `/__branding__/topbar-logo.png` exists any more (`materialiseBranding`
@@ -368,7 +368,7 @@ export async function writeSiteSettings(stateDir: string, patch: SiteSettingsPat
  * the wire: the UI renders each from its hosted `/__branding__/<file>` asset
  * instead, cache-busted by `updatedAt`. The `hasSiteLogo` / `hasSiteIcon`
  * booleans tell the UI which hosted URLs exist (`hasTopbarLogo` went with the
- * topbar wordmark, private-repo/1p/ui-shell/ B69). The raw bytes remain the on-disk
+ * topbar wordmark, private-repo/1p/plans/ui-shell/ B69). The raw bytes remain the on-disk
  * source (and the hosted assets are materialised from them on every write +
  * the boot reconcile); the SET path still accepts a dataURL on upload.
  *

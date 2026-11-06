@@ -151,7 +151,7 @@ function AppShellLayout() {
   // the whole viewport. (Set by ChatArtifactWorkspace via an external store -- it
   // lives below this Layout's RightPanelProvider, so it can't share that context.)
   const previewFullscreen = useMobilePreviewActive();
-  // Tabs beside the chat: the corner is the bell alone (private-repo/1p/panels/ ruling 9).
+  // Tabs beside the chat: the corner is the bell alone (private-repo/1p/plans/panels/ ruling 9).
   const panelsOpen = usePanelsOpen();
   const mobilePreviewActive = isMobile && previewFullscreen;
   // Hide the bottom tab bar while the OS keyboard is open on mobile (the host
@@ -180,7 +180,7 @@ function AppShellLayout() {
     setMobileSidebarRouteKey(open ? location.key : null);
   }, [location.key]);
   // The phone's sidebar icon opens the drawer with the tap the bar's Menu
-  // button gave (private-repo/1p/ui-shell/, B1 as overturned).
+  // button gave (private-repo/1p/plans/ui-shell/, B1 as overturned).
   const openMobileSidebar = useCallback(() => {
     haptic("light");
     setMobileSidebarOpen(true);
@@ -229,7 +229,7 @@ function AppShellLayout() {
   };
 
   // The strip under an installed phone app's status bar and the theme colour
-  // (private-repo/1p/ui-shell/, Phase 3b): the page background, so the status bar and
+  // (private-repo/1p/plans/ui-shell/, Phase 3b): the page background, so the status bar and
   // the page read as one surface now that there is no bar between them.
   // StatusBarFill resolves it per theme, and paints the strip dark where iOS's
   // white clock would not read on it. No tenant colour reaches it, nor
@@ -280,7 +280,7 @@ function AppShellLayout() {
     : 0;
   const path = location.pathname;
 
-  // The shell's search model (private-repo/1p/ui-shell/, Phase 1): the floating pill
+  // The shell's search model (private-repo/1p/plans/ui-shell/, Phase 1): the floating pill
   // in the page column renders it. The hook owns the query sync, the
   // clear-on-leave rule, the placeholder chain and Ctrl K.
   const shellSearch = useShellSearch();
@@ -335,7 +335,7 @@ function AppShellLayout() {
        * thing an operator sees on any page. */}
       <SafeModeBanner />
       {!isMobile && !offlineReadingMode && isAdminSurface ? <AdminSidebar /> : null}
-      {/* There is no top bar at any width (private-repo/1p/ui-shell/, rulings 1 and
+      {/* There is no top bar at any width (private-repo/1p/plans/ui-shell/, rulings 1 and
        * 19, B1 as overturned): its jobs live in the sidebar (the drawer on a
        * phone), the floating corner and pill in the page column below, and
        * the pages' own header rows. The strip under an installed phone app's
@@ -343,7 +343,7 @@ function AppShellLayout() {
       <StatusBarFill background="none" color={statusBarColour} />
         {/* The shell row: sidebar (left) + main content (right). The row is
             the box the hidden sidebar slides out of and the one icon floats
-            over (private-repo/1p/ui-shell/ rulings 14 and 19): both are positioned
+            over (private-repo/1p/plans/ui-shell/ rulings 14 and 19): both are positioned
             against it, and the overflow clip keeps the hidden aside off the
             page. On a phone the same icon stands at the same spot and opens
             the same sidebar as the drawer (B1 as overturned, B13); it is the
@@ -373,7 +373,7 @@ function AppShellLayout() {
             />
           ) : null}
           {/* data-shell-page-column: the corner writes --shell-corner-w here
-              and the search pill's track reads it (private-repo/1p/ui-shell/, Phase 1).
+              and the search pill's track reads it (private-repo/1p/plans/ui-shell/, Phase 1).
               On a phone the column starts below the floating row's lane, so
               nothing (the /search scope strip, a page's first row) is ever
               laid out under the sidebar icon or the bell (SHELL_PHONE_ROW_PX).
@@ -453,7 +453,7 @@ function AppShellLayout() {
             </div>
           </div>
         )}
-        {/* The floating search pill (private-repo/1p/ui-shell/, Phase 1, B6): the
+        {/* The floating search pill (private-repo/1p/plans/ui-shell/, Phase 1, B6): the
             new-chat page's launcher. A zero-height row of the column, so it
             never changes <main>'s size; the pill hangs off it. Wide screens
             only (lg and up); a phone reaches search from the drawer's title
@@ -470,7 +470,7 @@ function AppShellLayout() {
             </div>
           </div>
         )}
-        {/* The floating status corner (private-repo/1p/ui-shell/, Phase 1): a
+        {/* The floating status corner (private-repo/1p/plans/ui-shell/, Phase 1): a
             zero-height layer positioned against the page column's own top,
             not laid out in its flow, so the cluster sits at the column's top
             right (10px down, 12px in, the mock's .float-status) whatever
@@ -493,7 +493,7 @@ function AppShellLayout() {
                 chat with tabs open has the pages' 43px header band, so there,
                 as away from chat where it is the bell alone (B33), it centres
                 on that band from md up (B49, --shell-bell-top in index.css).
-                It moves by transform only (private-repo/1p/panels/ B7), so a change of
+                It moves by transform only (private-repo/1p/plans/panels/ B7), so a change of
                 band slides it rather than jumping. */}
             <div
               data-shell-corner-anchor={isFullCornerRoute(location.pathname) && !panelsOpen ? "full" : "bell"}

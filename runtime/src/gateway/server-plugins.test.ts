@@ -404,7 +404,7 @@ describe("loadGatewayPlugins", () => {
     // The seam that made an agent-chosen model impossible for job workers:
     // SubagentSpawnParams carried routeRole but neither model nor thinking, so
     // the binding dropped both two frames above a call that accepts them
-    // (private-repo/1p/agent-model-choice/details/model-selection-inventory.md).
+    // (private-repo/1p/plans/agent-model-choice/details/model-selection-inventory.md).
     const runtime = await createSubagentRuntime(serverPluginsModule);
     await runtime.spawn({
       requesterSessionKey: "agent:coordinator:subagent:job-1",

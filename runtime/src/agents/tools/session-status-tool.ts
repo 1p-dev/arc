@@ -331,7 +331,7 @@ export function createSessionStatusTool(opts?: {
         // the arms the one writer raises: no catalogue refusal for an agent
         // naming a model this instance does not carry, no switched-off-provider
         // or ignored-model pin refusal, no context-fit guard. A pin written
-        // here was a pin nobody had checked (private-repo/1p/agent-model-choice/).
+        // here was a pin nobody had checked (private-repo/1p/plans/agent-model-choice/).
         //
         // So it goes through the loopback gateway on the resolved target key,
         // exactly as `models(action=switch)` does, with `initiatedBy: "agent"`

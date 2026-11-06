@@ -1,5 +1,5 @@
 /**
- * The permission-modes stamp (private-repo/1p/exec-approvals/sections/01-the-modes.md,
+ * The permission-modes stamp (private-repo/1p/plans/exec-approvals/sections/01-the-modes.md,
  * section 6): at the first boot of the release each instance writes what it
  * effectively does today as its explicit mode, so nobody is switched into
  * asking, and a new instance starts on Most things.

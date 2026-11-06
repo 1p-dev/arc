@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 /**
- * The Knowledge page on a project tree (private-repo/1p/projects/sections/07-project-parents.md,
+ * The Knowledge page on a project tree (private-repo/1p/plans/projects/sections/07-project-parents.md,
  * U2), on the plan's worked example: Northwind Holding › Europe › Acme Ltd, with
  * Beta GmbH beside Europe. A child sees what it gets from above in its own
  * list with a "From <Project>" chip and the row's own access control, never

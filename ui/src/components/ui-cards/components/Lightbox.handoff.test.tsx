@@ -1,5 +1,5 @@
 /**
- * The viewer's two handoffs (private-repo/1p/ui-cards/). On mai a product picture drawn whole in its
+ * The viewer's two handoffs (private-repo/1p/plans/ui-cards/). On mai a product picture drawn whole in its
  * well (`fit: "contain"`) came back from the viewer on a cover crop of itself and then flicked to the thumbnail, and
  * every picture showed twice while it moved: its thumbnail under the fading scrim and the moving picture. The moving
  * picture now starts and ends on the thumbnail's own frame, and the thumbnail's own picture is hidden from the first

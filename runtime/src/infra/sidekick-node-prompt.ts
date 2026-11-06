@@ -22,7 +22,7 @@ import {
  * The agent should know which computers this chat may act on, and in what mode,
  * without probing for it: planning an action the computer will refuse, and
  * learning that only from the refusal, is the cost of leaving it out
- * (`private-repo/1p/sidekick/PLAN.md` section 6, operator ruling 2026-09-06).
+ * (`private-repo/1p/plans/sidekick/PLAN.md` section 6, operator ruling 2026-09-06).
  *
  * Every fact here is a node-registry fact and static for the life of the
  * connection, so the rendered text changes only when a computer attaches,
@@ -145,7 +145,7 @@ export function describeSidekickFileGrants(grants: readonly SidekickFileGrant[],
  * Off admits nothing and Full access admits everything, so neither has ticks to
  * read: the name is the whole answer. Observe only and Change things both show
  * their options, and what a connection may do is which of them are ticked
- * (`private-repo/1p/sidekick/PLAN.md` section 6, operator ruling 2026-09-07).
+ * (`private-repo/1p/plans/sidekick/PLAN.md` section 6, operator ruling 2026-09-07).
  */
 function modeShowsTicks(mode: SidekickMode): boolean {
   return mode !== "off" && mode !== SIDEKICK_FULL_ACCESS;
@@ -166,7 +166,7 @@ function modeShowsTicks(mode: SidekickMode): boolean {
  *
  * Full access stays the bare label whether or not the connection advertises
  * `sidekick.files.all:rw`, and that is a deliberate departure from
- * `private-repo/1p/sidekick/sections/05-full-access.md`, which asks for `files (everything rw)`
+ * `private-repo/1p/plans/sidekick/sections/05-full-access.md`, which asks for `files (everything rw)`
  * here. Everything after the colon on this line is a limit the agent has to
  * plan around, and Full access has none: writing `Full access: files
  * (everything rw)` would put the one tool that reported its reach on a line

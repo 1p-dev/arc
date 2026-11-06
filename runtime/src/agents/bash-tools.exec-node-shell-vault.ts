@@ -17,7 +17,7 @@ import { PlatformRefusalError } from "./tools/tool-refusal.js";
  * one thing that changes is where substitution happens: there is no `player-one-vault`
  * launcher on the computer, so the resolved values travel with the command and
  * the companion substitutes them immediately before spawn (ruling 3 of
- * `private-repo/1p/sidekick/sections/05-full-access.md`).
+ * `private-repo/1p/plans/sidekick/sections/05-full-access.md`).
  *
  * That is only allowed for a node that declares `vault.substitute`. A node that
  * does not is refused exactly as before, because a placeholder sent to a

@@ -5,7 +5,7 @@ import { isAdminPath } from "@/lib/admin-routes";
 import { useMobilePreviewActive } from "@/lib/mobile-preview-store";
 
 /**
- * The floating row on a phone (private-repo/1p/ui-shell/, B1 as overturned, B34).
+ * The floating row on a phone (private-repo/1p/plans/ui-shell/, B1 as overturned, B34).
  * There is no top bar at any width: the sidebar icon floats at the top left
  * and the status corner at the top right, 10px down, 32px tall, as on the
  * desktop. A phone page has no room to keep its first row clear of them by

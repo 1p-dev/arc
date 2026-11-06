@@ -26,7 +26,7 @@
  * live chat page frames came hundreds of milliseconds apart around an
  * answer, and a Motion exit and a Motion target were seen to stop there for
  * good: an answered form kept "Submit" drawn over "Done" and its Back beside
- * it (private-repo/1p/ui-cards/). So a roll and a width move are
+ * it (private-repo/1p/plans/ui-cards/). So a roll and a width move are
  * landed on a timer as well as on their last frame (`LAND_MS`): the leaving
  * label goes and the new one sits in its window whatever the frames did.
  *
@@ -37,7 +37,7 @@
  * When the card locks (the host's `answered`), the button whose action
  * answered it turns into Done (the tick, the word, the success fill) and
  * every other button leaves with a short fade, as the demo's primary did
- * (private-repo/1p/ui-cards/sections/06-look-and-motion.md, locking): out of reach at once
+ * (private-repo/1p/plans/ui-cards/sections/06-look-and-motion.md, locking): out of reach at once
  * (`data-leaving`: disabled, aria-hidden, out of the tab order), faded by CSS
  * (styles/motion.css) and unmounted on a timer, with no presence exit to
  * wait on. A card drawn locked never draws it. An answer the

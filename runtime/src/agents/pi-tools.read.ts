@@ -290,7 +290,7 @@ function rewriteReadImageHeader(text: string, mimeType: string): string {
  *
  * Fixing the message upstream is out of scope for our Pi patch by contract:
  * that patch is headless-runtime mechanics only and must not change behaviour
- * for stock Pi consumers (private-repo/1p/coding-harness/sections/03-headless-runtime-patch.md).
+ * for stock Pi consumers (private-repo/1p/plans/coding-harness/sections/03-headless-runtime-patch.md).
  * So correct it on our side, where Player One already normalises this result.
  *
  * The byte count is what makes it diagnosable without asserting a cause we

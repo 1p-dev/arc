@@ -53,7 +53,7 @@ function wordsFor(share: ShareView, name: string) {
 
 /**
  * Copy link, Rotate and End for a share this installation owns, the same on
- * every kind (private-repo/1p/shared-documents/ Q12, finding 15): the link is never on
+ * every kind (private-repo/1p/plans/shared-documents/ Q12, finding 15): the link is never on
  * a row, so Copy link asks the runtime to re-derive it for this person's own
  * connection, and a link that cannot be shown any more says so and points at
  * Rotate. Rotate and End ask first, saying what they cost.

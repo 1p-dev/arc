@@ -74,7 +74,7 @@ const SELECT_CLASS =
  * THE CONTACTS LIST, NOT A SECOND DIRECTORY. The rows are the `Connections`
  * contact list, read with the Contacts page's own call and paging, so a rename
  * here is a rename there and in every chat that draws the name
- * (`private-repo/1p/a2a-agent-sharing/sections/11-contacts.md`). This tab does
+ * (`private-repo/1p/plans/a2a-agent-sharing/sections/11-contacts.md`). This tab does
  * the one thing an operator does most, naming somebody; everything else about a
  * contact (tags, channels, verifying) opens it on the Contacts page.
  *

@@ -1,7 +1,7 @@
 /**
  * UserPromptCard -- an old `user_prompt` form in chat history, drawn read-only.
  *
- * The tool is retired (private-repo/1p/ui-cards/decisions/2026-oct/01-scope-and-standard.md, ruling 48): agents ask
+ * The tool is retired (private-repo/1p/plans/ui-cards/decisions/2026-oct/01-scope-and-standard.md, ruling 48): agents ask
  * with cards (`ui_show`). Old chats still carry its calls, so the question is
  * drawn as it was asked: the title, the description, and each field's label
  * with its options. There is nothing to fill in and nothing to send, so no new

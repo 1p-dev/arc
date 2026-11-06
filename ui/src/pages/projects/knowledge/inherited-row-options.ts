@@ -7,7 +7,7 @@ import type {
 
 /**
  * What the Knowledge page offers on a row a project gets from a project above
- * (private-repo/1p/projects/sections/07-project-parents.md, U2): today's access words, which of
+ * (private-repo/1p/plans/projects/sections/07-project-parents.md, U2): today's access words, which of
  * them the level above allows, and the sentence that says why one is not.
  * Plain about what it is, knowledge passed down, and never a promise of
  * privacy or separation (project-knowledge-copy.test.ts).

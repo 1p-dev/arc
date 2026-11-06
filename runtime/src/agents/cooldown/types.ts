@@ -7,7 +7,7 @@ import type { ProviderUsageSnapshot } from "../../infra/provider-usage.types.js"
  * existing auth-profile store (`usageStats[profileId].usageCooldownUntil`), so
  * the existing rotation serves the same model from a sibling account and only
  * falls back to another model when EVERY account is cooled. The provider itself
- * is never "cooled". See private-repo/1p/providers/sections/03-account-cooldowns.md.
+ * is never "cooled". See private-repo/1p/plans/providers/sections/03-account-cooldowns.md.
  *
  * It composes with the SHORT transient failover backoff already in
  * auth-profiles.json (`cooldownUntil`): that one is per-request and brief; this

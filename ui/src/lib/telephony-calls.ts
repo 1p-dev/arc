@@ -2,7 +2,7 @@
  * Telephone calls as the chat sees them.
  *
  * A phone call writes two typed markers into its chat (the shapes are settled
- * in private-repo/1p/voice/details/telephony-bridge-log.md, "Shared names"): a `mode-change`
+ * in private-repo/1p/plans/voice/details/telephony-bridge-log.md, "Shared names"): a `mode-change`
  * started marker carrying the line, direction, numbers and provider, and a
  * `mode-change` ended marker paired to the start by `callId`. This module reads
  * those markers back into one record per call so the cards, the badge and the

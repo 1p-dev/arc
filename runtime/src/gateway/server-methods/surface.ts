@@ -25,7 +25,7 @@ function resolveSurfaceMeta(raw: unknown, env: SurfaceEnv | undefined): string |
 /**
  * `surface.presence` -- dynamic viewers report themselves on a session so the
  * standing `[Active surfaces: ...]` prompt line stays true
- * (private-repo/1p/chat-surface/sections/03-surface-presence.md).
+ * (private-repo/1p/plans/chat-surface/sections/03-surface-presence.md).
  *
  * Callers: the web UI's chat view (surface `webchat`, registry-only), the
  * site-assist panel (surface `site-assist`), and the compact presentation the
@@ -34,7 +34,7 @@ function resolveSurfaceMeta(raw: unknown, env: SurfaceEnv | undefined): string |
  * owned by the voice.session.* lifecycle, which carries richer call state.
  *
  * Two optional fields ride with the surface, both identifiers and both static
- * for the attachment's life (private-repo/1p/sidekick/PLAN.md section 6):
+ * for the attachment's life (private-repo/1p/plans/sidekick/PLAN.md section 6):
  * `env`, an allowlisted object rendered as ONE extra line under the surface
  * fragment, and `meta`, the single value the descriptor folds into its own
  * label (the computer for `sidekick-desktop`, the attached page's origin for

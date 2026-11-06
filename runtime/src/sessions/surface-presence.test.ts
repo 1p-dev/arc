@@ -392,7 +392,7 @@ describe("the RPC-attachable set", () => {
 });
 
 describe("the Sidekick descriptors", () => {
-  // private-repo/1p/sidekick/PLAN.md section 6. Both are entry-worthy: a companion
+  // private-repo/1p/plans/sidekick/PLAN.md section 6. Both are entry-worthy: a companion
   // window or an extension panel is one long-lived viewer, so the transitions
   // are real arrivals rather than the remount storm site-assist guards against.
   it("folds the reported meta into the standing-line fragment", () => {

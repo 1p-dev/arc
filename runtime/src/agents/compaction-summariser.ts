@@ -27,7 +27,7 @@
 // the mechanism -- and when it happens the pieces are CONCATENATED, never
 // re-summarised. See summariseSource for what a combine pass cost us.
 //
-// Design: private-repo/1p/compaction/sections/05-the-compactor.md.
+// Design: private-repo/1p/plans/compaction/sections/05-the-compactor.md.
 
 /**
  * Separates concatenated pieces of a divided summary.

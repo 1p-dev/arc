@@ -102,7 +102,7 @@
  * ITSELF: the boot after it is a different boot, on a tenant usually a
  * different release, and on tenant-1a2b3c4e the boots after profiled ones carried
  * the worst blocks of their releases with nothing named -- 7-9 s at 0.3.208 to
- * 0.3.210 (private-repo/1p/event-loop-regression-210/PLAN.md), 8580 ms at 0.3.244 (full
+ * 0.3.210 (private-repo/1p/plans/event-loop-regression-210/PLAN.md), 8580 ms at 0.3.244 (full
  * shakedown, abnormality 7). A latch that opens every other boot reads exactly
  * half the boots that matter.
  *

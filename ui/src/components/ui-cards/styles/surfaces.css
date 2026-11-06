@@ -11,7 +11,7 @@
  * states crossfade without a re-layout, and the circles that must stay circles. A component's own size,
  * spacing and type live in components.css; its timings in motion.css. The rules
  * come from dev-skills ui-surfaces and ui-performance and the operator's
- * reviews in private-repo/1p/ui-cards/sections/06-look-and-motion.md.
+ * reviews in private-repo/1p/plans/ui-cards/sections/06-look-and-motion.md.
  *
  * Every rule is at least two classes deep under `.ui-card`, so it beats the
  * Tailwind utilities the shadcn primitives carry.

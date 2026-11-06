@@ -9,7 +9,7 @@
 // own (import-plan.ts). Engram's agent and Workspace are never written, so
 // they are never listed (ruled 2026-10-01).
 //
-// Plan: private-repo/1p/backup-restore/sections/03-full-export-import.md ("Restore").
+// Plan: private-repo/1p/plans/backup-restore/sections/03-full-export-import.md ("Restore").
 
 import { ENGRAM_AGENT_ID } from "../agents/policy/system-agents.js";
 import { listContactLists } from "../flowdown/runtime/contacts.js";

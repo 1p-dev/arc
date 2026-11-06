@@ -250,7 +250,7 @@ describe("the hooks the operator channel installs (C1, C2)", () => {
       expect(hasPluginInteractiveHandler(channel, "exa:allow-once:3f9c2a1e")).toBe(true);
       expect(hasPluginInteractiveHandler(channel, "triage_yes")).toBe(false);
     }
-    // A card's buttons (private-repo/1p/ui-cards/ slice 6): Telegram first.
+    // A card's buttons (private-repo/1p/plans/ui-cards/ slice 6): Telegram first.
     expect(hasPluginInteractiveHandler("telegram", "crd:ui_abcdefghijklmnopqrst:1:0")).toBe(true);
     expect(hasPluginInteractiveHandler("slack", "crd:ui_abcdefghijklmnopqrst:1:0")).toBe(false);
     expect(hasPluginInteractiveHandler("whatsapp", "opr:op_abc_123:0")).toBe(false);

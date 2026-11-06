@@ -4,7 +4,7 @@
 // block the restore, and by the boot step (boot-restore.ts), which refuses a
 // journal that got past them. A leaf, so the boot step stays light.
 //
-// Plan: private-repo/1p/backup-restore/sections/03-full-export-import.md ("Versions").
+// Plan: private-repo/1p/plans/backup-restore/sections/03-full-export-import.md ("Versions").
 
 /** Why an archive's version cannot restore here. */
 export type ArchiveVersionProblem = "too_new" | "too_old";

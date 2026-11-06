@@ -6,7 +6,7 @@
  * UI is the source of truth for what a command DOES; this module decides only
  * which commands exist and what each one may not be called without.
  *
- * Opening and closing moved to the `panels` tool (private-repo/1p/panels/): a tab is
+ * Opening and closing moved to the `panels` tool (private-repo/1p/plans/panels/): a tab is
  * runtime state that survives a reload, which a live command cannot be. What
  * is left here acts inside a tab that is already open (the flow visualiser,
  * the agent catalogue) or on the person's page, and is fine to miss.

@@ -7,7 +7,7 @@ import fs from "node:fs";
  * Distinct nodes with identical content count separately -- the snapshot's
  * strings TABLE dedupes content, the node array does not -- and that is
  * exactly the retention signal this exists for: one document alive N times is
- * N string nodes (see private-repo/1p/gateway-memory-retention/details/retainer-hunt.md).
+ * N string nodes (see private-repo/1p/plans/gateway-memory-retention/details/retainer-hunt.md).
  *
  * Parses the integer arrays straight out of the file buffer instead of
  * JSON.parse on the whole snapshot, so a multi-hundred-MB test snapshot stays

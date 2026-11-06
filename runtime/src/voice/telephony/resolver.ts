@@ -2,7 +2,7 @@
  * The telephony resolver: one provider request on /v1/chat/completions, one
  * plan for the turn. It wakes only when the request's key is a line key
  * (gateway/openai-http.ts), and it decides the chat the way the plan says
- * (private-repo/1p/voice/sections/03-telephony-bridge.md, "Mechanism"):
+ * (private-repo/1p/plans/voice/sections/03-telephony-bridge.md, "Mechanism"):
  *
  *   first turn   no voice session for the call id. A prepare token names the
  *                chat the agent placed the call from; an operator number

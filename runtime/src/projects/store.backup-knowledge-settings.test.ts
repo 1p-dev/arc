@@ -24,7 +24,7 @@ import {
 
 /**
  * Knowledge-inheritance settings travel with both backup formats
- * (private-repo/1p/projects/sections/07-project-parents.md C4): the logical snapshot every import
+ * (private-repo/1p/plans/projects/sections/07-project-parents.md C4): the logical snapshot every import
  * rolls back to, and the portable project graph in an archive and Move by code.
  */
 

@@ -13,7 +13,7 @@ import { openLinkEligibility } from "./openLinkEligibility";
 /**
  * Open to anyone: a public link for a sandboxed agent that has none yet, made
  * as a share of kind `agent` (`shares.create { kind: "agent" }`,
- * private-repo/1p/shared-documents/ D29).
+ * private-repo/1p/plans/shared-documents/ D29).
  *
  * THE SECOND ADMISSION CLASS, and the operator's ruling of 2026-09-20 shapes
  * it: "the sandboxed public share must not need approval ... it's for things

@@ -19,7 +19,7 @@ import { MCP_TOOLS } from "./tools/index.js";
 
 /**
  * `/mcp` over real HTTP, driven by the real MCP client where a harness would
- * be (private-repo/1p/easy-mcp/PLAN.md, "Endpoint" and "Errors"). Only the gateway
+ * be (private-repo/1p/plans/easy-mcp/PLAN.md, "Endpoint" and "Errors"). Only the gateway
  * dispatch is doubled: what each RPC answers is its own tests' business, and
  * this file is about who gets in, what they see and what they may call.
  */

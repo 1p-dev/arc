@@ -1,5 +1,5 @@
 /**
- * The status corner's ordering rule (private-repo/1p/ui-shell/ B74): provider items
+ * The status corner's ordering rule (private-repo/1p/plans/ui-shell/ B74): provider items
  * come first in every list the corner shows, and everything else keeps the
  * order it arrived in. Each list says what a provider item is in it (the
  * provider status widget in the corner's row and its chevron menu); this is

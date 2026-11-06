@@ -1,5 +1,5 @@
 /**
- * Flashcards, one card at a time (DECISIONS 93, private-repo/1p/ui-cards/): the operator's live honeybee
+ * Flashcards, one card at a time (DECISIONS 93, private-repo/1p/plans/ui-cards/): the operator's live honeybee
  * deck showed faces with no padding, the question in display-size type, slivers of text on the cards behind the top one,
  * and a Done that ended the deck when pressed mid-way. So a flashcard's face carries the card surface's padding and its
  * heading is sized to the card; the deck shows the card to study next on top and the cards under it as a plain edge; the

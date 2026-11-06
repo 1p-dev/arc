@@ -1,6 +1,6 @@
 /**
  * The wake card's state for one chat, as `shares.list { sessionKey }` returns it
- * under `wake` (private-repo/1p/shared-documents/ D27, A16; findings 5, 9, 11 and 25):
+ * under `wake` (private-repo/1p/plans/shared-documents/ D27, A16; findings 5, 9, 11 and 25):
  * one card per sender instance with what waits from it in each share, whether
  * it may wake this chat, and what holds a wake back; the chat's Always rows per
  * share; and its daily budget. Read-only.

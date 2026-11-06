@@ -34,7 +34,7 @@ export type SidekickPreviewFile = {
 
 /**
  * Resolve one preview source into what `FileViewer` needs
- * (private-repo/1p/sidekick/sections/24-side-panel.md, "Previews").
+ * (private-repo/1p/plans/sidekick/sections/24-side-panel.md, "Previews").
  *
  * Two transports, chosen the same way `FilePreviewPane` chooses them: anything
  * that streams (image, video, audio, PDF, and a deck as its converted PDF)

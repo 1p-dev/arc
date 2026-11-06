@@ -6,7 +6,7 @@
  *
  * So a VISITOR is never asked for: the link admits anyone holding it, and
  * `createOpenPublication` is the whole of opening one. Since the sharing round
- * (private-repo/1p/shared-documents/ D8, D13, Q23) a public link is a share of kind
+ * (private-repo/1p/plans/shared-documents/ D8, D13, Q23) a public link is a share of kind
  * `agent`, and opening one is the operator's act or an approved card's: an
  * agent's own `share create { kind: "agent" }` waits for the operator's card.
  * The operator is also TOLD through the notice. Eligibility is unchanged and is
@@ -26,7 +26,7 @@
  * admits nobody, the page shows the agent as not open, and the next open finds
  * the row and finishes it. No migration is needed for a state that heals itself.
  *
- * THE TOKEN IS DERIVED, NOT MINTED (private-repo/1p/shared-documents/ Q12, lanes/fold.md
+ * THE TOKEN IS DERIVED, NOT MINTED (private-repo/1p/plans/shared-documents/ Q12, lanes/fold.md
  * F12): a public link is a share of kind `agent`, and its token is the share
  * link's derivation over the share id and its generation, the instance link
  * secret keyed. Only its hash is stored. It leaves this module from the open

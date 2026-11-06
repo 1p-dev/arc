@@ -38,7 +38,7 @@ const EMPTY_CONFIG: PromptConfig = {
  *    `sandbox.tools.allow`, which the fail-closed invoke gate reads.
  *
  * Advertised-but-denied is what the July 2026 advertisement bug looked like
- * from the customer's side (private-repo/1p/sandbox-fixes/), and `todo` joined
+ * from the customer's side (private-repo/1p/plans/sandbox-fixes/), and `todo` joined
  * SUPPORT_TOOLS a week after that fix landed with only the advertisement half
  * under test.
  */

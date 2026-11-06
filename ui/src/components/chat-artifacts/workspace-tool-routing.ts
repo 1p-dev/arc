@@ -3,7 +3,7 @@
  * write is left: it refreshes nothing by itself (a file tab live-reloads from
  * the workspace's own events) and, with nothing open, remembers the folder and
  * nudges the panel toggle. Showing a workspace is the `panels` tool now
- * (private-repo/1p/panels/), which reaches the page as runtime state, not an event.
+ * (private-repo/1p/plans/panels/), which reaches the page as runtime state, not an event.
  */
 export type WorkspaceToolPanelIntent = "notify";
 

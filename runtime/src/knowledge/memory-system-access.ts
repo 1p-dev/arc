@@ -11,7 +11,7 @@ export type MemorySystemScopePolicy = {
   globalWrite: boolean;
   /**
    * Set when the project-level access comes from a level above
-   * (private-repo/1p/projects/sections/07-project-parents.md C4) and no direct link reaches the
+   * (private-repo/1p/plans/projects/sections/07-project-parents.md C4) and no direct link reaches the
    * Space. `projectLinked` and `projectWrite` already include that access, so
    * every clamp below applies to it exactly as to a direct link. Absent or
    * null means the project access, if any, is the project's own.

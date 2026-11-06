@@ -27,7 +27,7 @@ import {
 import { cn } from "@/lib/utils";
 
 /**
- * A row in the filter menu's size (private-repo/1p/ui-shell/ B51, the demo's
+ * A row in the filter menu's size (private-repo/1p/plans/ui-shell/ B51, the demo's
  * `.menu-item`): 32px at 13px with 9px corners and a 10px gap after the 16px
  * glyph, inset in the list's 6px padding. On a phone it stays 44px for the
  * thumb, and the virtual list's estimate follows (ROW_HEIGHT).

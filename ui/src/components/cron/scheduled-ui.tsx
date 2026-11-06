@@ -4,7 +4,7 @@
 // They follow the Dashboard's list (components/dashboard/RunTable.tsx) in
 // chrome, tones and words: the borderless card on the surface tier, the
 // opaque heading and group fills and row hover (run-table-grid.ts), quiet
-// dividers, and nothing translucent under text (private-repo/1p/ui-shell/ ruling 4).
+// dividers, and nothing translucent under text (private-repo/1p/plans/ui-shell/ ruling 4).
 // The tones of the bar segments are the Dashboard's.
 
 import type { ReactNode } from "react";

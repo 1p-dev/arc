@@ -1,6 +1,6 @@
 // Typed, provider-aware classification of "the request was too big".
 //
-// Under demand-driven compaction (private-repo/1p/compaction/sections/02-the-trigger.md)
+// Under demand-driven compaction (private-repo/1p/plans/compaction/sections/02-the-trigger.md)
 // a provider rejection IS the control signal: a false negative leaves the user
 // hard-stuck, a false positive compacts for nothing. This module adds the parts
 // the boolean heuristic cannot express -- which provider shape matched, how

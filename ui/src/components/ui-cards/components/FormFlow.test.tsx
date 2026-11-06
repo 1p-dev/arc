@@ -214,7 +214,7 @@ describe("FormFlow", () => {
 });
 
 /**
- * The last step is the form's submit (private-repo/1p/ui-cards/, fault 4). The weekly report card in chat
+ * The last step is the form's submit (private-repo/1p/plans/ui-cards/, fault 4). The weekly report card in chat
  * 5029f8d8 on mai was a one-step form whose one button said "Continue": a person could not tell that pressing it sent
  * the form. On the last step, and so on a one-step form, the primary carries the submit label: the one the card gives,
  * or "Send" when it gives none; "Continue" is only ever the word for moving to a next step.

@@ -157,7 +157,7 @@ describe("method scope resolution", () => {
   });
 
   it("classifies inbox.read as the read it is", () => {
-    // A harness's inbox reads rows and writes nothing (private-repo/1p/easy-mcp/PLAN.md).
+    // A harness's inbox reads rows and writes nothing (private-repo/1p/plans/easy-mcp/PLAN.md).
     expect(resolveLeastPrivilegeOperatorScopesForMethod("inbox.read")).toEqual(["operator.read"]);
   });
 

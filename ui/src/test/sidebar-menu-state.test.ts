@@ -61,7 +61,7 @@ describe("sidebar presentation navigation", () => {
     expect(legacyRoutes).not.toContain("/project");
   });
 
-  // The drawer keeps the Dashboard section (private-repo/1p/ui-shell/ B65): it holds
+  // The drawer keeps the Dashboard section (private-repo/1p/plans/ui-shell/ B65): it holds
   // pages the phone's bottom bar does not reach. New chat stays desktop-only.
   it("keeps New chat on desktop only, and Dashboard as a section in both", () => {
     const desktopRoutes = sidebarNavItemsForPresentation("desktop").map((item) => item.to);

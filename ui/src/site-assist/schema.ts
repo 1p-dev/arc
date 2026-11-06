@@ -9,7 +9,7 @@
 //
 // Definitions are declared inline in the component file that owns the surface
 // (any number per file) via `defineAssist`, and registered while mounted via
-// the hooks in SiteAssistContext. See private-repo/1p/site-assist/PLAN.md.
+// the hooks in SiteAssistContext. See private-repo/1p/plans/site-assist/PLAN.md.
 
 import { z } from "zod";
 

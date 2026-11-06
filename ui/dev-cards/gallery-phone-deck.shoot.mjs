@@ -1,5 +1,5 @@
 /**
- * Shots and readings of the deck on a phone (gallery-phone-deck.tsx; DECISIONS 95 and 96, private-repo/1p/ui-cards/)
+ * Shots and readings of the deck on a phone (gallery-phone-deck.tsx; DECISIONS 95 and 96, private-repo/1p/plans/ui-cards/)
  * at 320, 390 and 430 wide (a phone: a touch screen, so `(pointer: coarse)` holds) and 1280 (a desktop with a mouse),
  * light and dark. Serve `ui/` with vite first, then (from the worktree):
  *

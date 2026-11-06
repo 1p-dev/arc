@@ -37,7 +37,7 @@ export const PENDING_PRESS_TTL_MS = 2 * 60 * 1000;
  * on every boot, which is the point.
  *
  * A table created before recipes may still carry `template_json` (DECISIONS 60
- * and 76) until it is dropped by hand (private-repo/1p/ui-cards/).
+ * and 76) until it is dropped by hand (private-repo/1p/plans/ui-cards/).
  * Nothing here names it: every write names its columns and every read picks
  * its fields, so the store works on a table with it and on one without.
  */

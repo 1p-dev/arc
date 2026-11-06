@@ -1,7 +1,7 @@
 /**
  * The phone line registry: one row per line in `<state>/phone-lines.db`.
  *
- * A line is a key (private-repo/1p/voice/sections/03-telephony-bridge.md): the `ek_` key the
+ * A line is a key (private-repo/1p/plans/voice/sections/03-telephony-bridge.md): the `ek_` key the
  * provider presents lives in the api-keys store; this store holds what the
  * key means -- the agent it is scoped to, the provider, the numbers, which
  * numbers are the operator's, the control recipe and the webhook secret.

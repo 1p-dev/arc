@@ -1,6 +1,6 @@
 /**
  * Share notices and request cards reach a chat without its session lane
- * (private-repo/1p/shared-documents/details/build-log.md, the ruling of 2026-10-26 22:50).
+ * (private-repo/1p/plans/shared-documents/details/build-log.md, the ruling of 2026-10-26 22:50).
  *
  * The share tool writes these from inside the chat's own turn. Through the lane
  * append, the write queued behind that turn, which was waiting on the tool, and

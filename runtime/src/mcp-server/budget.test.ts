@@ -3,7 +3,7 @@ import { MCP_BUDGET } from "./budget.js";
 
 /**
  * Every number `/mcp` enforces, pinned. A change here is a decision about
- * what one harness may cost the instance (private-repo/1p/easy-mcp/PLAN.md, "Load
+ * what one harness may cost the instance (private-repo/1p/plans/easy-mcp/PLAN.md, "Load
  * and overhead"), so it has to be made in this file on purpose.
  */
 describe("the /mcp budget", () => {

@@ -3,7 +3,7 @@ import { getPlayerOneDb } from "../player-one-db/database.js";
 import { passOnByDefault, type KnowledgeItemType, type KnowledgeSetting } from "./knowledge-inheritance-rule.js";
 
 /**
- * Data access for `project_knowledge_settings` (private-repo/1p/projects/sections/07-project-parents.md
+ * Data access for `project_knowledge_settings` (private-repo/1p/plans/projects/sections/07-project-parents.md
  * C1, C3). The table holds only exceptions to the defaults (pass on as
  * `passOnByDefault` says, which is off for the project's own default Workspace
  * and on for everything else; follow the level above): a missing row is the

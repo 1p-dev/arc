@@ -1,7 +1,7 @@
 /**
  * A public link's row: one owner of "is this open, and why is it not".
  *
- * A public link is a share of kind `agent` (private-repo/1p/shared-documents/ D13, the
+ * A public link is a share of kind `agent` (private-repo/1p/plans/shared-documents/ D13, the
  * fold): the `shares` row holds what every share has (its id, its name, the
  * agent, the owner, the link's digest and rotation), and `share_agent_links`
  * holds the link's own state, grant, terms and counters, keyed by the share's

@@ -39,7 +39,7 @@ export const SEARCH_RANKING_ROUTING_SCOPE = "search-ranking";
 /**
  * The run scope the browser tool's locate step resolves its model under: the
  * side call that picks the element an agent named with `find` or `steps` on
- * `act` (private-repo/1p/browser-locate/). Declared here for the same reason as the
+ * `act` (private-repo/1p/plans/browser-locate/). Declared here for the same reason as the
  * ranker's scope.
  */
 export const BROWSER_LOCATE_ROUTING_SCOPE = "browser-locate";

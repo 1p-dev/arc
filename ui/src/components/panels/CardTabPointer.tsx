@@ -3,7 +3,7 @@ import { requestPanelsReveal } from "@/lib/panels-reveal";
 import { usePanels } from "./usePanels";
 
 /**
- * Where a card the agent put in a tab stands in the transcript (private-repo/1p/panels/ phase 3): one line naming it, and a
+ * Where a card the agent put in a tab stands in the transcript (private-repo/1p/plans/panels/ phase 3): one line naming it, and a
  * button that brings its tab forward, or opens it again when the person closed it. Its own fixed height and no card
  * markers, so the thread's reveal never waits on it as it would on a card still loading (ui-cards BUILD.md, "Read by
  * the shell"), and nothing heavy is imported: it is drawn in the eager chat code.

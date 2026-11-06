@@ -1,5 +1,5 @@
 /**
- * No card calls Motion's `animate` (private-repo/1p/ui-cards/): its subject and sequence layers were about 2.5 KB
+ * No card calls Motion's `animate` (private-repo/1p/plans/ui-cards/): its subject and sequence layers were about 2.5 KB
  * gzip of the cards chunk, and Motion's core is loaded by the chat page anyway. A number the main thread writes every
  * frame (a measured height, the pill's width, a label's roll, the viewer's pose) runs on `tween`, Motion's own value
  * animation beneath `animate`, frame for frame the same; a move the compositor can draw (a tab's panel, a form's step)

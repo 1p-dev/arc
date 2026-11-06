@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * Public links on the Sharing page: shares of kind `agent`, managed through
- * `shares.*` (private-repo/1p/shared-documents/ D29), against a gateway double.
+ * `shares.*` (private-repo/1p/plans/shared-documents/ D29), against a gateway double.
  *
  * What is worth pinning is what the page must NOT do. It must not offer to
  * open an agent the roster has not said runs here, or one that is not in the

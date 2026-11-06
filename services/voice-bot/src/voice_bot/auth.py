@@ -36,7 +36,7 @@ logger = logging.getLogger(__name__)
 
 # A stored format, shared byte for byte with the runtime's
 # voice/gateway-identity.ts. It keeps the spelling it was first written with
-# for good (operator ruling 45, private-repo/1p/rename-player-one/PLAN.md): renaming
+# for good (operator ruling 45, private-repo/1p/plans/rename-player-one/PLAN.md): renaming
 # it would orphan every signed start in flight.
 START_PROOF_LABEL = "easy-voice-start-v1"
 

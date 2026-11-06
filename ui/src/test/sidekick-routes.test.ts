@@ -1,6 +1,6 @@
 // The Sidekick side panel is a page of its own -- `/sidekick`,
 // `/sidekick/<agentId>`, `/sidekick/<agentId>/<sessionId>` -- but it is a second
-// BASE for the site's own chats, not a second chat (private-repo/1p/sidekick/
+// BASE for the site's own chats, not a second chat (private-repo/1p/plans/sidekick/
 // SIDEBAR.md). These are the two directions that has to hold in: a panel URL
 // reads back as the chat route it is, and a chat URL the page builds for
 // itself comes back onto the panel.
@@ -165,7 +165,7 @@ describe("Open in browser", () => {
 // The viewer window's route sits under `/sidekick`, one segment deep, where an
 // agent's chat list lives. The panel must not read it as an agent called
 // "view", and the shell matches this exact path to decide which new window is
-// a native viewer (private-repo/1p/sidekick/sections/24-side-panel.md, "Previews").
+// a native viewer (private-repo/1p/plans/sidekick/sections/24-side-panel.md, "Previews").
 describe("the viewer window's route", () => {
   it("is `/sidekick/view` and nothing else", () => {
     expect(isSidekickViewPath("/sidekick/view")).toBe(true);

@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 
 /**
- * "The chat on screen has tabs open" (private-repo/1p/panels/), for the shell. The
+ * "The chat on screen has tabs open" (private-repo/1p/plans/panels/), for the shell. The
  * producer (ChatArtifactWorkspace, which reads the chat's tabs) and the
  * consumer (Layout's status corner, which shrinks to the bell while tabs are
  * open, ruling 9) sit on opposite sides of the router outlet, the same

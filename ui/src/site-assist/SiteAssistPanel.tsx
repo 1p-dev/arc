@@ -246,7 +246,7 @@ export default function SiteAssistPanel() {
   // default remains the backstop. At the first message, not when the panel
   // opens: the assignment writes the chat's catalogue row, and opening the side
   // chat (or starting one about a file) must leave nothing behind until the
-  // person says something (private-repo/1p/panels/ ruling 37).
+  // person says something (private-repo/1p/plans/panels/ ruling 37).
   const assignedRef = useRef<string | null>(null);
   const assignToDefault = useCallback(() => {
     if (!sessionKey || assignedRef.current === sessionKey) return;
@@ -297,7 +297,7 @@ export default function SiteAssistPanel() {
   // squeeze: only the content area narrows.
   // overlay: same geometry as squeeze but floats above the page (shadow,
   //          no reflow).
-  // There is no top bar at any width (private-repo/1p/ui-shell/, B1 as overturned),
+  // There is no top bar at any width (private-repo/1p/plans/ui-shell/, B1 as overturned),
   // so every presentation starts at the top.
   // On a phone the chat takes the content area, so it starts below the tab
   // strip that switches back to the page -- otherwise it would cover the only
@@ -364,7 +364,7 @@ export default function SiteAssistPanel() {
           <div className="text-sm font-semibold text-foreground truncate animate-in fade-in duration-100">
             {`${def.panel?.title ?? def.title} Chat`}
           </div>
-          {/* A conversation started from a file tab says which file it is about (private-repo/1p/panels/ ruling 37). */}
+          {/* A conversation started from a file tab says which file it is about (private-repo/1p/plans/panels/ ruling 37). */}
           {aboutFile ? (
             <div className="truncate text-xs text-muted-foreground" title={aboutFile.path}>
               About {aboutFile.path.split("/").pop() || aboutFile.path}
@@ -386,7 +386,7 @@ export default function SiteAssistPanel() {
             </button>
           )}
           {/* The side chat's toggle at the top right, where Admin's reopens it (SiteAssistButton): one control in one
-              place (private-repo/1p/panels/ ruling 31). It replaces the pull-tab that straddled the border halfway down. */}
+              place (private-repo/1p/plans/panels/ ruling 31). It replaces the pull-tab that straddled the border halfway down. */}
           <button
             type="button"
             onClick={close}

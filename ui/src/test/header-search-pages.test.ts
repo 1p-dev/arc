@@ -16,7 +16,7 @@ import {
  * to search the page before it. It is one table now; these tests hold that line.
  *
  * The table moved out of Layout.tsx into the shell on 2026-10-12
- * (private-repo/1p/ui-shell/, Phase 1). Since B6 its readers are the shell hook (the
+ * (private-repo/1p/plans/ui-shell/, Phase 1). Since B6 its readers are the shell hook (the
  * clear-on-leave) and PageHeader, which draws the shared filter input with
  * the row's placeholder on every route whose page has no box of its own.
  */

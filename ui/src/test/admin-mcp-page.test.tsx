@@ -24,7 +24,7 @@ import { MCP_SETUP_TOOL, MCP_TOOL_SUMMARIES } from "@/lib/mcpTools";
 
 /**
  * Admin > Communications > MCP (`/admin/mcp`): connect a coding harness in
- * three steps (private-repo/1p/easy-mcp/details/build-log.md, lane 7). 1, a key: create one, or
+ * three steps (private-repo/1p/plans/easy-mcp/details/build-log.md, lane 7). 1, a key: create one, or
  * choose an existing one and paste or reissue it; 2, the harness, Claude Code
  * first, with one prompt that has the harness do it all, or the lines to do it
  * by hand; 3, the line that has it watch. Every prompt and line carries the

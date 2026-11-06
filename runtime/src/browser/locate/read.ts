@@ -1,5 +1,5 @@
 /**
- * `read` on a snapshot (private-repo/1p/browser-locate/, layer 3): the agent asks a
+ * `read` on a snapshot (private-repo/1p/plans/browser-locate/, layer 3): the agent asks a
  * question about the page and gets back the passage that answers it, copied
  * from the page, instead of the whole snapshot. Pure; the calls are
  * `read.runtime.ts`.
@@ -26,7 +26,7 @@ export const READ_FINAL_FLOOR = 0.15;
 /** The question is one question about the page, not a page of text. */
 export const READ_MAX_CHARS = 300;
 
-/** Where a passage counts as the answer, by route. Set from the benchmark (private-repo/1p/browser-locate/). */
+/** Where a passage counts as the answer, by route. Set from the benchmark (private-repo/1p/plans/browser-locate/). */
 export const READ_THRESHOLD = { judgement: 0.3, chat: 0.6 } as const;
 
 /** A second passage is returned beside the first when it reaches this: the answer may span two. */

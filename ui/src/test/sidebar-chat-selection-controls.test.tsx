@@ -156,7 +156,7 @@ describe("sidebar delete progress minimising", () => {
 
 /**
  * The ways into selection mode now that the row's leading glyph is gone
- * (private-repo/1p/ui-shell/ B40): Select in the row's menu, Ctrl or Cmd click, and a
+ * (private-repo/1p/plans/ui-shell/ B40): Select in the row's menu, Ctrl or Cmd click, and a
  * long press on touch. Once in, the checkbox shows on every row and the bar's
  * gestures work as before; the right-click menu's way out is Cancel selection.
  */

@@ -1,6 +1,6 @@
 // The compact presentation is a query flag on the existing chat routes, not a
 // route of its own, so every chat deep link keeps working and one URL serves
-// both Sidekick surfaces (private-repo/1p/sidekick/sections/04-native-integration.md, EXTENSION.md).
+// both Sidekick surfaces (private-repo/1p/plans/sidekick/sections/04-native-integration.md, EXTENSION.md).
 // The gateway reads the same rule for `frame-ancestors`
 // (runtime/src/gateway/control-ui-routing.ts).
 
@@ -113,7 +113,7 @@ describe("parsePresentation", () => {
 });
 
 // The side panel is the second presentation: the same identifiers and the same
-// framing rule, on a page of its own (private-repo/1p/sidekick/sections/24-side-panel.md).
+// framing rule, on a page of its own (private-repo/1p/plans/sidekick/sections/24-side-panel.md).
 describe("parsePresentation, the side panel", () => {
   it("reads the flag on the panel's own routes", () => {
     for (const pathname of ["/sidekick", "/sidekick/mai", "/sidekick/mai/new", "/sidekick/mai/8f0c"]) {
@@ -162,7 +162,7 @@ describe("parsePresentation, the side panel", () => {
 // One file on its own, in a window the companion makes native. The flag is what
 // the shell matches on, alongside the path, to tell a viewer window from a
 // destination that should leave for the default browser
-// (private-repo/1p/sidekick/sections/24-side-panel.md, "Previews").
+// (private-repo/1p/plans/sidekick/sections/24-side-panel.md, "Previews").
 describe("parsePresentation, the viewer window", () => {
   it("reads the flag on the viewer's own route", () => {
     const presentation = parsePresentation(

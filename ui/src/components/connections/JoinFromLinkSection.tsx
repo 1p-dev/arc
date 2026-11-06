@@ -20,7 +20,7 @@ const SELECT_CLASS =
 
 /**
  * Join from a link: one paste box for every kind of share link another
- * installation sends (private-repo/1p/shared-documents/ D1, lanes/fold.md F3, F10).
+ * installation sends (private-repo/1p/plans/shared-documents/ D1, lanes/fold.md F3, F10).
  *
  * The RUNTIME reads the link (`shares.join`) and says what it was. A chat
  * invite's link joins the hosted chat at once, over an agent this installation

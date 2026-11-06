@@ -14,7 +14,7 @@ import type { Presentation } from "./presentation";
  * such hook into a cross-origin frame, so the panel and its host talk across
  * the frame boundary instead: the page says when it has no credentials, the
  * host answers with a one-time bootstrap token from the session it holds, and
- * the page pairs as its own device (private-repo/1p/sidekick/sections/30-extension.md, "Reuse").
+ * the page pairs as its own device (private-repo/1p/plans/sidekick/sections/30-extension.md, "Reuse").
  * The other half of this contract is browser/chromium/src/shared/frame.ts in
  * the Sidekick repository; keep the two in step.
  *

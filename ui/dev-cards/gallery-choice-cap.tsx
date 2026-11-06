@@ -1,5 +1,5 @@
 /**
- * The choice-cap gallery (private-repo/1p/ui-cards/): lists drawn whole where a cap was only a style
+ * The choice-cap gallery (private-repo/1p/plans/ui-cards/): lists drawn whole where a cap was only a style
  * choice, and the way the gate's hint shows a list longer than a ChoiceCards takes. Nothing here ships; it sits outside
  * the app's entry graph and is served by `vite` from `ui/` at `/dev-cards/gallery-choice-cap.html`. Shot by
  * `gallery-choice-cap.shoot.mjs`.

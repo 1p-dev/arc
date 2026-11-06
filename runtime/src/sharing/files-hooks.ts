@@ -1,6 +1,6 @@
 /**
  * The seam the files-and-wake lane fills: sends, fetch, the wake card, Always,
- * the budgets and the arrival checks (private-repo/1p/shared-documents/details/lane-core.md,
+ * the budgets and the arrival checks (private-repo/1p/plans/shared-documents/details/lane-core.md,
  * "Stubs and hooks core leaves for other lanes", A1, U1).
  *
  * Core calls these through `shareFilesHooks()`; until files-and-wake's

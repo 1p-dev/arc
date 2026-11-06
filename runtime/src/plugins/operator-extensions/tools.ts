@@ -1,6 +1,6 @@
 /**
  * Records the tools an operator package's code registers, so agents can find
- * and load them (private-repo/1p/install-extensions/, phase 3).
+ * and load them (private-repo/1p/plans/install-extensions/, phase 3).
  *
  * Called by the plugin registry when an operator record registers a tool. The
  * factory is probed once with the registry probe context, as the core

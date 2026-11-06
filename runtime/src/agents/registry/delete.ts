@@ -399,7 +399,7 @@ export async function teardownAgentRegistration(params: {
   }
 
   // 6b) Every share that names this id, before the id can be re-used
-  //     (private-repo/1p/shared-documents/, lanes/fold.md F13). A public link binds to
+  //     (private-repo/1p/plans/shared-documents/, lanes/fold.md F13). A public link binds to
   //     an agent by NAME, so deleting the agent fails closed (the resolver
   //     answers `local` and the link suspends itself) while deleting it and
   //     re-creating a sandboxed agent under the same id would re-point a live

@@ -97,7 +97,7 @@ function SidekickAgentIcon({
 }
 
 /**
- * The panel's one header bar, 52 px (private-repo/1p/sidekick/sections/24-side-panel.md): the Player One
+ * The panel's one header bar, 52 px (private-repo/1p/plans/sidekick/sections/24-side-panel.md): the Player One
  * mark, the most recently used agents as overlapping faces with the current one
  * ringed in navy, a "+" opening the site's agent picker, then the font toggle,
  * the pin and "Open in browser".

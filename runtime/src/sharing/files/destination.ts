@@ -1,6 +1,6 @@
 /**
  * The two strings the share-files consumer hands the transfer component, and
- * where a received set lands (private-repo/1p/shared-documents/ D2, D4 as amended,
+ * where a received set lands (private-repo/1p/plans/shared-documents/ D2, D4 as amended,
  * lanes/files-and-wake.md L3 to L5).
  *
  * The component stores both verbatim in 1p.db and hands them back after a

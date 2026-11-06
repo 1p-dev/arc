@@ -1,5 +1,5 @@
 /**
- * The forms-3 gallery: the faults of the second live check (private-repo/1p/ui-cards/) that lane
+ * The forms-3 gallery: the faults of the second live check (private-repo/1p/plans/ui-cards/) that lane
  * cards-forms-3 owns, drawn by the real surface (`UiSurface`, the engine, the binding and the registry) in the
  * chat's card frame. Nothing here ships; it sits outside the app's entry graph and is served by `vite` from `ui/`
  * at `/dev-cards/gallery-forms-3.html`. Shot by `gallery-forms-3.shoot.mjs`.

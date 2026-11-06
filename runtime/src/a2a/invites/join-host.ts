@@ -2,7 +2,7 @@
  * A join arriving at the host: place a new conversation in the invited chat,
  * or refuse it and make nothing.
  *
- * THE RULE (`private-repo/1p/a2a-agent-sharing/sections/11-contacts.md`, "Team
+ * THE RULE (`private-repo/1p/plans/a2a-agent-sharing/sections/11-contacts.md`, "Team
  * room"): joining a specific chat is by an invite token bound to that chat and
  * published agent, usable only by an installation that already holds a live
  * grant for it. So the checks, in order, each refusing with nothing written:

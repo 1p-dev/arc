@@ -307,7 +307,7 @@ function FolderTreeInner<Row>(
     };
     const isRenaming = draft?.mode === "rename" && draft.id === f.id;
     const isAddingSub = draft?.mode === "new" && draft.parentId === f.id;
-    // A folder row is the demo's 30px, 13px row (private-repo/1p/ui-shell/ B37): its
+    // A folder row is the demo's 30px, 13px row (private-repo/1p/plans/ui-shell/ B37): its
     // chevron sits in the nav rows' 16px icon column, so its name starts on
     // the nav labels' edge, and a chat filed in it starts there too.
     const headPad = depth * 12;

@@ -359,7 +359,7 @@ describe("the note the agent reads", () => {
 });
 
 describe("the web chat no longer writes the marker", () => {
-  // user_prompt is retired (private-repo/1p/ui-cards/ DECISIONS 48): the old form in
+  // user_prompt is retired (private-repo/1p/plans/ui-cards/ DECISIONS 48): the old form in
   // history is drawn read-only, so no new message carries this marker and the
   // check here only ever reads history or a forgery. The answer card still
   // reads the marker for history.

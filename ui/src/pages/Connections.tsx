@@ -30,7 +30,7 @@ import { cn } from "@/lib/utils";
 /**
  * Sharing (`CONNECTIONS_PAGE_LABEL`; the code keeps the old word
  * "connections"): every way this installation shares with others, at
- * `/admin/agent-sharing` (private-repo/1p/shared-documents/; it was "Agent Sharing").
+ * `/admin/agent-sharing` (private-repo/1p/plans/shared-documents/; it was "Agent Sharing").
  *
  * It sits first in Admin > Communications, with the other ways somebody outside
  * reaches an agent here. It is also the page the runtime names: the refusal an

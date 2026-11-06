@@ -53,7 +53,7 @@ import {
  * Flow Runtime v4 surface for every non-sandbox active agent. The
  * mediator-LLM verbs (complete_ask / fail_ask / touch / extend) are
  * gone — ask completion is owned by the dispatcher matching real
- * inbound channel messages (see private-repo/1p/flowdown-v5/ § 3c).
+ * inbound channel messages (see private-repo/1p/plans/flowdown-v5/ § 3c).
  * What stays is the contacts surface + the read/start side of flow
  * runs + the flow_build registration.
  */

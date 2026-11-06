@@ -2,7 +2,7 @@ import { getTaggedLogger } from "../logging/tagged-log.js";
 import type { ProjectGraphDroppedParent } from "../projects/types.js";
 
 /**
- * Project parents on a portable import (private-repo/1p/projects/sections/07-project-parents.md
+ * Project parents on a portable import (private-repo/1p/plans/projects/sections/07-project-parents.md
  * R1). A project the import creates takes its parent through the archive's
  * own project map, so it can only land under a project that came in the same
  * archive (or that archive project's mapped target). A project that already

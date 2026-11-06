@@ -8,7 +8,7 @@
  * drawn (the outermost notice box's radius, shadow, border, background, padding and the type of its first line), so
  * a before and an after can be compared by numbers as well as by eye. The modal and the two toasters overlay the
  * page, so each is taken in a page load of its own. `--only <id,id>` limits the cases. Chrome is the keyring-free
- * launch (private-repo/1p/ui-cards/decisions/2026-oct/01-scope-and-standard.md 34).
+ * launch (private-repo/1p/plans/ui-cards/decisions/2026-oct/01-scope-and-standard.md 34).
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";

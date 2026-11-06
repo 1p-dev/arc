@@ -1,5 +1,5 @@
 /**
- * `act` with `find` or `steps` (private-repo/1p/browser-locate/): the agent names what
+ * `act` with `find` or `steps` (private-repo/1p/plans/browser-locate/): the agent names what
  * to act on in its own words, a side call picks the element from a snapshot
  * the agent never sees, and the result says what was pressed, one line a step.
  *

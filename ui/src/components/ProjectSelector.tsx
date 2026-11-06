@@ -70,7 +70,7 @@ const PROJECT_HEADER_DARK_CLASS =
   "bg-primary text-primary-foreground shadow-sm ring-1 ring-[hsl(var(--base-white)/0.1)]";
 const ALL_PROJECTS_HEADER_CLASS = ALL_PROJECTS_TRIGGER_CLASS;
 /**
- * The picker's rows in the filter menu's size (private-repo/1p/ui-shell/ B51, the
+ * The picker's rows in the filter menu's size (private-repo/1p/plans/ui-shell/ B51, the
  * demo's `.menu-item`): 32px at 13px with 9px corners and a 10px gap, inset
  * in the list's 6px padding. On a phone they stay 44px for the thumb.
  */
@@ -97,7 +97,7 @@ const TITLE_SHELL = "min-w-0 flex-1 gap-[7px] rounded-[9px] py-1 pl-1 pr-2";
 
 /**
  * The sidebar's project selector, in its title row where the wordmark was
- * (private-repo/1p/ui-shell/ B75, operator 2026-10-27), right of the sidebar icon,
+ * (private-repo/1p/plans/ui-shell/ B75, operator 2026-10-27), right of the sidebar icon,
  * in the desktop column and the phone drawer alike (B13). `wrapRow` is the
  * title row the sidebar draws around it; the inline picker opens below that
  * row, not inside it. The avatar is the
@@ -164,7 +164,7 @@ export function ProjectSelector({
 
   // The project tree, children under their parent. The current project stays
   // in its place, highlighted: leaving it out would leave a gap in the tree
-  // (private-repo/1p/projects/sections/07-project-parents.md, U1). A search match keeps its
+  // (private-repo/1p/plans/projects/sections/07-project-parents.md, U1). A search match keeps its
   // ancestors above it.
   const treeRows = useMemo(
     () => projectTreeRows(projects, pinnedProjectIds, recentProjectUsage),

@@ -53,7 +53,7 @@ export const A2A_RPC = {
  */
 /**
  * No public-link method is here: a public link is a share of kind `agent`
- * since the sharing round (private-repo/1p/shared-documents/ D29), managed through
+ * since the sharing round (private-repo/1p/plans/shared-documents/ D29), managed through
  * `shares.*` (`gateway/sharesApi.ts`), whose own list of person-only methods
  * is `SHARES_HUMAN_ONLY_RPC_METHODS`.
  */
@@ -271,7 +271,7 @@ export type A2aPeerRenameResult = { peer: A2aPeerRow };
 
 /**
  * A public link: a sandboxed agent anybody may talk to, a share of kind
- * `agent` (private-repo/1p/shared-documents/ D29), drawn from the `agent` slot of its
+ * `agent` (private-repo/1p/plans/shared-documents/ D29), drawn from the `agent` slot of its
  * share view (`runtime/src/a2a/open/share-view.ts`).
  *
  * THERE IS NO TOKEN FIELD AND THERE NEVER WILL BE. `hasLink` says whether an
@@ -841,7 +841,7 @@ export const REMOTE_AUTHOR_FALLBACK_NAME = "Shared agent";
 /**
  * Who else reads what is typed into a chat with a shared agent.
  *
- * `private-repo/1p/a2a-agent-sharing/sections/02-conversations.md` requires the shared
+ * `private-repo/1p/plans/a2a-agent-sharing/sections/02-conversations.md` requires the shared
  * composer to make its external audience clear, and this is that sentence. It
  * says where the words GO, which is a fact about the connection rather than a
  * warning: the operator chose to import the agent, and an alarming tone about

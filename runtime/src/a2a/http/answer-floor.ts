@@ -2,7 +2,7 @@
  * The neutral answer floor: the earliest a route that must not tell known
  * tokens from unknown ones answers anything. Lifted out of `share-route.ts`
  * (the pairing card) so the sharing round's join route (`sharing/http/`,
- * private-repo/1p/shared-documents/ D1) waits on the same floor with the same loop.
+ * private-repo/1p/plans/shared-documents/ D1) waits on the same floor with the same loop.
  */
 
 /**

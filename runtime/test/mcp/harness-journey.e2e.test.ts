@@ -1,6 +1,6 @@
 /**
  * Player One MCP end to end: a coding harness, on the real MCP client, against one
- * real Player One instance (private-repo/1p/easy-mcp/PLAN.md, lane 5).
+ * real Player One instance (private-repo/1p/plans/easy-mcp/PLAN.md, lane 5).
  *
  * The harness here is `@modelcontextprotocol/sdk`'s own `Client` over
  * `StreamableHTTPClientTransport`, posting to the instance's `/mcp` with
@@ -98,7 +98,7 @@ const KEY_SCOPES: McpScope[] = ["mcp.read", "mcp.chat", "mcp.decide"];
 /**
  * How a harness row is named in `chat_read` and the inbox (the model's tag,
  * without brackets and without the contact handle). The contract lane 4
- * published in private-repo/1p/easy-mcp/details/build-log.md.
+ * published in private-repo/1p/plans/easy-mcp/details/build-log.md.
  */
 const HARNESS_SPEAKER = `agent "${KEY_NAME}" via MCP, not the operator`;
 /**

@@ -1,6 +1,6 @@
 // Agent tool: flow_response — the authenticated report-back into a run.
 //
-// v6 run identity (see private-repo/1p/flowdown-v6/sections/02-platform.md → Run identity): every
+// v6 run identity (see private-repo/1p/plans/flowdown-v6/sections/02-platform.md → Run identity): every
 // run has a short, human-quotable `code` (e.g. FL2483) and a private `key`. A
 // party the flow delegated to — a recipient session, a one-shot webhook target,
 // a sub-agent — reports its result back into the run with this tool, quoting the

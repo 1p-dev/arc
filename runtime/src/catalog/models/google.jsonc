@@ -11,7 +11,7 @@
 // the current stable Flash models; 3.8 superseded 3.7, 3.6 and 3.5 Flash (see `superseded`). Gemini 3.1 Flash-Lite
 // and Gemini 3 Flash preview remain separately curated. Gemini 3.x effort = thinking_level (no true off anywhere in
 // the generation; "high" is dynamic thinking). Per-model level sets + provider defaults are verified in
-// 1p-architecture/1p/models/details/effort-research.md.
+// 1p-architecture/1p/plans/models/details/effort-research.md.
 //
 // The Gemini 3 rows share a 1M-token context, 65,536 output, reasoning and text + image + document input, unless a
 // row says otherwise (the image specialists have their own windows).

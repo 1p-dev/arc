@@ -85,7 +85,7 @@ function parseReason(value: unknown): string | undefined {
  * APNs relay, a separately deployed service that verifies these exact bytes.
  * It keeps the spelling the relay was built against for good, with the
  * header names in `canon/wire-headers.ts` (operator ruling 45,
- * private-repo/1p/rename-player-one/PLAN.md). Declared in `canon/legacy-names.ts`;
+ * private-repo/1p/plans/rename-player-one/PLAN.md). Declared in `canon/legacy-names.ts`;
  * pinned by `canon/held-stored-formats.test.ts`.
  */
 export { APNS_RELAY_SEND_SIGNATURE_LABEL };

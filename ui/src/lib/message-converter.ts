@@ -118,7 +118,7 @@ export type RawChatMessage = {
   /** Optimistic-only state for voice recordings awaiting runtime transcription. */
   voiceTranscriptionPending?: boolean;
   /**
-   * The card press this row records (private-repo/1p/ui-cards/details/build-seams.md S5), carried to
+   * The card press this row records (private-repo/1p/plans/ui-cards/details/build-seams.md S5), carried to
    * the message's metadata as `uiResponse`: on the browser's preview of a press
    * it sent, so the row draws as the answer chip from its first frame, and on
    * the runtime's durable row, lifted from the press stamp the doors wrote
@@ -2565,12 +2565,12 @@ function foldApprovalLifecycles(messages: RawChatMessage[]): RawChatMessage[] {
  * assistant row held no clip, so the player never played (mai, 2026-10-02).
  *
  * `panel-event` is what the person did with the tabs beside the chat
- * (private-repo/1p/panels/): told to the agent silently, never shown (ruling 12). It
+ * (private-repo/1p/plans/panels/): told to the agent silently, never shown (ruling 12). It
  * can be steered into a running turn, where a row of its own would split the
  * reply the same way.
  *
  * `share-announcement` is what a share member sent or what happened to a send
- * (private-repo/1p/shared-documents/ D5): for the model only, and it too can be steered
+ * (private-repo/1p/plans/shared-documents/ D5): for the model only, and it too can be steered
  * into a running turn. `share-wake` is NOT here: it starts a turn and is a row
  * drawn as nothing, so the reply it starts never merges into the one before.
  */

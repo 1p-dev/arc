@@ -5,7 +5,7 @@ import type { ImportPlan } from "./planner.js";
 
 /**
  * Knowledge-inheritance settings on a portable import
- * (private-repo/1p/projects/sections/07-project-parents.md C4). Each is mapped like a membership:
+ * (private-repo/1p/plans/projects/sections/07-project-parents.md C4). Each is mapped like a membership:
  * its project through the archive's own project map, a Memory Space or
  * Workspace through the plan's entity map, and a Fold source through the Fold
  * project's durable UUID to the source the plan connects here. One whose

@@ -1,5 +1,5 @@
 /**
- * Agents never change permissions (private-repo/1p/exec-approvals/
+ * Agents never change permissions (private-repo/1p/plans/exec-approvals/
  * agent-permission-modes.md, section 9 and decision 5), and reading a
  * permission file is not a change. mai, 2026-09-28: a read-only `python3 -c`
  * that loaded the config with `json.load(open(p))` and printed three fields

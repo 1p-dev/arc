@@ -67,7 +67,7 @@ Specs that don't pin a project run against `chromium`.
   viewport right edge, the topbar logo disappearing, console errors
   on boot. Runs anywhere.
 
-- **`mobile-thread-bands.spec.ts`**: gateway-agnostic geometry of the chat thread on a phone (DECISIONS 97 in `private-repo/1p/ui-cards/`), on the shell-phone gallery (`dev-cards/gallery-shell-phone.html`: the real Thread in a stand-in shell). At 320, 375, 390 and 430 wide, light and dark, with the composer idle and with a draft and the keyboard up: nothing in the thread under the chat controls at any scroll position, nothing under the "Start of reply" or jump pills at the thread's end, every reply footer whole with no tab stop that shows nothing (a long model name cut with an ellipsis, the input always shown, an older reply's narrower line), and at 1280 the desktop's floating controls and full footer as before. Runs anywhere.
+- **`mobile-thread-bands.spec.ts`**: gateway-agnostic geometry of the chat thread on a phone (DECISIONS 97 in `private-repo/1p/plans/ui-cards/`), on the shell-phone gallery (`dev-cards/gallery-shell-phone.html`: the real Thread in a stand-in shell). At 320, 375, 390 and 430 wide, light and dark, with the composer idle and with a draft and the keyboard up: nothing in the thread under the chat controls at any scroll position, nothing under the "Start of reply" or jump pills at the thread's end, every reply footer whole with no tab stop that shows nothing (a long model name cut with an ellipsis, the input always shown, an older reply's narrower line), and at 1280 the desktop's floating controls and full footer as before. Runs anywhere.
 
 - **`mobile-pages.spec.ts`** — gateway-gated mobile checks for the
   surfaces that have produced the most operator bug reports: Memories
@@ -129,7 +129,7 @@ Specs that don't pin a project run against `chromium`.
   shared token gets `AUTH_TOKEN_MISSING`. The spec mints one per context from
   `POST /__jobs__/device-bootstrap/issue` (shared-token-only, single use, 600s)
   and seeds it as `bootstrapToken`; pairing with one is auto-approved. The whole
-  reasoning is in `private-repo/1p/testing/PLAN.md`.
+  reasoning is in `private-repo/1p/plans/testing/PLAN.md`.
 
 - **`ws-hot-path.spec.ts`** — the websocket hot path, pinned on the wire.
   Records every RPC the app makes on connect, on a warm in-app chat open

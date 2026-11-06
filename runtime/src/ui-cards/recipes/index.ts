@@ -1,5 +1,5 @@
 /**
- * The a2ui recipes (private-repo/1p/ui-cards/ DECISIONS 60): finished A2UI cards an
+ * The a2ui recipes (private-repo/1p/plans/ui-cards/ DECISIONS 60): finished A2UI cards an
  * agent starts from. Each is one file under `assets/ui-cards/recipes/`:
  *
  *   { name, skill?, hint, when, vary, title, summary?, components, data?, finalActions? }
@@ -47,7 +47,7 @@ export const RECIPE_NAME_PATTERN = /^[a-z][a-z0-9-]{0,39}$/;
 /**
  * The recipes a sandboxed agent may start from: the ones that ask (a
  * confirmation, a form, a short list, a question). A jailed agent asks; it
- * does not lay out results (private-repo/1p/ui-cards/).
+ * does not lay out results (private-repo/1p/plans/ui-cards/).
  * A skill's recipes are never among them: a sandboxed agent cannot load the
  * skill that runs them.
  */

@@ -445,7 +445,7 @@ export default function WorkspaceSelector() {
   });
   // A filter route (/workspaces/<filter>) carries its own way back to the bare
   // list at every width, as the top bar did for every /workspaces/ path
-  // (private-repo/1p/ui-shell/, B1 as overturned); /workspaces itself has nowhere to go
+  // (private-repo/1p/plans/ui-shell/, B1 as overturned); /workspaces itself has nowhere to go
   // back to.
   const onFilterRoute = useLocation().pathname.startsWith("/workspaces/");
   const [disconnectingRemoteId, setDisconnectingRemoteId] = useState<string | null>(null);

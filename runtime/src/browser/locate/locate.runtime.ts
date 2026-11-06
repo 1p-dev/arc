@@ -1,5 +1,5 @@
 /**
- * The I/O half of browser locate (private-repo/1p/browser-locate/): the model chosen
+ * The I/O half of browser locate (private-repo/1p/plans/browser-locate/): the model chosen
  * under the browser-locate routing scope, the judgement or chat call, and the
  * one log line. The snapshot comes in as text and never leaves this side call,
  * so the agent's conversation gets one line per step instead of the page.

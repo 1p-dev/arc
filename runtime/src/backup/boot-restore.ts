@@ -31,7 +31,7 @@
 // Light on purpose: without a journal it costs one `existsSync`. Everything
 // heavier is imported only when there is a restore to finish.
 //
-// Plan: private-repo/1p/backup-restore/sections/03-full-export-import.md ("Restore", step 5; "Versions").
+// Plan: private-repo/1p/plans/backup-restore/sections/03-full-export-import.md ("Restore", step 5; "Versions").
 
 import { createReadStream, existsSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { createInterface } from "node:readline";

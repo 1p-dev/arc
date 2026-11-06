@@ -19,7 +19,7 @@ import {
 } from "./types.js";
 
 /**
- * What a tab may point at, checked by whoever opens it (private-repo/1p/panels/,
+ * What a tab may point at, checked by whoever opens it (private-repo/1p/plans/panels/,
  * "The state"). Two layers:
  *
  * - `parsePanelSource`: the shape, pure. Ids and paths are bounded strings

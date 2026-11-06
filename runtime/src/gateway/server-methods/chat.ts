@@ -839,7 +839,7 @@ export async function resolveChatActivitySnapshot(sessionKey: string, context: G
     thinkingLevelIsOverride: activityThinking.isOverride,
     // Which tier of the ladder answered, and the route's per-entry levels, so
     // the chip can say "route" and the picker can show what each model would
-    // land on (private-repo/1p/models/sections/08-thinking-level-on-routes.md, P2).
+    // land on (private-repo/1p/plans/models/sections/08-thinking-level-on-routes.md, P2).
     thinkingLevelSource: activityThinking.source,
     thinkingLevelRuleId: activityThinking.ruleId ?? null,
     routeThinking: activityThinking.routeThinking ?? null,
@@ -1167,7 +1167,7 @@ export const chatHandlers: GatewayRequestHandlers = {
   },
   "chat.send": async ({ params, respond: respondToClient, context, client }) => {
     // A CARD PRESS holds the card's answer lock from the moment it is accepted
-    // (private-repo/1p/ui-cards/, seam S5). A refusal answered after that point gives
+    // (private-repo/1p/plans/ui-cards/, seam S5). A refusal answered after that point gives
     // the lock back through this wrapper; the paths that drop the turn after
     // the acknowledgement call `dropPress` themselves.
     let uiPress: UiResponseAcceptance | null = null;
@@ -1216,7 +1216,7 @@ export const chatHandlers: GatewayRequestHandlers = {
       systemInputProvenance?: InputProvenance;
       systemProvenanceReceipt?: string;
       idempotencyKey: string;
-      /** A card press (private-repo/1p/ui-cards/, seam S5): the normal parameters plus this. */
+      /** A card press (private-repo/1p/plans/ui-cards/, seam S5): the normal parameters plus this. */
       uiResponse?: unknown;
     };
     if ((p.systemInputProvenance || p.systemProvenanceReceipt) && !isAcpBridgeClient(client)) {

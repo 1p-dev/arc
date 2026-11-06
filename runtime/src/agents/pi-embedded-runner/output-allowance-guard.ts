@@ -31,7 +31,7 @@ const PI_CONTEXT_SAFETY_TOKENS = 4_096;
  * `requestedMaxTokens` defaults to `model.maxTokens` (64k on some models), so
  * that rule would compact at roughly `window - maxTokens - safety` and
  * reintroduce an early occupancy trigger -- the thing demand-driven compaction
- * exists to remove. See private-repo/1p/compaction/sections/02-the-trigger.md.
+ * exists to remove. See private-repo/1p/plans/compaction/sections/02-the-trigger.md.
  */
 const MIN_VIABLE_OUTPUT_ALLOWANCE_TOKENS = 2_048;
 

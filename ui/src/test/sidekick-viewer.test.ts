@@ -1,4 +1,4 @@
-// The URL of a native viewer window (private-repo/1p/sidekick/sections/24-side-panel.md,
+// The URL of a native viewer window (private-repo/1p/plans/sidekick/sections/24-side-panel.md,
 // "Previews"). The panel builds it synchronously from a click and the window
 // reads it back on the other side, so the two directions have to hold in: what
 // the panel writes, the window resolves, and a query that names nothing

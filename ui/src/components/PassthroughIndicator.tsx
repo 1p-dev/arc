@@ -149,7 +149,7 @@ function GatewayClientsPanel({
  *  providers. Kept here so the summary wording has one definition. */
 /**
  * The Background services tile's face, in the provider tiles' three rows
- * (private-repo/1p/ui-shell/ B61): the plug glyph where a provider's logo sits, the
+ * (private-repo/1p/plans/ui-shell/ B61): the plug glyph where a provider's logo sits, the
  * readout in the value's type ("idle" and the loading "…" quiet, the active
  * count in the foreground) and an invisible meter, so the readout sits on the
  * providers' line. The tile itself is the strip's trigger, which lays the rows

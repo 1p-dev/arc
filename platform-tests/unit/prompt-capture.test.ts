@@ -40,7 +40,7 @@ import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot } from "../../runt
  *  - the cache is BOUNDED at 64 entries with oldest-write-first eviction. It
  *    was unbounded, and holding one ~200KB system prompt plus tool schemas per
  *    (agent, session) pair ever seen made it one of the three retainers behind
- *    the runtime heap-OOM restarts (private-repo/1p/gateway-memory-retention/). One-shot
+ *    the runtime heap-OOM restarts (private-repo/1p/plans/gateway-memory-retention/). One-shot
  *    session keys made it grow with uptime. Disk is the store; this is a cache,
  *    and an evicted entry must still be readable.
  *  - a capture is written to TWO paths, and the per-session one is what lets an

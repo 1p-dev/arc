@@ -137,7 +137,7 @@ describe("tool-deny file guard: what stays allowed", () => {
 });
 
 describe("tool-deny file guard: the permission files", () => {
-  // Agents never change permissions (private-repo/1p/exec-approvals/
+  // Agents never change permissions (private-repo/1p/plans/exec-approvals/
   // agent-permission-modes.md, section 9 and decision 5). The file tools'
   // path policy protects these by where they are; this guard catches them by
   // name as well, for the workspace tools, whose paths are relative to a

@@ -123,7 +123,7 @@
   overflow-wrap: anywhere;
   font-weight: 400;
 }
-/* The demo's type scale (ruling 59, measured from private-repo/1p/ui-cards/): h2 its panel headline
+/* The demo's type scale (ruling 59, measured from private-repo/1p/plans/ui-cards/): h2 its panel headline
    (the plan's week, 19 px bold), h3 its card title (15 px, 600), h4 a row's or a stay's name (14 px, 600), h5 a
    compare table's column name and best value (13 px, 600), each at the demo's line height; h1 stays the capped
    display line in Newsreader. A
@@ -2756,7 +2756,7 @@
 
 /* ── Components added under DECISIONS 61 (lane cards-components-3) ───────────
  * Route and Rating, measured against the demo's flight row and its stays
- * rating (private-repo/1p/ui-cards/, `.leg` and `.stars`).
+ * rating (private-repo/1p/plans/ui-cards/, `.leg` and `.stars`).
  * Nothing here moves, so motion.css has nothing of theirs. */
 
 /* Route: the ends at the two sides, the line between. The line is the demo's `.dur` column: the duration, a 1 px
@@ -3030,7 +3030,7 @@
 /* ── Components and props added under DECISIONS 67 (lane cards-canon-4b) ──────
  * Mark, and ChoiceCards' one-tap answer, its buttons under a table's columns
  * and a row's detail, measured against the demo
- * (private-repo/1p/ui-cards/: `.airline`, `.choice`, the
+ * (private-repo/1p/plans/ui-cards/: `.airline`, `.choice`, the
  * compare's `.cmp` and the places' `.more`). The logo's crossfade and the
  * detail's height are motion: the first in motion.css, the second a spring in
  * ChoiceCards.tsx. */

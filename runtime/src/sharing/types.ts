@@ -1,7 +1,7 @@
 /**
  * The sharing vocabulary: every name, list, cap and view shape the other
  * sharing modules, the gateway, the share tool, the UI and the e2e build
- * against (private-repo/1p/shared-documents/details/build-round-spine.md, "Names, fixed"; lanes/core.md,
+ * against (private-repo/1p/plans/shared-documents/details/build-round-spine.md, "Names, fixed"; lanes/core.md,
  * "types.ts").
  *
  * A LEAF: it imports nothing, so the UI parity test, the tool and the wire

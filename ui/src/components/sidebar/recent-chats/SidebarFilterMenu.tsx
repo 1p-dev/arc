@@ -23,13 +23,13 @@ import { cn } from "@/lib/utils";
  * The header used to carry two plain-text controls side by side. Three inline
  * labels read as a run of words rather than a control, so the operator moved
  * the lot into a menu. The button sits at the right end of the agent scope
- * row (the demo's `.scope-row .icon-btn`, private-repo/1p/ui-shell/ B37): a 30px icon
+ * row (the demo's `.scope-row .icon-btn`, private-repo/1p/plans/ui-shell/ B37): a 30px icon
  * button whose 16px glyph ends on the pins' right edge. In the Sidekick
  * panel, whose header is its agent switcher, it stays in the list's first
  * heading as the small glyph it was (`placement="heading"`).
  *
  * The menu wears the demo's menu style, the same as the corner's options menu
- * (private-repo/1p/ui-shell/ B51, shell-mock.html `.menu`, `.menu-head`, `.menu-item`,
+ * (private-repo/1p/plans/ui-shell/ B51, shell-mock.html `.menu`, `.menu-head`, `.menu-item`,
  * `.tick`): a 13px semibold head with Reset at its right, 11px sentence-case
  * group labels, 32px rows each led by the 16px tick box, and Mark all read as
  * a plain row under a hairline. The groups stay radio groups for a screen

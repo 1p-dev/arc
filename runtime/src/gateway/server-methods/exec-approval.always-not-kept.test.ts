@@ -1,6 +1,6 @@
 /**
  * An Always that would not be kept is refused, not quietly run once
- * (private-repo/1p/exec-approvals/sections/01-the-modes.md, section 4). The card
+ * (private-repo/1p/plans/exec-approvals/sections/01-the-modes.md, section 4). The card
  * never offers it for a recursive forced delete, but `/approve <id> always`
  * and a stale button could still send it, and the command then ran once while
  * the reply said "Always".

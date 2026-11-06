@@ -100,7 +100,7 @@ const DropdownMenuContent = React.forwardRef<
       // With an arrow the content sits flush against the trigger by default so
       // the nub bridges the gap. A caller that passes its own offset gets it
       // either way, as PopoverContent does: the status corner's menu hangs its
-      // nub 8px below the floating row (private-repo/1p/ui-shell/ B45).
+      // nub 8px below the floating row (private-repo/1p/plans/ui-shell/ B45).
       sideOffset={sideOffset ?? (arrow ? 0 : 4)}
       arrowPadding={arrow ? 40 : undefined}
       // collisionPadding=8 lets Radix flip the menu above the trigger

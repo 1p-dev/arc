@@ -262,7 +262,7 @@ export function createPlayerOneTools(
       : createChatFoldersTool({
           agentSessionKey: options?.agentSessionKey,
         });
-  // Telephone lines and live-call control (private-repo/1p/voice/sections/03-telephony-bridge.md).
+  // Telephone lines and live-call control (private-repo/1p/plans/voice/sections/03-telephony-bridge.md).
   // register and remove gate on the sender's owner flag in-tool; the rest
   // answer honestly when the agent has no line.
   const phoneLineTool =
@@ -347,7 +347,7 @@ export function createPlayerOneTools(
       },
     }),
     ...(nodesTool ? [nodesTool] : []),
-    // Agents never change permissions; they ask (private-repo/1p/exec-approvals/
+    // Agents never change permissions; they ask (private-repo/1p/plans/exec-approvals/
     // agent-permission-modes.md, section 9). A sandboxed agent's owner asks
     // on its behalf, so a jailed agent is not given the tool.
     ...(isAgentJailed(requesterAgentId)

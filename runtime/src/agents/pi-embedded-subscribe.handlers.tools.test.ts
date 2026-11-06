@@ -287,7 +287,7 @@ describe("handleToolExecutionEnd exec approval prompts", () => {
 
   /**
    * The prompt a run's own chat gets asks what the web card asks
-   * (private-repo/1p/exec-approvals/sections/01-the-modes.md, section 5), and leaves
+   * (private-repo/1p/plans/exec-approvals/sections/01-the-modes.md, section 5), and leaves
    * Always out where it would not be kept.
    */
   it("asks the card's question about the programs, by the agent's name", async () => {

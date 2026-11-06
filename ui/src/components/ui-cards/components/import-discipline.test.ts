@@ -1,5 +1,5 @@
 /**
- * The chunk discipline (private-repo/1p/ui-cards/): nothing in
+ * The chunk discipline (private-repo/1p/plans/ui-cards/): nothing in
  * the card components or their styles imports from outside
  * `ui/src/components/ui-cards/`, `ui/src/components/ui/`, `ui/src/lib/` and
  * the installed packages. Seam S8 adds the reason: no component may reach the

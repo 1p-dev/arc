@@ -199,11 +199,11 @@ function parseToolConfigMap(raw: unknown): ToolConfigMap {
  *   re-resolve is what puts the inbound routing surface and the email filter
  *   dry run in front of an agent that already exists.
  * v14 → v15 (2026-09-24): `permission_request` added to `TOOLS_ANY_ACTIVE`
- *   (private-repo/1p/exec-approvals/sections/01-the-modes.md, section 9). Agents no
+ *   (private-repo/1p/plans/exec-approvals/sections/01-the-modes.md, section 9). Agents no
  *   longer change permissions themselves; they ask, so every existing
  *   non-sandboxed agent needs the tool that asks.
  * v15 → v16 (2026-10-26): `share` added to `TOOLS_ANY_ACTIVE`
- *   (private-repo/1p/shared-documents/ D28). An existing agent's stored policy
+ *   (private-repo/1p/plans/shared-documents/ D28). An existing agent's stored policy
  *   predates the name, so the re-resolve is what hands it the tool its share
  *   chats need.
  */

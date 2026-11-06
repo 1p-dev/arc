@@ -1,5 +1,5 @@
 /**
- * The quiz gallery (DECISIONS 88, private-repo/1p/ui-cards/): the quiz skill's three recipes drawn as the chat
+ * The quiz gallery (DECISIONS 88, private-repo/1p/plans/ui-cards/): the quiz skill's three recipes drawn as the chat
  * draws a card, in the mount with the chat's own head (`chat/CardHead.tsx`) and then the real `UiSurface`, between
  * lines of a mock reply. Every card is first stored as `ui_show` would store it, through the canon's own
  * `validateCardStructure` (`@canon`), so a refused card shows its errors here instead of drawing. A mount holds the

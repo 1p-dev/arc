@@ -108,7 +108,7 @@ export type DropQueuedSessionInputsForJobResult = {
  * `deleteJob` is the caller: the 0.3.212 shakedown watched a deleted job's
  * completion and cancellation announcements arrive two minutes after the row
  * was gone, re-announcing success with `workspace://` links into a directory
- * that had been settled (private-repo/1p/job-stale-events/PLAN.md).
+ * that had been settled (private-repo/1p/plans/job-stale-events/PLAN.md).
  *
  * A LEASED row is left alone. The lease means a drainer has taken the delivery
  * and is running it; deleting it from under the drainer makes its settle throw

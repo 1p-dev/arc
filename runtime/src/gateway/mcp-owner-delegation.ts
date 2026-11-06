@@ -7,7 +7,7 @@ const OWNER_SWITCH: McpScope = "mcp.owner";
 /**
  * Does the harness behind this peer id act for the operator right now?
  *
- * The owner switch (private-repo/1p/easy-mcp/PLAN.md, "Owner switch"): a harness
+ * The owner switch (private-repo/1p/plans/easy-mcp/PLAN.md, "Owner switch"): a harness
  * key carrying `mcp.owner` makes the harness's turns owner turns. The fact is
  * read from the key store at the moment it is needed, never from the queued
  * row or the message, so revoking the key (or its expiry) takes the authority

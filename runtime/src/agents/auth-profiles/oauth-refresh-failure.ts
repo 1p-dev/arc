@@ -260,7 +260,7 @@ export function describeOAuthRefreshExchangeError(error: unknown): OAuthRefreshF
  * Stored format: the salt at the head of a refresh credential's fingerprint.
  * `oauthRefreshFailure` state in the auth-profile store is keyed by the
  * digest, so the salt keeps the spelling it was first written with for good
- * (operator ruling 45, private-repo/1p/rename-player-one/PLAN.md). Declared in
+ * (operator ruling 45, private-repo/1p/plans/rename-player-one/PLAN.md). Declared in
  * `canon/legacy-names.ts`; pinned by `canon/held-stored-formats.test.ts`.
  */
 export { OAUTH_REFRESH_CREDENTIAL_HASH_SALT };

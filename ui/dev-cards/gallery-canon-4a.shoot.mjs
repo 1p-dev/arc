@@ -1,6 +1,6 @@
 /**
  * Shots and measurements of the canon-4a gallery (gallery-canon-4a.tsx) beside the demo it is measured against
- * (private-repo/1p/ui-cards/): the status card's bar and checklist (`.progress`, `.status-list`
+ * (private-repo/1p/plans/ui-cards/): the status card's bar and checklist (`.progress`, `.status-list`
  * against Stepper down the card), finished and part way; the plan's week tiles (`.tabs .tab` against Tabs with a
  * badge per tab); the form head's line (`.card-sub` against FormFlow's `.uc-form-sub`, "Step 1 of 3 · Account");
  * at 1280 and 390 wide, light and dark. Run vite from `ui/`
@@ -27,7 +27,7 @@ const BASE = process.argv[2] ?? "http://127.0.0.1:3421";
 const OUT = path.resolve(process.argv[3] ?? ".local/cards-shots/canon-4a");
 const WIDTHS = (process.argv[4] ?? "1280,390").split(",").map(Number);
 const THEMES = (process.argv[5] ?? "light,dark").split(",");
-const DEMO = `file://${path.resolve(here, "../../../private-repo/1p/ui-cards/details/demo/easy-cards-v2.html")}`;
+const DEMO = `file://${path.resolve(here, "../../../private-repo/1p/plans/ui-cards/details/demo/easy-cards-v2.html")}`;
 const CHROME = "/home/operator/.local/opt/google-chrome/opt/google/chrome/chrome";
 mkdirSync(OUT, { recursive: true });
 

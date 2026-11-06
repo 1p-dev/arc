@@ -1,5 +1,5 @@
 /**
- * Keeping a point on screen through a change of the content around it (private-repo/1p/ui-cards/): a tab
+ * Keeping a point on screen through a change of the content around it (private-repo/1p/plans/ui-cards/): a tab
  * switch in a card swaps a panel of one height for a panel of another, and nothing above or below the card may
  * move on screen because of it.
  *

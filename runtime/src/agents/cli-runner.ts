@@ -155,7 +155,7 @@ export async function runCliAgent(params: {
   const normalizedModel = normalizeCliModel(modelId, backend);
   const modelDisplay = `${params.provider}/${modelId}`;
 
-  // The host rules (private-repo/1p/install-extensions/) lead, as they lead every
+  // The host rules (private-repo/1p/plans/install-extensions/) lead, as they lead every
   // embedded agent's prompt: no force-loaded skill reaches a CLI backend. A
   // backend that takes no system prompt (no systemPromptArg) gets them on a
   // new session's first prompt instead.

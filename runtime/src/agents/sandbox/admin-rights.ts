@@ -3,7 +3,7 @@
  * sandbox-agent tool to manage other sandboxes (`sandbox-agent admin enable`).
  *
  * That is a permission, so it is granted or withdrawn only when the operator
- * approves a permission request (private-repo/1p/exec-approvals/
+ * approves a permission request (private-repo/1p/plans/exec-approvals/
  * agent-permission-modes.md, section 9), never by an agent directly; the
  * `admin` flag on agent_create is refused for the same reason.
  */

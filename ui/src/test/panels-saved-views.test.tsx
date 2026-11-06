@@ -2,7 +2,7 @@
 import { act, render, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// private-repo/1p/panels/ phase 2: what a tab shows is saved as small patches, sent
+// private-repo/1p/plans/panels/ phase 2: what a tab shows is saved as small patches, sent
 // together, and a file tab's reading position comes back after a reload or the
 // flap's collapse.
 

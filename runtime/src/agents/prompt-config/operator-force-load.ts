@@ -1,6 +1,6 @@
 /**
  * The install's operator packages applied to force-loaded skill lists
- * (private-repo/1p/install-extensions/PLAN.md, "Host rules"). config.ts calls these
+ * (private-repo/1p/plans/install-extensions/PLAN.md, "Host rules"). config.ts calls these
  * at the end of `getEffectiveSkillsConfig`, the one place every prompt build
  * takes its list from, so nothing a package adds is ever written into a
  * tenant's prompt-config.json, and nothing a tenant writes there removes it.

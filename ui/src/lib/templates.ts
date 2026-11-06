@@ -51,7 +51,7 @@ export const FALLBACK_TEMPLATES: TemplateSummary[] = [
 
 /** The category chip on a template. One neutral chip for every category: the
  *  label names the category, and a category is not a status, so it takes no
- *  colour (private-repo/1p/ui-shell/ ruling 7). The old per-category pastels had no
+ *  colour (private-repo/1p/plans/ui-shell/ ruling 7). The old per-category pastels had no
  *  dark values and put near-white text on lilac in dark mode. */
 export const CATEGORY_CHIP_CLASS = "bg-muted text-foreground";
 

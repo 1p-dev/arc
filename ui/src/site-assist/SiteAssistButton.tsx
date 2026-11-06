@@ -36,7 +36,7 @@ export default function SiteAssistButton() {
   // you get it back after closing it. It is the open half of the toggle in the
   // panel's own header (SiteAssistPanel), on the same spot: right-3, centred on
   // the header's --subtab-height + 1px band, so closing and reopening is one
-  // control that stays put (private-repo/1p/panels/ ruling 31).
+  // control that stays put (private-repo/1p/plans/panels/ ruling 31).
   const isAdmin = isAdminPath(location.pathname);
   if (isAdmin) {
     return (

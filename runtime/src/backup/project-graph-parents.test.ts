@@ -31,7 +31,7 @@ import {
 import type { ExportScope, MasterManifestV6, Selection } from "./manifest.js";
 import type { ExportRecord } from "./registry.js";
 
-// Project parents across a portable backup (private-repo/1p/projects/sections/07-project-parents.md
+// Project parents across a portable backup (private-repo/1p/plans/projects/sections/07-project-parents.md
 // R1): the export names each project's parent by source id, and the import
 // keeps it only for a project it creates and a parent the archive carries.
 

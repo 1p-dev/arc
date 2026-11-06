@@ -1,6 +1,6 @@
 /**
  * Shots, measures and frame recordings of the form-keys-2 gallery (gallery-form-keys-2.tsx) beside the demo's form
- * (private-repo/1p/ui-cards/, `section.turn#form`), at 1280 and 390 wide, light and dark:
+ * (private-repo/1p/plans/ui-cards/, `section.turn#form`), at 1280 and 390 wide, light and dark:
  *
  * - the "Required" line under a held field against the demo's help line (the demo draws no error line: its help line
  *   is the type and the place a line under a field takes), with the Enter that held it and the Enter that moved on
@@ -29,7 +29,7 @@ const BASE = process.argv[2] ?? "http://127.0.0.1:3431";
 const OUT = path.resolve(process.argv[3] ?? ".local/cards-shots/form-keys-2/gallery");
 const WIDTHS = (process.argv[4] ?? "1280,390").split(",").map(Number);
 const THEMES = (process.argv[5] ?? "light,dark").split(",");
-const DEMO = `file://${path.resolve(here, "../../../private-repo/1p/ui-cards/details/demo/easy-cards-v2.html")}`;
+const DEMO = `file://${path.resolve(here, "../../../private-repo/1p/plans/ui-cards/details/demo/easy-cards-v2.html")}`;
 const CHROME = "/home/operator/.local/opt/google-chrome/opt/google/chrome/chrome";
 mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

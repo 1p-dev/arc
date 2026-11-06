@@ -1080,7 +1080,7 @@ export const WorkspaceEditFileInput = {
 } as const;
 
 /**
- * `panels`: the tabs beside the chat (private-repo/1p/panels/). One flat object for
+ * `panels`: the tabs beside the chat (private-repo/1p/plans/panels/). One flat object for
  * every action so a model fills it the same way each time; which fields an
  * action reads is in each description.
  */
@@ -1146,7 +1146,7 @@ export const PanelsInput = {
 } as const;
 
 /**
- * `share` (private-repo/1p/shared-documents/ D28): one flat object, every field naming
+ * `share` (private-repo/1p/plans/shared-documents/ D28): one flat object, every field naming
  * the actions that read it. Widening actions wait for the operator's card; no
  * field answers a join request.
  */

@@ -1,6 +1,6 @@
 /**
  * The words the Knowledge page uses for a project tree
- * (private-repo/1p/projects/sections/07-project-parents.md, U2). The operator's ruling: parents
+ * (private-repo/1p/plans/projects/sections/07-project-parents.md, U2). The operator's ruling: parents
  * are tidiness, not confidentiality, so the copy never promises privacy or
  * separation; and "Inherited" already means Global, so a row from a project
  * above says "From <Project>" instead.

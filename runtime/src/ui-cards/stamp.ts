@@ -1,5 +1,5 @@
 /**
- * The press as the user entry records it (private-repo/1p/ui-cards/, seam S5):
+ * The press as the user entry records it (private-repo/1p/plans/ui-cards/, seam S5):
  * `uiResponse = { uiId, round, revision, action }` on the persisted message,
  * read on the wire as `__playerOne.uiResponse`, exactly as `clientMessageId`
  * travels. The renderer derives the answered state from this and from

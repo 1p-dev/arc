@@ -1,6 +1,6 @@
 /**
  * A body whose height opens and closes through a measured wrapper (dev-skill
- * ui-motion, "Disclosure and row expand"; private-repo/1p/ui-cards/sections/06-look-and-motion.md):
+ * ui-motion, "Disclosure and row expand"; private-repo/1p/plans/ui-cards/sections/06-look-and-motion.md):
  * the content's height is measured and moved by a bounce-0 spring written to
  * the DOM as whole pixels, so whatever sits below never lands on a half pixel;
  * `auto` once open, and `collapsed` once closed so the body can take

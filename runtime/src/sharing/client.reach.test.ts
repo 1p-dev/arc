@@ -1,6 +1,6 @@
 /**
  * Which addresses a share call may reach, through the REAL outbound guard
- * (private-repo/1p/shared-documents/details/build-log.md, the rulings of 2026-10-26 22:50 and
+ * (private-repo/1p/plans/shared-documents/details/build-log.md, the rulings of 2026-10-26 22:50 and
  * 23:20, F1). DNS and the socket are stubbed underneath the guard the way
  * `a2a/outbound-fetch.test.ts` stubs them, so the guard's own checks decide.
  *

@@ -60,7 +60,7 @@ export function classifyControlUiRequest(params: {
  * `?presentation=sidebar` on the panel's own page (`/sidekick`, `/sidekick/<agentId>`,
  * `/sidekick/<agentId>/<sessionId>`), which the companion's side panel loads, and
  * `?presentation=viewer` on `/sidekick/view`, one file in a native viewer window
- * (private-repo/1p/sidekick/sections/24-side-panel.md, "Previews"). Each flag belongs to its own
+ * (private-repo/1p/plans/sidekick/sections/24-side-panel.md, "Previews"). Each flag belongs to its own
  * base: the sidebar flag on `/chat`, or the compact flag on `/sidekick`, is
  * nobody's.
  *

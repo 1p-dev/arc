@@ -1,7 +1,7 @@
 /**
  * A chat invite's link: the share link, `<origin>/__a2a__/join/<token>`, with
  * the host agent's id as its one parameter, `?agent=<hostAgentId>`
- * (private-repo/1p/shared-documents/ D1, A34, lanes/fold.md F3). A chat invite is a
+ * (private-repo/1p/plans/shared-documents/ D1, A34, lanes/fold.md F3). A chat invite is a
  * share of kind `chat`, so its link has the one shape every share link has,
  * read by core's one reader (`parseShareLink`, which refuses an `http:`
  * origin outside the two-instance test mode, finding 22).
@@ -13,7 +13,7 @@
  * the link with the same neutral body as any other token.
  *
  * WHY A LINK CANNOT LEAD ANYWHERE UNINTENDED (the question
- * `private-repo/1p/a2a-agent-sharing/details/pairing-security-proofs.md` asks of every link).
+ * `private-repo/1p/plans/a2a-agent-sharing/details/pairing-security-proofs.md` asks of every link).
  * Nothing is ever fetched from, or sent to, the address in the link. The
  * joining side looks for an import it ALREADY holds whose origin and agent are
  * exactly the link's, and sends the token only over that import's existing

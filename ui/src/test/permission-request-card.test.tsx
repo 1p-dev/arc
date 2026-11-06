@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// A permission request's card (private-repo/1p/exec-approvals/sections/01-the-modes.md,
+// A permission request's card (private-repo/1p/plans/exec-approvals/sections/01-the-modes.md,
 // section 9): an agent asks for more access, for itself or another agent, and
 // the operator answers Approve or No. Drawn like the approval card: small, the
 // question, the change, two buttons and the link to the agent's Permissions

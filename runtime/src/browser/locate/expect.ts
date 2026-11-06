@@ -1,5 +1,5 @@
 /**
- * `expect` after an act (private-repo/1p/browser-locate/, layer 2): whether the page
+ * `expect` after an act (private-repo/1p/plans/browser-locate/, layer 2): whether the page
  * now shows what the agent said it should, answered yes, no or not sure by the
  * same helper model as locate. The page goes to that side call and never to
  * the agent, so confirming an action costs the agent one line, not a snapshot.

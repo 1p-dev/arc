@@ -166,7 +166,7 @@ export function resolveCompactionPolicy(params: {
    * Whether `observedContextTokens` was measured in the compacting model's
    * tokeniser family. `observed - transcript` is only a token count when both
    * sides share a currency; across a family boundary it inflated the
-   * immutable prompt 4x on a prod tenant (private-repo/1p/compaction/). Absent
+   * immutable prompt 4x on a prod tenant (private-repo/1p/plans/compaction/). Absent
    * means trusted -- same-model compaction is the common case and the
    * refinement is legitimate there; never default this to false.
    */

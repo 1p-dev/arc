@@ -544,7 +544,7 @@ describe("the owner's block at the durable queue", () => {
 });
 
 /**
- * The same door for a coding harness (private-repo/1p/easy-mcp/PLAN.md, "Harness
+ * The same door for a coding harness (private-repo/1p/plans/easy-mcp/PLAN.md, "Harness
  * messages"): one door, two principals, each with its own channel and its
  * own peer id namespace, so neither can come through as the other.
  */
@@ -644,7 +644,7 @@ describe("the attributed-peer door's two principals", () => {
   });
 });
 
-describe("the share door (private-repo/1p/shared-documents/ D10)", () => {
+describe("the share door (private-repo/1p/plans/shared-documents/ D10)", () => {
   const SHARE = "11111111-1111-4111-8111-111111111111";
   const MEMBER = "22222222-2222-4222-8222-222222222222";
   const shareDelivery = (provenance?: Record<string, unknown>): DeliverSessionInputParams => ({

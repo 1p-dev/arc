@@ -188,7 +188,7 @@ export type ContextConnectionsServiceDependencies = {
    *  project links that go with it (#700). Returns what it removed. */
   removeStaleSources(): Awaitable<ContextConnectionsRemovedSource[]>;
   /**
-   * Project parents (private-repo/1p/projects/sections/07-project-parents.md). Every item that
+   * Project parents (private-repo/1p/plans/projects/sections/07-project-parents.md). Every item that
    * reaches the project from above, removed ones included, nearest first.
    * Absent in a port that predates parents: nothing is inherited.
    */
@@ -1710,7 +1710,7 @@ export function createContextConnectionsService(
 
   /**
    * Change how this project passes an item on, or how much of an inherited
-   * item it takes (private-repo/1p/projects/sections/07-project-parents.md C7). The update and
+   * item it takes (private-repo/1p/plans/projects/sections/07-project-parents.md C7). The update and
    * the event cover the project and every project below it, because a
    * parent's change is a change for its sub-projects.
    */

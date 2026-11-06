@@ -135,7 +135,7 @@ describe("the ticked set as a line reads it", () => {
 describe("how far the file verbs reach", () => {
   // Full access is every folder the account can open, read-write, advertised
   // as one capability and no folder token at all
-  // (private-repo/1p/sidekick/sections/05-full-access.md, settled 2026-09-17; Sidekick 0b070fe).
+  // (private-repo/1p/plans/sidekick/sections/05-full-access.md, settled 2026-09-17; Sidekick 0b070fe).
   it("reads the access the whole-machine capability carries", () => {
     expect(readSidekickAllFilesAccessFromCaps(["sidekick.mode:full-access", "sidekick.files.all:rw"])).toBe("rw");
     expect(readSidekickAllFilesAccessFromCaps(["sidekick.files.all:RW"]), "case is not a different answer").toBe("rw");

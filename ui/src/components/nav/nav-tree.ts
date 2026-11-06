@@ -93,7 +93,7 @@ export const MAIN_NAV: NavNode[] = [
   { key: "new-chat", to: "/", label: "New chat", icon: MessageSquare, hideInDrawer: true, gate: "concreteProject" },
   // Dashboard is a link and a section: the row opens /dashboard, and its
   // chevron zone holds the pages for work that runs by itself and the agents
-  // running now (private-repo/1p/ui-shell/ B65, which folded Automations in here).
+  // running now (private-repo/1p/plans/ui-shell/ B65, which folded Automations in here).
   // The Active page left it in B70: the dashboard's own list replaced it.
   {
     key: "dashboard",

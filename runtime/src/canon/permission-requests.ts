@@ -1,6 +1,6 @@
 /**
  * Permission requests: how an agent asks the operator for more access, for
- * itself or for another agent (private-repo/1p/exec-approvals/sections/01-the-modes.md,
+ * itself or for another agent (private-repo/1p/plans/exec-approvals/sections/01-the-modes.md,
  * section 9 and decision 5: agents never change permissions, their own or
  * another agent's).
  *

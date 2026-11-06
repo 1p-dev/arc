@@ -1,6 +1,6 @@
 /**
  * A chat invite as the e2e journeys drive it: a share of kind `chat`
- * (private-repo/1p/shared-documents/ D13, D29; lanes/fold.md F3), made, read and ended
+ * (private-repo/1p/plans/shared-documents/ D13, D29; lanes/fold.md F3), made, read and ended
  * through `shares.*`, and joined with `shares.join`, each on a person's own
  * connection, because making and joining one are a person's acts or an
  * approved card's (security review finding 6).

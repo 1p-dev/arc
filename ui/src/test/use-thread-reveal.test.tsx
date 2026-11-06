@@ -135,7 +135,7 @@ describe("useThreadReveal", () => {
       expect(Date.now() - start).toBeLessThan(100);
     });
 
-    it("is instant around the transcript: the composer's room below it has no transition (private-repo/1p/panels/ B7)", () => {
+    it("is instant around the transcript: the composer's room below it has no transition (private-repo/1p/plans/panels/ B7)", () => {
       const composer = readFileSync(path.resolve(__dirname, "../components/assistant-ui/thread/composer.tsx"), "utf8");
       const root = composer.match(/<div className=\{cn\("relative z-30[^"]*"/)?.[0];
       expect(root).toBeDefined();

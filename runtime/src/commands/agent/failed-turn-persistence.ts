@@ -14,7 +14,7 @@ export async function persistFailedUserTurn(params: {
   message: string;
   images?: AgentCommandOpts["images"];
   clientMessageId?: AgentCommandOpts["clientMessageId"];
-  /** A card press, persisted beside the client message id (private-repo/1p/ui-cards/). */
+  /** A card press, persisted beside the client message id (private-repo/1p/plans/ui-cards/). */
   uiResponse?: AgentCommandOpts["uiResponse"];
   inputProvenance?: AgentCommandOpts["inputProvenance"];
   teamChat?: AgentCommandOpts["teamChat"];

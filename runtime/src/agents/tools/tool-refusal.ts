@@ -184,13 +184,13 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "cloud_sync_folder_shadowed",
   "workspace_mount_capacity_blocked",
   "workspace_mount_capacity_confirmation_required",
-  // The `panels` tool (the tabs beside the chat, private-repo/1p/panels/): each code is the panels service's answer to a
+  // The `panels` tool (the tabs beside the chat, private-repo/1p/plans/panels/): each code is the panels service's answer to a
   // call it cannot act on, with the remedy in its own sentence ("Use the uiId ui_show returned here", "at most 24
   // characters", "Close one the person no longer needs"). Passed through as `result.code` from `panels/state.ts`,
   // `panels/sources.ts` and `panels/service.ts`; the tool's own two are the channel and the missing chat.
   "panels_unsupported_channel",
   "no_chat",
-  // The `share` tool (private-repo/1p/shared-documents/ D28): the share, member or
+  // The `share` tool (private-repo/1p/plans/shared-documents/ D28): the share, member or
   // document it was given is not one this chat holds, the link is not a share
   // link, the card was not raised (the asker's chat, the pending limit), the
   // causal chain is spent, or the sharing service refused with its own code

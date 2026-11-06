@@ -449,7 +449,7 @@ export async function handleToolsInvokeHttpRequest(
   // (player-one/plugin-sdk/sandbox); it reads the persisted jail allowlist directly
   // and denies by default (never the permissive DEFAULT_TOOL_ALLOW). Returns true
   // for non-sandboxed agents, so this only fires for jailed callers. See
-  // private-repo/1p/agent-forge-v2/sections/04-sandboxed-agent-track.md.
+  // private-repo/1p/plans/agent-forge-v2/sections/04-sandboxed-agent-track.md.
   if (!isToolReachableBySandboxAgent(cfg, agentId, toolName)) {
     sendJson(res, 403, {
       ok: false,

@@ -9,7 +9,7 @@ import { DEFAULT_THEME_COLOR } from "./spec.js";
 // #873: an installed iPhone app's status bar and launch screen sit on the
 // page, so the manifest's colours are the light page neutral on every tenant.
 // They used to be the operator's topbar colour when Branding set one (retired
-// with the other Branding colours on 2026-10-13, private-repo/1p/ui-shell/ B66), before
+// with the other Branding colours on 2026-10-13, private-repo/1p/plans/ui-shell/ B66), before
 // that the navy header's (rulings B2 and B3), and before that the accent and a
 // beige background.
 

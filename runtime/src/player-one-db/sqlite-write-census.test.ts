@@ -488,7 +488,7 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
     route: "sync",
     note: "two statements on a connection the caller holds: grants.ts and contexts.ts run them through the write slot, and the fold's drop inside the migration runner's transaction.",
   },
-  // The sharing store (private-repo/1p/shared-documents/): every write on the slot, a
+  // The sharing store (private-repo/1p/plans/shared-documents/): every write on the slot, a
   // multi-row change in one BEGIN IMMEDIATE, as the A2A stores do.
   "sharing/store.ts": { store: "1p.db", route: "slot" },
   "sharing/store-documents.ts": { store: "1p.db", route: "slot" },

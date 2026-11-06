@@ -1,5 +1,5 @@
 /**
- * The table gallery (DECISIONS 86, private-repo/1p/ui-cards/): the Table drawn as the chat draws a card, in the
+ * The table gallery (DECISIONS 86, private-repo/1p/plans/ui-cards/): the Table drawn as the chat draws a card, in the
  * mount with the chat's own head (`chat/CardHead.tsx`) and then the real `UiSurface`, the engine, the binding and the
  * registry, between two lines of a mock reply. Every card is first stored as `ui_show` would store it, through the
  * canon's own `validateCardStructure` (`@canon`), so a refused card shows its errors here instead of drawing.

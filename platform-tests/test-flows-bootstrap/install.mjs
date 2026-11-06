@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Install the v4 test flows into a target workspace's flows/ directory.
 //
-// The flows live in private-repo/1p/runtime/ (versioned alongside
+// The flows live in private-repo/1p/plans/runtime/ (versioned alongside
 // the runtime spec). This script copies them into a workspace so the
 // operator can compile and run them from /manage/flows.
 //

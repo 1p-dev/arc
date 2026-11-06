@@ -24,7 +24,7 @@
  * identical `in raw` / validator / delete shape, and driving them would mean
  * transcoding a real logo through sharp for no extra coverage of the rule.
  * These pins used Branding's colours until they were retired on 2026-10-13
- * (private-repo/1p/ui-shell/ B66); what a patch naming them does now is pinned at the
+ * (private-repo/1p/plans/ui-shell/ B66); what a patch naming them does now is pinned at the
  * end of this file.
  */
 import * as nodeFs from "node:fs";
@@ -149,7 +149,7 @@ describe("a site settings patch", () => {
 
 /**
  * Branding's three colours, retired on 2026-10-13 (operator ruling,
- * private-repo/1p/ui-shell/ B66). A patch that still names them, from an old cached
+ * private-repo/1p/plans/ui-shell/ B66). A patch that still names them, from an old cached
  * Branding page or an agent following an old skill, must be answered ok and
  * change nothing; a value an older install stored is never read, never sent
  * (the settings RPC and the pre-auth `/__branding__/settings.json` both send
@@ -241,7 +241,7 @@ describe("Branding's retired colours", () => {
 
 /**
  * The topbar wordmark (`topbarLogoDataUrl`), the light-on-dark logo for the
- * old navy top bar, retired on 2026-10-13 (operator ruling, private-repo/1p/ui-shell/
+ * old navy top bar, retired on 2026-10-13 (operator ruling, private-repo/1p/plans/ui-shell/
  * B69) under the same rules as the colours above: a patch naming it is
  * answered ok and stores nothing; a stored value is never read, never sent
  * (no `topbarLogoDataUrl`, and no `hasTopbarLogo` flag at all), and leaves the

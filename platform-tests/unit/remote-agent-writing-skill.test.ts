@@ -36,7 +36,7 @@ const { OWNER_PRIVATE_AUTHOR_MODEL_MARKER, buildRemoteAuthorModelMarker } = remo
  * "Is this safe?" restates two numbers, and promises that a wrong link cannot
  * complete UNLESS THE CODE IS GIVEN TO THE LINK'S SIDE, and no more than that.
  * The promise was refused here by name until pairing wire 4 was built
- * (`private-repo/1p/a2a-agent-sharing/details/pairing-security-proofs.md`); it is pinned now
+ * (`private-repo/1p/plans/a2a-agent-sharing/details/pairing-security-proofs.md`); it is pinned now
  * beside what makes it true, so a change that takes the proof away finds the
  * sentence it has to take back. Its condition is pinned with it, because an
  * agent may read the code and the same document says what that costs.

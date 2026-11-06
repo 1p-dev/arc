@@ -2,7 +2,7 @@
  * Who a remote speaker in a chat is in this instance's directory, for the
  * model's tag and for any surface that draws the chat's participants.
  *
- * `private-repo/1p/a2a-agent-sharing/sections/11-contacts.md` item 10: each
+ * `private-repo/1p/plans/a2a-agent-sharing/sections/11-contacts.md` item 10: each
  * message's tag carries the contact's CURRENT name, agent or person, whether the
  * channel they spoke on is verified, and the contact's handle
  * (`sessions/remote-author.ts` `buildRemoteAuthorModelMarker`). The name lives

@@ -708,7 +708,7 @@ const BROWSER_CALL_INSTRUCTIONS =
  * input. One builder for every transport: the noun comes from
  * callNounForTransport, and a phone call (transport `telephony`) carries its
  * line, direction and numbers in the data, the shape settled in
- * private-repo/1p/voice/details/telephony-bridge-log.md, plus its own instruction block
+ * private-repo/1p/plans/voice/details/telephony-bridge-log.md, plus its own instruction block
  * (see buildTelephonyCallInstructions for why it differs).
  */
 export function buildVoiceCallStartedEntry(session: VoiceSessionRecord): VoiceCallSystemEntry {

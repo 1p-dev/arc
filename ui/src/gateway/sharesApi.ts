@@ -1,5 +1,5 @@
 /**
- * The `shares.*` calls, as one client surface (private-repo/1p/shared-documents/,
+ * The `shares.*` calls, as one client surface (private-repo/1p/plans/shared-documents/,
  * lanes/ui-chat.md "Vocabulary and wire").
  *
  * Every answer is `{ ok: true, ... }` or `{ ok: false, code, message }` (A24);

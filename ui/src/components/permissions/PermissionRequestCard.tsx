@@ -1,5 +1,5 @@
 /**
- * A permission request's card (private-repo/1p/exec-approvals/sections/01-the-modes.md,
+ * A permission request's card (private-repo/1p/plans/exec-approvals/sections/01-the-modes.md,
  * section 9): an agent asks the operator for more access, for itself or for
  * another agent, and the operator answers here.
  *
@@ -16,7 +16,7 @@
  * card says why and stays open. A request to change one of the instance's
  * model defaults shows the provider's logo, the model and the setting, and no
  * Permissions link: it is about the instance, not an agent. Nor does a `share`
- * request (private-repo/1p/shared-documents/ D7), whose reading and drawing live in
+ * request (private-repo/1p/plans/shared-documents/ D7), whose reading and drawing live in
  * `components/sharing/share-permission-change.tsx`. Any card raised in a turn a
  * share member's words started names that member under the Foreign agent label
  * (finding 5).

@@ -46,7 +46,7 @@ export type ContextConnectionAgentItem = {
 
 /**
  * How a Memory Space, Workspace or Fold source reaches a project from a level
- * above it (private-repo/1p/projects/sections/07-project-parents.md C7). Never used for Global
+ * above it (private-repo/1p/plans/projects/sections/07-project-parents.md C7). Never used for Global
  * links, which keep the `inherited` membership they always had.
  */
 export type ContextConnectionFromProject = {

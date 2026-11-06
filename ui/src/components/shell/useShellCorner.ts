@@ -1,5 +1,5 @@
 /**
- * The status corner's chosen widgets (private-repo/1p/ui-shell/, rulings 10 and 11,
+ * The status corner's chosen widgets (private-repo/1p/plans/ui-shell/, rulings 10 and 11,
  * B17 to B19, B31): the `shell.corner` ui.prefs key, instance-wide like chat
  * folders and the model-news mark, read through uiPrefsCache the way
  * useChatFolders reads its keys.

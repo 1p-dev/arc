@@ -1,7 +1,7 @@
 /**
  * What an agent that holds `ui_show` is told about cards on every turn: three
  * lines and the names of the a2ui recipes it can start from, each with a hint
- * of the kinds it shows, grouped by the shape of the data (private-repo/1p/ui-cards/
+ * of the kinds it shows, grouped by the shape of the data (private-repo/1p/plans/ui-cards/
  * DECISIONS 53, 55, 57, 60 and 75, lanes cards-teach-4 and
  * cards-recipe-shapes). Nothing else about cards rides every turn. A recipe is
  * handed out when the agent reaches for it: `ui_show` with only `recipe`

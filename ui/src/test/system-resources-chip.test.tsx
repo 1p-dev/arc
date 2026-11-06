@@ -44,7 +44,7 @@ describe("SystemResourcesChip", () => {
     // Healthy values do not blink.
     expect(getByText("725M").className).not.toContain("alert-text-pulse");
     expect(getByText("38%").className).not.toContain("alert-text-pulse");
-    // The round trigger is the floating corner's (private-repo/1p/ui-shell/, B21) on
+    // The round trigger is the floating corner's (private-repo/1p/plans/ui-shell/, B21) on
     // the floating row's one surface (.shell-float, B34) as a 32px circle;
     // the bar's frost button went with the bar (B1 as overturned).
     const resourceButton = getByLabelText("System resources");

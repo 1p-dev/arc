@@ -131,7 +131,7 @@ export type A2aRpcMethod = (typeof A2A_RPC_METHODS)[keyof typeof A2A_RPC_METHODS
  * its poll, or an agent. `pairClaim` by an agent is safe by construction.
  *
  * `pairCode` STAYS OFF THIS LIST. An agent may read the code, so the tool's words carry the rule: the code goes to the agent's own person and nowhere else
- * (`private-repo/1p/a2a-agent-sharing/details/pairing-security-proofs.md`, "What it guarantees,
+ * (`private-repo/1p/plans/a2a-agent-sharing/details/pairing-security-proofs.md`, "What it guarantees,
  * and the known limit").
  */
 export const A2A_HUMAN_ONLY_RPC_METHODS: readonly A2aRpcMethod[] = [A2A_RPC_METHODS.pairApprove];
@@ -139,7 +139,7 @@ export const A2A_HUMAN_ONLY_RPC_METHODS: readonly A2aRpcMethod[] = [A2A_RPC_METH
 /**
  * Public links are not on this list because they are not A2A methods any more:
  * a public link is a share of kind `agent`, managed through `shares.*`
- * (private-repo/1p/shared-documents/ D29), whose own gate keeps opening one, widening
+ * (private-repo/1p/plans/shared-documents/ D29), whose own gate keeps opening one, widening
  * it and resuming it for a person's connection or an approved card.
  */
 export function isHumanOnlyA2aRpcMethod(method: string): boolean {
@@ -159,7 +159,7 @@ export function isHumanOnlyA2aRpcMethod(method: string): boolean {
  * of the ARGUMENT UNION rather than a check inside the handler: an action that
  * does not exist cannot be called by a model that has been argued into trying.
  *
- * PAIRING ONLY (private-repo/1p/shared-documents/ D29). Public links and chat invites
+ * PAIRING ONLY (private-repo/1p/plans/shared-documents/ D29). Public links and chat invites
  * are shares of kind `agent` and `chat` and are managed through the `share`
  * tool; the `open_*` actions went with the fold of public links.
  */
@@ -286,7 +286,7 @@ export const A2A_CONNECTIONS_TAB_LABELS: Record<A2aConnectionsTab, string> = {
 
 /**
  * The page's name, the way a person and a model read it: "Sharing" (the
- * sharing round, private-repo/1p/shared-documents/; it was "Agent Sharing" from
+ * sharing round, private-repo/1p/plans/shared-documents/; it was "Agent Sharing" from
  * 2026-09-23, and "Connections" at `/admin/connections` before that). The
  * route stays `/admin/agent-sharing`. Pinned to the page's
  * `CONNECTIONS_PAGE_LABEL` by the same test as the tabs.
@@ -406,7 +406,7 @@ export const A2A_TOOL_HUMAN_ONLY_REFUSAL =
  * than failing in the middle.
  *
  * VERSION 4 is the copied secret and the proof of knowledge
- * (`pairing/proof.ts`, `private-repo/1p/a2a-agent-sharing/details/pairing-security-proofs.md`).
+ * (`pairing/proof.ts`, `private-repo/1p/plans/a2a-agent-sharing/details/pairing-security-proofs.md`).
  * The short authenticated string is GONE, not kept beneath: there is no
  * commitment, no ephemeral key and no reveal. The asking installation mints a
  * 150-bit secret it never sends, proves knowledge of it on `pair/prove`, and

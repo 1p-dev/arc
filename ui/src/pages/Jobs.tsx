@@ -713,7 +713,7 @@ export default function Jobs() {
   const stickyHeader = (
     <ResponsiveTabHeader
       // The page carries its own way back to the list at every width, where
-      // the top bar used to (private-repo/1p/ui-shell/, B1 as overturned).
+      // the top bar used to (private-repo/1p/plans/ui-shell/, B1 as overturned).
       leading={<PageBackButton to="/jobs" label="Back to Jobs" className="mr-2" />}
       actions={renderJobHeaderActions()}
       persistentActions={(
@@ -958,7 +958,7 @@ export default function Jobs() {
   }
 
   return (
-    // A file in the job's workspace opens as a tab beside the page (private-repo/1p/panels/ ruling 35).
+    // A file in the job's workspace opens as a tab beside the page (private-repo/1p/plans/panels/ ruling 35).
     <PageWithTabs scope={`job:${job.id}`}>
     <PageShell stickyHeader={stickyHeader} fullBleedHeader scrollRef={pageScrollRef}>
       <div className="space-y-5">

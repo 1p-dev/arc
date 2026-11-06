@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 
 /**
- * The tabs' one toggle, for the shell (private-repo/1p/panels/ ruling 31). The chat on
+ * The tabs' one toggle, for the shell (private-repo/1p/plans/panels/ ruling 31). The chat on
  * screen (ChatArtifactWorkspace) knows its tabs and what a press does; the
  * status corner draws the button at the top right, the mirror of the sidebar
  * icon at the top left. They sit on opposite sides of the router outlet, the

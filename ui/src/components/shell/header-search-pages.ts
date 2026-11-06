@@ -15,7 +15,7 @@
  * show one item, there is nothing on them to filter, and the box is inactive
  * there anyway.
  *
- * Moved from Layout.tsx on 2026-10-12 (private-repo/1p/ui-shell/, Phase 1). Since B6
+ * Moved from Layout.tsx on 2026-10-12 (private-repo/1p/plans/ui-shell/, Phase 1). Since B6
  * the input is the shared PageFilterInput, which PageHeader renders in the
  * header row of every route here (pageFilterFor); useShellSearch keeps the
  * clear-on-leave. header-search-pages.test.ts pins the table.

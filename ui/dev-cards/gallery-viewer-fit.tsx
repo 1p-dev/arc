@@ -1,5 +1,5 @@
 /**
- * The viewer-fit gallery (private-repo/1p/ui-cards/): pictures in cards whose box crops them, opened in
+ * The viewer-fit gallery (private-repo/1p/plans/ui-cards/): pictures in cards whose box crops them, opened in
  * the full-screen viewer (components/Lightbox.tsx) and closed again, for frame recordings of the open and the close.
  * The fault on mai (UI 9d1e9f15d): after the viewer closed, the moving picture landed on a cover crop of itself
  * wherever the thumbnail draws its picture another way (a product picture drawn whole in its well, `fit: "contain"`),

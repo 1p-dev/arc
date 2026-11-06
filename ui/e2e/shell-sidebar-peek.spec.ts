@@ -1,5 +1,5 @@
 /**
- * The sidebar's peek, measured in a real browser (private-repo/1p/ui-shell/ rulings 14 to 17 and 19, B14): with the sidebar
+ * The sidebar's peek, measured in a real browser (private-repo/1p/plans/ui-shell/ rulings 14 to 17 and 19, B14): with the sidebar
  * hidden, passing over the top-left icon opens nothing; resting on it for the dwell opens the sidebar over the page;
  * the pointer anywhere over the sidebar keeps it open, the icon included now that the sidebar sits under it; leaving
  * closes it once the grace has run; resting and pressing the icon pins it. A MutationObserver counts every attribute

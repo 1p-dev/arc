@@ -1,7 +1,7 @@
 import { createContext, useContext, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 /**
- * The middle of the phone's floating lane (private-repo/1p/ui-shell/, B48): where the
+ * The middle of the phone's floating lane (private-repo/1p/plans/ui-shell/, B48): where the
  * open chat's own controls (preview, information, actions) stand, between the
  * sidebar icon at the left and the status corner at the right, on the same
  * 10px row, rather than on a second row under the lane.

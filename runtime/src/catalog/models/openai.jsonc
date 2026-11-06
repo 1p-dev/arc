@@ -15,7 +15,7 @@
 // applicable rate on the API; on the subscription 1.5x speed for GPT-6 Sol and Luna, 2x for Astra, at higher usage).
 // It is declared per row in `fast`, because not every model offers it.
 //
-// Effort facts per model: 1p-architecture/1p/models/details/effort-research.md. "off" rides the Responses API's reasoning
+// Effort facts per model: 1p-architecture/1p/plans/models/details/effort-research.md. "off" rides the Responses API's reasoning
 // effort "none" (the 5.4/5.5 era had no "minimal"). "verbosity" = text.verbosity.
 {
   "provider": "openai",
@@ -347,7 +347,7 @@
     // PULLED 2026-07-05 (effort-control research): "gpt-5.3" is not a real API model id -- the Responses API 404s it.
     // GPT-5.3 shipped as gpt-5.3-chat-latest (non-reasoning, deprecated, SHUTDOWN 2026-08-10, replacement gpt-5.5)
     // and gpt-5.3-codex. Verified: developers.openai.com/api/docs/models/all + /deprecations (see
-    // 1p-architecture/1p/models/details/effort-research.md). Do not re-enable; delete outright once no deployed config still
+    // 1p-architecture/1p/plans/models/details/effort-research.md). Do not re-enable; delete outright once no deployed config still
     // carries the id.
     //
     // Pre-5.4: no tool_search/defer_loading, so unlike the current rows it carries no compat, and it never had a

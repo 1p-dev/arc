@@ -858,7 +858,7 @@ export function attachGatewayWsMessageHandler(params: {
             // fresh login with a NEW device identity instead of silently re-pairing.
             // The revoked deviceId stays denylisted forever; a re-login generates a
             // new keypair/deviceId that is not on the list. See
-            // private-repo/1p/auth-and-connections/sections/01-per-device-gateway-tokens.md.
+            // private-repo/1p/plans/auth-and-connections/sections/01-per-device-gateway-tokens.md.
             if (await isDeviceRevoked(device.id)) {
               setHandshakeState("failed");
               setCloseCause("pairing-required", {
@@ -887,7 +887,7 @@ export function attachGatewayWsMessageHandler(params: {
             // REMOTE browsers, which silent local pairing alone does not cover.
             // Scoped strictly to method "bootstrap-token" + the initial
             // "not-paired" so it can never widen pairing for shared-token or
-            // device-token-less connections. See private-repo/1p/auth-and-connections/sections/01-per-device-gateway-tokens.md.
+            // device-token-less connections. See private-repo/1p/plans/auth-and-connections/sections/01-per-device-gateway-tokens.md.
             const allowBootstrapAutoPair = authMethod === "bootstrap-token" && reason === "not-paired";
             const allowSilentLocalPairing =
               allowBootstrapAutoPair ||

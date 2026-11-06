@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// The join request card (private-repo/1p/shared-documents/ D6, findings 14 and 20):
+// The join request card (private-repo/1p/plans/shared-documents/ D6, findings 14 and 20):
 // who asks to join which share, from which host, with no picture before
 // approval; Approve and No answer through the person-only RPC.
 

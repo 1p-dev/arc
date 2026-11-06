@@ -626,7 +626,7 @@ function ResolvedAgents() {
             aria-label="Agent filters"
             // A tag route (/agents/tag/<tag>) carries its own way back to the
             // bare list at every width, as the top bar did for every /agents/
-            // path (private-repo/1p/ui-shell/, B1 as overturned); /agents itself has
+            // path (private-repo/1p/plans/ui-shell/, B1 as overturned); /agents itself has
             // nowhere to go.
             leading={routeTag ? <PageBackButton to="/agents" label="Back to Agents" className="mr-2" /> : undefined}
             data-assist-surface={`Agents › ${effectiveActiveTab}`}

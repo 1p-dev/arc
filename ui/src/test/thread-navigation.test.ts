@@ -69,7 +69,7 @@ describe("thread navigation", () => {
   });
 
   it("finds the operator's latest message across a teammate's rows, the runtime's rows and the reply's live tail", () => {
-    // The Valletta wake turn (private-repo/1p/ui-cards/): the card's row is followed by a teammate's
+    // The Valletta wake turn (private-repo/1p/plans/ui-cards/): the card's row is followed by a teammate's
     // message and the live tail, so the newest assistant row is not the card's.
     const turn = [
       { id: "ask", role: "user", content: "find me 4 or 5 nice hotels in Valletta" },

@@ -1,6 +1,6 @@
 /**
  * Where a share call may go, and how far a person's vouching reaches there
- * (private-repo/1p/shared-documents/details/build-log.md, the rulings of 2026-10-26 22:50 and 23:20,
+ * (private-repo/1p/plans/shared-documents/details/build-log.md, the rulings of 2026-10-26 22:50 and 23:20,
  * amending D3).
  *
  * A share's addresses are person-approved: a person pasted the link (the ask)

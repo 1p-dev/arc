@@ -185,7 +185,7 @@ async function askHuman(
 
   const correlationId = idempotencyKey ?? `cor_${randomUUID().replace(/-/g, "")}`;
 
-  // Per private-repo/1p/flowdown-v5/: ask is "send a message on the
+  // Per private-repo/1p/plans/flowdown-v5/: ask is "send a message on the
   // resolved channel + register a pending await on (conversation,
   // correlationId)". The dispatcher matches the next inbound on that
   // conversation to the pending ask and fires `ask.completed`. No LLM-in-

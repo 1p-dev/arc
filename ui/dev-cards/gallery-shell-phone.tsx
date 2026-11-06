@@ -1,5 +1,5 @@
 /**
- * The shell-phone gallery (private-repo/1p/ui-cards/, DECISIONS 97): the real chat thread (`Thread.tsx`:
+ * The shell-phone gallery (private-repo/1p/plans/ui-cards/, DECISIONS 97): the real chat thread (`Thread.tsx`:
  * its scroll viewport, the floating chat controls' slot, the reply footers, the "Start of reply" and jump pills and
  * the composer) inside a stand-in for the app shell around it (`Layout.tsx`'s phone lane, its `<main>` padding with the
  * bottom tab bar on a phone, and `pages/Index.tsx`'s page wash), fed by an assistant-ui external store. Nothing here
@@ -77,7 +77,7 @@ const THREADS = createGalleryThreads({ model: params.get("model"), when: params.
 /**
  * The lane's status corner (ShellCorner on a phone): `rounds` round widgets, the bell and the chevron, giving way to
  * the chat controls through the real hook (usePhoneLaneCornerLean), so it keeps only the bell and the chevron where
- * its full set would reach them (private-repo/1p/ui-shell/, B48). Drawn, not live: the real one reads the gateway.
+ * its full set would reach them (private-repo/1p/plans/ui-shell/, B48). Drawn, not live: the real one reads the gateway.
  */
 function CornerStandIn() {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -153,7 +153,7 @@ function PhoneDrawer() {
 }
 
 /**
- * Layout.tsx's frame on a phone: no top bar (private-repo/1p/ui-shell/, B1 as overturned), the floating row's lane with the
+ * Layout.tsx's frame on a phone: no top bar (private-repo/1p/plans/ui-shell/, B1 as overturned), the floating row's lane with the
  * sidebar icon at the left, the corner at the right and, between them, the slot the chat's controls stand in (B48);
  * the page column starting below the lane; and `<main>` with the tab bar's room (none while the keyboard is open).
  */
@@ -201,7 +201,7 @@ function Shell({ children }: { children: ReactNode }) {
           className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background text-xs text-muted-foreground"
           style={{ height: 64, display: "flex", alignItems: "center", justifyContent: "space-around" }}
         >
-          {/* BottomTabBar's three tabs: Automations folded into Dashboard, which Home lights (private-repo/1p/ui-shell/ B65). */}
+          {/* BottomTabBar's three tabs: Automations folded into Dashboard, which Home lights (private-repo/1p/plans/ui-shell/ B65). */}
           <span>Chat</span>
           <span>Home</span>
           <span>Admin</span>

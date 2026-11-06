@@ -15,7 +15,7 @@ import { ProjectPickerPanel, type ProjectPickerItem } from "@/components/Project
 /**
  * Every picker built on the shared list (moving a chat, Sidekick's scope, the
  * selection bar, the Parent project field) draws the same tree
- * (private-repo/1p/projects/sections/07-project-parents.md, U1; the mock's section 2).
+ * (private-repo/1p/plans/projects/sections/07-project-parents.md, U1; the mock's section 2).
  */
 const PROJECTS: ProjectPickerItem[] = [
   { id: "house", name: "House move", parentId: null },

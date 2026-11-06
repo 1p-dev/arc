@@ -2,7 +2,7 @@ import { UI_ID_PATTERN } from "../ids.js";
 
 /**
  * The `crd` interactive namespace: what a card's button carries on a channel
- * (private-repo/1p/ui-cards/details/channel-projection-study.md, DECISIONS 40), beside the operator
+ * (private-repo/1p/plans/ui-cards/details/channel-projection-study.md, DECISIONS 40), beside the operator
  * channel's `opr` and the exec approvals' `exa`.
  *
  * `crd:<uiId>:<revision>:<index>` names the card, the revision the presser

@@ -15,7 +15,7 @@ import {
   type FakeGateway,
 } from "./helpers/sharing-fixtures";
 
-// The Share dialog (private-repo/1p/shared-documents/, lanes/ui-chat.md): the files a
+// The Share dialog (private-repo/1p/plans/shared-documents/, lanes/ui-chat.md): the files a
 // share holds and the chat's file tabs that could join it, the link read once
 // on a person's connection, the requests and the cap, the members, waking, and
 // the chat kind in a hosted chat.

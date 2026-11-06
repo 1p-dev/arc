@@ -255,7 +255,7 @@ describe("project skill notes", () => {
     setSessionProjectId(sessionKey, project.id);
 
     const tool = createSaveMemoryTool(workspace, { sessionKey, agentId: "main" });
-    // Operator-pinned contract (private-repo/1p/skills-resolution-rearchitecture/):
+    // Operator-pinned contract (private-repo/1p/plans/skills-resolution-rearchitecture/):
     // scope "project" on a shared skill writes a notes-only OVERLAY in the
     // project; the shared body never forks and never becomes project-owned.
     const overlaid = await tool.execute("project-scope", {

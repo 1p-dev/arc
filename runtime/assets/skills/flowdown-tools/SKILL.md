@@ -31,7 +31,7 @@ flow). That cross-shape composition IS the unification payoff.
     `ask_flow`;
   - run identity: `flow_response` — report a result back INTO a run, quoting its
     short `code` and authenticating with its private `key` (see
-    `private-repo/1p/flowdown-v6/sections/02-platform.md` → Run identity). The code references; the
+    `private-repo/1p/plans/flowdown-v6/sections/02-platform.md` → Run identity). The code references; the
     key authorises;
   - runtime verbs: `ask_human`, `ask_agent`, `notify_human`, `state.*`, `log`,
     `emitEvent`, `saveResult`, `heartbeat`, `await`;
@@ -59,7 +59,7 @@ Three surfaces:
 
 For authenticated external calls, artifacts use `rt.credentials.request/use/release` with an opaque broker binding derived from durable assignment. They never read credentials from files or environment variables.
 
-Full spec: [SURFACE.md](private-repo/1p/runtime/PLAN.md).
+Full spec: [SURFACE.md](private-repo/1p/plans/runtime/PLAN.md).
 
 ## How a v4 artifact actually runs
 
@@ -90,7 +90,7 @@ CLI writes JSON to stdout on success; diagnostics + errors to stderr.
 | `rt.ask_agent({prompt, schema, agent?, ...})` | `flowdown ask-agent --json '{...}'` | `flow.runtime.askAgent` | LLM call. Returns `{correlationId}`. |
 | `rt.ask_flow({flowName, input, schema, ...})` | `flowdown ask-flow --json '{...}'` | `flow.runtime.askFlow` | Sub-flow run; resolves when child terminates. Returns `{correlationId}`. |
 
-`AskHumanTarget` shapes (see [SURFACE.md § 3](private-repo/1p/runtime/PLAN.md) + [CONTACTS.md § 3](private-repo/1p/runtime/sections/08-contacts.md)):
+`AskHumanTarget` shapes (see [SURFACE.md § 3](private-repo/1p/plans/runtime/PLAN.md) + [CONTACTS.md § 3](private-repo/1p/plans/runtime/sections/08-contacts.md)):
 
 - `{kind:"operator"}` — primary operator from contacts directory
 - `{kind:"contact", id}` — named contact
@@ -129,7 +129,7 @@ State keys starting with `__rt.*` are reserved for compiler-emitted state-machin
 
 After `rt.await` the artifact MUST exit 0. Runtime treats exit-0-with-open-waits as **suspended**, exit-0-with-no-waits-and-no-result as **completed**, non-zero as **failed**. The dispatcher re-spawns with `PLAYER_ONE_INVOCATION_REASON=resume` and `PLAYER_ONE_RESUME_EVENT_JSON` set on match.
 
-`EventMatcher` kinds: `correlation`, `channel_message`, `webhook`, `timer`, `flow.event`, `any_of: [...]`. See [SURFACE.md § 5](private-repo/1p/runtime/PLAN.md).
+`EventMatcher` kinds: `correlation`, `channel_message`, `webhook`, `timer`, `flow.event`, `any_of: [...]`. See [SURFACE.md § 5](private-repo/1p/plans/runtime/PLAN.md).
 
 ### WEBHOOK — register external callback URL
 
@@ -152,7 +152,7 @@ Read-only. Used by UI / diagnostics / operator-side inspection.
 
 ### MEDIA — read attachments from inbound channel events
 
-> **Status:** Design-locked in [SURFACE.md § 3](private-repo/1p/runtime/PLAN.md), not yet implemented (no `media.ts` in `plugin/src/runtime/`). Compilers should NOT emit `rt.media.read` until this lands. Flows needing attachments today fall back to the channel plugin's existing media surface.
+> **Status:** Design-locked in [SURFACE.md § 3](private-repo/1p/plans/runtime/PLAN.md), not yet implemented (no `media.ts` in `plugin/src/runtime/`). Compilers should NOT emit `rt.media.read` until this lands. Flows needing attachments today fall back to the channel plugin's existing media surface.
 
 | SDK | CLI | Runtime RPC |
 |---|---|---|
@@ -169,7 +169,7 @@ Returns `{contentType, bytes, filename?, sizeBytes}`. Refs scoped to originating
 | (SDK helper) | `flowdown contacts-find` | `flow.runtime.contacts.find` (list contacts) |
 | (SDK helper) | `flowdown contacts-primary [--kind operator]` | `flow.runtime.contacts.primary` |
 
-Read-only for artifacts. Contact lifecycle (add/edit/remove) is owned by operator UI + agent's `contacts.*` tools. A flow that wants a new contact added should `notify_human` and let the operator decide. See [CONTACTS.md](private-repo/1p/runtime/sections/08-contacts.md).
+Read-only for artifacts. Contact lifecycle (add/edit/remove) is owned by operator UI + agent's `contacts.*` tools. A flow that wants a new contact added should `notify_human` and let the operator decide. See [CONTACTS.md](private-repo/1p/plans/runtime/sections/08-contacts.md).
 
 ### TIMER — keep an open ask alive
 
@@ -250,7 +250,7 @@ Do not call an execution fault a platform issue until runtime and flow-runtime e
 
 Missing agent fixture, wait payload or human reply rejects the affected case with its exact marker.
 
-Full contract: [SURFACE.md § 9](private-repo/1p/runtime/PLAN.md).
+Full contract: [SURFACE.md § 9](private-repo/1p/plans/runtime/PLAN.md).
 
 ## Exit codes
 
@@ -343,7 +343,7 @@ Contacts directory writes go through ONE agent-callable tool — `contacts_manag
 | `channel.delete` | Remove a channel row |
 | `list` | Read-side convenience |
 
-Artifacts do NOT call `contacts_manage` — they use read-only `rt.contacts.*`. See `runtime/contactsAgentTools.ts` and [CONTACTS.md § 4](private-repo/1p/runtime/sections/08-contacts.md).
+Artifacts do NOT call `contacts_manage` — they use read-only `rt.contacts.*`. See `runtime/contactsAgentTools.ts` and [CONTACTS.md § 4](private-repo/1p/plans/runtime/sections/08-contacts.md).
 
 ## Run management — agent tools (the `flow-runs` toolset)
 

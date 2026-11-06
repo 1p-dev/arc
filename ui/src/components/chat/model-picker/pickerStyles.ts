@@ -1,6 +1,6 @@
 /**
  * The model and effort picker's look, from design A of
- * private-repo/1p/ui-shell/details/model-picker-mock.html (B32: the mock is the contract),
+ * private-repo/1p/plans/ui-shell/details/model-picker-mock.html (B32: the mock is the contract),
  * expressed in Player One's tokens. One place, so the trigger, the desktop panel and
  * the phone panel cannot drift apart.
  *

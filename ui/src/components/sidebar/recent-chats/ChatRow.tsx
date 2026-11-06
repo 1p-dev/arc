@@ -18,7 +18,7 @@ import { startsSelectionByClick } from "./useChatSelectionGestures";
  * groups -- so its inputs arrive as one context object rather than twenty props
  * repeated at each call site. The list builds that object once per render.
  *
- * Its look is the demo's (private-repo/1p/ui-shell/ B37, B38): a 30px row of 13px text
+ * Its look is the demo's (private-repo/1p/plans/ui-shell/ B37, B38): a 30px row of 13px text
  * with 9px corners, no glyph before the title, the pin muted at the right of a
  * pinned chat, and an unread chat told by its title's weight and by its count
  * in a small pill at the left of the title (B47, where it sat before the
@@ -204,7 +204,7 @@ export function chatRowButtonClassName({
     : isActive
       ? "text-sidebar-primary-foreground"
       : "text-sidebar-foreground";
-  // Unread reads as bold (private-repo/1p/ui-shell/ B38): semibold, a clear step above the open chat's medium, which also carries the Active fill.
+  // Unread reads as bold (private-repo/1p/plans/ui-shell/ B38): semibold, a clear step above the open chat's medium, which also carries the Active fill.
   const weight = isUnread ? "font-semibold" : !selectionMode && isActive ? "font-medium" : "font-normal";
   // The corner is the row's fill's, so the keyboard ring, drawn inside the
   // row (index.css, [data-sidebar-navigation-row]), follows it.

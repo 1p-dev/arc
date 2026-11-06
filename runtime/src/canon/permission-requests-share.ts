@@ -1,5 +1,5 @@
 /**
- * The `share` kind of permission request (private-repo/1p/shared-documents/ D7, D8;
+ * The `share` kind of permission request (private-repo/1p/plans/shared-documents/ D7, D8;
  * security review findings 5, 11, 13 and 29): what an agent's widening share
  * action asks the operator for, how the card reads, and what the agent is told.
  *

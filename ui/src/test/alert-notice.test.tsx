@@ -1,5 +1,5 @@
 /**
- * shadcn's Alert drawn on the notice surface (private-repo/1p/ui-cards/decisions/2026-oct/01-scope-and-standard.md 65, components/ui/notice.tsx): an alert is a
+ * shadcn's Alert drawn on the notice surface (private-repo/1p/plans/ui-cards/decisions/2026-oct/01-scope-and-standard.md 65, components/ui/notice.tsx): an alert is a
  * notice that announces itself, and the destructive variant is the danger tone with its accent bar.
  */
 import { render, screen } from "@testing-library/react";

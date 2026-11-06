@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useMemo, useState, type ReactNo
 import type { FlowShape } from "@flowdown/types.js";
 
 /**
- * The state the tabs beside a chat share inside the page (private-repo/1p/panels/):
+ * The state the tabs beside a chat share inside the page (private-repo/1p/plans/panels/):
  * the flow a flow tab shows, with the sub-flows stacked on it, and what the
  * Forge catalogue is showing. One provider per chat (ChatArtifactWorkspace).
  * It is what is left of the single-slot right pane, which is gone (ruling 27):

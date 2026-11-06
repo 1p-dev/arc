@@ -1,5 +1,5 @@
 /**
- * The four colour groups of the working animations (private-repo/1p/animations/): the
+ * The four colour groups of the working animations (private-repo/1p/plans/animations/): the
  * cube swarm's four schools and the LED-lane meter's three bands draw from
  * these, so the two read as one family. Four shades per group, light-page and
  * dark-page versions: saturated mid-tones for the light page, brighter ones

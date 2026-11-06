@@ -1,6 +1,6 @@
 /**
  * The project tree's and knowledge inheritance's refusals
- * (private-repo/1p/projects/sections/07-project-parents.md C6). Each
+ * (private-repo/1p/plans/projects/sections/07-project-parents.md C6). Each
  * is thrown as an `Error` whose message is the bare code, the way the project
  * store has always thrown, so `toThrow("project_parent_cycle")` and every
  * caller that reads `error.message` keep working. It also carries a sentence

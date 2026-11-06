@@ -51,7 +51,7 @@ type Eligibility = "checking" | "mutable" | "owner-bound" | "unavailable";
  * The tab's frame (operator, 2026-10-27: "bad margins, looks wrong in
  * general"): the note and the search row stay on screen on the page's own
  * opaque paint, with no translucent band, and the projects sit on the
- * Dashboard's card with the rows on its 16px inset (private-repo/1p/ui-shell/ B72).
+ * Dashboard's card with the rows on its 16px inset (private-repo/1p/plans/ui-shell/ B72).
  */
 const TOOLBAR = "sticky top-0 z-[9] space-y-3 bg-background pb-3";
 const LIST_CARD = "overflow-hidden rounded-2xl bg-card shadow-surface";

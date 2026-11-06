@@ -231,7 +231,7 @@ function displayAssistantText(text: string): string {
   return legacyArtifactsToMarkdown(stripPromptLeak(text));
 }
 
-// How the agent shows its work beside the chat (private-repo/1p/panels/). Sent on every
+// How the agent shows its work beside the chat (private-repo/1p/plans/panels/). Sent on every
 // web message, in the system prompt, never in the transcript. The old
 // `:::artifact` blocks are retired (ruling 28): a document, demo or data is a
 // file in a workspace, shown as a tab, which the agent can read and edit later.
@@ -389,7 +389,7 @@ function ChatArtifactWorkspaceView({
   // The flow and forge state the tabs share (the flow stack, the catalogue's filter).
   const { pushFlowdownSubflow, popFlowdownSubflow, flowdownTarget } = useRightPanel();
 
-  // The chat's tabs (private-repo/1p/panels/): runtime state, read here and on every
+  // The chat's tabs (private-repo/1p/plans/panels/): runtime state, read here and on every
   // other device with the chat open. Everything shown beside the chat is a tab;
   // the single-slot pane is gone (ruling 27).
   const panels = usePanels(sessionKey);
@@ -432,7 +432,7 @@ function ChatArtifactWorkspaceView({
   }, [hasTabs]);
 
   // A chat started from the Forge gallery or the flow editor: the runtime makes
-  // the chat's row and opens the gallery or the flow as a tab (private-repo/1p/panels/
+  // the chat's row and opens the gallery or the flow as a tab (private-repo/1p/plans/panels/
   // ruling 27), then the page reads the tabs again. The activation also puts the
   // forge or flowdown skill on the chat. `forgeGallery` is set by the
   // `?forge=gallery` route and by a chat persisted as a forge chat; only the
@@ -470,7 +470,7 @@ function ChatArtifactWorkspaceView({
 
   // The single-slot pane's "This session had a preview open" offer and the
   // `currentPreview` record behind it are gone: a chat's tabs are runtime
-  // state and come back by themselves on a reload (private-repo/1p/panels/ B19).
+  // state and come back by themselves on a reload (private-repo/1p/plans/panels/ B19).
   // When the route opens a forge gallery, land on Canvas so the template
   // gallery is the first thing the operator sees on mobile (previously the
   // `setTimeout(..., 60)` flip from the bootstrap effect could lose to a
@@ -664,7 +664,7 @@ function ChatArtifactWorkspaceView({
     if (info.isError) return;
 
     // What opens and closes tabs is the `panels` tool, whose state reaches
-    // the page as `panels.changed` (private-repo/1p/panels/), not this live event.
+    // the page as `panels.changed` (private-repo/1p/plans/panels/), not this live event.
     // Only commands that act inside an open tab, or on the page, come here.
 
     // panel_command: LLM-originated UI command for the right panel
@@ -832,7 +832,7 @@ function ChatArtifactWorkspaceView({
   const agentPreviewRef = useRef<string | null | undefined>(undefined);
   useEffect(() => {
     if (!previewsInWindow) return;
-    // The agent shows things in tabs now (private-repo/1p/panels/); the panel's
+    // The agent shows things in tabs now (private-repo/1p/plans/panels/); the panel's
     // viewer window follows the visible tab.
     const tab = panels.activeTab;
     const wanted = sidekickAgentPreview({
@@ -859,7 +859,7 @@ function ChatArtifactWorkspaceView({
     setPanelsCollapsed(false);
     if (isMobile) setMobileTab("canvas");
   }, [setPanelsCollapsed, isMobile]);
-  // A card's pointer line in the transcript brings its tab forward the same way (private-repo/1p/panels/ phase 3).
+  // A card's pointer line in the transcript brings its tab forward the same way (private-repo/1p/plans/panels/ phase 3).
   useEffect(() => onPanelsReveal(sessionKey, revealTabs), [sessionKey, revealTabs]);
 
   const handleWorkspaceOpen = useCallback((target: WorkspaceOpenTarget) => {
@@ -882,7 +882,7 @@ function ChatArtifactWorkspaceView({
       return;
     }
 
-    // A link in the chat opens a tab (private-repo/1p/panels/ B20): a file, a flow, or
+    // A link in the chat opens a tab (private-repo/1p/plans/panels/ B20): a file, a flow, or
     // a folder. The person opened it, so the agent is told silently. What the
     // path is decides the kind, not whether the link asked for a preview: a
     // plain link to a file opened a folder tab and was refused ("... is not a
@@ -1256,7 +1256,7 @@ function ChatArtifactWorkspaceView({
   }, [isMobile, hideRightPanel, togglePanels]);
 
   // The tabs' toggle in the status corner, the mirror of the sidebar icon
-  // (private-repo/1p/panels/ ruling 31), shown whenever a press can do something:
+  // (private-repo/1p/plans/panels/ ruling 31), shown whenever a press can do something:
   // hide the tabs, bring collapsed ones back, or, in a chat with a workspace
   // and no tabs, open the Files tab. Not on the new-chat page, where there is
   // no chat yet to hold a tab (operator, 2026-10-13), nor on a phone (its Chat

@@ -148,7 +148,7 @@ function exactPathSpec(filePath: string, label: string): InternalProtectedPathSp
 }
 
 /**
- * A file permissions live in (private-repo/1p/exec-approvals/sections/01-the-modes.md,
+ * A file permissions live in (private-repo/1p/plans/exec-approvals/sections/01-the-modes.md,
  * section 9 and decision 5): refused with the reason agents are given
  * everywhere else, so the file tools and the shell say the same thing.
  */
@@ -386,7 +386,7 @@ function buildDefaultProtectedPathSpecs(params: {
     // PDF under a deck's known key for an operator to preview, nor read one to
     // attach. The rest of `state/cache` stays writable.
     treePathSpec(path.join(stateDir, "cache", "pptx-preview"), "PowerPoint preview cache"),
-    // Sharing's own state (private-repo/1p/shared-documents/ D15, finding 15): a send's
+    // Sharing's own state (private-repo/1p/plans/shared-documents/ D15, finding 15): a send's
     // snapshot while its transfer lives, which an agent must not swap for other
     // bytes, and the share link secret, from which every live link is derived.
     treePathSpec(path.join(stateDir, "sharing"), "sharing state: send snapshots and the link secret"),

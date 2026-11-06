@@ -159,7 +159,7 @@ async function runAgentCall(
   // shared subagent backend. (Earlier this comment referenced
   // spawnFreshMediator — that scaffolding is now deleted; ask_human
   // goes via channel-send + dispatcher inbound match, see
-  // private-repo/1p/flowdown-v5/ § 3c. ask_agent / call_agent
+  // private-repo/1p/plans/flowdown-v5/ § 3c. ask_agent / call_agent
   // are unaffected — they were always a separate primitive for
   // flows that genuinely want LLM judgement.)
   // Signature: { runId, agentId, prompt, responseFormat,

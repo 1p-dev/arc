@@ -201,7 +201,7 @@ describe("workspace-state path", () => {
   });
 });
 
-// The drift the config-write audit recorded (private-repo/1p/single-source-of-truth/
+// The drift the config-write audit recorded (private-repo/1p/plans/single-source-of-truth/
 // config-write-map.md, defect candidate 2; #647): the runtime reads
 // PLAYER_ONE_STATE_DIR and PLAYER_ONE_CONFIG_PATH trimmed, `~`-expanded and
 // resolved; the plugin read the raw string. One padded override sent the two

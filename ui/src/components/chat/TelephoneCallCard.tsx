@@ -28,14 +28,14 @@ import {
 } from "@/lib/telephony-calls";
 import { cn } from "@/lib/utils";
 
-/** The gateway method Lane A added in its step 5 (private-repo/1p/voice/details/telephony-bridge-log.md, "Shared names"). */
+/** The gateway method Lane A added in its step 5 (private-repo/1p/plans/voice/details/telephony-bridge-log.md, "Shared names"). */
 export const PHONE_LINE_END_METHOD = "phoneLine.end";
 export const HANG_UP_UNAVAILABLE_MESSAGE = "Hanging up from the chat is not available on this runtime yet.";
 export const HANG_UP_PENDING_MESSAGE = "Hanging up…";
 export const HANG_UP_HELP_MESSAGE = "End the telephone call for the caller.";
 const HANG_UP_FAILED_MESSAGE = "The call could not be ended.";
 /** The banner's subtitle: the operator's typed message does not go to the caller directly
- *  (private-repo/1p/voice/sections/03-telephony-bridge.md, "Locked operator decisions"). */
+ *  (private-repo/1p/plans/voice/sections/03-telephony-bridge.md, "Locked operator decisions"). */
 export const LIVE_CALL_HINT =
   "Live telephone call: what you type here goes to the agent, which folds it into its next reply to the caller.";
 

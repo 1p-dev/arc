@@ -4,7 +4,7 @@ import { isWellFormedSessionKey, normalizeSessionKey } from "../sessions/session
 import type { PanelsService, PanelsServiceResult } from "./service.js";
 
 /**
- * The browser's half of panels (private-repo/1p/panels/, "The state"):
+ * The browser's half of panels (private-repo/1p/plans/panels/, "The state"):
  *
  * - `panels.get { sessionKey }`, READ: the chat's tabs, `{ state }`.
  * - `panels.open { sessionKey, kind, title, source }`, `panels.focus`,

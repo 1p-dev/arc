@@ -48,7 +48,7 @@ test("app shell renders without a configured gateway", async ({ page }) => {
   expect(consoleErrors.filter((e) => !NOISE.test(e))).toEqual([]);
 });
 
-// The desktop shell has no top bar (private-repo/1p/ui-shell/, B1 as overturned, B20):
+// The desktop shell has no top bar (private-repo/1p/plans/ui-shell/, B1 as overturned, B20):
 // its jobs float over the page column as the status corner at the top right and
 // the search pill in the centre. The phone has the same design
 // (mobile-shell.spec.ts).
@@ -65,7 +65,7 @@ test.describe("the desktop shell", () => {
     await signInToShell(page);
 
     await expect(page.locator("header")).toHaveCount(0);
-    // The token went with the bar (private-repo/1p/ui-shell/, B1 as overturned).
+    // The token went with the bar (private-repo/1p/plans/ui-shell/, B1 as overturned).
     expect(await topbarHeightToken(page)).toBe("");
 
     const column = page.locator("[data-shell-page-column]");

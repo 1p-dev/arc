@@ -8,7 +8,7 @@
 // and it survives the restore's restart because it lives in the target's
 // orchestration store, whose `backup_imports` rows the restore never replaces.
 //
-// Plan: private-repo/1p/backup-restore/sections/03-full-export-import.md ("Restore").
+// Plan: private-repo/1p/plans/backup-restore/sections/03-full-export-import.md ("Restore").
 
 import type {
   FinishChecklistItem,

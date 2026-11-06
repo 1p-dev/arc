@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { legacyArtifactsToMarkdown } from "@/components/chat-artifacts/legacy-artifacts";
 
-// private-repo/1p/panels/ ruling 28: `:::artifact` blocks are retired and the canvas
+// private-repo/1p/plans/panels/ ruling 28: `:::artifact` blocks are retired and the canvas
 // that drew them is gone, so a reply written before shows its block inline.
 
 describe("an old reply's artifact block", () => {

@@ -1837,7 +1837,7 @@ function MemoryDetail({
     return () => { cancelled = true; };
   }, [gw, slug, lastUpdated]);
 
-  // A file in the Space's Files tab opens as a tab beside the page (private-repo/1p/panels/ ruling 35).
+  // A file in the Space's Files tab opens as a tab beside the page (private-repo/1p/plans/panels/ ruling 35).
   return (
     <PageWithTabs scope={`memory:${slug}`}>
     <PageShell>

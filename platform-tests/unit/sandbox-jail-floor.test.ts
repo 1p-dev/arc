@@ -54,7 +54,7 @@ describe("the sandbox jail floor", () => {
       // `timer` left 2026-10-20 (operator ruling): a paid turn a visitor could
       // schedule, its system message returning as a system entry.
       "todo",
-      // Added 2026-10-08 (private-repo/1p/ui-cards/ DECISIONS 48): how a jailed agent
+      // Added 2026-10-08 (private-repo/1p/plans/ui-cards/ DECISIONS 48): how a jailed agent
       // asks, a card in its own chat. Built-in templates only, so no saved
       // view of the operator's can be drawn; everything a card points at is
       // gated by the canon; withheld from public links.

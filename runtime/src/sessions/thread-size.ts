@@ -11,7 +11,7 @@
 // and reads no session store, so a consumer cannot accidentally make it
 // authoritative for something it did not measure.
 //
-// Design and evidence: private-repo/1p/compaction/sections/09-token-accounting.md.
+// Design and evidence: private-repo/1p/plans/compaction/sections/09-token-accounting.md.
 
 import { curatedTokenizerFamily } from "../catalog/curated-models.js";
 

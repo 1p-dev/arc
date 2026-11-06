@@ -5,7 +5,7 @@ import { MCP_SETUP_TOOL_NAME } from "./tools/setup.js";
  *
  * A few plain lines: what Player One is, what each tool family is for, that Player One may
  * leave work for the harness, and how to answer. How often to look is left to
- * the harness (private-repo/1p/easy-mcp/PLAN.md, decisions 9 and 11). Only the tools
+ * the harness (private-repo/1p/plans/easy-mcp/PLAN.md, decisions 9 and 11). Only the tools
  * the key allows are listed, so this names families, not a promise of tools.
  *
  * The last lines carry the current version of the Player One skill (`metadata.version`

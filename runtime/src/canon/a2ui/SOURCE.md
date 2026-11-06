@@ -1,6 +1,6 @@
 # Vendored A2UI v0.9.1 schemas
 
-Byte-identical copies of the official A2UI v0.9.1 JSON Schemas, kept so the runtime can validate a card against the standard without an A2UI package (private-repo/1p/ui-cards/sections/03-tools-and-the-round-trip.md section 1). The doors lane compiles them with ajv in `runtime/src/ui-cards/validate.ts`; this directory only holds them.
+Byte-identical copies of the official A2UI v0.9.1 JSON Schemas, kept so the runtime can validate a card against the standard without an A2UI package (private-repo/1p/plans/ui-cards/sections/03-tools-and-the-round-trip.md section 1). The doors lane compiles them with ajv in `runtime/src/ui-cards/validate.ts`; this directory only holds them.
 
 ## Upstream
 

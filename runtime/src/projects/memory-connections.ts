@@ -42,7 +42,7 @@ export type ResolvedMemoryConnection = {
   /** Projects with a direct link; never an ancestor. */
   projectIds: string[];
   global: boolean;
-  /** What reaches the project from a level above (private-repo/1p/projects/sections/07-project-parents.md C4). */
+  /** What reaches the project from a level above (private-repo/1p/plans/projects/sections/07-project-parents.md C4). */
   inherited: {
     access: MemoryConnectionAccess;
     fromProjectId: string;

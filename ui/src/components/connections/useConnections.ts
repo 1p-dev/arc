@@ -33,7 +33,7 @@ import { SHARES_CHANGED_EVENT } from "@/lib/sharing-vocabulary";
  *
  * Instance-wide by design, and so not project-scoped: a pairing is between two
  * installations, and their grants outlive any project a shared agent is later
- * organised into (`private-repo/1p/a2a-agent-sharing/sections/01-identity-pairing.md`).
+ * organised into (`private-repo/1p/plans/a2a-agent-sharing/sections/01-identity-pairing.md`).
  */
 export type ConnectionsData = {
   publications: A2aPublicationRow[];

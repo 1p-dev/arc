@@ -81,7 +81,7 @@ export function readMidTurnReplyToMessageFlag(entry: unknown): boolean {
   return readReplyToMessageFlag(readMidTurnDetails(entry));
 }
 
-/** The card press a drained mid-turn steer carried, if it was one (private-repo/1p/ui-cards/). */
+/** The card press a drained mid-turn steer carried, if it was one (private-repo/1p/plans/ui-cards/). */
 export function readMidTurnUiResponse(entry: unknown): UiResponseStamp | undefined {
   return normalizeUiResponseStamp(readMidTurnDetails(entry)?.uiResponse);
 }

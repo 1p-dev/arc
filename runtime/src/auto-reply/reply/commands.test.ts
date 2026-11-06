@@ -427,7 +427,7 @@ describe("/approve command", () => {
   });
 
   /**
-   * The card's words (private-repo/1p/exec-approvals/sections/01-the-modes.md):
+   * The card's words (private-repo/1p/plans/exec-approvals/sections/01-the-modes.md):
    * Once, Always and No, and each reply says what the answer did. The older
    * spellings keep working.
    */

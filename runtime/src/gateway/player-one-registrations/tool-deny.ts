@@ -154,7 +154,7 @@ function extractFilePath(event: any): string | undefined {
 /**
  * The tools that change a file, for the permission-file guard: the generic
  * file tools, the patch tool and every workspace tool that writes, moves or
- * deletes a file. Agents never change permissions (private-repo/1p/exec-approvals/
+ * deletes a file. Agents never change permissions (private-repo/1p/plans/exec-approvals/
  * agent-permission-modes.md, section 9 and decision 5). The generic tools also
  * meet the path policy (`infra/agent-protected-path.ts`), which knows where
  * the files are; the workspace tools' paths are relative to a workspace root

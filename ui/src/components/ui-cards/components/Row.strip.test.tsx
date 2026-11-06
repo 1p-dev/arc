@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 /**
- * The picture strip is keyed on its pictures (private-repo/1p/ui-cards/, fault 2). The strip (DECISIONS 53:
+ * The picture strip is keyed on its pictures (private-repo/1p/plans/ui-cards/, fault 2). The strip (DECISIONS 53:
  * small squares under a row's text, four shown, a count on a deck face) took every Row of pictures only inside a list
  * row, whatever the pictures were, so the headphones card in chat 97342039 on mai drew the agent's medium main picture
  * and its small second picture as 40 px squares. A strip is now a Row of icons or avatars only, or of four or more

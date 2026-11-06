@@ -559,7 +559,7 @@ export async function sanitizeSessionHistory(params: {
   });
   // A `ui_response` marker that did not come through a card press (typed, a
   // peer, a channel, a harness) is quoted text to the model, never an answer
-  // (private-repo/1p/ui-cards/, marker hygiene).
+  // (private-repo/1p/plans/ui-cards/, marker hygiene).
   const withoutForgedMarkers = neutraliseUiResponseMarkersForModel(withoutAborted);
   // The runtime's note about a tool result (the save-the-lesson hint, the hint
   // on a success after a failure, the loop STOP) is stored beside the result

@@ -103,7 +103,7 @@ export const UI_UPDATE_TOOL_NAME = "ui_update";
 
 export const UI_SHOW_WAITING_MESSAGE = "Card shown. The answer arrives as the next user message. End your turn now.";
 export const UI_SHOW_SHOWN_MESSAGE = "Card shown. Carry on.";
-/** A card shown in a tab beside the chat (private-repo/1p/panels/ phase 3): the chat carries a line pointing to it. */
+/** A card shown in a tab beside the chat (private-repo/1p/plans/panels/ phase 3): the chat carries a line pointing to it. */
 export const UI_SHOW_TAB_WAITING_MESSAGE =
   "Card shown in a tab beside the chat; the chat shows a line pointing to it. The answer arrives as the next user message. End your turn now.";
 export const UI_SHOW_TAB_SHOWN_MESSAGE =
@@ -227,7 +227,7 @@ export type UiToolsDeps = CardBuildDeps & {
   /** Cards on channels (slice 6): where a card shown in a channel turn goes, and the send. */
   channels?: Pick<CardChannels, "routeFor" | "project">;
   /**
-   * Puts a shown card in a tab beside the chat (private-repo/1p/panels/ phase 3), wired to the panels service at install.
+   * Puts a shown card in a tab beside the chat (private-repo/1p/plans/panels/ phase 3), wired to the panels service at install.
    * `tabId` names a card tab of this chat to show it in instead of opening another; any other id opens a new tab.
    */
   showInTab?: (args: {
@@ -660,7 +660,7 @@ export function createUiTools(deps: UiToolsDeps): {
         rememberWaiting(turn, record.uiId);
       }
       // In a tab beside the chat when asked for and there are tabs (the web chat); elsewhere the card is in the chat
-      // and the result says so, never refused for it (private-repo/1p/panels/ phase 3).
+      // and the result says so, never refused for it (private-repo/1p/plans/panels/ phase 3).
       let tabId: string | null = null;
       let tabNote: string | null = null;
       if (params.placement === "tab") {

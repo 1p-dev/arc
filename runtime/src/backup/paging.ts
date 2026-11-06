@@ -1,6 +1,6 @@
 // Paged lists and server-side "select all" for the Backups page.
 //
-// Plan: private-repo/1p/backup-restore/sections/03-full-export-import.md, "Paged lists" and
+// Plan: private-repo/1p/plans/backup-restore/sections/03-full-export-import.md, "Paged lists" and
 // "Server-side select all". The shapes are the shared contracts in
 // full-contracts.ts; this module holds the rules behind them:
 //

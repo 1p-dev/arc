@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 /**
- * The picker keeps every live update (private-repo/1p/ui-shell/ B57). These drive the
+ * The picker keeps every live update (private-repo/1p/plans/ui-shell/ B57). These drive the
  * REAL ChatModelProvider, the real catalogue hooks and the real event wiring
  * (`wireModelChoiceEvents`) with a fake gateway, open the picker, fire the
  * gateway event, and assert the open panel and the trigger moved:

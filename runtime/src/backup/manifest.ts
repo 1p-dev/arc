@@ -205,7 +205,7 @@ export type ManifestProject = {
    * The project's parent, in this archive's source ids; null or absent at the
    * top level. Optional with no schema bump: an older importer ignores it and
    * lands a flat list. The importer keeps it only for a project it creates and
-   * a parent this archive also carries (private-repo/1p/projects/sections/07-project-parents.md C4).
+   * a parent this archive also carries (private-repo/1p/plans/projects/sections/07-project-parents.md C4).
    */
   parentSourceId?: string | null;
 };
@@ -241,7 +241,7 @@ export type ManifestGlobalLink = {
 };
 
 /**
- * One project's knowledge-inheritance exception (private-repo/1p/projects/sections/07-project-parents.md
+ * One project's knowledge-inheritance exception (private-repo/1p/plans/projects/sections/07-project-parents.md
  * C4), in this archive's source ids like `memberships`. For a Fold source the
  * item is the Fold project's durable UUID, the portable identity
  * `foldSourceConnections` use, because local source ids never travel. Optional

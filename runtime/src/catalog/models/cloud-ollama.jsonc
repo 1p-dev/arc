@@ -13,7 +13,7 @@
 // Taglines/descriptions sourced from the ollama.com/library model pages.
 //
 // Effort: Ollama's chat API takes think: boolean | "low"|"medium"|"high"|"max", but which form a model accepts is PER
-// MODEL (library pages; verified in 1p-architecture/1p/models/details/effort-research.md). Boolean-thinking models present as a
+// MODEL (library pages; verified in 1p-architecture/1p/plans/models/details/effort-research.md). Boolean-thinking models present as a
 // plain on/off pair (levels off/high, binary); non-reasoning rows offer off only. Where Ollama's /api/show publishes
 // `thinking.values` (fetched 2026-09-25), the levels follow them: DeepSeek V4 Pro and V4.1 Flash take false, "low",
 // "high" and "max" (levels off/low/high/max), and GLM 5.3 and GLM 5.3 Flash take "low", "high" and "max" with no

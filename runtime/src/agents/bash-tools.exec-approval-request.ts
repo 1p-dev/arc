@@ -38,7 +38,7 @@ export type RequestExecApprovalDecisionParams = {
 
 /**
  * What the approval card asks and how long it waits, under a permission mode
- * (private-repo/1p/exec-approvals/sections/01-the-modes.md, sections 4, 5 and 8).
+ * (private-repo/1p/plans/exec-approvals/sections/01-the-modes.md, sections 4, 5 and 8).
  */
 export type ExecApprovalCardFacts = {
   /** How long the card stays answerable; the default window without it. */

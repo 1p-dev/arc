@@ -1,6 +1,6 @@
 /**
  * The three user_prompt vault weaknesses fixed outright under DECISIONS 39
- * (private-repo/1p/ui-cards/): name takeover, kind change on
+ * (private-repo/1p/plans/ui-cards/): name takeover, kind change on
  * replace, readable kinds. Every case runs through the real store and service
  * on a temp directory; the agent eligibility answers come from a real config
  * file, as they do in production.

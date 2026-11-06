@@ -19,7 +19,7 @@ export type {
 
 /**
  * The only module that computes inherited knowledge access
- * (private-repo/1p/projects/sections/07-project-parents.md C3). It gathers the facts (the ancestor
+ * (private-repo/1p/plans/projects/sections/07-project-parents.md C3). It gathers the facts (the ancestor
  * chain from `ancestry.ts`, each level's direct items and the stored settings)
  * and hands them to the one rule in `knowledge-inheritance-rule.ts`.
  *

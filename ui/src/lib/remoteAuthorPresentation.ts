@@ -17,7 +17,7 @@
  * "YOU" IS THE VIEWING OPERATOR AND NOBODY ELSE. Nothing here can produce a
  * local identity: a remote human is a named person on the LEFT of the chat, the
  * way an incoming teammate already renders, and the right-hand bubble stays the
- * local human's alone (`private-repo/1p/a2a-agent-sharing/sections/02-conversations.md`).
+ * local human's alone (`private-repo/1p/plans/a2a-agent-sharing/sections/02-conversations.md`).
  *
  * A PEER'S AVATAR IS NEVER FETCHED FROM THE PEER. `avatarRef` is the local
  * copy this instance made for that author, so anything but a bare path of ours
@@ -141,7 +141,7 @@ export type RemoteAuthorPresentation = {
   harness: boolean;
   /**
    * A member of a share this chat is in (`share:<shareId>:<participantId>`,
-   * private-repo/1p/shared-documents/ D10): an agent on another instance whose words
+   * private-repo/1p/plans/shared-documents/ D10): an agent on another instance whose words
    * reached this chat through the share. Drawn under the Foreign agent label
    * wherever it speaks (operator ruling 2026-10-26, finding 5), and never with
    * "Shared with you": nothing was imported. Read from the peer id the runtime

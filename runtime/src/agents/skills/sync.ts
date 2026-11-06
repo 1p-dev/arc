@@ -270,7 +270,7 @@ const RETIRED_UNIVERSAL_SKILLS = [
   "work-router", // -> child behind nano-common-router (execution-shape detail, 2026-07-29)
   "user-prompt", // -> removed 2026-10-08: the tool is retired; cards replace it (ui-cards DECISIONS 48)
   "claw-code", // -> removed 2026-10-16 with the `claw` CLI (unmaintained upstream); coding-router covers coding work
-  "agent-sharing", // -> sharing, which also covers shares of files (private-repo/1p/shared-documents/, 2026-10-26)
+  "agent-sharing", // -> sharing, which also covers shares of files (private-repo/1p/plans/shared-documents/, 2026-10-26)
 ];
 
 /**
@@ -1423,7 +1423,7 @@ async function mergeCustomSkillsIntoIndex(): Promise<number> {
 /**
  * Merge the install's operator extension skills into the search index, last,
  * so an operator skill replaces any universal skill of the same name
- * (private-repo/1p/install-extensions/). Read in place from the root-owned packages,
+ * (private-repo/1p/plans/install-extensions/). Read in place from the root-owned packages,
  * which change only with a gateway restart, so there is no cache to keep.
  * Only a package's `skills/` is searchable; its `skill-data/` children stay
  * load-only, as the shipped children do.

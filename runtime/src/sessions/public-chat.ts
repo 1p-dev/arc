@@ -6,7 +6,7 @@
  * (operator ruling, 2026-10-19, engram/inbox/2026-10-19-security-boundary-is-public-sandboxed-agents.md).
  * Their chats are strangers' words, so they must not reach the operator's own
  * agents as if anyone trustworthy had said them. Audit item A3 (approved
- * 2026-10-20, private-repo/1p/sandbox-security/details/public-sandbox-audit.md)
+ * 2026-10-20, private-repo/1p/plans/sandbox-security/details/public-sandbox-audit.md)
  * found main's `context_search` returning them unfenced, and the operator ruled
  * that search must mark who said what.
  *

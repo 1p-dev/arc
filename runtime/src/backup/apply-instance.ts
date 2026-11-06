@@ -24,7 +24,7 @@
 // only when this instance serves the source's A2A origin, never the source's
 // own identity row or service key.
 //
-// Plan: private-repo/1p/backup-restore/sections/03-full-export-import.md ("Restore", steps 2 to 4).
+// Plan: private-repo/1p/plans/backup-restore/sections/03-full-export-import.md ("Restore", steps 2 to 4).
 
 import { createHash } from "node:crypto";
 import {

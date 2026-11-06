@@ -11,7 +11,7 @@ import type { AcpRuntime, AcpRuntimeEnsureInput, AcpRuntimeEvent, AcpRuntimeHand
 /**
  * The install's host rules reach every ACP coding harness on the first
  * prompt of each harness session Player One starts, and only there: the
- * harness's own history carries it from then on (private-repo/1p/install-extensions/,
+ * harness's own history carries it from then on (private-repo/1p/plans/install-extensions/,
  * open question 2). The store double keeps one real entry per key, so the
  * pending flag survives exactly what a real store would keep.
  */

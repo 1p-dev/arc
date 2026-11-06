@@ -1,5 +1,5 @@
 /**
- * The chat mount for a `ui_show` tool call (private-repo/1p/ui-cards/sections/03-tools-and-the-round-trip.md 5,
+ * The chat mount for a `ui_show` tool call (private-repo/1p/plans/ui-cards/sections/03-tools-and-the-round-trip.md 5,
  * BUILD.md S5 to S7, DECISIONS 41), registered beside `UserPromptCardWrapper`
  * in `AssistantMessage.tsx`'s segments. It reads the card id from the tool
  * result, reads the record once per card per page (chat/cardRecords.ts), and
@@ -15,10 +15,10 @@
  * new to the person enters with one short move; one already in the
  * transcript at load is drawn at rest. A locked card that waited for input
  * carries the answered or closed tag in its head, top right, and the button
- * whose action answered it shows Done (private-repo/1p/ui-cards/sections/06-look-and-motion.md,
+ * whose action answered it shows Done (private-repo/1p/plans/ui-cards/sections/06-look-and-motion.md,
  * locking); a card that only shows something never wears the tag. A new
  * revision draws in place: the same mount, the same engine, and never the
- * placeholder again (private-repo/1p/ui-cards/, fault 2).
+ * placeholder again (private-repo/1p/plans/ui-cards/, fault 2).
  */
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useAuiState } from "@assistant-ui/store";
@@ -99,7 +99,7 @@ function readShowResult(result: unknown): Record<string, unknown> | null {
   return null;
 }
 
-/** The tab a card was put in (`ui_show { placement: "tab" }`, private-repo/1p/panels/ phase 3), from the call's result. */
+/** The tab a card was put in (`ui_show { placement: "tab" }`, private-repo/1p/plans/panels/ phase 3), from the call's result. */
 export function readShowTabId(result: unknown): string | null {
   const tabId = readShowResult(result)?.tabId;
   return typeof tabId === "string" && tabId ? tabId : null;
@@ -129,7 +129,7 @@ const PLACE_HEIGHT = 96;
 /**
  * Marks the card's place while the record and the chunk load. The mount holds the place (`minHeight` on the mount, the
  * box the remembered height was measured on, frame padding included), so a framed card gaining its frame with the
- * record does not grow by the padding (private-repo/1p/ui-cards/, cause 4). The marker lies over that place out
+ * record does not grow by the padding (private-repo/1p/plans/ui-cards/, cause 4). The marker lies over that place out
  * of the flow: its box is the place, for whatever looks for a card still loading, and it adds no height.
  */
 function Skeleton() {
@@ -152,7 +152,7 @@ type Passed = { action: string; context?: Record<string, unknown>; round: number
 
 /**
  * A `ui_show` call in the transcript: the card itself, or, for a card the agent put in a tab beside the chat
- * (private-repo/1p/panels/ phase 3), a line pointing to that tab. The tab draws the card with this same mount.
+ * (private-repo/1p/plans/panels/ phase 3), a line pointing to that tab. The tab draws the card with this same mount.
  */
 export const UiCardEntry = memo(function UiCardEntry(props: UiCardEntryProps) {
   const { sessionKey } = useChatComposer();
@@ -382,7 +382,7 @@ const UiCardMount = memo(function UiCardMount({ result, toolCallId, createdAt }:
   // The answer this page sent, while the card still stands at its numbers. It names the action at once; the chat's
   // row naming it can land later. Without it the pressed button fell back to idle while the answer was pending and
   // left as the card was answered, then came back: the run of states seen drawn as "Submit" over "Done" on mai
-  // (private-repo/1p/ui-cards/).
+  // (private-repo/1p/plans/ui-cards/).
   const ownAnswer = record && passed && passed.round === record.round && passed.revision === record.revision ? passed.action : undefined;
   // A closed card was dismissed: nothing shows Done, every affordance leaves.
   const answered = tag === "answered" ? (ownAnswer ?? answeredBy ?? true) : tag === "closed" ? true : undefined;

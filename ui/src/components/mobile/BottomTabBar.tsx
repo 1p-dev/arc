@@ -2,7 +2,7 @@
  * Bottom-tab navigation for mobile (<768px).
  *
  * 3 slots in iOS-style: Chat / Home / Admin. Home is the Dashboard and lights
- * across its whole section (private-repo/1p/ui-shell/ B65). A shared active-pill
+ * across its whole section (private-repo/1p/plans/ui-shell/ B65). A shared active-pill
  * slides between icons via CSS transform so tab switching feels native
  * without pulling in framer-motion.
  *
@@ -12,7 +12,7 @@
  *    indicator strip on notched iPhones never overlaps the icons.
  *  - Opaque page background with a hairline on top, no blur and no
  *    translucency, and the active pill an opaque hover tone: its labels sit
- *    on opaque paint, so ClearType holds (private-repo/1p/ui-shell/ ruling 4).
+ *    on opaque paint, so ClearType holds (private-repo/1p/plans/ui-shell/ ruling 4).
  *    Inactive labels dim through the muted text token, never opacity.
  */
 import { useCallback, useMemo } from "react";

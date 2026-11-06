@@ -150,7 +150,7 @@ function press(over: Record<string, unknown> = {}) {
   } as never as Parameters<ReturnType<typeof useChatSelectionGestures>["beginSelectionLongPress"]>[0] & { preventDefault: ReturnType<typeof vi.fn> };
 }
 
-describe("the ways into selection mode (private-repo/1p/ui-shell/ B40)", () => {
+describe("the ways into selection mode (private-repo/1p/plans/ui-shell/ B40)", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 

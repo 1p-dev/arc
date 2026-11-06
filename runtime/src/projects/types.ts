@@ -132,7 +132,7 @@ export type ResolveEntityLinksInput = {
   memberProjectIds?: string[];
   /**
    * Walk `projectId`'s ancestors for inherited Memory Spaces and Workspaces
-   * (private-repo/1p/projects/sections/07-project-parents.md). Default true. False only for a
+   * (private-repo/1p/plans/projects/sections/07-project-parents.md). Default true. False only for a
    * caller with no current project, whose `projectId` is a member project.
    */
   inheritFromAncestors?: boolean;
@@ -344,7 +344,7 @@ export type ProjectsBackupState = {
   /** Optional for snapshots created before global resource links existed. */
   globalLinks?: GlobalLink[];
   /**
-   * Knowledge-inheritance exceptions (private-repo/1p/projects/sections/07-project-parents.md C4).
+   * Knowledge-inheritance exceptions (private-repo/1p/plans/projects/sections/07-project-parents.md C4).
    * Optional for snapshots created before project parents; absent restores
    * every project at the defaults.
    */

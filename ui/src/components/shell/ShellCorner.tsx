@@ -1,5 +1,5 @@
 /**
- * The floating status corner (private-repo/1p/ui-shell/, rulings 9 and 10, B16 to
+ * The floating status corner (private-repo/1p/plans/ui-shell/, rulings 9 and 10, B16 to
  * B22, B31 to B33): the chosen widgets at the page's top right. The readouts
  * share ONE h-8 pill on the raised tier, the icon widgets follow as 32px
  * circles on the same surface, then the 24px chevron opens the menu that
@@ -92,7 +92,7 @@ export interface ShellCornerProps {
 
 export function ShellCorner({ activeJobs, scheduledTasks, onSearch }: ShellCornerProps) {
   const { pathname } = useLocation();
-  // Tabs open beside the chat shrink the corner to the bell (private-repo/1p/panels/ ruling 9).
+  // Tabs open beside the chat shrink the corner to the bell (private-repo/1p/plans/panels/ ruling 9).
   const panelsOpen = usePanelsOpen();
   const full = isFullCornerRoute(pathname) && !panelsOpen;
   // Below md the readouts stay unmounted, so a phone fetches nothing for them.
@@ -289,7 +289,7 @@ export function ShellCorner({ activeJobs, scheduledTasks, onSearch }: ShellCorne
         </DropdownMenu>
       ) : null}
       {/* The tabs' toggle, at the very top right in every state: the mirror of the sidebar icon at the top left
-          (private-repo/1p/panels/ ruling 31). Drawn only while the chat on screen has something for it to do. */}
+          (private-repo/1p/plans/panels/ ruling 31). Drawn only while the chat on screen has something for it to do. */}
       <PanelsToggle />
     </div>
   );

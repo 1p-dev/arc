@@ -72,7 +72,7 @@ import {
 // reads from bindings.json via loadFlowConfig. Such a correction needs NO
 // codegen: edit bindings.json and re-accept the EXISTING artifact. That turns a
 // ~30-min recompile into a seconds-long re-accept, which is what makes the
-// review back-and-forth feel solid (private-repo/1p/flow-review/PLAN.md → cheap patch).
+// review back-and-forth feel solid (private-repo/1p/plans/flow-review/PLAN.md → cheap patch).
 //
 // Re-accept reuses the latest accepted build's artifact + compileReport +
 // entryPoint + shape, runs the config-relevant acceptance gates (recipient

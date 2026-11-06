@@ -17,7 +17,7 @@ import { getPlayerOneDb } from "../player-one-db/database.js";
 // direct endpoint, which refuses every other scoped key, accepts this scope as
 // a line and nothing else; the line row, not the key, says which agent
 // answers. The MCP scopes open `/mcp` for a coding harness, which speaks as its
-// own contact (private-repo/1p/easy-mcp/PLAN.md).
+// own contact (private-repo/1p/plans/easy-mcp/PLAN.md).
 
 export type ApiKeyRecord = {
   id: string;

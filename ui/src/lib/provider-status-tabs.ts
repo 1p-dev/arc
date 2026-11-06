@@ -6,7 +6,7 @@ type ProviderStatusTabLike = {
 };
 
 /**
- * The provider strip's tiles (private-repo/1p/ui-shell/ B61): the demo's segmented
+ * The provider strip's tiles (private-repo/1p/plans/ui-shell/ B61): the demo's segmented
  * control (.segctl in shell-mock.html) at tile size. Tiles are flat on the
  * track's sidebar tone, with no border and no ring; the selected one lifts as
  * a surface card on the surface tier. That is the strip's only shadow, so the

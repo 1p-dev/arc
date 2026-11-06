@@ -15,7 +15,7 @@
 // It also settles imports a restart cut short: a background preview or apply
 // cannot survive the process that ran it.
 //
-// Plan: private-repo/1p/backup-restore/sections/03-full-export-import.md ("Restore", step 7).
+// Plan: private-repo/1p/plans/backup-restore/sections/03-full-export-import.md ("Restore", step 7).
 
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { getTaggedLogger } from "../logging/tagged-log.js";

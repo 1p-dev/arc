@@ -11,7 +11,7 @@ import { callGatewayCli, gatewayCallOpts, type GatewayRpcOpts } from "./gateway-
  * runtime call -- there is nothing local to read or write, and a runtime
  * restart clears every fault by construction.
  *
- * Design of record: private-repo/1p/single-source-of-truth/sections/09-fault-injection.md
+ * Design of record: private-repo/1p/plans/single-source-of-truth/sections/09-fault-injection.md
  * section 6.
  */
 

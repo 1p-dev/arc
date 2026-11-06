@@ -8,7 +8,7 @@
  * (`outbound-destination.ts`): a person approved the member's roster address,
  * and two instances behind one router reach each other by a public name that
  * resolves to the LAN. Under pairing's literal-only rule the calls reached the
- * member and its face never loaded (private-repo/1p/shared-documents/details/build-log.md,
+ * member and its face never loaded (private-repo/1p/plans/shared-documents/details/build-log.md,
  * "### live-fixes", Left).
  */
 

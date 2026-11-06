@@ -19,7 +19,7 @@
  *
  * OLDER CALLERS. A webhook, a hook script or a voice-bot configured before the
  * rename sends one of the old prefixes. Operator ruling 45
- * (private-repo/1p/rename-player-one/PLAN.md) keeps those readable: `readWireHeader`
+ * (private-repo/1p/plans/rename-player-one/PLAN.md) keeps those readable: `readWireHeader`
  * falls back to `legacyWireHeaderNames`, from the prefixes in
  * `legacy-names.ts`, and the family filters (`isWireHeaderName`,
  * `canonicalWireHeaderName`) take them as ours. They are never sent: no build
@@ -87,7 +87,7 @@ export const VOICE_MODEL_PROVIDER_HEADER = `${PREFIX}voice-model-provider`;
 //    service outside this repository that reads these exact names, so they
 //    keep the spelling it was built against for good, with the signature
 //    label in `infra/push-apns.relay.ts` (operator ruling 45,
-//    private-repo/1p/rename-player-one/PLAN.md). They are another party's names, so
+//    private-repo/1p/plans/rename-player-one/PLAN.md). They are another party's names, so
 //    they sit outside our family and outside `WIRE_HEADER_NAMES`: nothing
 //    here reads them, and the family filters must not act on them, although
 //    they start with an old prefix the filters accept (`OTHER_PARTIES`). Declared

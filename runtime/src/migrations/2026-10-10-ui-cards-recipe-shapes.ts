@@ -4,7 +4,7 @@ import { UI_INSTANCES_TABLE } from "../ui-cards/store.js";
 import type { PlayerOneMigration } from "./types.js";
 
 /**
- * The a2ui recipes are named by the shape of the card now (private-repo/1p/ui-cards/
+ * The a2ui recipes are named by the shape of the card now (private-repo/1p/plans/ui-cards/
  * DECISIONS 75): stays is picture-tiles, flights route-rows, confirm
  * yes-or-no, and so on (`ui-cards/recipes/renames.json`, the one table).
  *

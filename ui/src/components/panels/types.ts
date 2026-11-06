@@ -1,5 +1,5 @@
 /**
- * A chat's tabs, as the runtime sends them (`panels.get`, private-repo/1p/panels/).
+ * A chat's tabs, as the runtime sends them (`panels.get`, private-repo/1p/plans/panels/).
  * The runtime owns the shape (runtime/src/panels/types.ts); this is the page's
  * read of it. A kind the page does not know is drawn as "not supported" rather
  * than dropped, so a newer runtime never makes a tab vanish.

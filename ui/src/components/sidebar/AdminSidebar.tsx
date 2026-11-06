@@ -145,7 +145,7 @@ export default function AdminSidebar({
           railed ? "justify-center px-0" : "pl-3"
         }`}
       >
-        {/* The menu's one toggle at the top left, as the main sidebar's icon is (private-repo/1p/panels/ ruling 31): it
+        {/* The menu's one toggle at the top left, as the main sidebar's icon is (private-repo/1p/plans/panels/ ruling 31): it
             replaces the tab on the seam near the bottom, which sat over the page and moved as the menu narrowed.
             Narrowed to the rail, the band holds the toggle and "Back to site" is the rail's first row. */}
         {drawer ? null : (

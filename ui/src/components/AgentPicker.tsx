@@ -27,7 +27,7 @@ function displayName(agent: AgentEntry): string {
 }
 
 /**
- * A list row in the filter menu's size (private-repo/1p/ui-shell/ B51, the demo's
+ * A list row in the filter menu's size (private-repo/1p/plans/ui-shell/ B51, the demo's
  * `.menu-item`): 32px at 13px with 9px corners, inset in the list's 6px
  * padding, a 10px gap to the 20px avatar. On a phone it stays 44px for the
  * thumb. A two-line description grows the row past its floor.

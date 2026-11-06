@@ -12,7 +12,7 @@
 // isn't in the flow's bindings schema (i.e. the correction needs a code change),
 // the tool rejects it and you fall back to the normal recompile.
 //
-// See private-repo/1p/flow-review/PLAN.md (cheap patch) +
+// See private-repo/1p/plans/flow-review/PLAN.md (cheap patch) +
 // plugin/src/flowRuntimeGateway.ts (runFlowPatchConfig).
 
 import { runFlowPatchConfig } from "../flowRuntimeGateway.js";

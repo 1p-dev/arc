@@ -25,7 +25,7 @@ import { createContextConnectionsTool } from "./tool.js";
 import type { ContextConnectionWorkspaceItem } from "./types.js";
 
 /**
- * `context_connections` with project parents (private-repo/1p/projects/sections/07-project-parents.md
+ * `context_connections` with project parents (private-repo/1p/plans/projects/sections/07-project-parents.md
  * C7): what the Knowledge page reads and the one write it gets. Hostile
  * inputs go at the boundary; the rows never materialise anything.
  */

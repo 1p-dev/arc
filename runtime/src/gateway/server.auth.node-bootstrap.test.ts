@@ -21,7 +21,7 @@ installGatewayTestHooks({ scope: "suite" });
 // Sidekick signs in with the user's ordinary Player One credentials and asks for a
 // node-role bootstrap, so the desktop companion pairs as a node without a
 // second credential issuer and without ever holding an operator token.
-// private-repo/1p/sidekick/PLAN.md sections 4 and 5.
+// private-repo/1p/plans/sidekick/PLAN.md sections 4 and 5.
 
 const SEED_USERNAME = "admin";
 const SEED_PASSWORD = "sidekick-bootstrap-password";

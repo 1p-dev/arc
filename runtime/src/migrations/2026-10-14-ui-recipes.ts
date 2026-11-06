@@ -2,7 +2,7 @@ import { ensureUiRecipesTable, uiRecipesTableMatches } from "../ui-cards/recipes
 import type { PlayerOneMigration } from "./types.js";
 
 /**
- * The `ui_recipes` table: the recipes agents save for their own project (private-repo/1p/ui-cards/ DECISIONS 100,
+ * The `ui_recipes` table: the recipes agents save for their own project (private-repo/1p/plans/ui-cards/ DECISIONS 100,
  * `ui-cards/recipes/saved.ts`).
  *
  * Schema work only: one additive table, created `IF NOT EXISTS`, no data. Its rows reference `projects(id) ON DELETE

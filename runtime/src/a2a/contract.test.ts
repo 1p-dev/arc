@@ -131,7 +131,7 @@ describe("the A2A operator surface", () => {
     expect(isHumanOnlyA2aRpcMethod(A2A_RPC_METHODS.pairList)).toBe(false);
   });
 
-  // PUBLIC LINKS ARE SHARES (private-repo/1p/shared-documents/ D29): their methods are
+  // PUBLIC LINKS ARE SHARES (private-repo/1p/plans/shared-documents/ D29): their methods are
   // `shares.*`, whose own gate keeps widening for a person or an approved card.
   it("has no public-link methods left: they went to the share store with the fold", () => {
     const methods: readonly string[] = Object.values(A2A_RPC_METHODS);

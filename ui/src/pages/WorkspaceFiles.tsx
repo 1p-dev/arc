@@ -332,7 +332,7 @@ export default function WorkspaceFiles() {
     }
   }, [detail, api, navigate]);
 
-  // Files open as tabs beside the page, kept per workspace in this browser (private-repo/1p/panels/ ruling 35).
+  // Files open as tabs beside the page, kept per workspace in this browser (private-repo/1p/plans/panels/ ruling 35).
   const withTabs = (content: ReactNode) => (
     <PageWithTabs
       scope={workspaceId ? `workspace:${workspaceId}` : null}
@@ -379,7 +379,7 @@ export default function WorkspaceFiles() {
       >
         {/* Header — title + workspace-level actions. The page carries its
             own way back to the list at every width, where the top bar used to
-            (private-repo/1p/ui-shell/, B1 as overturned). */}
+            (private-repo/1p/plans/ui-shell/, B1 as overturned). */}
         <div className="flex flex-wrap items-center gap-3">
           <PageBackButton to="/workspaces" label="Back to Workspaces" />
           <h2 className="text-[15px] font-bold text-foreground truncate min-w-0">

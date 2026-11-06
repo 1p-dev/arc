@@ -622,7 +622,7 @@ export function createExecTool(
           )}`,
         );
       }
-      // The agent's permission mode (private-repo/1p/exec-approvals/
+      // The agent's permission mode (private-repo/1p/plans/exec-approvals/
       // agent-permission-modes.md). Null until the permission-modes migration
       // has stamped one, and then every line below behaves as it did before.
       const storedPermission = resolveExecPermissionMode(loadExecApprovals(), agentId);
@@ -1321,7 +1321,7 @@ export function createExecTool(
         onAbortSignal();
       } else if (signal) {
         signal.addEventListener("abort", onAbortSignal, { once: true });
-        // Retention fix (private-repo/1p/gateway-memory-retention/): release the
+        // Retention fix (private-repo/1p/plans/gateway-memory-retention/): release the
         // tool-call signal when the process settles. The signal is a per-call
         // AbortSignal.any() dependent, and Node pins listened-to dependents in
         // a process-global root (gcPersistentSignals) until the listener is

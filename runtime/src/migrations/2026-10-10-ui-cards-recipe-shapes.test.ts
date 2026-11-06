@@ -1,5 +1,5 @@
 /**
- * The recipe shapes migration (private-repo/1p/ui-cards/ DECISIONS 75) over a real
+ * The recipe shapes migration (private-repo/1p/plans/ui-cards/ DECISIONS 75) over a real
  * `:memory:` 1p.db holding cards as the previous release left them: cards
  * shown before recipes under the name `2026-10-09-ui-cards-recipes` kept,
  * cards filled from a recipe under its old name and marked filled, cards sent

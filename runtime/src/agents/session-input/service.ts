@@ -290,7 +290,7 @@ function assertSteerRetry(
  * `remote_peer` joined them for the same reason, one boundary further out. A
  * message from an authenticated A2A peer is a teammate's message whose sender
  * happens to run on somebody else's instance, and
- * `private-repo/1p/a2a-agent-sharing/sections/02-conversations.md` states the rule for it in
+ * `private-repo/1p/plans/a2a-agent-sharing/sections/02-conversations.md` states the rule for it in
  * the same words: "Every accepted conversational message, whether authored by a
  * remote human or agent, must reach the receiving chat's agent through the
  * existing durable session-input path: interrupt/steer an active run, or start

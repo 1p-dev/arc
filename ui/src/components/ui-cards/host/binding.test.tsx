@@ -316,7 +316,7 @@ describe("the binding over the node layer", () => {
   });
 });
 
-describe("the surface's first commit (private-repo/1p/ui-cards/)", () => {
+describe("the surface's first commit (private-repo/1p/plans/ui-cards/)", () => {
   const SPEC: WireComponent[] = [
     { id: "root", component: "Column", children: ["greeting"] },
     { id: "greeting", component: "Text", text: { path: "/name" } },

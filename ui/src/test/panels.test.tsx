@@ -64,7 +64,7 @@ import type { PanelsApi } from "@/components/panels/usePanels";
 import type { PanelsState, PanelTab } from "@/components/panels/types";
 import { convertToThreadMessages, mapRawChatMessages } from "@/lib/message-converter";
 
-// private-repo/1p/panels/: the tabs beside the chat. These pin the page's half: what
+// private-repo/1p/plans/panels/: the tabs beside the chat. These pin the page's half: what
 // the band shows for one tab and for several, that a hidden tab stays mounted,
 // that the page follows `panels.changed`, and that what the person did with
 // the tabs (`panel-event`) is told to the agent without a row in the chat.

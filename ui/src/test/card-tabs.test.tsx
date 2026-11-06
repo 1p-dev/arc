@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// Cards in tabs (private-repo/1p/panels/ phase 3, ruling 45): a card the agent put in
+// Cards in tabs (private-repo/1p/plans/panels/ phase 3, ruling 45): a card the agent put in
 // a tab beside the chat stands in the transcript as one line pointing to it,
 // and the tab draws the card with the chat's own mount.
 

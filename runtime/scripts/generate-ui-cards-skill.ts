@@ -2,7 +2,7 @@
 /**
  * Write the `ui-cards` skill (`assets/skills/ui-cards/SKILL.md`) from what it
  * teaches, so it cannot drift from what the renderer draws and the validator
- * accepts (private-repo/1p/ui-cards/sections/05-teaching-agents.md, section 3).
+ * accepts (private-repo/1p/plans/ui-cards/sections/05-teaching-agents.md, section 3).
  *
  *   node --import tsx scripts/generate-ui-cards-skill.ts --write   (pnpm ui-cards:skill:gen)
  *   node --import tsx scripts/generate-ui-cards-skill.ts --check   (pnpm ui-cards:skill:check)

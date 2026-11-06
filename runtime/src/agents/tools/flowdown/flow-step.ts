@@ -10,7 +10,7 @@
  * compiled state-machine shape and the free-driving agent shape.
  *
  * The driver is a full agent (the "conductor" model — see
- * private-repo/1p/flowdown-v6/sections/07-conductor.md), so ASK OPERATOR / RUN JOB / RUN FLOW are
+ * private-repo/1p/plans/flowdown-v6/sections/07-conductor.md), so ASK OPERATOR / RUN JOB / RUN FLOW are
  * done INLINE, best-effort. Only genuinely durable timers that can't survive a
  * single session — a delayed RETRY, or a standalone WAIT ("wait N hours/days",
  * not the reply-wait after an ASK OPERATOR) — return `{ escalate: true }`
@@ -133,7 +133,7 @@ interface InlineRun {
 // injected in FULL the first time it's reached; on a tight re-loop it's a TERSE
 // pointer ("do step <heading>") because the agent just saw it; once enough has
 // happened (intervening steps OR wall-clock) it's re-injected in full to re-anchor.
-// See private-repo/1p/flowdown-v6/sections/07-conductor.md. Both thresholds are deliberately loose —
+// See private-repo/1p/plans/flowdown-v6/sections/07-conductor.md. Both thresholds are deliberately loose —
 // this is a drift nudge, not a guarantee.
 const RESHOW_AFTER_STEPS = 3; // re-show full after this many intervening briefings
 const RESHOW_AFTER_MS = 2 * 60_000; // ...or this much wall-clock since the last full show

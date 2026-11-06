@@ -1,9 +1,9 @@
 /** @vitest-environment jsdom */
-// The chat thread's clear bands on a phone (private-repo/1p/ui-cards/decisions/2026-oct/01-scope-and-standard.md 97, lane shell-phone). The layout itself is
+// The chat thread's clear bands on a phone (private-repo/1p/plans/ui-cards/decisions/2026-oct/01-scope-and-standard.md 97, lane shell-phone). The layout itself is
 // measured in a browser by ui/e2e/mobile-thread-bands.spec.ts; these pin the structure that layout rests on, fast:
 //
 // - the real Thread, given corner controls: on a phone inside the shell they stand in the floating lane's slot
-//   (private-repo/1p/ui-shell/ B48), so the thread draws no band of its own and they stay while the composer's field has
+//   (private-repo/1p/plans/ui-shell/ B48), so the thread draws no band of its own and they stay while the composer's field has
 //   focus; outside the shell (no lane: the Bootstrap gate) they sit in a band of their own in flow above the
 //   transcript (so the viewport starts under them), the band steps aside while the composer's field has focus and
 //   comes back when it lets go; the transcript keeps the pill row's room at its end; on the desktop the corners float
@@ -270,7 +270,7 @@ describe("the corner controls on the desktop", () => {
   });
 });
 
-describe("the chat controls in the narrow chat beside tabs (private-repo/1p/panels/ ruling 24)", () => {
+describe("the chat controls in the narrow chat beside tabs (private-repo/1p/plans/panels/ ruling 24)", () => {
   it("stand centred in a band of their own in flow, the tabs band's height, so the transcript starts under them", async () => {
     surface.mobile = false;
     renderThread(MESSAGES, { squeezed: true });

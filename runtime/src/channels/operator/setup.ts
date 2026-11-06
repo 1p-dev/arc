@@ -187,7 +187,7 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
     },
   });
 
-  // The same for a card's buttons (private-repo/1p/ui-cards/ slice 6): a press answers
+  // The same for a card's buttons (private-repo/1p/plans/ui-cards/ slice 6): a press answers
   // the card its value names, through the card's own door, and a press on a
   // card that has closed, changed or gone is told so.
   registerCardChoiceHandlers(api.id);

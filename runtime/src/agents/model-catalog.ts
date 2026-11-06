@@ -130,7 +130,7 @@ type PiSdkModule = typeof import("./pi-model-discovery.js");
 let modelCatalogPromise: Promise<ModelCatalogEntry[]> | null = null;
 // Builds per process, logged on every (re)build so a boot's rebuild count is a
 // grep away ("model catalog build #N") -- the catalogue-reprime-storm diagnosis
-// needs exactly this number (private-repo/1p/models/details/
+// needs exactly this number (private-repo/1p/plans/models/details/
 // reprime-storm-analysis.md: N cache clears are only a problem if they cause N builds).
 let modelCatalogBuildCount = 0;
 let hasLoggedModelCatalogError = false;

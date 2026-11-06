@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-// Fault 1 of the second live check (mai at e09c68255, chat 355b0c4b, private-repo/1p/ui-cards/):
+// Fault 1 of the second live check (mai at e09c68255, chat 355b0c4b, private-repo/1p/plans/ui-cards/):
 // Enter moved the live form on, but focus landed on the page body after every step, at both widths. Rulings 43
 // and 51: Enter in a one-line field moves the form on with no slide and focus lands in the next field at once; a
 // step held by a missing field keeps focus there. The card is the live one, drawn through the real engine,

@@ -12,7 +12,7 @@ Source shorthand, so rows stay readable:
 | `pl:<path>`      | `planning/<path>` (seed only, never linked)                      |
 | `ds:<name>`      | `dev-skills/<name>/SKILL.md`                                     |
 | `src:<path>`     | a file or directory in the repository                            |
-| `sources/<name>` | `private-repo/1p/documentation/<name>`, operator-authored input |
+| `sources/<name>` | `private-repo/1p/plans/documentation/<name>`, operator-authored input |
 
 Types follow the Diátaxis compass: explanation, how-to, tutorial, reference. A page marked index is a table of contents with a short introduction.
 
@@ -30,7 +30,7 @@ Organised by what the reader wants. Part I is written first because it carries t
 
 ### Part I. What Player One can do
 
-One page per kind of thing a person wants. Each page is example-led (what you say, what Player One does, where you see it) and links to the Part II pages for the parts involved. Every page has a dossier (`private-repo/1p/documentation/<slug>.md`) compiled first.
+One page per kind of thing a person wants. Each page is example-led (what you say, what Player One does, where you see it) and links to the Part II pages for the parts involved. Every page has a dossier (`private-repo/1p/plans/documentation/<slug>.md`) compiled first.
 
 | #   | Page               | Path                                | Dossier              | Sources                                                                                                                                                                                                                                                                                                                                          | Status                   |
 | --- | ------------------ | ----------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------ |
@@ -140,7 +140,7 @@ C57 depends on the Player One Admin dashboard, which lives in a private reposito
 
 ## Dossiers
 
-One per Part I, Part II and Part III page, at `private-repo/1p/documentation/<slug>.md`. A dossier is compiled raw input, not prose. Its fixed sections:
+One per Part I, Part II and Part III page, at `private-repo/1p/plans/documentation/<slug>.md`. A dossier is compiled raw input, not prose. Its fixed sections:
 
 1. **What it is**, in two sentences.
 2. **What you can say, what happens, where you see it**: a table of examples drawn from the sources, each marked ships, early access or not confirmed, with the evidence.

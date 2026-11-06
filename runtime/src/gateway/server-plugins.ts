@@ -482,7 +482,7 @@ function createApiKeyCallerClient(caller: ApiKeyCaller): GatewayRequestOptions["
 export const __testing = { dispatchGatewayMethod };
 
 /**
- * Calls one gateway method as a coding harness (private-repo/1p/easy-mcp/PLAN.md,
+ * Calls one gateway method as a coding harness (private-repo/1p/plans/easy-mcp/PLAN.md,
  * "The caller identity"). Resolves with the payload, throws on refusal.
  *
  * Always on the fallback context: `/mcp` is an HTTP route, so there is no

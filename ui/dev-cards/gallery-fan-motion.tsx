@@ -1,5 +1,5 @@
 /**
- * The fan's motion (private-repo/1p/ui-cards/ DECISIONS 83, lane cards-fan-motion): a deck drawn as the chat draws it, with
+ * The fan's motion (private-repo/1p/plans/ui-cards/ DECISIONS 83, lane cards-fan-motion): a deck drawn as the chat draws it, with
  * `?n=` cards (8, 12, 20; the card's five items repeated, each repeat a picture address of its own so the page decodes
  * as many pictures as it shows), in a stream that scrolls on its own container under a column of replies, as the
  * chat's does. The card is one stored from the fanned-cards recipe before the recipe was retired (DECISIONS 84,

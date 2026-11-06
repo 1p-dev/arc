@@ -1,5 +1,5 @@
 /**
- * The gateway's side of permission requests (private-repo/1p/exec-approvals/
+ * The gateway's side of permission requests (private-repo/1p/plans/exec-approvals/
  * agent-permission-modes.md, section 9): who an agent is, what can be asked
  * for, how an approved change is applied, where the card and the answer go,
  * and the bell. Installed at boot with `configurePermissionRequests`; the

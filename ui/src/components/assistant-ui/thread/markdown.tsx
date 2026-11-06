@@ -786,7 +786,7 @@ function InlineImage({ src, alt, title }: { src?: string; alt?: string; title?: 
 /**
  * A link in a reply that opens something beside the chat: a soft opaque chip
  * the size of the line's text, so a reply does not reflow around it. No
- * border and no translucent fill under the words (private-repo/1p/ui-shell/ ruling 4,
+ * border and no translucent fill under the words (private-repo/1p/plans/ui-shell/ ruling 4,
  * and the borders traded for soft fills, 2026-10-13). The fill is the Hover
  * tone, and the Active tone in dark, where the Hover tone is the card's own and
  * a chip in a bubble or a card would vanish. Hover lifts it one tier; the
@@ -996,7 +996,7 @@ const MarkdownTextInner = ({
   const cleanText = repairLegacyWorkspaceLinks(rawHtml ? hideIncompleteHtml(text) : text);
   // The Sidekick side panel's web view has exactly one allowed destination,
   // its own page, so every link the agent produces opens in the default
-  // browser -- same-site ones included (private-repo/1p/sidekick/sections/24-side-panel.md,
+  // browser -- same-site ones included (private-repo/1p/plans/sidekick/sections/24-side-panel.md,
   // "Navigation policy"). The shell cancels the new-window request and hands
   // it to the browser; marking the link here is the page half of that rule, so
   // the two layers agree instead of one silently overriding the other.

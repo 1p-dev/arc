@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
 /**
- * The band's controls slot (private-repo/1p/panels/ ruling 7): the one interface a tab
+ * The band's controls slot (private-repo/1p/plans/panels/ ruling 7): the one interface a tab
  * kind uses to put its controls on the band. A pane renders its own buttons,
  * with its own handlers and menus, and this portals them into the slot of the
  * visible tab, so the controls live on the band and nothing floats over the

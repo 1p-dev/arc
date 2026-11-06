@@ -1,6 +1,6 @@
 /**
  * Sharing files between three real instances, end to end, under the sends
- * model (private-repo/1p/shared-documents/details/lane-e2e.md, "The journey"; README.md D1
+ * model (private-repo/1p/plans/shared-documents/details/lane-e2e.md, "The journey"; README.md D1
  * to D30; LOG.md's rulings).
  *
  * `mesh-a` owns the share; `mesh-b` and `mesh-c` join it by link, each behind

@@ -1,6 +1,6 @@
 /**
  * `panels.changed { sessionKey, rev }`, from the panels service's writes
- * (`panels/events.ts`) to the pages that have the chat open (private-repo/1p/panels/).
+ * (`panels/events.ts`) to the pages that have the chat open (private-repo/1p/plans/panels/).
  *
  * The agent opens a tab, the person closes one on another device, a view is
  * saved: each write goes out as one small frame so every open page reads

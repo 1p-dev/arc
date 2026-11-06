@@ -1,5 +1,5 @@
 /**
- * The operator's side of a permission request (private-repo/1p/exec-approvals/
+ * The operator's side of a permission request (private-repo/1p/plans/exec-approvals/
  * agent-permission-modes.md, section 9): what is waiting, and the card's
  * Approve and Deny. Admin-scoped (`method-scopes.ts`), like
  * `exec.approvals.set`: an approval changes permissions, and no agent tool

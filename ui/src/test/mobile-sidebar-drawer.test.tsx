@@ -78,7 +78,7 @@ function LocationProbe() {
 }
 
 /**
- * Layout's phone wiring (private-repo/1p/ui-shell/, B1 as overturned): the floating
+ * Layout's phone wiring (private-repo/1p/plans/ui-shell/, B1 as overturned): the floating
  * sidebar icon at the top left is the drawer's trigger, the one the bar's
  * Menu button was, so focus comes back to it when the drawer closes.
  */
@@ -368,7 +368,7 @@ describe("mobile sidebar drawer", () => {
     expect(screen.queryByRole("button", { current: "page" })).not.toBeInTheDocument();
   });
 
-  // Automations folded into Dashboard (private-repo/1p/ui-shell/ B65): the bar lost its
+  // Automations folded into Dashboard (private-repo/1p/plans/ui-shell/ B65): the bar lost its
   // Automation tab, and Home lights across the whole Dashboard section.
   it("lights Home across the whole Dashboard section, with three tabs and a third-wide pill", () => {
     for (const path of [

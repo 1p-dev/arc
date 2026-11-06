@@ -1,6 +1,6 @@
 /**
  * How a coding harness connects to this instance's `/mcp` endpoint with a
- * harness key (private-repo/1p/easy-mcp/PLAN.md, "Keys and contacts"), and the
+ * harness key (private-repo/1p/plans/easy-mcp/PLAN.md, "Keys and contacts"), and the
  * prompts that have it set itself up. One module for every place that shows
  * them: the MCP page and the API keys MCP tab, with the real key once the page
  * holds one and `<your key>` until then.
@@ -22,7 +22,7 @@
  *   (code.visualstudio.com/docs/agents/reference/mcp-configuration).
  * - Any other client: the common `mcpServers` shape with `type: "http"`. A
  *   client that runs only local (stdio) servers bridges with `mcp-remote`
- *   (private-repo/1p/easy-mcp/PLAN.md, decision 10), whose README puts the header
+ *   (private-repo/1p/plans/easy-mcp/PLAN.md, decision 10), whose README puts the header
  *   in `env` because some clients mangle spaces inside `args`. Player One ships no
  *   stdio package of its own.
  *

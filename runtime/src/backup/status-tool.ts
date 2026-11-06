@@ -1,4 +1,4 @@
-// The read-only `backup_status` agent tool (plan: private-repo/1p/backup-restore/sections/03-full-export-import.md,
+// The read-only `backup_status` agent tool (plan: private-repo/1p/plans/backup-restore/sections/03-full-export-import.md,
 // "Agent skills and tools", decision 9). An agent asked "why is my restore stuck?" or "why is my
 // Telegram bot silent after the move?" can only answer from state it cannot otherwise see, and a
 // deep link to the exact page and import beats a description of where to click.

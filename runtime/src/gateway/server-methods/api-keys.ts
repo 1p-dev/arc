@@ -30,7 +30,7 @@ import type { GatewayRequestHandlers } from "./types.js";
 // Two kinds of key are made here: a model key (`completions`, the default)
 // and a coding harness's key (a non-empty set of `mcp.*` scopes), which is
 // also a contact on channel `mcp` so what the harness says is attributed to it
-// (private-repo/1p/easy-mcp/PLAN.md, "Keys and contacts").
+// (private-repo/1p/plans/easy-mcp/PLAN.md, "Keys and contacts").
 
 /** Descriptor for one protocol proxy endpoint, as shown on /manage/endpoints. */
 export type EndpointDescriptor = {

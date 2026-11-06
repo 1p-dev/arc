@@ -10,7 +10,7 @@ const log = createSubsystemLogger("providers-store");
 
 /**
  * The providers store -- ALL provider CONNECTION lives here as rows, none of it
- * in 1p.json (model-system v2; see private-repo/1p/providers/sections/01-providers-store.md):
+ * in 1p.json (model-system v2; see private-repo/1p/plans/providers/sections/01-providers-store.md):
  * endpoint, api type, enabled, the discovery flag (custom-URL providers only),
  * ordering, and non-secret display metadata. SQLite via node:sqlite (sync, fast
  * point queries), file `<state>/providers.db`, runtime process the single

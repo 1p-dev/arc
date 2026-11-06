@@ -59,7 +59,7 @@ export function shouldReloadFilePreview(
 }
 
 /**
- * An HTML page in a file tab draws the CSS, JS and pictures beside it (private-repo/1p/panels/ ruling 43), so a change to any
+ * An HTML page in a file tab draws the CSS, JS and pictures beside it (private-repo/1p/plans/panels/ ruling 43), so a change to any
  * file in its folder can change what it shows: the agent editing only `style.css` must reach the open page too.
  */
 export function shouldReloadHtmlFilePreview(

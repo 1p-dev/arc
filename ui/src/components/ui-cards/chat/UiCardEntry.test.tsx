@@ -295,7 +295,7 @@ describe("the chat mount", () => {
     expect(mocks.toastError).not.toHaveBeenCalled();
   });
 
-  // Seen live on mai by the form-keys lane (private-repo/1p/ui-cards/): the press cleared once the card went
+  // Seen live on mai by the form-keys lane (private-repo/1p/plans/ui-cards/): the press cleared once the card went
   // pending and the chat's row naming the action came later, so the pressed button went busy, idle, busy and Done
   // inside 700 ms, and an answer that landed before the row took every button away until the row came.
   it("keeps the pressed button busy while its answer is pending and turns it into Done, before the chat's row names it", async () => {
@@ -1229,7 +1229,7 @@ describe("the card in the thread's follow", () => {
 });
 
 describe("the head of a card built from components", () => {
-  // The live hotels check (private-repo/1p/ui-cards/, fault 3): `ui_show` stores a title and a summary with
+  // The live hotels check (private-repo/1p/plans/ui-cards/, fault 3): `ui_show` stores a title and a summary with
   // every card, and a card the agent composed drew neither.
   const STAYS: CardSpec = {
     components: [

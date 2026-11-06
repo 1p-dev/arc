@@ -8,7 +8,7 @@
  * loudly logged, visible on the health surface, and expressed in the CANONICAL
  * vocabularies -- never a parallel list of state names.
  *
- * Design of record: private-repo/1p/single-source-of-truth/sections/09-fault-injection.md.
+ * Design of record: private-repo/1p/plans/single-source-of-truth/sections/09-fault-injection.md.
  *
  * Two things make this module safe to ship enabled on every tenant:
  *

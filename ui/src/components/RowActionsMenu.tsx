@@ -134,7 +134,7 @@ function itemClassName(action: RowAction): string | undefined {
 
 /**
  * An item's icon, label and hint, as the demo's `.menu-item` draws them
- * (private-repo/1p/ui-shell/ B51): the 16px icon muted, 10px before the label, and
+ * (private-repo/1p/plans/ui-shell/ B51): the 16px icon muted, 10px before the label, and
  * the hint at 11px. The row's own size comes from the menu primitives. A
  * destructive item's icon keeps the row's red.
  */

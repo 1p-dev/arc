@@ -1,7 +1,7 @@
 /**
- * The notice surface (private-repo/1p/ui-cards/decisions/2026-oct/01-scope-and-standard.md 65, private-repo/1p/ui-cards/): one rule in
+ * The notice surface (private-repo/1p/plans/ui-cards/decisions/2026-oct/01-scope-and-standard.md 65, private-repo/1p/plans/ui-cards/): one rule in
  * `src/index.css` for every notice, warning, error and status message, reached through components/ui/notice.tsx.
- * The rule is the cards' quiet row (private-repo/1p/ui-cards/ `.row`): the surface tier's shadow and
+ * The rule is the cards' quiet row (private-repo/1p/plans/ui-cards/ `.row`): the surface tier's shadow and
  * no ring, a 12 px radius, 12 by 14 px of padding and 13 px type; a tone colours an accent bar and the icon, never a
  * fill; light and dark.
  */

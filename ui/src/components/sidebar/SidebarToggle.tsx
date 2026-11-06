@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 /** The phone drawer the toggle opens there (MobileSidebarDrawer's id). */
 export const MOBILE_NAVIGATION_DRAWER_ID = "mobile-navigation-drawer";
 
-// Desktop: the demo's plain .peek-btn (private-repo/1p/ui-shell/ B32, B42), 30px with
+// Desktop: the demo's plain .peek-btn (private-repo/1p/plans/ui-shell/ B32, B42), 30px with
 // 8px corners (--radius-md) under the hover tone, 9px from the top as the
 // demo has it (the holder is 10px down for the 32px pills, hence -1px), so its
 // centre is the 48px title row's and it lines up with the name and the search
@@ -16,7 +16,7 @@ const TOGGLE_CLASS =
   "shell-backed flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full [corner-shape:round] bg-card text-muted-foreground shadow-raised transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:-mt-px md:h-[30px] md:w-[30px] md:rounded-[var(--radius-md)] md:[corner-shape:squircle] md:bg-transparent md:shadow-none md:hover:bg-sidebar-accent md:before:hidden";
 
 // While tabs hold the sidebar's room the chat is a narrow column whose controls float on the floating row's surface,
-// so the icon wears it too, as a round item beside the chat's centred pill (private-repo/1p/panels/ ruling 24, operator
+// so the icon wears it too, as a round item beside the chat's centred pill (private-repo/1p/plans/panels/ ruling 24, operator
 // 2026-10-13: "in a panel ... same style as the centered info panel", only in that mode).
 const FLOATING_TOGGLE_CLASS =
   "shell-float flex w-8 shrink-0 cursor-pointer items-center justify-center text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
@@ -24,7 +24,7 @@ const FLOATING_TOGGLE_CLASS =
 export interface SidebarToggleProps {
   className?: string;
   /**
-   * A phone (private-repo/1p/ui-shell/, B1 as overturned, B13): the sidebar is the
+   * A phone (private-repo/1p/plans/ui-shell/, B1 as overturned, B13): the sidebar is the
    * drawer there, so the same icon opens it instead of hiding or pinning the
    * column. `open` is the drawer's state; `onOpen` opens it.
    */
@@ -32,7 +32,7 @@ export interface SidebarToggleProps {
 }
 
 /**
- * The one sidebar icon (private-repo/1p/ui-shell/ rulings 14, 15 and 19, B10, B34):
+ * The one sidebar icon (private-repo/1p/plans/ui-shell/ rulings 14, 15 and 19, B10, B34):
  * it sits at the top left of the shell row in every state and never moves.
  * Pinned, it hides the sidebar; hidden, resting on it peeks the sidebar
  * (useSidebarPeek watches this element) and pressing it pins. While a wide
@@ -89,7 +89,7 @@ export const SidebarToggle = forwardRef<HTMLButtonElement, SidebarToggleProps>(
           // the avatar did before the bar went: hiding flattens the composer
           // and the thread and the sidebar comes back when the preview ends,
           // and the operator's persisted choice is never written.
-          // While tabs hold the sidebar's room it only floats (private-repo/1p/panels/, operator 2026-10-13): resting on the
+          // While tabs hold the sidebar's room it only floats (private-repo/1p/plans/panels/, operator 2026-10-13): resting on the
           // icon has floated it already, so a click is ignored, and only opens it when nothing did (a keyboard press).
           // Toggling it closed under the pointer made it flick shut and float back.
           // A keyboard press (a click with no pointer, detail 0) toggles it, so the keyboard can put it away again.

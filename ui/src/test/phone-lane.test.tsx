@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 // The phone's floating lane holds the open chat's controls between the sidebar icon and the status corner
-// (private-repo/1p/ui-shell/ B48, ui/src/components/shell/phone-lane.ts). The layout is measured in a browser by
+// (private-repo/1p/plans/ui-shell/ B48, ui/src/components/shell/phone-lane.ts). The layout is measured in a browser by
 // ui/e2e/mobile-thread-bands.spec.ts; this pins the corner's rule for giving way, fast, with the boxes stubbed:
 //
 // - no lane (the desktop, Admin, outside Layout) or an empty one (a page with no chat): the corner shows everything;

@@ -1,5 +1,5 @@
 /**
- * A send (private-repo/1p/shared-documents/ D19, D17, D15; lanes/files-and-wake.md
+ * A send (private-repo/1p/plans/shared-documents/ D19, D17, D15; lanes/files-and-wake.md
  * L7, L8, L10, L14, L15): `shares.send`, the tool's `send` with a document, and
  * the owner's join offer.
  *

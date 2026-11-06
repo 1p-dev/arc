@@ -42,7 +42,7 @@ import { useAgentsMonitor } from "@/monitors/hooks";
 const PANEL_ROOT: SidekickRoute = { kind: "root" };
 
 /**
- * The Sidekick desktop side panel (private-repo/1p/sidekick/sections/24-side-panel.md).
+ * The Sidekick desktop side panel (private-repo/1p/plans/sidekick/sections/24-side-panel.md).
  *
  * A page of its own -- `/sidekick`, `/sidekick/<agentId>`,
  * `/sidekick/<agentId>/<sessionId>` -- made for the companion's web view and
@@ -90,7 +90,7 @@ export default function SidekickPanel() {
 
   // A blank chat drops the shared scope out of "All projects" into the last
   // project, because the chat it starts has to belong to one (ProjectContext,
-  // private-repo/1p/projects/sections/05-all-projects-mode.md), and the site leaves it there.
+  // private-repo/1p/plans/projects/sections/05-all-projects-mode.md), and the site leaves it there.
   // The panel puts it back as the blank chat is left: the person chose every
   // project, and coming back to one project's list, often empty for this
   // agent, read as a broken page (operator, 2026-09-13: "if it's all

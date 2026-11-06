@@ -138,7 +138,7 @@ export type ExecApprovalsDefaults = {
 
 /**
  * The permission mode stored beside the gate's settings: the site default in
- * `defaults`, an agent's own in `agents.<id>` (private-repo/1p/exec-approvals/
+ * `defaults`, an agent's own in `agents.<id>` (private-repo/1p/plans/exec-approvals/
  * agent-permission-modes.md). Kept out of `ExecApprovalsDefaults` so the
  * resolved `Required<>` settings every gate reads stay exactly as they were.
  */
@@ -675,7 +675,7 @@ export function requiresExecApproval(params: {
  * The raw command line is deliberately NOT recorded. This entry used to carry
  * `lastUsedCommand`, the command exactly as the agent wrote it; nothing ever
  * read it, and the operator's ruling of 2026-09-08 (decision 3 of
- * `private-repo/1p/exec-approvals/sections/05-learn-mode.md`) stops the write, because this file
+ * `private-repo/1p/plans/exec-approvals/sections/05-learn-mode.md`) stops the write, because this file
  * is about to hold learned patterns and must never carry raw command text.
  * Anything that genuinely needs to show a command line goes through
  * `renderExecApprovalCommandText`, which redacts it, and shows it rather than

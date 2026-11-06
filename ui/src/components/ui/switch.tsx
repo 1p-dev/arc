@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 
 /**
  * `size="sm"` is the compact 30 by 18 switch of the composer's model and
- * effort picker (private-repo/1p/ui-shell/ B53 mock: `.sw`), for a switch that sits
+ * effort picker (private-repo/1p/plans/ui-shell/ B53 mock: `.sw`), for a switch that sits
  * inside a menu row rather than on a settings page. It is drawn as the mock
  * draws it: a round-ended pill and a circular thumb (`corner-shape: round`,
  * since the global squircle squares off a full radius), and the thumb in the
