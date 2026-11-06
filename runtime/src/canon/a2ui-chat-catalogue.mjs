@@ -414,9 +414,11 @@ const FILE_KEPT_PATH = /^(?:\/[A-Za-z0-9_-]{1,40}){1,6}$/;
  * What a file's path, and so its name, may not hold: what draws as nothing or as space, so that a chip could show a
  * name that is not its file's ("q3.pdf" padded out past "payroll.xlsx" with Hangul fillers): control, format, line and
  * paragraph separator characters, default-ignorable code points (tags, variation selectors, fillers, U+034F, U+180E),
- * the braille blank, and a run of spaces.
+ * the braille blank, every space but the plain one (a no-break, em, narrow or ideographic space draws as a space and
+ * is another name), and a run of spaces. Letters that only look alike across scripts (a Cyrillic "а" for a Latin "a")
+ * pass: telling them apart needs Unicode's confusables table, which the canon does not carry.
  */
-const FILE_NAME_HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]| {2,}/u;
+const FILE_NAME_HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]|(?! )\p{Zs}| {2,}/u;
 /** A file's description is its size: a figure and a unit, "240 KB", "1,5 MB", "812 B", at most 12 characters. */
 const FILE_SIZE = /^\d{1,4}(?:[.,]\d{1,2})? ?(?:B|bytes|[kKMGT]i?B)$/;
 const FILE_SIZE_MAX_CHARS = 12;

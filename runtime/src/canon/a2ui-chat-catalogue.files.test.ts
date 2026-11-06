@@ -183,6 +183,11 @@ describe("a list of files in the canon", () => {
     ["a zero-width space", "​"],
     ["a soft hyphen", "­"],
     ["a run of spaces", "   "],
+    ["a no-break space", "\u00A0"],
+    ["an em space", "\u2003"],
+    ["an ideographic space", "\u3000"],
+    ["a narrow no-break space", "\u202F"],
+    ["a space beside a no-break space", " \u00A0"],
   ])("refuses a file whose name holds %s, which draws as nothing or as space", (_what, hidden) => {
     const name = `q3-summary.pdf${hidden}payroll.xlsx`;
     const files = [{ value: `outbox/${name}`, label: name }];
