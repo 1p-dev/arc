@@ -287,7 +287,7 @@ A `ChoicePicker` with `displayStyle: "files"` shows the files an agent prepared 
 
 Each option is a file: `value` is its path relative to the workspace the agent's file tools write to when a call names none, `label` is the last part of that path, and `description` is its size as text. `value` binds the kept list, which starts as every path. The canon holds the shape (`checkFileChips`, `fileChipsInData`, `checkFilesStartKept`): `variant: "multipleSelection"`, no `allowCustom`, `filterable` or `max`, the kept list bound at an absolute path, options written or bound at an absolute path, at most `FILE_CHIPS_MAX` (10) files, each label the path's own file name (so a chip cannot show one name over another file), no path offered twice, every file kept when shown, and the kept list only ever holding offered paths. The runtime holds the paths at `ui_show` and `ui_update` (`runtime/src/ui-cards/file-chips-check.ts`) with the one rule a workspace picture's path is held to (`checkWorkspaceRelativePath` in `media.ts`), written exactly as the workspace tools write it, in Unicode's composed form, and never naming a credential or key store by name (the backup's `isSecretPath`).
 
-The press carries the kept list like any choice, and the acceptor takes it only when every path is offered, so a press can never add a file. The composer writes the paths taken off on a line after the kept list's (`compose.ts`, `REMOVED_FILES_WORD`), with no such line when none were; the marker is unchanged:
+The press carries the kept list like any choice, and the acceptor takes it only when every path is offered, so a press can never add a file. The composer writes the paths taken off on a line after the kept list's (`compose.ts`, `REMOVED_FILES_WORD`), with no such line when none were; the marker is unchanged. The line is an addition to the locked S5 seam's readable lines, ruled in by the operator on 2026-11-06 (the agent must know what was kept and what was removed); what a press may carry is unchanged:
 
 ```
 Email to Sam: send
@@ -297,7 +297,7 @@ attachments/kept removed: outbox/q3.pdf, outbox/budget.xlsx
 <!-- ui_response:ui_abcdefghij234567klmn {"action":"send","round":1,"revision":1,"values":{"attachments/kept":["outbox/notes.txt"]}} -->
 ```
 
-`ui.cards.get` names the workspace the files are in as `filesWorkspaceId`, resolved when the card is read the way the file tools resolve it (`resolveToolWorkspaceId`: the chat's project's workspace, else the agent's own), and the chat mount opens a chip's file through the thread's own opener (`onWorkspaceOpen`), as a workspace link in a reply does. A card drawn in a tab, or one whose workspace is unknown, draws the names without a press. Telegram shows the files as text lines and points to the web card.
+`ui.cards.get` names the workspace the files are in as `filesWorkspaceId`, resolved when the card is read the way the file tools resolve it (`resolveToolWorkspaceId`: the chat's project's workspace, else the agent's own), and the chat mount opens a chip's file through the thread's own opener (`onWorkspaceOpen`), as a workspace link in a reply does. A card drawn in a tab beside the chat (`placement: "tab"`) gets the same opener from `PanelHost`, so the file opens in a tab of its own beside the card; a card whose workspace is unknown draws the names without a press. Telegram shows the files as text lines and points to the web card.
 
 ## The renderer
 

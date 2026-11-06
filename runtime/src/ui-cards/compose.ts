@@ -77,7 +77,8 @@ export function buildUiResponseMarker(uiId: string, body: UiResponseMarkerBody):
 /**
  * The word after a kept list's key on the line naming the files the person took off a list of files (`file-chips.ts`):
  * `attachments removed: drafts/old.docx`. A protocol word like `reopen` and `skipped`, which the `ui-cards` skill
- * teaches; the values are the agent's own paths.
+ * teaches; the values are the agent's own paths. An addition to seam S5's readable lines, ruled in by the operator on
+ * 2026-11-06 (the agent must know what was kept and what was removed); the marker and what a press carries are as before.
  */
 export const REMOVED_FILES_WORD = "removed";
 
