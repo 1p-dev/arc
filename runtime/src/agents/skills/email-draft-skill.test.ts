@@ -13,7 +13,7 @@ import { describe, expect, it } from "vitest";
 import { LIMITS } from "../../canon/a2ui-chat-catalogue.mjs";
 import { parseFrontmatterBlock } from "../../markdown/frontmatter.js";
 import { composeUiResponseText, parseUiResponseMarkers } from "../../ui-cards/compose.js";
-import { describeSampleShape } from "../../ui-cards/recipes/fill.js";
+import { describeSampleShape, fillRecipe } from "../../ui-cards/recipes/fill.js";
 import { getRecipe, listRecipes, recipeHints, recipesOfSkill } from "../../ui-cards/recipes/index.js";
 
 const SKILL_NAME = "email-draft";
@@ -91,7 +91,7 @@ describe("the email-draft skill", () => {
     const bound = (recipe?.components ?? [])
       .map((component) => (component as { value?: { path?: string } }).value?.path)
       .filter((value): value is string => typeof value === "string");
-    expect(bound).toEqual(["/to", "/cc", "/bcc", "/subject", "/body"]);
+    expect(bound).toEqual(["/to", "/cc", "/bcc", "/subject", "/body", "/attachments/kept"]);
     const recipes = section("Recipes");
     for (const pointer of bound) {
       expect(recipes, pointer).toContain(`\`${pointer.slice(1)}\``);
@@ -103,7 +103,9 @@ describe("the email-draft skill", () => {
 
   it("sends from the marker's values, because the readable lines flatten the body's line breaks and the address brackets", () => {
     const recipe = getRecipe("email-draft");
-    const values = recipe?.data as Record<string, string>;
+    const data = recipe?.data as Record<string, string>;
+    // A press carries each bound field by its pointer, the kept files as a list.
+    const values = { to: data.to, cc: data.cc, bcc: data.bcc, subject: data.subject, body: data.body };
     expect(values.body).toContain("\n");
     expect(values.to).toMatch(/<[^>]+>/);
     const { text } = composeUiResponseText({
@@ -128,6 +130,31 @@ describe("the email-draft skill", () => {
   it("opens the draft in a tab beside the chat, and a changed draft in the same tab", () => {
     expect(section("Recipes")).toContain('placement: "tab"');
     expect(section("Recipes")).toMatch(/^- \*\*revise\*\*.*`tabId`/m);
+  });
+
+  it("fills with the files it offers, and with none", () => {
+    const recipe = getRecipe("email-draft");
+    expect(recipe).toBeDefined();
+    const sample = recipe?.data as Record<string, unknown>;
+    expect(fillRecipe(recipe!, { recipe: "email-draft", title: "Email to Frank", data: sample }).ok).toBe(true);
+    const none = { ...sample, attachments: { offered: [], kept: [] } };
+    expect(fillRecipe(recipe!, { recipe: "email-draft", title: "Email to Frank", data: none }).ok).toBe(true);
+  });
+
+  it("tells the agent which files the operator removed, and the skill says those do not go", () => {
+    const { text } = composeUiResponseText({
+      card: { uiId: "ui_aaaaaaaaaaaaaaaaaaaa", title: "Email to Frank" },
+      action: "send",
+      round: 1,
+      revision: 1,
+      values: { "attachments/kept": ["outbox/notes.txt"] },
+      files: { "attachments/kept": ["outbox/quarterly-numbers.pdf", "outbox/notes.txt"] },
+    });
+    expect(text).toContain('attachments/kept removed: ["outbox/quarterly-numbers.pdf"]');
+    const [marker] = parseUiResponseMarkers(text);
+    expect(marker?.body.values).toEqual({ "attachments/kept": ["outbox/notes.txt"] });
+    expect(section("Recipes")).toContain("attach exactly the paths in `attachments/kept`");
+    expect(section("Recipes")).toContain("name the files the operator removed, which do not go");
   });
 
   it("names the card's body limit, the per-field cap a press is held to", () => {

@@ -3,16 +3,17 @@
   "skill": "email-draft",
   "hint": "an email to check and edit before it goes",
   "when": "An email you are about to send for the operator: the recipients, subject and body in fields they can edit, then Send or ask for changes. Show it before every send from the web chat, never on a channel.",
-  "vary": "Fill: data shaped like the sample (to, cc, bcc, subject, body); addresses comma-separated, cc and bcc empty strings when unused; the body in Markdown, which the send renders to text and HTML.",
+  "vary": "Fill: data shaped like the sample (to, cc, bcc, subject, body, attachments); addresses comma-separated, cc and bcc empty when unused; the body in Markdown; attachments the files prepared for it, each path in offered and again in kept",
   "title": "Email to Frank",
   "summary": "Check it, change anything, then send",
   "components": [
-    {"id":"root","component":"Column","children":["to","cc","bcc","subject","body","actions"]},
+    {"id":"root","component":"Column","children":["to","cc","bcc","subject","body","attachments","actions"]},
     {"id":"to","component":"TextField","label":"To","required":true,"variant":"shortText","value":{"path":"/to"}},
     {"id":"cc","component":"TextField","label":"Cc","variant":"shortText","value":{"path":"/cc"}},
     {"id":"bcc","component":"TextField","label":"Bcc","variant":"shortText","value":{"path":"/bcc"}},
     {"id":"subject","component":"TextField","label":"Subject","variant":"shortText","value":{"path":"/subject"}},
     {"id":"body","component":"TextField","label":"Message","required":true,"variant":"markdown","value":{"path":"/body"}},
+    {"id":"attachments","component":"ChoicePicker","label":"Attachments","displayStyle":"files","variant":"multipleSelection","options":{"path":"/attachments/offered"},"value":{"path":"/attachments/kept"}},
     {"id":"actions","component":"Row","children":["revise","send"],"justify":"end"},
     {"id":"revise","component":"Button","label":"Ask for changes","action":{"event":{"name":"revise"}}},
     {"id":"send","component":"Button","label":"Send","icon":"send","action":{"event":{"name":"send"}},"variant":"primary"}
@@ -22,7 +23,11 @@
     "cc": "",
     "bcc": "",
     "subject": "Quarterly numbers",
-    "body": "Hi Frank,\n\nHere is the summary you asked for:\n\n- **Revenue** up 12% on last quarter\n- Two new customers in October\n\nBest,\ncontributor"
+    "body": "Hi Frank,\n\nHere is the summary you asked for:\n\n- **Revenue** up 12% on last quarter\n- Two new customers in October\n\nBest,\ncontributor",
+    "attachments": {
+      "offered": [{"value": "outbox/quarterly-numbers.pdf", "label": "quarterly-numbers.pdf", "description": "240 KB"}],
+      "kept": ["outbox/quarterly-numbers.pdf"]
+    }
   },
   "finalActions": ["send", "revise"]
 }
