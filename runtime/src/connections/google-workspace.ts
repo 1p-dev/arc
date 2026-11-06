@@ -8,6 +8,7 @@ import { handleGoogleWorkspaceOAuthCallback } from "./google-workspace-callback.
 import { assertGoogleOAuthClientSource, parseGoogleOAuthClientSourceMaterial } from "./google-workspace-client.js";
 import {
   ADMIN_EXTRAS,
+  GMAIL_MAILBOX,
   GMAIL_SETTINGS,
   GOOGLE_WORKSPACE_ADAPTER_ID,
   GOOGLE_WORKSPACE_SERVICES,
@@ -49,6 +50,7 @@ import type {
   ConnectionManifest,
   ConnectionUseSpec,
   CloudDriveAccessToken,
+  ConnectionMailboxAccessToken,
   CloudDriveReadiness,
 } from "./types.js";
 
@@ -127,6 +129,15 @@ export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
               id: GMAIL_SETTINGS.option,
               label: GMAIL_SETTINGS.label,
               description: GMAIL_SETTINGS.description,
+              required: false,
+              confirmLabel: "Turn on",
+              denyLabel: "Leave off",
+            },
+            {
+              type: "confirm",
+              id: GMAIL_MAILBOX.option,
+              label: GMAIL_MAILBOX.label,
+              description: GMAIL_MAILBOX.description,
               required: false,
               confirmLabel: "Turn on",
               denyLabel: "Leave off",
@@ -559,6 +570,52 @@ async function driveAccessToken(
   }
 }
 
+/**
+ * A token for the email channel to sign in to Gmail's IMAP and SMTP. It reads as the gateway, not as
+ * an agent, as a mailbox runs with no chat behind it; the account's config names the connection.
+ */
+async function mailboxAccessToken(
+  input: { connectionId: string; forceRefresh?: boolean },
+  deps: GoogleWorkspaceConnectionAdapterDependencies & {
+    accessTokenProjector: Pick<GoogleWorkspaceAccessTokenProjector, "projectBundle">;
+  },
+): Promise<ConnectionMailboxAccessToken> {
+  const id = optionalText(input.connectionId, 200);
+  if (!id) {
+    throw new Error("Google Workspace connection reference is invalid");
+  }
+  const service = deps.service ?? (await getVaultService());
+  const item = await service.getManagedItem(connectionOperatorContext(), id);
+  if (!isConnectedGoogleWorkspaceItem(item)) {
+    throw new Error("Google Workspace connection needs to be reconnected");
+  }
+  let material: Buffer | undefined;
+  let projected: Awaited<ReturnType<GoogleWorkspaceAccessTokenProjector["projectBundle"]>> | undefined;
+  try {
+    material = await service.resolveForIntegration(googleWorkspaceRuntimeContext(item.projectId), item.id);
+    const bundle = parseGoogleWorkspaceOAuthBundle(material);
+    if (!bundle.scopes.includes(GMAIL_MAILBOX.scope)) {
+      // Google would refuse the sign-in; reconnecting with the option on is what fixes it.
+      throw new Error("Google Workspace connection needs to be reconnected with the inbox option on");
+    }
+    projected = await deps.accessTokenProjector.projectBundle({
+      material,
+      itemId: item.id,
+      itemVersion: item.currentVersion,
+      ...(input.forceRefresh ? { forceRefresh: true } : {}),
+    });
+    const accountEmail = bundle.accountEmail ?? googleWorkspaceItemProvenance(item)?.accountHint;
+    return {
+      accessToken: projected.token.toString("utf8"), // secret-scan-ok: short-lived token for the email channel
+      expiresAt: projected.expiresAt,
+      ...(accountEmail ? { accountEmail } : {}),
+    };
+  } finally {
+    projected?.token.fill(0);
+    material?.fill(0);
+  }
+}
+
 async function startConnection(
   input: {
     credentialRef: VaultRef;
@@ -803,6 +860,7 @@ export function createGoogleWorkspaceConnectionAdapter(
     authorizeUse: async (input) => await authorizeGoogleWorkspaceUse(input, deps),
     driveReadiness: async (input) => await driveReadiness(input, deps),
     driveAccessToken: async (input) => await driveAccessToken(input, deps),
+    mailboxAccessToken: async (input) => await mailboxAccessToken(input, deps),
     oauthCallback: async (input) => await handleGoogleWorkspaceOAuthCallback(input, deps),
   };
 }

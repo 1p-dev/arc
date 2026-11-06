@@ -30,7 +30,7 @@ export const SecretInputSchema = z.union([z.string(), SecretRefSchema, GatewaySe
 export const EmailConnectionRefSchema = z.object({
   source: z.literal("connection"),
   provider: z.literal("player-one"),
-  adapter: z.literal("microsoft-365"),
+  adapter: z.enum(["microsoft-365", "google-workspace"]),
   id: z.string().min(1).max(200),
 });
 
@@ -41,7 +41,7 @@ export const EmailAuthConfigSchema = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("password") }),
   z.object({
     mode: z.literal("oauth2"),
-    provider: z.literal("microsoft-365"),
+    provider: z.enum(["microsoft-365", "google-workspace"]),
     connectionRef: EmailConnectionRefSchema,
   }),
 ]);

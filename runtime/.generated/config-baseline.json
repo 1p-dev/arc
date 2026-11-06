@@ -15368,6 +15368,10 @@
       "kind": "channel",
       "type": "string",
       "required": true,
+      "enumValues": [
+        "microsoft-365",
+        "google-workspace"
+      ],
       "deprecated": false,
       "sensitive": false,
       "tags": [],
@@ -15418,6 +15422,10 @@
       "kind": "channel",
       "type": "string",
       "required": true,
+      "enumValues": [
+        "microsoft-365",
+        "google-workspace"
+      ],
       "deprecated": false,
       "sensitive": false,
       "tags": [],

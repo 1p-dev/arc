@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { formCard } from "../ui-cards/form-card.js";
-import { GMAIL_SETTINGS } from "./google-workspace-config.js";
+import { GMAIL_MAILBOX, GMAIL_SETTINGS } from "./google-workspace-config.js";
 import { GOOGLE_WORKSPACE_CONNECTION_MANIFEST } from "./google-workspace.js";
 
 function optionsForm() {
@@ -22,8 +22,15 @@ describe("Google Workspace options form", () => {
   it("offers Gmail settings as a separate opt-in question after the access level", () => {
     const fields = optionsForm().fields;
     const ids = fields.map((field) => field.id);
-    expect(ids).toEqual(["administrator", "instanceScope", "services", "access", GMAIL_SETTINGS.option]);
-    expect(fields.at(-1)).toEqual({
+    expect(ids).toEqual([
+      "administrator",
+      "instanceScope",
+      "services",
+      "access",
+      GMAIL_SETTINGS.option,
+      GMAIL_MAILBOX.option,
+    ]);
+    expect(fields.at(-2)).toEqual({
       type: "confirm",
       id: "gmailSettings",
       label: "Gmail settings: filters and vacation reply",
@@ -73,8 +80,10 @@ describe("Google Workspace options form", () => {
       "ChoicePicker",
       "ChoicePicker",
       "ConfirmField",
+      "ConfirmField",
     ]);
     expect(fields.at(-1)).toMatchObject({ confirmLabel: "Turn on", denyLabel: "Leave off" });
-    expect(fields.at(-1)?.value).toEqual({ path: "/answers/gmailSettings" });
+    expect(fields.at(-2)?.value).toEqual({ path: "/answers/gmailSettings" });
+    expect(fields.at(-1)?.value).toEqual({ path: "/answers/gmailMailbox" });
   });
 });
