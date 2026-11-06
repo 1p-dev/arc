@@ -56,6 +56,7 @@ import { setActivePluginRegistry } from "../../plugins/runtime.js";
 import { createProject, setProjectDefaultWorkspace, setProjectLink } from "../../projects/store.js";
 import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import { createChannelTestPluginBase, createTestRegistry } from "../../test-utils/channel-plugins.js";
+import { deliverOutboundPayloads } from "./deliver.js";
 import { runMessageAction } from "./message-action-runner.js";
 
 type SentEmail = { body?: string; attachments?: Array<{ filename: string; content: Buffer }> };
@@ -224,6 +225,7 @@ function chatIn(agentId: string, projectId: string, name: string): string {
 }
 
 let projectChat: string;
+let otherProjectId: string;
 let jailedProjectChat: string;
 
 async function send(sessionKey: string, params: Record<string, unknown>) {
@@ -289,7 +291,7 @@ beforeEach(() => {
     fs.mkdirSync(workspaceOf(agentId), { recursive: true });
   }
   const projectId = projectWith("ws-project", "Lighthouse");
-  projectWith("ws-other", "Elsewhere");
+  otherProjectId = projectWith("ws-other", "Elsewhere");
   projectChat = chatIn(OPEN, projectId, "lighthouse");
   jailedProjectChat = chatIn(JAILED, projectId, "visitor");
   write(path.join(project, LEGIT), LEGIT_BYTES);
@@ -600,5 +602,34 @@ describe("a plugin action (#92 review)", () => {
     expect(mail.actions).toHaveLength(1);
     expect(mail.actions[0].roots).toContain(project);
     expect(mail.actions[0].bytes).toBe(LEGIT_BYTES);
+  });
+});
+
+describe("a delivery its caller gave no roots (#92 review)", () => {
+  /** As the gateway's send RPC calls it: the session is the target conversation, not whoever asked. */
+  const deliverAs = async (sessionKey: string, mediaUrl: string) =>
+    await deliverOutboundPayloads({
+      cfg,
+      channel: "email",
+      to: "bob@example.com",
+      payloads: [{ text: "For you.", mediaUrl }],
+      session: { key: sessionKey, agentId: OPEN },
+      skipQueue: true,
+    });
+
+  it("reads with the agent's roots alone, never the conversation's project", async () => {
+    const own = path.join(workspaceOf(OPEN), "notes.txt");
+    write(own, "the agent's own notes");
+    const conversation = chatIn(OPEN, otherProjectId, "bob-at-example");
+    await deliverAs(conversation, own);
+    expect(mail.sent.at(-1)?.attachments?.map((attachment) => attachment.content.toString("utf8"))).toEqual([
+      "the agent's own notes",
+    ]);
+
+    const theirs = path.join(otherProject, "contract.txt");
+    write(theirs, "the other project's contract");
+    await expect(deliverAs(conversation, theirs)).rejects.toThrow(/not under an allowed directory/);
+    expect(mail.sent).toHaveLength(1);
+    noEmailCarries("the other project's contract");
   });
 });

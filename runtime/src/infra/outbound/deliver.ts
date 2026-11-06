@@ -299,13 +299,13 @@ type DeliverOutboundPayloadsCoreParams = {
   bestEffort?: boolean;
   onError?: (err: unknown, payload: NormalizedOutboundPayload) => void;
   onPayload?: (payload: NormalizedOutboundPayload) => void;
-  /** Session/agent context used for hooks, and for the media roots when the caller gives none. */
+  /** Session/agent context used for hooks; its agent gives the media roots when the caller gives none. */
   session?: OutboundSessionContext;
   /**
    * What the requesting session may read, when the caller resolved it (#92).
    * A message-tool send does: its `session` here is the conversation's mirror,
-   * not the session that asked, so roots rebuilt from it would miss that
-   * session's project.
+   * not the session that asked. Without it the delivery reads with the agent's
+   * roots alone, never a session's project.
    */
   mediaLocalRoots?: readonly string[];
   mirror?: DeliveryMirror;
@@ -582,11 +582,11 @@ async function deliverOutboundPayloadsCore(
   const abortSignal = params.abortSignal;
   const mediaLocalRoots =
     params.mediaLocalRoots ??
-    resolveSessionMediaLocalRoots({
-      cfg,
-      agentId: params.session?.agentId ?? params.mirror?.agentId,
-      sessionKey: params.session?.key,
-    }).roots;
+    // The agent's roots alone, never `session.key`'s project (#92 review):
+    // that session is often the conversation being sent to, not whoever asked
+    // (the gateway's send RPC), and a target filed in another project would
+    // open that project to the send.
+    resolveSessionMediaLocalRoots({ cfg, agentId: params.session?.agentId ?? params.mirror?.agentId }).roots;
   const results: OutboundDeliveryResult[] = [];
   const handler = await createChannelHandler({
     cfg,

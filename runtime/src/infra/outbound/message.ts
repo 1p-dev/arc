@@ -41,7 +41,7 @@ export type MessageSendParams = {
   /**
    * What the requesting session may read (#92). The message tool passes it:
    * the delivery runs under the mirror's session, the conversation's, which is
-   * not the session that asked. A send with none reads as that conversation.
+   * not the session that asked. A send with none reads with the agent's roots alone.
    */
   mediaLocalRoots?: readonly string[];
   channel?: string;
