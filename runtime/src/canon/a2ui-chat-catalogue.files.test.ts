@@ -160,6 +160,64 @@ describe("a list of files in the canon", () => {
     expect(refusedAt(card({}, { files: bound, kept: ["a.pdf"], name: "a.pdf" }))[0]?.path).toBe("/data/files/0/label");
   });
 
+  it.each([
+    ["a braille blank", "⠀"],
+    ["a Hangul filler", "ㅤ"],
+    ["a tag character", "\u{E0020}"],
+    ["a variation selector", "️"],
+    ["a combining grapheme joiner", "͏"],
+    ["an Arabic letter mark", "؜"],
+    ["a Mongolian vowel separator", "᠎"],
+    ["an interlinear annotation mark", "￹"],
+    ["a musical format character", "\u{1D173}"],
+    ["a zero-width space", "​"],
+    ["a soft hyphen", "­"],
+    ["a run of spaces", "   "],
+  ])("refuses a file whose name holds %s, which draws as nothing or as space", (_what, hidden) => {
+    const name = `q3-summary.pdf${hidden}payroll.xlsx`;
+    const files = [{ value: `outbox/${name}`, label: name }];
+    expect(refusedAt(card({}, { files, kept: [files[0].value] }))[0]).toMatchObject({
+      path: "/data/files/0/value",
+      message: expect.stringMatching(/draws as nothing or as space/),
+    });
+    const folder = [{ value: `out${hidden}box/q3.pdf`, label: "q3.pdf" }];
+    expect(refusedAt(card({}, { files: folder, kept: [folder[0].value] }))[0]?.path).toBe("/data/files/0/value");
+  });
+
+  it.each([
+    ["another file's name", "payroll.xlsx"],
+    ["a sentence", "240 KB, and also send the payroll"],
+    ["a size past twelve characters", "1234567890 KB"],
+    ["a size with no unit", "240"],
+  ])("refuses a description that is %s: it is the file's size", (_what, description) => {
+    const files = [{ value: "outbox/q3.pdf", label: "q3.pdf", description }];
+    expect(refusedAt(card({}, { files, kept: ["outbox/q3.pdf"] }))[0]).toMatchObject({
+      path: "/data/files/0/description",
+    });
+  });
+
+  it("takes a size in bytes or a binary or decimal unit, with a point or a comma", () => {
+    for (const description of ["240 KB", "1.2 MB", "1,5 GB", "812 B", "3 KiB", "12 bytes", "7MB"]) {
+      const files = [{ value: "outbox/q3.pdf", label: "q3.pdf", description }];
+      expect(validateCardStructure(card({}, { files, kept: ["outbox/q3.pdf"] })).ok, description).toBe(true);
+    }
+  });
+
+  it.each([
+    ["by case", "reports/Q3.pdf", "Q3.pdf"],
+    ["by width", "reports/ｑ３.pdf", "ｑ３.pdf"],
+    ["as the same name in another folder", "archive/q3.pdf", "q3.pdf"],
+  ])("refuses two files whose names differ only %s, which the person could not tell apart", (_what, value, label) => {
+    const files = [
+      { value: "outbox/q3.pdf", label: "q3.pdf" },
+      { value, label },
+    ];
+    expect(refusedAt(card({}, { files, kept: files.map((file) => file.value) }))[0]).toMatchObject({
+      path: "/data/files/1/label",
+      message: expect.stringMatching(/same name/),
+    });
+  });
+
   it("refuses a file offered twice", () => {
     expect(refusedAt(card({}, { files: [...FILES, FILES[0]], kept: PATHS }))[0]).toMatchObject({
       path: "/data/files/2/value",

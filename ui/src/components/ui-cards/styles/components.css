@@ -1104,14 +1104,30 @@
 .ui-card .uc-file:has(> .uc-file-remove) > .uc-file-open {
   padding-right: 4px;
 }
+/* A name is cut in its middle, its extension always shown; the size gives way long before the name does */
 .ui-card .uc-file-name {
+  display: inline-flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.ui-card .uc-file-stem {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.ui-card .uc-file-size {
+.ui-card .uc-file-ext {
   flex: none;
+  white-space: nowrap;
+}
+.ui-card .uc-file-size {
+  flex: 0 1000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--uc-muted-fg);
   font-variant-numeric: tabular-nums;
 }
@@ -1146,6 +1162,12 @@
   margin: 6px 0 0;
   font-size: 12px;
   color: var(--uc-muted-fg);
+}
+.ui-card .uc-files-undo-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .ui-card .uc-files-undo > button {
   flex: none;

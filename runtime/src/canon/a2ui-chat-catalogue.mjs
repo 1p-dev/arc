@@ -408,6 +408,16 @@ export const FILE_CHIPS_MAX = 10;
  * the answer read as another.
  */
 const FILE_KEPT_PATH = /^(?:\/[A-Za-z0-9_-]{1,40}){1,6}$/;
+/**
+ * What a file's path, and so its name, may not hold: what draws as nothing or as space, so that a chip could show a
+ * name that is not its file's ("q3.pdf" padded out past "payroll.xlsx" with Hangul fillers): control, format, line and
+ * paragraph separator characters, default-ignorable code points (tags, variation selectors, fillers, U+034F, U+180E),
+ * the braille blank, and a run of spaces.
+ */
+const FILE_NAME_HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]| {2,}/u;
+/** A file's description is its size: a figure and a unit, "240 KB", "1,5 MB", "812 B", at most 12 characters. */
+const FILE_SIZE = /^\d{1,4}(?:[.,]\d{1,2})? ?(?:B|bytes|[kKMGT]i?B)$/;
+const FILE_SIZE_MAX_CHARS = 12;
 
 /**
  * The 35 components: the 13 standard ones Player One keeps (with its changes), the
@@ -3094,7 +3104,16 @@ const FILE_CHIPS_EXAMPLE =
  */
 function fileListProblem(options) {
   const seen = new Set();
+  const names = new Set();
   for (const [index, option] of options.entries()) {
+    if (typeof option.value === "string" && FILE_NAME_HIDDEN.test(option.value)) {
+      return {
+        index,
+        key: "value",
+        message:
+          "a file's path holds a character that draws as nothing or as space, so its chip could show another name",
+      };
+    }
     const name = typeof option.value === "string" ? option.value.split("/").at(-1) : undefined;
     if (!name || option.label !== name) {
       return {
@@ -3103,10 +3122,26 @@ function fileListProblem(options) {
         message: `a file is shown by its name: label is the last part of its path${name ? `, "${name}"` : ""}`,
       };
     }
+    if (
+      option.description !== undefined &&
+      (option.description.length > FILE_SIZE_MAX_CHARS || !FILE_SIZE.test(option.description))
+    ) {
+      return { index, key: "description", message: 'a file\'s description is its size, a figure and a unit: "240 KB"' };
+    }
     if (seen.has(option.value)) {
       return { index, key: "value", message: `"${option.value}" is offered twice` };
     }
     seen.add(option.value);
+    // Names the person could not tell apart: the same letters in another case or width (NFKC, then case folded).
+    const folded = option.label.normalize("NFKC").toUpperCase().toLowerCase();
+    if (names.has(folded)) {
+      return {
+        index,
+        key: "label",
+        message: `two files have the same name, "${option.label}", which the person could not tell apart`,
+      };
+    }
+    names.add(folded);
   }
   return undefined;
 }

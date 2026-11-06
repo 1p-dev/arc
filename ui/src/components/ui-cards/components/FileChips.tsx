@@ -25,6 +25,16 @@ import { useFormField } from "./form-context-b";
 import { LiveRegion } from "./shared-b";
 import { choiceOptions, failingChecks, weightStyle, type ChoiceOption, type ComponentProps } from "./types";
 
+/**
+ * A file's name as a chip draws it: the stem, which is cut in the middle of the name when there is no room, and the
+ * extension (a dot and up to eight letters or digits), which never is, so "q3-summary-for-the-board….xlsx" still says
+ * what kind of file it is.
+ */
+function splitName(name: string): { stem: string; ext: string } {
+  const match = /^(.+?)(\.[A-Za-z0-9]{1,8})$/.exec(name);
+  return match ? { stem: match[1], ext: match[2] } : { stem: name, ext: "" };
+}
+
 /** Where focus goes once the list has drawn again: a file's ×, by its path, or Undo. */
 type FocusTarget = { remove: string } | "undo";
 
@@ -107,11 +117,21 @@ export function FileChips({
         aria-describedby={answered ? undefined : ids.describedBy}
       >
         {shown.map((file) => {
+          // Drawn cut to fit, so the words read out are the whole name and size, said once.
+          const { stem, ext } = splitName(file.label);
           const face = (
             <>
               <FileIcon className="uc-icon" data-size="sm" aria-hidden="true" />
-              <span className="uc-file-name">{file.label}</span>
-              {file.description ? <span className="uc-file-size">{file.description}</span> : null}
+              <span className="uc-file-name" aria-hidden="true">
+                <span className="uc-file-stem">{stem}</span>
+                {ext ? <span className="uc-file-ext">{ext}</span> : null}
+              </span>
+              {file.description ? (
+                <span className="uc-file-size" aria-hidden="true">
+                  {file.description}
+                </span>
+              ) : null}
+              <span className="uc-sr">{file.description ? `${file.label}, ${file.description}` : file.label}</span>
             </>
           );
           return (
@@ -153,7 +173,7 @@ export function FileChips({
         {chips(!readOnly) ?? <p className="uc-files-none">No files</p>}
         {undo ? (
           <p className="uc-files-undo">
-            <span id={undoLine} className="uc-file-name">
+            <span id={undoLine} className="uc-files-undo-text">
               Removed {undo.label}
             </span>
             <button type="button" ref={undoButton} aria-describedby={undoLine} onClick={restore}>

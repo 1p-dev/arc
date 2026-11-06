@@ -1465,7 +1465,7 @@ describe("a card's files, opened beside the chat", () => {
     gateway.card = filesCard({ filesWorkspaceId: "ws-project" });
     const onWorkspaceOpen = vi.fn();
     render(<MessageCallbacksContext.Provider value={{ onWorkspaceOpen }}>{tree(gateway, JSON.stringify({ uiId: UI_ID, status: "waiting" }), OLD)}</MessageCallbacksContext.Provider>);
-    fireEvent.click(await screen.findByRole("button", { name: "q3.pdf 240 KB" }));
+    fireEvent.click(await screen.findByRole("button", { name: "q3.pdf, 240 KB" }));
     expect(onWorkspaceOpen).toHaveBeenCalledWith({ workspaceId: "ws-project", path: "outbox/q3.pdf", preview: "standard" });
   });
 
@@ -1474,6 +1474,6 @@ describe("a card's files, opened beside the chat", () => {
     gateway.card = filesCard();
     render(<MessageCallbacksContext.Provider value={{ onWorkspaceOpen: vi.fn() }}>{tree(gateway, JSON.stringify({ uiId: UI_ID, status: "waiting" }), OLD)}</MessageCallbacksContext.Provider>);
     expect(await screen.findByRole("button", { name: "Remove q3.pdf" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "q3.pdf 240 KB" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "q3.pdf, 240 KB" })).toBeNull();
   });
 });

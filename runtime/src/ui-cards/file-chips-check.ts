@@ -25,8 +25,9 @@ const FILE_ADDRESS_HINT = 'A file you prepared is its path in the workspace your
 /**
  * One offered file's path. Past the workspace rule (relative, no step out, no encoding, no backslash, no hidden
  * name or character), it is written exactly as the workspace tools write it, since the person opens and the agent
- * sends the file by these very bytes: no leading `./` or surrounding space, and in Unicode's composed form, so two
- * names that look alike are one name. A credential or key store by name (an auth or device store, a private key,
+ * sends the file by these very bytes: no leading `./` or surrounding space, and in Unicode's composed form, so a name
+ * is held in one spelling. Names that only look alike (another case or width, a character that draws as nothing) are
+ * the canon's to refuse (`fileListProblem`). A credential or key store by name (an auth or device store, a private key,
  * `credentials.json`: the backup's `isSecretPath`, which leaves the same files out of an archive) is never offered.
  */
 export function checkFilePath(raw: unknown): WorkspacePathCheck {

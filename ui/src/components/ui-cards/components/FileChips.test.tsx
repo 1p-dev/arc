@@ -11,6 +11,7 @@ import type { CardRecord, CardSpec } from "../host/cardRecord";
 import ChoicePicker, { type ChoicePickerProps } from "./ChoicePicker";
 import { OpenFileContext, type OpenFile } from "./file-opener";
 import { host } from "./test-host";
+import { topRules } from "./test-styles";
 import type { HostProps } from "./types";
 
 const FILES = [
@@ -20,9 +21,9 @@ const FILES = [
 ];
 const PATHS = FILES.map((file) => file.value);
 
-function Files(props: Partial<ChoicePickerProps> & Partial<HostProps> & { openFile?: OpenFile; spy?: (value: unknown) => void }) {
-  const { openFile, spy, ...rest } = props;
-  const [value, setValue] = useState<string | string[]>(PATHS);
+function Files(props: Partial<ChoicePickerProps> & Partial<HostProps> & { openFile?: OpenFile; spy?: (value: unknown) => void; initial?: string[] }) {
+  const { openFile, spy, initial, ...rest } = props;
+  const [value, setValue] = useState<string | string[]>(initial ?? PATHS);
   return (
     <OpenFileContext.Provider value={openFile ?? null}>
       <ChoicePicker
@@ -48,7 +49,7 @@ describe("a list of files", () => {
     const list = screen.getByRole("list", { name: "Attachments" });
     const chips = within(list).getAllByRole("listitem");
     expect(chips).toHaveLength(3);
-    expect(chips[0]).toHaveTextContent("q3.pdf240 KB");
+    expect(chips[0].querySelector(".uc-sr")).toHaveTextContent("q3.pdf, 240 KB");
     expect(chips[0]).toHaveAttribute("title", "outbox/q3.pdf");
     expect(chips[0].querySelector("svg.uc-icon")).toHaveAttribute("aria-hidden", "true");
     // Nothing on a list of files picks or adds: no checkbox, no radio, no own answer.
@@ -57,12 +58,28 @@ describe("a list of files", () => {
     expect(screen.queryByRole("textbox")).toBeNull();
   });
 
+  it("keeps a long name's extension in sight and gives the size way first, with the whole name read out", () => {
+    const long = { value: "outbox/q3-summary-for-the-board-final.xlsx", label: "q3-summary-for-the-board-final.xlsx", description: "18 KB" };
+    render(<Files openFile={vi.fn()} options={[long]} initial={[long.value]} />);
+    const open = screen.getByRole("button", { name: "q3-summary-for-the-board-final.xlsx, 18 KB" });
+    // Drawn as a stem that is cut in the middle and an extension that never is; the words read out are the whole name.
+    expect(open.querySelector(".uc-file-stem")).toHaveTextContent("q3-summary-for-the-board-final");
+    expect(open.querySelector(".uc-file-ext")).toHaveTextContent(".xlsx");
+    expect(open.querySelector(".uc-file-name")).toHaveAttribute("aria-hidden", "true");
+    const rule = (selector: string) => topRules().find((entry) => entry.selector === selector)?.body ?? "";
+    expect(rule(".ui-card .uc-file-ext")).toMatch(/flex: none/);
+    expect(rule(".ui-card .uc-file-stem")).toMatch(/text-overflow: ellipsis/);
+    // The size shrinks long before the name does, and is cut itself rather than pushing the name out.
+    expect(rule(".ui-card .uc-file-size")).toMatch(/flex: 0 1000 auto/);
+    expect(rule(".ui-card .uc-file-size")).toMatch(/text-overflow: ellipsis/);
+  });
+
   it("names each × for its file, and every chip's buttons are in the tab order", () => {
     render(<Files openFile={vi.fn()} />);
     for (const file of FILES) {
       const remove = screen.getByRole("button", { name: `Remove ${file.label}` });
       expect(remove.tabIndex).toBe(0);
-      expect(screen.getByRole("button", { name: `${file.label} ${file.description}` }).tabIndex).toBe(0);
+      expect(screen.getByRole("button", { name: `${file.label}, ${file.description}` }).tabIndex).toBe(0);
     }
   });
 
@@ -101,7 +118,7 @@ describe("a list of files", () => {
     const openFile = vi.fn();
     const spy = vi.fn();
     render(<Files openFile={openFile} spy={spy} />);
-    fireEvent.click(screen.getByRole("button", { name: "budget.xlsx 18 KB" }));
+    fireEvent.click(screen.getByRole("button", { name: "budget.xlsx, 18 KB" }));
     expect(openFile).toHaveBeenCalledWith("outbox/budget.xlsx");
     expect(spy).not.toHaveBeenCalled();
   });
@@ -109,7 +126,7 @@ describe("a list of files", () => {
   it("draws the names without a press where nothing can open a file", () => {
     render(<Files />);
     expect(screen.queryByRole("button", { name: /^q3\.pdf/ })).toBeNull();
-    expect(screen.getAllByRole("listitem")[0]).toHaveTextContent("q3.pdf240 KB");
+    expect(screen.getAllByRole("listitem")[0].querySelector(".uc-sr")).toHaveTextContent("q3.pdf, 240 KB");
     expect(screen.getByRole("button", { name: "Remove q3.pdf" })).toBeInTheDocument();
   });
 
@@ -119,7 +136,7 @@ describe("a list of files", () => {
     render(<Files openFile={openFile} readOnly spy={spy} />);
     expect(screen.getAllByRole("listitem")).toHaveLength(3);
     expect(screen.queryByRole("button", { name: /^Remove / })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "q3.pdf 240 KB" }));
+    fireEvent.click(screen.getByRole("button", { name: "q3.pdf, 240 KB" }));
     expect(openFile).toHaveBeenCalledWith("outbox/q3.pdf");
     expect(spy).not.toHaveBeenCalled();
   });
@@ -186,7 +203,7 @@ describe("a list of files on a card", () => {
     const openFile = vi.fn();
     render(<UiSurface card={record()} onAction={onAction} openFile={openFile} readOnly={false} />);
     fireEvent.click(screen.getByRole("button", { name: "Remove q3.pdf" }));
-    fireEvent.click(screen.getByRole("button", { name: "notes.txt 2 KB" }));
+    fireEvent.click(screen.getByRole("button", { name: "notes.txt, 2 KB" }));
     expect(openFile).toHaveBeenCalledWith("outbox/notes.txt");
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(onAction).toHaveBeenCalledWith({ name: "send", context: {}, values: { "attachments/kept": ["outbox/notes.txt", "outbox/budget.xlsx"] } });
@@ -194,7 +211,7 @@ describe("a list of files on a card", () => {
 
   it("shows an answered card's files kept with no ×", () => {
     render(<UiSurface card={record({ state: "answered", data: { attachments: { offered: FILES, kept: [PATHS[1]] } } })} onAction={vi.fn()} answered="send" />);
-    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["notes.txt2 KB"]);
+    expect(screen.getAllByRole("listitem").map((item) => item.querySelector(".uc-sr")?.textContent)).toEqual(["notes.txt, 2 KB"]);
     expect(screen.queryByRole("button", { name: /^Remove / })).toBeNull();
   });
 
