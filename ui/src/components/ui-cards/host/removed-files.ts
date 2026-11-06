@@ -19,24 +19,31 @@ function store(): Storage | null {
   }
 }
 
+/**
+ * Every list's removals for this card and round, in a record with no prototype: a list id is the card's component id,
+ * which the agent writes, and one named after an inherited property (`toString`, `constructor`) read that function
+ * back as the list's removals and crashed the card.
+ */
 function readAll(uiId: string, round: number): Record<string, string[]> {
+  const out: Record<string, string[]> = Object.create(null);
   try {
     const raw = store()?.getItem(keyOf(uiId, round));
     const parsed: unknown = raw ? JSON.parse(raw) : null;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-    const out: Record<string, string[]> = {};
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return out;
     for (const [listId, paths] of Object.entries(parsed)) {
       if (Array.isArray(paths)) out[listId] = paths.filter((path): path is string => typeof path === "string");
     }
     return out;
   } catch {
-    return {};
+    return out;
   }
 }
 
 /** The paths the person took off the list `listId` of this card in this round. */
 export function readRemovedFiles(uiId: string, round: number, listId: string): string[] {
-  return readAll(uiId, round)[listId] ?? [];
+  const all = readAll(uiId, round);
+  const paths = Object.hasOwn(all, listId) ? all[listId] : undefined;
+  return Array.isArray(paths) ? paths : [];
 }
 
 /** Keep the paths the person took off the list `listId` of this card in this round. */
@@ -44,7 +51,9 @@ export function writeRemovedFiles(uiId: string, round: number, listId: string, p
   const storage = store();
   if (!storage) return;
   try {
-    storage.setItem(keyOf(uiId, round), JSON.stringify({ ...readAll(uiId, round), [listId]: [...paths] }));
+    const all = readAll(uiId, round);
+    all[listId] = [...paths];
+    storage.setItem(keyOf(uiId, round), JSON.stringify(all));
   } catch {
     // Full or blocked: the removal holds on the open page only.
   }
