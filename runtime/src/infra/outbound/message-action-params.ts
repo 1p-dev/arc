@@ -216,8 +216,15 @@ async function hydrateAttachmentPayload(params: {
 const MEDIA_PARAM_KEYS = ["media", "mediaUrl", "path", "filePath", "avatarUrl"] as const;
 const MEDIA_LIST_PARAM_KEYS = ["filePaths", "mediaUrls"] as const;
 
-/** A URL that names no local file (`mxc://`, `https://`): the loader fetches or refuses it, never reads it from disk. */
-const NON_FILE_URL_RE = /^(?!file:|media:)[a-z][a-z0-9+.-]*:\/\//i;
+/**
+ * The URLs a channel takes as they are in a sandboxed run: `http(s)://`, which
+ * the loader fetches, and `mxc://`, Matrix's own content address for an avatar
+ * it sets without reading anything. Every other `scheme://` goes through the
+ * sandbox's path resolution (#92 review, second round: `x://` and enough `../`
+ * passed through untouched and the loader read it as a path from the gateway's
+ * working directory, into another agent's sandbox).
+ */
+const URLS_TAKEN_AS_THEY_ARE = /^(?:https?|mxc):\/\//i;
 
 /**
  * Where an attachment path points: inside the sandbox for a sandboxed run, and
@@ -236,7 +243,9 @@ export async function normalizeSandboxMediaParams(params: {
     if (!sandboxRoot) {
       return resolveWorkspaceRelativeMediaPath(raw, workspaceDir);
     }
-    return NON_FILE_URL_RE.test(raw.trim()) ? raw : await resolveSandboxedMediaSource({ media: raw, sandboxRoot });
+    return URLS_TAKEN_AS_THEY_ARE.test(raw.trim())
+      ? raw
+      : await resolveSandboxedMediaSource({ media: raw, sandboxRoot });
   };
   for (const key of MEDIA_PARAM_KEYS) {
     const raw = readStringParam(params.args, key, { trim: false });

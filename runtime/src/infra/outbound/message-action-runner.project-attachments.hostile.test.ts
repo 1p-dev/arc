@@ -64,7 +64,7 @@ const mail = vi.hoisted(() => ({
   sent: [] as SentEmail[],
   roots: [] as Array<readonly string[] | undefined>,
   chat: [] as Array<{ text: string; mediaUrl?: string }>,
-  actions: [] as Array<{ action: string; roots?: readonly string[]; bytes?: string }>,
+  actions: [] as Array<{ action: string; roots?: readonly string[]; bytes?: string; source?: string }>,
 }));
 
 vi.mock("../../../extensions/email/src/channel.js", () => ({
@@ -108,8 +108,9 @@ const emailPlugin: ChannelPlugin = {
 
 /**
  * A channel whose own message actions read the file, as Telegram's and
- * Matrix's do: `mediaUrl` first, then `media`, then `avatarUrl`, with the roots
- * it was handed.
+ * Matrix's do: `mediaUrl` first, then `media`, then Matrix's profile avatar
+ * (`avatarPath`, or a local `avatarUrl`), with the roots it was handed. An
+ * `mxc://` avatar is Matrix's own address and is set as it is, never read.
  */
 const actionsPlugin: ChannelPlugin = {
   ...createChannelTestPluginBase({
@@ -124,8 +125,10 @@ const actionsPlugin: ChannelPlugin = {
       const source =
         readStringParam(ctx.params, "mediaUrl") ??
         readStringParam(ctx.params, "media") ??
+        readStringParam(ctx.params, "avatarPath") ??
         readStringParam(ctx.params, "avatarUrl");
-      if (source) {
+      entry.source = source;
+      if (source && !source.startsWith("mxc://")) {
         const media = await loadWebMedia(source, { maxBytes: 1024 * 1024, localRoots: ctx.mediaLocalRoots });
         entry.bytes = media.buffer.toString("utf8");
       }
@@ -644,11 +647,16 @@ describe("a sandboxed project chat (#92 review)", () => {
     write(realFile(), "the real project file");
   });
 
+  /** A profile update takes no target or message; every other action here does. */
   const act = async (action: string, params: Record<string, unknown>) =>
     await runMessageAction({
       cfg,
       action: action as never,
-      params: { channel: "matrix", target: "!room", message: "hi", ...params } as never,
+      params: {
+        channel: "matrix",
+        ...(action === "set-profile" ? {} : { target: "!room", message: "hi" }),
+        ...params,
+      } as never,
       sessionKey: projectChat,
       sandboxRoot,
     });
@@ -657,11 +665,30 @@ describe("a sandboxed project chat (#92 review)", () => {
     expect(mail.actions.filter((entry) => entry.bytes === "the real project file")).toHaveLength(0);
   };
 
-  it("hands a channel the sandbox and the defaults, never the session's workspaces", async () => {
+  it("hands a channel its own sandbox, never another's or the session's workspaces", async () => {
     await act("send", { mediaUrl: "ok.txt" });
     expect(mail.actions[0].bytes).toBe("the sandbox's copy");
+    expect(mail.actions[0].roots).toContain(sandboxRoot);
     expect(mail.actions[0].roots).not.toContain(project);
     expect(mail.actions[0].roots).not.toContain(workspaceOf(OPEN));
+    // Not the folder every agent's sandbox lives in (#92 review, second round).
+    expect(mail.actions[0].roots).not.toContain(path.join(stateDir, "sandboxes"));
+  });
+
+  it.each(["mediaUrl", "media", "avatarPath"])(
+    "refuses a URL-shaped path in %s that climbs out to another agent's sandbox",
+    async (key) => {
+      const theirs = path.join(stateDir, "sandboxes", "agent-coder-zzz", "customer-notes.txt");
+      write(theirs, "another sandbox's file");
+      const climb = `x://${"../".repeat(40)}${theirs.replace(/^\//, "")}`;
+      await expect(act(key === "avatarPath" ? "set-profile" : "send", { [key]: climb })).rejects.toThrow();
+      expect(mail.actions.filter((entry) => entry.bytes === "another sandbox's file")).toHaveLength(0);
+    },
+  );
+
+  it("hands an mxc:// avatar on as it is", async () => {
+    await act("set-profile", { avatarUrl: "mxc://example.org/avatar" });
+    expect(mail.actions[0].source).toBe("mxc://example.org/avatar");
   });
 
   it.each([
@@ -670,6 +697,7 @@ describe("a sandboxed project chat (#92 review)", () => {
     ["send", "filePath"],
     ["thread-reply", "mediaUrl"],
     ["set-profile", "avatarUrl"],
+    ["set-profile", "avatarPath"],
   ])("refuses the real project file named by %s's %s", async (action, key) => {
     await expect(act(action, { [key]: realFile() })).rejects.toThrow();
     noChannelReadTheRealFile();

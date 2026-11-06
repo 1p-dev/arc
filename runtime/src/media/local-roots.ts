@@ -70,19 +70,21 @@ export function resolveSessionMediaLocalRoots(params: {
   /** The run's own workspace, when the caller holds it: the registry's strongest answer. */
   runtimeWorkspaceDir?: string;
   /**
-   * A sandboxed run's sandbox. Such a run reads its sandbox and the defaults,
-   * never the session's workspaces on the host, as the media tools already
-   * did (#92 review: a sandboxed project chat's send was handed the real
-   * project workspace, and a channel reading `mediaUrl` read from it).
+   * A sandboxed run's sandbox. Such a run reads its sandbox and the temp root,
+   * never the session's workspaces on the host nor another agent's sandbox
+   * (#92 review: a sandboxed project chat's send was handed the real project
+   * workspace, and a channel reading `mediaUrl` read from it).
    */
   sandboxRoot?: string;
 }): SessionMediaLocalRoots {
-  const roots = buildMediaLocalRoots(resolveStateDir());
   const sandboxRoot = params.sandboxRoot?.trim();
   if (sandboxRoot) {
+    // Its own sandbox and the temp root only: the default roots hold
+    // `<stateDir>/sandboxes`, every agent's sandbox (#92 review, second round).
     const sandboxDir = path.resolve(sandboxRoot);
-    return { roots: roots.includes(sandboxDir) ? roots : [...roots, sandboxDir], workspaceDir: sandboxDir };
+    return { roots: [...new Set([resolveCachedPreferredTmpDir(), sandboxDir])], workspaceDir: sandboxDir };
   }
+  const roots = buildMediaLocalRoots(resolveStateDir());
   const sessionKey = params.sessionKey?.trim() || undefined;
   const agentId =
     params.agentId?.trim() || (sessionKey ? resolveSessionAgentId({ sessionKey, config: params.cfg }) : undefined);

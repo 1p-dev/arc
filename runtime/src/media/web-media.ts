@@ -248,6 +248,19 @@ async function loadWebMediaInternal(mediaUrl: string, options: WebMediaOptions =
     return await clampAndFinalize({ buffer, contentType, kind, fileName });
   }
 
+  // Any other URL names nothing this loader fetches. Read as a path, it
+  // resolved against the gateway's working directory, where `x://` and enough
+  // `../` reach any file under an allowed root (#92 review, second round). On
+  // Windows a one-letter "scheme" without `//` is a drive, left to the path checks.
+  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(mediaUrl)?.[1];
+  const windowsDrive = process.platform === "win32" && scheme?.length === 1 && !mediaUrl.startsWith(`${scheme}://`);
+  if (scheme && !windowsDrive) {
+    throw new LocalMediaAccessError(
+      "invalid-path",
+      `Media source "${scheme}:" is not a file path or a URL it fetches (http or https).`,
+    );
+  }
+
   // Expand tilde paths to absolute paths (e.g., ~/Downloads/photo.jpg)
   if (mediaUrl.startsWith("~")) {
     mediaUrl = resolveUserPath(mediaUrl);

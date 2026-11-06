@@ -53,6 +53,18 @@ describe("a local read with no roots", () => {
   });
 });
 
+describe("a URL of a scheme the loader does not fetch (#92 review, second round)", () => {
+  // It was read as a path relative to the gateway's working directory, where
+  // `x://` and enough `../` reach any file under an allowed root.
+  it.each(["x://", "ftp://", "mxc://"])("is refused for %s, not read as a path", async (scheme) => {
+    fs.writeFileSync(inDefaultRoot("note.txt"), "an ordinary note");
+    const climb = `${scheme}${"../".repeat(40)}${inDefaultRoot("note.txt").replace(/^\//, "")}`;
+    await expect(loadWebMedia(climb, buildOutboundMediaLoadOptions({ maxBytes: 1024 }))).rejects.toThrow(
+      /not a file path or a URL it fetches/,
+    );
+  });
+});
+
 describe("an empty roots list", () => {
   it("allows nothing, not the defaults", async () => {
     fs.writeFileSync(inDefaultRoot("note.txt"), "an ordinary note");
