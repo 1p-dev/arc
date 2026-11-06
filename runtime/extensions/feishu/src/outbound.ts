@@ -1,4 +1,3 @@
-import fs from "fs";
 import path from "path";
 import { createAttachedChannelResultAdapter } from "player-one/plugin-sdk/channel-send-result";
 import type { ChannelOutboundAdapter } from "../runtime-api.js";
@@ -24,17 +23,9 @@ function normalizePossibleLocalImagePath(text: string | undefined): string | nul
   if (!isImageExt) return null;
 
   if (!path.isAbsolute(raw)) return null;
-  if (!fs.existsSync(raw)) return null;
 
-  // Fix race condition: wrap statSync in try-catch to handle file deletion
-  // between existsSync and statSync
-  try {
-    if (!fs.statSync(raw).isFile()) return null;
-  } catch {
-    // File may have been deleted or became inaccessible between checks
-    return null;
-  }
-
+  // Whether the file exists is left to the send, which checks the session's roots first: looking here would tell the
+  // agent whether a file outside them exists (#94). A path the send refuses falls back to plain text below.
   return raw;
 }
 

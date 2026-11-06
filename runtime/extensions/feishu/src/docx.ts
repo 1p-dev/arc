@@ -1,7 +1,3 @@
-import { existsSync, promises as fs } from "node:fs";
-import { homedir } from "node:os";
-import { isAbsolute } from "node:path";
-import { basename } from "node:path";
 import type * as Lark from "@larksuiteoapi/node-sdk";
 import { Type } from "@sinclair/typebox";
 import type { PlayerOnePluginApi } from "../runtime-api.js";
@@ -9,6 +5,7 @@ import { listEnabledFeishuAccounts } from "./accounts.js";
 import { FeishuDocSchema, type FeishuDocParams } from "./doc-schema.js";
 import { BATCH_SIZE, insertBlocksInBatches } from "./docx-batch-insert.js";
 import { updateColorText } from "./docx-color-text.js";
+import { type DocUploadSession, looksLikeLocalPath, readDocUploadFile } from "./docx-local-file.js";
 import {
   cleanBlocksForDescendant,
   insertTableRow,
@@ -389,6 +386,7 @@ async function downloadImage(url: string, maxBytes: number): Promise<Buffer> {
 }
 
 async function resolveUploadInput(
+  session: DocUploadSession,
   url: string | undefined,
   filePath: string | undefined,
   maxBytes: number,
@@ -435,29 +433,15 @@ async function resolveUploadInput(
     return { buffer, fileName: explicitFileName ?? `image.${ext}` };
   }
 
-  // local path: ~, ./ and ../ are unambiguous (not in base64 alphabet).
-  // Absolute paths (/...) are supported but must exist on disk. If an absolute
-  // path does not exist we throw immediately rather than falling through to
-  // base64 decoding, which would silently upload garbage bytes.
-  // Note: JPEG base64 starts with "/9j/" — pass as data:image/jpeg;base64,...
-  // to avoid ambiguity with absolute paths.
-  if (imageInput) {
-    const candidate = imageInput.startsWith("~") ? imageInput.replace(/^~/, homedir()) : imageInput;
-    const unambiguousPath = imageInput.startsWith("~") || imageInput.startsWith("./") || imageInput.startsWith("../");
-    const absolutePath = isAbsolute(imageInput);
-
-    if (unambiguousPath || (absolutePath && existsSync(candidate))) {
-      const buffer = await fs.readFile(candidate);
-      if (buffer.length > maxBytes) {
-        throw new Error(`Local file exceeds limit: ${buffer.length} bytes > ${maxBytes} bytes`);
-      }
-      return { buffer, fileName: explicitFileName ?? basename(candidate) };
-    }
-
-    if (absolutePath && !existsSync(candidate)) {
+  // A local path (`~`, `./`, `../` or absolute; none is in the base64 alphabet's usual start) is read from what the
+  // requesting session may read, never from anywhere on the host (#94). JPEG base64 starts with "/9j/": pass it as
+  // data:image/jpeg;base64,... so it is not taken for a path.
+  if (imageInput && looksLikeLocalPath(imageInput)) {
+    try {
+      return await readDocUploadFile(imageInput, session, maxBytes, explicitFileName);
+    } catch (err) {
       throw new Error(
-        `File not found: "${candidate}". ` +
-          `If you intended to pass image binary data, use a data URI instead: data:image/jpeg;base64,...`,
+        `${err instanceof Error ? err.message : String(err)} If you meant image data, pass a data URI: data:image/jpeg;base64,...`,
       );
     }
   }
@@ -503,14 +487,7 @@ async function resolveUploadInput(
     };
   }
 
-  const buffer = await fs.readFile(filePath!);
-  if (buffer.length > maxBytes) {
-    throw new Error(`Local file exceeds limit: ${buffer.length} bytes > ${maxBytes} bytes`);
-  }
-  return {
-    buffer,
-    fileName: explicitFileName || basename(filePath!),
-  };
+  return await readDocUploadFile(filePath!, session, maxBytes, explicitFileName);
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- SDK block types */
@@ -557,6 +534,7 @@ async function processImages(
 }
 
 async function uploadImageBlock(
+  session: DocUploadSession,
   client: Lark.Client,
   docToken: string,
   maxBytes: number,
@@ -585,7 +563,7 @@ async function uploadImageBlock(
   }
 
   // Step 2: Resolve and upload the image buffer.
-  const upload = await resolveUploadInput(url, filePath, maxBytes, filename, imageInput);
+  const upload = await resolveUploadInput(session, url, filePath, maxBytes, filename, imageInput);
   const fileToken = await uploadImageToDocx(
     client,
     imageBlockId,
@@ -613,6 +591,7 @@ async function uploadImageBlock(
 }
 
 async function uploadFileBlock(
+  session: DocUploadSession,
   client: Lark.Client,
   docToken: string,
   maxBytes: number,
@@ -626,7 +605,7 @@ async function uploadFileBlock(
   // Feishu API does not allow creating empty file blocks (block_type 23).
   // Workaround: create a placeholder text block, then replace it with file content.
   // Actually, file blocks need a different approach: use markdown link as placeholder.
-  const upload = await resolveUploadInput(url, filePath, maxBytes, filename);
+  const upload = await resolveUploadInput(session, url, filePath, maxBytes, filename);
 
   // Create a placeholder text block first
   const placeholderMd = `[${upload.fileName}](https://example.com/placeholder)`;
@@ -1202,6 +1181,13 @@ export function registerFeishuDocTools(api: PlayerOnePluginApi) {
     api.registerTool(
       (ctx) => {
         const defaultAccountId = ctx.agentAccountId;
+        // What a local file upload may read: the requesting session's (#94).
+        const uploadSession: DocUploadSession = {
+          config: ctx.config,
+          agentId: ctx.agentId,
+          sessionKey: ctx.sessionKey,
+          workspaceDir: ctx.workspaceDir,
+        };
         const trustedRequesterOpenId =
           ctx.messageChannel === "feishu" ? ctx.requesterSenderId?.trim() || undefined : undefined;
         return {
@@ -1279,6 +1265,7 @@ export function registerFeishuDocTools(api: PlayerOnePluginApi) {
                 case "upload_image":
                   return json(
                     await uploadImageBlock(
+                      uploadSession,
                       client,
                       p.doc_token,
                       getMediaMaxBytes(p, defaultAccountId),
@@ -1293,6 +1280,7 @@ export function registerFeishuDocTools(api: PlayerOnePluginApi) {
                 case "upload_file":
                   return json(
                     await uploadFileBlock(
+                      uploadSession,
                       client,
                       p.doc_token,
                       getMediaMaxBytes(p, defaultAccountId),

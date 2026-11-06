@@ -1,7 +1,7 @@
 import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const createFeishuClientMock = vi.hoisted(() => vi.fn());
 const fetchRemoteMediaMock = vi.hoisted(() => vi.fn());
@@ -16,6 +16,14 @@ const driveUploadAllMock = vi.hoisted(() => vi.fn());
 const permissionMemberCreateMock = vi.hoisted(() => vi.fn());
 const blockPatchMock = vi.hoisted(() => vi.fn());
 const scopeListMock = vi.hoisted(() => vi.fn());
+// What a local upload may read (#94): a folder of the test's own, standing in for the chat's workspace.
+const uploadRoot = vi.hoisted(() => ({ dir: "" }));
+const sessionRootsMock = vi.hoisted(() => vi.fn());
+
+vi.mock("player-one/plugin-sdk/media-runtime", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("player-one/plugin-sdk/media-runtime")>()),
+  resolveSessionMediaLocalRoots: sessionRootsMock,
+}));
 
 vi.mock("./client.js", () => ({
   createFeishuClient: createFeishuClientMock,
@@ -111,6 +119,15 @@ describe("feishu_doc image fetch hardening", () => {
     permissionMemberCreateMock.mockResolvedValue({ code: 0 });
     blockPatchMock.mockResolvedValue({ code: 0 });
     scopeListMock.mockResolvedValue({ code: 0, data: { scopes: [] } });
+    sessionRootsMock.mockImplementation(() => ({ roots: [uploadRoot.dir], workspaceDir: uploadRoot.dir }));
+  });
+
+  beforeAll(async () => {
+    uploadRoot.dir = await fs.realpath(await fs.mkdtemp(join(tmpdir(), "feishu-docx-root-")));
+  });
+
+  afterAll(async () => {
+    await fs.rm(uploadRoot.dir, { recursive: true, force: true });
   });
 
   function resolveFeishuDocTool(context: Record<string, unknown> = {}) {
@@ -378,7 +395,7 @@ describe("feishu_doc image fetch hardening", () => {
       },
     });
 
-    const localPath = join(tmpdir(), `feishu-docx-upload-${Date.now()}.txt`);
+    const localPath = join(uploadRoot.dir, `feishu-docx-upload-${Date.now()}.txt`);
     await fs.writeFile(localPath, "hello from local file", "utf8");
 
     const feishuDocTool = resolveFeishuDocTool();
@@ -407,6 +424,26 @@ describe("feishu_doc image fetch hardening", () => {
     await fs.unlink(localPath);
   });
 
+  it("refuses to upload a local file outside what the requesting session may read (#94)", async () => {
+    const elsewhere = await fs.mkdtemp(join(tmpdir(), "feishu-docx-elsewhere-"));
+    const outsideFile = join(elsewhere, "notes.txt");
+    await fs.writeFile(outsideFile, "not for upload", "utf8");
+
+    const feishuDocTool = resolveFeishuDocTool({ agentId: "main", sessionKey: "agent:main:web:direct:op" });
+    const result = await feishuDocTool.execute("tool-call", {
+      action: "upload_file",
+      doc_token: "doc_1",
+      file_path: outsideFile,
+    });
+
+    expect(result.details.success).not.toBe(true);
+    expect(driveUploadAllMock).not.toHaveBeenCalled();
+    expect(sessionRootsMock).toHaveBeenCalledWith(
+      expect.objectContaining({ agentId: "main", sessionKey: "agent:main:web:direct:op" }),
+    );
+    await fs.rm(elsewhere, { recursive: true, force: true });
+  });
+
   it("returns an error when upload_file cannot list placeholder siblings", async () => {
     blockChildrenCreateMock.mockResolvedValueOnce({
       code: 0,
@@ -420,7 +457,7 @@ describe("feishu_doc image fetch hardening", () => {
       data: { items: [] },
     });
 
-    const localPath = join(tmpdir(), `feishu-docx-upload-fail-${Date.now()}.txt`);
+    const localPath = join(uploadRoot.dir, `feishu-docx-upload-fail-${Date.now()}.txt`);
     await fs.writeFile(localPath, "hello from local file", "utf8");
 
     try {
