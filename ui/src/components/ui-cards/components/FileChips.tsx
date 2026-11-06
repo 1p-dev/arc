@@ -10,6 +10,10 @@
  * answered card shows the files kept, each still opening, with no ×. Each chip is a list item holding two native
  * buttons, each a tab stop, the × named "Remove <name>"; when one is pressed, focus goes to the next file's ×, else
  * the previous one's, else Undo, and the change is said in a polite live region.
+ *
+ * A list that offers no files (an email with nothing attached) draws nothing at all, not even its label, whether open,
+ * read only or answered, as Gmail shows no attachments row; it never holds a form back, and a press carries its empty
+ * kept list.
  */
 import { useContext, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { File as FileIcon, X } from "lucide-react";
@@ -51,7 +55,7 @@ export function FileChips({
   const need = Math.max(required === true ? 1 : 0, typeof min === "number" && Number.isFinite(min) ? Math.floor(min) : 0);
   const form = useFormField(id, {
     getValue: () => kept,
-    blocking: () => kept.length < need || failing.length > 0,
+    blocking: () => files.length > 0 && (kept.length < need || failing.length > 0),
     instant: false,
   });
   const ids = useFieldIds(description, failing, form.held);
@@ -70,6 +74,7 @@ export function FileChips({
     focusNext.current = null;
     (target === "undo" ? undoButton.current : removeButtons.current.get(target.remove))?.focus();
   });
+  if (files.length === 0) return null;
 
   const emit = (next: string[]) => {
     onChange?.(next);

@@ -213,3 +213,43 @@ describe("a list of files on a card", () => {
     expect(screen.queryByRole("button", { name: /^Remove / })).toBeNull();
   });
 });
+
+describe("a list that offers no files", () => {
+  const NONE = { attachments: { offered: [], kept: [] } };
+
+  it.each([
+    ["open", { readOnly: false }, {}],
+    ["read only", {}, {}],
+    ["answered", { answered: "send" as const }, { state: "answered" as const }],
+  ])("draws nothing, not even its label, when %s", (_state, surface, over) => {
+    render(<UiSurface card={record({ data: NONE, ...over })} onAction={vi.fn()} openFile={vi.fn()} {...surface} />);
+    expect(screen.queryByText("Attachments")).toBeNull();
+    expect(screen.queryByRole("list")).toBeNull();
+    expect(screen.queryByText("No files")).toBeNull();
+    expect(document.querySelector('[data-view="ChoicePicker"]')).toBeNull();
+    // The rest of the card draws as before: its button, which an answered card shows as Done.
+    expect(screen.getByRole("button", { name: /^(Send|Done)$/ })).toBeInTheDocument();
+  });
+
+  it("sends its empty kept list with the card's action", () => {
+    const onAction = vi.fn();
+    render(<UiSurface card={record({ data: NONE })} onAction={onAction} readOnly={false} />);
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(onAction).toHaveBeenCalledWith({ name: "send", context: {}, values: { "attachments/kept": [] } });
+  });
+
+  it("holds no form back, even when the field is required", () => {
+    const onAction = vi.fn();
+    const form: CardSpec = {
+      root: "root",
+      components: [
+        { id: "root", component: "FormFlow", action: { event: { name: "send" } }, children: ["files"], submitLabel: "Send" },
+        { ...SPEC.components[1], required: true },
+      ],
+    };
+    render(<UiSurface card={record({ spec: form, data: NONE })} onAction={onAction} readOnly={false} />);
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(onAction).toHaveBeenCalledTimes(1);
+    expect(onAction.mock.calls[0]?.[0]).toMatchObject({ name: "send", values: { "attachments/kept": [] } });
+  });
+});

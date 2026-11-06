@@ -236,7 +236,7 @@ describe("the generated ui-cards skill", () => {
         (copy) => {
           copy.canon.FILE_CHIPS_MAX = 9001;
         },
-        "at most 9001 files",
+        "none to 9001 files",
       ],
       [
         "the patch cap",

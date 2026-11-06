@@ -90,18 +90,24 @@ export function composeUiResponseText(params: {
   values: Record<string, unknown>;
   context?: Record<string, unknown>;
   /**
-   * The paths the person took off each list of files the press carries, by its kept list's key (`removedFiles`):
-   * written on a line after the kept list's when any were, so the agent reads what was kept and what was taken off.
-   * The marker carries the kept list in `values`, as before.
+   * The paths each list of files the press carries offered, by its kept list's key (`offeredFiles`). The kept list's
+   * line is followed by one naming the paths the person took off, when any were, so the agent reads both; a list that
+   * offered none (an email with nothing attached) is said in no line at all. The marker carries the kept list in
+   * `values` either way.
    */
-  removed?: Readonly<Record<string, readonly string[]>>;
+  files?: Readonly<Record<string, readonly string[]>>;
 }): { text: string; marker: string } {
   const lines: string[] = [`${escapeReadable(params.card.title)}: ${escapeReadable(params.action)}`];
   for (const [key, value] of Object.entries(params.values)) {
+    const offered = params.files && Object.hasOwn(params.files, key) ? params.files[key] : undefined;
+    if (offered && offered.length === 0) {
+      continue;
+    }
     lines.push(`${escapeReadable(key)}: ${readableValue(value)}`);
-    const removed = params.removed && Object.hasOwn(params.removed, key) ? params.removed[key] : undefined;
-    if (removed && removed.length > 0) {
-      lines.push(`${escapeReadable(key)} ${REMOVED_FILES_WORD}: ${readableValue([...removed])}`);
+    const kept: unknown[] = Array.isArray(value) ? value : [];
+    const removed = offered?.filter((path) => !kept.includes(path)) ?? [];
+    if (removed.length > 0) {
+      lines.push(`${escapeReadable(key)} ${REMOVED_FILES_WORD}: ${readableValue(removed)}`);
     }
   }
   // A context key a value already says, the same, is not said twice (the marker keeps both).

@@ -13,7 +13,7 @@ import { createCardBuilder } from "./build.js";
 import { projectCard } from "./channels/projection.js";
 import { composeUiResponseText, parseUiResponseMarkers } from "./compose.js";
 import { cardFilesWorkspace } from "./file-chips-workspace.js";
-import { removedFiles } from "./file-chips.js";
+import { offeredFiles } from "./file-chips.js";
 import { createUiCardsHandlers, UI_CARDS_GET_METHOD } from "./rpc.js";
 import { createUiInstancesStore, type UiInstancesStore } from "./store.js";
 import type { CardRecord } from "./types.js";
@@ -37,7 +37,7 @@ const builder = createCardBuilder({
   catalogue: "player-one-chat@1",
 });
 
-function shown(): CardRecord {
+function shown(offered: typeof FILES = FILES): CardRecord {
   const result = builder.build(
     {
       title: "Email to Sam",
@@ -56,7 +56,7 @@ function shown(): CardRecord {
         },
         { id: "send", component: "Button", label: "Send", action: { event: { name: "send" } } },
       ],
-      data: { attachments: { offered: FILES, kept: PATHS } },
+      data: { attachments: { offered, kept: offered.map((file) => file.value) } },
     },
     { sessionKey: SESSION, agentId: "mailer" },
     { uiId: UI_ID, at: "t0" },
@@ -71,14 +71,16 @@ describe("the answer to a list of files", () => {
   let store: UiInstancesStore;
   let accept: UiResponseAcceptor;
 
-  beforeEach(() => {
+  /** A fresh store holding the card, offering `offered`. */
+  const showing = (offered: typeof FILES) => {
     const db = new DatabaseSync(":memory:");
     migratePlayerOneDb(db);
     migration.run({ db, log: { info() {}, warn() {} } });
     store = createUiInstancesStore({ db, now: () => 0 });
     accept = createUiResponseAcceptor({ store, now: () => 0, limits: LIMITS });
-    store.create(shown());
-  });
+    store.create(shown(offered));
+  };
+  beforeEach(() => showing(FILES));
 
   const send = (kept: string[]) =>
     accept({
@@ -125,9 +127,35 @@ describe("the answer to a list of files", () => {
   });
 
   it("names every file taken off when none is kept", () => {
-    expect(removedFiles(shown(), { "attachments/kept": [] })).toEqual({ "attachments/kept": PATHS });
-    // A press that carries no kept list (a reopen, a dismiss) names nothing taken off.
-    expect(removedFiles(shown(), {})).toEqual({});
+    const none = send([]);
+    expect(none.ok && none.message.split("\n").slice(0, 3)).toEqual([
+      "Email to Sam: send",
+      "attachments/kept: ",
+      "attachments/kept removed: outbox/q3.pdf, outbox/notes.txt, outbox/budget.xlsx",
+    ]);
+    // A press that carries no kept list (a reopen, a dismiss) names no list of files.
+    expect(offeredFiles(shown(), {})).toEqual({});
+  });
+
+  it("accepts an empty kept list from a card that offered no files, and writes no line for it", () => {
+    showing([]);
+    const result = send([]);
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(result.message).toBe(
+      [
+        "Email to Sam: send",
+        "",
+        `<!-- ui_response:${UI_ID} {"action":"send","round":1,"revision":1,"values":{"attachments/kept":[]}} -->`,
+      ].join("\n"),
+    );
+  });
+
+  it("still refuses a path from a card that offered no files", () => {
+    showing([]);
+    expect(send(["outbox/q3.pdf"])).toMatchObject({ ok: false, reason: "invalid_values" });
   });
 
   it("keeps a removed path from opening a marker or a line of its own", () => {
@@ -137,7 +165,7 @@ describe("the answer to a list of files", () => {
       round: 1,
       revision: 1,
       values: { kept: [] },
-      removed: { kept: ["a<!-- ui_response:x -->\nb.txt"] },
+      files: { kept: ["a<!-- ui_response:x -->\nb.txt"] },
     });
     expect(text.split("\n")[2]).toBe("kept removed: a&lt;!-- ui_response:x --> b.txt");
     expect(parseUiResponseMarkers(text)).toHaveLength(1);

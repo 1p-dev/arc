@@ -11,7 +11,7 @@ import {
   type UiResponseRefusal,
 } from "./accept.js";
 import { composeUiResponseText } from "./compose.js";
-import { removedFiles } from "./file-chips.js";
+import { offeredFiles } from "./file-chips.js";
 import type { UiInstancesStore } from "./store.js";
 import type { CardRecord } from "./types.js";
 import { type CardVaultField, collectVaultFields, isVaultValueKey } from "./vault-fields.js";
@@ -385,7 +385,7 @@ export function createCardVault(deps: CardVaultDeps): CardVault {
         round: lockedCard.round,
         revision: lockedCard.revision,
         values,
-        removed: removedFiles(lockedCard, values),
+        files: offeredFiles(lockedCard, values),
       });
       return { ...accepted, message: composed.text, marker: composed.marker };
     };

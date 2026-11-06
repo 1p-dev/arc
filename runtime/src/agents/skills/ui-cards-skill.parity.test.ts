@@ -408,7 +408,7 @@ describe("the ui-cards skill", () => {
   it("teaches a list of files as the canon, ui_show and the answer take it", async () => {
     const files = lineStarting(section("Building from components"), "- **Files**:");
     expect(files).toContain('`displayStyle: "files"` and `variant: "multipleSelection"`');
-    expect(files).toContain(`at most ${FILE_CHIPS_MAX} files`);
+    expect(files).toContain(`none to ${FILE_CHIPS_MAX} files`);
     expect(files).toContain(`\`<key> ${REMOVED_FILES_WORD}: <paths>\``);
     expect(COMPONENTS.ChoicePicker.props.displayStyle?.enum).toContain("files");
 

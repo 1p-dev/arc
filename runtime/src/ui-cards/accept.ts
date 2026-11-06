@@ -1,7 +1,7 @@
 import { choiceRevealed, DECK_MARKS } from "../canon/a2ui-chat-catalogue.mjs";
 import { answerData, reopenedNumbers, startOverData } from "./build.js";
 import { composeUiResponseText } from "./compose.js";
-import { removedFiles } from "./file-chips.js";
+import { offeredFiles } from "./file-chips.js";
 import { isUiId } from "./ids.js";
 import {
   collectActionContexts,
@@ -547,7 +547,7 @@ export function createUiResponseAcceptor(params: {
       revision: card.revision,
       values,
       context,
-      removed: removedFiles(card, values),
+      files: offeredFiles(card, values),
     });
     const pressKey = response.idempotencyKey;
     const stamp: UiResponseStamp = {

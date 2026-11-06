@@ -114,6 +114,24 @@ describe("a list of files in the canon", () => {
     expect(validateCardStructure(card({}, { files: most, kept: paths.slice(0, FILE_CHIPS_MAX) })).ok).toBe(true);
   });
 
+  it("offers no files at all, written or bound, as an email with nothing attached does", () => {
+    expect(validateCardStructure(card({}, { files: [], kept: [] })).ok).toBe(true);
+    expect(validateCardStructure(card({ options: [] }, { kept: [] })).ok).toBe(true);
+    // Only a list of files: every other ChoicePicker offers at least one option.
+    expect(
+      refusedAt({
+        components: [{ id: "root", component: "ChoicePicker", options: [], value: { path: "/picked" } }],
+      })[0],
+    ).toMatchObject({ path: "/components/0/options", message: "between 1 and 100 options (got 0)" });
+    expect(
+      refusedAt({
+        components: [
+          { id: "root", component: "ChoicePicker", displayStyle: "chips", options: [], value: { path: "/p" } },
+        ],
+      })[0]?.path,
+    ).toBe("/components/0/options");
+  });
+
   it("refuses files or a kept list missing from the data", () => {
     expect(refusedAt(card({}, { kept: PATHS }))[0]).toMatchObject({ path: "/data/files" });
     expect(refusedAt(card({}, { files: FILES }))[0]).toMatchObject({ path: "/data/kept" });

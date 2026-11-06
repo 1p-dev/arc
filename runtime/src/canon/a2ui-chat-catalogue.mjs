@@ -2726,7 +2726,8 @@ function checkRevealShape(value, at, ctx) {
  * literal shapes are what this table checks.
  */
 const OBJECT_SHAPES = Object.freeze({
-  "ChoicePicker.options": (value, at, ctx) => checkOptionList(value, at, ctx, LIMITS.maxListItems, 1, true),
+  // At least one option is held once the props are read (`checkProps`): a list of files may offer none.
+  "ChoicePicker.options": (value, at, ctx) => checkOptionList(value, at, ctx, LIMITS.maxListItems, 0, true),
   "ChoicePicker.value": (value, at, ctx) => checkStringList(value, at, ctx, LIMITS.maxListItems),
   "ChoiceCards.options": (value, at, ctx) =>
     checkRecordList(value, at, ctx, CHOICE_CARD_FIELDS, "a choice card", MAX_CHOICE_CARDS, 1),
@@ -3109,8 +3110,9 @@ function fileListProblem(options) {
  * take off before they go (an email's attachments), as Gmail's compose shows them. Several are kept from those
  * offered and nothing is ever added: the variant is `multipleSelection`, and it takes no `allowCustom` (an own answer
  * is a path the agent never offered), no `filterable` and no `max` (every file starts kept). `value` binds the kept
- * list at an absolute path, which the press carries; written options are at most `FILE_CHIPS_MAX`, each named and
- * offered once, and bound ones sit at an absolute path, held in the data by `checkBoundLists`. Each option's value is
+ * list at an absolute path, which the press carries; written options are none to `FILE_CHIPS_MAX` (none is an email
+ * with nothing attached, which the chat draws as no row at all), each named and offered once, and bound ones sit at an
+ * absolute path, held in the data by `checkBoundLists`. Each option's value is
  * a path in the chat's workspace, which the runtime holds as it holds a workspace picture (`ui-cards/file-chips-check.ts`).
  */
 function checkFileChips(out, propAt, ctx) {
@@ -3394,6 +3396,18 @@ function checkProps(component, spec, ctx, actions, generated) {
     } else if (!several && Array.isArray(out.reveal.answer) && out.reveal.answer.length === 1) {
       out.reveal = { ...out.reveal, answer: out.reveal.answer[0] };
     }
+  }
+
+  // A ChoicePicker offers at least one option, except a list of files, which may offer none (an email with nothing
+  // attached): its count is the files' own, none to FILE_CHIPS_MAX.
+  if (
+    name === "ChoicePicker" &&
+    out.displayStyle !== "files" &&
+    Array.isArray(out.options) &&
+    out.options.length === 0
+  ) {
+    ctx.fail(propAt("options"), `between 1 and ${LIMITS.maxListItems} options (got 0)`);
+    failed = true;
   }
 
   // A list of files: several kept from those offered, the kept list bound, nothing the person can add.
@@ -4692,7 +4706,8 @@ function fileChipsInData(component, scope, model, refused) {
       return { path: `/data${at}`, message: "the files offered are not in the data", hint: FILE_CHIPS_EXAMPLE };
     }
     const shape = { errors: [], fail: (path, message, hint) => shape.errors.push({ path, message, hint }) };
-    const read = checkOptionList(options, `/data${at}`, shape, FILE_CHIPS_MAX, 1, true);
+    // None is a list of files too: an email with nothing attached offers none, and the chat draws no row for it.
+    const read = checkOptionList(options, `/data${at}`, shape, FILE_CHIPS_MAX, 0, true);
     const problem = read ? fileListProblem(read) : undefined;
     if (!read || problem) {
       refused.add(at);

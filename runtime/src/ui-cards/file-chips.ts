@@ -39,11 +39,11 @@ export function cardOffersFiles(spec: CardSpec): boolean {
 }
 
 /**
- * The paths a press took off each list of files it carries, by the kept list's key: the offered paths, in their
- * order, that the kept list leaves out. A list the press does not carry is not named, so a reopen or a dismiss names
- * none. The composer writes them beside the kept list (`compose.ts`), so the agent reads both.
+ * The paths each list of files a press carries offered, in their order, by the kept list's key. A list the press does
+ * not carry is not named, so a reopen or a dismiss names none. The composer reads them beside the kept list
+ * (`compose.ts`): it names the paths taken off, and says nothing of a list that offered none.
  */
-export function removedFiles(
+export function offeredFiles(
   card: Pick<CardRecord, "spec" | "data">,
   values: Record<string, unknown>,
 ): Record<string, string[]> {
@@ -52,14 +52,11 @@ export function removedFiles(
     return {};
   }
   const fields = collectDeclaredFields(card.spec, card.data);
-  const removed: Record<string, string[]> = {};
+  const offered: Record<string, string[]> = {};
   for (const key of keys) {
-    const kept = values[key];
-    if (!Array.isArray(kept)) {
-      continue;
+    if (Array.isArray(values[key])) {
+      offered[key] = fields.get(key)?.options ?? [];
     }
-    const offered = fields.get(key)?.options ?? [];
-    removed[key] = offered.filter((path) => !kept.includes(path));
   }
-  return removed;
+  return offered;
 }
