@@ -3,7 +3,6 @@ import { isOAuthProvider, type WorkspaceRemote } from "../orchestration/types.js
 import { CLOUD_DRIVE_PROVIDERS, normalizeRemoteOptions } from "./cloud-drive-providers.js";
 import { buildCloudDriveSetupSessionKey } from "./cloud-drive-setup.js";
 import { withWorkspaceConnectionRuntime } from "./connection-runtime-store.js";
-import { resolveGoogleWorkspaceDriveRoot } from "./google-workspace-drive.js";
 import { buildRcloneBrokeredConnection } from "./rclone-connection-string.js";
 import { RcloneTokenBroker, type BrokerLeaseScope } from "./rclone-token-broker.js";
 
@@ -14,9 +13,9 @@ import { RcloneTokenBroker, type BrokerLeaseScope } from "./rclone-token-broker.
  * item, the project whose grant is rechecked on every use, and non-secret
  * backend options. Each use resolves it to an in-memory connection string for
  * one memory-only child (`--config=`), so no credential reaches rclone.conf or
- * the database. Google Drive carries its Workspace client; Dropbox, OneDrive
- * and Box carry a short-lived access token and a broker lease, and refresh
- * through the gateway. A remote without one is a named section in the
+ * the database. Each carries a short-lived access token and a broker lease, and
+ * refreshes through the gateway, so no child holds a client secret or a refresh
+ * token. A remote without one is a named section in the
  * gateway's own rclone config (WebDAV, S3, SFTP).
  */
 
@@ -101,41 +100,27 @@ export async function resolveConnectionRemoteFs(
     throw new Error("cloud drive remote metadata is invalid");
   }
   const connectionId = remote.connectionRefId;
-  if (remote.provider === "gdrive") {
-    const { root, redactions } = await resolveGoogleWorkspaceDriveRoot({
-      ...remote,
-      connectionRefId: connectionId,
-      connectionProjectId: projectId,
-    });
-    return {
-      fs: `${root}${path}`,
-      sessionFs: `:${CLOUD_DRIVE_PROVIDERS.gdrive.backend}:${path}`,
-      redactions,
-      memoryOnlyConfig: true,
-      keepLowLevelRetries: false,
-      release: () => undefined,
-    };
-  }
   const provider = remote.provider;
   const remoteOptions = normalizeRemoteOptions(provider, remote.connectionOptions);
   const scope = { provider, connectionId, projectId, operationId: options.operationId ?? `cmd:${randomUUID()}` };
   const token = await brokerAccessToken(scope, false);
   const { lease, tokenUrl } = await tokenBroker().issue({ ...scope, initialAccessToken: token.accessToken }); // secret-scan-ok: short-lived projection, no literal secret
-  const { backend } = CLOUD_DRIVE_PROVIDERS[provider];
+  const { backend, fixedOptions } = CLOUD_DRIVE_PROVIDERS[provider];
   const root = buildRcloneBrokeredConnection({
     backend,
     accessToken: token.accessToken, // secret-scan-ok: short-lived projection, no literal secret
     expiresAt: token.expiresAt,
     lease,
     tokenUrl,
-    options: remoteOptions,
+    options: { ...fixedOptions, ...remoteOptions },
   });
   return {
     fs: `${root}${path}`,
     sessionFs: `:${backend}:${path}`,
     redactions: [root, token.accessToken, lease],
     memoryOnlyConfig: true,
-    keepLowLevelRetries: true,
+    // Moving Drive onto the lease changed how it signs in, not how it retries.
+    keepLowLevelRetries: provider !== "gdrive",
     release: () => tokenBroker().release(lease),
   };
 }

@@ -23,19 +23,8 @@ describe("workspace mount capacity guard", () => {
     root = await mkdtemp(path.join(tmpdir(), "player-one-mount-capacity-"));
     setDbPathForTests(path.join(root, "orchestration.db"));
     configureWorkspaceConnectionRuntime({
-      cloudDriveAccessToken: async () => {
-        throw new Error("unused");
-      },
-      googleWorkspaceDriveCredentials: async () => ({
-        connectionId: "vault-item-1",
-        accountEmail: "drive-user@example.test", // pii-ok -- reserved placeholder domain
-        clientId: "client.apps.googleusercontent.com", // secret-scan-ok: fixture
-        clientSecret: "client-secret", // secret-scan-ok: fixture
-        refreshToken: "refresh-token", // secret-scan-ok: fixture
-        accessToken: "access-token", // secret-scan-ok: fixture
-        accessTokenExpiresAt: Date.now() + 3_600_000,
-      }),
-    });
+      cloudDriveAccessToken: async () => ({ accessToken: "access-token", expiresAt: Date.now() + 3_600_000 }), // secret-scan-ok: fixture
+    } as never);
   });
 
   afterEach(async () => {

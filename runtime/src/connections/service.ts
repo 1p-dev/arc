@@ -337,8 +337,10 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
       provider === "gdrive"
         ? await googleWorkspace.driveReadiness(params)
         : await cloudDrive(provider).driveReadiness(params),
-    cloudDriveAccessToken: async ({ provider, ...params }) => await cloudDrive(provider).accessToken(params),
-    googleWorkspaceDriveCredentials: async (params) => await googleWorkspace.driveCredentials(params),
+    cloudDriveAccessToken: async ({ provider, ...params }) =>
+      provider === "gdrive"
+        ? await googleWorkspace.driveAccessToken(params)
+        : await cloudDrive(provider).accessToken(params),
     mailboxAccessToken: async (params) => {
       const ref = connectionRef(params.connectionRef);
       const adapter = get(ref.adapter);

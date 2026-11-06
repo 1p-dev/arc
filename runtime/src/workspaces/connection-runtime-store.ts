@@ -6,10 +6,7 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
  * credentials for Google Drive remotes, short-lived access tokens for Dropbox,
  * OneDrive and Box remotes.
  */
-export type WorkspaceConnectionRuntime = Pick<
-  ConnectionRuntime,
-  "googleWorkspaceDriveCredentials" | "cloudDriveAccessToken"
->;
+export type WorkspaceConnectionRuntime = Pick<ConnectionRuntime, "cloudDriveAccessToken">;
 
 type Store = {
   candidates: WorkspaceConnectionRuntime[];

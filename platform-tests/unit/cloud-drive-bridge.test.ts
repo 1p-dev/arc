@@ -127,7 +127,6 @@ beforeEach(async () => {
   vi.spyOn(console, "info").mockImplementation(() => {});
   accessToken.mockClear();
   configureWorkspaceConnectionRuntime({
-    googleWorkspaceDriveCredentials: vi.fn(),
     cloudDriveAccessToken: accessToken, // secret-scan-ok: fixture
   } as never);
 });

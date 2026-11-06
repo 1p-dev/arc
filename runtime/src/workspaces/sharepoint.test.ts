@@ -78,7 +78,6 @@ describe("SharePoint on a OneDrive connection", () => {
     insert.run("dropbox-1", "dropbox-global-1", "dropbox", "Dropbox", "vault-dropbox", "project-a", null, now);
     accessToken.mockClear();
     configureWorkspaceConnectionRuntime({
-      googleWorkspaceDriveCredentials: vi.fn(),
       cloudDriveAccessToken: accessToken, // secret-scan-ok: fixture
     } as never);
   });

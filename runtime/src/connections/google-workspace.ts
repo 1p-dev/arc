@@ -48,7 +48,7 @@ import type {
   ConnectionItemView,
   ConnectionManifest,
   ConnectionUseSpec,
-  GoogleWorkspaceDriveCredentials,
+  CloudDriveAccessToken,
   CloudDriveReadiness,
 } from "./types.js";
 
@@ -303,10 +303,11 @@ export type GoogleWorkspaceConnectionAdapterDependencies = {
 
 export type GoogleWorkspaceConnectionAdapter = ConnectionAdapter & {
   driveReadiness(input: { connectionId?: string; caller: ConnectionCallerContext }): Promise<CloudDriveReadiness>;
-  driveCredentials(input: {
+  driveAccessToken(input: {
     connectionId: string;
     caller: ConnectionCallerContext;
-  }): Promise<GoogleWorkspaceDriveCredentials>;
+    forceRefresh?: boolean;
+  }): Promise<CloudDriveAccessToken>;
 };
 
 async function authorizeGoogleWorkspaceUse(
@@ -516,12 +517,16 @@ async function driveReadiness(
   );
 }
 
-async function driveCredentials(
-  input: { connectionId: string; caller: ConnectionCallerContext },
+/**
+ * A short-lived token for a Drive remote. Refreshing stays here: the child syncing the folder holds
+ * this token and a broker lease, and never the client secret or the refresh token.
+ */
+async function driveAccessToken(
+  input: { connectionId: string; caller: ConnectionCallerContext; forceRefresh?: boolean },
   deps: GoogleWorkspaceConnectionAdapterDependencies & {
     accessTokenProjector: Pick<GoogleWorkspaceAccessTokenProjector, "projectBundle">;
   },
-): Promise<GoogleWorkspaceDriveCredentials> {
+): Promise<CloudDriveAccessToken> {
   const service = deps.service ?? (await getVaultService());
   const item = await requireVaultUse(service, input.caller, input.connectionId);
   if (!isConnectedGoogleWorkspaceItem(item)) {
@@ -539,17 +544,14 @@ async function driveCredentials(
       material,
       itemId: item.id,
       itemVersion: item.currentVersion,
+      ...(input.forceRefresh ? { forceRefresh: true } : {}),
     });
     projectedToken = projected.token; // secret-scan-ok -- short-lived projected token
     const accountEmail = bundle.accountEmail ?? googleWorkspaceItemProvenance(item)?.accountHint;
     return {
-      connectionId: item.id,
+      accessToken: projectedToken.toString("utf8"), // secret-scan-ok: short-lived rclone projection
+      expiresAt: projected.expiresAt,
       ...(accountEmail ? { accountEmail } : {}),
-      clientId: bundle.clientId, // secret-scan-ok: trusted configless-rclone projection
-      clientSecret: bundle.clientSecret, // secret-scan-ok: trusted configless-rclone projection
-      refreshToken: bundle.refreshToken, // secret-scan-ok: trusted configless-rclone projection
-      accessToken: projectedToken.toString("utf8"), // secret-scan-ok: short-lived configless-rclone projection
-      accessTokenExpiresAt: projected.expiresAt,
     };
   } finally {
     projectedToken?.fill(0);
@@ -800,7 +802,7 @@ export function createGoogleWorkspaceConnectionAdapter(
     use: googleWorkspaceUse,
     authorizeUse: async (input) => await authorizeGoogleWorkspaceUse(input, deps),
     driveReadiness: async (input) => await driveReadiness(input, deps),
-    driveCredentials: async (input) => await driveCredentials(input, deps),
+    driveAccessToken: async (input) => await driveAccessToken(input, deps),
     oauthCallback: async (input) => await handleGoogleWorkspaceOAuthCallback(input, deps),
   };
 }

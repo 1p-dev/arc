@@ -36,15 +36,7 @@ function runtime() {
       purpose: "test",
     })),
     cloudDriveReadiness: vi.fn(async () => ({ status: "missing_connection" as const })),
-    cloudDriveAccessToken: vi.fn(async () => ({ accessToken: "access-token", expiresAt: 1 })), // secret-scan-ok: fixture
-    googleWorkspaceDriveCredentials: vi.fn(async () => ({
-      connectionId: "connection-1",
-      clientId: "client-id", // secret-scan-ok: fixture
-      clientSecret: "client-secret", // secret-scan-ok: fixture
-      refreshToken: "refresh-token", // secret-scan-ok: fixture
-      accessToken: "access-token", // secret-scan-ok: fixture
-      accessTokenExpiresAt: Date.now() + 60_000,
-    })),
+    cloudDriveAccessToken: vi.fn(async () => ({ accessToken: "access-token", expiresAt: Date.now() + 3_600_000 })), // secret-scan-ok: fixture
     mailboxAccessToken: vi.fn(async () => ({
       accessToken: "mailbox-token", // secret-scan-ok: fixture
       expiresAt: Date.now() + 60_000,
@@ -159,7 +151,8 @@ describe("the Google Workspace Drive bridge at boot", () => {
 
     const resolved = await resolveConnectionRemoteFs(DRIVE_REMOTE, "Folder A");
 
-    expect(expected.googleWorkspaceDriveCredentials).toHaveBeenCalledWith({
+    expect(expected.cloudDriveAccessToken).toHaveBeenCalledWith({
+      provider: "gdrive",
       connectionId: "vault-item-1",
       caller: {
         sessionKey: buildCloudDriveSetupSessionKey("gdrive", "project-a"),

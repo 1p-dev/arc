@@ -231,7 +231,6 @@ describe("plugin runtime command execution", () => {
       prepareUse: vi.fn(),
       cloudDriveReadiness: vi.fn(),
       cloudDriveAccessToken: vi.fn(),
-      googleWorkspaceDriveCredentials: vi.fn(),
       mailboxAccessToken: vi.fn(),
     };
     const runtime = createPluginRuntime();

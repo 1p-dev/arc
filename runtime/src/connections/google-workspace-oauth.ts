@@ -306,11 +306,12 @@ export class GoogleWorkspaceAccessTokenProjector {
     material: Uint8Array; // secret-scan-ok: encrypted Vault material resolved in-process
     itemId: string;
     itemVersion: number;
+    forceRefresh?: boolean;
   }): Promise<GoogleWorkspaceProjectedAccessToken> {
     this.#prune(input.itemId, input.itemVersion);
     const key = cacheKey(input.itemId, input.itemVersion);
     const cached = this.#cache.get(key);
-    if (cached && cached.expiresAt > this.#now() + this.#refreshSkewMs) {
+    if (!input.forceRefresh && cached && cached.expiresAt > this.#now() + this.#refreshSkewMs) {
       return { token: Buffer.from(cached.token), expiresAt: cached.expiresAt }; // secret-scan-ok -- copies a projected token
     }
 

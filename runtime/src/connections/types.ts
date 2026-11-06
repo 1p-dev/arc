@@ -219,17 +219,6 @@ export type CloudDriveAccessToken = {
   accountEmail?: string;
 };
 
-/** Trusted projection for a configless rclone child. This value must never be persisted or returned to a UI. */
-export type GoogleWorkspaceDriveCredentials = CloudDriveAccount & GoogleWorkspaceDriveSecrets; // secret-scan-ok: type names only
-
-type GoogleWorkspaceDriveSecrets = {
-  clientId: string; // secret-scan-ok: trusted configless-rclone projection
-  clientSecret: string; // secret-scan-ok: trusted configless-rclone projection
-  refreshToken: string; // secret-scan-ok: trusted configless-rclone projection
-  accessToken: string; // secret-scan-ok: short-lived configless-rclone projection
-  accessTokenExpiresAt: number;
-};
-
 /**
  * A short-lived access token for signing in to a connected mailbox with
  * XOAUTH2. Trusted in-process projection for the email channel: never
@@ -299,10 +288,6 @@ export type ConnectionRuntime = {
     caller: ConnectionCallerContext;
     forceRefresh?: boolean;
   }): Promise<CloudDriveAccessToken>;
-  googleWorkspaceDriveCredentials(params: {
-    connectionId: string;
-    caller: ConnectionCallerContext;
-  }): Promise<GoogleWorkspaceDriveCredentials>;
   /**
    * An access token for a mailbox connection (XOAUTH2 for IMAP and SMTP).
    * Background path with no chat caller: the email account configuration that

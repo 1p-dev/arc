@@ -25,15 +25,7 @@ function remote(provider: WorkspaceRemote["provider"], connectionOptions?: Recor
 }
 
 function runtime() {
-  let drawn = 0;
   const value = {
-    googleWorkspaceDriveCredentials: vi.fn(async () => ({
-      clientId: "google-client", // secret-scan-ok: fixture
-      clientSecret: "google-secret", // secret-scan-ok: fixture
-      refreshToken: "google-refresh", // secret-scan-ok: fixture
-      accessToken: `google-access-${++drawn}`, // secret-scan-ok: fixture
-      accessTokenExpiresAt: Date.now() + 3_600_000,
-    })),
     cloudDriveAccessToken: vi.fn(async () => ({ accessToken: ACCESS, expiresAt: Date.now() + 3_600_000 })),
   };
   configureWorkspaceConnectionRuntime(value as never);
