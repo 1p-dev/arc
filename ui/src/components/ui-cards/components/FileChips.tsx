@@ -29,6 +29,7 @@ import { FieldShell } from "./field";
 import { useFieldIds } from "./field-ids";
 import { OpenFileContext } from "./file-opener";
 import { useFormField } from "./form-context-b";
+import { RemovedFilesContext } from "./removed-files";
 import { LiveRegion } from "./shared-b";
 import { choiceOptions, failingChecks, weightStyle, type ChoiceOption, type ComponentProps } from "./types";
 
@@ -63,8 +64,14 @@ export default function FileChips({
   const openFile = useContext(OpenFileContext);
   const failing = failingChecks(checks);
   const files = useMemo(() => choiceOptions(options), [options]);
-  // The files the person took off in this card, kept across the agent's updates (a new revision's data holds them again).
-  const [removed, setRemoved] = useState<ReadonlySet<string>>(() => new Set());
+  // The files the person took off this list, kept across the agent's updates (a new revision's data holds them again),
+  // and in the host's per-round store, so a remount or a reload keeps them too.
+  const persisted = useContext(RemovedFilesContext);
+  const [removed, setRemovedState] = useState<ReadonlySet<string>>(() => new Set(persisted?.read(id) ?? []));
+  const setRemoved = (next: ReadonlySet<string>) => {
+    setRemovedState(next);
+    persisted?.write(id, [...next]);
+  };
   // The kept list in the data model, in the options' order; a card that seeded none (the canon refuses one) keeps all.
   const fromModel = useMemo(() => {
     if (!Array.isArray(value)) return files.map((file) => file.value);
@@ -91,7 +98,8 @@ export default function FileChips({
   useLayoutEffect(() => {
     if (stale && !readOnly) onChange?.(kept);
   });
-  // The agent offered another file or took one back: say so, and forget a removal of a file no longer offered.
+  // The agent offered another file or took one back: say so. A removal is kept even for a file no longer offered, so
+  // the file stays off if it comes back.
   const previous = useRef<ChoiceOption[] | null>(null);
   const offeredKey = files.map((file) => file.value).join("\n");
   useLayoutEffect(() => {
@@ -106,10 +114,6 @@ export default function FileChips({
       ...(gone.length > 0 ? [`No longer offered: ${gone.map((file) => file.label).join(", ")}`] : []),
     ];
     setSaid(words.join(". "));
-    if (gone.length > 0) {
-      setRemoved((current) => new Set([...current].filter((path) => files.some((file) => file.value === path))));
-      setLastRemoved((current) => (current && gone.some((old) => old.value === current.value) ? null : current));
-    }
     // The offered paths are what this follows; `files` is a new list whenever the options are read again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [offeredKey]);
@@ -135,7 +139,7 @@ export default function FileChips({
     focusNext.current = neighbour ? { remove: neighbour.value } : "undo";
     setLastRemoved(file);
     setSaid(`Removed ${file.label}`);
-    setRemoved((current) => new Set(current).add(file.value));
+    setRemoved(new Set(removed).add(file.value));
     emit(kept.filter((path) => path !== file.value));
   };
   const restore = () => {
@@ -143,7 +147,7 @@ export default function FileChips({
     focusNext.current = { remove: lastRemoved.value };
     setSaid(`Put back ${lastRemoved.label}`);
     setLastRemoved(null);
-    setRemoved((current) => new Set([...current].filter((path) => path !== lastRemoved.value)));
+    setRemoved(new Set([...removed].filter((path) => path !== lastRemoved.value)));
     emit(files.map((file) => file.value).filter((path) => path === lastRemoved.value || kept.includes(path)));
   };
 
@@ -205,7 +209,11 @@ export default function FileChips({
 
   // Answered in a form: the files kept, read back in place of the field, still opening and never removable.
   const answer = form.answered ? (chips(false, true) ?? "") : undefined;
-  const undo = !readOnly && lastRemoved && !kept.includes(lastRemoved.value) ? lastRemoved : null;
+  // Undo puts back the last file taken off while it is still offered.
+  const undo =
+    !readOnly && lastRemoved && !kept.includes(lastRemoved.value) && files.some((file) => file.value === lastRemoved.value)
+      ? lastRemoved
+      : null;
 
   return (
     <FieldShell view="ChoicePicker" ids={ids} label={label} description={description} required={required} failing={failing} held={form.held} answer={answer} density={density} as="group" fieldRef={form.ref}>

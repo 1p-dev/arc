@@ -5167,20 +5167,22 @@ export function checkQuestionPicks(card, data) {
 }
 
 /**
- * Once shown, a list of files' kept list is the person's (`checkFileChips`): `ui_update` may offer more files or take
- * some back, but never keeps or drops one for them. A path offered before and after is kept after exactly when it was
- * kept before (on an open card, the agent's seed, every file; the person's removals live in the chat until they
- * answer, and the chat lays them over each new revision); a newly offered path is kept, so the person sees it and takes
- * it off themselves, since one left out would read as taken off by someone who never saw it. A path taken back leaves
- * both lists (`checkBoundLists` holds the kept list to the offered paths). Refused at the kept list in the data, one
- * error per list, at most eight; never throws.
+ * Once shown, a list of files' kept list is the person's (`checkFileChips`): `ui_update` may offer more files, but
+ * never keeps or drops one for them. A file once offered on a card stays offered: taken back, it could be offered again
+ * kept, over the person's removal of it (the person's removals live in the chat until they answer, and the chat lays
+ * them over each revision), so a different set of files is a new card. A path offered before and after is kept after
+ * exactly when it was kept before; a newly offered path is kept, so the person sees it and takes it off themselves,
+ * since one left out would read as taken off by someone who never saw it. On an answered card the list is the
+ * person's answer and does not change at all (`answered`). Refused at the list in the data, one error per list, at
+ * most eight; never throws.
  *
  * @param {unknown} card
  * @param {unknown} before the data the card holds
  * @param {unknown} after the data the update would leave
+ * @param {{ answered?: boolean }} [state] whether the card holds the person's answer
  * @returns {{ ok: true } | { ok: false, errors: Array<{ path: string, message: string, hint: string }> }}
  */
-export function checkFileListUpdate(card, before, after) {
+export function checkFileListUpdate(card, before, after, state = {}) {
   const components = isPlainObject(card) && Array.isArray(card.components) ? card.components : [];
   const errors = [];
   const offeredIn = (component, model) => {
@@ -5208,6 +5210,25 @@ export function checkFileListUpdate(card, before, after) {
     }
     const was = { offered: offeredIn(component, before), kept: keptIn(component, before) };
     const now = { offered: offeredIn(component, after), kept: keptIn(component, after) };
+    if (state.answered === true) {
+      if (JSON.stringify(was) !== JSON.stringify(now)) {
+        errors.push({
+          path: `/data${component.value.path}`,
+          message: "the card is answered: its list of files is the person's answer and does not change",
+          hint: "show a new card to offer other files",
+        });
+      }
+      continue;
+    }
+    const gone = was.offered.find((path) => !now.offered.includes(path));
+    if (gone !== undefined) {
+      errors.push({
+        path: `/data${component.value.path}`,
+        message: `${JSON.stringify(gone)} was offered on this card, so it stays offered: the person keeps or takes it off`,
+        hint: "show a new card to offer another set of files",
+      });
+      continue;
+    }
     for (const path of now.offered) {
       const offeredBefore = was.offered.includes(path);
       const keep = offeredBefore ? was.kept.includes(path) : true;

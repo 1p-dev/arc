@@ -350,7 +350,7 @@ export const UI_UPDATE_MEDIA_MESSAGE =
 
 /** What `ui_update` says when a patch keeps or drops a file for the person (`checkFileListUpdate`). */
 export const UI_UPDATE_FILES_KEPT_MESSAGE =
-  "Once shown, a list of files' kept list is the person's, so the card is unchanged. Offer a file by adding it to both lists in one update, and take one back by removing it from both.";
+  "Once shown, a list of files' kept list is the person's, so the card is unchanged. Offer another file by adding it to both lists in one update; a file once offered stays offered, an answered card's list does not change, and a different set of files is a new card.";
 
 /** What `ui_update` says when a patch offers a file whose path a list of files never takes (`file-chips-check.ts`). */
 export const UI_UPDATE_FILES_MESSAGE =
@@ -487,7 +487,7 @@ export function planCardUpdate(card: CardRecord, args: Record<string, unknown>, 
       };
     }
     // A list of files' kept list is the person's once shown: a patch offers or takes back files, never keeps for them.
-    const kept = checkFileListUpdate(card.spec, card.data, data);
+    const kept = checkFileListUpdate(card.spec, card.data, data, { answered: card.state === "answered" });
     if (!kept.ok) {
       return {
         ok: false,

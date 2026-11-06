@@ -185,7 +185,7 @@ describe("once shown, a list of files' kept list is the person's", () => {
     const answered = card([PATHS[0]]);
     expect(update(answered, [{ op: "set", path: "/attachments/kept", value: PATHS }])).toMatchObject({
       ok: false,
-      errors: [{ message: expect.stringContaining(`"${PATHS[1]}"`) }],
+      errors: [{ message: expect.stringContaining("answered") }],
     });
   });
 
@@ -199,20 +199,37 @@ describe("once shown, a list of files' kept list is the person's", () => {
     ).toMatchObject({ ok: false, errors: [{ message: expect.stringContaining("newly offered") }] });
   });
 
-  it("takes a newly offered file kept, and a file taken back from both lists", () => {
+  it("takes a newly offered file kept on an open card", () => {
+    expect(
+      update(card(), [
+        { op: "set", path: "/attachments/offered/2", value: file("outbox/budget.xlsx") },
+        { op: "set", path: "/attachments/kept/2", value: "outbox/budget.xlsx" },
+      ]),
+    ).toMatchObject({ ok: true });
+  });
+
+  it("refuses to take a file back within a round, so a file the person took off can never come back kept", () => {
+    // The reviewer's two steps: take the file back, then offer it again, kept. The first is refused.
+    const takeBack = [
+      { op: "set", path: "/attachments/offered", value: [FILES[0]] },
+      { op: "set", path: "/attachments/kept", value: [PATHS[0]] },
+    ];
+    expect(update(card(), takeBack)).toMatchObject({
+      ok: false,
+      errors: [{ message: expect.stringContaining("stays offered") }],
+    });
+  });
+
+  it("refuses any change to a list of files on an answered card, even a file offered kept", () => {
     const answered = card([PATHS[0]]);
     expect(
       update(answered, [
         { op: "set", path: "/attachments/offered/2", value: file("outbox/budget.xlsx") },
         { op: "set", path: "/attachments/kept/1", value: "outbox/budget.xlsx" },
       ]),
-    ).toMatchObject({ ok: true });
-    expect(
-      update(card(), [
-        { op: "set", path: "/attachments/offered", value: [FILES[0]] },
-        { op: "set", path: "/attachments/kept", value: [PATHS[0]] },
-      ]),
-    ).toMatchObject({ ok: true });
+    ).toMatchObject({ ok: false, errors: [{ message: expect.stringContaining("answered") }] });
+    // An update elsewhere on the answered card is its own business.
+    expect(update(answered, [{ op: "set", path: "/note", value: "Sent" }])).toMatchObject({ ok: true });
   });
 });
 

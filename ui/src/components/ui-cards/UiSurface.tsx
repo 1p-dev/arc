@@ -27,10 +27,12 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalS
 import type { CaptureSecret, Density, OpenLink, UiEvent } from "./components/contract";
 import { CardSummaryContext } from "./components/card-summary";
 import { OpenFileContext, type OpenFile } from "./components/file-opener";
+import { RemovedFilesContext, type RemovedFilesStore } from "./components/removed-files";
 import { AnsweredSecretsContext, FormDraftContext, SecretsRefusedContext, type FormDraftApi } from "./components/form-context-b";
 import { HostProvider, SurfaceView, type View } from "./host/binding";
 import { cardData, cardMessages, type CardRecord } from "./host/cardRecord";
 import { clearDraft, readDraft, updateDraft } from "./host/draft";
+import { readRemovedFiles, writeRemovedFiles } from "./host/removed-files";
 import { collectFieldValues, declaredFieldPaths } from "./host/fieldValues";
 import { A2UI_VERSION, DISMISS_ACTION, REOPEN_ACTION, isAllowedLinkHref } from "./host/canon";
 import { Engine, type UiError } from "./host/engine";
@@ -241,6 +243,19 @@ export default function UiSurface({
     [drafting, uiId, revision],
   );
 
+  // The files the person took off a list of files, by card and round: they outlive the agent's revisions.
+  const round = card.round;
+  const removedFiles = useMemo<RemovedFilesStore | null>(
+    () =>
+      drafting
+        ? {
+            read: (listId) => readRemovedFiles(uiId, round, listId),
+            write: (listId, paths) => writeRemovedFiles(uiId, round, listId, paths),
+          }
+        : null,
+    [drafting, uiId, round],
+  );
+
   const diagnostics = useSyncExternalStore(
     (listener) => {
       current.listeners.add(listener);
@@ -274,7 +289,9 @@ export default function UiSurface({
           <FormDraftContext.Provider value={formDraft}>
             <AnsweredSecretsContext.Provider value={answeredSecrets ?? null}>
               <SecretsRefusedContext.Provider value={card.secretsRefused === true}>
-                <OpenFileContext.Provider value={openFile ?? null}>{surface ? <SurfaceView surface={surface} /> : null}</OpenFileContext.Provider>
+                <OpenFileContext.Provider value={openFile ?? null}>
+                  <RemovedFilesContext.Provider value={removedFiles}>{surface ? <SurfaceView surface={surface} /> : null}</RemovedFilesContext.Provider>
+                </OpenFileContext.Provider>
               </SecretsRefusedContext.Provider>
             </AnsweredSecretsContext.Provider>
           </FormDraftContext.Provider>

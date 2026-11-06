@@ -4,7 +4,7 @@
 // surface, a press that carries the files kept.
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import UiSurface from "../UiSurface";
 import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../host/canon";
 import type { CardRecord, CardSpec } from "../host/cardRecord";
@@ -240,6 +240,35 @@ describe("a list of files on a card", () => {
 
 describe("a list of files across the agent's updates", () => {
   const titles = () => screen.getAllByRole("listitem").map((item) => item.getAttribute("title"));
+  // The person's removals are kept in this tab's session storage, by card and round.
+  beforeEach(() => window.sessionStorage.clear());
+
+  it("keeps a removal across a remount and then a new revision, as a reload does", async () => {
+    const onAction = vi.fn();
+    const first = record();
+    const view = render(<UiSurface card={first} onAction={onAction} readOnly={false} />);
+    await loaded();
+    fireEvent.click(screen.getByRole("button", { name: "Remove budget.xlsx" }));
+    view.unmount();
+    // The thread drawn again (a remount), then the agent's update elsewhere on the card.
+    const again = render(<UiSurface card={first} onAction={onAction} readOnly={false} />);
+    await loaded();
+    again.rerender(<UiSurface card={record({ revision: 2, data: { ...first.data, note: "Sent" } })} onAction={onAction} readOnly={false} />);
+    expect(titles()).toEqual(["outbox/q3.pdf", "outbox/notes.txt"]);
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(onAction).toHaveBeenCalledWith({ name: "send", context: {}, values: { "attachments/kept": ["outbox/q3.pdf", "outbox/notes.txt"] } });
+  });
+
+  it("keeps a removal when its file leaves the list and comes back", async () => {
+    const first = record();
+    const view = render(<UiSurface card={first} onAction={vi.fn()} readOnly={false} />);
+    await loaded();
+    fireEvent.click(screen.getByRole("button", { name: "Remove budget.xlsx" }));
+    const without = FILES.slice(0, 2);
+    view.rerender(<UiSurface card={record({ revision: 2, data: { attachments: { offered: without, kept: without.map((file) => file.value) } } })} onAction={vi.fn()} readOnly={false} />);
+    view.rerender(<UiSurface card={record({ revision: 3, data: { attachments: { offered: FILES, kept: PATHS } } })} onAction={vi.fn()} readOnly={false} />);
+    expect(titles()).toEqual(["outbox/q3.pdf", "outbox/notes.txt"]);
+  });
 
   it("keeps a file the person took off taken off when a new revision replaces the data, and sends without it", async () => {
     const onAction = vi.fn();
