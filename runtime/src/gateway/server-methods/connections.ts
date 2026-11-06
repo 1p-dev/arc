@@ -6,6 +6,7 @@
 import { resolveConnectionCallbackUrl } from "../../connections/callback-url.js";
 import { CHANNEL_CONNECT_PACKS } from "../../connections/channel-packs.js";
 import { CONNECTIONS_PAGE_SESSION, getGatewayConnectionRuntime } from "../../connections/runtime.js";
+import { withFreeSecretNames } from "../../connections/secret-names.js";
 import type { ConnectionCallerContext, ConnectionRuntime } from "../../connections/types.js";
 import type { VaultRef } from "../../vault/types.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
@@ -56,7 +57,7 @@ function signIn(): { ready: true } | { ready: false; reason: string } {
 export const connectionsHandlers: GatewayRequestHandlers = {
   "connections.catalogue": async ({ respond }) => {
     await answer(respond, async (runtime) => ({
-      adapters: await runtime.catalogue(),
+      adapters: withFreeSecretNames(await runtime.catalogue(), await runtime.list().catch(() => [])),
       signIn: signIn(),
       channelForms: CHANNEL_CONNECT_PACKS,
     }));

@@ -164,16 +164,6 @@ export function safeIcon(value: unknown): string | null {
   return value.startsWith("data:image/") || safeLink(value) ? value : null;
 }
 
-/**
- * The Vault name for a client secret. A name already used belongs to a connected
- * account, whose kind differs, so a further account of the same provider takes
- * its own name. A first attempt keeps the plain one, so a retry replaces its
- * own secret and leaves nothing behind.
- */
-export function secretName(base: string, existingAccounts: number, now: number = Date.now()): string {
-  return existingAccounts === 0 ? base : `${base}-${now.toString(36)}`;
-}
-
 export type Requirements = {
   callbackUrl?: unknown;
   consoleUrl?: unknown;

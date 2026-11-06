@@ -4,6 +4,7 @@ import { connectCard } from "../../connections/connect-card.js";
 import { ConnectionFailure, type ConnectionFailureCode } from "../../connections/failures.js";
 import { GOOGLE_WORKSPACE_SERVICES } from "../../connections/google-workspace-config.js";
 import { CONNECTIONS_PAGE_PATH, getGatewayConnectionRuntime } from "../../connections/runtime.js";
+import { withFreeSecretNames } from "../../connections/secret-names.js";
 import type { ConnectionCallerContext, ConnectionRef, ConnectionRuntime } from "../../connections/types.js";
 import { getSessionProjectId } from "../../projects/store.js";
 import { formCard, type FormCardSource } from "../../ui-cards/form-card.js";
@@ -206,6 +207,15 @@ function failure(
   });
 }
 
+/** A free secret name is a nicety on the catalogue, so failing to list must not stop it. */
+async function accountsOrNone(runtime: ConnectionRuntime) {
+  try {
+    return await runtime.list();
+  } catch {
+    return [];
+  }
+}
+
 /** What to offer the person for each reason a connection cannot be used. Never the provider's console. */
 const FAILURE_REMEDY: Record<ConnectionFailureCode, string> = {
   not_connected: "Offer to connect it: show connectCard with ui_show, as it is, then carry on once it is connected.",
@@ -314,7 +324,12 @@ export function createConnectionsTool(
         if (action === "catalogue") {
           return jsonResult({
             status: "ok",
-            adapters: withSetupCards(await runtime.catalogue(requestedAdapter ? { adapter } : {})),
+            adapters: withSetupCards(
+              withFreeSecretNames(
+                await runtime.catalogue(requestedAdapter ? { adapter } : {}),
+                await accountsOrNone(runtime),
+              ),
+            ),
           });
         }
         if (!adapter) {

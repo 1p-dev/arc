@@ -17,7 +17,6 @@ import {
   initialValues,
   optionsFrom,
   safeLink,
-  secretName,
   textList,
   type ConnectionField,
   type ConnectionManifest,
@@ -45,14 +44,12 @@ type Phase =
  */
 export function ConnectDialog({
   manifest,
-  existingAccounts,
   reconnect,
   onClose,
   onConnected,
   onAskAssistant,
 }: {
   manifest: ConnectionManifest;
-  existingAccounts: number;
   reconnect?: { itemId: string };
   onClose: () => void;
   onConnected: () => void;
@@ -156,7 +153,7 @@ export function ConnectDialog({
           promptId: `connections-page:${manifest.id}`,
           fieldId: held.id,
           fieldLabel: held.label,
-          persist: { ...held.persist, name: secretName(held.persist.name, existingAccounts) },
+          persist: held.persist,
         });
         setValues((current) => ({ ...current, [held.id]: "" }));
         const itemId = captured.persisted?.ref.id;

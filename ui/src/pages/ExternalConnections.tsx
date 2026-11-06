@@ -300,7 +300,6 @@ export default function ExternalConnections() {
       {dialog && (
         <ConnectDialog
           manifest={dialog.manifest}
-          existingAccounts={accountsOf(dialog.manifest.id).length}
           reconnect={dialog.reconnect}
           onClose={() => setDialog(null)}
           onConnected={() => void load()}

@@ -7,7 +7,6 @@ import {
   optionsFrom,
   safeIcon,
   safeLink,
-  secretName,
   type ConnectionManifest,
   type ConnectionStep,
 } from "@/components/connections/connection-model";
@@ -164,15 +163,25 @@ describe("the Connections page", () => {
     expect(JSON.stringify(request.mock.calls)).not.toContain("s3cret");
   });
 
-  it("gives a further account its own secret name, so it cannot land on the connected one", async () => {
-    answers({
-      "connections.list": {
-        connections: [{ adapter: "dropbox", label: "Dropbox", connectionRef: { id: "c1" }, accountEmail: "me@example.com", enabled: true, gives: ["storage"] }],
+  it("saves a secret under the name the catalogue gives", async () => {
+    const named: ConnectionManifest = {
+      ...dropbox,
+      setup: {
+        steps: dropbox.setup.steps.map((step) => ({
+          ...step,
+          form: {
+            ...step.form,
+            fields: step.form.fields.map((field) =>
+              field.persist ? { ...field, persist: { ...field.persist, name: "dropbox-app-abc" } } : field,
+            ),
+          },
+        })),
       },
-    });
+    };
+    answers({ "connections.catalogue": { adapters: [named], signIn: { ready: true } } });
     captureVaultMaterial.mockResolvedValue({ persisted: { ref: { id: "item-2" } } });
     page();
-    fireEvent.click(await screen.findByRole("button", { name: "Add another" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Connect" }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText("App key"), { target: { value: "k" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Continue" }));
@@ -180,7 +189,7 @@ describe("the Connections page", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Save and connect" }));
     await waitFor(() => expect(captureVaultMaterial).toHaveBeenCalled());
     const intent = captureVaultMaterial.mock.calls[0][3] as { persist: { name: string } };
-    expect(intent.persist.name).toMatch(/^dropbox-app-/);
+    expect(intent.persist.name).toBe("dropbox-app-abc");
   });
 
   it("reconnects with the stored app, asking nothing when the server needs nothing", async () => {
@@ -354,8 +363,4 @@ describe("the page's rules", () => {
     expect(safeIcon("data:text/html,x")).toBeNull();
   });
 
-  it("keeps a first attempt's secret name and gives a further account a new one", () => {
-    expect(secretName("dropbox-app", 0)).toBe("dropbox-app");
-    expect(secretName("dropbox-app", 1, 36)).toBe("dropbox-app-10");
-  });
 });

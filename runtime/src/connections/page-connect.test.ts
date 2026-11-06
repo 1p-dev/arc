@@ -16,6 +16,7 @@ import { CLOUD_DRIVE_DESCRIPTORS } from "./cloud-drive/adapter.js";
 import { intentStore } from "./cloud-drive/cloud-drive.test-helpers.js";
 import { projectConnectionBrokerMaterial } from "./material-projector.js";
 import { CONNECTIONS_PAGE_SESSION } from "./runtime.js";
+import { withFreeSecretNames } from "./secret-names.js";
 import { createConnectionService } from "./service.js";
 
 const PAGE_CALLER = { sessionKey: CONNECTIONS_PAGE_SESSION, agentId: "main" };
@@ -150,6 +151,24 @@ describe("connecting from the Connections page, against a real Vault", () => {
       const second = await captureSecret("dropbox-app-2");
       expect(second.item.id).not.toBe(first.item.id);
       expect((await vault.getManagedItem(OPERATOR, first.item.id)).metadata.kind).toBe("oauth-bundle");
+    });
+
+    it("gets a free name from the catalogue, so both chat and the page can add a second account", async () => {
+      const first = await captureSecret();
+      await signIn(first.item.id);
+      const runtime = connections();
+      const [manifest] = withFreeSecretNames(await runtime.catalogue({ adapter: "dropbox" }), await runtime.list(), 36);
+      const field = manifest?.setup.steps.flatMap((step) => step.form.fields).find((entry) => entry.persist);
+      expect(field?.persist?.name).toBe("dropbox-app-10");
+      const second = await captureSecret(field?.persist?.name);
+      expect(second.item.id).not.toBe(first.item.id);
+    });
+
+    it("keeps the plain name while nothing is connected, so a retry replaces its own secret", async () => {
+      const runtime = connections();
+      const [manifest] = withFreeSecretNames(await runtime.catalogue({ adapter: "dropbox" }), await runtime.list());
+      const field = manifest?.setup.steps.flatMap((step) => step.form.fields).find((entry) => entry.persist);
+      expect(field?.persist?.name).toBe("dropbox-app");
     });
 
     it("takes the plain name again after a disconnect, keeping one item", async () => {
