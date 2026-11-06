@@ -47,6 +47,9 @@ describe("the email-draft skill", () => {
   it("is reached from gmail-send, which says when the card is shown and names it", () => {
     expect(PARENT_SKILL).toContain("## Show the draft first");
     expect(PARENT_SKILL).toContain(`Load \`${SKILL_NAME}\``);
+    // Every email written or changed in the web chat opens as the card, in a tab, unless the operator says otherwise.
+    expect(PARENT_SKILL).toContain("every email you write or change opens as the email draft card in a tab beside the chat");
+    expect(PARENT_SKILL).toContain("Do otherwise only when the operator says so");
     // The card's own teaching lives in the child alone.
     expect(PARENT_SKILL).not.toContain("ui_response");
     expect(PARENT_SKILL).not.toContain("## Recipes");
@@ -118,6 +121,11 @@ describe("the email-draft skill", () => {
     expect(marker?.body.values).toEqual(values);
     expect(section("Recipes")).toContain("`ui_response` marker");
     expect(section("Recipes")).toContain("marker's `values`");
+  });
+
+  it("opens the draft in a tab beside the chat, and a changed draft in the same tab", () => {
+    expect(section("Recipes")).toContain('placement: "tab"');
+    expect(section("Recipes")).toMatch(/^- \*\*revise\*\*.*`tabId`/m);
   });
 
   it("names the card's body limit, the per-field cap a press is held to", () => {

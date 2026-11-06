@@ -21,7 +21,7 @@ If you're unsure, it's a plain send.
 
 ## Show the draft first
 
-In the web chat, show an email as a card before it goes, so the operator can check and change it: the recipients, the subject and the body are fields they edit. Load `email-draft` for the card and what its answers mean. Skip the card when they said to just send it, for a scheduled or automated send, and on a channel (Telegram, email and the rest): write the draft in words and ask instead.
+In the web chat, every email you write or change opens as the email draft card in a tab beside the chat, where the operator checks and edits it before it goes. Load `email-draft` for the card and what its answers mean. Do otherwise only when the operator says so (just send it, or show it in the chat), for a scheduled or automated send, and on a channel (Telegram, email and the rest), where you write the draft in words and ask.
 
 ## Send via the connected inbox
 
