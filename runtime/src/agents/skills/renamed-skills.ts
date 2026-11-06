@@ -59,4 +59,5 @@ export const RENAMED_SKILLS: Readonly<Record<string, string>> = {
   "large-attachment": "attachment", // 78d2fb6ed: renamed
   "nano-main-flow": "nano-main-router", // b3399ee2c: renamed
   "nano-main-silent-reply": "nano-silent-reply", // 45271a70f: renamed and moved to universal
+  "gmail-send": "email-send", // 643d49e3e: renamed, as it sends from any connected inbox
 };
