@@ -1,4 +1,5 @@
 import { createAgentProtectedPathPolicy } from "../infra/agent-protected-path.js";
+import { readOpenedAsync } from "../knowledge/memory-space-bounded-read.js";
 import { assertLocalMediaAllowed } from "./local-media-access.js";
 
 /**
@@ -15,8 +16,10 @@ import { assertLocalMediaAllowed } from "./local-media-access.js";
  * does not follow a link swapped in after the caller's root check, and that
  * check is repeated on the file actually opened.
  *
- * `maxBytes` is a ceiling on what is read at all, so a sparse file the agent
- * made cannot hold the gateway reading gigabytes of zeroes.
+ * `maxBytes` bounds what is read at all, on the bytes read and not only the
+ * size at open (#92 review: a file the agent grew between the open and the read
+ * was read whole), so neither a sparse nor a growing file can hold the gateway
+ * reading gigabytes.
  */
 export async function readLocalMediaWithinRoots(params: {
   filePath: string;
@@ -28,10 +31,19 @@ export async function readLocalMediaWithinRoots(params: {
     operation: "source",
     maxBytes: params.maxBytes,
   });
+  let handedOn = false;
   try {
     await assertLocalMediaAllowed(opened.realPath, params.localRoots);
-    return await opened.handle.readFile();
+    handedOn = true;
+    // Closes the handle whatever happens.
+    return await readOpenedAsync(
+      { handle: opened.handle, stats: opened.stat },
+      `Local media file is larger than ${params.maxBytes} bytes, or could not be read`,
+      params.maxBytes,
+    );
   } finally {
-    await opened.handle.close().catch(() => {});
+    if (!handedOn) {
+      await opened.handle.close().catch(() => {});
+    }
   }
 }
