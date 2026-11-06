@@ -1,7 +1,7 @@
 ---
 name: email-send
 tags: [email, gmail, send, mail, reply, cc, inbox, compose, outbox]
-description: "Send an email from the operator's connected inbox (Gmail, Outlook, Fastmail or any other) or sending service. Use when the user says email me, send an email to X, email Frank the summary, cc my accountant, reply to that email. For a plain send this is the skill, NOT google-workspace, which cannot send Gmail as the user. The Gmail API is for labels, threads and triage only."
+description: "Send an email from the operator's connected inbox (Gmail, Outlook or any other) or sending service. Use when the user says email me, send an email to X, email Frank the summary, cc my accountant, reply to that email. A plain send is this skill, not google-workspace. The Gmail API is for labels, threads and triage."
 metadata:
   player-one:
     emoji: "📤"
@@ -15,7 +15,7 @@ Sending an email from the operator's connected inbox. The *how* lives in the `oc
 ## Decision rule
 
 - **Plain send** -- a normal email to one or more people -> **the `oc_message` tool**, channel `email`. Covers almost every "email me / email X" request.
-- **Gmail-API feature** -- labels, threads, bulk inbox triage -> the Gmail API via `gws` (Route B). gws does the API operation, never the send.
+- **Gmail-API feature** -- labels, threads, bulk inbox triage -> the Gmail API via `gws` (Route B). The send itself stays here unless the operator asks to send through the Gmail API.
 
 If you're unsure, it's a plain send.
 
@@ -36,6 +36,7 @@ Email-specific, on top of the tool's generic fields:
 - **`target` also accepts a saved contact's name** (e.g. `"Frank"`): an `@`-address is sent as-is, anything else resolves through the operator's **contacts** directory. A bare name that isn't a saved contact errors `Unknown target` -- if you're not sure they're saved, use the address.
 - **`subject`** is optional -- leave it off and the first line of the body is used.
 - **Attach a file** by pointing the tool at it (the `filePath` / media field) -- it's sent as an email attachment and `message` becomes the body. Only files under the workspace are attachable (e.g. a report you just generated).
+- **A big attachment may not arrive.** Most providers refuse an email over 20 to 25 MB in all, and attachments grow by about a third on the way. Over about 10 MB in all, tell the operator before sending and offer a link instead: a shared drive they have connected (Google Drive, OneDrive, Dropbox), or a transfer service such as WeTransfer.
 - It goes out over SMTP from the operator's connected account, so it lands in their Sent and replies return to them.
 
 ### Offer to save a new recipient as a contact
@@ -52,7 +53,7 @@ Verify a send by the **actual send** (and receipt if you can), never by `operato
 
 Only for a Gmail-API feature a plain send can't give -- apply a **label**, act on a specific **thread**, bulk **triage**. Route through `google-workspace`, which names the leaf and loads `gws-shared` first.
 
-**gws cannot send Gmail as the user** -- domain-wide delegation is gone from the CLI, and `--from` only picks a verified send-as alias of the authenticated mailbox. So even here the actual *delivery* is the `oc_message` tool; use the Gmail API only for the label/thread/triage operation.
+**Sending through the Gmail API (`gws-gmail-send`) works only when the operator has connected Google Workspace with their own Google login**, which is hard to set up and few have. Use it only when they ask for it and it is connected; otherwise the delivery is the `oc_message` tool, and the Gmail API does only the label, thread or triage operation.
 
 ## Not this skill
 
@@ -63,5 +64,5 @@ Only for a Gmail-API feature a plain send can't give -- apply a **label**, act o
 
 ## What NOT to do
 
-- Don't reach for `gws` / Google Workspace for a plain send -- the dead end this skill exists to prevent.
+- Don't reach for `gws` / Google Workspace for a plain send: it needs a Google login most operators have not connected, and the connected inbox already sends.
 - Don't fall back to raw `smtplib` (or any side-channel) if a send errors -- say it's not wired up and stop.
