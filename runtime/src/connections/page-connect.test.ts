@@ -7,12 +7,14 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StaticVaultKeyProvider } from "../vault/key-provider.js";
-import { VaultService } from "../vault/service.js";
+import { VaultAccessDeniedError, VaultService } from "../vault/service.js";
 import { VaultStore } from "../vault/store.js";
 import { saveUserPromptVaultCredential } from "../vault/user-prompt-vault.js";
+import { serializeByoOAuthBundle } from "./byo-oauth/bundle.js";
 import { connectedMetadata, disconnectedMetadata } from "./byo-oauth/vault-items.js";
 import { CLOUD_DRIVE_DESCRIPTORS } from "./cloud-drive/adapter.js";
 import { intentStore } from "./cloud-drive/cloud-drive.test-helpers.js";
+import { projectConnectionBrokerMaterial } from "./material-projector.js";
 import { CONNECTIONS_PAGE_SESSION } from "./runtime.js";
 import { createConnectionService } from "./service.js";
 
@@ -49,13 +51,14 @@ describe("connecting from the Connections page, against a real Vault", () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  const connections = () =>
+  const connections = (fetch?: typeof globalThis.fetch) =>
     createConnectionService({
       callbackUrl: "https://tenant.example.test/connections/google-workspace/callback",
       deliver: vi.fn(),
       store: intentStore() as any,
       service: vault,
       env: { PLAYER_ONE_GATEWAY_PUBLIC_URL: "https://tenant.example.test" },
+      ...(fetch ? { fetch } : {}),
     }).runtime;
 
   /** What the page's capture does: the operator's secret, saved as main's, as a form card saves it. */
@@ -159,6 +162,115 @@ describe("connecting from the Connections page, against a real Vault", () => {
       const again = await captureSecret();
       expect(again.item.id).toBe(first.item.id);
       expect(again.rotated).toBe(true);
+    });
+  });
+
+  describe("an agent using a connected account", () => {
+    const REFRESH = "refresh-token-value"; // secret-scan-ok: a test fixture
+    const CLIENT = "client-secret-value"; // secret-scan-ok: a test fixture
+    const bundle = () =>
+      serializeByoOAuthBundle({
+        provider: "dropbox",
+        clientId: "client-id",
+        clientSecret: CLIENT,
+        refreshToken: REFRESH,
+        scopes: ["files.content.read"],
+        options: {},
+      });
+    /** A connected Dropbox holding a real bundle, as a finished sign-in leaves it. */
+    const connected = async () => {
+      const saved = await captureSecret();
+      const item = await vault.getManagedItem(OPERATOR, saved.item.id);
+      const descriptor = CLOUD_DRIVE_DESCRIPTORS.find((entry) => entry.id === "dropbox");
+      await vault.replaceItem(OPERATOR, saved.item.id, {
+        metadata: connectedMetadata(descriptor!, item.metadata, "intent-1", "me@example.com"),
+        material: bundle(),
+      });
+      // As the callback leaves it: the runtime may draw on the connection, under its own name.
+      await vault.grantItem(OPERATOR, {
+        itemId: saved.item.id,
+        principalType: "integration",
+        principalId: "dropbox",
+        actions: ["use"],
+      } as never);
+      return { source: "connection" as const, provider: "player-one" as const, adapter: "dropbox", id: saved.item.id };
+    };
+    const tokenAnswers = (status: number, body: Record<string, unknown>) =>
+      vi.fn(async () => new Response(JSON.stringify(body), { status })) as unknown as typeof globalThis.fetch;
+    const FRESH = tokenAnswers(200, { access_token: "short-lived-token", expires_in: 3600 }); // secret-scan-ok: a test fixture
+
+    it("opens the provider's API on its own host, with the token added by the broker", async () => {
+      const connectionRef = await connected();
+      const prepared = await connections(FRESH).prepareUse({
+        connectionRef,
+        capability: "api",
+        transport: "proxy",
+        caller: PAGE_CALLER,
+      });
+      expect(prepared.consumer).toBe("dropbox");
+      const binding = store.getUseBinding(prepared.bindingId);
+      expect(binding?.policy).toMatchObject({
+        protocol: "http",
+        host: "api.dropboxapi.com",
+        scheme: "https",
+        injection: { type: "bearer" },
+        allowPrivateNetwork: false,
+      });
+    });
+
+    it("gives the broker a short-lived token, never the bundle", async () => {
+      const connectionRef = await connected();
+      connections(FRESH);
+      const projected = await projectConnectionBrokerMaterial({
+        material: bundle(),
+        binding: { consumer: "dropbox", itemId: connectionRef.id },
+        session: {},
+        context: {},
+      } as never);
+      const text = projected.toString("utf8");
+      expect(text).toBe("short-lived-token");
+      expect(text).not.toContain(REFRESH);
+      expect(text).not.toContain(CLIENT);
+    });
+
+    it("says a sign-in stopped working, as needs_reconnect", async () => {
+      const connectionRef = await connected();
+      await expect(
+        connections(tokenAnswers(400, { error: "invalid_grant" })).prepareUse({
+          connectionRef,
+          capability: "api",
+          caller: PAGE_CALLER,
+        }),
+      ).rejects.toMatchObject({ name: "ConnectionFailure", code: "needs_reconnect", adapter: "dropbox" });
+    });
+
+    it("says what a connection does not give, as missing_capability", async () => {
+      const connectionRef = await connected();
+      await expect(
+        connections(FRESH).prepareUse({ connectionRef, capability: "mail", caller: PAGE_CALLER }),
+      ).rejects.toMatchObject({ code: "missing_capability" });
+    });
+
+    it("says a client secret is not a connection yet, as not_connected", async () => {
+      const saved = await captureSecret();
+      await expect(
+        connections(FRESH).prepareUse({
+          connectionRef: { source: "connection", provider: "player-one", adapter: "dropbox", id: saved.item.id },
+          capability: "api",
+          caller: PAGE_CALLER,
+        }),
+      ).rejects.toMatchObject({ code: "not_connected" });
+    });
+
+    it("refuses an agent Vault has not given the account", async () => {
+      const connectionRef = await connected();
+      await expect(
+        connections(FRESH).prepareUse({
+          connectionRef,
+          capability: "api",
+          caller: { sessionKey: "agent:worker:main", agentId: "worker" },
+        }),
+      ).rejects.toThrow(VaultAccessDeniedError);
     });
   });
 

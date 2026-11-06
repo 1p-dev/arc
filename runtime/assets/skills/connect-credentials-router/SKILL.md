@@ -17,6 +17,12 @@ A thin map for "connect / hook up / authenticate / store a key / add my secret."
 
 **To see what is connected**, call `connections` `list`: any owner-run agent can, and it answers for its project, with no secrets. Only the main agent runs a setup; any other agent sends the operator to the [Connections page](/admin/connections), where they can connect it themselves.
 
+**When something the person asks for is not connected,** `list` hands you a `connectCard` under `notConnected`: show it with `ui_show` as it is, and carry on once it is connected. Do not walk them through a provider's console unless they ask to.
+
+**To call a provider's API under a connection,** use what you already know of the API: `connections` `use` with the `connectionRef` and a capability from `catalogue` returns a `vaultBinding`, and `exec` with it runs your own `curl` or script. The token is added on its way out, so you never hold it, and each capability reaches one host. There is no provider-specific tool to look for.
+
+**A failure says what to offer:** `not_connected` and `needs_reconnect` carry a `connectCard`; `missing_capability` means this connection does not give that; `not_allowed` means Vault has not given it to this agent, so ask with `oc_vault` `access_request`. Never ask for a key instead.
+
 ## The rule that fixes the common failure
 
 **A model-provider key** (OpenAI, Anthropic, Ollama, any OpenAI-compatible endpoint) goes to `models-providers`. Its `providers` tool stores the value in the encrypted vault, grants the provider use-only access and writes the native vault reference into the provider's auth profile. Do not create an unbound vault item or hand-write the key into config.

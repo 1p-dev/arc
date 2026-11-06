@@ -18,7 +18,7 @@ const captureVaultMaterial = vi.fn();
 const openWithPrompt = vi.fn();
 
 vi.mock("@/gateway/hooks", () => ({
-  useGateway: () => ({ request, httpBaseUrl: "http://runtime.test", token: "operator-token" }) // secret-scan-ok: a test fixture,
+  useGateway: () => ({ request, httpBaseUrl: "http://runtime.test", token: "operator-token" }), // secret-scan-ok: a test fixture
 }));
 vi.mock("@/gateway/vaultApi", () => ({
   captureVaultMaterial: (...args: unknown[]) => captureVaultMaterial(...args),
@@ -92,9 +92,9 @@ function answers(overrides: Record<string, unknown> = {}) {
   );
 }
 
-const page = () =>
+const page = (path = "/admin/connections") =>
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[path]}>
       <ExternalConnections />
     </MemoryRouter>,
   );
@@ -238,6 +238,18 @@ describe("the Connections page", () => {
     page();
     expect(await screen.findByText("Telegram")).toBeInTheDocument();
     expect(screen.getByText("The connection service is not running.")).toBeInTheDocument();
+  });
+
+  it("opens a provider's steps from an agent's Connect card link", async () => {
+    page("/admin/connections?connect=dropbox");
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByLabelText("App key")).toBeInTheDocument();
+  });
+
+  it("does not open steps from a link to a provider it does not know, or with no way to sign in", async () => {
+    page("/admin/connections?connect=nothing-like-this");
+    await screen.findByText("Dropbox");
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("hands a person to the assistant from a row", async () => {

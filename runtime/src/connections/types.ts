@@ -331,6 +331,8 @@ export type ConnectionAdapter = {
   }): Promise<Record<string, unknown>>;
   disconnect(input: { credentialRef: VaultRef; caller: ConnectionCallerContext }): Promise<Record<string, unknown>>;
   acceptsConnectionItem(item: ConnectionItemView): boolean;
+  /** Throws a `needs_reconnect` failure when this connection's sign-in no longer works. */
+  checkUsable?(input: { item: ConnectionItemView }): Promise<void>;
   use(input: { capability: string; access?: ConnectionAccess; transport?: "structured" | "proxy" }): ConnectionUseSpec;
   authorizeUse?(input: {
     item: ConnectionItemView;

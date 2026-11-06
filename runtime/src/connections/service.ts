@@ -7,6 +7,7 @@ import {
   createCloudDriveConnectionAdapter,
   type CloudDriveConnectionAdapter,
 } from "./cloud-drive/adapter.js";
+import { ConnectionFailure } from "./failures.js";
 import { connectionOperatorContext } from "./google-workspace-config.js";
 import { createGoogleWorkspaceConnectionAdapter } from "./google-workspace.js";
 import type { GoogleWorkspaceConnectionAdapterDependencies } from "./google-workspace.js";
@@ -25,6 +26,7 @@ import type {
   ConnectionOAuthCallbackInput,
   ConnectionOAuthCallbackResult,
   ConnectionRuntime,
+  ConnectionUseSpec,
 } from "./types.js";
 
 export type ConnectionService = ReturnType<typeof createConnectionService>;
@@ -278,11 +280,22 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
     prepareUse: async (params) => {
       const ref = connectionRef(params.connectionRef);
       const adapter = get(ref.adapter);
-      const spec = adapter.use({
-        capability: params.capability,
-        access: params.access,
-        transport: params.transport,
-      });
+      let spec: ConnectionUseSpec;
+      try {
+        spec = adapter.use({
+          capability: params.capability,
+          access: params.access,
+          transport: params.transport,
+        });
+      } catch (error) {
+        throw error instanceof ConnectionFailure
+          ? error
+          : new ConnectionFailure(
+              "missing_capability",
+              error instanceof Error ? error.message : "That is not something this connection gives.",
+              ref.adapter,
+            );
+      }
       const discovery = agentContext(params.caller, "connections", "resolve a connected account for approved use");
       const vault = dependencies.service ?? (await getVaultService());
       const access = await discoverConnectionItem({
@@ -293,8 +306,13 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
         context: discovery,
       });
       if (!adapter.acceptsConnectionItem(access.item)) {
-        throw new Error(`connection '${ref.id}' is not an active ${adapter.manifest.label} account`);
+        throw new ConnectionFailure(
+          "not_connected",
+          `connection '${ref.id}' is not an active ${adapter.manifest.label} account`,
+          ref.adapter,
+        );
       }
+      await adapter.checkUsable?.({ item: access.item });
       await adapter.authorizeUse?.({
         item: access.item,
         capability: params.capability,

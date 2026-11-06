@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
+import { ConnectionFailure } from "../../connections/failures.js";
+import { VaultAccessDeniedError } from "../../vault/service.js";
 import { createConnectionsTool } from "./connections-tool.js";
 
 function ownerTool(runtime: Record<string, unknown>) {
@@ -24,7 +26,11 @@ describe("connections tool", () => {
     const list = vi.fn(async () => [{ adapter: "dropbox", gives: ["storage"] }]);
     const tool = createConnectionsTool(
       { agentId: "general", sessionKey: "agent:general:chat-1", senderIsOwner: true },
-      { getRuntime: () => ({ list }) as any, getProjectId: () => "project-1", getEmailAccounts: () => ["work"] },
+      {
+        getRuntime: () => ({ list, catalogue: vi.fn(async () => []) }) as any,
+        getProjectId: () => "project-1",
+        getEmailAccounts: () => ["work"],
+      },
     );
     const result = JSON.stringify(await execute(tool, { action: "list" }));
 
@@ -106,5 +112,78 @@ describe("connections tool", () => {
 
     expect(status).not.toHaveBeenCalled();
     expect(JSON.stringify(result)).toContain("connection_adapter_mismatch");
+  });
+});
+
+describe("connections tool: using a connection", () => {
+  const ref = { source: "connection", provider: "player-one", adapter: "dropbox", id: "item-1" };
+  const dropbox = { id: "dropbox", label: "Dropbox", presentation: { gives: ["storage"] } };
+  const build = (runtime: Record<string, unknown>, agentId = "worker") =>
+    createConnectionsTool(
+      { agentId, sessionKey: `agent:${agentId}:main`, senderIsOwner: true },
+      { getRuntime: () => runtime as any, getProjectId: () => "project-1", getEmailAccounts: () => [] },
+    );
+  const answer = async (runtime: Record<string, unknown>, args: Record<string, unknown>) =>
+    JSON.parse(JSON.stringify(await execute(build(runtime), args)));
+
+  it("lets any agent the owner is talking to open a provider's API, leaving the rest to Vault", async () => {
+    const prepareUse = vi.fn(async () => ({
+      status: "ready",
+      connectionRef: ref,
+      bindingId: "binding-1",
+      consumer: "dropbox",
+      purpose: "use",
+    }));
+    const result = JSON.stringify(
+      await answer({ prepareUse }, { action: "use", connectionRef: ref, capability: "api" }),
+    );
+    expect(prepareUse).toHaveBeenCalledWith(
+      expect.objectContaining({
+        connectionRef: ref,
+        capability: "api",
+        transport: "proxy",
+        caller: expect.objectContaining({ agentId: "worker", projectId: "project-1" }),
+      }),
+    );
+    expect(result).toContain("binding-1");
+    expect(result).toContain("vaultBinding");
+  });
+
+  it.each([
+    ["not_connected", true],
+    ["needs_reconnect", true],
+    ["missing_capability", false],
+    ["not_allowed", false],
+  ] as const)("answers %s by name, with a Connect card only where one helps", async (code, offersCard) => {
+    const prepareUse = vi.fn(async () => {
+      throw new ConnectionFailure(code, "plain words", "dropbox");
+    });
+    const catalogue = vi.fn(async () => [dropbox]);
+    const result = JSON.stringify(
+      await answer({ prepareUse, catalogue }, { action: "use", connectionRef: ref, capability: "api" }),
+    );
+    expect(result).toContain(code);
+    expect(result).toContain("plain words");
+    expect(result.includes("connectCard") && result.includes("/admin/connections?connect=dropbox")).toBe(offersCard);
+  });
+
+  it("names a refusal from Vault not_allowed", async () => {
+    const prepareUse = vi.fn(async () => {
+      throw new VaultAccessDeniedError();
+    });
+    const result = JSON.stringify(
+      await answer({ prepareUse }, { action: "use", connectionRef: ref, capability: "api" }),
+    );
+    expect(result).toContain("not_allowed");
+    expect(result).toContain("access_request");
+  });
+
+  it("offers a Connect card for each provider not connected, and none for one that is", async () => {
+    const list = vi.fn(async () => [{ adapter: "dropbox", gives: ["storage"] }]);
+    const catalogue = vi.fn(async () => [dropbox, { id: "box", label: "Box", presentation: { gives: ["storage"] } }]);
+    const result = await answer({ list, catalogue }, { action: "list" });
+    const text = JSON.stringify(result);
+    expect(text).toContain("/admin/connections?connect=box");
+    expect(text).not.toContain("/admin/connections?connect=dropbox");
   });
 });

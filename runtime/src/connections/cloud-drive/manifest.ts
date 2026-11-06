@@ -1,3 +1,4 @@
+import type { ByoApiTarget } from "../byo-oauth/types.js";
 import type { ConnectionFormField, ConnectionManifest } from "../types.js";
 
 /**
@@ -13,6 +14,8 @@ export function cloudDriveManifest(input: {
   optionFields: ConnectionFormField[];
   secretLabel: string;
   secretDescription: string;
+  /** The provider's API an agent can call through this connection. */
+  api: readonly ByoApiTarget[];
 }): ConnectionManifest {
   return {
     id: input.id,
@@ -70,6 +73,12 @@ export function cloudDriveManifest(input: {
         description: `Sync workspace folders with the connected ${input.label} account.`,
         access: ["readwrite"],
       },
+      ...input.api.map((target) => ({
+        id: target.capability,
+        label: target.label,
+        description: `Call the ${target.label} on ${target.host} through this connection.`,
+        access: ["readwrite"],
+      })),
     ],
     defaults: { access: "readwrite", maxConcurrentRequests: 1 },
   };

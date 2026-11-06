@@ -12,13 +12,20 @@ const ME_URL = "https://api.box.com/2.0/users/me?fields=login";
  * reconnecting. Box reports no granted scopes, so readiness cannot prove write
  * access: a missing write scope surfaces on the first sync.
  */
+const BOX_API = [
+  { capability: "api", label: "Box API", host: "api.box.com", pathPrefixes: ["/2.0/"] },
+  { capability: "upload", label: "Box upload API", host: "upload.box.com", pathPrefixes: ["/api/2.0/"] },
+];
+
 export const BOX_DESCRIPTOR: CloudDriveDescriptor = {
   id: "box",
   label: "Box",
   accountNoun: "Box account",
   clientTags: ["cloud-drive"],
   connectedTags: ["cloud-drive"],
+  apiTargets: BOX_API,
   manifest: cloudDriveManifest({
+    api: BOX_API,
     id: "box",
     label: "Box",
     description: "Sync workspace folders with a Box account through the user's own Box app.",

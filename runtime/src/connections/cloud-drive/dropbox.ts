@@ -39,13 +39,20 @@ function refusalSummary(body: Record<string, unknown>): string {
   return typeof body.error_summary === "string" ? body.error_summary : "";
 }
 
+const DROPBOX_API = [
+  { capability: "api", label: "Dropbox API", host: "api.dropboxapi.com", pathPrefixes: ["/2/"] },
+  { capability: "content", label: "Dropbox content API", host: "content.dropboxapi.com", pathPrefixes: ["/2/"] },
+];
+
 export const DROPBOX_DESCRIPTOR: CloudDriveDescriptor = {
   id: "dropbox",
   label: "Dropbox",
   accountNoun: "Dropbox account",
   clientTags: ["cloud-drive"],
   connectedTags: ["cloud-drive"],
+  apiTargets: DROPBOX_API,
   manifest: cloudDriveManifest({
+    api: DROPBOX_API,
     id: "dropbox",
     label: "Dropbox",
     description: "Sync workspace folders with a Dropbox account through the user's own Dropbox app.",

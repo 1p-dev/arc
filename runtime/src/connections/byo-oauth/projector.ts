@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { ConnectionFailure } from "../failures.js";
 import { parseByoOAuthBundle, serializeByoOAuthBundle } from "./bundle.js";
 import { isReconnectError, requestOAuthToken, type OAuthTokenResult } from "./token-request.js";
 import type { ByoAccessToken, ByoOAuthProviderDescriptor } from "./types.js";
@@ -209,12 +210,14 @@ export class ByoAccessTokenProjector {
         grant: { type: "refresh_token", refreshToken: bundle.refreshToken }, // secret-scan-ok: trusted OAuth refresh request
       });
     } catch (error) {
-      throw new Error(
-        isReconnectError(error)
-          ? `${label} connection needs to be reconnected`
-          : `${label} access token refresh failed`,
-        { cause: error },
-      );
+      if (isReconnectError(error)) {
+        throw new ConnectionFailure(
+          "needs_reconnect",
+          `${label} connection needs to be reconnected`,
+          this.#descriptor.id,
+        );
+      }
+      throw new Error(`${label} access token refresh failed`, { cause: error });
     }
 
     let stored = current;

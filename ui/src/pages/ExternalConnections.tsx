@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { Loader2, MessageCircle, PlugZap, RefreshCcw, Search } from "lucide-react";
 import { toast } from "sonner";
 import EmptyState from "@/components/EmptyState";
@@ -140,6 +140,22 @@ export default function ExternalConnections() {
     toast.success(`${confirming.label} disconnected`);
     await load();
   };
+
+  // An agent's Connect card links here with ?connect=<adapter>: open that provider's steps once.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const askedFor = searchParams.get("connect");
+  useEffect(() => {
+    if (!askedFor || loading) return;
+    const manifest = adapters.find((adapter) => adapter.id === askedFor);
+    if (manifest && signIn.ready) setDialog({ manifest });
+    setSearchParams(
+      (current) => {
+        current.delete("connect");
+        return current;
+      },
+      { replace: true },
+    );
+  }, [adapters, askedFor, loading, setSearchParams, signIn.ready]);
 
   const accountsOf = useCallback((id: string) => accounts.filter((account) => account.adapter === id), [accounts]);
 
