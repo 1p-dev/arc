@@ -4,6 +4,7 @@
  * through here: the page captures a client secret into Vault and sends its reference.
  */
 import { resolveConnectionCallbackUrl } from "../../connections/callback-url.js";
+import { CHANNEL_CONNECT_PACKS } from "../../connections/channel-packs.js";
 import { CONNECTIONS_PAGE_SESSION, getGatewayConnectionRuntime } from "../../connections/runtime.js";
 import type { ConnectionCallerContext, ConnectionRuntime } from "../../connections/types.js";
 import type { VaultRef } from "../../vault/types.js";
@@ -54,7 +55,11 @@ function signIn(): { ready: true } | { ready: false; reason: string } {
 
 export const connectionsHandlers: GatewayRequestHandlers = {
   "connections.catalogue": async ({ respond }) => {
-    await answer(respond, async (runtime) => ({ adapters: await runtime.catalogue(), signIn: signIn() }));
+    await answer(respond, async (runtime) => ({
+      adapters: await runtime.catalogue(),
+      signIn: signIn(),
+      channelForms: CHANNEL_CONNECT_PACKS,
+    }));
   },
   "connections.list": async ({ params, respond }) => {
     const projectId = text(record(params).projectId);

@@ -174,7 +174,7 @@ export function ConnectDialog({
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-lg" aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>{phase.kind === "done" ? `${manifest.label} is connected` : title}</DialogTitle>
           {phase.kind === "form" && step?.form.description && <DialogDescription>{step.form.description}</DialogDescription>}
@@ -250,7 +250,7 @@ export function ConnectDialog({
 }
 
 /** What the person has to do at the provider before the secret exists: all of it comes from the server. */
-function WhatToSetUp({ requirements }: { requirements: Requirements }) {
+export function WhatToSetUp({ requirements }: { requirements: Requirements }) {
   const consoleUrl = safeLink(requirements.consoleUrl);
   const callbackUrl = typeof requirements.callbackUrl === "string" ? requirements.callbackUrl : null;
   const notes = textList(requirements.notes);
@@ -305,7 +305,7 @@ function CopyLine({ value }: { value: string }) {
   );
 }
 
-function FieldInput({
+export function FieldInput({
   field,
   value,
   onChange,

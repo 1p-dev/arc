@@ -5,12 +5,14 @@ import { toast } from "sonner";
 import EmptyState from "@/components/EmptyState";
 import PageHeader from "@/components/PageHeader";
 import PageShell from "@/components/PageShell";
+import { ChannelConnectDialog } from "@/components/connections/ChannelConnectDialog";
 import { ConnectDialog } from "@/components/connections/ConnectDialog";
 import {
   givesLine,
   safeIcon,
   safeLink,
   type Catalogue,
+  type ChannelForm,
   type ConnectedAccount,
   type ConnectionManifest,
   type SignInReadiness,
@@ -50,7 +52,7 @@ const CONNECTIONS_ASSIST_DEF = defineAssist({
 type ChannelsStatus = {
   channelOrder?: string[];
   channelLabels?: Record<string, string>;
-  channels?: Record<string, unknown>;
+  channels?: Record<string, { enablePatch?: Record<string, unknown> } | undefined>;
   channelAccounts?: Record<string, ChannelAccount[]>;
 };
 
@@ -85,6 +87,8 @@ export default function ExternalConnections() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [channelForms, setChannelForms] = useState<ChannelForm[]>([]);
+  const [channelDialog, setChannelDialog] = useState<{ form: ChannelForm; label: string; enablePatch?: Record<string, unknown> } | null>(null);
   const [dialog, setDialog] = useState<DialogState>(null);
   const [confirming, setConfirming] = useState<ConnectedAccount | null>(null);
   const [removing, setRemoving] = useState(false);
@@ -100,6 +104,7 @@ export default function ExternalConnections() {
       const payload = catalogue.payload as Catalogue;
       setAdapters(payload.adapters);
       if (payload.signIn) setSignIn(payload.signIn);
+      if (payload.channelForms) setChannelForms(payload.channelForms);
     }
     if (list.ok) setAccounts((list.payload as { connections: ConnectedAccount[] }).connections);
     if (status.ok) setChannels(status.payload as ChannelsStatus);
@@ -265,9 +270,22 @@ export default function ExternalConnections() {
                       <div className="text-sm font-medium">{row.label}</div>
                       <div className="text-xs text-muted-foreground">{STATE_WORDS[row.state]}</div>
                     </div>
-                    <Button asChild size="sm" variant="outline" className="h-8 shrink-0 text-xs">
-                      <Link to="/admin/channels">{row.state === "unconfigured" ? "Set up" : "Manage"}</Link>
-                    </Button>
+                    {(() => {
+                      const form = row.state === "unconfigured" ? channelForms.find((entry) => entry.channel === row.id) : undefined;
+                      return form ? (
+                        <Button
+                          size="sm"
+                          className="h-8 shrink-0 text-xs"
+                          onClick={() => setChannelDialog({ form, label: row.label, enablePatch: channels?.channels?.[row.id]?.enablePatch })}
+                        >
+                          Connect
+                        </Button>
+                      ) : (
+                        <Button asChild size="sm" variant="outline" className="h-8 shrink-0 text-xs">
+                          <Link to="/admin/channels">{row.state === "unconfigured" ? "Set up" : "Manage"}</Link>
+                        </Button>
+                      );
+                    })()}
                   </li>
                 ))}
               </Group>
@@ -287,6 +305,20 @@ export default function ExternalConnections() {
           onClose={() => setDialog(null)}
           onConnected={() => void load()}
           onAskAssistant={() => askAssistant(dialog.manifest.label)}
+        />
+      )}
+
+      {channelDialog && (
+        <ChannelConnectDialog
+          form={channelDialog.form}
+          label={channelDialog.label}
+          enablePatch={channelDialog.enablePatch}
+          onClose={() => setChannelDialog(null)}
+          onConnected={() => void load()}
+          onAskAssistant={() => {
+            setChannelDialog(null);
+            openWithPrompt(setupPrompt(channelDialog.label), { mode: "send" });
+          }}
         />
       )}
 

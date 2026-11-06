@@ -17,8 +17,10 @@ const request = vi.fn();
 const captureVaultMaterial = vi.fn();
 const openWithPrompt = vi.fn();
 
+// One client for the page's life, as the app has: a new one each render would reload it for ever.
+const gateway = { request, httpBaseUrl: "http://runtime.test", token: "operator-token" }; // secret-scan-ok: a test fixture
 vi.mock("@/gateway/hooks", () => ({
-  useGateway: () => ({ request, httpBaseUrl: "http://runtime.test", token: "operator-token" }), // secret-scan-ok: a test fixture
+  useGateway: () => gateway,
 }));
 vi.mock("@/gateway/vaultApi", () => ({
   captureVaultMaterial: (...args: unknown[]) => captureVaultMaterial(...args),
@@ -250,6 +252,64 @@ describe("the Connections page", () => {
     page("/admin/connections?connect=nothing-like-this");
     await screen.findByText("Dropbox");
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("connects a token app in the page: the token to Vault, only its reference to config", async () => {
+    const form = {
+      channel: "telegram",
+      consoleUrl: "https://t.me/BotFather",
+      notes: ["Message @BotFather."],
+      secretKeys: { botToken: "botToken" },
+      config: { enabled: true },
+      step: {
+        id: "credentials",
+        stage: "credentials",
+        form: {
+          title: "Connect Telegram",
+          submitLabel: "Save and connect",
+          fields: [
+            {
+              type: "secret",
+              id: "botToken",
+              label: "Telegram bot token",
+              required: true,
+              persist: { name: "player-one-telegram-default-bot-token", kind: "api-key" },
+            },
+          ],
+        },
+      },
+    };
+    const ref = { source: "vault", provider: "player-one", id: "item-9" };
+    captureVaultMaterial.mockResolvedValue({ persisted: { ref } });
+    answers({
+      "connections.catalogue": { adapters: [dropbox], signIn: { ready: true }, channelForms: [form] },
+      "channels.status": {
+        channelOrder: ["telegram"],
+        channelLabels: { telegram: "Telegram" },
+        channels: { telegram: {} },
+        channelAccounts: { telegram: [] },
+      },
+      "config.get": { hash: "h1" },
+      "config.patch": { ok: true },
+    });
+    page();
+    const row = (await screen.findByText("Telegram")).closest("li") as HTMLElement;
+    fireEvent.click(within(row).getByRole("button", { name: "Connect" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Message @BotFather.")).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText("Telegram bot token"), { target: { value: "123:abc" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save and connect" }));
+    expect(await within(dialog).findByText("Telegram is set up")).toBeInTheDocument();
+    expect(captureVaultMaterial).toHaveBeenCalledWith(
+      "http://runtime.test",
+      "operator-token",
+      "123:abc",
+      expect.objectContaining({ operation: "user-prompt", agentId: "main" }),
+    );
+    const patched = request.mock.calls.find(([method]) => method === "config.patch")?.[1] as { raw: string; baseHash: string };
+    expect(JSON.parse(patched.raw)).toEqual({ channels: { telegram: { enabled: true, botToken: ref } } });
+    expect(patched.baseHash).toBe("h1");
+    expect(JSON.stringify(request.mock.calls)).not.toContain("123:abc");
   });
 
   it("hands a person to the assistant from a row", async () => {

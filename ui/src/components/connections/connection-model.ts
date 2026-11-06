@@ -66,7 +66,17 @@ export type ConnectedAccount = {
 
 export type SignInReadiness = { ready: true } | { ready: false; reason: string };
 
-export type Catalogue = { adapters: ConnectionManifest[]; signIn?: SignInReadiness };
+/** A messaging app that connects with tokens alone: see `channel-packs.ts` on the server. */
+export type ChannelForm = {
+  channel: string;
+  consoleUrl: string;
+  notes: string[];
+  secretKeys: Record<string, string>;
+  config: Record<string, unknown>;
+  step: ConnectionStep;
+};
+
+export type Catalogue = { adapters: ConnectionManifest[]; signIn?: SignInReadiness; channelForms?: ChannelForm[] };
 
 export type FieldValue = string | string[] | boolean;
 export type FieldValues = Record<string, FieldValue>;
