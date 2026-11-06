@@ -214,7 +214,7 @@ const FAILURE_REMEDY: Record<ConnectionFailureCode, string> = {
   missing_capability:
     "Say plainly what this connection does not give. The list action says what it gives; asking for more means reconnecting it on the Connections page.",
   not_allowed:
-    "This agent has not been given this account. Ask for it with oc_vault access_request, or tell the person. Do not ask them for a key instead.",
+    "This agent has not been given this account. Keep the same Vault reference, and ask for it with oc_vault access_request, or tell the person. Do not ask them for a key instead.",
 };
 
 export function createConnectionsTool(
