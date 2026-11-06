@@ -3,7 +3,7 @@ import { render } from "@testing-library/react";
 import { createPlateEditor } from "platejs/react";
 import { MarkdownPlugin } from "@platejs/markdown";
 import { describe, expect, it } from "vitest";
-import { MARKDOWN_EDITOR_PLUGINS } from "@/components/MarkdownEditor";
+import { MARKDOWN_EDITOR_PLUGINS } from "@/components/markdown/plugins";
 import { plateGroups, plateOffsetOf, platePointAt } from "@/components/right-panel/plate-reading-anchor";
 import FileViewer from "@/components/workspace/FileViewer";
 import { anchorAtTop, caretFor, scrollTopFor, type Segment } from "@/lib/reading-anchor/geometry";

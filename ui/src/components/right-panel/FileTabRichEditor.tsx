@@ -1,13 +1,8 @@
 import { useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 import { MarkdownPlugin } from "@platejs/markdown";
 import { useEditorRef } from "platejs/react";
-import {
-  EditorToolbar,
-  MarkdownAssetsContext,
-  MarkdownEditorContent,
-  MarkdownEditorRoot,
-  type MarkdownAssets,
-} from "@/components/MarkdownEditor";
+import { EditorToolbar, MarkdownEditorContent, MarkdownEditorRoot } from "@/components/MarkdownEditor";
+import { MarkdownAssetsContext, type MarkdownAssets } from "@/components/markdown/plugins";
 import { anchorScroller } from "@/lib/reading-anchor/dom";
 import { anchorAtTop, offsetAtY, scrollTopFor } from "@/lib/reading-anchor/geometry";
 import { lfText } from "@/lib/reading-anchor/source-text";

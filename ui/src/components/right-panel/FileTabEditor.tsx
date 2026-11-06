@@ -4,7 +4,7 @@ import CodeEditor from "@/components/workspace/CodeEditor";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import { isCodeFile, isMarkdownFile } from "@/lib/file-edit";
 import { anchorScroller } from "@/lib/reading-anchor/dom";
-import type { MarkdownAssets } from "@/components/MarkdownEditor";
+import type { MarkdownAssets } from "@/components/markdown/plugins";
 import { useTextEditorAnchor } from "./text-editor-anchor";
 
 const FileTabRichEditor = lazyWithRetry(() =>

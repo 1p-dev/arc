@@ -1,19 +1,24 @@
 /** @vitest-environment jsdom */
 import { describe, expect, it } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
-import { createPlateEditor } from "platejs/react";
-import { MarkdownPlugin } from "@platejs/markdown";
-import { MARKDOWN_EDITOR_PLUGINS, MarkdownAssetsContext, MarkdownEditor } from "@/components/MarkdownEditor";
+import { createPlateEditor, type PlateEditor } from "platejs/react";
+import { MarkdownEditor } from "@/components/MarkdownEditor";
+import { MARKDOWN_EDITOR_PLUGINS, MarkdownAssetsContext } from "@/components/markdown/plugins";
+import { firstValue, rememberNote, savedText } from "@/components/markdown/editor-io";
 
 // The rich Markdown editor (the file tab's visual mode, the notes) shows what
 // the file holds and saves it back without loss (operator, 2026-10-13: "the
 // main view doesn't seem to show tables").
 
+/** The text through the editor and out again, by the path a save takes (#83). */
 function roundTrip(markdown: string) {
-  const editor = createPlateEditor({ plugins: MARKDOWN_EDITOR_PLUGINS });
-  const value = editor.getApi(MarkdownPlugin).markdown.deserialize(markdown);
-  editor.tf.setValue(value);
-  return { value, out: editor.getApi(MarkdownPlugin).markdown.serialize() };
+  const editor = createPlateEditor({
+    plugins: MARKDOWN_EDITOR_PLUGINS,
+    shouldNormalizeEditor: true,
+    value: (created) => firstValue(created as PlateEditor, markdown) as never,
+  }) as PlateEditor;
+  const value = editor.children;
+  return { value, out: savedText(editor, rememberNote(editor, markdown)) };
 }
 
 describe("the rich Markdown editor", () => {
