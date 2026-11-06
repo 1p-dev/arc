@@ -12,6 +12,7 @@ import { getVaultService } from "../vault/runtime.js";
 import { ttlForAgent } from "../vault/secret-transport.js";
 import { saveUserPromptVaultCredential } from "../vault/user-prompt-vault.js";
 import { playerOneCatalogueSchema } from "./catalogue-schema.js";
+import { cardFilesWorkspace } from "./file-chips-workspace.js";
 import { installUiCards, type UiCardsRuntime } from "./index.js";
 import { chatRefusingSecrets } from "./secret-chats.js";
 import { getCardVaultTickets } from "./vault-tickets.js";
@@ -46,5 +47,7 @@ export function installUiCardsAtBoot(): UiCardsRuntime {
       // No secret in a hosted A2A chat or a jailed agent's chat (operator ruling, 2026-10-20).
       closedChat: chatRefusingSecrets,
     },
+    // A list of files offers paths in the workspace the agent's file tools default to, which the chat opens them in.
+    filesWorkspace: cardFilesWorkspace,
   });
 }

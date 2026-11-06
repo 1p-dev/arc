@@ -396,6 +396,14 @@ const CHART_UNIT_MAX_CHARS = 12;
 const CHART_SERIES_MAX_CHARS = 20;
 
 /**
+ * The most files a ChoicePicker with `displayStyle: "files"` offers (the files an agent prepared, as Gmail's compose
+ * shows its attachments): an email rarely carries more, and ten chips with a name and a size still read at a glance at
+ * a phone's width, in about four rows. Past it, the files go zipped into one or across two cards. A refusal, never a
+ * cut, written in the card or bound to the data; the kept list is held to it too.
+ */
+export const FILE_CHIPS_MAX = 10;
+
+/**
  * The 35 components: the 13 standard ones Player One keeps (with its changes), the
  * 10 of its own, the 7 added after the demo reviews, the 2 added because a
  * recipe could not be composed without them (DECISIONS 61), the Mark the
@@ -509,7 +517,8 @@ export const COMPONENTS = Object.freeze({
       options: p("object", { required: true, bindable: true, max: LIMITS.maxListItems }),
       value: p("object", { required: true, bindable: true, max: LIMITS.maxListItems }),
       variant: p("enum", { enum: ["multipleSelection", "mutuallyExclusive"] }),
-      displayStyle: p("enum", { enum: ["checkbox", "chips"] }),
+      // `files`: the files an agent prepared, each a chip the person may open or remove, never add to (`checkFileChips`).
+      displayStyle: p("enum", { enum: ["checkbox", "chips", "files"] }),
       filterable: p("boolean"),
       allowCustom: p("boolean"),
       min: p("number"),
@@ -3065,6 +3074,102 @@ function checkChartLiterals(out, propAt, ctx, given) {
   return ok;
 }
 
+/** How a list of files is written: an option per file, its path, its name and its size, and the kept list beside it. */
+const FILE_CHIPS_EXAMPLE =
+  '"options": { "path": "/files/offered" } over [{ "value": "outbox/q3.pdf", "label": "q3.pdf", "description": "240 KB" }], "value": { "path": "/files/kept" } over ["outbox/q3.pdf"]';
+
+/**
+ * The first fault in a list of files, written or in the data, past the option shape every ChoicePicker holds. A chip
+ * shows its label and the answer carries its path, so the label is the path's own file name, written out: a label
+ * that said `q3.pdf` over `private/diary.txt` would have the person keep a file they never saw named, and an empty or
+ * bound one would hide it. Each path is offered once, since the answer names files by their paths. Undefined when
+ * there is none.
+ */
+function fileListProblem(options) {
+  const seen = new Set();
+  for (const [index, option] of options.entries()) {
+    const name = typeof option.value === "string" ? option.value.split("/").at(-1) : undefined;
+    if (!name || option.label !== name) {
+      return {
+        index,
+        key: "label",
+        message: `a file is shown by its name: label is the last part of its path${name ? `, "${name}"` : ""}`,
+      };
+    }
+    if (seen.has(option.value)) {
+      return { index, key: "value", message: `"${option.value}" is offered twice` };
+    }
+    seen.add(option.value);
+  }
+  return undefined;
+}
+
+/**
+ * A ChoicePicker that draws files (`displayStyle: "files"`): the files an agent prepared, for the person to open or
+ * take off before they go (an email's attachments), as Gmail's compose shows them. Several are kept from those
+ * offered and nothing is ever added: the variant is `multipleSelection`, and it takes no `allowCustom` (an own answer
+ * is a path the agent never offered), no `filterable` and no `max` (every file starts kept). `value` binds the kept
+ * list at an absolute path, which the press carries; written options are at most `FILE_CHIPS_MAX`, each named and
+ * offered once, and bound ones sit at an absolute path, held in the data by `checkBoundLists`. Each option's value is
+ * a path in the chat's workspace, which the runtime holds as it holds a workspace picture (`ui-cards/file-chips-check.ts`).
+ */
+function checkFileChips(out, propAt, ctx) {
+  let ok = true;
+  if (out.variant !== "multipleSelection") {
+    ctx.fail(
+      propAt(out.variant === undefined ? "displayStyle" : "variant"),
+      "a list of files keeps several of them: its variant is multipleSelection",
+      '"variant": "multipleSelection"',
+    );
+    ok = false;
+  }
+  const refused = [
+    [
+      "allowCustom",
+      out.allowCustom === true,
+      "the person takes files off and never adds one; they ask you for another",
+    ],
+    ["filterable", out.filterable === true, "a list of files is short enough to read whole"],
+    ["max", out.max !== undefined, "every file starts kept"],
+  ];
+  for (const [key, given, why] of refused) {
+    if (given) {
+      ctx.fail(propAt(key), `a list of files takes no ${key}: ${why}`, `leave ${key} out`);
+      ok = false;
+    }
+  }
+  if (!isBinding(out.value) || !out.value.path.startsWith("/")) {
+    ctx.fail(
+      propAt("value"),
+      "a list of files binds value to the kept list, every file's path to start",
+      FILE_CHIPS_EXAMPLE,
+    );
+    ok = false;
+  }
+  if (isBinding(out.options)) {
+    if (!out.options.path.startsWith("/")) {
+      ctx.fail(propAt("options"), "a list of files binds its options at an absolute path", FILE_CHIPS_EXAMPLE);
+      ok = false;
+    }
+  } else if (Array.isArray(out.options)) {
+    if (out.options.length > FILE_CHIPS_MAX) {
+      ctx.fail(
+        propAt("options"),
+        `at most ${FILE_CHIPS_MAX} files (got ${out.options.length})`,
+        LIST_CAP_HINTS["ChoicePicker.files"],
+      );
+      ok = false;
+    } else {
+      const problem = fileListProblem(out.options);
+      if (problem) {
+        ctx.fail(propAt("options") + pointer(problem.index, problem.key), problem.message, FILE_CHIPS_EXAMPLE);
+        ok = false;
+      }
+    }
+  }
+  return ok;
+}
+
 /** Props dropped without a word, with the reason in the header. */
 const DROPPED_PROPS = new Set(["theme", "validationRegexp", "regex"]);
 
@@ -3289,6 +3394,11 @@ function checkProps(component, spec, ctx, actions, generated) {
     } else if (!several && Array.isArray(out.reveal.answer) && out.reveal.answer.length === 1) {
       out.reveal = { ...out.reveal, answer: out.reveal.answer[0] };
     }
+  }
+
+  // A list of files: several kept from those offered, the kept list bound, nothing the person can add.
+  if (!failed && name === "ChoicePicker" && out.displayStyle === "files" && !checkFileChips(out, propAt, ctx)) {
+    failed = true;
   }
 
   // A Table's written rows against its columns (DECISIONS 86), a row written as a list stored as its record.
@@ -3638,12 +3748,14 @@ function validate(input, ctx) {
     return undefined;
   }
   // A list in the data past the cap of the component that reads it, as a written one is refused above; a card that
-  // draws past the node cap once its lists are expanded; and a question whose pick the data already holds (DECISIONS 88).
+  // draws past the node cap once its lists are expanded; a question whose pick the data already holds (DECISIONS 88);
+  // and a list of files that does not start with every file kept.
   if (input.data !== undefined) {
     for (const checked of [
       checkBoundLists({ components: all }, input.data),
       checkRenderedNodes({ components: all }, input.data),
       checkUnpickedQuestions({ components: all }, input.data),
+      checkFilesStartKept({ components: all }, input.data),
     ]) {
       if (!checked.ok) {
         for (const error of checked.errors) {
@@ -4219,6 +4331,8 @@ const LIST_CAP_HINTS = /* @__PURE__ */ (() =>
   Object.freeze({
     ChoiceCards: `show them another way: a list of rows with a tick each (a ChoicePicker with "displayStyle": "checkbox" takes up to ${LIMITS.maxListItems}), sections (a heading per group with its rows under it), or a pick split by group (a ChoiceCards per day or kind, each of at most ${MAX_CHOICE_CARDS})`,
     ChoicePicker: "split them by group: a ChoicePicker under each heading",
+    // A list of files, past FILE_CHIPS_MAX.
+    "ChoicePicker.files": "zip the files into one, or offer them across two cards",
     Segmented: `use a ChoicePicker, which takes up to ${LIMITS.maxListItems} options`,
     Stepper: `group the steps into phases, at most ${MAX_STEPS}, or show them as a List of rows`,
     FactList: "split the facts by group: a FactList under each heading",
@@ -4267,7 +4381,15 @@ function listCap(name, prop, component) {
   if (name === "Chart" && prop === "points" && component?.kind === "bar") {
     return CHART_MAX_POINTS.bar;
   }
+  if (isFileChips(name, component) && (prop === "options" || prop === "value")) {
+    return FILE_CHIPS_MAX;
+  }
   return spec.kind === "object" && typeof spec.max === "number" ? spec.max : undefined;
+}
+
+/** A ChoicePicker that draws files (`checkFileChips`). */
+function isFileChips(name, component) {
+  return name === "ChoicePicker" && component?.displayStyle === "files";
 }
 
 /** How many items a list for `name`'s `prop` holds: a list's length, or a KeyValueField value's keys. */
@@ -4281,6 +4403,9 @@ function listSize(name, prop, value) {
 function listCapHint(name, prop, component) {
   if (name === "Chart") {
     return LIST_CAP_HINTS[component?.kind === "bar" ? "Chart.bar" : "Chart.line"];
+  }
+  if (isFileChips(name, component)) {
+    return LIST_CAP_HINTS["ChoicePicker.files"];
   }
   if (Object.prototype.hasOwnProperty.call(LIST_CAP_HINTS, `${name}.${prop}`)) {
     return LIST_CAP_HINTS[`${name}.${prop}`];
@@ -4452,6 +4577,13 @@ export function checkBoundLists(card, data) {
         errors.push(error);
       }
     }
+    // A list of files: the files offered, each named and offered once, and the kept list among them.
+    if (isFileChips(name, component) && errors.length < MAX_ERRORS) {
+      const error = fileChipsInData(component, scope, model, refused);
+      if (error) {
+        errors.push(error);
+      }
+    }
     // A tab's panel, as countRenderedNodes reads it.
     if (Array.isArray(component.tabs)) {
       for (const tab of component.tabs) {
@@ -4539,6 +4671,113 @@ function chartInData(component, scope, model, refused, index) {
 /** A binding's pointer into the data, a relative one under the template item it is read for. */
 function dataPointer(path, scope) {
   return path.startsWith("/") ? path : `${scope}/${path}`;
+}
+
+/**
+ * A list of files where it sits in the data (`checkFileChips`): bound files are there, each an option as a written
+ * one is and, past that, named and offered once (`fileListProblem`); the kept list is there, a list of the offered
+ * paths, each once. What the person keeps is all a press can carry, so a kept path that is not offered would hold
+ * the card unanswerable, and a file left out of the data would be one the person never saw. A list already refused
+ * for its count is not read again. Returns the first error, or undefined.
+ */
+function fileChipsInData(component, scope, model, refused) {
+  let options = component.options;
+  if (isBinding(component.options)) {
+    const at = dataPointer(component.options.path, scope);
+    if (refused.has(at)) {
+      return undefined;
+    }
+    options = resolvePath(component.options.path, model, scope);
+    if (options === undefined) {
+      return { path: `/data${at}`, message: "the files offered are not in the data", hint: FILE_CHIPS_EXAMPLE };
+    }
+    const shape = { errors: [], fail: (path, message, hint) => shape.errors.push({ path, message, hint }) };
+    const read = checkOptionList(options, `/data${at}`, shape, FILE_CHIPS_MAX, 1, true);
+    const problem = read ? fileListProblem(read) : undefined;
+    if (!read || problem) {
+      refused.add(at);
+      return read
+        ? {
+            path: `/data${at}${pointer(problem.index, problem.key)}`,
+            message: problem.message,
+            hint: FILE_CHIPS_EXAMPLE,
+          }
+        : { ...shape.errors[0], hint: shape.errors[0]?.hint ?? FILE_CHIPS_EXAMPLE };
+    }
+  }
+  if (!Array.isArray(options) || !isBinding(component.value)) {
+    return undefined;
+  }
+  const offered = options.map((option) => option.value);
+  const keptAt = dataPointer(component.value.path, scope);
+  if (refused.has(keptAt)) {
+    return undefined;
+  }
+  const kept = resolvePath(component.value.path, model, scope);
+  const hint = `the kept list holds the offered paths, each once: ${offered.map((value) => JSON.stringify(value)).join(", ")}`;
+  if (!Array.isArray(kept)) {
+    return { path: `/data${keptAt}`, message: "the kept list is a list of the files' paths, every one to start", hint };
+  }
+  for (const [index, item] of kept.entries()) {
+    if (typeof item !== "string" || !offered.includes(item)) {
+      return {
+        path: `/data${keptAt}${pointer(index)}`,
+        message:
+          typeof item === "string" ? `"${item}" is not one of the files offered` : "a kept file is one file's path",
+        hint,
+      };
+    }
+    if (kept.indexOf(item) !== index) {
+      return { path: `/data${keptAt}${pointer(index)}`, message: `"${item}" is kept twice`, hint };
+    }
+  }
+  return undefined;
+}
+
+/**
+ * A list of files starts with every file kept (`checkFileChips`): the person takes files off the list the agent
+ * offered, so a ChoicePicker with `displayStyle: "files"` whose `value` binds an absolute path holds there every
+ * offered path in the data it is shown with; a file left out would be counted as taken off by someone who never saw
+ * it. `validateCardStructure` runs it on the data it is given and the door on the data `ui_show` is given; once shown,
+ * the kept list is the person's, so `checkBoundLists` holds it only to the offered paths. At most eight errors; never
+ * throws.
+ *
+ * @param {unknown} card
+ * @param {unknown} data
+ * @returns {{ ok: true } | { ok: false, errors: Array<{ path: string, message: string, hint: string }> }}
+ */
+export function checkFilesStartKept(card, data) {
+  const components = isPlainObject(card) && Array.isArray(card.components) ? card.components : [];
+  const model = isPlainObject(data) ? data : {};
+  const errors = [];
+  for (const component of components) {
+    if (errors.length >= MAX_ERRORS) {
+      break;
+    }
+    if (
+      !isPlainObject(component) ||
+      !isFileChips(component.component, component) ||
+      !isBinding(component.value) ||
+      !component.value.path.startsWith("/")
+    ) {
+      continue;
+    }
+    const options = isBinding(component.options) ? resolvePath(component.options.path, model, "") : component.options;
+    const kept = resolvePath(component.value.path, model, "");
+    if (!Array.isArray(options) || !Array.isArray(kept)) {
+      continue;
+    }
+    const offered = options.filter(isPlainObject).map((option) => option.value);
+    const missing = offered.filter((value) => typeof value === "string" && !kept.includes(value));
+    if (missing.length > 0) {
+      errors.push({
+        path: `/data${component.value.path}`,
+        message: `every file starts kept: ${missing.map((value) => JSON.stringify(value)).join(", ")} ${missing.length === 1 ? "is" : "are"} not in the kept list`,
+        hint: `seed ${component.value.path} with every offered path: ${offered.map((value) => JSON.stringify(value)).join(", ")}`,
+      });
+    }
+  }
+  return errors.length > 0 ? { ok: false, errors } : { ok: true };
 }
 
 /**

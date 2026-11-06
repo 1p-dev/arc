@@ -27,6 +27,7 @@ import {
   CATALOGUE_VERSION,
   COMPONENT_NAMES,
   COMPONENTS,
+  FILE_CHIPS_MAX,
   FUNCTIONS,
   ICONS,
   ID_PATTERN,
@@ -41,6 +42,7 @@ import {
   validateDataModel,
 } from "../../canon/a2ui-chat-catalogue.mjs";
 import { MAX_UI_UPDATE_PATCHES } from "../../ui-cards/build.js";
+import { REMOVED_FILES_WORD } from "../../ui-cards/compose.js";
 import { listRecipes } from "../../ui-cards/recipes/index.js";
 import { collectDeclaredFields } from "../../ui-cards/spec-fields.js";
 import { createUiInstancesStore } from "../../ui-cards/store.js";
@@ -401,6 +403,53 @@ describe("the ui-cards skill", () => {
     });
     expect(await run(chart("line"))).toMatchObject({ uiId: "ui_cccccccccccccccccccc", status: "shown" });
     expect(await run(chart("bar"))).toMatchObject({ error: "ui_invalid", errors: [{ path: "/components/0/compare" }] });
+  });
+
+  it("teaches a list of files as the canon, ui_show and the answer take it", async () => {
+    const files = lineStarting(section("Building from components"), "- **Files**:");
+    expect(files).toContain('`displayStyle: "files"` and `variant: "multipleSelection"`');
+    expect(files).toContain(`at most ${FILE_CHIPS_MAX} files`);
+    expect(files).toContain(`\`<key> ${REMOVED_FILES_WORD}: <paths>\``);
+    expect(COMPONENTS.ChoicePicker.props.displayStyle?.enum).toContain("files");
+
+    // A card written as the line says, through the real ui_show: the path, its last part as the label, the size, the
+    // options bound and the kept list seeded with every path.
+    const store = createUiInstancesStore({ db: new DatabaseSync(":memory:"), now: () => 0 });
+    const tools = createUiTools({
+      validate: validateCardStructure,
+      validateDataModel,
+      limits: LIMITS,
+      catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
+      store,
+      now: () => 0,
+      newId: () => "ui_dddddddddddddddddddd",
+    });
+    const result = JSON.parse(
+      (
+        await tools.uiShow({ sessionKey: "agent:main:main" }).execute("call", {
+          title: "Email to Sam",
+          finalActions: ["send"],
+          components: [
+            { id: "root", component: "Column", children: ["files", "send"] },
+            {
+              id: "files",
+              component: "ChoicePicker",
+              label: "Attachments",
+              displayStyle: "files",
+              variant: "multipleSelection",
+              options: { path: "/files" },
+              value: { path: "/kept" },
+            },
+            { id: "send", component: "Button", label: "Send", action: { event: { name: "send" } } },
+          ],
+          data: {
+            files: [{ value: "outbox/q3.pdf", label: "q3.pdf", description: "240 KB" }],
+            kept: ["outbox/q3.pdf"],
+          },
+        })
+      ).content[0]?.text ?? "{}",
+    ) as Record<string, unknown>;
+    expect(result).toMatchObject({ uiId: "ui_dddddddddddddddddddd", status: "waiting" });
   });
 
   it("opens building from components with the operator's layout block, once, and names no tiles rule (DECISIONS 57)", () => {

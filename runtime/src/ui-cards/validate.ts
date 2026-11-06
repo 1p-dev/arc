@@ -3,9 +3,11 @@ import type { ErrorObject, ValidateFunction } from "ajv";
 import {
   A2UI_VERSION,
   checkBoundLists,
+  checkFilesStartKept,
   checkRenderedNodes,
   checkUnpickedQuestions,
 } from "../canon/a2ui-chat-catalogue.mjs";
+import { checkCardFiles } from "./file-chips-check.js";
 import { checkCardMedia } from "./media.js";
 import type { CardLimits, CardSpec, LocatedError, ValidateCardStructure } from "./types.js";
 
@@ -325,10 +327,20 @@ export function createCardValidator(params: {
       if (!unpicked.ok) {
         return take(unpicked.errors);
       }
+      // A list of files starts with every file kept: the person takes files off, so one left out was never seen.
+      const kept = checkFilesStartKept(card, dataModel);
+      if (!kept.ok) {
+        return take(kept.errors);
+      }
       // Every picture and sound the card can draw (seam S10, the media lane's).
       const media = checkCardMedia(card, dataModel);
       if (!media.ok) {
         return take(media.errors);
+      }
+      // Every path a list of files offers, under the rule a workspace picture's path is held to.
+      const files = checkCardFiles(card, dataModel);
+      if (!files.ok) {
+        return take(files.errors);
       }
       return { ok: true, card, data: dataModel };
     },

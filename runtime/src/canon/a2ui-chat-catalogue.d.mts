@@ -234,6 +234,15 @@ export function checkUnpickedQuestions(card: unknown, data: unknown): { ok: true
  */
 export function checkQuestionPicks(card: unknown, data: unknown): { ok: true } | { ok: false; errors: CardError[] };
 /**
+ * A list of files starts with every file kept: a ChoicePicker with `displayStyle: "files"` whose `value` binds an
+ * absolute path holds there every offered path in the data it is shown with, else it is refused at `/data<path>`.
+ * Not part of `checkBoundLists`, so the kept list is the person's once the card is shown.
+ */
+export function checkFilesStartKept(card: unknown, data: unknown): { ok: true } | { ok: false; errors: CardError[] };
+
+/** The most files a ChoicePicker with `displayStyle: "files"` offers, and keeps: a refusal past it, never a cut. */
+export const FILE_CHIPS_MAX: 10;
+/**
  * A card within `maxRenderedNodes` once its lists are expanded against `data`: refused at the longest list it repeats
  * a component over, with how many of its items fit, else at `/components`. Run after `checkBoundLists`.
  */

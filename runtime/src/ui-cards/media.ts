@@ -87,12 +87,16 @@ const LOCAL_SUFFIXES = Object.freeze([
   "private",
 ]);
 
-/** Whitespace, control, zero-width and direction characters: never in an address the browser loads. */
+/**
+ * Whitespace, control, zero-width and direction characters: never in an address the browser loads. The direction
+ * isolates (U+2066 to U+2069) joined the overrides when a card began to show file names (file chips): an isolate
+ * turns a name's end round on screen as an override does.
+ */
 // eslint-disable-next-line no-control-regex -- matching control characters is the point
-const HIDDEN_CHARS = /[\s\u0000-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u2064\ufeff]/u;
+const HIDDEN_CHARS = /[\s\u0000-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/u;
 /** Control, zero-width and direction characters, which no file or path name carries. */
 // eslint-disable-next-line no-control-regex -- matching control characters is the point
-const HIDDEN_IN_NAME = /[\u0000-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u2064\ufeff]/u;
+const HIDDEN_IN_NAME = /[\u0000-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/u;
 const DOTTED_IPV4 = /^\d+\.\d+\.\d+\.\d+$/;
 const SVG_NAME = /\.svgz?$/i;
 const SVG_HINT = /(^|[^a-z0-9])svgz?$|image\/svg/i;
@@ -203,7 +207,21 @@ function checkWebAddress(raw: string, kind: MediaKind): MediaCheck {
   return { ok: true, source: { src: url.href } };
 }
 
-function checkWorkspacePath(raw: string, kind: MediaKind): MediaCheck {
+/** A path relative to a card session's workspace, read under the one rule; or why it is refused. */
+export type WorkspacePathCheck = { ok: true; path: string } | { ok: false; message: string; hint?: string };
+
+/**
+ * The one rule for a path relative to the card session's workspace, whatever the card does with the file: a picture
+ * or a sound here, a file the person may open or take off a list (`file-chips-check.ts`). Pure. Refuses an empty or
+ * over-long path, an address, an absolute or home path, a backslash, a hidden, control or direction character,
+ * %-encoding (so an encoded or double-encoded step out reads as written), an empty segment, `.` and `..`, and a hidden
+ * file or folder (`.env`, `.git`, `.ssh`); returns the path with any leading `./` taken off. `addressHint` says what
+ * to write instead of an address, which differs by what the path is for.
+ */
+export function checkWorkspaceRelativePath(
+  raw: string,
+  addressHint: (value: string) => string | undefined = () => undefined,
+): WorkspacePathCheck {
   let value = raw.trim();
   while (value.startsWith("./")) {
     value = value.slice(2);
@@ -215,7 +233,7 @@ function checkWorkspacePath(raw: string, kind: MediaKind): MediaCheck {
     return refuse(`the path is ${value.length} characters; the limit is ${MEDIA_LIMITS.maxPathChars}`);
   }
   if (/^[a-z][a-z0-9+.-]*:/i.test(value)) {
-    return refuse("a workspace file is a path inside the workspace, not an address", schemeHint(value));
+    return refuse("a workspace file is a path inside the workspace, not an address", addressHint(value));
   }
   if (value.startsWith("/") || value.startsWith("~")) {
     return refuse(
@@ -241,7 +259,16 @@ function checkWorkspacePath(raw: string, kind: MediaKind): MediaCheck {
       return refuse("the path names a hidden file or folder");
     }
   }
-  const name = segments.at(-1) ?? "";
+  return { ok: true, path: value };
+}
+
+function checkWorkspacePath(raw: string, kind: MediaKind): MediaCheck {
+  const checked = checkWorkspaceRelativePath(raw, schemeHint);
+  if (!checked.ok) {
+    return checked;
+  }
+  const value = checked.path;
+  const name = value.split("/").at(-1) ?? "";
   const dot = name.lastIndexOf(".");
   const extension = dot > 0 ? name.slice(dot).toLowerCase() : "";
   if (SVG_NAME.test(extension)) {

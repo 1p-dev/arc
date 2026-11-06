@@ -60,6 +60,7 @@ function sources(change?: (copy: UiCardsSkillSources) => void): UiCardsSkillSour
       LINK_PROTOCOLS: [...canon.LINK_PROTOCOLS],
       MEDIA_PROTOCOLS: [...canon.MEDIA_PROTOCOLS],
       CHART_MAX_POINTS: { ...canon.CHART_MAX_POINTS },
+      FILE_CHIPS_MAX: canon.FILE_CHIPS_MAX,
     },
     tools: structuredClone(shipped.tools),
   };
@@ -229,6 +230,13 @@ describe("the generated ui-cards skill", () => {
           copy.canon.CHART_MAX_POINTS = { bar: 12, line: 9002 };
         },
         "at most 9002 points",
+      ],
+      [
+        "a list of files' cap",
+        (copy) => {
+          copy.canon.FILE_CHIPS_MAX = 9001;
+        },
+        "at most 9001 files",
       ],
       [
         "the patch cap",

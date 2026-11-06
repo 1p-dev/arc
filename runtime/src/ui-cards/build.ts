@@ -1,4 +1,5 @@
 import { checkBoundLists, checkQuestionPicks, checkRenderedNodes } from "../canon/a2ui-chat-catalogue.mjs";
+import { checkCardFiles } from "./file-chips-check.js";
 import { checkCardMedia } from "./media.js";
 import { collectDeclaredActions, collectDeclaredFields, readDataPath } from "./spec-fields.js";
 import type { CardLimits, CardRecord, CardSpec, CardState, LocatedError, ValidateCardStructure } from "./types.js";
@@ -337,6 +338,10 @@ export const UI_UPDATE_PICK_MESSAGE =
 export const UI_UPDATE_MEDIA_MESSAGE =
   "A picture or sound in the patched card cannot be shown, so the card is unchanged. Fix the listed patches and call ui_update again.";
 
+/** What `ui_update` says when a patch offers a file whose path a list of files never takes (`file-chips-check.ts`). */
+export const UI_UPDATE_FILES_MESSAGE =
+  "A file the patched card offers has a path a card cannot offer, so the card is unchanged. Fix the listed patches and call ui_update again.";
+
 /**
  * What `ui_update` says when a patch makes a list longer than the component that draws it takes, or puts in it what
  * the component cannot draw (a Table's row that is no record, a cell it cannot show; DECISIONS 86), as the canon's
@@ -465,6 +470,15 @@ export function planCardUpdate(card: CardRecord, args: Record<string, unknown>, 
         ok: false,
         message: UI_UPDATE_MEDIA_MESSAGE,
         errors: media.errors.map((error) => ({ ...error, path: locateInPatches(error.path, parsed.patches) })),
+      };
+    }
+    // Every path a list of files offers, as `ui_show` holds them: a patch may offer another file, never a hostile path.
+    const files = checkCardFiles(card.spec, data);
+    if (!files.ok) {
+      return {
+        ok: false,
+        message: UI_UPDATE_FILES_MESSAGE,
+        errors: files.errors.map((error) => ({ ...error, path: locateInPatches(error.path, parsed.patches) })),
       };
     }
   }

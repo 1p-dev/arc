@@ -70,6 +70,8 @@ export type UiCardsInstall = Omit<CardBuildDeps, "resolveProjectId"> & {
   db?: DatabaseSync;
   /** The vault field's collaborators (lane vault-field): tickets, their TTL and the hardened save. Without them a press carrying a secret is refused. */
   vault?: CardVaultDeps;
+  /** The workspace a card's list of files is in (`file-chips-workspace.ts`). Without it the chips open nothing. */
+  filesWorkspace?: (card: CardRecord) => string | null;
 };
 
 export type UiCardsRuntime = {
@@ -87,6 +89,8 @@ export type UiCardsRuntime = {
   ) => CardVaultTicketGrant[] | undefined;
   /** A card whose chat takes no secret (`secret-chats.ts`), for `ui.cards.get` to say so to the view. */
   secretsRefused: (card: CardRecord) => boolean;
+  /** The workspace a card's list of files is in, for `ui.cards.get` to name, so the chat can open a file beside it. */
+  filesWorkspace: (card: CardRecord) => string | null;
   tools: { uiShow: (ctx: UiToolContext) => UiTool; uiUpdate: (ctx: UiToolContext) => UiTool };
   rebuild: (sessionKey: string) => CardRecord[] | null;
   /** Unsubscribe the watcher and forget the install. Tests only. */
@@ -204,6 +208,7 @@ export function installUiCards(params: UiCardsInstall): UiCardsRuntime {
         sessionKey: reader.sessionKey ? canonicalSessionKey(reader.sessionKey) : null,
       }),
     secretsRefused: (card) => vault?.secretsRefused(card) ?? false,
+    filesWorkspace: (card) => params.filesWorkspace?.(card) ?? null,
     tools: createUiTools({
       ...deps,
       store,

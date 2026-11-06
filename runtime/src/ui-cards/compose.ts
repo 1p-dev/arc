@@ -74,6 +74,13 @@ export function buildUiResponseMarker(uiId: string, body: UiResponseMarkerBody):
   return `${UI_RESPONSE_MARKER_PREFIX}${uiId} ${markerJson(body)} -->`;
 }
 
+/**
+ * The word after a kept list's key on the line naming the files the person took off a list of files (`file-chips.ts`):
+ * `attachments removed: drafts/old.docx`. A protocol word like `reopen` and `skipped`, which the `ui-cards` skill
+ * teaches; the values are the agent's own paths.
+ */
+export const REMOVED_FILES_WORD = "removed";
+
 export function composeUiResponseText(params: {
   card: Pick<CardRecord, "uiId" | "title">;
   action: string;
@@ -81,10 +88,20 @@ export function composeUiResponseText(params: {
   revision: number;
   values: Record<string, unknown>;
   context?: Record<string, unknown>;
+  /**
+   * The paths the person took off each list of files the press carries, by its kept list's key (`removedFiles`):
+   * written on a line after the kept list's when any were, so the agent reads what was kept and what was taken off.
+   * The marker carries the kept list in `values`, as before.
+   */
+  removed?: Readonly<Record<string, readonly string[]>>;
 }): { text: string; marker: string } {
   const lines: string[] = [`${escapeReadable(params.card.title)}: ${escapeReadable(params.action)}`];
   for (const [key, value] of Object.entries(params.values)) {
     lines.push(`${escapeReadable(key)}: ${readableValue(value)}`);
+    const removed = params.removed && Object.hasOwn(params.removed, key) ? params.removed[key] : undefined;
+    if (removed && removed.length > 0) {
+      lines.push(`${escapeReadable(key)} ${REMOVED_FILES_WORD}: ${readableValue([...removed])}`);
+    }
   }
   // A context key a value already says, the same, is not said twice (the marker keeps both).
   for (const [key, value] of Object.entries(params.context ?? {})) {

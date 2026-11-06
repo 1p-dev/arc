@@ -35,7 +35,18 @@ export type UiCardsReadRuntime = {
   ) => CardVaultTicketGrant[] | undefined;
   /** True for a card whose chat takes no secret (`secret-chats.ts`): its vault fields take no value, and the view says so. */
   secretsRefused?: (card: CardRecord) => boolean;
+  /** The workspace a card's list of files is in (`file-chips-workspace.ts`), so the chat can open a file beside it; null when it offers none. */
+  filesWorkspace?: (card: CardRecord) => string | null;
 };
+
+/** The workspace a card's files are in, for this read; a lookup that fails leaves the chips unopenable, never the read failed. */
+function readFilesWorkspace(runtime: UiCardsReadRuntime, card: CardRecord): string | null {
+  try {
+    return runtime.filesWorkspace?.(card) ?? null;
+  } catch {
+    return null;
+  }
+}
 
 export function createUiCardsHandlers(params: {
   runtime: () => UiCardsReadRuntime | null;
@@ -77,12 +88,14 @@ export function createUiCardsHandlers(params: {
       const [readable] = card ? await resolveCardsForReader([card], { deviceId: client?.connect.device?.id }) : [];
       const vaultTickets = readable ? runtime.vaultTicketsFor?.(readable, { client, sessionKey }) : undefined;
       const secretsRefused = readable ? runtime.secretsRefused?.(readable) === true : false;
+      const filesWorkspaceId = readable ? readFilesWorkspace(runtime, readable) : null;
       respond(true, {
         card: readable
           ? {
               ...readable,
               ...(vaultTickets?.length ? { vaultTickets } : {}),
               ...(secretsRefused ? { secretsRefused: true } : {}),
+              ...(filesWorkspaceId ? { filesWorkspaceId } : {}),
             }
           : null,
       });
