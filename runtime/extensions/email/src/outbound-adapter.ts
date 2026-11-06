@@ -56,6 +56,37 @@ function deriveFilename(mediaUrl: string): string {
   return base && base.length > 0 ? base : "attachment";
 }
 
+const MB = 1024 * 1024;
+
+/**
+ * Every file of one email, loaded under the host's roots and agent file policy
+ * (`ctx.mediaLocalRoots`), and refused as a whole, before anything is sent,
+ * when together they are over what one message can carry (#93). Loading stops
+ * at the first file past the cap, so at most one file over is ever held.
+ */
+async function loadAttachments(
+  mediaUrls: readonly string[],
+  localRoots: readonly string[] | undefined,
+): Promise<Attachment[]> {
+  const attachments: Attachment[] = [];
+  let total = 0;
+  for (const mediaUrl of mediaUrls) {
+    const media = await loadWebMedia(mediaUrl, MAX_ATTACHMENT_BYTES, { localRoots });
+    total += media.buffer.length;
+    if (total > MAX_ATTACHMENT_BYTES) {
+      throw new Error(
+        `email: the attachments come to more than the ${MAX_ATTACHMENT_BYTES / MB} MB one email can carry; nothing was sent. Send fewer or smaller files, or a link.`,
+      );
+    }
+    attachments.push({
+      filename: media.fileName?.trim() || deriveFilename(mediaUrl),
+      contentType: media.contentType || "application/octet-stream",
+      content: media.buffer,
+    });
+  }
+  return attachments;
+}
+
 // to/text/accountId are part of the pinned ChannelOutboundContext shape. The
 // host also populates subject/cc/bcc at runtime, but the plugin compiles against
 // the pinned Player One dist which predates them, so they are read as optional.
@@ -135,25 +166,20 @@ export const emailOutbound: ChannelOutboundAdapter = {
       const mediaUrl = ctx.mediaUrl;
       if (!mediaUrl) throw new Error("email sendMedia: no media url to attach");
       const { to, accountId, subject, cc, bcc } = resolveCommon(ctx, "sendMedia");
-      const media = await loadWebMedia(mediaUrl, MAX_ATTACHMENT_BYTES, {
-        localRoots: ctx.mediaLocalRoots,
-      });
-      const attachments: Attachment[] = [
-        {
-          filename: media.fileName?.trim() || deriveFilename(mediaUrl),
-          contentType: media.contentType || "application/octet-stream",
-          content: media.buffer,
-        },
-      ];
-      const outcome = await sendViaRuntime({
-        accountId,
-        to,
-        cc,
-        bcc,
-        subject,
-        body: ctx.text,
-        attachments,
-      });
+      const attachments = await loadAttachments([mediaUrl], ctx.mediaLocalRoots);
+      const outcome = await sendViaRuntime({ accountId, to, cc, bcc, subject, body: ctx.text, attachments });
+      return { messageId: outcome.messageId };
+    },
+    // Several files are one email with every one attached and the body once
+    // (#93); one call per file sent the body with the first and an empty email
+    // for each of the rest.
+    sendMediaList: async (ctx) => {
+      if (ctx.mediaUrls.length === 0) {
+        throw new Error("email sendMediaList: no media urls to attach");
+      }
+      const { to, accountId, subject, cc, bcc } = resolveCommon(ctx, "sendMediaList");
+      const attachments = await loadAttachments(ctx.mediaUrls, ctx.mediaLocalRoots);
+      const outcome = await sendViaRuntime({ accountId, to, cc, bcc, subject, body: ctx.text, attachments });
       return { messageId: outcome.messageId };
     },
   }),

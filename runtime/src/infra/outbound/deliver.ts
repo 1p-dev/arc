@@ -90,6 +90,16 @@ type ChannelHandler = {
       audioAsVoice?: boolean;
     },
   ) => Promise<OutboundDeliveryResult>;
+  /** Every file in one message, for an adapter that carries several (#93). */
+  sendMediaList?: (
+    caption: string,
+    mediaUrls: readonly string[],
+    overrides?: {
+      replyToId?: string | null;
+      threadId?: string | number | null;
+      audioAsVoice?: boolean;
+    },
+  ) => Promise<OutboundDeliveryResult>;
   sendText: (
     text: string,
     overrides?: {
@@ -180,7 +190,7 @@ function createPluginHandler(
     chunker,
     chunkerMode,
     textChunkLimit: outbound.textChunkLimit,
-    supportsMedia: Boolean(sendMedia),
+    supportsMedia: Boolean(sendMedia || outbound.sendMediaList),
     normalizePayload: outbound.normalizePayload ? (payload) => outbound.normalizePayload!({ payload }) : undefined,
     shouldSkipPlainTextSanitization: outbound.shouldSkipPlainTextSanitization
       ? (payload) => outbound.shouldSkipPlainTextSanitization!({ payload })
@@ -215,6 +225,15 @@ function createPluginHandler(
             ...resolveCtx(overrides),
             text: caption,
             mediaUrl,
+          })
+      : undefined,
+    sendMediaList: outbound.sendMediaList
+      ? async (caption, mediaUrls, overrides) =>
+          outbound.sendMediaList!({
+            ...resolveCtx(overrides),
+            text: caption,
+            mediaUrl: mediaUrls[0],
+            mediaUrls,
           })
       : undefined,
     sendText: async (text, overrides) =>
@@ -743,6 +762,16 @@ async function deliverOutboundPayloadsCore(
           content: payloadSummary.text,
           messageId,
         });
+        continue;
+      }
+
+      if (handler.sendMediaList) {
+        // One message carrying every file, the text once (#93): an email with
+        // three attachments, not three emails.
+        throwIfAborted(abortSignal);
+        const delivery = await handler.sendMediaList(payloadSummary.text, payloadSummary.mediaUrls, sendOverrides);
+        results.push(delivery);
+        emitMessageSent({ success: true, content: payloadSummary.text, messageId: delivery.messageId });
         continue;
       }
 

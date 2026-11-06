@@ -35,20 +35,25 @@ export function createEmptyChannelResult(
 type MaybePromise<T> = T | Promise<T>;
 type SendTextParams = Parameters<NonNullable<ChannelOutboundAdapter["sendText"]>>[0];
 type SendMediaParams = Parameters<NonNullable<ChannelOutboundAdapter["sendMedia"]>>[0];
+type SendMediaListParams = Parameters<NonNullable<ChannelOutboundAdapter["sendMediaList"]>>[0];
 type SendPollParams = Parameters<NonNullable<ChannelOutboundAdapter["sendPoll"]>>[0];
 
 export function createAttachedChannelResultAdapter(params: {
   channel: string;
   sendText?: (ctx: SendTextParams) => MaybePromise<Omit<OutboundDeliveryResult, "channel">>;
   sendMedia?: (ctx: SendMediaParams) => MaybePromise<Omit<OutboundDeliveryResult, "channel">>;
+  sendMediaList?: (ctx: SendMediaListParams) => MaybePromise<Omit<OutboundDeliveryResult, "channel">>;
   sendPoll?: (ctx: SendPollParams) => MaybePromise<Omit<ChannelPollResult, "channel">>;
-}): Pick<ChannelOutboundAdapter, "sendText" | "sendMedia" | "sendPoll"> {
+}): Pick<ChannelOutboundAdapter, "sendText" | "sendMedia" | "sendMediaList" | "sendPoll"> {
   return {
     sendText: params.sendText
       ? async (ctx) => attachChannelToResult(params.channel, await params.sendText!(ctx))
       : undefined,
     sendMedia: params.sendMedia
       ? async (ctx) => attachChannelToResult(params.channel, await params.sendMedia!(ctx))
+      : undefined,
+    sendMediaList: params.sendMediaList
+      ? async (ctx) => attachChannelToResult(params.channel, await params.sendMediaList!(ctx))
       : undefined,
     sendPoll: params.sendPoll
       ? async (ctx) => attachChannelToResult(params.channel, await params.sendPoll!(ctx))

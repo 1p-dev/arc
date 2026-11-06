@@ -18,6 +18,7 @@ import {
   GATEWAY_CLIENT_IDS,
   GATEWAY_CLIENT_MODES,
 } from "../../gateway/protocol/client-info.js";
+import { SEND_MAX_FILES } from "../../infra/outbound/message-action-params.js";
 import { getToolResult, runMessageAction } from "../../infra/outbound/message-action-runner.js";
 import { POLL_CREATION_PARAM_DEFS, SHARED_POLL_CREATION_PARAM_NAMES } from "../../poll-params.js";
 import { normalizeAccountId } from "../../routing/session-key.js";
@@ -115,6 +116,12 @@ function buildSendSchema(options: { includeInteractive: boolean }) {
       Type.String({
         description:
           "A file to attach: an absolute path, or one relative to the chat's workspace (its project's in a project chat).",
+      }),
+    ),
+    filePaths: Type.Optional(
+      Type.Array(Type.String(), {
+        maxItems: SEND_MAX_FILES,
+        description: `Several files to attach, each like filePath; at most ${SEND_MAX_FILES} files in all. Email sends them as one message with every file attached; a chat channel sends one message per file.`,
       }),
     ),
     replyTo: Type.Optional(Type.String()),

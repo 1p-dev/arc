@@ -32,6 +32,7 @@ export type {
   ChannelLogoutResult,
   ChannelOutboundAdapter,
   ChannelOutboundContext,
+  ChannelOutboundMediaListContext,
   ChannelAllowlistAdapter,
   ChannelConfiguredBindingConversationRef,
   ChannelConfiguredBindingMatch,

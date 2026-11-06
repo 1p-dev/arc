@@ -22,6 +22,7 @@ import type { OutboundSendDeps } from "./deliver.js";
 import { normalizeMessageActionInput } from "./message-action-normalization.js";
 import {
   assertSendCarriesNoBuffer,
+  assertSendFileCount,
   hydrateAttachmentParamsForAction,
   normalizeSandboxMediaList,
   normalizeSandboxMediaParams,
@@ -417,6 +418,8 @@ async function handleSendAction(ctx: ResolvedActionContext): Promise<MessageActi
     readStringParam(params, "media", { trim: false }) ??
     readStringParam(params, "path", { trim: false }) ??
     readStringParam(params, "filePath", { trim: false });
+  // Several files in one send (#93), each read like `filePath`.
+  const filePaths = readStringArrayParam(params, "filePaths") ?? [];
   const hasButtons = Array.isArray(params.buttons) && params.buttons.length > 0;
   const hasCard = params.card != null && typeof params.card === "object";
   const hasComponents = params.components != null && typeof params.components === "object";
@@ -427,7 +430,14 @@ async function handleSendAction(ctx: ResolvedActionContext): Promise<MessageActi
   const caption = readStringParam(params, "caption", { allowEmpty: true }) ?? "";
   let message =
     readStringParam(params, "message", {
-      required: !mediaHint && !hasButtons && !hasCard && !hasComponents && !hasInteractive && !hasBlocks,
+      required:
+        !mediaHint &&
+        filePaths.length === 0 &&
+        !hasButtons &&
+        !hasCard &&
+        !hasComponents &&
+        !hasInteractive &&
+        !hasBlocks,
       allowEmpty: true,
     }) ?? "";
   if (message.includes("\\n")) {
@@ -452,6 +462,9 @@ async function handleSendAction(ctx: ResolvedActionContext): Promise<MessageActi
     mergedMediaUrls.push(trimmed);
   };
   pushMedia(mediaHint);
+  for (const filePath of filePaths) {
+    pushMedia(filePath);
+  }
   for (const url of parsed.mediaUrls ?? []) {
     pushMedia(url);
   }
@@ -462,6 +475,7 @@ async function handleSendAction(ctx: ResolvedActionContext): Promise<MessageActi
     sandboxRoot: input.sandboxRoot,
     workspaceDir,
   });
+  assertSendFileCount(normalizedMediaUrls.length);
   mergedMediaUrls.length = 0;
   mergedMediaUrls.push(...normalizedMediaUrls);
 

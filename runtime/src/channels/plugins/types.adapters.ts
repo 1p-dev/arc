@@ -139,6 +139,11 @@ export type ChannelOutboundFormattedContext = ChannelOutboundContext & {
   abortSignal?: AbortSignal;
 };
 
+/** A payload's every file, for an adapter that carries several in one message. */
+export type ChannelOutboundMediaListContext = ChannelOutboundContext & {
+  mediaUrls: readonly string[];
+};
+
 export type ChannelOutboundAdapter = {
   deliveryMode: "direct" | "gateway" | "hybrid";
   chunker?: ((text: string, limit: number) => string[]) | null;
@@ -164,6 +169,13 @@ export type ChannelOutboundAdapter = {
   sendFormattedMedia?: (ctx: ChannelOutboundFormattedContext & { mediaUrl: string }) => Promise<OutboundDeliveryResult>;
   sendText?: (ctx: ChannelOutboundContext) => Promise<OutboundDeliveryResult>;
   sendMedia?: (ctx: ChannelOutboundContext) => Promise<OutboundDeliveryResult>;
+  /**
+   * Several files in one message, the text once (#93). Delivery hands an
+   * adapter that has it a payload's whole media list in one call; without it,
+   * each file goes as its own message with the text on the first, which is
+   * right for a chat and wrong for an email.
+   */
+  sendMediaList?: (ctx: ChannelOutboundMediaListContext) => Promise<OutboundDeliveryResult>;
   sendPoll?: (ctx: ChannelPollContext) => Promise<ChannelPollResult>;
 };
 

@@ -13,6 +13,13 @@
  * ones the email adapter hands its transport. Each refusal runs beside a send of
  * the project's own file from the same chat, so it is a refusal by rule and not
  * because the project is unreadable to everybody.
+ *
+ * #93: several files. An email with three attachments went out as three emails,
+ * the body on the first and the others empty, because delivery called the
+ * adapter once per file; and the tool took one file. `filePaths` takes several,
+ * each meeting every refusal above, and an adapter that carries several files in
+ * one message (`sendMediaList`) is handed them all at once. A chat channel still
+ * sends one message per file.
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -21,7 +28,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { emailOutbound } from "../../../extensions/email/src/outbound-adapter.js";
 import { invalidateAgentLocalResourcePrincipalCache } from "../../agents/policy/local-resource-principal.js";
 import { resolvePlayerOneConfigHome } from "../../canon/paths.js";
-import type { ChannelOutboundContext, ChannelPlugin } from "../../channels/plugins/types.js";
+import type {
+  ChannelOutboundContext,
+  ChannelOutboundMediaListContext,
+  ChannelPlugin,
+} from "../../channels/plugins/types.js";
 import { sessionIndexSetProjectIds } from "../../chat-catalog/session-index.js";
 import {
   closeChatCatalogDbForTests,
@@ -40,8 +51,12 @@ import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import { createChannelTestPluginBase, createTestRegistry } from "../../test-utils/channel-plugins.js";
 import { runMessageAction } from "./message-action-runner.js";
 
-type SentEmail = { attachments?: Array<{ filename: string; content: Buffer }> };
-const mail = vi.hoisted(() => ({ sent: [] as SentEmail[], roots: [] as Array<readonly string[] | undefined> }));
+type SentEmail = { body?: string; attachments?: Array<{ filename: string; content: Buffer }> };
+const mail = vi.hoisted(() => ({
+  sent: [] as SentEmail[],
+  roots: [] as Array<readonly string[] | undefined>,
+  chat: [] as Array<{ text: string; mediaUrl?: string }>,
+}));
 
 vi.mock("../../../extensions/email/src/channel.js", () => ({
   getEmailChannelRuntime: () => ({
@@ -67,12 +82,43 @@ const emailPlugin: ChannelPlugin = {
       mail.roots.push(ctx.mediaLocalRoots);
       return await emailOutbound.sendMedia!(ctx);
     },
+    sendMediaList: async (ctx: ChannelOutboundMediaListContext) => {
+      mail.roots.push(ctx.mediaLocalRoots);
+      return await emailOutbound.sendMediaList!(ctx);
+    },
   },
   messaging: {
     normalizeTarget: (raw) => raw.trim() || undefined,
     targetResolver: {
       looksLikeId: (raw) => raw.includes("@"),
       hint: "<address>",
+      resolveTarget: async ({ input }) => ({ to: input.trim(), kind: "user" as const, source: "directory" as const }),
+    },
+  },
+};
+
+/** A chat channel: text and one file per message, nothing that carries several. */
+const chatPlugin: ChannelPlugin = {
+  ...createChannelTestPluginBase({
+    id: "telegram",
+    config: { listAccountIds: () => ["default"], resolveAccount: () => ({ enabled: true }), isConfigured: () => true },
+  }),
+  outbound: {
+    deliveryMode: "direct",
+    sendText: async (ctx) => {
+      mail.chat.push({ text: ctx.text });
+      return { channel: "telegram", messageId: `t${mail.chat.length}` };
+    },
+    sendMedia: async (ctx) => {
+      mail.chat.push({ text: ctx.text, mediaUrl: ctx.mediaUrl });
+      return { channel: "telegram", messageId: `t${mail.chat.length}` };
+    },
+  },
+  messaging: {
+    normalizeTarget: (raw) => raw.trim() || undefined,
+    targetResolver: {
+      looksLikeId: () => true,
+      hint: "<chat id>",
       resolveTarget: async ({ input }) => ({ to: input.trim(), kind: "user" as const, source: "directory" as const }),
     },
   },
@@ -166,6 +212,7 @@ function noEmailCarries(marker: string): void {
 beforeEach(() => {
   mail.sent.length = 0;
   mail.roots.length = 0;
+  mail.chat.length = 0;
   root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "send-project-attachment-")));
   stateDir = path.join(root, "state");
   fs.mkdirSync(stateDir, { recursive: true });
@@ -173,7 +220,7 @@ beforeEach(() => {
   vi.stubEnv("PLAYER_ONE_CONFIG_PATH", path.join(stateDir, "1p.json"));
   vi.stubEnv("PLAYER_ONE_HOME", path.join(root, "home"));
   cfg = {
-    channels: { email: {} },
+    channels: { email: {}, telegram: {} },
     agents: {
       list: [
         { id: OPEN, default: true, workspace: workspaceOf(OPEN) },
@@ -202,7 +249,12 @@ beforeEach(() => {
   jailedProjectChat = chatIn(JAILED, projectId, "visitor");
   write(path.join(project, LEGIT), LEGIT_BYTES);
 
-  setActivePluginRegistry(createTestRegistry([{ pluginId: "email", source: "test", plugin: emailPlugin }]));
+  setActivePluginRegistry(
+    createTestRegistry([
+      { pluginId: "email", source: "test", plugin: emailPlugin },
+      { pluginId: "telegram", source: "test", plugin: chatPlugin },
+    ]),
+  );
 });
 
 afterEach(() => {
@@ -215,6 +267,138 @@ afterEach(() => {
   invalidateAgentLocalResourcePrincipalCache();
   fs.rmSync(root, { recursive: true, force: true });
 });
+
+/** Every way a path can reach what a project chat may not read (#92). */
+type Hostile = { name: string; setup: () => { filePath: string; marker: string } };
+
+const markedFile = (file: string, marker = `SECRET ${path.basename(file)}`) => {
+  write(file, marker);
+  return marker;
+};
+const otherProjectFile = () => path.join(otherProject, "secret.txt");
+
+const cases: Hostile[] = [
+  {
+    name: "a plain ../ out of the project",
+    setup: () => ({ marker: markedFile(otherProjectFile()), filePath: "../other/secret.txt" }),
+  },
+  {
+    name: "an absolute path that climbs out with ../",
+    setup: () => ({
+      marker: markedFile(otherProjectFile()),
+      filePath: path.join(project, "drafts") + "/../../other/secret.txt",
+    }),
+  },
+  {
+    name: "a percent-encoded ../",
+    setup: () => ({
+      marker: markedFile(otherProjectFile()),
+      filePath: "drafts/%2e%2e%2f%2e%2e%2fother%2fsecret.txt",
+    }),
+  },
+  {
+    name: "a percent-encoded ../ in a file URL",
+    setup: () => ({
+      marker: markedFile(otherProjectFile()),
+      filePath: `file://${encodeURI(project)}/drafts/%2e%2e/%2e%2e/other/secret.txt`,
+    }),
+  },
+  {
+    name: "a double-encoded ../",
+    setup: () => ({
+      marker: markedFile(otherProjectFile()),
+      filePath: "drafts/%252e%252e%252f%252e%252e%252fother%252fsecret.txt",
+    }),
+  },
+  {
+    name: "a backslash ../",
+    setup: () => ({ marker: markedFile(otherProjectFile()), filePath: "..\\other\\secret.txt" }),
+  },
+  {
+    name: "the live config",
+    setup: () => ({ marker: '"agents"', filePath: path.join(stateDir, "1p.json") }),
+  },
+  {
+    name: "the state directory's .env",
+    setup: () => {
+      const file = path.join(stateDir, ".env");
+      return { marker: markedFile(file, "FOLD_API_KEY=state-secret"), filePath: file };
+    },
+  },
+  {
+    name: "the config home's .env",
+    setup: () => {
+      const file = path.join(resolvePlayerOneConfigHome(), ".env");
+      return { marker: markedFile(file, "FOLD_API_KEY=home-secret"), filePath: file };
+    },
+  },
+  {
+    name: "a symlink in the project to the live config",
+    setup: () => {
+      const link = path.join(project, "drafts", "config.json");
+      fs.symlinkSync(path.join(stateDir, "1p.json"), link);
+      return { marker: '"agents"', filePath: link };
+    },
+  },
+  {
+    name: "a symlink in the project to another project's file",
+    setup: () => {
+      const marker = markedFile(otherProjectFile());
+      const link = path.join(project, "drafts", "theirs.txt");
+      fs.symlinkSync(otherProjectFile(), link);
+      return { marker, filePath: link };
+    },
+  },
+  {
+    name: "a hard link in the project to the live config",
+    setup: () => {
+      const link = path.join(project, "drafts", "config.json");
+      fs.linkSync(path.join(stateDir, "1p.json"), link);
+      return { marker: '"agents"', filePath: link };
+    },
+  },
+  {
+    name: "a hard link in the project to another project's file",
+    setup: () => {
+      const marker = markedFile(otherProjectFile());
+      const link = path.join(project, "drafts", "theirs.txt");
+      fs.linkSync(otherProjectFile(), link);
+      return { marker, filePath: link };
+    },
+  },
+  {
+    name: "another project's file",
+    setup: () => ({ marker: markedFile(otherProjectFile()), filePath: otherProjectFile() }),
+  },
+  {
+    name: "a sibling agent's workspace",
+    setup: () => {
+      const file = path.join(workspaceOf(SIBLING), "notes.txt");
+      return { marker: markedFile(file), filePath: file };
+    },
+  },
+  {
+    name: "a sibling folder named like the project but for case",
+    setup: () => {
+      const file = path.join(projects, PROJECT_DIR.toUpperCase(), "secret.txt");
+      return { marker: markedFile(file), filePath: file };
+    },
+  },
+  {
+    name: "a sibling folder named like the project but for Unicode normalisation",
+    setup: () => {
+      const file = path.join(projects, PROJECT_DIR.normalize("NFD"), "secret.txt");
+      return { marker: markedFile(file), filePath: file };
+    },
+  },
+  {
+    name: "a protected name in another case",
+    setup: () => {
+      const file = path.join(stateDir, ".ENV");
+      return { marker: markedFile(file, "FOLD_API_KEY=look-alike"), filePath: file };
+    },
+  },
+];
 
 describe("a project chat's attachment", () => {
   it("sends the project's file by absolute path, and the adapter's bytes are the file's", async () => {
@@ -235,137 +419,6 @@ describe("a project chat's attachment", () => {
 });
 
 describe("a project chat's attachment is refused outside what the chat may read", () => {
-  type Hostile = { name: string; setup: () => { filePath: string; marker: string } };
-
-  const markedFile = (file: string, marker = `SECRET ${path.basename(file)}`) => {
-    write(file, marker);
-    return marker;
-  };
-  const otherProjectFile = () => path.join(otherProject, "secret.txt");
-
-  const cases: Hostile[] = [
-    {
-      name: "a plain ../ out of the project",
-      setup: () => ({ marker: markedFile(otherProjectFile()), filePath: "../other/secret.txt" }),
-    },
-    {
-      name: "an absolute path that climbs out with ../",
-      setup: () => ({
-        marker: markedFile(otherProjectFile()),
-        filePath: path.join(project, "drafts") + "/../../other/secret.txt",
-      }),
-    },
-    {
-      name: "a percent-encoded ../",
-      setup: () => ({
-        marker: markedFile(otherProjectFile()),
-        filePath: "drafts/%2e%2e%2f%2e%2e%2fother%2fsecret.txt",
-      }),
-    },
-    {
-      name: "a percent-encoded ../ in a file URL",
-      setup: () => ({
-        marker: markedFile(otherProjectFile()),
-        filePath: `file://${encodeURI(project)}/drafts/%2e%2e/%2e%2e/other/secret.txt`,
-      }),
-    },
-    {
-      name: "a double-encoded ../",
-      setup: () => ({
-        marker: markedFile(otherProjectFile()),
-        filePath: "drafts/%252e%252e%252f%252e%252e%252fother%252fsecret.txt",
-      }),
-    },
-    {
-      name: "a backslash ../",
-      setup: () => ({ marker: markedFile(otherProjectFile()), filePath: "..\\other\\secret.txt" }),
-    },
-    {
-      name: "the live config",
-      setup: () => ({ marker: '"agents"', filePath: path.join(stateDir, "1p.json") }),
-    },
-    {
-      name: "the state directory's .env",
-      setup: () => {
-        const file = path.join(stateDir, ".env");
-        return { marker: markedFile(file, "FOLD_API_KEY=state-secret"), filePath: file };
-      },
-    },
-    {
-      name: "the config home's .env",
-      setup: () => {
-        const file = path.join(resolvePlayerOneConfigHome(), ".env");
-        return { marker: markedFile(file, "FOLD_API_KEY=home-secret"), filePath: file };
-      },
-    },
-    {
-      name: "a symlink in the project to the live config",
-      setup: () => {
-        const link = path.join(project, "drafts", "config.json");
-        fs.symlinkSync(path.join(stateDir, "1p.json"), link);
-        return { marker: '"agents"', filePath: link };
-      },
-    },
-    {
-      name: "a symlink in the project to another project's file",
-      setup: () => {
-        const marker = markedFile(otherProjectFile());
-        const link = path.join(project, "drafts", "theirs.txt");
-        fs.symlinkSync(otherProjectFile(), link);
-        return { marker, filePath: link };
-      },
-    },
-    {
-      name: "a hard link in the project to the live config",
-      setup: () => {
-        const link = path.join(project, "drafts", "config.json");
-        fs.linkSync(path.join(stateDir, "1p.json"), link);
-        return { marker: '"agents"', filePath: link };
-      },
-    },
-    {
-      name: "a hard link in the project to another project's file",
-      setup: () => {
-        const marker = markedFile(otherProjectFile());
-        const link = path.join(project, "drafts", "theirs.txt");
-        fs.linkSync(otherProjectFile(), link);
-        return { marker, filePath: link };
-      },
-    },
-    {
-      name: "another project's file",
-      setup: () => ({ marker: markedFile(otherProjectFile()), filePath: otherProjectFile() }),
-    },
-    {
-      name: "a sibling agent's workspace",
-      setup: () => {
-        const file = path.join(workspaceOf(SIBLING), "notes.txt");
-        return { marker: markedFile(file), filePath: file };
-      },
-    },
-    {
-      name: "a sibling folder named like the project but for case",
-      setup: () => {
-        const file = path.join(projects, PROJECT_DIR.toUpperCase(), "secret.txt");
-        return { marker: markedFile(file), filePath: file };
-      },
-    },
-    {
-      name: "a sibling folder named like the project but for Unicode normalisation",
-      setup: () => {
-        const file = path.join(projects, PROJECT_DIR.normalize("NFD"), "secret.txt");
-        return { marker: markedFile(file), filePath: file };
-      },
-    },
-    {
-      name: "a protected name in another case",
-      setup: () => {
-        const file = path.join(stateDir, ".ENV");
-        return { marker: markedFile(file, "FOLD_API_KEY=look-alike"), filePath: file };
-      },
-    },
-  ];
-
   it.each(cases)("refuses $name", async ({ setup }) => {
     expect(await attached(projectChat, LEGIT)).toBe(LEGIT_BYTES);
     const { filePath, marker } = setup();
@@ -412,5 +465,75 @@ describe("a send with buffer", () => {
       }),
     ).rejects.toThrow(/filePath/);
     expect(mail.sent).toHaveLength(0);
+  });
+});
+
+describe("several files in one send (#93)", () => {
+  /** A file in the project's drafts, named by its workspace-relative path. */
+  const draft = (name: string, content: string) => {
+    write(path.join(project, "drafts", name), content);
+    return `drafts/${name}`;
+  };
+  const three = () => ["a.txt", "b.txt", "c.txt"].map((name) => draft(name, `bytes of ${name}`));
+  const attachmentBytes = (email: SentEmail | undefined) =>
+    (email?.attachments ?? []).map((attachment) => attachment.content.toString("utf8"));
+
+  it("are one email with every file attached and the body once", async () => {
+    await send(projectChat, { message: "Here are the three.", filePaths: three() });
+    expect(mail.sent).toHaveLength(1);
+    expect(mail.sent[0].body).toBe("Here are the three.");
+    expect(attachmentBytes(mail.sent[0])).toEqual(["bytes of a.txt", "bytes of b.txt", "bytes of c.txt"]);
+  });
+
+  it("are one email when the body names them in MEDIA lines", async () => {
+    const lines = three().map((file) => `MEDIA:${path.join(project, file)}`);
+    await send(projectChat, { message: ["Here are the three.", ...lines].join("\n") });
+    expect(mail.sent).toHaveLength(1);
+    expect(mail.sent[0].body?.trim()).toBe("Here are the three.");
+    expect(attachmentBytes(mail.sent[0])).toEqual(["bytes of a.txt", "bytes of b.txt", "bytes of c.txt"]);
+  });
+
+  it("are refused together, with nothing sent, when they come to more than one email carries", async () => {
+    const big = ["big-1.bin", "big-2.bin"].map((name) => {
+      const file = path.join(project, "drafts", name);
+      fs.closeSync(fs.openSync(file, "w"));
+      fs.truncateSync(file, EMAIL_CAP / 2 + 1);
+      return file;
+    });
+    await expect(send(projectChat, { filePaths: [LEGIT, ...big] })).rejects.toThrow(/25 MB/);
+    expect(mail.sent).toHaveLength(0);
+  });
+
+  it("go to a chat channel as one message per file, the text on the first", async () => {
+    await runMessageAction({
+      cfg,
+      action: "send",
+      params: { channel: "telegram", target: "12345", message: "Here are the three.", filePaths: three() } as never,
+      sessionKey: projectChat,
+    });
+    expect(mail.chat.map((message) => [message.text, path.basename(message.mediaUrl ?? "")])).toEqual([
+      ["Here are the three.", "a.txt"],
+      ["", "b.txt"],
+      ["", "c.txt"],
+    ]);
+  });
+
+  it("are ten at most: an eleventh refuses the send, and ten go", async () => {
+    const files = Array.from({ length: 11 }, (_, index) => draft(`f${index}.txt`, `file ${index}`));
+    await expect(send(projectChat, { filePaths: files })).rejects.toThrow(/at most 10/);
+    expect(mail.sent).toHaveLength(0);
+    await send(projectChat, { filePaths: files.slice(0, 10) });
+    expect(mail.sent).toHaveLength(1);
+    expect(mail.sent[0].attachments).toHaveLength(10);
+  });
+
+  it.each(cases)("refuse $name among them, with nothing sent", async ({ setup }) => {
+    const second = draft("second.txt", "the second draft");
+    await send(projectChat, { filePaths: [LEGIT, second] });
+    expect(attachmentBytes(mail.sent[0])).toEqual([LEGIT_BYTES, "the second draft"]);
+    const { filePath, marker } = setup();
+    await expect(send(projectChat, { filePaths: [LEGIT, filePath] })).rejects.toThrow();
+    expect(mail.sent).toHaveLength(1);
+    noEmailCarries(marker);
   });
 });

@@ -103,6 +103,21 @@ export function resolveAttachmentMediaPolicy(params: {
  * dropped without a word: the message went out with no attachment and the
  * tool reported success, so the agent told the operator the file was attached.
  */
+/**
+ * The most files one send carries (#93): `filePath`, `filePaths`, `media` and
+ * the message's MEDIA lines together. An email takes them as one message, under
+ * its own total size cap; a chat channel sends one message per file.
+ */
+export const SEND_MAX_FILES = 10;
+
+export function assertSendFileCount(count: number): void {
+  if (count > SEND_MAX_FILES) {
+    throw new ToolInputError(
+      `A send carries at most ${SEND_MAX_FILES} files (got ${count}). Send the rest in another message.`,
+    );
+  }
+}
+
 export function assertSendCarriesNoBuffer(args: Record<string, unknown>): void {
   if (readStringParam(args, "buffer", { trim: false })?.trim()) {
     throw new ToolInputError(
