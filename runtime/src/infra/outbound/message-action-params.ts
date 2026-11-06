@@ -210,10 +210,14 @@ async function hydrateAttachmentPayload(params: {
 /**
  * Every parameter a channel reads a file from, not only the send's own (#92
  * review): Telegram's and Matrix's sends read `mediaUrl` first, Discord's
- * thread reply reads `mediaUrl`, Matrix's profile action reads `avatarUrl`. A
- * key left out reaches the channel as the agent wrote it, outside the sandbox.
+ * thread reply reads `mediaUrl`, Matrix's profile action reads `avatarUrl` and
+ * uploads the file at `avatarPath` (the second review: that one was missed). A
+ * key left out reaches the channel as the agent wrote it, outside the sandbox,
+ * and on the host a relative one resolves against the gateway's working
+ * directory. A single key is read in either spelling (`avatar_path`) and
+ * written back under its own name, which is the one a channel reads first.
  */
-const MEDIA_PARAM_KEYS = ["media", "mediaUrl", "path", "filePath", "avatarUrl"] as const;
+const MEDIA_PARAM_KEYS = ["media", "mediaUrl", "path", "filePath", "avatarUrl", "avatarPath"] as const;
 const MEDIA_LIST_PARAM_KEYS = ["filePaths", "mediaUrls"] as const;
 
 /**

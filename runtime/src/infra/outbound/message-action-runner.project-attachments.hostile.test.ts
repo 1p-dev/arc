@@ -691,6 +691,11 @@ describe("a sandboxed project chat (#92 review)", () => {
     expect(mail.actions[0].source).toBe("mxc://example.org/avatar");
   });
 
+  it("reads a relative avatarPath from the sandbox", async () => {
+    await act("set-profile", { avatarPath: "ok.txt" });
+    expect(mail.actions[0].bytes).toBe("the sandbox's copy");
+  });
+
   it.each([
     ["send", "mediaUrl"],
     ["send", "media"],
@@ -706,5 +711,18 @@ describe("a sandboxed project chat (#92 review)", () => {
   it.each(["filePaths", "mediaUrls"])("refuses the real project file listed in %s", async (key) => {
     await expect(act("send", { [key]: ["ok.txt", realFile()] })).rejects.toThrow();
     noChannelReadTheRealFile();
+  });
+});
+
+describe("a project chat's profile avatar (#92 review, second round)", () => {
+  it("reads a relative avatarPath from the project's workspace", async () => {
+    await runMessageAction({
+      cfg,
+      action: "set-profile",
+      params: { channel: "matrix", avatarPath: LEGIT } as never,
+      sessionKey: projectChat,
+    });
+    expect(mail.actions[0].source).toBe(path.join(project, LEGIT));
+    expect(mail.actions[0].bytes).toBe(LEGIT_BYTES);
   });
 });
