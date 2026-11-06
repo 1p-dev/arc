@@ -1465,7 +1465,7 @@ function ChatArtifactWorkspaceView({
                   />
                 </TabsContent>
                 <TabsContent value="canvas" className="mt-0 flex-1 min-h-0 min-w-0 w-full overflow-hidden">
-                  {hasTabs && tabCount > 0 ? <PanelHost panels={panels} sessionKey={sessionKey} onOpenFiles={filesOpener} /> : null}
+                  {hasTabs && tabCount > 0 ? <PanelHost panels={panels} sessionKey={sessionKey} onOpenFiles={filesOpener} onWorkspaceOpen={handleWorkspaceOpen} /> : null}
                 </TabsContent>
               </Tabs>
             </div>
@@ -1543,7 +1543,7 @@ function ChatArtifactWorkspaceView({
                         // Keyed on the first tab's arrival, so the slide-in plays when the panel appears, not on every switch.
                         <div className="h-full animate-in fade-in slide-in-from-right-8 duration-200 ease-out motion-reduce:animate-none">
                           {/* The tabs this browser last saw, still on their way from the runtime: the panel holds their room. */}
-                          {tabCount > 0 ? <PanelHost panels={panels} sessionKey={sessionKey} onOpenFiles={filesOpener} /> : <div className="h-full bg-card" />}
+                          {tabCount > 0 ? <PanelHost panels={panels} sessionKey={sessionKey} onOpenFiles={filesOpener} onWorkspaceOpen={handleWorkspaceOpen} /> : <div className="h-full bg-card" />}
                         </div>
                       ) : null}
                     </ResizablePanel>

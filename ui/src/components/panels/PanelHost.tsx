@@ -16,7 +16,9 @@ import { readWorkspaceSortDir, readWorkspaceSortKey, sortWorkspaceEntries } from
 import { useJobsApi, type WorkspaceDirEntry } from "@/gateway/jobsApi";
 import { fileTabTitle } from "./page-tabs-context";
 import { ScrollMemory } from "./scroll-memory";
+import { MessageCallbacksContext, type MessageCallbacks } from "@/components/assistant-ui/thread/contexts";
 import { UiCardEntry } from "@/components/ui-cards/chat/UiCardEntry";
+import type { WorkspaceOpenTarget } from "@/lib/workspace-link";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
 import { PANEL_BAND_BUTTON, PanelBandControls, PanelBandPager, PanelControlsSlotProvider, usePanelControlsSlot } from "./panel-controls-slot";
 import type { PanelsApi } from "./usePanels";
@@ -50,11 +52,18 @@ export default function PanelHost({
   onOpenFiles,
   onHide,
   onChatAboutFile,
+  onWorkspaceOpen,
   fileTabSteps = false,
 }: {
   panels: PanelsApi;
   sessionKey?: string;
   className?: string;
+  /**
+   * How the chat opens a workspace file (ChatArtifactWorkspace's `handleWorkspaceOpen`, the transcript's own opener):
+   * a card in a tab opens its files through it, as the same card in the transcript does. Without it, a file opens as a
+   * tab of this host.
+   */
+  onWorkspaceOpen?: (target: WorkspaceOpenTarget) => void;
   /** Opens the chat's workspace in a new Files tab; offered as the dashed "+" at the end of the tabs. */
   onOpenFiles?: () => void;
   /** On a phone, where the tabs cover the page: the way back to it, first on the band (private-repo/1p/plans/panels/ ruling 35). */
@@ -319,6 +328,7 @@ export default function PanelHost({
                   sessionKey={sessionKey}
                   closeTab={closeTab}
                   onChatAboutFile={onChatAboutFile}
+                  onWorkspaceOpen={onWorkspaceOpen}
                   fileTabSteps={fileTabSteps}
                 />
               </PanelControlsSlotProvider>
@@ -359,6 +369,7 @@ function PanelTabContent({
   sessionKey,
   closeTab,
   onChatAboutFile,
+  onWorkspaceOpen,
   fileTabSteps,
 }: {
   tab: PanelTab;
@@ -367,6 +378,7 @@ function PanelTabContent({
   sessionKey?: string;
   closeTab: (tabId: string) => void;
   onChatAboutFile?: (file: { workspaceId: string; path: string }) => void;
+  onWorkspaceOpen?: (target: WorkspaceOpenTarget) => void;
   fileTabSteps: boolean;
 }) {
   const onClose = useCallback(() => closeTab(tab.id), [closeTab, tab.id]);
@@ -383,6 +395,18 @@ function PanelTabContent({
       void panels.open({ kind: "file", title: name.slice(0, 24), source: { workspaceId, path: filePath } });
     },
     [panels, workspaceId],
+  );
+  // A card in a tab sits outside the transcript, so it is given the chat's opener the transcript's cards read
+  // (MessageCallbacksContext): a file chip on it opens its file in a tab of its own beside the card.
+  const cardCallbacks = useMemo<MessageCallbacks>(
+    () => ({
+      onWorkspaceOpen:
+        onWorkspaceOpen ??
+        ((target) => {
+          if (target.path) void panels.open({ kind: "file", title: fileTabTitle(target.path), source: { workspaceId: target.workspaceId, path: target.path } });
+        }),
+    }),
+    [onWorkspaceOpen, panels],
   );
 
   switch (tab.kind) {
@@ -455,7 +479,9 @@ function PanelTabContent({
       return tab.source.uiId ? (
         <div data-card-tab={tab.source.uiId} className="h-full overflow-y-auto">
           <div className="mx-auto max-w-2xl px-5 py-6">
-            <UiCardEntry args={{}} result={{ uiId: tab.source.uiId }} isRunning={false} />
+            <MessageCallbacksContext.Provider value={cardCallbacks}>
+              <UiCardEntry args={{}} result={{ uiId: tab.source.uiId }} isRunning={false} />
+            </MessageCallbacksContext.Provider>
           </div>
         </div>
       ) : (

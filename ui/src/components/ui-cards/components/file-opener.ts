@@ -9,6 +9,6 @@ export type OpenFile = (path: string) => void;
 
 /**
  * The host's file opener for the card's list of files (FileChips.tsx), or null where nothing can open one: a gallery,
- * a card in a tab, a card whose workspace is unknown. The chips then show their names without a press.
+ * a card whose workspace is unknown, a mount with no opener above it. The chips then show their names without a press.
  */
 export const OpenFileContext = createContext<OpenFile | null>(null);

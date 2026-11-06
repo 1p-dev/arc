@@ -249,7 +249,8 @@ const UiCardMount = memo(function UiCardMount({ result, toolCallId, createdAt }:
   // The card's vault fields stage through the capture route with the owner's tickets (chat/vaultCapture.ts).
   const vault = useCardVaultCapture(gateway, record);
   // A card's file chip opens its file in a tab beside the chat, through the thread's own opener, as a workspace link in
-  // a reply does, in the workspace `ui.cards.get` names; with either missing (a card in a tab) a chip opens nothing.
+  // a reply does, in the workspace `ui.cards.get` names; a card in a tab gets the same opener from PanelHost. With
+  // either missing a chip opens nothing.
   const { onWorkspaceOpen } = useContext(MessageCallbacksContext);
   const filesWorkspaceId = record?.filesWorkspaceId;
   const openFile = useMemo(
