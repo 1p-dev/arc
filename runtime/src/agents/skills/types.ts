@@ -22,6 +22,8 @@ export type PlayerOneSkillMetadata = {
   primaryEnv?: string;
   emoji?: string;
   homepage?: string;
+  /** The judge-facing summary the hydrated search reads (`skill-summary.ts`). */
+  summary?: string;
   os?: string[];
   requires?: {
     bins?: string[];

@@ -193,6 +193,7 @@ export function resolvePlayerOneMetadata(frontmatter: ParsedSkillFrontmatter): P
     homepage: typeof metadataObj.homepage === "string" ? metadataObj.homepage : undefined,
     skillKey: typeof metadataObj.skillKey === "string" ? metadataObj.skillKey : undefined,
     primaryEnv: typeof metadataObj.primaryEnv === "string" ? metadataObj.primaryEnv : undefined,
+    summary: typeof metadataObj.summary === "string" ? metadataObj.summary : undefined,
     os: osRaw.length > 0 ? osRaw : undefined,
     requires: requires,
     install: install.length > 0 ? install : undefined,
