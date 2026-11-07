@@ -70,6 +70,13 @@ describe("TextField", () => {
     expect(grows).toBe(true);
   });
 
+  it("opens the markdown editor tall and lets it grow well before it scrolls", () => {
+    const css = fs.readFileSync(path.resolve(__dirname, "../styles/components.css"), "utf8");
+    const rule = [...css.matchAll(/([^{}]*)\{([^{}]*)\}/g)].find(([, selectors]) => selectors.trim().endsWith(".uc-richtext-content"));
+    expect(rule?.[2]).toMatch(/min-height:\s*240px/);
+    expect(rule?.[2]).toMatch(/max-height:\s*720px/);
+  });
+
   it("is disabled when the card is read only", () => {
     render(<TextField {...host({ readOnly: true })} label="Name" value="x" />);
     expect(screen.getByLabelText("Name")).toBeDisabled();
