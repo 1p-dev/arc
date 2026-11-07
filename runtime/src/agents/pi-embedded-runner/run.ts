@@ -1671,7 +1671,23 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                   bootstrapPromptWarningSignaturesSeen,
                   bootstrapPromptWarningSignature:
                     bootstrapPromptWarningSignaturesSeen[bootstrapPromptWarningSignaturesSeen.length - 1],
+                  promptDryRun: params.promptDryRun,
                 });
+                // A dry run (`run/prompt-dry-run.ts`) answered itself: nothing
+                // was dispatched, so there is no result to assess, no account
+                // to mark good or bad and no usage to keep.
+                if (params.promptDryRun) {
+                  if (attempt.promptError) {
+                    throw attempt.promptError;
+                  }
+                  return {
+                    meta: {
+                      durationMs: Date.now() - started,
+                      agentMeta: { sessionId: attempt.sessionIdUsed, provider, model: modelId },
+                    },
+                    ...(attempt.promptDryRun ? { promptDryRun: attempt.promptDryRun } : {}),
+                  };
+                }
 
                 const {
                   aborted,

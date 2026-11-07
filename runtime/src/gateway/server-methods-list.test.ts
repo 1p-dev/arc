@@ -356,6 +356,7 @@ const ADVERTISED = [
   "onboard.oauth.refresh",
   "onboarding.kickoff",
   "onboarding.status",
+  "prompt-config.assemble",
   "prompt-config.copy",
   "prompt-config.defaults",
   "prompt-config.get",

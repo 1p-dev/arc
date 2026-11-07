@@ -261,6 +261,7 @@ import {
   SYSTEM_ENTRY_TOOLS_UNAVAILABLE_MODEL_NOTICE,
 } from "./input-system-entry.js";
 import { closeInterruptedTurnIfNeeded } from "./interrupted-turn.js";
+import { createPromptDryRunCapture } from "./prompt-dry-run.js";
 import {
   createEmbeddedRunQueueHandle,
   isAgentSessionStreaming,
@@ -2855,6 +2856,19 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         // Force the stable runtime-owned API-registry stream reference.
         activeSession.agent.streamFunction = streamSimple;
       }
+      // A prompt dry run (`prompt-dry-run.ts`) takes the transport's place, so
+      // every wrapper below still runs and it records the finished request.
+      const promptDryRun = params.promptDryRun
+        ? createPromptDryRunCapture({
+            provider: params.provider,
+            modelId: params.modelId,
+            sessionKey: params.sessionKey,
+            deferredToolNames: deferredToolDefs.map((tool) => tool.name),
+          })
+        : undefined;
+      if (promptDryRun) {
+        activeSession.agent.streamFunction = promptDryRun.streamFn;
+      }
 
       // PLAYER_ONE_DEBUG_PROMPT_SHAPE=1: each OpenAI-style request's shape (lengths
       // and hashes, never content), so a cache that stops early shows where
@@ -3839,7 +3853,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
 
           dispatchAttemptPluginObservation({
             agentId: sessionAgentId,
-            hasHook: () => genericHookRunner?.hasHooks("llm_input") === true,
+            // A dry run sends nothing, so it reports nothing as sent.
+            hasHook: () => !params.promptDryRun && genericHookRunner?.hasHooks("llm_input") === true,
             invoke: () =>
               genericHookRunner!.runLlmInput(
                 {
@@ -4286,7 +4301,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         // Run even on compaction timeout so plugins can log/cleanup
         dispatchAttemptPluginObservation({
           agentId: sessionAgentId,
-          hasHook: () => genericHookRunner?.hasHooks("agent_end") === true,
+          hasHook: () => !params.promptDryRun && genericHookRunner?.hasHooks("agent_end") === true,
           invoke: () =>
             genericHookRunner!.runAgentEnd(
               {
@@ -4362,7 +4377,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
 
       dispatchAttemptPluginObservation({
         agentId: sessionAgentId,
-        hasHook: () => genericHookRunner?.hasHooks("llm_output") === true,
+        hasHook: () => !params.promptDryRun && genericHookRunner?.hasHooks("llm_output") === true,
         invoke: () =>
           genericHookRunner!.runLlmOutput(
             {
@@ -4456,6 +4471,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         // Client tool call detected (OpenResponses hosted tools)
         clientToolCall: clientToolCallDetected ?? undefined,
         yieldDetected: yieldDetected || undefined,
+        ...(promptDryRun ? { promptDryRun: promptDryRun.result() } : {}),
       };
     } finally {
       // Always tear down the session (and release the lock) before we leave this attempt.

@@ -12,6 +12,7 @@ import type { AuthProfilesCredentialStore, DiscoveredModelRegistry } from "../..
 import type { ToolErrorContext } from "../../tools/tool-error-context.js";
 import type { NormalizedUsage } from "../../usage.js";
 import type { RunEmbeddedPiAgentParams } from "./params.js";
+import type { AssembledPromptInput } from "./prompt-dry-run.js";
 
 type EmbeddedRunAttemptBase = Omit<
   RunEmbeddedPiAgentParams,
@@ -89,4 +90,6 @@ export type EmbeddedRunAttemptResult = {
   clientToolCall?: { name: string; params: Record<string, unknown> };
   /** True when sessions_yield tool was called during this attempt. */
   yieldDetected?: boolean;
+  /** The request a `promptDryRun` attempt assembled instead of sending. */
+  promptDryRun?: AssembledPromptInput;
 };

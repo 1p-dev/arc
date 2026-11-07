@@ -244,4 +244,11 @@ export type RunEmbeddedPiAgentParams = {
    * where transient service pressure is often model-scoped.
    */
   allowTransientCooldownProbe?: boolean;
+  /**
+   * Assemble the turn and stop before the provider request (`run/prompt-dry-run.ts`):
+   * the result carries the request as `promptDryRun`, no model is called, no
+   * llm_input/llm_output/agent_end hook fires and no auth bookkeeping runs. The
+   * caller owns `sessionFile` and removes it (`prompt-config.assemble`).
+   */
+  promptDryRun?: boolean;
 };

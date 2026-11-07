@@ -1,5 +1,5 @@
 /**
- * The nine `prompt-config.*` runtime methods: the per-agent prompt-tuning panel
+ * The ten `prompt-config.*` runtime methods: the per-agent prompt-tuning panel
  * behind the UI's PromptTab.
  *
  *   get / set          read or overwrite a workspace's prompt-config.json
@@ -10,6 +10,8 @@
  *   copy               duplicate one agent's config into another's workspace
  *   inspect            preview plus each file's body and the last capture
  *   system-prompt      the most recent captured llm_input for an agent
+ *   assemble           the real request of a fresh web chat turn, built by a
+ *                      dry run of the runner and never sent (`assemble.ts`)
  *
  * Engram's prompt is fixed, and there are three ways to write one: `set`,
  * `update-skills`, and `copy` INTO it. All three refuse. The `copy` guard is on
@@ -26,6 +28,7 @@ import * as nodePath from "path";
 import type { GatewayRequestHandlers } from "../../gateway/server-methods/types.js";
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
 import { resolveAgentWorkspaceDir } from "../registry/agent-workspace.js";
+import { handlePromptConfigAssemble } from "./assemble.js";
 import {
   PROMPT_CAPTURE_DISABLED_REASON,
   captureCacheKey,
@@ -77,6 +80,10 @@ import { resolveRoleHint, resolveSkillsRoleHint } from "./roles.js";
  * resolved to as plugin registrations.
  */
 export const promptConfigHandlers: GatewayRequestHandlers = {
+  // The Prompt tab's system prompt and tools card: a dry run of the real
+  // runner, not a capture, so it answers whether or not capture is on.
+  "prompt-config.assemble": handlePromptConfigAssemble,
+
   // system-prompt is the only handler in this group that doesn't take an
   // agentId-tied workspace lookup -- it just reads the latest capture for
   // the requested agentId. Lives here because the UI calls it from the
