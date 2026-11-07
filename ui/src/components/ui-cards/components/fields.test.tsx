@@ -70,11 +70,11 @@ describe("TextField", () => {
     expect(grows).toBe(true);
   });
 
-  it("opens the markdown editor tall and lets it grow well before it scrolls", () => {
+  it("opens the markdown editor tall and grows it with its text, never scrolling inside", () => {
     const css = fs.readFileSync(path.resolve(__dirname, "../styles/components.css"), "utf8");
     const rule = [...css.matchAll(/([^{}]*)\{([^{}]*)\}/g)].find(([, selectors]) => selectors.trim().endsWith(".uc-richtext-content"));
     expect(rule?.[2]).toMatch(/min-height:\s*240px/);
-    expect(rule?.[2]).toMatch(/max-height:\s*720px/);
+    expect(rule?.[2]).not.toMatch(/max-height|overflow/);
   });
 
   it("is disabled when the card is read only", () => {

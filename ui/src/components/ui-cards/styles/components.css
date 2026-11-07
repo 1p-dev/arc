@@ -920,12 +920,10 @@
   margin-bottom: 4px;
   border-bottom: 1px solid var(--uc-hair);
 }
-/* The body is what people read and write, so it opens tall and grows well before it scrolls, as a mail client's
-   compose window does (operator, 2026-11-07: twice the first 120 and 360 px) */
+/* The body is what people read and write, so it opens tall and always shows all its text, never a scrollbar of its
+   own: it grows with what is typed, and the card or the tab scrolls instead (operator, 2026-11-07) */
 .ui-card .uc-richtext-content {
   min-height: 240px;
-  max-height: 720px;
-  overflow-y: auto;
   padding: 4px 6px;
   outline: 0;
   font-size: 14px;
