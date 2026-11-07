@@ -9,7 +9,8 @@ import ConfirmField from "./components/ConfirmField";
 import FormFlow from "./components/FormFlow";
 import Image from "./components/Image";
 import KeyValueField from "./components/KeyValueField";
-import SortableList from "./components/SortableList";
+// Loaded the first time a card asks for an order (components/sortable-lazy.tsx).
+import SortableList from "./components/sortable-lazy";
 import Stepper from "./components/Stepper";
 import VaultField from "./components/VaultField";
 
