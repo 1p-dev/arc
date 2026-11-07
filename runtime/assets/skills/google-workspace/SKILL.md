@@ -2,7 +2,7 @@
 name: google-workspace
 description: "Google Workspace operations: Gmail, Calendar, Drive, Docs, Sheets, Chat, Meet, Tasks. Read this skill first for any Google Workspace request, then follow the pointer to the specific service skill."
 metadata:
-  {"player-one": {"emoji": "🏢", "always": true}}
+  {"player-one": {"emoji": "🏢", "always": true, "summary": "Router for Google Workspace through the gws CLI (Gmail, Calendar, Drive, Docs, Sheets, Slides, Chat, Meet, Tasks), including guided connection setup in chat. Applies when the operator explicitly wants to act through a connected Google account. Emailing or notifying the operator is email-send or communication."}}
 disable-model-invocation: true
 ---
 

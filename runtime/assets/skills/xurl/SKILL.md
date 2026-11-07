@@ -8,6 +8,7 @@ metadata:
     "player-one":
       {
         "emoji": "🐦",
+        "summary": "Making authenticated requests to the X (Twitter) API with the xurl CLI: posting, reading a timeline, searching X. For any agent when the user asks to post to X or call the Twitter API.",
         "requires": { "bins": ["xurl"] },
         "install":
           [

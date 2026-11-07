@@ -5,6 +5,7 @@ metadata:
   player-one:
     emoji: "📨"
     always: false
+    summary: "How the system reaches the human operator: ask a question, send a notification, configure which channels they receive things on (Telegram, Slack, WhatsApp, Discord, Signal, iMessage, LINE, in-app). Outbound only, for agents, flows, cron jobs and webhooks; a flow that responds to inbound messages is flow-router."
 tier: core
 tags: [communication, operator, messaging, channels, telegram, slack, whatsapp, email, email-connect, discord, signal, imessage, line, in-app, smtp, imap, routing, notifications, notify, alerts, ask, reply, inbox, contact, reach, fan-out, urgency]
 disable-model-invocation: true

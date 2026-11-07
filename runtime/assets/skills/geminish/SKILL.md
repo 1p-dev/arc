@@ -4,6 +4,7 @@ description: "Work a coding task the way Gemini CLI does, with Player One's tool
 metadata:
   player-one:
     emoji: "✦"
+    summary: "Coding method in the style of Gemini CLI: small reason-act-observe steps, claims grounded in current sources (Fold, docs, web), verified by running. Applies when asked to work like Gemini or ground a change in real sources. coding-router picks the mechanism; the real Gemini CLI runs through acp-router."
 tier: deferred
 tags: [coding, engineering, gemini, craft, grounding, react-loop, verification]
 ---

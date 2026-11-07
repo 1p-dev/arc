@@ -5,6 +5,7 @@ metadata:
   player-one:
     emoji: "⏰"
     always: false
+    summary: "Rules and guardrails for creating, editing or advising on scheduled tasks with the oc_cron tool: running-cost warnings, schedule kinds and timezone, delivery modes, session targets, model pins, failure alerts. Read before using the cron tool. Recurring work with ordering or state is a flow (work-router); the lane choice is schedule-router."
 disable-model-invocation: true
 ---
 

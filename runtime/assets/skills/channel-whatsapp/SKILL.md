@@ -5,6 +5,7 @@ metadata:
   player-one:
     emoji: "💬"
     always: false
+    summary: "Formatting rules for WhatsApp: its own dialect (single-asterisk bold, no markdown links, headings or tables), no inline media HTML or workspace links, phone-first message length. For an agent replying on or sending to WhatsApp; the platform force-loads it on a WhatsApp chat."
 disable-model-invocation: true
 ---
 

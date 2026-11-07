@@ -9,6 +9,7 @@ metadata:
     "player-one":
       {
         "emoji": "🎵",
+        "summary": "Searching and controlling Spotify playback from the terminal with spogo or spotify_player: play, pause, search, what is playing. For any request to play or control music on Spotify.",
         "requires": { "anyBins": ["spogo", "spotify_player"] },
         "install":
           [

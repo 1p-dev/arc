@@ -8,6 +8,7 @@ metadata:
   player-one:
     emoji: "🧭"
     always: false
+    summary: "Picks a flow's shape before it is built or run: state-machine, llm-stepped or agent, by who owns the control loop. Applies once work-router decides the work is a flow. Then hands off to flow-router, llm-stepped-flow-router or agent-flow-router; it never authors or runs a flow itself."
 tier: core
 tags: [routing, flowdown, flows, shapes, selector]
 disable-model-invocation: true

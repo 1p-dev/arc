@@ -5,6 +5,7 @@ metadata:
   player-one:
     emoji: "\U0001F916"
     always: false
+    summary: "Main only. Router for anything about an agent's existence: create, build, verify, tune, equip or retire an agent, bot or worker. Forks trusted-internal from sandboxed customer-facing and names the skill for each stage. Read first when the operator says make an agent or delete that agent."
 ---
 
 # Agent router

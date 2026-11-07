@@ -8,6 +8,7 @@ metadata:
   player-one:
     emoji: "🤝"
     always: false
+    summary: "Router for building or running a flow of the agent shape (an LLM owns the loop over the concierge backbone behind a charter): points to agent-flow, agent-charter, concierge and flowdown-invoke. Read after flow-select picks the agent shape; not for state-machine or llm-stepped flows."
 tier: core
 tags: [routing, flowdown, flows, shapes, agent, concierge]
 disable-model-invocation: true

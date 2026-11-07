@@ -8,6 +8,7 @@ metadata:
   player-one:
     emoji: "\U0001F500"
     always: false
+    summary: "Entry point for state-machine flow work in Flowdown: FLOW.md authoring, lint, compile, accepted builds, runs, triggers, providers and debugging; it picks the next skill and never runs a flow in chat. Applies once flow-select chose the state-machine shape, or when the operator mentions flows, Flowdown or FLOW.md."
 tier: core
 tags: [routing, flowdown, flows, compiler, triggers, providers]
 disable-model-invocation: true

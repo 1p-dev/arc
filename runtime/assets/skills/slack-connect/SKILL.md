@@ -3,7 +3,7 @@ name: slack-connect
 description: "Guides Slack workspace connection, reconnection and repair in Player One. Use when the operator asks to connect or set up Slack, create the Slack app, update its manifest or scopes, rotate its tokens, fix missing_scope or not_in_channel, or asks whether Slack setup needs a runtime restart."
 tier: deferred
 tags: [slack, connect, setup, manifest, socket-mode, token, permissions, troubleshooting]
-metadata: { "player-one": { "emoji": "🔌" } }
+metadata: { "player-one": { "summary": "Connecting, reconnecting and repairing the Slack link for Player One: creating the Slack app from the generated manifest, token capture, scopes, missing_scope or not_in_channel errors. Setup and repair only; sending and reading Slack messages is `slack`.", "emoji": "🔌" } }
 disable-model-invocation: true
 ---
 

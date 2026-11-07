@@ -4,6 +4,7 @@ description: "Install and set up OpenAI Codex on this instance as a coding harne
 metadata:
   player-one:
     emoji: "⌁"
+    summary: "Install and set up OpenAI Codex on this instance as a coding harness: install the codex CLI, enable the ACP runtime, connect the operator's OpenAI or Codex account with their permission, verify. For set up or connect Codex requests; running work on a working harness is acp-router. Sibling of claude-code-setup."
 tier: deferred
 tags: [coding, codex, openai, setup, install, acp, acpx, onboarding, harness]
 disable-model-invocation: true

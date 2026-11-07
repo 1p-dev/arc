@@ -5,6 +5,7 @@ metadata:
   player-one:
     emoji: "\U0001F39B"
     always: false
+    summary: "Main only: tuning a live sandboxed (customer-facing) agent that misbehaves, by editing its ROLE.md, AGENTS.md, KNOWLEDGE or skills and driving a real probe turn until it responds properly. Creating one is `agent-create-sandboxed`; its tools are `agent-tools-sandboxed`."
 ---
 
 # Tuning a live sandboxed agent

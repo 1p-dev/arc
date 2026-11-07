@@ -5,6 +5,7 @@ description: "Send an email from the operator's connected inbox (Gmail, Outlook 
 metadata:
   player-one:
     emoji: "📤"
+    summary: "Sending an email from the operator's connected inbox with the message tool (channel email): recipients, cc, attachments, draft card first. Applies to email me, email X, cc someone. A plain send is this skill, not google-workspace; connecting an inbox is email-connect."
 disable-model-invocation: false
 ---
 

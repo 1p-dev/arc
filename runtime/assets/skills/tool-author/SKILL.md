@@ -7,6 +7,7 @@ metadata:
   player-one:
     emoji: "\U0001F6E0️"
     always: false
+    summary: "Designing, validating and red-teaming a dynamic tool (alias or HTTP) for a sandboxed agent before calling `tool_create`, `tool_update` or `tool_test`, which are owner-gated to main. Standing the tool up on the agent and verifying it is `agent-tools-sandboxed`."
 ---
 
 # Authoring dynamic tools

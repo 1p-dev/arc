@@ -5,6 +5,7 @@ tier: deferred
 tags: [router, pdf, document, create, edit, read, ocr, forms, validate, design]
 metadata:
   player-one:
+    summary: "Router for any PDF task: reading or OCR, creating, editing, merging and splitting, forms, redaction and quality checks. Maps the request to the matching hidden PDF skill (`pdf-read`, `pdf-create`, `pdf-edit`, `pdf-forms`, `pdf-qa`). Slide decks are `presentations`."
     emoji: "📄"
 disable-model-invocation: true
 ---

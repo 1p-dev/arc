@@ -2,7 +2,7 @@
 name: frontend-design
 description: "Create distinctive, production-grade frontend interfaces with high design quality. Generates creative, polished code that avoids generic AI aesthetics. Function first, form follows."
 metadata:
-  {"player-one": {"emoji": "🎨", "always": true}}
+  {"player-one": {"emoji": "🎨", "always": true, "summary": "Craft and aesthetic guidance for building distinctive, production-grade frontend interfaces: function first, a committed visual direction, no generic AI look. Applies when writing a UI, page or component. Reviewing a design against UX principles is laws-of-ux."}}
 disable-model-invocation: true
 tier: deferred
 ---

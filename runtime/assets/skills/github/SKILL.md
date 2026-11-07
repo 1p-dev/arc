@@ -8,6 +8,7 @@ metadata:
     "player-one":
       {
         "emoji": "🐙",
+        "summary": "GitHub operations through the gh CLI: issues, pull requests, CI runs and logs, merge readiness, releases, API queries. Applies when the task is about GitHub itself. Not local git commands, not other hosts such as GitLab, and not reviewing code changes (coding-agent).",
         "requires": { "bins": ["gh"] },
         "install":
           [

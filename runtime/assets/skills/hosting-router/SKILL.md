@@ -7,6 +7,7 @@ metadata:
   player-one:
     emoji: "🌐"
     always: false
+    summary: "Map for putting something on the internet (host, deploy, publish, go live, public URL, custom domain): names the one skill that owns each lane (website-builder, gateway-hosting, interactive-page, background-services, cloudflare-quick-tunnel) and sends a hosted site that is down to heal-hosting. Holds no steps."
 disable-model-invocation: true
 # dev (not loaded -- frontmatter comment): The map for putting something on the internet. Load-on-demand router (not force-loaded), reached from nano-common-router.
 ---

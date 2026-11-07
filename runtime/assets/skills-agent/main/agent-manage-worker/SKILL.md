@@ -5,6 +5,7 @@ metadata:
   player-one:
     emoji: "\U0001F527"
     always: false
+    summary: "Main only: everything done to a trusted internal agent (worker or coordinator) after it exists: re-inspect it, change skills, tools, channels, memory, team or identity, repurpose or retire it. Sandboxed agents follow `agent-manage-sandboxed`; building one is `agent-create-worker`."
 ---
 
 # Managing a trusted internal agent

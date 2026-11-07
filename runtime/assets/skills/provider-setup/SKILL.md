@@ -5,6 +5,7 @@ metadata:
   player-one:
     emoji: "\U0001F50C"
     always: false
+    summary: "Setting up a Flowdown trigger provider from the operator chat: connecting an external source (email, webhook, API, feed, calendar), capturing a sample event, then activating after approval. When a flow must start from a source not yet registered; a provider that does not fire is `trigger-debugging`."
 disable-model-invocation: true
 ---
 

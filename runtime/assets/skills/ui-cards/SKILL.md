@@ -5,6 +5,7 @@ tier: deferred
 tags: [cards, card, a2ui, recipe, ui_show, ui_update, ui_invalid, components, widget, form, choice, picker, vault, status, interactive]
 metadata:
   player-one:
+    summary: "Composing a rich chat card from A2UI components when no `ui_show` recipe fits, and changing a shown card with `ui_update`; also for a card refused as `ui_invalid`. A close recipe needs no skill: `ui_show` with only the recipe returns a finished card."
     emoji: "\U0001F5C2"
 disable-model-invocation: true
 ---

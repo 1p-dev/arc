@@ -5,6 +5,7 @@ metadata:
   player-one:
     emoji: "\U0001F512"
     always: false
+    summary: "Main only: the build path for a sandboxed (customer-facing) agent once `agent-router` has chosen that fork: pack versus roleBody, the sandbox critical rules, tool hand-off, test versus production. The trusted worker build is `agent-create-worker`."
 ---
 
 # Build a sandboxed (customer-facing) agent

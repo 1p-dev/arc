@@ -5,6 +5,7 @@ metadata:
   player-one:
     emoji: "\U0001F310"
     always: false
+    summary: "How to behave and format when the operator chats through the Player One web UI: rendered markdown, [*] progress notes, messages sent mid-reply, tabs beside the chat, uploads, inline audio, workspace links, tool-call cards. For an agent replying in webchat; the platform force-loads it on a web chat."
 disable-model-invocation: true
 ---
 

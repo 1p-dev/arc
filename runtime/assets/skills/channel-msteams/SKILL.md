@@ -5,6 +5,7 @@ metadata:
   player-one:
     emoji: "👥"
     always: false
+    summary: "Rules for replying through Microsoft Teams: what renders, buttons and Adaptive Cards, operator questions as buttons, files through OneDrive or SharePoint, channel threads, and which conversation is which chat. For an agent replying on or sending to Teams; the platform force-loads it on a Teams chat."
 tags: [teams, microsoft teams, adaptive card, sharepoint]
 disable-model-invocation: true
 ---

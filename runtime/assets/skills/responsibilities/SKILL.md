@@ -5,6 +5,7 @@ metadata:
   player-one:
     emoji: "\U0001F5C2\uFE0F"
     always: false
+    summary: "The full division of labour between main and workers: who owns agent lifecycle, config, flows, triggers and channels versus tasks, jobs, skills and credentials. For any agent when the short rule in `nano-worker-responsibilities` or `nano-main-responsibilities` does not settle whose job a request is."
 disable-model-invocation: true
 ---
 

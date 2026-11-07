@@ -5,6 +5,8 @@ description: "Browse, preview or apply a design style from refero.design: show t
 metadata:
   source: https://styles.refero.design
   argument-hint: <refero-style-url | brand-name | "browse">
+  player-one:
+    summary: "Browsing a gallery of design styles on refero.design, or applying a named style or styles.refero.design URL (fonts, colours, DESIGN.md, prompt) into the project. For 'design like X' style requests; other website inspiration sources are `webdesign-source-browser`."
 ---
 
 # Refero Styles

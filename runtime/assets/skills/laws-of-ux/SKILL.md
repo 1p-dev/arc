@@ -2,7 +2,7 @@
 name: laws-of-ux
 description: "Apply 30 Laws of UX psychological principles when designing or reviewing interfaces. Covers interaction, cognition, perception, decision-making, emotion, and system complexity."
 metadata:
-  {"player-one": {"emoji": "⚖️", "always": true}}
+  {"player-one": {"emoji": "⚖️", "always": true, "summary": "The 30 Laws of UX as checks for designing or reviewing an interface, each with takeaways and an example, plus a design review checklist. Applies when designing screens, reviewing layouts or flows, or justifying a UX decision. Building a distinctive visual style is frontend-design."}}
 disable-model-invocation: true
 tier: deferred
 ---

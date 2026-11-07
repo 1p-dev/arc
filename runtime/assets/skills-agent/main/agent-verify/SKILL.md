@@ -5,6 +5,7 @@ metadata:
   player-one:
     emoji: "\U00002705"
     always: false
+    summary: "Main only: proving a newly created agent works before handing it over, with the infra check, resolved toolset, live message round-trip, live tool call, recall check and project access check. Loaded from `agent-router` at the end of a build."
 ---
 
 # Confirm a new agent: ready to work, ready to go

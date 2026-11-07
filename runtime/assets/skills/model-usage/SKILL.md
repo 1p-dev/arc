@@ -6,6 +6,7 @@ tags: [usage, cost, tokens, spend, sessions, model, providers, report, billing]
 metadata:
   player-one:
     emoji: "📊"
+    summary: "Read-only investigation of where this instance's tokens and spend go: which sessions, agents and scheduled jobs burn tokens, on which model, plan quota versus real money. Applies to token usage, cost, billing and why-is-it-expensive questions. It reports and does not tune config. Switching models is models-providers."
 ---
 
 # Where the tokens are going

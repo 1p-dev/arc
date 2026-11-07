@@ -5,6 +5,7 @@ metadata:
   player-one:
     emoji: "👁️"
     always: false
+    summary: "Arming a watcher or trigger without a flow: watch a file, poll an API for a change, or take an inbound webhook and message someone, with a notify self-test first. For event or condition requests; clock-based reminders are `cron-scheduling`, a POST-in URL for a service is `webhooks`."
 disable-model-invocation: true
 ---
 

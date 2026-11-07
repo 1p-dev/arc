@@ -5,6 +5,7 @@ metadata:
   player-one:
     emoji: "\U0001F30E"
     always: false
+    summary: "What Player One is, the agentic harness underneath it, where the docs live and the rules for changing configuration (only `config.patch`, only when the operator asks). For any agent when the operator asks about the platform itself, or whether a capability is base harness or a Player One subsystem."
 disable-model-invocation: true
 ---
 

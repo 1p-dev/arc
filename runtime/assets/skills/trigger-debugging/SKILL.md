@@ -5,6 +5,7 @@ metadata:
   player-one:
     emoji: "\U0001F9ED"
     always: false
+    summary: "Diagnosing Flowdown triggers and providers that do not fire, fire too often, stay in draft, fail approval or start the wrong flow build, and an agent gone quiet on a channel. Debugging only; setting up a provider is `provider-setup`."
 disable-model-invocation: true
 ---
 

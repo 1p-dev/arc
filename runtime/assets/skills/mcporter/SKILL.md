@@ -9,6 +9,7 @@ metadata:
     "player-one":
       {
         "emoji": "📦",
+        "summary": "List, configure, authenticate and call MCP servers and tools with the mcporter CLI (HTTP or stdio, OAuth, config, codegen). Applies when the user asks to call, list, configure or connect an MCP server. Needs the mcporter binary. Context7 specifically has its own context7 skill.",
         "requires": { "bins": ["mcporter"] },
         "install": [{ "id": "node", "kind": "node", "package": "mcporter", "bins": ["mcporter"], "label": "Install mcporter (node)" }]
       }

@@ -1,6 +1,9 @@
 ---
 name: acp-router
 description: Route plain-language requests for Pi, Claude Code, Codex, OpenCode, Gemini CLI, Kimi, or ACP harness work through the Player One ACP runtime. Covers secure per-harness authentication, runtime repair, and the isolated one-turn diagnostic path. For coding-agent thread requests, read this skill first, then use only the loaded ACP launcher for thread creation.
+metadata:
+  player-one:
+    summary: "Launch and drive an external coding harness (Pi, Claude Code, Codex, OpenCode, Gemini CLI, Kimi) through the Player One ACP runtime with oc_sessions_spawn, including per-harness login and the oc_acp_test diagnostic. Read before spawning any harness thread; not for code the agent writes itself (coding-router)."
 user-invocable: false
 ---
 

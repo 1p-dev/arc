@@ -5,6 +5,7 @@ description: "Connect the operator's email so the agent can send and receive mai
 metadata:
   player-one:
     emoji: "✉️"
+    summary: "Connecting the operator's own email (Gmail, Fastmail, iCloud, Outlook or Microsoft 365, Proton, any IMAP/SMTP mailbox) so the agent can send and receive mail: provider, app password, allowed senders. Applies when they ask to connect, set up or add an inbox. Sending a message is email-send. Operator-facing: plain words."
 disable-model-invocation: true
 ---
 

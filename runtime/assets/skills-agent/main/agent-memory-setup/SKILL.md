@@ -5,6 +5,7 @@ metadata:
   player-one:
     emoji: "\U0001F9E0"
     always: false
+    summary: "Main only: giving a newly created agent its memory system and hydrating it with `memory_system_create`, seed files and customer-safe content for sandboxed agents. Loaded from `agent-router` during a build, or when an agent needs its primary Memory Space set up."
 ---
 
 # Set up and hydrate a new agent's memory

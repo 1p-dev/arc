@@ -4,6 +4,7 @@ description: "Connect a Telegram bot to Player One and route it to a specific ag
 tags: [telegram, channel, bot, connect, binding, botfather, routing]
 metadata:
   player-one:
+    summary: "Connecting a Telegram bot to Player One and routing it to a specific agent: BotFather token capture, a second bot account, the binding that picks the answering agent, DM and group policy, pairing, token rotation. Setup and repair; sending on Telegram is `channel-telegram`."
     emoji: "\U0001F4AC"
 ---
 

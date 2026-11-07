@@ -7,6 +7,7 @@ vibe: One claim, one outcome, one verb. No exceptions.
 metadata:
   player-one:
     emoji: "⚙️"
+    summary: "Role contract for any worker executing a task a coordinator spawned: link or claim the task, work, then task_complete or task_fail; operator-only questions go up with OPERATOR INPUT NEEDED, never asked and waited on. For the worker while it runs a job task, not for the main agent."
 disable-model-invocation: true
 ---
 

@@ -9,6 +9,7 @@ metadata:
     "player-one":
       {
         "emoji": "📧",
+        "summary": "Email over IMAP/SMTP with the himalaya CLI: list, read, search, write, reply, forward. Applies only to local mail backends such as Notmuch, or a reviewed broker adapter; it is never configured with passwords from the shell. Connecting the operator's remote mailbox is email-connect; sending is email-send.",
         "requires": { "bins": ["himalaya"] },
         "install":
           [

@@ -3,6 +3,7 @@ name: "Synthesize"
 description: "Combine multiple sources into unified insights with source tracking, conflict resolution, and coverage verification."
 metadata:
   player-one:
+    summary: "Combining several sources into one set of conclusions: source inventory, theme map, conflict resolution and a coverage check, with each claim tracked to its source. For any agent merging multiple documents or research results; summarising one source does not need it."
     emoji: "🧪"
 tier: deferred
 disable-model-invocation: true

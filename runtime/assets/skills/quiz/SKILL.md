@@ -5,6 +5,7 @@ tier: deferred
 tags: [quiz, test, flashcards, revise, revision, study, learn, lesson, teach, practise, exam, memorise, vocabulary, ui_show]
 metadata:
   player-one:
+    summary: "Teaching, testing and revising with cards you run turn by turn: quizzes, flashcards, short lessons, a score with the misses to retry, and progress kept in memory. For when the person asks to learn, practise, revise or be quizzed; not for interviewing the operator to fill a Memory Space (`memory-building`)."
     emoji: "\U0001F393"
 disable-model-invocation: true
 ---

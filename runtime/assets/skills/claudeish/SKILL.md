@@ -4,6 +4,7 @@ description: "Work a coding task the way Claude Code works, with Player One's to
 metadata:
   player-one:
     emoji: "🧠"
+    summary: "The Claude Code working method on Player One's tools: plan before non-trivial edits, search Fold first, read before writing, surgical diffs, verify by running, fan out read-heavy work. For an agent doing a coding task itself in its own loop; inline versus harness is coding-router's call; the Codex-style variant is codexish."
 tier: deferred
 tags: [coding, engineering, claude-code, craft, editing, verification, planning]
 ---

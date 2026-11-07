@@ -4,6 +4,7 @@ description: "Install and set up the Kimi Code CLI (Moonshot AI) on this instanc
 metadata:
   player-one:
     emoji: "🌙"
+    summary: "Install and set up the Kimi Code CLI (Moonshot AI) as a coding harness: the binary, the ACP runtime, and a Kimi or Moonshot sign-in. Applies only when the user asks to set up, install or enable Kimi here."
 tier: deferred
 tags: [coding, kimi, moonshot, setup, install, acp, acpx, onboarding, harness]
 disable-model-invocation: true

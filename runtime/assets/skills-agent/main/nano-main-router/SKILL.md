@@ -5,6 +5,7 @@ metadata:
   player-one:
     emoji: "\U0001F9ED"
     always: false
+    summary: "For the main agent only: main's extensions to the work loop. Memory is `context_search`; cross-project code search goes through the Fold MCP server; agent lifecycle goes to `agent-router`; reaching the operator when away is `communication`; memory pressure is `resource-guard`. Always in main's prompt."
 disable-model-invocation: true
 # dev (not loaded -- frontmatter comment): Main-agent extensions to the loop (memory, Fold, comms, tech level). Force-loaded into the main agent's prompt every turn; keep it tiny.
 ---

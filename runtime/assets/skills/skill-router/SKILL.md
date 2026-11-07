@@ -7,6 +7,7 @@ metadata:
   player-one:
     emoji: "\U0001F5FA"
     always: false
+    summary: "Router for working on skills themselves: creating, writing, editing, finding, importing, installing, refactoring or splitting a skill, and configuring skill discovery. Maps the request to the child skill that owns it. Not for loading a skill to do other work."
 disable-model-invocation: true
 ---
 

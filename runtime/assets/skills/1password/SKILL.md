@@ -9,6 +9,7 @@ metadata:
     "player-one":
       {
         "emoji": "🔐",
+        "summary": "Connecting the 1Password CLI (`op`), checking sign-in and listing vault or item metadata, without ever exposing item values. For any agent when the operator names 1Password; using a secret goes through the Player One Vault (`vault-router`), not this skill.",
         "requires": { "bins": ["op"] },
         "install":
           [

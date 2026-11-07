@@ -2,6 +2,9 @@
 name: job-debugger
 description: "Session inspection and token analysis. Trace job execution across agent sessions, read full LLM transcripts, analyse token usage, and identify waste or miscoordination."
 disable-model-invocation: true
+metadata:
+  player-one:
+    summary: "Inspecting how a job ran: trace sessions across agents, read transcripts and system prompts, analyse token use, find why a task failed, a coordinator stalled or a job cost so much (debug_job_trace, debug_session_read, logs_query). Applies when asked to investigate a job. Any agent may use it."
 ---
 
 # Job Debugger

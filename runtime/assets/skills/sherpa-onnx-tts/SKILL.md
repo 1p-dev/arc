@@ -8,6 +8,7 @@ metadata:
     "player-one":
       {
         "emoji": "🔉",
+        "summary": "Offline, local text-to-speech with sherpa-onnx, with no cloud call. For a request to speak or read aloud without the cloud, or to set up sherpa TTS; ElevenLabs speech is `sag` and narration with delivery control is `voiceover`.",
         "os": ["darwin", "linux", "win32"],
         "requires": { "env": ["SHERPA_ONNX_RUNTIME_DIR", "SHERPA_ONNX_MODEL_DIR"] },
         "install":

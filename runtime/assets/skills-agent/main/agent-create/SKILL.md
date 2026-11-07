@@ -5,6 +5,7 @@ metadata:
   player-one:
     emoji: "\U0001F195"
     always: false
+    summary: "Main only: the shared mechanics of creating any agent: one round of questions then a single build, how creation reaches you (Forge or conversation), identity fields, skill-fit pass, anti-patterns. Always loaded with `agent-create-worker` or `agent-create-sandboxed`, never alone."
 ---
 
 # Creating an agent: the shared mechanics

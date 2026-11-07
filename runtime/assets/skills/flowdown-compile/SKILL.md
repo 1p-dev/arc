@@ -7,6 +7,7 @@ vibe: Resolve real gaps with the operator, then let the managed compiler do the 
 metadata:
   player-one:
     emoji: "🏗️"
+    summary: "Starts a Flowdown compile from the operator's chat: close dependency and delivery gaps with the operator, run readiness checks, start one managed compile job. Applies when the operator wants an existing FLOW.md made runnable. Authoring is flowdown; correcting an accepted flow is flowdown-revise."
 tier: core
 tags: [flowdown, compile, jobs, builds]
 disable-model-invocation: true

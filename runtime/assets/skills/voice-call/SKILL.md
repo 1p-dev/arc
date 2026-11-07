@@ -8,6 +8,7 @@ metadata:
     "player-one":
       {
         "emoji": "📞",
+        "summary": "Operating the bundled voice-call extension, an on-machine telephony plugin (Twilio, Telnyx, Plivo, mock) for a self-hosted instance reachable from the internet. Ringing someone, answering a number or giving an agent a phone line is `phone-lines`, hosted or self-hosted.",
         "skillKey": "voice-call",
         "requires": { "config": ["plugins.entries.voice-call.enabled"] },
       },

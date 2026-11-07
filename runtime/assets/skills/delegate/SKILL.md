@@ -6,6 +6,7 @@ metadata:
   player-one:
     emoji: "\U0001F6F0"
     always: false
+    summary: "Starting and managing a background helper with the teammate tool: brief it for a self-contained slice, continue the same helper, inspect its transcript, take the work back. Applies when a slice is heavy, slow or parallel and can stand alone. Multi-part coordinated work is a job (work-router); not for job workers."
 disable-model-invocation: true
 ---
 

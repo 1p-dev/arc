@@ -4,7 +4,7 @@ description: "Current, version-accurate docs for any external library, framework
 tier: deferred
 tags: [context7, documentation, api-docs, sdk, library, framework, external-api, current-docs, mcp, reference]
 homepage: https://context7.com
-metadata: { "player-one": { "emoji": "📚" } }
+metadata: { "player-one": { "emoji": "📚", "summary": "Current, version-accurate docs for an external library, framework, SDK, API, CLI or cloud service from Context7 instead of stale memory: latest syntax, setup, migration notes, a library-specific error. Any agent; not for general programming, your own business logic or code review." } }
 ---
 
 # context7

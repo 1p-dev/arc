@@ -5,6 +5,7 @@ metadata:
   player-one:
     emoji: "\U0001F5D1"
     always: false
+    summary: "Main only: removing an agent with the confirm-locked `agent_delete` tool and the follow-ups it leaves to you: team roster, channel bindings, cron jobs, on-disk data, sandbox deprovision. Loaded from `agent-router` when asked to delete, remove or retire an agent."
 ---
 
 # Deleting an agent

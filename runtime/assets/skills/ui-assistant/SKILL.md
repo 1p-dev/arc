@@ -6,6 +6,7 @@ metadata:
   player-one:
     emoji: "\U0001F9ED"
     always: false
+    summary: "How to behave in the Help side panel (site assist) of the web UI: search skills on every panel message, read the page from the hidden site-context marker, load the page's `ui-*` skill, act through runtime tools. For the agent answering in that panel only, not ordinary chat."
 disable-model-invocation: true
 ---
 

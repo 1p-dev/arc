@@ -9,6 +9,7 @@ metadata:
     "player-one":
       {
         "emoji": "📍",
+        "summary": "Query the Google Places API with the goplaces CLI: text search, nearby, place details, resolve. Applies when the user wants to find a place or business, search nearby restaurants or get place details. Needs the goplaces binary and a Places API key from the vault; calls may be billed.",
         "requires": { "bins": ["goplaces"] },
         "install":
           [

@@ -4,6 +4,7 @@ description: "Work a coding task the way OpenAI Codex works, with Player One's t
 metadata:
   player-one:
     emoji: "⌁"
+    summary: "The Codex working method on Player One's tools: scope tightly, decompose into verifiable steps, keep durable guidance in files, set measurable done-criteria, verify with tests and lint. For an agent doing a coding task itself in its own loop; inline versus harness is coding-router's call; the Claude Code variant is claudeish."
 tier: deferred
 tags: [coding, engineering, codex, craft, verification, decomposition, skills]
 ---

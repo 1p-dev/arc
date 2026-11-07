@@ -3,6 +3,7 @@ name: player-one-system
 description: "YOU ARE Player One. Read this skill when you need to understand how the platform works, what features exist, how to combine them, where to point the user in the UI, or when the user asks for a canvas, preview, or collaborative editing."
 metadata:
   player-one:
+    summary: "The map of how Player One works: which child skill covers each subsystem (agents, jobs, memory, models, voice, flows, UI) and where to point the user in the UI. For any agent unsure what the platform can do, or when the user asks for a canvas, preview or collaborative editing."
     emoji: "🏗️"
 disable-model-invocation: true
 ---

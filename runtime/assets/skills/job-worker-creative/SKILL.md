@@ -2,7 +2,7 @@
 name: job-worker-creative
 description: "Domain expertise for design and creative tasks: UI/UX design, frontend interfaces, visual design, content creation, and creative production. Function first, aesthetics always."
 metadata:
-  {"player-one": {"emoji": "🎨", "always": true}}
+  {"player-one": {"emoji": "🎨", "always": true, "summary": "Role protocol adding design and creative expertise (UI and UX, visual direction, content and creative production) for the worker running a design or creative task in a job; extends job-worker. For that worker while it runs a job task, not for the main agent. Aesthetic detail is frontend-design."}}
 disable-model-invocation: true
 tier: deferred
 ---

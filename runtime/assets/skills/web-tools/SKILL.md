@@ -2,7 +2,7 @@
 name: web-tools
 description: "Quick reference for web search, research, scraping, and browsing tools available to agents. Read this to know which tool to pick for web tasks."
 metadata:
-  {"player-one": {"emoji": "🌐", "always": true}}
+  {"player-one": {"summary": "Which web tool to pick: `web_fetch` for a known URL, `curl` for headers or raw responses, `web_search`, Keiro search, research, answer and crawl, or a real browser. Needed only when the task itself involves searching, fetching or scraping the web, not when it merely mentions a website.", "emoji": "🌐", "always": true}}
 disable-model-invocation: true
 tier: deferred
 ---

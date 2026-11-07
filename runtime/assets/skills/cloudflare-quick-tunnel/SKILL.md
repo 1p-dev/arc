@@ -4,7 +4,7 @@ description: "Temporary public tunnel to a private port with Cloudflare quick tu
 tier: deferred
 tags: [cloudflare, cloudflared, trycloudflare, tunnel, quick-tunnel, ssh, scp, tcp, rdp, database, ollama, lm-studio, local-model, local-llm, localhost, expose, port, port-forward, nat, firewall, webhook, callback, demo, ngrok, my-computer, home-server]
 metadata:
-  {"player-one": {"emoji": "🚇"}}
+  {"player-one": {"emoji": "🚇", "summary": "A temporary public Cloudflare quick tunnel (cloudflared) to a private port, from this instance or a paired computer: reach a local model such as Ollama or LM Studio, SSH or any TCP port behind NAT, receive webhooks, share a dev server. The URL changes on every start; lasting sites belong to hosting-router."}}
 disable-model-invocation: true
 ---
 

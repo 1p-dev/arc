@@ -8,6 +8,7 @@ metadata:
     "player-one":
       {
         "emoji": "☎️",
+        "summary": "Giving an agent a real telephone number: registering a phone line with a provider such as Vapi, taking inbound calls, placing outbound ones and routing a call to a chat. For any request to ring someone or answer the phone; the self-hosted `voice-call` plugin is a different thing.",
         "skillKey": "phone-lines",
         "requires": { "env": ["PLAYER_ONE_PUBLIC_URL"] },
       },

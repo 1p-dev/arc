@@ -8,6 +8,7 @@ metadata:
   player-one:
     emoji: "🧭"
     always: false
+    summary: "Role protocol for the job coordinator agent while it runs a job: decide whether a plan is needed, create and dispatch worker tasks, watch progress, escalate operator-only decisions with job_request_input, close the run. Not for the main agent or a worker; the coordinator never does task work itself."
 disable-model-invocation: true
 ---
 

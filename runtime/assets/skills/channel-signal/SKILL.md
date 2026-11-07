@@ -5,6 +5,7 @@ metadata:
   player-one:
     emoji: "🔵"
     always: false
+    summary: "Rules for replying through Signal: Markdown becomes Signal text styles, messages well under 4000 characters, no buttons (operator questions arrive as numbered choices, approvals wait in Player One), files, reactions, and which DMs and groups are one chat. For an agent replying on Signal; the platform force-loads it."
 disable-model-invocation: true
 ---
 

@@ -6,6 +6,7 @@ emoji: "▶️"
 metadata:
   player-one:
     emoji: "▶️"
+    summary: "How to start an existing Flowdown flow: flow_describe for its call signature, typed input built from what the operator said, flow_runs_start, then poll flow_runs_events. Applies when asked to run, start, kick off or fire a flow. Not for compiling (flowdown-compile), authoring (flowdown) or debugging a failed run."
 tier: core
 tags: [flowdown, invoke, run, start, fire, kick-off, agent]
 disable-model-invocation: true

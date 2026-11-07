@@ -4,6 +4,7 @@ description: "Coverage index of the Player One web UI: each area's route, what i
 tags: [sitemap, coverage, site-assist, areas, surfaces, pages, partial, full, info, chrome]
 metadata:
   player-one:
+    summary: "Coverage index of the Player One web UI: each area's route, what it is, how far the site assistant covers it and which page skill holds it. For when the operator asks what the assistant can do on a page; linking the user to a page is `web-ui-pages`."
     emoji: "\U0001F5FA"
 disable-model-invocation: true
 ---

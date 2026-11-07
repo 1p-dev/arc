@@ -3,7 +3,7 @@ name: session-logs
 description: "Search and analyse your own session logs (older or parent conversations) with jq. Activate when the user says: search my past sessions, what did we discuss earlier, find that old conversation, look through my history."
 tier: deferred
 tags: [session, logs, history, search, conversations, recall]
-metadata: { "player-one": { "emoji": "📜", "requires": { "bins": ["jq", "rg"] } } }
+metadata: { "player-one": { "summary": "Searching past session transcripts (older or parent conversations) with jq and rg when the user asks what was said or decided earlier and it is not in memory. For any agent with a shell.", "emoji": "📜", "requires": { "bins": ["jq", "rg"] } } }
 ---
 
 # session-logs

@@ -9,6 +9,7 @@ metadata:
     "player-one":
       {
         "emoji": "🛵",
+        "summary": "Checking past orders and live order status with the ordercli tool (Foodora works, Deliveroo is unfinished). For any agent when the user asks where their food is or to list their orders.",
         "requires": { "bins": ["ordercli"] },
         "install":
           [

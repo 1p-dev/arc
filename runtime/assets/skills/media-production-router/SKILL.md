@@ -7,6 +7,7 @@ metadata:
   player-one:
     emoji: "🎬"
     always: false
+    summary: "Map for making or processing media: images, videos and motion graphics, voiceover and TTS, GIFs, frames, spectrograms. It picks the lane by output and method and hands off to image-generation, make-video, video-production-router, voiceover, video-frames, gifgrep and others. PDFs and decks are not media."
 disable-model-invocation: true
 # dev (not loaded -- frontmatter comment): The map for making or processing media (image / video / slideshow / audio). Load-on-demand router (not force-loaded), reached from nano-common-router.
 ---

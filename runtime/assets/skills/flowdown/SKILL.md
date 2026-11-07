@@ -7,6 +7,7 @@ vibe: Turns rough process ideas into readable, auditable Flowdown source that pe
 metadata:
   player-one:
     emoji: "📐"
+    summary: "Writing, editing, linting and previewing a Flowdown FLOW.md in plain business English. Applies to source authoring only, after flow-router has selected the workflow. Building, accepting, running, scheduling, triggers and providers belong to flow-router."
 disable-model-invocation: true
 ---
 

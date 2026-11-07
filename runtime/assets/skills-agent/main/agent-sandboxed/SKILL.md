@@ -5,6 +5,7 @@ metadata:
   player-one:
     emoji: "\U0001F6E1\uFE0F"
     always: false
+    summary: "Main only: how to design, create, equip and maintain sandboxed (customer-facing) agents, and why they are jailed. Read before creating any agent that talks to people outside the organisation. A plain-language explanation for the operator is `agent-sandboxed-explain`."
 ---
 
 # Sandboxed agents

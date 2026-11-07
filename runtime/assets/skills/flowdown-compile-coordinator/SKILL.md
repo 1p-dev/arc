@@ -7,6 +7,7 @@ vibe: Minimum contexts, deterministic gates, typed evidence.
 metadata:
   player-one:
     emoji: "🧭"
+    summary: "Role protocol for the job coordinator while it runs one managed Flowdown compile job; extends job-coordinator. It checks the sealed pre-flight snapshot, dispatches the planner and coding worker, and verifies the build. Not for the main agent, which starts the compile through flowdown-compile."
 tier: core
 tags: [flowdown, compile, coordinator, builds]
 disable-model-invocation: true

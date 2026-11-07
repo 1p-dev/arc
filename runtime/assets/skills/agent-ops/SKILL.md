@@ -5,6 +5,7 @@ metadata:
   player-one:
     emoji: "\U0001F4CB"
     always: false
+    summary: "Working rules for any agent touching files or config: edit rather than rewrite, config.patch at root level, never 1p.json, the workspace directories, delivering files to the operator with workspace_write_file, and the direct save_memory route for remember-this. For file, config or output-delivery work."
 disable-model-invocation: true
 ---
 

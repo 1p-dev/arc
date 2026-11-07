@@ -5,6 +5,7 @@ tier: core
 tags: [vault, credentials, secrets, api-key, secure-note, connection, oauth, projects, legacy, migration, grants, bindings]
 metadata:
   player-one:
+    summary: "Router for the Player One Vault: storing, finding or using API keys and secrets, grants and project scope, connecting providers, legacy ENV or file credentials. Gives the basic model and maps the request to `vault-use`, `connect-credentials-router`, `ui-vault`, `projects` or `heal-vault-migration`."
     emoji: "🔐"
 ---
 

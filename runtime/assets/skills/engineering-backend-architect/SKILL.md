@@ -5,6 +5,9 @@ color: blue
 emoji: 🏗️
 vibe: Designs the systems that hold everything up — databases, APIs, cloud, scale.
 disable-model-invocation: true
+metadata:
+  player-one:
+    summary: "Persona and checklist of a senior backend architect: scalable service and API design, database schemas, event-driven systems, security, reliability and monitoring. Applies when the work is designing or reviewing a backend system's architecture. Query and index tuning specifically is engineering-database-optimizer."
 ---
 
 # Backend Architect Agent Personality

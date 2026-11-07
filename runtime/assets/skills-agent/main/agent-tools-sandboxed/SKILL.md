@@ -5,6 +5,7 @@ metadata:
   player-one:
     emoji: "\U0001F510"
     always: false
+    summary: "Main only: giving a sandboxed agent its external-action tools and keeping them working: register the secret, author, test, target, verify the jailed agent can reach the tool, then update or retire. Designing a single tool is `tool-author`."
 ---
 
 # Managing a sandboxed agent's tools

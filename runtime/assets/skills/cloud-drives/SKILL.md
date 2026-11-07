@@ -5,6 +5,7 @@ metadata:
   player-one:
     emoji: "☁️"
     always: false
+    summary: "Connect and manage cloud drive sync for a workspace (Google Drive, Dropbox, OneDrive, Box, SharePoint) through the workspace_cloud tools: connect an account, attach cloud folders, where to write so files sync, read sync errors. For connect-a-drive or my-files-are-not-syncing requests; credentials never pass through the agent."
 tags: [sharepoint, document library, microsoft 365, dropbox app, entra app registration, box custom app, redirect uri]
 ---
 

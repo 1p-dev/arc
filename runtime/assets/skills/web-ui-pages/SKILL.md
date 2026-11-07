@@ -4,6 +4,7 @@ tags: [ui, pages, routes, links, deep-link, navigate, webchat, memories, jobs, w
 description: "Directory of the Player One web UI: each page's relative route, what the user does there, and the deep-link patterns for job IDs, workspace IDs and search scopes. Covers the whole UI plus the Admin pages agents link to most. Load when you want to send the user to a specific page: open the Memories page, see this job, jump to provider settings."
 metadata:
   player-one:
+    summary: "Directory of the Player One web UI: each page's root-relative route and the deep-link patterns for jobs, workspaces and search scopes. Load when you want to send the user to a specific page as a link; what the assistant covers on a page is `ui-assistant-sitemap`."
     emoji: "\U0001F9ED"
 ---
 

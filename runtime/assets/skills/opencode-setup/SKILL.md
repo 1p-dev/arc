@@ -3,6 +3,7 @@ name: opencode-setup
 description: "Install and set up OpenCode on this instance as a coding harness, in chat through acpx and as the opencode CLI: install it, enable the ACP runtime, connect a provider with the user's permission, and verify. Triggers: set up or install OpenCode, use OpenCode here, enable the OpenCode coding agent."
 metadata:
   player-one:
+    summary: "Installing and setting up OpenCode as a coding harness on this instance: the opencode CLI, the ACP runtime and a provider login. Only when the user asks to install or enable it; the same setup for Claude Code is `claude-code-setup`, for Codex `codex-setup`."
     emoji: "⌥"
 tier: deferred
 tags: [coding, opencode, setup, install, acp, acpx, onboarding, harness]

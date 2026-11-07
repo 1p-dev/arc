@@ -5,6 +5,7 @@ metadata:
   player-one:
     emoji: "🧨"
     always: false
+    summary: "Developer shakedown of a running Player One build: scripted probes across every subsystem plus unannounced natural-language scenarios, ending in one verdict (OK, OK with abnormalities, FAIL) and a report. Main agent as driver, on a dev instance the operator names; never on a customer instance."
 tier: deferred
 tags: [testing, qa, regression, smoke-test, shakedown, platform, developer, verification, soak]
 disable-model-invocation: true

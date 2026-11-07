@@ -5,6 +5,7 @@ metadata:
   player-one:
     emoji: "\U0001F528"
     always: false
+    summary: "Main only: the Forge catalogue, a read-only tab where the operator browses and picks an agent template. You steer it with `panel_command forge.*` verbs, match needs with a verbose `forge_templates` search, and create the agent with `agent_forge` once they confirm. Read alongside `agent-router`."
 disable-model-invocation: true
 ---
 

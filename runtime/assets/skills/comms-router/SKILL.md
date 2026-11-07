@@ -7,6 +7,7 @@ metadata:
   player-one:
     emoji: "📤"
     always: false
+    summary: "Router for reaching a person: send, email, message, DM or text someone, notify or alert the operator, connect an inbox, which channels are connected. Names the skill that owns each case; a plain send-an-email goes to email-send, never the Google Workspace route."
 ---
 
 # Comms Router — how to reach a person

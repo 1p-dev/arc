@@ -7,6 +7,7 @@ metadata:
   player-one:
     emoji: "\U0001F9ED"
     always: false
+    summary: "Models and providers at runtime: list or search the catalogue with power, cost and speed grades, see which model and plan you are on, switch this session's model, check connected providers. Applies to which-models, switch-to-Opus or is-the-provider-down questions. Spend analysis is model-usage."
 disable-model-invocation: true
 ---
 

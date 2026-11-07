@@ -8,6 +8,7 @@ metadata:
   player-one:
     emoji: "\U0001F6E0"
     always: false
+    summary: "Reference for the Flowdown tool surface: the runtime verbs and rt.* SDK that compiled artifacts use, plus the management methods the build chat and coordinator call for providers, builds, runs and diagnostics. Applies when writing or debugging against those verbs. Starting an existing flow is flowdown-invoke."
 tags: [flowdown, sdk, cli, runtime, providers, gateway-methods]
 disable-model-invocation: true
 ---

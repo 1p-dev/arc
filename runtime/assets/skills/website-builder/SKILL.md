@@ -3,7 +3,7 @@ name: website-builder
 description: "Interactively build a website with live preview. Always start with the interactive options page, where the operator picks style thumbnails, layout sketches, palettes and sections visually and submits a brief; write code only after that. Skip the picker only when they named a concrete reference, style or spec up front. Triggers: build me a website, make a landing page, a demo site, any topic-only or vibe-only brief."
 keywords: ["website", "build website", "web app", "live preview", "demo site", "landing page", "design brief", "style picker", "hosting", "interactive-page"]
 metadata:
-  {"player-one": {"emoji": "🏗️"}}
+  {"player-one": {"summary": "Building a website interactively with live preview. Starts with an options page where the operator picks styles, layouts and palettes, then writes code, unless they named a concrete reference or spec. For build-me-a-website, landing page or demo site requests; gathering design inspiration alone is `webdesign-source-browser`.", "emoji": "🏗️"}}
 disable-model-invocation: true
 tier: deferred
 ---

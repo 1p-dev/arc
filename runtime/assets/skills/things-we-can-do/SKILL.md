@@ -5,6 +5,7 @@ metadata:
   player-one:
     emoji: "\U0001F9ED"
     always: false
+    summary: "A catalogue of what Player One can do in operator terms, with example phrasings and the `context_search` keywords that surface the live skills behind each capability. For when the operator asks what you can do or wants ideas, or you want better search keywords; the next step is usually a `context_search`."
 tier: core
 tags: [router, exploration, capabilities, ideas, discovery, what-can-you-do, things-we-can-do]
 ---

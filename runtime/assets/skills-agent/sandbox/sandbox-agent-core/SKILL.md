@@ -5,6 +5,7 @@ metadata:
   player-one:
     emoji: "\U0001F512"
     always: false
+    summary: "The kernel prompt for sandboxed (customer-facing) agents, force-loaded for any agent with sandbox=true: identity, operating rules, memory and tool discipline, escalation protocol. For the sandboxed role only; main, workers and coordinators never need it."
 disable-model-invocation: true
 ---
 

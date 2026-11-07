@@ -6,6 +6,7 @@ metadata:
   player-one:
     emoji: "\U0001F41E"
     always: false
+    summary: "Submit a private, privacy-checked bug report or feature request for an unresolved Player One fault, once heal has not fixed it. For an agent facing a platform problem it cannot explain, or an operator who wants Player One changed; not for general AI help, third-party service problems or bypassing a CAPTCHA or Cloudflare."
 disable-model-invocation: true
 ---
 

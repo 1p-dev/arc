@@ -7,6 +7,7 @@ metadata:
   player-one:
     emoji: "🔑"
     always: false
+    summary: "Router for connecting an account or storing a credential: connect Gmail, WhatsApp, a cloud drive, X, an MCP server or 1Password; add an API key, secret, token or password. Names the skill for each; a model-provider key goes through models-providers so the vault stores and binds it."
 disable-model-invocation: true
 # dev (not loaded -- frontmatter comment): The map for connecting accounts and storing credentials. Load-on-demand router (not force-loaded), reached from nano-common-router.
 ---

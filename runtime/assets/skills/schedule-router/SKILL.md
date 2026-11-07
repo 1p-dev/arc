@@ -6,6 +6,7 @@ metadata:
   player-one:
     emoji: "\U0001F5D3"
     always: false
+    summary: "Router for timing and event requests: reminders, 'keep an eye on X', recurring checks, file or API watchers and webhooks. Maps a request to its lane: `cron-scheduling` (exact time), `sentry-guide` (approximate), `watchers` (events). A recurring routine that produces a deliverable goes to `work-router` first."
 disable-model-invocation: true
 ---
 

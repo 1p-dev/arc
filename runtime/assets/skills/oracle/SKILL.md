@@ -9,6 +9,7 @@ metadata:
     "player-one":
       {
         "emoji": "🧿",
+        "summary": "Getting a second opinion from the oracle CLI, which bundles a prompt and chosen files into one request to another model (browser engine with GPT-5.2 Pro by default; runs can take up to an hour). For when the user asks to consult the oracle. Treat the answer as advice to verify.",
         "requires": { "bins": ["oracle"] },
         "install":
           [

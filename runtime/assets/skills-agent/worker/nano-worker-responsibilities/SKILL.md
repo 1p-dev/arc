@@ -5,6 +5,7 @@ metadata:
   player-one:
     emoji: "\U0001F3AF"
     always: false
+    summary: "For workers only: the boundary between executing in your own domain, handling ordinary task, skill and credential work, and redirecting main-only platform administration (agent lifecycle, config, flows, triggers, channels) back to main. The full list is `responsibilities`."
 disable-model-invocation: true
 # dev (not loaded -- frontmatter comment): Worker boundary after job creation became shared. Force-loaded into worker agents' prompts every turn; keep it tiny.
 ---

@@ -5,6 +5,7 @@ metadata:
   player-one:
     emoji: "🪺"
     always: false
+    summary: "Router for driving a Fold instance over its HTTP API: write a memory, inspect projects and jobs, read an exact file slice, check health and usage, pause or reindex, authentication, faults. For an ordinary where-is-X lookup the context_search tool is the first stop, not this."
 tier: core
 tags: [fold, api, client, semantic-search, memory, router]
 disable-model-invocation: true

@@ -5,6 +5,7 @@ metadata:
   player-one:
     emoji: "\U0001F4DE"
     always: false
+    summary: "For a sandboxed agent on a live telephone call: `call_say` is the only thing the caller hears, how to write spoken text (no markdown, one thought per turn) and how to end the call with `end: true`. Applies whenever a call is active on the chat."
 disable-model-invocation: true
 ---
 

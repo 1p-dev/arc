@@ -6,6 +6,7 @@ metadata:
   player-one:
     emoji: "🗂️"
     always: false
+    summary: "Organise the current Project's sidebar chats into nested folders with the chat_folders tool: inspect, create, rename, move, reorder and delete folders, and place chats in them. For an operator request about chat folders; moving a chat to another Project is a separate Projects operation."
 ---
 
 # Chat folders

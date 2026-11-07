@@ -6,6 +6,7 @@ tags: [router, writing, editing, documents, tone, preview, delivery]
 metadata:
   player-one:
     emoji: "📝"
+    summary: "Router for drafting or editing written documents with the operator (letters, reports, proposals, articles, CVs): recall their writing preferences, keep the source open in a tab beside the chat, then route final delivery to pdf, presentations, pandoc, google-workspace or email. Owns the writing loop, not file conversion."
 disable-model-invocation: true
 tier: deferred
 ---

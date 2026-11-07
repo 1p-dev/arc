@@ -5,6 +5,7 @@ metadata:
   player-one:
     emoji: "\U0001F5DD\uFE0F"
     always: false
+    summary: "For the main agent only: what main alone owns (agent lifecycle, flows, triggers, channels, platform config, cross-workspace memory) versus ordinary trusted-agent work. See `responsibilities` for the full list, mainly when a worker redirects a request."
 disable-model-invocation: true
 # dev (not loaded -- frontmatter comment): What remains main-only after job creation became shared. Force-loaded into the main agent's prompt every turn; keep it tiny.
 ---

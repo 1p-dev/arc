@@ -6,6 +6,7 @@ metadata:
   player-one:
     emoji: "🧠"
     always: false
+    summary: "Creating or administering a Memory Space through a short plain-English conversation and the memory_system_* tools, without inventing folders or a taxonomy. Applies when the operator asks to create a memory system or knowledge base, or to inspect, configure or remove one. Adding content to an existing Space is memory-building."
 disable-model-invocation: true
 ---
 

@@ -9,6 +9,7 @@ metadata:
     "player-one":
       {
         "emoji": "🛌",
+        "summary": "Control an Eight Sleep pod with the eightctl CLI: status, temperature, alarms, schedules, audio. Applies only when the user asks to check or change their Eight Sleep bed, warm it or set a sleep alarm. Needs the eightctl binary and the user's Eight Sleep login.",
         "requires": { "bins": ["eightctl"] },
         "install":
           [

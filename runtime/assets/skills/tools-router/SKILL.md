@@ -7,6 +7,7 @@ metadata:
   player-one:
     emoji: "\U0001F9F0"
     always: false
+    summary: "Router for giving an agent a capability: authoring a custom tool, wrapping an API, giving a sandboxed bot a tool, installing a CLI or daemon, connecting an MCP server. Maps the request to the owning skill (`tool-author`, `agent-tools-sandboxed`, `toolbox`, `background-services`, `mcporter`, `web-tools`)."
 disable-model-invocation: true
 ---
 

@@ -5,6 +5,7 @@ description: "Directory of every page in the Player One web UI's Admin menu (/ad
 metadata:
   player-one:
     emoji: "\U0001F5C2"
+    summary: "Complete directory of the web UI's Admin menu pages and every sub-tab route. For an agent sending the operator to an Admin page (providers, vault, backups, restart, usage) or needing an exact /admin sub-route; the rest of the UI is in web-ui-pages."
 ---
 
 # Admin page directory

@@ -5,6 +5,7 @@ metadata:
   player-one:
     emoji: "\U0001F6E0"
     always: false
+    summary: "Main only: everything done to a sandboxed agent after it exists: change its role, knowledge, skills or channels, ask the operator for workspace shares or admin rights, review its suggestions, diagnostic mode, retire it. Trusted agents are `agent-manage-worker`."
 ---
 
 # Managing a sandboxed agent

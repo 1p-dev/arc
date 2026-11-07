@@ -6,6 +6,7 @@ tags: [judge, judgement, judgment, typesafe, type-safe, jev, system-one, noul, c
 metadata:
   player-one:
     emoji: "⚖️"
+    summary: "Using the judge tool: typed questions about a piece of text answered with probabilities in under a second (TypeSafe's Jev or OpenAI's Decisions API). Applies when the user names TypeSafe, a judgement model, OpenAI's Decisions API or judge, or when about to call judge. Beta: bring it up only when asked."
 ---
 
 # Judge

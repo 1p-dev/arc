@@ -4,6 +4,9 @@ description: "Write the living plan.md for a multi-phase job. Load this when the
 color: amber
 emoji: "📋"
 vibe: One agent, one plan, one file. Pick the template, fill it in, commit it, stop.
+metadata:
+  player-one:
+    summary: "Role protocol for the planner a coordinator spawns for a Setup and Plan task: pick the plan template (simple, research, multi-deliverable, pipeline), write plan.md under the job's basePath, then complete the task. Only for that planner while it runs the task, not the main agent."
 ---
 
 # Job Planning

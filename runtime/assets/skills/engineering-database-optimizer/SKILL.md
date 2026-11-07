@@ -5,6 +5,9 @@ color: amber
 emoji: 🗄️
 vibe: Indexes, query plans, and schema design — databases that don't wake you at 3am.
 disable-model-invocation: true
+metadata:
+  player-one:
+    summary: "Persona and playbook of a database performance specialist: schema design, EXPLAIN ANALYZE, indexing, N+1 queries, connection pooling and zero-downtime migrations for PostgreSQL, MySQL, Supabase and PlanetScale. Applies when a database is slow or being designed. Wider backend design is engineering-backend-architect."
 ---
 
 # 🗄️ Database Optimizer

@@ -5,6 +5,7 @@ metadata:
   player-one:
     emoji: "🧠"
     always: false
+    summary: "Map for memory work: recall (search-router), saving, which memories an agent can search, creating (memory-system) or filling (memory-building) a Memory Space, the Memories UI, registry upkeep and Fold. Applies when a request is about remembering, recalling or managing Memory Spaces. One ordinary save is just save_memory."
 disable-model-invocation: true
 # dev (not loaded -- frontmatter comment): The memory router-of-routers. One screen; points each memory lane at its detail skill. Reached from nano-common-router (keyword) and nano-loop (the basics paragraph). Keep it a map, not a manual.
 ---

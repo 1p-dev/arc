@@ -3,7 +3,7 @@ name: slack
 description: "Operate Slack through the message tool: send, read, edit, delete and download messages; use threads, reactions and pins; and inspect members or emoji. Activate for Slack posts, DMs, replies, reactions, pins, message history or other Slack actions."
 tier: deferred
 tags: [slack, chat, message, channel, thread, react, pin, team]
-metadata: { "player-one": { "emoji": "💬", "requires": { "config": ["channels.slack"] } } }
+metadata: { "player-one": { "summary": "Operating Slack through the `oc_message` tool: sending, reading, editing, deleting and downloading messages, threads, reactions, pins, members and emoji. For any Slack post, DM or history task once Slack is connected; connecting or repairing it is `slack-connect`.", "emoji": "💬", "requires": { "config": ["channels.slack"] } } }
 allowed-tools: ["message"]
 ---
 

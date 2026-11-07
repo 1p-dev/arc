@@ -5,6 +5,7 @@ tier: deferred
 tags: [3d, cad, model, mesh, stl, step, stp, iges, igs, obj, gltf, glb, 3mf, ply, fbx, dae, brep, fcstd, freecad, 3d-print, convert, preview, viewer]
 metadata:
   player-one:
+    summary: "What the preview can draw of 3D and CAD files (STL, STEP, OBJ, glTF/GLB, 3MF and more), how to open one in a tab and which formats to ask for instead. Not for making or changing a model (`3d-editing`) or a Blender file (`blender`)."
     emoji: "🧊"
 disable-model-invocation: true
 ---

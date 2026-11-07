@@ -3,6 +3,9 @@ name: healthcheck
 description: "Audit and harden host security and risk-tolerance for a Player One deployment. Activate when the user says: harden my server, run a security check, set risk tolerance, lock down the host, review deployment safety. Coordinates with config-safety for any config changes."
 tier: deferred
 tags: [security, hardening, healthcheck, risk, deployment, ops]
+metadata:
+  player-one:
+    summary: "Audit and harden the host a Player One deployment runs on and set the operator's risk tolerance: read-only checks first, numbered choices, approval before any change. Applies when asked to harden the server, run a security check or review deployment safety. Config changes go through config-safety."
 ---
 
 # Player One Host Hardening

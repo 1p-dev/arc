@@ -5,6 +5,7 @@ metadata:
   player-one:
     emoji: "\U0001F477"
     always: false
+    summary: "Main only: the build path for a trusted internal agent (worker or coordinator) once `agent-router` has chosen that fork: `agent_forge` from a pack or roleBody, channels, tools and credentials, project access, Fold indexing, team registration. Customer-facing agents are `agent-create-sandboxed`."
 ---
 
 # Build a trusted internal agent (worker or coordinator)

@@ -5,6 +5,7 @@ metadata:
   player-one:
     emoji: "\U0001F9E0"
     always: false
+    summary: "Reference for unusual save-side questions: choosing between an always-on rule, a skill note and a Memory Space, the save_memory forms, and guide failures. Not needed for an ordinary remember-this save (call save_memory directly); recall is context_search, a guided Memory Space build is memory-building."
 disable-model-invocation: true
 ---
 

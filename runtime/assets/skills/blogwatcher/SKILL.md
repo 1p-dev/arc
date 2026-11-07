@@ -9,6 +9,7 @@ metadata:
     "player-one":
       {
         "emoji": "📰",
+        "summary": "Monitor blogs and RSS or Atom feeds for new posts with the blogwatcher CLI: add a blog, scan for updates, list articles and mark them read. For a watch-a-blog, follow-a-feed or tell-me-about-new-posts request; needs the blogwatcher binary installed.",
         "requires": { "bins": ["blogwatcher"] },
         "install":
           [

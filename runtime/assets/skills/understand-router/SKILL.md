@@ -5,6 +5,7 @@ tier: core
 tags: [router, understand, analyse, read, extract, summarise, ocr, document, image, audio, webpage, dataset]
 metadata:
   player-one:
+    summary: "Router for reading, analysing, extracting or transcribing an input: PDF, PowerPoint, Office file, image, screenshot, audio, web page, dataset or upload bundle. Maps the input type to the format-aware reader; creating or editing documents stays with `pdf`, `presentations` or `editing-documents`."
     emoji: "🔎"
 disable-model-invocation: true
 ---

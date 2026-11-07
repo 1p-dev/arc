@@ -4,6 +4,9 @@ description: Compile a Flowdown FLOW.md into a Node artifact, test it, run deter
 color: indigo
 emoji: "🏗️"
 vibe: One context owns the code, tests, build and evidence.
+metadata:
+  player-one:
+    summary: "Role protocol for the coding worker on a Flowdown compile task: write the Node artifact for a FLOW.md, test it, run preflight and submit every acceptance case through flow_build. For that worker while it runs the task, not the main agent. A correction to an accepted build uses flowdown-revise."
 ---
 
 # Flowdown Node compiler

@@ -5,7 +5,7 @@ tier: deferred
 disable-model-invocation: true
 tags: [test, e2e, verification]
 metadata:
-  {"player-one": {"emoji": "🧪"}}
+  {"player-one": {"emoji": "🧪", "summary": "Fixture for the automated end-to-end tests: carries a marker string and tells the agent to reply OK. Never applies to real work; no agent doing a user's task needs it."}}
 ---
 
 # E2E Test Skill

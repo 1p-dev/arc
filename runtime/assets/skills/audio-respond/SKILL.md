@@ -6,6 +6,7 @@ metadata:
   player-one:
     emoji: "🔊"
     always: false
+    summary: "Reply with inline audio in webchat through audio_say, a compact player in the chat bubble. For an agent in webchat asked to say, read out or pronounce something, or while Speak back is on; not live voice calls (channel-voice), not narration or voiceover (voiceover), never oc_tts for webchat."
 disable-model-invocation: true
 ---
 

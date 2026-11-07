@@ -5,6 +5,7 @@ metadata:
   player-one:
     emoji: "🔬"
     always: false
+    summary: "Method for multi-source web research ending in a cited report. Applies when the brief asks to research, compare, investigate or write a sourced report: run it inline for a quick dig, or name it in a research job's brief; the job's coordinator and researcher workers load it themselves."
 tier: deferred
 tags: [research, deep-research, web, search, sources, citations, report, synthesis, investigate, compare, fact-check, literature, jobs, coordinator, orchestration]
 ---

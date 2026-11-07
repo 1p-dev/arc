@@ -4,6 +4,7 @@ description: "The rules for text that leaves this instance, and which text that 
 tags: [remote, remote-agent, another-instance, connected-instance, shared-agent, a2a, teammate, writing, message, privacy, links, progress-notes, guest, hosted-chat]
 metadata:
   player-one:
+    summary: "The rules for text that leaves this instance to a guest from another Player One instance or on a public link: what to send and what to keep out (notices, memory, local names, paths, links). Load before writing to a teammate whose result says remote: true. For any agent."
     emoji: "\U0001F4E8"
 disable-model-invocation: true
 ---

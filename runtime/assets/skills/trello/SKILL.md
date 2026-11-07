@@ -7,7 +7,7 @@ homepage: https://developer.atlassian.com/cloud/trello/rest/
 metadata:
   {
     "player-one":
-      { "emoji": "📋" },
+      { "summary": "Managing Trello boards, lists and cards through the Trello REST API, with the API key and token held in the Vault. For any agent when the user names Trello: adding or moving cards, creating lists, checking a board.", "emoji": "📋" },
   }
 ---
 

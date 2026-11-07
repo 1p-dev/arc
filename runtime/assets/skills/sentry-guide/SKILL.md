@@ -6,6 +6,7 @@ metadata:
   player-one:
     emoji: "\U0001F6E1"
     always: false
+    summary: "The approximate, ambient timing lane (formerly heartbeat), run in the main session and armed by writing to `SENTRY.md`: 'remind me later', 'keep an eye on X', recurring checks that surface only when needed. Exact or short times are `cron-scheduling`; file, API and webhook watches are `watchers`."
 disable-model-invocation: true
 ---
 

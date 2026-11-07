@@ -5,6 +5,7 @@ metadata:
   player-one:
     emoji: "🎮"
     always: false
+    summary: "Rules for replying through Discord: what renders, the 2000-character split, buttons and how a press comes back, operator questions as buttons, files, and which DMs, channels and threads are one chat. For an agent replying on or sending to Discord; the platform force-loads it on a Discord chat."
 disable-model-invocation: true
 ---
 

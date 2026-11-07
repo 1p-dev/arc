@@ -5,6 +5,7 @@ metadata:
   player-one:
     emoji: "\U0001F4DD"
     always: false
+    summary: "For a sandboxed (customer-facing) agent only: how to pass durable learning to its owner with `suggestion_record` (knowledge gaps, corrections, tool failures, recurring needs, missing capability). It has no other way to write anything durable and never claims it changed itself."
 disable-model-invocation: true
 ---
 

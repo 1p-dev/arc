@@ -6,6 +6,7 @@ metadata:
   player-one:
     emoji: "\U0001F4DE"
     always: false
+    summary: "Strict speech-style rules for the agent on a live voice call: spoken text goes in say blocks, no markdown, stop means stop, background noise, speed and interruption resume. The call lifecycle pins it for the call's duration. Not for inline audio in webchat (audio-respond) or a remote live voice transcript (channel-remote-live-voice)."
 disable-model-invocation: true
 ---
 

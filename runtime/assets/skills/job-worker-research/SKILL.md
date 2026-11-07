@@ -2,7 +2,7 @@
 name: job-worker-research
 description: "Domain expertise for research tasks: information gathering, source evaluation, analysis methodology, synthesis, and structured reporting. Checks for specialised research skills on each task."
 metadata:
-  {"player-one": {"emoji": "🔍", "always": true}}
+  {"player-one": {"emoji": "🔍", "always": true, "summary": "Role protocol adding research expertise (scoping, source strategy, synthesis, citation) for the worker running a research task in a job; extends job-worker. For that worker while it runs a job task, not for the main agent. The deep-report method itself is deep-research-pro."}}
 disable-model-invocation: true
 tier: deferred
 ---

@@ -6,6 +6,7 @@ keywords: ["host", "deploy", "publish", "website", "domain", "online", "internet
 metadata:
   player-one:
     emoji: "🌐"
+    summary: "Publishing and managing tenant sites with the hosting tool (host-app, static mount, promote, list, logs, stop, unmount) and handing custom domains back to the operator. Applies when the operator wants an app published or a hosted site inspected or stopped. A site that is down is heal-hosting; hosting-router is the map."
 disable-model-invocation: true
 ---
 

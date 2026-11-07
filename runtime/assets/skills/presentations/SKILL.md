@@ -5,6 +5,7 @@ tier: deferred
 tags: [router, presentation, powerpoint, pptx, slides, deck, design, edit, create, validate]
 metadata:
   player-one:
+    summary: "Router for PowerPoint work: creating or redesigning an editable .pptx deck, editing one, applying a customer template, investor-deck content, previews and checks before delivery. Maps the request to the matching deck skill (`pptx-files`, `document-design`, `presentation-qa`, `pitch-deck-writing`)."
     emoji: "📊"
 disable-model-invocation: true
 ---

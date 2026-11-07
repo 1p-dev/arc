@@ -6,6 +6,7 @@ metadata:
   player-one:
     emoji: "📚"
     always: false
+    summary: "A guided session to fill an existing Memory Space or knowledge base with the operator: ask small plain-English questions, take pasted text and files, save captures to its inbox. Applies to let's build out X, quiz me about Y, or a fresh Space. Creating one is memory-system; saving one fact is save_memory."
 disable-model-invocation: true
 ---
 

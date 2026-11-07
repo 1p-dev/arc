@@ -5,6 +5,7 @@ description: "How the contacts directory is organised: named LISTS as the top-le
 metadata:
   player-one:
     emoji: "📇"
+    summary: "How the contacts directory is organised: named lists, contacts within each list, channel rows by priority, free-form tags such as admins or VIPs, and why one address cannot belong to two contacts in a list. For knowing who the system can reach or targeting a group; adding and editing contacts is contacts-manage."
 disable-model-invocation: true
 ---
 

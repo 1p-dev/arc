@@ -9,6 +9,7 @@ metadata:
     "player-one":
       {
         "emoji": "🎬",
+        "summary": "Extracting single frames, thumbnails or short clips from a video file with ffmpeg. For requests to grab a frame, pull thumbnails or cut a clip from an existing video.",
         "requires": { "bins": ["ffmpeg"] },
         "install":
           [

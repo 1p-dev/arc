@@ -8,6 +8,7 @@ metadata:
   player-one:
     emoji: "▶️"
     always: false
+    summary: "Routes work on llm-stepped flows, where the LLM does each step but the flow_step harness forces the order: shape, authoring, driving with flow_step, escalating to state-machine. Applies once flow-select chose llm-stepped, including starting such a flow. Other shapes use flow-router or agent-flow-router."
 tier: core
 tags: [routing, flowdown, flows, shapes, llm-stepped]
 disable-model-invocation: true

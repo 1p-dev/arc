@@ -5,6 +5,7 @@ metadata:
   player-one:
     emoji: "💬"
     always: false
+    summary: "Rules for replying through Slack: mrkdwn and Block Kit, buttons that need interactivity set up in the Slack app, files, which DMs and threads are one chat, operator questions as buttons. For an agent replying on or sending to Slack; the platform force-loads it. Connecting a Slack workspace is slack-connect."
 disable-model-invocation: true
 ---
 
