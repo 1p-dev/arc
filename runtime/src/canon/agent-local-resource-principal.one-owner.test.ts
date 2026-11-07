@@ -200,6 +200,9 @@ const ROUTED_THROUGH_THE_RESOLVER = [
   "agents/sandbox/tools/workspace-share.ts",
   "agents/skills/agent-skill-role.ts",
   "agents/skills/declared-status.ts",
+  // The skills an agent's prefix already holds, for the hydrated search's
+  // exclusion: a jailed agent's set is the sandbox kernel (2026-11-07).
+  "agents/skills/prefix-held.ts",
   "agents/skills/visibility-resolve.ts",
   "agents/tools/agent-delete-tool.ts",
   "agents/tools/dynamic/executor.ts",

@@ -48,8 +48,8 @@ describe("the hydrated search's tool attach", () => {
     expect(result.attached.map((tool) => tool.name)).toEqual(["web_search"]);
     expect(result.refused).toHaveLength(1);
     expect(result.refused[0]).toMatchObject({ name: "oc_cron" });
-    expect(result.refused[0]!.reason).toContain("owner-only");
-    expect(result.refused[0]!.reason).toContain("Do not retry");
+    expect(result.refused[0].reason).toContain("owner-only");
+    expect(result.refused[0].reason).toContain("Do not retry");
     expect(mockedLoadTools).toHaveBeenCalledWith("main", "agent:main:aa:attach", ["web_search"]);
   });
 
@@ -65,8 +65,8 @@ describe("the hydrated search's tool attach", () => {
   it("refuses a tool no policy can grant, as excluded by design", async () => {
     const result = await attachTools(OWNER, ["oc_vault_manage"]);
     expect(result.attached).toEqual([]);
-    expect(result.refused[0]!.reason).toContain("excluded by design");
-    expect(result.refused[0]!.reason).toContain("operator UI");
+    expect(result.refused[0].reason).toContain("excluded by design");
+    expect(result.refused[0].reason).toContain("operator UI");
     expect(mockedLoadTools).not.toHaveBeenCalled();
   });
 
@@ -75,8 +75,8 @@ describe("the hydrated search's tool attach", () => {
     const result = await attachTools(OWNER, ["web_search", "site_admin"]);
     expect(result.attached.map((tool) => tool.name)).toEqual(["web_search"]);
     expect(result.refused[0]).toMatchObject({ name: "site_admin" });
-    expect(result.refused[0]!.reason).toContain("tool policy");
-    expect(result.refused[0]!.reason).toContain("ask the operator to add site_admin");
+    expect(result.refused[0].reason).toContain("tool policy");
+    expect(result.refused[0].reason).toContain("ask the operator to add site_admin");
   });
 
   it("refuses an unregistered name and resolves an unprefixed one to the registered tool", async () => {
