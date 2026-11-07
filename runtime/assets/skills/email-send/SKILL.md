@@ -32,7 +32,7 @@ oc_message({ action: "send", channel: "email",
 
 Email-specific, on top of the tool's generic fields:
 
-- **`target` / `cc` / `bcc`** each take one or more addresses, comma-separated (`"a@example.com, B West <b@example.org>"`). The recipient goes in **`target`**: the tool refuses `to`.
+- **`target` / `cc` / `bcc`** each take one or more addresses, comma-separated (`"a@example.com, B West <b@example.org>"`). The recipient goes in **`target`**: the tool refuses `to`. People rarely type the commas: addresses separated by spaces, semicolons or new lines (`a@example.com b@example.org`) are several recipients, so join them with commas.
 - **`target` also accepts a saved contact's name** (e.g. `"Frank"`): an `@`-address is sent as-is, anything else resolves through the operator's **contacts** directory. A bare name that isn't a saved contact errors `Unknown target` -- if you're not sure they're saved, use the address.
 - **`subject`** is optional -- leave it off and the first line of the body is used.
 - **Attach a file** with `filePath`, or several with `filePaths` (up to 10): they go as one email with every file attached, and `message` becomes the body. Files in your workspace are attachable, and in a project chat the project's workspace too. Give the absolute path, or a path relative to the chat's workspace (the project's, in a project chat), such as `drafts/report.pdf`. Not `buffer`: a send refuses it, so save the file first and pass its path.
