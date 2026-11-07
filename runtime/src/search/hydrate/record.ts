@@ -22,7 +22,7 @@
 
 import { createHash } from "node:crypto";
 import type { SessionEntry } from "../../config/sessions/types.js";
-import { noteFileOf, type AlreadyHave } from "./plan.js";
+import type { AlreadyHave } from "./plan.js";
 
 /**
  * The digest the record keeps for what was inlined: sha1 over the parts, 16
@@ -63,14 +63,12 @@ export function alreadyHaveFrom(
   const tools = new Set(entry?.loadedTools ?? []);
   const record = entry?.hydrated;
   if (!record || record.compactionCount !== compactionCount) {
-    return { skills: new Set(), tools, notes: new Set(), noteFiles: new Set() };
+    return { skills: new Set(), tools, notes: new Set() };
   }
-  const notes = Object.keys(record.notes);
   return {
     skills: new Set(Object.keys(record.skills)),
     tools,
-    notes: new Set(notes),
-    noteFiles: new Set(notes.map(noteFileOf)),
+    notes: new Set(Object.keys(record.notes)),
   };
 }
 

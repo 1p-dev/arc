@@ -48,7 +48,6 @@ import type { HydrateOptions } from "./hydrate/options.js";
 import {
   EMPTY_ALREADY_HAVE,
   HYDRATE_SOFT_SHARES,
-  noteFileOf,
   resolveHydrateSelector,
   type AlreadyHave,
   type HydrateDecision,
@@ -225,18 +224,7 @@ export async function handleHydratedSearch(
   // The pointer rows, best first, as many as the caller's `limit` allows.
   const { shown: shownPointers, notShown } = capPointers(done.pointers, params.limit);
   const pointers = shownPointers.map((d) => pointerRow(d, done.attached, fan, ctx.agentId));
-  // A note had by its file, not its span, is named by the file, once.
-  const alreadyHad = [
-    ...new Set(
-      plan.decisions
-        .filter((d) => d.action === "have")
-        .map(({ judged }) =>
-          judged.group === "memory" && !already.notes.has(judged.candidate.id)
-            ? `${noteFileOf(judged.candidate.id)} (a part of it, loaded earlier)`
-            : judged.candidate.id,
-        ),
-    ),
-  ];
+  const alreadyHad = plan.decisions.filter((d) => d.action === "have").map((d) => d.judged.candidate.id);
   // What reached the agent, for the Searched line and the fenced-text notice.
   const shown = [...plan.decisions.filter((d) => d.action === "attach"), ...done.inlined, ...shownPointers].map(
     ({ judged }) => ({ key: judged.candidate.id, candidate: judged.candidate, probability: judged.probability }),
