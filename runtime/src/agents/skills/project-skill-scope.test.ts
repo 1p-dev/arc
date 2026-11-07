@@ -230,6 +230,14 @@ describe("a sub-project's scope: the levels above it, nearest first", () => {
     expect(await readScopeNoteOverlay(projectSkillScope({ projectId: acme.id }), "a-shared-skill")).toBeNull();
   });
 
+  it("reads no overlay, rather than failing, for a name no project skill can have", async () => {
+    const { g1 } = await tree();
+    // A workspace skill may be named `Synthesize`; a project skill never is,
+    // so there is no overlay to read and the skill's load must not fail on it.
+    expect(await readScopeNoteOverlay(projectSkillScope({ projectId: g1.id }), "Synthesize")).toBeNull();
+    expect(await readScopeNoteOverlay(projectSkillScope({ projectId: g1.id }), "my_skill")).toBeNull();
+  });
+
   it("passes nothing up or sideways: a parent, a sibling and another tree see none of Acme's", async () => {
     const { g1, europe, acme, sibling, other } = await tree();
     const names = async (projectId: string) => new Set(await readScopeSkillNames(projectSkillScope({ projectId })));

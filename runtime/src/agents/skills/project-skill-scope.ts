@@ -31,6 +31,7 @@
 
 import { listProjectAncestors } from "../../projects/ancestry.js";
 import {
+  isProjectSkillName,
   listProjectSkills,
   readProjectSkillNotesAt,
   readProjectSkillsConfig,
@@ -188,11 +189,13 @@ export async function readScopeVisibility(
 /**
  * The project's notes for a skill whose body is not a project's own (the note
  * overlay), or null. The active project's alone: whether an ancestor's
- * overlay applies is not ruled. A store fault throws, as it always has.
+ * overlay applies is not ruled. A store fault throws, as it always has; a
+ * name no project skill can have (a workspace skill named `Synthesize`) has no
+ * overlay, so it reads as none rather than as a fault that fails the load.
  */
 export async function readScopeNoteOverlay(scope: ProjectSkillScope, skillName: string): Promise<string | null> {
   const active = scope.layers.at(0);
-  if (!active) return null;
+  if (!active || !isProjectSkillName(skillName)) return null;
   const overlay = await readProjectSkillNotesAt({ projectId: active.projectId, library: "skills", name: skillName });
   return overlay.content?.trim() ? overlay.content : null;
 }

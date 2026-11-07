@@ -60,6 +60,8 @@ export type HydratedResult = {
   /** Groups whose judge did not answer, or answered for only `parts - failedParts`
    *  of its calls, so some or all of their candidates were not placed. */
   unjudged?: ReadonlyArray<{ group: string; reason: string; parts?: number; failedParts?: number }>;
+  /** Stages or items that failed and were skipped, one line each (problems.ts). */
+  problems?: readonly string[];
 };
 
 export const NOTHING_USEFUL_LINE = "No useful information was found for this brief.";
@@ -80,7 +82,7 @@ function plural(count: number, one: string, many: string): string {
  * session already had, which group went unjudged.
  */
 export function accountLine(
-  result: Pick<HydratedResult, "model" | "account" | "alreadyHad" | "thresholds" | "unjudged">,
+  result: Pick<HydratedResult, "model" | "account" | "alreadyHad" | "thresholds" | "unjudged" | "problems">,
 ): string {
   const { account } = result;
   const { upper, lower } = result.thresholds ?? RANKER_THRESHOLDS.judgement;
@@ -118,6 +120,7 @@ export function accountLine(
         : `${group} went unjudged (${reason})`,
     );
   }
+  facts.push(...(result.problems ?? []));
   const judged = `Judged by ${result.model}, ${plural(account.candidateCount, "candidate", "candidates")}`;
   return facts.length > 0 ? `${judged}; ${facts.join("; ")}.` : `${judged}.`;
 }

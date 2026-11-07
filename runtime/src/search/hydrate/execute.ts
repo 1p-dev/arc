@@ -20,12 +20,20 @@ import {
   type HydratePlan,
   type JudgedCandidate,
 } from "./plan.js";
+import { problemText } from "./problems.js";
 import type { HydratedAdditions } from "./record.js";
 import type { AttachedToolLine, InlinedNote, InlinedSkill, RefusedToolLine } from "./render.js";
 import { openingOf } from "./span.js";
 
-/** Skill bodies by name and note spans by note key, as fetched before the plan. */
-export type FetchedBodies = { skills: Map<string, LoadedSkillBody>; notes: Map<string, ReadSpan> };
+/**
+ * Skill bodies by name and note spans by note key, as fetched before the plan,
+ * and what failed to fetch: one line each, for the account line.
+ */
+export type FetchedBodies = {
+  skills: Map<string, LoadedSkillBody>;
+  notes: Map<string, ReadSpan>;
+  problems: string[];
+};
 
 export type FetchScope = {
   upper: number;
@@ -40,14 +48,15 @@ export type FetchScope = {
  * selector's own predicate (`sessionHolds`), so an item the selector may
  * inline was always fetched, a refreshed one included. A fetched item's size
  * becomes its body's; one that does not resolve becomes 0, a pointer of
- * unknown size, never a planned inline with no body to show.
+ * unknown size, never a planned inline with no body to show. One item that
+ * throws is that item's problem, named in `problems`; the others still come.
  */
 export async function fetchInlineBodies(
   judged: readonly JudgedCandidate[],
   scope: FetchScope,
   deps: Pick<HydratedSearchDeps, "loadSkill" | "readSpan">,
 ): Promise<FetchedBodies> {
-  const fetched: FetchedBodies = { skills: new Map(), notes: new Map() };
+  const fetched: FetchedBodies = { skills: new Map(), notes: new Map(), problems: [] };
   const wanted = judged.filter(
     (item) =>
       item.probability >= scope.upper &&
@@ -57,19 +66,25 @@ export async function fetchInlineBodies(
   );
   await Promise.all(
     wanted.map(async (item) => {
-      if (item.group === "skills") {
-        const loaded = await deps.loadSkill(item.candidate.id);
-        if (loaded) {
-          fetched.skills.set(item.candidate.id, loaded);
+      try {
+        if (item.group === "skills") {
+          const loaded = await deps.loadSkill(item.candidate.id);
+          if (loaded) {
+            fetched.skills.set(item.candidate.id, loaded);
+          }
+          item.sizeBytes = loaded ? Buffer.byteLength(loaded.body, "utf8") : 0;
+          return;
         }
-        item.sizeBytes = loaded ? Buffer.byteLength(loaded.body, "utf8") : 0;
-        return;
+        const span = await deps.readSpan(item.candidate);
+        if (span) {
+          fetched.notes.set(noteKey(item), span);
+        }
+        item.sizeBytes = span ? Buffer.byteLength(span.text, "utf8") : 0;
+      } catch (error) {
+        item.sizeBytes = 0;
+        const what = item.group === "skills" ? `skill ${item.candidate.id}` : `note ${item.candidate.id}`;
+        fetched.problems.push(`${what} could not be read (${problemText(error)}), so it is a pointer`);
       }
-      const span = await deps.readSpan(item.candidate);
-      if (span) {
-        fetched.notes.set(noteKey(item), span);
-      }
-      item.sizeBytes = span ? Buffer.byteLength(span.text, "utf8") : 0;
     }),
   );
   return fetched;
@@ -94,7 +109,9 @@ export type ExecutedPlan = {
 /**
  * Attach the tools the plan chose, through the tools_load path, and inline
  * the bodies it chose. A planned inline whose body is missing becomes a
- * pointer row: an item the plan placed never vanishes from the result.
+ * pointer row: an item the plan placed never vanishes from the result. An
+ * attach that throws refuses every tool it carried, with the reason, and the
+ * bodies still inline.
  */
 export async function executePlan(
   plan: HydratePlan,
@@ -102,7 +119,7 @@ export async function executePlan(
   deps: Pick<HydratedSearchDeps, "attachTools">,
 ): Promise<ExecutedPlan> {
   const toAttach = plan.decisions.filter((d) => d.action === "attach").map((d) => d.judged.candidate.id);
-  const tools = toAttach.length > 0 ? await deps.attachTools(toAttach) : undefined;
+  const tools = toAttach.length > 0 ? await attachOrRefuse(toAttach, deps) : undefined;
   const done: ExecutedPlan = {
     attached: tools?.attached ?? [],
     refused: tools?.refused ?? [],
@@ -125,6 +142,18 @@ export async function executePlan(
     }
   }
   return done;
+}
+
+async function attachOrRefuse(
+  names: readonly string[],
+  deps: Pick<HydratedSearchDeps, "attachTools">,
+): Promise<Awaited<ReturnType<HydratedSearchDeps["attachTools"]>>> {
+  try {
+    return await deps.attachTools(names);
+  } catch (error) {
+    const reason = `the attach failed (${problemText(error)})`;
+    return { attached: [], refused: names.map((name) => ({ name, reason })) };
+  }
 }
 
 function inline(decision: HydrateDecision, fetched: FetchedBodies, done: ExecutedPlan): boolean {

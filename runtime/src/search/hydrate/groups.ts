@@ -15,6 +15,7 @@ import type { Candidate } from "../context-search-candidates.js";
 import type { RankerRun } from "../context-search-ranked.js";
 import { assignCandidateKeys, joinRankerScores, type KeyedCandidate } from "../context-search-rankers.js";
 import { groupOfKind, HYDRATE_GROUPS, type HydrateGroup, type JudgedCandidate } from "./plan.js";
+import { problemText } from "./problems.js";
 
 export type GroupedCandidates = ReadonlyMap<HydrateGroup, readonly Candidate[]>;
 
@@ -69,7 +70,11 @@ export async function judgeGroups(
     }
     // Keys are unique within a group; the group name makes them unique across.
     const keyed = assignCandidateKeys(candidates).map(({ key, candidate }) => ({ key: `${group}-${key}`, candidate }));
-    jobs.push(judgeGroup(group, brief, keyed).then((run) => ({ group, run, keyed })));
+    // A judge that throws is that group unjudged, never the whole search.
+    const run = judgeGroup(group, brief, keyed).catch(
+      (error: unknown) => ({ ok: false, reason: problemText(error), latencyMs: 0 }) as const,
+    );
+    jobs.push(run.then((answer) => ({ group, run: answer, keyed })));
   }
   return Promise.all(jobs);
 }

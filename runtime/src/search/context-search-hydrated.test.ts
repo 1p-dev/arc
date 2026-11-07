@@ -473,3 +473,82 @@ describe("when a group's judge fails", () => {
     expect(h.state.attached).toEqual([]);
   });
 });
+
+describe("when one stage or item fails", () => {
+  it("a skill that throws on load is a pointer named in the account line, and the rest still come", async () => {
+    const h = harness();
+    const load = h.deps.loadSkill;
+    h.deps.loadSkill = async (name) => {
+      if (name === "schedule-router") {
+        throw new Error("invalid_project_skill_name");
+      }
+      return load(name);
+    };
+    const out = await search(h);
+    expect(out.split("\n")[0]).toContain("skill schedule-router could not be read (invalid_project_skill_name)");
+    expect(out).not.toContain("## schedule-router/SKILL.md");
+    expect(out).toContain("schedule-router");
+    expect(out).toContain(NOTE_TEXT);
+    expect(h.state.attached).toEqual(["cron"]);
+    expect(lastPlan(h).problems).toHaveLength(1);
+  });
+
+  it("a note whose span read throws is named, and the skill still inlines", async () => {
+    const h = harness();
+    h.deps.readSpan = async () => {
+      throw new Error("fold timed out");
+    };
+    const out = await search(h);
+    expect(out.split("\n")[0]).toContain(`note ${NOTE_ID} could not be read (fold timed out)`);
+    expect(out).toContain(SKILL_BODY);
+  });
+
+  it("an attach that throws refuses the tools with the reason, and the bodies still inline", async () => {
+    const h = harness();
+    h.deps.attachTools = async () => {
+      throw new Error("registry unavailable");
+    };
+    const result = await searchResult(h);
+    const out = result.content[0].text;
+    expect(out).toContain("- cron: not attached, the attach failed (registry unavailable)");
+    expect(out).toContain(SKILL_BODY);
+  });
+
+  it("a catalogue that throws leaves the keyword hits judged and says so", async () => {
+    const h = harness();
+    h.deps.catalogue = async () => {
+      throw new Error("index locked");
+    };
+    const out = await search(h);
+    expect(out.split("\n")[0]).toContain("catalogue could not be read");
+    expect(out).toContain(SKILL_BODY);
+  });
+
+  it("a record that cannot be read or written is named, and the result still comes", async () => {
+    const h = harness();
+    h.deps.alreadyHave = async () => {
+      throw new Error("store busy");
+    };
+    h.deps.recordHydrated = async () => {
+      throw new Error("store busy");
+    };
+    const out = await search(h);
+    expect(out.split("\n")[0]).toContain("already has could not be read");
+    expect(out.split("\n")[0]).toContain("could not be recorded");
+    expect(out).toContain(SKILL_BODY);
+  });
+
+  it("a judge that throws is that group unjudged, not the whole search", async () => {
+    const h = harness();
+    const judge = h.deps.judgeGroup;
+    h.deps.judgeGroup = async (group, brief, keyed) => {
+      if (group === "memory") {
+        throw new Error("socket hang up");
+      }
+      return judge(group, brief, keyed);
+    };
+    const out = await search(h);
+    expect(out).toContain(SKILL_BODY);
+    expect(out.split("\n")[0]).toContain("memory went unjudged (socket hang up)");
+  });
+});

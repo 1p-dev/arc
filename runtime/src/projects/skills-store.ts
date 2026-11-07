@@ -179,9 +179,15 @@ export function isProtectedProjectSkillName(value: unknown): boolean {
   return typeof value === "string" && (value.startsWith("nano-") || PROTECTED_PROJECT_SKILL_NAMES.has(value));
 }
 
+/** Whether a name is one a project skill can have (lowercase words joined by hyphens, 128 at most). */
+export function isProjectSkillName(value: unknown): boolean {
+  const name = typeof value === "string" ? value.trim() : "";
+  return PROJECT_SKILL_NAME_PATTERN.test(name) && name.length <= 128;
+}
+
 export function assertProjectSkillName(value: unknown): string {
   const name = typeof value === "string" ? value.trim() : "";
-  if (!PROJECT_SKILL_NAME_PATTERN.test(name) || name.length > 128) {
+  if (!isProjectSkillName(name)) {
     throw new Error("invalid_project_skill_name");
   }
   if (isProtectedProjectSkillName(name)) {

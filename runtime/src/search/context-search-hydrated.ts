@@ -45,7 +45,14 @@ import {
 } from "./hydrate/execute.js";
 import { groupCandidates, judgeGroups, mergeJudgements, type JudgeGroup } from "./hydrate/groups.js";
 import type { HydrateOptions } from "./hydrate/options.js";
-import { HYDRATE_SOFT_SHARES, resolveHydrateSelector, type AlreadyHave, type HydrateDecision } from "./hydrate/plan.js";
+import {
+  EMPTY_ALREADY_HAVE,
+  HYDRATE_SOFT_SHARES,
+  resolveHydrateSelector,
+  type AlreadyHave,
+  type HydrateDecision,
+} from "./hydrate/plan.js";
+import { orProblem } from "./hydrate/problems.js";
 import "./hydrate/select.js";
 import type { HydratedAdditions } from "./hydrate/record.js";
 import {
@@ -92,6 +99,11 @@ export type HydratedSearchDeps = RankedSearchDeps & {
   catalogue?: () => Promise<readonly UnifiedResult[]>;
 };
 
+/** Problems as a lead sentence, for a result that has no account line. */
+function problemsNote(problems: readonly string[]): string[] {
+  return problems.length > 0 ? [`Also: ${problems.join("; ")}.`] : [];
+}
+
 export async function handleHydratedSearch(
   ctx: RankedSearchContext,
   params: ContextSearchParams,
@@ -109,10 +121,22 @@ export async function handleHydratedSearch(
     return hydratedSearchResult(withLead(gathered.text, [explain()]));
   }
   const { fan, overBudget, unjudgeable, notSearched } = gathered;
+  // A stage that throws is that stage's problem, not the call's: it is named
+  // in the account line and the search goes on without it (problems.ts).
+  const problems: string[] = [];
   // The judge reads the whole skill and tool catalogue, not the keyword hits,
   // when the caller lets those groups attach; pointers-only keeps the strands'.
   const wantsCatalogue = options.attach.has("skills") || options.attach.has("tools");
-  const catalogue = wantsCatalogue && deps.catalogue ? catalogueCandidates(await deps.catalogue()) : [];
+  const readCatalogue = deps.catalogue;
+  const catalogue =
+    wantsCatalogue && readCatalogue
+      ? await orProblem(
+          problems,
+          "the skill and tool catalogue could not be read, so only the keyword hits were judged",
+          [],
+          async () => catalogueCandidates(await readCatalogue()),
+        )
+      : [];
   const sent = mergeCatalogue(gathered.sent, catalogue);
   const lead = [explain(), fan.sourceNote];
   const footer = [notSearched].filter((note): note is string => !!note);
@@ -131,6 +155,7 @@ export async function handleHydratedSearch(
           notes: [],
           pointers: [],
           footer,
+          problems,
         }),
         lead,
       ),
@@ -141,7 +166,9 @@ export async function handleHydratedSearch(
   if (!choice) {
     const reason = deps.noRankerReason?.() ?? "no judgement or chat model is available to rank";
     deps.log(buildLog({ outcome: "failed", reason, sentUnranked: sent, overBudget, unjudgeable }));
-    return hydratedSearchResult(withLead(`context_search: judging failed (${reason}). Nothing returned.`, lead));
+    return hydratedSearchResult(
+      withLead(`context_search: judging failed (${reason}). Nothing returned.`, [...lead, ...problemsNote(problems)]),
+    );
   }
 
   // Judge per group, in parallel, as each group is ready.
@@ -154,13 +181,20 @@ export async function handleHydratedSearch(
     const reason =
       merged.failed.map((f) => `${f.group}: ${f.reason}`).join("; ") || "the judge named none of the candidates";
     deps.log(buildLog({ outcome: "failed", reason, sentUnranked: sent, overBudget, unjudgeable }));
-    return hydratedSearchResult(withLead(`context_search: judging failed (${reason}). Nothing returned.`, lead));
+    return hydratedSearchResult(
+      withLead(`context_search: judging failed (${reason}). Nothing returned.`, [...lead, ...problemsNote(problems)]),
+    );
   }
 
   // Fetch what might inline, so the selector knows its size, then plan and
   // carry the plan out.
   const thresholds = RANKER_THRESHOLDS[choice.kind];
-  const already = await deps.alreadyHave();
+  const already = await orProblem(
+    problems,
+    "what this session already has could not be read, so an item may repeat",
+    EMPTY_ALREADY_HAVE,
+    () => deps.alreadyHave(),
+  );
   const fetched = await fetchInlineBodies(
     merged.judged,
     { upper: thresholds.upper, attach: options.attach, already, refresh: options.refresh },
@@ -172,13 +206,19 @@ export async function handleHydratedSearch(
     already,
     attach: options.attach,
     refresh: options.refresh,
-    attachable: await deps.attachableTools(),
+    attachable: await orProblem(problems, "the loadable tools could not be listed", null, () => deps.attachableTools()),
     thresholds,
     shares: HYDRATE_SOFT_SHARES,
   });
   const done = await executePlan(plan, fetched, deps);
+  problems.push(...fetched.problems);
   if (Object.keys(done.additions.skills).length > 0 || Object.keys(done.additions.notes).length > 0) {
-    await deps.recordHydrated(done.additions);
+    await orProblem(
+      problems,
+      "this result could not be recorded, so a later search may return it again",
+      undefined,
+      () => deps.recordHydrated(done.additions),
+    );
   }
 
   // The pointer rows, best first, as many as the caller's `limit` allows.
@@ -219,6 +259,7 @@ export async function handleHydratedSearch(
         })),
         failedGroups: merged.failed,
         pointersNotShown: notShown,
+        ...(problems.length > 0 ? { problems } : {}),
       },
     }),
   );
@@ -235,6 +276,7 @@ export async function handleHydratedSearch(
     footer,
     thresholds,
     unjudged: merged.failed,
+    problems,
   });
   return hydratedSearchResult(withLead(text, lead), done);
 }
@@ -281,6 +323,7 @@ export type HydrateLogExtra = {
   aimBytes: number;
   decisions: Array<{ id: string; kind: string; probability: number; action: string; reason: string; bytes: number }>;
   failedGroups: Array<{ group: string; reason: string; parts?: number; failedParts?: number }>;
+  problems?: string[];
   /** Pointer rows past the caller's `limit`. */
   pointersNotShown: number;
 };
