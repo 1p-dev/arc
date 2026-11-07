@@ -5,7 +5,6 @@
   "when": "An email you are about to send for the operator: the recipients, subject and body in fields they can edit, then Send or ask for changes. Show it before every send from the web chat, never on a channel.",
   "vary": "Fill: data shaped like the sample (to, cc, bcc, subject, body, attachments); addresses comma-separated, cc and bcc empty when unused; the body in Markdown; attachments the files prepared for it, each path in offered and again in kept",
   "title": "Email to Frank",
-  "summary": "Check it, change anything, then send",
   "components": [
     {"id":"root","component":"Column","children":["to","cc","bcc","subject","body","attachments","actions"],"hideTitle":true},
     {"id":"to","component":"TextField","label":"To","labelStyle":"inline","required":true,"variant":"shortText","value":{"path":"/to"}},
