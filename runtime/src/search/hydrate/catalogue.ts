@@ -18,19 +18,38 @@ export function catalogueCandidates(rows: readonly UnifiedResult[]): Candidate[]
 }
 
 /**
- * Whether a candidate is a skill's own file reached as a memory or file hit:
- * a Fold index of a repository or a skills folder returns `SKILL.md` spans as
- * notes (mai, 2026-11-07: `fold:1p runtime/assets/skill-data/email-draft/SKILL.md:1-25`
- * came back as a note, then the agent loaded the skill as well). A skill
- * reaches the agent whole, through the skill path, or not at all, and a
- * `skill-data/` child stays out of search, so these rows are dropped.
+ * The skill a memory or file hit is the `SKILL.md` of, by its folder's name, or
+ * undefined for any other hit. A Fold index of a repository returns `SKILL.md`
+ * spans as notes (mai, 2026-11-07: `fold:1p runtime/assets/skill-data/email-draft/SKILL.md:1-25`
+ * came back as a note, then the agent loaded the skill as well). The search
+ * drops such a hit only when the agent can load that skill itself, which then
+ * reaches it whole through the skill path; a skill this instance does not have
+ * (another project's, one being written) stays a note.
  */
-export function isSkillFileHit(candidate: Candidate): boolean {
+export function skillNameOfFileHit(candidate: Candidate): string | undefined {
   if (candidate.kind === "skill" || candidate.kind === "tool" || candidate.kind === "toolset") {
-    return false;
+    return undefined;
   }
   const path = (candidate.fileKey ?? candidate.id).replace(/:\d+(?:-\d+)?$/, "");
-  return /(?:^|[/\s])SKILL\.md$/.test(path);
+  const match = /(?:^|[/\s])([^/\s]+)\/SKILL\.md$/.exec(path);
+  return match?.[1];
+}
+
+/** The candidates less the `SKILL.md` hits of skills the agent can load itself. */
+export async function dropLoadableSkillFiles(
+  candidates: readonly Candidate[],
+  skillLoadable: ((name: string) => Promise<boolean>) | undefined,
+): Promise<Candidate[]> {
+  if (!skillLoadable) {
+    return [...candidates];
+  }
+  const keep = await Promise.all(
+    candidates.map(async (candidate) => {
+      const name = skillNameOfFileHit(candidate);
+      return name === undefined || !(await skillLoadable(name).catch(() => false));
+    }),
+  );
+  return candidates.filter((_, index) => keep[index]);
 }
 
 export function mergeCatalogue(sent: readonly Candidate[], catalogue: readonly Candidate[]): Candidate[] {

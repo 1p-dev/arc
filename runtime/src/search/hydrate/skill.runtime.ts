@@ -69,3 +69,9 @@ export async function currentSkillDigest(ctx: SkillContext, name: string): Promi
   const found = await resolveWithNotes(ctx, name);
   return found ? digestOfSkill(found.hit.content, found.notes) : undefined;
 }
+
+/** Whether a skill by this name resolves for the caller, the way `skills_load` resolves it. */
+export async function skillResolves(ctx: SkillContext, name: string): Promise<boolean> {
+  const caller = { sessionKey: ctx.sessionKey ?? "", workspaceDir: ctx.workspaceDir, agentId: ctx.agentId };
+  return (await resolveSkillWithContext(name, caller, { workspaceRescue: discoverWorkspaceSkills })) !== null;
+}

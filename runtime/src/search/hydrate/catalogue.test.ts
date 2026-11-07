@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Candidate } from "../context-search-candidates.js";
-import { catalogueCandidates, isSkillFileHit, mergeCatalogue } from "./catalogue.js";
+import { catalogueCandidates, dropLoadableSkillFiles, mergeCatalogue, skillNameOfFileHit } from "./catalogue.js";
 
 function candidate(kind: Candidate["kind"], id: string, extra: Partial<Candidate> = {}): Candidate {
   return {
@@ -87,15 +87,24 @@ describe("a skill's own file reached as a note", () => {
       fileKey,
     }) as Candidate;
 
-  it("is a skill file hit by its path, with or without the line span", () => {
-    expect(isSkillFileHit(note("fold:1p runtime/assets/skill-data/email-draft/SKILL.md:1-25"))).toBe(true);
-    expect(isSkillFileHit(note("/home/x/.1p/skills/panels/SKILL.md"))).toBe(true);
-    expect(isSkillFileHit(note("x:1-4", "/repo/skills/a/SKILL.md"))).toBe(true);
+  it("names the skill by its folder, with or without the line span", () => {
+    expect(skillNameOfFileHit(note("fold:1p runtime/assets/skill-data/email-draft/SKILL.md:1-25"))).toBe("email-draft");
+    expect(skillNameOfFileHit(note("/home/x/.1p/skills/panels/SKILL.md"))).toBe("panels");
+    expect(skillNameOfFileHit(note("x:1-4", "/repo/skills/a/SKILL.md"))).toBe("a");
   });
 
-  it("is not a note that only mentions skills, nor a skill row", () => {
-    expect(isSkillFileHit(note("/notes/SKILL.md-review.md:1-9"))).toBe(false);
-    expect(isSkillFileHit(note("/notes/how-skills-load.md:1-9"))).toBe(false);
-    expect(isSkillFileHit({ ...note("email-draft"), kind: "skill" } as Candidate)).toBe(false);
+  it("names none for a note that only mentions skills, nor for a skill row", () => {
+    expect(skillNameOfFileHit(note("/notes/SKILL.md-review.md:1-9"))).toBeUndefined();
+    expect(skillNameOfFileHit(note("/notes/how-skills-load.md:1-9"))).toBeUndefined();
+    expect(skillNameOfFileHit({ ...note("email-draft"), kind: "skill" } as Candidate)).toBeUndefined();
+  });
+
+  it("drops the hit of a skill the agent can load, and keeps one this instance does not have", async () => {
+    const mine = note("fold:1p runtime/assets/skill-data/email-draft/SKILL.md:1-25");
+    const theirs = note("fold:acme skills/acme-invoicing/SKILL.md:1-40");
+    const plain = note("/notes/sales.md:1-20");
+    const loadable = async (name: string) => name === "email-draft";
+    expect(await dropLoadableSkillFiles([mine, theirs, plain], loadable)).toEqual([theirs, plain]);
+    expect(await dropLoadableSkillFiles([mine], undefined)).toEqual([mine]);
   });
 });

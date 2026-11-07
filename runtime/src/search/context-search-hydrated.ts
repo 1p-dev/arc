@@ -35,7 +35,7 @@ import {
   type RankedSearchLog,
 } from "./context-search-rankers.js";
 import type { ContextSearchParams, UnifiedResult } from "./context-search-shared.js";
-import { catalogueCandidates, isSkillFileHit, mergeCatalogue } from "./hydrate/catalogue.js";
+import { catalogueCandidates, dropLoadableSkillFiles, mergeCatalogue } from "./hydrate/catalogue.js";
 import {
   capPointers,
   executePlan,
@@ -97,6 +97,8 @@ export type HydratedSearchDeps = RankedSearchDeps & {
   /** Every skill and tool the agent may use, as search rows, for the judge to
    *  read whole rather than what the keyword strands happened to hit. */
   catalogue?: () => Promise<readonly UnifiedResult[]>;
+  /** Whether the agent can load a skill by this name; a `SKILL.md` hit of one is dropped as a note. */
+  skillLoadable?: (name: string) => Promise<boolean>;
 };
 
 /** Problems as a lead sentence, for a result that has no account line. */
@@ -137,10 +139,7 @@ export async function handleHydratedSearch(
           async () => catalogueCandidates(await readCatalogue()),
         )
       : [];
-  const sent = mergeCatalogue(
-    gathered.sent.filter((candidate) => !isSkillFileHit(candidate)),
-    catalogue,
-  );
+  const sent = mergeCatalogue(await dropLoadableSkillFiles(gathered.sent, deps.skillLoadable), catalogue);
   const lead = [explain(), fan.sourceNote];
   const footer = [notSearched].filter((note): note is string => !!note);
 

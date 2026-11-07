@@ -17,7 +17,7 @@ import { attachTools } from "./hydrate/attach.runtime.js";
 import { catalogueResults } from "./hydrate/catalogue.runtime.js";
 import { createHydratedJudge } from "./hydrate/judge.runtime.js";
 import { readAlreadyHave, recordHydrated } from "./hydrate/record.runtime.js";
-import { currentSkillDigest, loadSkillBody } from "./hydrate/skill.runtime.js";
+import { currentSkillDigest, loadSkillBody, skillResolves } from "./hydrate/skill.runtime.js";
 import { createSpanReader } from "./hydrate/span.runtime.js";
 
 /**
@@ -50,5 +50,6 @@ export function createHydratedSearchDeps(ctx: HydratedSearchRuntimeContext): Hyd
     attachableTools: async () => null,
     selectorName: () => undefined,
     catalogue: () => catalogueResults(ctx),
+    skillLoadable: (name) => skillResolves(ctx, name),
   };
 }
