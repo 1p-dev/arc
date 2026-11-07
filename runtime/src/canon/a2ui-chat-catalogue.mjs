@@ -524,6 +524,10 @@ export const COMPONENTS = Object.freeze({
       // What the button reads as once the person has changed any field from what the card drew ("Review changes"),
       // its own label again when every field is back; literal, one line (`checkDoneLabels`, `readEditableFieldPaths`).
       changedLabel: p("string", { max: DONE_LABEL_MAX_CHARS }),
+      // The path of a TextField for the person's notes on this press ("/notes"), operator 2026-11-07: what is written
+      // there is no change for `changedLabel`, and while no other field has changed the press needs it written, so a
+      // "Suggest changes" says what to change. Literal (`checkNotesFields`, `readNotesFields`).
+      notes: p("string", { max: 200 }),
       // The shorthand, compiled away before storage.
       label,
       icon,
@@ -3610,6 +3614,77 @@ export function sameFieldValue(a, b) {
  * the final actions are not part of the card. A `changedLabel` is a word or two on one line too, on a card with a field
  * the person can change, since it is drawn only once one has.
  */
+/**
+ * The notes field each action asks for (`Button.notes`): the action's name to the path of the TextField whose value
+ * is the person's notes on the press, from the first button that raises it and names one. The press's own changes are
+ * the other fields': with none of them changed, the press needs the notes written. The canon's check, the door and the
+ * renderer read it through this one function.
+ *
+ * @param {unknown} components
+ * @returns {Map<string, string>}
+ */
+export function readNotesFields(components) {
+  const notes = new Map();
+  for (const component of Array.isArray(components) ? components : []) {
+    const name =
+      isPlainObject(component) && component.component === "Button" ? component.action?.event?.name : undefined;
+    if (typeof name === "string" && typeof component.notes === "string" && !notes.has(name)) {
+      notes.set(name, component.notes);
+    }
+  }
+  return notes;
+}
+
+/**
+ * Whether a press may go: an action that names a notes field (`Button.notes`) needs, when none of the card's other
+ * input fields differs from what it drew, its notes written. `values` are the press's, keyed by path without the
+ * slash; `data` is what the card drew. Returns the notes field's key that the press is missing, or null.
+ *
+ * @param {unknown} components
+ * @param {unknown} data
+ * @param {string} action
+ * @param {Record<string, unknown>} values
+ * @returns {string | null}
+ */
+export function missingNotes(components, data, action, values) {
+  const path = readNotesFields(components).get(action);
+  if (path === undefined) {
+    return null;
+  }
+  const key = path.slice(1);
+  const changed = readEditableFieldPaths(components).some(
+    (field) =>
+      field !== path &&
+      Object.prototype.hasOwnProperty.call(values, field.slice(1)) &&
+      !sameFieldValue(values[field.slice(1)], resolveBindingPath(field, data, "")),
+  );
+  const written = typeof values[key] === "string" && values[key].trim() !== "";
+  return changed || written ? null : key;
+}
+
+/**
+ * A button's `notes` names a TextField of the card the person writes in, by the path its value binds, and every
+ * button that raises one action names the same one.
+ */
+function checkNotesFields(all, ctx) {
+  const editable = new Set(readEditableFieldPaths(all));
+  const texts = new Set(
+    all.filter((component) => component.component === "TextField").map((component) => component.value?.path),
+  );
+  const named = readNotesFields(all);
+  for (const component of all) {
+    if (component.component !== "Button" || component.notes === undefined) {
+      continue;
+    }
+    const at = pointer("components", Math.max(0, component.index), "notes");
+    if (!editable.has(component.notes) || !texts.has(component.notes)) {
+      ctx.fail(at, "notes names the path a TextField of this card binds its value to", '"notes": "/notes"');
+    } else if (named.get(component.action?.event?.name) !== component.notes) {
+      ctx.fail(at, `the buttons that raise "${component.action?.event?.name}" name one notes field`);
+    }
+  }
+}
+
 function checkDoneLabels(all, ctx) {
   const words = readDoneLabels(all);
   const editable = readEditableFieldPaths(all).length > 0;
@@ -4234,6 +4309,7 @@ function validate(input, ctx) {
   checkFileChipsInSight(all, byId, ctx);
   checkComposeFields(all, byId, parents, ctx);
   checkDoneLabels(all, ctx);
+  checkNotesFields(all, ctx);
   if (ctx.errors.length > 0) {
     return undefined;
   }

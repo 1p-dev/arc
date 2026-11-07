@@ -259,6 +259,15 @@ export const DONE_LABEL_MAX_CHARS: 24;
  * action's name to its word. An action no button names is not in it, and reads "Answered" and "Done".
  */
 export function readDoneLabels(components: unknown): Map<string, string>;
+/** The notes field each action asks for (`Button.notes`): the action's name to the path of the TextField. */
+export function readNotesFields(components: unknown): Map<string, string>;
+/** The notes field's key a press is missing (no other field changed and no notes written), or null. */
+export function missingNotes(
+  components: unknown,
+  data: unknown,
+  action: string,
+  values: Record<string, unknown>,
+): string | null;
 /**
  * The fields a person edits in place: the `value` an input, a choice or a segmented control binds at an absolute path,
  * in card order, each once; never a vault field's. Saved as the person types, read back by the agent, and what tells a

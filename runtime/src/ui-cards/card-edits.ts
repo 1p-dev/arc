@@ -71,8 +71,9 @@ function changedKeys(keys: string[], now: Record<string, unknown>, before: Recor
  * Whether a press's values differ from what the card drew in any of its input fields: read when the press is taken,
  * while the card's data is still what it drew (the answer's values become its data when it lands).
  */
-export function pressChangedCard(card: CardRecord, values: Record<string, unknown>): boolean {
-  const keys = editableFieldKeys(card).filter((key) => Object.hasOwn(values, key));
+export function pressChangedCard(card: CardRecord, values: Record<string, unknown>, notesPath?: string): boolean {
+  // A press's notes (`Button.notes`) are not a change of the card's.
+  const keys = editableFieldKeys(card).filter((key) => Object.hasOwn(values, key) && `/${key}` !== notesPath);
   return changedKeys(keys, values, drawnValues(card, keys)).length > 0;
 }
 

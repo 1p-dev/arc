@@ -150,6 +150,7 @@ Written in brackets after the prop on its component's line, for a shape the cano
 
 - `Button.child`: an id, or write label, icon and iconEnd instead
 - `Button.changedLabel`: what the button reads as once the person has changed any field from what you drew ("Review changes"), its own label again when every field is back; the press is the same
+- `Button.notes`: the path of a TextField for the person's notes on this press ("/notes"): writing there is no change for changedLabel, and while no other field changed the press needs the notes written (a "Suggest changes" says what to change)
 - `Button.doneLabel`: what the card reads as once this button's press answers it, on the button in place of "Done" and in the head in place of "Answered"; only on a button whose action is one of finalActions, and every button raising that action names the same word
 - `ChoicePicker.options`: [{label, value, description?}]
 - `ChoicePicker.value`: a list

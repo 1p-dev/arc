@@ -14,7 +14,7 @@
  * elsewhere, or changed by the agent) is not tried again; a new revision starts its own saves. A save still waiting
  * when the card is put away (a remount, a tab closed in the app) is sent at once, unless the card has moved on.
  */
-import { createContext, useEffect, useRef, useState } from "react";
+import { createContext, useEffect, useMemo, useRef, useState } from "react";
 import { readEditableFieldPaths, resolveBindingPath, sameFieldValue } from "./canon";
 import type { CardRecord } from "./cardRecord";
 import type { Engine } from "./engine";
@@ -25,16 +25,38 @@ import type { Engine } from "./engine";
  */
 export type SaveValues = (values: Record<string, unknown>) => Promise<"saved" | "moved" | "refused" | "failed">;
 
-/** Whether the person has changed any of the card's fields from what it drew; false outside a surface. */
-export const CardChangedContext = createContext(false);
+/**
+ * The card's edits as its buttons read them: the paths of the fields that differ from what the card drew, each
+ * field's value now, and a press held back for its notes (`Button.notes`): the notes field's component id, which
+ * draws as needed and takes focus. Outside a surface nothing has changed and nothing holds.
+ */
+export type CardEditsState = {
+  changed: readonly string[];
+  value: (path: string) => unknown;
+  /** The TextField that binds a path, by its component id. */
+  fieldOf: (path: string) => string | undefined;
+  held: string | null;
+  hold: (fieldId: string | null) => void;
+};
+
+export const CardChangedContext = createContext<CardEditsState>({
+  changed: [],
+  value: () => undefined,
+  fieldOf: () => undefined,
+  held: null,
+  hold: () => undefined,
+});
 
 /** How long after the last change the fields are saved. */
 export const SAVE_DELAY_MS = 2000;
 /** How long after a failed save it is tried again, when nothing else changes first. */
 export const RETRY_DELAY_MS = 10_000;
 
-export function useCardEdits(engine: Engine, card: CardRecord, save: SaveValues | undefined): { changed: boolean; unsaved: boolean } {
-  const [changed, setChanged] = useState(false);
+export function useCardEdits(engine: Engine, card: CardRecord, save: SaveValues | undefined): { state: CardEditsState; unsaved: boolean } {
+  const [changed, setChangedPaths] = useState<readonly string[]>([]);
+  const [held, hold] = useState<string | null>(null);
+  // A new list only when the paths differ, so the buttons draw again only then.
+  const setChanged = (next: string[]) => setChangedPaths((now) => (now.length === next.length && now.every((path, i) => path === next[i]) ? now : next));
   const [unsaved, setUnsaved] = useState(false);
   const saveRef = useRef(save);
   saveRef.current = save;
@@ -48,7 +70,7 @@ export function useCardEdits(engine: Engine, card: CardRecord, save: SaveValues 
     const data = cardRef.current.data;
     // A field cleared to nothing goes as null, so the save says it is empty rather than leaving it out.
     const read = () => Object.fromEntries(paths.map((path) => [path.slice(1), surface.dataModel.get(path) ?? null]));
-    const differs = () => paths.some((path) => !sameFieldValue(surface.dataModel.get(path), resolveBindingPath(path, data, "")));
+    const differs = () => paths.filter((path) => !sameFieldValue(surface.dataModel.get(path), resolveBindingPath(path, data, "")));
     // What the server holds: the drawn values until a save lands, so a draft brought back by a reload is saved too.
     let sent = JSON.stringify(Object.fromEntries(paths.map((path) => [path.slice(1), resolveBindingPath(path, data, "") ?? null])));
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -73,7 +95,7 @@ export function useCardEdits(engine: Engine, card: CardRecord, save: SaveValues 
       schedule();
     };
     setChanged(differs());
-    if (differs()) schedule();
+    if (differs().length > 0) schedule();
     const subscriptions = paths.map((path) => surface.dataModel.subscribe(path, onChange));
     return () => {
       alive = false;
@@ -84,5 +106,17 @@ export function useCardEdits(engine: Engine, card: CardRecord, save: SaveValues 
       if (timer !== undefined && now.uiId === uiId && now.round === round && now.revision === revision) void flush();
     };
   }, [engine, uiId, round, revision]);
-  return { changed, unsaved };
+  const spec = card.spec;
+  const state = useMemo<CardEditsState>(() => {
+    const surface = engine.surface(uiId);
+    const components = Array.isArray(spec?.components) ? (spec.components as Array<Record<string, unknown>>) : [];
+    return {
+      changed,
+      value: (path) => surface?.dataModel.get(path),
+      fieldOf: (path) => components.find((c) => c.component === "TextField" && (c.value as { path?: unknown } | undefined)?.path === path)?.id as string | undefined,
+      held,
+      hold,
+    };
+  }, [engine, uiId, spec, changed, held]);
+  return { state, unsaved };
 }

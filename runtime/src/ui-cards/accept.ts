@@ -1,4 +1,4 @@
-import { choiceRevealed } from "../canon/a2ui-chat-catalogue.mjs";
+import { choiceRevealed, missingNotes, readNotesFields } from "../canon/a2ui-chat-catalogue.mjs";
 import { answerData, reopenedNumbers, startOverData } from "./build.js";
 import { pressChangedCard } from "./card-edits.js";
 import { checkValues, isPrimitive, PROTOTYPE_KEYS, type ValueProblem } from "./card-values.js";
@@ -374,6 +374,15 @@ export function createUiResponseAcceptor(params: {
     if (problem) {
       return refuse("invalid_values", problem.message, { ...details, path: problem.path });
     }
+    // A press whose button asks for notes (`Button.notes`) carries them when nothing else changed: a "Suggest changes"
+    // says what to change. The chat holds such a press back too; this is the door's own word on it.
+    const notes = isReopen || isDismiss ? null : missingNotes(card.spec.components, card.data, response.action, values);
+    if (notes !== null) {
+      return refuse("invalid_values", "Write what to change in the notes, or change the card, then press again.", {
+        ...details,
+        path: `/values/${notes}`,
+      });
+    }
     // A list of files the chat has not drawn sends no kept list; a skip answers nothing, files included.
     const unsent = isFinal && values[FORM_SKIPPED_KEY] !== true ? unsentFileList(card, values) : undefined;
     if (unsent !== undefined) {
@@ -456,7 +465,10 @@ export function createUiResponseAcceptor(params: {
       revision: card.revision,
       action: response.action,
       // Read now, while the card's data is still what it drew: the answer row names the press by what it was.
-      ...(pressChangedCard(card, values) ? { changed: true as const } : {}),
+      // The notes the press asks for are no change of the card's (`Button.notes`).
+      ...(pressChangedCard(card, values, readNotesFields(card.spec.components).get(response.action))
+        ? { changed: true as const }
+        : {}),
     };
 
     if (isDismiss) {

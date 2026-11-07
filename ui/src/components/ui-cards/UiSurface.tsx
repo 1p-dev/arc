@@ -316,7 +316,7 @@ export default function UiSurface({
                   <RemovedFilesContext.Provider value={removedFiles}>
                     <FilesDrawnContext.Provider value={filesDrawn}>
                       <CollapsedFieldsContext.Provider value={collapsedFields}>
-                        <CardChangedContext.Provider value={edits.changed}>{surface ? <SurfaceView surface={surface} /> : null}</CardChangedContext.Provider>
+                        <CardChangedContext.Provider value={edits.state}>{surface ? <SurfaceView surface={surface} /> : null}</CardChangedContext.Provider>
                       </CollapsedFieldsContext.Provider>
                     </FilesDrawnContext.Provider>
                   </RemovedFilesContext.Provider>

@@ -53,11 +53,13 @@ function at(data: unknown, path: string): unknown {
 }
 
 /**
- * Whether the press's values differ from what the card drew in any input field it carries. `values` is the press's,
+ * Whether the press's values differ from what the card drew in any input field it carries but the press's notes. `values` is the press's,
  * keyed by the field's path without its leading slash; a field the press leaves out is not counted.
  */
-export function pressChangedCard(spec: Spec | null | undefined, data: unknown, values: Record<string, unknown>): boolean {
+export function pressChangedCard(spec: Spec | null | undefined, data: unknown, values: Record<string, unknown>, notesPath?: string): boolean {
+  // The press's own notes (`Button.notes`) are no change of the card's.
   return editablePaths(spec).some((path) => {
+    if (path === notesPath) return false;
     const key = path.slice(1);
     return Object.prototype.hasOwnProperty.call(values, key) && !sameValue(values[key], at(data, path));
   });

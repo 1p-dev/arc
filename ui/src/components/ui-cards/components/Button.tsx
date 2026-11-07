@@ -73,6 +73,8 @@ export interface ButtonProps {
   doneLabel?: string;
   /** What the button reads as once the person has changed a field from what the card drew ("Review changes"). */
   changedLabel?: string;
+  /** The path of the field for the person's notes on this press: no change for changedLabel, and needed while nothing else changed. */
+  notes?: string;
   /** The small 28 px pill for secondary actions inside rows. Not an agent prop. */
   size?: "sm" | "md";
 }
@@ -167,6 +169,7 @@ export default function Button({
   done,
   doneLabel,
   changedLabel,
+  notes,
   size,
   children,
   accessibility,
@@ -190,12 +193,25 @@ export default function Button({
   const disabled = readOnly || isBusy || isDone || failing.length > 0 || busy === true || leaves;
   const hasShorthand = label !== undefined || icon !== undefined || iconEnd !== undefined;
   // Its changed label once the person has changed a field: the press is the same, its words say what it now does.
-  const changedWord = useContext(CardChangedContext) && typeof changedLabel === "string" && changedLabel ? changedLabel : undefined;
+  // The press's own notes (`notes`) are no change: what the person wrote there leaves the label as it is.
+  const edits = useContext(CardChangedContext);
+  const notesPath = typeof notes === "string" ? notes : undefined;
+  const changedOther = edits.changed.some((path) => path !== notesPath);
+  const changedWord = changedOther && typeof changedLabel === "string" && changedLabel ? changedLabel : undefined;
+  // With nothing else changed the notes are needed: the press is held back, the notes field marked and focused, as a
+  // form holds its submit on an empty required field.
+  const notesText = notesPath ? edits.value(notesPath) : undefined;
+  const notesNeeded = notesPath !== undefined && !changedOther && !(typeof notesText === "string" && notesText.trim() !== "");
   const content = isDone ? <span>{typeof doneLabel === "string" && doneLabel ? doneLabel : "Done"}</span> : changedWord ? <span>{changedWord}</span> : (child ?? children ?? (label !== undefined ? <span>{label}</span> : null));
   const name = isDone ? undefined : (accessibility?.label ?? (content === null && hasShorthand ? iconLabel((icon ?? iconEnd) as string) : undefined));
   const press = () => {
     if (disabled) return;
     if (!event || typeof event.name !== "string") return;
+    if (notesNeeded) {
+      edits.hold(edits.fieldOf(notesPath!) ?? null);
+      return;
+    }
+    edits.hold(null);
     onAction(event);
   };
   const weighted = weightStyle(weight) !== undefined;

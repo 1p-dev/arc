@@ -89,6 +89,14 @@ function actionLabel(record: CardRecord, action: string, changed = false): strin
   return undefined;
 }
 
+/** The notes field the action's button asks for (`Button.notes`), whose text is no change of the card's. */
+function notesOf(record: CardRecord, action: string): string | undefined {
+  const button = record.spec.components.find(
+    (component) => (component.action as { event?: { name?: unknown } } | undefined)?.event?.name === action && typeof component.notes === "string",
+  );
+  return button?.notes as string | undefined;
+}
+
 function keyLabel(key: string): string {
   const last = key.split("/").filter(Boolean).at(-1) ?? key;
   const words = last.replace(/[-_]+/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").trim();
@@ -193,7 +201,7 @@ export function describeUiResponse(entry: UiResponseEntry, record: CardRecord | 
   // the press's own round and revision: a card the agent has changed since no longer holds what the press was made on.
   const changed =
     entry.changed === true ||
-    (record !== null && record.round === entry.round && record.revision === entry.revision && pressChangedCard(record.spec, record.data, entry.values));
+    (record !== null && record.round === entry.round && record.revision === entry.revision && pressChangedCard(record.spec, record.data, entry.values, notesOf(record, entry.action)));
   if (rows.length >= 2) {
     // The pressed control's words say nothing when it is the card's one answer (a form's Submit); otherwise they say which.
     const onlyAnswer = record?.finalActions.length === 1 && record.finalActions[0] === entry.action;

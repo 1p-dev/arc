@@ -9,6 +9,8 @@
 import { X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { useContext, useEffect } from "react";
+import { CardChangedContext } from "../host/live-sync";
 import { useCollapsedField } from "./collapsed-fields";
 import { FieldLinks, FieldShell } from "./field";
 import { useFieldIds } from "./field-ids";
@@ -47,7 +49,14 @@ export default function TextField({
     getValue: () => text,
     blocking: () => (required === true && text.trim() === "") || failing.length > 0,
   });
-  const ids = useFieldIds(description, failing, form.held);
+  // A press that needs this field's text held back (`Button.notes`): marked as needed until it holds text, focused.
+  const edits = useContext(CardChangedContext);
+  const needed = edits.held === id && text.trim() === "";
+  const held = form.held || needed;
+  const ids = useFieldIds(description, failing, held);
+  useEffect(() => {
+    if (edits.held === id) document.getElementById(ids.control)?.focus();
+  }, [edits.held, id, ids.control]);
   const locked = readOnly || form.locked;
   const fold = useCollapsedField(id, text, ids.control, locked || form.answered);
   const change = (next: string) => {
@@ -60,8 +69,8 @@ export default function TextField({
     value: text,
     placeholder: typeof placeholder === "string" ? placeholder : undefined,
     disabled: locked,
-    "aria-required": required ? true : undefined,
-    "aria-invalid": failing.length > 0 || form.held ? true : undefined,
+    "aria-required": required || edits.held === id ? true : undefined,
+    "aria-invalid": failing.length > 0 || held ? true : undefined,
     "aria-describedby": ids.describedBy,
     "aria-label": accessibility?.label,
   };
@@ -75,7 +84,7 @@ export default function TextField({
       description={description}
       required={required}
       failing={failing}
-      held={form.held}
+      held={held}
       answer={form.answered ? text : undefined}
       density={density}
       as="label"
