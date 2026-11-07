@@ -60,7 +60,7 @@ describe("the email-draft skill", () => {
     const labels = (getRecipe("email-draft")?.components ?? [])
       .filter((component) => component.component === "Button")
       .map((component) => (component as { label?: string }).label);
-    expect(labels).toEqual(["Ask for changes", "Send"]);
+    expect(labels).toEqual(["Suggest changes", "Send"]);
     for (const label of labels) {
       expect(section("Recipes"), label).toContain(`**${label}**`);
     }
