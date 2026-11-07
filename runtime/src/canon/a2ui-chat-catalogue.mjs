@@ -2802,7 +2802,8 @@ function checkRevealShape(value, at, ctx) {
 const OBJECT_SHAPES = Object.freeze({
   // At least one option is held once the props are read (`checkProps`): a list of files may offer none.
   "ChoicePicker.options": (value, at, ctx) => checkOptionList(value, at, ctx, LIMITS.maxListItems, 0, true),
-  "ChoicePicker.value": (value, at, ctx) => checkStringList(value, at, ctx, LIMITS.maxListItems, LIMITS.maxOptionValueChars),
+  "ChoicePicker.value": (value, at, ctx) =>
+    checkStringList(value, at, ctx, LIMITS.maxListItems, LIMITS.maxOptionValueChars),
   "ChoiceCards.options": (value, at, ctx) =>
     checkRecordList(value, at, ctx, CHOICE_CARD_FIELDS, "a choice card", MAX_CHOICE_CARDS, 1),
   "ChoiceCards.value": (value, at, ctx) =>
