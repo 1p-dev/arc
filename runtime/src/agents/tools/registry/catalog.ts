@@ -30,6 +30,7 @@
 
 import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
 import { teachOwnerOnlyToolName } from "../policy/owner-only.js";
+import { tableSummaryFor } from "./tool-summaries.js";
 import { listToolsets } from "./toolsets.js";
 
 // Owner-only is NOT catalogue metadata: "is this NAME owner-only" has one
@@ -43,9 +44,11 @@ interface ToolEntry {
   description: string;
   /**
    * What the tool is for and when it applies, in a line or two, written for the
-   * hydrated `context_search` judge (it reads this, never the schema). A tool
-   * factory sets `summary` on the tool it returns and `recordPluginTool` keeps
-   * it here beside the description. Absent, the description stands in.
+   * hydrated `context_search` judge (it reads this, never the schema). The
+   * lookup order is the factory's own `summary` on the tool it returns (kept by
+   * `recordPluginTool`), then `TOOL_SUMMARIES` in `./tool-summaries.ts` by name
+   * (the static mirror rows take theirs the same way), then none, when the
+   * description stands in.
    */
   summary?: string;
   parameters?: unknown;
@@ -184,7 +187,8 @@ const PLAYER_ONE_BUILTIN: ReadonlyArray<Omit<ToolEntry, "source">> = [
 const registry = resolveGlobalSingleton<Map<string, ToolEntry>>(Symbol.for("player-one.tool-registry.catalog"), () => {
   const seeded = new Map<string, ToolEntry>();
   for (const t of PLAYER_ONE_BUILTIN) {
-    seeded.set(t.name, { ...t, source: "player-one" });
+    const summary = tableSummaryFor(t.name);
+    seeded.set(t.name, { ...t, ...(summary ? { summary } : {}), source: "player-one" });
   }
   return seeded;
 });
@@ -198,7 +202,7 @@ export function recordPluginTool(def: {
   name?: string;
   label?: string;
   description?: string;
-  /** The judge-facing summary a factory sets on its tool (`AnyAgentTool.summary`). */
+  /** The judge-facing summary a factory sets on its tool (`AnyAgentTool.summary`); it wins over the table. */
   summary?: string;
   parameters?: unknown;
   ownerOnly?: boolean;
@@ -219,7 +223,10 @@ export function recordPluginTool(def: {
   if (def.ownerOnly === true) {
     teachOwnerOnlyToolName(def.name);
   }
-  const summary = typeof def.summary === "string" ? def.summary.replace(/\s+/g, " ").trim() : "";
+  // The factory's own summary, one line, wins; without one the table's entry for
+  // the name stands; a name neither knows carries none.
+  const ownSummary = typeof def.summary === "string" ? def.summary.replace(/\s+/g, " ").trim() : "";
+  const summary = ownSummary || tableSummaryFor(def.name);
   registry.set(def.name, {
     name: def.name,
     label: typeof def.label === "string" ? def.label : undefined,
