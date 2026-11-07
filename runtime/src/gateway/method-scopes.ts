@@ -404,7 +404,10 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // prompt-config.* (plugin-migration chunk 23, cutover batch 1): all nine
     // were plugin-registered and unclassified, so all resolved to this WRITE
     // default. Several are reads (get, defaults, preview, inspect,
-    // system-prompt); loosening them is a separate decision.
+    // system-prompt); loosening them is a separate decision. assemble joined
+    // them as a core method: it runs the runner's assembly (a dry run), which
+    // is heavier than a read, so it stays with its siblings on WRITE.
+    "prompt-config.assemble",
     "prompt-config.copy",
     "prompt-config.defaults",
     "prompt-config.get",

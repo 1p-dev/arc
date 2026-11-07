@@ -2,6 +2,7 @@ import type { SessionSystemPromptReport } from "../../config/sessions/types.js";
 import type { AbortReason } from "../abort-reason.js";
 import type { CompactionImpossibleFitReason } from "../compaction-policy.js";
 import type { MessagingToolSend } from "../pi-embedded-messaging.js";
+import type { AssembledPromptInput } from "./run/prompt-dry-run.js";
 
 export type EmbeddedPiAgentMeta = {
   sessionId: string;
@@ -93,6 +94,8 @@ export type EmbeddedPiRunResult = {
   messagingToolSentTargets?: MessagingToolSend[];
   // Count of successful cron.add tool calls in this run.
   successfulCronAdds?: number;
+  // The request a `promptDryRun` run assembled instead of sending.
+  promptDryRun?: AssembledPromptInput;
 };
 
 export type EmbeddedPiCompactResult = {

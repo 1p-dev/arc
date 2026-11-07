@@ -94,9 +94,11 @@ afterEach(() => {
 });
 
 describe("the registered surface", () => {
-  it("registers exactly the nine prompt-config methods", () => {
-    // Frozen by the migration: the UI calls these by name.
+  it("registers exactly the ten prompt-config methods", () => {
+    // Frozen by the migration: the UI calls these by name. `assemble` came
+    // after it, for the Prompt tab's dry-run card.
     expect([...handlers.keys()].sort()).toEqual([
+      "prompt-config.assemble",
       "prompt-config.copy",
       "prompt-config.defaults",
       "prompt-config.get",
@@ -118,6 +120,7 @@ describe("the registered surface", () => {
       "prompt-config.preview",
       "prompt-config.inspect",
       "prompt-config.system-prompt",
+      "prompt-config.assemble",
     ]) {
       expect(await call(method, {}), method).toMatchObject({
         ok: false,

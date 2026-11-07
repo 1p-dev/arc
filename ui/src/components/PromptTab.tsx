@@ -29,8 +29,9 @@ import {
 // Utilities
 // ---------------------------------------------------------------------------
 
-import { estimateTokens, estimateTokensFromText, formatCount } from "@/lib/estimateTokens";
+import { estimateTokens, formatCount } from "@/lib/estimateTokens";
 import { bootstrapSectionsFor } from "@/lib/promptBootstrapSections";
+import { type AssembledTool, type PromptAssembly, usePromptAssembly } from "@/hooks/usePromptAssembly";
 
 function formatTimeAgo(ts: number): string {
   const secs = Math.round((Date.now() - ts) / 1000);
@@ -52,40 +53,6 @@ interface InspectSection {
   content: string | null;
 }
 
-/** A short name for the chat a capture came from: the probe chat by name, any
- *  other chat by its kind and the tail of its id. */
-function capturedSessionLabel(sessionKey: string): string {
-  if (sessionKey.endsWith(":aa:prompt-capture")) return "probe chat";
-  const parts = sessionKey.split(":");
-  if (parts.length >= 4) return `${parts[2]} chat ${parts.slice(3).join(":").slice(0, 8)}`;
-  return sessionKey.slice(0, 24);
-}
-
-interface CapturedTool {
-  name: string;
-  description: string;
-  schema: unknown;
-}
-
-interface CapturedLlmInput {
-  content: string;       // systemPrompt
-  userPrompt: string;
-  historyCount: number;
-  provider: string;
-  model: string;
-  imagesCount: number;
-  tools: CapturedTool[];
-  capturedAt: number;
-  /** The session the capture was taken from. A long-lived chat carries every
-   *  tool ever attached to it, so the tool count only reads right beside it. */
-  sessionKey: string | null;
-  /** Actual input token count from the provider's last response. Prefer
-   *  this over chars-based estimates when present. Null if no response
-   *  has landed yet for this capture. */
-  inputTokens: number | null;
-  outputTokens: number | null;
-}
-
 interface SkillContent {
   name: string;
   content: string;
@@ -96,23 +63,19 @@ interface SkillContent {
 // Hook: fetch inspect data from runtime
 // ---------------------------------------------------------------------------
 
+/** The bootstrap files and plugin flags. The system prompt and tools card no
+ *  longer reads this answer's capture half: it shows a dry run of the real
+ *  pipeline instead (`usePromptAssembly`), and per-turn captures live in
+ *  Admin > Observe. */
 function usePromptInspect(agentId: string | undefined): {
   sections: InspectSection[];
   basePromptMode: string;
-  capturedInput: CapturedLlmInput | null;
-  /** `diagnostics.promptCapture`. Off (the default) the runtime captures
-   *  nothing, so every capture-backed panel here is hidden rather than shown
-   *  empty, and the Capture button -- which sends the agent a probe message --
-   *  goes with them. */
-  promptCaptureEnabled: boolean;
   loading: boolean;
   refetch: () => void;
 } {
   const gw = useContext(GatewayContext);
   const [sections, setSections] = useState<InspectSection[]>([]);
   const [basePromptMode, setBasePromptMode] = useState("full");
-  const [capturedInput, setCapturedInput] = useState<CapturedLlmInput | null>(null);
-  const [promptCaptureEnabled, setPromptCaptureEnabled] = useState(false);
   const [loading, setLoading] = useState(true);
   const fetchRef = useRef(0);
 
@@ -128,42 +91,9 @@ function usePromptInspect(agentId: string | undefined): {
       (res) => {
         if (id !== fetchRef.current) return;
         if (res.ok && res.payload) {
-          const payload = res.payload as {
-            sections?: unknown[];
-            basePromptMode?: string;
-            promptCapture?: { enabled?: boolean };
-            baseSystemPrompt?: {
-              content: string;
-              userPrompt?: string;
-              historyCount?: number;
-              provider?: string;
-              model?: string;
-              imagesCount?: number;
-              tools?: unknown[];
-              capturedAt?: number;
-              sessionKey?: string | null;
-              inputTokens?: number | null;
-              outputTokens?: number | null;
-              size?: number;
-            };
-          };
+          const payload = res.payload as { sections?: unknown[]; basePromptMode?: string };
           setSections((payload.sections as InspectSection[]) ?? []);
           setBasePromptMode(payload.basePromptMode ?? "full");
-          setPromptCaptureEnabled(payload.promptCapture?.enabled === true);
-          const bsp = payload.baseSystemPrompt;
-          setCapturedInput(bsp ? {
-            content: bsp.content,
-            userPrompt: bsp.userPrompt ?? "",
-            historyCount: bsp.historyCount ?? 0,
-            provider: bsp.provider ?? "",
-            model: bsp.model ?? "",
-            imagesCount: bsp.imagesCount ?? 0,
-            tools: Array.isArray(bsp.tools) ? bsp.tools as CapturedTool[] : [],
-            capturedAt: bsp.capturedAt,
-            sessionKey: typeof bsp.sessionKey === "string" ? bsp.sessionKey : null,
-            inputTokens: typeof bsp.inputTokens === "number" ? bsp.inputTokens : null,
-            outputTokens: typeof bsp.outputTokens === "number" ? bsp.outputTokens : null,
-          } : null);
         }
         setLoading(false);
       },
@@ -176,7 +106,7 @@ function usePromptInspect(agentId: string | undefined): {
 
   useEffect(() => { doFetch(); }, [doFetch]);
 
-  return { sections, basePromptMode, capturedInput, promptCaptureEnabled, loading, refetch: doFetch };
+  return { sections, basePromptMode, loading, refetch: doFetch };
 }
 
 // ---------------------------------------------------------------------------
@@ -374,76 +304,63 @@ function Section({
 // Prompt summary card (top of page)
 // ---------------------------------------------------------------------------
 
-import { Zap } from "lucide-react";
+import { RefreshCw } from "lucide-react";
+
+/** Kilobytes to one decimal place under 100 KB, whole above. */
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  const kb = bytes / 1024;
+  return `${kb < 100 ? kb.toFixed(1) : Math.round(kb)} KB`;
+}
 
 function PromptSummaryCard({
-  capturedInput,
-  promptCaptureEnabled,
-  capturedChars,
-  capturedTokens,
-  systemChars,
-  systemTokens,
-  toolsChars,
-  toolsTokens,
+  assembly,
+  assembling,
+  assemblyError,
   estimatedChars,
   estimatedTokensTotal,
-  capturing,
-  onCapture,
-  onCopy,
+  onRebuild,
 }: {
-  capturedInput: CapturedLlmInput | null;
-  promptCaptureEnabled: boolean;
-  capturedChars: number;
-  capturedTokens: number;
-  systemChars: number;
-  systemTokens: number;
-  toolsChars: number;
-  toolsTokens: number;
+  assembly: PromptAssembly | null;
+  assembling: boolean;
+  assemblyError: string | null;
   estimatedChars: number;
   estimatedTokensTotal: number;
-  capturing: boolean;
-  onCapture: () => void;
-  onCopy: (text: string) => void;
+  onRebuild: () => void;
 }) {
-  const hasTools = (capturedInput?.tools.length ?? 0) > 0;
+  const counts = assembly?.counts;
+  const deferredCount = assembly?.deferredToolNames.length ?? 0;
 
   return (
     <div className="border border-border rounded-xl overflow-hidden bg-muted/30">
       <div className="flex items-center gap-4 p-4">
         {/* Size stats */}
         <div className="flex-1 flex flex-wrap items-center gap-4 sm:gap-6 min-w-0">
-          {capturedInput ? (
+          {assembly && counts ? (
             <>
               <div>
-                <div className="text-2xl font-semibold tabular-nums">{formatCount(capturedChars)}</div>
-                <div className="text-[10px] uppercase tracking-wide text-muted-foreground">chars</div>
-                {hasTools && (
-                  <div className="text-[10px] font-mono text-muted-foreground tabular-nums mt-0.5">
-                    {formatCount(systemChars)} + {formatCount(toolsChars)}
-                  </div>
-                )}
+                <div className="text-2xl font-semibold tabular-nums">{formatBytes(counts.systemBytes + counts.toolsBytes)}</div>
+                <div className="text-[10px] uppercase tracking-wide text-muted-foreground">size</div>
+                <div className="text-[10px] font-mono text-muted-foreground tabular-nums mt-0.5">
+                  {formatBytes(counts.systemBytes)} + {formatBytes(counts.toolsBytes)}
+                </div>
               </div>
               <div>
-                <div className="text-2xl font-semibold tabular-nums">~{formatCount(capturedTokens)}</div>
+                <div className="text-2xl font-semibold tabular-nums">~{formatCount(counts.systemTokens + counts.toolsTokens)}</div>
                 <div className="text-[10px] uppercase tracking-wide text-muted-foreground">tokens</div>
-                {hasTools && (
-                  <div className="text-[10px] font-mono text-muted-foreground tabular-nums mt-0.5">
-                    ~{formatCount(systemTokens)} + ~{formatCount(toolsTokens)}
-                  </div>
-                )}
-              </div>
-              {capturedInput.model && (
-                <div className="min-w-0">
-                  <div className="text-xs font-mono text-muted-foreground px-2 py-1 rounded bg-muted truncate max-w-full">
-                    {capturedInput.provider}/{capturedInput.model}
-                  </div>
-                  <div className="text-[10px] text-muted-foreground px-2 mt-1">
-                    captured {formatTimeAgo(capturedInput.capturedAt)}
-                    {hasTools ? ` · ${capturedInput.tools.length} tools` : ""}
-                    {capturedInput.sessionKey ? ` · ${capturedSessionLabel(capturedInput.sessionKey)}` : ""}
-                  </div>
+                <div className="text-[10px] font-mono text-muted-foreground tabular-nums mt-0.5">
+                  ~{formatCount(counts.systemTokens)} + ~{formatCount(counts.toolsTokens)}
                 </div>
-              )}
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-mono text-muted-foreground px-2 py-1 rounded bg-muted truncate max-w-full">
+                  {assembly.provider}/{assembly.model}
+                </div>
+                <div className="text-[10px] text-muted-foreground px-2 mt-1">
+                  assembled {formatTimeAgo(assembly.assembledAt)} · new web chat · {counts.toolCount} tools
+                  {deferredCount > 0 ? ` (${deferredCount} deferred)` : ""}
+                </div>
+              </div>
             </>
           ) : (
             <>
@@ -456,27 +373,27 @@ function PromptSummaryCard({
                 <div className="text-[10px] uppercase tracking-wide text-muted-foreground">tokens (est.)</div>
               </div>
               <div className="text-[10px] text-muted-foreground italic">
-                {promptCaptureEnabled
-                  ? "no capture yet -- estimates from config"
-                  : "prompt capture is off -- estimates from config"}
+                {assembling
+                  ? "assembling the prompt..."
+                  : assemblyError
+                    ? `could not assemble: ${assemblyError}`
+                    : "estimates from config"}
               </div>
             </>
           )}
         </div>
 
-        {/* Capture button. It sends the agent a probe message to make a
-            capture happen, so it exists only while capture is on. */}
-        {promptCaptureEnabled && (
+        {/* Rebuild: a dry run of the real pipeline. Nothing is sent to the
+            model and no chat is created. */}
         <button
-          onClick={onCapture}
-          disabled={capturing}
+          onClick={onRebuild}
+          disabled={assembling}
           className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium border border-border text-foreground hover:bg-accent/50 transition-colors disabled:opacity-50"
-          title="Send a probe message to capture the full system prompt"
+          title="Assemble the prompt a new web chat would send, without calling the model"
         >
-          {capturing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Zap className="w-4 h-4" />}
-          {capturing ? "Capturing..." : "Capture"}
+          {assembling ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+          {assembling ? "Assembling..." : "Rebuild"}
         </button>
-        )}
       </div>
     </div>
   );
@@ -486,11 +403,11 @@ function PromptSummaryCard({
 // Collapsible "System prompt" card -- independent from the tools card
 // ---------------------------------------------------------------------------
 
-function CapturedSystemPromptCard({
-  capturedInput,
+function AssembledSystemPromptCard({
+  assembly,
   onCopy,
 }: {
-  capturedInput: CapturedLlmInput;
+  assembly: PromptAssembly;
   onCopy: (text: string) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -510,33 +427,15 @@ function CapturedSystemPromptCard({
           <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
         )}
         <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">System prompt</span>
-        <span className="text-[10px] px-2 py-0.5 rounded bg-muted text-muted-foreground">{capturedInput.historyCount} history</span>
-        {capturedInput.imagesCount > 0 && (
-          <span className="text-[10px] px-2 py-0.5 rounded bg-muted text-muted-foreground">{capturedInput.imagesCount} images</span>
-        )}
         <span className="text-[10px] px-2 py-0.5 rounded bg-muted text-muted-foreground tabular-nums">
-          system: {formatCount(capturedInput.content.length)} chars · ~{formatCount(estimateTokensFromText(capturedInput.content))} tok
+          {formatBytes(assembly.counts.systemBytes)} · ~{formatCount(assembly.counts.systemTokens)} tok
         </span>
-        {capturedInput.userPrompt && (
-          <span className="text-[10px] px-2 py-0.5 rounded bg-muted text-muted-foreground tabular-nums">
-            user: {formatCount(capturedInput.userPrompt.length)} chars · ~{formatCount(estimateTokensFromText(capturedInput.userPrompt))} tok
-          </span>
-        )}
-        {capturedInput.inputTokens != null && (
-          <span
-            className="text-[10px] px-2 py-0.5 rounded bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))] dark:text-[hsl(var(--status-done))] tabular-nums"
-            title="Full input to LLM last turn (system + tools + history + user message). Includes conversation history not shown above."
-          >
-            last turn: {formatCount(capturedInput.inputTokens)} tok in
-            {capturedInput.outputTokens != null ? `, ${formatCount(capturedInput.outputTokens)} out` : ""}
-          </span>
-        )}
         <div className="flex-1" />
         <span
           role="button"
           tabIndex={0}
-          onClick={(e) => { e.stopPropagation(); onCopy(capturedInput.content); }}
-          onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.stopPropagation(); onCopy(capturedInput.content); } }}
+          onClick={(e) => { e.stopPropagation(); onCopy(assembly.systemPrompt); }}
+          onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.stopPropagation(); onCopy(assembly.systemPrompt); } }}
           className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
           title="Copy system prompt"
         >
@@ -547,7 +446,7 @@ function CapturedSystemPromptCard({
       {open && (
         <div className="border-t border-border px-4 py-3">
           <div className="isolate text-sm prose prose-sm dark:prose-invert max-w-none prose-headings:text-sm prose-headings:font-semibold prose-p:text-sm prose-li:text-sm [&>*:last-child]:mb-0">
-            <ReactMarkdown remarkPlugins={[remarkGfm]}>{capturedInput.content}</ReactMarkdown>
+            <ReactMarkdown remarkPlugins={[remarkGfm]}>{assembly.systemPrompt}</ReactMarkdown>
           </div>
         </div>
       )}
@@ -559,31 +458,24 @@ function CapturedSystemPromptCard({
 // Captured tool schemas -- expandable list under the system prompt
 // ---------------------------------------------------------------------------
 
-function estimateSchemaTokens(tool: CapturedTool): number {
+/** One tool's share, for the row label; the card's totals come from the runtime. */
+function estimateSchemaTokens(tool: AssembledTool): number {
   const descLen = tool.description.length;
-  const schemaLen = tool.schema ? JSON.stringify(tool.schema).length : 0;
+  const schemaLen = tool.parameters ? JSON.stringify(tool.parameters).length : 0;
   return estimateTokens(descLen + schemaLen);
 }
 
-function CapturedToolsSection({
-  tools,
+function AssembledToolsSection({
+  assembly,
   onCopy,
 }: {
-  tools: CapturedTool[];
+  assembly: PromptAssembly;
   onCopy: (text: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [expandedTool, setExpandedTool] = useState<string | null>(null);
-
-  const totalChars = useMemo(
-    () => tools.reduce((sum, t) => sum + t.description.length + (t.schema ? JSON.stringify(t.schema).length : 0), 0),
-    [tools],
-  );
-
-  const totalTokens = useMemo(
-    () => tools.reduce((sum, t) => sum + estimateSchemaTokens(t), 0),
-    [tools],
-  );
+  const { tools, counts } = assembly;
+  const deferred = useMemo(() => new Set(assembly.deferredToolNames), [assembly.deferredToolNames]);
 
   const sorted = useMemo(
     () => [...tools].sort((a, b) => a.name.localeCompare(b.name)),
@@ -602,9 +494,11 @@ function CapturedToolsSection({
           <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
         )}
         <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Tool prompt</span>
-        <span className="text-[10px] px-2 py-0.5 rounded bg-muted text-muted-foreground">{tools.length} tools</span>
+        <span className="text-[10px] px-2 py-0.5 rounded bg-muted text-muted-foreground">
+          {tools.length} tools{deferred.size > 0 ? ` · ${deferred.size} deferred` : ""}
+        </span>
         <span className="text-[10px] px-2 py-0.5 rounded bg-muted text-muted-foreground tabular-nums">
-          {formatCount(totalChars)} chars · ~{formatCount(totalTokens)} tok
+          {formatBytes(counts.toolsBytes)} · ~{formatCount(counts.toolsTokens)} tok
         </span>
         <div className="flex-1" />
         <span
@@ -640,6 +534,14 @@ function CapturedToolsSection({
                     <ChevronRight className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
                   )}
                   <span className="text-sm font-mono text-foreground">{tool.name}</span>
+                  {deferred.has(tool.name) && (
+                    <span
+                      className="text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground shrink-0"
+                      title="Sent as a deferred definition: declared to the model, loaded when it asks"
+                    >
+                      deferred
+                    </span>
+                  )}
                   <span className="flex-1 truncate text-xs text-muted-foreground">
                     {tool.description.split("\n")[0]}
                   </span>
@@ -655,10 +557,10 @@ function CapturedToolsSection({
                         <pre className="text-xs font-mono whitespace-pre-wrap text-foreground/90">{tool.description}</pre>
                       </div>
                     )}
-                    {tool.schema && (
+                    {tool.parameters != null && (
                       <div>
                         <div className="text-[10px] uppercase tracking-wide text-muted-foreground mb-1">Schema</div>
-                        <pre className="text-xs font-mono whitespace-pre-wrap text-foreground/90">{JSON.stringify(tool.schema, null, 2)}</pre>
+                        <pre className="text-xs font-mono whitespace-pre-wrap text-foreground/90">{JSON.stringify(tool.parameters, null, 2)}</pre>
                       </div>
                     )}
                   </div>
@@ -689,7 +591,10 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
   const { config: loadedConfig, loading: configLoading, refetch: refetchConfig } = usePromptConfig(agentId);
 
   // Inspect state (for display)
-  const { sections: inspectSections, capturedInput, promptCaptureEnabled, loading: inspectLoading, refetch: refetchInspect } = usePromptInspect(agentId);
+  const { sections: inspectSections, loading: inspectLoading, refetch: refetchInspect } = usePromptInspect(agentId);
+
+  // The real prompt: a dry run of the run pipeline for a new web chat.
+  const { assembly, loading: assembling, error: assemblyError, rebuild } = usePromptAssembly(agentId);
 
   // Skills -- tiered visibility
   const allSkills = useSkillList();
@@ -720,7 +625,6 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
   const [toast, setToast] = useState<string | null>(null);
   const [customFilePath, setCustomFilePath] = useState("");
   const [copyFromAgent, setCopyFromAgent] = useState("");
-  const [capturing, setCapturing] = useState(false);
 
   // Sync draft from loaded config
   useEffect(() => {
@@ -775,6 +679,7 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
       await savePromptConfig(gw, agentId, draft);
       refetchConfig();
       refetchInspect();
+      rebuild();
       showToast("Saved");
     } catch (err) {
       showToast(`Error: ${err.message}`);
@@ -803,52 +708,11 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
       await copyPromptConfig(gw, copyFromAgent, agentId);
       refetchConfig();
       refetchInspect();
+      rebuild();
       showToast(`Copied from ${copyFromAgent}`);
       setCopyFromAgent("");
     } catch (err) {
       showToast(`Error: ${err.message}`);
-    }
-  };
-
-  const handleCapture = async () => {
-    setCapturing(true);
-    try {
-      const captureStartedAt = Date.now();
-      let agentError: string | null = null;
-      // The probe runs in a chat of its own, not the agent's long-lived main
-      // chat: every tools_load ever made there stays attached, so a capture
-      // from it counted 101 tool schemas (49k tokens) where a fresh chat
-      // carries the baseline set (2026-09-16). One fixed chat per agent, so
-      // repeated captures do not pile up.
-      const agentPromise = gw.request("agent", {
-        message: "REPLY_OK",
-        agentId,
-        sessionKey: `agent:${agentId}:aa:prompt-capture`,
-        idempotencyKey: crypto.randomUUID(),
-      }).catch((err) => { agentError = err instanceof Error ? err.message : String(err); });
-
-      for (let i = 0; i < 8; i++) {
-        await new Promise((r) => setTimeout(r, 2500));
-        const res = await gw.request("prompt-config.system-prompt", { agentId });
-        const payload = res.payload as { systemPrompt?: string; capturedAt?: number } | undefined;
-        if (res.ok && payload?.systemPrompt && (payload.capturedAt ?? 0) >= captureStartedAt) {
-          refetchInspect();
-          showToast("Prompt captured");
-          setCapturing(false);
-          return;
-        }
-      }
-
-      await agentPromise;
-      if (agentError) {
-        showToast(`Capture failed: agent error: ${agentError}`);
-      } else {
-        showToast("Capture timed out -- check runtime logs.");
-      }
-    } catch (err) {
-      showToast(`Capture failed: ${err.message}`);
-    } finally {
-      setCapturing(false);
     }
   };
 
@@ -890,22 +754,8 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
     );
   }
 
-  // Per-component token counts are ESTIMATES of the displayed chars (system
-  // prompt body, tool schemas). Summing them gives the "what you see" token
-  // size. The actual `inputTokens` from the LLM response is the full input
-  // (system + tools + history + user) -- a different quantity. We display it
-  // separately as "last turn actual" so it doesn't get conflated with the
-  // system-only estimate.
-  const systemChars = capturedInput?.content.length ?? 0;
-  const systemTokens = capturedInput ? estimateTokensFromText(capturedInput.content) : 0;
-  const toolsChars = capturedInput
-    ? capturedInput.tools.reduce((sum, t) => sum + t.description.length + (t.schema ? JSON.stringify(t.schema).length : 0), 0)
-    : 0;
-  const toolsTokens = capturedInput
-    ? capturedInput.tools.reduce((sum, t) => sum + estimateSchemaTokens(t), 0)
-    : 0;
-  const capturedChars = systemChars + toolsChars;
-  const capturedTokens = systemTokens + toolsTokens;
+  // Until a dry run answers (or when it cannot), the card falls back to an
+  // estimate from the config: the enabled bootstrap files and the skills.
   const estimatedChars = bootstrapSections.filter(s => s.enabled && s.chars > 0).reduce((sum, s) => sum + s.chars, 0);
   const estimatedTokensTotal = bootstrapTokens + skillTokens;
 
@@ -920,31 +770,24 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
 
       {/* Prompt size summary card */}
       <PromptSummaryCard
-        capturedInput={capturedInput}
-        promptCaptureEnabled={promptCaptureEnabled}
-        capturedChars={capturedChars}
-        capturedTokens={capturedTokens}
-        systemChars={systemChars}
-        systemTokens={systemTokens}
-        toolsChars={toolsChars}
-        toolsTokens={toolsTokens}
+        assembly={assembly}
+        assembling={assembling}
+        assemblyError={assemblyError}
         estimatedChars={estimatedChars}
         estimatedTokensTotal={estimatedTokensTotal}
-        capturing={capturing}
-        onCapture={handleCapture}
-        onCopy={(text) => { navigator.clipboard.writeText(text); showToast("Copied to clipboard"); }}
+        onRebuild={rebuild}
       />
 
-      {/* Captured prompts -- two independent collapsible cards */}
-      {capturedInput && (
-        <CapturedSystemPromptCard
-          capturedInput={capturedInput}
+      {/* The assembled request -- two independent collapsible cards */}
+      {assembly && (
+        <AssembledSystemPromptCard
+          assembly={assembly}
           onCopy={(text) => { navigator.clipboard.writeText(text); showToast("Copied to clipboard"); }}
         />
       )}
-      {capturedInput && capturedInput.tools.length > 0 && (
-        <CapturedToolsSection
-          tools={capturedInput.tools}
+      {assembly && assembly.tools.length > 0 && (
+        <AssembledToolsSection
+          assembly={assembly}
           onCopy={(text) => { navigator.clipboard.writeText(text); showToast("Copied to clipboard"); }}
         />
       )}

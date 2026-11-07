@@ -34,18 +34,32 @@ vi.mock("@/monitors/hooks", async (importOriginal) => ({
 const INSPECT = {
   sections: [{ name: "AGENTS.md", kind: "bootstrap", chars: 30, tokens: 8, enabled: true, content: "Bootstrap body text" }],
   basePromptMode: "custom",
-  promptCapture: { enabled: true },
-  baseSystemPrompt: {
-    content: "Captured system prompt body",
-    tools: [{ name: "read", description: "Read a file", schema: { type: "object" } }],
-    capturedAt: 1,
-  },
+};
+
+const ASSEMBLY = {
+  agentId: "main",
+  surface: "webchat",
+  sessionKey: "agent:main:aa:prompt-dry-run-x",
+  assembledAt: Date.now(),
+  provider: "anthropic",
+  model: "claude-sonnet-5-5",
+  systemPrompt: "Assembled system prompt body",
+  tools: [
+    { name: "read", description: "Read a file", parameters: { type: "object" } },
+    { name: "web_fetch", description: "Fetch a page", parameters: { type: "object" } },
+  ],
+  deferredToolNames: ["web_fetch"],
+  counts: { systemBytes: 2048, systemTokens: 512, toolCount: 2, toolsBytes: 1024, toolsTokens: 256 },
 };
 
 const gateway = {
   status: "connected",
   error: null,
-  request: vi.fn(async (method: string) => (method === "prompt-config.inspect" ? { ok: true, payload: INSPECT } : { ok: true, payload: {} })),
+  request: vi.fn(async (method: string) => {
+    if (method === "prompt-config.inspect") return { ok: true, payload: INSPECT };
+    if (method === "prompt-config.assemble") return { ok: true, payload: ASSEMBLY };
+    return { ok: true, payload: {} };
+  }),
   on: () => () => {},
   onStatus: () => () => {},
 };
@@ -64,10 +78,10 @@ const clipOf = (el: HTMLElement) => el.parentElement?.closest(".overflow-hidden"
 afterEach(() => cleanup());
 
 describe("PromptTab expandable cards", () => {
-  it("draws the captured system prompt outside any clip", async () => {
+  it("draws the assembled system prompt outside any clip", async () => {
     mount();
     fireEvent.click(await screen.findByRole("button", { name: /^System prompt/ }));
-    const body = await screen.findByText("Captured system prompt body");
+    const body = await screen.findByText("Assembled system prompt body");
     expect(clipOf(body)).toBeNull();
   });
 
