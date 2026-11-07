@@ -118,15 +118,32 @@ export type JudgedCandidate = {
 export type AlreadyHave = {
   skills: ReadonlySet<string>;
   tools: ReadonlySet<string>;
-  /** Note keys (`noteKey`): the span's id, path and lines, so a span is had and not its file. */
+  /** Note keys (`noteKey`): the span's id, path and lines, as the record keeps them. */
   notes: ReadonlySet<string>;
+  /**
+   * The files those spans came from (`noteFileOf`). A note is had when any
+   * span of its file is in the window: Fold's span for one file moves between
+   * searches (1-45, then 1-60), and keying by span alone sent the overlap
+   * again on every search (Frank, 2026-11-07). Absent reads as none.
+   */
+  noteFiles?: ReadonlySet<string>;
 };
 
 export const EMPTY_ALREADY_HAVE: AlreadyHave = {
   skills: new Set(),
   tools: new Set(),
   notes: new Set(),
+  noteFiles: new Set(),
 };
+
+/**
+ * A note's file, from its key or id: the path without the trailing line span
+ * (`/notes/x.md:1-40` is `/notes/x.md`; `fold:<slug> <path>:9-75` is
+ * `fold:<slug> <path>`). A key without a span is its own file.
+ */
+export function noteFileOf(key: string): string {
+  return key.replace(/:\d+(?:-\d+)?$/, "");
+}
 
 // ---------------------------------------------------------------------------
 // What the session has, as the selector and the fetch both read it
@@ -135,8 +152,9 @@ export const EMPTY_ALREADY_HAVE: AlreadyHave = {
 /**
  * The key the record keeps a note under: the candidate's id, which is the path
  * with the lines (`/notes/x.md:1-40`, or `fold:<slug> <path>:<lines>`) and the
- * reference the result's header shows. Lines 1-40 inlined do not make lines
- * 200-260 of the same file had.
+ * reference the result's header shows. Whether a note is had goes by its file
+ * (`noteFileOf`), so lines 1-40 inlined make every later span of that file had
+ * until a compaction or a refresh.
  */
 export function noteKey(judged: JudgedCandidate): string {
   return judged.candidate.id;
@@ -167,8 +185,10 @@ export function sessionHolds(judged: JudgedCandidate, already: AlreadyHave, refr
       return already.skills.has(judged.candidate.id);
     case "tools":
       return already.tools.has(judged.candidate.id);
-    case "memory":
-      return already.notes.has(noteKey(judged));
+    case "memory": {
+      const key = noteKey(judged);
+      return already.notes.has(key) || (already.noteFiles?.has(noteFileOf(key)) ?? false);
+    }
     default:
       return false;
   }

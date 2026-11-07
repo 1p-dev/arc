@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SessionEntry } from "../../config/sessions/types.js";
-import { EMPTY_ALREADY_HAVE } from "./plan.js";
+import { EMPTY_ALREADY_HAVE, noteFileOf } from "./plan.js";
 import {
   alreadyHaveFrom,
   contentChanged,
@@ -42,7 +42,12 @@ describe("contentDigest", () => {
 
 describe("alreadyHaveFrom", () => {
   it("holds nothing for a session with no entry or no record, and the loaded tools beside any record", () => {
-    expect(alreadyHaveFrom(undefined, 0)).toEqual({ skills: new Set(), tools: new Set(), notes: new Set() });
+    expect(alreadyHaveFrom(undefined, 0)).toEqual({
+      skills: new Set(),
+      tools: new Set(),
+      notes: new Set(),
+      noteFiles: new Set(),
+    });
     expect(alreadyHaveFrom(entry({ loadedTools: ["web_search"] }), 0).tools).toEqual(new Set(["web_search"]));
   });
 
@@ -128,5 +133,22 @@ describe("dropChangedSkills", () => {
 
   it("has nothing to drop from an empty window", () => {
     expect(dropChangedSkills(EMPTY_ALREADY_HAVE, RECORD, new Map([["skill-a", "other"]]))).toBe(EMPTY_ALREADY_HAVE);
+  });
+});
+
+describe("notes are had by their file", () => {
+  it("strips the line span from a disk path and a Fold reference, and leaves a spanless key whole", () => {
+    expect(noteFileOf("/notes/x.md:1-40")).toBe("/notes/x.md");
+    expect(noteFileOf("fold:g1 Google Drive (frank)/Vision Statement - 2026-11-03.md:1-27")).toBe(
+      "fold:g1 Google Drive (frank)/Vision Statement - 2026-11-03.md",
+    );
+    expect(noteFileOf("/notes/x.md:12")).toBe("/notes/x.md");
+    expect(noteFileOf("/notes/x.md")).toBe("/notes/x.md");
+  });
+
+  it("the record's notes give their files, and a compaction clears both", () => {
+    const record = { compactionCount: 1, skills: {}, notes: { "/notes/x.md:1-40": "d1", "/notes/y.md:3-9": "d2" } };
+    expect(alreadyHaveFrom(entry({ hydrated: record }), 1).noteFiles).toEqual(new Set(["/notes/x.md", "/notes/y.md"]));
+    expect(alreadyHaveFrom(entry({ hydrated: record }), 2).noteFiles).toEqual(new Set());
   });
 });

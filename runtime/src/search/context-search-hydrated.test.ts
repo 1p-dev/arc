@@ -328,10 +328,11 @@ describe("a second search in the same window", () => {
     expect(out).toContain(NOTE_TEXT);
   });
 
-  it("holds the span it inlined, not the file: another span of the same file still comes", async () => {
+  it("holds the file, not just the span: another span of the same file is left out and named by its file", async () => {
     const h = harness();
     await search(h);
-    const other = "/data/notes/sales.md:200-260";
+    // Fold moves a file's span between searches; the overlap must not come again.
+    const other = "/data/notes/sales.md:1-60";
     stubs.sent = [
       ...CANDIDATES,
       candidate("note", other, "Refund figures come from the payments export.", { fileKey: "/data/notes/sales.md" }),
@@ -341,9 +342,28 @@ describe("a second search in the same window", () => {
     h.deps.readSpan = async (c) =>
       c.id === other ? { text: "Refunds post at 09:00.", digest: "d-other", reference: other } : readSpan(c);
     const out = await search(h);
-    expect(out).toContain(`## ${other}`);
+    expect(out).not.toContain(`## ${other}`);
     expect(out).not.toContain(NOTE_TEXT);
-    expect(out.split("\n")[0]).toContain(NOTE_ID);
+    expect(out.split("\n")[0]).toContain("/data/notes/sales.md (a part of it, loaded earlier)");
+    // Asked for again by its file, every span of it comes.
+    const again = await search(h, { refresh: ["/data/notes/sales.md"] });
+    expect(again).toContain(`## ${other}`);
+  });
+
+  it("another file's span still comes", async () => {
+    const h = harness();
+    await search(h);
+    const other = "/data/notes/refunds.md:1-20";
+    stubs.sent = [
+      ...CANDIDATES,
+      candidate("note", other, "Refund figures come from the payments export.", { fileKey: "/data/notes/refunds.md" }),
+    ];
+    SCORES[other] = 0.73;
+    const readSpan = h.deps.readSpan;
+    h.deps.readSpan = async (c) =>
+      c.id === other ? { text: "Refunds post at 09:00.", digest: "d-other", reference: other } : readSpan(c);
+    const out = await search(h);
+    expect(out).toContain(`## ${other}`);
   });
 
   it("points at a refreshed note it could not read again, rather than dropping it", async () => {
