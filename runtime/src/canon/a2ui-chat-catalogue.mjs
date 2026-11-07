@@ -84,6 +84,9 @@ export const LIMITS = Object.freeze({
   maxDataBytes: 262144,
   maxTextChars: 100000,
   maxLabelChars: 80,
+  // A choice's value is never shown: a file chip's is its workspace path, and generated files have long names
+  // (operator, 2026-11-07: a generated picture's path was refused at 80).
+  maxOptionValueChars: 1024,
   // A form field's label is a question ("Which of these should I book for
   // you, and should I use the company card?"), and the forms agents write
   // run long; buttons, badges, options and tabs stay at maxLabelChars.
@@ -543,8 +546,9 @@ export const COMPONENTS = Object.freeze({
       required: isRequired,
       placeholder,
       value: p("string", { bindable: true, max: LIMITS.maxTextChars }),
-      // `obscured` is gone: secrets go in a VaultField.
-      variant: p("enum", { enum: ["shortText", "longText", "number"] }),
+      // `obscured` is gone: secrets go in a VaultField. `markdown` is several lines edited as formatted text (bold,
+      // italic, lists, links kept); the value is Markdown, so a bound value is written and answered as Markdown.
+      variant: p("enum", { enum: ["shortText", "longText", "markdown", "number"] }),
       // Where the label is drawn: over the field (the default), inside it before the text in the muted tone (a mail
       // client's To, one line only), or for screen readers alone (a message's body under its To and Subject). It is
       // the field's name in every style (`checkComposeFields`).
@@ -1971,7 +1975,7 @@ function checkOptionList(value, at, ctx, max, minItems, withDescription = false)
     if (label === undefined) {
       return undefined;
     }
-    if (!checkString(item.value, itemAt + pointer("value"), LIMITS.maxLabelChars, ctx)) {
+    if (!checkString(item.value, itemAt + pointer("value"), LIMITS.maxOptionValueChars, ctx)) {
       return undefined;
     }
     const option = { label, value: item.value };
@@ -2799,7 +2803,8 @@ function checkRevealShape(value, at, ctx) {
 const OBJECT_SHAPES = Object.freeze({
   // At least one option is held once the props are read (`checkProps`): a list of files may offer none.
   "ChoicePicker.options": (value, at, ctx) => checkOptionList(value, at, ctx, LIMITS.maxListItems, 0, true),
-  "ChoicePicker.value": (value, at, ctx) => checkStringList(value, at, ctx, LIMITS.maxListItems),
+  "ChoicePicker.value": (value, at, ctx) =>
+    checkStringList(value, at, ctx, LIMITS.maxListItems, LIMITS.maxOptionValueChars),
   "ChoiceCards.options": (value, at, ctx) =>
     checkRecordList(value, at, ctx, CHOICE_CARD_FIELDS, "a choice card", MAX_CHOICE_CARDS, 1),
   "ChoiceCards.value": (value, at, ctx) =>

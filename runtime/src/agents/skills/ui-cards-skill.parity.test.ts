@@ -236,6 +236,7 @@ describe("the ui-cards skill", () => {
       [/(\d+) bytes of data/, "maxDataBytes"],
       [/(\d+) characters of text/, "maxTextChars"],
       [/(\d+) per label/, "maxLabelChars"],
+      [/(\d+) per option value/, "maxOptionValueChars"],
       [/(\d+) per field label/, "maxFieldLabelChars"],
     ];
     const stated = new Map<string, number>();

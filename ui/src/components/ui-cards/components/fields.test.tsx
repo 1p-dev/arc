@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { fireEvent, render, screen } from "@testing-library/react";
 import CheckBox from "./CheckBox";
 import ConfirmField from "./ConfirmField";
@@ -36,6 +38,67 @@ describe("TextField", () => {
     );
     expect(screen.getByLabelText("Notes").tagName).toBe("TEXTAREA");
     expect(screen.getByLabelText("Guests")).toHaveAttribute("type", "number");
+  });
+
+  it("is the rich editor for markdown: formatted text, and a toolbar of marks and lists", async () => {
+    render(<TextField {...host({ id: "m" })} label="Message" variant="markdown" value={"Hi **Frank**,\n\n- one\n- two"} />);
+    // The editor is a lazy chunk of its own: under a full run's load its first import takes over findBy's default second.
+    const toolbar = await screen.findByRole("toolbar", { name: "Formatting" }, { timeout: 5000 });
+    const titles = Array.from(toolbar.querySelectorAll("button")).map((button) => button.getAttribute("title"));
+    expect(titles).toEqual(["Bold (Ctrl+B)", "Italic (Ctrl+I)", "Underline (Ctrl+U)", "Strikethrough", "Bulleted list", "Numbered list"]);
+    // Markdown is drawn formatted, never as its asterisks and dashes.
+    const editable = document.querySelector('[contenteditable="true"]') as HTMLElement;
+    expect(editable).not.toBeNull();
+    expect(editable.querySelector("strong")?.textContent).toBe("Frank");
+    expect(editable.textContent).not.toContain("**");
+    expect(editable.textContent).toContain("one");
+  });
+
+  it("names the markdown editor's editable area by its label, even a hidden one, and a label's click puts the cursor in it", async () => {
+    render(<TextField {...host({ id: "n" })} label="Message" labelStyle="hidden" description="Markdown" variant="markdown" value="Hi" />);
+    await screen.findByRole("toolbar", { name: "Formatting" }, { timeout: 5000 });
+    const editable = document.querySelector('[contenteditable="true"]') as HTMLElement;
+    // The name and description sit on the element that takes the typing, not on a wrapper around it.
+    expect(editable).toHaveAccessibleName("Message");
+    expect(editable).toHaveAccessibleDescription("Markdown");
+    expect(screen.getByLabelText("Message")).toBe(editable);
+    fireEvent.click(document.getElementById(editable.getAttribute("aria-labelledby")!)!);
+    expect(document.activeElement).toBe(editable);
+  });
+
+  it("shows a list button as pressed while the cursor is in that kind of list, as the mark buttons are", async () => {
+    render(<TextField {...host({ id: "l" })} label="Message" variant="markdown" value={"- one\n- two"} />);
+    const bulleted = await screen.findByRole("button", { name: "Bulleted list" }, { timeout: 5000 });
+    expect(bulleted).toHaveAttribute("aria-pressed");
+    expect(screen.getByRole("button", { name: "Numbered list" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("button", { name: "Bold (Ctrl+B)" })).toHaveAttribute("aria-pressed", "false");
+    // One look for every toolbar button: the list buttons no longer carry a copy of the mark buttons' classes.
+    expect(bulleted.className).toBe(screen.getByRole("button", { name: "Bold (Ctrl+B)" }).className);
+  });
+
+  it("draws the markdown editor read only, with no toolbar, when the card is read only", async () => {
+    render(<TextField {...host({ id: "r", readOnly: true })} label="Message" variant="markdown" value="**Done**" />);
+    await screen.findByText("Done", undefined, { timeout: 5000 });
+    // Read only, the text stays as readable as the operator wrote it: never greyed out.
+    expect(document.querySelector('[data-view="RichTextField"]')).not.toHaveClass("opacity-50");
+    expect(screen.queryByRole("toolbar", { name: "Formatting" })).toBeNull();
+    expect(document.querySelector('[contenteditable="true"]')).toBeNull();
+  });
+
+  it("lets the markdown editor grow in a compact card, which holds other inputs to one line (#86, text spilled out of the card)", () => {
+    const css = fs.readFileSync(path.resolve(__dirname, "../styles/components.css"), "utf8");
+    const rule = /([^{}]*)\{([^{}]*)\}/g;
+    const grows = [...css.matchAll(rule)].some(
+      ([, selectors, body]) => selectors.includes('.uc-field[data-density="compact"] .uc-richtext') && /height:\s*auto/.test(body),
+    );
+    expect(grows).toBe(true);
+  });
+
+  it("opens the markdown editor tall and grows it with its text, never scrolling inside", () => {
+    const css = fs.readFileSync(path.resolve(__dirname, "../styles/components.css"), "utf8");
+    const rule = [...css.matchAll(/([^{}]*)\{([^{}]*)\}/g)].find(([, selectors]) => selectors.trim().endsWith(".uc-richtext-content"));
+    expect(rule?.[2]).toMatch(/min-height:\s*240px/);
+    expect(rule?.[2]).not.toMatch(/max-height|overflow/);
   });
 
   it("is disabled when the card is read only", () => {

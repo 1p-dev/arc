@@ -28,6 +28,7 @@ import { HOLD_REPLY_START } from "@/components/assistant-ui/thread/reply-start-h
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { CardTabPointer } from "@/components/panels/CardTabPointer";
 import { useGateway } from "@/gateway/hooks";
+import { MarkdownAssetsContext, type MarkdownAssets } from "@/components/markdown/assets-context";
 import type { UiPress } from "../UiSurface";
 import type { SaveValues } from "../host/live-sync";
 import type { UiResponseEnvelope } from "../host/uiResponse";
@@ -271,6 +272,24 @@ const UiCardMount = memo(function UiCardMount({ result, toolCallId, createdAt, o
     () => (filesWorkspaceId && onWorkspaceOpen ? (path: string) => onWorkspaceOpen({ workspaceId: filesWorkspaceId, path, preview: "standard" }) : undefined),
     [filesWorkspaceId, onWorkspaceOpen],
   );
+  // Pictures in a card's Markdown field: a workspace file from the card's own workspace through a signed link, as a
+  // file's preview draws it; never one from the web or a `data:` one, which shows as a chip, so a quoted email's
+  // tracking picture never loads (operator, 2026-11-07).
+  const markdownAssets = useMemo<MarkdownAssets>(
+    () => ({
+      baseDir: "",
+      remote: false,
+      resolveAssetUrl: async (path: string) => {
+        const base = gateway.httpBaseUrl;
+        if (!filesWorkspaceId || !base || !gateway.token) throw new Error("No workspace for this card's pictures");
+        const url = new URL("/__jobs__/workspace-file", base);
+        url.searchParams.set("workspaceId", filesWorkspaceId);
+        url.searchParams.set("path", path);
+        return gateway.signedUrl(url.toString());
+      },
+    }),
+    [gateway, filesWorkspaceId],
+  );
   // Bumped when a press that carried secrets is refused: the runtime discarded them, so the fields ask again.
   const [surfaceEpoch, setSurfaceEpoch] = useState(0);
 
@@ -487,22 +506,24 @@ const UiCardMount = memo(function UiCardMount({ result, toolCallId, createdAt, o
                 room={tag ? <chunk.AnsweredTag id="answered-room" ghost text={tagWord} reopenable={reopenable} onAction={withdraw} readOnly={!owner} density={density} live /> : undefined}
               />
             ) : null}
-            <chunk.UiSurface
-              key={surfaceEpoch}
-              card={record}
-              onAction={send}
-              captureSecret={vault.captureSecret /* secret-scan-ok */}
-              openFile={openFile}
-              saveValues={saveValues}
-              readOnly={readOnly}
-              density={density}
-              answered={answered}
-              answeredSecrets={answeredSecrets /* secret-scan-ok: vault field names, never values */}
-              sending={inFlight}
-              pressContext={pressContext}
-              reopen={reopenable && owner ? reopen : undefined}
-              live
-            />
+            <MarkdownAssetsContext.Provider value={markdownAssets}>
+              <chunk.UiSurface
+                key={surfaceEpoch}
+                card={record}
+                onAction={send}
+                captureSecret={vault.captureSecret /* secret-scan-ok */}
+                openFile={openFile}
+                saveValues={saveValues}
+                readOnly={readOnly}
+                density={density}
+                answered={answered}
+                answeredSecrets={answeredSecrets /* secret-scan-ok: vault field names, never values */}
+                sending={inFlight}
+                pressContext={pressContext}
+                reopen={reopenable && owner ? reopen : undefined}
+                live
+              />
+            </MarkdownAssetsContext.Provider>
             {/*
               The footer is a line only when there is something to show: a refused press. While a press is on
               its way the pressed button carries the spinner and the line stays empty, read to a screen reader

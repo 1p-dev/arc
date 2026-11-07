@@ -46,14 +46,22 @@ export const defaultFilesWorkspaceDeps: FilesWorkspaceDeps = {
  * a chat moved to another project later never points the chips at that project's files, and recorded in the
  * `ui_show` result so a rebuild keeps it), else, for a card shown with no project, the agent's own. The
  * card's agent must be able to use it, and a chat closed to the operator's side (`chatRefusingSecrets`) names none.
- * Read when the card is read, never stored. Null for a card that offers no files, or when no workspace is known or
+ * The same workspace holds the pictures a card's Markdown field shows. Read when the card is read, never stored. Null
+ * for a card that offers no files and has no Markdown field, or when no workspace is known or
  * allowed; the chips then draw their names without opening anything.
  */
+/** A card with a Markdown field draws the workspace pictures in it from the same workspace (operator, 2026-11-07). */
+function holdsMarkdownField(spec: CardRecord["spec"]): boolean {
+  return (spec.components ?? []).some(
+    (component) => component.component === "TextField" && (component as { variant?: unknown }).variant === "markdown",
+  );
+}
+
 export async function cardFilesWorkspace(
   card: Pick<CardRecord, "spec" | "sessionKey" | "ownerAgentId" | "projectId">,
   deps: FilesWorkspaceDeps = defaultFilesWorkspaceDeps,
 ): Promise<string | null> {
-  if (!cardOffersFiles(card.spec) || deps.closedChat(card)) {
+  if ((!cardOffersFiles(card.spec) && !holdsMarkdownField(card.spec)) || deps.closedChat(card)) {
     return null;
   }
   const projectId = card.projectId && card.projectId !== DEFAULT_PROJECT_ID ? card.projectId : null;

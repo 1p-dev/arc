@@ -107,6 +107,7 @@ describe("the exports seam S1 names", () => {
       maxDataBytes: 262144,
       maxTextChars: 100000,
       maxLabelChars: 80,
+      maxOptionValueChars: 1024,
       maxFieldLabelChars: 400,
     });
     expect(Object.isFrozen(LIMITS)).toBe(true);
