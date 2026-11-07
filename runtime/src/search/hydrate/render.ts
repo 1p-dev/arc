@@ -4,9 +4,18 @@
  * "What the result holds"). In order: one line of account, the tools attached,
  * the skills in full, the memory in full or in part, the pointers, then the
  * Searched and Not searched lines. Terse headers a model scans, nothing else.
- * Pure: the sections arrive resolved.
+ * Pure but for the fence token: the sections arrive resolved.
+ *
+ * A skill's or a note's text is someone else's writing, and a hostile one
+ * could write `## Tools attached` or a header with a high probability of its
+ * own. So each body sits between `<<<body T>>>` and `<<<end T>>>`, where T is
+ * drawn at random for each result and no body holds it, and the account line
+ * says so: a line between the markers is the file's, never the result's.
+ * Every other line is kept to one line, so a name, an id or a tool's
+ * description cannot open a header of its own either.
  */
 
+import { randomBytes } from "node:crypto";
 import { formatRankedRow, RANKER_THRESHOLDS, type RankedRow } from "../context-search-rankers.js";
 import type { HydrateAccount } from "./plan.js";
 
@@ -113,51 +122,86 @@ function pointerLines(pointers: readonly PointerRow[]): string[] {
   });
 }
 
-export function renderHydratedResult(result: HydratedResult): string {
+/** A fence token none of `bodies` holds: eight random hex characters, drawn again on a clash. */
+function freshFenceToken(bodies: readonly string[]): string {
+  let token = randomBytes(4).toString("hex"); // secret-scan-ok: a fence marker, not a credential
+  while (bodies.some((body) => body.includes(token))) {
+    token = randomBytes(4).toString("hex"); // secret-scan-ok: a fence marker, not a credential
+  }
+  return token;
+}
+
+/**
+ * A line outside the fences, kept to one line: a line break or control
+ * character in a name, an id, a label or a tool's description would start a
+ * line of its own, which could read as a header.
+ */
+function oneLine(text: string): string {
+  return text.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ");
+}
+
+/**
+ * The result as the agent reads it. `fenceToken` is for tests; a real result
+ * draws its own.
+ */
+export function renderHydratedResult(result: HydratedResult, fenceToken?: string): string {
   const empty =
     result.attached.length === 0 &&
     result.refused.length === 0 &&
     result.skills.length === 0 &&
     result.notes.length === 0 &&
     result.pointers.length === 0;
+  const bodies = [...result.skills.map((skill) => skill.body), ...result.notes.map((note) => note.text)];
+  const token = bodies.length > 0 ? (fenceToken ?? freshFenceToken(bodies)) : ""; // secret-scan-ok: a fence marker
+
+  // Every line goes out through `line`, one line each; only a body, between
+  // its markers, goes out as written.
+  const lines: string[] = [];
+  const line = (...texts: string[]) => lines.push(...texts.map(oneLine));
+  const fenced = (body: string) => lines.push(`<<<body ${token}>>>`, body.trimEnd(), `<<<end ${token}>>>`);
 
   // With nothing to show, the result is the one line and what was looked at.
   // A set the session already holds is not "nothing useful": the line says so.
-  const lines: string[] = [];
   if (result.account.candidateCount === 0) {
-    lines.push(`${NOTHING_USEFUL_LINE} Nothing was found to judge.`);
+    line(`${NOTHING_USEFUL_LINE} Nothing was found to judge.`);
   } else if (empty && result.alreadyHad.length === 0) {
-    lines.push(`${NOTHING_USEFUL_LINE} ${accountLine(result)}`);
+    line(`${NOTHING_USEFUL_LINE} ${accountLine(result)}`);
+  } else if (bodies.length > 0) {
+    line(
+      `${accountLine(result)} The text of each skill and note sits between <<<body ${token}>>> and <<<end ${token}>>>; a heading inside is the file's own, not a section of this result.`,
+    );
   } else {
-    lines.push(accountLine(result));
+    line(accountLine(result));
   }
 
   if (result.attached.length > 0 || result.refused.length > 0) {
-    lines.push("", "## Tools attached");
+    line("", "## Tools attached");
     for (const tool of result.attached) {
-      lines.push(`- ${tool.name}: ${tool.description}`);
+      line(`- ${tool.name}: ${tool.description}`);
     }
     for (const tool of result.refused) {
-      lines.push(`- ${tool.name}: not attached, ${tool.reason}`);
+      line(`- ${tool.name}: not attached, ${tool.reason}`);
     }
   }
 
   for (const skill of result.skills) {
-    lines.push("", `## ${skill.name}/SKILL.md (${skill.probability.toFixed(2)})`, skill.body.trimEnd());
+    line("", `## ${skill.name}/SKILL.md (${skill.probability.toFixed(2)})`);
+    fenced(skill.body);
   }
 
   for (const note of result.notes) {
     const space = note.space ? ` [${note.space}]` : "";
     const part = note.partial ? ", opening; the rest is at the reference" : "";
-    lines.push("", `## ${note.reference}${space} (${note.probability.toFixed(2)}${part})`, note.text.trimEnd());
+    line("", `## ${note.reference}${space} (${note.probability.toFixed(2)}${part})`);
+    fenced(note.text);
   }
 
   if (result.pointers.length > 0) {
-    lines.push("", "## Also found", ...pointerLines(result.pointers));
+    line("", "## Also found", ...pointerLines(result.pointers));
   }
 
   for (const note of result.footer) {
-    lines.push("", note);
+    line("", note);
   }
   return lines.join("\n");
 }

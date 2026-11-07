@@ -11,19 +11,23 @@
  * When the file exists only in Fold, the id is `fold:<slug> <path>:<lines>`
  * and the span is read the way the read action reads it (context-search-read.ts):
  * a source this chat can search, a path relative to its project. Either way
- * the read stops at the read action's line and character ceilings and says so.
+ * the read stops at the read action's line and character ceilings and says so,
+ * and a path that names anything hidden or secret is never read; from disk,
+ * only a note in prose is (span-guard.ts).
  *
- * The lookups (roots, the Fold client, Memory Space provenance) are deps, so
- * `span.runtime.ts` wires them and the tests replace them.
+ * The lookups (roots, the Fold client, Memory Space provenance, the file
+ * tools' policy) are deps, so `span.runtime.ts` wires them and the tests
+ * replace them.
  */
 
 import path from "node:path";
-import { isWithin } from "../../canon/paths.js";
-import { readPathWithinRoot } from "../../infra/fs-safe.js";
+import { isWithin, relativeWithin } from "../../canon/paths.js";
+import { readPathWithinRoot, type SafeLocalReadResult } from "../../infra/fs-safe.js";
 import type { Candidate } from "../context-search-candidates.js";
 import { foldProjectSlugFromProvider } from "../context-search-format.js";
 import type { ReadSpan } from "../context-search-hydrated.js";
 import {
+  hasControlCharacter,
   parseFoldRowId,
   parseReadLines,
   READ_CHAR_CEILING,
@@ -31,10 +35,9 @@ import {
   safeFoldPath,
   type ReadRange,
 } from "../context-search-read.js";
+import { SEARCH_FILE_MAX_BYTES } from "../read-limits.js";
 import { contentDigest } from "./record.js";
-
-/** A local file is read only below this size, as the read action reads one. */
-export const SPAN_FILE_MAX_BYTES = 2 * 1024 * 1024;
+import { isNotePath, namesProtectedFile } from "./span-guard.js";
 
 export type SpanLocation =
   | { kind: "local"; file: string; range: ReadRange }
@@ -49,20 +52,28 @@ export type SpanReadDeps = {
   readFoldFile: (source: string, relativePath: string) => Promise<string | null>;
   /** The Memory Space tag for the note's header, when it has one. */
   spaceOf: (candidate: Candidate) => string | undefined;
+  /** Throws when the file tools' policy refuses to read this real path
+   *  (a gateway store by its location, whatever it is named). */
+  assertReadable: (realPath: string) => Promise<void>;
 };
 
 /**
  * A Fold path safe to put in the client's URL: `safeFoldPath`, and nothing
  * the URL parser reads as syntax. `new URL` resolves `%2e%2e` as `..`, which
  * would climb out of the project in the request path, and `?` and `#` would
- * end it.
+ * end it. Checked before `safeFoldPath` trims, so a control character at
+ * either end counts; and no segment may trim to `.` or `..` or end in a dot
+ * or a space, which a Windows server drops (`.. ` climbs, `a.md.` is `a.md`).
  */
 export function urlSafeFoldPath(raw: string): string | null {
-  // oxlint-disable-next-line no-control-regex -- control characters are what it refuses
-  if (/[%?#\u0000-\u001f\u007f]/.test(raw)) {
+  if (/[%?#]/.test(raw) || hasControlCharacter(raw)) {
     return null;
   }
-  return safeFoldPath(raw);
+  const ambiguous = raw.split("/").some((segment) => {
+    const trimmed = segment.trim();
+    return trimmed === "." || trimmed === ".." || /[. ]$/.test(segment);
+  });
+  return ambiguous ? null : safeFoldPath(raw);
 }
 
 /** Where a candidate's span lives and which lines, or null when it has none
@@ -75,10 +86,14 @@ export function spanLocationOf(candidate: Candidate): SpanLocation | null {
     }
     const relative = urlSafeFoldPath(row.path);
     const range = parseReadLines(row.lines);
-    return relative && range ? { kind: "fold", source: row.source, path: relative, range } : null;
+    return relative && range && !namesProtectedFile(relative)
+      ? { kind: "fold", source: row.source, path: relative, range }
+      : null;
   }
+  // A control character or a newline has no place in a path, and the id is
+  // the header the result shows: `\n## Tools attached` would forge one.
   const file = candidate.fileKey;
-  if (!file || !path.isAbsolute(file) || file.includes("\0") || file.split(/[\\/]/).includes("..")) {
+  if (!file || !path.isAbsolute(file) || hasControlCharacter(file) || file.split(/[\\/]/).includes("..")) {
     return null;
   }
   if (!candidate.id.startsWith(file)) {
@@ -189,20 +204,44 @@ export function memorySpaceLabel(
   return `memory space ${provenance.slug}, ${provenance.audience}`;
 }
 
-/** A local file's text when it is a regular file inside one of `roots`, the
- *  innermost first; null otherwise. */
-async function readLocalFile(file: string, roots: readonly string[]): Promise<string | null> {
+/**
+ * A local file's text when it is a regular file inside one of `roots`, the
+ * innermost first, and a note both as written and as opened (a folder link
+ * inside the root can lead to a dot folder); null otherwise. A refusal by
+ * name or by the file tools' policy ends the read: an outer root would only
+ * add segments to the same path.
+ */
+async function readLocalFile(
+  file: string,
+  roots: readonly string[],
+  assertReadable: SpanReadDeps["assertReadable"],
+): Promise<string | null> {
   const containing = roots
     .filter((root) => path.isAbsolute(root) && isWithin(root, file, { realpath: false }))
     .toSorted((a, b) => b.length - a.length);
   for (const rootDir of containing) {
+    const written = relativeWithin(rootDir, file, { realpath: false });
+    if (written === null || !isNotePath(written)) {
+      return null;
+    }
+    let read: SafeLocalReadResult;
     try {
-      const read = await readPathWithinRoot({ rootDir, filePath: file, maxBytes: SPAN_FILE_MAX_BYTES });
-      return read.buffer.toString("utf8");
+      read = await readPathWithinRoot({ rootDir, filePath: file, maxBytes: SEARCH_FILE_MAX_BYTES });
     } catch {
       // Outside the root once links are followed, not a regular file, too
       // large, or gone: try the next root.
+      continue;
     }
+    const opened = relativeWithin(rootDir, read.realPath);
+    if (opened === null || !isNotePath(opened)) {
+      return null;
+    }
+    try {
+      await assertReadable(read.realPath);
+    } catch {
+      return null;
+    }
+    return read.buffer.toString("utf8");
   }
   return null;
 }
@@ -214,12 +253,17 @@ export async function readCandidateSpan(candidate: Candidate, deps: SpanReadDeps
   if (!location) {
     return null;
   }
+  // A span is memory, in prose, wherever it lives: a Fold-only code file is a
+  // pointer the agent opens itself, never text read into its window unasked.
+  if (location.kind === "fold" && !isNotePath(location.path)) {
+    return null;
+  }
   let text: string | null;
   try {
     text =
       location.kind === "fold"
         ? await deps.readFoldFile(location.source, location.path)
-        : await readLocalFile(location.file, deps.localRoots(candidate));
+        : await readLocalFile(location.file, deps.localRoots(candidate), deps.assertReadable);
   } catch {
     return null;
   }

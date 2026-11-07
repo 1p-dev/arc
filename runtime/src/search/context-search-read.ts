@@ -31,18 +31,14 @@ import { chatSearchableFoldSources, resolveReadableFoldSource } from "./context-
 import { formatError } from "./context-search-format.js";
 import { foldSourceProjectRef } from "./context-search-providers.js";
 import type { FoldRootLocation } from "./context-search-shared.js";
+import { SEARCH_FILE_MAX_BYTES } from "./read-limits.js";
 
 /** At most this many lines, and this many characters, in one read. */
 export const READ_LINE_CEILING = 300;
 export const READ_CHAR_CEILING = 12_000;
 
-/**
- * The path relative to the Fold project, normalised, or null when it is not
- * one: absolute, a drive letter, a backslash, a `..` segment, or anything that
- * normalises outside the project.
- */
 /** A C0 control character or DEL anywhere in the text. */
-function hasControlCharacter(text: string): boolean {
+export function hasControlCharacter(text: string): boolean {
   for (const char of text) {
     const code = char.codePointAt(0) ?? 0;
     if (code < 0x20 || code === 0x7f) {
@@ -52,6 +48,11 @@ function hasControlCharacter(text: string): boolean {
   return false;
 }
 
+/**
+ * The path relative to the Fold project, normalised, or null when it is not
+ * one: absolute, a drive letter, a backslash, a `..` segment, or anything that
+ * normalises outside the project.
+ */
 export function safeFoldPath(raw: unknown): string | null {
   if (typeof raw !== "string") {
     return null;
@@ -166,9 +167,9 @@ function searchableHere(ids: readonly string[]): string {
   return `Searchable here: ${listed.join(", ")}${more > 0 ? `, and ${more} more` : ""}.`;
 }
 
-/** A local copy is read only below this size; the read shows a few hundred
- *  lines at most anyway. */
-const LOCAL_READ_MAX_BYTES = 2 * 1024 * 1024;
+/** A local copy is read only below the search's file limit; the read shows a
+ *  few hundred lines at most anyway. */
+const LOCAL_READ_MAX_BYTES = SEARCH_FILE_MAX_BYTES;
 
 /**
  * The first of `relativePaths` that names a file under one of this chat's own

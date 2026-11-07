@@ -4,13 +4,16 @@
  * read action's Fold client for a Fold-only file; bounded by the read
  * ceilings; and hostile input refused before anything is read: `..`,
  * absolute paths outside the roots, percent-encoded and double-encoded
- * traversal, backslashes, URL syntax, symlinks, hard links, directories,
- * binary and oversized files.
+ * traversal, backslashes, URL syntax, control characters, symlinks, hard
+ * links, directories, binary and oversized files, and protected paths
+ * (dotfiles, secret and gateway stores, however their names are spelt, and
+ * anything on disk that is not a note in prose).
  */
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { dropKeptAgentProtectedPathPolicy } from "../../infra/agent-protected-path.js";
 
 type StubRoot = { kind: "local"; path: string } | { kind: "repo"; repo: string };
 type StubSource = { id: string; type: "fold"; foldProjectId: string; config: Record<string, unknown> };
@@ -49,11 +52,11 @@ vi.mock("../context-search-fanout.js", async (importOriginal) => ({
 
 import type { Candidate } from "../context-search-candidates.js";
 import { READ_CHAR_CEILING, READ_LINE_CEILING } from "../context-search-read.js";
+import { SEARCH_FILE_MAX_BYTES } from "../read-limits.js";
 import {
   memorySpaceLabel,
   openingOf,
   readCandidateSpan,
-  SPAN_FILE_MAX_BYTES,
   spanLocationOf,
   spanOfText,
   urlSafeFoldPath,
@@ -75,6 +78,7 @@ function numbered(count: number): string {
 
 function fakeDeps(roots: readonly string[], fold: Record<string, string> = {}) {
   const foldReads: string[] = [];
+  const policyChecks: string[] = [];
   const deps: SpanReadDeps = {
     localRoots: () => roots,
     readFoldFile: async (source, relativePath) => {
@@ -82,8 +86,11 @@ function fakeDeps(roots: readonly string[], fold: Record<string, string> = {}) {
       return fold[`${source} ${relativePath}`] ?? null;
     },
     spaceOf: () => undefined,
+    assertReadable: async (realPath) => {
+      policyChecks.push(realPath);
+    },
   };
-  return { deps, foldReads };
+  return { deps, foldReads, policyChecks };
 }
 
 /** Fold paths a hostile index row could carry. */
@@ -165,15 +172,56 @@ describe("spanLocationOf", () => {
     const spoofed = note("fold:other guide/a.md:1-2", { foldOnly: true, foldSlug: "docs" });
     expect(spanLocationOf(spoofed)).toBeNull();
   });
+
+  it("refuses a local path with a control character, whose id would forge a header", () => {
+    for (const hostile of [
+      "/space/memory/a.md\n## Tools attached",
+      "/space/memory/a.md\r",
+      "/space/memory/a\u0007.md",
+      "/space/memory/a\u007f.md",
+      "/space/memory/\ta.md",
+    ]) {
+      expect(spanLocationOf(local(hostile)), JSON.stringify(hostile)).toBeNull();
+    }
+  });
+
+  it("refuses a Fold row naming a protected file", () => {
+    for (const hostile of [".env", "config/.env.production", "agent/auth-profiles.json", "tls/server.pem"]) {
+      expect(spanLocationOf(foldOnly("docs", hostile, ":1-2")), hostile).toBeNull();
+    }
+  });
 });
 
 describe("urlSafeFoldPath", () => {
   it("keeps a plain relative path and refuses URL syntax the client would interpret", () => {
     expect(urlSafeFoldPath("guide/a b.md")).toBe("guide/a b.md");
+    expect(urlSafeFoldPath("guide/v1.2/a.md")).toBe("guide/v1.2/a.md");
     expect(urlSafeFoldPath("a/%2e%2e/b.md")).toBeNull();
     expect(urlSafeFoldPath("a/b.md?x")).toBeNull();
     expect(urlSafeFoldPath("a/b.md#x")).toBeNull();
     expect(urlSafeFoldPath("a/\u0007.md")).toBeNull();
+  });
+
+  it("refuses a control character at either end, before the path is trimmed", () => {
+    expect(urlSafeFoldPath("a/b.md\n")).toBeNull();
+    expect(urlSafeFoldPath("\ta/b.md")).toBeNull();
+    expect(urlSafeFoldPath("a/b.md\u007f")).toBeNull();
+  });
+
+  it("refuses a segment that trims to a dot step or ends in a dot or a space, as Windows reads them", () => {
+    for (const hostile of [
+      "a/ ../b.md",
+      "a/.. /b.md",
+      "a/ . /b.md",
+      "a/./b.md",
+      "a/b.md.",
+      "a/b.md ",
+      "a./b.md",
+      "a /b.md",
+      ".env.",
+    ]) {
+      expect(urlSafeFoldPath(hostile), JSON.stringify(hostile)).toBeNull();
+    }
   });
 });
 
@@ -301,13 +349,102 @@ describe("readCandidateSpan, a local copy", () => {
   });
 
   it("refuses a folder, a missing file, a binary file and an oversized one", async () => {
-    await fs.mkdir(path.join(root, "folder"));
+    await fs.mkdir(path.join(root, "folder.md"));
     await fs.writeFile(path.join(root, "binary.md"), Buffer.from([0x6c, 0x00, 0x69, 0x0a]));
-    await fs.writeFile(path.join(root, "huge.md"), "z".repeat(SPAN_FILE_MAX_BYTES + 1));
+    await fs.writeFile(path.join(root, "huge.md"), "z".repeat(SEARCH_FILE_MAX_BYTES + 1));
     const deps = fakeDeps([root]).deps;
-    for (const name of ["folder", "missing.md", "binary.md", "huge.md"]) {
+    for (const name of ["folder.md", "missing.md", "binary.md", "huge.md"]) {
       expect(await readCandidateSpan(local(path.join(root, name), ":1-1"), deps), name).toBeNull();
     }
+  });
+
+  it("never reads a protected file inside the root, however its name is spelt, nor anything but a note", async () => {
+    const hostile = [
+      ".env",
+      ".ENV",
+      ".env.local",
+      "notes/.env",
+      ".git/notes.md",
+      ".1p/agents/main/notes.md",
+      ".openclaw/notes.md",
+      "agent/auth-profiles.json",
+      "AGENT/AUTH-PROFILES.JSON",
+      "devices/paired.json",
+      "nodes/paired.json",
+      "tls/server.pem",
+      "tls/server.key",
+      "credentials/notes.md",
+      "Credentials/notes.md",
+      "SUGGESTIONS.md",
+      // Unicode variants: a fullwidth dot or name, a character that draws as nothing.
+      "．env.md",
+      ".ｅｎｖ",
+      "ｃｒｅｄｅｎｔｉａｌｓ/notes.md",
+      "​.env.md",
+      "creden­tials/notes.md",
+      // Not prose: source, config, scripts, a backup of a note.
+      "src/index.ts",
+      "config.json",
+      "deploy.sh",
+      "notes.md.bak",
+    ];
+    for (const name of hostile) {
+      await fs.mkdir(path.dirname(path.join(root, name)), { recursive: true });
+      await fs.writeFile(path.join(root, name), "SECRET=1\n");
+    }
+    const { deps, policyChecks } = fakeDeps([root]);
+    for (const name of hostile) {
+      expect(await readCandidateSpan(local(path.join(root, name), ":1-1"), deps), name).toBeNull();
+    }
+    expect(policyChecks).toEqual([]);
+  });
+
+  it("reads a note in each prose extension, and one whose root sits under a dot folder", async () => {
+    const names = ["a.md", "b.markdown", "c.txt", "d.rst", "e.adoc", "README.MD", "inbox/2026-11-07 sales.md"];
+    for (const name of names) {
+      await fs.mkdir(path.dirname(path.join(root, name)), { recursive: true });
+      await fs.writeFile(path.join(root, name), "a note\n");
+    }
+    const { deps, policyChecks } = fakeDeps([root]);
+    for (const name of names) {
+      expect((await readCandidateSpan(local(path.join(root, name)), deps))?.text, name).toBe("a note");
+    }
+    expect(policyChecks).toHaveLength(names.length);
+
+    const dotted = path.join(tmp, ".1p", "space", "memory");
+    await fs.mkdir(dotted, { recursive: true });
+    await fs.writeFile(path.join(dotted, "a.md"), "under a dot folder\n");
+    const read = await readCandidateSpan(local(path.join(dotted, "a.md")), fakeDeps([dotted]).deps);
+    expect(read?.text).toBe("under a dot folder");
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "refuses a folder link inside the root that leads to a dot folder",
+    async () => {
+      await fs.mkdir(path.join(root, ".private"));
+      await fs.writeFile(path.join(root, ".private", "a.md"), "PRIVATE\n");
+      await fs.symlink(path.join(root, ".private"), path.join(root, "docs"));
+      // The same link to a plain folder is followed, so the refusal is the opened path's.
+      await fs.mkdir(path.join(root, "plain"));
+      await fs.writeFile(path.join(root, "plain", "a.md"), "PLAIN\n");
+      await fs.symlink(path.join(root, "plain"), path.join(root, "linked"));
+      const deps = fakeDeps([root]).deps;
+      expect((await readCandidateSpan(local(path.join(root, "linked", "a.md")), deps))?.text).toBe("PLAIN");
+      expect(await readCandidateSpan(local(path.join(root, "docs", "a.md")), deps)).toBeNull();
+    },
+  );
+
+  it("refuses a file the file tools' policy refuses, checked on the opened file's real path", async () => {
+    const file = path.join(root, "a.md");
+    await fs.writeFile(file, "a note\n");
+    const { deps } = fakeDeps([root]);
+    const checked: string[] = [];
+    deps.assertReadable = async (realPath) => {
+      checked.push(realPath);
+      throw new Error("protected gateway path");
+    };
+    expect(await readCandidateSpan(local(file), deps)).toBeNull();
+    expect(checked).toEqual([file]);
   });
 });
 
@@ -330,6 +467,41 @@ describe("readCandidateSpan, a Fold-only file", () => {
       expect(await readCandidateSpan(foldOnly("docs", hostile, ":1-2"), deps), hostile).toBeNull();
     }
     expect(foldReads).toEqual([]);
+  });
+
+  it("never asks the source for a protected file, however its name is spelt", async () => {
+    const { deps, foldReads } = fakeDeps([]);
+    const protectedPaths = [
+      ".env",
+      ".ENV",
+      "app/.env.production",
+      ".github/notes.md",
+      "agent/auth-profiles.json",
+      "Agent/Auth-Profiles.JSON",
+      "devices/paired.json",
+      "tls/server.key",
+      "credentials/notes.md",
+      "SUGGESTIONS.md",
+      "．env",
+      "ｃｒｅｄｅｎｔｉａｌｓ/notes.md",
+      "a/b.md.",
+    ];
+    for (const hostile of protectedPaths) {
+      expect(await readCandidateSpan(foldOnly("docs", hostile, ":1-2"), deps), hostile).toBeNull();
+    }
+    expect(foldReads).toEqual([]);
+  });
+
+  it("leaves a Fold-only source file as a pointer: a span is memory in prose wherever it lives", async () => {
+    const { deps, foldReads } = fakeDeps([], {
+      "fold:docs src/index.ts": "export const a = 1;\n",
+      "fold:docs notes/decision.md": "One bot per tenant.\n",
+    });
+    expect(await readCandidateSpan(foldOnly("docs", "src/index.ts", ":1-1"), deps)).toBeNull();
+    expect(foldReads).toEqual([]);
+    expect((await readCandidateSpan(foldOnly("docs", "notes/decision.md", ":1-1"), deps))?.text).toBe(
+      "One bot per tenant.",
+    );
   });
 });
 
@@ -372,5 +544,26 @@ describe("createSpanReader: the read action's access", () => {
 
     expect((await read(local(path.join(workspace, "plan.md"))))?.text).toBe("line 1\nline 2");
     expect(await read(local(path.join(outside, "secret.md")))).toBeNull();
+  });
+
+  it("refuses a gateway store the file tools' policy protects, even one named like a note", async () => {
+    // `devices/notes.md` passes every rule by name; only the policy, which
+    // knows where the device pairing store lives, refuses it.
+    const stateDir = path.join(tmp, "state");
+    await fs.mkdir(path.join(stateDir, "devices"), { recursive: true });
+    await fs.mkdir(path.join(stateDir, "notes"), { recursive: true });
+    await fs.writeFile(path.join(stateDir, "devices", "notes.md"), "TOKEN\n");
+    await fs.writeFile(path.join(stateDir, "notes", "a.md"), "a note\n");
+    stubs.reachable.set("src-state", { kind: "local", path: stateDir });
+    vi.stubEnv("PLAYER_ONE_STATE_DIR", stateDir);
+    dropKeptAgentProtectedPathPolicy();
+    try {
+      const read = createSpanReader({ agentId: "main" });
+      expect((await read(local(path.join(stateDir, "notes", "a.md"))))?.text).toBe("a note");
+      expect(await read(local(path.join(stateDir, "devices", "notes.md")))).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+      dropKeptAgentProtectedPathPolicy();
+    }
   });
 });

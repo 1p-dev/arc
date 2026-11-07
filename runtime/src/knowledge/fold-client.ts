@@ -7,6 +7,8 @@
 
 import { createHash } from "node:crypto";
 import { abortReasonError, getGate, gateWidthFromEnv, type GateRunOptions } from "../infra/request-gate.js";
+import { readResponseWithLimit } from "../media/read-response-with-limit.js";
+import { SEARCH_FILE_MAX_BYTES } from "../search/read-limits.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { FOLD_EMBEDDING_UNAVAILABLE_CODE, FoldEmbeddingUnavailableError } from "./fold-embedding-outage.js";
 import { resolveDefaultFoldEndpointCredential } from "./fold-endpoint-credentials.js";
@@ -793,6 +795,13 @@ export type FoldEmbeddingProvider = {
 const FOLD_REQUEST_BACKSTOP_MS = 30_000;
 
 /**
+ * A file read's deadline, over the headers and the body: the read action and
+ * a hydrated search's span read wait on it inside a turn, and a stalled
+ * server must not hold either open.
+ */
+export const FOLD_FILE_READ_TIMEOUT_MS = 10_000;
+
+/**
  * Max concurrent Fold /search requests per endpoint, process-wide (all
  * FoldClient instances pointing at the same baseUrl share one gate). Tenant
  * fold containers run with ~0.2 CPU; a handful of concurrent semantic
@@ -1432,13 +1441,36 @@ export class FoldClient {
     // that passed the caller's check reach another project's files.
     const encodedPath = filePath.split("/").map(encodeURIComponent).join("/");
     const url = new URL(`${this.baseUrl}/projects/${encodeURIComponent(projectIdOrSlug)}/files/${encodedPath}`);
-    const res = await fetch(url.toString(), {
-      headers: { Authorization: `Bearer ${this.token}` },
-    });
-    if (!res.ok) {
-      throw new Error(`Fold file read failed (${res.status}): ${filePath}`);
+    // A file past the search's ceiling is refused before it is held: by its
+    // declared length when the server sends one, and by counting the bytes
+    // as they arrive when it does not (or when it understates).
+    const tooLarge = () =>
+      new Error(`Fold file read failed: ${filePath} is larger than the ${SEARCH_FILE_MAX_BYTES}-byte read limit`);
+    try {
+      const res = await fetch(url.toString(), {
+        headers: { Authorization: `Bearer ${this.token}` },
+        signal: AbortSignal.timeout(FOLD_FILE_READ_TIMEOUT_MS),
+      });
+      if (!res.ok) {
+        await res.body?.cancel().catch(() => {});
+        throw new Error(`Fold file read failed (${res.status}): ${filePath}`);
+      }
+      if (Number(res.headers.get("content-length") ?? "") > SEARCH_FILE_MAX_BYTES) {
+        await res.body?.cancel().catch(() => {});
+        throw tooLarge();
+      }
+      // As `res.text()` decodes: UTF-8, a leading byte-order mark dropped.
+      return new TextDecoder().decode(
+        await readResponseWithLimit(res, SEARCH_FILE_MAX_BYTES, { onOverflow: tooLarge }),
+      );
+    } catch (error) {
+      if (error instanceof Error && error.name === "TimeoutError") {
+        throw new Error(`Fold file read timed out after ${FOLD_FILE_READ_TIMEOUT_MS / 1000} s: ${filePath}`, {
+          cause: error,
+        });
+      }
+      throw error;
     }
-    return res.text();
   }
 }
 
