@@ -15,7 +15,7 @@
     {"id":"body","component":"TextField","label":"Message","labelStyle":"hidden","required":true,"variant":"markdown","value":{"path":"/body"}},
     {"id":"attachments","component":"ChoicePicker","label":"Attachments","displayStyle":"files","variant":"multipleSelection","options":{"path":"/attachments/offered"},"value":{"path":"/attachments/kept"}},
     {"id":"actions","component":"Row","children":["revise","send"],"justify":"end"},
-    {"id":"revise","component":"Button","label":"Ask for changes","doneLabel":"Changes asked","action":{"event":{"name":"revise"}}},
+    {"id":"revise","component":"Button","label":"Ask for changes","changedLabel":"Review changes","doneLabel":"Changes asked","action":{"event":{"name":"revise"}}},
     {"id":"send","component":"Button","label":"Send","icon":"send","doneLabel":"Sent","action":{"event":{"name":"send"}},"variant":"primary"}
   ],
   "data": {
