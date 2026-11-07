@@ -1,5 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
-import { createContext, useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { PlateElement, ParagraphPlugin, createPlatePlugin, type PlateElementProps } from "platejs/react";
 import { TrailingBlockPlugin } from "platejs";
 import {
@@ -21,6 +21,7 @@ import { MarkdownPlugin } from "@platejs/markdown";
 import { TableCellHeaderPlugin, TableCellPlugin, TablePlugin, TableRowPlugin } from "@platejs/table/react";
 import remarkGfm from "remark-gfm";
 import { classifyMarkdownLink } from "@/components/workspace/resolveMarkdownLink";
+import { MarkdownAssetsContext } from "./assets-context";
 import { RAW_BLOCK, RAW_INLINE, RULES, STRINGIFY, remarkKeepRaw } from "./round-trip";
 
 /**
@@ -64,12 +65,7 @@ function LinkElement(props: PlateElementProps) {
   return <PlateElement {...props} as="a" />;
 }
 
-/**
- * Where a Markdown file being edited sits, so its relative pictures (`img/chart.png`) draw from the workspace, as
- * they do in the file's read view: the folder, and the signed link for a workspace path (FilePreviewPane's).
- */
-export type MarkdownAssets = { baseDir: string; resolveAssetUrl: (path: string) => Promise<string> };
-export const MarkdownAssetsContext = createContext<MarkdownAssets | null>(null);
+export { MarkdownAssetsContext, type MarkdownAssets } from "./assets-context";
 
 // An image, which had no element of its own: it showed as nothing, and a save wrote its alt text in again as a
 // title. A picture on the web shows; a workspace path shows from the workspace when the editor knows the file's
@@ -95,7 +91,9 @@ function ImageElement({ children, ...props }: PlateElementProps) {
       cancelled = true;
     };
   }, [workspacePath, assets]);
-  const src = /^(https?:|data:image\/)/i.test(url) ? url : resolved?.path === workspacePath ? resolved?.src : undefined;
+  // A picture from the web, or a `data:` one, loads only where the editor allows it (never in a card's field).
+  const remote = assets?.remote !== false && /^(https?:|data:image\/)/i.test(url);
+  const src = remote ? url : resolved?.path === workspacePath ? resolved?.src : undefined;
   return (
     <PlateElement {...props} className="my-3">
       <div contentEditable={false} className="select-none">
