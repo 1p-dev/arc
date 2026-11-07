@@ -1424,6 +1424,26 @@ describe("focus and the answer's announcement as a card locks", () => {
     expect(tag?.querySelector('[role="status"]')).toBeNull();
   });
 
+  it("reads the answer as its button's doneLabel: the tag, the pressed button and the spoken line say it, not Answered and Done", async () => {
+    // Operator, 2026-11-07: an email sent is not "Answered". The answering action's button names the word.
+    const named: CardSpec = { components: SPEC.components.map((component) => (component.id === "confirm" ? { ...component, doneLabel: "Deleted" } : component)) };
+    const gateway = new FakeGateway();
+    gateway.card = record({ spec: named });
+    mount(gateway);
+    await confirmButton();
+    const region = footer();
+    gateway.card = record({ spec: named, state: "answered", answeredEntryId: "entry-9" });
+    act(() => {
+      aui.set({ messages: [answerRow()] });
+    });
+    announce(gateway, "answered");
+    await waitFor(() => expect(region).toHaveTextContent("Delete the draft?: Deleted"));
+    expect(document.querySelector('[data-view="AnsweredTag"]')).toHaveTextContent(/^Deleted/);
+    expect(screen.queryByText("Answered")).toBeNull();
+    expect(screen.getByRole("button", { name: "Deleted" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+  });
+
   it("says a dismiss as closed, and says nothing for a card drawn answered from the history", async () => {
     const gateway = new FakeGateway();
     mount(gateway);

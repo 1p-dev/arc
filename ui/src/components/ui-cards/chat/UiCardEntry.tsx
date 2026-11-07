@@ -370,11 +370,21 @@ const UiCardMount = memo(function UiCardMount({ result, toolCallId, createdAt }:
   const [said, setSaid] = useState<string | null>(null);
   const drawnTag = useRef<string | null | undefined>(undefined);
   const title = record?.title;
+  // The answer this page sent, while the card still stands at its numbers. It names the action at once; the chat's
+  // row naming it can land later. Without it the pressed button fell back to idle while the answer was pending and
+  // left as the card was answered, then came back: the run of states seen drawn as "Submit" over "Done" on mai
+  // (private-repo/1p/plans/ui-cards/).
+  const ownAnswer = record && passed && passed.round === record.round && passed.revision === record.revision ? passed.action : undefined;
+  // What the answer reads as: the word the answering action's buttons name (`Button.doneLabel`, read by the canon in
+  // the chunk: "Sent" for an email), else "Answered", as the tag says and the footer speaks it.
+  const answerAction = ownAnswer ?? answeredBy;
+  const doneWord = tag === "answered" && chunk && record && typeof answerAction === "string" ? chunk.readDoneLabels(record.spec?.components).get(answerAction) : undefined;
+  const spoken = doneWord ?? tag;
   useEffect(() => {
     if (!drawn) return;
-    if (drawnTag.current !== undefined && tag !== drawnTag.current) setSaid(tag && title ? `${title}: ${tag}` : tag);
+    if (drawnTag.current !== undefined && tag !== drawnTag.current) setSaid(spoken && title ? `${title}: ${spoken}` : spoken);
     drawnTag.current = tag;
-  }, [drawn, tag, title]);
+  }, [drawn, tag, title, spoken]);
 
   // The thread mounts a card only once its call's result names it (AssistantMessage.tsx); anything else draws nothing.
   if (!uiId) return null;
@@ -388,11 +398,6 @@ const UiCardMount = memo(function UiCardMount({ result, toolCallId, createdAt }:
   }
 
   const density = squeezed ? "compact" : "comfortable";
-  // The answer this page sent, while the card still stands at its numbers. It names the action at once; the chat's
-  // row naming it can land later. Without it the pressed button fell back to idle while the answer was pending and
-  // left as the card was answered, then came back: the run of states seen drawn as "Submit" over "Done" on mai
-  // (private-repo/1p/plans/ui-cards/).
-  const ownAnswer = record && passed && passed.round === record.round && passed.revision === record.revision ? passed.action : undefined;
   // A closed card was dismissed: nothing shows Done, every affordance leaves.
   const answered = tag === "answered" ? (ownAnswer ?? answeredBy ?? true) : tag === "closed" ? true : undefined;
   // The press on its way, then the answer the runtime holds while the turn takes it: that button shows the spinner.
@@ -480,7 +485,7 @@ const UiCardMount = memo(function UiCardMount({ result, toolCallId, createdAt }:
           {tag ? (
             <chunk.AnsweredTag
               id="answered"
-              text={tag === "closed" ? "Closed" : "Answered"}
+              text={tag === "closed" ? "Closed" : (doneWord ?? "Answered")}
               reopenable={reopenable}
               onAction={withdraw}
               readOnly={!owner}

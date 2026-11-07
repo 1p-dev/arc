@@ -110,6 +110,17 @@ describe("Button", () => {
     return waitFor(() => expect(screen.queryByRole("button")).toBeNull());
   });
 
+  it("turns into its doneLabel in place of Done when its action answered the card, and shows its own label until then", () => {
+    const { rerender } = render(<Button {...host()} label="Send" doneLabel="Sent" action={approve} variant="primary" />);
+    expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+    expect(screen.queryByText("Sent")).toBeNull();
+    rerender(<Button {...host({ answered: "approve" })} label="Send" doneLabel="Sent" action={approve} variant="primary" />);
+    const sent = screen.getByRole("button", { name: "Sent" });
+    expect(sent).toHaveAttribute("data-done", "true");
+    expect(sent).toBeDisabled();
+    expect(screen.queryByText("Done")).toBeNull();
+  });
+
   it("in a row of two, the answering one turns into Done and the other fades out", async () => {
     const revise = { event: { name: "revise" } };
     const pair = (answered?: string) => (

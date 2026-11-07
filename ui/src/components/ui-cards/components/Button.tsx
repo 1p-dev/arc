@@ -35,7 +35,8 @@
  * the measured grid lives only on the measured one.
  *
  * When the card locks (the host's `answered`), the button whose action
- * answered it turns into Done (the tick, the word, the success fill) and
+ * answered it turns into Done (the tick, the word, the success fill; the word
+ * is the button's `doneLabel` when it names one, "Sent" for an email) and
  * every other button leaves with a short fade, as the demo's primary did
  * (private-repo/1p/plans/ui-cards/sections/06-look-and-motion.md, locking): out of reach at once
  * (`data-leaving`: disabled, aria-hidden, out of the tab order), faded by CSS
@@ -67,6 +68,8 @@ export interface ButtonProps {
   iconEnd?: string;
   /** Set by the host or a parent (a FormFlow after its submit lands): the tick. Not an agent prop. */
   done?: boolean;
+  /** What the button reads as once its press answers the card ("Sent"), in place of "Done". */
+  doneLabel?: string;
   /** The small 28 px pill for secondary actions inside rows. Not an agent prop. */
   size?: "sm" | "md";
 }
@@ -159,6 +162,7 @@ export default function Button({
   icon,
   iconEnd,
   done,
+  doneLabel,
   size,
   children,
   accessibility,
@@ -181,7 +185,7 @@ export default function Button({
   const state = isBusy ? "busy" : isDone ? "done" : "idle";
   const disabled = readOnly || isBusy || isDone || failing.length > 0 || busy === true || leaves;
   const hasShorthand = label !== undefined || icon !== undefined || iconEnd !== undefined;
-  const content = isDone ? <span>Done</span> : (child ?? children ?? (label !== undefined ? <span>{label}</span> : null));
+  const content = isDone ? <span>{typeof doneLabel === "string" && doneLabel ? doneLabel : "Done"}</span> : (child ?? children ?? (label !== undefined ? <span>{label}</span> : null));
   const name = isDone ? undefined : (accessibility?.label ?? (content === null && hasShorthand ? iconLabel((icon ?? iconEnd) as string) : undefined));
   const press = () => {
     if (disabled) return;
