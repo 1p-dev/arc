@@ -247,6 +247,12 @@ export type RankFacts = {
   displayName?: string;
   /** The full description the snippet was cut from, or Fold's summary. */
   description?: string;
+  /** Skills and tools: what the thing is for and when it applies, written for
+   *  the hydrated search's judge. Absent, `description` stands in. */
+  summary?: string;
+  /** Skills, tools and toolsets: what inlining or attaching it costs in bytes
+   *  (a skill's SKILL.md, a tool's schema JSON), when the source knows. */
+  sizeBytes?: number;
   /** Full-text hits: the matched text the index returned (`_formatted.body`). */
   matchedText?: string;
   /** A full-text document's title, a Fold chunk's title, a template's title. */

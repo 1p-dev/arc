@@ -31,6 +31,7 @@ import * as path from "path";
 import { fileURLToPath } from "url";
 import { resolveSkillEmoji } from "../src/agents/skills/frontmatter.js";
 import { digestSkillDirectory } from "../src/agents/skills/skill-digest.js";
+import { skillSearchFacts } from "../src/agents/skills/skill-summary.js";
 
 // A runtime build step since ruling R4: the skill content ships as runtime
 // assets, and the index is written beside it so every layout reads
@@ -158,6 +159,9 @@ async function indexEntry(name, kind, role, dir) {
     tier,
     description: field(content, "description") || "",
     emoji: resolveSkillEmoji(content),
+    // The judge-facing summary (when the skill has one) and the file's size,
+    // read through the runtime's own reader, not a regex of the script's.
+    ...skillSearchFacts(content),
     tags: arrayField(content, "tags"),
     md5: md5(content),
     digest: await digestSkillDirectory(path.join(dir, name)),

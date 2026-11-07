@@ -10,7 +10,7 @@
  * Real resolver, real catalog and the real `skills_load` tool over a temp
  * home; only the index client is stubbed, with the rows the indexer writes.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -175,5 +175,45 @@ describe("full-text skill rows are the ones the caller's skills_load accepts", (
       }
     }
     expect(skillNames(await search("main"))).toEqual(["writing-style", "british-writing-style"]);
+  });
+});
+
+describe("full-text skill rows carry what the judge reads and what the skill costs", () => {
+  it("takes the summary and the size from the body the caller would load", async () => {
+    const dir = join(workspace("main"), "skills", "summarised-style");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, "SKILL.md"),
+      [
+        "---",
+        "name: summarised-style",
+        "description: The summarised-style skill",
+        "metadata:",
+        "  player-one:",
+        '    summary: "Keeping written output in house style."',
+        "---",
+        "",
+        "# summarised-style",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    stubs.querySearchIndex.mockImplementation(async (params: { q: string }) => ({
+      hits: [skillRow("summarised-style"), skillRow("writing-style")],
+      query: params.q,
+      processingTimeMs: 1,
+    }));
+
+    const rows = (await search("main")).filter((result) => result.type === "skill");
+
+    const summarised = rows.find((row) => row.rank?.name === "summarised-style");
+    expect(summarised?.rank).toMatchObject({
+      summary: "Keeping written output in house style.",
+      sizeBytes: statSync(join(dir, "SKILL.md")).size,
+    });
+    // A skill with no summary still carries its size, and no summary key.
+    const plain = rows.find((row) => row.rank?.name === "writing-style");
+    expect(plain?.rank?.sizeBytes).toBeGreaterThan(0);
+    expect(plain?.rank).not.toHaveProperty("summary");
   });
 });

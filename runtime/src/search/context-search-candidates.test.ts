@@ -789,6 +789,110 @@ describe("one builder per kind", () => {
   });
 });
 
+describe("the judge reads the summary written for it, and sees what a thing costs", () => {
+  const skill = (rank: NonNullable<UnifiedResult["rank"]>) => hit({ provider: "skills", path: rank.name ?? "x", rank });
+  const tool = (rank: NonNullable<UnifiedResult["rank"]>) =>
+    hit({ provider: "tools", type: "plugin", path: rank.name ?? "x", rank });
+
+  it("skill: the summary is the text, and the description is the label's until the skill has none", () => {
+    const c = one(
+      skill({
+        name: "telegram-connect",
+        description: "Connect a Telegram bot. Load when the operator asks.",
+        summary: "Wiring a Telegram bot to this instance;\n  needed when the brief is about Telegram setup.",
+      }),
+    );
+    expect(c.text).toBe(
+      "telegram-connect: Wiring a Telegram bot to this instance; needed when the brief is about Telegram setup.",
+    );
+    expect(c.label).toBe("Connect a Telegram bot.");
+    expect(c.text).not.toContain("Load when the operator asks");
+  });
+
+  it("skill: a summary alone is judgeable, and labels the row", () => {
+    const c = one(skill({ name: "no-description", description: "", summary: "Sorting the inbox by sender." }));
+    expect(c).toMatchObject({ id: "no-description", text: "no-description: Sorting the inbox by sender." });
+    expect(c.label).toBe("Sorting the inbox by sender.");
+  });
+
+  it("skill: a blank summary is no summary, so the description stands in", () => {
+    const c = one(skill({ name: "blank", description: "Does the thing.", summary: "  \n " }));
+    expect(c.text).toBe("blank: Does the thing.");
+  });
+
+  it("skill: a summary is clipped at the same ceiling as a description", () => {
+    const c = one(skill({ name: "long", description: "Short.", summary: "y".repeat(2000) }));
+    expect(c.text.startsWith(`long: ${"y".repeat(1200)}`)).toBe(true);
+    expect(c.text.length).toBeLessThan(1500);
+  });
+
+  it("tool: the summary is the text, the description's first sentence the label", () => {
+    const description = `Send a message to a chat. ${"x".repeat(900)}`;
+    const c = one(tool({ name: "telegram_send", description, summary: "Telling someone on Telegram." }));
+    expect(c.text).toBe("telegram_send: Telling someone on Telegram.");
+    expect(c.label).toBe("Send a message to a chat.");
+  });
+
+  it("full-text skill row: the summary of the body the caller would load replaces the matched text", () => {
+    const rank = {
+      ...buildFts5RankFacts(
+        { skill_key: "telegram-connect", _formatted: { body: "a <mark>Telegram</mark> bot." } },
+        "skill",
+      ),
+      summary: "Wiring a Telegram bot.",
+      sizeBytes: 2048,
+    };
+    const c = one(
+      hit({ provider: "fts5", type: "skill", path: "skill:telegram-connect", snippet: "a Telegram bot.", rank }),
+    );
+    expect(c).toMatchObject({ text: "telegram-connect: Wiring a Telegram bot.", sizeBytes: 2048 });
+  });
+
+  it("carries the size the source knew, on a skill, a tool and a toolset", () => {
+    expect(one(skill({ name: "a-skill", description: "Does it.", sizeBytes: 5120 })).sizeBytes).toBe(5120);
+    expect(one(tool({ name: "a_tool", description: "Does it.", sizeBytes: 812 })).sizeBytes).toBe(812);
+    const set = one(
+      hit({
+        provider: "tools",
+        type: "toolset",
+        path: "channels",
+        rank: { name: "channels", description: "Messaging channel tools.", toolCount: 3, sizeBytes: 4400 },
+      }),
+    );
+    expect(set.sizeBytes).toBe(4400);
+  });
+
+  it("leaves the size out when the source did not know it, rather than saying zero", () => {
+    expect(one(skill({ name: "unsized", description: "Does it." }))).not.toHaveProperty("sizeBytes");
+    for (const bad of [-1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(one(skill({ name: "odd", description: "Does it.", sizeBytes: bad }))).not.toHaveProperty("sizeBytes");
+    }
+    expect(one(skill({ name: "empty", description: "Does it.", sizeBytes: 0 })).sizeBytes).toBe(0);
+  });
+
+  it("a skill found two ways keeps the catalogue row's summary and size", () => {
+    const catalogue = skill({
+      name: "telegram-connect",
+      description: "Connect.",
+      summary: "Wiring Telegram.",
+      sizeBytes: 900,
+    });
+    const full = hit({
+      provider: "fts5",
+      type: "skill",
+      path: "skill:telegram-connect",
+      snippet: "Connect.",
+      rank: buildFts5RankFacts(
+        { skill_key: "telegram-connect", _formatted: { body: "Connect a <mark>bot</mark>." } },
+        "skill",
+      ),
+    });
+    const merged = mergeDuplicateCandidates(buildCandidates([full, catalogue], ROOTS).candidates);
+    expect(merged).toHaveLength(1);
+    expect(merged[0]).toMatchObject({ text: "telegram-connect: Wiring Telegram.", sizeBytes: 900 });
+  });
+});
+
 describe("chats", () => {
   const sessionRow = fts(
     "session",

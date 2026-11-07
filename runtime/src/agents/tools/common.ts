@@ -11,6 +11,13 @@ import { PlatformRefusalError } from "./tool-refusal.js";
 // oxlint-disable-next-line typescript/no-explicit-any
 export type AnyAgentTool = AgentTool<any, unknown> & {
   ownerOnly?: boolean;
+  /**
+   * What the tool is for and when it applies, in a line or two, written for the
+   * hydrated `context_search` judge. The catalogue records it beside the
+   * description (which teaches the call and is written for the model) and never
+   * sends it to the model. The description stands in until a tool has one.
+   */
+  summary?: string;
 };
 
 export type StringParamOptions = {

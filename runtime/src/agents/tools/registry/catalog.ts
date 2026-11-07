@@ -39,7 +39,15 @@ import { listToolsets } from "./toolsets.js";
 interface ToolEntry {
   name: string;
   label?: string;
+  /** What teaches the call, written for the model: the schema's own description. */
   description: string;
+  /**
+   * What the tool is for and when it applies, in a line or two, written for the
+   * hydrated `context_search` judge (it reads this, never the schema). A tool
+   * factory sets `summary` on the tool it returns and `recordPluginTool` keeps
+   * it here beside the description. Absent, the description stands in.
+   */
+  summary?: string;
   parameters?: unknown;
   source: "plugin" | "player-one";
 }
@@ -190,6 +198,8 @@ export function recordPluginTool(def: {
   name?: string;
   label?: string;
   description?: string;
+  /** The judge-facing summary a factory sets on its tool (`AnyAgentTool.summary`). */
+  summary?: string;
   parameters?: unknown;
   ownerOnly?: boolean;
 }): void {
@@ -209,10 +219,12 @@ export function recordPluginTool(def: {
   if (def.ownerOnly === true) {
     teachOwnerOnlyToolName(def.name);
   }
+  const summary = typeof def.summary === "string" ? def.summary.replace(/\s+/g, " ").trim() : "";
   registry.set(def.name, {
     name: def.name,
     label: typeof def.label === "string" ? def.label : undefined,
     description: def.description,
+    ...(summary ? { summary } : {}),
     parameters: def.parameters,
     source: "plugin",
   });

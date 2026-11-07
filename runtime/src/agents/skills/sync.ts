@@ -64,6 +64,7 @@ import { bumpSkillsInvalidationEpoch } from "./invalidation-epoch.js";
 import { projectSkillScope, readScopeSearchableSkills, type ProjectSkillScope } from "./project-skill-scope.js";
 import { RETIRED_SKILL_CATALOGUES, SKILL_CATALOGUE } from "./renamed-skills.js";
 import type { SkillResolutionContext } from "./resolution-context.js";
+import { skillSearchFacts } from "./skill-summary.js";
 
 /**
  * Candidate plugin-root directories holding `skills-index.json` and the
@@ -230,6 +231,10 @@ export interface DiscoveredSkill {
   tier: "core" | "deferred";
   description: string;
   emoji?: string;
+  /** The judge-facing summary (`skill-summary.ts`); the description stands in without one. */
+  summary?: string;
+  /** SKILL.md in bytes, from the build-time index or the text the tree walk read. */
+  sizeBytes?: number;
   tags: string[];
   parent: string | null; // non-null = child skill, excluded from search index
   sourceDir: string; // absolute path to the source skill directory
@@ -347,6 +352,10 @@ interface BundledSkillIndex {
     tier: "core" | "deferred";
     description: string;
     emoji?: string;
+    /** The judge-facing summary; absent when the skill has none or the index predates the field. */
+    summary?: string;
+    /** SKILL.md in bytes; absent in an index built before the field existed. */
+    sizeBytes?: number;
     tags: string[];
     md5: string;
     /** Digest of the whole skill folder (`skill-digest.ts`); absent in an index built before it existed. */
@@ -429,6 +438,8 @@ function discoverFromIndex(index: BundledSkillIndex, root: string): Map<string, 
       tier: e.tier,
       description: e.description,
       emoji: e.emoji,
+      summary: e.summary,
+      sizeBytes: e.sizeBytes,
       tags: e.tags || [],
       parent: e.kind === "child" ? "_child" : null,
       sourceDir,
@@ -600,7 +611,17 @@ async function discoverSkills(
         const description = parseFrontmatterField(content, "description") || "";
         const emoji = resolveSkillEmoji(content);
         const tags = parseArrayField(content, "tags");
-        skills.set(entry, { name: entry, content, tier, description, emoji, tags, parent: null, sourceDir: entryDir });
+        skills.set(entry, {
+          name: entry,
+          content,
+          tier,
+          description,
+          emoji,
+          tags,
+          parent: null,
+          sourceDir: entryDir,
+          ...skillSearchFacts(content),
+        });
         if (!firstPopulatedDir) firstPopulatedDir = skillsDir;
       }
     }
@@ -643,6 +664,7 @@ async function discoverSkills(
               tags: cTags,
               parent: "_child",
               sourceDir: path.join(sdDir, child),
+              ...skillSearchFacts(childContent),
             });
           }
         }
@@ -683,6 +705,7 @@ async function discoverSkills(
           parent: null,
           sourceDir: entryDir,
           role,
+          ...skillSearchFacts(content),
         });
       }
       // Found a candidate for this role -- no need to check lower-priority paths
@@ -1202,6 +1225,12 @@ export interface SearchableSkill {
   name: string;
   description: string;
   emoji?: string;
+  /** What the skill is for and when it applies, written for the hydrated search's
+   *  judge (`metadata.player-one.summary`). The description stands in without one. */
+  summary?: string;
+  /** SKILL.md in bytes: what loading the skill whole costs before its notes.
+   *  Taken from text the index route had already read, never from a stat of its own. */
+  sizeBytes?: number;
   tags: string[];
   tier: "core" | "deferred";
   path: string; // absolute path to SKILL.md
@@ -1236,6 +1265,7 @@ export async function discoverProjectSkills(scope: ProjectSkillScope): Promise<S
         tier: "deferred" as const,
         path: path.join(resolveProjectSkillDirectory(skill), "SKILL.md"),
         ...(emoji ? { emoji } : {}),
+        ...(content ? skillSearchFacts(content) : {}),
         isProjectLocal: true,
         projectId: skill.projectId,
         projectLibrary: skill.library,
@@ -1308,6 +1338,8 @@ function buildSearchIndex(skills: Map<string, DiscoveredSkill>): void {
       tier: skill.tier,
       path: path.join(baseDir, skill.name, "SKILL.md"),
       role: skill.role,
+      summary: skill.summary,
+      sizeBytes: skill.sizeBytes,
     });
   }
   rebuildStemIndex();
@@ -1330,8 +1362,9 @@ function buildSearchIndex(skills: Map<string, DiscoveredSkill>): void {
 /**
  * Bumped whenever the metadata a custom-skill row carries is read differently.
  * `2`: the emoji comes from the runtime's own front-matter reader (#697).
+ * `3`: a row carries the judge-facing summary and the file's size.
  */
-const CUSTOM_SKILL_ROW_READER = 2;
+const CUSTOM_SKILL_ROW_READER = 3;
 
 async function mergeCustomSkillsIntoIndex(): Promise<number> {
   const dir = resolvePlayerOneCustomSkillsDir();
@@ -1411,6 +1444,7 @@ async function mergeCustomSkillsIntoIndex(): Promise<number> {
       tags: parseArrayField(content, "tags"),
       tier: parseFrontmatterField(content, "tier") === "deferred" ? "deferred" : "core",
       path: path.join(dir, name, "SKILL.md"),
+      ...skillSearchFacts(content),
     };
     parsed.push(entry);
     pushEntry(entry);
@@ -1451,6 +1485,7 @@ async function mergeOperatorSkillsIntoIndex(): Promise<number> {
         tags: parseArrayField(content, "tags"),
         tier: parseFrontmatterField(content, "tier") === "deferred" ? "deferred" : "core",
         path: path.join(root, name, "SKILL.md"),
+        ...skillSearchFacts(content),
       };
       const existing = indexState.searchIndex.findIndex((s) => s.name === entry.name && !s.role);
       if (existing >= 0) indexState.searchIndex[existing] = entry;
@@ -1503,7 +1538,15 @@ async function mergeOrphanMainSkillsIntoIndex(retired: string[]): Promise<number
     const emoji = resolveSkillEmoji(content);
     const tags = parseArrayField(content, "tags");
     const tier = parseFrontmatterField(content, "tier") === "deferred" ? ("deferred" as const) : ("core" as const);
-    indexState.searchIndex.push({ name, description, emoji, tags, tier, path: path.join(dir, entry, "SKILL.md") });
+    indexState.searchIndex.push({
+      name,
+      description,
+      emoji,
+      tags,
+      tier,
+      path: path.join(dir, entry, "SKILL.md"),
+      ...skillSearchFacts(content),
+    });
     known.add(name);
     merged++;
   }
@@ -1549,6 +1592,7 @@ async function scanWorkspaceSkills(workspaceDir: string): Promise<SearchableSkil
               tags: parseArrayField(content, "tags"),
               tier: parseFrontmatterField(content, "tier") === "deferred" ? "deferred" : "core",
               path: fullPath,
+              ...skillSearchFacts(content),
               isWorkspaceLocal: true,
             },
           ];
@@ -1711,6 +1755,11 @@ function scoreSkill(entry: IndexedSkill, queryStemmed: string[]): number {
  * only sees skills targeted at their role (plus universal skills). Without
  * a role, role-tagged skills are hidden from search results (safe default
  * -- prevents leakage if the caller doesn't know the agent).
+ *
+ * If `prefixHeld` is provided, the skills in it are left out: they are what
+ * the calling agent's prompt prefix already holds (its force-loaded set,
+ * `prefix-held.ts`), so a row for one only spends tokens on what the agent
+ * has. Everything the prefix does not hold is searchable, whatever its name.
  */
 export async function searchSkills(
   query: string,
@@ -1719,6 +1768,7 @@ export async function searchSkills(
   agentRole?: AgentSkillRole,
   hintedSkills?: Set<string>,
   context?: SkillResolutionContext,
+  prefixHeld?: ReadonlySet<string>,
 ): Promise<SearchableSkill[]> {
   const queryStemmed = tokenise(query);
 
@@ -1774,10 +1824,14 @@ export async function searchSkills(
     }
   }
 
-  // nano-* skills are the base prompt itself (visibility.ts builds every
-  // force-loaded nano skill into each turn), so a search that lists one only
-  // spends tokens on what the agent already has (operator ruling 2026-09-16).
-  entries = entries.filter((entry) => !entry.skill.name.startsWith("nano-"));
+  // What the agent's prefix holds is already in every turn (visibility.ts
+  // builds each force-loaded skill into it), so a search that lists one only
+  // spends tokens on what the agent already has (operator ruling 2026-09-16,
+  // which named the nano-* skills; the set replaced the name, because a role
+  // that does not force-load a nano-* skill should still find it).
+  if (prefixHeld && prefixHeld.size > 0) {
+    entries = entries.filter((entry) => !prefixHeld.has(entry.skill.name));
+  }
   if (queryStemmed.length === 0) {
     // No useful query -- return all deferred skills sorted by name
     return entries

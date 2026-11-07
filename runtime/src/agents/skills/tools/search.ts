@@ -12,6 +12,7 @@
 
 import { resolveAgentSkillRole } from "../agent-skill-role.js";
 import { publicSkillLocationFields } from "../output.js";
+import type { ResolvePrefixHeldSkills } from "../prefix-held.js";
 import { projectSkillScope, readScopeVisibility } from "../project-skill-scope.js";
 import { searchSkills } from "../sync.js";
 
@@ -36,6 +37,8 @@ export function createSkillsSearchTool(
   workspaceDir?: string,
   agentId?: string,
   registrationSessionKey?: string,
+  /** The skills the caller's prompt prefix already holds, which a search leaves out. Absent, none. */
+  resolvePrefixHeldSkills?: ResolvePrefixHeldSkills,
 ) {
   const agentRole = agentId ? (resolveAgentSkillRole(agentId) ?? undefined) : undefined;
   return {
@@ -72,7 +75,17 @@ export function createSkillsSearchTool(
         for (const name of (await readScopeVisibility(projectSkillScope(resolutionContext))).hinted) {
           hintedSkills?.add(name);
         }
-        const results = await searchSkills(query, limit, workspaceDir, agentRole, hintedSkills, resolutionContext);
+        const prefixHeld =
+          agentId && resolvePrefixHeldSkills ? await resolvePrefixHeldSkills(agentId, workspaceDir) : undefined;
+        const results = await searchSkills(
+          query,
+          limit,
+          workspaceDir,
+          agentRole,
+          hintedSkills,
+          resolutionContext,
+          prefixHeld,
+        );
 
         if (results.length === 0) {
           return ok({

@@ -349,19 +349,37 @@ function unjudgeable(result: UnifiedResult, kind: CandidateKind, id: string): Bu
   return { unjudgeable: { kind, id, source: sourceOf(result) } };
 }
 
+/** What inlining or attaching the hit costs in bytes, when its source knew. */
+function sizeOf(result: UnifiedResult): { sizeBytes?: number } {
+  const size = result.rank?.sizeBytes;
+  return typeof size === "number" && Number.isFinite(size) && size >= 0 ? { sizeBytes: size } : {};
+}
+
+/**
+ * What the judge reads about a skill or tool: the summary written for it, and
+ * the description until the thing has one. The label stays the description's
+ * first sentence (the calling agent's line), falling back to the summary's.
+ */
+function judgedText(result: UnifiedResult, description: string): { body: string; labelSource: string } {
+  const summary = cleanCandidateText(result.rank?.summary);
+  return { body: summary || description, labelSource: description || summary };
+}
+
 function buildSkill(result: UnifiedResult): Built {
   const name = result.rank?.name ?? result.path;
   const description = cleanCandidateText(result.rank?.description ?? result.snippet);
-  if (!description) {
+  const { body, labelSource } = judgedText(result, description);
+  if (!body) {
     return unjudgeable(result, "skill", name);
   }
   return {
     candidate: candidate(result, {
       kind: "skill",
       id: name,
-      label: candidateLabel(firstSentence(description)),
-      text: `${name}: ${clip(description, CANDIDATE_TEXT_LIMITS.skillDescription, "description")}`,
+      label: candidateLabel(firstSentence(labelSource)),
+      text: `${name}: ${clip(body, CANDIDATE_TEXT_LIMITS.skillDescription, "description")}`,
       skillName: name,
+      ...sizeOf(result),
     }),
   };
 }
@@ -376,15 +394,17 @@ function buildTool(result: UnifiedResult): Built {
     return null;
   }
   const description = cleanCandidateText(result.rank?.description ?? result.snippet);
-  if (!description) {
+  const { body, labelSource } = judgedText(result, description);
+  if (!body) {
     return unjudgeable(result, "tool", name);
   }
   return {
     candidate: candidate(result, {
       kind: "tool",
       id: name,
-      label: candidateLabel(firstSentence(description)),
-      text: `${name}: ${clip(description, CANDIDATE_TEXT_LIMITS.toolDescription, "description")}`,
+      label: candidateLabel(firstSentence(labelSource)),
+      text: `${name}: ${clip(body, CANDIDATE_TEXT_LIMITS.toolDescription, "description")}`,
+      ...sizeOf(result),
     }),
   };
 }
@@ -403,6 +423,7 @@ function buildToolset(result: UnifiedResult): Built {
       id,
       label: candidateLabel(`${count === undefined ? "" : `${count} tools: `}${firstSentence(description)}`),
       text: `${id}${size}: ${clip(description, CANDIDATE_TEXT_LIMITS.toolDescription, "description")}`,
+      ...sizeOf(result),
     }),
   };
 }
@@ -705,16 +726,18 @@ function isMemorySpaceScaffold(file: string, roots: CandidateRoots): boolean {
 function buildFtsSkill(result: UnifiedResult): Built {
   const name = result.rank?.name ?? result.path.replace(/^skill:/, "");
   const matched = cleanCandidateText(result.rank?.matchedText);
-  if (!matched) {
+  const { body, labelSource } = judgedText(result, matched);
+  if (!body) {
     return unjudgeable(result, "skill", name);
   }
   return {
     candidate: candidate(result, {
       kind: "skill",
       id: name,
-      label: candidateLabel(firstSentence(matched)),
-      text: `${name}: ${clip(matched, CANDIDATE_TEXT_LIMITS.skillDescription, "description")}`,
+      label: candidateLabel(firstSentence(labelSource)),
+      text: `${name}: ${clip(body, CANDIDATE_TEXT_LIMITS.skillDescription, "description")}`,
       skillName: name,
+      ...sizeOf(result),
     }),
   };
 }
