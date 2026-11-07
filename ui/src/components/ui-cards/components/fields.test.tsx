@@ -54,6 +54,28 @@ describe("TextField", () => {
     expect(editable.textContent).toContain("one");
   });
 
+  it("names the markdown editor's editable area by its label, even a hidden one, and a label's click puts the cursor in it", async () => {
+    render(<TextField {...host({ id: "n" })} label="Message" labelStyle="hidden" description="Markdown" variant="markdown" value="Hi" />);
+    await screen.findByRole("toolbar", { name: "Formatting" }, { timeout: 5000 });
+    const editable = document.querySelector('[contenteditable="true"]') as HTMLElement;
+    // The name and description sit on the element that takes the typing, not on a wrapper around it.
+    expect(editable).toHaveAccessibleName("Message");
+    expect(editable).toHaveAccessibleDescription("Markdown");
+    expect(screen.getByLabelText("Message")).toBe(editable);
+    fireEvent.click(document.getElementById(editable.getAttribute("aria-labelledby")!)!);
+    expect(document.activeElement).toBe(editable);
+  });
+
+  it("shows a list button as pressed while the cursor is in that kind of list, as the mark buttons are", async () => {
+    render(<TextField {...host({ id: "l" })} label="Message" variant="markdown" value={"- one\n- two"} />);
+    const bulleted = await screen.findByRole("button", { name: "Bulleted list" }, { timeout: 5000 });
+    expect(bulleted).toHaveAttribute("aria-pressed");
+    expect(screen.getByRole("button", { name: "Numbered list" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("button", { name: "Bold (Ctrl+B)" })).toHaveAttribute("aria-pressed", "false");
+    // One look for every toolbar button: the list buttons no longer carry a copy of the mark buttons' classes.
+    expect(bulleted.className).toBe(screen.getByRole("button", { name: "Bold (Ctrl+B)" }).className);
+  });
+
   it("draws the markdown editor read only, with no toolbar, when the card is read only", async () => {
     render(<TextField {...host({ id: "r", readOnly: true })} label="Message" variant="markdown" value="**Done**" />);
     await screen.findByText("Done", undefined, { timeout: 5000 });

@@ -111,6 +111,7 @@ export default function TextField({
                 disabled={locked}
                 placeholder={shared.placeholder}
                 describedBy={ids.describedBy}
+                labelledBy={label ? ids.label : undefined}
                 label={accessibility?.label}
                 onChange={change}
               />

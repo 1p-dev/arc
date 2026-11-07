@@ -29,7 +29,14 @@ function specifiers(file: string): string[] {
   return out;
 }
 
+/**
+ * The one import from the app, with its reason: the markdown field's editor loads as a chunk of its own through
+ * TextField's lazy import, never in the card chunk, so it drags no page into it (RichTextField.tsx).
+ */
+const LAZY_EDITOR = { file: path.join("components", "ui-cards", "components", "RichTextField.tsx"), specifier: "@/components/MarkdownEditor" };
+
 function allowed(file: string, specifier: string): boolean {
+  if (file.endsWith(LAZY_EDITOR.file) && specifier === LAZY_EDITOR.specifier) return true;
   if (specifier.startsWith("@/")) {
     return specifier.startsWith("@/components/ui/") || specifier.startsWith("@/components/ui-cards/") || specifier.startsWith("@/lib/");
   }

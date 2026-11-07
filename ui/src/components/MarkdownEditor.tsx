@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { Plate, PlateContent, usePlateEditor, useEditorRef, useEditorSelector, type PlateEditor } from "platejs/react";
 import { toast } from "sonner";
 import { Heading1, Heading2, Heading3, Bold, Italic, Underline, Strikethrough, Code, Quote, Minus, Pilcrow } from "lucide-react";
+import { toggleList } from "@platejs/list";
 import { cn } from "@/lib/utils";
 import { MARKDOWN_EDITOR_PLUGINS } from "@/components/markdown/plugins";
 import { firstValue, rememberNote, savedText, toggleTextBlocks } from "@/components/markdown/editor-io";
@@ -108,8 +109,35 @@ export function MarkdownEditorRoot({ value, readOnly = false, onChange, autoFocu
   );
 }
 
-export function MarkdownEditorContent({ className, placeholder }: { className?: string; placeholder?: string }) {
-  return <PlateContent className={className} placeholder={placeholder} />;
+/**
+ * The editable area. `id` and the `aria-*` names go on the element that takes the typing, so a screen reader names
+ * the field and a `<label htmlFor>` points at it (a markdown card field: components/ui-cards/components/RichTextField.tsx).
+ */
+export function MarkdownEditorContent({
+  className,
+  placeholder,
+  id,
+  "aria-label": ariaLabel,
+  "aria-labelledby": labelledBy,
+  "aria-describedby": describedBy,
+}: {
+  className?: string;
+  placeholder?: string;
+  id?: string;
+  "aria-label"?: string;
+  "aria-labelledby"?: string;
+  "aria-describedby"?: string;
+}) {
+  return (
+    <PlateContent
+      className={className}
+      placeholder={placeholder}
+      id={id}
+      aria-label={ariaLabel}
+      aria-labelledby={labelledBy}
+      aria-describedby={describedBy}
+    />
+  );
 }
 
 // -- Toolbar ------------------------------------------------------------------
@@ -152,9 +180,36 @@ export function MarkButton({
     <button
       type="button"
       className={cn(btnBase, active && "bg-accent text-accent-foreground")}
+      aria-pressed={active}
       onMouseDown={(e) => {
         e.preventDefault();
         editor.tf.toggleMark(mark);
+      }}
+      title={title}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** A bulleted or numbered list, pressed while the block under the cursor is one; the same look as MarkButton. */
+export function ListButton({ style, children, title }: { style: "disc" | "decimal"; children: ReactNode; title: string }) {
+  const editor = useEditorRef();
+  const active = useEditorSelector(
+    (editor) => {
+      const entry = editor.api.block();
+      return (entry?.[0] as { listStyleType?: unknown } | undefined)?.listStyleType === style;
+    },
+    [style],
+  );
+  return (
+    <button
+      type="button"
+      className={cn(btnBase, active && "bg-accent text-accent-foreground")}
+      aria-pressed={active}
+      onMouseDown={(e) => {
+        e.preventDefault();
+        toggleList(editor, { listStyleType: style });
       }}
       title={title}
     >
