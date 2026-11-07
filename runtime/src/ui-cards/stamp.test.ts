@@ -28,7 +28,10 @@ describe("the uiResponse stamp", () => {
     expect(normalizeUiResponseStamp({ ...stamp, changed: true })).toEqual({ ...stamp, changed: true });
     expect(normalizeUiResponseStamp({ ...stamp, changed: "yes" })).toEqual(stamp);
     expect(normalizeUiResponseStamp({ ...stamp, changed: false })).toEqual(stamp);
-    expect(readUiResponseStamp({ __playerOne: { uiResponse: { ...stamp, changed: true } } })).toEqual({ ...stamp, changed: true });
+    expect(readUiResponseStamp({ __playerOne: { uiResponse: { ...stamp, changed: true } } })).toEqual({
+      ...stamp,
+      changed: true,
+    });
     expect(normalizeUiResponseStamp({ ...stamp, round: "1" })).toBeUndefined();
     expect(normalizeUiResponseStamp({ ...stamp, action: " " })).toBeUndefined();
     expect(normalizeUiResponseStamp("x")).toBeUndefined();
