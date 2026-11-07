@@ -11,6 +11,7 @@ import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../host/canon";
 import type { CardRecord } from "../host/cardRecord";
 import TextField from "./TextField";
 import { host } from "./test-host";
+import { topRules } from "./test-styles";
 
 type Component = Record<string, unknown>;
 
@@ -134,7 +135,7 @@ describe("a hidden label", () => {
 });
 
 describe("fields behind links", () => {
-  it("start closed, with a link each under the field before them, at its end", () => {
+  it("start closed, with a link each inside the box of the field before them, at its end", () => {
     render(<UiSurface card={record()} onAction={vi.fn()} readOnly={false} />);
     expect(screen.queryByRole("textbox", { name: "Cc" })).toBeNull();
     expect(screen.queryByRole("textbox", { name: "Bcc" })).toBeNull();
@@ -151,19 +152,25 @@ describe("fields behind links", () => {
       ["Cc", "Add Cc", "button"],
       ["Bcc", "Add Bcc", "button"],
     ]);
-    // Under the box, before anything else under the field.
-    expect(links.previousElementSibling).toHaveClass("uc-field-inline");
+    // Inside To's box, after the text: one row with the input, the text stopping short of the links (operator,
+    // 2026-11-07, Gmail's To line), and no line of links under the box.
+    const row = links.parentElement as HTMLElement;
+    expect(row).toHaveClass("uc-field-row");
+    expect(row.closest(".uc-field-inline")).toBe(fieldOf("To").querySelector(".uc-field-inline"));
+    expect(row.firstElementChild).toContainElement(screen.getByRole("textbox", { name: "To" }));
+    expect(row.lastElementChild).toBe(links);
+    expect(fieldOf("To").querySelector(".uc-field-inline + .uc-field-links")).toBeNull();
   });
 
-  it("opens on its link's press and takes focus; the link goes, the other moves under it, and an emptied field stays open", () => {
+  it("opens on its link's press and takes focus; the link goes, the other stays in To's box, and an emptied field stays open", () => {
     render(<UiSurface card={record()} onAction={vi.fn()} readOnly={false} />);
     fireEvent.click(screen.getByRole("button", { name: "Add Cc" }));
     const cc = screen.getByRole("textbox", { name: "Cc" });
     expect(cc).toHaveFocus();
     expect(screen.queryByRole("button", { name: "Add Cc" })).toBeNull();
-    // The links still to press sit under the last field of the group drawn: To, Cc, then the Bcc link.
-    expect(fieldOf("To").querySelector(".uc-field-links")).toBeNull();
-    expect(within(fieldOf("Cc")).getByRole("button", { name: "Add Bcc" })).toBeInTheDocument();
+    // The links still to press stay in To's box; the opened Cc holds none.
+    expect(within(fieldOf("To")).getByRole("button", { name: "Add Bcc" })).toBeInTheDocument();
+    expect(fieldOf("Cc").querySelector(".uc-field-links")).toBeNull();
     fireEvent.change(cc, { target: { value: "sam@example.com" } });
     fireEvent.change(cc, { target: { value: "" } });
     expect(screen.getByRole("textbox", { name: "Cc" })).toBeInTheDocument();
@@ -200,8 +207,8 @@ describe("fields behind links", () => {
     );
     expect(screen.getByRole("textbox", { name: "Bcc" })).toHaveValue("audit@example.com");
     expect(screen.queryByRole("button", { name: "Add Bcc" })).toBeNull();
-    expect(within(fieldOf("Bcc")).getByRole("button", { name: "Add Cc" })).toBeInTheDocument();
-    expect(fieldOf("To").querySelector(".uc-field-links")).toBeNull();
+    expect(within(fieldOf("To")).getByRole("button", { name: "Add Cc" })).toBeInTheDocument();
+    expect(fieldOf("Bcc").querySelector(".uc-field-links")).toBeNull();
   });
 
   it("still answers with its value, open or closed: the answer is the card's fields as before", () => {
@@ -290,6 +297,22 @@ describe("fields behind links", () => {
       (label) => label.textContent,
     );
     expect(labels).toEqual(["To", "Cc"]);
+  });
+
+  it("puts the links in the box of a field whose label is drawn over it too, the row drawn as the box", () => {
+    const above = EMAIL.map((component) => (component.id === "to" ? { ...component, labelStyle: undefined } : component));
+    render(<UiSurface card={record(DATA, above)} onAction={vi.fn()} readOnly={false} />);
+    const row = fieldOf("To").querySelector(".uc-field-row") as HTMLElement;
+    expect(row).toHaveAttribute("data-boxed");
+    expect(within(row).getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["Add Cc", "Add Bcc"]);
+    expect(within(row).getByRole("textbox", { name: "To" })).toBeInTheDocument();
+  });
+
+  it("keeps the typed text short of the links: the input takes the room left, the links their own", () => {
+    const rule = (selector: string) => topRules().find((entry) => entry.selector === selector)?.body ?? "";
+    expect(rule(".ui-card .uc-field-row > .uc-field-links")).toMatch(/flex: none/);
+    expect(rule(".ui-card .uc-field-row > div")).toMatch(/flex: 1/);
+    expect(rule(".ui-card .uc-field-row > div")).toMatch(/min-width: 0/);
   });
 
   it("is drawn open when no field before it can hold its link", () => {

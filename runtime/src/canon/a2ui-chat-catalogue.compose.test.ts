@@ -116,7 +116,7 @@ describe("a compose window in the canon", () => {
   });
 
   describe("collapsed", () => {
-    it("reads each collapsed field's link under the field before it, in order, with its label", () => {
+    it("reads each collapsed field's link inside the field before it, in order, with its label", () => {
       expect([...readCollapsedFields(card().components)]).toEqual([
         [
           "to",
@@ -162,7 +162,7 @@ describe("a compose window in the canon", () => {
       expect(refusedAt(first)).toEqual([
         expect.objectContaining({
           path: at(first, "cc", "collapsed"),
-          message: expect.stringContaining("under the field before it"),
+          message: expect.stringContaining("inside the one-line TextField before it"),
         }),
       ]);
       const afterText = card([], { children: ["to", "note", "cc", "bcc", "body", "send"] }, [
@@ -172,6 +172,20 @@ describe("a compose window in the canon", () => {
         at(afterText, "cc", "collapsed"),
         at(afterText, "bcc", "collapsed"),
       ]);
+    });
+
+    it("refuses one after a TextField of several lines, which has no end of its line to hold the link", () => {
+      const input = card([field("to", { labelStyle: "above", variant: "longText" })]);
+      expect(refusedAt(input).map((error) => error.path)).toEqual([
+        at(input, "cc", "collapsed"),
+        at(input, "bcc", "collapsed"),
+      ]);
+      expect(readCollapsedFields(input.components).size).toBe(0);
+      for (const variant of [undefined, "shortText", "number"]) {
+        expect(validateCardStructure(card([field("to", { labelStyle: "inline", variant })])).ok, String(variant)).toBe(
+          true,
+        );
+      }
     });
 
     it("refuses one outside a Column", () => {

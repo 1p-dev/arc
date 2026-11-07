@@ -50,8 +50,6 @@ interface FieldShellProps {
   value?: ReactNode;
   /** Where the label is drawn (TextField's `labelStyle`): over the control, inside its box before it, or for screen readers alone. */
   labelStyle?: "above" | "inline" | "hidden";
-  /** What sits under the control, before the help line: the links that open the fields behind it (components/collapsed-fields.ts). */
-  after?: ReactNode;
   className?: string;
   /** The form's handle on the field (useFormField's `ref`): where a held-back submit sends focus. */
   fieldRef?: (element: HTMLElement | null) => void;
@@ -68,7 +66,7 @@ export function RequiredLine() {
   );
 }
 
-/** The links under a field, at its end: each names its field ("Cc"), and its press opens it ("Add Cc"). */
+/** The links inside a field's box, at its end: each names its field ("Cc"), and its press opens it ("Add Cc"). */
 export function FieldLinks({ links }: { links: readonly FieldLink[] }) {
   const fields = useContext(CollapsedFieldsContext);
   return (
@@ -132,7 +130,6 @@ export function FieldShell({
   as,
   value,
   labelStyle,
-  after,
   className,
   fieldRef,
   children,
@@ -179,7 +176,6 @@ export function FieldShell({
       ) : (
         children
       )}
-      {after}
       {description && ids.description ? (
         <p className="uc-field-desc" id={ids.description}>
           <InlineMarkdown source={description} />

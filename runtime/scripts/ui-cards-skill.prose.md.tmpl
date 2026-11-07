@@ -175,7 +175,7 @@ Written in brackets after the prop on its component's line, for a shape the cano
 - `Table.rows`: a record per row, each value under its column's key, and bound rows may carry more, such as a link; a cell is a short text or a number, or {value, tone?, mark?} for a pill in a tone or a mark before it; null where nobody has the value
 - `Column.hideTitle`: the root's only: the chat draws the card's head without its title, which still names the card's tab and its answer
 - `TextField.labelStyle`: inline draws the label inside the box before the text, on a field of one line; hidden keeps it for screen readers alone; it names the field either way
-- `TextField.collapsed`: starts closed behind a link under the TextField before it in its Column, and opens on the link's press or when it holds text; never required, its label written in the card
+- `TextField.collapsed`: starts closed behind a link inside the box of the one-line TextField before it in its Column, at the box's end (Cc and Bcc in the To line), and opens on the link's press or when it holds text; never required, its label written in the card
 - `Chart.unit`: drawn with every value: a currency sign before the figures, anything else after them
 - `Chart.highlight`: the label of one point, drawn in the full colour with the others fainter (bars) or dotted with its value (a line)
 - `Chart.series`: the two lines' names for the legend, the line of points first, such as ["This year", "Last year"]; only with compare, on a line

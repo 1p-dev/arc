@@ -545,8 +545,9 @@ export const COMPONENTS = Object.freeze({
       // client's To, one line only), or for screen readers alone (a message's body under its To and Subject). It is
       // the field's name in every style (`checkComposeFields`).
       labelStyle: p("enum", { enum: ["above", "inline", "hidden"] }),
-      // Starts closed behind a link under the field before it, which opens it (an email's Cc and Bcc under its To):
-      // optional, its label written in the card (`readCollapsedFields`, `checkComposeFields`).
+      // Starts closed behind a link inside the box of the one-line TextField before it, at the box's end, which opens
+      // it (an email's Cc and Bcc in its To line, operator 2026-11-07): optional, its label written in the card
+      // (`readCollapsedFields`, `checkComposeFields`).
       collapsed: p("boolean"),
       checks,
     }),
@@ -3417,11 +3418,13 @@ function checkFileChipsInSight(all, byId, ctx) {
 }
 
 /**
- * The links that open a card's collapsed fields (`TextField.collapsed`), by the id of the field each link sits under:
- * in a Column, a collapsed field opens from a link under the nearest TextField before it that is not collapsed, with
- * only collapsed fields between (an email's Cc and Bcc under its To). Each link is the field's id and its label, as the
- * card writes it. A collapsed field with no such field before it, a bound label or `required` has no link: the canon
- * refuses it (`checkComposeFields`) and the renderer, which reads the card through this same function, draws it open.
+ * The links that open a card's collapsed fields (`TextField.collapsed`), by the id of the field each link sits in: in a
+ * Column, a collapsed field opens from a link inside the box of the nearest TextField before it that is not collapsed,
+ * at the box's end, with only collapsed fields between (an email's Cc and Bcc in its To line, operator 2026-11-07). That
+ * field is one line (`shortText` or `number`), since a box of several lines has no end of its line to hold them. Each
+ * link is the field's id and its label, as the card writes it. A collapsed field with no such field before it, a bound
+ * label or `required` has no link: the canon refuses it (`checkComposeFields`) and the renderer, which reads the card
+ * through this same function, draws it open.
  *
  * @param {unknown} components
  * @returns {Map<string, Array<{ id: string, label: string }>>}
@@ -3440,7 +3443,10 @@ export function readCollapsedFields(components) {
       if (field?.component !== "TextField") {
         under = undefined;
       } else if (field.collapsed !== true) {
-        under = field.id;
+        under =
+          field.variant === undefined || field.variant === "shortText" || field.variant === "number"
+            ? field.id
+            : undefined;
       } else if (under !== undefined && typeof field.label === "string" && field.required !== true) {
         links.set(under, [...(links.get(under) ?? []), { id: field.id, label: field.label }]);
       }
@@ -3522,8 +3528,8 @@ function checkComposeFields(all, byId, parents, ctx) {
     } else if (!linked.has(component.id)) {
       ctx.fail(
         at("collapsed"),
-        "a collapsed field opens from a link under the field before it",
-        "put it in a Column, right after a TextField that is not collapsed or after another collapsed field that follows one",
+        "a collapsed field opens from a link inside the one-line TextField before it",
+        "put it in a Column, right after a TextField of one line (shortText or number) that is not collapsed, or after another collapsed field that follows one",
       );
     }
   }

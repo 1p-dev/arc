@@ -3,8 +3,8 @@
  * label and the helper text under it. Built on the shadcn Input and Textarea,
  * restyled to the inset hairline; `readOnly` disables it. Its label may sit
  * inside its box or be for screen readers alone (`labelStyle`, components/field.tsx),
- * and it may start closed behind a link under the field before it
- * (`collapsed`, components/collapsed-fields.ts), as an email's Cc under its To.
+ * and it may start closed behind a link inside the box of the field before it
+ * (`collapsed`, components/collapsed-fields.ts), as an email's Cc in its To line.
  */
 import { X } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -72,7 +72,6 @@ export default function TextField({
       ids={ids}
       label={label}
       labelStyle={labelStyle}
-      after={fold.links.length > 0 ? <FieldLinks links={fold.links} /> : undefined}
       description={description}
       required={required}
       failing={failing}
@@ -83,7 +82,10 @@ export default function TextField({
       className={undefined}
       fieldRef={form.ref}
     >
-      <div className={fold.hide ? "uc-field-row" : undefined}>
+      <div
+        className={fold.hide || fold.links.length > 0 ? "uc-field-row" : undefined}
+        data-boxed={fold.links.length > 0 && labelStyle !== "inline" ? "" : undefined}
+      >
         <div style={weightStyle(weight)}>
           {variant === "longText" ? (
             <Textarea {...shared} rows={3} onChange={(event) => change(event.target.value)} />
@@ -96,6 +98,8 @@ export default function TextField({
             />
           )}
         </div>
+        {/* The links to the fields behind this one, inside its box at its end: the text stops short of them. */}
+        {fold.links.length > 0 ? <FieldLinks links={fold.links} /> : null}
         {fold.hide ? (
           <button
             type="button"

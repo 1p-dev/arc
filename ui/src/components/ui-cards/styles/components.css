@@ -998,12 +998,27 @@
 .ui-card .uc-sync:empty {
   margin: 0;
 }
-/* The links under a field that open the fields behind it (TextField's collapsed), small and muted at its end */
-.ui-card .uc-field-links {
+/* The links that open the fields behind a field (TextField's collapsed), small and muted inside its box at its end,
+   as Gmail's Cc and Bcc in its To line (operator, 2026-11-07): the typed text stops short of them */
+.ui-card .uc-field-row > .uc-field-links {
+  flex: none;
   display: flex;
-  justify-content: flex-end;
-  gap: 12px;
-  margin-block: -4px -6px;
+  gap: 10px;
+  padding-inline: 4px 10px;
+}
+/* A field holding the links that draws its label over the box: the row is the box, as an inline label's box is */
+.ui-card .uc-field-row[data-boxed] {
+  border-radius: 10px;
+  background: var(--uc-surface);
+  box-shadow: var(--uc-sh-input);
+}
+.ui-card .uc-field-row[data-boxed]:focus-within {
+  box-shadow: inset 0 0 0 1.5px var(--uc-ring);
+}
+.ui-card .uc-field-row[data-boxed] .uc-input,
+.ui-card .uc-field-row[data-boxed] .uc-input:focus {
+  background: none;
+  box-shadow: none;
 }
 .ui-card .uc-field-link {
   min-height: 24px;
