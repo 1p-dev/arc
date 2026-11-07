@@ -13,9 +13,9 @@
     {"id":"subject","component":"TextField","label":"Subject","labelStyle":"inline","variant":"shortText","value":{"path":"/subject"}},
     {"id":"body","component":"TextField","label":"Message","labelStyle":"hidden","required":true,"variant":"markdown","value":{"path":"/body"}},
     {"id":"attachments","component":"ChoicePicker","label":"Attachments","displayStyle":"files","variant":"multipleSelection","options":{"path":"/attachments/offered"},"value":{"path":"/attachments/kept"}},
-    {"id":"notes","component":"TextField","label":"Notes for the review","labelStyle":"hidden","variant":"longText","placeholder":"Notes for the review (optional)","value":{"path":"/notes"}},
+    {"id":"notes","component":"TextField","label":"Notes for the review","labelStyle":"hidden","variant":"longText","placeholder":"Notes for the review","value":{"path":"/notes"}},
     {"id":"actions","component":"Row","children":["revise","send"],"justify":"end"},
-    {"id":"revise","component":"Button","label":"Suggest changes","changedLabel":"Review changes","doneLabel":"Review requested","action":{"event":{"name":"revise"}}},
+    {"id":"revise","component":"Button","label":"Suggest changes","changedLabel":"Review changes","doneLabel":"Review requested","notes":"/notes","action":{"event":{"name":"revise"}}},
     {"id":"send","component":"Button","label":"Send","icon":"send","doneLabel":"Sent","action":{"event":{"name":"send"}},"variant":"primary"}
   ],
   "data": {
