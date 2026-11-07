@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Candidate } from "../context-search-candidates.js";
-import { catalogueCandidates, mergeCatalogue } from "./catalogue.js";
+import { catalogueCandidates, isSkillFileHit, mergeCatalogue } from "./catalogue.js";
 
 function candidate(kind: Candidate["kind"], id: string, extra: Partial<Candidate> = {}): Candidate {
   return {
@@ -71,5 +71,31 @@ describe("the whole catalogue joins the candidates", () => {
       ["tool", "cron", 3000],
     ]);
     expect(built[0].text).toContain("Sending to a Telegram bot.");
+  });
+});
+
+describe("a skill's own file reached as a note", () => {
+  const note = (id: string, fileKey?: string) =>
+    ({
+      kind: "note",
+      id,
+      label: id,
+      text: "",
+      source: "fold",
+      sources: ["fold"],
+      budgetSource: "fold",
+      fileKey,
+    }) as Candidate;
+
+  it("is a skill file hit by its path, with or without the line span", () => {
+    expect(isSkillFileHit(note("fold:1p runtime/assets/skill-data/email-draft/SKILL.md:1-25"))).toBe(true);
+    expect(isSkillFileHit(note("/home/x/.1p/skills/panels/SKILL.md"))).toBe(true);
+    expect(isSkillFileHit(note("x:1-4", "/repo/skills/a/SKILL.md"))).toBe(true);
+  });
+
+  it("is not a note that only mentions skills, nor a skill row", () => {
+    expect(isSkillFileHit(note("/notes/SKILL.md-review.md:1-9"))).toBe(false);
+    expect(isSkillFileHit(note("/notes/how-skills-load.md:1-9"))).toBe(false);
+    expect(isSkillFileHit({ ...note("email-draft"), kind: "skill" } as Candidate)).toBe(false);
   });
 });
