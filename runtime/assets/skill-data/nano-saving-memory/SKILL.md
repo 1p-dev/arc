@@ -12,6 +12,8 @@ disable-model-invocation: true
 
 When your loop says to save, continue the current work without starting a discovery detour:
 
+**First: is it about the skill itself?** A learning that would hold wherever the skill is used, by any agent on any task (a wrong or missing step, a better method, a correction to how the skill works, a case it doesn't cover), improves the skill, not this one use of it. Update the skill's body: the `Saving changes:` line under its `Source:` line says how. Only when that line says the body is system-managed does it become a note on the skill instead, at the shared scope so every agent's load carries it. What is true only for this operator, project or task is not a skill change: it goes by the line below.
+
 **The line: if it relates to that skill AND is needed on every load, it is a note. Otherwise it is a memory.** Both halves have to hold. Relating to the skill is the half that is nearly always true -- almost every learning is *about* something a skill covers -- so on its own it decides nothing, and treating it as the test is what quietly turns skills into knowledge bases. The deciding half is the second one, because the two destinations are paid for differently:
 
 - **A skill note is resident.** It is prompt text every future load of that skill carries, for every agent that loads it, whether or not the note applies that time. Notes take what the reader needs in front of them every time: a correction, a missing step, a constraint, an edge case, a workaround, a better method. Distil an incident into the rule a capable agent needs next time.
