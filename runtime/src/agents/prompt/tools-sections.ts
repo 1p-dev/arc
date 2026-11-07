@@ -40,7 +40,7 @@ export function buildHintedToolsSection(tools: ResolvedToolVisibility["hinted"])
   return [
     "## Available Tools",
     "",
-    'Tools you can use this session. Their schemas are not loaded by default. Attach exact tools with `tools_load({ tools: ["<name>"] })`, or use `tools_search` with `name=` to inspect a schema inline.',
+    'Tools you can use this session. Their schemas are not loaded by default. Attach exact tools with `tools_load({ tools: ["<name>"] })`; to find one by what it does, use `context_search` with `attach: ["tools"]`.',
     "",
     "| Tool | Description |",
     "|------|-------------|",

@@ -148,7 +148,7 @@ export function createToolsManageTool(workspaceDir?: string, agentId?: string) {
             if (!targets.isToolset) {
               return err(
                 "not_found",
-                `Tool "${n}" is not registered. Use tools_search to find the correct name, or pass toolset= for a group.`,
+                `Tool "${n}" is not registered. Find the correct name with context_search (attach: ["tools"]), or pass toolset= for a group.`,
               );
             }
             unregistered.push(n);

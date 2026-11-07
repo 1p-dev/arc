@@ -63,7 +63,7 @@ async function checkChange(_target: PermissionRequestAgent, change: PermissionRe
   if (change.kind === "tools") {
     const unknown = [...change.allow, ...change.deny].find((tool) => !isKnownToolName(tool));
     if (unknown) {
-      return `there is no tool "${unknown}"; check the name with tools_search`;
+      return `there is no tool "${unknown}"; find the right one with context_search (attach: ["tools"])`;
     }
     if (change.group !== undefined && !isKnownGroup(change.group)) {
       return `there is no tool group "${change.group}"`;

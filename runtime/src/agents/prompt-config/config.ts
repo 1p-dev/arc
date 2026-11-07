@@ -28,11 +28,7 @@ import { runTasksWithConcurrency } from "../../utils/run-with-concurrency.js";
 import { jailCeiling } from "../sandbox/jail-floor.js";
 import { listToolsForAgent } from "../tools/dynamic/catalogue.js";
 import { SANDBOX_BUILTINS } from "../tools/policy/agent-groups-access.js";
-import {
-  installForceLoadAdds,
-  isStaleForceLoadedSkill,
-  withOperatorForceLoads,
-} from "./operator-force-load.js";
+import { installForceLoadAdds, isStaleForceLoadedSkill, withOperatorForceLoads } from "./operator-force-load.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -140,12 +136,7 @@ const USER_TOGGLEABLE_FILES = [
 ] as const;
 
 /** Files that are OFF by default (Player One core injects these but we strip them). */
-const DEFAULT_OFF_FILES: ReadonlySet<string> = new Set([
-  "SENTRY.md",
-  "SOUL.md",
-  "IDENTITY.md",
-  "TOOLS.md",
-]);
+const DEFAULT_OFF_FILES: ReadonlySet<string> = new Set(["SENTRY.md", "SOUL.md", "IDENTITY.md", "TOOLS.md"]);
 
 /**
  * Files that are ALWAYS stripped from bootstrap, regardless of config.
@@ -193,8 +184,10 @@ export const DEPRECATED_FORCE_LOADED_SKILLS: readonly string[] = [
  * registered tool" for coordinators; it solved missing-schema stalls but made
  * the coordinator surface noisy enough to pick adjacent wrong tools. The
  * coordinator now has an explicit lifecycle kernel plus specialist toolsets.
+ * `tools_search` left the kernel on 2026-11-07: the hydrated context_search
+ * judges and attaches tools itself, so a persisted pin of it is stripped too.
  */
-export const DEPRECATED_FORCE_LOADED_TOOLS: readonly string[] = ["*", "oc_vault_manage"];
+export const DEPRECATED_FORCE_LOADED_TOOLS: readonly string[] = ["*", "oc_vault_manage", "tools_search"];
 
 /** All standard bootstrap file names (for hook filtering). */
 export const STANDARD_BOOTSTRAP_FILES = [...ALWAYS_LOADED_FILES, ...USER_TOGGLEABLE_FILES] as const;
@@ -345,6 +338,7 @@ const NANO_BASELINE = [
   "nano-team", // team awareness: off-role work -> check the team skill; agent/team changes -> team-management
   "nano-follow-through", // never "I'll look into it" without a concrete next action
   "nano-tool-naming", // oc_ prefix rule
+  "nano-tool-list", // the lean tool kernel: the basic tools to load by name (2026-11-07)
   "nano-narration", // one-sentence narration before tool calls
   "nano-guard", // install-neutral guard: harmful material, disk preflight, suspected uploads, hammering
   "nano-boundaries", // read freely / ask first / never exfiltrate
@@ -427,14 +421,7 @@ export const ROLE_FORCE_DEFAULTS: Record<string, string[]> = {
   writer: [...NANO_BASELINE, ...NANO_WORKER, ...SECURITY, "job-worker-writing"],
   designer: [...NANO_BASELINE, ...NANO_WORKER, ...SECURITY, "job-worker-creative"],
   researcher: [...NANO_BASELINE, ...NANO_WORKER, ...SECURITY, "job-worker-research"],
-  sysadmin: [
-    ...NANO_BASELINE,
-    ...NANO_WORKER,
-    ...NANO_CONFIG,
-    "nano-services",
-    ...SECURITY,
-    "job-worker-sysadmin",
-  ],
+  sysadmin: [...NANO_BASELINE, ...NANO_WORKER, ...NANO_CONFIG, "nano-services", ...SECURITY, "job-worker-sysadmin"],
   debugger: [...NANO_BASELINE, ...NANO_WORKER, ...SECURITY, "job-debugger"],
   general: [...NANO_BASELINE, ...NANO_WORKER, ...SECURITY],
   "flowdown-compiler": [...NANO_BASELINE, ...NANO_WORKER, ...SECURITY, "flowdown-compiler-system"],
@@ -465,10 +452,7 @@ export function getDefaultHintedSkills(agentId: string): string[] {
  * surface from the agent's own toolkit, not enough to leapfrog genuinely
  * better non-hinted matches.
  */
-export async function resolveEffectiveHintedSkills(
-  agentId: string,
-  workspaceDir?: string,
-): Promise<Set<string>> {
+export async function resolveEffectiveHintedSkills(agentId: string, workspaceDir?: string): Promise<Set<string>> {
   if (workspaceDir) {
     try {
       const config = await getPromptConfigCached(workspaceDir);
@@ -505,9 +489,7 @@ function intersectRoleSkillDefaults(getDefaults: (role: string) => readonly stri
     return [];
   }
   const remainingSets = remainingRoles.map((role) => new Set(getDefaults(role)));
-  return getDefaults(firstRole).filter((name) =>
-    remainingSets.every((roleSkills) => roleSkills.has(name)),
-  );
+  return getDefaults(firstRole).filter((name) => remainingSets.every((roleSkills) => roleSkills.has(name)));
 }
 
 const CACHE_SHARED_SKILL_NAMES: CacheSharedSkillNames = {
@@ -602,7 +584,11 @@ export const TOOLS_DISCOVERY_KERNEL = [
   // second-pass search that the agent loads on demand like any other tool.
   "context_search",
   "skills_load",
-  "tools_search",
+  // `tools_search` left the kernel on 2026-11-07 (Frank): the hydrated
+  // context_search judges every tool, MCP tools included, and attaches what a
+  // brief needs in the same call, while tools_search only keyword-matched and
+  // invited repeated manual searches (nine on one mai probe). It stays
+  // loadable by name.
   "tools_load",
   // Secure-item discovery and purpose-bound access is a basic capability for
   // every ordinary agent. The runtime factory still excludes sandbox and
@@ -665,7 +651,79 @@ export const TOOLS_JAILED_KERNEL: string[] = [...SANDBOX_BUILTINS];
  * kernel identical to main's -- intentional for now, but they stay separate
  * lists because the roles are free to diverge again.
  */
-const WORKER_TOOL_KERNEL: string[] = [...TOOLS_DISCOVERY_KERNEL, "read", "edit", "exec"];
+
+/**
+ * Every active agent's whole default tool surface (Frank, 2026-11-07): find,
+ * load a tool, load a skill. A loaded tool joins the running turn, so the rest
+ * cost one call when needed, and nano-tool-list names the basics to load.
+ */
+const LEAN_TOOL_KERNEL: string[] = ["context_search", "tools_load", "skills_load"];
+
+/** The discovery kernel as it stood before the lean kernel, for spotting stored copies. */
+const OLD_DISCOVERY_KERNEL = [
+  "teammate",
+  "context_search",
+  "skills_load",
+  "tools_search",
+  "tools_load",
+  "oc_vault",
+  "save_memory",
+  "todo",
+];
+
+/** The coordinator's run-control extras before the lean kernel. */
+const OLD_COORDINATOR_EXTRAS = [
+  "read",
+  "write",
+  "workspace_list_files",
+  "workspace_read_file",
+  "workspace_write_file",
+  "task_add",
+  "task_fail",
+  "task_drop",
+  "task_retry",
+  "task_spawn_worker",
+  "job_status",
+  "job_cancel",
+  "job_resume",
+  "job_request_input",
+  "job_provide_input",
+  "run_complete",
+  "job_close",
+  "worker_list",
+  "worker_status",
+  "worker_cancel",
+  "session_digest",
+  "operator_ask",
+  "operator_notify",
+  "operator_open_chat",
+];
+
+/**
+ * The role defaults before the lean kernel, as provisioning persisted them into
+ * prompt-config.json (with and without `tools_search`). A stored list equal to
+ * one of these is an old default, not an operator's choice, so it reads as the
+ * current default; any other stored list is the operator's and wins as before.
+ */
+const SUPERSEDED_TOOL_DEFAULTS: readonly (readonly string[])[] = [
+  ["read", "edit", "exec"],
+  OLD_COORDINATOR_EXTRAS,
+  ["read", "edit", "exec", "flow_build"],
+  ["read", "write"],
+].flatMap((extras) => [
+  [...OLD_DISCOVERY_KERNEL, ...extras],
+  [...OLD_DISCOVERY_KERNEL.filter((name) => name !== "tools_search"), ...extras],
+]);
+
+function isSupersededToolDefault(stored: readonly string[]): boolean {
+  const key = [...new Set(stored)].toSorted().join(",");
+  return SUPERSEDED_TOOL_DEFAULTS.some((old) => [...new Set(old)].toSorted().join(",") === key);
+}
+
+/** Whether an agent takes the lean kernel: every active, non-jailed agent. */
+function usesLeanToolKernel(agentId: string): boolean {
+  return agentId !== "passthrough" && agentId !== "engram";
+}
 
 /**
  * Default force-loaded tools per role. Every role inherits the discovery
@@ -678,51 +736,28 @@ const WORKER_TOOL_KERNEL: string[] = [...TOOLS_DISCOVERY_KERNEL, "read", "edit",
  * agent's prompt-config.json. Per-agent overrides win.
  */
 export const ROLE_TOOL_FORCE_DEFAULTS: Record<string, string[]> = {
-  // main = discovery kernel + read/edit/exec. Everything else (write,
-  // workspace_*, jobs, session inspection, web, etc.) loads on demand
-  // via tools_load. Frank's intent: keep the base prompt minimal; the
-  // agent has the search + read + change + load + run primitives and
-  // pulls in whatever it needs for the current task. Same shape as the
-  // worker kernel today -- see the note there.
-  main: [...TOOLS_DISCOVERY_KERNEL, "read", "edit", "exec"],
-  // Coordinator kernel: enough to manage a run, delegate workers, inspect the
-  // persisted worker ledger, cancel/resume/close jobs, read/write job plans,
-  // and escalate to the operator. Specialist work (Flowdown acceptance,
-  // contacts, provider checks, web research) loads named toolsets on demand.
-  coordinator: [
-    ...TOOLS_DISCOVERY_KERNEL,
-    "read",
-    "write",
-    "workspace_list_files",
-    "workspace_read_file",
-    "workspace_write_file",
-    "task_add",
-    "task_fail",
-    "task_drop",
-    "task_retry",
-    "task_spawn_worker",
-    "job_status",
-    "job_cancel",
-    "job_resume",
-    "job_request_input",
-    "job_provide_input",
-    "run_complete",
-    "job_close",
-    "worker_list",
-    "worker_status",
-    "worker_cancel",
-    "session_digest",
-    "operator_ask",
-    "operator_notify",
-    "operator_open_chat",
-  ],
-  worker: WORKER_TOOL_KERNEL,
+  // main = search and load only (Frank, 2026-11-07): context_search finds and
+  // attaches what a task needs, tools_load attaches a tool by name and it joins
+  // the same turn, skills_load loads a skill by name. Everything else, even
+  // read/edit/exec, save_memory, oc_vault, teammate, todo, timer and the card
+  // tools, loads on demand; nano-tool-naming names them so no search is needed.
+  // This reverses two earlier pins: save_memory "must not require a tools_load
+  // round-trip" and teammate "must answer a team message without loading"; a
+  // loaded tool now joins the running turn, so each costs one call.
+  main: LEAN_TOOL_KERNEL,
+  // Every active role takes the lean kernel (Frank, 2026-11-07: "this should
+  // of course apply to non main agents too"). The coordinator's run-control
+  // tools, the worker's file and shell tools and flow_build load by name; the
+  // old lists are kept in OLD_COORDINATOR_EXTRAS / SUPERSEDED_TOOL_DEFAULTS
+  // only to recognise stored copies of them.
+  coordinator: LEAN_TOOL_KERNEL,
+  worker: LEAN_TOOL_KERNEL,
   // `general` is the catch-all worker shape: the literal agent named
   // "general" on every install plus any Forge agent that didn't match a
   // more specific role. Same kernel as worker so they can claim/complete/
   // fail tasks. Earlier split dropped these tools from general and broke
   // job execution -- see engram inbox 2026-05-11.
-  general: WORKER_TOOL_KERNEL,
+  general: LEAN_TOOL_KERNEL,
   // `flowdown-compiler` agent: worker kernel plus `flow_build` (the build
   // acceptance gate is the climax of every compile). Without an explicit
   // entry the inferred role falls to "worker", and `flow_build` would only
@@ -730,7 +765,7 @@ export const ROLE_TOOL_FORCE_DEFAULTS: Record<string, string[]> = {
   // /tools/invoke (slow, breaks parallel tool use) or have to `tools_load`
   // it on every turn. Mirrors the same agent's skill kernel at line ~308.
   // See engram/inbox/2026-05-15-phase9-live-e2e-on-mai.md.
-  "flowdown-compiler": [...WORKER_TOOL_KERNEL, "flow_build"],
+  "flowdown-compiler": LEAN_TOOL_KERNEL,
   sandbox: TOOLS_JAILED_KERNEL,
   engram: [],
   passthrough: [],
@@ -753,7 +788,7 @@ export const ROLE_TOOL_HINT_DEFAULTS: Record<string, string[]> = {
 };
 
 /** Fallback baseline for any agent id not in ROLE_TOOL_FORCE_DEFAULTS. */
-const DEFAULT_TOOL_FORCE = [...TOOLS_DISCOVERY_KERNEL, "read", "write"];
+const DEFAULT_TOOL_FORCE = LEAN_TOOL_KERNEL;
 
 /**
  * Get the default force-loaded tools for an agent. Resolution order:
@@ -803,11 +838,7 @@ export function getEffectiveToolsConfig(
   }
   const tools = config.tools ?? { forceLoaded: [], hinted: [] };
   const configuredForce = stripDeprecatedForceLoadedToolNames(tools.forceLoaded).filter(
-    (name) =>
-      !(
-        (isSandbox || agentId === "passthrough") &&
-        (name === "oc_vault" || name === "oc_vault_manage")
-      ),
+    (name) => !((isSandbox || agentId === "passthrough") && (name === "oc_vault" || name === "oc_vault_manage")),
   );
   // Cards (private-repo/1p/plans/ui-cards/, DECISIONS 5 and 48): every agent asks with a
   // card, so `ui_show` rides every turn the way `todo` and `timer` do, and an
@@ -817,16 +848,18 @@ export function getEffectiveToolsConfig(
   // so an agent whose stored list predates it still gets it, and no `timer`
   // (operator ruling, 2026-10-20: its callbacks are paid turns a visitor could
   // schedule).
+  // The lean kernel takes none of these: an agent loads them by name when it
+  // needs them (nano-tool-list names them), Frank 2026-11-07.
+  const lean = !isSandbox && usesLeanToolKernel(agentId);
   const universallyRequired =
-    agentId === "passthrough"
+    agentId === "passthrough" || lean
       ? []
       : isSandbox
         ? ["todo", "ui_show"]
         : ["todo", "timer", "ui_show", "ui_update"];
-  const universallyRequiredVault = !isSandbox && agentId !== "passthrough" ? ["oc_vault"] : [];
+  const universallyRequiredVault = !isSandbox && agentId !== "passthrough" && !lean ? ["oc_vault"] : [];
   if (isSandbox) {
-    const base =
-      configuredForce.length > 0 ? configuredForce : getDefaultForceLoadedTools("sandbox");
+    const base = configuredForce.length > 0 ? configuredForce : getDefaultForceLoadedTools("sandbox");
     // ADVERTISEMENT half of jailed reachability: a sandboxed agent has no
     // tools_load and hints are suppressed, so its targeted `sandbox_` dynamic
     // tools must ride the API tools field every turn or the model can never
@@ -841,16 +874,15 @@ export function getEffectiveToolsConfig(
     // and this list is what the jailed turn advertises.
     const withinJail = jailCeiling(agentId);
     return {
-      forceLoaded: [...new Set([...base, ...universallyRequired, ...dynamics])].filter((name) =>
-        withinJail(name),
-      ),
+      forceLoaded: [...new Set([...base, ...universallyRequired, ...dynamics])].filter((name) => withinJail(name)),
       hinted: [],
     };
   }
+  const storedIsOldDefault = lean && isSupersededToolDefault(configuredForce);
   return {
     forceLoaded: [
       ...new Set([
-        ...(configuredForce.length > 0 ? configuredForce : getDefaultForceLoadedTools(agentId)),
+        ...(configuredForce.length > 0 && !storedIsOldDefault ? configuredForce : getDefaultForceLoadedTools(agentId)),
         ...universallyRequired,
         ...universallyRequiredVault,
       ]),
@@ -919,12 +951,8 @@ export function getEffectiveSkillsConfig(
         : mergeBaselineNanoSkills(persistedForce)
       : defaultForce;
   return {
-    forceLoaded: withOperatorForceLoads(
-      resolvedForce.filter((s) => !DEPRECATED_FORCE_LOADED_SKILLS.includes(s)),
-    ),
-    hinted: (skills.hinted.length > 0 ? skills.hinted : defaultHints).filter(
-      (s) => !RETIRED_HINTED_SKILLS.includes(s),
-    ),
+    forceLoaded: withOperatorForceLoads(resolvedForce.filter((s) => !DEPRECATED_FORCE_LOADED_SKILLS.includes(s))),
+    hinted: (skills.hinted.length > 0 ? skills.hinted : defaultHints).filter((s) => !RETIRED_HINTED_SKILLS.includes(s)),
   };
 }
 
@@ -998,9 +1026,7 @@ function defaultActiveConfig(_mode: "full" | "minimal"): PromptConfig {
     bootstrap: {
       // Only toggleable files appear in config. Always-loaded files are excluded (always on).
       // SOUL.md, IDENTITY.md, and TOOLS.md are off by default (force-disabled in bootstrap hook).
-      standard: Object.fromEntries(
-        USER_TOGGLEABLE_FILES.map((f) => [f, !DEFAULT_OFF_FILES.has(f)]),
-      ),
+      standard: Object.fromEntries(USER_TOGGLEABLE_FILES.map((f) => [f, !DEFAULT_OFF_FILES.has(f)])),
       custom: [],
     },
     plugin: {
@@ -1048,13 +1074,7 @@ function defaultEngramConfig(): PromptConfig {
   };
 }
 
-export type AgentRoleHint =
-  | "main"
-  | "coordinator"
-  | "worker"
-  | "engram"
-  | "passthrough"
-  | "sandbox";
+export type AgentRoleHint = "main" | "coordinator" | "worker" | "engram" | "passthrough" | "sandbox";
 
 function normaliseRoleText(value: string | undefined): string {
   return (
@@ -1152,17 +1172,7 @@ export function inferSkillsRoleHint(params: {
   }
 
   if (
-    includesAny(haystack, [
-      "designer",
-      "design",
-      "ux",
-      "ui",
-      "creative",
-      "brand",
-      "motion",
-      "video",
-      "illustration",
-    ])
+    includesAny(haystack, ["designer", "design", "ux", "ui", "creative", "brand", "motion", "video", "illustration"])
   ) {
     return "designer";
   }
@@ -1250,12 +1260,8 @@ export function buildForgedSkillsConfig(params: {
   hinted?: string[];
 }): SkillsConfig {
   const roleHint = inferSkillsRoleHint(params);
-  const explicitForceLoaded = Array.isArray(params.forceLoaded)
-    ? params.forceLoaded.map(String).filter(Boolean)
-    : [];
-  const explicitHinted = Array.isArray(params.hinted)
-    ? params.hinted.map(String).filter(Boolean)
-    : [];
+  const explicitForceLoaded = Array.isArray(params.forceLoaded) ? params.forceLoaded.map(String).filter(Boolean) : [];
+  const explicitHinted = Array.isArray(params.hinted) ? params.hinted.map(String).filter(Boolean) : [];
 
   const roleForceDefaults = getDefaultForceLoadedSkillsForAgent(roleHint, !!params.sandbox);
   const roleHintDefaults = params.sandbox ? [] : getDefaultHintedSkills(roleHint);
@@ -1369,10 +1375,7 @@ function defaultSandboxConfig(): PromptConfig {
  * that actually exist in the workspace. Files that don't exist are set to false
  * so the UI doesn't show phantom toggles.
  */
-export async function buildSmartDefault(
-  workspaceDir: string,
-  role: AgentRoleHint,
-): Promise<PromptConfig> {
+export async function buildSmartDefault(workspaceDir: string, role: AgentRoleHint): Promise<PromptConfig> {
   const base = getDefaultConfig(role);
   const exists = (file: string) =>
     fs.access(path.join(workspaceDir, file)).then(
@@ -1457,9 +1460,7 @@ export async function reconcilePromptConfigsAtBoot(
   return outcomes.results;
 }
 
-async function reconcilePromptConfigInWorkspace(
-  target: PromptConfigBootTarget,
-): Promise<PromptConfigBootOutcome> {
+async function reconcilePromptConfigInWorkspace(target: PromptConfigBootTarget): Promise<PromptConfigBootOutcome> {
   const outcome: PromptConfigBootOutcome = {
     id: target.id,
     changed: false,
@@ -1470,9 +1471,7 @@ async function reconcilePromptConfigInWorkspace(
   };
   let parsed;
   try {
-    parsed = JSON.parse(
-      await fs.readFile(path.join(target.workspace, PROMPT_CONFIG_FILENAME), "utf-8"),
-    );
+    parsed = JSON.parse(await fs.readFile(path.join(target.workspace, PROMPT_CONFIG_FILENAME), "utf-8"));
   } catch {
     // Missing file or unreadable -- skip silently, as each step did.
     return outcome;
@@ -1489,12 +1488,7 @@ async function reconcilePromptConfigInWorkspace(
     outcome.removedForceLoadedSkills = skills.removed;
     outcome.removedForceLoadedTools = tools.removed;
     outcome.removedHintedSkills = hints.removed;
-    if (
-      !coerced.changed &&
-      skills.removed.length === 0 &&
-      tools.removed.length === 0 &&
-      hints.removed.length === 0
-    ) {
+    if (!coerced.changed && skills.removed.length === 0 && tools.removed.length === 0 && hints.removed.length === 0) {
       return outcome;
     }
     await writePromptConfig(target.workspace, hints.config);
@@ -1524,20 +1518,13 @@ export async function readPromptConfig(workspaceDir: string): Promise<PromptConf
 
 /** Write prompt-config.json to a workspace directory. Invalidates cache for that workspace. */
 export async function writePromptConfig(workspaceDir: string, config: PromptConfig): Promise<void> {
-  await fs.writeFile(
-    path.join(workspaceDir, PROMPT_CONFIG_FILENAME),
-    JSON.stringify(config, null, 2) + "\n",
-    "utf-8",
-  );
+  await fs.writeFile(path.join(workspaceDir, PROMPT_CONFIG_FILENAME), JSON.stringify(config, null, 2) + "\n", "utf-8");
   // Invalidate cache
   configCache.delete(workspaceDir);
 }
 
 /** Write prompt-config.json only if it doesn't already exist. Returns true if written. */
-export async function writePromptConfigIfMissing(
-  workspaceDir: string,
-  config: PromptConfig,
-): Promise<boolean> {
+export async function writePromptConfigIfMissing(workspaceDir: string, config: PromptConfig): Promise<boolean> {
   const filePath = path.join(workspaceDir, PROMPT_CONFIG_FILENAME);
   try {
     await fs.writeFile(filePath, JSON.stringify(config, null, 2) + "\n", {
@@ -1666,9 +1653,7 @@ function withoutRetiredHints(config: PromptConfig, includeWorkerOnly: boolean): 
 
 function withoutDeprecatedForceLoadedTools(config: PromptConfig): StripStep {
   const tools = config.tools;
-  const removed = (tools?.forceLoaded ?? []).filter((n) =>
-    DEPRECATED_FORCE_LOADED_TOOLS.includes(n),
-  );
+  const removed = (tools?.forceLoaded ?? []).filter((n) => DEPRECATED_FORCE_LOADED_TOOLS.includes(n));
   if (!tools || removed.length === 0) {
     return { config, removed: [] };
   }
@@ -1717,10 +1702,7 @@ const configCache = resolveGlobalSingleton(
 );
 
 /** Read config with caching. Falls back to role default if no file exists. */
-export async function getPromptConfigCached(
-  workspaceDir: string,
-  roleHint?: AgentRoleHint,
-): Promise<PromptConfig> {
+export async function getPromptConfigCached(workspaceDir: string, roleHint?: AgentRoleHint): Promise<PromptConfig> {
   const now = Date.now();
   const cached = configCache.get(workspaceDir);
   if (cached && cached.expiry > now) {

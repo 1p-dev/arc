@@ -166,7 +166,7 @@ function closestToolsNote(unknown: readonly string[]): string {
     closest: searchTools(name.replace(/[^\p{L}\p{N}]+/gu, " "), CLOSEST_TOOLS).map((tool) => tool.name),
   }));
   if (close.every(({ closest }) => closest.length === 0)) {
-    return " Check the name with `tools_search` rather than retrying the same one.";
+    return ' Find the right one with `context_search` (attach: ["tools"]) rather than retrying the same name.';
   }
   return close
     .filter(({ closest }) => closest.length > 0)

@@ -122,7 +122,8 @@ export function toolLoadRefusals(unknown: readonly string[], gate: ToolLoadGate)
     ...unknown.map((name) => ({
       name,
       code: "unknown_tool" as const,
-      reason: "it is not a registered tool on this platform. Check the name with tools_search.",
+      reason:
+        'it is not a registered tool on this platform. Find the right one with context_search (attach: ["tools"]).',
     })),
     ...gate.excluded.map((entry) => ({
       name: entry.name,

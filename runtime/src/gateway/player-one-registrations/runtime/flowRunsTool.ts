@@ -684,7 +684,7 @@ export function createFlowRunsGetTool() {
       if (PLACEHOLDER_RUN_IDS.has(runId.toLowerCase())) {
         return err(
           "placeholder_id",
-          `'${runId}' is a placeholder, not a real run id. To check whether a tool is loaded, use tools_search({name:"flow_runs_get"}); don't invoke the tool with a fake id.`,
+          `'${runId}' is a placeholder, not a real run id. To make sure a tool is attached, call tools_load({tools:["flow_runs_get"]}); don't invoke the tool with a fake id.`,
         );
       }
       const run = getRun(runId);
