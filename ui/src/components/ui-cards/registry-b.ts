@@ -1,7 +1,8 @@
 import type { ComponentType } from "react";
 
 import AnsweredTag from "./components/AnsweredTag";
-import AudioPlayer from "./components/AudioPlayer";
+// Loaded the first time a card plays a clip (components/audio-lazy.tsx).
+import AudioPlayer from "./components/audio-lazy";
 import CardStack from "./components/CardStack";
 import ChoiceCards from "./components/ChoiceCards";
 import ConfirmField from "./components/ConfirmField";

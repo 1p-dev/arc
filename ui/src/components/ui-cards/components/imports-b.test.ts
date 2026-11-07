@@ -16,6 +16,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const LANE_FILES = [
   "AnsweredTag.tsx",
   "AudioPlayer.tsx",
+  "audio-lazy.tsx",
   "CardStack.tsx",
   "ChoiceCards.tsx",
   "ConfirmField.tsx",
