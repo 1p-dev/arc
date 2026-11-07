@@ -19,6 +19,8 @@ export interface Limits {
   readonly maxDataBytes: 262144;
   readonly maxTextChars: 100000;
   readonly maxLabelChars: 80;
+  /** A choice's value, never shown: a file chip's workspace path. */
+  readonly maxOptionValueChars: 1024;
   /** An input component's label (the question it asks); buttons, badges, options and tabs use maxLabelChars. */
   readonly maxFieldLabelChars: 400;
 }

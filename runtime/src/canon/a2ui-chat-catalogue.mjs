@@ -84,6 +84,9 @@ export const LIMITS = Object.freeze({
   maxDataBytes: 262144,
   maxTextChars: 100000,
   maxLabelChars: 80,
+  // A choice's value is never shown: a file chip's is its workspace path, and generated files have long names
+  // (operator, 2026-11-07: a generated picture's path was refused at 80).
+  maxOptionValueChars: 1024,
   // A form field's label is a question ("Which of these should I book for
   // you, and should I use the company card?"), and the forms agents write
   // run long; buttons, badges, options and tabs stay at maxLabelChars.
@@ -1971,7 +1974,7 @@ function checkOptionList(value, at, ctx, max, minItems, withDescription = false)
     if (label === undefined) {
       return undefined;
     }
-    if (!checkString(item.value, itemAt + pointer("value"), LIMITS.maxLabelChars, ctx)) {
+    if (!checkString(item.value, itemAt + pointer("value"), LIMITS.maxOptionValueChars, ctx)) {
       return undefined;
     }
     const option = { label, value: item.value };
@@ -2799,7 +2802,7 @@ function checkRevealShape(value, at, ctx) {
 const OBJECT_SHAPES = Object.freeze({
   // At least one option is held once the props are read (`checkProps`): a list of files may offer none.
   "ChoicePicker.options": (value, at, ctx) => checkOptionList(value, at, ctx, LIMITS.maxListItems, 0, true),
-  "ChoicePicker.value": (value, at, ctx) => checkStringList(value, at, ctx, LIMITS.maxListItems),
+  "ChoicePicker.value": (value, at, ctx) => checkStringList(value, at, ctx, LIMITS.maxListItems, LIMITS.maxOptionValueChars),
   "ChoiceCards.options": (value, at, ctx) =>
     checkRecordList(value, at, ctx, CHOICE_CARD_FIELDS, "a choice card", MAX_CHOICE_CARDS, 1),
   "ChoiceCards.value": (value, at, ctx) =>
