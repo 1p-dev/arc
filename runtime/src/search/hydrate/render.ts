@@ -3,10 +3,11 @@
  * (private-repo/1p/plans/hydrated-context-search/sections/01-the-call.md,
  * "What the result holds"). In order: one line of account, the tools attached,
  * the skills in full, the memory in full or in part, the pointers, then the
- * Searched and Not searched lines. Pure: the sections arrive resolved.
+ * Searched and Not searched lines. Terse headers a model scans, nothing else.
+ * Pure: the sections arrive resolved.
  */
 
-import { formatRankedRow, type RankedRow } from "../context-search-rankers.js";
+import { formatRankedRow, RANKER_THRESHOLDS, type RankedRow } from "../context-search-rankers.js";
 import type { HydrateAccount } from "./plan.js";
 
 export type AttachedToolLine = { name: string; description: string };
@@ -30,6 +31,9 @@ export type InlinedNote = {
   partial?: boolean;
 };
 
+/** A pointer row: today's ranked row, with what loading it would cost. */
+export type PointerRow = RankedRow & { sizeBytes?: number };
+
 export type HydratedResult = {
   model: string;
   account: HydrateAccount;
@@ -39,51 +43,90 @@ export type HydratedResult = {
   refused: readonly RefusedToolLine[];
   skills: readonly InlinedSkill[];
   notes: readonly InlinedNote[];
-  pointers: readonly RankedRow[];
+  pointers: readonly PointerRow[];
   /** Lines after everything: Searched, Not searched, an unresolved root. */
   footer: readonly string[];
+  /** The bands the selector used; the judgement ranker's when absent. */
+  thresholds?: { upper: number; lower: number };
+  /** Groups whose judge did not answer, so their candidates were not placed. */
+  unjudged?: ReadonlyArray<{ group: string; reason: string }>;
 };
-
-/**
- * The opening line: what the agent cannot see in the rows and would use for
- * its next decision, never a recital of what follows (Frank, 2026-11-07).
- */
-export function accountLine(result: Pick<HydratedResult, "model" | "account" | "alreadyHad">): string {
-  const { account } = result;
-  const facts: string[] = [];
-  if (account.candidateCount === 0) {
-    return `context_search: nothing found to judge.`;
-  }
-  if (account.topProbability === null) {
-    facts.push("nothing was judged");
-  } else if (account.topProbability < 0.5) {
-    facts.push(`probabilities were low overall (best ${account.topProbability.toFixed(2)})`);
-  } else if (account.topProbability < 0.7) {
-    facts.push(`nothing cleared the upper band (best ${account.topProbability.toFixed(2)})`);
-  }
-  if (account.strongLeftForSize > 0) {
-    facts.push(
-      `${account.strongLeftForSize} strong ${account.strongLeftForSize === 1 ? "item was" : "items were"} left as pointers for size`,
-    );
-  }
-  if (result.alreadyHad.length > 0) {
-    facts.push(`already loaded this session: ${result.alreadyHad.join(", ")}`);
-  }
-  const judged = `Judged by ${result.model}, ${account.candidateCount} candidates`;
-  return facts.length > 0 ? `${judged}; ${facts.join("; ")}.` : `${judged}.`;
-}
 
 export const NOTHING_USEFUL_LINE = "No useful information was found for this brief.";
 
+/** A size as a pointer row shows it: whole kilobytes, never zero. */
+export function formatSize(bytes: number): string {
+  return `${Math.max(1, Math.round(bytes / 1000))} kB`;
+}
+
+function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+/**
+ * The opening line: what the agent cannot see in the rows and would use for
+ * its next decision, never a recital of what follows (Frank, 2026-11-07):
+ * how strong the best was, what strong was left out for size, what the
+ * session already had, which group went unjudged.
+ */
+export function accountLine(
+  result: Pick<HydratedResult, "model" | "account" | "alreadyHad" | "thresholds" | "unjudged">,
+): string {
+  const { account } = result;
+  const { upper, lower } = result.thresholds ?? RANKER_THRESHOLDS.judgement;
+  const facts: string[] = [];
+  const best = account.topProbability;
+  if (best === null) {
+    facts.push("nothing was judged");
+  } else if (best < lower) {
+    facts.push(`probabilities were low overall (best ${best.toFixed(2)})`);
+  } else if (best < upper) {
+    facts.push(`the best scored ${best.toFixed(2)}, under the ${upper.toFixed(2)} needed to load anything`);
+  }
+  if (account.strongLeftForSize > 0) {
+    const left = plural(
+      account.strongLeftForSize,
+      "strong item was left as a pointer",
+      "strong items were left as pointers",
+    );
+    facts.push(`${left} for size (${formatSize(account.usedBytes)} used of a ${formatSize(account.aimBytes)} aim)`);
+  }
+  if (result.alreadyHad.length > 0) {
+    facts.push(`already loaded this session, so left out: ${result.alreadyHad.join(", ")}`);
+  }
+  for (const { group, reason } of result.unjudged ?? []) {
+    facts.push(`${group} went unjudged (${reason})`);
+  }
+  const judged = `Judged by ${result.model}, ${plural(account.candidateCount, "candidate", "candidates")}`;
+  return facts.length > 0 ? `${judged}; ${facts.join("; ")}.` : `${judged}.`;
+}
+
+function pointerLines(pointers: readonly PointerRow[]): string[] {
+  const kindWidth = Math.max(...pointers.map((row) => row.kind.length));
+  return pointers.map(({ sizeBytes, ...row }) => {
+    if (!sizeBytes || sizeBytes <= 0) {
+      return formatRankedRow(row, kindWidth);
+    }
+    const size = `(${formatSize(sizeBytes)})`;
+    const label = row.label && row.label !== row.id ? `${row.label} ${size}` : size;
+    return formatRankedRow({ ...row, label }, kindWidth);
+  });
+}
+
 export function renderHydratedResult(result: HydratedResult): string {
-  const lines: string[] = [];
   const empty =
     result.attached.length === 0 &&
+    result.refused.length === 0 &&
     result.skills.length === 0 &&
     result.notes.length === 0 &&
     result.pointers.length === 0;
 
-  if (empty) {
+  // With nothing to show, the result is the one line and what was looked at.
+  // A set the session already holds is not "nothing useful": the line says so.
+  const lines: string[] = [];
+  if (result.account.candidateCount === 0) {
+    lines.push(`${NOTHING_USEFUL_LINE} Nothing was found to judge.`);
+  } else if (empty && result.alreadyHad.length === 0) {
     lines.push(`${NOTHING_USEFUL_LINE} ${accountLine(result)}`);
   } else {
     lines.push(accountLine(result));
@@ -110,11 +153,7 @@ export function renderHydratedResult(result: HydratedResult): string {
   }
 
   if (result.pointers.length > 0) {
-    lines.push("", "## Also found");
-    const kindWidth = Math.max(...result.pointers.map((row) => row.kind.length));
-    for (const row of result.pointers) {
-      lines.push(formatRankedRow(row, kindWidth));
-    }
+    lines.push("", "## Also found", ...pointerLines(result.pointers));
   }
 
   for (const note of result.footer) {

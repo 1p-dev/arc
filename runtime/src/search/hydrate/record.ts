@@ -15,8 +15,23 @@
  * Pure functions only; the store I/O is in `record.runtime.ts`.
  */
 
+import { createHash } from "node:crypto";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import type { AlreadyHave } from "./plan.js";
+
+/**
+ * The digest the record keeps for what was inlined: sha1 over the parts, 16
+ * hex characters. A skill's parts are its SKILL.md and its attached notes
+ * (shared, user, project); a note's span is one part. Each part is closed with
+ * a NUL, so moving text from one part to the next changes the digest.
+ */
+export function contentDigest(...parts: ReadonlyArray<string | null | undefined>): string {
+  const hash = createHash("sha1");
+  for (const part of parts) {
+    hash.update(part ?? "").update("\0");
+  }
+  return hash.digest("hex").slice(0, 16);
+}
 
 /** The shape persisted on the session entry. */
 export type SessionHydratedRecord = {
@@ -86,4 +101,23 @@ export function contentChanged(
 ): boolean {
   const had = record?.[kind][key];
   return had !== undefined && had !== digest;
+}
+
+/**
+ * What the session has, less the skills whose content has changed since they
+ * were inlined: the window holds the old body, so the new one attaches again.
+ * `current` maps a skill name to the digest it has now; a name it lacks (the
+ * skill no longer resolves, or could not be read) stays, since nothing says it
+ * changed.
+ */
+export function dropChangedSkills(
+  have: AlreadyHave,
+  record: SessionHydratedRecord | undefined,
+  current: ReadonlyMap<string, string>,
+): AlreadyHave {
+  const kept = [...have.skills].filter((name) => {
+    const digest = current.get(name);
+    return digest === undefined || !contentChanged(record, "skills", name, digest);
+  });
+  return kept.length === have.skills.size ? have : { ...have, skills: new Set(kept) };
 }

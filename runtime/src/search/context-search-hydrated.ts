@@ -9,11 +9,15 @@
  */
 
 import type { HelperChoice } from "../agents/routing/helper-model.js";
+import { UNTRUSTED_CHAT_NOTICE } from "../sessions/public-chat.js";
 import type { Candidate } from "./context-search-candidates.js";
 import { HEADER_EXPLANATION, ignoredParameterKey } from "./context-search-explained.js";
+import type { FanOutRan } from "./context-search-fanout.js";
 import {
   gatherRankedCandidates,
   ignoredParametersNote,
+  memorySpaceTag,
+  searchedNoteOf,
   withLead,
   type RankedSearchContext,
   type RankedSearchDeps,
@@ -22,7 +26,6 @@ import {
   buildRankedSearchLog,
   CHAT_RANKER_FLOOR,
   RANKER_THRESHOLDS,
-  type RankedRow,
   type RankedSearchLog,
 } from "./context-search-rankers.js";
 import type { ContextSearchParams } from "./context-search-shared.js";
@@ -42,8 +45,10 @@ import {
   type AttachedToolLine,
   type InlinedNote,
   type InlinedSkill,
+  type PointerRow,
   type RefusedToolLine,
 } from "./hydrate/render.js";
+import { openingOf } from "./hydrate/span.js";
 
 /** A skill's body as the result inlines it, with the digest the record keeps. */
 export type LoadedSkillBody = { body: string; digest: string };
@@ -145,6 +150,10 @@ export async function handleHydratedSearch(
           if (loaded) {
             bodies.set(judged.candidate.id, loaded);
             judged.sizeBytes = Buffer.byteLength(loaded.body, "utf8");
+          } else {
+            // Not resolvable here: a pointer of unknown size, never a planned
+            // inline that then has no body to show.
+            judged.sizeBytes = 0;
           }
         } else if (judged.group === "memory") {
           const key = noteKey(judged);
@@ -155,6 +164,8 @@ export async function handleHydratedSearch(
           if (span) {
             spans.set(key, span);
             judged.sizeBytes = Buffer.byteLength(span.text, "utf8");
+          } else {
+            judged.sizeBytes = 0;
           }
         }
       }),
@@ -179,7 +190,7 @@ export async function handleHydratedSearch(
   const notes: InlinedNote[] = [];
   const additions: HydratedAdditions = { skills: {}, notes: {} };
   for (const decision of plan.decisions) {
-    if (decision.action !== "inline") {
+    if (decision.action !== "inline" && decision.action !== "inline-part") {
       continue;
     }
     const { candidate, probability } = decision.judged;
@@ -193,10 +204,14 @@ export async function handleHydratedSearch(
       const key = noteKey(decision.judged);
       const span = spans.get(key);
       if (span) {
+        // A part is the span's opening, cut at a line boundary to the bytes
+        // the selector gave it; its header points at the rest.
+        const partial = decision.action === "inline-part";
         notes.push({
           reference: span.reference,
           probability,
-          text: span.text,
+          text: partial ? openingOf(span.text, decision.bytes) : span.text,
+          ...(partial ? { partial } : {}),
           ...(span.space ? { space: span.space } : {}),
         });
         additions.notes![key] = span.digest;
@@ -207,10 +222,23 @@ export async function handleHydratedSearch(
     await deps.recordHydrated(additions);
   }
 
-  const pointers: RankedRow[] = plan.decisions
+  const pointers: PointerRow[] = plan.decisions
     .filter((d) => d.action === "pointer")
-    .map((d) => pointerRow(d, attached));
+    .map((d) => pointerRow(d, attached, fan, ctx.agentId));
   const alreadyHad = plan.decisions.filter((d) => d.action === "have").map((d) => d.judged.candidate.id);
+  // What reached the agent, for the Searched line and the fenced-text notice.
+  const shown = plan.decisions
+    .filter(
+      (d) => d.action === "attach" || d.action === "inline" || d.action === "inline-part" || d.action === "pointer",
+    )
+    .map(({ judged }) => ({ key: judged.candidate.id, candidate: judged.candidate, probability: judged.probability }));
+  if (shown.some(({ candidate }) => candidate.untrusted)) {
+    footer.unshift(UNTRUSTED_CHAT_NOTICE);
+  }
+  const searched = searchedNoteOf(fan, shown);
+  if (searched) {
+    footer.unshift(searched);
+  }
 
   deps.log(
     buildLog({
@@ -248,6 +276,8 @@ export async function handleHydratedSearch(
       notes,
       pointers,
       footer,
+      thresholds,
+      unjudged: merged.failed,
     }),
     lead,
   );
@@ -263,7 +293,14 @@ function noteKey(judged: JudgedCandidate): string {
   return judged.candidate.fileKey ?? judged.candidate.id;
 }
 
-function pointerRow(decision: HydrateDecision, attached: readonly AttachedToolLine[]): RankedRow {
+/** Today's ranked row, with the size loading it would cost and the Memory
+ *  Space tag another Space's note carries (a trust boundary the agent reads). */
+function pointerRow(
+  decision: HydrateDecision,
+  attached: readonly AttachedToolLine[],
+  fan: FanOutRan,
+  agentId: string,
+): PointerRow {
   const { candidate, probability, sizeBytes } = decision.judged;
   const attachedNames = new Set(attached.map((tool) => tool.name));
   const kind =
@@ -272,12 +309,12 @@ function pointerRow(decision: HydrateDecision, attached: readonly AttachedToolLi
       : candidate.foldOnly
         ? `${candidate.kind}, via read`
         : candidate.kind;
-  const size = sizeBytes > 0 ? ` (${Math.round(sizeBytes / 1000)} kB)` : "";
   return {
     probability,
     kind: `${kind}${candidate.exact ? `, exact ${candidate.exact}` : ""}`,
     id: candidate.id,
-    label: `${candidate.label}${size}`,
+    label: `${candidate.label}${memorySpaceTag(candidate, fan, agentId)}`,
+    ...(sizeBytes > 0 ? { sizeBytes } : {}),
   };
 }
 

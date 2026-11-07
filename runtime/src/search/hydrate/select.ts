@@ -1,32 +1,57 @@
 /**
  * The default selector, `ranked-walk`
  * (private-repo/1p/plans/hydrated-context-search/sections/02-the-budget.md,
- * "The selector"). One ranking across every area, walked from the top:
+ * "The selector"). One ranking across every area, walked best first:
  *
- *   - a group the caller switched off, or the lower band, is a pointer;
- *   - what the session already has is left out, unless asked for again;
- *   - a tool that clears the upper band attaches when the agent may load it;
- *   - a skill or a note's span inlines whole when it fits under the aim, and
- *     the ceiling's tolerance lets one more whole item finish;
- *   - past the aim the rest are pointers, counted as left for size when they
- *     cleared the upper band.
+ *   - under the lower threshold an item is left out, and so is what the
+ *     session already has, unless the caller named it in `refresh`;
+ *   - the lower band is pointers, whatever the room;
+ *   - in the upper band, a kind that is never inlined (a chat, a job, an
+ *     agent) is a pointer, and so is a group the caller switched off;
+ *   - a tool attaches when the agent may load it;
+ *   - a skill inlines whole or not at all;
+ *   - a note's span inlines whole when it fits and is within the per-note
+ *     ceiling; otherwise its opening comes in part, cut to the room left
+ *     under the aim, when at least the minimum part fits; otherwise it is a
+ *     pointer;
+ *   - an item that starts under the aim may finish past it, up to the ceiling
+ *     and its tolerance, to come in whole; past the aim nothing more inlines.
  *
- * The soft shares are a lean when areas compete at similar probability:
- * an area over its share yields to the next candidate of another area that
- * is within a hair of it, and otherwise takes the room. Pure.
+ * The soft shares are a lean, not a wall: an area past its share yields to
+ * another area competing at a similar probability, and otherwise takes the
+ * room. Skills and memory compete for bytes; tools cost a place in the tools
+ * array rather than bytes, and past their count yield to either. Pure.
  */
 
 import {
+  ATTACHABLE_GROUPS,
+  HYDRATE_NOTE_LIMITS,
   registerHydrateSelector,
+  type AttachableGroup,
   type HydrateDecision,
+  type HydrateGroup,
   type HydratePlan,
   type HydrateReason,
   type JudgedCandidate,
   type SelectorInput,
 } from "./plan.js";
 
-/** Probabilities this close count as "similar" for the shares' lean. */
-const SIMILAR_PROBABILITY = 0.05;
+type Placement = Pick<HydrateDecision, "action" | "reason" | "bytes">;
+
+/** What the walk has spent so far: bytes overall and per area, tools by count. */
+type Spent = { used: number; skills: number; memory: number; tools: number };
+
+/** Whether a later item of a rival area competes with this one. */
+type Competes = (rival: (group: HydrateGroup) => boolean) => boolean;
+
+/** Pointer reasons that mean "left out for room", for the account line. */
+const LEFT_FOR_SIZE: ReadonlySet<HydrateReason> = new Set(["over-aim", "over-ceiling", "over-share"]);
+
+const pointer = (reason: HydrateReason): Placement => ({ action: "pointer", reason, bytes: 0 });
+
+function isAttachableGroup(group: HydrateGroup): group is AttachableGroup {
+  return (ATTACHABLE_GROUPS as readonly string[]).includes(group);
+}
 
 function noteKey(judged: JudgedCandidate): string {
   return judged.candidate.fileKey ?? judged.candidate.id;
@@ -48,113 +73,156 @@ function alreadyHas(judged: JudgedCandidate, input: SelectorInput): boolean {
   }
 }
 
-export function rankedWalk(input: SelectorInput): HydratePlan {
-  const { budget, thresholds, shares } = input;
-  const decisions: HydrateDecision[] = [];
-  let used = 0;
-  let skillsBytes = 0;
-  let memoryBytes = 0;
-  let toolsAttached = 0;
-  let strongLeftForSize = 0;
-  let alreadyHad = 0;
-  const topProbability = input.judged.length > 0 ? input.judged[0]!.probability : null;
-
-  const pointer = (judged: JudgedCandidate, reason: HydrateReason): HydrateDecision => ({
-    judged,
-    action: "pointer",
-    reason,
-    bytes: 0,
-  });
-
-  const items = [...input.judged];
-  for (let index = 0; index < items.length; index++) {
-    const judged = items[index]!;
-    const { probability, group, sizeBytes } = judged;
-
-    if (probability < thresholds.lower) {
-      decisions.push({ judged, action: "below", reason: "below-threshold", bytes: 0 });
-      continue;
-    }
-    if (alreadyHas(judged, input)) {
-      alreadyHad += 1;
-      decisions.push({ judged, action: "have", reason: "already-loaded", bytes: 0 });
-      continue;
-    }
-    if (probability < thresholds.upper) {
-      decisions.push(pointer(judged, "lower-band"));
-      continue;
-    }
-    const attachable = group === "skills" || group === "tools" || group === "memory";
-    if (!attachable || !input.attach.has(group)) {
-      decisions.push(pointer(judged, attachable ? "group-off" : "fits"));
-      continue;
-    }
-
-    if (group === "tools") {
-      if (input.attachable && !input.attachable.has(judged.candidate.id)) {
-        decisions.push(pointer(judged, "not-attachable"));
-        continue;
-      }
-      if (toolsAttached >= shares.toolsAttached && competesWithOtherArea(items, index)) {
-        decisions.push(pointer(judged, "over-aim"));
-        strongLeftForSize += 1;
-        continue;
-      }
-      toolsAttached += 1;
-      decisions.push({ judged, action: "attach", reason: "fits", bytes: 0 });
-      continue;
-    }
-
-    if (sizeBytes <= 0) {
-      decisions.push(pointer(judged, "size-unknown"));
-      continue;
-    }
-    const areaBytes = group === "skills" ? skillsBytes : memoryBytes;
-    const areaShare = group === "skills" ? shares.skillsBytes : shares.memoryBytes;
-    const overShare = areaBytes + sizeBytes > areaShare && competesWithOtherArea(items, index);
-    const fitsAim = used + sizeBytes <= budget.aimBytes;
-    const fitsTolerance = used + sizeBytes <= budget.ceilingBytes + budget.toleranceBytes && used < budget.aimBytes;
-    if (!overShare && (fitsAim || fitsTolerance)) {
-      used += sizeBytes;
-      if (group === "skills") {
-        skillsBytes += sizeBytes;
-      } else {
-        memoryBytes += sizeBytes;
-      }
-      decisions.push({ judged, action: "inline", reason: "fits", bytes: sizeBytes });
-      continue;
-    }
-    strongLeftForSize += 1;
-    decisions.push(pointer(judged, used + sizeBytes > budget.ceilingBytes ? "over-ceiling" : "over-aim"));
-  }
-
-  return {
-    decisions,
-    account: {
-      candidateCount: input.judged.length,
-      topProbability,
-      strongLeftForSize,
-      alreadyHad,
-      usedBytes: used,
-      aimBytes: budget.aimBytes,
-    },
-  };
+/** An item that can still take part in the result: upper band, a group the
+ *  caller lets in, not already had. Only such an item competes. */
+function canTakePart(judged: JudgedCandidate, input: SelectorInput): boolean {
+  return (
+    judged.probability >= input.thresholds.upper &&
+    isAttachableGroup(judged.group) &&
+    input.attach.has(judged.group) &&
+    !alreadyHas(judged, input)
+  );
 }
 
-/** True when the next candidate of a different area scores within a hair of
- *  this one: then an area over its share yields to it. */
-function competesWithOtherArea(items: readonly JudgedCandidate[], index: number): boolean {
-  const current = items[index]!;
+/** True when a later item of a rival area that can take part scores within
+ *  `similarProbability` of this one. */
+function competesWith(
+  items: readonly JudgedCandidate[],
+  index: number,
+  input: SelectorInput,
+  rival: (group: HydrateGroup) => boolean,
+): boolean {
+  const current = items[index];
   for (let next = index + 1; next < items.length; next++) {
-    const other = items[next]!;
-    if (current.probability - other.probability > SIMILAR_PROBABILITY) {
+    const other = items[next];
+    if (current.probability - other.probability > input.shares.similarProbability) {
       return false;
     }
-    if (other.group !== current.group) {
+    if (rival(other.group) && canTakePart(other, input)) {
       return true;
     }
   }
   return false;
+}
+
+function placeTool(judged: JudgedCandidate, input: SelectorInput, spent: Spent, competes: Competes): Placement {
+  if (input.attachable && !input.attachable.has(judged.candidate.id)) {
+    return pointer("not-attachable");
+  }
+  if (spent.tools >= input.shares.toolsAttached && competes((group) => group !== "tools")) {
+    return pointer("over-share");
+  }
+  spent.tools += 1;
+  return { action: "attach", reason: "fits", bytes: 0 };
+}
+
+function placeSkill(judged: JudgedCandidate, input: SelectorInput, spent: Spent, competes: Competes): Placement {
+  const { budget, shares } = input;
+  const size = judged.sizeBytes;
+  if (size <= 0) {
+    return pointer("size-unknown");
+  }
+  if (spent.used >= budget.aimBytes) {
+    return pointer("over-aim");
+  }
+  if (spent.used + size > budget.ceilingBytes + budget.toleranceBytes) {
+    return pointer("over-ceiling");
+  }
+  if (spent.skills + size > shares.skillsBytes && competes((group) => group === "memory")) {
+    return pointer("over-share");
+  }
+  spent.used += size;
+  spent.skills += size;
+  return { action: "inline", reason: "fits", bytes: size };
+}
+
+function placeNote(judged: JudgedCandidate, input: SelectorInput, spent: Spent, competes: Competes): Placement {
+  const { budget, shares } = input;
+  const size = judged.sizeBytes;
+  if (size <= 0) {
+    return pointer("size-unknown");
+  }
+  const room = budget.aimBytes - spent.used;
+  if (room <= 0) {
+    return pointer("over-aim");
+  }
+  const whole =
+    size <= HYDRATE_NOTE_LIMITS.ceilingBytes && spent.used + size <= budget.ceilingBytes + budget.toleranceBytes;
+  // A part is cut to the room under the aim: only a whole item may run past it.
+  const bytes = whole ? size : Math.min(HYDRATE_NOTE_LIMITS.ceilingBytes, room);
+  if (!whole && bytes < HYDRATE_NOTE_LIMITS.minPartBytes) {
+    return pointer("over-aim");
+  }
+  if (spent.memory + bytes > shares.memoryBytes && competes((group) => group === "skills")) {
+    return pointer("over-share");
+  }
+  spent.used += bytes;
+  spent.memory += bytes;
+  if (whole) {
+    return { action: "inline", reason: "fits", bytes };
+  }
+  const reason = size > HYDRATE_NOTE_LIMITS.ceilingBytes ? "note-ceiling" : "over-ceiling";
+  return { action: "inline-part", reason, bytes };
+}
+
+function place(items: readonly JudgedCandidate[], index: number, input: SelectorInput, spent: Spent): Placement {
+  const judged = items[index];
+  const { probability, group } = judged;
+  if (probability < input.thresholds.lower) {
+    return { action: "below", reason: "below-threshold", bytes: 0 };
+  }
+  if (alreadyHas(judged, input)) {
+    return { action: "have", reason: "already-loaded", bytes: 0 };
+  }
+  if (probability < input.thresholds.upper) {
+    return pointer("lower-band");
+  }
+  if (!isAttachableGroup(group)) {
+    return pointer("pointer-only");
+  }
+  if (!input.attach.has(group)) {
+    return pointer("group-off");
+  }
+  const competes: Competes = (rival) => competesWith(items, index, input, rival);
+  switch (group) {
+    case "tools":
+      return placeTool(judged, input, spent, competes);
+    case "skills":
+      return placeSkill(judged, input, spent, competes);
+    case "memory":
+      return placeNote(judged, input, spent, competes);
+  }
+}
+
+export function rankedWalk(input: SelectorInput): HydratePlan {
+  // Best first; a stable sort keeps the judge's order between equals.
+  const items = input.judged.toSorted((a, b) => b.probability - a.probability);
+  const spent: Spent = { used: 0, skills: 0, memory: 0, tools: 0 };
+  let strongLeftForSize = 0;
+  let alreadyHad = 0;
+  const decisions: HydrateDecision[] = items.map((judged, index) => {
+    const placement = place(items, index, input, spent);
+    if (placement.action === "have") {
+      alreadyHad += 1;
+    }
+    // A tool past its count is not left out for size: it costs no bytes.
+    if (placement.action === "pointer" && LEFT_FOR_SIZE.has(placement.reason) && judged.group !== "tools") {
+      strongLeftForSize += 1;
+    }
+    return { judged, ...placement };
+  });
+
+  return {
+    decisions,
+    account: {
+      candidateCount: items.length,
+      topProbability: items[0]?.probability ?? null,
+      strongLeftForSize,
+      alreadyHad,
+      usedBytes: spent.used,
+      aimBytes: input.budget.aimBytes,
+    },
+  };
 }
 
 registerHydrateSelector("ranked-walk", rankedWalk);

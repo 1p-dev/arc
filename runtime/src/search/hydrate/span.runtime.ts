@@ -1,0 +1,98 @@
+/**
+ * The I/O half of reading a note's span (span.ts): which roots a local read
+ * may stay inside, the Fold client a Fold-only read goes through, and the
+ * Memory Space provenance for the header. Every answer is the read action's
+ * own (context-search-read.ts): a source is reached only when a search from
+ * this chat could reach it (`resolveReadableFoldSource`,
+ * `chatSearchableFoldSources`), with the chat's project as the tool reads it.
+ *
+ * One reader per search: lookups are made once and kept for that search.
+ */
+
+import { getClientForSource, getMemorySystemProvenanceByFoldSlug } from "../../context-sources/service.js";
+import { getSessionProjectId } from "../../projects/store.js";
+import type { Candidate } from "../context-search-candidates.js";
+import { chatSearchableFoldSources, resolveReadableFoldSource } from "../context-search-fanout.js";
+import type { ReadSpan } from "../context-search-hydrated.js";
+import { foldSourceProjectRef } from "../context-search-providers.js";
+import { memorySpaceLabel, readCandidateSpan, type SpaceProvenance, type SpanReadDeps } from "./span.js";
+
+export type SpanReaderContext = { agentId: string; sessionKey?: string };
+
+type Readable = ReturnType<typeof resolveReadableFoldSource>;
+
+export function createSpanReader(ctx: SpanReaderContext): (candidate: Candidate) => Promise<ReadSpan | null> {
+  let projectId: string | undefined;
+  let projectRead = false;
+  const project = (): string | undefined => {
+    if (!projectRead) {
+      projectRead = true;
+      try {
+        projectId = ctx.sessionKey ? getSessionProjectId(ctx.sessionKey) : undefined;
+      } catch {
+        projectId = undefined;
+      }
+    }
+    return projectId;
+  };
+
+  const readable = new Map<string, Readable>();
+  const readableSource = (ref: string): Readable => {
+    if (!readable.has(ref)) {
+      try {
+        readable.set(ref, resolveReadableFoldSource(ctx.agentId, ref, project()));
+      } catch {
+        readable.set(ref, null);
+      }
+    }
+    return readable.get(ref) ?? null;
+  };
+
+  let reachableRoots: string[] | undefined;
+  const reachable = (): string[] => {
+    if (!reachableRoots) {
+      try {
+        reachableRoots = [...chatSearchableFoldSources(ctx.agentId, project()).roots.values()].flatMap((location) =>
+          location.kind === "local" ? [location.path] : [],
+        );
+      } catch {
+        reachableRoots = [];
+      }
+    }
+    return reachableRoots;
+  };
+
+  let provenance: ReadonlyMap<string, SpaceProvenance> | undefined;
+
+  const deps: SpanReadDeps = {
+    // A Fold hit stays inside its own source's root; a full-text workspace
+    // file inside any local root a search from this chat reaches.
+    localRoots: (candidate) => {
+      if (candidate.foldSlug) {
+        const root = readableSource(`fold:${candidate.foldSlug}`)?.root;
+        return root?.kind === "local" ? [root.path] : [];
+      }
+      return reachable();
+    },
+    readFoldFile: async (ref, relativePath) => {
+      const source = readableSource(ref)?.source;
+      if (!source) {
+        return null;
+      }
+      const client = await getClientForSource(source);
+      if (!client) {
+        return null;
+      }
+      try {
+        return await client.readFile(foldSourceProjectRef(source), relativePath);
+      } catch {
+        return null;
+      }
+    },
+    spaceOf: (candidate) => {
+      provenance ??= getMemorySystemProvenanceByFoldSlug();
+      return memorySpaceLabel(candidate, provenance, ctx.agentId);
+    },
+  };
+  return (candidate) => readCandidateSpan(candidate, deps);
+}

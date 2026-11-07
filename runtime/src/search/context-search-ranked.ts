@@ -312,7 +312,7 @@ export function searchedNote(params: {
  * only when it ran and did not fail, so it is never also on the Not searched
  * line. A row merged from several sources counts for each of them.
  */
-function searchedNoteOf(fan: FanOutRan, shown: readonly RankedCandidate[]): string | null {
+export function searchedNoteOf(fan: FanOutRan, shown: readonly RankedCandidate[]): string | null {
   const failed = new Set(fan.rejectedLabels);
   const ran = (label: string) => fan.strandRan.has(label) && !failed.has(label);
   const sourceIdByTag = new Map(fan.foldSources.map((source) => [`fold:${foldSourceSlug(source)}`, source.id]));
@@ -392,7 +392,7 @@ function foldRootsOf(fan: FanOutRan): { roots: Map<string, string>; repos: Map<s
  * caller's own internal one: raw mode's "Memory sources" rule, one row at a
  * time, because it is a trust boundary.
  */
-function memorySpaceTag(candidate: Candidate, fan: FanOutRan, agentId: string): string {
+export function memorySpaceTag(candidate: Candidate, fan: FanOutRan, agentId: string): string {
   const slug = candidate.foldSlug ?? foldProjectSlugFromProvider(candidate.source) ?? undefined;
   const provenance = slug ? fan.resourceSnapshot.memoryProvenanceByFoldSlug.get(slug) : undefined;
   if (!provenance) {

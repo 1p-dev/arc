@@ -37,6 +37,10 @@ export const HYDRATE_BUDGET_DEFAULTS = {
  * Soft shares of the aim, a lean when areas compete at similar probability,
  * never a wall (decision: one ranking across areas). Bytes for the inlined
  * kinds, a count for tools, rows for the pointer kinds.
+ *
+ * The row shares are not applied yet: pointer rows cost no budget and the
+ * hydrated result does not cap them, so there is nothing for a row share to
+ * lean on until a cap is decided.
  */
 export const HYDRATE_SOFT_SHARES = {
   skillsBytes: 30_000,
@@ -45,6 +49,23 @@ export const HYDRATE_SOFT_SHARES = {
   chatRows: 3,
   fileRows: 3,
   otherRows: 2,
+  /** Probabilities this close count as similar, so the areas compete. */
+  similarProbability: 0.05,
+} as const;
+
+/**
+ * One memory note's span (sections/02-the-budget.md, "The selector"; the
+ * per-note ceiling is open there, to be set from the probe set). A span at or
+ * under the ceiling inlines whole when it fits; a larger one, or one the room
+ * left cannot hold, comes in part, its opening cut at a line boundary, when at
+ * least the minimum part fits; otherwise it is a pointer. A span read is at
+ * most READ_CHAR_CEILING (12,000) characters, so only the largest come in part.
+ */
+export const HYDRATE_NOTE_LIMITS = {
+  /** The most one note may put into a result. */
+  ceilingBytes: 8_000,
+  /** The smallest opening worth inlining: about thirty lines of prose. */
+  minPartBytes: 1_500,
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -146,11 +167,20 @@ export type HydrateAction =
   | "below";
 
 export type HydrateReason =
+  /** Attached or inlined whole: it fit. */
   | "fits"
+  /** The result had reached the aim, or the room under it was too small. */
   | "over-aim"
+  /** Whole, it would end past the ceiling and its tolerance. */
   | "over-ceiling"
+  /** A note's span is larger than one note may take (HYDRATE_NOTE_LIMITS). */
+  | "note-ceiling"
+  /** Its area was past its soft share while another area competed. */
+  | "over-share"
   | "lower-band"
   | "group-off"
+  /** Its kind is never attached or inlined (a chat, a job, an agent...). */
+  | "pointer-only"
   | "not-attachable"
   | "already-loaded"
   | "below-threshold"
@@ -160,7 +190,11 @@ export type HydrateDecision = {
   judged: JudgedCandidate;
   action: HydrateAction;
   reason: HydrateReason;
-  /** Bytes the result spends on it (0 for a tool, a pointer or an omission). */
+  /**
+   * Bytes the result spends on it (0 for a tool, a pointer or an omission).
+   * For "inline-part", the most the opening may take: the span is cut to
+   * this many bytes at a line boundary (`openingOf` in span.ts).
+   */
   bytes: number;
 };
 
