@@ -58,7 +58,10 @@ describe("the context_search tool surface", () => {
     // `fold:player-one`, two bytes shorter than the old repository slug.
     // 3653 from 2026-10-20 (audit item A3, operator approved): `publicChats`,
     // the opt-in that brings public sandboxed agents' chats back, fenced.
-    expect(Buffer.byteLength(JSON.stringify(tool.parameters), "utf8")).toBe(3653);
+    // 4215 from 2026-11-07 (hydrated context search, Frank's decision): the
+    // result is the context itself, and `attach`, `budget` and `refresh` say
+    // which groups may come in, how much, and what to return again.
+    expect(Buffer.byteLength(JSON.stringify(tool.parameters), "utf8")).toBe(4215);
   });
 
   it("pins the parameter names and their order", () => {
@@ -82,6 +85,11 @@ describe("the context_search tool surface", () => {
       // chats, beside `raw`, the other switch on what comes back.
       "publicChats",
       "limit",
+      // 2026-11-07, hydrated context search: which groups the result may
+      // attach or inline, the size it aims for, and what to return again.
+      "attach",
+      "budget",
+      "refresh",
       "timeout",
       "types",
       "verbose",
@@ -124,6 +132,9 @@ describe("the context_search tool surface", () => {
       raw: 127,
       publicChats: 119,
       limit: 103,
+      attach: 148,
+      budget: 110,
+      refresh: 86,
       timeout: 62,
       types: 154,
       verbose: 105,

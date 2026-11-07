@@ -26,6 +26,7 @@ import {
   mergeRankedBuckets,
   prioritiseNameMatches,
   type Candidate,
+  type UnjudgeableHit,
 } from "./context-search-candidates.js";
 import { HEADER_EXPLANATION, ignoredParameterKey } from "./context-search-explained.js";
 import { runContextSearchFanOut, type FanOutProfile, type FanOutRan } from "./context-search-fanout.js";
@@ -72,6 +73,11 @@ export const RANKED_SEARCH_PARAMETERS = [
   "limit",
   // Public sandboxed agents' chats, fenced, only on request (audit item A3).
   PUBLIC_CHATS_PARAM,
+  // The hydrated call's own (hydrate/options.ts): which groups may attach or
+  // inline, the aim in bytes, and names wanted again.
+  "attach",
+  "budget",
+  "refresh",
 ] as const;
 
 const RANKED_ACCEPTED = new Set<string>([...RANKED_SEARCH_PARAMETERS, "raw"]);
@@ -416,65 +422,14 @@ export async function handleRankedSearch(
       note: ignoredParametersNote(ignored.filter((name) => told.has(ignoredParameterKey(name)))),
     };
   };
-  const fan = await runContextSearchFanOut(
-    ctx.agentId,
-    params,
-    rankedFanOutProfile(params.providers),
-    ctx.workspaceDir,
-    ctx.projectId,
-  );
-  if (fan.kind === "refused") {
-    return withLead(fan.text, [explain(false).note]);
+  const gathered = await gatherRankedCandidates(ctx, params, deps);
+  if (gathered.kind === "refused") {
+    return withLead(gathered.text, [explain(false).note]);
   }
+  const { fan, sent, overBudget, unjudgeable, notSearched } = gathered;
   // One line first for what the call asked and did not get: ignored
   // parameters, pinned sources this chat cannot search.
   const lead = (told: { note?: string }) => [told.note, fan.sourceNote];
-  const results = applyCatalogueGates(mergeRankedBuckets(fan.buckets.map((bucket) => bucket.results)));
-  const workspaceIds = [
-    ...new Set(
-      results.flatMap((result) =>
-        result.provider === "fts5" && result.type === "workspace_file" && result.rank?.workspaceId
-          ? [result.rank.workspaceId]
-          : [],
-      ),
-    ),
-  ];
-  const workspaces: ReadonlyMap<string, IndexedWorkspace> =
-    workspaceIds.length > 0 ? await deps.workspaces(workspaceIds) : new Map();
-  const fold = foldRootsOf(fan);
-  const { candidates, unjudgeable } = buildCandidates(results, {
-    foldRoots: fold.roots,
-    foldRepos: fold.repos,
-    localiseFoldPath: (foldPath) => fromFoldPath(foldPath),
-    workspaceRoots: new Map(
-      [...workspaces].flatMap(
-        ([id, workspace]): Array<[string, string]> => (workspace.root ? [[id, workspace.root]] : []),
-      ),
-    ),
-    workspaceHeaders: new Map(
-      [...workspaces].map(([id, workspace]): [string, readonly string[]] => [id, workspace.header]),
-    ),
-    // Only full-text workspace files need them; Fold rows go by their path.
-    memorySpaceRoots: workspaceIds.length > 0 ? deps.memorySpaceRoots() : [],
-    memorySpaceSlugs: new Set(fan.resourceSnapshot.memoryProvenanceByFoldSlug.keys()),
-  });
-  const budgeted = fillBucketBudget(
-    prioritiseNameMatches(mergeDuplicateCandidates(candidates), params.keywords?.trim() || params.query),
-    { buckets: RANKED_BUCKETS, total: RANKED_TOTAL_BUDGET, capOf: rankedSourceCap },
-  );
-  const overBudget = budgeted.overBudget;
-  // A candidate the caller named in its keywords or query (#868), or one
-  // carrying their phrase (#855), is shown whatever it scores. Never the
-  // brief: it is free prose, and a common two-word name there is noise.
-  const sent = budgeted.sent.map((candidate): Candidate => {
-    const exact = hasExactName(candidate, [params.keywords, params.query])
-      ? "name"
-      : hasExactPhrase(candidate, [params.query, params.keywords])
-        ? "phrase"
-        : undefined;
-    return exact ? { ...candidate, exact } : candidate;
-  });
-  const notSearched = notSearchedNote(fan);
 
   if (sent.length === 0) {
     deps.log(buildRankedSearchLog({ outcome: "empty", overBudget, unjudgeable }));
@@ -522,6 +477,119 @@ export async function handleRankedSearch(
     return withLead(renderRankingFailure(run.reason), lead(explain(false)));
   }
 
+  return finishRankedSearch({
+    ctx,
+    params,
+    deps,
+    fan,
+    sent,
+    overBudget,
+    unjudgeable,
+    notSearched,
+    choice,
+    run,
+    lead,
+    explain,
+  });
+}
+
+/** What the fan-out and the candidate budget produced, before any ranker. */
+export type GatheredCandidates =
+  | { kind: "refused"; text: string }
+  | {
+      kind: "candidates";
+      fan: FanOutRan;
+      /** The candidates to judge, exact matches marked. */
+      sent: Candidate[];
+      overBudget: Candidate[];
+      unjudgeable: UnjudgeableHit[];
+      notSearched: string | null;
+    };
+
+/**
+ * Steps one to three of a ranked search, shared with the hydrated search
+ * (context-search-hydrated.ts): the fan-out, the candidates, and the budget.
+ */
+export async function gatherRankedCandidates(
+  ctx: RankedSearchContext,
+  params: ContextSearchParams,
+  deps: Pick<RankedSearchDeps, "workspaces" | "memorySpaceRoots">,
+): Promise<GatheredCandidates> {
+  const fan = await runContextSearchFanOut(
+    ctx.agentId,
+    params,
+    rankedFanOutProfile(params.providers),
+    ctx.workspaceDir,
+    ctx.projectId,
+  );
+  if (fan.kind === "refused") {
+    return { kind: "refused", text: fan.text };
+  }
+  const results = applyCatalogueGates(mergeRankedBuckets(fan.buckets.map((bucket) => bucket.results)));
+  const workspaceIds = [
+    ...new Set(
+      results.flatMap((result) =>
+        result.provider === "fts5" && result.type === "workspace_file" && result.rank?.workspaceId
+          ? [result.rank.workspaceId]
+          : [],
+      ),
+    ),
+  ];
+  const workspaces: ReadonlyMap<string, IndexedWorkspace> =
+    workspaceIds.length > 0 ? await deps.workspaces(workspaceIds) : new Map();
+  const fold = foldRootsOf(fan);
+  const { candidates, unjudgeable } = buildCandidates(results, {
+    foldRoots: fold.roots,
+    foldRepos: fold.repos,
+    localiseFoldPath: (foldPath) => fromFoldPath(foldPath),
+    workspaceRoots: new Map(
+      [...workspaces].flatMap(
+        ([id, workspace]): Array<[string, string]> => (workspace.root ? [[id, workspace.root]] : []),
+      ),
+    ),
+    workspaceHeaders: new Map(
+      [...workspaces].map(([id, workspace]): [string, readonly string[]] => [id, workspace.header]),
+    ),
+    // Only full-text workspace files need them; Fold rows go by their path.
+    memorySpaceRoots: workspaceIds.length > 0 ? deps.memorySpaceRoots() : [],
+    memorySpaceSlugs: new Set(fan.resourceSnapshot.memoryProvenanceByFoldSlug.keys()),
+  });
+  const budgeted = fillBucketBudget(
+    prioritiseNameMatches(mergeDuplicateCandidates(candidates), params.keywords?.trim() || params.query),
+    { buckets: RANKED_BUCKETS, total: RANKED_TOTAL_BUDGET, capOf: rankedSourceCap },
+  );
+  const overBudget = budgeted.overBudget;
+  // A candidate the caller named in its keywords or query (#868), or one
+  // carrying their phrase (#855), is shown whatever it scores. Never the
+  // brief: it is free prose, and a common two-word name there is noise.
+  const sent = budgeted.sent.map((candidate): Candidate => {
+    const exact = hasExactName(candidate, [params.keywords, params.query])
+      ? "name"
+      : hasExactPhrase(candidate, [params.query, params.keywords])
+        ? "phrase"
+        : undefined;
+    return exact ? { ...candidate, exact } : candidate;
+  });
+  return { kind: "candidates", fan, sent, overBudget, unjudgeable, notSearched: notSearchedNote(fan) };
+}
+
+/** Steps four to six of a ranked search: the scores joined, the rows chosen, the result rendered. */
+async function finishRankedSearch(input: {
+  ctx: RankedSearchContext;
+  params: ContextSearchParams;
+  deps: RankedSearchDeps;
+  fan: FanOutRan;
+  sent: Candidate[];
+  overBudget: Candidate[];
+  unjudgeable: UnjudgeableHit[];
+  notSearched: string | null;
+  choice: HelperChoice;
+  run: Extract<RankerRun, { ok: true }>;
+  lead: (told: { note?: string }) => Array<string | undefined>;
+  explain: (withHeader: boolean) => { header: boolean; note?: string };
+}): Promise<string> {
+  const { ctx, params, deps, fan, sent, overBudget, unjudgeable, notSearched, choice, run, lead, explain } = input;
+  const keyed = assignCandidateKeys(sent);
   // The chat ranker lists only what reaches its floor; what it leaves out is
   // below the floor, not unanswered, and `{}` is its answer that nothing is.
   const omittedBelow = choice.kind === "chat" ? CHAT_RANKER_FLOOR : undefined;

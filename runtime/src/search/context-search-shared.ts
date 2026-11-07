@@ -142,6 +142,13 @@ export type ContextSearchParams = {
   raw?: boolean;
   /** Also search public sandboxed agents' chats, fenced (`sessions/public-chat.ts`). */
   publicChats?: boolean;
+  /** Hydrated call (search/hydrate/options.ts): which groups may be attached or
+   *  inlined; `[]` asks for pointers alone. */
+  attach?: string[];
+  /** Hydrated call: the aim in bytes for this result. */
+  budget?: number;
+  /** Hydrated call: names to return again although the session has them. */
+  refresh?: string[];
   query?: string;
   query2?: string;
   keywords?: string;

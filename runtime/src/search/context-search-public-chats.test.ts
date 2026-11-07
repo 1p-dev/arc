@@ -184,9 +184,10 @@ function outsideFences(text: string): string {
   return text.replace(FENCE, "[fenced]");
 }
 
+/** Pointer-only ranked results (`attach: []`), which these tests pin. */
 async function search(agentId: string, params: Record<string, unknown>): Promise<string> {
   const tool = createContextSearchTool(agentId, undefined, `agent:${agentId}:aa:caller`);
-  return String(await tool.execute("call", params));
+  return String(await tool.execute("call", { attach: [], ...params }));
 }
 
 const RAW = { keywords: "refund", raw: true };

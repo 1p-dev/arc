@@ -493,8 +493,10 @@ const tool = createContextSearchTool("main", "/ws/agent", "agent:main:aa:ranked"
   modelProvider: "anthropic",
 });
 
+/** These tests pin the pointer-only ranked result, which a hydrated search
+ *  (the default since 2026-11-07) gives for `attach: []`. */
 async function search(params: Record<string, unknown>): Promise<string> {
-  return (await tool.execute("call-1", params)) as unknown as string;
+  return (await tool.execute("call-1", { attach: [], ...params })) as unknown as string;
 }
 
 describe("which kind of call it is", () => {

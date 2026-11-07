@@ -70,6 +70,7 @@ import {
   handleSources,
   handleSync,
 } from "./context-search-sources.js";
+import { pointersOnly, readHydrateOptions } from "./hydrate/options.js";
 
 export {
   buildContextSearchResourceScope,
@@ -204,6 +205,22 @@ export function createContextSearchTool(
           description:
             "Result cap. Ranked: the rows shown, never more than 10. Raw: top-level results, a chat counting as one.",
         },
+        attach: {
+          type: "array",
+          items: { type: "string", enum: ["skills", "tools", "memory"] },
+          description:
+            "Which groups the result may attach or inline, default all three. [] returns pointers alone, for a question about what exists rather than work to do.",
+        },
+        budget: {
+          type: "number",
+          description:
+            "The size the result aims for, in bytes (default 50000). It stays as small as the task allows whatever you set.",
+        },
+        refresh: {
+          type: "array",
+          items: { type: "string" },
+          description: "Skill names or note references to return again although this session already has them.",
+        },
         timeout: {
           type: "number",
           description: "Timeout for every source, in ms (raw only; ranked ignores it).",
@@ -288,13 +305,29 @@ export function createContextSearchTool(
             return typeof p.brief === "string" && p.brief.trim() ? `${RAW_BRIEF_NOTE}\n${text}` : text;
           }
           case "ranked": {
-            const { createRankedSearchDeps } = await import("./context-search-ranker.runtime.js");
-            return await handleRankedSearch(
+            // Hydration is the default (private-repo/1p/plans/hydrated-context-search/):
+            // `attach: []` asks for today's pointer-only result instead.
+            const hydrate = readHydrateOptions(params);
+            const ignored = [...(call.ignored ?? []), ...hydrate.malformed];
+            if (pointersOnly(hydrate)) {
+              const { createRankedSearchDeps } = await import("./context-search-ranker.runtime.js");
+              return await handleRankedSearch(
+                { agentId, workspaceDir, projectId },
+                p,
+                call.brief,
+                createRankedSearchDeps({ agentId, workspaceDir, sessionKey, ...options }),
+                ignored,
+              );
+            }
+            const { createHydratedSearchDeps } = await import("./context-search-hydrated.runtime.js");
+            const { handleHydratedSearch } = await import("./context-search-hydrated.js");
+            return await handleHydratedSearch(
               { agentId, workspaceDir, projectId },
               p,
               call.brief,
-              createRankedSearchDeps({ agentId, workspaceDir, sessionKey, ...options }),
-              call.ignored,
+              hydrate,
+              createHydratedSearchDeps({ agentId, workspaceDir, sessionKey, ...options }),
+              ignored,
             );
           }
         }

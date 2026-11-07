@@ -42,6 +42,8 @@ import type { SessionEntry } from "./types.js";
 const LIVE_ROW_OWNS = [
   "loadedTools",
   "loadedSkills",
+  // The hydration record is written mid-run by context_search, the same way.
+  "hydrated",
   "conversationModes",
   "todos",
 ] as const satisfies readonly (keyof SessionEntry)[];

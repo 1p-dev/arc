@@ -87,6 +87,9 @@ export type Candidate = {
    *  `keywords` appears in it as a phrase (`hasExactPhrase`, #855): shown
    *  whatever the ranker scores it. */
   exact?: "name" | "phrase";
+  /** What inlining or attaching it would cost, in bytes, when the source
+   *  knows (search/hydrate/plan.ts). Absent means unknown until fetched. */
+  sizeBytes?: number;
 };
 
 /** A hit that never became a candidate, for the drop log. */

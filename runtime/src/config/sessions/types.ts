@@ -419,6 +419,17 @@ export type SessionEntry = {
    */
   loadedSkills?: string[];
   /**
+   * What a hydrated context_search has put in the model's window this side of
+   * the last compaction: skill bodies and note spans, each with the digest it
+   * had (search/hydrate/record.ts). Kept by the runtime, never reported by the
+   * agent; a compaction makes it stale, and a read then starts empty.
+   */
+  hydrated?: {
+    compactionCount: number;
+    skills: Record<string, string>;
+    notes: Record<string, string>;
+  };
+  /**
    * G1 fork extension: conversation modes enabled for this session. Modes are
    * runtime state, separate from the skills and tools they make available.
    */
