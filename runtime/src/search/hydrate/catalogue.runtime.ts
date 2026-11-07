@@ -46,9 +46,25 @@ export async function catalogueSkills(ctx: CatalogueContext): Promise<UnifiedRes
  * applied first. The agent's MCP tools are rows beside the registry's, each
  * summary naming its server, under the same ceiling the attach reads.
  */
+/**
+ * The tools that find and load other tools and skills. The search itself is
+ * how the agent reaches what they reach, so they are never a candidate: on mai
+ * (2026-11-07) the judge attached `tools_search` for a meme brief and listed
+ * `skills_load` as a pointer, and the agent then searched tools by hand nine times.
+ */
+const DISCOVERY_TOOLS: ReadonlySet<string> = new Set([
+  "context_search",
+  "tools_search",
+  "tools_load",
+  "skills_search",
+  "skills_load",
+  "sandbox_skills_load",
+]);
+
 export async function catalogueTools(ctx: CatalogueContext): Promise<UnifiedResult[]> {
   const allowlist = await readAgentToolLoadCeiling(ctx.agentId);
   return [...listTools(), ...agentMcpToolEntries(ctx.agentId)]
+    .filter((tool) => !DISCOVERY_TOOLS.has(tool.name))
     .filter((tool) => !toolHardExclusion(tool.name, { agentId: ctx.agentId, isSandbox: false }))
     .filter((tool) => allowlist === null || allowlist.has(tool.name))
     .map(toolSearchResult);
