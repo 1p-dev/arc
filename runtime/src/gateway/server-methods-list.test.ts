@@ -538,6 +538,7 @@ const ADVERTISED = [
   "tts.status",
   "ui.cards.get",
   "ui.cards.list",
+  "ui.cards.saveValues",
   "ui.prefs.get",
   "ui.prefs.set",
   "update.clear",
