@@ -30,6 +30,8 @@ export type OutboundSendInput = {
     filename: string;
     contentType: string;
     content: Buffer | string;
+    /** Set for a picture embedded in the body (`<img src="cid:…">`): sent inline with this Content-ID. */
+    cid?: string;
   }>;
   /** Optional extra headers (e.g. List-Id for mailing-list-style replies). */
   extraHeaders?: Record<string, string>;

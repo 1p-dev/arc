@@ -20,7 +20,7 @@ import { loadWebMedia } from "player-one/plugin-sdk/web-media";
 import { getEmailChannelRuntime } from "./channel.js";
 
 type Recipient = { address: string; name?: string; conversation?: string };
-type Attachment = { filename: string; contentType: string; content: Buffer | string };
+type Attachment = { filename: string; contentType: string; content: Buffer | string; cid?: string };
 
 // Most providers cap a message (body + attachments) around 25 MB. Reject larger
 // payloads at load time with a clear error rather than letting SMTP bounce them.
@@ -85,6 +85,51 @@ async function loadAttachments(
     });
   }
   return attachments;
+}
+
+/** `![alt](src)` or `![alt](<src>)` with an optional title, as the host writes a workspace picture: an absolute path. */
+const BODY_PICTURE = /!\[([^\]\n]*)\]\(\s*<?([^)\s>]+)>?((?:\s+"[^"\n]*")?)\s*\)/g;
+
+/**
+ * The workspace pictures the body names, embedded where they stand: each is read under the same roots and agent file
+ * policy as an attachment (a path outside them is refused, and nothing is sent), joins the message as a part with a
+ * Content-ID, and the body names it `cid:` so mail apps draw it inline. A plain attachment of the same file is dropped,
+ * so it does not arrive twice. Web, `data:` and `cid:` pictures are left as written.
+ */
+async function embedBodyPictures(
+  body: string,
+  attachments: Attachment[],
+  localRoots: readonly string[] | undefined,
+): Promise<{ body: string; attachments: Attachment[] }> {
+  const sources = [...new Set([...body.matchAll(BODY_PICTURE)].map((m) => m[2]!).filter((src) => src.startsWith("/") || src.startsWith("file:")))];
+  if (sources.length === 0) return { body, attachments };
+  const cids = new Map<string, string>();
+  const embedded: Attachment[] = [];
+  let total = attachments.reduce((sum, a) => sum + (typeof a.content === "string" ? a.content.length : a.content.length), 0);
+  for (const [index, src] of sources.entries()) {
+    const media = await loadWebMedia(src, MAX_ATTACHMENT_BYTES, { localRoots });
+    total += media.buffer.length;
+    if (total > MAX_ATTACHMENT_BYTES) {
+      throw new Error(
+        `email: the pictures and attachments come to more than the ${MAX_ATTACHMENT_BYTES / MB} MB one email can carry; nothing was sent. Send fewer or smaller pictures, or a link.`,
+      );
+    }
+    const cid = `picture-${index + 1}@player-one`;
+    cids.set(src, cid);
+    embedded.push({
+      filename: media.fileName?.trim() || deriveFilename(src),
+      contentType: media.contentType || "application/octet-stream",
+      content: media.buffer,
+      cid,
+    });
+  }
+  const sameFile = (a: Attachment, b: Attachment) =>
+    a.filename === b.filename && Buffer.isBuffer(a.content) && Buffer.isBuffer(b.content) && a.content.equals(b.content);
+  const kept = attachments.filter((a) => !embedded.some((e) => sameFile(a, e)));
+  const rewritten = body.replace(BODY_PICTURE, (whole, alt: string, src: string, title: string) =>
+    cids.has(src) ? `![${alt}](cid:${cids.get(src)}${title})` : whole,
+  );
+  return { body: rewritten, attachments: [...kept, ...embedded] };
 }
 
 // to/text/accountId are part of the pinned ChannelOutboundContext shape. The
@@ -153,7 +198,8 @@ export const emailOutbound: ChannelOutboundAdapter = {
     channel: "email",
     sendText: async (ctx) => {
       const { to, accountId, subject, cc, bcc } = resolveCommon(ctx, "sendText");
-      const outcome = await sendViaRuntime({ accountId, to, cc, bcc, subject, body: ctx.text });
+      const mail = await embedBodyPictures(ctx.text, [], ctx.mediaLocalRoots);
+      const outcome = await sendViaRuntime({ accountId, to, cc, bcc, subject, ...mail });
       return { messageId: outcome.messageId };
     },
     // Resolve the host media URL/path into bytes and send it as an SMTP
@@ -167,7 +213,8 @@ export const emailOutbound: ChannelOutboundAdapter = {
       if (!mediaUrl) throw new Error("email sendMedia: no media url to attach");
       const { to, accountId, subject, cc, bcc } = resolveCommon(ctx, "sendMedia");
       const attachments = await loadAttachments([mediaUrl], ctx.mediaLocalRoots);
-      const outcome = await sendViaRuntime({ accountId, to, cc, bcc, subject, body: ctx.text, attachments });
+      const mail = await embedBodyPictures(ctx.text, attachments, ctx.mediaLocalRoots);
+      const outcome = await sendViaRuntime({ accountId, to, cc, bcc, subject, ...mail });
       return { messageId: outcome.messageId };
     },
     // Several files are one email with every one attached and the body once
@@ -179,7 +226,8 @@ export const emailOutbound: ChannelOutboundAdapter = {
       }
       const { to, accountId, subject, cc, bcc } = resolveCommon(ctx, "sendMediaList");
       const attachments = await loadAttachments(ctx.mediaUrls, ctx.mediaLocalRoots);
-      const outcome = await sendViaRuntime({ accountId, to, cc, bcc, subject, body: ctx.text, attachments });
+      const mail = await embedBodyPictures(ctx.text, attachments, ctx.mediaLocalRoots);
+      const outcome = await sendViaRuntime({ accountId, to, cc, bcc, subject, ...mail });
       return { messageId: outcome.messageId };
     },
   }),

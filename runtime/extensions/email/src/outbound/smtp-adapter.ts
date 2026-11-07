@@ -17,6 +17,8 @@ export type SmtpSendInput = {
     filename: string;
     contentType: string;
     content: Buffer | string;
+    /** Set for a picture embedded in the body (`<img src="cid:…">`): sent inline with this Content-ID. */
+    cid?: string;
   }>;
 };
 
@@ -217,6 +219,7 @@ export function createNodemailerTransport(
             filename: a.filename,
             contentType: a.contentType,
             content: a.content,
+            ...(a.cid ? { cid: a.cid, contentDisposition: "inline" as const } : {}),
           })),
         }),
       );

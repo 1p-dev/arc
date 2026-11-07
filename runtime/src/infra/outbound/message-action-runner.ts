@@ -1,4 +1,5 @@
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
+import { absolutiseBodyPictures } from "./email-body-pictures.js";
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
 import { readNumberParam, readStringArrayParam, readStringParam } from "../../agents/tools/common.js";
 import { parseReplyDirectives } from "../../auto-reply/reply/reply-directives.js";
@@ -482,6 +483,11 @@ async function handleSendAction(ctx: ResolvedActionContext): Promise<MessageActi
   // A channel is never the web chat, so the message leaves without progress
   // notes (progress-notes.ts); one that was only notes is left with no text.
   message = stripProgressNoteLines(parsed.text);
+  // An email embeds the workspace pictures its body names, read by the plugin under the session's roots: a relative
+  // one is the chat's workspace's (email-body-pictures.ts).
+  if (channel === "email" && !input.sandboxRoot) {
+    message = absolutiseBodyPictures(message, workspaceDir);
+  }
   params.message = message;
   if (!params.replyTo && parsed.replyToId) {
     params.replyTo = parsed.replyToId;

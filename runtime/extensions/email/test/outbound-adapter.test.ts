@@ -178,3 +178,36 @@ describe("emailOutbound.sendMedia attachments", () => {
     expect(h.sent[0]!.input.subject).toBe("Monthly figures attached");
   });
 });
+
+describe("emailOutbound embeds the workspace pictures its body names", () => {
+  beforeEach(() => {
+    h.sent.length = 0;
+    h.mediaCalls.length = 0;
+    h.state.mediaResult = { buffer: Buffer.from("JPEGDATA"), contentType: "image/jpeg", fileName: "windmill.jpg" };
+  });
+
+  it("sends the picture inline by its Content-ID where the body names it, read under the roots, and not again as an attachment", async () => {
+    // Live on mai: the body's picture pointed at a workspace path the recipient could not reach, so it arrived broken
+    // in the text and whole only as an attachment at the bottom.
+    const roots = ["/home/node/.1p/workspaces/projects/p1"];
+    const picture = "/home/node/.1p/workspaces/projects/p1/media/generated/windmill.jpg";
+    await sendMedia({
+      to: "a@example.com",
+      text: `Hello,\n\n![The windmill](${picture})\n\nBest,\nFrank`,
+      mediaUrl: picture,
+      mediaLocalRoots: roots,
+    });
+    expect(h.mediaCalls.every((call) => call.options.localRoots === roots)).toBe(true);
+    const { input } = h.sent[0]!;
+    expect(input.body).toBe("Hello,\n\n![The windmill](cid:picture-1@player-one)\n\nBest,\nFrank");
+    expect(input.attachments).toEqual([
+      { filename: "windmill.jpg", contentType: "image/jpeg", content: Buffer.from("JPEGDATA"), cid: "picture-1@player-one" },
+    ]);
+  });
+
+  it("leaves a picture on the web as written", async () => {
+    await send({ to: "a@example.com", text: "![logo](https://example.com/logo.png)" });
+    expect(h.mediaCalls).toEqual([]);
+    expect(h.sent[0]!.input.body).toBe("![logo](https://example.com/logo.png)");
+  });
+});
