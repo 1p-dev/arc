@@ -9,8 +9,11 @@
  */
 
 import type { JudgementQuestions, JudgementResult } from "../../canon/judgement-contract.js";
-import { estimateTokensFromText } from "../../sessions/tokenizer-calibration.js";
 import { type LocateCandidate, type LocateKind, optionLine } from "./candidates.js";
+
+// The budgets and the fit check are the judge's (`judge/budget.ts`), shared
+// with the hydrated search; locate's callers keep reaching them from here.
+export { fitsJudgeBudget, JUDGE_QUESTION_BUDGET_TOKENS, JUDGE_TOTAL_BUDGET_TOKENS } from "../../judge/budget.js";
 
 export type LocateStep = { kind: LocateKind; find: string };
 export type LocatePage = { title?: string; url?: string };
@@ -19,17 +22,6 @@ export type LocatePage = { title?: string; url?: string };
 export type LocateAnswer = { ref: string; p: number; ranked: Array<{ ref: string; p: number }> };
 
 export const NONE_OPTION = "none";
-
-/**
- * Token budgets a judgement request is held to, about 6% under Jev 1.13's
- * documented limits (32k for the state plus the longest question, 64k for the
- * state plus every question). A request that would not fit is split, never
- * refused (`rounds.ts`). A judgement backend with other limits needs its own.
- * Tokens are counted in the answering model's tokenizer family
- * (`sessions/tokenizer-calibration.ts`), which charges CJK text at its own rate.
- */
-export const JUDGE_QUESTION_BUDGET_TOKENS = 30_000;
-export const JUDGE_TOTAL_BUDGET_TOKENS = 60_000;
 
 const VERB: Record<LocateKind, string> = { click: "clicked", type: "typed into", select: "chosen from" };
 
@@ -62,20 +54,6 @@ export function buildLocateJudgeRequest(
     };
   });
   return { state: { page: { title: page.title ?? "", url: page.url ?? "" } }, questions };
-}
-
-/** Whether a request is inside both judgement budgets, counted in the model's tokenizer family. */
-export function fitsJudgeBudget(
-  request: { state: unknown; questions: JudgementQuestions },
-  tokenizerFamily: string,
-): boolean {
-  // Sizes are in tokens of the model's tokenizer family.
-  const sizeOf = (value: unknown): number => estimateTokensFromText(JSON.stringify(value), tokenizerFamily);
-  const stateSize = sizeOf(request.state);
-  const questionSizes = Object.values(request.questions).map(sizeOf);
-  const longest = Math.max(0, ...questionSizes);
-  const total = questionSizes.reduce((sum, size) => sum + size, 0);
-  return stateSize + longest <= JUDGE_QUESTION_BUDGET_TOKENS && stateSize + total <= JUDGE_TOTAL_BUDGET_TOKENS;
 }
 
 function ranked(probabilities: Record<string, number>): Array<{ ref: string; p: number }> {
