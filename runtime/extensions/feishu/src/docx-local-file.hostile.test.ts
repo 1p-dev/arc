@@ -71,8 +71,14 @@ describe("feishu_doc reads a local upload only from what the session may read (#
   });
 
   it("refuses a missing file outside the roots the same way as an existing one, so a refusal says nothing about it", async () => {
-    const existing = await read(join(outside, "secret.txt")).then(() => "read", (err: Error) => err.message);
-    const missing = await read(join(outside, "no-such-file.txt")).then(() => "read", (err: Error) => err.message);
+    const existing = await read(join(outside, "secret.txt")).then(
+      () => "read",
+      (err: Error) => err.message,
+    );
+    const missing = await read(join(outside, "no-such-file.txt")).then(
+      () => "read",
+      (err: Error) => err.message,
+    );
     expect(typeof existing).toBe("string");
     expect(typeof missing).toBe("string");
     const shape = (message: string) => message.replaceAll(/secret\.txt|no-such-file\.txt/g, "<name>");
@@ -82,8 +88,14 @@ describe("feishu_doc reads a local upload only from what the session may read (#
   it("refuses a link to a missing file outside the same way as a link to an existing one", async () => {
     await fs.symlink(join(outside, "secret.txt"), join(project, "drafts", "probe-existing"));
     await fs.symlink(join(outside, "no-such-file.txt"), join(project, "drafts", "probe-missing"));
-    const existing = await read(join(project, "drafts", "probe-existing")).then(() => "read", (err: Error) => err.message);
-    const missing = await read(join(project, "drafts", "probe-missing")).then(() => "read", (err: Error) => err.message);
+    const existing = await read(join(project, "drafts", "probe-existing")).then(
+      () => "read",
+      (err: Error) => err.message,
+    );
+    const missing = await read(join(project, "drafts", "probe-missing")).then(
+      () => "read",
+      (err: Error) => err.message,
+    );
     const shape = (message: string) => message.replaceAll(/probe-existing|probe-missing/g, "<name>");
     expect(shape(missing)).toBe(shape(existing));
   });
@@ -93,8 +105,14 @@ describe("feishu_doc reads a local upload only from what the session may read (#
     await fs.writeFile(join(outside, "private", "x"), "private");
     await fs.symlink(join(outside, "private"), join(project, "dir-existing"));
     await fs.symlink(join(outside, "no-such-dir"), join(project, "dir-missing"));
-    const existing = await read(join(project, "dir-existing", "x")).then(() => "read", (err: Error) => err.message);
-    const missing = await read(join(project, "dir-missing", "x")).then(() => "read", (err: Error) => err.message);
+    const existing = await read(join(project, "dir-existing", "x")).then(
+      () => "read",
+      (err: Error) => err.message,
+    );
+    const missing = await read(join(project, "dir-missing", "x")).then(
+      () => "read",
+      (err: Error) => err.message,
+    );
     const shape = (message: string) => message.replaceAll(/dir-existing|dir-missing/g, "<name>");
     expect(shape(missing)).toBe(shape(existing));
     expect(existing).not.toContain("private");
