@@ -1427,3 +1427,63 @@ describe("a Chart (DECISIONS 92)", () => {
     );
   });
 });
+
+describe("a compose window (hideTitle, labelStyle, collapsed)", () => {
+  const email = (compose: boolean) => {
+    const style = (more: Record<string, unknown>) => (compose ? more : {});
+    const card = composed(
+      "Email to Frank",
+      [
+        {
+          id: "root",
+          component: "Column",
+          children: ["to", "cc", "bcc", "subject", "body", "send"],
+          ...style({ hideTitle: true }),
+        },
+        { id: "to", component: "TextField", label: "To", value: { path: "/to" }, ...style({ labelStyle: "inline" }) },
+        {
+          id: "cc",
+          component: "TextField",
+          label: "Cc",
+          value: { path: "/cc" },
+          ...style({ labelStyle: "inline", collapsed: true }),
+        },
+        {
+          id: "bcc",
+          component: "TextField",
+          label: "Bcc",
+          value: { path: "/bcc" },
+          ...style({ labelStyle: "inline", collapsed: true }),
+        },
+        {
+          id: "subject",
+          component: "TextField",
+          label: "Subject",
+          value: { path: "/subject" },
+          ...style({ labelStyle: "inline" }),
+        },
+        {
+          id: "body",
+          component: "TextField",
+          label: "Message",
+          variant: "longText",
+          value: { path: "/body" },
+          ...style({ labelStyle: "hidden" }),
+        },
+        { id: "send", component: "Button", label: "Send", action: { event: { name: "send" } } },
+      ],
+      { to: "frank@example.com", cc: "", bcc: "audit@example.com", subject: "Quarterly numbers", body: "Hi Frank" },
+    );
+    return { ...card, finalActions: ["send"], wait: true };
+  };
+
+  it("projects exactly as the same card drawn plainly: its title, and each field with text under its label", () => {
+    const projected = projectCard(email(true));
+    expect(projected).toEqual(projectCard(email(false)));
+    expect(
+      projected.text.startsWith(
+        "**Email to Frank**\n\nTo:\nfrank@example.com\nBcc:\naudit@example.com\nSubject:\nQuarterly numbers\nMessage:\nHi Frank",
+      ),
+    ).toBe(true);
+  });
+});

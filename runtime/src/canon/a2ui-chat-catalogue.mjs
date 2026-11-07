@@ -465,7 +465,15 @@ export const COMPONENTS = Object.freeze({
     children: "list",
   }),
   Column: Object.freeze({
-    props: Object.freeze({ ...COMMON_PROPS, children: childList, justify, align }),
+    props: Object.freeze({
+      ...COMMON_PROPS,
+      children: childList,
+      justify,
+      align,
+      // The root's only (`checkComposeFields`): the card's head leaves its title out, as a mail client's compose window
+      // draws none over its To and Subject. The title still names the card's tab and its answer; the summary stays.
+      hideTitle: p("boolean"),
+    }),
     children: "list",
   }),
   List: Object.freeze({
@@ -519,6 +527,13 @@ export const COMPONENTS = Object.freeze({
       value: p("string", { bindable: true, max: LIMITS.maxTextChars }),
       // `obscured` is gone: secrets go in a VaultField.
       variant: p("enum", { enum: ["shortText", "longText", "number"] }),
+      // Where the label is drawn: over the field (the default), inside it before the text in the muted tone (a mail
+      // client's To, one line only), or for screen readers alone (a message's body under its To and Subject). It is
+      // the field's name in every style (`checkComposeFields`).
+      labelStyle: p("enum", { enum: ["above", "inline", "hidden"] }),
+      // Starts closed behind a link under the field before it, which opens it (an email's Cc and Bcc under its To):
+      // optional, its label written in the card (`readCollapsedFields`, `checkComposeFields`).
+      collapsed: p("boolean"),
       checks,
     }),
     children: "none",
@@ -3387,6 +3402,119 @@ function checkFileChipsInSight(all, byId, ctx) {
   }
 }
 
+/**
+ * The links that open a card's collapsed fields (`TextField.collapsed`), by the id of the field each link sits under:
+ * in a Column, a collapsed field opens from a link under the nearest TextField before it that is not collapsed, with
+ * only collapsed fields between (an email's Cc and Bcc under its To). Each link is the field's id and its label, as the
+ * card writes it. A collapsed field with no such field before it, a bound label or `required` has no link: the canon
+ * refuses it (`checkComposeFields`) and the renderer, which reads the card through this same function, draws it open.
+ *
+ * @param {unknown} components
+ * @returns {Map<string, Array<{ id: string, label: string }>>}
+ */
+export function readCollapsedFields(components) {
+  const list = Array.isArray(components) ? components.filter(isPlainObject) : [];
+  const byId = new Map(list.map((component) => [component.id, component]));
+  const links = new Map();
+  for (const column of list) {
+    if (column.component !== "Column" || !Array.isArray(column.children)) {
+      continue;
+    }
+    let under;
+    for (const id of column.children) {
+      const field = byId.get(id);
+      if (field?.component !== "TextField") {
+        under = undefined;
+      } else if (field.collapsed !== true) {
+        under = field.id;
+      } else if (under !== undefined && typeof field.label === "string" && field.required !== true) {
+        links.set(under, [...(links.get(under) ?? []), { id: field.id, label: field.label }]);
+      }
+    }
+  }
+  return links;
+}
+
+/**
+ * A card drawn as a mail client's compose window: a head with no title (`Column.hideTitle`), a label inside its field
+ * (`TextField.labelStyle`) and a field behind a link (`TextField.collapsed`). The title is the card's, so only the root
+ * leaves it out. A label inside its field sits before one line of text. A collapsed field is optional, since a link
+ * nobody follows must not hold the card back; named by a label written in the card, which its link says; drawn with
+ * that label once open; one field of the card, never repeated per item, since one link opens it; and in a Column after
+ * the TextField its link sits under (`readCollapsedFields`).
+ */
+function checkComposeFields(all, byId, parents, ctx) {
+  const links = readCollapsedFields(all);
+  const linked = new Set([...links.values()].flat().map((link) => link.id));
+  const templated = new Set(
+    all.flatMap((component) =>
+      childReferences(component)
+        .filter((ref) => ref.template)
+        .map((ref) => ref.id),
+    ),
+  );
+  for (const component of all) {
+    const at = (prop) => pointer("components", Math.max(0, component.index), prop);
+    if (component.component === "Column" && component.hideTitle !== undefined && component.id !== "root") {
+      ctx.fail(
+        at("hideTitle"),
+        "hideTitle is the card's: only the root Column takes it",
+        "set it on the Column whose id is root",
+      );
+      continue;
+    }
+    if (component.component !== "TextField") {
+      continue;
+    }
+    if (
+      component.labelStyle === "inline" &&
+      component.variant !== undefined &&
+      component.variant !== "shortText" &&
+      component.variant !== "number"
+    ) {
+      ctx.fail(
+        at("labelStyle"),
+        "an inline label sits inside a field of one line",
+        'use it with variant "shortText" or "number"; a field of several lines takes labelStyle "above" or "hidden"',
+      );
+      continue;
+    }
+    if (component.collapsed !== true) {
+      continue;
+    }
+    if (component.required === true) {
+      ctx.fail(
+        at("required"),
+        "a collapsed field is optional: a required one is never hidden behind a link",
+        "leave required out, or leave collapsed out",
+      );
+    } else if (typeof component.label !== "string") {
+      ctx.fail(at("label"), "a collapsed field's label is its link's words: write it in the card", '"label": "Cc"');
+    } else if (component.labelStyle === "hidden") {
+      ctx.fail(
+        at("labelStyle"),
+        "a collapsed field shows its label once its link opens it",
+        'leave labelStyle out, or use "inline"',
+      );
+    } else if (
+      templated.has(component.id) ||
+      hasAncestorWhere(component.id, (parent) => templated.has(parent.id), byId, parents)
+    ) {
+      ctx.fail(
+        at("collapsed"),
+        "a collapsed field is one field of the card, never repeated per item",
+        "leave collapsed out of a field drawn per item",
+      );
+    } else if (!linked.has(component.id)) {
+      ctx.fail(
+        at("collapsed"),
+        "a collapsed field opens from a link under the field before it",
+        "put it in a Column, right after a TextField that is not collapsed or after another collapsed field that follows one",
+      );
+    }
+  }
+}
+
 /** Props dropped without a word, with the reason in the header. */
 const DROPPED_PROPS = new Set(["theme", "validationRegexp", "regex"]);
 
@@ -3975,6 +4103,7 @@ function validate(input, ctx) {
   checkCardLinks(all, byId, parents, ctx);
   checkFileChipBindings(all, ctx);
   checkFileChipsInSight(all, byId, ctx);
+  checkComposeFields(all, byId, parents, ctx);
   if (ctx.errors.length > 0) {
     return undefined;
   }

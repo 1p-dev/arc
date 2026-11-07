@@ -266,6 +266,13 @@ export function checkRenderedNodes(card: unknown, data: unknown): { ok: true } |
  */
 export function resolveBindingPath(path: string, data: unknown, scope: string): unknown;
 
+/**
+ * The links that open a card's collapsed fields (`TextField.collapsed`), by the id of the field each sits under: in a
+ * Column, the nearest TextField before it that is not collapsed, with only collapsed fields between. Each link is the
+ * field's id and its label as written. A collapsed field with none has no link, and the renderer draws it open.
+ */
+export function readCollapsedFields(components: unknown): Map<string, Array<{ id: string; label: string }>>;
+
 /** The most points a Chart draws, by kind (DECISIONS 92): a refusal past it, written or bound, never a cut. */
 export const CHART_MAX_POINTS: Readonly<{ bar: 12; line: 60 }>;
 
