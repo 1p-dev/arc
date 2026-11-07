@@ -627,9 +627,10 @@ describe("the tool definition", () => {
   it("says to load a named skill or tool rather than search for it, and to open a row that answers rather than search again", async () => {
     // A turn on mai searched six times for one question, twice for a skill its
     // own preferences note named.
-    const load = "If you know a skill's or tool's name, load it with skills_load or tools_load; never search for it.";
-    const once =
-      "When a row answers the question, open it; search again only for a different subject or when nothing relevant was shown.";
+    // Reworded on 2026-11-07 with the hydrated search, whose result is the
+    // context itself: the rules stay, in fewer words.
+    const load = "A skill or tool you can name: load it with skills_load or tools_load, not a search.";
+    const once = "Then work from what came back; a second search is for a different subject.";
     expect(tool.description).toContain(load);
     expect(tool.description).toContain(once);
     const { readFileSync } = await import("node:fs");
@@ -666,7 +667,7 @@ describe("the tool definition", () => {
     // On mai an agent ran a ranked and a raw search in parallel for one
     // question and read the two as one answer.
     expect(tool.description).toContain(
-      "`raw: true` is a second step, only after a ranked search missed or for an exact lookup or catalogue sweep; never run it alongside a ranked search as a hedge.",
+      "`raw: true` is for an exact lookup or a catalogue sweep, never beside a ranked search.",
     );
   });
 

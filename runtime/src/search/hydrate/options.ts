@@ -29,15 +29,17 @@ function isAttachableGroup(value: unknown): value is AttachableGroup {
   return typeof value === "string" && (ATTACHABLE_GROUPS as readonly string[]).includes(value);
 }
 
-/** A budget the caller asked for, as aim and ceiling: the ceiling keeps the
- *  default's proportion above the aim, and the tolerance is unchanged. */
+/** A budget the caller asked for, as aim and ceiling: the ceiling and the
+ *  tolerance keep the default's proportions to the aim, so a small budget is
+ *  small all the way down (a 20-byte aim must not admit a 4 kB item). */
 export function budgetForAim(aimBytes: number): HydrateBudget {
   const aim = Math.max(0, Math.min(Math.floor(aimBytes), HYDRATE_BUDGET_DEFAULTS.maxAimBytes));
-  const ratio = HYDRATE_BUDGET_DEFAULTS.ceilingBytes / HYDRATE_BUDGET_DEFAULTS.aimBytes;
+  const ceilingRatio = HYDRATE_BUDGET_DEFAULTS.ceilingBytes / HYDRATE_BUDGET_DEFAULTS.aimBytes;
+  const toleranceRatio = HYDRATE_BUDGET_DEFAULTS.toleranceBytes / HYDRATE_BUDGET_DEFAULTS.aimBytes;
   return {
     aimBytes: aim,
-    ceilingBytes: Math.floor(aim * ratio),
-    toleranceBytes: HYDRATE_BUDGET_DEFAULTS.toleranceBytes,
+    ceilingBytes: Math.floor(aim * ceilingRatio),
+    toleranceBytes: Math.min(HYDRATE_BUDGET_DEFAULTS.toleranceBytes, Math.floor(aim * toleranceRatio)),
   };
 }
 

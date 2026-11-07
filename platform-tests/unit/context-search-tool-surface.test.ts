@@ -35,8 +35,13 @@ describe("the context_search tool surface", () => {
     // for one question): load a skill or tool you can name rather than search
     // for it, and open a row that answers rather than search again. 659 from
     // 2026-09-29 (a ranked and a raw search run side by side on mai): raw is
-    // a second step, never a hedge beside a ranked search.
-    expect(Buffer.byteLength(tool.description, "utf8")).toBe(659);
+    // a second step, never a hedge beside a ranked search. 1274 from
+    // 2026-11-07 (hydrated context search): the description now teaches the
+    // call, since the force-loaded prose that taught it leaves the prefix:
+    // when to search and when not, that the result is the context itself,
+    // how to write the brief, load a named skill rather than search, and
+    // the three switches.
+    expect(Buffer.byteLength(tool.description, "utf8")).toBe(1274);
     // 4892 until 2026-09-16, when the skills cap (at most five, ordered by
     // relevance) went into the wording: 33 bytes more, on purpose. 5019 from
     // the same day: forge_templates is opt-in (default 0, floor 0.60), and the
