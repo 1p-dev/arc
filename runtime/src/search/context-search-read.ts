@@ -53,17 +53,6 @@ export function hasControlCharacter(text: string): boolean {
  * one: absolute, a drive letter, a backslash, a `..` segment, or anything that
  * normalises outside the project.
  */
-/** A C0 control character or DEL anywhere in the text. */
-function hasControlCharacter(text: string): boolean {
-  for (const char of text) {
-    const code = char.codePointAt(0) ?? 0;
-    if (code < 0x20 || code === 0x7f) {
-      return true;
-    }
-  }
-  return false;
-}
-
 export function safeFoldPath(raw: unknown): string | null {
   if (typeof raw !== "string") {
     return null;
