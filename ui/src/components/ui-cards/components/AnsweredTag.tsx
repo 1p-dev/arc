@@ -12,6 +12,12 @@ export type AnsweredTagProps = {
   text?: string;
   /** Whether the small round x is drawn. It emits `reopen`; the card's next answer is a revision (DECISIONS 27). */
   reopenable?: boolean;
+  /**
+   * An unseen copy, the tag's own width, that the card's head keeps as room (chat/CardHead.tsx): hidden from screen
+   * readers, with no button in it, no `data-view`, and its word drawn by the stylesheet rather than written in the
+   * page, so nothing, a search of the page's words among them, takes it for the tag.
+   */
+  ghost?: boolean;
 };
 
 /**
@@ -22,12 +28,14 @@ export type AnsweredTagProps = {
  * is drawn with its word, which a screen reader does not announce, so the
  * mount says the word through the card's footer region, there before it.
  */
-export default function AnsweredTag({ text, reopenable = true, onAction, readOnly }: ComponentProps<AnsweredTagProps>) {
+export default function AnsweredTag({ text, reopenable = true, ghost, onAction, readOnly }: ComponentProps<AnsweredTagProps>) {
   return (
-    <span className="uc-answered" data-view="AnsweredTag">
+    <span className="uc-answered" data-view={ghost ? undefined : "AnsweredTag"} aria-hidden={ghost ? "true" : undefined}>
       <ChromeIcon name="check" size="sm" />
-      {typeof text === "string" && text ? text : "Answered"}
-      {reopenable && !readOnly ? (
+      {ghost ? <span data-word={typeof text === "string" && text ? text : "Answered"} /> : typeof text === "string" && text ? text : "Answered"}
+      {reopenable && !readOnly && ghost ? (
+        <span className="uc-answered-change" />
+      ) : reopenable && !readOnly ? (
         <button type="button" className="uc-answered-change" aria-label="Change answer" title="Change answer" onClick={() => onAction({ name: REOPEN_ACTION })}>
           <ChromeIcon name="x" />
         </button>

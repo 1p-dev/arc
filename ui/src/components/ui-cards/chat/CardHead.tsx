@@ -1,8 +1,11 @@
 /**
  * The record's title and summary over a card built from components (chat/head.ts): the title as a heading at
- * the reply's size, the summary as the quiet line under it, styled in styles/chat.css; it adds no frame.
+ * the reply's size, the summary as the quiet line under it, styled in styles/chat.css; it adds no frame. On a card
+ * that wears its answered tag, `room` is an unseen copy of the tag, floated at the head's top end where the tag sits:
+ * the title, or the summary of a card with no title, wraps before it with the usual gap at any width, whatever the
+ * tag's word ("Changes asked"), where a fixed width once let a long word's tick touch the summary (operator, 2026-11-07).
  */
-import { Suspense } from "react";
+import { Suspense, type ReactNode } from "react";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import { useCardsChunk } from "./cardsChunk";
 import type { CardHeadText } from "./head";
@@ -20,12 +23,13 @@ const MARKDOWN = /[*_`[]/;
 /** The line's words with the Markdown marks taken out, shown for the frame before the renderer is in. */
 const plain = (source: string) => source.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\*\*|__|`/g, "");
 
-export function CardHead({ head }: { head: CardHeadText }) {
+export function CardHead({ head, room }: { head: CardHeadText; room?: ReactNode }) {
   const summary = head.summary;
   const chunk = useCardsChunk();
   const InlineMarkdown = chunk.status === "ready" ? chunk.chunk.InlineMarkdown : null;
   return (
     <div data-ui-cards="head" className="uc-head">
+      {room ? <span className="uc-head-room">{room}</span> : null}
       {head.title ? <h3 className="uc-head-title">{head.title}</h3> : null}
       {summary ? (
         <p className="uc-head-sub">

@@ -79,9 +79,26 @@
   top: 18px;
   right: 18px;
 }
-/* The head keeps room for it, so a long title wraps before the tag (`data-tag`: only a card that waited for input wears one) */
-.ui-card.uc-mount[data-tag] :is([data-ui-cards="surface"] > .uc-column > .uc-text:first-child, .uc-form-head, .uc-head) {
+/* A card's own first line keeps room for it, so a long heading wraps before the tag (`data-tag`: only a card that
+   waited for input wears one) */
+.ui-card.uc-mount[data-tag] :is([data-ui-cards="surface"] > .uc-column > .uc-text:first-child, .uc-form-head) {
   padding-inline-end: 112px;
+}
+/* The head keeps the tag's own room: an unseen copy of it floated where the tag sits (chat/CardHead.tsx), so the title,
+   or the summary of a card with no title, wraps before the tag with the usual gap, whatever the tag's word. The head
+   holds its float, so nothing under it moves round the copy */
+.ui-card .uc-head:has(> .uc-head-room) {
+  display: flow-root;
+}
+.ui-card .uc-head-room {
+  float: right;
+  margin-inline-start: 12px;
+  /* Held to the summary's first line (its 2px top margin and its 19.5px line), so the line under it takes the width */
+  margin-bottom: -2px;
+  visibility: hidden;
+}
+.ui-card .uc-head-room [data-word]::after {
+  content: attr(data-word);
 }
 /* A card with no heading gives the tag a line of its own */
 .ui-card.uc-mount[data-tag]:not(:has([data-ui-cards="surface"] > .uc-column > .uc-text:first-child, .uc-form-head, .uc-head)) {

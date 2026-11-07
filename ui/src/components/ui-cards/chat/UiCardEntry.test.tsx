@@ -1444,6 +1444,36 @@ describe("focus and the answer's announcement as a card locks", () => {
     expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
   });
 
+  it("keeps the tag's own room in the head of an answered card with no title, the word and all, and draws one tag", async () => {
+    // Operator, 2026-11-07: the summary of an answered email card (title hidden) ran into "✓ Changes asked ×".
+    const compose: CardSpec = {
+      components: [
+        { id: "root", component: "Column", children: ["name", "actions"], hideTitle: true },
+        { id: "name", component: "TextField", label: "Your name", value: { path: "/name" } },
+        { id: "actions", component: "Row", children: ["confirm"] },
+        { id: "confirm", component: "Button", label: "Ask for changes", doneLabel: "Changes asked", action: { event: { name: "confirm" } } },
+      ],
+    };
+    const gateway = new FakeGateway();
+    gateway.card = record({ spec: compose, summary: "No changes received yet. Edit the fields, or tell me what you want changed.", state: "answered", answeredEntryId: "entry-9" });
+    act(() => {
+      aui.set({ messages: [answerRow()] });
+    });
+    mount(gateway);
+    const head = await waitFor(() => {
+      const found = document.querySelector('[data-ui-cards="head"]');
+      expect(found).not.toBeNull();
+      return found as HTMLElement;
+    });
+    expect(head.querySelector(".uc-head-title")).toBeNull();
+    const room = head.firstElementChild as HTMLElement;
+    expect(room).toHaveClass("uc-head-room");
+    expect(room.querySelector("[data-word]")).toHaveAttribute("data-word", "Changes asked");
+    expect(within(head).queryByText("Changes asked")).toBeNull();
+    expect(document.querySelectorAll('[data-view="AnsweredTag"]')).toHaveLength(1);
+    expect(document.querySelector('[data-view="AnsweredTag"]')).toHaveTextContent("Changes asked");
+  });
+
   it("says a dismiss as closed, and says nothing for a card drawn answered from the history", async () => {
     const gateway = new FakeGateway();
     mount(gateway);

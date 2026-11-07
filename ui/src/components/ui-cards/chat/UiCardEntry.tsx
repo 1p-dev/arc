@@ -410,6 +410,8 @@ const UiCardMount = memo(function UiCardMount({ result, toolCallId, createdAt }:
   const answerAction = ownAnswer ?? answeredBy;
   const doneWord = tag === "answered" && chunk && record && typeof answerAction === "string" ? chunk.readDoneLabels(record.spec?.components).get(answerAction) : undefined;
   const spoken = doneWord ?? tag;
+  // The tag's word: the answer's, else what happened to the card.
+  const tagWord = tag === "closed" ? "Closed" : (doneWord ?? "Answered");
   useEffect(() => {
     if (!drawn) return;
     if (drawnTag.current !== undefined && tag !== drawnTag.current) setSaid(spoken && title ? `${title}: ${spoken}` : spoken);
@@ -469,7 +471,12 @@ const UiCardMount = memo(function UiCardMount({ result, toolCallId, createdAt }:
       ) : record && chunk ? (
         <ErrorBoundary label="ui-card" fallback={<CouldNotDraw />}>
           <CardEntrance animate={entrance}>
-            {head ? <CardHead head={head} /> : null}
+            {head ? (
+              <CardHead
+                head={head}
+                room={tag ? <chunk.AnsweredTag id="answered-room" ghost text={tagWord} reopenable={reopenable} onAction={withdraw} readOnly={!owner} density={density} live /> : undefined}
+              />
+            ) : null}
             <chunk.UiSurface
               key={surfaceEpoch}
               card={record}
@@ -516,7 +523,7 @@ const UiCardMount = memo(function UiCardMount({ result, toolCallId, createdAt }:
           {tag ? (
             <chunk.AnsweredTag
               id="answered"
-              text={tag === "closed" ? "Closed" : (doneWord ?? "Answered")}
+              text={tagWord}
               reopenable={reopenable}
               onAction={withdraw}
               readOnly={!owner}
