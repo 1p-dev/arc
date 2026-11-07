@@ -15,18 +15,60 @@ import { host } from "./test-host";
 type Component = Record<string, unknown>;
 
 const EMAIL: Component[] = [
-  { id: "root", component: "Column", children: ["to", "cc", "bcc", "subject", "body", "send"], hideTitle: true },
+  {
+    id: "root",
+    component: "Column",
+    children: ["to", "cc", "bcc", "subject", "body", "send"],
+    hideTitle: true,
+  },
   { id: "to", component: "TextField", label: "To", labelStyle: "inline", value: { path: "/to" } },
-  { id: "cc", component: "TextField", label: "Cc", labelStyle: "inline", collapsed: true, value: { path: "/cc" } },
-  { id: "bcc", component: "TextField", label: "Bcc", labelStyle: "inline", collapsed: true, value: { path: "/bcc" } },
-  { id: "subject", component: "TextField", label: "Subject", labelStyle: "inline", value: { path: "/subject" } },
-  { id: "body", component: "TextField", label: "Message", labelStyle: "hidden", variant: "longText", value: { path: "/body" } },
+  {
+    id: "cc",
+    component: "TextField",
+    label: "Cc",
+    labelStyle: "inline",
+    collapsed: true,
+    value: { path: "/cc" },
+  },
+  {
+    id: "bcc",
+    component: "TextField",
+    label: "Bcc",
+    labelStyle: "inline",
+    collapsed: true,
+    value: { path: "/bcc" },
+  },
+  {
+    id: "subject",
+    component: "TextField",
+    label: "Subject",
+    labelStyle: "inline",
+    value: { path: "/subject" },
+  },
+  {
+    id: "body",
+    component: "TextField",
+    label: "Message",
+    labelStyle: "hidden",
+    variant: "longText",
+    value: { path: "/body" },
+  },
   { id: "send", component: "Button", label: "Send", action: { event: { name: "send" } } },
 ];
 
-const DATA = { to: "Alex Morgan <frank@example.com>", cc: "", bcc: "", subject: "Quarterly numbers", body: "Hi Frank," };
+const DATA = {
+  to: "Alex Morgan <frank@example.com>",
+  cc: "",
+  bcc: "",
+  subject: "Quarterly numbers",
+  body: "Hi Frank,",
+};
 
-function record(data: Record<string, unknown> = DATA, components: Component[] = EMAIL, state: CardRecord["state"] = "open"): CardRecord {
+function record(
+  data: Record<string, unknown> = DATA,
+  components: Component[] = EMAIL,
+  state: CardRecord["state"] = "open",
+): CardRecord {
   return {
     version: A2UI_VERSION,
     catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
@@ -51,7 +93,8 @@ function record(data: Record<string, unknown> = DATA, components: Component[] = 
   };
 }
 
-const fieldOf = (name: string) => screen.getByRole("textbox", { name }).closest(".uc-field") as HTMLElement;
+const fieldOf = (name: string) =>
+  screen.getByRole("textbox", { name }).closest(".uc-field") as HTMLElement;
 
 beforeEach(() => window.sessionStorage.clear());
 
@@ -70,7 +113,9 @@ describe("a label inside its field", () => {
 
   it("is drawn over the field as before when the field has no style", () => {
     render(<TextField {...host({ id: "plain" })} label="Subject" value="" />);
-    const field = screen.getByRole("textbox", { name: "Subject" }).closest(".uc-field") as HTMLElement;
+    const field = screen
+      .getByRole("textbox", { name: "Subject" })
+      .closest(".uc-field") as HTMLElement;
     expect(field.querySelector(".uc-field-head .uc-field-label")).toHaveTextContent("Subject");
     expect(field.querySelector(".uc-field-inline")).toBeNull();
     expect(field).not.toHaveAttribute("data-label-style");
@@ -94,7 +139,15 @@ describe("fields behind links", () => {
     expect(screen.queryByRole("textbox", { name: "Cc" })).toBeNull();
     expect(screen.queryByRole("textbox", { name: "Bcc" })).toBeNull();
     const links = fieldOf("To").querySelector(".uc-field-links") as HTMLElement;
-    expect(within(links).getAllByRole("button").map((button) => [button.textContent, button.getAttribute("aria-label"), button.getAttribute("type")])).toEqual([
+    expect(
+      within(links)
+        .getAllByRole("button")
+        .map((button) => [
+          button.textContent,
+          button.getAttribute("aria-label"),
+          button.getAttribute("type"),
+        ]),
+    ).toEqual([
       ["Cc", "Add Cc", "button"],
       ["Bcc", "Add Bcc", "button"],
     ]);
@@ -117,8 +170,34 @@ describe("fields behind links", () => {
     expect(screen.queryByRole("button", { name: "Add Cc" })).toBeNull();
   });
 
+  it("closes again with its ×, emptied, its link back with focus on it", async () => {
+    render(
+      <UiSurface
+        card={record({ ...DATA, cc: "sam@example.com" })}
+        onAction={vi.fn()}
+        readOnly={false}
+      />,
+    );
+    expect(screen.getByRole("textbox", { name: "Cc" })).toHaveValue("sam@example.com");
+    fireEvent.click(screen.getByRole("button", { name: "Remove Cc" }));
+    expect(screen.queryByRole("textbox", { name: "Cc" })).toBeNull();
+    const link = screen.getByRole("button", { name: "Add Cc" });
+    await vi.waitFor(() => expect(link).toHaveFocus());
+    // Opened again, it is empty.
+    fireEvent.click(link);
+    expect(screen.getByRole("textbox", { name: "Cc" })).toHaveValue("");
+    // To has no ×: only a field behind a link closes.
+    expect(screen.queryByRole("button", { name: "Remove To" })).toBeNull();
+  });
+
   it("starts open, with no link, when it holds text", () => {
-    render(<UiSurface card={record({ ...DATA, bcc: "audit@example.com" })} onAction={vi.fn()} readOnly={false} />);
+    render(
+      <UiSurface
+        card={record({ ...DATA, bcc: "audit@example.com" })}
+        onAction={vi.fn()}
+        readOnly={false}
+      />,
+    );
     expect(screen.getByRole("textbox", { name: "Bcc" })).toHaveValue("audit@example.com");
     expect(screen.queryByRole("button", { name: "Add Bcc" })).toBeNull();
     expect(within(fieldOf("Bcc")).getByRole("button", { name: "Add Cc" })).toBeInTheDocument();
@@ -129,16 +208,42 @@ describe("fields behind links", () => {
     const onAction = vi.fn();
     render(<UiSurface card={record()} onAction={onAction} readOnly={false} />);
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
-    expect(onAction).toHaveBeenLastCalledWith({ name: "send", context: {}, values: { to: DATA.to, cc: "", bcc: "", subject: DATA.subject, body: DATA.body } });
+    expect(onAction).toHaveBeenLastCalledWith({
+      name: "send",
+      context: {},
+      values: { to: DATA.to, cc: "", bcc: "", subject: DATA.subject, body: DATA.body },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Add Cc" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "Cc" }), { target: { value: "sam@example.com" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Cc" }), {
+      target: { value: "sam@example.com" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
-    expect(onAction).toHaveBeenLastCalledWith({ name: "send", context: {}, values: { to: DATA.to, cc: "sam@example.com", bcc: "", subject: DATA.subject, body: DATA.body } });
+    expect(onAction).toHaveBeenLastCalledWith({
+      name: "send",
+      context: {},
+      values: {
+        to: DATA.to,
+        cc: "sam@example.com",
+        bcc: "",
+        subject: DATA.subject,
+        body: DATA.body,
+      },
+    });
   });
 
   it("draws no link on a card read only or answered, and keeps a field with no text closed; one with text is shown", () => {
     for (const props of [{ readOnly: true }, { readOnly: true, answered: "send" as const }]) {
-      const { unmount } = render(<UiSurface card={record({ ...DATA, bcc: "audit@example.com" }, EMAIL, props.answered ? "answered" : "open")} onAction={vi.fn()} {...props} />);
+      const { unmount } = render(
+        <UiSurface
+          card={record(
+            { ...DATA, bcc: "audit@example.com" },
+            EMAIL,
+            props.answered ? "answered" : "open",
+          )}
+          onAction={vi.fn()}
+          {...props}
+        />,
+      );
       expect(document.querySelector(".uc-field-links")).toBeNull();
       expect(screen.queryByRole("textbox", { name: "Cc" })).toBeNull();
       expect(screen.getByRole("textbox", { name: "Bcc" })).toBeDisabled();
@@ -151,23 +256,47 @@ describe("fields behind links", () => {
     const { rerender } = render(<UiSurface card={record()} onAction={onAction} readOnly={false} />);
     fireEvent.click(screen.getByRole("button", { name: "Add Cc" }));
     expect(screen.getByRole("textbox", { name: "Cc" })).toBeInTheDocument();
-    rerender(<UiSurface card={record(DATA, EMAIL, "answered")} onAction={onAction} readOnly answered="send" />);
+    rerender(
+      <UiSurface
+        card={record(DATA, EMAIL, "answered")}
+        onAction={onAction}
+        readOnly
+        answered="send"
+      />,
+    );
     expect(screen.queryByRole("textbox", { name: "Cc" })).toBeNull();
   });
 
   it("reads back under its label in an answered form, and one left empty is not read back", () => {
     const form: Component[] = [
-      { id: "root", component: "FormFlow", children: ["step"], action: { event: { name: "send" } } },
+      {
+        id: "root",
+        component: "FormFlow",
+        children: ["step"],
+        action: { event: { name: "send" } },
+      },
       { id: "step", component: "Column", children: ["to", "cc", "bcc"] },
       ...EMAIL.filter((component) => ["to", "cc", "bcc"].includes(component.id as string)),
     ];
-    render(<UiSurface card={record({ ...DATA, cc: "sam@example.com" }, form, "answered")} onAction={vi.fn()} readOnly answered="send" />);
-    const labels = [...document.querySelectorAll(".uc-field[data-answered] > .uc-field-label")].map((label) => label.textContent);
+    render(
+      <UiSurface
+        card={record({ ...DATA, cc: "sam@example.com" }, form, "answered")}
+        onAction={vi.fn()}
+        readOnly
+        answered="send"
+      />,
+    );
+    const labels = [...document.querySelectorAll(".uc-field[data-answered] > .uc-field-label")].map(
+      (label) => label.textContent,
+    );
     expect(labels).toEqual(["To", "Cc"]);
   });
 
   it("is drawn open when no field before it can hold its link", () => {
-    const first: Component[] = [{ ...EMAIL[0], children: ["cc", "to", "bcc", "send"] }, ...EMAIL.slice(1)];
+    const first: Component[] = [
+      { ...EMAIL[0], children: ["cc", "to", "bcc", "send"] },
+      ...EMAIL.slice(1),
+    ];
     render(<UiSurface card={record(DATA, first)} onAction={vi.fn()} readOnly={false} />);
     expect(screen.getByRole("textbox", { name: "Cc" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add Bcc" })).toBeInTheDocument();

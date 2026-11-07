@@ -74,7 +74,14 @@ export function FieldLinks({ links }: { links: readonly FieldLink[] }) {
   return (
     <div className="uc-field-links">
       {links.map((link) => (
-        <button key={link.id} type="button" className="uc-field-link" aria-label={`Add ${link.label}`} onClick={() => fields?.reveal(link.id, true)}>
+        <button
+          key={link.id}
+          type="button"
+          className="uc-field-link"
+          data-field-link={link.id}
+          aria-label={`Add ${link.label}`}
+          onClick={() => fields?.reveal(link.id, true)}
+        >
           {link.label}
         </button>
       ))}
@@ -87,17 +94,51 @@ export function FieldLinks({ links }: { links: readonly FieldLink[] }) {
  * two stack, so the answer has the field's whole width (operator, 2026-10-20: beside a column as wide as the whole
  * label, a UUID broke after every hyphen).
  */
-export function AnsweredField({ view, label, answer, fieldRef }: { view: string; label?: string; answer: ReactNode; fieldRef?: (element: HTMLElement | null) => void }) {
+export function AnsweredField({
+  view,
+  label,
+  answer,
+  fieldRef,
+}: {
+  view: string;
+  label?: string;
+  answer: ReactNode;
+  fieldRef?: (element: HTMLElement | null) => void;
+}) {
   return (
     <div ref={fieldRef} className="uc-field" data-view={view} data-answered="">
       <span className="uc-field-label">{label ? shortFieldLabel(label) : null}</span>
-      <span className="uc-field-answer">{answer === "" || answer == null ? <span className="uc-field-none">Not given</span> : answer}</span>
+      <span className="uc-field-answer">
+        {answer === "" || answer == null ? (
+          <span className="uc-field-none">Not given</span>
+        ) : (
+          answer
+        )}
+      </span>
     </div>
   );
 }
 
-export function FieldShell({ view, ids, label, description, required, failing, held, answer, density, as, value, labelStyle, after, className, fieldRef, children }: FieldShellProps) {
-  if (answer !== undefined) return <AnsweredField view={view} label={label} answer={answer} fieldRef={fieldRef} />;
+export function FieldShell({
+  view,
+  ids,
+  label,
+  description,
+  required,
+  failing,
+  held,
+  answer,
+  density,
+  as,
+  value,
+  labelStyle,
+  after,
+  className,
+  fieldRef,
+  children,
+}: FieldShellProps) {
+  if (answer !== undefined)
+    return <AnsweredField view={view} label={label} answer={answer} fieldRef={fieldRef} />;
   const labelText = typeof label === "string" && label.length > 0 ? label : undefined;
   const placed = labelText ? (labelStyle ?? "above") : "above";
   const labelClass = cn("uc-field-label", placed === "hidden" && "sr-only");
@@ -115,7 +156,13 @@ export function FieldShell({ view, ids, label, description, required, failing, h
     <span />
   );
   return (
-    <div ref={fieldRef} className={cn("uc-field", className)} data-view={view} data-density={density} data-label-style={placed === "above" ? undefined : placed}>
+    <div
+      ref={fieldRef}
+      className={cn("uc-field", className)}
+      data-view={view}
+      data-density={density}
+      data-label-style={placed === "above" ? undefined : placed}
+    >
       {placed === "hidden" ? (
         labelNode
       ) : placed === "above" && (labelText || value !== undefined) ? (

@@ -957,6 +957,38 @@
   background: none;
   box-shadow: none;
 }
+/* The × at the end of an opened Cc or Bcc box, which empties and closes it again */
+.ui-card .uc-field-row {
+  display: flex;
+  align-items: center;
+}
+.ui-card .uc-field-row > div {
+  flex: 1;
+  min-width: 0;
+}
+.ui-card .uc-field-hide {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin-right: 4px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--uc-muted-fg);
+  cursor: pointer;
+}
+.ui-card .uc-field-hide:hover,
+.ui-card .uc-field-hide:focus-visible {
+  color: var(--uc-fg);
+  background: var(--uc-muted);
+}
+.ui-card .uc-field-hide svg {
+  width: 14px;
+  height: 14px;
+}
 /* The links under a field that open the fields behind it (TextField's collapsed), small and muted at its end */
 .ui-card .uc-field-links {
   display: flex;

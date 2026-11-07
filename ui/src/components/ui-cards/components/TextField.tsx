@@ -6,6 +6,7 @@
  * and it may start closed behind a link under the field before it
  * (`collapsed`, components/collapsed-fields.ts), as an email's Cc under its To.
  */
+import { X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useCollapsedField } from "./collapsed-fields";
@@ -66,18 +67,49 @@ export default function TextField({
   };
   if (!fold.drawn) return null;
   return (
-    <FieldShell view="TextField" ids={ids} label={label} labelStyle={labelStyle} after={fold.links.length > 0 ? <FieldLinks links={fold.links} /> : undefined} description={description} required={required} failing={failing} held={form.held} answer={form.answered ? text : undefined} density={density} as="label" className={undefined} fieldRef={form.ref}>
-      <div style={weightStyle(weight)}>
-        {variant === "longText" ? (
-          <Textarea {...shared} rows={3} onChange={(event) => change(event.target.value)} />
-        ) : (
-          <Input
-            {...shared}
-            type={variant === "number" ? "number" : "text"}
-            inputMode={variant === "number" ? "decimal" : undefined}
-            onChange={(event) => change(event.target.value)}
-          />
-        )}
+    <FieldShell
+      view="TextField"
+      ids={ids}
+      label={label}
+      labelStyle={labelStyle}
+      after={fold.links.length > 0 ? <FieldLinks links={fold.links} /> : undefined}
+      description={description}
+      required={required}
+      failing={failing}
+      held={form.held}
+      answer={form.answered ? text : undefined}
+      density={density}
+      as="label"
+      className={undefined}
+      fieldRef={form.ref}
+    >
+      <div className={fold.hide ? "uc-field-row" : undefined}>
+        <div style={weightStyle(weight)}>
+          {variant === "longText" ? (
+            <Textarea {...shared} rows={3} onChange={(event) => change(event.target.value)} />
+          ) : (
+            <Input
+              {...shared}
+              type={variant === "number" ? "number" : "text"}
+              inputMode={variant === "number" ? "decimal" : undefined}
+              onChange={(event) => change(event.target.value)}
+            />
+          )}
+        </div>
+        {fold.hide ? (
+          <button
+            type="button"
+            className="uc-field-hide"
+            aria-label={`Remove ${label}`}
+            title={`Remove ${label}`}
+            onClick={() => {
+              change("");
+              fold.hide?.();
+            }}
+          >
+            <X aria-hidden="true" />
+          </button>
+        ) : null}
       </div>
     </FieldShell>
   );
