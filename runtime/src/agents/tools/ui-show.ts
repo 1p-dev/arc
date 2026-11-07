@@ -1,4 +1,5 @@
 import { type CardBuildDeps, createCardBuilder } from "../../ui-cards/build.js";
+import type { CardEditsService } from "../../ui-cards/card-edits.js";
 import type { CardChannels, CardChannelTurnContext } from "../../ui-cards/channels/channels.js";
 import { newUiId } from "../../ui-cards/ids.js";
 import {
@@ -219,6 +220,8 @@ export type UiToolContext = CardChannelTurnContext & {
 
 export type UiToolsDeps = CardBuildDeps & {
   store: UiInstancesStore;
+  /** What the person typed into a card, for `ui_update { read: true }` (`ui-cards/card-edits.ts`); without it a read returns what the card drew. */
+  edits?: Pick<CardEditsService, "read">;
   now: () => number;
   /** The session's transcript path, so the answer watcher can find the card. */
   locateTranscript?: (sessionKey: string) => string | null;

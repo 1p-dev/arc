@@ -534,6 +534,11 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
     route: "sync",
     note: "the card deliveries to channels (ui_card_deliveries): one small row write per projected card or settle, on the gateway's 1p.db connection; operator-paced, a handful per answered card.",
   },
+  "ui-cards/card-edits-store.ts": {
+    store: "1p.db",
+    route: "sync",
+    note: "what the person types into an open card (ui_card_edits): one row upsert per save, about two seconds after typing stops and at most thirty a minute a card, and one per agent read, on the gateway's 1p.db connection; the table's CREATE IF NOT EXISTS once per connection. Operator-paced.",
+  },
   "ui-cards/store.ts": {
     store: "1p.db",
     route: "sync",

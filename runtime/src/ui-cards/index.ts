@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { resolveSessionAgentId } from "../agents/agent-scope.js";
+import { deliverPassiveSystemEntry } from "../agents/session-input/passive-entry.js";
 import { createUiTools, type UiToolContext, type UiTool } from "../agents/tools/ui-show.js";
 import { operatorScopesSatisfy, WRITE_SCOPE } from "../gateway/method-scopes.js";
 import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
@@ -20,12 +21,15 @@ import {
   type UiResponseRefusal,
 } from "./accept.js";
 import type { CardBuildDeps } from "./build.js";
+import { CARD_EDITS_RETENTION_MS, createCardEditsStore } from "./card-edits-store.js";
+import { type CardEditNotice, type CardEditsService, composeCardEditNotice, createCardEdits } from "./card-edits.js";
 import { CARD_DELIVERY_RETENTION_MS, type CardChannels, createCardChannels } from "./channels/channels.js";
 import { createUiCardDeliveriesStore } from "./channels/deliveries.js";
 import { emitUiCardsChanged, uiCardsChangeOf } from "./events.js";
 import { setAcceptedPressKeyLookup } from "./press-keys.js";
 import { rebuildSessionCards, type TranscriptEntry } from "./rebuild.js";
 import { createUiCardsHandlers } from "./rpc.js";
+import { createUiCardsSaveHandlers } from "./save-rpc.js";
 import { createUiInstancesStore, type UiInstancesStore } from "./store.js";
 import type { CardRecord } from "./types.js";
 import { type CardVault, type CardVaultDeps, createCardVault } from "./vault-promote.js";
@@ -91,6 +95,8 @@ export type UiCardsRuntime = {
   secretsRefused: (card: CardRecord) => boolean;
   /** The workspace a card's list of files is in, for `ui.cards.get` to name, so the chat can open a file beside it. */
   filesWorkspace: (card: CardRecord) => Promise<string | null>;
+  /** What the person types into an open card, saved as they type and read by the agent (`card-edits.ts`). */
+  edits: CardEditsService;
   tools: { uiShow: (ctx: UiToolContext) => UiTool; uiUpdate: (ctx: UiToolContext) => UiTool };
   rebuild: (sessionKey: string) => CardRecord[] | null;
   /** Unsubscribe the watcher and forget the install. Tests only. */
@@ -185,6 +191,21 @@ export function installUiCards(params: UiCardsInstall): UiCardsRuntime {
     // A prune that fails leaves old rows; nothing reads them.
   }
   const channels = createCardChannels({ store, deliveries });
+  // What the person types into an open card; rows untouched past their use are dropped here.
+  const editsStore = createCardEditsStore({ db });
+  try {
+    editsStore.prune(new Date(now() - CARD_EDITS_RETENTION_MS).toISOString());
+  } catch {
+    // A prune that fails leaves old rows; a row for another round or revision reads as no edits.
+  }
+  const edits = createCardEdits({
+    store,
+    edits: editsStore,
+    limits: params.limits,
+    now,
+    canonical: canonicalSessionKey,
+    notify: (notice) => void tellCardEdit(notice),
+  });
   const acceptAtDoor = vault
     ? vault.withPromotion(accept, store)
     : async (input: AcceptUiResponseInput) => accept(input);
@@ -209,9 +230,11 @@ export function installUiCards(params: UiCardsInstall): UiCardsRuntime {
       }),
     secretsRefused: (card) => vault?.secretsRefused(card) ?? false,
     filesWorkspace: async (card) => (await params.filesWorkspace?.(card)) ?? null,
+    edits,
     tools: createUiTools({
       ...deps,
       store,
+      edits,
       now,
       locateTranscript: locateSessionTranscript,
       channels,
@@ -241,8 +264,35 @@ export function getUiCardsRuntime(): UiCardsRuntime | null {
   return current;
 }
 
-/** The read RPCs, spread into the core handlers at boot. Safe to spread before the install: they refuse by name until then. */
-export const uiCardsHandlers = createUiCardsHandlers({ runtime: () => current, now: () => Date.now() });
+/**
+ * The read RPCs and the save of what the person types, spread into the core handlers at boot. Safe to spread before
+ * the install: they refuse by name until then.
+ */
+export const uiCardsHandlers = {
+  ...createUiCardsHandlers({ runtime: () => current, now: () => Date.now() }),
+  ...createUiCardsSaveHandlers({ edits: () => current?.edits ?? null, operatorChat: isOperatorChatConnection }),
+};
+
+/**
+ * Tells a card's chat which of its fields the person changed since the agent last saw them, never the values, without
+ * waking it: a `card-edit` system entry, joined to the running turn or recorded with none, hidden from the chat. Only
+ * the latest per card reaches the model, so a long edit is one line, not one per save.
+ */
+async function tellCardEdit(notice: CardEditNotice): Promise<void> {
+  try {
+    await deliverPassiveSystemEntry({
+      sessionKey: notice.sessionKey,
+      type: "card-edit",
+      text: composeCardEditNotice(notice),
+      data: { uiId: notice.uiId, fields: notice.fields },
+      rollupKey: `card-edit:${notice.uiId}`,
+      modelContextLimit: 1,
+      idempotencyKey: `card-edit:${notice.uiId}:${notice.at}`,
+    });
+  } catch {
+    // A notice that cannot be written is lost; the values are saved, and the agent reads them when it reads the card.
+  }
+}
 
 /**
  * Is this connection the operator's own chat UI? Decided from facts the

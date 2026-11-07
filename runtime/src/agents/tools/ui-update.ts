@@ -1,4 +1,6 @@
 import { UI_UPDATE_NOTHING_TO_CLOSE_MESSAGE, planCardUpdate } from "../../ui-cards/build.js";
+import { type CardEditsService, editableFieldKeys } from "../../ui-cards/card-edits.js";
+import { readDataPath } from "../../ui-cards/spec-fields.js";
 import type { UiInstancesStore } from "../../ui-cards/store.js";
 import type { CardLimits } from "../../ui-cards/types.js";
 import { MAX_LOCATED_ERRORS } from "../../ui-cards/validate.js";
@@ -17,6 +19,11 @@ import { toolText, type UiTool, type UiToolContext } from "./ui-show.js";
  * for an answer; a card that only shows something has nothing to close and is
  * left as it is, with no new revision. The plan is `ui-cards/build.ts`'s, so
  * the rebuild replays an update the same way.
+ *
+ * `read: true` changes nothing: it returns the card's input fields as the person has them now, saved as they type
+ * (`ui-cards/card-edits.ts`), and which of them differ from what the card drew. It is a read on this tool rather than
+ * a tool of its own so every agent holding the card tools carries one more parameter, not one more tool, and so the
+ * read has the update's own gate: only the chat that showed the card reads it.
  */
 
 export const UiUpdateInput = {
@@ -46,6 +53,11 @@ export const UiUpdateInput = {
         "Close a card that waits for an answer (a question, a form, a confirm). A card that only shows something cannot be closed or removed: it stays in the chat; patch it or show a new card, and never tell the person it was removed.",
     },
     reset: { type: "boolean", description: "Reopen the card for another answer." },
+    read: {
+      type: "boolean",
+      description:
+        "Change nothing: return the card's fields as the person has them now, their edits saved as they type, and which differ from what you drew. Send it alone.",
+    },
   },
 } as const;
 
@@ -57,7 +69,7 @@ export const UI_UPDATE_DESCRIPTION =
 /** The tool over an installed store; `ui-show.ts` `createUiUpdateTool` is what the registrar binds. */
 export function buildUiUpdateTool(
   ctx: UiToolContext,
-  deps: { store: UiInstancesStore; limits: Pick<CardLimits, "maxDataBytes"> },
+  deps: { store: UiInstancesStore; limits: Pick<CardLimits, "maxDataBytes">; edits?: Pick<CardEditsService, "read"> },
 ): UiTool {
   return {
     name: "ui_update",
@@ -72,6 +84,16 @@ export function buildUiUpdateTool(
       }
       if (card.sessionKey !== (ctx.sessionKey ?? "")) {
         return toolText({ error: "ui_not_owner", message: "Only the chat that showed a card can change it." });
+      }
+      if (params.read === true) {
+        if (params.patches !== undefined || params.close !== undefined || params.reset !== undefined) {
+          return toolText({ error: "ui_invalid", message: "read changes nothing: send it alone, then update." });
+        }
+        const read = deps.edits?.read(card) ?? {
+          values: Object.fromEntries(editableFieldKeys(card).map((key) => [key, readDataPath(card.data, `/${key}`)])),
+          edited: [],
+        };
+        return toolText({ uiId: card.uiId, state: card.state, round: card.round, revision: card.revision, ...read });
       }
       const plan = planCardUpdate(card, params, deps);
       if (!plan.ok) {

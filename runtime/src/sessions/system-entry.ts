@@ -241,6 +241,10 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   // with no turn (`agents/session-input/passive-entry.ts`). Hidden from the
   // chat; the agent reads it as information about the person's screen.
   "panel-event",
+  // The person changed fields on an open card since the agent last saw them (private-repo task
+  // card-edits-reach-the-agent): which card and which fields, never the values. PASSIVE, never a turn, delivered as
+  // panel-event is; hidden from the chat; only the latest per card reaches the model (rollup by card).
+  "card-edit",
   // Sharing (private-repo/1p/plans/shared-documents/ D5). A member's send arrived or was
   // refused: model-only, silent, and never a turn on its own (files-and-wake
   // writes it). Every member is labelled a foreign agent in its text.
@@ -533,6 +537,7 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   "a2a-transfer": "omit",
   "a2a-undelivered": "omit",
   "panel-event": "omit", // what was on screen then; the tabs themselves are stored state
+  "card-edit": "omit", // what was being typed then; the card and its answer are the record
   "share-announcement": "omit", // a foreign agent's send; the copy itself is the state
   "share-wake": "omit",
   "share-request": "omit", // the request row is the record

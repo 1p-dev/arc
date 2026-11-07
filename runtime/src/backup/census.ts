@@ -668,6 +668,12 @@ export const CENSUS: readonly CensusEntry[] = [
   ),
   table(
     "1p.db",
+    "ui_card_edits",
+    { owner: "leave" },
+    "What the person typed into an open card and has not sent, for its agent to read; a restored card starts from the values it drew.",
+  ),
+  table(
+    "1p.db",
     "ui_recipes",
     { owner: "instance" },
     "The card recipes agents saved for their projects (ui-cards DECISIONS 100); each row goes with its project.",

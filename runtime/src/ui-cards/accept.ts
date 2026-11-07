@@ -1,16 +1,10 @@
-import { choiceRevealed, DECK_MARKS } from "../canon/a2ui-chat-catalogue.mjs";
+import { choiceRevealed } from "../canon/a2ui-chat-catalogue.mjs";
 import { answerData, reopenedNumbers, startOverData } from "./build.js";
+import { checkValues, isPrimitive, PROTOTYPE_KEYS, type ValueProblem } from "./card-values.js";
 import { composeUiResponseText } from "./compose.js";
 import { offeredFiles, unsentFileList } from "./file-chips.js";
 import { isUiId } from "./ids.js";
-import {
-  collectActionContexts,
-  collectDeclaredActions,
-  collectDeclaredFields,
-  FORM_SKIPPED_KEY,
-  formAllowsSkip,
-  readDataPath,
-} from "./spec-fields.js";
+import { collectActionContexts, collectDeclaredActions, FORM_SKIPPED_KEY } from "./spec-fields.js";
 import type { UiResponseStamp } from "./stamp.js";
 import { PENDING_PRESS_TTL_MS, type UiInstancesStore } from "./store.js";
 import { type CardLimits, type CardRecord, DISMISS_ACTION, REOPEN_ACTION, type UiResponse } from "./types.js";
@@ -165,119 +159,6 @@ export function normalizeUiResponse(raw: unknown): UiResponse | undefined {
     ...(context ? { context } : {}),
     idempotencyKey: idempotencyKey.trim(),
   };
-}
-
-type ValueProblem = { path: string; message: string };
-
-function jsonType(value: unknown): string {
-  if (value === null) {
-    return "null";
-  }
-  if (Array.isArray(value)) {
-    return "array";
-  }
-  return typeof value;
-}
-
-/** Keys that reach `Object.prototype` when a record is merged into the data model. */
-const PROTOTYPE_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
-
-function isPrimitive(value: unknown): boolean {
-  return typeof value === "string" || typeof value === "number" || typeof value === "boolean";
-}
-
-function checkValues(
-  card: CardRecord,
-  values: Record<string, unknown>,
-  limits: Pick<CardLimits, "maxDataBytes" | "maxTextChars" | "maxListItems">,
-): ValueProblem | null {
-  const bytes = Buffer.byteLength(JSON.stringify(values), "utf8");
-  if (bytes > limits.maxDataBytes) {
-    return { path: "/values", message: `values are ${bytes} bytes; the limit is ${limits.maxDataBytes}` };
-  }
-  const declared = collectDeclaredFields(card.spec, card.data);
-  for (const [key, value] of Object.entries(values)) {
-    const field = declared.get(key);
-    if (!field) {
-      // A FormFlow skip: the form's own action with `skipped: true`, only on a form that offers it.
-      if (key === FORM_SKIPPED_KEY && value === true && formAllowsSkip(card.spec)) {
-        continue;
-      }
-      return { path: `/values/${key}`, message: `"${key}" is not a field of this card` };
-    }
-    const seeded = readDataPath(card.data, `/${key}`);
-    if (seeded !== undefined && seeded !== null && jsonType(seeded) !== jsonType(value)) {
-      return { path: `/values/${key}`, message: `"${key}" must be a ${jsonType(seeded)}, not a ${jsonType(value)}` };
-    }
-    if (typeof value === "string") {
-      if (value.length > limits.maxTextChars) {
-        return {
-          path: `/values/${key}`,
-          message: `"${key}" is ${value.length} characters; the limit is ${limits.maxTextChars}`,
-        };
-      }
-    } else if (typeof value === "number") {
-      if (!Number.isFinite(value)) {
-        return { path: `/values/${key}`, message: `"${key}" must be a finite number` };
-      }
-    } else if (Array.isArray(value)) {
-      if (value.length > limits.maxListItems) {
-        return {
-          path: `/values/${key}`,
-          message: `"${key}" has ${value.length} items; the limit is ${limits.maxListItems}`,
-        };
-      }
-      if (!value.every((item) => isPrimitive(item))) {
-        return { path: `/values/${key}`, message: `"${key}" must be a list of strings, numbers or booleans` };
-      }
-    } else if (isPlainObject(value)) {
-      const entries = Object.entries(value);
-      if (entries.length > limits.maxListItems) {
-        return {
-          path: `/values/${key}`,
-          message: `"${key}" has ${entries.length} entries; the limit is ${limits.maxListItems}`,
-        };
-      }
-      if (!entries.every(([, inner]) => isPrimitive(inner))) {
-        return { path: `/values/${key}`, message: `"${key}" must map names to strings, numbers or booleans` };
-      }
-      if (field.marks) {
-        // A deck's marks (DECISIONS 88): a card of this deck to the person's word for it, nothing else.
-        const wrong = entries.find(
-          ([card, mark]) =>
-            PROTOTYPE_KEYS.has(card) ||
-            !field.options?.includes(card) ||
-            !(DECK_MARKS as readonly unknown[]).includes(mark),
-        );
-        if (wrong) {
-          return {
-            path: `/values/${key}`,
-            message: `"${wrong[0]}": ${JSON.stringify(wrong[1])} is not a mark on a card of this deck (${DECK_MARKS.join(" or ")})`,
-          };
-        }
-        continue;
-      }
-    } else if (typeof value !== "boolean") {
-      return { path: `/values/${key}`, message: `"${key}" has an unsupported value` };
-    }
-    // A list of files' kept list: offered paths, each once (the composer names each kept and each taken off).
-    if (
-      field.files &&
-      (!Array.isArray(value) ||
-        !value.every((item) => typeof item === "string") ||
-        new Set(value).size !== value.length)
-    ) {
-      return { path: `/values/${key}`, message: `"${key}" is a list of the offered files' paths, each once` };
-    }
-    if (field.options) {
-      const chosen = Array.isArray(value) ? value : [value];
-      const outside = chosen.find((item) => !field.options?.includes(String(item)));
-      if (outside !== undefined) {
-        return { path: `/values/${key}`, message: `"${String(outside)}" is not one of the options for "${key}"` };
-      }
-    }
-  }
-  return null;
 }
 
 /**
