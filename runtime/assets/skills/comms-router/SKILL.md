@@ -11,26 +11,29 @@ metadata:
 
 # Comms Router — how to reach a person
 
-A thin map. When a request is about getting a message *to a human* -- the operator or anyone else -- this names the one skill that owns it. Load that skill with `skills_load` and stop here; this router holds none of their steps.
+A thin map. When a request is about getting a message *to a human* -- the operator or anyone else -- this names the skills that own it. Load every skill its row names in one `skills_load` call and stop here; this router holds none of their steps.
 
 ## The one rule that fixes the common failure
 
-**"Send me an email" / "email this to X" is a native-email job, not a Google Workspace job.** Player One sends mail through the operator's own connected inbox. Do **not** load `google-workspace` (gws) for a plain send -- gws cannot send Gmail as a user on this platform, and trying burns the session in an OAuth dead end. Route plain sends to **`email-send`**.
+**"Send me an email" / "email this to X" is a native-email job, not a Google Workspace job.** Player One sends mail through the operator's own connected inbox. Do **not** load `google-workspace` (gws) for a plain send: sending through the Gmail API needs the operator's own Google login connected, which few have, and the connected inbox already sends. Route plain sends to **`email-send`**.
 
 `gws` is only for the Google *APIs* (Drive, Sheets, Docs, Calendar, and Gmail read/search/labels) on an account already connected to a service. It is never the answer to "send an email".
 
 ## Which skill owns what
 
-| The request | Load |
+| The request | Load in one call |
 |---|---|
-| "Email me X", "send an email to Frank", "reply to that email" | `email-send` |
+| "Email me X", "send an email to Frank", "reply to that email", from the web chat | `email-send` and `email-draft` (the draft card), and the operator's writing-style skill when they have one |
+| The same from a channel, or a scheduled or automated send | `email-send` |
+| "Message Frank on Telegram / Slack / WhatsApp" (a person, on a connected channel) | no skill: `tools_load` the `oc_message` tool and send on that channel |
 | "Connect my email", "set up my Gmail", "add my inbox" | `email-connect` |
 | "Connect Slack", "create the Slack app", "update Slack permissions", "reconnect Slack" | `slack-connect` |
 | "Notify me", "alert me", "ask me when X", "which channels am I on?" (system → operator) | `communication` |
 | "Send my notifications to Telegram / Slack / WhatsApp", "ping me on Slack instead" | `communication` |
-| Gmail read/search/labels, Drive, Sheets, Docs, Calendar -- the Google APIs | `google-workspace` |
+| Gmail read/search/labels, Drive, Sheets, Docs, Calendar -- the Google APIs | `google-workspace` and `gws-shared` |
+| A send through the Gmail API, only when the operator asks for it and their Google login is connected | `google-workspace`, `gws-shared` and `gws-gmail-send` |
 
-Pick the row that matches and load that skill. Each owns its own contract, tone, and steps -- this router does not repeat them.
+Pick the row that matches and load its skills together. Each owns its own contract, tone, and steps -- this router does not repeat them.
 
 ## Two quick disambiguations
 

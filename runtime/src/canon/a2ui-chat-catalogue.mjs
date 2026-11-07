@@ -546,8 +546,9 @@ export const COMPONENTS = Object.freeze({
       required: isRequired,
       placeholder,
       value: p("string", { bindable: true, max: LIMITS.maxTextChars }),
-      // `obscured` is gone: secrets go in a VaultField.
-      variant: p("enum", { enum: ["shortText", "longText", "number"] }),
+      // `obscured` is gone: secrets go in a VaultField. `markdown` is several lines edited as formatted text (bold,
+      // italic, lists, links kept); the value is Markdown, so a bound value is written and answered as Markdown.
+      variant: p("enum", { enum: ["shortText", "longText", "markdown", "number"] }),
       // Where the label is drawn: over the field (the default), inside it before the text in the muted tone (a mail
       // client's To, one line only), or for screen readers alone (a message's body under its To and Subject). It is
       // the field's name in every style (`checkComposeFields`).

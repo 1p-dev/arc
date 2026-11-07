@@ -906,10 +906,47 @@
   padding: 9px 12px;
   resize: vertical;
 }
+/* A markdown TextField: the rich editor inside the same inset hairline, its toolbar above the text, growing with
+   the text up to a cap and scrolling past it */
+.ui-card .uc-richtext {
+  height: auto;
+  padding: 4px 6px 6px;
+}
+.ui-card .uc-richtext:focus-within {
+  box-shadow: inset 0 0 0 1.5px var(--uc-ring);
+}
+.ui-card .uc-richtext-toolbar {
+  padding-bottom: 4px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--uc-hair);
+}
+/* The body is what people read and write, so it opens tall and always shows all its text, never a scrollbar of its
+   own: it grows with what is typed, and the card or the tab scrolls instead (operator, 2026-11-07) */
+.ui-card .uc-richtext-content {
+  min-height: 240px;
+  padding: 4px 6px;
+  outline: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--uc-fg);
+}
+/* Plate draws each block as a div.slate-p and a list item as one ul per block with an inline padding of 0, which
+   puts the marker outside the field: blocks get the paragraph gap, list blocks sit together with room for the marker */
+.ui-card .uc-richtext-content .slate-p {
+  margin: 0 0 8px;
+}
+.ui-card .uc-richtext-content .slate-p:has(> ul, > ol) {
+  margin-bottom: 2px;
+}
+.ui-card .uc-richtext-content ul,
+.ui-card .uc-richtext-content ol {
+  padding-left: 1.4em !important;
+}
 .ui-card .uc-field[data-density="compact"] .uc-input {
   height: 34px;
 }
-.ui-card .uc-field[data-density="compact"] textarea.uc-input {
+.ui-card .uc-field[data-density="compact"] textarea.uc-input,
+.ui-card .uc-field[data-density="compact"] .uc-richtext {
   height: auto;
 }
 .ui-card .uc-input[data-size="sm"] {

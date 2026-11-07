@@ -1,0 +1,34 @@
+{
+  "name": "email-draft",
+  "skill": "email-draft",
+  "hint": "an email to check and edit before it goes",
+  "when": "An email you are about to send for the operator: the recipients, subject and body in fields they can edit, then Send or suggest changes. Show it before every send from the web chat, never on a channel.",
+  "vary": "Fill: data shaped like the sample (to, cc, bcc, subject, body, attachments, notes); addresses comma-separated, cc and bcc empty when unused; the body in Markdown; attachments the files prepared for it, each path in offered and again in kept; notes always empty",
+  "title": "Email to Frank",
+  "components": [
+    {"id":"root","component":"Column","children":["to","cc","bcc","subject","body","attachments","notes","actions"],"hideTitle":true},
+    {"id":"to","component":"TextField","label":"To","labelStyle":"inline","required":true,"variant":"shortText","value":{"path":"/to"}},
+    {"id":"cc","component":"TextField","label":"Cc","labelStyle":"inline","collapsed":true,"variant":"shortText","value":{"path":"/cc"}},
+    {"id":"bcc","component":"TextField","label":"Bcc","labelStyle":"inline","collapsed":true,"variant":"shortText","value":{"path":"/bcc"}},
+    {"id":"subject","component":"TextField","label":"Subject","labelStyle":"inline","variant":"shortText","value":{"path":"/subject"}},
+    {"id":"body","component":"TextField","label":"Message","labelStyle":"hidden","required":true,"variant":"markdown","value":{"path":"/body"}},
+    {"id":"attachments","component":"ChoicePicker","label":"Attachments","displayStyle":"files","variant":"multipleSelection","options":{"path":"/attachments/offered"},"value":{"path":"/attachments/kept"}},
+    {"id":"notes","component":"TextField","label":"Notes for the review","labelStyle":"hidden","variant":"longText","placeholder":"Notes for the review","value":{"path":"/notes"}},
+    {"id":"actions","component":"Row","children":["revise","send"],"justify":"end"},
+    {"id":"revise","component":"Button","label":"Suggest changes","changedLabel":"Review changes","doneLabel":"Review requested","notes":"/notes","action":{"event":{"name":"revise"}}},
+    {"id":"send","component":"Button","label":"Send","icon":"send","doneLabel":"Sent","action":{"event":{"name":"send"}},"variant":"primary"}
+  ],
+  "data": {
+    "to": "Alex Morgan <frank@example.com>",
+    "cc": "",
+    "bcc": "",
+    "subject": "Quarterly numbers",
+    "body": "Hi Frank,\n\nHere is the summary you asked for:\n\n- **Revenue** up 12% on last quarter\n- Two new customers in October\n\nBest,\ncontributor",
+    "attachments": {
+      "offered": [{"value": "outbox/quarterly-numbers.pdf", "label": "quarterly-numbers.pdf", "description": "240 KB"}],
+      "kept": ["outbox/quarterly-numbers.pdf"]
+    },
+    "notes": ""
+  },
+  "finalActions": ["send", "revise"]
+}
