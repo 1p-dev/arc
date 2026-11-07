@@ -190,7 +190,9 @@ export function renderHydratedResult(result: HydratedResult, fenceToken?: string
   }
 
   if (result.attached.length > 0 || result.refused.length > 0) {
-    line("", "## Tools attached");
+    // Said plainly: an agent read "attached" as found and loaded job_create
+    // again (mai, 2026-11-08), a no-op call.
+    line("", "## Tools attached (live now: call them directly, no tools_load needed)");
     for (const tool of result.attached) {
       line(`- ${tool.name}: ${tool.description}`);
     }

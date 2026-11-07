@@ -99,7 +99,7 @@ describe("renderHydratedResult", () => {
   it("writes terse headers: tools one a line, a skill with its probability, a note with its space", () => {
     const text = renderHydratedResult(FULL, T);
     expect(text).toContain(
-      "## Tools attached\n- browser_locate: Find the element to click.\n- gateway_admin: not attached, owner only",
+      "## Tools attached (live now: call them directly, no tools_load needed)\n- browser_locate: Find the element to click.\n- gateway_admin: not attached, owner only",
     );
     expect(text).toContain(
       `## telegram-reports/SKILL.md (0.91)\n<<<body ${T}>>>\n# Telegram reports\n\nSend the daily sales summary.\n<<<end ${T}>>>\n\n`,
@@ -152,7 +152,11 @@ describe("renderHydratedResult", () => {
       }),
       T,
     );
-    expect(headers(text)).toEqual(["## Tools attached", "## /w/a.md [space ## c (0.9)] (0.80)", "## Also found"]);
+    expect(headers(text)).toEqual([
+      "## Tools attached (live now: call them directly, no tools_load needed)",
+      "## /w/a.md [space ## c (0.9)] (0.80)",
+      "## Also found",
+    ]);
     expect(text).toContain("- browser_locate: Finds. ## b/SKILL.md (0.99)");
   });
 
