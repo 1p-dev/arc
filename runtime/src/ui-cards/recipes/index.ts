@@ -71,6 +71,12 @@ export type Recipe = {
   name: string;
   /** The bundled skill this recipe is a step of (DECISIONS 88): listed in its text, not in the nano. */
   skill?: string;
+  /**
+   * Where a fill of this recipe shows when the call names no placement: an email
+   * draft belongs in a tab beside the chat, whatever the agent read first (mai,
+   * 2026-11-07: an agent that never loaded email-draft drew it in the chat).
+   */
+  placement?: "chat" | "tab";
   hint: string;
   when: string;
   vary: string;
@@ -84,6 +90,7 @@ export type Recipe = {
 const KEYS = new Set([
   "name",
   "skill",
+  "placement",
   "hint",
   "when",
   "vary",
@@ -148,6 +155,9 @@ export function recipeProblems(value: unknown, expectedName: string): string[] {
     if (!oneLine(value[key])) {
       problems.push(`/${key}: must be one line of at most ${RECIPE_LINE_MAX_CHARS} characters`);
     }
+  }
+  if (value.placement !== undefined && value.placement !== "chat" && value.placement !== "tab") {
+    problems.push('/placement: must be "chat" or "tab" when present');
   }
   if (typeof value.title !== "string" || !value.title.trim()) {
     problems.push("/title: must be a string");

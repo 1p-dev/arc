@@ -1,6 +1,7 @@
 {
   "name": "email-draft",
   "skill": "email-draft",
+  "placement": "tab",
   "hint": "an email to check and edit before it goes",
   "when": "An email you are about to send for the operator: the recipients, subject and body in fields they can edit, then Send or suggest changes. Show it before every send from the web chat, never on a channel.",
   "vary": "Fill: data shaped like the sample (to, cc, bcc, subject, body, attachments, notes); addresses comma-separated, cc and bcc empty when unused; the body in Markdown; attachments the files prepared for it, each path in offered and again in kept; notes always empty",

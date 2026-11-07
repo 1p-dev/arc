@@ -355,6 +355,11 @@ export function recipeResult(recipe: Recipe): UiToolResult {
   };
   const text = [
     `Recipe ${recipe.name}, when: ${recipe.when}`,
+    // A recipe that is a step of a skill: the skill says how to fill it and what to do with the answer.
+    ...(recipe.skill
+      ? [`It is a step of the \`${recipe.skill}\` skill: load it with skills_load before you fill this card.`]
+      : []),
+    ...(recipe.placement === "tab" ? ['It opens in a tab beside the chat unless you pass placement: "chat".'] : []),
     `Vary: ${recipe.vary}`,
     UI_SHOW_RECIPE_MESSAGE,
     JSON.stringify(card),
@@ -574,6 +579,8 @@ export function createUiTools(deps: UiToolsDeps): {
       const projectId = ctx.sandboxed ? null : projectOfSession(ctx);
       // A fill of a saved recipe keeps its sample beside the card, for the rebuild.
       let savedSample: Record<string, unknown> | undefined;
+      // The filled recipe's own placement, used when the call names none.
+      let recipePlacement: "chat" | "tab" | undefined;
       if (typeof params.recipe === "string" && isRecipeFill(params)) {
         // A recipe with data is the recipe used as it is, whatever else is sent (DECISIONS 71): the rebuild reads the
         // call by the same test, so the card it rebuilds is the card shown.
@@ -588,6 +595,7 @@ export function createUiTools(deps: UiToolsDeps): {
           );
         }
         const outcome = fillRecipe(found.recipe, params);
+        recipePlacement = found.recipe.placement;
         savedSample = found.saved ? found.recipe.data : undefined;
         renamedFrom = renamedRecipe(params.recipe) ? params.recipe.trim() : null;
         if (!outcome.ok) {
@@ -666,7 +674,7 @@ export function createUiTools(deps: UiToolsDeps): {
       // and the result says so, never refused for it (private-repo/1p/plans/panels/ phase 3).
       let tabId: string | null = null;
       let tabNote: string | null = null;
-      if (params.placement === "tab") {
+      if ((params.placement ?? recipePlacement) === "tab") {
         if (onChannel || ctx.sandboxed || !sessionKey || !deps.showInTab) {
           tabNote = UI_SHOW_NO_TAB_HINT;
         } else {
