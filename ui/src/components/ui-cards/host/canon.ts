@@ -34,6 +34,8 @@ export {
   readChart,
   readCollapsedFields,
   readDoneLabels,
+  readEditableFieldPaths,
+  sameFieldValue,
   readDeckMarks,
   readMarkCode,
   readRouteStops,

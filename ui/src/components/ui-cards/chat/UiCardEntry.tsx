@@ -29,6 +29,7 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { CardTabPointer } from "@/components/panels/CardTabPointer";
 import { useGateway } from "@/gateway/hooks";
 import type { UiPress } from "../UiSurface";
+import type { SaveValues } from "../host/live-sync";
 import type { UiResponseEnvelope } from "../host/uiResponse";
 import { entersWithMove, markDrawn } from "./arrival";
 import { CardEntrance } from "./CardEntrance";
@@ -162,6 +163,9 @@ export const UiCardEntry = memo(function UiCardEntry(props: UiCardEntryProps) {
   }
   return <UiCardMount {...props} />;
 });
+
+/** The save of what the person types into a card (runtime `ui-cards/save-rpc.ts`). */
+const SAVE_VALUES_METHOD = "ui.cards.saveValues";
 
 const UiCardMount = memo(function UiCardMount({ result, toolCallId, createdAt }: UiCardEntryProps) {
   const gateway = useGateway();
@@ -346,6 +350,32 @@ const UiCardMount = memo(function UiCardMount({ result, toolCallId, createdAt }:
   // a close that reached it (a runtime before the fix) changes nothing on screen.
   const tag = record && settled && asksForInput(record) ? (record.state === "closed" ? "closed" : "answered") : null;
 
+  // What the person types into this chat's own open card is saved for its agent as they type (host/live-sync.ts),
+  // inline and in a tab alike, where the runtime offers the save: bound to the card's round and revision, so a save
+  // for a card the agent has changed since is refused as moved on, never laid over the new one.
+  const canSave = gateway.features?.methods.includes(SAVE_VALUES_METHOD) === true;
+  const round = record?.round;
+  const revision = record?.revision;
+  const saveValues = useMemo<SaveValues | undefined>(
+    () =>
+      canSave && owner && uiId && round !== undefined && revision !== undefined
+        ? async (values) => {
+            try {
+              const res = await gateway.request(SAVE_VALUES_METHOD, { sessionKey, uiId, round, revision, values });
+              const answer = (res.ok ? res.payload : undefined) as { ok?: unknown; code?: unknown } | undefined;
+              if (answer?.ok === true) return "saved";
+              const code = typeof answer?.code === "string" ? answer.code : "";
+              // Moved on: answered, changed by the agent, or gone. Refused for what was typed: waiting will not fix it.
+              if (code === "not_open" || code === "stale" || code === "unknown_card") return "moved";
+              return code === "invalid_values" || code === "invalid_request" || code === "not_operator" ? "refused" : "failed";
+            } catch {
+              return "failed";
+            }
+          }
+        : undefined,
+    [canSave, owner, gateway, sessionKey, uiId, round, revision],
+  );
+
   // Where keyboard focus was last in the card (the chunk's views draw no focus of their own): the press that answers it
   // disables its button and turns the fields into their answers, and a focused control that is disabled or unmounted
   // drops focus to the page. As the card locks, focus that went with such a control comes to the card's answered tag,
@@ -446,6 +476,7 @@ const UiCardMount = memo(function UiCardMount({ result, toolCallId, createdAt }:
               onAction={send}
               captureSecret={vault.captureSecret /* secret-scan-ok */}
               openFile={openFile}
+              saveValues={saveValues}
               readOnly={readOnly}
               density={density}
               answered={answered}

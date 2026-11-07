@@ -30,6 +30,7 @@ import { OpenFileContext, type OpenFile } from "./components/file-opener";
 import { RemovedFilesContext, type RemovedFilesStore } from "./components/removed-files";
 import { FilesDrawnContext, type FilesDrawn } from "./components/files-drawn";
 import { CollapsedFieldsContext, useCollapsedFieldsState } from "./components/collapsed-fields";
+import { CardChangedContext, useCardEdits, type SaveValues } from "./host/live-sync";
 import { AnsweredSecretsContext, FormDraftContext, SecretsRefusedContext, type FormDraftApi } from "./components/form-context-b";
 import { HostProvider, SurfaceView, type View } from "./host/binding";
 import { cardData, cardMessages, type CardRecord } from "./host/cardRecord";
@@ -52,6 +53,8 @@ export type UiSurfaceProps = {
   openLink?: OpenLink;
   /** Opens one of the card's files in a tab beside the chat (components/file-opener.ts); absent where nothing can. */
   openFile?: OpenFile;
+  /** Saves the card's field values for its agent as the person types (host/live-sync.ts); used only while the card can be answered here. */
+  saveValues?: SaveValues;
   readOnly?: boolean;
   density?: Density;
   live?: boolean;
@@ -180,6 +183,7 @@ export default function UiSurface({
   captureSecret,
   openLink,
   openFile,
+  saveValues,
   readOnly = true,
   density = "comfortable",
   live = false,
@@ -272,6 +276,8 @@ export default function UiSurface({
 
   // The fields behind a link and which of them are open: open stays open while the card is on the page.
   const collapsedFields = useCollapsedFieldsState(current.card.spec?.components);
+  // Whether the person changed a field from what the card drew, and the save of what they typed for the agent.
+  const edits = useCardEdits(current.engine, card, drafting ? saveValues : undefined);
 
   const diagnostics = useSyncExternalStore(
     (listener) => {
@@ -309,7 +315,9 @@ export default function UiSurface({
                 <OpenFileContext.Provider value={openFile ?? null}>
                   <RemovedFilesContext.Provider value={removedFiles}>
                     <FilesDrawnContext.Provider value={filesDrawn}>
-                      <CollapsedFieldsContext.Provider value={collapsedFields}>{surface ? <SurfaceView surface={surface} /> : null}</CollapsedFieldsContext.Provider>
+                      <CollapsedFieldsContext.Provider value={collapsedFields}>
+                        <CardChangedContext.Provider value={edits.changed}>{surface ? <SurfaceView surface={surface} /> : null}</CardChangedContext.Provider>
+                      </CollapsedFieldsContext.Provider>
                     </FilesDrawnContext.Provider>
                   </RemovedFilesContext.Provider>
                 </OpenFileContext.Provider>
@@ -318,6 +326,12 @@ export default function UiSurface({
           </FormDraftContext.Provider>
         </CardSummaryContext.Provider>
       </HostProvider>
+      {/* A save that failed, said quietly: what was typed stays here and goes with the answer (host/live-sync.ts). */}
+      {drafting && saveValues ? (
+        <p role="status" data-ui-cards="sync" className="uc-sync">
+          {edits.unsaved ? "Your changes are not saved yet. They stay on this page and go with your answer." : null}
+        </p>
+      ) : null}
       {diagnostics.length > 0 ? (
         <ul role="note" data-ui-cards="diagnostics" className="m-0 mt-2 list-none p-0 text-xs text-muted-foreground">
           {diagnostics.map((error, index) => (

@@ -989,6 +989,15 @@
   width: 14px;
   height: 14px;
 }
+/* A save of a card's edits that failed, said quietly under the card (host/live-sync.ts); empty, it takes no room */
+.ui-card .uc-sync {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--uc-muted-fg);
+}
+.ui-card .uc-sync:empty {
+  margin: 0;
+}
 /* The links under a field that open the fields behind it (TextField's collapsed), small and muted at its end */
 .ui-card .uc-field-links {
   display: flex;

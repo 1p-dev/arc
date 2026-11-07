@@ -1497,3 +1497,50 @@ describe("a card's files, opened beside the chat", () => {
     expect(screen.queryByRole("button", { name: "q3.pdf, 240 KB" })).toBeNull();
   });
 });
+
+describe("what the person types, saved for the agent (card-edits-reach-the-agent)", () => {
+  /** A gateway that offers the save, and answers it as the runtime does. */
+  function offering(answer: unknown = { ok: true }): FakeGateway {
+    const gateway = new FakeGateway();
+    gateway.features = { methods: [...(gateway.features?.methods ?? []), "ui.cards.saveValues"], events: [] };
+    const read = gateway.request.getMockImplementation()!;
+    gateway.request.mockImplementation(async (method, params) => (method === "ui.cards.saveValues" ? { ok: true, payload: answer } : read(method, params)));
+    return gateway;
+  }
+
+  it("saves the chat's own open card's fields, bound to its round and revision", async () => {
+    const gateway = offering();
+    mount(gateway);
+    fireEvent.change(await screen.findByRole("textbox", { name: "Your name" }), { target: { value: "Grace" } });
+    await waitFor(() => expect(gateway.calls("ui.cards.saveValues")).toHaveLength(1), { timeout: 5000 });
+    expect(gateway.calls("ui.cards.saveValues")[0]).toEqual({ sessionKey: SESSION_KEY, uiId: UI_ID, round: 1, revision: 1, values: { name: "Grace" } });
+    expect(document.querySelector('[data-ui-cards="sync"]')).toBeEmptyDOMElement();
+  });
+
+  it("says so quietly when the save is refused for a reason the page cannot fix by waiting", async () => {
+    const gateway = offering({ ok: false, code: "invalid_values", message: "no" });
+    mount(gateway);
+    fireEvent.change(await screen.findByRole("textbox", { name: "Your name" }), { target: { value: "Grace" } });
+    await waitFor(() => expect(document.querySelector('[data-ui-cards="sync"]')).toHaveTextContent("Your changes are not saved yet"), { timeout: 5000 });
+    expect(screen.getByRole("textbox", { name: "Your name" })).toHaveValue("Grace");
+  });
+
+  it("saves nothing where the runtime does not offer the save", async () => {
+    const older = new FakeGateway();
+    mount(older);
+    fireEvent.change(await screen.findByRole("textbox", { name: "Your name" }), { target: { value: "Grace" } });
+    await new Promise((settle) => setTimeout(settle, 2500));
+    expect(older.calls("ui.cards.saveValues")).toEqual([]);
+    expect(document.querySelector('[data-ui-cards="sync"]')).toBeNull();
+  }, 10_000);
+
+  it("saves nothing for another chat's card, which is read only here", async () => {
+    const elsewhere = offering();
+    elsewhere.card = record({ sessionKey: "agent:wanda:aa:another-chat" });
+    mount(elsewhere);
+    expect(await screen.findByRole("textbox", { name: "Your name" })).toBeDisabled();
+    await new Promise((settle) => setTimeout(settle, 2500));
+    expect(elsewhere.calls("ui.cards.saveValues")).toEqual([]);
+    expect(document.querySelector('[data-ui-cards="sync"]')).toBeNull();
+  }, 10_000);
+});

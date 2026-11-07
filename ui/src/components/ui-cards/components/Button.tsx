@@ -47,7 +47,8 @@
  */
 import { motion } from "framer-motion";
 import { animatePillWidth, pillPadding, pillWidth, rollFrame } from "./pill";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { CardChangedContext } from "../host/live-sync";
 import { iconFor, iconLabel } from "./icons";
 import { EASE, tween, useReduce } from "./motion";
 import { failingChecks, toneOf, weightStyle, type ActionRef, type CheckResult, type ComponentProps, type Tone } from "./types";
@@ -70,6 +71,8 @@ export interface ButtonProps {
   done?: boolean;
   /** What the button reads as once its press answers the card ("Sent"), in place of "Done". */
   doneLabel?: string;
+  /** What the button reads as once the person has changed a field from what the card drew ("Review changes"). */
+  changedLabel?: string;
   /** The small 28 px pill for secondary actions inside rows. Not an agent prop. */
   size?: "sm" | "md";
 }
@@ -163,6 +166,7 @@ export default function Button({
   iconEnd,
   done,
   doneLabel,
+  changedLabel,
   size,
   children,
   accessibility,
@@ -185,7 +189,9 @@ export default function Button({
   const state = isBusy ? "busy" : isDone ? "done" : "idle";
   const disabled = readOnly || isBusy || isDone || failing.length > 0 || busy === true || leaves;
   const hasShorthand = label !== undefined || icon !== undefined || iconEnd !== undefined;
-  const content = isDone ? <span>{typeof doneLabel === "string" && doneLabel ? doneLabel : "Done"}</span> : (child ?? children ?? (label !== undefined ? <span>{label}</span> : null));
+  // Its changed label once the person has changed a field: the press is the same, its words say what it now does.
+  const changedWord = useContext(CardChangedContext) && typeof changedLabel === "string" && changedLabel ? changedLabel : undefined;
+  const content = isDone ? <span>{typeof doneLabel === "string" && doneLabel ? doneLabel : "Done"}</span> : changedWord ? <span>{changedWord}</span> : (child ?? children ?? (label !== undefined ? <span>{label}</span> : null));
   const name = isDone ? undefined : (accessibility?.label ?? (content === null && hasShorthand ? iconLabel((icon ?? iconEnd) as string) : undefined));
   const press = () => {
     if (disabled) return;
@@ -206,7 +212,7 @@ export default function Button({
     </>
   );
   // What rolls: the state, and the label within a state (a footer's Continue becoming Connect).
-  const key = `${state}:${isDone ? "" : (label ?? "")}`;
+  const key = `${state}:${isDone ? "" : (changedWord ?? label ?? "")}`;
   const pill = useRef<HTMLButtonElement | null>(null);
   const current = useRef<HTMLSpanElement | null>(null);
   const outgoing = useRef<HTMLSpanElement | null>(null);
