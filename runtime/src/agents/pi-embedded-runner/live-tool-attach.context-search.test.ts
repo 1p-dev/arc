@@ -87,7 +87,7 @@ type SearchResult = {
 
 /** The search's deps: the judge says the agent needs cron, and the attach loads it. */
 function searchDeps(alreadyLoaded: boolean): HydratedSearchDeps {
-  const choice = { kind: "judgement", provider: "typesafe", model: "jev-1.13.0", step: "default" } as HelperChoice;
+  const choice: HelperChoice = { kind: "judgement", provider: "typesafe", model: "jev-1.13.0", step: "judgement" };
   return {
     chooseRanker: () => choice,
     runRanker: async () => ({ ok: false, reason: "not used", latencyMs: 0 }),

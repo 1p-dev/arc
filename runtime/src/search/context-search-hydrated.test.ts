@@ -102,7 +102,7 @@ function harness(): Harness {
   const state: Harness["state"] = { compactionCount: 0, attached: [] };
   const failGroups = new Set<string>();
   const logs: unknown[] = [];
-  const choice = { kind: "judgement", provider: "typesafe", model: "jev-1.13.0", step: "default" } as HelperChoice;
+  const choice: HelperChoice = { kind: "judgement", provider: "typesafe", model: "jev-1.13.0", step: "judgement" };
   const deps: HydratedSearchDeps = {
     chooseRanker: () => choice,
     runRanker: async () => ({ ok: false, reason: "not used", latencyMs: 0 }),
