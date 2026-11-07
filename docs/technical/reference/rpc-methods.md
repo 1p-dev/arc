@@ -950,6 +950,7 @@ Live updates come as the `instance.overview.changed` event, which carries the sa
 |---|---|---|---|---|
 | `ui.cards.get` | `operator.read` |  | `ui-cards/rpc.ts` |  |
 | `ui.cards.list` | `operator.read` |  | `ui-cards/rpc.ts` |  |
+| `ui.cards.saveValues` | `operator.write` |  | `ui-cards/save-rpc.ts` | What the person types into an open card, saved for its agent; the owner chat's only. |
 | `ui.prefs.get` | `operator.read` |  | `gateway/server-methods/ui-prefs.ts` |  |
 | `ui.prefs.set` | `operator.write` |  | `gateway/server-methods/ui-prefs.ts` |  |
 
