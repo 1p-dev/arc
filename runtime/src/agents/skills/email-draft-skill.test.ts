@@ -90,7 +90,7 @@ describe("the email-draft skill", () => {
     const bound = (recipe?.components ?? [])
       .map((component) => (component as { value?: { path?: string } }).value?.path)
       .filter((value): value is string => typeof value === "string");
-    expect(bound).toEqual(["/to", "/cc", "/bcc", "/subject", "/body", "/attachments/kept"]);
+    expect(bound).toEqual(["/to", "/cc", "/bcc", "/subject", "/body", "/attachments/kept", "/notes"]);
     const recipes = section("Recipes");
     for (const pointer of bound) {
       expect(recipes, pointer).toContain(`\`${pointer.slice(1)}\``);
