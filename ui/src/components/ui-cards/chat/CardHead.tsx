@@ -3,7 +3,7 @@
  * the reply's size, the summary as the quiet line under it, styled in styles/chat.css; it adds no frame. On a card
  * that wears its answered tag, `room` is an unseen copy of the tag, floated at the head's top end where the tag sits:
  * the title, or the summary of a card with no title, wraps before it with the usual gap at any width, whatever the
- * tag's word ("Changes asked"), where a fixed width once let a long word's tick touch the summary (operator, 2026-11-07).
+ * tag's word ("Review requested"), where a fixed width once let a long word's tick touch the summary (operator, 2026-11-07).
  */
 import { Suspense, type ReactNode } from "react";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";

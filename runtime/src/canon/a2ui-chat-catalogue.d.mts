@@ -252,7 +252,7 @@ export function checkFileListUpdate(
   state?: { answered?: boolean },
 ): { ok: true } | { ok: false; errors: CardError[] };
 
-/** The longest word an answered card reads as (`Button.doneLabel`): "Sent", "Booked", "Changes asked". */
+/** The longest word an answered card reads as (`Button.doneLabel`): "Sent", "Booked", "Review requested". */
 export const DONE_LABEL_MAX_CHARS: 24;
 /**
  * What each action reads as once it answers the card, from the buttons that raise it (`Button.doneLabel`): the

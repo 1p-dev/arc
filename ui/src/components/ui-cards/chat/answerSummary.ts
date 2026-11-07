@@ -70,7 +70,7 @@ function fieldFor(record: CardRecord, key: string): { label?: string; titles: Ma
 
 /**
  * The label of the control that raises `action`: its own label, or its Text child's words; on a press that changed the
- * card, a button's `changedLabel`, the words it read as when pressed ("Review changes" for "Ask for changes").
+ * card, a button's `changedLabel`, the words it read as when pressed ("Review changes" for "Suggest changes").
  */
 function actionLabel(record: CardRecord, action: string, changed = false): string | undefined {
   const byId = new Map(record.spec.components.map((component) => [component.id, component]));

@@ -413,7 +413,7 @@ const CHART_SERIES_MAX_CHARS = 20;
  */
 export const FILE_CHIPS_MAX = 10;
 /**
- * The longest word an answered card reads as (`Button.doneLabel`): "Sent", "Booked", "Changes asked". It takes the
+ * The longest word an answered card reads as (`Button.doneLabel`): "Sent", "Booked", "Review requested". It takes the
  * button's place once the button's press answers the card, and the tag's in the card's head beside the title, so it
  * is a word or two, never a sentence.
  */

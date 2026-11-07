@@ -3,7 +3,7 @@
  * thing, the card's input fields (the canon's `readEditableFieldPaths`, as the runtime reads them):
  *
  * - whether any field now holds something other than what the card drew (`sameFieldValue`, so typing and undoing is
- *   no change), which a button's `changedLabel` reads ("Review changes" in place of "Ask for changes");
+ *   no change), which a button's `changedLabel` reads ("Review changes" in place of "Suggest changes");
  * - the save: about two seconds after the person stops changing them, every field's value goes to the card's server
  *   copy through the host's `save` (`ui.cards.saveValues`), so the agent can read them. Only while the card can be
  *   answered from this chat: the host passes no `save` otherwise.
