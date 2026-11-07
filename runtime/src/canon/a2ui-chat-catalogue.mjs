@@ -521,6 +521,9 @@ export const COMPONENTS = Object.freeze({
       // What the card reads as once this button's press answers it ("Sent"), in place of the pressed button's "Done"
       // and the head's "Answered"; literal, one line (`checkDoneLabels`, `readDoneLabels`).
       doneLabel: p("string", { max: DONE_LABEL_MAX_CHARS }),
+      // What the button reads as once the person has changed any field from what the card drew ("Review changes"),
+      // its own label again when every field is back; literal, one line (`checkDoneLabels`, `readEditableFieldPaths`).
+      changedLabel: p("string", { max: DONE_LABEL_MAX_CHARS }),
       // The shorthand, compiled away before storage.
       label,
       icon,
@@ -3547,14 +3550,77 @@ export function readDoneLabels(components) {
 }
 
 /**
+ * The fields a person edits in place: the `value` an input, a choice or a segmented control binds at an absolute path,
+ * in card order, each once. A vault field's value is a capture and never one of them, and a value bound inside a
+ * repeated item names no one path. What the browser saves as the person types (`ui.cards.saveValues`), what tells a
+ * button the card has changed (`Button.changedLabel`) and what the agent reads back are these fields alike.
+ *
+ * @param {unknown} components
+ * @returns {string[]}
+ */
+export function readEditableFieldPaths(components) {
+  const paths = [];
+  for (const component of Array.isArray(components) ? components : []) {
+    const name = isPlainObject(component) ? component.component : undefined;
+    const editable =
+      name !== "VaultField" &&
+      (INPUT_COMPONENT_NAMES.includes(name) || CHOICE_COMPONENT_NAMES.includes(name) || name === "Segmented");
+    const path = editable && isBinding(component.value) ? component.value.path : undefined;
+    if (typeof path === "string" && path.startsWith("/") && !VAULT_PATH_PATTERN.test(path) && !paths.includes(path)) {
+      paths.push(path);
+    }
+  }
+  return paths;
+}
+
+/**
+ * Whether a field holds what it held: equal values, or two empty ones (nothing, "", an empty list), so typing a word
+ * and taking it out again is no change. Lists compare in order, records by their keys.
+ *
+ * @param {unknown} a
+ * @param {unknown} b
+ * @returns {boolean}
+ */
+export function sameFieldValue(a, b) {
+  const empty = (value) =>
+    value === undefined || value === null || value === "" || (Array.isArray(value) && value.length === 0);
+  if (empty(a) || empty(b)) {
+    return empty(a) && empty(b);
+  }
+  if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) {
+    return a === b;
+  }
+  const keys = Object.keys(a);
+  return (
+    keys.length === Object.keys(b).length &&
+    keys.every((key) => Object.prototype.hasOwnProperty.call(b, key) && sameFieldValue(a[key], b[key]))
+  );
+}
+
+/**
  * A button's `doneLabel` is a word or two on one line, drawn where "Done" and "Answered" were, so it holds visible
  * characters and no line break, and every button that raises one action reads it alike: the card's head names the
  * action's word, not a button's. Whether the action answers the card is the door's to say (`ui-cards/build.ts`), since
- * the final actions are not part of the card.
+ * the final actions are not part of the card. A `changedLabel` is a word or two on one line too, on a card with a field
+ * the person can change, since it is drawn only once one has.
  */
 function checkDoneLabels(all, ctx) {
   const words = readDoneLabels(all);
+  const editable = readEditableFieldPaths(all).length > 0;
   for (const component of all) {
+    if (component.component === "Button" && component.changedLabel !== undefined) {
+      const at = pointer("components", Math.max(0, component.index), "changedLabel");
+      const word = component.changedLabel;
+      if (typeof word !== "string" || !word.trim() || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(word)) {
+        ctx.fail(at, "a changedLabel is a word or two on one line", '"changedLabel": "Review changes"');
+      } else if (!editable) {
+        ctx.fail(
+          at,
+          "a changedLabel is drawn once the person changes a field, and this card has none",
+          "leave changedLabel out, or bind an input's value to the data",
+        );
+      }
+    }
     if (component.component !== "Button" || component.doneLabel === undefined) {
       continue;
     }

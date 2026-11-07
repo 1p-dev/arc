@@ -259,6 +259,14 @@ export const DONE_LABEL_MAX_CHARS: 24;
  * action's name to its word. An action no button names is not in it, and reads "Answered" and "Done".
  */
 export function readDoneLabels(components: unknown): Map<string, string>;
+/**
+ * The fields a person edits in place: the `value` an input, a choice or a segmented control binds at an absolute path,
+ * in card order, each once; never a vault field's. Saved as the person types, read back by the agent, and what tells a
+ * button the card has changed.
+ */
+export function readEditableFieldPaths(components: unknown): string[];
+/** Whether a field holds what it held: equal values, or two empty ones (nothing, "", an empty list). */
+export function sameFieldValue(a: unknown, b: unknown): boolean;
 
 /** The most files a ChoicePicker with `displayStyle: "files"` offers, and keeps: a refusal past it, never a cut. */
 export const FILE_CHIPS_MAX: 10;
