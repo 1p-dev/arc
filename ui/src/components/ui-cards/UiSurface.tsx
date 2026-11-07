@@ -29,6 +29,7 @@ import { CardSummaryContext } from "./components/card-summary";
 import { OpenFileContext, type OpenFile } from "./components/file-opener";
 import { RemovedFilesContext, type RemovedFilesStore } from "./components/removed-files";
 import { FilesDrawnContext, type FilesDrawn } from "./components/files-drawn";
+import { CollapsedFieldsContext, useCollapsedFieldsState } from "./components/collapsed-fields";
 import { AnsweredSecretsContext, FormDraftContext, SecretsRefusedContext, type FormDraftApi } from "./components/form-context-b";
 import { HostProvider, SurfaceView, type View } from "./host/binding";
 import { cardData, cardMessages, type CardRecord } from "./host/cardRecord";
@@ -269,6 +270,9 @@ export default function UiSurface({
     [drafting, uiId, round],
   );
 
+  // The fields behind a link and which of them are open: open stays open while the card is on the page.
+  const collapsedFields = useCollapsedFieldsState(current.card.spec?.components);
+
   const diagnostics = useSyncExternalStore(
     (listener) => {
       current.listeners.add(listener);
@@ -304,7 +308,9 @@ export default function UiSurface({
               <SecretsRefusedContext.Provider value={card.secretsRefused === true}>
                 <OpenFileContext.Provider value={openFile ?? null}>
                   <RemovedFilesContext.Provider value={removedFiles}>
-                    <FilesDrawnContext.Provider value={filesDrawn}>{surface ? <SurfaceView surface={surface} /> : null}</FilesDrawnContext.Provider>
+                    <FilesDrawnContext.Provider value={filesDrawn}>
+                      <CollapsedFieldsContext.Provider value={collapsedFields}>{surface ? <SurfaceView surface={surface} /> : null}</CollapsedFieldsContext.Provider>
+                    </FilesDrawnContext.Provider>
                   </RemovedFilesContext.Provider>
                 </OpenFileContext.Provider>
               </SecretsRefusedContext.Provider>

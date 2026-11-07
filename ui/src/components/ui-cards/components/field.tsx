@@ -15,13 +15,17 @@
  * field alike, and never by the help an agent wrote into its label. A single
  * control uses a real `<label for>`; a group (chips, radios, a segmented track,
  * a key-value list) names itself through `aria-labelledby`, so the label is a
- * span.
+ * span. A text field may draw its label inside its box, before the text in the
+ * muted tone (a mail client's To), or for screen readers alone (a message's
+ * body); either way it stays the control's name, and an answered field reads
+ * its label back as any other.
  */
-import type { ReactNode } from "react";
+import { useContext, type ReactNode } from "react";
 import { CircleAlert } from "lucide-react";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { shortFieldLabel } from "../chat/readBack";
+import { CollapsedFieldsContext, type FieldLink } from "./collapsed-fields";
 import type { FieldIds } from "./field-ids";
 import type { CheckResult, Density } from "./types";
 import { InlineMarkdown } from "./Text";
@@ -44,6 +48,10 @@ interface FieldShellProps {
   as: "label" | "group";
   /** A value shown at the end of the label line (the slider's number). */
   value?: ReactNode;
+  /** Where the label is drawn (TextField's `labelStyle`): over the control, inside its box before it, or for screen readers alone. */
+  labelStyle?: "above" | "inline" | "hidden";
+  /** What sits under the control, before the help line: the links that open the fields behind it (components/collapsed-fields.ts). */
+  after?: ReactNode;
   className?: string;
   /** The form's handle on the field (useFormField's `ref`): where a held-back submit sends focus. */
   fieldRef?: (element: HTMLElement | null) => void;
@@ -57,6 +65,20 @@ export function RequiredLine() {
       <CircleAlert className="uc-icon" data-size="sm" aria-hidden="true" />
       Required
     </p>
+  );
+}
+
+/** The links under a field, at its end: each names its field ("Cc"), and its press opens it ("Add Cc"). */
+export function FieldLinks({ links }: { links: readonly FieldLink[] }) {
+  const fields = useContext(CollapsedFieldsContext);
+  return (
+    <div className="uc-field-links">
+      {links.map((link) => (
+        <button key={link.id} type="button" className="uc-field-link" aria-label={`Add ${link.label}`} onClick={() => fields?.reveal(link.id, true)}>
+          {link.label}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -74,30 +96,43 @@ export function AnsweredField({ view, label, answer, fieldRef }: { view: string;
   );
 }
 
-export function FieldShell({ view, ids, label, description, required, failing, held, answer, density, as, value, className, fieldRef, children }: FieldShellProps) {
+export function FieldShell({ view, ids, label, description, required, failing, held, answer, density, as, value, labelStyle, after, className, fieldRef, children }: FieldShellProps) {
   if (answer !== undefined) return <AnsweredField view={view} label={label} answer={answer} fieldRef={fieldRef} />;
   const labelText = typeof label === "string" && label.length > 0 ? label : undefined;
+  const placed = labelText ? (labelStyle ?? "above") : "above";
+  const labelClass = cn("uc-field-label", placed === "hidden" && "sr-only");
+  const labelNode = labelText ? (
+    as === "label" ? (
+      <Label htmlFor={ids.control} id={ids.label} className={labelClass}>
+        {labelText}
+      </Label>
+    ) : (
+      <span id={ids.label} className={labelClass}>
+        {labelText}
+      </span>
+    )
+  ) : (
+    <span />
+  );
   return (
-    <div ref={fieldRef} className={cn("uc-field", className)} data-view={view} data-density={density}>
-      {labelText || value !== undefined ? (
+    <div ref={fieldRef} className={cn("uc-field", className)} data-view={view} data-density={density} data-label-style={placed === "above" ? undefined : placed}>
+      {placed === "hidden" ? (
+        labelNode
+      ) : placed === "above" && (labelText || value !== undefined) ? (
         <div className="uc-field-head">
-          {labelText ? (
-            as === "label" ? (
-              <Label htmlFor={ids.control} id={ids.label} className="uc-field-label">
-                {labelText}
-              </Label>
-            ) : (
-              <span id={ids.label} className="uc-field-label">
-                {labelText}
-              </span>
-            )
-          ) : (
-            <span />
-          )}
+          {labelNode}
           {value !== undefined ? <span className="uc-field-value uc-tnum">{value}</span> : null}
         </div>
       ) : null}
-      {children}
+      {placed === "inline" ? (
+        <div className="uc-field-inline">
+          {labelNode}
+          {children}
+        </div>
+      ) : (
+        children
+      )}
+      {after}
       {description && ids.description ? (
         <p className="uc-field-desc" id={ids.description}>
           <InlineMarkdown source={description} />

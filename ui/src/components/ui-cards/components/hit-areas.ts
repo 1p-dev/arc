@@ -18,7 +18,7 @@ import { useEffect, type RefObject } from "react";
  * The controls components.css gives a layer (each a button or a link), and every control a layer keeps clear of. A box
  * here is `[top, right, bottom, left]`, the order of the layer's insets.
  */
-const LAYERED = ".uc-btn,.uc-link,.uc-chip,.uc-disc-btn,.uc-kv-remove,button.uc-file-open,.uc-file-remove,.uc-audio-play,.uc-answered-change,.uc-track-item,.uc-checkbox,.uc-radio";
+const LAYERED = ".uc-btn,.uc-link,.uc-chip,.uc-disc-btn,.uc-kv-remove,button.uc-file-open,.uc-file-remove,.uc-field-link,.uc-audio-play,.uc-answered-change,.uc-track-item,.uc-checkbox,.uc-radio";
 const CONTROLS = "button,a[href],input,textarea,select,[role=button],[role=radio],[role=checkbox],[role=tab],[role=slider]";
 
 /**

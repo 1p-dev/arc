@@ -102,4 +102,22 @@ describe("cardHead", () => {
     const filled = { title: "Question 2 of 5", summary: "Maltese landmarks · 1 right so far", spec: { components: recipe.components }, data: recipe.data };
     expect(cardHead(filled)).toEqual({ title: "Question 2 of 5", summary: "Maltese landmarks · 1 right so far" });
   });
+
+  it("draws no title over a root column with hideTitle, a compose window whose fields say what it is; its summary stays", () => {
+    const compose = (hideTitle: unknown): Spec => [
+      { id: "root", component: "Column", children: ["to"], ...(hideTitle === undefined ? {} : { hideTitle }) },
+      { id: "to", component: "TextField", label: "To", value: { path: "/to" } },
+    ];
+    expect(cardHead(card(compose(true), "Email to Frank", "Check it, then send"))).toEqual({ title: null, summary: "Check it, then send" });
+    expect(cardHead(card(compose(true), "Email to Frank", ""))).toBeNull();
+    expect(cardHead(card(compose(false), "Email to Frank", "Check it, then send"))).toEqual({ title: "Email to Frank", summary: "Check it, then send" });
+    expect(cardHead(card(compose(undefined), "Email to Frank", "Check it, then send"))).toEqual({ title: "Email to Frank", summary: "Check it, then send" });
+    // Only the root's, and only true: a nested column's, or a string, leaves the title in.
+    const nested: Spec = [
+      { id: "root", component: "Card", child: "inner" },
+      { id: "inner", component: "Column", children: [], hideTitle: true },
+    ];
+    expect(cardHead(card(nested, "Email to Frank", "Check it"))).toEqual({ title: "Email to Frank", summary: "Check it" });
+    expect(cardHead(card(compose("true"), "Email to Frank", "Check it"))).toEqual({ title: "Email to Frank", summary: "Check it" });
+  });
 });

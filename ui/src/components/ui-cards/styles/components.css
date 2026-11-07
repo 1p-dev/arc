@@ -916,6 +916,66 @@
   height: 32px;
   font-size: 13px;
 }
+/* A label inside its field (TextField's labelStyle "inline"), as a mail client's To: the label in the muted tone before
+   the text, with the inset hairline, the focus ring and the disabled fill drawn round both, so it reads as the box's */
+.ui-card .uc-field-inline {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border-radius: 10px;
+  background: var(--uc-surface);
+  box-shadow: var(--uc-sh-input);
+}
+.ui-card .uc-field-inline:focus-within {
+  box-shadow: inset 0 0 0 1.5px var(--uc-ring);
+}
+.ui-card .uc-field-inline:has(:disabled) {
+  background: var(--uc-muted);
+  box-shadow: none;
+}
+.ui-card .uc-field-inline > .uc-field-label {
+  flex: none;
+  padding-left: 12px;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--uc-muted-fg);
+}
+.ui-card .uc-field-inline > div {
+  flex: 1;
+  min-width: 0;
+}
+.ui-card .uc-field-inline .uc-input,
+.ui-card .uc-field-inline .uc-input:focus {
+  padding-left: 8px;
+  background: none;
+  box-shadow: none;
+}
+/* The links under a field that open the fields behind it (TextField's collapsed), small and muted at its end */
+.ui-card .uc-field-links {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-block: -4px -6px;
+}
+.ui-card .uc-field-link {
+  min-height: 24px;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  font-size: 12.5px;
+  color: var(--uc-muted-fg);
+  cursor: pointer;
+}
+.ui-card .uc-field-link:hover {
+  color: var(--uc-fg);
+  text-decoration: underline;
+}
+.ui-card .uc-field-link:focus-visible {
+  outline: 2px solid var(--uc-ring);
+  outline-offset: 1px;
+}
 
 /* CheckBox and the radio and tick rows of ChoicePicker */
 .ui-card .uc-check {
@@ -2520,10 +2580,10 @@
    their layers reach (a chip row 12 px over a disclosure), the gap is shared and neither covers the other's face. A
    strip or a table scrolls only sideways, so a layer reaching past its edge never makes it scroll up and down. */
 @media (pointer: coarse) {
-  .ui-card :is(.uc-link, .uc-disc-btn, .uc-kv-remove, button.uc-file-open, .uc-file-remove, .uc-audio-play, .uc-answered-change, .uc-checkbox, .uc-radio) {
+  .ui-card :is(.uc-link, .uc-disc-btn, .uc-kv-remove, button.uc-file-open, .uc-file-remove, .uc-field-link, .uc-audio-play, .uc-answered-change, .uc-checkbox, .uc-radio) {
     position: relative;
   }
-  .ui-card :is(.uc-btn, .uc-link, .uc-chip, .uc-disc-btn, .uc-kv-remove, button.uc-file-open, .uc-file-remove, .uc-audio-play, .uc-answered-change, .uc-track-item, .uc-checkbox, .uc-radio)::before {
+  .ui-card :is(.uc-btn, .uc-link, .uc-chip, .uc-disc-btn, .uc-kv-remove, button.uc-file-open, .uc-file-remove, .uc-field-link, .uc-audio-play, .uc-answered-change, .uc-track-item, .uc-checkbox, .uc-radio)::before {
     content: "";
     position: absolute;
     inset: var(--uc-hit, min(0px, 50% - 22px));

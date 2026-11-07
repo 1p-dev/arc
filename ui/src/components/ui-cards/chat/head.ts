@@ -9,14 +9,16 @@
  *
  * The card's own head wins: nothing is drawn over a form that names itself, or over a card whose root column opens
  * with a heading or with the title's own words (a summary drawn over a card that says its title would sit above that
- * title). A summary the card already says as one of its first lines is not said twice. Decided from the record alone,
+ * title). A summary the card already says as one of its first lines is not said twice. A root column with `hideTitle`
+ * (a mail client's compose window, whose To and Subject say what it is) draws no title, only its summary; the title
+ * still names the card's tab and its answer. Decided from the record alone,
  * so a reload and a second tab draw the same head; the recipe a card came from plays no part (DECISIONS 76).
  */
 import type { CardRecord } from "../host/cardRecord";
 
 export type CardHeadText = { title: string | null; summary: string | null };
 
-type Component = { id?: unknown; component?: unknown; children?: unknown; text?: unknown; variant?: unknown; title?: unknown };
+type Component = { id?: unknown; component?: unknown; children?: unknown; text?: unknown; variant?: unknown; title?: unknown; hideTitle?: unknown };
 
 /** A heading that opens the card, alone or under an overline, heads it: the variants a title and its sections use. */
 const HEADINGS: ReadonlySet<string> = new Set(["h1", "h2", "h3"]);
@@ -85,7 +87,7 @@ export function cardHead(card: Pick<CardRecord, "title" | "summary" | "spec" | "
   const said = new Set(opening.map((line) => textOf(line, card.data)).filter((text): text is string => text !== null).map(words));
   const fresh = (text: unknown): string | null => (typeof text === "string" && text.trim() && !said.has(words(text)) ? text.trim() : null);
   if (typeof card.title === "string" && said.has(words(card.title))) return null;
-  const title = fresh(card.title);
+  const title = root?.component === "Column" && root.hideTitle === true ? null : fresh(card.title);
   const summary = fresh(card.summary);
   return title || summary ? { title, summary } : null;
 }

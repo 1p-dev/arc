@@ -32,6 +32,7 @@ export {
   choiceRevealed,
   readChoiceReveal,
   readChart,
+  readCollapsedFields,
   readDeckMarks,
   readMarkCode,
   readRouteStops,
