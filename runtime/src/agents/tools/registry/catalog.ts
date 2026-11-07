@@ -52,7 +52,8 @@ interface ToolEntry {
    */
   summary?: string;
   parameters?: unknown;
-  source: "plugin" | "player-one";
+  /** "mcp" rows are never in this registry: an agent's MCP tools are its own (`./mcp-catalogue.ts`). */
+  source: "plugin" | "player-one" | "mcp";
 }
 
 // ---------------------------------------------------------------------------
@@ -416,8 +417,11 @@ function toolsetPlaces(): Map<string, number> {
  * operator just installed); a tie between two tools the request named by a
  * segment of their names (a family tie) then breaks by the tool's place in its
  * toolset (see `toolsetPlaces`); every tie breaks by name last.
+ *
+ * `extra` rows are scored beside the registry's: the calling agent's MCP
+ * tools, which only the agent's own runs know (`./mcp-catalogue.ts`).
  */
-export function searchTools(query: string, limit = 10): ToolEntry[] {
+export function searchTools(query: string, limit = 10, extra: readonly ToolEntry[] = []): ToolEntry[] {
   const rawTerms = new Set(query.toLowerCase().split(/\s+/).filter(Boolean));
   const terms = Array.from(new Set(searchWords(query)));
   if (terms.length === 0) {
@@ -433,7 +437,7 @@ export function searchTools(query: string, limit = 10): ToolEntry[] {
   const exactNameEligible = (raw: string) => /[^a-z0-9]/.test(raw) || rawTerms.size <= 2;
 
   const scored: Array<{ entry: ToolEntry; score: number; nameHit: boolean }> = [];
-  for (const entry of registry.values()) {
+  for (const entry of [...registry.values(), ...extra]) {
     const name = entry.name.toLowerCase();
     const nameStems = name
       .split(/[^a-z0-9]+/)

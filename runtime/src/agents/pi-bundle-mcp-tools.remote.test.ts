@@ -54,7 +54,10 @@ async function fakeNetwork(input: RequestInfo | URL, init?: RequestInit): Promis
   if (request.method !== "POST") {
     return new Response(null, { status: 405 });
   }
-  const server = new McpServer({ name: "fake-owner-mcp", version: "1.0.0" });
+  const server = new McpServer(
+    { name: "fake-owner-mcp", version: "1.0.0" },
+    serverInstructions ? { instructions: serverInstructions } : undefined,
+  );
   server.tool("my_agents", "Your agents", async () => ({ content: [{ type: "text", text: "ask-meme" }] }));
   if (offerPrompts) {
     server.registerPrompt("publish_meme", { description: "Publish a draft and see it go live." }, async () => ({
@@ -82,6 +85,7 @@ let config: PlayerOneConfig = {};
 let lookup: LookupFn = publicLookup;
 let answerPlain: ((request: Request) => Response | null) | null = null;
 let offerPrompts = false;
+let serverInstructions: string | undefined;
 
 vi.mock("./mcp-client.runtime.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./mcp-client.runtime.js")>();
@@ -116,6 +120,7 @@ vi.mock("../logger.js", async (importOriginal) => {
 
 const { createBundleMcpToolRuntime } = await import("./pi-bundle-mcp-tools.js");
 const { closeAllRemoteMcpSessions } = await import("./mcp-remote-sessions.js");
+const { __resetMcpToolCatalogueForTest, listAgentMcpTools } = await import("./tools/registry/mcp-catalogue.js");
 
 let workspaceDir: string;
 
@@ -125,6 +130,8 @@ beforeEach(async () => {
   lookup = publicLookup;
   answerPlain = null;
   offerPrompts = false;
+  serverInstructions = undefined;
+  __resetMcpToolCatalogueForTest();
   workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "bundle-mcp-remote-"));
 });
 
@@ -447,5 +454,58 @@ describe("the passthrough agent", () => {
 
     // The same config still serves any other agent.
     expect(await loadAndCall(cfg)).toEqual(["my_agents", "server_prompt"]);
+  });
+});
+
+describe("what a run records about the agent's MCP tools", () => {
+  const meme = { url: `${MEME_TEST_ORIGIN}/owner/mcp`, auth: "instance-signature", destination: "meme" };
+
+  async function run(cfg: PlayerOneConfig, senderIsOwner: boolean) {
+    config = cfg;
+    const runtime = await createBundleMcpToolRuntime({ workspaceDir, cfg, senderIsOwner, agentId: "main" });
+    await runtime.dispose();
+    return runtime;
+  }
+
+  it("lists each tool with its server and the server's instructions, and keeps server_prompt resident", async () => {
+    offerPrompts = true;
+    serverInstructions = "Meme hosts small web apps called memes.";
+    const runtime = await run(withServers(memeTestConfig(), { meme }), true);
+    expect(runtime.tools.map((tool) => tool.name)).toEqual(["my_agents", "server_prompt"]);
+    // A server's tools are loaded on demand; server_prompt says which servers exist, every turn.
+    expect([...runtime.residentToolNames]).toEqual(["server_prompt"]);
+    expect(listAgentMcpTools("main")).toEqual([
+      {
+        serverName: "meme",
+        about: "Meme hosts small web apps called memes.",
+        ownerOnly: true,
+        resident: false,
+        name: "my_agents",
+        description: "Your agents",
+        parameters: expect.any(Object),
+      },
+    ]);
+  });
+
+  it("keeps a signed server's rows through a turn that is not the owner's, which lists none of its tools", async () => {
+    const cfg = withServers(memeTestConfig(), { meme });
+    await run(cfg, true);
+    const visitor = await run(cfg, false);
+    expect(visitor.tools).toEqual([]);
+    expect(listAgentMcpTools("main").map((tool) => [tool.serverName, tool.name, tool.ownerOnly])).toEqual([
+      ["meme", "my_agents", true],
+    ]);
+  });
+
+  it("marks a server the operator set resident: its tools ride every turn, as before", async () => {
+    const runtime = await run(withServers({}, { plain: { url: `${PLAIN_ORIGIN}/mcp`, resident: true } }), true);
+    expect([...runtime.residentToolNames]).toEqual(["my_agents"]);
+    expect(listAgentMcpTools("main")[0]).toMatchObject({ serverName: "plain", resident: true, ownerOnly: false });
+  });
+
+  it("forgets the agent's servers once its config has none", async () => {
+    await run(withServers(memeTestConfig(), { meme }), true);
+    await run({}, true);
+    expect(listAgentMcpTools("main")).toEqual([]);
   });
 });

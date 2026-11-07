@@ -12506,6 +12506,9 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                 destination: {
                   type: "string",
                 },
+                resident: {
+                  type: "boolean",
+                },
               },
               additionalProperties: {},
             },
@@ -15794,6 +15797,11 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     "mcp.servers": {
       label: "MCP Servers",
       help: "Named MCP server definitions. Player One stores them in its own config and runtime adapters decide which transports are supported at execution time.",
+      tags: ["advanced"],
+    },
+    "mcp.servers.*.resident": {
+      label: "MCP Server Tools On Every Turn",
+      help: "Attach this server's tools to every agent turn (default: false). Without it an agent finds the server's tools by search and attaches them by loading, like any other tool, so they cost nothing on turns that do not use them.",
       tags: ["advanced"],
     },
     signedRequests: {

@@ -238,6 +238,7 @@ import {
   resolveAttemptSpawnWorkspaceDir,
   type PlayerOneCompactionSafeSeamSnapshot,
 } from "./attempt.thread-helpers.js";
+import { NO_BUNDLE_MCP_TURN_TOOLS, splitBundleMcpTools, withLoadableMcpTools } from "./bundle-mcp-turn.js";
 import { waitForCompactionRetryWithAggregateTimeout } from "./compaction-retry-aggregate-timeout.js";
 import {
   resolveRunTimeoutDuringCompaction,
@@ -1959,9 +1960,11 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     });
     const clientTools = toolsEnabled && !engramPromptBuild ? params.clientTools : undefined;
     // A bundle's MCP and LSP servers are processes on the HOST, outside every
-    // jail, and their tools are appended below AFTER the per-turn allow-list. So
-    // a sandboxed run builds neither; an operator who wants such a tool for a
-    // jailed agent has the owner-authored `sandbox_` path.
+    // jail: a resident server's tools and the LSP tools are appended below
+    // AFTER the per-turn allow-list, and the rest of the MCP tools join the
+    // loadable universe (run/bundle-mcp-turn.ts). So a sandboxed run builds
+    // neither; an operator who wants such a tool for a jailed agent has the
+    // owner-authored `sandbox_` path.
     const bundleMcpRuntime =
       toolsEnabled && !engramPromptBuild && !sandbox?.enabled
         ? await createBundleMcpToolRuntime({
@@ -2025,7 +2028,14 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         (params.model.compat as ModelCompatConfig | undefined)?.supportsDeferredToolUniverse === true,
       senderIsOwner: params.senderIsOwner,
     };
-    const toolVisibilityInputs = toolsPhaseResult?.toolVisibilityInputs;
+    // The run's MCP tools: a resident server's and `server_prompt` ride every
+    // turn; the rest are loadable like any tool, so the decider sees their
+    // names beside the registry's. A public link's turn gets none of them.
+    const gatheredToolVisibilityInputs = toolsPhaseResult?.toolVisibilityInputs;
+    const bundleMcpTurnTools = gatheredToolVisibilityInputs?.openTurn
+      ? NO_BUNDLE_MCP_TURN_TOOLS
+      : splitBundleMcpTools(bundleMcpRuntime, gatheredToolVisibilityInputs);
+    const toolVisibilityInputs = withLoadableMcpTools(gatheredToolVisibilityInputs, bundleMcpTurnTools.loadable);
     const turnToolPlan = resolveSessionToolPlan({
       sessionKey: params.sessionKey,
       inputs: toolVisibilityInputs,
@@ -2066,26 +2076,36 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       decidedAllow: turnToolDispatch?.kernel,
       failClosed: toolsFailClosed,
     });
+    // A bundle's host-side tools never reach a turn that failed closed, nor a
+    // public link's turn: a jailed agent never built them, and one that left
+    // the jail after the visitor's message was admitted is answered with no
+    // tool, which a host process must not undo.
+    const withholdBundleTools = toolsFailClosed !== null || toolVisibilityInputs?.openTurn !== undefined;
+    // The run's tool universe: what the allow list filters, live attach and
+    // the deferred block resolve from, and what a load may name. The loadable
+    // MCP tools are in it, so they reach the turn exactly as a registry tool
+    // does: when the session loaded them.
+    const runTools = withholdBundleTools ? tools : [...tools, ...bundleMcpTurnTools.loadable];
     const baseTools = (() => {
       if (!toolsFilter) {
-        return tools;
+        return runTools;
       }
       // G1 patch (tiered-tools-visibility cache prefix): when an allow list
       // is provided, tools come out in **allow-list order**, not registry
       // order, so the role-default base prefix stays at positions 0..N-1
       // across every session of the agent and the prompt-prefix cache
       // (OpenAI auto, Anthropic cache_control) stays hot.
-      const { tools: filtered, droppedFromAllow } = applyTurnToolsFilter(tools, toolsFilter);
+      const { tools: filtered, droppedFromAllow } = applyTurnToolsFilter(runTools, toolsFilter);
       const denyCount = toolsFilter.deny?.length ?? 0;
       if (!toolsFilter.allow) {
         log.debug(
-          `tiered-tools-visibility: tools ${tools.length} -> ${filtered.length}` +
+          `tiered-tools-visibility: tools ${runTools.length} -> ${filtered.length}` +
             (denyCount ? ` deny=${denyCount}` : ""),
         );
         return filtered;
       }
       log.debug(
-        `tiered-tools-visibility: tools ${tools.length} -> ${filtered.length} allow=${toolsFilter.allow.length} (allow-order)` +
+        `tiered-tools-visibility: tools ${runTools.length} -> ${filtered.length} allow=${toolsFilter.allow.length} (allow-order)` +
           (denyCount ? ` deny=${denyCount}` : ""),
       );
       // Names the session asked for (via loadedTools / role) that aren't in
@@ -2113,15 +2133,9 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       }
       return filtered;
     })();
-    // A bundle's host-side tools are appended AFTER the allow list, so no
-    // filter above reaches them. A turn that failed closed gets none, and
-    // neither does a public link's turn: a jailed agent never built them, and
-    // one that left the jail after the visitor's message was admitted is
-    // answered with no tool, which a host process must not undo.
-    const withholdBundleTools = toolsFailClosed !== null || toolVisibilityInputs?.openTurn !== undefined;
-    const bundleTools = withholdBundleTools
-      ? []
-      : [...(bundleMcpRuntime?.tools ?? []), ...(bundleLspRuntime?.tools ?? [])];
+    // The resident MCP tools and the LSP tools are appended AFTER the allow
+    // list, so no filter above reaches them; withheld on the same answer.
+    const bundleTools = withholdBundleTools ? [] : [...bundleMcpTurnTools.resident, ...(bundleLspRuntime?.tools ?? [])];
     const effectiveTools = clampEngramTools({
       agentId: sessionAgentId,
       tools: [...baseTools, ...bundleTools],
@@ -2155,7 +2169,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     // against the run's own tool universe and the turn's deny filter. On an
     // unflagged model every dispatchable name is already in `effectiveTools`,
     // so this adds nothing and the run takes exactly the path it took before.
-    const allToolNames = tools.map((tool) => tool.name);
+    const allToolNames = runTools.map((tool) => tool.name);
     if (turnToolDispatch) {
       const dispatchableHere = new Set(allToolNames);
       const deniedHere = new Set(toolsFilter?.deny ?? []);
@@ -2559,7 +2573,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             return [];
           }
           const wanted = new Set(names);
-          const universeDefs = tools.filter((tool) => wanted.has(tool.name));
+          const universeDefs = runTools.filter((tool) => wanted.has(tool.name));
           return splitSdkTools({
             tools: universeDefs,
             sandboxEnabled: !!sandbox?.enabled,
@@ -2597,7 +2611,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         }
         const wantedSet = new Set(wanted);
         const resolved = splitSdkTools({
-          tools: tools.filter((tool) => wantedSet.has(tool.name)),
+          tools: runTools.filter((tool) => wantedSet.has(tool.name)),
           sandboxEnabled: !!sandbox?.enabled,
         }).customTools;
         const byName = new Map(resolved.map((tool) => [tool.name, tool]));

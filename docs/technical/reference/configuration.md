@@ -707,6 +707,7 @@ Global MCP server definitions that the embedded runner and other adapters consum
 |---|---|---|---|---|
 | `mcp.servers` | record of object |  | Named MCP server definitions. | restart |
 | `mcp.servers.*` | object |  |  | restart |
+| `mcp.servers.*.resident` | boolean | `false` | Attach this server's tools to every agent turn. Without it an agent finds the server's tools by search and attaches them by loading (`tools_load` or `context_search`), like any other tool; `server_prompt` stays on every turn either way. | restart |
 
 ## media
 

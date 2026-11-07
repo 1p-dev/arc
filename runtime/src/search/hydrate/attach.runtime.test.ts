@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readAgentToolAllowlist } from "../../agents/tools/policy/allowlist.js";
 import { loadTools } from "../../agents/tools/policy/session-loaded-tools.js";
 import { recordPluginTool } from "../../agents/tools/registry/catalog.js";
+import { __resetMcpToolCatalogueForTest, recordAgentMcpServers } from "../../agents/tools/registry/mcp-catalogue.js";
 import { getToolset } from "../../agents/tools/registry/toolsets.js";
 import { attachTools } from "./attach.runtime.js";
 
@@ -111,6 +112,40 @@ describe("the hydrated search's tool attach", () => {
     const result = await attachTools(OWNER, ["web_search", "oc_cron"]);
     expect(result.attached.map((tool) => tool.name)).toEqual(["web_search", "oc_cron"]);
     expect(result.alreadyPresent).toEqual(["web_search"]);
+  });
+
+  it("attaches one of the agent's MCP tools and loads it into the session, and refuses a signed server's to a non-owner", async () => {
+    recordAgentMcpServers("main", [
+      {
+        serverName: "meme",
+        ownerOnly: false,
+        resident: false,
+        tools: [{ name: "publish", description: "Publish a draft so it goes live. Then poll its status." }],
+      },
+      {
+        serverName: "meme-owner",
+        ownerOnly: true,
+        resident: false,
+        tools: [{ name: "set_blocked_tiers", description: "Block tiers." }],
+      },
+    ]);
+    try {
+      const owner = await attachTools(OWNER, ["publish", "set_blocked_tiers"]);
+      expect(owner.attached).toEqual([
+        { name: "publish", description: "Publish a draft so it goes live." },
+        { name: "set_blocked_tiers", description: "Block tiers." },
+      ]);
+      expect(mockedLoadTools).toHaveBeenCalledWith("main", "agent:main:aa:attach", ["publish", "set_blocked_tiers"]);
+
+      const visitor = await attachTools(NOT_OWNER, ["publish", "set_blocked_tiers"]);
+      expect(visitor.attached.map((tool) => tool.name)).toEqual(["publish"]);
+      expect(visitor.refused).toEqual([{ name: "set_blocked_tiers", reason: expect.stringContaining("owner-only") }]);
+      // Another agent's runs listed no such tool, so to it the name is unknown.
+      const other = await attachTools({ ...OWNER, agentId: "bay" }, ["publish"]);
+      expect(other.refused).toEqual([{ name: "publish", reason: expect.stringContaining("not a registered tool") }]);
+    } finally {
+      __resetMcpToolCatalogueForTest();
+    }
   });
 
   it("refuses everything when there is no session to attach to, and loads nothing", async () => {

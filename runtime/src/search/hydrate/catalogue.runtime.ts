@@ -12,15 +12,17 @@
  *
  * What the agent may use is decided here as the strands decide it: skills by
  * role, workspace, project and the prefix-held set; tools by the hard
- * exclusions and the agent's allowlist (null is unmanaged, so every tool).
+ * exclusions and the agent's allowlist (null is unmanaged, so every tool),
+ * with its MCP tools as its last run listed them (`agents/tools/policy/mcp-tools.ts`).
  */
 
 import { resolveAgentSkillRole } from "../../agents/skills/agent-skill-role.js";
 import { resolvePrefixHeldSkills } from "../../agents/skills/prefix-held.js";
 import { listSearchableSkills } from "../../agents/skills/sync.js";
-import { readAgentToolAllowlist } from "../../agents/tools/policy/allowlist.js";
+import { readAgentToolLoadCeiling } from "../../agents/tools/policy/mcp-tools.js";
 import { toolHardExclusion } from "../../agents/tools/policy/tool-hard-exclusions.js";
 import { listTools } from "../../agents/tools/registry/catalog.js";
+import { agentMcpToolEntries } from "../../agents/tools/registry/mcp-catalogue.js";
 import { skillSearchResult, toolSearchResult } from "../context-search-providers.js";
 import type { UnifiedResult } from "../context-search-shared.js";
 
@@ -39,10 +41,14 @@ export async function catalogueSkills(ctx: CatalogueContext): Promise<UnifiedRes
   return skills.map(skillSearchResult);
 }
 
-/** Every tool this agent may load, as search rows: the gates the attach applies, applied first. */
+/**
+ * Every tool this agent may load, as search rows: the gates the attach applies,
+ * applied first. The agent's MCP tools are rows beside the registry's, each
+ * summary naming its server, under the same ceiling the attach reads.
+ */
 export async function catalogueTools(ctx: CatalogueContext): Promise<UnifiedResult[]> {
-  const allowlist = await readAgentToolAllowlist(ctx.agentId);
-  return listTools()
+  const allowlist = await readAgentToolLoadCeiling(ctx.agentId);
+  return [...listTools(), ...agentMcpToolEntries(ctx.agentId)]
     .filter((tool) => !toolHardExclusion(tool.name, { agentId: ctx.agentId, isSandbox: false }))
     .filter((tool) => allowlist === null || allowlist.has(tool.name))
     .map(toolSearchResult);

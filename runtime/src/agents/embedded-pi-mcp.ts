@@ -9,6 +9,20 @@ export type EmbeddedPiMcpConfig = {
   diagnostics: BundleMcpDiagnostic[];
 };
 
+/**
+ * The operator's `resident: true` on a server: its tools attach every turn, as
+ * every MCP tool did before they went behind loading. Without it a server's
+ * tools are found by search and attached by a load, like any other tool.
+ */
+export function isResidentMcpServer(server: unknown): boolean {
+  return (
+    server !== null &&
+    typeof server === "object" &&
+    !Array.isArray(server) &&
+    (server as Record<string, unknown>).resident === true
+  );
+}
+
 export function loadEmbeddedPiMcpConfig(params: { workspaceDir: string; cfg?: PlayerOneConfig }): EmbeddedPiMcpConfig {
   const bundleMcp = loadEnabledBundleMcpConfig({
     workspaceDir: params.workspaceDir,

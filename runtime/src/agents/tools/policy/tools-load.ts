@@ -42,9 +42,9 @@
 import { truncateForModel } from "../../../infra/truncate-for-model.js";
 import { createSubsystemLogger } from "../../../logging/subsystem.js";
 import type { SessionOwnerAuthoritySource } from "../../session-owner-authority.js";
-import { getTool, searchTools } from "../registry/catalog.js";
+import { searchTools } from "../registry/catalog.js";
 import { getToolset, listToolsets } from "../registry/toolsets.js";
-import { readAgentToolAllowlist } from "./allowlist.js";
+import { agentToolDescription, agentToolExists, agentToolIsOwnerOnly, readAgentToolLoadCeiling } from "./mcp-tools.js";
 import { policyDeniedRemedy } from "./not-found.js";
 import { loadTools } from "./session-loaded-tools.js";
 import { readToolsLoadCall, readToolsLoadNameList } from "./tools-load-call.js";
@@ -200,7 +200,8 @@ export function callNotRunNote(attached: boolean): string {
 
 // readAgentToolAllowlist is the runtime's reader, shared with the dispatch-time
 // not-found classifier, so load-time and dispatch-time verdicts about "is this
-// tool policy-denied" can never diverge.
+// tool policy-denied" can never diverge. The loader reads it through
+// readAgentToolLoadCeiling, which adds only the agent's MCP tools.
 
 export function createToolsLoadTool(
   registrationSessionKey?: string,
@@ -314,7 +315,7 @@ export function createToolsLoadTool(
           accepted: acceptedTools,
           unknown: unknownTools,
           aliases,
-        } = resolveToolNames(requestedTools, (candidate) => getTool(candidate) !== undefined);
+        } = resolveToolNames(requestedTools, agentToolExists(agentId));
         const aliasPairs = Object.entries(aliases);
         const aliasNote = aliasPairs.length
           ? ` NOTE: ${aliasPairs.map(([requested, canonical]) => `${requested} is registered as ${canonical}`).join("; ")}; call ${aliasPairs.length === 1 ? "it by that name" : "them by those names"}.`
@@ -334,13 +335,17 @@ export function createToolsLoadTool(
         // (requiresToolLoader), and the runtime's own dispatch gate stays
         // fail-closed regardless of what this loader accepts.
         const toLoadAll = Array.from(new Set([...acceptedTools, ...expandedFromToolsets]));
-        // getTool()/getToolset() above check the GLOBAL registry; the agent's
-        // dispatch registry is further clamped by its tool policy.
+        // The names above are checked against the GLOBAL registry and the
+        // agent's own MCP tools; the agent's dispatch registry is further
+        // clamped by its tool policy.
         const gate = gateToolLoad({
           names: toLoadAll,
           agentId,
-          allowlist: await readAgentToolAllowlist(agentId),
+          // The allowlist with the agent's permitted MCP tools on it, and their
+          // owner-only verdict beside the registry's (mcp-tools.ts).
+          allowlist: await readAgentToolLoadCeiling(agentId),
           isOwner: registrationSenderIsOwner === true,
+          isOwnerOnly: agentToolIsOwnerOnly(agentId),
         });
         const hardExcluded = gate.excluded;
         if (hardExcluded.length > 0) {
@@ -479,7 +484,7 @@ export function createToolsLoadTool(
         // LIVE run when this result lands (live-tool-attach), so the model can
         // call them immediately -- no continuation is scheduled.
         const nowAvailableLines = diff.added.map((name) => {
-          const summary = toolSummaryLine(getTool(name)?.description);
+          const summary = toolSummaryLine(agentToolDescription(agentId, name));
           return summary ? `- ${name}: ${summary}` : `- ${name}`;
         });
 

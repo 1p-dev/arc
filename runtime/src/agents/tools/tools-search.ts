@@ -14,11 +14,12 @@ import {
   readPromptConfig,
 } from "../../agents/prompt-config/config.js";
 import type { PromptConfig } from "../../agents/prompt-config/config.js";
-import { readAgentToolAllowlist } from "../../agents/tools/policy/allowlist.js";
+import { readAgentToolLoadCeiling } from "../../agents/tools/policy/mcp-tools.js";
 import { policyDeniedRemedy } from "../../agents/tools/policy/not-found.js";
 import { getLoadedTools } from "../../agents/tools/policy/session-loaded-tools.js";
 import { getTool, listTools, searchTools } from "./registry/catalog.js";
 import type { ToolEntry } from "./registry/catalog.js";
+import { agentMcpToolEntries } from "./registry/mcp-catalogue.js";
 import { resolveOcToolAlias } from "./registry/tool-name-alias.js";
 import { searchToolsets } from "./registry/toolsets.js";
 
@@ -157,7 +158,11 @@ export function createToolsSearchTool(
         // hiding policy-denied tools stops the "discover -> load ->
         // unavailable_for_agent" loop at the source (belt; the policy-denied
         // STOP + honest tools_load result are the braces).
-        const allowlist = aid ? await readAgentToolAllowlist(aid) : null;
+        // The agent's MCP tools are searched beside the registry, under the
+        // same ceiling tools_load reads (policy/mcp-tools.ts).
+        const allowlist = aid ? await readAgentToolLoadCeiling(aid) : null;
+        const mcpEntries = aid ? agentMcpToolEntries(aid) : [];
+        const findEntry = (name: string) => getTool(name) ?? mcpEntries.find((entry) => entry.name === name);
         const isLoadable = (name: string) => !allowlist || allowlist.has(name);
         const visible = (name: string) => isLoadable(name) && !attached.has(name);
 
@@ -167,8 +172,8 @@ export function createToolsSearchTool(
         if (requestedName) {
           // A name without the `oc_` prefix of a tool registered with it is
           // that tool, answered under its canonical name with a note (#869).
-          const canonicalName = resolveOcToolAlias(requestedName, (name) => getTool(name) !== undefined);
-          const entry = canonicalName ? getTool(canonicalName) : undefined;
+          const canonicalName = resolveOcToolAlias(requestedName, (name) => findEntry(name) !== undefined);
+          const entry = canonicalName ? findEntry(canonicalName) : undefined;
           const exactName = entry?.name ?? requestedName;
           const aliasNote =
             entry && canonicalName !== requestedName
@@ -176,7 +181,7 @@ export function createToolsSearchTool(
               : "";
           if (!entry) {
             // Surface close matches the agent can actually load.
-            const fallback = searchTools(exactName, 20)
+            const fallback = searchTools(exactName, 20, mcpEntries)
               .filter((e) => visible(e.name))
               .slice(0, 5);
             return ok({
@@ -211,7 +216,7 @@ export function createToolsSearchTool(
         // query / list paths: only surface loadable, not-yet-attached tools.
         const query = typeof params.query === "string" ? params.query.trim() : "";
         if (!query) {
-          const all = listTools().filter((e) => visible(e.name));
+          const all = [...listTools(), ...mcpEntries].filter((e) => visible(e.name));
           const shown = all.slice(0, limit);
           return ok({
             results: shown.map((e) => trimEntry(e, includeSchema, attached)),
@@ -222,7 +227,7 @@ export function createToolsSearchTool(
 
         // Over-fetch then filter, so the policy/attached filter doesn't starve
         // the result below `limit` when the top matches are hidden.
-        const matches = searchTools(query, 60).filter((e) => visible(e.name));
+        const matches = searchTools(query, 60, mcpEntries).filter((e) => visible(e.name));
         const shown = matches.slice(0, limit);
         const toolsets = matchingToolsets(query, isLoadable, attached);
         const toolsetNote = toolsets.length

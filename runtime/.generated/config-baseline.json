@@ -43500,6 +43500,20 @@
       "hasChildren": false
     },
     {
+      "path": "mcp.servers.*.resident",
+      "kind": "core",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "MCP Server Tools On Every Turn",
+      "help": "Attach this server's tools to every agent turn (default: false). Without it an agent finds the server's tools by search and attaches them by loading, like any other tool, so they cost nothing on turns that do not use them.",
+      "hasChildren": false
+    },
+    {
       "path": "mcp.servers.*.url",
       "kind": "core",
       "type": "string",

@@ -213,6 +213,8 @@ const McpServerSchema = z
     /** Sign every request with this instance's identity, for `destination` (agents/mcp-remote.ts). */
     auth: z.literal(INSTANCE_SIGNATURE_MCP_AUTH).optional(),
     destination: z.string().optional(),
+    /** Attach this server's tools every turn instead of on load (agents/embedded-pi-mcp.ts). */
+    resident: z.boolean().optional(),
   })
   .catchall(z.unknown());
 

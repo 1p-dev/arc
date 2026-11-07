@@ -11,6 +11,11 @@ export type McpServerConfig = {
   auth?: typeof INSTANCE_SIGNATURE_MCP_AUTH;
   /** The signed-request destination a server with `auth: "instance-signature"` signs for. */
   destination?: string;
+  /**
+   * Attach this server's tools to every turn. Without it they are found by
+   * search and attached by a load (`agents/embedded-pi-mcp.ts`).
+   */
+  resident?: boolean;
   [key: string]: unknown;
 };
 

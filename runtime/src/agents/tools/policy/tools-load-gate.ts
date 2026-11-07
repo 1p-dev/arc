@@ -63,6 +63,12 @@ export type ToolLoadGateInput = {
   allowlist: ReadonlySet<string> | null;
   /** The run holds owner authority (`registrationSenderIsOwner === true`). */
   isOwner: boolean;
+  /**
+   * The owner-only verdict; the registry's names by default. A caller that
+   * loads an agent's MCP tools passes `agentToolIsOwnerOnly`, which adds a
+   * signed server's tools (`./mcp-tools.ts`).
+   */
+  isOwnerOnly?: (name: string) => boolean;
 };
 
 export type ToolLoadGate = {
@@ -91,7 +97,7 @@ export function gateToolLoad(input: ToolLoadGateInput): ToolLoadGate {
   const afterExclusion = names.filter((name) => !excludedNames.has(name));
   const unavailable = allowlist ? afterExclusion.filter((name) => !allowlist.has(name)) : [];
   const afterAllowlist = allowlist ? afterExclusion.filter((name) => allowlist.has(name)) : afterExclusion;
-  const ownerOnly = isOwner ? [] : afterAllowlist.filter(isOwnerOnlyToolName);
+  const ownerOnly = isOwner ? [] : afterAllowlist.filter(input.isOwnerOnly ?? isOwnerOnlyToolName);
   const blocked = new Set(ownerOnly);
   const permitted = afterAllowlist.filter((name) => !blocked.has(name));
   return { excluded, afterExclusion, unavailable, afterAllowlist, ownerOnly, permitted };

@@ -7,7 +7,7 @@ import type { PlayerOneConfig } from "../config/config.js";
 import { logDebug, logWarn } from "../logger.js";
 import { listSignedRequestDestinations } from "../signed-requests/destinations.js";
 import { asksForInstanceSignature } from "../signed-requests/mcp-auth.js";
-import { loadEmbeddedPiMcpConfig } from "./embedded-pi-mcp.js";
+import { isResidentMcpServer, loadEmbeddedPiMcpConfig } from "./embedded-pi-mcp.js";
 import { createMcpPromptTool, listAllPrompts, type McpPromptSource } from "./mcp-prompts.js";
 import {
   acquireRemoteMcpSession,
@@ -28,11 +28,34 @@ import {
 } from "./mcp-stdio.js";
 import { PASSTHROUGH_AGENT_ID } from "./policy/system-agents.js";
 import type { AnyAgentTool } from "./tools/common.js";
+import {
+  type McpCatalogueServer,
+  type McpCatalogueTool,
+  recordAgentMcpServers,
+} from "./tools/registry/mcp-catalogue.js";
 
 type BundleMcpToolRuntime = {
   tools: AnyAgentTool[];
+  /**
+   * The tools that ride every turn: a `resident: true` server's, and
+   * `server_prompt`, which is how the agent learns which servers exist. Every
+   * other tool here is attached only when the session loaded it.
+   */
+  residentToolNames: ReadonlySet<string>;
   dispose: () => Promise<void>;
 };
+
+const NO_BUNDLE_MCP_TOOLS: BundleMcpToolRuntime = {
+  tools: [],
+  residentToolNames: new Set(),
+  dispose: async () => {},
+};
+
+/** The server's own account of itself, for the catalogue: its instructions, else its description. */
+function serverAbout(client: Client): string | undefined {
+  const about = client.getInstructions?.() ?? client.getServerVersion?.()?.description;
+  return typeof about === "string" && about.trim() ? about.trim() : undefined;
+}
 
 type BundleMcpSession = {
   serverName: string;
@@ -251,7 +274,10 @@ function attachStderrLogging(serverName: string, transport: StdioClientTransport
   };
 }
 
-/** Add a server's tools to this run's tools, skipping any whose name is taken. */
+/**
+ * Add a server's tools to this run's tools, skipping any whose name is taken,
+ * and return what was added, as the catalogue records it.
+ */
 function addServerTools(params: {
   serverName: string;
   description: string;
@@ -259,8 +285,9 @@ function addServerTools(params: {
   callTool: (name: string, args: Record<string, unknown>) => Promise<CallToolResult>;
   reservedNames: Set<string>;
   tools: AnyAgentTool[];
-}): void {
+}): McpCatalogueTool[] {
   const { serverName, reservedNames } = params;
+  const added: McpCatalogueTool[] = [];
   for (const tool of params.listedTools) {
     const normalizedName = tool.name.trim().toLowerCase();
     if (!normalizedName) {
@@ -271,10 +298,13 @@ function addServerTools(params: {
       continue;
     }
     reservedNames.add(normalizedName);
+    const description =
+      tool.description?.trim() || `Provided by bundle MCP server "${serverName}" (${params.description}).`;
+    added.push({ name: tool.name, description, parameters: tool.inputSchema });
     params.tools.push({
       name: tool.name,
       label: tool.title ?? tool.name,
-      description: tool.description?.trim() || `Provided by bundle MCP server "${serverName}" (${params.description}).`,
+      description,
       parameters: tool.inputSchema,
       execute: async (_toolCallId, input) => {
         const result = await params.callTool(tool.name, isRecord(input) ? input : {});
@@ -286,6 +316,7 @@ function addServerTools(params: {
       },
     });
   }
+  return added;
 }
 
 async function disposeSession(session: BundleMcpSession) {
@@ -309,8 +340,9 @@ export async function createBundleMcpToolRuntime(params: {
   // Passthrough hands the raw model to a caller that brings its own tools (the
   // search indexer's summaries, an OpenAI-compatible client), so it gets no server.
   if (params.agentId === PASSTHROUGH_AGENT_ID) {
-    return { tools: [], dispose: async () => {} };
+    return NO_BUNDLE_MCP_TOOLS;
   }
+  const agentId = params.agentId;
   const loaded = loadEmbeddedPiMcpConfig({
     workspaceDir: params.workspaceDir,
     cfg: params.cfg,
@@ -320,7 +352,10 @@ export async function createBundleMcpToolRuntime(params: {
   }
   // Skip spawning when no MCP servers are configured.
   if (Object.keys(loaded.mcpServers).length === 0) {
-    return { tools: [], dispose: async () => {} };
+    if (agentId) {
+      recordAgentMcpServers(agentId, []);
+    }
+    return NO_BUNDLE_MCP_TOOLS;
   }
 
   const reservedNames = new Set(
@@ -330,6 +365,26 @@ export async function createBundleMcpToolRuntime(params: {
   const leases: RemoteMcpLease[] = [];
   const tools: AnyAgentTool[] = [];
   const promptSources: McpPromptSource[] = [];
+  // What this run listed, for the agent's catalogue (tools/registry/mcp-catalogue.ts),
+  // and the signed servers it skipped, whose rows an owner's run left there.
+  const catalogueServers: McpCatalogueServer[] = [];
+  const skippedSignedServers: string[] = [];
+  const residentToolNames = new Set<string>();
+  const listServer = (serverName: string, rawServer: unknown, client: Client, added: McpCatalogueTool[]) => {
+    const resident = isResidentMcpServer(rawServer);
+    if (resident) {
+      for (const tool of added) {
+        residentToolNames.add(tool.name);
+      }
+    }
+    catalogueServers.push({
+      serverName,
+      about: serverAbout(client),
+      ownerOnly: asksForInstanceSignature(rawServer),
+      resident,
+      tools: added,
+    });
+  };
   const disposeAll = async () => {
     for (const lease of leases) {
       lease.release();
@@ -341,6 +396,7 @@ export async function createBundleMcpToolRuntime(params: {
     for (const [serverName, rawServer] of Object.entries(loaded.mcpServers)) {
       if (asksForInstanceSignature(rawServer) && params.senderIsOwner !== true) {
         logDebug(`bundle-mcp: skipped signed server "${serverName}" for a turn that is not the owner's.`);
+        skippedSignedServers.push(serverName);
         continue;
       }
       const mcp = await import("./mcp-client.runtime.js");
@@ -351,7 +407,7 @@ export async function createBundleMcpToolRuntime(params: {
         }
         const { lease, description } = acquired;
         leases.push(lease);
-        addServerTools({
+        const added = addServerTools({
           serverName,
           description,
           listedTools: lease.tools,
@@ -367,6 +423,7 @@ export async function createBundleMcpToolRuntime(params: {
             }
           },
         });
+        listServer(serverName, rawServer, lease.client, added);
         promptSources.push({
           serverName,
           prompts: lease.prompts,
@@ -403,7 +460,7 @@ export async function createBundleMcpToolRuntime(params: {
           prompts,
           getPrompt: async (name, args) => await client.getPrompt({ name, arguments: args }),
         });
-        addServerTools({
+        const added = addServerTools({
           serverName,
           description,
           listedTools,
@@ -411,6 +468,7 @@ export async function createBundleMcpToolRuntime(params: {
           tools,
           callTool: async (name, args) => (await client.callTool({ name, arguments: args })) as CallToolResult,
         });
+        listServer(serverName, rawServer, client, added);
       } catch (error) {
         logWarn(
           `bundle-mcp: failed to start server "${serverName}" (${description}): ${describeStartFailure(error, false)}`,
@@ -424,8 +482,12 @@ export async function createBundleMcpToolRuntime(params: {
       logWarn(`bundle-mcp: skipped tool "${promptTool.name}" because the name already exists.`);
     } else if (promptTool) {
       tools.push(promptTool);
+      residentToolNames.add(promptTool.name);
     }
-    return { tools, dispose: disposeAll };
+    if (agentId) {
+      recordAgentMcpServers(agentId, catalogueServers, skippedSignedServers);
+    }
+    return { tools, residentToolNames, dispose: disposeAll };
   } catch (error) {
     await disposeAll();
     throw error;

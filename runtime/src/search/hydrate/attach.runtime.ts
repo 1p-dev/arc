@@ -20,11 +20,15 @@
  * hydrated search runs.
  */
 
-import { readAgentToolAllowlist } from "../../agents/tools/policy/allowlist.js";
+import {
+  agentToolDescription,
+  agentToolExists,
+  agentToolIsOwnerOnly,
+  readAgentToolLoadCeiling,
+} from "../../agents/tools/policy/mcp-tools.js";
 import { loadTools } from "../../agents/tools/policy/session-loaded-tools.js";
 import { gateToolLoad, resolveToolNames, toolLoadRefusals } from "../../agents/tools/policy/tools-load-gate.js";
 import { toolSummaryLine } from "../../agents/tools/policy/tools-load.js";
-import { getTool } from "../../agents/tools/registry/catalog.js";
 import { getToolset } from "../../agents/tools/registry/toolsets.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { AttachedToolLine, RefusedToolLine } from "./render.js";
@@ -59,7 +63,8 @@ export async function attachTools(ctx: AttachContext, names: readonly string[]):
   }
 
   // A name is a tool, else a toolset whose tools stand in for it, else unknown.
-  const resolved = resolveToolNames(names, (candidate) => getTool(candidate) !== undefined);
+  // The agent's MCP tools are names it can load beside the registry's.
+  const resolved = resolveToolNames(names, agentToolExists(agentId));
   const unknown: string[] = [];
   const fromToolsets: string[] = [];
   for (const name of resolved.unknown) {
@@ -73,8 +78,9 @@ export async function attachTools(ctx: AttachContext, names: readonly string[]):
   const gate = gateToolLoad({
     names: Array.from(new Set([...resolved.accepted, ...fromToolsets])),
     agentId,
-    allowlist: await readAgentToolAllowlist(agentId),
+    allowlist: await readAgentToolLoadCeiling(agentId),
     isOwner: ctx.senderIsOwner === true,
+    isOwnerOnly: agentToolIsOwnerOnly(agentId),
   });
 
   const refusals = toolLoadRefusals(unknown, gate);
@@ -94,7 +100,7 @@ export async function attachTools(ctx: AttachContext, names: readonly string[]):
   const attached: AttachedToolLine[] = [];
   for (const name of gate.permitted) {
     if (live.has(name)) {
-      attached.push({ name, description: toolSummaryLine(getTool(name)?.description) ?? "" });
+      attached.push({ name, description: toolSummaryLine(agentToolDescription(agentId, name)) ?? "" });
     } else {
       refused.push({ name, reason: NO_STORED_ENTRY });
     }
