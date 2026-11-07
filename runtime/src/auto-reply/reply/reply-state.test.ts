@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { SessionEntry } from "../../config/sessions.js";
 import { loadSessionStore, SessionStore } from "../../config/sessions.js";
+import { readAlreadyHave, recordHydrated } from "../../search/hydrate/record.runtime.js";
 import {
   appendHistoryEntry,
   buildHistoryContext,
@@ -362,6 +363,45 @@ describe("incrementCompactionCount", () => {
 
     expect(result?.entry.loadedTools).toEqual(["context_search"]);
     expect(sessionStore[sessionKey]?.loadedTools).toEqual(["context_search"]);
+  });
+
+  it("a compaction makes what a hydrated search recorded read as not had, and the next record replaces it", async () => {
+    // The compactor drops skill bodies and note spans from its summary, so the
+    // hydration record (search/hydrate/record.ts) is per compaction boundary.
+    const entry = {
+      sessionId: "s1",
+      updatedAt: Date.now(),
+      compactionCount: 0,
+      loadedTools: ["context_search"],
+    } as SessionEntry;
+    const { storePath, sessionKey, sessionStore } = await createCompactionSessionFixture(entry);
+    const ctx = { agentId: "main", sessionKey };
+    await recordHydrated(ctx, { skills: { "skill-a": "d1" }, notes: { "notes/x.md": "h1" } }, { storePath });
+    const before = await readAlreadyHave(ctx, { storePath });
+    expect(before.skills).toEqual(new Set(["skill-a"]));
+    expect(before.notes).toEqual(new Set(["notes/x.md"]));
+
+    const result = await incrementCompactionCount({
+      sessionEntry: entry,
+      sessionStore,
+      sessionKey,
+      storePath,
+      tokensAfter: 4_000,
+    });
+    expect(result?.count).toBe(1);
+
+    const after = await readAlreadyHave(ctx, { storePath });
+    expect(after.skills.size).toBe(0);
+    expect(after.notes.size).toBe(0);
+    // The loaded tools are the store's and survive the compaction.
+    expect(after.tools).toEqual(new Set(["context_search"]));
+
+    await recordHydrated(ctx, { skills: { "skill-b": "d2" } }, { storePath });
+    expect(SessionStore.get(storePath, sessionKey)?.hydrated).toEqual({
+      compactionCount: 1,
+      skills: { "skill-b": "d2" },
+      notes: {},
+    });
   });
 
   it("accepts zero as a known post-compaction snapshot", async () => {

@@ -1,0 +1,138 @@
+/**
+ * The gates a tool name passes before it may be loaded into a session: which
+ * of these names may this agent load, and why not for the rest.
+ *
+ * `tools_load` (tools-load.ts) and the hydrated `context_search` attach
+ * (search/context-search-hydrated.runtime.ts) both decide here, so the two
+ * cannot tell an agent different stories. The order is the advertisement
+ * gate's, and each stage hands the next what is left:
+ *
+ *   1. alias resolution (`resolveToolNames`): a name without the `oc_` prefix of
+ *      a tool registered with it means that tool (#869); a name that is neither
+ *      is unknown;
+ *   2. the hard exclusions no policy can lift (`toolHardExclusion`), before the
+ *      allowlist, because a tool excluded there is stripped from the agent's
+ *      dispatch registry whatever its policy says (#513, #515);
+ *   3. the agent's allowlist, where null is an agent with no policy;
+ *   4. owner-only names, which only an owner run can dispatch: loading one for
+ *      anyone else would persist a name that returns "Tool not found" forever.
+ *
+ * Pure: the allowlist, the owner verdict and the catalogue's `exists` arrive as
+ * arguments. A sandboxed agent has no loader (it keeps `sandbox_search` and its
+ * kernel), so `isSandbox` is false here as it always was in `tools_load`.
+ */
+
+import { resolveOcToolAlias } from "../registry/tool-name-alias.js";
+import { policyDeniedRemedy } from "./not-found.js";
+import { isOwnerOnlyToolName } from "./owner-only.js";
+import { toolHardExclusion, type ToolHardExclusion } from "./tool-hard-exclusions.js";
+
+export type ResolvedToolNames = {
+  /** The registered spelling of each requested name that exists, in request order. */
+  accepted: string[];
+  /** Requested names that are not registered tools. */
+  unknown: string[];
+  /** Requested spelling -> registered spelling, for the names that differed. */
+  aliases: Record<string, string>;
+};
+
+/** Stage 1: each requested name to the tool it means, or to unknown. */
+export function resolveToolNames(requested: readonly string[], exists: (name: string) => boolean): ResolvedToolNames {
+  const accepted: string[] = [];
+  const unknown: string[] = [];
+  const aliases: Record<string, string> = {};
+  for (const name of requested) {
+    const canonical = resolveOcToolAlias(name, exists);
+    if (canonical) {
+      accepted.push(canonical);
+      if (canonical !== name) {
+        aliases[name] = canonical;
+      }
+    } else {
+      unknown.push(name);
+    }
+  }
+  return { accepted, unknown, aliases };
+}
+
+export type ToolLoadGateInput = {
+  /** Registered names to check, without duplicates. */
+  names: readonly string[];
+  agentId: string;
+  /** The agent's allowlist; null when it has no policy. */
+  allowlist: ReadonlySet<string> | null;
+  /** The run holds owner authority (`registrationSenderIsOwner === true`). */
+  isOwner: boolean;
+};
+
+export type ToolLoadGate = {
+  /** Names no policy can grant, each with the exclusion that covers it. */
+  excluded: Array<{ name: string } & ToolHardExclusion>;
+  /** Names left once the hard exclusions are out. */
+  afterExclusion: string[];
+  /** Names the agent's allowlist does not hold. */
+  unavailable: string[];
+  /** Names left once the allowlist is applied. */
+  afterAllowlist: string[];
+  /** Owner-only names, blocked because the run holds no owner authority. */
+  ownerOnly: string[];
+  /** What may be loaded: the names that cleared every stage. */
+  permitted: string[];
+};
+
+/** Stages 2 to 4, each handing the next what is left. */
+export function gateToolLoad(input: ToolLoadGateInput): ToolLoadGate {
+  const { names, agentId, allowlist, isOwner } = input;
+  const excluded = names.flatMap((name) => {
+    const exclusion = toolHardExclusion(name, { agentId, isSandbox: false });
+    return exclusion ? [{ name, ...exclusion }] : [];
+  });
+  const excludedNames = new Set(excluded.map((entry) => entry.name));
+  const afterExclusion = names.filter((name) => !excludedNames.has(name));
+  const unavailable = allowlist ? afterExclusion.filter((name) => !allowlist.has(name)) : [];
+  const afterAllowlist = allowlist ? afterExclusion.filter((name) => allowlist.has(name)) : afterExclusion;
+  const ownerOnly = isOwner ? [] : afterAllowlist.filter(isOwnerOnlyToolName);
+  const blocked = new Set(ownerOnly);
+  const permitted = afterAllowlist.filter((name) => !blocked.has(name));
+  return { excluded, afterExclusion, unavailable, afterAllowlist, ownerOnly, permitted };
+}
+
+export type ToolLoadRefusalCode = "unknown_tool" | "excluded_by_design" | "unavailable_for_agent" | "owner_only";
+
+export type ToolLoadRefusal = {
+  name: string;
+  code: ToolLoadRefusalCode;
+  /** One sentence that reads after "not attached,": what is true and what will not change it. */
+  reason: string;
+};
+
+/**
+ * Every name the gates turned away, with a reason an agent can act on. The
+ * order is the stages': unknown, excluded, unavailable, owner-only. All four
+ * are terminal for this call and none is persisted.
+ */
+export function toolLoadRefusals(unknown: readonly string[], gate: ToolLoadGate): ToolLoadRefusal[] {
+  return [
+    ...unknown.map((name) => ({
+      name,
+      code: "unknown_tool" as const,
+      reason: "it is not a registered tool on this platform. Check the name with tools_search.",
+    })),
+    ...gate.excluded.map((entry) => ({
+      name: entry.name,
+      code: "excluded_by_design" as const,
+      reason: `it is excluded by design, not by policy. ${entry.reason} Do not retry.`,
+    })),
+    ...gate.unavailable.map((name) => ({
+      name,
+      code: "unavailable_for_agent" as const,
+      reason: `it is not in this agent's tool policy; ${policyDeniedRemedy(name)}.`,
+    })),
+    ...gate.ownerOnly.map((name) => ({
+      name,
+      code: "owner_only" as const,
+      reason:
+        "it is an owner-only tool, dispatchable only with owner authority, which this run does not have, so loading it would attach a name that answers not found. Do not retry; hand the work to the owner or operator agent.",
+    })),
+  ];
+}

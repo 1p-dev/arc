@@ -608,6 +608,9 @@ export function installCoreAgentTools(): void {
       agentDir: ctx.agentDir,
       modelProvider: ctx.modelProvider,
       modelId: ctx.modelId,
+      // The hydrated search attaches tools through tools_load's gates, so it
+      // reads the same owner flag tools_load is registered with below.
+      senderIsOwner: ctx.senderIsOwner,
     }),
   );
 

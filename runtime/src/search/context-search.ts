@@ -126,6 +126,9 @@ export type ContextSearchToolOptions = {
    *  last resort is the model the turn runs on. */
   modelProvider?: string;
   modelId?: string;
+  /** Whether the run's sender is the owner: owner-only tools attach for the
+   *  owner alone, as tools_load reads the same flag. Absent reads as not. */
+  senderIsOwner?: boolean;
 };
 
 export function createContextSearchTool(

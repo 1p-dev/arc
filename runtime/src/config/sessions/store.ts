@@ -1865,7 +1865,7 @@ function changedPluginSessionState(
   // without this the chokepoint never ran the merge and the write resurrected
   // what had just been cleared (#650). The live row owns these fields whether
   // or not it has a value; only a genuinely new row takes the incoming one.
-  const revived = (["loadedTools", "loadedSkills", "conversationModes", "todos"] as const).filter(
+  const revived = (["loadedTools", "loadedSkills", "hydrated", "conversationModes", "todos"] as const).filter(
     (field) => existing[field] === undefined && next[field] !== undefined,
   );
   const droppedOf = (field: "loadedTools" | "loadedSkills"): string[] => {

@@ -43,7 +43,8 @@ import { loadSkill } from "../../../sessions/session-skill-state.js";
 import { readAgentToolAllowlistDetailed } from "../../tools/policy/allowlist.js";
 import { resolveAgentSkillRole } from "../agent-skill-role.js";
 import { formatResolvedSkillSource } from "../output.js";
-import { projectSkillScope, readScopeNoteOverlay, readScopeVisibility } from "../project-skill-scope.js";
+import type { ResolvePrefixHeldSkills } from "../prefix-held.js";
+import { projectSkillScope, readScopeVisibility } from "../project-skill-scope.js";
 import {
   describeSkillLookup,
   isSkillName,
@@ -58,26 +59,19 @@ import {
   type BundledRoots,
   type SearchableSkill,
 } from "../sync.js";
+import {
+  appendNoteSections,
+  formatAttachedNotes,
+  readAttachedNotes,
+  type LimitNote,
+  type LimitedSkillNote,
+  type ReadSkillNoteSources,
+  type SkillNoteSources,
+} from "./skill-body.js";
 
-/** The two note homes and the project bundle, as the notes module reports them. */
-export interface SkillNoteSources {
-  project: string | null;
-  user: string | null;
-  shared: string | null;
-}
-
-/** One note home, capped at the load limit. */
-export interface LimitedSkillNote {
-  content: string;
-  truncated: boolean;
-  sourceBytes: number;
-  loadedBytes: number;
-  omittedBytes: number;
-  limitBytes: number;
-}
-
-/** The note limiter, threaded to the two formatters that render an excerpt. */
-type LimitNote = (content: string, limitBytes?: number) => LimitedSkillNote;
+// The note shapes and the attachment are skill-body.ts's, shared with the
+// hydrated context_search; re-exported so this module's surface is unchanged.
+export type { LimitedSkillNote, SkillNoteSources } from "./skill-body.js";
 
 /**
  * What this tool cannot reach for itself. The note homes are chunk 08's
@@ -88,15 +82,13 @@ type LimitNote = (content: string, limitBytes?: number) => LimitedSkillNote;
  */
 export interface SkillsLoadDeps {
   resolveEffectiveHintedSkills: (agentId: string, workspaceDir?: string) => Promise<Set<string>>;
-  readSkillNoteSources: (
-    skillName: string,
-    opts?: {
-      workspaceDir?: string;
-      workspaceSkillDir?: string;
-      projectSkillDir?: string;
-      includeShared?: boolean;
-    },
-  ) => Promise<SkillNoteSources>;
+  /**
+   * The skills the caller's prompt prefix already holds (`prefix-held.ts`).
+   * `skills_load` skips them. Absent, nothing is known to be held and nothing
+   * is skipped.
+   */
+  resolvePrefixHeldSkills?: ResolvePrefixHeldSkills;
+  readSkillNoteSources: ReadSkillNoteSources;
   limitSkillNoteForLoad: LimitNote;
   bundledRoots: () => BundledRoots;
 }
@@ -215,33 +207,6 @@ function formatChangeGuidance(
   return `Saving changes: write changes as notes with \`save_memory({ skill: "${name}", lesson: "..." })\`. ${SKILL_CHANGE_ELIGIBILITY} ${reason} ${noteReview}`;
 }
 
-function formatNotesSection(
-  limitSkillNoteForLoad: LimitNote,
-  name: string,
-  heading: string,
-  content: string,
-  scope: "project" | "agent" | "shared",
-  ownerOnly: boolean,
-): string {
-  const scopeArg = scope === "project" ? "" : `, scope: "${scope}"`;
-  const label = scope === "project" ? "project" : scope === "agent" ? "agent-workspace" : "shared";
-  const limited = limitSkillNoteForLoad(content);
-  const warning = limited.truncated
-    ? `> ⚠️ Skill notes truncated for this load [skill=${name}; scope=${scope}; sourceBytes=${limited.sourceBytes}; loadedBytes=${limited.loadedBytes}; omittedBytes=${limited.omittedBytes}; limitBytes=${limited.limitBytes}]. Showing the newest UTF-8-safe prefix only; the stored NOTES.md was not changed. Do not use this excerpt as full replacement text because that would delete the omitted tail.`
-    : null;
-  const upkeep = limited.truncated
-    ? ownerOnly
-      ? `_This excerpt is incomplete and the file cannot grow. Only the owner may obtain and review the complete ${label} notes before consolidating them; include any proposed correction in \`suggestion_record\`._`
-      : `_This excerpt is incomplete and the file cannot grow. Obtain and review the complete ${label} NOTES.md before any bulk replacement, then consolidate it with \`save_memory({ skill: "${name}"${scopeArg}, notes: "<full distilled text>" })\`; do not replace it from this excerpt._`
-    : ownerOnly
-      ? `_Only the owner may clean these ${label} notes; include any proposed cleanup in \`suggestion_record\`._`
-      : `_Clean only these ${label} notes with \`save_memory({ skill: "${name}"${scopeArg}, notes: "<full text to keep>" })\`; preserve unrelated entries._`;
-  const lines = [`## ${heading}`, ""];
-  if (warning) lines.push(warning, "");
-  lines.push(limited.content.trim(), "", upkeep, "");
-  return lines.join("\n");
-}
-
 function formatPreviewNotesLimitWarnings(
   limitSkillNoteForLoad: LimitNote,
   name: string,
@@ -275,49 +240,10 @@ function formatHit(
   workspaceDir: string | undefined,
 ): string {
   const head = `# Skill: ${name}\n${formatResolvedSkillSource(hit)}${formatStrayWorkspaceNote(hit, workspaceDir)}\n${formatChangeGuidance(name, changeRoute, notes, false, hit.projectId)}\n\n${content}`;
-  // Attachment order is general -> specific (shared, agent, project) so the
-  // most specific guidance reads last and wins conflicts in practice
-  // (operator-pinned contract, private-repo/1p/plans/skills-resolution-rearchitecture/).
-  const sections: string[] = [];
-  if (notes?.shared) {
-    sections.push(
-      formatNotesSection(
-        limitSkillNoteForLoad,
-        name,
-        "Skill notes from shared folder",
-        notes.shared,
-        "shared",
-        changeRoute.mode === "owner",
-      ),
-    );
-  }
-  if (notes?.user) {
-    sections.push(
-      formatNotesSection(
-        limitSkillNoteForLoad,
-        name,
-        "Skill notes from user's folder",
-        notes.user,
-        "agent",
-        changeRoute.mode === "owner",
-      ),
-    );
-  }
-  if (notes?.project) {
-    sections.push(
-      formatNotesSection(
-        limitSkillNoteForLoad,
-        name,
-        "Skill notes from project",
-        notes.project,
-        "project",
-        changeRoute.mode === "owner",
-      ),
-    );
-  }
-  if (sections.length === 0) return head;
-  const sep = content.endsWith("\n") ? "" : "\n";
-  return `${head}${sep}\n${sections.join("\n")}`;
+  // Attachment order (shared, agent, project) is skill-body.ts's, which the
+  // hydrated context_search attaches through as well.
+  const sections = formatAttachedNotes(limitSkillNoteForLoad, name, notes, changeRoute.mode === "owner");
+  return appendNoteSections(head, content, sections);
 }
 
 function formatPreview(
@@ -463,7 +389,7 @@ export function createSkillsLoadTool(
   registrationSessionKey?: string,
   opts?: { sandbox?: boolean },
 ) {
-  const { limitSkillNoteForLoad, readSkillNoteSources, resolveEffectiveHintedSkills } = deps;
+  const { limitSkillNoteForLoad, readSkillNoteSources, resolveEffectiveHintedSkills, resolvePrefixHeldSkills } = deps;
   const sandbox = opts?.sandbox === true;
   const agentRole = agentId ? (resolveAgentSkillRole(agentId) ?? undefined) : undefined;
   // Jailed agents resolve ONLY their own workspace skills; suggestions on a miss
@@ -501,13 +427,25 @@ export function createSkillsLoadTool(
   };
   const lookedIn = (name: string, sessionKey: string) =>
     describeSkillLookup(name, { sessionKey, workspaceDir, agentId, sandbox });
+  // What this caller's prefix already holds: loading one is a no-op and a
+  // suggestion never names one. Nothing, for a caller the policy does not know.
+  const prefixHeld = async (): Promise<ReadonlySet<string>> =>
+    agentId && resolvePrefixHeldSkills ? await resolvePrefixHeldSkills(agentId, workspaceDir) : new Set<string>();
   const suggest = async (name: string, limit: number, sessionKey: string): Promise<SearchableSkill[]> => {
     const hinted = agentId ? await resolveEffectiveHintedSkills(agentId, workspaceDir) : undefined;
     const resolutionContext = { sessionKey, workspaceDir, agentId, sandbox };
     for (const skillName of (await readScopeVisibility(projectSkillScope(resolutionContext))).hinted) {
       hinted?.add(skillName);
     }
-    const results = await searchSkills(name, limit, workspaceDir, agentRole, hinted, resolutionContext);
+    const results = await searchSkills(
+      name,
+      limit,
+      workspaceDir,
+      agentRole,
+      hinted,
+      resolutionContext,
+      await prefixHeld(),
+    );
     return sandbox ? results.filter((s) => s.isWorkspaceLocal === true) : results;
   };
   return {
@@ -556,12 +494,15 @@ export function createSkillsLoadTool(
       if (notSkillNames.length > 0) {
         return `skills_load: error | not a skill name: ${notSkillNames.join(", ")}. A skill name is one folder name, such as 'website-builder', never a path.`;
       }
-      // nano-* skills are the base prompt itself (visibility.ts builds every
-      // force-loaded nano skill into each turn), so loading one is a no-op:
-      // named in the result, never a miss (operator ruling 2026-09-16).
-      const baseLoaded = names.filter((name) => name.startsWith("nano-"));
+      // A skill the caller's prefix holds is the base prompt itself (visibility.ts
+      // builds each force-loaded skill into every turn), so loading one is a
+      // no-op: named in the result, never a miss (operator ruling 2026-09-16,
+      // which named the nano-* skills; the caller's own force-loaded set
+      // replaced the name).
+      const held = await prefixHeld();
+      const baseLoaded = names.filter((name) => held.has(name));
       const skipNote = baseLoaded.length > 0 ? `skipped, base prompt loaded: ${baseLoaded.join(", ")}` : "";
-      names = names.filter((name) => !name.startsWith("nano-"));
+      names = names.filter((name) => !held.has(name));
       if (names.length === 0) return skipNote;
 
       // Eligibility belongs to the resolved skill, not its name. Project skills,
@@ -576,23 +517,14 @@ export function createSkillsLoadTool(
         names.map(async (requested) => {
           const { name, hit } = await resolveRequested(requested, sessionKey);
           if (!hit) return { name, hit: null as null };
-          // Notes attach by skill NAME from the two notes homes, regardless of
-          // which directory the SKILL.md resolved from. Jailed agents get only
-          // their own workspace notes.
-          const notes = await readSkillNoteSources(name, {
+          // The notes home, the jailed-agent limit and the project overlay are
+          // skill-body.ts's, the same attachment the hydrated search makes.
+          const notes = await readAttachedNotes(readSkillNoteSources, name, hit, {
+            sessionKey,
             workspaceDir,
-            workspaceSkillDir: hit.source === "workspace" ? hit.dir : undefined,
-            projectSkillDir: hit.projectId ? hit.dir : undefined,
-            includeShared: !sandbox,
+            agentId,
+            sandbox,
           });
-          // Project note OVERLAY: project-scoped notes for a shared-skill
-          // body. Attach additively alongside agent + shared notes (the
-          // project-OWNED case above stays exclusive). Jailed agents never
-          // see project overlays.
-          if (!hit.projectId && !sandbox) {
-            const overlay = await readScopeNoteOverlay(projectSkillScope({ sessionKey, workspaceDir, agentId }), name);
-            if (overlay) notes.project = overlay;
-          }
           const bundledGlobal =
             hit.source === "global" ? (await readCanonicalBundledSkill(name, deps.bundledRoots())) !== null : false;
           const changeRoute = classifySkillChangeRoute({

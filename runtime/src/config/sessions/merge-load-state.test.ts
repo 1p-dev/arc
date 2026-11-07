@@ -21,6 +21,23 @@ describe("mergeSessionEntryPreservingLoadState", () => {
     expect(mergeSessionEntryPreservingLoadState(existing, snapshot).loadedSkills).toEqual(["x"]);
   });
 
+  it("keeps the live hydration record: a search writes it mid-run, so a stale snapshot never reverts or resurrects it", () => {
+    const live = { compactionCount: 1, skills: { "skill-a": "d1" }, notes: {} };
+    const stale = {
+      sessionId: "s1",
+      updatedAt: 1,
+      hydrated: { compactionCount: 0, skills: {}, notes: { "notes/x.md": "h0" } },
+    } as SessionEntry;
+    const written = { sessionId: "s1", updatedAt: 2, hydrated: live } as SessionEntry;
+    expect(mergeSessionEntryPreservingLoadState(written, stale).hydrated).toEqual(live);
+    // A row without a record has none to keep: the snapshot's is not put back.
+    expect(
+      mergeSessionEntryPreservingLoadState({ sessionId: "s1", updatedAt: 2 } as SessionEntry, stale),
+    ).not.toHaveProperty("hydrated");
+    // A brand-new row takes the incoming one.
+    expect(mergeSessionEntryPreservingLoadState(undefined, stale).hydrated).toEqual(stale.hydrated);
+  });
+
   it("keeps the live conversation modes when a stale snapshot differs", () => {
     const active = {
       sessionId: "s1",

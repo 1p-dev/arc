@@ -9,6 +9,7 @@
 
 import { resolveEffectiveHintedSkills } from "../../prompt-config/config.js";
 import { limitSkillNoteForLoad, readSkillNoteSources } from "../notes.js";
+import { resolvePrefixHeldSkills } from "../prefix-held.js";
 import { createSkillsLoadTool as createWithDeps } from "./load.js";
 
 export { classifySkillChangeRoute, type SkillChangeRoute } from "./load.js";
@@ -32,6 +33,7 @@ export function createSkillsLoadTool(
   return createWithDeps(
     {
       resolveEffectiveHintedSkills,
+      resolvePrefixHeldSkills,
       readSkillNoteSources,
       // The plugin's default parameter narrows to the literal 4096; the seam
       // takes any limit, so widen it rather than loosen the seam's type.

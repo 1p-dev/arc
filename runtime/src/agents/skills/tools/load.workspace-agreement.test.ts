@@ -28,10 +28,16 @@ function place(dir: string, name: string): string {
   return file;
 }
 
-function tool(opts?: { sandbox?: boolean }) {
+/**
+ * `held` is what the caller's prompt prefix holds, the policy `skills_load` is
+ * given in production (`prefix-held.ts`). Without it the tool is an unknown
+ * caller: no agent id, nothing held.
+ */
+function tool(opts?: { sandbox?: boolean }, held?: readonly string[]) {
   return createSkillsLoadTool(
     {
       resolveEffectiveHintedSkills: async () => new Set<string>(),
+      ...(held ? { resolvePrefixHeldSkills: async () => new Set(held) } : {}),
       readSkillNoteSources: async () => ({ project: null, user: null, shared: null }),
       limitSkillNoteForLoad: (content) => ({
         content,
@@ -44,14 +50,14 @@ function tool(opts?: { sandbox?: boolean }) {
       bundledRoots: () => [],
     },
     workspace,
-    undefined,
+    held ? "analyst" : undefined,
     undefined,
     opts,
   );
 }
 
-async function load(name: string, opts?: { sandbox?: boolean }): Promise<string> {
-  return (await tool(opts).execute("call", { skill: name })) as string;
+async function load(name: string, opts?: { sandbox?: boolean }, held?: readonly string[]): Promise<string> {
+  return (await tool(opts, held).execute("call", { skill: name })) as string;
 }
 
 beforeEach(() => {
@@ -98,19 +104,40 @@ describe("skills_search and skills_load agree on workspace skills", () => {
     expect(out).not.toContain("No skill matched");
   });
 
-  it("never lists a nano-* skill and skips loading one: it is the base prompt already", async () => {
-    // Operator ruling 2026-09-16: nano-* skills are built into every turn's
-    // base prompt, so a search row spends tokens on what the agent has and a
-    // load is a no-op, named, never a miss.
+  it("never lists a skill the caller's prefix holds and skips loading one, whatever its name", async () => {
+    // Operator ruling 2026-09-16: what is built into every turn's base prompt
+    // spends tokens as a search row and is a no-op as a load, named, never a
+    // miss. The set is the caller's force-loaded list, not a name pattern: a
+    // held skill that is no nano-* (a role's job skill) is left out the same way.
     place(join(workspace, "skills", "nano-thing"), "nano-thing");
+    place(join(workspace, "skills", "job-thing"), "job-thing");
     place(join(workspace, "skills", "thing-helper"), "thing-helper");
-    const found = await searchSkills("thing", 5, workspace);
+    const held = ["nano-thing", "job-thing"];
+
+    const found = await searchSkills("thing", 5, workspace, undefined, undefined, undefined, new Set(held));
     expect(found.map((s) => s.name)).toEqual(["thing-helper"]);
-    expect(await load("nano-thing")).toBe("skipped, base prompt loaded: nano-thing");
-    const both = (await tool().execute("call", { skills: ["thing-helper", "nano-thing"] })) as string;
+
+    expect(await load("nano-thing", undefined, held)).toBe("skipped, base prompt loaded: nano-thing");
+    expect(await load("job-thing", undefined, held)).toBe("skipped, base prompt loaded: job-thing");
+    const both = (await tool(undefined, held).execute("call", { skills: ["thing-helper", "nano-thing"] })) as string;
     expect(both).toContain("# thing-helper body");
     expect(both).toContain("skipped, base prompt loaded: nano-thing");
     expect(both).not.toContain("No skills matched");
+  });
+
+  it("holds no name by pattern: a nano-* skill the caller's prefix does not hold is listed and loads", async () => {
+    // A role that does not force-load a nano skill finds it, and a skill that
+    // left the prefix is findable. An unknown caller holds nothing at all.
+    place(join(workspace, "skills", "nano-thing"), "nano-thing");
+    place(join(workspace, "skills", "thing-helper"), "thing-helper");
+
+    const found = await searchSkills("thing", 5, workspace);
+    expect(found.map((s) => s.name).toSorted()).toEqual(["nano-thing", "thing-helper"]);
+    const heldElsewhere = await searchSkills("thing", 5, workspace, undefined, undefined, undefined, new Set(["x"]));
+    expect(heldElsewhere.map((s) => s.name).toSorted()).toEqual(["nano-thing", "thing-helper"]);
+
+    expect(await load("nano-thing")).toContain("# nano-thing body");
+    expect(await load("nano-thing", undefined, ["something-else"])).toContain("# nano-thing body");
   });
 
   it("loads only a skill named by one folder name, never a path to a SKILL.md elsewhere", async () => {

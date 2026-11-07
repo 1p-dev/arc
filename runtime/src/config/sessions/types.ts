@@ -705,6 +705,9 @@ export function resetSessionConversationAccounting<T extends Partial<SessionEntr
     memoryReminderReplyCount: undefined,
     loadedTools: undefined,
     loadedSkills: undefined,
+    // The hydration record is keyed by the compaction count, which restarts at
+    // 0 here: one written at 0 would read as current in the new, empty window.
+    hydrated: undefined,
   };
 }
 

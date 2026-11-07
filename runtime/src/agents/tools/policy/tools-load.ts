@@ -43,14 +43,12 @@ import { truncateForModel } from "../../../infra/truncate-for-model.js";
 import { createSubsystemLogger } from "../../../logging/subsystem.js";
 import type { SessionOwnerAuthoritySource } from "../../session-owner-authority.js";
 import { getTool, searchTools } from "../registry/catalog.js";
-import { resolveOcToolAlias } from "../registry/tool-name-alias.js";
 import { getToolset, listToolsets } from "../registry/toolsets.js";
 import { readAgentToolAllowlist } from "./allowlist.js";
 import { policyDeniedRemedy } from "./not-found.js";
-import { isOwnerOnlyToolName } from "./owner-only.js";
 import { loadTools } from "./session-loaded-tools.js";
-import { toolHardExclusion } from "./tool-hard-exclusions.js";
 import { readToolsLoadCall, readToolsLoadNameList } from "./tools-load-call.js";
+import { gateToolLoad, resolveToolNames } from "./tools-load-gate.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -310,22 +308,13 @@ export function createToolsLoadTool(
         }
 
         // ── Resolve individual tools ─────────────────────────────────────
-        const acceptedTools: string[] = [];
-        const unknownTools: string[] = [];
         // A name without the `oc_` prefix of a tool registered with it loads
         // that tool, and the result names the canonical spelling (#869).
-        const aliases: Record<string, string> = {};
-        for (const name of requestedTools) {
-          const canonical = resolveOcToolAlias(name, (candidate) => getTool(candidate) !== undefined);
-          if (canonical) {
-            acceptedTools.push(canonical);
-            if (canonical !== name) {
-              aliases[name] = canonical;
-            }
-          } else {
-            unknownTools.push(name);
-          }
-        }
+        const {
+          accepted: acceptedTools,
+          unknown: unknownTools,
+          aliases,
+        } = resolveToolNames(requestedTools, (candidate) => getTool(candidate) !== undefined);
         const aliasPairs = Object.entries(aliases);
         const aliasNote = aliasPairs.length
           ? ` NOTE: ${aliasPairs.map(([requested, canonical]) => `${requested} is registered as ${canonical}`).join("; ")}; call ${aliasPairs.length === 1 ? "it by that name" : "them by those names"}.`
@@ -338,18 +327,25 @@ export function createToolsLoadTool(
         // "not in your role's tool policy" sent an operator to authorise a
         // change that could never take effect (#515), and loading it wrote a
         // name that came back `alreadyPresent` while never dispatching (#513).
-        // isSandbox is false here: a sandboxed agent has no tools_load
+        // The three gates (hard exclusions, allowlist, owner-only) are
+        // `gateToolLoad`'s, shared with the hydrated context_search attach; the
+        // sections below turn its verdict into this tool's results, in the
+        // order the gates run. A sandboxed agent has no tools_load
         // (requiresToolLoader), and the runtime's own dispatch gate stays
         // fail-closed regardless of what this loader accepts.
-        let toLoadAll = Array.from(new Set([...acceptedTools, ...expandedFromToolsets]));
-        const hardExcluded = toLoadAll.flatMap((name) => {
-          const exclusion = toolHardExclusion(name, { agentId, isSandbox: false });
-          return exclusion ? [{ name, ...exclusion }] : [];
+        const toLoadAll = Array.from(new Set([...acceptedTools, ...expandedFromToolsets]));
+        // getTool()/getToolset() above check the GLOBAL registry; the agent's
+        // dispatch registry is further clamped by its tool policy.
+        const gate = gateToolLoad({
+          names: toLoadAll,
+          agentId,
+          allowlist: await readAgentToolAllowlist(agentId),
+          isOwner: registrationSenderIsOwner === true,
         });
+        const hardExcluded = gate.excluded;
         if (hardExcluded.length > 0) {
           const excludedNames = hardExcluded.map((entry) => entry.name);
-          toLoadAll = toLoadAll.filter((name) => !excludedNames.includes(name));
-          if (toLoadAll.length === 0 && acceptedToolsets.length === 0) {
+          if (gate.afterExclusion.length === 0 && acceptedToolsets.length === 0) {
             return err(
               "excluded_by_design",
               `Excluded by design, not by policy: ${excludedNames.join(", ")}. ` +
@@ -363,25 +359,17 @@ export function createToolsLoadTool(
           : "";
 
         // ── Per-agent availability ───────────────────────────────────────
-        // getTool()/getToolset() above check the GLOBAL registry; the agent's
-        // dispatch registry is further clamped by its tool policy. Loading
-        // (and advertising) a policy-denied tool produces "Tool X not found"
-        // at call time with no way for the model to tell why -- filter here
-        // and say so instead.
-        const allowlist = await readAgentToolAllowlist(agentId);
-        let toLoad = toLoadAll;
-        let unavailableTools: string[] = [];
-        if (allowlist) {
-          unavailableTools = toLoad.filter((name) => !allowlist.has(name));
-          toLoad = toLoad.filter((name) => allowlist.has(name));
-          if (toLoad.length === 0 && unavailableTools.length > 0) {
-            return err(
-              "unavailable_for_agent",
-              `Not available to this agent (tool policy): ${unavailableTools.join(", ")}. ` +
-                "These tools exist on the platform but your role's tool policy does not include them. " +
-                `To use ${unavailableTools.length === 1 ? "it" : "them"}, ${policyDeniedRemedy(unavailableTools.join(", "))}.`,
-            );
-          }
+        // Loading (and advertising) a policy-denied tool produces "Tool X not
+        // found" at call time with no way for the model to tell why -- filter
+        // here and say so instead.
+        const unavailableTools = gate.unavailable;
+        if (gate.afterAllowlist.length === 0 && unavailableTools.length > 0) {
+          return err(
+            "unavailable_for_agent",
+            `Not available to this agent (tool policy): ${unavailableTools.join(", ")}. ` +
+              "These tools exist on the platform but your role's tool policy does not include them. " +
+              `To use ${unavailableTools.length === 1 ? "it" : "them"}, ${policyDeniedRemedy(unavailableTools.join(", "))}.`,
+          );
         }
 
         // ── Owner-only gating ────────────────────────────────────────────
@@ -396,39 +384,32 @@ export function createToolsLoadTool(
         // the same set dispatch strips by, taught by every tool that declares
         // itself owner-only, so this refusal and the dispatch gate cannot
         // drift (senderIsOwner !== true => stripped).
-        const isOwnerOnlyForLoad = isOwnerOnlyToolName;
-        const isOwner = registrationSenderIsOwner === true;
-        let ownerOnlyBlocked: string[] = [];
-        if (!isOwner) {
-          ownerOnlyBlocked = toLoad.filter(isOwnerOnlyForLoad);
-          if (ownerOnlyBlocked.length > 0) {
-            toLoad = toLoad.filter((name) => !isOwnerOnlyForLoad(name));
-            if (toLoad.length === 0 && acceptedToolsets.length === 0) {
-              const one = ownerOnlyBlocked.length === 1;
-              const runOrigin = deliveryContext?.channel?.trim();
-              loadLog.info(
-                buildOwnerOnlyLoadRefusalLog({
-                  blocked: ownerOnlyBlocked,
-                  agentId,
-                  sessionKey,
-                  runOrigin,
-                  registrationSenderIsOwner,
-                  ownerAuthoritySource: deliveryContext?.ownerAuthoritySource,
-                }),
-              );
-              const authorityFailure =
-                `Owner authority was not present when this${runOrigin ? ` ${runOrigin}` : ""} run registered its tools. ` +
-                "This is expected for a non-owner sender or subagent; for an owner-initiated internal run, it means delegated owner authority was not preserved to this point. ";
-              return err(
-                "owner_only",
-                `Owner-only, cannot load in this session: ${ownerOnlyBlocked.join(", ")}. ` +
-                  authorityFailure +
-                  `${one ? "This tool is" : "These tools are"} dispatchable only with owner authority, so loading cannot attach ` +
-                  `${one ? "it" : "them"} -- ${one ? "it" : "they"} would return "not found" at call time. ` +
-                  `Do NOT retry. Achieve the goal another way, or hand it back to the owner / operator agent to run ${one ? "it" : "them"}.`,
-              );
-            }
-          }
+        const ownerOnlyBlocked = gate.ownerOnly;
+        const toLoad = gate.permitted;
+        if (ownerOnlyBlocked.length > 0 && toLoad.length === 0 && acceptedToolsets.length === 0) {
+          const one = ownerOnlyBlocked.length === 1;
+          const runOrigin = deliveryContext?.channel?.trim();
+          loadLog.info(
+            buildOwnerOnlyLoadRefusalLog({
+              blocked: ownerOnlyBlocked,
+              agentId,
+              sessionKey,
+              runOrigin,
+              registrationSenderIsOwner,
+              ownerAuthoritySource: deliveryContext?.ownerAuthoritySource,
+            }),
+          );
+          const authorityFailure =
+            `Owner authority was not present when this${runOrigin ? ` ${runOrigin}` : ""} run registered its tools. ` +
+            "This is expected for a non-owner sender or subagent; for an owner-initiated internal run, it means delegated owner authority was not preserved to this point. ";
+          return err(
+            "owner_only",
+            `Owner-only, cannot load in this session: ${ownerOnlyBlocked.join(", ")}. ` +
+              authorityFailure +
+              `${one ? "This tool is" : "These tools are"} dispatchable only with owner authority, so loading cannot attach ` +
+              `${one ? "it" : "them"} -- ${one ? "it" : "they"} would return "not found" at call time. ` +
+              `Do NOT retry. Achieve the goal another way, or hand it back to the owner / operator agent to run ${one ? "it" : "them"}.`,
+          );
         }
         const ownerOnlyNote = ownerOnlyBlocked.length
           ? ` NOTE: ${ownerOnlyBlocked.join(", ")} ${ownerOnlyBlocked.length === 1 ? "is an owner-only tool" : "are owner-only tools"} and ${ownerOnlyBlocked.length === 1 ? "was" : "were"} NOT loaded -- owner authority was not present when this${deliveryContext?.channel?.trim() ? ` ${deliveryContext.channel.trim()}` : ""} run registered its tools, so ${ownerOnlyBlocked.length === 1 ? "it is" : "they are"} not dispatchable here. This is expected for a non-owner sender or subagent; an owner-initiated internal run has lost delegated authority if it reaches this result. Do not retry ${ownerOnlyBlocked.length === 1 ? "it" : "them"}; hand owner-only work back to the operator agent.`
@@ -545,7 +526,7 @@ export function createToolsLoadTool(
  * in the load result. The full description travels with the deferred tool
  * schema, so this is orientation, not documentation.
  */
-function toolSummaryLine(description: string | undefined): string | undefined {
+export function toolSummaryLine(description: string | undefined): string | undefined {
   const firstLine = description?.trim().split("\n", 1)[0]?.trim();
   if (!firstLine) {
     return undefined;

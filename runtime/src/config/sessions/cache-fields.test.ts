@@ -97,4 +97,14 @@ describe("SessionEntry cache fields", () => {
       loadedSkills: undefined,
     });
   });
+
+  it("clears the hydration record on reset: the count restarts at 0, so a record written at 0 would read as current in an empty window", () => {
+    const reset = resetSessionConversationAccounting({
+      compactionCount: 0,
+      hydrated: { compactionCount: 0, skills: { "skill-a": "d1" }, notes: { "notes/x.md": "h1" } },
+    });
+
+    expect(reset.compactionCount).toBe(0);
+    expect(reset.hydrated).toBeUndefined();
+  });
 });

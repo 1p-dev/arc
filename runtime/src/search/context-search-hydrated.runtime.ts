@@ -4,127 +4,49 @@
  * call per group. A `*.runtime.ts` boundary, loaded with a dynamic import
  * only when a hydrated search runs (runtime/AGENTS.md, lazy loading).
  *
- * Spine version: each dep is the simplest honest implementation. The judge
- * lane gives `judgeGroup` its own ask per group; the selector lane fills
- * `readSpan`; the attach lane routes `attachTools` through tools_load's gates.
+ * Each dep is wiring to the module that owns it: the judge
+ * (`hydrate/judge.runtime`), the record (`hydrate/record.runtime`), the skill
+ * body with its notes (`hydrate/skill.runtime`), the note span
+ * (`hydrate/span.runtime`) and the tool attach through tools_load's gates
+ * (`hydrate/attach.runtime`).
  */
 
-import crypto from "node:crypto";
-import { stripFrontmatter } from "../agents/prompt/file-blocks.js";
-import { resolveSkillWithContext } from "../agents/skills/resolution.js";
-import { readAgentToolAllowlistSync } from "../agents/tools/policy/allowlist.js";
-import { loadTools } from "../agents/tools/policy/session-loaded-tools.js";
-import { getTool } from "../agents/tools/registry/catalog.js";
-import { SessionStore } from "../config/sessions.js";
-import { resolveDefaultSessionStorePath } from "../config/sessions/paths.js";
-import type { HydratedSearchDeps, LoadedSkillBody } from "./context-search-hydrated.js";
+import type { HydratedSearchDeps } from "./context-search-hydrated.js";
 import { createRankedSearchDeps, type RankedSearchRuntimeContext } from "./context-search-ranker.runtime.js";
-import type { JudgeGroup } from "./hydrate/groups.js";
-import { EMPTY_ALREADY_HAVE } from "./hydrate/plan.js";
-import { alreadyHaveFrom, mergeHydratedRecord, type HydratedAdditions } from "./hydrate/record.js";
-
-function digestOf(text: string): string {
-  return crypto.createHash("sha1").update(text).digest("hex").slice(0, 16);
-}
-
-function compactionCountOf(ctx: RankedSearchRuntimeContext): number {
-  if (!ctx.sessionKey) {
-    return 0;
-  }
-  try {
-    const entry = SessionStore.get(resolveDefaultSessionStorePath(ctx.agentId), ctx.sessionKey);
-    return entry?.compactionCount ?? 0;
-  } catch {
-    return 0;
-  }
-}
-
-async function alreadyHave(ctx: RankedSearchRuntimeContext) {
-  if (!ctx.sessionKey) {
-    return EMPTY_ALREADY_HAVE;
-  }
-  try {
-    const entry = SessionStore.get(resolveDefaultSessionStorePath(ctx.agentId), ctx.sessionKey);
-    return alreadyHaveFrom(entry, entry?.compactionCount ?? 0);
-  } catch {
-    return EMPTY_ALREADY_HAVE;
-  }
-}
-
-async function recordHydrated(ctx: RankedSearchRuntimeContext, additions: HydratedAdditions): Promise<void> {
-  if (!ctx.sessionKey) {
-    return;
-  }
-  await SessionStore.update(resolveDefaultSessionStorePath(ctx.agentId), ctx.sessionKey, async (existing) => ({
-    hydrated: mergeHydratedRecord(existing.hydrated, existing.compactionCount ?? 0, additions),
-    updatedAt: Date.now(),
-  }));
-}
+import { attachTools } from "./hydrate/attach.runtime.js";
+import { createHydratedJudge } from "./hydrate/judge.runtime.js";
+import { readAlreadyHave, recordHydrated } from "./hydrate/record.runtime.js";
+import { currentSkillDigest, loadSkillBody } from "./hydrate/skill.runtime.js";
+import { createSpanReader } from "./hydrate/span.runtime.js";
 
 /**
- * The skill as the result inlines it: its source line, then the body without
- * frontmatter. The notes skills_load attaches are the attach lane's.
+ * The calling agent and its turn, as the ranked search reads them, plus the
+ * run's owner authority: `tools_load` is registered with it, and the attach
+ * applies the same owner-only gate. A search registered without it attaches no
+ * owner-only tool.
  */
-async function loadSkill(ctx: RankedSearchRuntimeContext, name: string): Promise<LoadedSkillBody | null> {
-  const hit = await resolveSkillWithContext(name, {
-    sessionKey: ctx.sessionKey ?? "",
-    workspaceDir: ctx.workspaceDir,
-    agentId: ctx.agentId,
-  });
-  if (!hit) {
-    return null;
-  }
-  const body = `Source: ${hit.source} (\`${hit.skillFile}\`)\n\n${stripFrontmatter(hit.content)}`;
-  return { body, digest: digestOf(hit.content) };
-}
+export type HydratedSearchRuntimeContext = RankedSearchRuntimeContext & { senderIsOwner?: boolean };
 
-async function attachTools(ctx: RankedSearchRuntimeContext, names: readonly string[]) {
-  const attached: Array<{ name: string; description: string }> = [];
-  const refused: Array<{ name: string; reason: string }> = [];
-  if (!ctx.sessionKey) {
-    return { attached, refused: names.map((name) => ({ name, reason: "no session to attach to" })) };
-  }
-  const allowlist = readAgentToolAllowlistSync(ctx.agentId);
-  const permitted: string[] = [];
-  for (const name of names) {
-    const entry = getTool(name);
-    if (!entry) {
-      refused.push({ name, reason: "not in the tool catalogue" });
-    } else if (allowlist && !allowlist.has(name)) {
-      refused.push({ name, reason: "not in this agent's allowlist" });
-    } else {
-      permitted.push(name);
-    }
-  }
-  const result = await loadTools(ctx.agentId, ctx.sessionKey, permitted);
-  for (const name of [...result.added, ...result.alreadyPresent]) {
-    attached.push({ name, description: getTool(name)?.description ?? "" });
-  }
-  return { attached, refused };
-}
-
-export function createHydratedSearchDeps(ctx: RankedSearchRuntimeContext): HydratedSearchDeps {
+export function createHydratedSearchDeps(ctx: HydratedSearchRuntimeContext): HydratedSearchDeps {
   const ranked = createRankedSearchDeps(ctx);
-  const judgeGroup: JudgeGroup = async (_group, brief, keyed) => {
-    const choice = ranked.chooseRanker();
-    if (!choice) {
-      return { ok: false, reason: ranked.noRankerReason?.() ?? "no ranker", latencyMs: 0 };
-    }
-    return ranked.runRanker(choice, brief, keyed);
-  };
+  // The hydrated call's own ask: framed for an agent about to work, sizes
+  // stated, one Jev call a group split in parallel when it outgrows one.
+  const judgeGroup = createHydratedJudge(ctx, ranked);
   return {
     ...ranked,
     judgeGroup,
-    alreadyHave: () => alreadyHave(ctx),
+    alreadyHave: () => readAlreadyHave(ctx, { currentSkillDigest: (name) => currentSkillDigest(ctx, name) }),
     recordHydrated: (additions) => recordHydrated(ctx, additions),
-    loadSkill: (name) => loadSkill(ctx, name),
-    // The selector lane reads a note's span where it lives (local path or the
-    // Fold read action); until then a note is a pointer with Fold's summary.
-    readSpan: async () => null,
+    loadSkill: (name) => loadSkillBody(ctx, name),
+    // A note's span where it lives: on disk inside a root this chat's search
+    // reaches, or through the read action's Fold client (hydrate/span.ts).
+    readSpan: createSpanReader(ctx),
     attachTools: (names) => attachTools(ctx, names),
-    attachableTools: async () => readAgentToolAllowlistSync(ctx.agentId),
+    // Null on purpose: the attach runs every gate (exclusions, allowlist,
+    // owner-only) and reports each refusal with its reason, which tells the
+    // agent more than a pointer saying "needs tools_load" for a tool that
+    // tools_load would refuse the same way.
+    attachableTools: async () => null,
     selectorName: () => undefined,
   };
 }
-
-export { compactionCountOf };

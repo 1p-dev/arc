@@ -1,0 +1,160 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SessionStore } from "../../config/sessions.js";
+import { mergeSessionEntryPreservingLoadState } from "../../config/sessions/merge-load-state.js";
+import { closeSessionsDb, setSessionsDbPathForTests } from "../../config/sessions/sessions-db.js";
+import type { SessionEntry } from "../../config/sessions/types.js";
+import { readAlreadyHave, recordHydrated } from "./record.runtime.js";
+
+const KEY = "agent:main:aa:hydrated";
+const ctx = { agentId: "main", sessionKey: KEY };
+
+describe("the hydration record in the session store", () => {
+  let root: string;
+  let storePath: string;
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "hydrated-record-"));
+    setSessionsDbPathForTests(path.join(root, "sessions.db"));
+    const dir = path.join(root, "agents", "main", "sessions");
+    fs.mkdirSync(dir, { recursive: true });
+    storePath = path.join(dir, "sessions.json");
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    closeSessionsDb();
+    setSessionsDbPathForTests(null);
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  async function seed(entry: Partial<SessionEntry> = {}) {
+    await SessionStore.upsert(storePath, KEY, { sessionId: "s1", updatedAt: 1, ...entry } as SessionEntry);
+  }
+
+  it("a compaction empties what the session has, and the next record replaces the old one", async () => {
+    await seed({ compactionCount: 0, loadedTools: ["web_search"] });
+    await recordHydrated(ctx, { skills: { "skill-a": "d1" }, notes: { "notes/x.md": "h1" } }, { storePath });
+    expect(SessionStore.get(storePath, KEY)?.hydrated).toEqual({
+      compactionCount: 0,
+      skills: { "skill-a": "d1" },
+      notes: { "notes/x.md": "h1" },
+    });
+
+    const before = await readAlreadyHave(ctx, { storePath });
+    expect(before.skills).toEqual(new Set(["skill-a"]));
+    expect(before.notes).toEqual(new Set(["notes/x.md"]));
+    expect(before.tools).toEqual(new Set(["web_search"]));
+
+    // The compaction: the write incrementCompactionCount makes is a point write
+    // of the row with a count one higher (auto-reply/reply/session-updates.ts).
+    await SessionStore.mutate(
+      storePath,
+      KEY,
+      (existing) => ({ ...existing, compactionCount: 1, updatedAt: 2 }) as SessionEntry,
+    );
+    expect(SessionStore.get(storePath, KEY)?.compactionCount).toBe(1);
+    // Nothing reset the record: it is stale, and the read says so.
+    expect(SessionStore.get(storePath, KEY)?.hydrated?.compactionCount).toBe(0);
+
+    const after = await readAlreadyHave(ctx, { storePath });
+    expect(after.skills.size).toBe(0);
+    expect(after.notes.size).toBe(0);
+    // The tools are the store's loadedTools, which a compaction leaves alone.
+    expect(after.tools).toEqual(new Set(["web_search"]));
+
+    await recordHydrated(ctx, { skills: { "skill-b": "d2" } }, { storePath });
+    expect(SessionStore.get(storePath, KEY)?.hydrated).toEqual({
+      compactionCount: 1,
+      skills: { "skill-b": "d2" },
+      notes: {},
+    });
+    const now = await readAlreadyHave(ctx, { storePath });
+    expect(now.skills).toEqual(new Set(["skill-b"]));
+    expect(now.notes.size).toBe(0);
+  });
+
+  it("extends the record within one compaction", async () => {
+    await seed({ compactionCount: 1 });
+    await recordHydrated(ctx, { skills: { "skill-a": "d1" } }, { storePath });
+    await recordHydrated(ctx, { skills: { "skill-b": "d2" }, notes: { n: "h" } }, { storePath });
+    expect(SessionStore.get(storePath, KEY)?.hydrated).toEqual({
+      compactionCount: 1,
+      skills: { "skill-a": "d1", "skill-b": "d2" },
+      notes: { n: "h" },
+    });
+  });
+
+  it("writes through the locked partial update and leaves the rest of the row alone", async () => {
+    await seed({ compactionCount: 0, loadedSkills: ["pinned"], loadedTools: ["web_search"], model: "m" });
+    const update = vi.spyOn(SessionStore, "update");
+    await recordHydrated(ctx, { skills: { "skill-a": "d1" } }, { storePath });
+    expect(update).toHaveBeenCalledTimes(1);
+    const row = SessionStore.get(storePath, KEY);
+    expect(row?.hydrated?.skills).toEqual({ "skill-a": "d1" });
+    expect(row?.loadedSkills).toEqual(["pinned"]);
+    expect(row?.loadedTools).toEqual(["web_search"]);
+    expect(row?.model).toBe("m");
+  });
+
+  it("a lifecycle write of a run-start snapshot cannot revert a record written mid-run", async () => {
+    await seed({ compactionCount: 0, hydrated: { compactionCount: 0, skills: {}, notes: {} } });
+    const snapshot = SessionStore.get(storePath, KEY)!;
+    await recordHydrated(ctx, { skills: { "skill-a": "d1" } }, { storePath });
+    // The run-end write persists the snapshot it captured at run start, through
+    // the merge the lifecycle writers use (merge-load-state.ts).
+    await SessionStore.mutate(storePath, KEY, (existing) =>
+      mergeSessionEntryPreservingLoadState(existing, { ...snapshot, updatedAt: 9 }),
+    );
+    expect(SessionStore.get(storePath, KEY)?.hydrated?.skills).toEqual({ "skill-a": "d1" });
+    expect(SessionStore.get(storePath, KEY)?.updatedAt).toBe(9);
+  });
+
+  it("reads a skill that changed since it was inlined as not had", async () => {
+    await seed({ compactionCount: 0 });
+    await recordHydrated(
+      ctx,
+      { skills: { same: "d-same", edited: "d-old", gone: "d-gone", broken: "d-b" } },
+      { storePath },
+    );
+    const digests: Record<string, string | undefined> = { same: "d-same", edited: "d-new", gone: undefined };
+    const have = await readAlreadyHave(ctx, {
+      storePath,
+      currentSkillDigest: async (name) => {
+        if (name === "broken") {
+          throw new Error("unreadable");
+        }
+        return digests[name];
+      },
+    });
+    // A skill with no digest now, or whose digest could not be read, stays had:
+    // nothing says it changed.
+    expect(have.skills).toEqual(new Set(["same", "gone", "broken"]));
+  });
+
+  it("holds nothing, and writes nothing, for a session without a key or a stored entry", async () => {
+    const update = vi.spyOn(SessionStore, "update");
+    expect((await readAlreadyHave({ agentId: "main" }, { storePath })).skills.size).toBe(0);
+    await recordHydrated({ agentId: "main" }, { skills: { a: "d" } }, { storePath });
+    expect(update).not.toHaveBeenCalled();
+
+    await recordHydrated(ctx, { skills: { a: "d" } }, { storePath });
+    expect(SessionStore.get(storePath, KEY)).toBeUndefined();
+    expect((await readAlreadyHave(ctx, { storePath })).skills.size).toBe(0);
+  });
+
+  it("treats an unreadable store as holding nothing, and a failed write as costing only a repeat", async () => {
+    await seed({ compactionCount: 0, loadedTools: ["web_search"] });
+    vi.spyOn(SessionStore, "get").mockImplementation(() => {
+      throw new Error("store unavailable");
+    });
+    const have = await readAlreadyHave(ctx, { storePath });
+    expect(have.skills.size).toBe(0);
+    expect(have.tools.size).toBe(0);
+
+    vi.spyOn(SessionStore, "update").mockRejectedValue(new Error("locked"));
+    await expect(recordHydrated(ctx, { skills: { a: "d" } }, { storePath })).resolves.toBeUndefined();
+  });
+});

@@ -1,0 +1,96 @@
+/**
+ * The tool attach of the hydrated context_search
+ * (private-repo/1p/plans/hydrated-context-search/sections/01-the-call.md,
+ * "The tool attaches tools"): the names the plan chose go through exactly the
+ * gates `tools_load` applies, and what clears them is loaded into the session.
+ *
+ * The gates are `tools-load-gate.ts`'s, the same functions `tools_load` calls:
+ * alias resolution, the hard exclusions, the agent's allowlist (null is an
+ * agent with no policy) and the owner-only names. An owner-only tool for a run
+ * without owner authority is a terminal refusal with its reason, never
+ * persisted. The load is `loadTools`, the store write `tools_load` makes, and
+ * the live run takes the new tools in when this result lands, as it does for
+ * `tools_load`'s.
+ *
+ * A candidate that is a toolset id attaches the toolset's tools, each through
+ * the same gates. The result says what attached, one line each, and what was
+ * refused, with the reason. A `*.runtime.ts` boundary, loaded only when a
+ * hydrated search runs.
+ */
+
+import { readAgentToolAllowlist } from "../../agents/tools/policy/allowlist.js";
+import { loadTools } from "../../agents/tools/policy/session-loaded-tools.js";
+import { gateToolLoad, resolveToolNames, toolLoadRefusals } from "../../agents/tools/policy/tools-load-gate.js";
+import { toolSummaryLine } from "../../agents/tools/policy/tools-load.js";
+import { getTool } from "../../agents/tools/registry/catalog.js";
+import { getToolset } from "../../agents/tools/registry/toolsets.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import type { AttachedToolLine, RefusedToolLine } from "./render.js";
+
+const log = createSubsystemLogger("context-search");
+
+/** The calling agent and its run. */
+export type AttachContext = {
+  agentId: string;
+  sessionKey?: string;
+  /**
+   * The run holds owner authority: the flag `tools_load` is registered with
+   * (`ctx.senderIsOwner` at the registration site). Absent is not owner.
+   */
+  senderIsOwner?: boolean;
+};
+
+export type AttachResult = { attached: AttachedToolLine[]; refused: RefusedToolLine[] };
+
+const NO_SESSION = "there is no session to attach tools to.";
+const NO_STORED_ENTRY = "the session has no stored entry to attach it to.";
+
+export async function attachTools(ctx: AttachContext, names: readonly string[]): Promise<AttachResult> {
+  const { agentId, sessionKey } = ctx;
+  if (!sessionKey) {
+    return { attached: [], refused: names.map((name) => ({ name, reason: NO_SESSION })) };
+  }
+
+  // A name is a tool, else a toolset whose tools stand in for it, else unknown.
+  const resolved = resolveToolNames(names, (candidate) => getTool(candidate) !== undefined);
+  const unknown: string[] = [];
+  const fromToolsets: string[] = [];
+  for (const name of resolved.unknown) {
+    const set = getToolset(name);
+    if (set) {
+      fromToolsets.push(...set.tools);
+    } else {
+      unknown.push(name);
+    }
+  }
+  const gate = gateToolLoad({
+    names: Array.from(new Set([...resolved.accepted, ...fromToolsets])),
+    agentId,
+    allowlist: await readAgentToolAllowlist(agentId),
+    isOwner: ctx.senderIsOwner === true,
+  });
+
+  const refusals = toolLoadRefusals(unknown, gate);
+  const refused: RefusedToolLine[] = refusals.map(({ name, reason }) => ({ name, reason }));
+  if (refusals.length > 0) {
+    log.info(
+      `context_search attach refused: ${refusals.map(({ name, code }) => `${name}=${code}`).join(", ")} ` +
+        `agent=${agentId} session=${sessionKey} senderIsOwner=${ctx.senderIsOwner ?? "absent"}`,
+    );
+  }
+
+  const loaded =
+    gate.permitted.length > 0
+      ? await loadTools(agentId, sessionKey, gate.permitted)
+      : { added: [], alreadyPresent: [] };
+  const live = new Set([...loaded.added, ...loaded.alreadyPresent]);
+  const attached: AttachedToolLine[] = [];
+  for (const name of gate.permitted) {
+    if (live.has(name)) {
+      attached.push({ name, description: toolSummaryLine(getTool(name)?.description) ?? "" });
+    } else {
+      refused.push({ name, reason: NO_STORED_ENTRY });
+    }
+  }
+  return { attached, refused };
+}
