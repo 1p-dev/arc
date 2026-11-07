@@ -1771,7 +1771,65 @@ export async function searchSkills(
   prefixHeld?: ReadonlySet<string>,
 ): Promise<SearchableSkill[]> {
   const queryStemmed = tokenise(query);
+  const entries = await searchableEntries(workspaceDir, agentRole, context, prefixHeld);
+  if (queryStemmed.length === 0) {
+    // No useful query -- return all deferred skills sorted by name
+    return entries
+      .map((e) => e.skill)
+      .filter((s) => s.tier === "deferred")
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .slice(0, limit);
+  }
 
+  const scored = entries
+    .map((entry) => {
+      let score = scoreSkill(entry, queryStemmed);
+      // Small boost for workspace-local skills (more likely relevant)
+      if (entry.skill.isWorkspaceLocal) score *= 1.15;
+      // A project skill (the active project's or a level above it) should
+      // win a near tie over every lower-precedence catalogue.
+      if (entry.skill.isProjectLocal) score *= 1.25;
+      // Nudge for skills the agent already has as hints. Deliberately
+      // smaller than the workspace boost: hints are already in the prompt,
+      // so we just want near-tie matches to surface the agent's own toolkit
+      // first, not to leapfrog genuinely better non-hinted matches.
+      if (hintedSkills && hintedSkills.has(entry.skill.name)) score *= 1.1;
+      return { skill: entry.skill, score };
+    })
+    .filter((r) => r.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit);
+
+  return scored.map((r) => r.skill);
+}
+
+/**
+ * Every skill this caller may see, whatever its tier, by name: the whole
+ * catalogue the hydrated search's judge reads, so no keyword miss can hide a
+ * skill (private-repo/1p/plans/hydrated-context-search/). The same
+ * precedence and the same exclusions as `searchSkills`.
+ */
+export async function listSearchableSkills(
+  workspaceDir?: string,
+  agentRole?: AgentSkillRole,
+  context?: SkillResolutionContext,
+  prefixHeld?: ReadonlySet<string>,
+): Promise<SearchableSkill[]> {
+  const entries = await searchableEntries(workspaceDir, agentRole, context, prefixHeld);
+  return entries.map((e) => e.skill).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * The entries a caller may search: the role-aware subset of the global index,
+ * with the workspace's skills over it, the project's over those, and what the
+ * caller's prefix already holds left out.
+ */
+async function searchableEntries(
+  workspaceDir?: string,
+  agentRole?: AgentSkillRole,
+  context?: SkillResolutionContext,
+  prefixHeld?: ReadonlySet<string>,
+): Promise<IndexedSkill[]> {
   // Filter the role-aware subset of the global index: universal skills
   // (role === undefined) plus role-tagged skills matching the caller.
   const roleFiltered = indexState.indexedEntries.filter((e) => !e.skill.role || e.skill.role === agentRole);
@@ -1832,35 +1890,7 @@ export async function searchSkills(
   if (prefixHeld && prefixHeld.size > 0) {
     entries = entries.filter((entry) => !prefixHeld.has(entry.skill.name));
   }
-  if (queryStemmed.length === 0) {
-    // No useful query -- return all deferred skills sorted by name
-    return entries
-      .map((e) => e.skill)
-      .filter((s) => s.tier === "deferred")
-      .sort((a, b) => a.name.localeCompare(b.name))
-      .slice(0, limit);
-  }
-
-  const scored = entries
-    .map((entry) => {
-      let score = scoreSkill(entry, queryStemmed);
-      // Small boost for workspace-local skills (more likely relevant)
-      if (entry.skill.isWorkspaceLocal) score *= 1.15;
-      // A project skill (the active project's or a level above it) should
-      // win a near tie over every lower-precedence catalogue.
-      if (entry.skill.isProjectLocal) score *= 1.25;
-      // Nudge for skills the agent already has as hints. Deliberately
-      // smaller than the workspace boost: hints are already in the prompt,
-      // so we just want near-tie matches to surface the agent's own toolkit
-      // first, not to leapfrog genuinely better non-hinted matches.
-      if (hintedSkills && hintedSkills.has(entry.skill.name)) score *= 1.1;
-      return { skill: entry.skill, score };
-    })
-    .filter((r) => r.score > 0)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, limit);
-
-  return scored.map((r) => r.skill);
+  return entries;
 }
 
 /** Drop the index. For tests: it is process-global, so cases leak into each

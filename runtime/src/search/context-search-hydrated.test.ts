@@ -371,6 +371,52 @@ describe("after a compaction", () => {
   });
 });
 
+describe("the whole catalogue", () => {
+  it("lets the judge pick a skill the keyword strands never found", async () => {
+    const h = harness();
+    h.deps.catalogue = async () => [
+      {
+        provider: "skills",
+        path: "/skills/telegram-bot/SKILL.md",
+        snippet: "Telegram bots",
+        rank: {
+          name: "telegram-bot",
+          description: "Telegram bots.",
+          summary: "Sending to a Telegram bot.",
+          sizeBytes: 60,
+        },
+      },
+    ];
+    SCORES["telegram-bot"] = 0.9;
+    const loadSkill = h.deps.loadSkill;
+    h.deps.loadSkill = async (name) =>
+      name === "telegram-bot"
+        ? { body: "# Telegram bot\n\nSend with telegram_send.", digest: "d-tg" }
+        : loadSkill(name);
+    try {
+      const out = await search(h);
+      expect(out).toContain("## telegram-bot/SKILL.md");
+      expect(out).toContain("Send with telegram_send.");
+      // The strands' own hit for the same skill is not judged twice.
+      expect(out).toContain("## schedule-router/SKILL.md");
+      expect(out.split("schedule-router").length).toBeGreaterThan(1);
+    } finally {
+      delete SCORES["telegram-bot"];
+    }
+  });
+
+  it("is not read for a pointers-only call", async () => {
+    const h = harness();
+    let asked = false;
+    h.deps.catalogue = async () => {
+      asked = true;
+      return [];
+    };
+    await search(h, { attach: [] });
+    expect(asked).toBe(false);
+  });
+});
+
 describe("the switches", () => {
   it("attach limited to tools makes every skill and note a pointer", async () => {
     const h = harness();

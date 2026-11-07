@@ -22,7 +22,7 @@ import { resolvePrefixHeldSkills } from "../agents/skills/prefix-held.js";
 import { resolveSkillWithContext, type SkillResolutionContext } from "../agents/skills/resolution.js";
 import { skillSearchFacts, type SkillSearchFacts } from "../agents/skills/skill-summary.js";
 import { searchSkills, type SearchableSkill } from "../agents/skills/sync.js";
-import { searchTools } from "../agents/tools/registry/catalog.js";
+import { searchTools, type ToolEntry } from "../agents/tools/registry/catalog.js";
 import { toolSchemaBytes, toolsetSchemaBytes } from "../agents/tools/registry/tool-size.js";
 import { searchToolsets } from "../agents/tools/registry/toolsets.js";
 import { getClientForSource, type ContextSource } from "../context-sources/service.js";
@@ -236,7 +236,12 @@ export async function searchSkillsProvider(
     // The caller's prefix already holds these, so a row for one is noise.
     await resolvePrefixHeldSkills(agentId, workspaceDir),
   );
-  return results.map((s: SearchableSkill) => ({
+  return results.map(skillSearchResult);
+}
+
+/** A skill as a search result row, from the catalogue strand or the whole catalogue. */
+export function skillSearchResult(s: SearchableSkill): UnifiedResult {
+  return {
     provider: "skills",
     path: formatSearchableSkillLocation(s),
     // Skill descriptions are the agent's signal for whether to load the skill --
@@ -250,7 +255,7 @@ export async function searchSkillsProvider(
       ...(s.summary ? { summary: s.summary } : {}),
       ...(s.sizeBytes !== undefined ? { sizeBytes: s.sizeBytes } : {}),
     },
-  }));
+  };
 }
 
 /**
@@ -285,21 +290,23 @@ export function toolsetResults(keywords: string): UnifiedResult[] {
 
 export async function searchToolsProvider(keywords: string, limit: number): Promise<UnifiedResult[]> {
   const results = searchTools(keywords, limit);
-  return [
-    ...results.map((t) => ({
-      provider: "tools",
-      type: t.source, // "plugin" | "player-one"
-      path: t.name,
-      snippet: truncate(t.description, 200),
-      rank: {
-        name: t.name,
-        description: t.description,
-        ...(t.summary ? { summary: t.summary } : {}),
-        sizeBytes: toolSchemaBytes(t),
-      },
-    })),
-    ...toolsetResults(keywords),
-  ];
+  return [...results.map(toolSearchResult), ...toolsetResults(keywords)];
+}
+
+/** A tool as a search result row, from the catalogue strand or the whole catalogue. */
+export function toolSearchResult(t: ToolEntry): UnifiedResult {
+  return {
+    provider: "tools",
+    type: t.source, // "plugin" | "player-one"
+    path: t.name,
+    snippet: truncate(t.description, 200),
+    rank: {
+      name: t.name,
+      description: t.description,
+      ...(t.summary ? { summary: t.summary } : {}),
+      sizeBytes: toolSchemaBytes(t),
+    },
+  };
 }
 
 export async function searchFlowsProvider(

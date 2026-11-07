@@ -34,7 +34,8 @@ import {
   RANKER_THRESHOLDS,
   type RankedSearchLog,
 } from "./context-search-rankers.js";
-import type { ContextSearchParams } from "./context-search-shared.js";
+import type { ContextSearchParams, UnifiedResult } from "./context-search-shared.js";
+import { catalogueCandidates, mergeCatalogue } from "./hydrate/catalogue.js";
 import {
   capPointers,
   executePlan,
@@ -86,6 +87,9 @@ export type HydratedSearchDeps = RankedSearchDeps & {
   attachableTools: () => Promise<ReadonlySet<string> | null>;
   /** The configured selector's name, if the operator set one. */
   selectorName?: () => string | undefined;
+  /** Every skill and tool the agent may use, as search rows, for the judge to
+   *  read whole rather than what the keyword strands happened to hit. */
+  catalogue?: () => Promise<readonly UnifiedResult[]>;
 };
 
 export async function handleHydratedSearch(
@@ -104,7 +108,12 @@ export async function handleHydratedSearch(
   if (gathered.kind === "refused") {
     return hydratedSearchResult(withLead(gathered.text, [explain()]));
   }
-  const { fan, sent, overBudget, unjudgeable, notSearched } = gathered;
+  const { fan, overBudget, unjudgeable, notSearched } = gathered;
+  // The judge reads the whole skill and tool catalogue, not the keyword hits,
+  // when the caller lets those groups attach; pointers-only keeps the strands'.
+  const wantsCatalogue = options.attach.has("skills") || options.attach.has("tools");
+  const catalogue = wantsCatalogue && deps.catalogue ? catalogueCandidates(await deps.catalogue()) : [];
+  const sent = mergeCatalogue(gathered.sent, catalogue);
   const lead = [explain(), fan.sourceNote];
   const footer = [notSearched].filter((note): note is string => !!note);
 

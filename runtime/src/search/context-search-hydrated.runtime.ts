@@ -14,6 +14,7 @@
 import type { HydratedSearchDeps } from "./context-search-hydrated.js";
 import { createRankedSearchDeps, type RankedSearchRuntimeContext } from "./context-search-ranker.runtime.js";
 import { attachTools } from "./hydrate/attach.runtime.js";
+import { catalogueResults } from "./hydrate/catalogue.runtime.js";
 import { createHydratedJudge } from "./hydrate/judge.runtime.js";
 import { readAlreadyHave, recordHydrated } from "./hydrate/record.runtime.js";
 import { currentSkillDigest, loadSkillBody } from "./hydrate/skill.runtime.js";
@@ -48,5 +49,6 @@ export function createHydratedSearchDeps(ctx: HydratedSearchRuntimeContext): Hyd
     // tools_load would refuse the same way.
     attachableTools: async () => null,
     selectorName: () => undefined,
+    catalogue: () => catalogueResults(ctx),
   };
 }

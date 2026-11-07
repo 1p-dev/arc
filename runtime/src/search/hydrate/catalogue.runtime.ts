@@ -1,0 +1,82 @@
+/**
+ * The whole catalogue for the judge
+ * (private-repo/1p/plans/hydrated-context-search/sections/02-the-budget.md, "The judge").
+ *
+ * The skills and tools strands of the fan-out are keyword matches on names and
+ * descriptions, and a brief whose words miss them hands the judge nothing to
+ * pick ("catalogues 0" on mai, 2026-11-07). The judge reads summaries anyway,
+ * so for these two groups it reads every skill and every tool the agent may
+ * use, each search: a few hundred short rows, split into parallel calls by
+ * the judge, for a fraction of a cent. Memory and chats keep retrieval, since
+ * Fold and the full-text index are the only way to narrow them.
+ *
+ * What the agent may use is decided here as the strands decide it: skills by
+ * role, workspace, project and the prefix-held set; tools by the hard
+ * exclusions and the agent's allowlist (null is unmanaged, so every tool).
+ */
+
+import { resolveAgentSkillRole } from "../../agents/skills/agent-skill-role.js";
+import { resolvePrefixHeldSkills } from "../../agents/skills/prefix-held.js";
+import { listSearchableSkills } from "../../agents/skills/sync.js";
+import { readAgentToolAllowlist } from "../../agents/tools/policy/allowlist.js";
+import { toolHardExclusion } from "../../agents/tools/policy/tool-hard-exclusions.js";
+import { listTools } from "../../agents/tools/registry/catalog.js";
+import { skillSearchResult, toolSearchResult } from "../context-search-providers.js";
+import type { UnifiedResult } from "../context-search-shared.js";
+
+export type CatalogueContext = { agentId: string; workspaceDir?: string; sessionKey?: string };
+
+/** Every skill this agent may see, as search rows. */
+export async function catalogueSkills(ctx: CatalogueContext): Promise<UnifiedResult[]> {
+  const role = resolveAgentSkillRole(ctx.agentId) ?? undefined;
+  const held = await resolvePrefixHeldSkills(ctx.agentId, ctx.workspaceDir);
+  const skills = await listSearchableSkills(
+    ctx.workspaceDir,
+    role,
+    { sessionKey: ctx.sessionKey, workspaceDir: ctx.workspaceDir, agentId: ctx.agentId },
+    held,
+  );
+  return skills.map(skillSearchResult);
+}
+
+/** Every tool this agent may load, as search rows: the gates the attach applies, applied first. */
+export async function catalogueTools(ctx: CatalogueContext): Promise<UnifiedResult[]> {
+  const allowlist = await readAgentToolAllowlist(ctx.agentId);
+  return listTools()
+    .filter((tool) => !toolHardExclusion(tool.name, { agentId: ctx.agentId, isSandbox: false }))
+    .filter((tool) => allowlist === null || allowlist.has(tool.name))
+    .map(toolSearchResult);
+}
+
+/** How long one agent's catalogue rows are reused before they are built again. */
+export const CATALOGUE_CACHE_MS = 30_000;
+
+type CachedRows = { at: number; rows: UnifiedResult[] };
+const cache = new Map<string, CachedRows>();
+
+/**
+ * Both catalogues; a failure in one leaves the other, and the strands' own
+ * hits still stand. The rows are built from in-memory indexes, but the skills
+ * side walks the workspace and the project scope, so one agent's rows are
+ * kept for a short while: searches come in bursts within a turn, and a skill
+ * installed mid-turn is found on the next burst.
+ */
+export async function catalogueResults(ctx: CatalogueContext, now: () => number = Date.now): Promise<UnifiedResult[]> {
+  const key = `${ctx.agentId}\u0000${ctx.workspaceDir ?? ""}\u0000${ctx.sessionKey ?? ""}`;
+  const cached = cache.get(key);
+  if (cached && now() - cached.at < CATALOGUE_CACHE_MS) {
+    return cached.rows;
+  }
+  const [skills, tools] = await Promise.all([
+    catalogueSkills(ctx).catch(() => [] as UnifiedResult[]),
+    catalogueTools(ctx).catch(() => [] as UnifiedResult[]),
+  ]);
+  const rows = [...skills, ...tools];
+  cache.set(key, { at: now(), rows });
+  return rows;
+}
+
+/** For tests: forget every agent's rows. */
+export function resetCatalogueCacheForTests(): void {
+  cache.clear();
+}
