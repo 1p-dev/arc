@@ -6,7 +6,7 @@ metadata:
     emoji: "\U0001F465"
     always: false
 disable-model-invocation: true
-# dev (not loaded -- frontmatter comment): Tiny team-awareness pointer. Force-loaded into every non-sandboxed agent's prompt every turn; keep it tiny. The live org chart is the operator-authored `team-skill` (instance-shared); sub-teams are `team-<name>-skill`. Full procedures live in `team-management`. nano-common-router points here at intake ("Team first"), so the rule has this one home.
+# dev (not loaded -- frontmatter comment): Tiny team-awareness pointer. Force-loaded into every non-sandboxed agent's prompt every turn; keep it tiny. The live org chart is the operator-authored `team-skill` (instance-shared); sub-teams are `team-<name>-skill`. Full procedures live in `team-management`. The searchable common-router points here at intake ("Team first", moved from nano-common-router on 2026-11-07), so the rule has this one home.
 ---
 
 # Team

@@ -193,3 +193,9 @@ Common ID-bearing routes the agent will want to build on the fly. Substitute the
 - **Use real IDs.** If you don't have the jobId / workspaceId / runId from a tool call, describe the page in words (e.g. "open the Jobs page and pick the one called 'X'") instead of inventing an ID.
 - **Job tabs are path segments, not query params** — `/jobs/<id>/team`, not `/jobs/<id>?tab=team`. Use the lowercase tab values shown in the tables above. (Other query params like `/search?scope=…` are still case-sensitive.)
 - **If a page isn't listed**, check the `admin-ui-pages` skill when it is an Admin page: only the common ones are here. Otherwise it is not part of the maintained directory, so tell the operator and offer to add it rather than guessing.
+
+## Quoting a chat link
+
+Moved from the base prompt (nano-misc) on 2026-11-07.
+
+- Quoting a chat link → a session KEY is not a URL path. `agent:main:aa:<uuid>` becomes `/chat/agent/main/aa/<uuid>`: split the colons into slashes, never paste the key verbatim.

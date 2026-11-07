@@ -634,8 +634,14 @@ describe("the tool definition", () => {
     expect(tool.description).toContain(load);
     expect(tool.description).toContain(once);
     const { readFileSync } = await import("node:fs");
-    const nanoLoop = readFileSync(new URL("../../assets/skill-data/nano-loop/SKILL.md", import.meta.url), "utf8");
-    expect(nanoLoop).toContain(
+    // The loop's sentence moved word for word from the base prompt (nano-loop)
+    // to the searchable `context-search-basics` skill on 2026-11-07, when the
+    // hydrated search's description took over teaching the call.
+    const read = (rel: string) => readFileSync(new URL(`../../assets/${rel}/SKILL.md`, import.meta.url), "utf8");
+    const nanoLoop = read("skill-data/nano-loop");
+    const basics = read("skills/context-search-basics");
+    expect(nanoLoop).not.toContain("If you know a skill's or tool's name");
+    expect(basics).toContain(
       "If you know a skill's or tool's name, load it with `skills_load` or `tools_load`; never search for it. When a row answers the question, open it; search again only for a different subject or when nothing relevant was shown.",
     );
   });

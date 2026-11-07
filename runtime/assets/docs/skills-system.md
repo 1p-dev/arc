@@ -34,7 +34,7 @@ Core skills appear in the system prompt's XML skill list. Every session pays the
 - Small high-frequency routers that point to families of sub-skills
 - The skill catalogue itself
 
-Keep detailed classifiers out of the core set. For example, `nano-common-router` carries the small execution-shape gate, while the detailed `work-router` is an exact-loaded child under `skill-data`.
+Keep detailed classifiers out of the core set. For example, the searchable `execution-shape-gate` carries the small execution-shape gate, while the detailed `work-router` is an exact-loaded child under `skill-data`.
 
 ### Deferred (discoverable via search)
 
@@ -69,7 +69,7 @@ Example with a router skill:
 
 ```
 User: "Research competitor pricing and write a report"
-  --> nano-common-router (core): recognises job-shaped work
+  --> execution-shape-gate (found by context_search): recognises job-shaped work
   --> Agent calls skills_load({ skill: "work-router" })
   --> work-router (child): chooses the detailed JOB path
 ```

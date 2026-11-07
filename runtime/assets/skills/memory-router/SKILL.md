@@ -5,9 +5,9 @@ metadata:
   player-one:
     emoji: "🧠"
     always: false
-    summary: "Map for memory work: recall (search-router), saving, which memories an agent can search, creating (memory-system) or filling (memory-building) a Memory Space, the Memories UI, registry upkeep and Fold. Applies when a request is about remembering, recalling or managing Memory Spaces. One ordinary save is just save_memory."
+    summary: "Map for memory work: recall (search-router), saving, which memories an agent can search, creating (memory-system) or filling (memory-building) a Memory Space, the Memories UI, registry upkeep and Fold, including searching related code-repo Fold projects through a Fold MCP server. Applies when a request is about remembering, recalling or managing Memory Spaces, or a task touches a repo listed under Related Fold projects. One ordinary save is just save_memory."
 disable-model-invocation: true
-# dev (not loaded -- frontmatter comment): The memory router-of-routers. One screen; points each memory lane at its detail skill. Reached from nano-common-router (keyword) and nano-loop (the basics paragraph). Keep it a map, not a manual.
+# dev (not loaded -- frontmatter comment): The memory router-of-routers. One screen; points each memory lane at its detail skill. Reached from common-router (keyword) and nano-loop (the basics paragraph). Keep it a map, not a manual.
 ---
 
 # Memory — pick the lane
@@ -43,3 +43,15 @@ You auto-search your canonical primary Memory, shared Memories connected to the 
 
 ## Fold directly
 - **`fold-api`** / **`fold-tools`** — drive a Fold instance over HTTP / the `fold.*` runtime RPCs, beyond what `context_search` already covers.
+
+## Main agent: memory is `context_search`, and code-repo Fold projects
+
+Moved from the base prompt (nano-main-router) on 2026-11-07.
+
+Your loop and the Managing Tools section cover `context_search` (default first call), `skills_load` / `skills_search` and `tools_search`. Main also has:
+
+**Your memory IS `context_search`.** There is no "core memory file" to read by hand. `context_search` fans out across your registered memory systems (engram and any others), plus FTS5 (jobs / tasks / sessions / messages / files) and the skill / tool / flow catalogues, in one call. When a result points at a past decision, preference, or project fact, follow it and read the underlying concept file if you need the detail.
+
+**Fold (semantic code search across project repos, via a Fold MCP server).** Some workspaces track a list of related code-repo Fold projects (e.g. `player-one`) — kept in `AGENTS.md` under a "Related Fold projects" heading if present. When a task touches one of those repos, search it with the Fold MCP tools -- `memory_search` for semantic queries, `memory_list` to browse, `file_read` to pull a specific file by path. Pass the slug as the `project` parameter. Fire searches across multiple projects in parallel -- speed beats caution.
+
+Note: this is **not** the same as the platform `fold.search` runtime method (that one indexes end-user workspaces and is covered by the `fold-api` skills -- do not confuse them). It's also distinct from your own memory systems, which `context_search` already covers.

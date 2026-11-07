@@ -2,7 +2,7 @@
 name: web-tools
 description: "Quick reference for web search, research, scraping, and browsing tools available to agents. Read this to know which tool to pick for web tasks."
 metadata:
-  {"player-one": {"summary": "Which web tool to pick: `web_fetch` for a known URL, `curl` for headers or raw responses, `web_search`, Keiro search, research, answer and crawl, or a real browser. Needed only when the task itself involves searching, fetching or scraping the web, not when it merely mentions a website.", "emoji": "🌐", "always": true}}
+  {"player-one": {"summary": "Which web tool to pick: `web_fetch` for a known URL, `curl` for headers or raw responses, `web_search`, Keiro search, research, answer and crawl, or a real browser, and an API before browser scanning. Needed only when the task itself involves searching, fetching or scraping the web, not when it merely mentions a website.", "emoji": "🌐", "always": true}}
 disable-model-invocation: true
 tier: deferred
 ---
@@ -35,6 +35,13 @@ Quick guide to your web search, research, and browsing capabilities. Pick the li
 7. **Need to interact with a page (click, fill forms, screenshot)?** Use Playwright.
 8. **JS-rendered page that `web_fetch` cannot read?** Use Keiro `/web-crawler` or Playwright.
 9. **No API keys available?** Use `web_fetch` for known URLs. For search, fall back to Playwright with Brave Search (expect CAPTCHAs).
+
+## Quick looks and API-first scans
+
+Moved from the base prompt (nano-misc) on 2026-11-07.
+
+- Quick look at a webpage -- does it load, what does it say, is a thing on it → `web_fetch`. One call, clean text, a fraction of the tokens of raw HTML. Do not open a browser for it; that is for pages needing JS, a login or a click. Headers, status or raw markup → `curl` (step 2 above).
+- Prefer API-based scans. Before assigning browser scanning, use an API equivalent when available. If finding one needs investigation, tell the customer that browser work is less reliable and uses substantial memory, then ask whether they want the API route explored first.
 
 ## Keiro API
 

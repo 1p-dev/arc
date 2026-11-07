@@ -114,6 +114,12 @@ describe("agent skill family", () => {
       path.join(repoRoot, "runtime", "assets", "skill-data", "nano-common-router", "SKILL.md"), "utf8");
     expect(common).not.toContain("`agent-router`");
     expect(common).toContain("only main does that");
+    // The router map moved to the searchable `common-router` (2026-11-07),
+    // which any agent can find: it keeps the route off too.
+    const commonMap = readFileSync(
+      path.join(repoRoot, "runtime", "assets", "skills", "common-router", "SKILL.md"), "utf8");
+    expect(commonMap).not.toContain("`agent-router`");
+    expect(commonMap).toContain("`agent-sandboxed-explain`");
 
     const mainRouter = readFileSync(
       path.join(mainSkills, "nano-main-router", "SKILL.md"), "utf8");

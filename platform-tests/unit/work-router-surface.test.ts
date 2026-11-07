@@ -5,7 +5,12 @@ import { describe, expect, it } from "vitest";
 const root = join(__dirname, "../..");
 
 describe("work router surface", () => {
-  it("keeps the detailed router hidden behind the force-loaded nano classifier", () => {
+  it("keeps the detailed router hidden behind the searchable execution-shape gate", () => {
+    // The gate left the base prompt (nano-common-router) on 2026-11-07 for a
+    // searchable skill; work-router stays an unsearchable child, so the gate is
+    // its route and its summary has to name it.
+    const gate = readFileSync(join(root, "runtime/assets/skills/execution-shape-gate/SKILL.md"), "utf8");
+    const map = readFileSync(join(root, "runtime/assets/skills/common-router/SKILL.md"), "utf8");
     const nano = readFileSync(join(root, "runtime/assets/skill-data/nano-common-router/SKILL.md"), "utf8");
     const router = readFileSync(join(root, "runtime/assets/skill-data/work-router/SKILL.md"), "utf8");
     const schedule = readFileSync(join(root, "runtime/assets/skills/schedule-router/SKILL.md"), "utf8");
@@ -19,16 +24,20 @@ describe("work router surface", () => {
     expect(router).not.toContain("The single entry point for all work routing");
     expect(router).not.toContain("Every work request passes through here");
 
-    expect(nano).toContain("Do not load `work-router` solely");
-    expect(nano.indexOf("Apply this execution-shape gate")).toBeLessThan(
-      nano.indexOf("- Scheduling / reminder"),
-    );
-    expect(nano).toContain('"Add a null check"');
-    expect(nano).toContain('"Remind me every day at 08:30 to check my email" → `schedule-router` only');
-    expect(nano).toContain('"Keep an eye on my inbox and tell me only if something is urgent"');
-    expect(nano).toContain('"I\'d like to make a daily routine to scan my emails" → `work-router` first');
-    expect(nano).toContain('"Research competitor pricing and write a report"');
-    expect(nano).toContain('"Make onboarding repeatable and auditable"');
+    expect(gate).toMatch(/^name: execution-shape-gate$/m);
+    expect(gate).toMatch(/^\s+summary: ".*`work-router`.*"$/m);
+    expect(gate).toContain("Moved from the base prompt (nano-common-router) on 2026-11-07.");
+    expect(gate).toContain("Do not load `work-router` solely");
+    expect(gate).toContain("Apply this execution-shape gate before the domain routers");
+    // The scheduling line in the map defers to the gate by name.
+    expect(map).toContain("matches the `work-router` gate in `execution-shape-gate` first");
+    expect(gate).toContain('"Add a null check"');
+    expect(gate).toContain('"Remind me every day at 08:30 to check my email" → `schedule-router` only');
+    expect(gate).toContain('"Keep an eye on my inbox and tell me only if something is urgent"');
+    expect(gate).toContain('"I\'d like to make a daily routine to scan my emails" → `work-router` first');
+    expect(gate).toContain('"Research competitor pricing and write a report"');
+    expect(gate).toContain('"Make onboarding repeatable and auditable"');
+    expect(nano).not.toContain("execution-shape gate");
     expect(router).toContain('"I\'d like to make a daily routine to scan my emails"');
     expect(schedule).toContain("load `work-router` first");
     expect(schedule).toContain("scheduled-task-versus-flow decision");
@@ -37,7 +46,7 @@ describe("work router surface", () => {
   it("routes ordinary coding directly and only escalates structured execution", () => {
     const coding = readFileSync(join(root, "runtime/assets/skills/coding-router/SKILL.md"), "utf8");
 
-    expect(coding).toContain("reached directly from `nano-common-router`");
+    expect(coding).toContain("reached directly from `common-router`");
     expect(coding).toContain("Load `work-router` only");
     expect(coding).not.toContain("reached from `work-router`");
   });

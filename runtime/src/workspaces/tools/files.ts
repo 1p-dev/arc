@@ -138,7 +138,7 @@ function buildHarnessReminder(flowName: string | null): string {
   const nameSnippet = flowName ? `"${flowName}"` : "<flow-name>";
   return (
     "This FLOW.md declares `shape: llm-stepped`. Do NOT execute the steps inline by calling RUN SKILL / RUN HELPER targets directly — that bypasses the harness, leaves no `flow_runs` row, and gives up the StepBriefing scope anti-drift + durability across compaction. To run it, drive it via `flow_step`:\n" +
-    `  1. tools_load({toolsets:["flow-runs"]}) — loading auto-continues and the schemas attach on the NEXT turn (platform invariant — see nano-tool-naming).\n` +
+    `  1. tools_load({toolsets:["flow-runs"]}) — loading auto-continues and the schemas attach on the NEXT turn (platform invariant — see the tool-loading skill).\n` +
     `  2. flow_step({action:"start", flowName:${nameSnippet}}) IMMEDIATELY on the next turn, before anything else.\n` +
     `  3. Loop: do the step, flow_step({action:"complete", runId, result}), receive next StepBriefing, repeat.\n` +
     "If you find yourself reading FLOW.md to 'figure out what to do' — stop, start the harness instead. If you're authoring/discussing the flow (not running it), this reminder is harmless context. See llm-stepped-flow-router + flowdown-executor skills."

@@ -70,7 +70,6 @@ const NANO_BASELINE = [
   "nano-boundaries",
   "nano-anti-ai-voice",
   "nano-silent-reply",
-  "nano-platform-reference",
   "nano-common-router",
   "nano-misc",
   "nano-todo",

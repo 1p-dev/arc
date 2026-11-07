@@ -4,14 +4,15 @@ import { describe, expect, it } from "vitest";
 
 // The 3D skills (operator, 2026-10-27): `3d-models` for what the preview draws, its child `3d-editing` for making and
 // changing models (three.js with Node by default), and `blender` for the person's own Blender through Sidekick and
-// Blender's Python. Each is reachable from the nano router, and the facts checked on the instances stay in them.
+// Blender's Python. Each is reachable from the router map (`common-router`, moved out of the base prompt on
+// 2026-11-07), and the facts checked on the instances stay in them.
 
 const root = join(import.meta.dirname, "../..");
 const read = (path: string) => readFileSync(join(root, path), "utf8");
 const models = read("runtime/assets/skills/3d-models/SKILL.md");
 const editing = read("runtime/assets/skill-data/3d-editing/SKILL.md");
 const blender = read("runtime/assets/skills/blender/SKILL.md");
-const router = read("runtime/assets/skill-data/nano-common-router/SKILL.md");
+const router = read("runtime/assets/skills/common-router/SKILL.md");
 
 describe("the 3D skills", () => {
   it("are where search and loading find them: two searchable, the editing child under 3d-models", () => {
@@ -21,7 +22,7 @@ describe("the 3D skills", () => {
     expect(blender).toMatch(/^name: blender$/m);
   });
 
-  it("are all named in one line of the nano router, and 3d-models points at the other two", () => {
+  it("are all named in one line of the router map, and 3d-models points at the other two", () => {
     const line = router.split("\n").find((l) => l.includes("`3d-models`")) ?? "";
     for (const name of ["`3d-models`", "`3d-editing`", "`blender`"]) expect(line, name).toContain(name);
     expect(line.length).toBeLessThan(260);

@@ -5,7 +5,7 @@ metadata:
   player-one:
     emoji: "📨"
     always: false
-    summary: "How the system reaches the human operator: ask a question, send a notification, configure which channels they receive things on (Telegram, Slack, WhatsApp, Discord, Signal, iMessage, LINE, in-app). Outbound only, for agents, flows, cron jobs and webhooks; a flow that responds to inbound messages is flow-router."
+    summary: "How the system reaches the human operator: ask a question, send a notification, configure which channels they receive things on (Telegram, Slack, WhatsApp, Discord, Signal, iMessage, LINE, in-app), or nudge them into a fresh chat from the bell. Outbound only, for agents, flows, cron jobs and webhooks; a flow that responds to inbound messages is flow-router."
 tier: core
 tags: [communication, operator, messaging, channels, telegram, slack, whatsapp, email, email-connect, discord, signal, imessage, line, in-app, smtp, imap, routing, notifications, notify, alerts, ask, reply, inbox, contact, reach, fan-out, urgency]
 disable-model-invocation: true
@@ -165,6 +165,10 @@ operator_open_chat({
 Use this to *guide* the operator into a conversation rather than just telling them something — onboarding nudges, "want to try the new X?", "review what changed". Unlike `operator_notify`, this is **in-app only**: there's no clickable chat on Telegram/email, so it never fans out to external channels. It does not wait for a reply.
 
 > Server-side, the same notification is available to platform/migration code as `notifyOpenChat({ prompt, message?, agentId?, buttonLabel? })` in `operatorChannel.ts` — use that to nudge users after an upgrade or feature rollout.
+
+Moved from the base prompt (nano-misc) on 2026-11-07.
+
+- Want to *nudge* the operator into a specific chat — surface a new feature, offer a walk-through, "want to try X?" → `operator_open_chat({ prompt, message?, agentId? })` drops a one-click notification in their bell that opens a fresh chat (default `main`) and auto-sends `prompt`. In-app only, one-way. Detail above.
 
 ### `operator_channel_config({ action, ... })`
 

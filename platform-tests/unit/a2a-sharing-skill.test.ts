@@ -30,7 +30,7 @@ import { SHARE_TOOL_NAME } from "../../runtime/src/canon/permission-requests-sha
 
 const root = join(__dirname, "../..");
 const skillPath = join(root, "runtime/assets/skills/sharing/SKILL.md");
-const routerPath = join(root, "runtime/assets/skill-data/nano-common-router/SKILL.md");
+const routerPath = join(root, "runtime/assets/skills/common-router/SKILL.md");
 
 const skill = readFileSync(skillPath, "utf8");
 
@@ -39,10 +39,11 @@ describe("the sharing skill", () => {
     expect(existsSync(skillPath)).toBe(true);
   });
 
-  it("is reachable: the force-loaded router names it", () => {
-    // Base-loaded prose is the only way an agent learns the skill is there.
-    // Hinting it INSTEAD would cost a catalogue row every turn, and hinting it
-    // as well is what `skills-hint-redundancy.test.ts` refuses.
+  it("is reachable: the router map names it", () => {
+    // The map left the base prompt on 2026-11-07 for the searchable
+    // `common-router`; the skill's own summary is what the context_search judge
+    // reads, and the map keeps its line. A hint would cost a catalogue row
+    // every turn instead.
     expect(readFileSync(routerPath, "utf8")).toContain("`sharing`");
     expect(readFileSync(routerPath, "utf8")).not.toContain("`agent-sharing`");
   });

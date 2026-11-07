@@ -25,4 +25,8 @@ Use the path owned by the consumer. Trusted runtime integrations and connection 
 
 Existing ENV/file credentials remain available to their old consumers as `Legacy (agent-readable)` items until every consumer is checked and converted. Their ENV and saved credential names remain searchable aliases. New installations have no legacy migration to run.
 
+Moved from the base prompt (nano-misc) on 2026-11-07.
+
+- Vault-native installs skip migration; existing ENV/files stay usable and their mirrored Vault items keep legacy-wide access until checked conversion.
+
 Project scope is an access boundary. Main may search metadata across all projects and tell another agent that a candidate exists, but it cannot silently share across projects. Vault access does not move with a chat or other entity; review it through `projects` and use the authenticated Vault UI for cross-project or operator-controlled approval. An authorised child receives the value as normal process data, so Vault reduces routine exposure rather than containing a deliberately hostile command.

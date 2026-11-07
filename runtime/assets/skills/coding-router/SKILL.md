@@ -16,7 +16,7 @@ disable-model-invocation: true
 
 A coding request just arrived. Before you start typing, do two things: **pick the right mechanism**, and **be honest with the user about what this platform is and isn't best at.** Player One's in-chat agent loop is excellent for bounded, well-scoped code work. It is *not* the strongest tool for large, open-ended, multi-file engineering — for that, a specialised coding harness (Claude Code, Codex) will produce materially better results, and the user deserves to know that rather than watch a general loop grind through it.
 
-This skill is reached directly from `nano-common-router`. It owns the coding mechanism choice; the actual work is done by the coding agent, harnesses, and craft skills it points at.
+This skill is reached directly from `common-router`. It owns the coding mechanism choice; the actual work is done by the coding agent, harnesses, and craft skills it points at.
 
 Load `work-router` only when coding also needs a coordinated background job, a scheduled or repeatable process, a stateful flow, or a genuine inline-versus-job decision. Size alone does not require it: a large change handled by one coding harness remains on this route.
 

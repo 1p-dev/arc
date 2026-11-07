@@ -190,6 +190,10 @@ Only ever use a key the operator gave you here — never invent or look one up. 
 subscription providers (Claude, ChatGPT, etc.) still sign in through the browser; this
 tool is for API-key endpoints.
 
+Moved from the base prompt (nano-misc) on 2026-11-07.
+
+- Adding/connecting an AI provider with a key the user gave you → collect it with a `secret` field in a `form` card and pass the answer's native vault reference to `providers action=connect`; the trusted tool validates and stores it server-side. Never resolve it, add it through ENV/config or restart the runtime for it.
+
 A custom connection gives you that endpoint's **chat** models. **Image generation is
 adapter-bound** — a custom connection only does images if the service speaks the
 OpenAI Images API (then `image_generate` with `model: "<connection>/<model>"` works via
