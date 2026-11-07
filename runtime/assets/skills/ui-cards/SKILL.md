@@ -116,7 +116,7 @@ These are what cards fail on.
 - **Links**: a `Link`, with an `https:` or `mailto:` or `tel:` href, or a page in Player One as a root-relative path (`/chat/...`, `/jobs/...`) that opens in the same tab; copy such routes from the `web-ui-pages` skill, never guess them. A display card about one thing with a page also sets that page as its `Card`'s `href`, so the whole card opens it.
 - **Pictures and sounds**: `https:` only, never SVG. A picture from the web is the handle your tools returned (web_fetch's `preview`, web_search's `thumbnail` or `logo`), bound as given; do not scrape pages for one. For a workspace file or an agent's face, bind the picture to data holding `{ "workspace": "media/photo.png" }` or `{ "avatar": "<agent id>" }`.
 - **Unknown values** stay off the card. A price, rating or date you could not check gets no row, fact or field, never a word in its place ("Not verified", "Check dates", "N/A"); your reply says so once ("live prices could not be checked").
-- **Limits**: 120 components, 12 levels deep, 400 rendered nodes, 100 list items, 8 vault fields, 20 action names, 32768 bytes of data, 4000 characters of text, 80 per label, 400 per field label.
+- **Limits**: 120 components, 12 levels deep, 400 rendered nodes, 100 list items, 8 vault fields, 20 action names, 262144 bytes of data, 100000 characters of text, 80 per label, 400 per field label.
 
 ## Examples
 

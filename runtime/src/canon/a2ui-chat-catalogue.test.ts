@@ -104,8 +104,8 @@ describe("the exports seam S1 names", () => {
       maxListItems: 100,
       maxVaultFields: 8,
       maxActionNames: 20,
-      maxDataBytes: 32768,
-      maxTextChars: 4000,
+      maxDataBytes: 262144,
+      maxTextChars: 100000,
       maxLabelChars: 80,
       maxFieldLabelChars: 400,
     });
@@ -560,7 +560,7 @@ describe("rule: text and label caps", () => {
   it("accepts Text at the cap and refuses one character over", () => {
     accepted(card(text("root", "x".repeat(LIMITS.maxTextChars))));
     const errors = refused(card(text("root", "x".repeat(LIMITS.maxTextChars + 1))));
-    expect(errors[0]).toMatchObject({ path: "/components/0/text", message: expect.stringContaining("4000") });
+    expect(errors[0]).toMatchObject({ path: "/components/0/text", message: expect.stringContaining("100000") });
   });
 
   it("holds labels to maxLabelChars", () => {
@@ -1323,7 +1323,7 @@ describe("validateDataModel", () => {
     expect(validateDataModel("x")).toMatchObject({ ok: false });
     expect(validateDataModel({ big: "x".repeat(LIMITS.maxDataBytes) })).toMatchObject({
       ok: false,
-      errors: [{ message: expect.stringContaining("32768") }],
+      errors: [{ message: expect.stringContaining("262144") }],
     });
   });
 });

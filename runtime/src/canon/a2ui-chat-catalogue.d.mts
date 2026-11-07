@@ -16,8 +16,8 @@ export interface Limits {
   readonly maxListItems: 100;
   readonly maxVaultFields: 8;
   readonly maxActionNames: 20;
-  readonly maxDataBytes: 32768;
-  readonly maxTextChars: 4000;
+  readonly maxDataBytes: 262144;
+  readonly maxTextChars: 100000;
   readonly maxLabelChars: 80;
   /** An input component's label (the question it asks); buttons, badges, options and tabs use maxLabelChars. */
   readonly maxFieldLabelChars: 400;

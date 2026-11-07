@@ -79,8 +79,10 @@ export const LIMITS = Object.freeze({
   // eight leaves room for that.
   maxVaultFields: 8,
   maxActionNames: 20,
-  maxDataBytes: 32768,
-  maxTextChars: 4000,
+  // Room for what people really write in a card: a long email's body, a document to check before it goes
+  // (operator, 2026-11-07: "remove silly limitations"; were 32768 bytes and 4000 characters).
+  maxDataBytes: 262144,
+  maxTextChars: 100000,
   maxLabelChars: 80,
   // A form field's label is a question ("Which of these should I book for
   // you, and should I use the company card?"), and the forms agents write

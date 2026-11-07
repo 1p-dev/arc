@@ -52,8 +52,8 @@ The caps every card is held to, `LIMITS`:
 | `maxListItems` | 100 |
 | `maxVaultFields` | 8 |
 | `maxActionNames` | 20 |
-| `maxDataBytes` | 32,768 |
-| `maxTextChars` | 4,000 |
+| `maxDataBytes` | 262,144 |
+| `maxTextChars` | 100,000 |
 | `maxLabelChars` (buttons, badges, options, tabs, the card title) | 80 |
 | `maxFieldLabelChars` (an input's question) | 400 |
 
@@ -97,7 +97,7 @@ Both tools are force-loaded on every ordinary agent's turn beside `todo` and `ti
 
 **Where it shows** (private-repo/1p/plans/panels/ phase 3, ruling 45). `placement: "chat"`, the default, draws the card in the reply. `placement: "tab"` draws it in a tab beside the web chat (a panels tab of kind `card`, `source: { uiId }`), for something the person works through while the conversation goes on (a quiz, flashcards, a long form); `tabId`, from an earlier result, shows the card in that card tab instead of opening another, the next question of a quiz. The card is built, stored, checked against the one waiting card a turn and answered exactly as in the chat; only where it draws differs. The result gains `tabId` and says the chat points to it, and the transcript's `ui_show` entry draws a one-line pointer with a button that brings the tab forward or opens it again (`components/panels/CardTabPointer.tsx`), while the tab draws the card with the chat's own mount. A channel turn and a sandboxed run have no tabs: the card draws in the chat as before and the result's hint says so. A tab only ever shows a card its own chat showed (`panels/card-owner.ts`, registered by the cards install), and a `tabId` that is not one of the chat's card tabs opens a new tab. The builder and the rebuild read neither argument.
 
-A card is built by `createCardBuilder` in `runtime/src/ui-cards/build.ts`, the pure half that the transcript rebuild also runs. The title is required and at most 80 characters, the summary at most 4,000, every name in `finalActions` must be an action the card declares, and `wait` defaults to true when there are final actions. A shown card returns:
+A card is built by `createCardBuilder` in `runtime/src/ui-cards/build.ts`, the pure half that the transcript rebuild also runs. The title is required and at most 80 characters, the summary at most 100,000, every name in `finalActions` must be an action the card declares, and `wait` defaults to true when there are final actions. A shown card returns:
 
 ```json
 { "uiId": "ui_abcdefghij234567klmn", "status": "waiting", "actions": [], "final": ["choose"], "message": "Card shown. The answer arrives as the next user message. End your turn now." }
