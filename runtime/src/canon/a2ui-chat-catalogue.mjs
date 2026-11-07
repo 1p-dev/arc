@@ -413,6 +413,12 @@ const CHART_SERIES_MAX_CHARS = 20;
  */
 export const FILE_CHIPS_MAX = 10;
 /**
+ * The longest word an answered card reads as (`Button.doneLabel`): "Sent", "Booked", "Changes asked". It takes the
+ * button's place once the button's press answers the card, and the tag's in the card's head beside the title, so it
+ * is a word or two, never a sentence.
+ */
+export const DONE_LABEL_MAX_CHARS = 24;
+/**
  * Where a list of files binds its kept list: a plain pointer, since the answer names the list by it (`attachments/kept:`
  * and `attachments/kept removed:`), so no prose, no space, no format character and no dot segment can make a line of
  * the answer read as another.
@@ -512,6 +518,9 @@ export const COMPONENTS = Object.freeze({
       checks,
       tone,
       busy: p("boolean", { bindable: true }),
+      // What the card reads as once this button's press answers it ("Sent"), in place of the pressed button's "Done"
+      // and the head's "Answered"; literal, one line (`checkDoneLabels`, `readDoneLabels`).
+      doneLabel: p("string", { max: DONE_LABEL_MAX_CHARS }),
       // The shorthand, compiled away before storage.
       label,
       icon,
@@ -3517,6 +3526,52 @@ function checkComposeFields(all, byId, parents, ctx) {
   }
 }
 
+/**
+ * What each action reads as once it answers the card, from the buttons that raise it (`Button.doneLabel`): the action's
+ * name to its word ("send" to "Sent"). An action no button names is not in it, and reads "Answered" and "Done". The
+ * canon's check, the door's and the renderer read a card's words through this one function.
+ *
+ * @param {unknown} components
+ * @returns {Map<string, string>}
+ */
+export function readDoneLabels(components) {
+  const words = new Map();
+  for (const component of Array.isArray(components) ? components : []) {
+    const name =
+      isPlainObject(component) && component.component === "Button" ? component.action?.event?.name : undefined;
+    if (typeof name === "string" && typeof component.doneLabel === "string" && !words.has(name)) {
+      words.set(name, component.doneLabel);
+    }
+  }
+  return words;
+}
+
+/**
+ * A button's `doneLabel` is a word or two on one line, drawn where "Done" and "Answered" were, so it holds visible
+ * characters and no line break, and every button that raises one action reads it alike: the card's head names the
+ * action's word, not a button's. Whether the action answers the card is the door's to say (`ui-cards/build.ts`), since
+ * the final actions are not part of the card.
+ */
+function checkDoneLabels(all, ctx) {
+  const words = readDoneLabels(all);
+  for (const component of all) {
+    if (component.component !== "Button" || component.doneLabel === undefined) {
+      continue;
+    }
+    const at = pointer("components", Math.max(0, component.index), "doneLabel");
+    const word = component.doneLabel;
+    if (typeof word !== "string" || !word.trim() || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(word)) {
+      ctx.fail(at, "a doneLabel is a word or two on one line", '"doneLabel": "Sent"');
+    } else if (words.get(component.action?.event?.name) !== word) {
+      ctx.fail(
+        at,
+        `the buttons that raise "${component.action?.event?.name}" read it alike: one doneLabel for the action`,
+        `"doneLabel": ${JSON.stringify(words.get(component.action?.event?.name))}`,
+      );
+    }
+  }
+}
+
 /** Props dropped without a word, with the reason in the header. */
 const DROPPED_PROPS = new Set(["theme", "validationRegexp", "regex"]);
 
@@ -4106,6 +4161,7 @@ function validate(input, ctx) {
   checkFileChipBindings(all, ctx);
   checkFileChipsInSight(all, byId, ctx);
   checkComposeFields(all, byId, parents, ctx);
+  checkDoneLabels(all, ctx);
   if (ctx.errors.length > 0) {
     return undefined;
   }

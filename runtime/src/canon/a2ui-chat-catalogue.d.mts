@@ -252,6 +252,14 @@ export function checkFileListUpdate(
   state?: { answered?: boolean },
 ): { ok: true } | { ok: false; errors: CardError[] };
 
+/** The longest word an answered card reads as (`Button.doneLabel`): "Sent", "Booked", "Changes asked". */
+export const DONE_LABEL_MAX_CHARS: 24;
+/**
+ * What each action reads as once it answers the card, from the buttons that raise it (`Button.doneLabel`): the
+ * action's name to its word. An action no button names is not in it, and reads "Answered" and "Done".
+ */
+export function readDoneLabels(components: unknown): Map<string, string>;
+
 /** The most files a ChoicePicker with `displayStyle: "files"` offers, and keeps: a refusal past it, never a cut. */
 export const FILE_CHIPS_MAX: 10;
 /**

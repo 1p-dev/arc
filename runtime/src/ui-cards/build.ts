@@ -3,6 +3,7 @@ import {
   checkFileListUpdate,
   checkQuestionPicks,
   checkRenderedNodes,
+  readDoneLabels,
 } from "../canon/a2ui-chat-catalogue.mjs";
 import { checkCardFiles } from "./file-chips-check.js";
 import { checkCardMedia } from "./media.js";
@@ -140,6 +141,10 @@ export function createCardBuilder(deps: CardBuildDeps): {
           hint: `Declared: ${[...declared].join(", ") || "none"}.`,
         })),
       };
+    }
+    const unanswering = doneLabelsOffFinal(validated.card, finalActions);
+    if (unanswering.length > 0) {
+      return { ok: false, errors: unanswering };
     }
     const waits = wait ?? finalActions.length > 0;
     const record: CardRecord = {
@@ -330,6 +335,30 @@ export const UI_UPDATE_NOTHING_TO_CLOSE_MESSAGE =
  * closed; one that only shows something (a list, tiles, a status) has nothing to close, and the chat draws no
  * "Closed" tag on it.
  */
+/**
+ * A button's `doneLabel` is what the card reads as once that button's press answers it, so it is refused on a button
+ * whose action is not one of the card's final actions, where it would never be drawn: the canon holds its shape, but
+ * the final actions are the call's, not the card's.
+ */
+function doneLabelsOffFinal(spec: CardSpec, finalActions: string[]): LocatedError[] {
+  const components = spec.components ?? [];
+  return [...readDoneLabels(components).keys()]
+    .filter((action) => !finalActions.includes(action))
+    .map((action) => {
+      const index = components.findIndex(
+        (component) =>
+          component.component === "Button" &&
+          typeof (component as { doneLabel?: unknown }).doneLabel === "string" &&
+          (component as { action?: { event?: { name?: unknown } } }).action?.event?.name === action,
+      );
+      return {
+        path: `/components/${index}/doneLabel`,
+        message: `"${action}" does not answer this card, so its doneLabel would never be drawn`,
+        hint: `add "${action}" to finalActions, or leave doneLabel out`,
+      };
+    });
+}
+
 export function waitsForAnswer(card: Pick<CardRecord, "wait" | "finalActions">): boolean {
   return card.wait || card.finalActions.length > 0;
 }
