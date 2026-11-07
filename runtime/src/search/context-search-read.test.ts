@@ -118,6 +118,22 @@ describe("the path stays inside the Fold project", () => {
     }
   });
 
+  it("refuses percent-encoded traversal, query and fragment markers and control characters (2026-11-07)", () => {
+    // `%2e%2e` read as `..` once the path reached `new URL`, and `?` ended the
+    // path there, so a path that passed the check named another project's file.
+    for (const bad of [
+      "a/%2e%2e/%2e%2e/other/secret",
+      "a/%2E%2E/x",
+      "a%2fb",
+      "a/b?x=1",
+      "a/b#frag",
+      "a/b\u0000c",
+      "a/\tb",
+    ]) {
+      expect(safeFoldPath(bad), JSON.stringify(bad)).toBeNull();
+    }
+  });
+
   it("refuses such a path before asking Fold anything", async () => {
     const out = await read({ source: "fold:player-one", path: "../../etc/passwd" });
     expect(out).toBe(

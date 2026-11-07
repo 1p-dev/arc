@@ -1427,7 +1427,11 @@ export class FoldClient {
   // -- Files ----------------------------------------------------------------
 
   async readFile(projectIdOrSlug: string, filePath: string): Promise<string> {
-    const url = new URL(`${this.baseUrl}/projects/${encodeURIComponent(projectIdOrSlug)}/files/${filePath}`);
+    // Each segment is encoded on its own: a raw path in `new URL` reads
+    // `%2e%2e` as `..` and `?` or `#` as the end of the path, which let a path
+    // that passed the caller's check reach another project's files.
+    const encodedPath = filePath.split("/").map(encodeURIComponent).join("/");
+    const url = new URL(`${this.baseUrl}/projects/${encodeURIComponent(projectIdOrSlug)}/files/${encodedPath}`);
     const res = await fetch(url.toString(), {
       headers: { Authorization: `Bearer ${this.token}` },
     });

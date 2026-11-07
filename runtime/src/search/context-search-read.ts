@@ -41,12 +41,29 @@ export const READ_CHAR_CEILING = 12_000;
  * one: absolute, a drive letter, a backslash, a `..` segment, or anything that
  * normalises outside the project.
  */
+/** A C0 control character or DEL anywhere in the text. */
+function hasControlCharacter(text: string): boolean {
+  for (const char of text) {
+    const code = char.codePointAt(0) ?? 0;
+    if (code < 0x20 || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function safeFoldPath(raw: unknown): string | null {
   if (typeof raw !== "string") {
     return null;
   }
   const trimmed = raw.trim();
   if (!trimmed || trimmed.startsWith("/") || /^[A-Za-z]:/.test(trimmed) || trimmed.includes("\\")) {
+    return null;
+  }
+  // A percent sign, a query or fragment marker or a control character has no
+  // place in a file path, and each once changed what the URL named: `%2e%2e`
+  // read as `..` and `?` ended the path (found 2026-11-07).
+  if (/[%?#]/.test(trimmed) || hasControlCharacter(trimmed)) {
     return null;
   }
   if (trimmed.split("/").includes("..")) {
