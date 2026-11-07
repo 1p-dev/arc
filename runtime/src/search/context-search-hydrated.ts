@@ -4,8 +4,14 @@
  * candidate budget are the ranked search's (`gatherRankedCandidates`); then
  * the candidates are judged per source group, the selector plans what the
  * agent gets, the plan is carried out (skills loaded, note spans read, tools
- * attached), the session's record is extended, and the result is rendered in
- * its order. Everything that touches a store, a file or a model is a dep.
+ * attached: `hydrate/execute.ts`), the session's record is extended, and the
+ * result is rendered in its order. Everything that touches a store, a file or
+ * a model is a dep.
+ *
+ * The answer is a tool result whose text is the rendered result and which
+ * carries the names of the tools it attached, the marker `tools_load`'s result
+ * carries, so the live run makes them callable in this turn
+ * (`hydratedSearchResult`).
  */
 
 import type { HelperChoice } from "../agents/routing/helper-model.js";
@@ -29,31 +35,39 @@ import {
   type RankedSearchLog,
 } from "./context-search-rankers.js";
 import type { ContextSearchParams } from "./context-search-shared.js";
+import {
+  capPointers,
+  executePlan,
+  fetchInlineBodies,
+  hydratedSearchResult,
+  type HydratedSearchResult,
+} from "./hydrate/execute.js";
 import { groupCandidates, judgeGroups, mergeJudgements, type JudgeGroup } from "./hydrate/groups.js";
 import type { HydrateOptions } from "./hydrate/options.js";
-import {
-  HYDRATE_SOFT_SHARES,
-  resolveHydrateSelector,
-  type AlreadyHave,
-  type HydrateDecision,
-  type JudgedCandidate,
-} from "./hydrate/plan.js";
+import { HYDRATE_SOFT_SHARES, resolveHydrateSelector, type AlreadyHave, type HydrateDecision } from "./hydrate/plan.js";
 import "./hydrate/select.js";
 import type { HydratedAdditions } from "./hydrate/record.js";
 import {
   renderHydratedResult,
   type AttachedToolLine,
-  type InlinedNote,
-  type InlinedSkill,
   type PointerRow,
   type RefusedToolLine,
 } from "./hydrate/render.js";
-import { openingOf } from "./hydrate/span.js";
+
+export type { HydratedSearchResult } from "./hydrate/execute.js";
 
 /** A skill's body as the result inlines it, with the digest the record keeps. */
 export type LoadedSkillBody = { body: string; digest: string };
 /** A note's span as the result inlines it. */
 export type ReadSpan = { text: string; digest: string; reference: string; space?: string };
+
+/** What the tool attach did: attached (with the names the session already had among them) and refused. */
+export type ToolAttachOutcome = {
+  attached: AttachedToolLine[];
+  refused: RefusedToolLine[];
+  /** Of `attached`, the names the session had loaded before; absent reads as none. */
+  alreadyPresent?: string[];
+};
 
 export type HydratedSearchDeps = RankedSearchDeps & {
   /** One group's judge call; the judge lane gives each group its own ask. */
@@ -67,7 +81,7 @@ export type HydratedSearchDeps = RankedSearchDeps & {
   /** The matched span of a note, read where it lives; null when it cannot be read. */
   readSpan: (candidate: Candidate) => Promise<ReadSpan | null>;
   /** Attach tools through the tools_load path; says what attached and what was refused. */
-  attachTools: (names: readonly string[]) => Promise<{ attached: AttachedToolLine[]; refused: RefusedToolLine[] }>;
+  attachTools: (names: readonly string[]) => Promise<ToolAttachOutcome>;
   /** Tools the calling agent may load at all, or null when that cannot be told. */
   attachableTools: () => Promise<ReadonlySet<string> | null>;
   /** The configured selector's name, if the operator set one. */
@@ -81,14 +95,14 @@ export async function handleHydratedSearch(
   options: HydrateOptions,
   deps: HydratedSearchDeps,
   ignored: readonly string[] = [],
-): Promise<string> {
+): Promise<HydratedSearchResult> {
   const explain = () => {
     const told = deps.explanations([HEADER_EXPLANATION, ...ignored.map(ignoredParameterKey)]);
     return ignoredParametersNote(ignored.filter((name) => told.has(ignoredParameterKey(name))));
   };
   const gathered = await gatherRankedCandidates(ctx, params, deps);
   if (gathered.kind === "refused") {
-    return withLead(gathered.text, [explain()]);
+    return hydratedSearchResult(withLead(gathered.text, [explain()]));
   }
   const { fan, sent, overBudget, unjudgeable, notSearched } = gathered;
   const lead = [explain(), fan.sourceNote];
@@ -96,19 +110,21 @@ export async function handleHydratedSearch(
 
   if (sent.length === 0) {
     deps.log(buildLog({ outcome: "empty", overBudget, unjudgeable }));
-    return withLead(
-      renderHydratedResult({
-        model: "nothing",
-        account: emptyAccount(0, options.budget.aimBytes),
-        alreadyHad: [],
-        attached: [],
-        refused: [],
-        skills: [],
-        notes: [],
-        pointers: [],
-        footer,
-      }),
-      lead,
+    return hydratedSearchResult(
+      withLead(
+        renderHydratedResult({
+          model: "nothing",
+          account: emptyAccount(options.budget.aimBytes),
+          alreadyHad: [],
+          attached: [],
+          refused: [],
+          skills: [],
+          notes: [],
+          pointers: [],
+          footer,
+        }),
+        lead,
+      ),
     );
   }
 
@@ -116,7 +132,7 @@ export async function handleHydratedSearch(
   if (!choice) {
     const reason = deps.noRankerReason?.() ?? "no judgement or chat model is available to rank";
     deps.log(buildLog({ outcome: "failed", reason, sentUnranked: sent, overBudget, unjudgeable }));
-    return withLead(`context_search: judging failed (${reason}). Nothing returned.`, lead);
+    return hydratedSearchResult(withLead(`context_search: judging failed (${reason}). Nothing returned.`, lead));
   }
 
   // Judge per group, in parallel, as each group is ready.
@@ -129,50 +145,19 @@ export async function handleHydratedSearch(
     const reason =
       merged.failed.map((f) => `${f.group}: ${f.reason}`).join("; ") || "the judge named none of the candidates";
     deps.log(buildLog({ outcome: "failed", reason, sentUnranked: sent, overBudget, unjudgeable }));
-    return withLead(`context_search: judging failed (${reason}). Nothing returned.`, lead);
+    return hydratedSearchResult(withLead(`context_search: judging failed (${reason}). Nothing returned.`, lead));
   }
 
-  // Fetch what might inline, so the selector knows its size: the upper band
-  // of skills and notes, which is at most the skill cap plus the memory share.
+  // Fetch what might inline, so the selector knows its size, then plan and
+  // carry the plan out.
   const thresholds = RANKER_THRESHOLDS[choice.kind];
   const already = await deps.alreadyHave();
-  const bodies = new Map<string, LoadedSkillBody>();
-  const spans = new Map<string, ReadSpan>();
-  await Promise.all(
-    merged.judged
-      .filter((judged) => judged.probability >= thresholds.upper && options.attach.has(judged.group as never))
-      .map(async (judged) => {
-        if (
-          judged.group === "skills" &&
-          !(already.skills.has(judged.candidate.id) && !options.refresh.has(judged.candidate.id))
-        ) {
-          const loaded = await deps.loadSkill(judged.candidate.id);
-          if (loaded) {
-            bodies.set(judged.candidate.id, loaded);
-            judged.sizeBytes = Buffer.byteLength(loaded.body, "utf8");
-          } else {
-            // Not resolvable here: a pointer of unknown size, never a planned
-            // inline that then has no body to show.
-            judged.sizeBytes = 0;
-          }
-        } else if (judged.group === "memory") {
-          const key = noteKey(judged);
-          if (already.notes.has(key) && !options.refresh.has(key)) {
-            return;
-          }
-          const span = await deps.readSpan(judged.candidate);
-          if (span) {
-            spans.set(key, span);
-            judged.sizeBytes = Buffer.byteLength(span.text, "utf8");
-          } else {
-            judged.sizeBytes = 0;
-          }
-        }
-      }),
+  const fetched = await fetchInlineBodies(
+    merged.judged,
+    { upper: thresholds.upper, attach: options.attach, already, refresh: options.refresh },
+    deps,
   );
-
-  const selector = resolveHydrateSelector(deps.selectorName?.());
-  const plan = selector({
+  const plan = resolveHydrateSelector(deps.selectorName?.())({
     judged: merged.judged,
     budget: options.budget,
     already,
@@ -182,56 +167,19 @@ export async function handleHydratedSearch(
     thresholds,
     shares: HYDRATE_SOFT_SHARES,
   });
-
-  // Carry the plan out.
-  const toAttach = plan.decisions.filter((d) => d.action === "attach").map((d) => d.judged.candidate.id);
-  const { attached, refused } = toAttach.length > 0 ? await deps.attachTools(toAttach) : { attached: [], refused: [] };
-  const skills: InlinedSkill[] = [];
-  const notes: InlinedNote[] = [];
-  const additions: HydratedAdditions = { skills: {}, notes: {} };
-  for (const decision of plan.decisions) {
-    if (decision.action !== "inline" && decision.action !== "inline-part") {
-      continue;
-    }
-    const { candidate, probability } = decision.judged;
-    if (decision.judged.group === "skills") {
-      const loaded = bodies.get(candidate.id);
-      if (loaded) {
-        skills.push({ name: candidate.id, probability, body: loaded.body });
-        additions.skills![candidate.id] = loaded.digest;
-      }
-    } else if (decision.judged.group === "memory") {
-      const key = noteKey(decision.judged);
-      const span = spans.get(key);
-      if (span) {
-        // A part is the span's opening, cut at a line boundary to the bytes
-        // the selector gave it; its header points at the rest.
-        const partial = decision.action === "inline-part";
-        notes.push({
-          reference: span.reference,
-          probability,
-          text: partial ? openingOf(span.text, decision.bytes) : span.text,
-          ...(partial ? { partial } : {}),
-          ...(span.space ? { space: span.space } : {}),
-        });
-        additions.notes![key] = span.digest;
-      }
-    }
-  }
-  if (Object.keys(additions.skills!).length > 0 || Object.keys(additions.notes!).length > 0) {
-    await deps.recordHydrated(additions);
+  const done = await executePlan(plan, fetched, deps);
+  if (Object.keys(done.additions.skills).length > 0 || Object.keys(done.additions.notes).length > 0) {
+    await deps.recordHydrated(done.additions);
   }
 
-  const pointers: PointerRow[] = plan.decisions
-    .filter((d) => d.action === "pointer")
-    .map((d) => pointerRow(d, attached, fan, ctx.agentId));
+  // The pointer rows, best first, as many as the caller's `limit` allows.
+  const { shown: shownPointers, notShown } = capPointers(done.pointers, params.limit);
+  const pointers = shownPointers.map((d) => pointerRow(d, done.attached, fan, ctx.agentId));
   const alreadyHad = plan.decisions.filter((d) => d.action === "have").map((d) => d.judged.candidate.id);
   // What reached the agent, for the Searched line and the fenced-text notice.
-  const shown = plan.decisions
-    .filter(
-      (d) => d.action === "attach" || d.action === "inline" || d.action === "inline-part" || d.action === "pointer",
-    )
-    .map(({ judged }) => ({ key: judged.candidate.id, candidate: judged.candidate, probability: judged.probability }));
+  const shown = [...plan.decisions.filter((d) => d.action === "attach"), ...done.inlined, ...shownPointers].map(
+    ({ judged }) => ({ key: judged.candidate.id, candidate: judged.candidate, probability: judged.probability }),
+  );
   if (shown.some(({ candidate }) => candidate.untrusted)) {
     footer.unshift(UNTRUSTED_CHAT_NOTICE);
   }
@@ -261,36 +209,31 @@ export async function handleHydratedSearch(
           bytes: d.bytes,
         })),
         failedGroups: merged.failed,
+        pointersNotShown: notShown,
       },
     }),
   );
 
-  return withLead(
-    renderHydratedResult({
-      model: merged.model,
-      account: plan.account,
-      alreadyHad,
-      attached,
-      refused,
-      skills,
-      notes,
-      pointers,
-      footer,
-      thresholds,
-      unjudged: merged.failed,
-    }),
-    lead,
-  );
+  const text = renderHydratedResult({
+    model: merged.model,
+    account: { ...plan.account, ...(notShown > 0 ? { pointersNotShown: notShown } : {}) },
+    alreadyHad,
+    attached: done.attached,
+    refused: done.refused,
+    skills: done.skills,
+    notes: done.notes,
+    pointers,
+    footer,
+    thresholds,
+    unjudged: merged.failed,
+  });
+  return hydratedSearchResult(withLead(text, lead), done);
 }
 
 /** The choice as the log names it: without the chain's further entries. */
 function rankerOf(choice: HelperChoice): Omit<HelperChoice, "next"> {
   const { next: _next, ...named } = choice;
   return named;
-}
-
-function noteKey(judged: JudgedCandidate): string {
-  return judged.candidate.fileKey ?? judged.candidate.id;
 }
 
 /** Today's ranked row, with the size loading it would cost and the Memory
@@ -318,8 +261,8 @@ function pointerRow(
   };
 }
 
-function emptyAccount(candidateCount: number, aimBytes: number) {
-  return { candidateCount, topProbability: null, strongLeftForSize: 0, alreadyHad: 0, usedBytes: 0, aimBytes };
+function emptyAccount(aimBytes: number) {
+  return { candidateCount: 0, topProbability: null, strongLeftForSize: 0, alreadyHad: 0, usedBytes: 0, aimBytes };
 }
 
 /** What the hydrated search adds to the ranked search's log line: the plan,
@@ -328,7 +271,9 @@ export type HydrateLogExtra = {
   usedBytes: number;
   aimBytes: number;
   decisions: Array<{ id: string; kind: string; probability: number; action: string; reason: string; bytes: number }>;
-  failedGroups: Array<{ group: string; reason: string }>;
+  failedGroups: Array<{ group: string; reason: string; parts?: number; failedParts?: number }>;
+  /** Pointer rows past the caller's `limit`. */
+  pointersNotShown: number;
 };
 
 export type HydratedSearchLog = RankedSearchLog & { search: "hydrated"; hydrate?: HydrateLogExtra };

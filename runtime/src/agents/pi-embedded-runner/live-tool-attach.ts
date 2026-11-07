@@ -22,6 +22,12 @@ const log = createSubsystemLogger("agent/live-tool-attach");
 // toolResult's addedToolNames marker); on other providers they join the tools
 // array the same way a new run would have sent them.
 //
+// `context_search` attaches tools too: its hydrated result loads them through
+// tools_load's gates and carries the same marker (`addedToolNames`, and
+// `details.alreadyPresent`; search/hydrate/execute.ts), so it is wrapped the
+// same way for the attach alone. It carries no call to replay, and its no-op
+// is not a loop to count: a search that attached nothing is an ordinary search.
+//
 // On a model carrying compat.supportsDeferredToolUniverse the run's tool plan
 // declared the whole permitted universe in `tools` at the first turn, so a
 // loaded tool is ALREADY in the array and an attach has nothing to attach. It
@@ -47,11 +53,15 @@ export interface LiveToolAttach<T extends ToolLike> {
   /** Call once the agent session exists; attaches are no-ops before this. */
   setAgent(agent: LiveAgent<T>): void;
   /**
-   * Wrap the tools_load definition (matched by name) so a successful load
-   * attaches the added tools to the live agent. All other tools pass through.
+   * Wrap the tools_load and context_search definitions (matched by name) so a
+   * result that loaded tools attaches them to the live agent. All other tools
+   * pass through.
    */
   wrapTools(tools: T[]): T[];
 }
+
+/** The search whose hydrated result carries the attach marker, as `tools_load`'s does. */
+const SEARCH_ATTACH_TOOL = "context_search";
 
 function readNameList(source: unknown, field: string): string[] {
   if (!source || typeof source !== "object") {
@@ -440,9 +450,64 @@ export function createLiveToolAttach<T extends ToolLike>(params: {
     );
   };
 
+  /**
+   * Attach every name a result made callable on this run, the names it added
+   * and those it reported already present, and return the names now live.
+   * An added name that could not attach is annotated exactly as it was. A
+   * revealed one is annotated only where the plan declared it, so an unflagged
+   * run's result keeps the bytes it has today: there, an already-present name
+   * is in the kernel and always attaches, and the one case that could fail (a
+   * load the registry no longer carries) is the divergence `attach` already
+   * logs. A revealed name the plan declared is re-announced.
+   */
+  const attachFromResult = (result: unknown): string[] => {
+    const addedNames = extractAddedToolNames(result);
+    const revealed = extractAlreadyPresentNames(result).filter((name) => !addedNames.includes(name));
+    const candidates = [...addedNames, ...revealed];
+    const unresolved = attach(candidates);
+    annotateUnresolved(
+      result,
+      unresolved.filter((name) => addedNames.includes(name) || isDeferredToolName(params.toolPlan, name)),
+    );
+    const unresolvedSet = new Set(unresolved);
+    const liveNames = candidates.filter((name) => !unresolvedSet.has(name));
+    markRevealedDeferredTools(
+      result,
+      liveNames.filter((name) => !addedNames.includes(name)),
+    );
+    return liveNames;
+  };
+
+  /**
+   * `context_search`: a hydrated result that loaded tools carries
+   * `tools_load`'s marker, and they attach to the run exactly as a load's do,
+   * so the result's "attached" is true in this turn. Nothing else of the load
+   * wrapper applies: there is no carried call, and no no-op loop to count.
+   */
+  const wrapSearch = (tool: T, execute: (...args: unknown[]) => unknown): T => ({
+    ...tool,
+    execute: (async (...args: unknown[]) => {
+      const result = await execute(...args);
+      try {
+        attachFromResult(result);
+      } catch (error) {
+        // The search itself succeeded; the next run recovers from the
+        // persisted loadedTools.
+        log.warn(`live tool attach after ${SEARCH_ATTACH_TOOL} failed: ${String(error)}`);
+      }
+      return result;
+    }) as T["execute"],
+  });
+
   const wrapTools = (tools: T[]): T[] =>
     tools.map((tool) => {
-      if (tool.name !== "tools_load" || typeof tool.execute !== "function") {
+      if (typeof tool.execute !== "function") {
+        return tool;
+      }
+      if (tool.name === SEARCH_ATTACH_TOOL) {
+        return wrapSearch(tool, (tool.execute as (...args: unknown[]) => unknown).bind(tool));
+      }
+      if (tool.name !== "tools_load") {
         return tool;
       }
       const originalExecute = (tool.execute as (...args: unknown[]) => unknown).bind(tool);
@@ -460,30 +525,11 @@ export function createLiveToolAttach<T extends ToolLike>(params: {
           let identicalNoops = 0;
           let noopShape: { key: string; names: string[]; code: string } | undefined;
           try {
-            const addedNames = extractAddedToolNames(result);
-            const revealed = extractAlreadyPresentNames(result).filter((name) => !addedNames.includes(name));
-            noopShape = addedNames.length === 0 ? readNoopShape(result) : undefined;
+            noopShape = extractAddedToolNames(result).length === 0 ? readNoopShape(result) : undefined;
             if (noopShape) {
               identicalNoops = countIdenticalNoop(noopShape.key);
             }
-            const candidates = [...addedNames, ...revealed];
-            const unresolved = attach(candidates);
-            // An added name that could not attach is annotated exactly as it
-            // was. A revealed one is annotated only where the plan declared it,
-            // so an unflagged run's result keeps the bytes it has today: there,
-            // an already-present name is in the kernel and always attaches, and
-            // the one case that could fail (a load the registry no longer
-            // carries) is the divergence `attach` already logs.
-            annotateUnresolved(
-              result,
-              unresolved.filter((name) => addedNames.includes(name) || isDeferredToolName(params.toolPlan, name)),
-            );
-            const unresolvedSet = new Set(unresolved);
-            liveNames = candidates.filter((name) => !unresolvedSet.has(name));
-            markRevealedDeferredTools(
-              result,
-              liveNames.filter((name) => !addedNames.includes(name)),
-            );
+            liveNames = attachFromResult(result);
           } catch (error) {
             // The load itself succeeded; never turn an attach hiccup into a
             // tool failure. The next run recovers from persisted loadedTools.

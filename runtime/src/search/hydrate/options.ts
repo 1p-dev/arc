@@ -7,8 +7,11 @@
  *   budget   the aim in bytes for this call; the ceiling follows it.
  *   refresh  names the caller wants again although the session has them.
  *
- * Anything malformed is read as absent and named in the call's ignored-
- * parameter note by the caller, never a failed search.
+ * Anything malformed is named in the call's ignored-parameter note by the
+ * caller, never a failed search. A malformed budget or refresh reads as absent.
+ * A malformed attach reads as `[]`, pointers alone: a caller that tried to
+ * narrow what is attached must not get every group, and with it a tool load
+ * persisted to its session, because it spelt the narrowing wrongly.
  */
 
 import { ATTACHABLE_GROUPS, HYDRATE_BUDGET_DEFAULTS, type AttachableGroup, type HydrateBudget } from "./plan.js";
@@ -24,6 +27,7 @@ export type HydrateOptions = {
 };
 
 const ALL_GROUPS: ReadonlySet<AttachableGroup> = new Set(ATTACHABLE_GROUPS);
+const NO_GROUPS: ReadonlySet<AttachableGroup> = new Set();
 
 function isAttachableGroup(value: unknown): value is AttachableGroup {
   return typeof value === "string" && (ATTACHABLE_GROUPS as readonly string[]).includes(value);
@@ -57,6 +61,7 @@ export function readHydrateOptions(params: Record<string, unknown>): HydrateOpti
     if (Array.isArray(params.attach) && params.attach.every(isAttachableGroup)) {
       attach = new Set(params.attach);
     } else {
+      attach = NO_GROUPS;
       malformed.push("attach");
     }
   }

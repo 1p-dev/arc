@@ -28,6 +28,7 @@ import {
   rankingKindLines,
   type KeyedCandidate,
 } from "../context-search-rankers.js";
+import type { GroupRun } from "./groups.js";
 import type { HydrateGroup } from "./plan.js";
 
 // ---------------------------------------------------------------------------
@@ -236,11 +237,14 @@ export function planJudgeParts(
  * keys; a key no part sent drops out. The parts ran in parallel, so the
  * latency is the longest; tokens add up. A part that failed costs only its
  * own candidates, which stay unscored; when every part failed, the group did.
+ * A group that answered with some parts failed says how many of how many,
+ * and why, so those candidates are named in the result, not dropped in silence.
  */
-export function mergePartRuns(runs: ReadonlyArray<{ part: JudgePart; run: RankerRun }>): RankerRun {
+export function mergePartRuns(runs: ReadonlyArray<{ part: JudgePart; run: RankerRun }>): GroupRun {
   const latencyMs = Math.max(0, ...runs.map(({ run }) => run.latencyMs));
   const attempts = runs.flatMap(({ run }) => run.attempts ?? []);
   const withAttempts = attempts.length > 0 ? { attempts } : {};
+  const failedParts = runs.filter(({ run }) => !run.ok).length;
   const scores = new Map<string, number>();
   let answered: Extract<RankerRun, { ok: true }> | undefined;
   let inputTokens: number | undefined;
@@ -265,8 +269,9 @@ export function mergePartRuns(runs: ReadonlyArray<{ part: JudgePart; run: Ranker
       }
     }
   }
+  const reason = [...reasons].join("; ");
   if (!answered) {
-    return { ok: false, reason: [...reasons].join("; ") || "nothing to judge", latencyMs, ...withAttempts };
+    return { ok: false, reason: reason || "nothing to judge", latencyMs, ...withAttempts };
   }
   return {
     ok: true,
@@ -278,5 +283,6 @@ export function mergePartRuns(runs: ReadonlyArray<{ part: JudgePart; run: Ranker
     ...(inputTokens !== undefined ? { inputTokens } : {}), // secret-scan-ok: a token count
     ...(outputTokens !== undefined ? { outputTokens } : {}), // secret-scan-ok: a token count
     ...withAttempts,
+    ...(failedParts > 0 ? { parts: runs.length, failedParts, partFailure: reason } : {}),
   };
 }

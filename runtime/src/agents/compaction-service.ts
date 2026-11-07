@@ -3,6 +3,7 @@ import type { SessionManager } from "@earendil-works/pi-coding-agent/core/sessio
 import { isSessionCompacting, markSessionCompacting, readCompactingEpisodeId } from "../gateway/session-activity.js";
 import type { AppendSystemEntryResult } from "../gateway/system-entry.js";
 import { generateSecureToken } from "../infra/secure-random.js";
+import { forgetHydratedRecord } from "../search/hydrate/record.runtime.js";
 import {
   appendCompactionStatusToLiveSession,
   appendCompactionStatusToTranscript,
@@ -209,6 +210,14 @@ export function recordCompactionEdge(params: CompactionEdgeInput): AppendSystemE
     markSessionCompacting(params.sessionKey, true, Date.now(), params.operationId);
   } else if (!isOpenCompactionStatusState(params.state)) {
     markSessionCompacting(params.sessionKey, false);
+  }
+  // The window just lost the skill bodies and note spans a hydrated search
+  // inlined, and the compaction count only moves when the run ends: clear the
+  // session's record now, so a search later in this run inlines them again
+  // (search/hydrate/record.runtime.ts). Idempotent, so an edge recorded twice
+  // for one compaction (an engine path over the direct one) clears once.
+  if (params.state === "completed") {
+    void forgetHydratedRecord(params.sessionKey);
   }
   if (params.signalRunId && params.state !== "requested") {
     emitCompactionActivity(

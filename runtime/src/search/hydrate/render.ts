@@ -57,8 +57,9 @@ export type HydratedResult = {
   footer: readonly string[];
   /** The bands the selector used; the judgement ranker's when absent. */
   thresholds?: { upper: number; lower: number };
-  /** Groups whose judge did not answer, so their candidates were not placed. */
-  unjudged?: ReadonlyArray<{ group: string; reason: string }>;
+  /** Groups whose judge did not answer, or answered for only `parts - failedParts`
+   *  of its calls, so some or all of their candidates were not placed. */
+  unjudged?: ReadonlyArray<{ group: string; reason: string; parts?: number; failedParts?: number }>;
 };
 
 export const NOTHING_USEFUL_LINE = "No useful information was found for this brief.";
@@ -103,8 +104,19 @@ export function accountLine(
   if (result.alreadyHad.length > 0) {
     facts.push(`already loaded this session, so left out: ${result.alreadyHad.join(", ")}`);
   }
-  for (const { group, reason } of result.unjudged ?? []) {
-    facts.push(`${group} went unjudged (${reason})`);
+  if ((account.pointersNotShown ?? 0) > 0) {
+    facts.push(
+      `${plural(account.pointersNotShown!, "more pointer", "more pointers")} not shown (raise limit to see them)`,
+    );
+  }
+  for (const { group, reason, parts, failedParts } of result.unjudged ?? []) {
+    // Some of a split group's calls failed: their candidates are missing, the
+    // rest of the group was judged. Every call failing is the group unjudged.
+    facts.push(
+      failedParts !== undefined && parts !== undefined && failedParts < parts
+        ? `${group}: ${failedParts} of ${parts} judge calls failed (${reason}), so some of its candidates are missing`
+        : `${group} went unjudged (${reason})`,
+    );
   }
   const judged = `Judged by ${result.model}, ${plural(account.candidateCount, "candidate", "candidates")}`;
   return facts.length > 0 ? `${judged}; ${facts.join("; ")}.` : `${judged}.`;

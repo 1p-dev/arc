@@ -39,6 +39,7 @@ describe("the hydrated search's tool attach", () => {
     expect(result).toEqual({
       attached: [{ name: "web_search", description: "Search the web." }],
       refused: [],
+      alreadyPresent: [],
     });
     expect(mockedLoadTools).toHaveBeenCalledWith("main", "agent:main:aa:attach", ["web_search"]);
   });
@@ -102,9 +103,14 @@ describe("the hydrated search's tool attach", () => {
     expect(result.refused).toEqual([{ name: "web_search", reason: expect.stringContaining("no stored entry") }]);
   });
 
-  it("reports a tool the session already had as attached", async () => {
-    mockedLoadTools.mockResolvedValue({ added: [], alreadyPresent: ["web_search"] });
-    expect((await attachTools(OWNER, ["web_search"])).attached.map((tool) => tool.name)).toEqual(["web_search"]);
+  it("reports a tool the session already had as attached, and names it as already present, not added", async () => {
+    // The live attach reads the two apart (live-tool-attach.ts): an added name
+    // is announced to the provider as new; an already-present one is only
+    // re-revealed where the run's plan declared it.
+    mockedLoadTools.mockResolvedValue({ added: ["oc_cron"], alreadyPresent: ["web_search"] });
+    const result = await attachTools(OWNER, ["web_search", "oc_cron"]);
+    expect(result.attached.map((tool) => tool.name)).toEqual(["web_search", "oc_cron"]);
+    expect(result.alreadyPresent).toEqual(["web_search"]);
   });
 
   it("refuses everything when there is no session to attach to, and loads nothing", async () => {

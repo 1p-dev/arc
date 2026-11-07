@@ -29,7 +29,12 @@ vi.mock("./context-search-ranked.js", async (importOriginal) => ({
   }),
 }));
 
-import { handleHydratedSearch, type HydratedSearchDeps } from "./context-search-hydrated.js";
+import {
+  handleHydratedSearch,
+  type HydratedSearchDeps,
+  type HydratedSearchResult,
+  type HydrateLogExtra,
+} from "./context-search-hydrated.js";
 import { readHydrateOptions } from "./hydrate/options.js";
 import { alreadyHaveFrom, mergeHydratedRecord, type SessionHydratedRecord } from "./hydrate/record.js";
 
@@ -146,9 +151,25 @@ function harness(): Harness {
 const CTX = { agentId: "main", workspaceDir: "/tmp/ws" };
 const PARAMS = { brief: "set up a daily sales post", keywords: "telegram schedule" };
 
-async function search(h: Harness, params: Record<string, unknown> = {}): Promise<string> {
+async function searchResult(h: Harness, params: Record<string, unknown> = {}): Promise<HydratedSearchResult> {
   const options = readHydrateOptions(params);
   return handleHydratedSearch(CTX, { ...PARAMS, ...params }, PARAMS.brief, options, h.deps);
+}
+
+/** The text the agent reads: the result's one content block. */
+async function search(h: Harness, params: Record<string, unknown> = {}): Promise<string> {
+  const result = await searchResult(h, params);
+  expect(result.content).toHaveLength(1);
+  return result.content[0].text;
+}
+
+/** The hydrate extra of the last log line. */
+function lastPlan(h: Harness): HydrateLogExtra {
+  const entry = h.logs.at(-1) as { hydrate?: HydrateLogExtra };
+  if (!entry.hydrate) {
+    throw new Error("the last search logged no plan");
+  }
+  return entry.hydrate;
 }
 
 beforeEach(() => {
@@ -188,14 +209,93 @@ describe("a fresh chat's first search", () => {
     expect(out.split("## schedule-router/SKILL.md").length).toBe(2);
   });
 
-  it("records what it inlined, with the digests, under the session's compaction count", async () => {
+  it("records what it inlined, with the digests, under the session's compaction count, a note by its span", async () => {
     const h = harness();
     await search(h);
     expect(h.state.record).toEqual({
       compactionCount: 0,
       skills: { "schedule-router": "d-schedule" },
-      notes: { "/data/notes/sales.md": "d-note" },
+      notes: { [NOTE_ID]: "d-note" },
     });
+  });
+
+  it("carries the tools it attached as tools_load's marker, outside the text the agent reads", async () => {
+    const h = harness();
+    const result = await searchResult(h);
+    // The live attach reads this to make cron callable in this run
+    // (agents/pi-embedded-runner/live-tool-attach.context-search.test.ts).
+    expect(result.addedToolNames).toEqual(["cron"]);
+    expect(result.details).toEqual({ status: "ok" });
+    expect(result.content[0].text).not.toContain("addedToolNames");
+  });
+
+  it("names a tool the session had loaded already as present, not added", async () => {
+    const h = harness();
+    h.deps.attachTools = async (names) => ({
+      attached: names.map((name) => ({ name, description: "Schedule a recurring job." })),
+      refused: [],
+      alreadyPresent: [...names],
+    });
+    const result = await searchResult(h);
+    expect(result.addedToolNames).toBeUndefined();
+    expect(result.details).toEqual({ status: "ok", alreadyPresent: ["cron"] });
+  });
+
+  it("carries no marker when it attached nothing", async () => {
+    const h = harness();
+    const result = await searchResult(h, { attach: ["skills", "memory"] });
+    expect(result.addedToolNames).toBeUndefined();
+    expect(result.details).toEqual({ status: "ok" });
+  });
+});
+
+describe("the pointer rows", () => {
+  const many = () =>
+    Array.from({ length: 14 }, (_, i) => candidate("chat", `agent:main:aa:chat-${i}@1`, `Chat number ${i}.`));
+
+  beforeEach(() => {
+    stubs.sent = [...CANDIDATES, ...many()];
+    for (let i = 0; i < 14; i += 1) {
+      SCORES[`agent:main:aa:chat-${i}@1`] = 0.72 - i / 1000;
+    }
+  });
+
+  /** The rows under "## Also found", up to the blank line that ends them. */
+  function alsoFound(out: string): string[] {
+    const at = out.indexOf("## Also found");
+    if (at < 0) {
+      return [];
+    }
+    const rest = out.slice(at).split("\n").slice(1);
+    const end = rest.indexOf("");
+    return end < 0 ? rest : rest.slice(0, end);
+  }
+
+  it("are at most ten by default, best first, and the plan counts the rest", async () => {
+    const h = harness();
+    const out = await search(h);
+    const rows = alsoFound(out);
+    expect(rows).toHaveLength(10);
+    // The best pointer is the strong skill left for size, then the chats best first.
+    expect(rows[0]).toContain("huge-skill");
+    expect(rows.slice(1).every((row) => row.includes("chat-"))).toBe(true);
+    expect(out).toContain("chat-0@1");
+    expect(out).not.toContain("chat-13@1");
+    // 14 chats, the first chat, the lower-band skill and the skill left for
+    // size: 17 rows, 10 shown.
+    expect(lastPlan(h).pointersNotShown).toBe(7);
+  });
+
+  it("follow the caller's limit, and a limit under 1 shows none", async () => {
+    const h = harness();
+    const out = await search(h, { limit: 3 });
+    expect(alsoFound(out)).toHaveLength(3);
+    expect(lastPlan(h).pointersNotShown).toBe(14);
+
+    const none = await search(harness(), { limit: 0 });
+    expect(none).not.toContain("## Also found");
+    // The inlined bodies and the attached tool are not pointer rows: they still come.
+    expect(none).toContain("## schedule-router/SKILL.md");
   });
 });
 
@@ -218,6 +318,44 @@ describe("a second search in the same window", () => {
     const out = await search(h, { refresh: ["schedule-router"] });
     expect(out).toContain("## schedule-router/SKILL.md");
     expect(out).not.toContain(NOTE_TEXT);
+  });
+
+  it("returns a note again when refreshed by the reference its header showed", async () => {
+    const h = harness();
+    expect(await search(h)).toContain(`## ${NOTE_ID}`);
+    const out = await search(h, { refresh: [NOTE_ID] });
+    expect(out).toContain(`## ${NOTE_ID}`);
+    expect(out).toContain(NOTE_TEXT);
+  });
+
+  it("holds the span it inlined, not the file: another span of the same file still comes", async () => {
+    const h = harness();
+    await search(h);
+    const other = "/data/notes/sales.md:200-260";
+    stubs.sent = [
+      ...CANDIDATES,
+      candidate("note", other, "Refund figures come from the payments export.", { fileKey: "/data/notes/sales.md" }),
+    ];
+    SCORES[other] = 0.73;
+    const readSpan = h.deps.readSpan;
+    h.deps.readSpan = async (c) =>
+      c.id === other ? { text: "Refunds post at 09:00.", digest: "d-other", reference: other } : readSpan(c);
+    const out = await search(h);
+    expect(out).toContain(`## ${other}`);
+    expect(out).not.toContain(NOTE_TEXT);
+    expect(out.split("\n")[0]).toContain(NOTE_ID);
+  });
+
+  it("points at a refreshed note it could not read again, rather than dropping it", async () => {
+    const h = harness();
+    await search(h);
+    // The fan-out knew the note's size, so the selector would inline it if
+    // the fetch were skipped; the read fails, and the note must still show.
+    stubs.sent = CANDIDATES.map((c) => (c.id === NOTE_ID ? { ...c, sizeBytes: 3_000 } : c));
+    h.deps.readSpan = async () => null;
+    const out = await search(h, { refresh: [NOTE_ID] });
+    expect(out).not.toContain(`## ${NOTE_ID}`);
+    expect(out.slice(out.indexOf("## Also found"))).toContain(NOTE_ID);
   });
 });
 
@@ -260,6 +398,23 @@ describe("when a group's judge fails", () => {
     expect(out).toContain("## schedule-router/SKILL.md");
     expect(out).not.toContain(NOTE_TEXT);
     expect(out).toMatch(/memory/);
+  });
+
+  it("a failed call of a split group is counted and named, and the group's answered calls still place", async () => {
+    const h = harness();
+    const judge = h.deps.judgeGroup;
+    h.deps.judgeGroup = async (group, brief, keyed) => {
+      const run = await judge(group, brief, keyed);
+      return group === "memory" && run.ok
+        ? { ...run, parts: 2, failedParts: 1, partFailure: "the judge timed out" }
+        : run;
+    };
+    const out = await search(h);
+    expect(out).toContain(NOTE_TEXT);
+    expect(lastPlan(h).failedGroups).toEqual([
+      { group: "memory", reason: "the judge timed out", parts: 2, failedParts: 1 },
+    ]);
+    expect(out.split("\n")[0]).toContain("memory");
   });
 
   it("when every group fails, the result says judging failed and returns nothing", async () => {

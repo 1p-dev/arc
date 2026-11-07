@@ -232,7 +232,7 @@ describe("ranked-walk", () => {
     const already = {
       skills: new Set(["s"]),
       tools: new Set(["t"]),
-      notes: new Set(["/space/memory/a.md"]),
+      notes: new Set(["/space/memory/a.md:3-9"]),
     };
     const had = () => [
       skill("s", 0.9, 1_000),
@@ -250,13 +250,26 @@ describe("ranked-walk", () => {
       expect(plan.account).toMatchObject({ alreadyHad: 3, usedBytes: 0 });
     });
 
-    it("comes again when named in refresh, by name or by note key", () => {
-      const plan = walk(had(), { already, refresh: new Set(["s", "/space/memory/a.md"]) });
+    it("holds a note's span, not its file: another span of the same file still comes", () => {
+      const other = item("memory", "/space/memory/a.md:200-260", 0.9, 1_000, { fileKey: "/space/memory/a.md" });
+      const plan = walk([...had(), other], { already });
+      expect(placed(plan)["/space/memory/a.md:3-9"]).toBe("have already-loaded 0");
+      expect(placed(plan)["/space/memory/a.md:200-260"]).toBe("inline fits 1000");
+    });
+
+    it("comes again when named in refresh, by name or by the reference the header shows", () => {
+      const plan = walk(had(), { already, refresh: new Set(["s", "/space/memory/a.md:3-9"]) });
       expect(placed(plan)).toEqual({
         s: "inline fits 1000",
         t: "have already-loaded 0",
         "/space/memory/a.md:3-9": "inline fits 1000",
       });
+    });
+
+    it("comes again, every span of it, when its file's path is named in refresh", () => {
+      const plan = walk(had(), { already, refresh: new Set(["/space/memory/a.md"]) });
+      expect(placed(plan)["/space/memory/a.md:3-9"]).toBe("inline fits 1000");
+      expect(placed(plan).s).toBe("have already-loaded 0");
     });
   });
 

@@ -11,15 +11,21 @@
  * The compaction count is read from the entry itself, in the same read or the
  * same lock as the record: a record written before the current compaction
  * reads as empty and is replaced, not extended, by the next write
- * (`alreadyHaveFrom`, `mergeHydratedRecord`).
+ * (`alreadyHaveFrom`, `mergeHydratedRecord`). The count moves only when a run
+ * ends, so a compaction inside a run clears the record as it lands
+ * (`forgetHydratedRecord`).
  *
  * A `*.runtime.ts` boundary: imported by `context-search-hydrated.runtime.ts`,
- * itself loaded only when a hydrated search runs.
+ * itself loaded only when a hydrated search runs, and by the compaction's
+ * edge writer (`agents/compaction-service.ts`) and Pi's auto-compaction end
+ * (`agents/pi-embedded-subscribe.handlers.compaction.ts`) for the clear. Never
+ * imported dynamically, so the static imports do not defeat a lazy one.
  */
 
 import { SessionStore } from "../../config/sessions.js";
 import { resolveDefaultSessionStorePath } from "../../config/sessions/paths.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { EMPTY_ALREADY_HAVE, type AlreadyHave } from "./plan.js";
 import { alreadyHaveFrom, dropChangedSkills, mergeHydratedRecord, type HydratedAdditions } from "./record.js";
 
@@ -107,6 +113,37 @@ export async function recordHydrated(
     log.warn("hydration record not written; the next search may attach the same items again", {
       agentId: ctx.agentId,
       sessionKey: ctx.sessionKey,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+/**
+ * Clear the record as a compaction lands. The compactor has just dropped the
+ * skill bodies and note spans from the window, and the compaction count the
+ * record is read against moves only when the run ends, so without this a
+ * search later in the same run read "already loaded" for what the window no
+ * longer holds. Through the locked partial update, which a lifecycle write
+ * cannot revert (`merge-load-state.ts`). A session with no stored entry, or no
+ * record, writes nothing. A failed write is logged and costs only until the
+ * run ends, when the count ends the record anyway.
+ */
+export async function forgetHydratedRecord(
+  sessionKey: string | undefined,
+  options: { agentId?: string; storePath?: string } = {},
+): Promise<void> {
+  if (!sessionKey) {
+    return;
+  }
+  try {
+    const storePath =
+      options.storePath ?? resolveDefaultSessionStorePath(options.agentId ?? resolveAgentIdFromSessionKey(sessionKey));
+    await SessionStore.update(storePath, sessionKey, async (existing) =>
+      existing.hydrated === undefined ? null : { hydrated: undefined },
+    );
+  } catch (error) {
+    log.warn("hydration record not cleared at a compaction; it ends when the run does", {
+      sessionKey,
       error: error instanceof Error ? error.message : String(error),
     });
   }

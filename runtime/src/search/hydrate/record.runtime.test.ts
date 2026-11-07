@@ -2,11 +2,13 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { recordCompactionEdge } from "../../agents/compaction-service.js";
+import { handleAutoCompactionEnd } from "../../agents/pi-embedded-subscribe.handlers.compaction.js";
 import { SessionStore } from "../../config/sessions.js";
 import { mergeSessionEntryPreservingLoadState } from "../../config/sessions/merge-load-state.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../../config/sessions/sessions-db.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
-import { readAlreadyHave, recordHydrated } from "./record.runtime.js";
+import { forgetHydratedRecord, readAlreadyHave, recordHydrated } from "./record.runtime.js";
 
 const KEY = "agent:main:aa:hydrated";
 const ctx = { agentId: "main", sessionKey: KEY };
@@ -143,6 +145,91 @@ describe("the hydration record in the session store", () => {
     await recordHydrated(ctx, { skills: { a: "d" } }, { storePath });
     expect(SessionStore.get(storePath, KEY)).toBeUndefined();
     expect((await readAlreadyHave(ctx, { storePath })).skills.size).toBe(0);
+  });
+
+  describe("a compaction that lands inside a run", () => {
+    // The compaction count moves only when the run ends
+    // (auto-reply/reply/agent-runner.ts), so it cannot end the record for a
+    // search later in the same run: the compaction clears it as it lands.
+    it("clears the record, so a search later in the run inlines again, and leaves the rest of the row", async () => {
+      await seed({ compactionCount: 0, loadedTools: ["web_search"], model: "m" });
+      await recordHydrated(ctx, { skills: { "skill-a": "d1" }, notes: { "/notes/x.md:1-40": "h1" } }, { storePath });
+      expect((await readAlreadyHave(ctx, { storePath })).skills).toEqual(new Set(["skill-a"]));
+
+      await forgetHydratedRecord(KEY, { storePath });
+
+      const row = SessionStore.get(storePath, KEY);
+      expect(row?.hydrated).toBeUndefined();
+      // The count has not moved: the run has not ended.
+      expect(row?.compactionCount).toBe(0);
+      expect(row?.loadedTools).toEqual(["web_search"]);
+      expect(row?.model).toBe("m");
+      const after = await readAlreadyHave(ctx, { storePath });
+      expect(after.skills.size).toBe(0);
+      expect(after.notes.size).toBe(0);
+      expect(after.tools).toEqual(new Set(["web_search"]));
+
+      // What the next search in the run inlines is had again from then on.
+      await recordHydrated(ctx, { skills: { "skill-a": "d1" } }, { storePath });
+      expect((await readAlreadyHave(ctx, { storePath })).skills).toEqual(new Set(["skill-a"]));
+    });
+
+    it("survives the run-end write of the snapshot the run started with", async () => {
+      await seed({ compactionCount: 0 });
+      await recordHydrated(ctx, { skills: { "skill-a": "d1" } }, { storePath });
+      const snapshot = SessionStore.get(storePath, KEY)!;
+      await forgetHydratedRecord(KEY, { storePath });
+      await SessionStore.mutate(storePath, KEY, () => ({ ...snapshot, updatedAt: 9 }));
+      expect(SessionStore.get(storePath, KEY)?.hydrated).toBeUndefined();
+    });
+
+    it("writes nothing for a session with no record, no stored entry or no key", async () => {
+      await seed({ compactionCount: 0 });
+      const update = vi.spyOn(SessionStore, "update");
+      await forgetHydratedRecord(KEY, { storePath });
+      await forgetHydratedRecord("agent:main:aa:absent", { storePath });
+      await forgetHydratedRecord(undefined, { storePath });
+      expect(update).toHaveBeenCalledTimes(2);
+      expect(SessionStore.get(storePath, KEY)?.updatedAt).toBe(1);
+      expect(SessionStore.get(storePath, "agent:main:aa:absent")).toBeUndefined();
+    });
+
+    it("is cleared by the compaction service's completed edge, and by no other", async () => {
+      const update = vi.spyOn(SessionStore, "update").mockResolvedValue(null);
+      for (const state of ["requested", "running", "failed", "cancelled", "skipped"] as const) {
+        recordCompactionEdge({ sessionKey: KEY, operationId: "op-1", state });
+      }
+      expect(update).not.toHaveBeenCalled();
+
+      recordCompactionEdge({ sessionKey: KEY, operationId: "op-1", state: "completed" });
+      await vi.waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+      expect(update.mock.calls[0]?.[1]).toBe(KEY);
+      const clear = update.mock.calls[0]?.[2];
+      const live = { sessionId: "s1", updatedAt: 1, hydrated: { compactionCount: 0, skills: { a: "d" }, notes: {} } };
+      expect(await clear?.(live as SessionEntry)).toEqual({ hydrated: undefined });
+    });
+
+    it("is cleared when Pi's own auto-compaction completes, and not when it was aborted", async () => {
+      const update = vi.spyOn(SessionStore, "update").mockResolvedValue(null);
+      const piContext = () => ({
+        params: { agentId: "main", runId: "run-1", sessionKey: KEY, session: { messages: [] } },
+        state: { compactionInFlight: true, activeCompactionOperationId: undefined },
+        incrementCompactionCount: vi.fn(),
+        noteCompactionRetry: vi.fn(),
+        resetForCompactionRetry: vi.fn(),
+        maybeResolveCompactionWait: vi.fn(),
+        getCompactionCount: vi.fn(() => 1),
+        hookRunner: { hasHooks: () => false },
+        log: { debug: vi.fn(), warn: vi.fn() },
+      });
+
+      handleAutoCompactionEnd(piContext() as never, { type: "agent_end", aborted: true, result: {} } as never);
+      expect(update).not.toHaveBeenCalled();
+
+      handleAutoCompactionEnd(piContext() as never, { type: "agent_end", result: { summary: "s" } } as never);
+      await vi.waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+      expect(update.mock.calls[0]?.[1]).toBe(KEY);
+    });
   });
 
   it("treats an unreadable store as holding nothing, and a failed write as costing only a repeat", async () => {

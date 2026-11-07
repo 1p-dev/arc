@@ -8,9 +8,11 @@
  * alias resolution, the hard exclusions, the agent's allowlist (null is an
  * agent with no policy) and the owner-only names. An owner-only tool for a run
  * without owner authority is a terminal refusal with its reason, never
- * persisted. The load is `loadTools`, the store write `tools_load` makes, and
- * the live run takes the new tools in when this result lands, as it does for
- * `tools_load`'s.
+ * persisted. The load is `loadTools`, the store write `tools_load` makes. The
+ * live run takes the tools in when the search's result lands, as it does for
+ * `tools_load`'s: the result carries the names this load added (and, apart,
+ * those the session had already loaded), which the live attach reads
+ * (`agents/pi-embedded-runner/live-tool-attach.ts`).
  *
  * A candidate that is a toolset id attaches the toolset's tools, each through
  * the same gates. The result says what attached, one line each, and what was
@@ -40,7 +42,12 @@ export type AttachContext = {
   senderIsOwner?: boolean;
 };
 
-export type AttachResult = { attached: AttachedToolLine[]; refused: RefusedToolLine[] };
+export type AttachResult = {
+  attached: AttachedToolLine[];
+  refused: RefusedToolLine[];
+  /** Of `attached`, the names the session had loaded before this call: live, but not newly added. */
+  alreadyPresent: string[];
+};
 
 const NO_SESSION = "there is no session to attach tools to.";
 const NO_STORED_ENTRY = "the session has no stored entry to attach it to.";
@@ -48,7 +55,7 @@ const NO_STORED_ENTRY = "the session has no stored entry to attach it to.";
 export async function attachTools(ctx: AttachContext, names: readonly string[]): Promise<AttachResult> {
   const { agentId, sessionKey } = ctx;
   if (!sessionKey) {
-    return { attached: [], refused: names.map((name) => ({ name, reason: NO_SESSION })) };
+    return { attached: [], refused: names.map((name) => ({ name, reason: NO_SESSION })), alreadyPresent: [] };
   }
 
   // A name is a tool, else a toolset whose tools stand in for it, else unknown.
@@ -92,5 +99,6 @@ export async function attachTools(ctx: AttachContext, names: readonly string[]):
       refused.push({ name, reason: NO_STORED_ENTRY });
     }
   }
-  return { attached, refused };
+  const alreadyPresent = loaded.alreadyPresent.filter((name) => gate.permitted.includes(name));
+  return { attached, refused, alreadyPresent };
 }

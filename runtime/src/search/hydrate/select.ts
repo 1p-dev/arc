@@ -27,6 +27,7 @@ import {
   ATTACHABLE_GROUPS,
   HYDRATE_NOTE_LIMITS,
   registerHydrateSelector,
+  sessionHolds,
   type AttachableGroup,
   type HydrateDecision,
   type HydrateGroup,
@@ -53,24 +54,9 @@ function isAttachableGroup(group: HydrateGroup): group is AttachableGroup {
   return (ATTACHABLE_GROUPS as readonly string[]).includes(group);
 }
 
-function noteKey(judged: JudgedCandidate): string {
-  return judged.candidate.fileKey ?? judged.candidate.id;
-}
-
+/** The one "have" predicate, shared with the fetch (plan.ts). */
 function alreadyHas(judged: JudgedCandidate, input: SelectorInput): boolean {
-  if (input.refresh.has(judged.candidate.id) || input.refresh.has(noteKey(judged))) {
-    return false;
-  }
-  switch (judged.group) {
-    case "skills":
-      return input.already.skills.has(judged.candidate.id);
-    case "tools":
-      return input.already.tools.has(judged.candidate.id);
-    case "memory":
-      return input.already.notes.has(noteKey(judged));
-    default:
-      return false;
-  }
+  return sessionHolds(judged, input.already, input.refresh);
 }
 
 /** An item that can still take part in the result: upper band, a group the

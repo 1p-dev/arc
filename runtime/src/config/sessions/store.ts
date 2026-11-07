@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { acquireSessionWriteLock } from "../../agents/session-write-lock.js";
 import type { MsgContext } from "../../auto-reply/templating.js";
 import {
@@ -1843,8 +1844,10 @@ export function archiveRemovedSessionTranscripts(params: {
 /**
  * Plugin-owned session state that persisting `next` would overwrite. Tools
  * and skills only need protection when entries are dropped; conversation
- * modes need protection whenever the live and incoming values differ so a
- * stale active snapshot cannot re-enable a mode that was just turned off.
+ * modes and the hydration record need protection whenever the live and
+ * incoming values differ, so a stale snapshot cannot re-enable a mode that was
+ * just turned off, or put back a record a search extended or a compaction
+ * cleared since the snapshot was taken.
  */
 function changedPluginSessionState(
   existing: SessionEntry | undefined,
@@ -1853,10 +1856,11 @@ function changedPluginSessionState(
   tools: string[];
   skills: string[];
   modesChanged: boolean;
+  hydratedChanged: boolean;
   revived: string[];
 } {
   if (!existing) {
-    return { tools: [], skills: [], modesChanged: false, revived: [] };
+    return { tools: [], skills: [], modesChanged: false, hydratedChanged: false, revived: [] };
   }
   // A drop is not the only way a stale snapshot loses an intentional change.
   // The clears (a project change dropping loadedSkills, a new session dropping todos)
@@ -1884,10 +1888,15 @@ function changedPluginSessionState(
     (incomingModes === undefined ||
       liveModes.length !== incomingModes.length ||
       liveModes.some((mode, index) => mode !== incomingModes[index]));
+  // The record is not a set a snapshot can only shrink: a stale one may lack
+  // it, hold fewer entries or name an older compaction. Any difference is a
+  // change; the absent-live direction is `revived` above.
+  const hydratedChanged = existing.hydrated !== undefined && !isDeepStrictEqual(existing.hydrated, next.hydrated);
   return {
     tools: droppedOf("loadedTools"),
     skills: droppedOf("loadedSkills"),
     modesChanged,
+    hydratedChanged,
     revived,
   };
 }
@@ -1926,7 +1935,13 @@ async function persistResolvedSessionEntry(params: {
   let next = params.next;
   if (!params.allowLoadStateShrink) {
     const changed = changedPluginSessionState(params.resolved.existing, next);
-    if (changed.tools.length > 0 || changed.skills.length > 0 || changed.modesChanged || changed.revived.length > 0) {
+    if (
+      changed.tools.length > 0 ||
+      changed.skills.length > 0 ||
+      changed.modesChanged ||
+      changed.hydratedChanged ||
+      changed.revived.length > 0
+    ) {
       // A writer that did NOT declare intent to change plugin state is about
       // to overwrite live state with a stale snapshot. Merge the live row's
       // protected fields back in so a mid-run change survives this
@@ -1941,6 +1956,7 @@ async function persistResolvedSessionEntry(params: {
         `[loadedTools-clobber-guard] auto-preserved load state key=${params.resolved.normalizedKey} ` +
           `tools[-${changed.tools.join(",") || "·"}] skills[-${changed.skills.join(",") || "·"}] ` +
           `modes[${changed.modesChanged ? "changed" : "·"}] ` +
+          `hydrated[${changed.hydratedChanged ? "changed" : "·"}] ` +
           `revived[${changed.revived.join(",") || "·"}] ` +
           `- a full-value writer would have overwritten live state; rescued at the chokepoint. ` +
           `An intentional reset must route through updateSessionStoreEntry or pass preserveLoadState: false.`,

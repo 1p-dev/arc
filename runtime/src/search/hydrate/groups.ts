@@ -29,12 +29,26 @@ export function groupCandidates(candidates: readonly Candidate[]): GroupedCandid
   return groups;
 }
 
+/**
+ * A group's judgement: the ranker's run, and, when the group was split into
+ * parallel calls and some of them failed while others answered, how many there
+ * were, how many failed and why. A failed call's candidates go unscored.
+ */
+export type GroupRun = RankerRun & { parts?: number; failedParts?: number; partFailure?: string };
+
 /** One group's judge call: the brief, the keyed candidates, the group name. */
-export type JudgeGroup = (group: HydrateGroup, brief: string, keyed: readonly KeyedCandidate[]) => Promise<RankerRun>;
+export type JudgeGroup = (group: HydrateGroup, brief: string, keyed: readonly KeyedCandidate[]) => Promise<GroupRun>;
+
+/**
+ * A group the judge did not wholly answer: every call failed (the group went
+ * unjudged), or some of its calls did (`failedParts` of `parts`), whose
+ * candidates were left out unscored.
+ */
+export type UnjudgedGroup = { group: HydrateGroup; reason: string; parts?: number; failedParts?: number };
 
 export type GroupJudgement = {
   group: HydrateGroup;
-  run: RankerRun;
+  run: GroupRun;
   keyed: readonly KeyedCandidate[];
 };
 
@@ -62,8 +76,8 @@ export async function judgeGroups(
 
 export type MergedJudgement = {
   judged: JudgedCandidate[];
-  /** Groups whose judge did not answer, with the reason. */
-  failed: Array<{ group: HydrateGroup; reason: string }>;
+  /** Groups whose judge did not answer, or answered for only some of its calls, with the reason. */
+  failed: UnjudgedGroup[];
   /** The model that answered, from the first group that did. */
   model: string | null;
   inputTokens: number;
@@ -92,6 +106,16 @@ export function mergeJudgements(
       failed.push({ group, reason: run.reason });
       latencyMs = Math.max(latencyMs, run.latencyMs);
       continue;
+    }
+    if (run.failedParts !== undefined && run.failedParts > 0) {
+      // Some of the group's calls failed: their candidates are unscored and
+      // left out, which the result must say rather than drop in silence.
+      failed.push({
+        group,
+        reason: run.partFailure || "a judge call failed",
+        parts: run.parts ?? run.failedParts,
+        failedParts: run.failedParts,
+      });
     }
     model ??= run.model;
     inputTokens += run.inputTokens ?? 0;

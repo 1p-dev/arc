@@ -6,8 +6,13 @@
  * `loadedTools` and `loadedSkills`, and the runtime keeps it; the agent never
  * reports what it has. It is kept per compaction boundary: the compactor drops
  * skill bodies and note spans from its summary, so a record written before a
- * compaction says nothing about the window after it. A read whose compaction
- * count differs from the record's starts empty.
+ * compaction says nothing about the window after it. Two things end it: the
+ * compaction's completed edge clears it as the compaction lands, mid-run
+ * included (`forgetHydratedRecord` in record.runtime.ts), and a read whose
+ * compaction count differs from the record's starts empty, for a compaction
+ * that cleared nothing. The count moves only when the run ends, so a record
+ * written after an in-run compaction reads as empty from the next run on: the
+ * next search inlines its items once more, the safe direction.
  *
  * Tools are not here: `loadedTools` already says which are attached and they
  * survive a compaction through the next run's tool set.
@@ -39,7 +44,7 @@ export type SessionHydratedRecord = {
   compactionCount: number;
   /** Skill name -> digest of the body that was inlined. */
   skills: Record<string, string>;
-  /** Note key (the candidate's fileKey or id) -> hash of the span that was inlined. */
+  /** Note key (`noteKey` in plan.ts: the span's id, path with lines) -> hash of the span that was inlined. */
   notes: Record<string, string>;
 };
 

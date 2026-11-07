@@ -3,6 +3,7 @@ import type { AgentEvent } from "@earendil-works/pi-agent-core";
 import { resolveGenericPluginHookRunner } from "../engram/runtime-policy.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
 import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
+import { forgetHydratedRecord } from "../search/hydrate/record.runtime.js";
 import { appendCompactionStatusToLiveSession, type CompactionStatusState } from "./compaction-status.js";
 import type { EmbeddedPiSubscribeContext } from "./pi-embedded-subscribe.handlers.types.js";
 import { makeZeroUsageSnapshot } from "./usage.js";
@@ -112,6 +113,9 @@ export function handleAutoCompactionEnd(
   ctx.state.activeCompactionOperationId = undefined;
   if (hasResult && !wasAborted) {
     ctx.incrementCompactionCount?.();
+    // Pi's own compaction does not pass the compaction service's completed
+    // edge, which clears the hydrated search's record; clear it here too.
+    void forgetHydratedRecord(ctx.params.sessionKey, { agentId: ctx.params.agentId });
   }
   if (willRetry) {
     ctx.noteCompactionRetry();

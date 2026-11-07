@@ -368,6 +368,62 @@ describe("lost-update regression: a lifecycle write must not revert a mid-run to
     expect(SessionStore.get(storePath, KEY)?.model).toBe("gpt-5.5"); // the lifecycle field still lands
   });
 
+  describe("the hydration record through the chokepoint's guard", () => {
+    // A search extends `hydrated` mid-run through the partial update; a
+    // lifecycle upsert then persists its run-start snapshot. Before the guard
+    // compared the record, only a record the row lacked and the snapshot had
+    // ran the merge, so either case below wrote the stale value as-is.
+    const record = (skills: string[]) => ({
+      compactionCount: 0,
+      skills: Object.fromEntries(skills.map((name) => [name, `d-${name}`])),
+      notes: {},
+    });
+
+    it("keeps the stored record when the snapshot carries none", async () => {
+      await upsertSessionStoreEntry({
+        storePath,
+        sessionKey: KEY,
+        entry: { sessionId: "s1", updatedAt: 1 } as SessionEntry,
+      });
+      const snapshot = SessionStore.get(storePath, KEY)!;
+      await SessionStore.update(storePath, KEY, async () => ({ hydrated: record(["skill-a"]), updatedAt: 2 }));
+
+      await upsertSessionStoreEntry({
+        storePath,
+        sessionKey: KEY,
+        entry: { ...snapshot, model: "gpt-5.5", updatedAt: 3 } as SessionEntry,
+        preserveLoadState: true,
+      });
+
+      expect(SessionStore.get(storePath, KEY)?.hydrated).toEqual(record(["skill-a"]));
+      expect(SessionStore.get(storePath, KEY)?.model).toBe("gpt-5.5");
+    });
+
+    it("does not revert a stored record to the smaller one the snapshot carries", async () => {
+      await upsertSessionStoreEntry({
+        storePath,
+        sessionKey: KEY,
+        entry: { sessionId: "s1", updatedAt: 1 } as SessionEntry,
+      });
+      await SessionStore.update(storePath, KEY, async () => ({ hydrated: record(["skill-a"]), updatedAt: 2 }));
+      const snapshot = SessionStore.get(storePath, KEY)!;
+      await SessionStore.update(storePath, KEY, async () => ({
+        hydrated: record(["skill-a", "skill-b"]),
+        updatedAt: 3,
+      }));
+
+      await upsertSessionStoreEntry({
+        storePath,
+        sessionKey: KEY,
+        entry: { ...snapshot, updatedAt: 4 } as SessionEntry,
+        preserveLoadState: true,
+      });
+
+      expect(SessionStore.get(storePath, KEY)?.hydrated).toEqual(record(["skill-a", "skill-b"]));
+      expect(SessionStore.get(storePath, KEY)?.updatedAt).toBe(4);
+    });
+  });
+
   it("upsert WITHOUT preserveLoadState now AUTO-PRESERVES (round-4 default flip, 2026-06-23)", async () => {
     // The clobber-guard catches a snapshot writer that forgot to pass
     // `preserveLoadState: true`. Round-1 / round-2 / round-3 chased

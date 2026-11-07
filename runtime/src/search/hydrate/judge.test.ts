@@ -275,6 +275,12 @@ describe("the parts' scores merge back to the group", () => {
       { part: second, run: ok([["c01", 0.6]], 500) },
     ]);
     expect(partial).toMatchObject({ ok: true, scores: new Map([["memory-c03", 0.6]]), latencyMs: 3500 });
+    // The failed part is counted, so its candidates are named, not dropped in silence.
+    expect(partial).toMatchObject({
+      parts: 2,
+      failedParts: 1,
+      partFailure: "the judge did not answer within 3.5 s",
+    });
     const failed = mergePartRuns([
       { part: first, run: { ok: false, reason: "too large", latencyMs: 10 } },
       { part: second, run: { ok: false, reason: "too large", latencyMs: 20 } },

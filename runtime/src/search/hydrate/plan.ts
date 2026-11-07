@@ -38,9 +38,9 @@ export const HYDRATE_BUDGET_DEFAULTS = {
  * never a wall (decision: one ranking across areas). Bytes for the inlined
  * kinds, a count for tools, rows for the pointer kinds.
  *
- * The row shares are not applied yet: pointer rows cost no budget and the
- * hydrated result does not cap them, so there is nothing for a row share to
- * lean on until a cap is decided.
+ * The row shares are not applied yet: pointer rows cost no budget, and the
+ * result caps them only by the caller's `limit`, best first (ten by default,
+ * as a ranked search shows), so no area leans on another for a row.
  */
 export const HYDRATE_SOFT_SHARES = {
   skillsBytes: 30_000,
@@ -118,7 +118,7 @@ export type JudgedCandidate = {
 export type AlreadyHave = {
   skills: ReadonlySet<string>;
   tools: ReadonlySet<string>;
-  /** Note keys: `fileKey` or id, each with the content hash it had. */
+  /** Note keys (`noteKey`): the span's id, path and lines, so a span is had and not its file. */
   notes: ReadonlySet<string>;
 };
 
@@ -127,6 +127,52 @@ export const EMPTY_ALREADY_HAVE: AlreadyHave = {
   tools: new Set(),
   notes: new Set(),
 };
+
+// ---------------------------------------------------------------------------
+// What the session has, as the selector and the fetch both read it
+// ---------------------------------------------------------------------------
+
+/**
+ * The key the record keeps a note under: the candidate's id, which is the path
+ * with the lines (`/notes/x.md:1-40`, or `fold:<slug> <path>:<lines>`) and the
+ * reference the result's header shows. Lines 1-40 inlined do not make lines
+ * 200-260 of the same file had.
+ */
+export function noteKey(judged: JudgedCandidate): string {
+  return judged.candidate.id;
+}
+
+/**
+ * Whether the caller asked for this item again (`refresh`): by its id (a
+ * skill's or tool's name, a note's reference as the header shows it), or, for a
+ * note, by its file's path, which asks again for every span of that file.
+ */
+export function isRefreshed(judged: JudgedCandidate, refresh: ReadonlySet<string>): boolean {
+  const { id, fileKey } = judged.candidate;
+  return refresh.has(id) || (fileKey !== undefined && refresh.has(fileKey));
+}
+
+/**
+ * Whether the session's window already holds this item and the caller did not
+ * ask for it again. The selector leaves such an item out ("have"), and the
+ * fetch does not read what will be left out, so the two never disagree about
+ * an item: one the selector may inline was always fetched.
+ */
+export function sessionHolds(judged: JudgedCandidate, already: AlreadyHave, refresh: ReadonlySet<string>): boolean {
+  if (isRefreshed(judged, refresh)) {
+    return false;
+  }
+  switch (judged.group) {
+    case "skills":
+      return already.skills.has(judged.candidate.id);
+    case "tools":
+      return already.tools.has(judged.candidate.id);
+    case "memory":
+      return already.notes.has(noteKey(judged));
+    default:
+      return false;
+  }
+}
 
 export type HydrateBudget = {
   aimBytes: number;
@@ -209,6 +255,8 @@ export type HydrateAccount = {
   alreadyHad: number;
   usedBytes: number;
   aimBytes: number;
+  /** Pointer rows past the caller's `limit`, left off the result; set by the tool, not the selector. */
+  pointersNotShown?: number;
 };
 
 export type HydratePlan = {
