@@ -9,7 +9,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { LIMITS, validateCardStructure } from "../../canon/a2ui-chat-catalogue.mjs";
+import { validateCardStructure } from "../../canon/a2ui-chat-catalogue.mjs";
 import RETIRED_FAN from "../fixtures/retired-fanned-cards.json" with { type: "json" };
 import { getRecipe } from "../recipes/index.js";
 import type { CardSpec } from "../types.js";
@@ -298,10 +298,12 @@ describe("a display card", () => {
   });
 
   it("is bounded to the channel's message with room left for the settled mark", () => {
+    // The frozen card was stored with a note of 4,000 characters, the text limit then (it is 100,000 now): far longer
+    // than the message either way, which is what this bounds.
     const card = frozenCard("status", {
       title: "Log",
       state: { label: "Done" },
-      note: "x".repeat(LIMITS.maxTextChars),
+      note: "x".repeat(4000),
     });
     const text = projectCard(card, { limit: 1000 }).text;
     expect(text.length).toBe(1000 - CARD_SETTLE_RESERVE_CHARS);
