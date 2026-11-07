@@ -24,6 +24,11 @@ const stamp: UiResponseStamp = { uiId: "ui_abcdefghijklmnopqrst", round: 1, revi
 describe("the uiResponse stamp", () => {
   it("normalises the four fields and nothing looser", () => {
     expect(normalizeUiResponseStamp({ ...stamp, extra: 1 })).toEqual(stamp);
+    // `changed` is kept only as `true`: the press changed what the card drew.
+    expect(normalizeUiResponseStamp({ ...stamp, changed: true })).toEqual({ ...stamp, changed: true });
+    expect(normalizeUiResponseStamp({ ...stamp, changed: "yes" })).toEqual(stamp);
+    expect(normalizeUiResponseStamp({ ...stamp, changed: false })).toEqual(stamp);
+    expect(readUiResponseStamp({ __playerOne: { uiResponse: { ...stamp, changed: true } } })).toEqual({ ...stamp, changed: true });
     expect(normalizeUiResponseStamp({ ...stamp, round: "1" })).toBeUndefined();
     expect(normalizeUiResponseStamp({ ...stamp, action: " " })).toBeUndefined();
     expect(normalizeUiResponseStamp("x")).toBeUndefined();

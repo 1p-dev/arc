@@ -367,9 +367,10 @@ describe("changing an answer, end to end", () => {
       await press("press-2", { uiId, round: 2, revision: 2, action: "choose", values: { selection: ["lisboa"] } });
       const rows = userRows();
       expect(rows.map((row) => readUiResponseStamp(row.message))).toEqual([
-        { uiId, round: 1, revision: 1, action: "choose" },
+        // Both answers changed what the card drew; the reopen carries no values.
+        { uiId, round: 1, revision: 1, action: "choose", changed: true },
         { uiId, round: 1, revision: 1, action: "reopen" },
-        { uiId, round: 2, revision: 2, action: "choose" },
+        { uiId, round: 2, revision: 2, action: "choose", changed: true },
       ]);
       const live = await getCard(uiId);
       expect(live).toMatchObject({

@@ -187,9 +187,13 @@ export function describeUiResponse(entry: UiResponseEntry, record: CardRecord | 
     return { title, kind, lead, rows: [], layout: "line", text: lead };
   }
   const rows = rowsOf(entry, record);
-  // Whether the press changed what the card drew, read against the record at the press's own round and revision: a
-  // card the agent has changed since no longer holds what the press was made on.
-  const changed = record !== null && record.round === entry.round && record.revision === entry.revision && pressChangedCard(record.spec, record.data, entry.values);
+  // Whether the press changed what the card drew. The runtime's stamp says so once it took the press (`entry.changed`):
+  // when the answer lands its values become the card's data, so the record alone reads every answered press as no
+  // change. Before then (this browser's own preview of the press) the record still holds what the card drew, read at
+  // the press's own round and revision: a card the agent has changed since no longer holds what the press was made on.
+  const changed =
+    entry.changed === true ||
+    (record !== null && record.round === entry.round && record.revision === entry.revision && pressChangedCard(record.spec, record.data, entry.values));
   if (rows.length >= 2) {
     // The pressed control's words say nothing when it is the card's one answer (a form's Submit); otherwise they say which.
     const onlyAnswer = record?.finalActions.length === 1 && record.finalActions[0] === entry.action;

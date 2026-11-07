@@ -25,6 +25,11 @@ export type UiResponseEntry = {
   context?: Record<string, unknown>;
   /** The card's title, from the first readable line. */
   title: string;
+  /**
+   * The runtime's word that the press changed what the card drew (its stamp's `changed`, read when it took the press:
+   * once the answer lands its values are the card's data, so the record can no longer tell).
+   */
+  changed?: true;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -87,6 +92,7 @@ export function parseUiResponseEntry(text: string, custom?: Record<string, unkno
     values,
     ...(context ? { context } : {}),
     title,
+    ...(meta?.changed === true ? { changed: true as const } : {}),
   };
 }
 

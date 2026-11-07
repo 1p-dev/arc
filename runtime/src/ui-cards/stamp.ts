@@ -1,6 +1,6 @@
 /**
  * The press as the user entry records it (private-repo/1p/plans/ui-cards/, seam S5):
- * `uiResponse = { uiId, round, revision, action }` on the persisted message,
+ * `uiResponse = { uiId, round, revision, action, changed? }` on the persisted message,
  * read on the wire as `__playerOne.uiResponse`, exactly as `clientMessageId`
  * travels. The renderer derives the answered state from this and from
  * `ui.cards.get`, and the two must agree: both come from the same accepted
@@ -13,6 +13,12 @@ export type UiResponseStamp = {
   round: number;
   revision: number;
   action: string;
+  /**
+   * The press's values differ from what the card drew in one of its input fields, read when the press was taken: once
+   * the answer lands its values are the card's data, so the answer row cannot tell afterwards. The row then names the
+   * button by its `changedLabel` ("Review changes"). Absent when nothing changed.
+   */
+  changed?: true;
 };
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -30,7 +36,13 @@ export function normalizeUiResponseStamp(value: unknown): UiResponseStamp | unde
   if (!Number.isInteger(round) || !Number.isInteger(revision)) {
     return undefined;
   }
-  return { uiId: uiId.trim(), round: round as number, revision: revision as number, action: action.trim() };
+  return {
+    uiId: uiId.trim(),
+    round: round as number,
+    revision: revision as number,
+    action: action.trim(),
+    ...(value.changed === true ? { changed: true as const } : {}),
+  };
 }
 
 /** The stamp on a persisted user message (top level) or on a wire message (`__playerOne.uiResponse`). */

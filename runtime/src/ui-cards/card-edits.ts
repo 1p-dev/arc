@@ -67,6 +67,15 @@ function changedKeys(keys: string[], now: Record<string, unknown>, before: Recor
   return keys.filter((key) => !sameFieldValue(now[key], before[key]));
 }
 
+/**
+ * Whether a press's values differ from what the card drew in any of its input fields: read when the press is taken,
+ * while the card's data is still what it drew (the answer's values become its data when it lands).
+ */
+export function pressChangedCard(card: CardRecord, values: Record<string, unknown>): boolean {
+  const keys = editableFieldKeys(card).filter((key) => Object.hasOwn(values, key));
+  return changedKeys(keys, values, drawnValues(card, keys)).length > 0;
+}
+
 /** The data with the values laid over it at their paths, for its size. A copy; the card's own data is untouched. */
 function laidOver(data: Record<string, unknown>, values: Record<string, unknown>): Record<string, unknown> {
   const copy = structuredClone(data);

@@ -83,6 +83,18 @@ describe("the answer row's words for a press that changed the card", () => {
     expect(summary.text.split("\n")[1]).toBe("Review changes");
   });
 
+  it("leads with the changedLabel on an answered card, whose data is the press's values, when the runtime's stamp says the press changed it", () => {
+    // Live on mai: once the answer lands its values are the card's data, so the record alone saw no change.
+    const edited = { to: "frank@example.com", body: "Hi Frank, numbers attached" };
+    const answered = record({ state: "answered", data: edited });
+    const stamped = parseUiResponseEntry("Email to Frank: revise", {
+      uiResponse: { uiId: "ui_abcdefghijklmnopqrst", action: "revise", round: 1, revision: 1, values: edited, changed: true },
+    })!;
+    expect(stamped.changed).toBe(true);
+    expect(describeUiResponse(stamped, answered).lead).toBe("Review changes");
+    expect(describeUiResponse(press(edited), answered).lead).toBe("Ask for changes");
+  });
+
   it("leads with the button's own words when nothing changed, for the card's earlier revision, or a button with no changedLabel", () => {
     expect(describeUiResponse(press({ to: "frank@example.com", body: "Hi Frank" }), record()).lead).toBe("Ask for changes");
     expect(describeUiResponse(press({ to: "frank@example.com", body: "Changed" }, 1), record({ revision: 2 })).lead).toBe("Ask for changes");

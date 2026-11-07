@@ -1,5 +1,6 @@
 import { choiceRevealed } from "../canon/a2ui-chat-catalogue.mjs";
 import { answerData, reopenedNumbers, startOverData } from "./build.js";
+import { pressChangedCard } from "./card-edits.js";
 import { checkValues, isPrimitive, PROTOTYPE_KEYS, type ValueProblem } from "./card-values.js";
 import { composeUiResponseText } from "./compose.js";
 import { offeredFiles, unsentFileList } from "./file-chips.js";
@@ -454,6 +455,8 @@ export function createUiResponseAcceptor(params: {
       round: card.round,
       revision: card.revision,
       action: response.action,
+      // Read now, while the card's data is still what it drew: the answer row names the press by what it was.
+      ...(pressChangedCard(card, values) ? { changed: true as const } : {}),
     };
 
     if (isDismiss) {

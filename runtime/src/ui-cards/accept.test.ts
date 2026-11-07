@@ -136,6 +136,16 @@ describe("acceptUiResponse", () => {
     });
   });
 
+  it("stamps a press whose values differ from what the card drew as changed, and one that changed nothing without it", () => {
+    // Read when the press is taken: once the answer lands its values are the card's data, and the answer row can no
+    // longer tell that the button read "Review changes".
+    const changed = accept(input(press()));
+    expect(changed.ok && changed.stamp).toEqual({ uiId: UI_ID, round: 1, revision: 1, action: "choose", changed: true });
+    store.transition(UI_ID, "pending", "open", { pressKey: null, pendingSince: null });
+    const same = accept(input(press({ values: { plan: "free", seats: 1 }, idempotencyKey: "press-2" })));
+    expect(same.ok && same.stamp).toEqual({ uiId: UI_ID, round: 1, revision: 1, action: "choose" });
+  });
+
   it("refuses the second of two presses and leaves the first's lock alone", () => {
     const first = accept(input(press()));
     const second = accept(input(press({ idempotencyKey: "press-2", values: { plan: "free" } })));
@@ -849,7 +859,7 @@ describe("reopen: the operator's change of mind", () => {
     );
     expect(revision).toMatchObject({ ok: true, final: true });
     if (revision.ok) {
-      expect(revision.stamp).toEqual({ uiId: UI_ID, round: 2, revision: 2, action: "choose" });
+      expect(revision.stamp).toEqual({ uiId: UI_ID, round: 2, revision: 2, action: "choose", changed: true });
       expect(parseUiResponseMarkers(revision.message)[0]?.body).toEqual({
         action: "choose",
         round: 2,
