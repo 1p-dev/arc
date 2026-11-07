@@ -933,13 +933,19 @@
   background: var(--uc-muted);
   box-shadow: none;
 }
+/* A label inside its box reads "To:", as a mail client's does, and every such label takes the same width, so the text
+   after To:, Cc:, Bcc: and Subject: starts in one column (operator, 2026-11-07) */
 .ui-card .uc-field-inline > .uc-field-label {
   flex: none;
+  min-width: 5.5em;
   padding-left: 12px;
   font-size: 14px;
   font-weight: 400;
   line-height: 1.4;
   color: var(--uc-muted-fg);
+}
+.ui-card .uc-field-inline > .uc-field-label::after {
+  content: ":";
 }
 .ui-card .uc-field-inline > div {
   flex: 1;
