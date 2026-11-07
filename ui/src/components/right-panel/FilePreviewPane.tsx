@@ -226,7 +226,13 @@ export default function FilePreviewPane({
   // via a signed URL. See resolveMarkdownLink.ts.
   const baseDir = useMemo(() => dirnameOf(target.path), [target.path]);
 
-  const handleOpenPath = onOpenPath;
+  // One function for the pane's life that calls the latest `onOpenPath`. The tab's parent hands a new one whenever the
+  // panels' state changes, and saving the scroll position as the reader scrolls changes it: a new one here rebuilt the
+  // Markdown preview's components, so every picture remounted and fetched a newly signed link, and blinked (operator,
+  // 2026-11-07: "the included pictures blink as I scroll").
+  const onOpenPathRef = useRef(onOpenPath);
+  onOpenPathRef.current = onOpenPath;
+  const handleOpenPath = useCallback((path: string) => onOpenPathRef.current(path), []);
 
   const resolveAssetUrl = useCallback(
     async (assetPath: string) => {

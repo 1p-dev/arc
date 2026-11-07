@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => {
     },
     jobsApi: { downloadNamedWorkspaceFile },
     eventHandler: undefined as ((event: Record<string, unknown>) => void) | undefined,
+    resolvers: [] as unknown[],
   };
 });
 
@@ -42,9 +43,10 @@ vi.mock("@/components/right-panel/preview-pill-position", () => ({
 }));
 vi.mock("@/components/RowActionsMenu", () => ({ RowActionsDropdown: () => null }));
 vi.mock("@/components/workspace/FileViewer", () => ({
-  default: ({ directUrl, mimeType }: { directUrl?: string; mimeType: string }) => (
-    <div data-testid="file-viewer" data-direct-url={directUrl ?? ""} data-mime-type={mimeType} />
-  ),
+  default: ({ directUrl, mimeType, mdLinkResolver }: { directUrl?: string; mimeType: string; mdLinkResolver?: unknown }) => {
+    mocks.resolvers.push(mdLinkResolver);
+    return <div data-testid="file-viewer" data-direct-url={directUrl ?? ""} data-mime-type={mimeType} />;
+  },
 }));
 
 describe("FilePreviewPane", () => {
@@ -58,6 +60,7 @@ describe("FilePreviewPane", () => {
     vi.useRealTimers();
     vi.clearAllMocks();
     mocks.eventHandler = undefined;
+    mocks.resolvers.length = 0;
   });
 
   async function renderDeck(): Promise<void> {
@@ -73,6 +76,32 @@ describe("FilePreviewPane", () => {
       await Promise.resolve();
     });
   }
+
+  it("keeps one link resolver while the tab hands it a new onOpenPath, so a Markdown file's pictures never remount", async () => {
+    // The file tab's parent hands a new onOpenPath whenever the panels' state changes, which saving the scroll
+    // position does as the reader scrolls. A new resolver rebuilt the preview's components: every picture remounted,
+    // fetched a newly signed link and blinked.
+    mocks.downloadNamedWorkspaceFile.mockResolvedValue({ contentBase64: btoa("# Trip\n\n![windmill](img/windmill.jpg)\n"), mimeType: "text/markdown" });
+    const first = vi.fn();
+    const second = vi.fn();
+    const pane = (onOpenPath: (path: string) => void) => (
+      <FilePreviewPane target={{ workspaceId: "ws-1", path: "notes/trip.md" }} mode="wide" onClose={() => {}} onOpenPath={onOpenPath} />
+    );
+    const settle = () => act(async () => {
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+    });
+    const { rerender } = render(pane(first));
+    await settle();
+    rerender(pane(second));
+    await settle();
+    const seen = mocks.resolvers.filter(Boolean);
+    expect(seen.length).toBeGreaterThan(1);
+    expect(new Set(seen).size).toBe(1);
+    // The one resolver still follows the latest onOpenPath.
+    (seen[0] as { onOpenPath: (path: string) => void }).onOpenPath("notes/other.md");
+    expect(second).toHaveBeenCalledWith("notes/other.md");
+    expect(first).not.toHaveBeenCalled();
+  });
 
   it("renders PowerPoint through the server-side PDF representation", async () => {
     await renderDeck();
