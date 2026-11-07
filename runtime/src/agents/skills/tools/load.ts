@@ -88,6 +88,16 @@ export interface SkillsLoadDeps {
    * is skipped.
    */
   resolvePrefixHeldSkills?: ResolvePrefixHeldSkills;
+  /**
+   * The skills a hydrated context_search inlined in full into this chat since
+   * its last compaction, less any changed since (`hydrate/record.runtime.ts`).
+   * `skills_load` skips them: the text is already in the window. Absent, none.
+   */
+  hydratedSkills?: (ctx: {
+    agentId: string;
+    sessionKey: string;
+    workspaceDir?: string;
+  }) => Promise<ReadonlySet<string>>;
   readSkillNoteSources: ReadSkillNoteSources;
   limitSkillNoteForLoad: LimitNote;
   bundledRoots: () => BundledRoots;
@@ -501,8 +511,24 @@ export function createSkillsLoadTool(
       // replaced the name).
       const held = await prefixHeld();
       const baseLoaded = names.filter((name) => held.has(name));
-      const skipNote = baseLoaded.length > 0 ? `skipped, base prompt loaded: ${baseLoaded.join(", ")}` : "";
       names = names.filter((name) => !held.has(name));
+      // A skill context_search already inlined in full in this window is in the
+      // chat: loading it again would put the same text in twice. A preview or a
+      // pin asks for something else, so those still run.
+      const inChat =
+        !preview && !persistent && agentId && sessionKey && deps.hydratedSkills
+          ? await deps.hydratedSkills({ agentId, sessionKey, workspaceDir }).catch(() => new Set<string>())
+          : new Set<string>();
+      const searchLoaded = names.filter((name) => inChat.has(name));
+      names = names.filter((name) => !inChat.has(name));
+      const skipNote = [
+        baseLoaded.length > 0 ? `skipped, base prompt loaded: ${baseLoaded.join(", ")}` : "",
+        searchLoaded.length > 0
+          ? `skipped, already in this chat in full from context_search (use that text): ${searchLoaded.join(", ")}`
+          : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
       if (names.length === 0) return skipNote;
 
       // Eligibility belongs to the resolved skill, not its name. Project skills,

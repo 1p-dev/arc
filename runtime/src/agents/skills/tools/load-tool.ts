@@ -23,6 +23,19 @@ export { classifySkillChangeRoute, type SkillChangeRoute } from "./load.js";
  */
 export type BundledRootsFn = () => string[];
 
+/**
+ * The skills the hydrated search inlined into this chat's window, unchanged
+ * since: read from the session's hydration record, loaded only when asked.
+ */
+async function hydratedSkills(ctx: { agentId: string; sessionKey: string; workspaceDir?: string }) {
+  const [{ readAlreadyHave }, { currentSkillDigest }] = await Promise.all([
+    import("../../../search/hydrate/record.runtime.js"),
+    import("../../../search/hydrate/skill.runtime.js"),
+  ]);
+  const have = await readAlreadyHave(ctx, { currentSkillDigest: (name) => currentSkillDigest(ctx, name) });
+  return have.skills;
+}
+
 export function createSkillsLoadTool(
   bundledRoots: BundledRootsFn,
   workspaceDir?: string,
@@ -34,6 +47,7 @@ export function createSkillsLoadTool(
     {
       resolveEffectiveHintedSkills,
       resolvePrefixHeldSkills,
+      hydratedSkills,
       readSkillNoteSources,
       // The plugin's default parameter narrows to the literal 4096; the seam
       // takes any limit, so widen it rather than loosen the seam's type.

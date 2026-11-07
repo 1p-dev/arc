@@ -125,6 +125,37 @@ describe("skills_search and skills_load agree on workspace skills", () => {
     expect(both).not.toContain("No skills matched");
   });
 
+  it("skips a skill context_search already inlined in this chat, but still previews or pins it", async () => {
+    place(join(workspace, "skills", "image-generation"), "image-generation");
+    place(join(workspace, "skills", "thing-helper"), "thing-helper");
+    const inlined = createSkillsLoadTool(
+      {
+        resolveEffectiveHintedSkills: async () => new Set<string>(),
+        hydratedSkills: async () => new Set(["image-generation"]),
+        readSkillNoteSources: async () => ({ project: null, user: null, shared: null }),
+        limitSkillNoteForLoad: (content) => ({
+          content,
+          truncated: false,
+          sourceBytes: content.length,
+          loadedBytes: content.length,
+          omittedBytes: 0,
+          limitBytes: 4096,
+        }),
+        bundledRoots: () => [],
+      },
+      workspace,
+      "main",
+      "agent:main:aa:chat-1",
+    );
+    const both = (await inlined.execute("call", { skills: ["image-generation", "thing-helper"] })) as string;
+    expect(both).toContain("# thing-helper body");
+    expect(both).not.toContain("# image-generation body");
+    expect(both).toContain("already in this chat in full from context_search (use that text): image-generation");
+    const preview = (await inlined.execute("call", { skill: "image-generation", preview: true })) as string;
+    expect(preview).toContain("image-generation");
+    expect(preview).not.toContain("already in this chat");
+  });
+
   it("holds no name by pattern: a nano-* skill the caller's prefix does not hold is listed and loads", async () => {
     // A role that does not force-load a nano skill finds it, and a skill that
     // left the prefix is findable. An unknown caller holds nothing at all.
