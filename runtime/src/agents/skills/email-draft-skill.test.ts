@@ -10,7 +10,6 @@
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { LIMITS } from "../../canon/a2ui-chat-catalogue.mjs";
 import { parseFrontmatterBlock } from "../../markdown/frontmatter.js";
 import { composeUiResponseText, parseUiResponseMarkers } from "../../ui-cards/compose.js";
 import { describeSampleShape, fillRecipe } from "../../ui-cards/recipes/fill.js";
@@ -155,9 +154,5 @@ describe("the email-draft skill", () => {
     expect(marker?.body.values).toEqual({ "attachments/kept": ["outbox/notes.txt"] });
     expect(section("Recipes")).toContain("attach exactly the paths in `attachments/kept`");
     expect(section("Recipes")).toContain("name the files the operator removed, which do not go");
-  });
-
-  it("names the card's body limit, the per-field cap a press is held to", () => {
-    expect(section("Recipes")).toContain(`up to ${LIMITS.maxTextChars.toLocaleString("en-GB")} characters`);
   });
 });

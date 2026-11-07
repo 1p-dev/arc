@@ -23,7 +23,7 @@ A thin map. When a request is about getting a message *to a human* -- the operat
 
 | The request | Load |
 |---|---|
-| "Email me X", "send an email to Frank", "reply to that email" | `email-send` |
+| "Email me X", "send an email to Frank", "reply to that email" | `email-send`; from the web chat, load `email-draft` in the same call (the draft card) |
 | "Connect my email", "set up my Gmail", "add my inbox" | `email-connect` |
 | "Connect Slack", "create the Slack app", "update Slack permissions", "reconnect Slack" | `slack-connect` |
 | "Notify me", "alert me", "ask me when X", "which channels am I on?" (system → operator) | `communication` |
