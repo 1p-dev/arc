@@ -57,6 +57,8 @@ describe("TextField", () => {
   it("draws the markdown editor read only, with no toolbar, when the card is read only", async () => {
     render(<TextField {...host({ id: "r", readOnly: true })} label="Message" variant="markdown" value="**Done**" />);
     await screen.findByText("Done", undefined, { timeout: 5000 });
+    // Read only, the text stays as readable as the operator wrote it: never greyed out.
+    expect(document.querySelector('[data-view="RichTextField"]')).not.toHaveClass("opacity-50");
     expect(screen.queryByRole("toolbar", { name: "Formatting" })).toBeNull();
     expect(document.querySelector('[contenteditable="true"]')).toBeNull();
   });

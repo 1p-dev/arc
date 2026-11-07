@@ -9,7 +9,6 @@ import { Bold, Italic, List, ListOrdered, Strikethrough, Underline } from "lucid
 import { toggleList } from "@platejs/list";
 import { useEditorRef } from "platejs/react";
 import { MarkButton, MarkdownEditorContent, MarkdownEditorRoot } from "@/components/MarkdownEditor";
-import { cn } from "@/lib/utils";
 
 export interface RichTextFieldProps {
   id: string;
@@ -40,7 +39,7 @@ function ListButton({ style, title, children }: { style: "disc" | "decimal"; tit
 
 export default function RichTextField({ id, value, disabled, placeholder, describedBy, label, onChange }: RichTextFieldProps) {
   return (
-    <div className={cn("uc-input uc-richtext", disabled && "opacity-50")} data-view="RichTextField">
+    <div className="uc-input uc-richtext" data-view="RichTextField" data-readonly={disabled ? "" : undefined}>
       <MarkdownEditorRoot value={value} readOnly={disabled} onChange={onChange} autoFocus={false}>
         {disabled ? null : (
           <div className="uc-richtext-toolbar flex items-center gap-0.5" role="toolbar" aria-label="Formatting">
