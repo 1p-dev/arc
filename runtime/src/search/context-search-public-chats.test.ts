@@ -187,7 +187,10 @@ function outsideFences(text: string): string {
 /** Pointer-only ranked results (`attach: []`), which these tests pin. */
 async function search(agentId: string, params: Record<string, unknown>): Promise<string> {
   const tool = createContextSearchTool(agentId, undefined, `agent:${agentId}:aa:caller`);
-  return String(await tool.execute("call", { attach: [], ...params }));
+  // A pointer-only search answers with text; the hydrated one answers with a
+  // tool result object, which these tests never ask for.
+  const out: unknown = await tool.execute("call", { attach: [], ...params });
+  return typeof out === "string" ? out : JSON.stringify(out);
 }
 
 const RAW = { keywords: "refund", raw: true };
