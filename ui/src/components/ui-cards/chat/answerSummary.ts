@@ -11,6 +11,7 @@
  * reads only "Saved to vault" (never its ticket id or its vault reference), and a value of several lines shows its first.
  */
 import type { CardRecord } from "../host/cardRecord";
+import { pressChangedCard } from "./changed";
 import { deckMarkCounts, revealVerdict } from "./quiz";
 import { cutAtWord, SECRET_ANSWER, shortFieldLabel } from "./readBack";
 import { DISMISS_ACTION, REOPEN_ACTION } from "./reservedActions";
@@ -67,12 +68,16 @@ function fieldFor(record: CardRecord, key: string): { label?: string; titles: Ma
   return null;
 }
 
-/** The label of the control that raises `action`: its own label, or its Text child's words. */
-function actionLabel(record: CardRecord, action: string): string | undefined {
+/**
+ * The label of the control that raises `action`: its own label, or its Text child's words; on a press that changed the
+ * card, a button's `changedLabel`, the words it read as when pressed ("Review changes" for "Ask for changes").
+ */
+function actionLabel(record: CardRecord, action: string, changed = false): string | undefined {
   const byId = new Map(record.spec.components.map((component) => [component.id, component]));
   for (const component of record.spec.components) {
     const event = (component.action as { event?: { name?: unknown } } | undefined)?.event;
     if (event?.name !== action) continue;
+    if (changed && typeof component.changedLabel === "string" && component.changedLabel) return component.changedLabel;
     for (const prop of ["label", "chooseLabel", "submitLabel"]) {
       const text = resolved(record, component[prop]);
       if (typeof text === "string" && text) return text;
@@ -182,15 +187,18 @@ export function describeUiResponse(entry: UiResponseEntry, record: CardRecord | 
     return { title, kind, lead, rows: [], layout: "line", text: lead };
   }
   const rows = rowsOf(entry, record);
+  // Whether the press changed what the card drew, read against the record at the press's own round and revision: a
+  // card the agent has changed since no longer holds what the press was made on.
+  const changed = record !== null && record.round === entry.round && record.revision === entry.revision && pressChangedCard(record.spec, record.data, entry.values);
   if (rows.length >= 2) {
     // The pressed control's words say nothing when it is the card's one answer (a form's Submit); otherwise they say which.
     const onlyAnswer = record?.finalActions.length === 1 && record.finalActions[0] === entry.action;
-    const lead = record && !onlyAnswer ? actionLabel(record, entry.action) : undefined;
+    const lead = record && !onlyAnswer ? actionLabel(record, entry.action, changed) : undefined;
     const lines = [title, lead, ...rows.map((row) => (row.label ? `${row.label}: ${row.value}` : row.value))];
     return { title, kind, ...(lead ? { lead } : {}), rows, layout: "receipt", text: lines.filter(Boolean).join("\n") };
   }
   // The pressed control's own words lead; without the record, what the press was.
-  const lead = (record && actionLabel(record, entry.action)) ?? (kind === "dismissed" ? "Dismissed" : rows.length ? undefined : "Confirmed");
+  const lead = (record && actionLabel(record, entry.action, changed)) ?? (kind === "dismissed" ? "Dismissed" : rows.length ? undefined : "Confirmed");
   const parts = rows.map((row) => (row.label && !row.pick ? `${row.label}: ${row.value}` : row.value));
   return { title, kind, ...(lead ? { lead } : {}), rows, layout: "line", text: [lead, ...parts].filter(Boolean).join(" · ") };
 }
