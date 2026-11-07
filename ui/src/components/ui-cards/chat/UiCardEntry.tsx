@@ -57,6 +57,11 @@ export type UiCardEntryProps = {
   isRunning: boolean;
   /** When the reply carrying the call began: a reply begun after the chat loaded is new to the person. */
   createdAt?: Date;
+  /**
+   * Told, before the browser paints, once the card has drawn or can draw nothing (missing, or not loaded): a card tab
+   * swapping in a redrawn card holds the old one until then (panels/CardTabBody.tsx).
+   */
+  onSettled?: () => void;
 };
 
 function uiIdOf(value: unknown): string | null {
@@ -167,7 +172,7 @@ export const UiCardEntry = memo(function UiCardEntry(props: UiCardEntryProps) {
 /** The save of what the person types into a card (runtime `ui-cards/save-rpc.ts`). */
 const SAVE_VALUES_METHOD = "ui.cards.saveValues";
 
-const UiCardMount = memo(function UiCardMount({ result, toolCallId, createdAt }: UiCardEntryProps) {
+const UiCardMount = memo(function UiCardMount({ result, toolCallId, createdAt, onSettled }: UiCardEntryProps) {
   const gateway = useGateway();
   const { sessionKey, sendMessage } = useChatComposer();
   const squeezed = useContext(CompactLayoutContext);
@@ -247,6 +252,11 @@ const UiCardMount = memo(function UiCardMount({ result, toolCallId, createdAt }:
     return () => observer.disconnect();
   }, [uiId, drawn]);
   // Once drawn, the page has drawn this card: a later mount of it draws at rest.
+  // Drawn, or nothing to draw: told before the paint, so a tab swapping cards changes them in one frame.
+  const settledLoad = drawn || load.status === "missing" || load.status === "error" || chunkLoad.status === "error";
+  useLayoutEffect(() => {
+    if (settledLoad) onSettled?.();
+  }, [settledLoad, onSettled]);
   useEffect(() => {
     if (drawn) markDrawn([toolCallId, uiId]);
   }, [drawn, toolCallId, uiId]);
