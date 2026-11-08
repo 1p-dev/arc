@@ -59,7 +59,7 @@ Use `hosting` + the `interactive-page` skill. The page replaces the chat Q&A wit
 
 What goes on the page (pick what's relevant — don't overwhelm):
 
-- **Style shortlist** — 3-5 mood-board thumbnails. Use the `refero-styles` skill to pull real screenshots + fonts + palettes; render each as a clickable card. This is the single most valuable element — let the operator pick a vibe by looking at it. Each card's reply data carries its screenshot URL and source page URL, so the brief names the exact reference that was picked.
+- **Style shortlist** — six mood-board thumbnails, each a clearly different direction (light and dark, editorial and product-led, quiet and loud), so the operator starts from a real spread. Use the `refero-styles` skill to pull real screenshots + fonts + palettes; render each as a clickable card. This is the single most valuable element — let the operator pick a vibe by looking at it. Each card's reply data carries its screenshot URL and source page URL, so the brief names the exact reference that was picked.
 - **Layout shortlist** — 3-4 layout sketches (hero+grid, sidebar, single-column long-scroll, full-bleed). Inline SVG works.
 - **Colour picker** — a few palettes to choose from, or a free-pick swatch grid.
 - **Sections checklist** — what does the site need? Hero, features, pricing, FAQ, contact, blog, gallery, testimonials, footer.
