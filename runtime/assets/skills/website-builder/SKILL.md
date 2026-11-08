@@ -59,7 +59,8 @@ Show it with `ui_show` as a card you compose yourself under `ui-cards`, `placeme
 
 What goes on it (pick what's relevant, don't overwhelm):
 
-- **Style shortlist** — six mood-board thumbnails, each a clearly different direction (light and dark, editorial and product-led, quiet and loud), so the operator starts from a real spread. Use the `refero-styles` skill to pull real screenshots; draw them as a `ChoiceCards` of one pick, two columns, each option a template child with the screenshot as an `Image`, a name, one line on the feel and a `Link` to the source page. This is the single most valuable element — let the operator pick a vibe by looking at it. Each option's data carries its screenshot URL and source page URL, so the answer names the exact reference that was picked.
+- **Style shortlist** — six mood-board thumbnails, each a clearly different direction (light and dark, editorial and product-led, quiet and loud), so the operator starts from a real spread. Use the `refero-styles` skill to pull real screenshots; draw them as a `ChoiceCards` of one pick, two columns, each option a template child with the screenshot as an `Image`, a name, one line on the feel and its type ("sharp grotesk, mono labels"), and a `Link` to the source page. This is the single most valuable element — let the operator pick a vibe by looking at it. Each option's data carries its screenshot URL and source page URL, so the answer names the exact reference that was picked.
+- **Type** — 3-4 font pairings as choices, each naming its display and body faces and the feel they give ("high-contrast serif headings over a quiet humanist sans"), the first being "the style's own fonts". The pairings you suggest follow `frontend-design`'s font rule; a style's own fonts are used as its guide gives them.
 - **Layout shortlist** — 3-4 layouts (hero+grid, sidebar, single-column long-scroll, full-bleed) as choices.
 - **Palette** — a few palettes to choose from, when the style does not already set one.
 - **Sections checklist** — what does the site need? Hero, features, pricing, FAQ, contact, blog, gallery, testimonials, footer.
@@ -83,6 +84,7 @@ operator: picks, presses Build → the card's answer arrives as the next message
 you:  workspace_create("the-real-site")
       ...scaffold the actual site from the brief...
       // a reference in the brief → "Building from a selected reference" below
+      // before showing it: "Professional finish" below
       panels({ action: "open", kind: "file", title: "<site name>", workspaceId: <real-site id>, path: "index.html" })  // its CSS, JS and pictures load with it
       // only when the site needs hosting (see "Hard boundary"): hosting mount, then a url tab on the mount instead
 ```
@@ -104,7 +106,7 @@ Run this loop on every build or restyle from a reference, without stopping for a
 3. **Implement.** Adapt the design language to the operator's purpose and content: match the composition, rhythm, type and colour balance, and replace the reference's brand, copy and product with theirs. When the reference shows software (an app window, an editor, a dashboard), keep the role that element plays in the layout and fill it with the operator's own subject, such as their work or photography in the same frame; a fake application built to imitate the screenshot is wrong. For a restyle, first judge whether the existing structure can express the reference's composition; when it cannot, change the markup and layout, not only colours and fonts.
 4. **Render.** Screenshot the page in a real browser (`playwright`) at a desktop size comparable to the reference: its width, or 1440 px when unknown.
 5. **Compare.** Pass the reference and the render together in one `image` call and check them against the visual brief. A page that loads with no console errors and working links is functionally correct; that says nothing about whether it looks like the reference, and only this comparison does.
-6. **Correct.** Fix the major mismatches (composition, hero structure, scale, colour balance, missing components), then render and compare once more. Then check phone width and that the interactions work.
+6. **Correct.** Fix the major mismatches (composition, hero structure, scale, colour balance, missing components), then render and compare once more. Then run `frontend-design`'s polish pass, which covers phone width, and check that the interactions work.
 7. **Present.** Report visual fidelity and functional correctness separately: what matches the reference, what deliberately differs and why, and which functional checks passed.
 
 When you could not inspect the reference or complete a meaningful comparison (the image or browser tool failed, the screenshot would not load, it shows only a fragment of the page), say so when you present the site, and do not describe it as matching the reference.
@@ -138,6 +140,22 @@ offer to make it permanent.
 
 `hosting list` is the single maintained list of everything hosted. When a
 permanent site misbehaves, that's the `heal-hosting` skill.
+
+**Check security before anything goes out.** A mount is reachable by anyone who
+has its link, so run the **Security** block of the launch checklist before the
+first `hosting mount`, and again before `hosting promote` or a `public: true`
+app. Fix what fails; anything you cannot fix, name to the operator before you
+host, never after.
+
+When the site is served from a machine the operator runs (their own server or
+VPS, or a computer paired through Sidekick), suggest logging in to it, over SSH
+or through `sidekick-router`, to review the host against best practice and
+harden it where it falls short: system updates applied, a firewall open only
+on the ports the site needs, SSH by key only with root login off, fail2ban or
+an equivalent, TLS renewing on its own, and the web server sending the headers
+in the checklist. Change the host only once the operator agrees. Log in with
+a public key wherever the host allows it, never a password you keep: offer to
+add your public key to the account's `authorized_keys` first.
 
 ### The link is the key: say so when you hand it over
 
@@ -386,6 +404,18 @@ When the operator says the site is done, do not just agree. Check every item bel
 - [ ] There is a proper 404 page.
 - [ ] Mobile PageSpeed (Lighthouse) performance is 80 or better.
 
+**Security**
+
+- [ ] Nothing secret is served: no API keys, tokens or passwords in the HTML, JS, source maps or config the site ships, and no `.env`, `.git`, backups or private files in the served folder. Only publishable keys (a Stripe `pk_` key, a public analytics ID) reach the browser; anything else stays on a server.
+- [ ] Nothing a visitor or a URL supplies goes into the page as HTML: no `innerHTML`, `document.write` or `eval` with outside input; use `textContent` or escape it.
+- [ ] Forms post over HTTPS to an endpoint that validates and escapes on the server, with spam protection (a honeypot field or Turnstile) and rate limiting, and collect only what is needed.
+- [ ] Third-party scripts and styles come from trusted sources at pinned versions, with `integrity` (SRI) on CDN files; unused ones are removed.
+- [ ] Links that open a new tab carry `rel="noopener noreferrer"`.
+- [ ] Dependencies: `npm audit --omit=dev` reports no high or critical issue, and the lockfile is kept.
+- [ ] A running server runs a production build, never a dev server; errors show no stack traces; admin and editing routes need a login; cookies are `Secure`, `HttpOnly` and `SameSite`; CORS names its origins rather than `*`.
+- [ ] A host the operator runs has been reviewed and, with their agreement, hardened ("Check security before anything goes out" above).
+- [ ] On the final domain the responses carry HSTS, a Content-Security-Policy, `X-Content-Type-Options: nosniff`, a `Referrer-Policy` and `frame-ancestors` (or `X-Frame-Options`). Check them with `curl -I`.
+
 **Going live**
 
 - [ ] The customer's own domain is connected, the site loads there over HTTPS with no mixed-content warnings, and everything above was checked on that address.
@@ -396,6 +426,14 @@ Search engines index the site on the customer's **own domain**. A temporary addr
 ## Design quality
 
 When building the frontend, also load the `frontend-design` skill for the craft and for the direction when nobody chose one. A selected reference sets the direction instead ("Building from a selected reference" above).
+
+### Professional finish
+
+The aim is a site that looks professionally made, not a demo. Before you present any build or change, run `frontend-design`'s polish pass and its list of beginner mistakes over every page, and fix what they find. For the site as a whole:
+
+- **Moving between pages is smooth, never a blank reload.** A multi-page static site carries `@view-transition { navigation: auto; }` in its stylesheet, so the browser crossfades from one page to the next, and a speculation rule so a page is ready before the click: `<script type="speculationrules">{"prefetch":[{"where":{"href_matches":"/*"},"eagerness":"moderate"}]}</script>`. An app-like site with shared state uses its framework's client-side router. The preview adds a transition rule to hosted pages itself; a published site has only what you wrote, so always write it.
+- **Established parts before hand-made ones.** Start from `modern-normalize` for a consistent base. Style form controls through an established layer rather than from scratch: `@tailwindcss/forms` with Tailwind, the component library a framework project already uses (shadcn/ui, Radix), or one shared control class with the sizes from the polish pass. A date picker, a select with search or a carousel comes from a maintained library, never a quick custom build.
+- **Motion with restraint**: buttons, links, cards and menus ease between states, and a page may reveal its first screen once. That is all; see `frontend-design`'s Motion.
 
 ### Write the copy in the operator's voice
 

@@ -54,18 +54,21 @@ describe("website reference skills", () => {
     expect(builder).not.toContain("**Bold aesthetic direction**");
   });
 
-  it("keeps the default AI fonts out unless a reference uses one, and then warns", () => {
+  it("keeps the default AI fonts out of its own choices, and uses a selected style's fonts as given", () => {
     expect(frontend).toContain("use none of them for display or body text");
     for (const face of ["Inter", "Space Grotesk", "Instrument Serif", "Playfair Display"]) {
       expect(frontend).toContain(face);
     }
     expect(frontend).toContain("font list and variety below apply only to the choices it leaves open");
     expect(frontend).toContain(
-      "A selected reference set in one of these faces may keep it, and you tell the operator in one line that the face is widely read as AI-made",
+      "The list governs the faces you choose yourself. When the style guide the operator selected names its fonts, use those, listed faces included",
     );
-    // refero-styles' token template no longer hard-codes those faces as stand-ins.
+    // refero-styles stands in the faces the style recommends; it chooses one only where refero names none.
     expect(refero).not.toMatch(/--font-(sans|serif): "(Inter|DM Sans|Playfair Display)"/);
-    expect(refero).toContain("chosen under `frontend-design`'s font rule");
+    expect(refero).toContain("the style guide's choice outranks `frontend-design`'s font list");
+    // The picker suggests type: each style's type, and pairings led by the style's own fonts.
+    expect(builder).toContain("one line on the feel and its type");
+    expect(builder).toContain('the first being "the style\'s own fonts"');
   });
 
   it("carries the exact reference and the latest pick through the brief and delegation", () => {
@@ -95,6 +98,37 @@ describe("website reference skills", () => {
     expect(builder).toContain("only this comparison does");
     expect(builder).toContain("Report visual fidelity and functional correctness separately");
     expect(builder).toContain("do not describe it as matching the reference");
+  });
+
+  it("finishes every build with frontend-design's polish pass and smooth, consistent pages", () => {
+    for (const heading of ["## Polish pass", "## Common beginner mistakes"]) expect(frontend).toContain(heading);
+    for (const check of ["**Viewport and margins**", "**Spacing**", "**Type scale**", "**Controls**"]) {
+      expect(frontend).toContain(check);
+    }
+    expect(frontend).toContain("Smart and conservative.");
+    // website-builder runs the pass rather than restating it, and owns the site-wide finish.
+    expect(builder).toContain("run `frontend-design`'s polish pass and its list of beginner mistakes over every page");
+    expect(builder).not.toContain("## Polish pass");
+    expect(builder).toContain("@view-transition { navigation: auto; }");
+    expect(builder).toContain('<script type="speculationrules">');
+    expect(builder).toContain("**Established parts before hand-made ones.**");
+  });
+
+  it("checks security before a site is hosted or released", () => {
+    expect(builder).toContain("**Check security before anything goes out.**");
+    expect(builder).toContain("run the **Security** block of the launch checklist before the\nfirst `hosting mount`");
+    expect(builder).toContain("suggest logging in to it, over SSH\nor through `sidekick-router`");
+    expect(builder).toContain("Change the host only once the operator agrees.");
+    expect(builder).toContain("Log in with\na public key wherever the host allows it");
+    const security = builder.slice(builder.indexOf("**Security**\n"), builder.indexOf("**Going live**"));
+    for (const check of [
+      "Nothing secret is served",
+      "`innerHTML`",
+      "`npm audit --omit=dev`",
+      "Content-Security-Policy",
+    ]) {
+      expect(security).toContain(check);
+    }
   });
 
   it("routes to website-builder instead of restating the loop", () => {

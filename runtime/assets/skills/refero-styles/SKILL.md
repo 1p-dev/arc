@@ -138,7 +138,7 @@ Accept either:
 
 2. **Write artefacts into the project** under `.refero/<brand-slug>/`:
    - `DESIGN.md` — verbatim the file refero provides
-   - `tokens.css` — the palette as CSS custom properties + a `font-family` stack per role, each opening with a public face of the same class
+   - `tokens.css` — the palette as CSS custom properties + a `font-family` stack per role, each opening with the public face refero recommends for that role
    - `prompt.txt` — the short prompt blurb (useful for downstream image / mock generation)
    - `source.txt` — the refero URL and screenshot URL on separate lines, so the user can re-open them
 
@@ -152,7 +152,7 @@ Accept either:
      ```markdown
      [![<Brand> — refero](https://images.refero.design/.../<id>.jpg)](https://styles.refero.design/style/<uuid>)
      ```
-   - A one-line caveat about brand fonts: proprietary fonts (e.g. "Anthropic Sans") aren't downloadable from refero — `tokens.css` notes the proprietary name in a comment and stands in a public face of the same class, chosen under `frontend-design`'s font rule rather than taken from refero's fallback list.
+   - A one-line caveat about brand fonts: proprietary fonts (e.g. "Anthropic Sans") aren't downloadable from refero — `tokens.css` notes the proprietary name in a comment and stands in the public face refero recommends for that role, whichever it is: the style guide's choice outranks `frontend-design`'s font list. Only a role refero names no face for takes one you choose under that rule.
 
 ## tokens.css template
 
@@ -162,11 +162,11 @@ Accept either:
   --color-<token>: #<hex>;
   /* ... */
 
-  /* Typography — proprietary names noted in comments; each stack opens with a
-     public face of the same class, chosen under frontend-design's font rule */
-  --font-sans: "<public sans>", sans-serif; /* brand: Anthropic Sans */
-  --font-serif: "<public serif>", Georgia, serif; /* brand: Anthropic Serif */
-  --font-mono: "<public mono>", ui-monospace, monospace; /* brand: Anthropic Mono */
+  /* Typography — proprietary names noted in comments; each stack opens with the
+     public face refero recommends for the role */
+  --font-sans: "<refero's sans>", sans-serif; /* brand: Anthropic Sans */
+  --font-serif: "<refero's serif>", Georgia, serif; /* brand: Anthropic Serif */
+  --font-mono: "<refero's mono>", ui-monospace, monospace; /* brand: Anthropic Mono */
 }
 ```
 
@@ -183,7 +183,7 @@ Saved Anthropic style to .refero/anthropic/
   - prompt.txt
   - source.txt
 
-Note: brand fonts (Anthropic Sans/Serif/Mono) are proprietary; tokens.css stands in public faces of the same class.
+Note: brand fonts (Anthropic Sans/Serif/Mono) are proprietary; tokens.css stands in the public faces refero recommends.
 ```
 
 ## Paid upgrade — Refero MCP
