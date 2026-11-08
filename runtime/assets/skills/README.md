@@ -66,7 +66,7 @@ metadata: { "player-one": { "emoji": "📚" } }
 ```
 
 - `name`: lowercase-kebab-case, matches the folder.
-- `description`: the routing signal, and the single most important line. State the trigger phrases a human would use and what the skill produces. One line, under 1024 chars, no `<` or `>`.
+- `description`: the skill's one text about itself, and the single most important line. The keyword matcher scores it, `skills_search` shows it, the hydrated `context_search` judge reads it whole to decide whether an agent needs the skill, and a pointer or hinted row shows its first sentence. Write it from the whole body: lead with a first sentence that says what the skill is for, then the cases and the words a request would use. One double-quoted line, at most 1,200 characters (`SKILL_DESCRIPTION_MAX_CHARS`, which the index build enforces), no `<` or `>`. There is no separate summary field: `metadata.player-one.summary` is refused.
 - `tier`: `deferred` keeps it out of the prompt (the default choice for most skills); `core` or omitted keeps it in.
 - `tags`: improve search relevance.
 - `metadata["player-one"]`: the platform metadata namespace. `emoji` shows in the UI; `requires` (bins/config) gates whether the skill is offered. It is structural, not decoration, so keep the shape.

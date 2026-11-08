@@ -47,7 +47,7 @@ my-skill/
 
 ## The description — the routing signal
 
-The description decides whether your skill triggers or dies in silence. It is matched against the caller's goal, so it is the single most important line you write.
+The description decides whether your skill triggers or dies in silence. It is the skill's one text about itself: the keyword matcher scores it against the caller's words, `skills_search` shows it, the search's judge reads it whole to decide whether an agent needs the skill in hand, and a pointer row or a hinted row in the base prompt shows its first sentence. It is the single most important line you write.
 
 Too vague (matches everything, so nothing):
 ```yaml
@@ -62,12 +62,15 @@ description: "Generate competitive landscape reports from market data. Activate 
 Rules:
 
 1. **Single line.** If a YAML formatter breaks it across lines, the model only reads line one. Use an inline quoted string.
-2. **Name what it produces.** "Produces a markdown report with X, Y, Z", not "helps with reports".
-3. **Include the real trigger phrases.** The actual words a human or agent would use to invoke it.
-4. **State the output format.** Markdown, JSON, a specific set of sections.
-5. **Be pushy.** Skills under-trigger more than they over-trigger; make the model confident to use it.
-6. **Max 1024 chars.** It is a routing signal, not documentation — keep it tight.
-7. **No angle brackets** (`<` or `>`) in the description — they break frontmatter parsing.
+2. **Write it from the whole body.** List every case the body covers and the questions it answers, then say them in the words a request would use. A description written from an old description repeats its gaps.
+3. **Lead with a first sentence that stands alone.** It is all a pointer or hinted row shows.
+4. **Name what it produces.** "Produces a markdown report with X, Y, Z", not "helps with reports".
+5. **Include the real trigger phrases.** The actual words a human or agent would use to invoke it.
+6. **State the output format.** Markdown, JSON, a specific set of sections.
+7. **Be pushy, never overclaim.** Skills under-trigger more than they over-trigger; make the model confident to use it, but never claim a case the body does not cover.
+8. **At most 1,200 characters.** The search's judge reads that much and no more. Synonyms and other spellings go in `tags:`, not the description.
+9. **No angle brackets** (`<` or `>`) in the description: they break frontmatter parsing.
+10. **One field.** There is no separate summary: the description is the text everything reads.
 
 ## The body
 
@@ -138,7 +141,7 @@ Treat a change like a release — track trigger accuracy and output quality acro
 
 Before shipping:
 
-- [ ] **Description** is one line, under 1024 chars, no `<` or `>`, with real trigger phrases and the named artefact.
+- [ ] **Description** is one line, at most 1,200 characters, no `<` or `>`, written from the whole body, with a first sentence that stands alone, real trigger phrases and the named artefact.
 - [ ] **Name** is lowercase-kebab-case, matches the folder, under 64 chars.
 - [ ] **Body** gives output format, edge cases, and the contract — not a re-teach of the fundamentals.
 - [ ] **Lean**: SKILL.md under ~150 lines, reference material in siblings.

@@ -54,7 +54,7 @@ This is **not** a fire-and-forget capture. You are co-designing with the operato
 
    **Never copy an online skill.** Most are thin and break every rule in `skill-first-principles`. Read them only as a signal of what exists; distil *our* way from quality sources. (Detail in CREATING.md -> Gather the material first.)
 
-3. **Draft the description together.** The description is the routing signal (see CREATING.md). Show the operator a draft; ask for the actual phrases they (or their team) would use to invoke it -- those go verbatim into the description. Single line, under 1024 chars, no `<` or `>`.
+3. **Draft the description together.** The description is the routing signal (see CREATING.md). Show the operator a draft; ask for the actual phrases they (or their team) would use to invoke it -- those go verbatim into the description. Single line, at most 1,200 characters, no `<` or `>`, and a first sentence that stands alone.
 
 4. **Scaffold the body.** Output format, edge cases, examples, the contract. Target 100-150 lines; push longer reference into `REFERENCE.md` or `examples/`. Follow CREATING.md for the mechanics and `skill-first-principles` for the rules -- what to leave out, and how to shape what you write so it does not hand the model clerical work.
 
