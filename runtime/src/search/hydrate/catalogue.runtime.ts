@@ -4,8 +4,8 @@
  *
  * The skills and tools strands of the fan-out are keyword matches on names and
  * descriptions, and a brief whose words miss them hands the judge nothing to
- * pick ("catalogues 0" on mai, 2026-11-07). The judge reads summaries anyway,
- * so for these two groups it reads every skill and every tool the agent may
+ * pick ("catalogues 0" on mai, 2026-11-07). The judge reads each one's text
+ * (a skill's description, a tool's summary) anyway, so for these two groups it reads every skill and every tool the agent may
  * use, each search: a few hundred short rows, split into parallel calls by
  * the judge, for a fraction of a cent. Memory and chats keep retrieval, since
  * Fold and the full-text index are the only way to narrow them.

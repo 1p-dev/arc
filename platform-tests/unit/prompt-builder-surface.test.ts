@@ -20,7 +20,12 @@ const SURFACE: Record<string, string[]> = {
   "../../runtime/src/agents/prompt/bootstrap-hook.js": ["installAgentBootstrapHook"],
   "../../runtime/src/sessions/assistant-images-hooks.js": ["installAssistantImagesHook"],
   "../../runtime/src/sessions/assistant-images.js": ["detectAssistantImages", "rewriteImageBlocks", "saveAssistantImages"],
-  "../../runtime/src/agents/prompt/skills-sections.js": ["buildCacheOrderedSkillSections", "buildForceLoadedSection", "buildHintedSection"],
+  "../../runtime/src/agents/prompt/skills-sections.js": [
+    "HINTED_SKILL_ROW_MAX_CHARS",
+    "buildCacheOrderedSkillSections",
+    "buildForceLoadedSection",
+    "buildHintedSection",
+  ],
   "../../runtime/src/agents/prompt/tools-sections.js": ["buildHintedToolsSection", "buildToolsetsSection"],
   "../../runtime/src/agents/prompt/system-paths.js": ["buildSystemPathPromptSections"],
   "../../runtime/src/agents/prompt/primary-memory.js": ["PRIMARY_MEMORY_READ_NOTE", "buildPrimaryMemoryReadSection"],

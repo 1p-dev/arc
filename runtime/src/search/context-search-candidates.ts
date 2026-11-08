@@ -15,6 +15,7 @@
  */
 
 import path from "node:path";
+import { SKILL_DESCRIPTION_MAX_CHARS } from "../agents/skills/skill-description-limit.js";
 import { isSamePath } from "../canon/paths.js";
 import { truncateForModel } from "../infra/truncate-for-model.js";
 import { toChatReference } from "../sessions/chat-reference.js";
@@ -122,9 +123,9 @@ export type CandidateRoots = {
 
 /** Longest part of any one candidate's text, before the whole is judged. */
 export const CANDIDATE_TEXT_LIMITS = {
-  /** Skills send their whole description (about 300 characters on average);
-   *  this only stops a pathological one. */
-  skillDescription: 1200,
+  /** Skills send their whole description: the skill's one text about itself,
+   *  whose limit this is (`skill-description-limit.ts`), so nothing is cut. */
+  skillDescription: SKILL_DESCRIPTION_MAX_CHARS,
   toolDescription: 400,
   summary: 400,
   matchedText: 400,
@@ -356,9 +357,10 @@ function sizeOf(result: UnifiedResult): { sizeBytes?: number } {
 }
 
 /**
- * What the judge reads about a skill or tool: the summary written for it, and
- * the description until the thing has one. The label stays the description's
- * first sentence (the calling agent's line), falling back to the summary's.
+ * What the judge reads about a tool: the summary written for it, and the
+ * description until the tool has one. The label stays the description's first
+ * sentence (the calling agent's line), falling back to the summary's. A skill
+ * has one text, its description, which is both.
  */
 function judgedText(result: UnifiedResult, description: string): { body: string; labelSource: string } {
   const summary = cleanCandidateText(result.rank?.summary);
@@ -368,16 +370,15 @@ function judgedText(result: UnifiedResult, description: string): { body: string;
 function buildSkill(result: UnifiedResult): Built {
   const name = result.rank?.name ?? result.path;
   const description = cleanCandidateText(result.rank?.description ?? result.snippet);
-  const { body, labelSource } = judgedText(result, description);
-  if (!body) {
+  if (!description) {
     return unjudgeable(result, "skill", name);
   }
   return {
     candidate: candidate(result, {
       kind: "skill",
       id: name,
-      label: candidateLabel(firstSentence(labelSource)),
-      text: `${name}: ${clip(body, CANDIDATE_TEXT_LIMITS.skillDescription, "description")}`,
+      label: candidateLabel(firstSentence(description)),
+      text: `${name}: ${clip(description, CANDIDATE_TEXT_LIMITS.skillDescription, "description")}`,
       skillName: name,
       ...sizeOf(result),
     }),
@@ -723,10 +724,13 @@ function isMemorySpaceScaffold(file: string, roots: CandidateRoots): boolean {
   );
 }
 
+/** A full-text skill row: the description of the body the caller would load
+ *  when the provider read it, else the matched text of the body. */
 function buildFtsSkill(result: UnifiedResult): Built {
   const name = result.rank?.name ?? result.path.replace(/^skill:/, "");
+  const description = cleanCandidateText(result.rank?.description);
   const matched = cleanCandidateText(result.rank?.matchedText);
-  const { body, labelSource } = judgedText(result, matched);
+  const body = description || matched;
   if (!body) {
     return unjudgeable(result, "skill", name);
   }
@@ -734,7 +738,7 @@ function buildFtsSkill(result: UnifiedResult): Built {
     candidate: candidate(result, {
       kind: "skill",
       id: name,
-      label: candidateLabel(firstSentence(labelSource)),
+      label: candidateLabel(firstSentence(matched || description)),
       text: `${name}: ${clip(body, CANDIDATE_TEXT_LIMITS.skillDescription, "description")}`,
       skillName: name,
       ...sizeOf(result),

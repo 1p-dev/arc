@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { SKILL_DESCRIPTION_MAX_CHARS } from "../../runtime/src/agents/skills/skill-description-limit.js";
 
 const repoRoot = path.resolve(import.meta.dirname, "../..");
 
@@ -33,10 +34,10 @@ describe("bug-report skill", () => {
     // The description is search keywords and a load decision only (operator
     // ruling 2026-09-16); the rule lives in the body, which is what the agent
     // reads once the skill is loaded.
-    // The description field alone: the judge-facing `summary` beside it has its
-    // own limit (shipped-index-summary.test.ts), added on 2026-11-07.
+    // The description is the skill's one text since 2026-11-08 (no summary
+    // beside it), and the judge reads it whole up to its limit.
     const description = /^description:\s*(.*)$/m.exec(skill.slice(0, skill.indexOf("\n---", 4)))?.[1] ?? "";
     expect(description.length).toBeGreaterThan(0);
-    expect(description.length).toBeLessThan(600);
+    expect(description.length).toBeLessThanOrEqual(SKILL_DESCRIPTION_MAX_CHARS);
   });
 });

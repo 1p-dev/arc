@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseFrontmatter } from "../../runtime/src/agents/skills/frontmatter.js";
-import { resolveSkillSummary } from "../../runtime/src/agents/skills/skill-summary.js";
+import { bundledSkillFrontMatterErrors } from "../../runtime/src/agents/skills/skill-search-facts.js";
 
 // The base prompt split of 2026-11-07 (private-repo/1p/plans/hydrated-context-search/sections/04-the-kernel.md).
 // The hydrated `context_search` teaches its own call, so the force-loaded prose
@@ -77,7 +77,7 @@ describe("the base prompt split moves text, it deletes none", () => {
     });
   }
 
-  it("the new destinations are searchable library skills with a judge-facing summary, read by the runtime's readers", () => {
+  it("the new destinations are searchable library skills whose one text, the description, the runtime's readers accept", () => {
     for (const name of ["context-search-basics", "skill-loading", "tool-loading"]) {
       const body = read(`skills/${name}`);
       const frontmatter = parseFrontmatter(body);
@@ -87,10 +87,9 @@ describe("the base prompt split moves text, it deletes none", () => {
       // The build script's own description reader stops at the first quote,
       // so an escaped quote would cut the index row short.
       expect(body.split("\n---")[0], name).not.toContain('\\"');
-      const summary = resolveSkillSummary(body);
-      expect(summary, name).toBeTruthy();
-      expect(summary!.length, name).toBeLessThan(1200);
-      expect(summary, name).not.toContain("—");
+      expect(bundledSkillFrontMatterErrors(body), name).toEqual([]);
+      expect(String(frontmatter.description ?? "").length, name).toBeGreaterThan(80);
+      expect(String(frontmatter.description ?? ""), name).not.toContain("—");
     }
   });
 });

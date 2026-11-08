@@ -19,7 +19,9 @@ describe("work router surface", () => {
     expect(existsSync(join(root, "runtime/assets/skills/work-router/SKILL.md"))).toBe(true);
     expect(existsSync(join(root, "runtime/assets/skill-data/work-router/SKILL.md"))).toBe(false);
     expect(existsSync(join(root, "runtime/assets/skills/execution-shape-gate"))).toBe(false);
-    expect(router).toMatch(/^\s+summary: ".+"$/m);
+    // One text: the description, which the judge reads whole; no summary beside it.
+    expect(router).toMatch(/^description: ".+"$/m);
+    expect(router).not.toMatch(/^\s+summary:/m);
     // A nano skill is the base prompt, never a parent (operator ruling
     // 2026-09-16); the child relationship is the skill-data location above.
     expect(router).not.toMatch(/^parent:/m);
@@ -27,11 +29,13 @@ describe("work router surface", () => {
     expect(router).not.toContain("The single entry point for all work routing");
     expect(router).not.toContain("Every work request passes through here");
 
-    // The gate comes before Step 0, and the summary tells the judge it is there.
+    // The gate comes before Step 0, and the description tells the judge it is there.
     const gateAt = router.indexOf("## First: the execution-shape gate");
     expect(gateAt).toBeGreaterThan(0);
     expect(gateAt).toBeLessThan(router.indexOf("## Step 0"));
-    expect(router).toMatch(/^\s+summary: ".*goes straight to a domain router such as coding-router or schedule-router.*"$/m);
+    expect(router).toMatch(/^description: ".*goes straight to a domain router such as coding-router or schedule-router.*"$/m);
+    // The gate lives here, not in the nano layer.
+    expect(router).not.toContain("nano layer");
     expect(router).toContain("Do not load `work-router` solely");
     expect(router).toContain("Apply this execution-shape gate before the domain routers");
     // The scheduling line in the map defers to the gate by name.

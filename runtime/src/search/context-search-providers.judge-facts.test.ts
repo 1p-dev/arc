@@ -1,6 +1,7 @@
 /**
  * What the skills and tools providers hand the ranked search beside their
- * descriptions: the summary written for the judge, what the thing costs, and
+ * descriptions: a tool's summary written for the judge (a skill has none, its
+ * description is its one text), what the thing costs, and
  * (for skills) the rule that a skill the caller's prefix already holds is not
  * offered.
  *
@@ -123,17 +124,16 @@ describe("the skills provider's rows", () => {
     rmSync(home, { recursive: true, force: true });
   });
 
-  it("carry the summary and the size of the SKILL.md the index read", async () => {
-    const file = place("summarised-thing", "Doing the thing the house way.");
+  it("carry the description and the size of the SKILL.md the index read, and never a summary", async () => {
+    const file = place("leftover-thing", "A retired second text.");
     place("plain-thing");
 
     const rows = await search("analyst");
 
-    const summarised = rows.find((row) => row.rank?.name === "summarised-thing");
-    expect(summarised?.rank).toEqual({
-      name: "summarised-thing",
-      description: "The summarised-thing skill",
-      summary: "Doing the thing the house way.",
+    const leftover = rows.find((row) => row.rank?.name === "leftover-thing");
+    expect(leftover?.rank).toEqual({
+      name: "leftover-thing",
+      description: "The leftover-thing skill",
       sizeBytes: statSync(file).size,
     });
     const plain = rows.find((row) => row.rank?.name === "plain-thing");

@@ -20,7 +20,7 @@ import { resolveAgentSkillRole } from "../agents/skills/agent-skill-role.js";
 import { formatSearchableSkillLocation } from "../agents/skills/output.js";
 import { resolvePrefixHeldSkills } from "../agents/skills/prefix-held.js";
 import { resolveSkillWithContext, type SkillResolutionContext } from "../agents/skills/resolution.js";
-import { skillSearchFacts, type SkillSearchFacts } from "../agents/skills/skill-summary.js";
+import { skillSearchFacts, type SkillSearchFacts } from "../agents/skills/skill-search-facts.js";
 import { searchSkills, type SearchableSkill } from "../agents/skills/sync.js";
 import { searchTools, type ToolEntry } from "../agents/tools/registry/catalog.js";
 import { toolSchemaBytes, toolsetSchemaBytes } from "../agents/tools/registry/tool-size.js";
@@ -174,8 +174,8 @@ export async function searchFts5(
  * strand walks the workspace live and still lists it, and a missing row is
  * the safe way round: a listed name that will not load is the defect.
  *
- * It also returns what the body the loader read says about itself (summary and
- * size), keyed by name, so the rows that survive can carry them.
+ * It also returns what the body the loader read says about itself (description
+ * and size), keyed by name, so the rows that survive can carry them.
  */
 async function filterLoadableSkillHits(
   hits: Array<Record<string, unknown>>,
@@ -189,9 +189,9 @@ async function filterLoadableSkillHits(
   const resolved = await Promise.all(
     names.map(async (name) => ({ name, skill: await resolveSkillWithContext(name, caller).catch(() => null) })),
   );
-  // The loader already read each body it accepts, so the judge's summary and
-  // the skill's size come from that read: the skill this caller would load, not
-  // a same-named one elsewhere.
+  // The loader already read each body it accepts, so the description the judge
+  // reads and the skill's size come from that read: the skill this caller would
+  // load, not a same-named one elsewhere.
   const facts = new Map<string, SkillSearchFacts>();
   for (const { name, skill } of resolved) {
     if (skill?.content) {
@@ -202,13 +202,13 @@ async function filterLoadableSkillHits(
   return { hits: hits.filter((hit) => hit.type !== "skill" || loadable.has(skillName(hit))), facts };
 }
 
-/** A full-text skill row's rank facts with the summary and size of the body the caller would load. */
+/** A full-text skill row's rank facts with the description and size of the body the caller would load. */
 function withSkillFacts(rank: RankFacts, facts: ReadonlyMap<string, SkillSearchFacts>): RankFacts {
   const found = rank.name ? facts.get(rank.name) : undefined;
   if (!found) {
     return rank;
   }
-  return { ...rank, ...(found.summary ? { summary: found.summary } : {}), sizeBytes: found.sizeBytes };
+  return { ...rank, ...(found.description ? { description: found.description } : {}), sizeBytes: found.sizeBytes };
 }
 
 export async function searchSkillsProvider(
@@ -247,12 +247,12 @@ export function skillSearchResult(s: SearchableSkill): UnifiedResult {
     // Skill descriptions are the agent's signal for whether to load the skill --
     // truncating them mid-sentence drops the trigger criteria ("Load when X")
     // and forces a wasteful skills_load round-trip just to read what would
-    // have decided the call. Show the full text; whitespace still collapsed.
+    // have decided the call. Show the full text (SKILL_DESCRIPTION_MAX_CHARS
+    // at most); whitespace still collapsed.
     snippet: (s.description ?? "").replace(/\s+/g, " ").trim(),
     rank: {
       name: s.name,
       description: s.description ?? "",
-      ...(s.summary ? { summary: s.summary } : {}),
       ...(s.sizeBytes !== undefined ? { sizeBytes: s.sizeBytes } : {}),
     },
   };

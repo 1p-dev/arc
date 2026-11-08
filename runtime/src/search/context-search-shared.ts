@@ -247,8 +247,10 @@ export type RankFacts = {
   displayName?: string;
   /** The full description the snippet was cut from, or Fold's summary. */
   description?: string;
-  /** Skills and tools: what the thing is for and when it applies, written for
-   *  the hydrated search's judge. Absent, `description` stands in. */
+  /** Tools: what the tool is for and when it applies, written for the
+   *  hydrated search's judge (`tools/registry/summaries/`). Absent,
+   *  `description` stands in. A skill has no summary: its description is the
+   *  one text (`agents/skills/skill-search-facts.ts`). */
   summary?: string;
   /** Skills, tools and toolsets: what inlining or attaching it costs in bytes
    *  (a skill's SKILL.md, a tool's schema JSON), when the source knows. */
@@ -373,15 +375,5 @@ export function stripHighlight(s: string): string {
   return s.replace(/<\/?mark>/g, "");
 }
 
-/** The first sentence of a description, whitespace collapsed. */
-export function firstSentence(text: string): string {
-  const clean = text.replace(/\s+/g, " ").trim();
-  if (!clean) {
-    return "";
-  }
-  const dot = clean.search(/[.!?](\s|$)/);
-  if (dot === -1) {
-    return clean;
-  }
-  return clean.slice(0, dot + 1);
-}
+/** The first sentence of a description, whitespace collapsed (one reader, `shared/text/first-sentence.ts`). */
+export { firstSentence } from "../shared/text/first-sentence.js";

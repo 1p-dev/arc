@@ -4,8 +4,8 @@
  * "The judge"). Not the pointer ranker's question: the reader is an agent
  * about to work, each candidate is judged on whether that agent needs it in
  * hand, and the candidate's size is stated beside it so the judge weighs what
- * it costs against what it gives. The judge reads the candidate's summary
- * text, never its body.
+ * it costs against what it gives. The judge reads the candidate's text (a
+ * skill's description, a tool's summary), never its body.
  *
  * One call per group; a group too large for one Jev call is split into
  * parallel calls of equal parts, memory in chunks of about 50 kB. The scores
@@ -66,7 +66,7 @@ export const SITUATION_POINTER = "`situation` says where it works.";
  * What the runtime knows and puts beside the brief (decision: the judge is
  * given the situation and the state-bound skills): one line (the channel, a
  * team, a running job, the attached tools), and for each state flag set, the
- * bound skill's judge-facing summary, or its body when small.
+ * bound skill's description, or its body when small.
  */
 export type JudgeSituation = { line: string; skills?: Readonly<Record<string, string>> };
 

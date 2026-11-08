@@ -1,12 +1,11 @@
 ---
 name: ui-cards
-description: "Invent a nice UI for what you found when no a2ui recipe is close: compose a rich chat card from A2UI components to fit the data (sections, pictures, facts, links, a verdict), and change a shown card with ui_update. Load when no recipe is close, or when ui_show refused a card you built as ui_invalid. A recipe needs no skill: ui_show with only recipe returns a finished card to adapt."
+description: "Designing a custom chat card from A2UI components with `ui_show` when no recipe fits: showing results with pictures, facts and links, a comparison, a choice or picker, a form or secret field. Also updating, closing, reopening or reading an open card with `ui_update`, saving a card as a project recipe, and fixing a card refused as `ui_invalid`. A close recipe needs no skill: `ui_show` with only the recipe returns a finished card."
 tier: deferred
-tags: [cards, card, a2ui, recipe, ui_show, ui_update, ui_invalid, components, widget, form, choice, picker, vault, status, interactive]
+tags: [cards, card, a2ui, recipe, ui_show, ui_update, ui_invalid, components, widget, form, choice, picker, vault, status, interactive, compose]
 metadata:
   player-one:
     tools: [ui_show, ui_update]
-    summary: "Designing a custom chat card from A2UI components with `ui_show` when no recipe fits: showing results with pictures, facts and links, a comparison, a choice or picker, a form or secret field. Also updating, closing, reopening or reading an open card with `ui_update`, saving a card as a project recipe, and fixing a card refused as `ui_invalid`. A close recipe needs no skill: `ui_show` with only the recipe returns a finished card."
     emoji: "\U0001F5C2"
 disable-model-invocation: true
 ---

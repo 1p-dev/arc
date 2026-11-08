@@ -25,13 +25,18 @@ import * as crypto from "crypto";
  *
  * Workspace skills and the instance custom-skills dir are NOT indexed here --
  * they are dynamic and stay live-scanned at runtime. This index is bundled-only.
+ *
+ * It is also the check on the bundled skills' front matter: a description past
+ * the judge's limit, or a `metadata.player-one.summary` (the retired second
+ * text, see src/agents/skills/skill-search-facts.ts), fails the build with the
+ * skill named, and no index is written.
  */
 import * as fs from "fs/promises";
 import * as path from "path";
 import { fileURLToPath } from "url";
 import { resolveSkillEmoji } from "../src/agents/skills/frontmatter.js";
 import { digestSkillDirectory } from "../src/agents/skills/skill-digest.js";
-import { skillSearchFacts } from "../src/agents/skills/skill-summary.js";
+import { bundledSkillFrontMatterErrors, skillFileBytes } from "../src/agents/skills/skill-search-facts.js";
 
 // A runtime build step since ruling R4: the skill content ships as runtime
 // assets, and the index is written beside it so every layout reads
@@ -147,10 +152,15 @@ async function readDirs(dir) {
   }
 }
 
+const frontMatterErrors = [];
+
 async function indexEntry(name, kind, role, dir) {
   const content = await fs.readFile(path.join(dir, name, "SKILL.md"), "utf-8").catch(() => null);
   if (!content) {
     return null;
+  }
+  for (const error of bundledSkillFrontMatterErrors(content)) {
+    frontMatterErrors.push(`${path.relative(contentRoot, path.join(dir, name, "SKILL.md"))}: ${error}`);
   }
   const tier = field(content, "tier") === "deferred" ? "deferred" : "core";
   return {
@@ -160,9 +170,8 @@ async function indexEntry(name, kind, role, dir) {
     tier,
     description: field(content, "description") || "",
     emoji: resolveSkillEmoji(content),
-    // The judge-facing summary (when the skill has one) and the file's size,
-    // read through the runtime's own reader, not a regex of the script's.
-    ...skillSearchFacts(content),
+    // The file's size, through the runtime's own reader.
+    sizeBytes: skillFileBytes(content),
     tags: arrayField(content, "tags"),
     md5: md5(content),
     digest: await digestSkillDirectory(path.join(dir, name)),
@@ -196,6 +205,14 @@ for (const role of ROLES) {
       skills.push(e);
     }
   }
+}
+
+if (frontMatterErrors.length > 0) {
+  console.error(`Skills index NOT built: ${frontMatterErrors.length} front-matter error(s):`);
+  for (const error of frontMatterErrors) {
+    console.error(`  ${error}`);
+  }
+  process.exit(1);
 }
 
 skills.sort((a, b) => (a.kind + a.name).localeCompare(b.kind + b.name));

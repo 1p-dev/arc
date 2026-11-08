@@ -17,11 +17,15 @@
  *   on every author getting their first line right (operator, 2026-09-15).
  * - Hinted skills are rendered as a compact name + description table under
  *   `## Available Skills`. These ARE meant to look like a catalogue -- the
- *   agent searches them at runtime.
+ *   agent searches them at runtime. A row shows the description's first
+ *   sentence, capped (`HINTED_SKILL_ROW_MAX_CHARS`): the description is the
+ *   skill's one text, written whole for the search's judge (up to
+ *   `SKILL_DESCRIPTION_MAX_CHARS`), and the table is paid for on every turn.
  */
 
 import * as nodePath from "node:path";
 import { isWithin } from "../../canon/paths.js";
+import { firstSentenceWithin } from "../../shared/text/first-sentence.js";
 // Moved out of `plugin/src/skills-prompt-builder.ts` by plugin-migration chunk 22, body verbatim.
 import { arePromptCataloguesHidden, getCacheSharedSkillNames } from "../prompt-config/config.js";
 import type { ResolvedSkillVisibility } from "../skills/visibility.js";
@@ -58,6 +62,9 @@ function skillFileLabel(skill: ResolvedSkillVisibility["forceLoaded"][number]): 
   return `${skill.name}/${file}`;
 }
 
+/** The longest a hinted skill's row text may be: its description's first sentence, capped. */
+export const HINTED_SKILL_ROW_MAX_CHARS = 200;
+
 /**
  * Build the hinted skills section.
  * Returns empty string if no skills are hinted.
@@ -72,7 +79,7 @@ export function buildHintedSection(skills: ResolvedSkillVisibility["hinted"], he
   }
 
   const rows = skills.map((s) => {
-    const desc = s.description || "—";
+    const desc = firstSentenceWithin(s.description ?? "", HINTED_SKILL_ROW_MAX_CHARS) || "—";
     return `| ${s.name} | ${desc} |`;
   });
 

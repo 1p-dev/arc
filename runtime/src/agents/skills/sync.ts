@@ -64,7 +64,7 @@ import { bumpSkillsInvalidationEpoch } from "./invalidation-epoch.js";
 import { projectSkillScope, readScopeSearchableSkills, type ProjectSkillScope } from "./project-skill-scope.js";
 import { RETIRED_SKILL_CATALOGUES, SKILL_CATALOGUE } from "./renamed-skills.js";
 import type { SkillResolutionContext } from "./resolution-context.js";
-import { skillSearchFacts } from "./skill-summary.js";
+import { skillFileBytes } from "./skill-search-facts.js";
 
 /**
  * Candidate plugin-root directories holding `skills-index.json` and the
@@ -231,8 +231,6 @@ export interface DiscoveredSkill {
   tier: "core" | "deferred";
   description: string;
   emoji?: string;
-  /** The judge-facing summary (`skill-summary.ts`); the description stands in without one. */
-  summary?: string;
   /** SKILL.md in bytes, from the build-time index or the text the tree walk read. */
   sizeBytes?: number;
   tags: string[];
@@ -353,8 +351,6 @@ interface BundledSkillIndex {
     tier: "core" | "deferred";
     description: string;
     emoji?: string;
-    /** The judge-facing summary; absent when the skill has none or the index predates the field. */
-    summary?: string;
     /** SKILL.md in bytes; absent in an index built before the field existed. */
     sizeBytes?: number;
     tags: string[];
@@ -439,7 +435,6 @@ function discoverFromIndex(index: BundledSkillIndex, root: string): Map<string, 
       tier: e.tier,
       description: e.description,
       emoji: e.emoji,
-      summary: e.summary,
       sizeBytes: e.sizeBytes,
       tags: e.tags || [],
       parent: e.kind === "child" ? "_child" : null,
@@ -621,7 +616,7 @@ async function discoverSkills(
           tags,
           parent: null,
           sourceDir: entryDir,
-          ...skillSearchFacts(content),
+          sizeBytes: skillFileBytes(content),
         });
         if (!firstPopulatedDir) firstPopulatedDir = skillsDir;
       }
@@ -665,7 +660,7 @@ async function discoverSkills(
               tags: cTags,
               parent: "_child",
               sourceDir: path.join(sdDir, child),
-              ...skillSearchFacts(childContent),
+              sizeBytes: skillFileBytes(childContent),
             });
           }
         }
@@ -706,7 +701,7 @@ async function discoverSkills(
           parent: null,
           sourceDir: entryDir,
           role,
-          ...skillSearchFacts(content),
+          sizeBytes: skillFileBytes(content),
         });
       }
       // Found a candidate for this role -- no need to check lower-priority paths
@@ -1226,9 +1221,6 @@ export interface SearchableSkill {
   name: string;
   description: string;
   emoji?: string;
-  /** What the skill is for and when it applies, written for the hydrated search's
-   *  judge (`metadata.player-one.summary`). The description stands in without one. */
-  summary?: string;
   /** SKILL.md in bytes: what loading the skill whole costs before its notes.
    *  Taken from text the index route had already read, never from a stat of its own. */
   sizeBytes?: number;
@@ -1266,7 +1258,7 @@ export async function discoverProjectSkills(scope: ProjectSkillScope): Promise<S
         tier: "deferred" as const,
         path: path.join(resolveProjectSkillDirectory(skill), "SKILL.md"),
         ...(emoji ? { emoji } : {}),
-        ...(content ? skillSearchFacts(content) : {}),
+        ...(content ? { sizeBytes: skillFileBytes(content) } : {}),
         isProjectLocal: true,
         projectId: skill.projectId,
         projectLibrary: skill.library,
@@ -1339,7 +1331,6 @@ function buildSearchIndex(skills: Map<string, DiscoveredSkill>): void {
       tier: skill.tier,
       path: path.join(baseDir, skill.name, "SKILL.md"),
       role: skill.role,
-      summary: skill.summary,
       sizeBytes: skill.sizeBytes,
     });
   }
@@ -1364,8 +1355,9 @@ function buildSearchIndex(skills: Map<string, DiscoveredSkill>): void {
  * Bumped whenever the metadata a custom-skill row carries is read differently.
  * `2`: the emoji comes from the runtime's own front-matter reader (#697).
  * `3`: a row carries the judge-facing summary and the file's size.
+ * `4`: the summary is retired; the description is the one text (2026-11-08).
  */
-const CUSTOM_SKILL_ROW_READER = 3;
+const CUSTOM_SKILL_ROW_READER = 4;
 
 async function mergeCustomSkillsIntoIndex(): Promise<number> {
   const dir = resolvePlayerOneCustomSkillsDir();
@@ -1445,7 +1437,7 @@ async function mergeCustomSkillsIntoIndex(): Promise<number> {
       tags: parseArrayField(content, "tags"),
       tier: parseFrontmatterField(content, "tier") === "deferred" ? "deferred" : "core",
       path: path.join(dir, name, "SKILL.md"),
-      ...skillSearchFacts(content),
+      sizeBytes: skillFileBytes(content),
     };
     parsed.push(entry);
     pushEntry(entry);
@@ -1486,7 +1478,7 @@ async function mergeOperatorSkillsIntoIndex(): Promise<number> {
         tags: parseArrayField(content, "tags"),
         tier: parseFrontmatterField(content, "tier") === "deferred" ? "deferred" : "core",
         path: path.join(root, name, "SKILL.md"),
-        ...skillSearchFacts(content),
+        sizeBytes: skillFileBytes(content),
       };
       const existing = indexState.searchIndex.findIndex((s) => s.name === entry.name && !s.role);
       if (existing >= 0) indexState.searchIndex[existing] = entry;
@@ -1546,7 +1538,7 @@ async function mergeOrphanMainSkillsIntoIndex(retired: string[]): Promise<number
       tags,
       tier,
       path: path.join(dir, entry, "SKILL.md"),
-      ...skillSearchFacts(content),
+      sizeBytes: skillFileBytes(content),
     });
     known.add(name);
     merged++;
@@ -1593,7 +1585,7 @@ async function scanWorkspaceSkills(workspaceDir: string): Promise<SearchableSkil
               tags: parseArrayField(content, "tags"),
               tier: parseFrontmatterField(content, "tier") === "deferred" ? "deferred" : "core",
               path: fullPath,
-              ...skillSearchFacts(content),
+              sizeBytes: skillFileBytes(content),
               isWorkspaceLocal: true,
             },
           ];

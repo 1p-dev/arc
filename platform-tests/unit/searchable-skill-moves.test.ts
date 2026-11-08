@@ -21,12 +21,13 @@ describe("former hidden children in the searchable library", () => {
   const builder = listIn(read("runtime/scripts/build-skills-index.mjs"), "RETIRED_UNIVERSAL");
   const sync = listIn(read("runtime/src/agents/skills/sync.ts"), "RETIRED_UNIVERSAL_SKILLS");
 
-  it.each(moved)("%s ships searchable, with a judge summary, and is not retired", (name) => {
+  it.each(moved)("%s ships searchable, with its description as its one text, and is not retired", (name) => {
     expect(existsSync(join(root, "runtime/assets/skills", name, "SKILL.md"))).toBe(true);
     expect(existsSync(join(root, "runtime/assets/skill-data", name))).toBe(false);
     const skill = read(`runtime/assets/skills/${name}/SKILL.md`);
     expect(skill).toMatch(new RegExp(`^name: ${name}$`, "m"));
-    expect(skill).toMatch(/"summary": "|^\s+summary: "/m);
+    expect(skill).toMatch(/^description: ".{80,1200}"$/m);
+    expect(skill).not.toMatch(/"summary": "|^\s+summary: "/m);
     expect(skill).toContain("disable-model-invocation: true");
     expect(builder).not.toContain(`"${name}"`);
     expect(sync).not.toContain(`"${name}"`);

@@ -50,7 +50,7 @@ describe("the whole catalogue joins the candidates", () => {
     expect(mergeCatalogue(sent, [])).toEqual(sent);
   });
 
-  it("builds candidates from catalogue rows with their summary as the judged text and their size", () => {
+  it("builds candidates from catalogue rows with a skill's description as the judged text, and their size", () => {
     const rows = [
       {
         provider: "skills",
@@ -58,8 +58,7 @@ describe("the whole catalogue joins the candidates", () => {
         snippet: "Telegram bots",
         rank: {
           name: "telegram-bot",
-          description: "Telegram bots.",
-          summary: "Sending to a Telegram bot.",
+          description: "Sending to a Telegram bot.",
           sizeBytes: 6000,
         },
       },

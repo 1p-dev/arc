@@ -15,7 +15,7 @@
 
 import { limitSkillNoteForLoad, readSkillNoteSources } from "../../agents/skills/notes.js";
 import { resolveSkillWithContext } from "../../agents/skills/resolution.js";
-import { resolveSkillTools } from "../../agents/skills/skill-summary.js";
+import { resolveSkillTools } from "../../agents/skills/skill-search-facts.js";
 import { discoverWorkspaceSkills } from "../../agents/skills/sync.js";
 import { formatSkillBody, readAttachedNotes, type SkillNoteSources } from "../../agents/skills/tools/skill-body.js";
 import type { LoadedSkillBody } from "../context-search-hydrated.js";

@@ -42,6 +42,7 @@ import type { AgentEntry } from "../config/agent-files.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { readAgentCardName } from "../flowdown/runtime/agent-card-names.js";
 import { normalizeAgentId } from "../routing/session-key.js";
+import { firstSentenceWithin } from "../shared/text/first-sentence.js";
 import { runTasksWithConcurrency } from "../utils/run-with-concurrency.js";
 import { agentNameFrom } from "./agent-name.js";
 import { isRegisteredAgentId, listAgentEntries, listAgentIds } from "./agent-scope.js";
@@ -254,79 +255,14 @@ export function clearAgentProfileCache(agentId?: string): void {
   }
 }
 
-/** Abbreviations that end in a full stop mid-sentence. Without these, prose
- *  like "Handles U.S. tax filings" truncates to "Handles U.S." -- and profile
- *  strengths routinely carry e.g. / i.e. / vs. / Dr. / Inc. */
-const SENTENCE_SAFE_ABBREVIATIONS = new Set([
-  "e.g",
-  "i.e",
-  "etc",
-  "vs",
-  "approx",
-  "dr",
-  "mr",
-  "mrs",
-  "ms",
-  "st",
-  "inc",
-  "ltd",
-  "co",
-  "no",
-  "fig",
-  "al",
-]);
-
-/** True when the full stop at `index` closes a sentence rather than an
- *  abbreviation or an initial. */
-function isSentenceBoundary(text: string, index: number): boolean {
-  if (text[index] !== ".") {
-    return true;
-  } // "!" and "?" never abbreviate here
-  const preceding = text.slice(0, index);
-  const lastWord = (preceding.match(/[^\s]+$/)?.[0] ?? "").toLowerCase();
-  // "U.S." / "A." -- a trailing single letter, optionally dotted.
-  if (/(^|\.)[a-z]$/.test(lastWord)) {
-    return false;
-  }
-  if (SENTENCE_SAFE_ABBREVIATIONS.has(lastWord.replace(/^\W+/, ""))) {
-    return false;
-  }
-  return true;
-}
-
 /** First sentence of an agent's strengths, capped, for one-line listings.
  *  Profiles carry multi-paragraph prose; a roster must not. */
 export function briefFromProfile(profile: AgentProfileRecord | null, maxChars = 140): string {
   // `||` not `??`: persistAgentProfile declares `strengths` required, so an
   // agent forged without strengths text stores "" rather than undefined and
   // would never fall through to description.
-  const source = (profile?.strengths || profile?.description || "").replace(/\s+/g, " ").trim();
-  if (!source) {
-    return "";
-  }
-
-  let firstSentence = source;
-  const terminator = /[.!?](\s|$)/g;
-  let match: RegExpExecArray | null;
-  while ((match = terminator.exec(source)) !== null) {
-    if (isSentenceBoundary(source, match.index)) {
-      firstSentence = source.slice(0, match.index + 1);
-      break;
-    }
-  }
-
-  if (firstSentence.length <= maxChars) {
-    return firstSentence;
-  }
-  // Cap the RESULT at maxChars, ellipsis included, so callers can size a
-  // column against it.
-  const budget = Math.max(1, maxChars - 3);
-  const truncated = firstSentence.slice(0, budget);
-  const lastSpace = truncated.lastIndexOf(" ");
-  const cut = lastSpace > budget / 2 ? truncated.slice(0, lastSpace) : truncated;
-  // Never split a surrogate pair: a lone high surrogate renders as a tofu box.
-  const safe = /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut;
-  return `${safe.trimEnd()}...`;
+  // Capped with the ellipsis included, so callers can size a column against it.
+  return firstSentenceWithin(profile?.strengths || profile?.description || "", maxChars);
 }
 
 /** Resolve the registration entry backing an id, matching listAgentIds'

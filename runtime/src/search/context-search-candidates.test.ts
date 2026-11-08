@@ -4,6 +4,7 @@
  * merging (decision 12) and the budget (decision 10). Pure; no mocks.
  */
 import { describe, expect, it } from "vitest";
+import { SKILL_DESCRIPTION_MAX_CHARS } from "../agents/skills/skill-description-limit.js";
 import { chatRowSpeaker } from "../sessions/chat-row-speaker.js";
 import {
   applyCatalogueGates,
@@ -789,41 +790,37 @@ describe("one builder per kind", () => {
   });
 });
 
-describe("the judge reads the summary written for it, and sees what a thing costs", () => {
+describe("the judge reads a skill's description and a tool's summary, and sees what a thing costs", () => {
   const skill = (rank: NonNullable<UnifiedResult["rank"]>) => hit({ provider: "skills", path: rank.name ?? "x", rank });
   const tool = (rank: NonNullable<UnifiedResult["rank"]>) =>
     hit({ provider: "tools", type: "plugin", path: rank.name ?? "x", rank });
 
-  it("skill: the summary is the text, and the description is the label's until the skill has none", () => {
+  it("skill: the description is the text, whole, and its first sentence the label", () => {
     const c = one(
       skill({
         name: "telegram-connect",
-        description: "Connect a Telegram bot. Load when the operator asks.",
-        summary: "Wiring a Telegram bot to this instance;\n  needed when the brief is about Telegram setup.",
+        description: "Wiring a Telegram bot to this instance.\n  For a brief about Telegram setup.",
       }),
     );
-    expect(c.text).toBe(
-      "telegram-connect: Wiring a Telegram bot to this instance; needed when the brief is about Telegram setup.",
-    );
-    expect(c.label).toBe("Connect a Telegram bot.");
-    expect(c.text).not.toContain("Load when the operator asks");
+    expect(c.text).toBe("telegram-connect: Wiring a Telegram bot to this instance. For a brief about Telegram setup.");
+    expect(c.label).toBe("Wiring a Telegram bot to this instance.");
   });
 
-  it("skill: a summary alone is judgeable, and labels the row", () => {
-    const c = one(skill({ name: "no-description", description: "", summary: "Sorting the inbox by sender." }));
-    expect(c).toMatchObject({ id: "no-description", text: "no-description: Sorting the inbox by sender." });
-    expect(c.label).toBe("Sorting the inbox by sender.");
+  it("skill: a summary on the row is not read, the description is a skill's one text", () => {
+    const c = one(skill({ name: "one-text", description: "Does the thing.", summary: "A retired second text." }));
+    expect(c.text).toBe("one-text: Does the thing.");
+    expect(dropped(skill({ name: "none", description: "", summary: "A retired second text." }))).toMatchObject({
+      kind: "skill",
+      id: "none",
+    });
   });
 
-  it("skill: a blank summary is no summary, so the description stands in", () => {
-    const c = one(skill({ name: "blank", description: "Does the thing.", summary: "  \n " }));
-    expect(c.text).toBe("blank: Does the thing.");
-  });
-
-  it("skill: a summary is clipped at the same ceiling as a description", () => {
-    const c = one(skill({ name: "long", description: "Short.", summary: "y".repeat(2000) }));
-    expect(c.text.startsWith(`long: ${"y".repeat(1200)}`)).toBe(true);
-    expect(c.text.length).toBeLessThan(1500);
+  it("skill: a description up to the judge's limit is read whole, and only a longer one is clipped", () => {
+    const whole = one(skill({ name: "full", description: "y".repeat(SKILL_DESCRIPTION_MAX_CHARS) }));
+    expect(whole.text).toBe(`full: ${"y".repeat(SKILL_DESCRIPTION_MAX_CHARS)}`);
+    const long = one(skill({ name: "long", description: "y".repeat(2000) }));
+    expect(long.text.startsWith(`long: ${"y".repeat(SKILL_DESCRIPTION_MAX_CHARS)}`)).toBe(true);
+    expect(long.text.length).toBeLessThan(1500);
   });
 
   it("tool: the summary is the text, the description's first sentence the label", () => {
@@ -833,13 +830,13 @@ describe("the judge reads the summary written for it, and sees what a thing cost
     expect(c.label).toBe("Send a message to a chat.");
   });
 
-  it("full-text skill row: the summary of the body the caller would load replaces the matched text", () => {
+  it("full-text skill row: the description of the body the caller would load replaces the matched text", () => {
     const rank = {
       ...buildFts5RankFacts(
         { skill_key: "telegram-connect", _formatted: { body: "a <mark>Telegram</mark> bot." } },
         "skill",
       ),
-      summary: "Wiring a Telegram bot.",
+      description: "Wiring a Telegram bot.",
       sizeBytes: 2048,
     };
     const c = one(
@@ -870,11 +867,10 @@ describe("the judge reads the summary written for it, and sees what a thing cost
     expect(one(skill({ name: "empty", description: "Does it.", sizeBytes: 0 })).sizeBytes).toBe(0);
   });
 
-  it("a skill found two ways keeps the catalogue row's summary and size", () => {
+  it("a skill found two ways keeps the catalogue row's description and size", () => {
     const catalogue = skill({
       name: "telegram-connect",
-      description: "Connect.",
-      summary: "Wiring Telegram.",
+      description: "Wiring Telegram.",
       sizeBytes: 900,
     });
     const full = hit({

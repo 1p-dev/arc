@@ -40,7 +40,7 @@ describe("the quiz skill", () => {
     ).toBe(QUIZ_SKILL);
     // It says what it is not for: the memory-building skill's "quiz me about W" is the operator filling a Space.
     expect(FRONT.description).toMatch(
-      /Not for interviewing the operator to fill a Memory Space \(memory-building\)\.$/,
+      /not for interviewing the operator to fill a Memory Space \(`memory-building`\)\.$/,
     );
   });
 

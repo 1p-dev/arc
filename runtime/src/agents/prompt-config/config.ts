@@ -208,7 +208,7 @@ export const PROMPT_CONFIG_FILENAME = "prompt-config.json";
 // already points at it: a skill named by nano-loop, nano-main-router or
 // nano-misc is reached for free, and hinting it again is duplicate token cost.
 // Every other bundled skill is reached through context_search, which nano-loop
-// makes the first call and whose judge reads every searchable skill's summary
+// makes the first call and whose judge reads every searchable skill's description
 // (the router map left the prefix for the searchable common-router,
 // 2026-11-07). Only
 // `things-we-can-do`, the META catalogue that answers "what can you do", earns
@@ -232,7 +232,7 @@ export const ROLE_HINT_DEFAULTS: Record<string, string[]> = {
   // system-knowledge and player-one-system (nano-main-identity) and
   // skill-learning (nano-loop). The rest (schedule-router, playwright,
   // web-tools, fold-api, flow-router, cron-scheduling, google-workspace,
-  // agent-ops...) the hydrated context_search finds from their summaries.
+  // agent-ops...) the hydrated context_search finds from their descriptions.
   main: [...COMMON_HINTS],
   // schedule-router and editing-documents are found by context_search.
   coordinator: ["job-debugger", "plan-update", "synthesize", ...COMMON_HINTS],
@@ -275,7 +275,7 @@ const DEFAULT_HINTS: string[] = [];
  * on boot (agent-provision.ts), regardless of what the forge baked in at create
  * time. These are the legacy platform/meta hints whose capability a worker now
  * reaches through an always-on tool (context_search, whose judge reads every
- * searchable skill's summary) -- so hinting them is pure duplicative token
+ * searchable skill's description) -- so hinting them is pure duplicative token
  * cost. The strip
  * removes ONLY these names, so an agent's genuine per-pack hints (e.g. a content
  * agent's seo-* / content-* skills) are preserved.

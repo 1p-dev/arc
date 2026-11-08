@@ -1,15 +1,14 @@
 /**
- * The judge-facing summary and the size of a skill reach the search index
- * through every route that builds a row, so the hydrated `context_search`
- * judge and selector read them for a bundled skill, a custom one, one a forge
- * installed and one in an agent's workspace alike.
+ * The size of a skill reaches the search index through every route that
+ * builds a row, beside its description, so the hydrated `context_search` judge
+ * and selector read both for a bundled skill, a custom one, one a forge
+ * installed and one in an agent's workspace alike. The description is the
+ * skill's one text: a row never carries a summary, even from a file or an
+ * index written before the summary was retired (2026-11-08).
  *
  * Driven through `ensureOrchestrationSkills` and `getSearchIndex()` as
  * `index-emoji.test.ts` is, because the routes parse independently and a pin on
- * one reader would pass while another stayed blind. A skill without a summary
- * keeps the description as its judged text; that fallback is the candidate
- * builders' (`context-search-candidates.test.ts`), so the row here simply
- * carries no summary.
+ * one reader would pass while another stayed blind.
  */
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -31,9 +30,9 @@ let previousHome: string | undefined;
 let previousState: string | undefined;
 const log = { info: () => {}, warn: () => {} };
 
-const SUMMARY = "Wiring a Telegram bot to this instance; needed when the brief is about Telegram setup.";
+const SUMMARY = "A retired second text that no row may carry.";
 
-/** A SKILL.md with our block carrying a summary, or with no summary at all. */
+/** A SKILL.md, with a leftover summary in our block when asked for one. */
 function skillFile(name: string, summary?: string): string {
   return [
     "---",
@@ -69,7 +68,7 @@ function indexed(name: string) {
 }
 
 beforeEach(() => {
-  home = mkdtempSync(join(tmpdir(), "skills-index-summary-"));
+  home = mkdtempSync(join(tmpdir(), "skills-index-size-"));
   bundle = join(home, "bundle");
   mkdirSync(bundle, { recursive: true });
   previousHome = process.env.PLAYER_ONE_HOME;
@@ -91,17 +90,20 @@ afterEach(() => {
 });
 
 describe("a bundled skill's index row", () => {
-  it("carries the summary and the file's size when the tree walk parses it", async () => {
+  it("carries the description and the file's size when the tree walk parses it, and no summary", async () => {
     shipSentinel(bundle);
     const file = write(join(bundle, "skills"), "with-summary", skillFile("with-summary", SUMMARY));
     write(join(bundle, "skills"), "without-summary", skillFile("without-summary"));
 
     await ensureOrchestrationSkills(log, [bundle]);
 
-    expect(indexed("with-summary")).toMatchObject({ summary: SUMMARY, sizeBytes: statSync(file).size });
+    expect(indexed("with-summary")).toMatchObject({
+      description: "with-summary does a thing.",
+      sizeBytes: statSync(file).size,
+    });
+    expect(indexed("with-summary")).not.toHaveProperty("summary");
     const plain = indexed("without-summary");
     expect(plain?.sizeBytes).toBeGreaterThan(0);
-    expect(plain?.summary).toBeUndefined();
     expect(plain?.description).toBe("without-summary does a thing.");
   });
 
@@ -136,68 +138,87 @@ describe("a bundled skill's index row", () => {
     await ensureOrchestrationSkills(log, [bundle]);
 
     // The row's own numbers, not a stat of the file: the index is what the build measured.
-    expect(indexed("from-index")).toMatchObject({ summary: SUMMARY, sizeBytes: 4321 });
+    // An index written before the summary was retired still carries one; the row drops it.
+    expect(indexed("from-index")).toMatchObject({ description: "from-index does a thing.", sizeBytes: 4321 });
+    expect(indexed("from-index")).not.toHaveProperty("summary");
     const olderRow = indexed("from-older-index");
     expect(olderRow).toBeDefined();
-    expect(olderRow?.summary).toBeUndefined();
     expect(olderRow?.sizeBytes).toBeUndefined();
   });
 });
 
 describe("the other routes into the index", () => {
-  it("carries both for a custom skill", async () => {
+  it("carries the description and size for a custom skill, and no summary", async () => {
     shipSentinel(bundle);
     const file = write(resolvePlayerOneCustomSkillsDir(), "custom-one", skillFile("custom-one", SUMMARY));
 
     await ensureOrchestrationSkills(log, [bundle]);
 
-    expect(indexed("custom-one")).toMatchObject({ summary: SUMMARY, sizeBytes: statSync(file).size });
+    expect(indexed("custom-one")).toMatchObject({
+      description: "custom-one does a thing.",
+      sizeBytes: statSync(file).size,
+    });
+    expect(indexed("custom-one")).not.toHaveProperty("summary");
   });
 
-  it("re-parses a custom skill whose cached row predates the summary", async () => {
+  it("re-parses a custom skill whose cached row the previous reader built", async () => {
     // The custom-skills rows are cached against names and mtimes alone, so a
-    // deploy that reads more out of the same files would serve the old rows
+    // deploy that reads the same files differently would serve the old rows
     // back until somebody edited a skill. The cache signature carries the
     // reader's version for that; written here as the version before this one
-    // built it, `reader:2`, so the refusal is for the reason under test.
+    // built it, `reader:3` (rows with a summary), so the refusal is for the
+    // reason under test.
     shipSentinel(bundle);
     const custom = resolvePlayerOneCustomSkillsDir();
     const file = write(custom, "cached-custom", skillFile("cached-custom", SUMMARY));
     const priorSig = createHash("md5")
-      .update(["reader:2", `cached-custom:${statSync(file).mtimeMs}`].join("|"))
+      .update(["reader:3", `cached-custom:${statSync(file).mtimeMs}`].join("|"))
       .digest("hex");
     mkdirSync(playerOneStatePath("migrations"), { recursive: true });
     writeFileSync(
       playerOneStatePath("migrations", "custom-skills-cache.json"),
       JSON.stringify({
         sig: priorSig,
-        skills: [{ name: "cached-custom", description: "stale", tags: [], tier: "core", path: file }],
+        skills: [{ name: "cached-custom", description: "stale", summary: SUMMARY, tags: [], tier: "core", path: file }],
       }),
       "utf8",
     );
 
     await ensureOrchestrationSkills(log, [bundle]);
 
-    expect(indexed("cached-custom")).toMatchObject({ summary: SUMMARY, sizeBytes: statSync(file).size });
+    expect(indexed("cached-custom")).toMatchObject({
+      description: "cached-custom does a thing.",
+      sizeBytes: statSync(file).size,
+    });
+    expect(indexed("cached-custom")).not.toHaveProperty("summary");
   });
 
-  it("carries both for a forge-installed skill sitting in the universal dir", async () => {
+  it("carries the description and size for a forge-installed skill sitting in the universal dir", async () => {
     shipSentinel(bundle);
     const file = write(playerOneConfigHomePath("skills"), "orphan-one", skillFile("orphan-one", SUMMARY));
 
     await ensureOrchestrationSkills(log, [bundle]);
 
-    expect(indexed("orphan-one")).toMatchObject({ summary: SUMMARY, sizeBytes: statSync(file).size });
+    expect(indexed("orphan-one")).toMatchObject({
+      description: "orphan-one does a thing.",
+      sizeBytes: statSync(file).size,
+    });
+    expect(indexed("orphan-one")).not.toHaveProperty("summary");
   });
 
-  it("carries both for a skill in an agent's workspace", async () => {
+  it("carries the description and size for a skill in an agent's workspace", async () => {
     const workspace = join(home, ".1p", "workspaces", "agent");
     const file = write(join(workspace, "skills"), "workspace-one", skillFile("workspace-one", SUMMARY));
 
     const found = await discoverWorkspaceSkills(workspace);
 
     expect(found).toEqual([
-      expect.objectContaining({ name: "workspace-one", summary: SUMMARY, sizeBytes: statSync(file).size }),
+      expect.objectContaining({
+        name: "workspace-one",
+        description: "workspace-one does a thing.",
+        sizeBytes: statSync(file).size,
+      }),
     ]);
+    expect(found[0]).not.toHaveProperty("summary");
   });
 });

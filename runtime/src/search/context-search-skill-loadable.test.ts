@@ -179,7 +179,7 @@ describe("full-text skill rows are the ones the caller's skills_load accepts", (
 });
 
 describe("full-text skill rows carry what the judge reads and what the skill costs", () => {
-  it("takes the summary and the size from the body the caller would load", async () => {
+  it("takes the description and the size from the body the caller would load, and never a summary", async () => {
     const dir = join(workspace("main"), "skills", "summarised-style");
     mkdirSync(dir, { recursive: true });
     writeFileSync(
@@ -207,13 +207,15 @@ describe("full-text skill rows carry what the judge reads and what the skill cos
     const rows = (await search("main")).filter((result) => result.type === "skill");
 
     const summarised = rows.find((row) => row.rank?.name === "summarised-style");
+    // The description is the one text; a leftover summary in the file is not carried.
     expect(summarised?.rank).toMatchObject({
-      summary: "Keeping written output in house style.",
+      description: "The summarised-style skill",
       sizeBytes: statSync(join(dir, "SKILL.md")).size,
     });
-    // A skill with no summary still carries its size, and no summary key.
+    expect(summarised?.rank).not.toHaveProperty("summary");
     const plain = rows.find((row) => row.rank?.name === "writing-style");
     expect(plain?.rank?.sizeBytes).toBeGreaterThan(0);
+    expect(plain?.rank?.description).toBeTruthy();
     expect(plain?.rank).not.toHaveProperty("summary");
   });
 });

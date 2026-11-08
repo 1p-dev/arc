@@ -66,16 +66,16 @@ describe("team first at intake (#767)", () => {
 });
 
 // The base prompt split (operator, 2026-11-07): the hydrated context_search judge
-// reads every searchable skill's summary, so router maps and brief-triggered
+// reads every searchable skill's description, so router maps and brief-triggered
 // pointers left the force-loaded nano skills for searchable ones. Nothing was
 // deleted: each block moved word for word under a "Moved from" line. What stayed
 // fires on no brief: every-turn habits, boundaries, saving, and pointers that fire
 // on a runtime marker.
 describe("base prompt split: router maps and brief pointers are searchable, marker rules stay", () => {
   const moved = (from: string) => `Moved from the base prompt (${from}) on 2026-11-07.`;
-  const summaryOf = (text: string) => text.match(/^\s+summary: "(.*)"$/m)?.[1] ?? "";
+  const descriptionOf = (text: string) => text.match(/^description: "(.*)"$/m)?.[1] ?? "";
 
-  it("each new skill is in the searchable library with a judge summary", () => {
+  it("each new skill is in the searchable library with a description the judge reads whole", () => {
     // The execution-shape gate also left here on 2026-11-07, then folded into the
     // searchable work-router on 2026-11-08 (work-router-surface.test.ts pins it).
     const created: Array<[string, string]> = [
@@ -88,10 +88,10 @@ describe("base prompt split: router maps and brief pointers are searchable, mark
       const skill = read(`runtime/assets/skills/${name}/SKILL.md`);
       expect(skill, name).toMatch(new RegExp(`^name: ${name}$`, "m"));
       expect(skill, name).toMatch(/^tags: \[.+\]$/m);
-      const summary = summaryOf(skill);
-      expect(summary.length, name).toBeGreaterThan(80);
-      expect(summary.length, name).toBeLessThan(1200);
-      expect(summary, name).not.toContain("—");
+      const description = descriptionOf(skill);
+      expect(description.length, name).toBeGreaterThan(80);
+      expect(description.length, name).toBeLessThanOrEqual(1200);
+      expect(description, name).not.toContain("—");
       expect(skill, name).toContain(moved(from));
     }
   });

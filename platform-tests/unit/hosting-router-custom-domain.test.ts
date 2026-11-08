@@ -24,7 +24,7 @@ describe("hosting-router hands custom domains back to the operator", () => {
     expect(router).toContain(
       "| Manage a hosted site: list, logs, stop, restart, unmount. A custom domain is not self-service",
     );
-    expect(router).toMatch(/^\s+summary: ".*a custom domain \(handed back to the operator\).*"$/m);
+    expect(router).toMatch(/^description: ".*a custom domain \(handed back to the operator\).*"$/m);
     expect(gateway).toContain("Custom domains and low-level binding changes are the operator's");
   });
 });

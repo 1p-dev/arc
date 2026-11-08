@@ -26,7 +26,7 @@ describe("the attachment skill on a voice recording", () => {
 describe("the operator-notes skill on the operator's language", () => {
   it("offers set_language with the code form it takes", () => {
     expect(operatorNotes).toContain("- `set_language`: `language`, a two-letter ISO 639-1 code such as `en` or `mt`.");
-    expect(operatorNotes).toMatch(/^description: ".*their language.*"$/m);
+    expect(operatorNotes).toMatch(/^description: ".*\blanguage\b.*"$/m);
   });
 
   it("sets it from the language actually spoken together, and never from one message in another", () => {
