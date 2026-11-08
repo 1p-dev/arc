@@ -19,7 +19,7 @@ disable-model-invocation: true
 3. Audience, purpose, medium, and content.
 4. A deliberate design direction created for this document.
 
-PlayerOneOne and Player One UI styling are not defaults. Treat either as an optional customer-selected reference only.
+Player One branding and Player One UI styling are not defaults. Treat either as an optional customer-selected reference only.
 
 ## Establish the system before laying out pages
 
