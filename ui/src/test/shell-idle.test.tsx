@@ -2,39 +2,17 @@
 
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ExamplePromptBox } from "@/components/chat-home/ExamplePromptBox";
 
 /**
  * An idle page commits nothing (private-repo/1p/plans/ui-shell/ B50). The operator saw the
- * dev tab at 41% CPU with four infinite animations running on settled pages:
- * the new-chat page's chevron hint under an opacity-0 wrapper, the right
- * panel's first-open nudge, the Active page's spinner (pinned in
+ * dev tab at 41% CPU with infinite animations running on settled pages: the
+ * right panel's first-open nudge, the Active page's spinner (pinned in
  * automations-project-scope.test.tsx) and the assist pill's shine. Each now
  * plays while it means something and then rests, with no resident
  * will-change. And the /search scope strip clears the bell (B39).
  */
-
-const mocks = vi.hoisted(() => ({
-  getExamplePrompts: vi.fn(),
-  setText: vi.fn(),
-}));
-
-vi.mock("@/gateway/jobsApi", () => {
-  const api = { getExamplePrompts: mocks.getExamplePrompts };
-  return { useJobsApi: () => api };
-});
-
-vi.mock("@assistant-ui/store", () => ({
-  useAui: () => ({ composer: () => ({ setText: mocks.setText }) }),
-}));
-
-class ResizeObserverMock {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-}
 
 const src = path.resolve(__dirname, "..");
 const read = (rel: string) => readFileSync(path.join(src, rel), "utf8");
@@ -51,77 +29,9 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
-  mocks.getExamplePrompts.mockReset();
 });
 
-async function renderPromptBox(agentId: string) {
-  vi.useFakeTimers();
-  vi.stubGlobal("ResizeObserver", ResizeObserverMock);
-  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(795);
-  mocks.getExamplePrompts.mockResolvedValueOnce({ prompts: ["First prompt", "Second prompt", "Third prompt"] });
-  const view = render(<ExamplePromptBox agentId={agentId} />);
-  await act(async () => {
-    await Promise.resolve();
-    await Promise.resolve();
-  });
-  return view;
-}
-
-const hint = (container: HTMLElement) => container.querySelector<HTMLElement>("[data-prompt-hint]")!;
-const chevrons = (container: HTMLElement) => hint(container).firstElementChild as HTMLElement;
-const centreCard = () => screen.getByRole("button", { name: /Use this prompt:/ });
-
 describe("an idle page commits nothing (B50)", () => {
-  it("streams the prompt hint's chevrons only while the centre card is hovered, through the fade out", async () => {
-    const { container } = await renderPromptBox("idle-hover-agent");
-    // At rest the hint is hidden and its chevrons are still: no animation
-    // ticking the new-chat page under an opacity-0 wrapper.
-    expect(hint(container)).toHaveClass("opacity-0");
-    expect(chevrons(container)).not.toHaveClass("animate-chevron-stream");
-
-    const centre = centreCard();
-    fireEvent.mouseEnter(centre);
-    expect(hint(container)).toHaveClass("opacity-100");
-    expect(chevrons(container)).toHaveClass("animate-chevron-stream");
-
-    fireEvent.mouseLeave(centre);
-    expect(hint(container)).toHaveClass("opacity-0");
-    // Still running through the 200ms fade, so it never snaps back in view.
-    expect(chevrons(container)).toHaveClass("animate-chevron-stream");
-    act(() => vi.advanceTimersByTime(200));
-    expect(chevrons(container)).not.toHaveClass("animate-chevron-stream");
-  });
-
-  it("streams them for keyboard focus on the centre card, holds the train still, and ignores a click's focus", async () => {
-    let keyboard = false;
-    const matches = Element.prototype.matches;
-    vi.spyOn(Element.prototype, "matches").mockImplementation(function (this: Element, selector: string) {
-      if (selector === ":focus-visible") return keyboard && document.activeElement === this;
-      return matches.call(this, selector);
-    });
-    const { container } = await renderPromptBox("idle-focus-agent");
-    const centre = centreCard();
-
-    // Chrome focuses a clicked button too; that focus is not the hint's cue,
-    // or the chevrons would stream until the operator clicked elsewhere.
-    act(() => centre.focus());
-    expect(chevrons(container)).not.toHaveClass("animate-chevron-stream");
-    act(() => centre.blur());
-
-    keyboard = true;
-    act(() => centre.focus());
-    expect(hint(container)).toHaveClass("opacity-100");
-    expect(chevrons(container)).toHaveClass("animate-chevron-stream");
-    // A focused card never slides away from under the keyboard: the train
-    // waits, as it does under the pointer.
-    act(() => vi.advanceTimersByTime(5000));
-    expect(centreCard()).toBe(centre);
-
-    act(() => centre.blur());
-    act(() => vi.advanceTimersByTime(200));
-    expect(chevrons(container)).not.toHaveClass("animate-chevron-stream");
-  });
-
   it("breathes the tabs toggle's nudge three times each time it appears, then rests on its ring", () => {
     const css = read("index.css");
     const host = rule(css, ".panel-nudge-pulse");

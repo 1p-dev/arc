@@ -18,7 +18,9 @@ describe("new chat page skeleton", () => {
     expect(container.querySelector('[data-skeleton="agent-strip"]')).not.toBeInTheDocument();
     expect(container.querySelectorAll('[data-skeleton="agent-card"]')).toHaveLength(0);
     expect(container.querySelector('[data-skeleton="composer"]')).toBeInTheDocument();
-    expect(container.querySelectorAll('[data-skeleton="prompt-card"]')).toHaveLength(3);
+    // Nothing under the composer: the example-prompt carousel was removed, so the skeleton reserves none.
+    expect(container.querySelector('[data-skeleton="prompt-carousel"]')).not.toBeInTheDocument();
+    expect(container.querySelectorAll('[data-skeleton="prompt-card"]')).toHaveLength(0);
     expect(container.querySelector('[data-skeleton="mobile-quick-actions"]')).toHaveClass("md:hidden");
     // The phone's quick-action row belongs under the greeting, in the block
     // the hero reservation sits in -- not down against the composer. If the
@@ -30,7 +32,6 @@ describe("new chat page skeleton", () => {
     expect(heroBlock.contains(quickActions)).toBe(true);
     expect(quickActions.nextElementSibling).toBeNull();
     expect(quickActions).not.toHaveClass("mb-9");
-    expect(container.querySelector('[data-skeleton="prompt-carousel"]')).toHaveClass("hidden", "md:block");
 
     const heroReservation = container.querySelector('[data-layout-reservation="hero-copy"]');
     expect(heroReservation).toBeInTheDocument();
@@ -58,9 +59,6 @@ describe("new chat page skeleton", () => {
     expect(composerShell?.querySelectorAll('[data-skeleton="composer-action"]')).toHaveLength(2);
     expect(container.querySelector('[data-skeleton="composer-model"]')).not.toBeInTheDocument();
     expect(container.querySelector('[data-skeleton="composer-effort"]')).not.toBeInTheDocument();
-    expect(container.querySelector('[data-skeleton="prompt-carousel"]')?.firstElementChild?.firstElementChild).toHaveClass(
-      "h-[58px]",
-    );
   });
 });
 

@@ -1,5 +1,4 @@
 import { Skeleton } from "@/components/ui/skeleton";
-import { ExamplePromptBoxSkeleton } from "@/components/chat-home/ExamplePromptBoxSkeleton";
 
 const QUICK_ACTION_COUNT = 3;
 
@@ -87,7 +86,6 @@ export function NewChatPageSkeleton() {
         <NewChatQuickActionsSkeleton />
       </div>
       <NewChatComposerSkeleton />
-      <ExamplePromptBoxSkeleton />
     </div>
   );
 }

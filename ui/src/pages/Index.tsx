@@ -55,7 +55,6 @@ import type { AgentEntry } from "@/monitors/agents";
 import { NewChatAgentNote } from "@/components/chat/NewChatAgentNote";
 import { HomeNotices } from "@/components/chat-home/notices/HomeNotices";
 import { PlayerOneInlineMark } from "@/components/PlayerOneInlineMark";
-import { ExamplePromptBox } from "@/components/chat-home/ExamplePromptBox";
 import { ChatPageLoadingState } from "@/components/chat/OpenedChatLoadingState";
 import HomeAnnouncementModal from "@/components/HomeAnnouncementModal";
 import {
@@ -1308,9 +1307,9 @@ export default function Dashboard() {
                     out before "How can". */}
                 <div className="w-full max-w-[795px] mx-auto px-3 text-center">
                   {/* The landing's notices (a newer platform version, no
-                      decision model): quiet one-line cards above the greeting,
-                      in the composer's column. Empty, the slot takes no space,
-                      so the hero does not move for it. */}
+                      decision model), one at a time: they show midway between
+                      the top of the page and the greeting, through the layer
+                      the thread draws there, so the hero never moves for them. */}
                   <HomeNotices />
                   <h1 className={cn(
                     // items-baseline, not items-center: a replaced element's baseline is its
@@ -1347,33 +1346,9 @@ export default function Dashboard() {
             )
           }
           centerFooter={
-            selected && !isForgeSession && !flowEditTarget ? (
-              /*
-               * Empty-state row below the composer: a single "try this" box
-               * with an animated wand that rotates through example prompts the
-               * runtime serves for this agent (its own example-prompts.md, else
-               * main's default). Clicking a prompt drops it into the composer.
-               *
-               * This slot stays deliberately light: it previously rendered the
-               * 3 suggestion cards (and before that `<DashboardHome />`), but a
-               * tall centerFooter pushed the COMPOSER above the viewport on tall
-               * screens via the "center on empty" math. Dashboard content lives
-               * at `/dashboard`; the new-chat surface stays focused.
-               */
-              <div className="w-full mt-6 mb-4 relative z-30">
-                {/* Passthrough has no agent behind it to serve example
-                    prompts, but hiding the box outright would move the hero
-                    and composer every time the operator switches to or from
-                    it. Keep its space; `invisible` is visibility:hidden, so
-                    the box also leaves the tab order while it is held. */}
-                <div
-                  className={`w-full space-y-8 ${isPassthrough ? "invisible" : ""}`}
-                  aria-hidden={isPassthrough}
-                >
-                  <ExamplePromptBox agentId={effectiveAgentId} />
-                </div>
-              </div>
-            ) : selected && !presentation.sidebar ? (
+            // The new-chat page has nothing under the composer but its
+            // footnote; a chat being edited or forged shows its history link.
+            selected && !isForgeSession && !flowEditTarget ? null : selected && !presentation.sidebar ? (
               // The panel's own list IS this agent's chat history, and /search
               // is not one of the destinations its web view may reach.
               <div className="w-full max-w-[795px] mx-auto px-3 mt-1 md:-mt-6 flex justify-end relative z-30">
