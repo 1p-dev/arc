@@ -16,6 +16,7 @@ import { rehypeSourceRanges } from "@/lib/reading-anchor/rehype-source-ranges";
 import { lfOffsets } from "@/lib/reading-anchor/source-text";
 import CodeViewer from "@/components/workspace/CodeViewer";
 import { rewriteHtmlAssets } from "./html-asset-urls";
+import { pointInPageLinksAtFrame } from "./html-preview-anchors";
 import { splitFrontmatter } from "@/lib/markdown-frontmatter";
 import { classifyMarkdownLink } from "@/components/workspace/resolveMarkdownLink";
 import { MissingFileOr } from "@/components/MissingFileNotice";
@@ -603,12 +604,13 @@ function HtmlPreview({
   const [loaded, setLoaded] = useState(false);
   // The page as drawn: the file's text with its relative references pointed at the workspace. Null while that is
   // worked out, so the page never paints once bare and again styled.
-  const [page, setPage] = useState<string | null>(resolver ? null : content);
+  // In-page links (`#footer`) are pointed at the frame itself (html-preview-anchors.ts).
+  const [page, setPage] = useState<string | null>(resolver ? null : () => pointInPageLinksAtFrame(content));
   const baseDir = resolver?.baseDir;
   const resolveAssetUrl = resolver?.resolveAssetUrl;
   useEffect(() => {
     if (baseDir === undefined || !resolveAssetUrl) {
-      setPage(content);
+      setPage(pointInPageLinksAtFrame(content));
       return;
     }
     let cancelled = false;
@@ -616,7 +618,7 @@ function HtmlPreview({
     rewriteHtmlAssets(content, baseDir, resolveAssetUrl)
       .catch(() => content)
       .then((rewritten) => {
-        if (!cancelled) setPage(rewritten);
+        if (!cancelled) setPage(pointInPageLinksAtFrame(rewritten));
       });
     return () => {
       cancelled = true;
