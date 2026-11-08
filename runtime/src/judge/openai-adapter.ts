@@ -11,6 +11,12 @@ import { JudgementError, withoutKey, type JudgementAdapter, type JudgementAdapte
  * OpenAI's Decisions API on the wire. The ONLY place its endpoint, field names
  * and error shapes appear; everything above speaks the judgement contract.
  *
+ * The same request and response serve every endpoint that copies it: Vercel AI
+ * Gateway's `/v1/decisions` routes it to any decision model it carries, and an
+ * operator's own decisions endpoint (judge/decisions-endpoints.ts) speaks it
+ * too. So the adapter is made per provider (`openAiDecisionsAdapter`), with the
+ * vendor's name for its messages and the base its `/decisions` hangs off.
+ *
  * Read from OpenAI's Decisions guide and verified against the live API on
  * 2026-10-27 (one-token requests on an OpenAI API key, gpt-6-luna):
  *   POST {base}/decisions  { model, input, questions: [...] }
@@ -130,11 +136,11 @@ function probabilityMap(value: unknown): Record<string, number> | undefined {
   return Object.fromEntries(out);
 }
 
-function readAnswer(id: string, question: JudgementQuestion, raw: unknown): JudgementAnswer {
+function readAnswer(vendor: string, id: string, question: JudgementQuestion, raw: unknown): JudgementAnswer {
   const a = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
   if (a.type === "refusal") {
     const reason = typeof a.refusal === "string" && a.refusal ? `: ${a.refusal}` : "";
-    throw new JudgementError("invalid_request", `OpenAI declined to answer "${id}"${reason}`);
+    throw new JudgementError("invalid_request", `${vendor} declined to answer "${id}"${reason}`);
   }
   if (question.type === "noul" && a.type === "predicate") {
     const probability = num(a.probability);
@@ -156,10 +162,10 @@ function readAnswer(id: string, question: JudgementQuestion, raw: unknown): Judg
       return { type: "score", score, probabilities, legend, confidence };
     }
   }
-  throw new JudgementError("bad_response", `OpenAI returned an answer for "${id}" that does not match its type`);
+  throw new JudgementError("bad_response", `${vendor} returned an answer for "${id}" that does not match its type`);
 }
 
-/** The call's token counts, or undefined when OpenAI sent none. Output is not billed, so it is usually 0. */
+/** The call's token counts, or undefined when the vendor sent none. Output is not billed, so it is usually 0. */
 function readUsage(raw: unknown): JudgementAdapterResponse["usage"] {
   const counts = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
   const input = num(counts.input_tokens);
@@ -167,94 +173,127 @@ function readUsage(raw: unknown): JudgementAdapterResponse["usage"] {
   return input === undefined ? undefined : { inputTokens: input, outputTokens: output };
 }
 
-export const openAiJudgementAdapter: JudgementAdapter = {
-  provider: "openai",
-  supports: ["choice", "score", "noul"],
-  async judge(request): Promise<JudgementAdapterResponse> {
-    const fetchFn = request.fetchFn ?? fetch;
-    const base = (request.baseUrl?.trim() || DEFAULT_BASE_URL).replace(/\/+$/, "");
-    const ids = Object.keys(request.questions);
-    const questions: JudgementQuestions = request.questions;
-    // Built before the call: a state that cannot be written as JSON is the caller's, not a network failure to retry.
-    let requestBody: string;
-    try {
-      requestBody = JSON.stringify({
-        model: request.model,
-        input: wireInput(request.state),
-        questions: ids.map((id, index) => wireQuestion(`q${index}`, questions[id])),
-      });
-    } catch (error) {
-      throw new JudgementError(
-        "invalid_request",
-        `the state or a question cannot be sent as JSON: ${error instanceof Error ? error.message : String(error)}`,
-      );
-    }
-    let response: Response;
-    try {
-      response = await fetchFn(`${base}/decisions`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${request.apiKey}`,
-          "Content-Type": "application/json",
-          Accept: "application/json",
-        },
-        body: requestBody,
-        signal: request.signal,
-      });
-    } catch (error) {
-      throw new JudgementError(
-        "transient",
-        withoutKey(`could not reach OpenAI: ${error instanceof Error ? error.message : String(error)}`, request.apiKey),
-      );
-    }
+export interface OpenAiDecisionsAdapterOptions {
+  /** The provider id the adapter serves: a catalogue provider or a decisions endpoint's id. */
+  provider: string;
+  /** The vendor's name, as the adapter's messages say it. */
+  vendor: string;
+  /** The base `/decisions` hangs off when the provider's connection names none. */
+  defaultBaseUrl?: string;
+  /**
+   * The base to use whatever the connection names. For a provider whose
+   * connection base serves another API, such as Vercel AI Gateway, whose root
+   * serves Anthropic's Messages API and whose decisions live under `/v1`.
+   */
+  fixedBaseUrl?: string;
+}
 
-    let body: unknown;
-    try {
-      body = await response.json();
-    } catch {
-      body = undefined;
-    }
+/** An adapter for one provider whose endpoint speaks OpenAI's Decisions API. */
+export function openAiDecisionsAdapter(options: OpenAiDecisionsAdapterOptions): JudgementAdapter {
+  const vendor = options.vendor;
+  return {
+    provider: options.provider,
+    supports: ["choice", "score", "noul"],
+    async judge(request): Promise<JudgementAdapterResponse> {
+      const fetchFn = request.fetchFn ?? fetch;
+      const configured = options.fixedBaseUrl ?? (request.baseUrl?.trim() || options.defaultBaseUrl);
+      if (!configured) {
+        throw new JudgementError("not_connected", `${vendor} has no endpoint address`);
+      }
+      const base = configured.replace(/\/+$/, "");
+      const ids = Object.keys(request.questions);
+      const questions: JudgementQuestions = request.questions;
+      // Built before the call: a state that cannot be written as JSON is the caller's, not a network failure to retry.
+      let requestBody: string;
+      try {
+        requestBody = JSON.stringify({
+          model: request.model,
+          input: wireInput(request.state),
+          questions: ids.map((id, index) => wireQuestion(`q${index}`, questions[id])),
+        });
+      } catch (error) {
+        throw new JudgementError(
+          "invalid_request",
+          `the state or a question cannot be sent as JSON: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+      let response: Response;
+      try {
+        response = await fetchFn(`${base}/decisions`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${request.apiKey}`,
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          body: requestBody,
+          signal: request.signal,
+        });
+      } catch (error) {
+        throw new JudgementError(
+          "transient",
+          withoutKey(
+            `could not reach ${vendor}: ${error instanceof Error ? error.message : String(error)}`,
+            request.apiKey,
+          ),
+        );
+      }
 
-    if (!response.ok) {
-      const message = `OpenAI: ${describeFailure(response.status, body)}`;
-      if (response.status === 401 || response.status === 403) {
-        throw new JudgementError("auth", message, response.status);
+      let body: unknown;
+      try {
+        body = await response.json();
+      } catch {
+        body = undefined;
       }
-      if (ACCOUNT_CODES.has(errorCode(body) ?? "")) {
-        // A spent quota, a billing limit or no access to the model is the account's to fix: no retry mends it.
-        throw new JudgementError("account", message, response.status);
-      }
-      if (response.status === 429 || response.status >= 500) {
-        throw new JudgementError("transient", message, response.status);
-      }
-      throw new JudgementError("invalid_request", message, response.status);
-    }
 
-    const payload = (typeof body === "object" && body !== null ? body : {}) as Record<string, unknown>;
-    if (!Array.isArray(payload.answers)) {
-      throw new JudgementError("bad_response", "OpenAI returned no answers");
-    }
-    const byName = new Map<string, unknown>();
-    for (const entry of payload.answers) {
-      const name = typeof entry === "object" && entry !== null ? (entry as { name?: unknown }).name : undefined;
-      if (typeof name === "string") {
-        byName.set(name, entry);
-      }
-    }
-    const answers: Record<string, JudgementAnswer> = Object.fromEntries(
-      ids.map((id, index) => {
-        const raw = byName.get(`q${index}`);
-        if (raw === undefined) {
-          throw new JudgementError("bad_response", `OpenAI returned no answer for "${id}"`);
+      if (!response.ok) {
+        const message = `${vendor}: ${describeFailure(response.status, body)}`;
+        if (response.status === 401 || response.status === 403) {
+          throw new JudgementError("auth", message, response.status);
         }
-        return [id, readAnswer(id, questions[id], raw)];
-      }),
-    );
-    const usage = readUsage(payload.usage);
-    return {
-      model: typeof payload.model === "string" && payload.model ? payload.model : request.model,
-      answers,
-      ...(usage ? { usage } : {}),
-    };
-  },
-};
+        if (ACCOUNT_CODES.has(errorCode(body) ?? "")) {
+          // A spent quota, a billing limit or no access to the model is the account's to fix: no retry mends it.
+          throw new JudgementError("account", message, response.status);
+        }
+        if (response.status === 429 || response.status >= 500) {
+          throw new JudgementError("transient", message, response.status);
+        }
+        throw new JudgementError("invalid_request", message, response.status);
+      }
+
+      const payload = (typeof body === "object" && body !== null ? body : {}) as Record<string, unknown>;
+      if (!Array.isArray(payload.answers)) {
+        throw new JudgementError("bad_response", `${vendor} returned no answers`);
+      }
+      const byName = new Map<string, unknown>();
+      for (const entry of payload.answers) {
+        const name = typeof entry === "object" && entry !== null ? (entry as { name?: unknown }).name : undefined;
+        if (typeof name === "string") {
+          byName.set(name, entry);
+        }
+      }
+      const answers: Record<string, JudgementAnswer> = Object.fromEntries(
+        ids.map((id, index) => {
+          const raw = byName.get(`q${index}`);
+          if (raw === undefined) {
+            throw new JudgementError("bad_response", `${vendor} returned no answer for "${id}"`);
+          }
+          return [id, readAnswer(vendor, id, questions[id], raw)];
+        }),
+      );
+      const usage = readUsage(payload.usage);
+      return {
+        model: typeof payload.model === "string" && payload.model ? payload.model : request.model,
+        answers,
+        ...(usage ? { usage } : {}),
+      };
+    },
+  };
+}
+
+/** OpenAI's own Decisions API. */
+export const openAiJudgementAdapter: JudgementAdapter = openAiDecisionsAdapter({
+  provider: "openai",
+  vendor: "OpenAI",
+  defaultBaseUrl: DEFAULT_BASE_URL,
+});

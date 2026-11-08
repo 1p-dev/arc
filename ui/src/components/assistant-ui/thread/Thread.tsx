@@ -31,12 +31,13 @@ import { StuckReplyLine } from "@/components/chat/StuckReplyLine";
 import { WakeCardSlot } from "@/components/sharing/WakeCardSlot";
 import { chatRoute } from "@/components/assistant-ui/entry-navigation";
 import { findLatestTodoCallRenderKey } from "@/components/chat/todo-visibility";
-import { CompactLayoutContext, HiddenSystemNoticesContext, HomeQuickActionsSlotContext, LatestTodoCallContext, MessageCallbacksContext, NowContext, type MessageCallbacks,
+import { CompactLayoutContext, HiddenSystemNoticesContext, HomeNoticesSlotContext, HomeQuickActionsSlotContext, LatestTodoCallContext, MessageCallbacksContext, NowContext, type MessageCallbacks,
   CurrentReplyContext,
   OutboardAvatarsContext,
   hasOutboardAvatarRoom,
   offeredTranscriptActions,
 } from "./contexts";
+import { MIN_HOME_NOTICE_ROOM_PX, useRoomAboveTranscript } from "./home-notices-slot";
 import type { PreviewUrlOpenTarget, WorkspaceOpenTarget } from "./markdown";
 import { Composer } from "./composer";
 import { LiveTelephoneCallBanner } from "@/components/chat/TelephoneCallCard";
@@ -1458,6 +1459,10 @@ const Thread = ({
   // callback ref rather than a plain ref: the composer only portals once it
   // has a node, so the state change is what tells it the slot has arrived.
   const [homeQuickActionsSlot, setHomeQuickActionsSlot] = useState<HTMLDivElement | null>(null);
+  // The layer the new-chat page's notices portal into, over the space above
+  // the centred greeting (home-notices-slot.tsx).
+  const [homeNoticesSlot, setHomeNoticesSlot] = useState<HTMLDivElement | null>(null);
+  const transcriptRegionRef = useRef<HTMLDivElement | null>(null);
 
   const anchoredLoadOlder = useCallback(async (): Promise<boolean> => {
     const viewport = viewportRef.current;
@@ -1500,6 +1505,7 @@ const Thread = ({
   // the view lands it in the open. The desktop keeps its floating corners:
   // its centred reading column clears them.
   const phoneLaneSlot = usePhoneLaneSlot();
+  const noticeRoom = useRoomAboveTranscript(transcriptRegionRef, centered && !readOnly);
   const controlsInLane = isMobile && !centered && topLeft != null && phoneLaneSlot != null;
   const cornerBand = isMobile && !centered && ((topLeft != null && !controlsInLane) || topRight != null);
   // While the person types in the composer on a phone the keyboard is up and
@@ -1537,6 +1543,7 @@ const Thread = ({
     <CompactLayoutContext.Provider value={!!squeezed}>
     <OutboardAvatarsContext.Provider value={outboardAvatarRoom}>
     <HomeQuickActionsSlotContext.Provider value={homeQuickActionsSlot}>
+    <HomeNoticesSlotContext.Provider value={noticeRoom >= MIN_HOME_NOTICE_ROOM_PX ? homeNoticesSlot : null}>
     <LatestTodoCallContext.Provider value={latestTodoCallKey}>
     <CurrentReplyContext.Provider value={latestAssistantMessageId}>
     <HiddenSystemNoticesContext.Provider value={hiddenSystemNotices ?? NO_HIDDEN_NOTICES}>
@@ -1544,6 +1551,14 @@ const Thread = ({
     <TeamChatRunsProvider sessionKey={runtimeSessionKey} agentId={composerAgentId || agentName}>
     <ThreadPrimitive.Root className="flex flex-col h-full">
     <ComposerPrimitive.AttachmentDropzone className="dropzone-mesh flex flex-col flex-1 min-h-0 relative justify-center">
+      {centered && !readOnly ? (
+        <div
+          ref={setHomeNoticesSlot}
+          data-home-notices-slot
+          className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-center px-3"
+          style={{ height: noticeRoom }}
+        />
+      ) : null}
       {controlsInLane && phoneLaneSlot
         // The phone's lane (see controlsInLane): the controls in the lane's
         // middle, still children of the thread, so their state and context
@@ -1607,6 +1622,7 @@ const Thread = ({
         </>
       )}
       <div
+        ref={transcriptRegionRef}
         data-chat-transcript-region
         className={cn(
           "relative flex min-h-0 min-w-0 flex-col",
@@ -1893,6 +1909,7 @@ const Thread = ({
     </HiddenSystemNoticesContext.Provider>
     </CurrentReplyContext.Provider>
     </LatestTodoCallContext.Provider>
+    </HomeNoticesSlotContext.Provider>
     </HomeQuickActionsSlotContext.Provider>
     </OutboardAvatarsContext.Provider>
     </CompactLayoutContext.Provider>

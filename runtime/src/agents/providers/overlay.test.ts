@@ -141,4 +141,23 @@ describe("applyProvidersOverlay", () => {
     expect(merged.endpoint).toBeUndefined();
     expect(merged.label).toBe("kept");
   });
+
+  it("keeps a decisions endpoint's model list out of config: it is the judge's", () => {
+    upsertProvider(
+      {
+        id: "acme-decide",
+        type: "openai_decisions",
+        baseUrl: "https://decide.acme.example/v1",
+        enabled: true,
+        discovery: false,
+        meta: { decisionModels: ["decider-1"], label: "Acme" },
+      },
+      "connect",
+    );
+    const merged = applyProvidersOverlay(cfgWith({}));
+    const block = merged.models?.providers?.["acme-decide"] as Record<string, unknown> | undefined;
+    expect(block).toMatchObject({ baseUrl: "https://decide.acme.example/v1", models: [], label: "Acme" });
+    expect(block).not.toHaveProperty("decisionModels");
+    expect(block).not.toHaveProperty("api");
+  });
 });

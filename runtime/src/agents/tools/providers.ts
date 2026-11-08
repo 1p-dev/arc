@@ -11,7 +11,8 @@ import { curatedProviderBillingFacts } from "../../catalog/curated-models.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { VaultRef } from "../../vault/types.js";
-import { resolveKnownProviderRegion } from "../providers/known-providers.js";
+import { DECISIONS_ENDPOINT_TYPE, DECISIONS_MODELS_META_KEY, readDecisionsModels } from "../../judge/decisions-endpoints.js";
+import { getKnownProvider, resolveKnownProviderRegion } from "../providers/known-providers.js";
 import { modelRoutingKey, type RoutingUnavailableModel } from "./model-routing-status.js";
 
 const NativeVaultRefSchema = {
@@ -103,7 +104,23 @@ function openaiBaseUrl(raw: string): string {
 }
 
 function normalizeConnection(params: Record<string, unknown>) {
-  const isOllama = textFromUnknown(params.apiType ?? "openai").toLowerCase() === "ollama";
+  const apiType = textFromUnknown(params.apiType ?? "openai").toLowerCase();
+  const isOllama = apiType === "ollama";
+  // A decisions endpoint (judge/decisions-endpoints.ts) speaks OpenAI's Decisions
+  // API under the same `/v1` base, and has no chat `api`: nothing routes chat to it.
+  if (apiType === "decisions") {
+    const raw = textFromUnknown(params.baseUrl ?? "")
+      .trim()
+      .replace(/\/+$/, "");
+    return {
+      isOllama: false,
+      isDecisions: true,
+      id: slugId(textFromUnknown(params.name ?? params.id ?? "")),
+      baseUrl: openaiBaseUrl(raw),
+      api: undefined,
+      type: DECISIONS_ENDPOINT_TYPE,
+    };
+  }
   const raw = textFromUnknown(params.baseUrl ?? "")
     .trim()
     .replace(/\/+$/, "");
@@ -113,6 +130,7 @@ function normalizeConnection(params: Record<string, unknown>) {
     id,
     // Ollama: the native API lives at the host root (strip a trailing /api).
     baseUrl: isOllama ? raw.replace(/\/api$/i, "") : openaiBaseUrl(raw),
+    isDecisions: false,
     api: isOllama ? "ollama" : "openai-completions",
     type: isOllama ? "ollama" : "openai_compat",
   };
@@ -142,12 +160,69 @@ export function withAccountKind(row: Record<string, unknown>): Record<string, un
   return kind ? { ...row, account: ACCOUNT_KIND_LABELS[kind] } : row;
 }
 
+/**
+ * Connect a decisions endpoint (judge/decisions-endpoints.ts): a provider of
+ * the decisions type, with its model ids in meta and the captured key in
+ * auth-profiles. Its id may not take over a built-in provider or a connection
+ * of another kind, whose accounts and settings would then answer to it.
+ */
+async function connectDecisionsEndpoint(
+  conn: { id: string; baseUrl: string },
+  rawModels: unknown,
+  link: { credentialRef: VaultRef; label: string; projectId: string },
+) {
+  const models = readDecisionsModels(rawModels);
+  if (!models.ok) {
+    return err("invalid_params", models.message);
+  }
+  if (getKnownProvider(conn.id)) {
+    return err(
+      "invalid_params",
+      `"${conn.id}" is a built-in provider. Give the decisions endpoint a name of its own.`,
+    );
+  }
+  try {
+    new URL(conn.baseUrl);
+  } catch {
+    return err("invalid_params", "baseUrl must be the endpoint's address, such as https://decisions.example.com.");
+  }
+  return await withLoopbackGateway(async (client) => {
+    const listed = await client.request<{ providers?: Array<Record<string, unknown>> }>("providers.list", {});
+    const existing = (listed?.providers ?? []).find((row) => row.id === conn.id);
+    if (existing && existing.type !== DECISIONS_ENDPOINT_TYPE) {
+      return err(
+        "invalid_params",
+        `"${conn.id}" is already connected as another kind of provider. Give the decisions endpoint a name of its own.`,
+      );
+    }
+    await client.request("providers.connect", {
+      provider: {
+        id: conn.id,
+        type: DECISIONS_ENDPOINT_TYPE,
+        baseUrl: conn.baseUrl,
+        enabled: true,
+        discovery: false,
+        meta: { [DECISIONS_MODELS_META_KEY]: models.value },
+      },
+      credentialRef: link.credentialRef,
+      ...(link.label ? { profileLabel: link.label } : {}),
+      ...(link.projectId ? { projectId: link.projectId } : {}),
+    });
+    return ok({
+      id: conn.id,
+      baseUrl: conn.baseUrl,
+      models: models.value,
+      note: `Connected as a decisions endpoint. The judge uses ${conn.id}/${models.value[0]} unless a built-in judgement provider is connected or the operator picks another on Admin > Judgement Models. The key is not checked until the first call: try a small judge call naming model "${conn.id}/${models.value[0]}".`,
+    });
+  });
+}
+
 export function createProvidersTool() {
   return {
     name: "providers",
     label: "Connect AI providers (discover models + link a captured credential)",
     description:
-      "Connect an AI provider using a permanent native credentialRef returned by secure browser capture. Never accept, request, resolve, or forward a raw key or legacy vault: token. action=list (default): connected providers, individual accounts, failover order, active router issues, and models currently skipped by automatic routing. action=available: every installed provider type plus a custom OpenAI-compatible/Ollama option. action=discover: given baseUrl (+ optional credentialRef, apiType), fetch a custom endpoint's live model list inside the gateway provider boundary and report any matching automatic-routing skips. action=connect: link an existing captured credential. For a known provider pass `provider`; for a custom endpoint pass `name` + `baseUrl`. MULTIPLE ACCOUNTS: use a distinct `label`; the same label replaces only that account binding. action=set_order changes per-provider account priority. action=disconnect removes a connected provider. action=cooldowns lists active cooldowns; action=clear_cooldown lifts one account (profileId from the cooldowns rows) or, given a bare provider id, every account of that provider. An account the operator has switched OFF shows `disabled` on its `list` row: this tool can SEE that state but CANNOT change it, and there is no action that does -- switching an account on or off is the operator's, in Settings -> Providers. Say so rather than implying you can do it. OAuth/subscription providers still require Settings -> Providers. Main/owner only.",
+      "Connect an AI provider using a permanent native credentialRef returned by secure browser capture. Never accept, request, resolve, or forward a raw key or legacy vault: token. action=list (default): connected providers, individual accounts, failover order, active router issues, and models currently skipped by automatic routing. action=available: every installed provider type plus a custom OpenAI-compatible/Ollama option. action=discover: given baseUrl (+ optional credentialRef, apiType), fetch a custom endpoint's live model list inside the gateway provider boundary and report any matching automatic-routing skips. DECISION MODELS: a server that speaks OpenAI's Decisions API (POST /v1/decisions) for a vendor with no provider here connects as a custom endpoint with apiType='decisions' and `models` (the decision model ids it serves; the first is its default); the judge then uses it, after any built-in judgement provider. It never takes chat. action=connect: link an existing captured credential. For a known provider pass `provider`; for a custom endpoint pass `name` + `baseUrl`. MULTIPLE ACCOUNTS: use a distinct `label`; the same label replaces only that account binding. action=set_order changes per-provider account priority. action=disconnect removes a connected provider. action=cooldowns lists active cooldowns; action=clear_cooldown lifts one account (profileId from the cooldowns rows) or, given a bare provider id, every account of that provider. An account the operator has switched OFF shows `disabled` on its `list` row: this tool can SEE that state but CANNOT change it, and there is no action that does -- switching an account on or off is the operator's, in Settings -> Providers. Say so rather than implying you can do it. OAuth/subscription providers still require Settings -> Providers. Main/owner only.",
     parameters: {
       type: "object",
       properties: {
@@ -204,8 +279,15 @@ export function createProvidersTool() {
         },
         apiType: {
           type: "string",
-          enum: ["openai", "ollama"],
-          description: "Custom endpoint shape: 'openai' (OpenAI-compatible, default) or 'ollama' (native).",
+          enum: ["openai", "ollama", "decisions"],
+          description:
+            "Custom endpoint shape: 'openai' (OpenAI-compatible chat, default), 'ollama' (native), or 'decisions' (OpenAI's Decisions API, for decision models only; needs `models`).",
+        },
+        models: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "connect (apiType 'decisions'): the decision model ids the endpoint serves, as it names them (e.g. 'typesafe-ai/jev-1.13.0'). The first is the one the judge uses unless the operator picks another on Admin > Judgement Models.",
         },
       },
       required: [],
@@ -277,6 +359,12 @@ export function createProvidersTool() {
               return err("invalid_params", "discover needs baseUrl.");
             }
             const conn = normalizeConnection(params);
+            if (conn.isDecisions) {
+              return err(
+                "invalid_params",
+                "A decisions endpoint has no standard list of its decision models: connect it with the model ids it serves in `models`.",
+              );
+            }
             const projectId = typeof params.projectId === "string" ? params.projectId.trim() : "";
             const { payload, routing } = await withLoopbackGateway(async (client) => {
               const [discovery, routingState] = await Promise.all([
@@ -395,6 +483,13 @@ export function createProvidersTool() {
             const conn = normalizeConnection(params);
             if (!conn.id) {
               return err("invalid_params", "name did not yield a usable id.");
+            }
+            if (conn.isDecisions) {
+              return await connectDecisionsEndpoint(conn, params.models, {
+                credentialRef: parsedCredentialRef.ref,
+                label,
+                projectId,
+              });
             }
             await withLoopbackGateway(async (client) => {
               await client.request("providers.connect", {

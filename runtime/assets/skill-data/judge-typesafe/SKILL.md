@@ -1,6 +1,6 @@
 ---
 name: judge-typesafe
-description: "TypeSafe as a judgement provider: private preview status, connecting a key from chat or from Admin, what leaves the customer's Player One, price, limits, and pinning a Jev version."
+description: "TypeSafe as a judgement provider: access, connecting a key from chat or from Admin, what leaves the customer's Player One, price, limits, and pinning a Jev version."
 parent: judge-router
 tier: deferred
 metadata:
@@ -13,9 +13,9 @@ disable-model-invocation: true
 
 TypeSafe makes Jev, a judgement model: it answers typed questions with probabilities and generates no text. In Player One it is a provider with no chat models. It never appears in the chat model picker, it cannot be routed to, and its one job is to answer `judge`.
 
-## Private preview
+## Access
 
-TypeSafe is not open to the public yet. A key needs an invitation from TypeSafe, and the API may still change. Tell the customer this before they go looking for a key, and treat anything built on it as beta.
+Anyone can create a TypeSafe account, with Google or an email code, at `https://console.typesafe.ai` (sign-up checked open on 2026-11-08). The API may still change, so treat anything built on it as beta. `decision-provider-setup` has the step-by-step walkthrough for a customer signing up.
 
 ## Connecting
 

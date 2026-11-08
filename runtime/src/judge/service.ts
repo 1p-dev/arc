@@ -11,11 +11,10 @@ import {
   type JudgementResult,
   type JudgementState,
 } from "../canon/judgement-contract.js";
-import { curatedDispatchModelId, curatedJudgementChain, curatedJudgementOptInRefs } from "../catalog/curated-models.js";
+import { curatedDispatchModelId } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
-import { openAiJudgementAdapter } from "./openai-adapter.js";
+import { judgementAdapters, judgementChain, judgementOptInRefs, judgementProviderIds } from "./judgement-providers.js";
 import { JudgementError, type JudgementAdapter } from "./types.js";
-import { typeSafeJudgementAdapter } from "./typesafe-adapter.js";
 
 /**
  * The judge service: one owner for "ask a judgement model", read by the `judge`
@@ -27,8 +26,9 @@ import { typeSafeJudgementAdapter } from "./typesafe-adapter.js";
  * (the account rule chat dispatch uses: an account the operator switched off,
  * or one cooling down, never serves) and has an adapter wins, unless
  * a call pins a model or the operator chose one (`agents.defaults.
- * judgementModel`, Admin > Judgement Models). A second vendor is a
- * catalogue group plus one entry in ADAPTERS.
+ * judgementModel`, Admin > Judgement Models). Which providers and adapters
+ * exist is judge/judgement-providers.ts: the catalogue's, then the decisions
+ * endpoints connected here.
  *
  * A chat model that can also judge (OpenAI's gpt-6-luna, through its Decisions
  * API) is graded `judgement: "limited"` and is an OPT-IN: it is never taken
@@ -43,11 +43,9 @@ import { typeSafeJudgementAdapter } from "./typesafe-adapter.js";
  * retries, not the other way round.
  */
 
-const ADAPTERS: readonly JudgementAdapter[] = [typeSafeJudgementAdapter, openAiJudgementAdapter];
-
-/** The catalogue providers the judge can call: the ones with an adapter here. */
+/** The providers the judge can call: the ones with an adapter, catalogue and decisions endpoints alike. */
 export function judgementAdapterProviders(): string[] {
-  return ADAPTERS.map((adapter) => adapter.provider);
+  return judgementProviderIds();
 }
 
 const DEFAULT_DEADLINE_MS = 20_000;
@@ -132,9 +130,9 @@ function productionDeps(params: { cfg?: PlayerOneConfig; agentDir?: string }): J
     }
   };
   return {
-    chain: curatedJudgementChain,
-    optIns: curatedJudgementOptInRefs,
-    adapters: ADAPTERS,
+    chain: () => judgementChain(),
+    optIns: judgementOptInRefs,
+    adapters: judgementAdapters(),
     isConnected: (provider) => hasAuthForProvider({ provider, agentDir: params.agentDir, cfg: params.cfg }),
     isSwitchedOff: (provider) => readStore(provider)?.enabled === false,
     account: (provider) => judgementAccountFor(provider, params),

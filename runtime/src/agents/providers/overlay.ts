@@ -1,4 +1,5 @@
 import type { PlayerOneConfig } from "../../config/config.js";
+import { DECISIONS_MODELS_META_KEY } from "../../judge/decisions-endpoints.js";
 import { AMAZON_BEDROCK_PROVIDER_ID } from "../amazon-bedrock-region.js";
 import { providersStoreRevision, readProviders } from "./store.js";
 
@@ -28,12 +29,17 @@ type ProvidersMap = NonNullable<NonNullable<PlayerOneConfig["models"]>["provider
 type ProviderConfig = ProvidersMap[string];
 
 /**
- * A connection's non-secret meta, as the overlay spreads it. For Amazon
- * Bedrock the endpoint keys (`baseUrl`, `api`, `endpoint`) are dropped: only
- * the checked top-level fields may name where its key is sent
- * (bedrock-connection.ts).
+ * A connection's non-secret meta, as the overlay spreads it. A decisions
+ * endpoint's model list is the judge's (judge/decisions-endpoints.ts), never a
+ * config key. For Amazon Bedrock the endpoint keys (`baseUrl`, `api`,
+ * `endpoint`) are dropped: only the checked top-level fields may name where its
+ * key is sent (bedrock-connection.ts).
  */
 function overlayMeta(id: string, meta: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
+  if (meta && DECISIONS_MODELS_META_KEY in meta) {
+    const { [DECISIONS_MODELS_META_KEY]: _decisionModels, ...rest } = meta;
+    return overlayMeta(id, rest);
+  }
   if (!meta || id !== AMAZON_BEDROCK_PROVIDER_ID) {
     return meta;
   }

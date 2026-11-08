@@ -72,7 +72,7 @@ describe("judgment models in the curated catalogue", () => {
     expect(curatedJudgementModelIdsForProvider(withoutJudgement ?? "")).toEqual([]);
   });
 
-  it("offers chat models graded judgement-limited as opt-ins, kept out of the chain and the ids search ranking trusts", () => {
+  it("offers rows graded judgement-limited as opt-ins, kept out of the chain and the ids search ranking trusts", () => {
     const limited = Object.values(CURATED)
       .flat()
       .filter((row) => row.capabilities?.judgement === "limited");
@@ -80,8 +80,12 @@ describe("judgment models in the curated catalogue", () => {
     expect(curatedJudgementOptInRefs()).toEqual(limited.map((row) => `${row.provider}/${row.id}`));
     for (const row of limited) {
       const ref = `${row.provider}/${row.id}`;
-      // A chat model: an opt-in must stay dispatchable to chat, since its id is shared with the chat row.
-      expect(row.api, `${ref} is a chat model`).toBeDefined();
+      // Either a chat model that can also judge (it stays dispatchable to chat, since its id is shared with the chat
+      // row), or a gateway's decision model, which never chats: a key connected for chat must not start judging.
+      if (row.api === undefined) {
+        expect(row.capabilities?.chat, `${ref} is a decision model`).toBe("unsupported");
+        expect(row.capabilities?.["tool-use"], ref).toBe("unsupported");
+      }
       expect(curatedJudgementChain(), ref).not.toContain(ref);
       // Search ranking treats an id in this list as a judgement model, so an opt-in must not be in it.
       expect(curatedJudgementModelIdsForProvider(row.provider), ref).not.toContain(row.id);
@@ -104,6 +108,24 @@ describe("judgment models in the curated catalogue", () => {
     expect(knownProvidersWithoutPlugin(new Set(["typesafe"])).map((row) => row.id)).not.toContain("typesafe");
     // Providers that have plugins declare nothing here and are never invented.
     expect(knownProvidersWithoutPlugin(new Set()).map((row) => row.id)).not.toContain("anthropic");
+  });
+
+  it("offers Vercel AI Gateway's decision models only as opt-ins, Jev pinned to the version TypeSafe's row pins", () => {
+    const vercel = curatedJudgementOfferedModelIdsForProvider("vercel-ai-gateway");
+    expect(vercel).toEqual(
+      expect.arrayContaining([
+        "typesafe-ai/jev-1.13.0",
+        "microsoft/microsoft-decision-1",
+        "perplexity/pplx-decider-v1.2",
+        "openai/gpt-6-luna-decisions",
+      ]),
+    );
+    expect(curatedJudgementChain().some((ref) => ref.startsWith("vercel-ai-gateway/"))).toBe(false);
+    expect(curatedJudgementModelIdsForProvider("vercel-ai-gateway")).toEqual([]);
+    const typesafe = curatedJudgementModelIdsForProvider("typesafe");
+    expect(vercel.filter((id) => id.startsWith("typesafe-ai/")).map((id) => id.slice("typesafe-ai/".length))).toEqual(
+      typesafe,
+    );
   });
 
   it("connects every judgment provider as a curated built-in with discovery off", () => {

@@ -57,6 +57,11 @@ export const OutboardAvatarsContext = createContext(true);
  *  that does not render one) leaves the row where it has always been. */
 export const HomeQuickActionsSlotContext = createContext<HTMLElement | null>(null);
 
+/** The layer over the empty space above the centred new-chat greeting, where
+ *  the page's notices portal (thread/home-notices-slot.tsx). Null when the page
+ *  is not centred or that space is too short, and the notices stay inline. */
+export const HomeNoticesSlotContext = createContext<HTMLElement | null>(null);
+
 /** The id of the reply the thread is currently producing (the latest
  *  assistant message not superseded by a newer human turn), or null. The
  *  progress line keys its "running" on this rather than on being the last

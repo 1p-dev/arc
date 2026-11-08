@@ -321,13 +321,13 @@ const API_KEY_PROVIDERS: ProviderDef[] = [
     id: "typesafe",
     name: "TypeSafe (judgement)",
     judgement: true,
-    description: "Built-in TypeSafe -- fast typed judgements for flows, watchers and triage (private preview)",
+    description: "Built-in TypeSafe -- fast typed judgements for flows, watchers and triage",
     color: "bg-emerald-500/10 text-emerald-600",
     auth: "api-key",
     placeholder: "TypeSafe API key",
     connect: { type: "openai_compat" },
     apiKeyWarning:
-      "TypeSafe is in private preview and is not open to the public yet. You need an invitation from TypeSafe to get a key, and its API may still change. Player One treats it as a beta feature.",
+      "TypeSafe is a new service: anyone can sign up for a key, and its API may still change. Player One treats it as a beta feature.",
     apiKeyHelp: {
       url: "https://console.typesafe.ai/settings/keys",
       linkText: "Open your TypeSafe API keys",

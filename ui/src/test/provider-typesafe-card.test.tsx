@@ -46,12 +46,13 @@ const keyField = async () => {
 };
 
 describe("the TypeSafe provider card", () => {
-  it("says TypeSafe is in private preview before a key is asked for", async () => {
+  it("says TypeSafe is new and open to anyone before a key is asked for", async () => {
     render(<ProviderSetupScreen embedded initialProviderId="typesafe" recheck={() => {}} />);
     await keyField();
     // A customer without an invitation cannot get a key at all. Saying so here
     // is what stops "I pasted a key and nothing works" reaching support.
-    expect(screen.getByText(/private preview and is not open to the public yet/)).toBeInTheDocument();
+    expect(screen.getByText(/anyone can sign up for a key, and its API may still change/)).toBeInTheDocument();
+    expect(screen.queryByText(/invitation|private preview/)).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open your TypeSafe API keys" })).toHaveAttribute(
       "href",
       "https://console.typesafe.ai/settings/keys",

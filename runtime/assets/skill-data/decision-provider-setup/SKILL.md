@@ -1,6 +1,6 @@
 ---
 name: decision-provider-setup
-description: "Helping the customer connect a decision model (a judgement provider) when Player One has none: why it matters, TypeSafe as the place to start, the OpenAI alternative, and how to connect one. Pinned into the chat the new-chat notice opens."
+description: "Walking the customer through getting a decision model (a judgement provider) when Player One has none: signing up for TypeSafe's Jev from scratch, getting an API key and connecting it, with a step-by-step guide open in a tab beside the chat; OpenAI's Decisions API, Vercel AI Gateway and any OpenAI-compatible decisions endpoint as the alternatives. Pinned into the chat the new-chat notice opens."
 parent: judge-router
 tier: deferred
 metadata:
@@ -11,44 +11,63 @@ disable-model-invocation: true
 
 # Setting up a decision model
 
-The customer opened this chat from the notice on the new-chat page, which shows while Player One has no decision model it can use. Your goal: they leave with one connected and working, or with a clear next step they can take themselves.
+The customer opened this chat from the notice on the new-chat page, which shows while Player One has no decision model it can use. Your goal: they leave with one connected and answering, or with a clear next step they can take themselves.
 
-Say "decision model" to the customer. Player One's own screens and the other skills still call it a judgement model (Admin > Judgement Models, the `judge` tool, the `judgement` catalogue role); it is the same thing, so name the screen as it reads when you send them there.
+Say "decision model" to the customer. Player One's own screens and the other skills still call it a judgement model (Admin > Judgement Models, the `judge` tool); it is the same thing, so name a screen as it reads when you send them there.
 
 ## Why it matters
 
-A decision model answers narrow typed questions about a piece of text (which option fits, how urgent, is this true) with probabilities, in well under a second, and writes no prose. Player One uses one wherever a step needs a quick decision rather than a conversation:
+A decision model answers narrow typed questions about a piece of text (which option fits, how urgent, is this true) with probabilities, in well under a second, and writes no prose. Player One uses one wherever a step needs a quick decision rather than a conversation: the `judge` tool that automations and flows call on every email, row or poll; ranking agents' search results; and the browser picking the element an agent means, checking an action worked, and finding the passage that answers a question. Without one, those steps go to a general chat model, which is many times slower and costlier, or are skipped.
 
-- the `judge` tool, which automations and flows call on every email, row or poll;
-- ranking agents' search results;
-- the browser picking the element an agent means, checking that an action worked, and finding the passage on a page that answers a question.
+TypeSafe's published comparison for the same work, speed relative to Claude Sonnet 5: Jev 193.6× faster at $0.39, Claude Haiku 4.5 6.2× at $19.49, Claude Sonnet 5 1.0× at $117.38, Claude Opus 5 2.1× at $176.05. These are TypeSafe's figures; present them as theirs.
 
-Without one, those steps go to a general chat model, which is many times slower and costlier, or are skipped. Put it to the customer in those terms: parts of the system run faster and cost far less once a decision model is connected.
+## The providers Player One supports
 
-TypeSafe's published comparison, for the same work (speed relative to Claude Sonnet 5; cost in US dollars):
+Checked on 2026-11-08.
 
-| Model | Speed | Cost |
-| --- | --- | --- |
-| Jev (TypeSafe) | 193.6× | $0.39 |
-| Claude Haiku 4.5 | 6.2× | $19.49 |
-| Claude Sonnet 5 | 1.0× | $117.38 |
-| Claude Opus 5 | 2.1× | $176.05 |
+- **TypeSafe, Jev** (`https://typesafe.ai`): built for exactly this, the cheapest and fastest, and the one to recommend. Public sign-up is open: anyone can create an account with Google or an email code. $0.042 per million input tokens, output free. It works as soon as its key is connected.
+- **OpenAI, Decisions API** (GPT-6 Luna): generally available since 22 October 2026, $0.10 per million input tokens. It needs an OpenAI API key with billing set up, and it only answers once the customer picks it on Admin > Judgement Models, because Player One never chooses it automatically.
+- **Vercel AI Gateway**: one key reaches several decision models (Jev, Microsoft Decision-1, Perplexity Decider, OpenAI's), each picked on Admin > Judgement Models. For a customer who wants a vendor TypeSafe and OpenAI are not.
+- **Any other decisions server**: one that speaks OpenAI's Decisions API (`POST /v1/decisions`) connects with `providers` `connect`, `apiType: "decisions"`, a name, its `baseUrl` and the model ids it serves in `models`. The judge then uses it, with no pick needed. For a vendor none of the above carries.
 
-These are TypeSafe's figures; present them as theirs.
+If the customer finds TypeSafe's sign-up closed (a waitlist, or a notice that sign-ups are paused), take the OpenAI route instead, and update the guide to say so.
 
-## Where to start: TypeSafe
+## How to run it
 
-TypeSafe (`https://typesafe.ai`) makes Jev, a model built for exactly this, and is the one to recommend first. It is in private preview: a key needs an invitation from TypeSafe, and the API may still change. Send the customer to `https://typesafe.ai` to request access, and to `https://console.typesafe.ai/settings/keys` for a key once they have one. `judge-typesafe` has the price, the limits and what leaves their Player One; load it before you connect.
+1. Assume the customer has no account or key with any of these yet: start them on TypeSafe's sign-up, from creating the account. Offer OpenAI only if TypeSafe's sign-up is closed or they ask for it.
+2. Write the guide below into the chat's Project workspace as `setup/decision-model-guide.md`, with only the route they are taking, and open it with `panels` as a `file` tab titled "Decision model setup". They follow it in the tab while you talk in the chat.
+3. Go one step at a time. When they finish a step, tick it in the file (`- [x]`); the tab refreshes by itself. If something on the site looks different from the guide, believe them, and correct the guide.
+4. Collect the key in the chat, never in a message: a `form` card with a `secret` field with `persist`, then `providers` `connect` with the returned vault reference. Load `models-providers` first for the data-terms confirmation every connect needs. A rejected key is TypeSafe's or OpenAI's answer, so read it to them in plain words (a billing message means billing).
+5. For OpenAI, open Admin > Judgement Models as a `url` tab (`/admin/judgement-models`) for them to pick OpenAI GPT-6 Luna; choosing it is theirs.
+6. Done when `providers_info` lists the provider and a small `judge` call answers (`judge-router` has one to copy). Tick the last step, tell them it works, and close the tabs. The notice on the new-chat page goes by itself.
 
-If they need something today and already have an OpenAI API key, OpenAI's Decisions API is generally available and needs no invitation. It only answers once it is picked on Admin > Judgement Models; `judge-openai` has the detail.
+`judge-typesafe` and `judge-openai` hold the price, the limits and what leaves their Player One; load the one for their route before you connect.
 
-## Connecting
+## The guide
 
-Either route checks the key before saving it, so "connected" means it works.
+Write it in the customer's language. Links open in a new browser tab, which is fine: the guide stays beside the chat.
 
-- **In this chat**: collect the key with a `secret` field with `persist` in a `form` card, then `providers` `connect` with provider `typesafe` and the returned vault reference. Load `models-providers` first for the data-terms confirmation every connect needs.
-- **Themselves**: Admin > Providers > Add provider > More providers (API key) > TypeSafe (judgement).
+```markdown
+# Set up a decision model
 
-## Done
+A decision model makes Player One's quick decisions many times faster and cheaper than a chat model. This takes about five minutes. Tick off each step in the chat as you go.
 
-`providers_info` lists the provider, and a small `judge` call answers (`judge-router` has one to copy). Tell the customer it is working; the notice on the new-chat page goes by itself.
+## TypeSafe (recommended)
+
+- [ ] **Create your account.** Open [console.typesafe.ai](https://console.typesafe.ai) and choose **Continue with Google**, or type your email, choose **Continue** and enter the code TypeSafe emails you.
+- [ ] **Create an API key.** In the console's menu, open **API Keys**, create a key, and name it "Player One".
+- [ ] **Copy the key now.** It may not be shown again.
+- [ ] **Paste it into the box in the chat.** Not into a message: the box keeps it out of the conversation and stores it safely.
+- [ ] **Done.** Player One checks the key and tries a first decision.
+
+## OpenAI Decisions API
+
+- [ ] **Sign in.** Open [platform.openai.com](https://platform.openai.com) and sign in or create an account.
+- [ ] **Add billing.** Open [Billing](https://platform.openai.com/settings/organization/billing) and add a payment method and some credit.
+- [ ] **Create an API key.** Open [API keys](https://platform.openai.com/api-keys), choose **Create new secret key**, name it "Player One" and copy it.
+- [ ] **Paste it into the box in the chat.**
+- [ ] **Choose it.** On the Judgement Models page in the other tab, pick **OpenAI, GPT-6 Luna**.
+- [ ] **Done.** Player One tries a first decision.
+
+Questions as you go? Ask in the chat.
+```
