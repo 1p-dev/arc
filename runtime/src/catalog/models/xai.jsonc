@@ -206,32 +206,6 @@
       "docs": "https://docs.x.ai/developers/models/grok-imagine-image-2.0",
     },
     {
-      "id": "grok-imagine-image-quality",
-      "name": "Grok Imagine Image Quality",
-      "reasoning": false,
-      "input": ["text"],
-      "tokenizerFamily": "xai",
-      "capabilities": {
-        "agentic": "limited",
-        "vision": "unsupported",
-        "image": "native",
-        "chat": "unsupported",
-        "tool-use": "unsupported",
-      },
-      "effort": {
-        "levels": ["off"],
-        "native": "off",
-        "default": "off",
-      },
-      "tagline": "Highest-quality Grok Imagine output",
-      "description": "grok-imagine-image-quality: the highest-quality Grok Imagine tier, billed $0.05 per image. Takes aspect ratio and 1K/2K resolution. An image-generation specialist -- it does not chat or drive agent loops.",
-      "docs": "https://docs.x.ai/developers/models/grok-imagine-image-quality",
-      // "Effective November 2, 2026, the grok-imagine-image-quality model slug is retired from the xAI API"
-      // (docs.x.ai/developers/migration/imagine-image-quality-nov-2); requests then go to grok-imagine-image-2.0 at
-      // quality "low".
-      "retiresOn": "2026-11-02",
-    },
-    {
       "id": "grok-imagine-image",
       "name": "Grok Imagine Image",
       "reasoning": false,
@@ -288,7 +262,11 @@
     // today (the retirement page does not list them, and docs.x.ai/developers/models/grok-3-mini returns 404), so
     // there is no source for what replaces them.
   },
-  "removed": [],
+  "removed": [
+    // xAI retired the slug on 2026-11-02 (docs.x.ai/developers/migration/imagine-image-quality-nov-2). It cannot be
+    // a superseded entry: the lookup reads it as a variant of the current grok-imagine-image row, which it prefixes.
+    { "idPattern": "grok-imagine-image-quality", "flags": "i" },
+  ],
   "disabled": [],
   // xAI's voice models (kind blocks), read 2026-09-24 from docs.x.ai/developers: model-capabilities/audio (voice,
   // speech-to-speech, text-to-speech, speech-to-text), rest-api-reference/inference/voice and its realtime schema

@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 195,
+  "revision": 196,
   "news": null,
   "newsHistory": [
     {
@@ -42,8 +42,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "xai",
-      "sha256": "9f711e386416bd8b13581286fb894bba1a4d46482b777922855e0c8db2701196",
-      "url": "xai.9f711e386416bd8b.json"
+      "sha256": "5a6f4cfb226ddd36f84e7ab1c75721d26d87e0f04cdfe9aa34494c2b1adc6aee",
+      "url": "xai.5a6f4cfb226ddd36.json"
     },
     {
       "id": "google",
@@ -2457,33 +2457,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "docs": "https://docs.x.ai/developers/models/grok-imagine-image-2.0"
     },
     {
-      "id": "grok-imagine-image-quality",
-      "name": "Grok Imagine Image Quality",
-      "reasoning": false,
-      "input": [
-        "text"
-      ],
-      "tokenizerFamily": "xai",
-      "capabilities": {
-        "agentic": "limited",
-        "vision": "unsupported",
-        "image": "native",
-        "chat": "unsupported",
-        "tool-use": "unsupported"
-      },
-      "effort": {
-        "levels": [
-          "off"
-        ],
-        "native": "off",
-        "default": "off"
-      },
-      "tagline": "Highest-quality Grok Imagine output",
-      "description": "grok-imagine-image-quality: the highest-quality Grok Imagine tier, billed $0.05 per image. Takes aspect ratio and 1K/2K resolution. An image-generation specialist -- it does not chat or drive agent loops.",
-      "docs": "https://docs.x.ai/developers/models/grok-imagine-image-quality",
-      "retiresOn": "2026-11-02"
-    },
-    {
       "id": "grok-imagine-image",
       "name": "Grok Imagine Image",
       "reasoning": false,
@@ -2529,7 +2502,12 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "grok-4-fast": "grok-4.20-0309-reasoning",
     "grok-4-1-fast": "grok-4.20-0309-reasoning"
   },
-  "removed": [],
+  "removed": [
+    {
+      "idPattern": "grok-imagine-image-quality",
+      "flags": "i"
+    }
+  ],
   "disabled": [],
   "speech": {
     "models": [
