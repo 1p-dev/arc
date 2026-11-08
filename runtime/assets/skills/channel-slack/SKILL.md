@@ -1,11 +1,10 @@
 ---
 name: channel-slack
-description: Formatting, button, file and turn-behaviour rules for replying through Slack. Auto-force-loaded when the inbound sessionKey is bound to the `slack` runtime channel. Covers what Slack renders (mrkdwn, blocks, buttons), files, which DMs and threads share a Player One chat, operator questions and approvals as buttons, the name Slack shows on your messages, and progress lines.
+description: "Rules for replying through Slack: mrkdwn and Block Kit, buttons that need interactivity set up in the Slack app, files, which DMs and threads are one chat, operator questions as buttons. For an agent replying on or sending to Slack; the platform force-loads it. Connecting a Slack workspace is slack-connect."
 metadata:
   player-one:
     emoji: "💬"
     always: false
-    summary: "Rules for replying through Slack: mrkdwn and Block Kit, buttons that need interactivity set up in the Slack app, files, which DMs and threads are one chat, operator questions as buttons. For an agent replying on or sending to Slack; the platform force-loads it. Connecting a Slack workspace is slack-connect."
 disable-model-invocation: true
 ---
 

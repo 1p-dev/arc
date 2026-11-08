@@ -1,12 +1,11 @@
 ---
 name: memory-system
-tags: [memory, memory-space, knowledge-base, engram, create, store, remember, admin, space, sleep]
-description: "Router for creating or administering a Memory Space through a short plain-English conversation. Load when the operator says create a memory system, make a place to remember X, build a knowledge base for Y, I want to store Z, or asks to inspect, configure or remove an existing Memory Space. Creation records purpose, visibility and scope without inventing a taxonomy."
+tags: [memory, memory-space, knowledge-base, engram, create, store, remember, admin, space, sleep, visibility, scope]
+description: "Creating a Memory Space or knowledge base (a place to remember X, for the operator, an agent or the public, in one project or everywhere) through a short plain-English conversation and memory_system_create, without inventing folders or a taxonomy; and administering one: inspect it, change or trigger its Engram sleep, repair its Fold search index, register an existing one, or delete and trash it. Applies when the operator asks to create, configure or remove a memory system or knowledge base. Adding content to an existing Space is memory-building."
 metadata:
   player-one:
     emoji: "🧠"
     always: false
-    summary: "Creating a Memory Space or knowledge base (a place to remember X, for the operator, an agent or the public, in one project or everywhere) through a short plain-English conversation and memory_system_create, without inventing folders or a taxonomy; and administering one: inspect it, change or trigger its Engram sleep, repair its Fold search index, register an existing one, or delete and trash it. Applies when the operator asks to create, configure or remove a memory system or knowledge base. Adding content to an existing Space is memory-building."
 disable-model-invocation: true
 ---
 

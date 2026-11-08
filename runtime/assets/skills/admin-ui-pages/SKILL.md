@@ -1,11 +1,10 @@
 ---
 name: admin-ui-pages
 tags: [admin, pages, routes, settings, providers, vault, alerts, backups, engram, restart, resources, usage, security, navigate, sub-tab, admin-menu, directory, mcp, harness, background-tasks, maintenance]
-description: "Directory of every page in the Player One web UI's Admin menu (/admin and its sub-routes): what the operator does on each, and every sub-tab route. Load when sending an operator to an Admin page or when you need a sub-tab route exactly: where do I change this setting, providers page, vault page, backups tab, runtime restart."
+description: "The complete list of the web UI's Admin pages with their exact /admin routes and sub-tabs and what the operator does on each: providers and models, usage and cost, vault and API keys, backups, devices, messaging channels, alerts, webhooks, phone lines, sharing and pairing, MCP, Engram, Fold, logs, restart runtime. For an agent linking the operator to an Admin or settings page or telling them where to change something; the rest of the UI is web-ui-pages, how a page works is the ui-* skills."
 metadata:
   player-one:
     emoji: "\U0001F5C2"
-    summary: "The complete list of the web UI's Admin pages with their exact /admin routes and sub-tabs and what the operator does on each: providers and models, usage and cost, vault and API keys, backups, devices, messaging channels, alerts, webhooks, phone lines, sharing and pairing, MCP, Engram, Fold, logs, restart runtime. For an agent linking the operator to an Admin or settings page or telling them where to change something; the rest of the UI is web-ui-pages, how a page works is the ui-* skills."
 ---
 
 # Admin page directory

@@ -1,12 +1,11 @@
 ---
 name: tool-loading
-description: "How tools attach on demand with `tools_load`: loaded tools are callable in the same turn, finding a tool whose name you do not know, recovering from a missing tool or `Tool not found` with one load, when a whole toolset is worth loading, and what an `owner_only` refusal means."
+description: "How tools attach on demand with `tools_load`: only a small set is attached at first, a loaded tool is callable in the same turn, finding a tool you cannot see and do not know the name of, recovering from a missing tool or a `Tool not found` with one load naming every tool you need, when loading a whole toolset is worth its per-turn cost, and what to do when loading answers `owner_only`. For an agent that needs a tool it cannot see or whose load was refused."
 tags: [tools, tools_load, tools_search, load, attach, toolset, progressive-disclosure, tool-not-found, owner_only]
 metadata:
   player-one:
     emoji: "\U0001F516"
     always: false
-    summary: "How tools attach on demand with `tools_load`: only a small set is attached at first, a loaded tool is callable in the same turn, finding a tool you cannot see and do not know the name of, recovering from a missing tool or a `Tool not found` with one load naming every tool you need, when loading a whole toolset is worth its per-turn cost, and what to do when loading answers `owner_only`. For an agent that needs a tool it cannot see or whose load was refused."
 disable-model-invocation: true
 ---
 

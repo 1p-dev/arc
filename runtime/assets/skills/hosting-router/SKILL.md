@@ -1,13 +1,12 @@
 ---
 name: hosting-router
-description: "Routes put it on the internet, make it reachable and give it a public URL to the one skill that owns the lane. Use whenever the operator says host, deploy, publish, put online, go live, public link, public URL or custom domain. The first split is a new publish versus a hosted site that is down."
+description: "Map for putting something on the internet or showing web output: host, deploy, publish, go live, a public URL or link to share, keep an app running, managing a hosted site, a custom domain (handed back to the operator), a daemon in the background or at boot, a temporary tunnel to a port, and whether built HTML goes in a panel tab, a static mount or host-app. Names the one skill that owns each lane (website-builder, gateway-hosting, interactive-page, background-services, cloudflare-quick-tunnel) and sends a hosted site that is down to heal-hosting. Holds no steps."
 tier: core
-tags: [hosting, deploy, publish, routing, map, site, app, url, domain, online, runtime, host, public, go-live, gateway]
+tags: [hosting, deploy, publish, routing, map, site, app, url, domain, online, runtime, host, public, go-live, gateway, reachable]
 metadata:
   player-one:
     emoji: "🌐"
     always: false
-    summary: "Map for putting something on the internet or showing web output: host, deploy, publish, go live, a public URL or link to share, keep an app running, managing a hosted site, a custom domain (handed back to the operator), a daemon in the background or at boot, a temporary tunnel to a port, and whether built HTML goes in a panel tab, a static mount or host-app. Names the one skill that owns each lane (website-builder, gateway-hosting, interactive-page, background-services, cloudflare-quick-tunnel) and sends a hosted site that is down to heal-hosting. Holds no steps."
 disable-model-invocation: true
 # dev (not loaded -- frontmatter comment): The map for putting something on the internet. Load-on-demand router (not force-loaded), reached from common-router.
 ---

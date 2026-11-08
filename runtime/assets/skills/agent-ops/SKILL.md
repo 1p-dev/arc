@@ -1,11 +1,10 @@
 ---
 name: agent-ops
-description: Operational guidelines for file editing, config safety, workspace directories, delivering files, and platform formatting. Read when working with files, config, or delivering output.
+description: "Working rules for any agent editing files or config or handing a file to the operator: edit rather than rewrite, config.patch at root level and retrying its errors, never touch 1p.json, where files go in the workspace (apps, repos, misc, tmp), saving an image, video, PDF or document for the operator with workspace_write_file and a real workspace UUID, and where memory work goes (save_memory directly, agent-memory for its forms, memory-router for the rest). Read before config, file or output-delivery work."
 metadata:
   player-one:
     emoji: "\U0001F4CB"
     always: false
-    summary: "Working rules for any agent editing files or config or handing a file to the operator: edit rather than rewrite, config.patch at root level and retrying its errors, never touch 1p.json, where files go in the workspace (apps, repos, misc, tmp), saving an image, video, PDF or document for the operator with workspace_write_file and a real workspace UUID, and where memory work goes (save_memory directly, agent-memory for its forms, memory-router for the rest). Read before config, file or output-delivery work."
 disable-model-invocation: true
 ---
 

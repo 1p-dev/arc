@@ -1,12 +1,11 @@
 ---
 name: common-router
-description: "The router-of-routers: for each common kind of platform request (coding, scheduling, reaching a person, models, skills, web pages, hosting, connecting accounts, the Vault, media, understanding an input, browser work, Sidekick, document files, 3D, sharing, teams, tools, memory, voice), the router skill to load first."
+description: "Map of which router skill to load for each common kind of platform request: coding, scheduling and reminders, reaching a person, models and providers, skills, building a web page, hosting, connecting accounts or keys, Vault items, media, reading or analysing an input, browser work, Sidekick, PDF and slide files, 3D models, sharing with another installation, teams, tools, memory and voice. For when it is unclear which router covers a request, or a request spans several areas; each router it names also has its own entry."
 tags: [router, routing, map, routers, triage, which-skill, coding, schedule, comms, models, website, hosting, credentials, vault, media, browser, sidekick, documents, 3d, sharing, teams, tools, memory, voice]
 metadata:
   player-one:
     emoji: "🔀"
     always: false
-    summary: "Map of which router skill to load for each common kind of platform request: coding, scheduling and reminders, reaching a person, models and providers, skills, building a web page, hosting, connecting accounts or keys, Vault items, media, reading or analysing an input, browser work, Sidekick, PDF and slide files, 3D models, sharing with another installation, teams, tools, memory and voice. For when it is unclear which router covers a request, or a request spans several areas; each router it names also has its own entry."
 disable-model-invocation: true
 # dev (not loaded -- frontmatter comment): The domain half of the old force-loaded nano-common-router, moved word for word on 2026-11-07 when the hydrated context_search began reading every router's own summary. The execution-shape gate went to `execution-shape-gate` (folded into `work-router` on 2026-11-08); heal, bug-report, the public addresses and the UI lines went to `player-one-help-router`. Keep main's agent-lifecycle router off this map: it is main-only (agent-skill-family.test.ts).
 ---

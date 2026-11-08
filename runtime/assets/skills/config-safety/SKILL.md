@@ -1,13 +1,12 @@
 ---
 name: config-safety
-description: "MANDATORY before any write to 1p.json, whether by agent file-edit, 1p config set, the runtime config.patch or config.apply RPC, or any other path that mutates the config file. The schema is strict zod on every section, so one unknown key or one wrong enum value stops the runtime starting on the next restart and takes the platform offline until someone with shell access edits the file by hand. Read this and the relevant config-section child skill before the write."
+description: "Mandatory before any change to platform config (1p.json) by any route (site_admin update_config or update_agent, config.patch, config.apply, a file edit): the schema is strict, so one unknown key or wrong enum value stops the runtime starting. Covers which writer to use, deleting a key, confirming with the operator, the section map to each config-* child skill (models, agents, tools, channels, plugins, secrets, hooks, auth and the rest), and recovering a broken config. Any agent."
 tier: deferred
-tags: [config, player-one, schema, validation, safety, providers, models]
+tags: [config, player-one, schema, validation, safety, providers, models, zod, rpc, restart, offline]
 metadata:
   player-one:
     emoji: "\U0001F6E1"
     always: false
-    summary: "Mandatory before any change to platform config (1p.json) by any route (site_admin update_config or update_agent, config.patch, config.apply, a file edit): the schema is strict, so one unknown key or wrong enum value stops the runtime starting. Covers which writer to use, deleting a key, confirming with the operator, the section map to each config-* child skill (models, agents, tools, channels, plugins, secrets, hooks, auth and the rest), and recovering a broken config. Any agent."
 disable-model-invocation: true
 ---
 

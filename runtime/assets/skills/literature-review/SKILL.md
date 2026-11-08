@@ -1,11 +1,11 @@
 ---
 name: literature-review
 version: 1.2.0
-description: Assistance with writing literature reviews by searching for academic sources via Semantic Scholar, OpenAlex, Crossref and PubMed APIs. Use when the user needs to find papers on a topic, get details for specific DOIs, or draft sections of a literature review with proper citations.
+description: "Find academic papers, studies and journal articles on a topic and write a literature review or its sections with citations, searching Semantic Scholar, OpenAlex, Crossref and PubMed (abstracts, DOIs, citation counts, deduplicated) through the lit_search.py script. Applies when the user wants scholarly or biomedical sources, details for specific DOIs, a bibliography or a literature review. General web research is deep-research-pro."
+tags: [draft]
 metadata:
   player-one:
     emoji: "📚"
-    summary: "Find academic papers, studies and journal articles on a topic and write a literature review or its sections with citations, searching Semantic Scholar, OpenAlex, Crossref and PubMed (abstracts, DOIs, citation counts, deduplicated) through the lit_search.py script. Applies when the user wants scholarly or biomedical sources, details for specific DOIs, a bibliography or a literature review. General web research is deep-research-pro."
 tier: deferred
 disable-model-invocation: true
 ---

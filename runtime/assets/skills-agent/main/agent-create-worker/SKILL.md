@@ -1,11 +1,11 @@
 ---
 name: agent-create-worker
-description: "Build path for a trusted INTERNAL agent -- worker or coordinator -- after agent-router picked that fork. Covers the build-method choice (pack, pack plus synthesised niche skills, roleBody, or a full synthesised PEK pack), channels, external-system tools and the credential boundary, project and access, Fold indexing, and team registration. Load from agent-router."
+description: "Main only: the build path for a trusted internal agent (worker or coordinator) once `agent-router` has chosen that fork: `agent_forge` from a pack or roleBody, channels, tools and credentials, project access, Fold indexing, team registration. Customer-facing agents are `agent-create-sandboxed`."
+tags: [pek, synthesised]
 metadata:
   player-one:
     emoji: "\U0001F477"
     always: false
-    summary: "Main only: the build path for a trusted internal agent (worker or coordinator) once `agent-router` has chosen that fork: `agent_forge` from a pack or roleBody, channels, tools and credentials, project access, Fold indexing, team registration. Customer-facing agents are `agent-create-sandboxed`."
 ---
 
 # Build a trusted internal agent (worker or coordinator)

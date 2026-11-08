@@ -1,11 +1,10 @@
 ---
 name: agent-sandboxed-explain
-description: "Plain-language explanation of what a sandboxed agent is, what information it can use, which actions it can take, and why it never joins teams or jobs. Any agent can explain this; only main can create or alter one. Load when an operator asks what a sandboxed, jailed, customer-facing or public agent can and cannot do, how it differs from a worker, or whether it can reach data, tools, channels or other agents."
-tags: [sandbox, agents, customer-facing, capabilities, explanation]
+description: "Plain-language explanation of what a sandboxed agent (a public, customer-facing bot reached by web chat, Telegram, WhatsApp or email) can know and do: its own knowledge and granted read-only memory, notifying its owner, owner-built sandbox_* tools, and why it has no shell, Vault or web search and never joins teams or jobs. For any agent answering an operator's question about one; creating or changing a sandboxed agent is main's job through agent-router."
+tags: [sandbox, agents, customer-facing, capabilities, explanation, jailed]
 metadata:
   player-one:
     emoji: "🔒"
-    summary: "Plain-language explanation of what a sandboxed agent (a public, customer-facing bot reached by web chat, Telegram, WhatsApp or email) can know and do: its own knowledge and granted read-only memory, notifying its owner, owner-built sandbox_* tools, and why it has no shell, Vault or web search and never joins teams or jobs. For any agent answering an operator's question about one; creating or changing a sandboxed agent is main's job through agent-router."
 ---
 
 # Sandboxed agents in plain language

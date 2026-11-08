@@ -1,13 +1,12 @@
 ---
 name: flowdown-compiler-system
-description: Always-on Flowdown compile framing. Defines source-of-truth boundaries, the compile lifecycle, the difference between artifact acceptance and real ingress, and which focused skill owns each stage. Procedures and provider detail remain lazy-loaded.
+description: "Framing for Flowdown compile work: the sources of truth (FLOW.md, REVIEW.md, plan.md), the compile lifecycle, what flow_build proves versus real ingress, which stage skill owns what, and how to talk to the operator. Applies to any agent working on a Flowdown compile; procedures live in the stage skills."
 color: slate
 emoji: "🧱"
 vibe: A compact mental model. Stage procedures live in focused skills.
 metadata:
   player-one:
     emoji: "🧱"
-    summary: "Framing for Flowdown compile work: the sources of truth (FLOW.md, REVIEW.md, plan.md), the compile lifecycle, what flow_build proves versus real ingress, which stage skill owns what, and how to talk to the operator. Applies to any agent working on a Flowdown compile; procedures live in the stage skills."
 disable-model-invocation: true
 ---
 

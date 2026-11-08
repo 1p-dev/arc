@@ -1,13 +1,12 @@
 ---
 name: skill-router
-description: "Entry point for the skills system: make, create, write, build, edit, author, capture, find, search, install, import, refactor or split a skill, and configure skill discovery. Names the child skill that owns the task."
+description: "Router for working on skills themselves: create or write a new skill, turn a repeatable process into one, edit, refactor or split a too-long skill, find, import or install one from a marketplace (SkillsMP, SkillHub, ClawHub), synthesize a craft knowledge pack (PEK), the rules for writing skills, and enabling, disabling or configuring skill discovery. Maps the request to the child skill that owns it (skill-learning, skill-marketplace, synthesise-peks, skill-refactor, skill-first-principles, config-skills). Not for loading a skill to do other work."
 tier: core
 tags: [skills, routing, map, overview, create, author, write, edit, first-principles, marketplace, import, install, refactor, split, configure, capture, learn]
 metadata:
   player-one:
     emoji: "\U0001F5FA"
     always: false
-    summary: "Router for working on skills themselves: create or write a new skill, turn a repeatable process into one, edit, refactor or split a too-long skill, find, import or install one from a marketplace (SkillsMP, SkillHub, ClawHub), synthesize a craft knowledge pack (PEK), the rules for writing skills, and enabling, disabling or configuring skill discovery. Maps the request to the child skill that owns it (skill-learning, skill-marketplace, synthesise-peks, skill-refactor, skill-first-principles, config-skills). Not for loading a skill to do other work."
 disable-model-invocation: true
 ---
 

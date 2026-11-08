@@ -1,6 +1,6 @@
 ---
 name: voice-call
-description: "The bundled voice-call extension: an on-machine telephony plugin (Twilio, Telnyx, Plivo, mock) for an instance the operator runs themselves and can already reach from the internet. Load only to operate or debug that plugin on a self-hosted machine. Ringing someone or answering a number is the phone-lines skill."
+description: "Operating the bundled voice-call extension, an on-machine telephony plugin (Twilio, Telnyx, Plivo, mock) for a self-hosted instance reachable from the internet. Ringing someone, answering a number or giving an agent a phone line is `phone-lines`, hosted or self-hosted."
 tier: deferred
 tags: [voice-call, plugin, self-hosted, twilio, telnyx, plivo, telephony, telephone, calls, ring]
 metadata:
@@ -8,7 +8,6 @@ metadata:
     "player-one":
       {
         "emoji": "📞",
-        "summary": "Operating the bundled voice-call extension, an on-machine telephony plugin (Twilio, Telnyx, Plivo, mock) for a self-hosted instance reachable from the internet. Ringing someone, answering a number or giving an agent a phone line is `phone-lines`, hosted or self-hosted.",
         "skillKey": "voice-call",
         "requires": { "config": ["plugins.entries.voice-call.enabled"] },
       },

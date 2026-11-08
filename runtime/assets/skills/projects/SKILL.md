@@ -1,11 +1,10 @@
 ---
 name: projects
-description: "Understand, inspect, switch, create, update, delete and organise Player One Projects, including Project Knowledge connections. Load when the operator asks what a project contains, which project a chat or entity belongs to, which agents can use its memories or Fold sources, to move work between projects, to create or rename one, to put one project under another, or to change the current chat's project."
+description: "Understanding and managing Player One Projects: what one contains, which project a chat, agent or job belongs to, switching this chat's project or moving chats (with their helpers) to another, putting an agent, job, flow, scheduled task or contact list in a project, creating, renaming, nesting as a sub-project or deleting one (setup-project, delete-project), its default workspace, project skills, and Project Knowledge connections for shared memory and workspaces. For any agent; the instance-wide audit is `organize-projects`."
 metadata:
   player-one:
     emoji: "📁"
     always: false
-    summary: "Understanding and managing Player One Projects: what one contains, which project a chat, agent or job belongs to, switching this chat's project or moving chats (with their helpers) to another, putting an agent, job, flow, scheduled task or contact list in a project, creating, renaming, nesting as a sub-project or deleting one (setup-project, delete-project), its default workspace, project skills, and Project Knowledge connections for shared memory and workspaces. For any agent; the instance-wide audit is `organize-projects`."
 ---
 
 # Projects

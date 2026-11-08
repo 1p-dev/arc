@@ -1,13 +1,12 @@
 ---
 name: sidekick-router
-description: "Router for a computer paired through Sidekick, the user's own or one they name (PC or Mac: its desktop, screen, files and apps), and for their own browser when the extension paired it. Use when they say on my machine, my computer, the office PC, the NAS, my screen, my browser, this page, the tab I am looking at, run this locally, install Sidekick, connect my computer."
+description: "Router for the operator's own PC or Mac, or their own browser tab, paired through Sidekick: run a command on their machine, see or screenshot their screen, click and type in their apps, read or write their files, act on the page they have open; plus installing and pairing Sidekick or its browser extension, a computer that will not connect, and where things are in the Sidekick app. Maps 'on my machine', 'my screen', 'this page' to sidekick-use, sidekick-setup, sidekick-troubleshoot or the ui-sidekick-* skills. Operator's own chats only; the instance's managed browser is `playwright`."
 tier: core
 tags: [sidekick, desktop, computer, my-machine, my-computer, pc, mac, laptop, screen, local, install, connect, node, nas, office-pc, locally, apps, files, side-panel, setup, troubleshooting, manual, browser, extension, my-browser, this-page, tab, chrome, brave, edge]
 metadata:
   player-one:
     emoji: "🖥️"
     always: false
-    summary: "Router for the operator's own PC or Mac, or their own browser tab, paired through Sidekick: run a command on their machine, see or screenshot their screen, click and type in their apps, read or write their files, act on the page they have open; plus installing and pairing Sidekick or its browser extension, a computer that will not connect, and where things are in the Sidekick app. Maps 'on my machine', 'my screen', 'this page' to sidekick-use, sidekick-setup, sidekick-troubleshoot or the ui-sidekick-* skills. Operator's own chats only; the instance's managed browser is `playwright`."
 disable-model-invocation: true
 # dev (not loaded -- frontmatter comment): One-screen entry for Sidekick, reached from common-router. Children in skill-data, unsearchable, loaded by name from here.
 # dev (not loaded -- frontmatter comment): sidekick-bridge. The "Until the next release" paragraph under the title, and the app's own labels below that still read Sidekick, change when the Sidekick release that renames the app's own strings ships (plan, Phase D).

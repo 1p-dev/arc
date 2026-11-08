@@ -1,11 +1,8 @@
 ---
 name: heal
-description: "Router for anything broken or degraded in Player One. Search or load this for UI, login and connection faults; missing chats or stuck runs; model/provider failures; disk or memory pressure; hosted sites; jobs/workers; Fold/indexing; triggers; companion nodes; runtime crashes; or any unexplained problem. Routes to the hidden specialist skills."
+description: "Router for fixing anything broken, stuck or not working in Player One: UI, login or connection faults, a lost chat or transcript, a stuck reply or vanished run, model or provider errors, quota or outage, vault credential migration, a full disk, memory pressure or OOM kills, a hosted site or port down, failed jobs, project or workspace access, an inbox gone quiet, Engram memory, a failed restore, Fold search or indexing, flow triggers, a paired computer (Sidekick). Picks the narrowest specialist skill, and bug-report when none fits."
 tier: core
-tags: [heal, recovery, diagnosis, troubleshooting, repair, broken, debug, routing]
-metadata:
-  player-one:
-    summary: "Router for fixing anything broken, stuck or not working in Player One: UI, login or connection faults, a lost chat or transcript, a stuck reply or vanished run, model or provider errors, quota or outage, vault credential migration, a full disk, memory pressure or OOM kills, a hosted site or port down, failed jobs, project or workspace access, an inbox gone quiet, Engram memory, a failed restore, Fold search or indexing, flow triggers, a paired computer (Sidekick). Picks the narrowest specialist skill, and bug-report when none fits."
+tags: [heal, recovery, diagnosis, troubleshooting, repair, broken, debug, routing, degraded, crashes, failures, unexplained]
 ---
 
 # Heal

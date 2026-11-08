@@ -1,10 +1,7 @@
 ---
 name: webdesign-source-browser
-tags: [design, inspiration, templates, landing-page, references, examples, web-design, gallery, shortlist, motion]
-description: "Find modern web design inspiration, template libraries, landing page references and motion-first examples from approved external sources. Use when the operator asks for website inspiration, wants examples or templates, wants to browse references together, or needs a shortlist of design directions with source metadata."
-metadata:
-  player-one:
-    summary: "Finding web design inspiration, template libraries, landing-page references and motion-first examples from approved external sources, as a shortlist with source metadata. Discovery only, not building the site (`website-builder`); applying a refero.design style is `refero-styles`."
+tags: [design, inspiration, templates, landing-page, references, examples, web-design, gallery, shortlist, motion, browse]
+description: "Finding web design inspiration, template libraries, landing-page references and motion-first examples from approved external sources, as a shortlist with source metadata. Discovery only, not building the site (`website-builder`); applying a refero.design style is `refero-styles`."
 ---
 
 # Web Design Source Browser

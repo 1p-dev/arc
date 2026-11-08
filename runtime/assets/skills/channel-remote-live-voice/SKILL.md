@@ -1,12 +1,11 @@
 ---
 name: channel-remote-live-voice
 tags: [remote-live-voice, voice, call, fast-voice, voice-model, speech-to-speech, transcript]
-description: "How to read a chat that holds a remote live voice call (the operator's Fast voice): a provider's voice model, not you, talked with the operator, and its transcript is yours to act on. The call's started and ended entries pin this skill into the chat, so it is loaded on every turn after one."
+description: "How to read a chat that holds a remote live voice call (the operator's Fast voice): a provider's voice model, not the agent, spoke with the operator, its lines are its words, and the transcript is the agent's to act on afterwards. Pinned into the chat by the call's started and ended entries."
 metadata:
   player-one:
     emoji: "\U0001F4DE"
     always: false
-    summary: "How to read a chat that holds a remote live voice call (the operator's Fast voice): a provider's voice model, not the agent, spoke with the operator, its lines are its words, and the transcript is the agent's to act on afterwards. Pinned into the chat by the call's started and ended entries."
 disable-model-invocation: true
 ---
 

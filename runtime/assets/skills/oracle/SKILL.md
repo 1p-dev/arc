@@ -1,6 +1,6 @@
 ---
 name: oracle
-description: "Consult the oracle CLI for deep code/problem analysis: prompt + file bundling, engine selection, sessions, and attachments. Activate when the user says: ask the oracle, get a second opinion, bundle these files for review, consult the oracle on this."
+description: "Getting a second opinion from the oracle CLI, which bundles a prompt and chosen files into one request to another model (browser engine with GPT-5.2 Pro by default; runs can take up to an hour). For when the user asks to consult the oracle. Treat the answer as advice to verify."
 tier: deferred
 tags: [oracle, llm, review, analysis, bundling, consult]
 homepage: https://askoracle.dev
@@ -9,7 +9,6 @@ metadata:
     "player-one":
       {
         "emoji": "🧿",
-        "summary": "Getting a second opinion from the oracle CLI, which bundles a prompt and chosen files into one request to another model (browser engine with GPT-5.2 Pro by default; runs can take up to an hour). For when the user asks to consult the oracle. Treat the answer as advice to verify.",
         "requires": { "bins": ["oracle"] },
         "install":
           [

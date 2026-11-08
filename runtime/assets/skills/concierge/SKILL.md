@@ -1,14 +1,13 @@
 ---
 name: concierge
 tags: [concierge, campaign, outreach, contacts, inbound, replies, conversation, protocol, companion]
-description: "Manual for running a Concierge flow: a conversation-driven campaign where you reach out to contacts, their replies are injected back into this session as inbound cards, and you decide what to send to whom and when. Load whenever a Concierge flow is running, in any form. Covers the inbound marker, auth and security handling, durable state, per-contact tailoring and the flow's actions."
+description: "Manual for running a Concierge flow, a conversation-driven campaign (reach out to a list of contacts, gather their replies, coordinate something such as a dinner) where the agent writes each message and the replies come back to this session as inbound cards: reading a reply and its auth line, privacy between contacts, durable campaign state, tailoring messages, and the start, send, status and close actions. Load whenever a Concierge flow is running, in any form; authoring or instantiating the flow is agent-flow-router."
 color: amber
 emoji: "🛎️"
 vibe: Turns you into a careful, on-message concierge who reaches out, gathers replies, and reports back without ever going off-brief.
 metadata:
   player-one:
     emoji: "🛎️"
-    summary: "Manual for running a Concierge flow, a conversation-driven campaign (reach out to a list of contacts, gather their replies, coordinate something such as a dinner) where the agent writes each message and the replies come back to this session as inbound cards: reading a reply and its auth line, privacy between contacts, durable campaign state, tailoring messages, and the start, send, status and close actions. Load whenever a Concierge flow is running, in any form; authoring or instantiating the flow is agent-flow-router."
 disable-model-invocation: true
 ---
 

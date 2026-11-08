@@ -1,6 +1,6 @@
 ---
 name: openai-whisper
-description: "Transcribe audio to text locally with the Whisper CLI (no API key). Activate when the user says: transcribe this audio locally, run Whisper offline, speech to text without the cloud. Produces a text transcript."
+description: "Transcribing audio to text locally with the Whisper CLI: no API key, nothing sent to the cloud. For a recording the user wants transcribed offline; the OpenAI cloud route is `openai-whisper-api`."
 tier: deferred
 tags: [whisper, transcription, stt, speech, audio, offline, local]
 homepage: https://openai.com/research/whisper
@@ -9,7 +9,6 @@ metadata:
     "player-one":
       {
         "emoji": "🎤",
-        "summary": "Transcribing audio to text locally with the Whisper CLI: no API key, nothing sent to the cloud. For a recording the user wants transcribed offline; the OpenAI cloud route is `openai-whisper-api`.",
         "requires": { "bins": ["whisper"] },
         "install":
           [

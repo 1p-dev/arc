@@ -1,10 +1,10 @@
 ---
 name: background-services
 tags: [daemon, service, background, boot, autostart, supervised, tailscale, vpn, worker, long-running, systemd, hosting]
-description: "Install and run a long-lived background service or daemon that survives restarts and autostarts on boot: sync agents, userspace VPNs such as Tailscale, watchers, workers. Triggers: run this in the background, start it at boot, keep it running, install a daemon. Covers what persists on this machine, why there is no systemd, and registering a supervised service with the hosting tool."
+description: "Install and run a long-lived background service or daemon (a sync agent, Tailscale or another userspace VPN, a watcher, a worker) that keeps running and autostarts on boot: install the binary persistently, keep its state under the State directory, register it with the hosting tool's host-app action with no port, run it in the foreground, read its logs. Explains why there is no systemd, sudo or apt and what survives a restart. Not for a website with a port (website-builder), a scheduled job (cron-scheduling) or a hosted service that is down (heal-hosting)."
 keywords: ["background service", "daemon", "autostart", "start at boot", "boot persistence", "systemd", "tailscale", "vpn", "keep running", "survive restart", "supervisor", "service"]
 metadata:
-  {"player-one": {"emoji": "🔁", "summary": "Install and run a long-lived background service or daemon (a sync agent, Tailscale or another userspace VPN, a watcher, a worker) that keeps running and autostarts on boot: install the binary persistently, keep its state under the State directory, register it with the hosting tool's host-app action with no port, run it in the foreground, read its logs. Explains why there is no systemd, sudo or apt and what survives a restart. Not for a website with a port (website-builder), a scheduled job (cron-scheduling) or a hosted service that is down (heal-hosting)."}}
+  {"player-one": {"emoji": "🔁"}}
 disable-model-invocation: true
 tier: deferred
 ---

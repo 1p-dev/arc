@@ -1,13 +1,12 @@
 ---
 name: tool-author
-description: "Design, validate and red-team a dynamic tool (alias or HTTP) before handing it to a sandboxed agent. Read before calling tool_create, tool_update or tool_test: it names the kind to use, the discipline both kinds share, and the child skill holding that kind's implementation specifics."
+description: "Designing a custom (dynamic) tool for a sandboxed agent before calling `tool_create`, `tool_update` or `tool_test`, which are owner-gated to main: picking the kind (an `alias` that wraps an allowlisted platform tool, or `http` that calls an external REST API with a vault-held key), the `sandbox_` name prefix, a tight input schema, a response-field whitelist and red-teaming. The kind specifics are in `tool-author-alias` and `tool-author-http`. Standing the tool up on the agent and verifying it is `agent-tools-sandboxed`."
 tier: core
-tags: [tools, dynamic, author, alias, http, sandbox, custom, wrap, api]
+tags: [tools, dynamic, author, alias, http, sandbox, custom, wrap, api, validate]
 metadata:
   player-one:
     emoji: "\U0001F6E0️"
     always: false
-    summary: "Designing a custom (dynamic) tool for a sandboxed agent before calling `tool_create`, `tool_update` or `tool_test`, which are owner-gated to main: picking the kind (an `alias` that wraps an allowlisted platform tool, or `http` that calls an external REST API with a vault-held key), the `sandbox_` name prefix, a tight input schema, a response-field whitelist and red-teaming. The kind specifics are in `tool-author-alias` and `tool-author-http`. Standing the tool up on the agent and verifying it is `agent-tools-sandboxed`."
 ---
 
 # Authoring dynamic tools

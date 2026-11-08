@@ -1,6 +1,6 @@
 ---
 name: flow-select
-description: "Pick a flow's SHAPE before building or running it. v6 flows come in three shapes — state-machine, agent, llm-stepped — distinguished by who owns the control loop. Read this after work-router decides the work is a flow, then route to that shape's router."
+description: "Picks a flow's shape before it is built or run, by who owns the control loop: state-machine (fixed steps, compiled, auditable), llm-stepped (AI judgment at each step on enforced rails) or agent (an open conversation with people, the concierge pattern). Applies once work-router decides the work is a flow, or when asked what kind of flow fits. Then hands off to flow-router, llm-stepped-flow-router or agent-flow-router; it never authors or runs a flow itself."
 color: violet
 emoji: "🧭"
 vibe: The single front door for flow work — choose the shape, then hand off to that shape's router.
@@ -8,7 +8,6 @@ metadata:
   player-one:
     emoji: "🧭"
     always: false
-    summary: "Picks a flow's shape before it is built or run, by who owns the control loop: state-machine (fixed steps, compiled, auditable), llm-stepped (AI judgment at each step on enforced rails) or agent (an open conversation with people, the concierge pattern). Applies once work-router decides the work is a flow, or when asked what kind of flow fits. Then hands off to flow-router, llm-stepped-flow-router or agent-flow-router; it never authors or runs a flow itself."
 tier: core
 tags: [routing, flowdown, flows, shapes, selector]
 disable-model-invocation: true

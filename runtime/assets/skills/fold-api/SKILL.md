@@ -1,13 +1,12 @@
 ---
 name: fold-api
-description: "Router for using a Fold instance over its HTTP API. Use when an agent needs to search or read indexed content, write a memory, inspect a project, control indexing, check health or token usage, manage authentication, or diagnose a failure. Routes to the focused fold-api-* child skills and the Player One-specific fold-tools skill."
+description: "Router for a Fold instance over its HTTP API, for what context_search cannot do: save, update or delete a Fold memory; list, create, relocate, remove or sync a Fold project and inspect its indexing jobs; read an exact file slice; check health, indexed counts or token usage; pause, resume or reindex; 401, 403 and 404 auth errors; empty search or indexing faults; Player One's workspace binding to Fold (fold-tools). For an ordinary where-is-X lookup the context_search tool is the first stop, not this."
 metadata:
   player-one:
     emoji: "🪺"
     always: false
-    summary: "Router for a Fold instance over its HTTP API, for what context_search cannot do: save, update or delete a Fold memory; list, create, relocate, remove or sync a Fold project and inspect its indexing jobs; read an exact file slice; check health, indexed counts or token usage; pause, resume or reindex; 401, 403 and 404 auth errors; empty search or indexing faults; Player One's workspace binding to Fold (fold-tools). For an ordinary where-is-X lookup the context_search tool is the first stop, not this."
 tier: core
-tags: [fold, api, client, semantic-search, memory, router]
+tags: [fold, api, client, semantic-search, memory, router, authentication, diagnose]
 disable-model-invocation: true
 ---
 

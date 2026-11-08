@@ -1,12 +1,11 @@
 ---
 name: codexish
-description: "Work a coding task the way OpenAI Codex works, with Player One's tools: scope it tightly, decompose into verifiable steps, lean on durable repo guidance rather than re-prompting, set measurable done-criteria, verify with platform-tests and lint, and turn repeated work into a skill. Triggers: work like Codex, do this Codex-style, decompose and verify this change, automate this repeated coding chore."
+description: "The Codex working method on Player One's tools: scope tightly, decompose into verifiable steps, keep durable guidance in files, set measurable done-criteria, verify with tests and lint. For an agent doing a coding task itself in its own loop; inline versus harness is coding-router's call; the Claude Code variant is claudeish."
 metadata:
   player-one:
     emoji: "⌁"
-    summary: "The Codex working method on Player One's tools: scope tightly, decompose into verifiable steps, keep durable guidance in files, set measurable done-criteria, verify with tests and lint. For an agent doing a coding task itself in its own loop; inline versus harness is coding-router's call; the Claude Code variant is claudeish."
 tier: deferred
-tags: [coding, engineering, codex, craft, verification, decomposition, skills]
+tags: [coding, engineering, codex, craft, verification, decomposition, skills, openai, automate, chore]
 ---
 
 # codexish

@@ -1,8 +1,8 @@
 ---
 name: search-index
-description: "Full-text search across jobs, tasks, sessions, chat messages, workspace files, agents, skills, and configuration. Tools for querying, checking status, and triggering reindexes."
+description: "The full-text search tools over jobs, tasks, sessions, chat messages, workspace files, agents, skills and configuration (`search_query`, status, reindex). For finding something by keyword or fixing indexing; tuning a `context_search` call is `search-router`."
 metadata:
-  {"player-one": {"summary": "The full-text search tools over jobs, tasks, sessions, chat messages, workspace files, agents, skills and configuration (`search_query`, status, reindex). For finding something by keyword or fixing indexing; tuning a `context_search` call is `search-router`.", "emoji": "🔍", "always": true}}
+  {"player-one": {"emoji": "🔍", "always": true}}
 disable-model-invocation: true
 ---
 

@@ -1,6 +1,6 @@
 ---
 name: flowdown-tools
-description: The Flowdown tool surface — runtime verbs for artifacts (SDK / CLI / runtime RPC), runtime management methods for the build chat and coordinator, provider lifecycle, build/run management, diagnostics.
+description: "Reference for the Flowdown tool surface: the runtime verbs and rt.* SDK compiled artifacts call (ask_human, notify, state, waits, webhooks, contacts), smoke and exit-code rules, and the management tools for providers, builds, runs and triggers: list, inspect, read the events of or clear flow runs, walk run trees, list, pause, resume, unregister or test-fire a flow's triggers, observe versus handle subscriptions, flowdown doctor. Applies when inspecting or debugging a flow run or trigger, or writing against those verbs. Starting a flow is flowdown-invoke."
 color: slate
 emoji: "🛠️"
 vibe: The control surface for Flowdown builds, runs, providers, and runtime diagnostics.
@@ -8,8 +8,7 @@ metadata:
   player-one:
     emoji: "\U0001F6E0"
     always: false
-    summary: "Reference for the Flowdown tool surface: the runtime verbs and rt.* SDK compiled artifacts call (ask_human, notify, state, waits, webhooks, contacts), smoke and exit-code rules, and the management tools for providers, builds, runs and triggers: list, inspect, read the events of or clear flow runs, walk run trees, list, pause, resume, unregister or test-fire a flow's triggers, observe versus handle subscriptions, flowdown doctor. Applies when inspecting or debugging a flow run or trigger, or writing against those verbs. Starting a flow is flowdown-invoke."
-tags: [flowdown, sdk, cli, runtime, providers, gateway-methods]
+tags: [flowdown, sdk, cli, runtime, providers, gateway-methods, rpc, diagnostics]
 disable-model-invocation: true
 ---
 

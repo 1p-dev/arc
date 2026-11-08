@@ -1,12 +1,11 @@
 ---
 name: skill-loading
-description: "How to load skills with `skills_load`: why it beats reading the SKILL.md file (hidden skill-data entries, attached NOTES.md), when not to reload, batching several skills in one call, finding a skill whose name you do not know, and the path-in-a-search-result mistake."
+description: "How to load a skill correctly with `skills_load`: why reading the SKILL.md with the file tool misses hidden skill-data skills and the skill's NOTES.md lessons, when to reload (after a project move) and when not to, loading several skills in one call, finding a skill whose name you do not know, and never opening a path a skill search returned. For an agent about to load, reload or file-read a skill."
 tags: [skills, skills_load, load, reload, batch, notes, skill-data, discovery, path]
 metadata:
   player-one:
     emoji: "📚"
     always: false
-    summary: "How to load a skill correctly with `skills_load`: why reading the SKILL.md with the file tool misses hidden skill-data skills and the skill's NOTES.md lessons, when to reload (after a project move) and when not to, loading several skills in one call, finding a skill whose name you do not know, and never opening a path a skill search returned. For an agent about to load, reload or file-read a skill."
 disable-model-invocation: true
 ---
 

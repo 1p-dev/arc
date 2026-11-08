@@ -1,13 +1,12 @@
 ---
 name: job-worker
-description: "The contract for executing a task spawned by a coordinator. Claim, work, complete or fail. Read this BEFORE doing anything else. Short, serious, non-negotiable."
+description: "Role contract for any worker executing a task a coordinator spawned: link or claim the task, work, then task_complete or task_fail; operator-only questions go up with OPERATOR INPUT NEEDED, never asked and waited on. For the worker while it runs a job task, not for the main agent."
 color: slate
 emoji: "⚙️"
 vibe: One claim, one outcome, one verb. No exceptions.
 metadata:
   player-one:
     emoji: "⚙️"
-    summary: "Role contract for any worker executing a task a coordinator spawned: link or claim the task, work, then task_complete or task_fail; operator-only questions go up with OPERATOR INPUT NEEDED, never asked and waited on. For the worker while it runs a job task, not for the main agent."
 disable-model-invocation: true
 ---
 

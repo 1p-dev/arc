@@ -1,10 +1,9 @@
 ---
 name: coding-router
-description: "Decide how a coding request gets done and say where the platform's own agent loop stops being the best tool: bounded or mechanical work goes to an inline coding agent, advanced or complex work towards a specialised harness such as Claude Code or Codex, with an operator choice. Read before any build, implement, refactor, debug or fix-the-test request."
+description: "Decides how a coding request gets done: write code, build an app or script, implement a feature, refactor, debug, fix a failing test or build. Bounded or mechanical work goes to the coder agent inline with the claudeish, codexish or geminish method; advanced or multi-file work is offered to a harness (Claude Code or Codex through acp-router) for the operator to choose. Also says how to show the web or HTML output a build made (file tab, hosting, dev server) and which setup skill installs a missing harness. Read before any coding request."
 metadata:
   player-one:
     emoji: "🧰"
-    summary: "Decides how a coding request gets done: write code, build an app or script, implement a feature, refactor, debug, fix a failing test or build. Bounded or mechanical work goes to the coder agent inline with the claudeish, codexish or geminish method; advanced or multi-file work is offered to a harness (Claude Code or Codex through acp-router) for the operator to choose. Also says how to show the web or HTML output a build made (file tab, hosting, dev server) and which setup skill installs a missing harness. Read before any coding request."
 tier: deferred
 tags: [coding, routing, triage, orchestration, harness, claude-code, codex]
 disable-model-invocation: true

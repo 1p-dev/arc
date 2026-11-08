@@ -1,13 +1,12 @@
 ---
 name: deep-research-pro
-description: "Multi-source deep research: search the web, synthesise across many sources, deliver a cited report, inline for a quick dig or as a coordinated job with parallel researcher workers. Use for research a topic, deep dive into Y, investigate, compare A vs B, what is the current state of, a sourced or referenced report. Runs on web_search and web_fetch; no extra keys."
+description: "Researching a topic on the web and writing a sourced report with citations: research, look into, dig into, deep dive, investigate, compare A vs B or several options, fact-check, what is the current state of or the latest on something. Runs on web_search and web_fetch: a quick dig inline, a deep multi-angle report as a research job (name this skill in the job brief; its coordinator and researcher workers load it). Academic papers and literature reviews are literature-review."
 metadata:
   player-one:
     emoji: "🔬"
     always: false
-    summary: "Researching a topic on the web and writing a sourced report with citations: research, look into, dig into, deep dive, investigate, compare A vs B or several options, fact-check, what is the current state of or the latest on something. Runs on web_search and web_fetch: a quick dig inline, a deep multi-angle report as a research job (name this skill in the job brief; its coordinator and researcher workers load it). Academic papers and literature reviews are literature-review."
 tier: deferred
-tags: [research, deep-research, web, search, sources, citations, report, synthesis, investigate, compare, fact-check, literature, jobs, coordinator, orchestration]
+tags: [research, deep-research, web, search, sources, citations, report, synthesis, investigate, compare, fact-check, literature, jobs, coordinator, orchestration, cited, synthesise]
 ---
 
 # Deep Research Pro

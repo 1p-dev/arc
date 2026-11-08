@@ -1,10 +1,10 @@
 ---
 name: cloudflare-quick-tunnel
-description: "Temporary public tunnel to a private port with Cloudflare quick tunnels (cloudflared, trycloudflare), from this instance or a paired computer: connect a local model (Ollama, LM Studio), SSH or any TCP port behind NAT, receive webhooks, share a dev server. Lasting sites: `hosting-router`."
+description: "Expose a private port through a temporary public URL with a Cloudflare quick tunnel (cloudflared, trycloudflare), from this instance or the operator's paired computer: reach a local model such as Ollama or LM Studio, SSH, a database or any TCP port behind NAT, receive webhooks during development, share a dev server or localhost demo (an ngrok alternative). The URL changes on every start; a lasting site belongs to hosting-router, a lasting private link is Tailscale (background-services)."
 tier: deferred
 tags: [cloudflare, cloudflared, trycloudflare, tunnel, quick-tunnel, ssh, scp, tcp, rdp, database, ollama, lm-studio, local-model, local-llm, localhost, expose, port, port-forward, nat, firewall, webhook, callback, demo, ngrok, my-computer, home-server]
 metadata:
-  {"player-one": {"emoji": "🚇", "summary": "Expose a private port through a temporary public URL with a Cloudflare quick tunnel (cloudflared, trycloudflare), from this instance or the operator's paired computer: reach a local model such as Ollama or LM Studio, SSH, a database or any TCP port behind NAT, receive webhooks during development, share a dev server or localhost demo (an ngrok alternative). The URL changes on every start; a lasting site belongs to hosting-router, a lasting private link is Tailscale (background-services)."}}
+  {"player-one": {"emoji": "🚇"}}
 disable-model-invocation: true
 ---
 

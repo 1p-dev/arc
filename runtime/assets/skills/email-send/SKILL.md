@@ -1,12 +1,11 @@
 ---
 name: email-send
-tags: [email, gmail, send, mail, reply, cc, inbox, compose, outbox]
-description: "Send an email from the operator's connected inbox (Gmail, Outlook or any other) or sending service. Use when the user says email me, send an email to X, email Frank the summary, cc my accountant, reply to that email. A plain send is this skill, not google-workspace. The Gmail API is for labels, threads and triage."
+tags: [email, gmail, send, mail, reply, cc, inbox, compose, outbox, outlook]
+description: "Writing, drafting or preparing an email for the operator, and sending it from their connected inbox: the draft goes in an editable email card in a tab beside the chat (the email-draft step) for them to edit, then Send or Suggest changes; recipients, cc, attachments. Applies to write, draft or prepare an email, an email to edit or check before it goes, email me, email X, cc someone. Not google-workspace; connecting an inbox is email-connect."
 metadata:
   player-one:
     tools: [oc_message, ui_show]
     emoji: "📤"
-    summary: "Writing, drafting or preparing an email for the operator, and sending it from their connected inbox: the draft goes in an editable email card in a tab beside the chat (the email-draft step) for them to edit, then Send or Suggest changes; recipients, cc, attachments. Applies to write, draft or prepare an email, an email to edit or check before it goes, email me, email X, cc someone. Not google-workspace; connecting an inbox is email-connect."
 disable-model-invocation: false
 ---
 

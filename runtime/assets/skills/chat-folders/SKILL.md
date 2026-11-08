@@ -1,12 +1,11 @@
 ---
 name: chat-folders
-description: "Organise Player One sidebar chats into project-specific nested folders. Load when the operator asks to inspect, create, rename, move, reorder or delete chat folders, place chats in a folder, remove chats from folders, or review folder contents. Uses the chat_folders tool from project-set."
+description: "Organize, group or tidy the current Project's sidebar chats into nested folders with the chat_folders tool: list folders and their chats, create, rename, move, reorder and delete folders, and file chats into a folder or back to unfiled. For an operator request about chat folders or sorting the chat list; moving a chat to another Project is a separate Projects operation."
 tier: deferred
 metadata:
   player-one:
     emoji: "🗂️"
     always: false
-    summary: "Organize, group or tidy the current Project's sidebar chats into nested folders with the chat_folders tool: list folders and their chats, create, rename, move, reorder and delete folders, and file chats into a folder or back to unfiled. For an operator request about chat folders or sorting the chat list; moving a chat to another Project is a separate Projects operation."
 ---
 
 # Chat folders

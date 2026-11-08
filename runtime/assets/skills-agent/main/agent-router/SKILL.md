@@ -1,11 +1,11 @@
 ---
 name: agent-router
-description: "Router for anything about an agent's existence: create, provision, build, verify, tune, retire. Read FIRST whenever the operator says make an agent, build a bot, set up a support agent, spin up a worker, create a coordinator, add a telegram bot, delete that agent, or asks what an agent can be. Explains what an agent is here, forks trusted-internal from sandboxed customer-facing, and names the skill that owns each stage."
+description: "Router for anything about an agent's existence, for the main agent only: make, create, set up or build an agent, assistant, support or customer-facing bot, worker or coordinator; change, tune, equip, give memory to, verify, rebuild, repurpose, delete or retire one. Forks trusted-internal from sandboxed customer-facing and names the skill for each stage, including the hidden `reforge-agent` (rebuild or repurpose) and `synthesise-peks` (a custom pack when no template fits), and `team-management` (rosters and org chart). Read first when the operator says make an agent or delete that agent."
+tags: [provision, spin]
 metadata:
   player-one:
     emoji: "\U0001F916"
     always: false
-    summary: "Main only. Router for anything about an agent's existence: make, create, set up or build an agent, assistant, support or customer-facing bot, worker or coordinator; change, tune, equip, give memory to, verify, rebuild, repurpose, delete or retire one. Forks trusted-internal from sandboxed customer-facing and names the skill for each stage, including the hidden `reforge-agent` (rebuild or repurpose) and `synthesise-peks` (a custom pack when no template fits), and `team-management` (rosters and org chart). Read first when the operator says make an agent or delete that agent."
 ---
 
 # Agent router

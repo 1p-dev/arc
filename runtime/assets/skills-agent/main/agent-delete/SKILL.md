@@ -1,11 +1,10 @@
 ---
 name: agent-delete
-description: "Remove an agent safely and completely -- the confirm-locked agent_delete tool, the follow-ups it deliberately leaves to you (team roster, channel bindings, cron jobs, on-disk data), how to confirm a sandbox deprovision by absence, and what a same-id rebuild inherits from the agent you removed. Load from agent-router when asked to delete, remove or retire an agent."
+description: "Main only: removing an agent with the confirm-locked `agent_delete` tool and the follow-ups it leaves to you: team roster, channel bindings, cron jobs, on-disk data, sandbox deprovision. Loaded from `agent-router` when asked to delete, remove or retire an agent."
 metadata:
   player-one:
     emoji: "\U0001F5D1"
     always: false
-    summary: "Main only: removing an agent with the confirm-locked `agent_delete` tool and the follow-ups it leaves to you: team roster, channel bindings, cron jobs, on-disk data, sandbox deprovision. Loaded from `agent-router` when asked to delete, remove or retire an agent."
 ---
 
 # Deleting an agent

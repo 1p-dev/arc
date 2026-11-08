@@ -1,6 +1,6 @@
 ---
 name: 1password
-description: "Set up and inspect 1Password CLI account metadata without exposing item values to an agent. Use when the operator asks to connect op, verify sign-in, or list vault/item metadata. Secret use must move through Player One vault or an operator-managed trusted adapter."
+description: "Set up and connect the 1Password CLI (`op`): install it, sign in through the desktop app inside a tmux session, check sign-in with op whoami, and list vaults or item metadata, without ever reading or exposing item values. For any agent when the operator names 1Password or `op`; using a stored secret goes through the Player One Vault (`vault-router`), not this skill."
 tier: deferred
 tags: [1password, secrets, credentials, vault, op, passwords, tokens]
 homepage: https://developer.1password.com/docs/cli/get-started/
@@ -9,7 +9,6 @@ metadata:
     "player-one":
       {
         "emoji": "🔐",
-        "summary": "Set up and connect the 1Password CLI (`op`): install it, sign in through the desktop app inside a tmux session, check sign-in with op whoami, and list vaults or item metadata, without ever reading or exposing item values. For any agent when the operator names 1Password or `op`; using a stored secret goes through the Player One Vault (`vault-router`), not this skill.",
         "requires": { "bins": ["op"] },
         "install":
           [

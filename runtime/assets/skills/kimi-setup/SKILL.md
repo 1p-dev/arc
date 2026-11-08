@@ -1,10 +1,9 @@
 ---
 name: kimi-setup
-description: "Install and set up the Kimi Code CLI (Moonshot AI) on this instance as a coding harness, in chat through acpx and as the kimi CLI: install it, enable the ACP runtime, sign in with the user's Kimi or Moonshot account, and verify. Triggers: set up or install Kimi, use Kimi here, enable the Kimi coding agent, kimi cli."
+description: "Install and set up the Kimi Code CLI (Moonshot AI) as a coding harness: the binary, the ACP runtime, and a Kimi or Moonshot sign-in. Applies only when the user asks to set up, install or enable Kimi here."
 metadata:
   player-one:
     emoji: "🌙"
-    summary: "Install and set up the Kimi Code CLI (Moonshot AI) as a coding harness: the binary, the ACP runtime, and a Kimi or Moonshot sign-in. Applies only when the user asks to set up, install or enable Kimi here."
 tier: deferred
 tags: [coding, kimi, moonshot, setup, install, acp, acpx, onboarding, harness]
 disable-model-invocation: true

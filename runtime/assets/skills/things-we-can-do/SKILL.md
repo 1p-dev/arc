@@ -1,11 +1,10 @@
 ---
 name: things-we-can-do
-description: "What Player One can actually do, in operator terms: websites, videos, research, channels, agents, automations and more. Each capability carries example operator phrasings, keywords to drop into context_search to surface the live skills, flows and sessions behind it, and which agent should pick that work up. Read when the operator asks what can you do, what are my options or show me ideas, or when you want better search keywords than your first guess."
+description: "A catalog of what Player One can do in operator terms (websites, videos, research, channels, agents, automations and more), with example phrasings and the `context_search` keywords that surface the live skills behind each capability. For when the operator asks what you can do or wants ideas, or you want better search keywords; the next step is usually a `context_search`."
 metadata:
   player-one:
     emoji: "\U0001F9ED"
     always: false
-    summary: "A catalog of what Player One can do in operator terms (websites, videos, research, channels, agents, automations and more), with example phrasings and the `context_search` keywords that surface the live skills behind each capability. For when the operator asks what you can do or wants ideas, or you want better search keywords; the next step is usually a `context_search`."
 tier: core
 tags: [router, exploration, capabilities, ideas, discovery, what-can-you-do, things-we-can-do]
 ---

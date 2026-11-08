@@ -1,9 +1,9 @@
 ---
 name: playwright
-description: "Managed browser profiles and visible or headless Chromium via Playwright. Use for authenticated business tools, observable browser work, human-assisted login, screenshots, scraping, PDF generation, screen recording, video capture, web search fallback, and any task that needs a real browser. Always available -- no API key required."
-tags: [browser, screenshot, scraping, video, screen-recording, video-recording, capture, pdf, visible, headless, chromium, playwright]
+description: "Managed browser profiles and Chromium through `oc_browser`: logged-in sites, screenshots, scraping, PDFs, screen recording, anything needing a real browser. Not for a quick page read (`web_fetch`), or for the person's own paired browser or computer (`sidekick-router`)."
+tags: [browser, screenshot, scraping, video, screen-recording, video-recording, capture, pdf, visible, headless, chromium, playwright, login, authenticated]
 metadata:
-  {"player-one": {"summary": "Managed browser profiles and Chromium through `oc_browser`: logged-in sites, screenshots, scraping, PDFs, screen recording, anything needing a real browser. Not for a quick page read (`web_fetch`), or for the person's own paired browser or computer (`sidekick-router`).", "emoji": "🎭", "always": true}}
+  {"player-one": {"emoji": "🎭", "always": true}}
 disable-model-invocation: true
 ---
 

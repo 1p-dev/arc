@@ -1,11 +1,10 @@
 ---
 name: 3d-models
-description: "3D models and CAD files: which formats the preview draws in 3D (STL, OBJ, GLB/glTF, 3MF, PLY, FBX, DAE, STEP, IGES, BREP, FreeCAD and more), how to show one in a tab, what the person can do with it there (turn, zoom, lighting, edges, views, export to STL/GLB/OBJ/PLY), which formats to ask for instead of DWG, Rhino, IFC or a CAD tool's native files, and where making or changing a model goes (`3d-editing`) or a Blender file (`blender`). Triggers: 3D model, CAD, STL, STEP, IGES, OBJ, glTF, GLB, 3MF, mesh, 3D print, show me the part, convert to STL."
+description: "Show, view or preview a 3D model or CAD file in a tab (STL, STEP, IGES, OBJ, glTF/GLB, 3MF, PLY, FBX, FreeCAD and more), what the person can do in the viewer (turn, zoom, lighting, edges, views), converting through its Export to STL, GLB, OBJ or PLY (a STEP part to STL for a 3D print), and which format to ask for instead of DWG, Rhino, IFC or SolidWorks files. Not for making or changing a model (`3d-editing`) or a Blender file (`blender`)."
 tier: deferred
 tags: [3d, cad, model, mesh, stl, step, stp, iges, igs, obj, gltf, glb, 3mf, ply, fbx, dae, brep, fcstd, freecad, 3d-print, convert, preview, viewer]
 metadata:
   player-one:
-    summary: "Show, view or preview a 3D model or CAD file in a tab (STL, STEP, IGES, OBJ, glTF/GLB, 3MF, PLY, FBX, FreeCAD and more), what the person can do in the viewer (turn, zoom, lighting, edges, views), converting through its Export to STL, GLB, OBJ or PLY (a STEP part to STL for a 3D print), and which format to ask for instead of DWG, Rhino, IFC or SolidWorks files. Not for making or changing a model (`3d-editing`) or a Blender file (`blender`)."
     emoji: "🧊"
 disable-model-invocation: true
 ---

@@ -1,11 +1,10 @@
 ---
 name: agent-memory
-description: Detailed reference for unusual save-side filing questions, guide failures and skill-note maintenance. Ordinary saves use the force-loaded nano-saving-memory instruction and call save_memory directly.
+description: "Reference for unusual memory-saving questions: whether a lesson belongs in an always-on rule (ALL-AGENTS, PROJECT-AGENTS or AGENTS.md), a skill note or a Memory Space; the four save_memory forms (list spaces, a space's guide, add or bulk-edit skill notes); filing a note into a Memory Space inbox or library; and failures such as EACCES or a refused save. Not needed for an ordinary remember-this save (call save_memory directly); recall is context_search, a guided Memory Space build is memory-building."
 metadata:
   player-one:
     emoji: "\U0001F9E0"
     always: false
-    summary: "Reference for unusual memory-saving questions: whether a lesson belongs in an always-on rule (ALL-AGENTS, PROJECT-AGENTS or AGENTS.md), a skill note or a Memory Space; the four save_memory forms (list spaces, a space's guide, add or bulk-edit skill notes); filing a note into a Memory Space inbox or library; and failures such as EACCES or a refused save. Not needed for an ordinary remember-this save (call save_memory directly); recall is context_search, a guided Memory Space build is memory-building."
 disable-model-invocation: true
 ---
 

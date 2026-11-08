@@ -1,6 +1,6 @@
 ---
 name: sherpa-onnx-tts
-description: "Run local, offline text-to-speech with sherpa-onnx (no cloud). Activate when the user says: offline text to speech, local TTS, speak without the cloud, set up sherpa TTS. Produces spoken audio."
+description: "Offline, local text-to-speech with sherpa-onnx, with no cloud call. For a request to speak or read aloud without the cloud, or to set up sherpa TTS; ElevenLabs speech is `sag` and narration with delivery control is `voiceover`."
 tier: deferred
 tags: [tts, speech, sherpa, offline, local, voice, onnx]
 metadata:
@@ -8,7 +8,6 @@ metadata:
     "player-one":
       {
         "emoji": "🔉",
-        "summary": "Offline, local text-to-speech with sherpa-onnx, with no cloud call. For a request to speak or read aloud without the cloud, or to set up sherpa TTS; ElevenLabs speech is `sag` and narration with delivery control is `voiceover`.",
         "os": ["darwin", "linux", "win32"],
         "requires": { "env": ["SHERPA_ONNX_RUNTIME_DIR", "SHERPA_ONNX_MODEL_DIR"] },
         "install":

@@ -1,14 +1,13 @@
 ---
 name: models-providers
-description: "Everything about models and providers at runtime: list or search the catalogue with each model's power, cost and speed, list the models for any job (speech, transcription, embedding, image, web search, judgement), see what a background job gets by need (cheap, fast), change an instance model default, which providers are connected, what model you are on and the account or plan behind it, switch this session's model, ignore or unignore a model for routing, fix a stale model view, report costs. Triggers: what models are available, which model am I on, switch to Opus / GPT / Grok / Gemini, is the provider down, model looks wrong."
+description: "Models and providers at runtime: list or search the catalogue with power, cost and speed grades, see which model, plan and account you are on, switch this session's model or thinking effort, check connected providers and when an account's rate or weekly limit resets, connect an OpenAI-compatible or Ollama provider with an API key (OpenRouter, Groq, xAI), set instance defaults (image, embedding, speech, voice, web search, cheap and fast picks), ignore a model for routing, and call this instance's models from an external app through the OpenAI or Anthropic proxy. Applies to which-models, switch-to-Opus, add-a-provider or when-do-our-limits-reset questions. Spend analysis is model-usage; a broken provider is heal-models-providers."
 tier: core
-tags: [models, providers, routing, map, catalogue, switch, model, account, plan, search]
+tags: [models, providers, routing, map, catalogue, switch, model, account, plan, search, transcription, judgement, unignore, gpt, grok]
 metadata:
   player-one:
     tools: [models, providers]
     emoji: "\U0001F9ED"
     always: false
-    summary: "Models and providers at runtime: list or search the catalogue with power, cost and speed grades, see which model, plan and account you are on, switch this session's model or thinking effort, check connected providers and when an account's rate or weekly limit resets, connect an OpenAI-compatible or Ollama provider with an API key (OpenRouter, Groq, xAI), set instance defaults (image, embedding, speech, voice, web search, cheap and fast picks), ignore a model for routing, and call this instance's models from an external app through the OpenAI or Anthropic proxy. Applies to which-models, switch-to-Opus, add-a-provider or when-do-our-limits-reset questions. Spend analysis is model-usage; a broken provider is heal-models-providers."
 disable-model-invocation: true
 ---
 

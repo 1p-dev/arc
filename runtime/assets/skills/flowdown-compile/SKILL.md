@@ -1,15 +1,14 @@
 ---
 name: flowdown-compile
-description: Start Flowdown compile or recompile work from the operator chat. Resolves the Project workspace, source, dependencies and typed ingress readiness, records operator decisions, starts one managed compile job, and reports the practical result. The coordinator chooses a one-worker simple path or a planner-plus-compiler complex path.
+description: "Building, compiling or recompiling an existing Flowdown FLOW.md so it can run, from the operator's chat: close gaps with the operator (accounts, contacts, delivery routes, whether a channel flow answers or owns those messages), lint, readiness and capability checks, a test message per delivery route, then one managed compile job, its input requests and the result. Also picks the smallest update for a change to a built flow (flow_patch, a revision, or a recompile). Authoring is flowdown."
 color: indigo
 emoji: "🏗️"
 vibe: Resolve real gaps with the operator, then let the managed compiler do the technical work.
 metadata:
   player-one:
     emoji: "🏗️"
-    summary: "Building, compiling or recompiling an existing Flowdown FLOW.md so it can run, from the operator's chat: close gaps with the operator (accounts, contacts, delivery routes, whether a channel flow answers or owns those messages), lint, readiness and capability checks, a test message per delivery route, then one managed compile job, its input requests and the result. Also picks the smallest update for a change to a built flow (flow_patch, a revision, or a recompile). Authoring is flowdown."
 tier: core
-tags: [flowdown, compile, jobs, builds]
+tags: [flowdown, compile, jobs, builds, ingress]
 disable-model-invocation: true
 ---
 

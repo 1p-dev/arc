@@ -1,11 +1,10 @@
 ---
 name: agent-create
-description: "The shared mechanics of creating any agent -- the one-round-of-questions-then-build principle, how creation reaches you (Forge catalogue or plain conversation), understanding the job, the three identity fields, the skill-fit pass, and the creation anti-patterns. Load this with the fork-specific skill (agent-create-worker or agent-create-sandboxed) that agent-router names; it holds what both forks share."
+description: "Main only: the shared mechanics of creating any agent: one round of questions then a single build, how creation reaches you (Forge or conversation), identity fields, skill-fit pass, anti-patterns. Always loaded with `agent-create-worker` or `agent-create-sandboxed`, never alone."
 metadata:
   player-one:
     emoji: "\U0001F195"
     always: false
-    summary: "Main only: the shared mechanics of creating any agent: one round of questions then a single build, how creation reaches you (Forge or conversation), identity fields, skill-fit pass, anti-patterns. Always loaded with `agent-create-worker` or `agent-create-sandboxed`, never alone."
 ---
 
 # Creating an agent: the shared mechanics

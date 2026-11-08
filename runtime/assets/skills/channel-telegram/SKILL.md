@@ -1,11 +1,10 @@
 ---
 name: channel-telegram
-description: Formatting, native inline-button, and turn-behaviour rules for Telegram messaging. Auto-force-loaded when the inbound sessionKey is bound to the `telegram` runtime channel. Covers `oc_message` buttons, mid-turn steering, the 4096-char limit, MarkdownV2 escaping, no fenced code blocks, no inline images/audio, and how to split long replies.
+description: "Rules for replying through Telegram: oc_message inline buttons, mid-turn steering, the 4096-character limit, MarkdownV2 escaping, no fenced code blocks or inline media, splitting long replies. For an agent replying on or sending to Telegram; the platform force-loads it on a Telegram chat."
 metadata:
   player-one:
     emoji: "✈️"
     always: false
-    summary: "Rules for replying through Telegram: oc_message inline buttons, mid-turn steering, the 4096-character limit, MarkdownV2 escaping, no fenced code blocks or inline media, splitting long replies. For an agent replying on or sending to Telegram; the platform force-loads it on a Telegram chat."
 disable-model-invocation: true
 ---
 

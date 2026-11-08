@@ -1,6 +1,6 @@
 ---
 name: llm-stepped-flow-router
-description: "Route llm-stepped flow work: understand the shape (llm-stepped-flow), author it (shared flowdown authoring), drive it with the flow_step executor contract (flowdown-executor), or escalate to state-machine. Read after flow-select picks the llm-stepped shape."
+description: "Routes work on llm-stepped flows, where the LLM does each step but the flow_step harness forces the order: shape, authoring, driving with flow_step, escalating to state-machine. Applies once flow-select chose llm-stepped, including starting such a flow. Other shapes use flow-router or agent-flow-router."
 color: violet
 emoji: "▶️"
 vibe: The middle-ground shape's router — the LLM does each step, a harness keeps it on rails and in order.
@@ -8,9 +8,8 @@ metadata:
   player-one:
     emoji: "▶️"
     always: false
-    summary: "Routes work on llm-stepped flows, where the LLM does each step but the flow_step harness forces the order: shape, authoring, driving with flow_step, escalating to state-machine. Applies once flow-select chose llm-stepped, including starting such a flow. Other shapes use flow-router or agent-flow-router."
 tier: core
-tags: [routing, flowdown, flows, shapes, llm-stepped]
+tags: [routing, flowdown, flows, shapes, llm-stepped, executor]
 disable-model-invocation: true
 ---
 

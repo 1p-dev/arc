@@ -1,13 +1,12 @@
 ---
 name: shakedown
-description: "Developer shakedown of a running Player One build: scripted lanes across every subsystem (turns, team chat, jobs, memory, Fold, search, projects, workspaces, models, providers, coding harnesses, automation, vault, media, health, channels), unannounced natural-language scenarios, then deliberate breakage. One verdict, OK, OK with abnormalities or FAIL, backed by a report. Triggers: shakedown, test the platform, does everything still work, smoke test everything, regression sweep, soak test, verify this build."
+description: "Developer shakedown of a running Player One build: scripted probes across every subsystem plus unannounced natural-language scenarios, ending in one verdict (OK, OK with abnormalities, FAIL) and a report. Main agent as driver, on a dev instance the operator names; never on a customer instance."
 metadata:
   player-one:
     emoji: "🧨"
     always: false
-    summary: "Developer shakedown of a running Player One build: scripted probes across every subsystem plus unannounced natural-language scenarios, ending in one verdict (OK, OK with abnormalities, FAIL) and a report. Main agent as driver, on a dev instance the operator names; never on a customer instance."
 tier: deferred
-tags: [testing, qa, regression, smoke-test, shakedown, platform, developer, verification, soak]
+tags: [testing, qa, regression, smoke-test, shakedown, platform, developer, verification, soak, sweep, breakage, harnesses]
 disable-model-invocation: true
 ---
 

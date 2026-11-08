@@ -1,12 +1,11 @@
 ---
 name: vault-router
-description: "Search or load this for the Player One Vault: storing, finding or using API keys, secure notes and other secrets; connecting providers and services; grants, project scope and operator requests; legacy ENV/file credentials; or converting old consumers. Gives the basic model and routes to the detailed operational skills."
+description: "Router for the Player One Vault: storing, saving, finding or using an API key, token, password, private key or secure note; using a secret in a command without exposing it (`vault:` references); generating a random secret; granting an agent or project access. Routes to `vault-use` (create, search, import, reference, access), `connect-credentials-router` (connect a provider or OAuth account), `ui-vault` (the Vault page: requests, grants, replace, delete), `projects` (moving work between projects) and `heal-vault-migration` (legacy ENV or file credentials)."
 tier: core
 tags: [vault, credentials, secrets, api-key, secure-note, connection, oauth, projects, legacy, migration, grants, bindings]
 metadata:
   player-one:
     tools: [oc_vault]
-    summary: "Router for the Player One Vault: storing, saving, finding or using an API key, token, password, private key or secure note; using a secret in a command without exposing it (`vault:` references); generating a random secret; granting an agent or project access. Routes to `vault-use` (create, search, import, reference, access), `connect-credentials-router` (connect a provider or OAuth account), `ui-vault` (the Vault page: requests, grants, replace, delete), `projects` (moving work between projects) and `heal-vault-migration` (legacy ENV or file credentials)."
     emoji: "🔐"
 ---
 

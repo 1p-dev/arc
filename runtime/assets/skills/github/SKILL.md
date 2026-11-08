@@ -1,6 +1,6 @@
 ---
 name: github
-description: "GitHub operations via the gh CLI: issues, pull requests, CI runs, code review, and API queries. Activate when the user says: open a GitHub issue, create a PR, check CI, review a pull request, query the GitHub API, gh."
+description: "Working with GitHub through the gh CLI: open, comment on or close an issue, create, check or merge a pull request and its review status, CI and workflow runs (status, failed logs, re-run), releases, repos, labels and gh api queries, gh auth login. Applies when the task is about GitHub itself. Not local git commands (commit, push, clone), and not other hosts such as GitLab."
 tier: deferred
 tags: [github, gh, issues, pull-request, pr, ci, code-review, api]
 metadata:
@@ -8,7 +8,6 @@ metadata:
     "player-one":
       {
         "emoji": "🐙",
-        "summary": "Working with GitHub through the gh CLI: open, comment on or close an issue, create, check or merge a pull request and its review status, CI and workflow runs (status, failed logs, re-run), releases, repos, labels and gh api queries, gh auth login. Applies when the task is about GitHub itself. Not local git commands (commit, push, clone), and not other hosts such as GitLab.",
         "requires": { "bins": ["gh"] },
         "install":
           [

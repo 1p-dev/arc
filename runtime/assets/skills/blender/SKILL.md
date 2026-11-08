@@ -1,12 +1,11 @@
 ---
 name: blender
-description: "Blender on the person's own computer through Sidekick and Blender's Python: build, change, animate and render scenes with a background Blender, change the scene open in their window through the Blender Lab add-on's bridge, run long renders without blocking, preview a .blend beside the chat, and show them the result. Triggers: Blender, .blend, bpy, Blender Python, put this model in my Blender, make a scene, render it, animate it, change what's open in Blender, Blender MCP."
+description: "Blender on the operator's own computer through Sidekick and Blender's Python: create, change, animate and render 3D scenes and videos with a background Blender, edit or inspect the scene open in their window through the Blender Lab MCP bridge, run long renders and report progress, preview a .blend beside the chat as a GLB. For any Blender, .blend, bpy or Blender render request; viewing other 3D or CAD files is 3d-models."
 tier: deferred
 tags: [blender, blend, bpy, python, 3d, scene, render, animation, sidekick, bridge, mcp, glb, gltf, obj, import, export, headless, eevee]
 metadata:
   player-one:
     emoji: "🟠"
-    summary: "Blender on the operator's own computer through Sidekick and Blender's Python: create, change, animate and render 3D scenes and videos with a background Blender, edit or inspect the scene open in their window through the Blender Lab MCP bridge, run long renders and report progress, preview a .blend beside the chat as a GLB. For any Blender, .blend, bpy or Blender render request; viewing other 3D or CAD files is 3d-models."
 disable-model-invocation: true
 ---
 

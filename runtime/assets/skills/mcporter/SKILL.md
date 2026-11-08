@@ -1,6 +1,6 @@
 ---
 name: mcporter
-description: "List, configure, authenticate, and call MCP servers and tools (HTTP or stdio) with the mcporter CLI. Activate when the user says: call an MCP server, configure MCP, list MCP tools, connect an MCP server, mcporter."
+description: "List, configure, authenticate and call MCP servers and tools with the mcporter CLI (HTTP or stdio, OAuth, config, codegen). Applies when the user asks to call, list, configure or connect an MCP server. Needs the mcporter binary. Context7 specifically has its own context7 skill."
 tier: deferred
 tags: [mcp, mcporter, tools, server, integration, protocol]
 homepage: https://mcporter.dev
@@ -9,7 +9,6 @@ metadata:
     "player-one":
       {
         "emoji": "📦",
-        "summary": "List, configure, authenticate and call MCP servers and tools with the mcporter CLI (HTTP or stdio, OAuth, config, codegen). Applies when the user asks to call, list, configure or connect an MCP server. Needs the mcporter binary. Context7 specifically has its own context7 skill.",
         "requires": { "bins": ["mcporter"] },
         "install": [{ "id": "node", "kind": "node", "package": "mcporter", "bins": ["mcporter"], "label": "Install mcporter (node)" }]
       }

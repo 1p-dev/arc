@@ -1,13 +1,12 @@
 ---
 name: comms-router
-description: "Routes any reach a person request to the one skill that does it. Use whenever the operator says send, email, message, notify, contact, reach, DM, text or get hold of someone, asks to set up their inbox, or asks which channels are connected. The main job: a plain send an email goes to the native email path, never the Google Workspace OAuth dance."
+description: "Router for reaching a person: write, draft, send or reply to an email (email-send with the email-draft card), message, DM or text someone on Telegram, Slack or WhatsApp (oc_message), notify, alert or ask the operator and choose where their notifications go (communication), connect an inbox or Gmail (email-connect), connect Slack (slack-connect), the Google APIs for Gmail search or labels (google-workspace). A plain email send, or a draft to edit before it goes, never takes the Google Workspace route."
 tier: core
 tags: [communication, routing, map, send, email, message, notify, contact, reach, dm, text, telegram, slack, whatsapp, inbox, gmail, alerts, channels]
 metadata:
   player-one:
     emoji: "📤"
     always: false
-    summary: "Router for reaching a person: write, draft, send or reply to an email (email-send with the email-draft card), message, DM or text someone on Telegram, Slack or WhatsApp (oc_message), notify, alert or ask the operator and choose where their notifications go (communication), connect an inbox or Gmail (email-connect), connect Slack (slack-connect), the Google APIs for Gmail search or labels (google-workspace). A plain email send, or a draft to edit before it goes, never takes the Google Workspace route."
 ---
 
 # Comms Router — how to reach a person

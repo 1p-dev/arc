@@ -1,12 +1,11 @@
 ---
 name: player-one-help-router
-description: "Where to go when something on Player One itself is broken, missing or odd (heal, then bug-report), Player One's four public addresses (home page, help desk, customer docs, Sidekick download), and the web UI: what a page does or where a setting lives (ui-assistant-sitemap) and links to pages (web-ui-pages)."
+description: "When something on Player One itself is broken, missing or odd (a chat gone, a page or login not loading, 'it's not working'), when an unresolved fault needs a bug report or help ticket or a feature request needs filing for a person, when someone asks where Player One's home page, help desk, customer documentation or Sidekick download is, or what a web UI page does and where a setting lives. Names heal, bug-report, the public addresses, ui-assistant-sitemap and web-ui-pages, and holds the rule never to call a fault a platform issue before the evidence shows it."
 tags: [heal, broken, not-working, missing-chat, bug-report, feature-request, help, support, docs, 1p.dev, sidekick, ui, sitemap, pages, settings, links]
 metadata:
   player-one:
     emoji: "🛟"
     always: false
-    summary: "When something on Player One itself is broken, missing or odd (a chat gone, a page or login not loading, 'it's not working'), when an unresolved fault needs a bug report or help ticket or a feature request needs filing for a person, when someone asks where Player One's home page, help desk, customer documentation or Sidekick download is, or what a web UI page does and where a setting lives. Names heal, bug-report, the public addresses, ui-assistant-sitemap and web-ui-pages, and holds the rule never to call a fault a platform issue before the evidence shows it."
 disable-model-invocation: true
 # dev (not loaded -- frontmatter comment): The Player One help lines of the old force-loaded nano-common-router (heal, bug-report, public addresses, web UI), moved word for word on 2026-11-07. The rest of the map is `common-router`.
 ---

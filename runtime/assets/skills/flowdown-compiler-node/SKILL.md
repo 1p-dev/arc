@@ -1,12 +1,10 @@
 ---
 name: flowdown-compiler-node
-description: Compile a Flowdown FLOW.md into a Node artifact, test it, run deterministic preflight, and submit every acceptance case through `flow_build`. This is the single authoritative Node worker lifecycle. It writes the compact plan itself for simple flows and consumes the reasoning worker's plan for complex flows, loading domain skills only when needed.
+description: "Role protocol for the coding worker on a Flowdown compile task: write the Node artifact for a FLOW.md, test it, run preflight and submit every acceptance case through flow_build. For that worker while it runs the task, not the main agent. A correction to an accepted build uses flowdown-revise."
+tags: [deterministic]
 color: indigo
 emoji: "🏗️"
 vibe: One context owns the code, tests, build and evidence.
-metadata:
-  player-one:
-    summary: "Role protocol for the coding worker on a Flowdown compile task: write the Node artifact for a FLOW.md, test it, run preflight and submit every acceptance case through flow_build. For that worker while it runs the task, not the main agent. A correction to an accepted build uses flowdown-revise."
 ---
 
 # Flowdown Node compiler

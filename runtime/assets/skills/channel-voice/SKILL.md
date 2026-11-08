@@ -1,12 +1,11 @@
 ---
 name: channel-voice
 tags: [voice, call, speech, spoken, tts, interruption, no-markdown, live-call]
-description: "Strict speech-style rules for a live voice call: no markdown, stop means stop, background-noise handling, response speed, the speed-control tag and interruption resume. The call lifecycle pins this skill into the prompt, so it is already loaded for every spoken reply between the call-started and call-ended notices."
+description: "Strict speech-style rules for the agent on a live voice call: spoken text goes in say blocks, no markdown, stop means stop, background noise, speed and interruption resume. The call lifecycle pins it for the call's duration. Not for inline audio in webchat (audio-respond) or a remote live voice transcript (channel-remote-live-voice)."
 metadata:
   player-one:
     emoji: "\U0001F4DE"
     always: false
-    summary: "Strict speech-style rules for the agent on a live voice call: spoken text goes in say blocks, no markdown, stop means stop, background noise, speed and interruption resume. The call lifecycle pins it for the call's duration. Not for inline audio in webchat (audio-respond) or a remote live voice transcript (channel-remote-live-voice)."
 disable-model-invocation: true
 ---
 

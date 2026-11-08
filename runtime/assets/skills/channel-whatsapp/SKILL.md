@@ -1,11 +1,10 @@
 ---
 name: channel-whatsapp
-description: Formatting rules for WhatsApp messaging. Auto-force-loaded when the inbound sessionKey is bound to the `whatsapp` runtime channel. Covers WhatsApp's own formatting dialect (not markdown), no link syntax, no inline media HTML, and phone-first message length.
+description: "Formatting rules for WhatsApp: its own dialect (single-asterisk bold, no markdown links, headings or tables), no inline media HTML or workspace links, phone-first message length. For an agent replying on or sending to WhatsApp; the platform force-loads it on a WhatsApp chat."
 metadata:
   player-one:
     emoji: "💬"
     always: false
-    summary: "Formatting rules for WhatsApp: its own dialect (single-asterisk bold, no markdown links, headings or tables), no inline media HTML or workspace links, phone-first message length. For an agent replying on or sending to WhatsApp; the platform force-loads it on a WhatsApp chat."
 disable-model-invocation: true
 ---
 

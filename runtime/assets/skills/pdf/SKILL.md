@@ -1,11 +1,10 @@
 ---
 name: pdf
-description: "Router for any PDF task: read or analyse a PDF, create a polished PDF, edit pages or content, merge/split/rotate, OCR a scan, fill or inspect forms, redact safely, or validate and visually review a finished PDF. Load this router first for .pdf work; it selects the hidden task skill and the built-in tools."
+description: "Router for any PDF task: read, summarize, compare or extract text and tables from a PDF, OCR a scan, create or export a PDF from text, Markdown, HTML or data, merge, split, rotate, watermark or redact one, fill or create form fields, and check the rendered pages before delivery. Maps the request to `pdf-read` and the hidden skills `pdf-create` (with `document-design`), `pdf-edit`, `pdf-forms` and `pdf-qa`; Office files to Markdown is `markitdown`, DOCX or EPUB conversion is `pandoc`. Slide decks are `presentations`."
 tier: deferred
-tags: [router, pdf, document, create, edit, read, ocr, forms, validate, design]
+tags: [router, pdf, document, create, edit, read, ocr, forms, validate, design, analyse]
 metadata:
   player-one:
-    summary: "Router for any PDF task: read, summarize, compare or extract text and tables from a PDF, OCR a scan, create or export a PDF from text, Markdown, HTML or data, merge, split, rotate, watermark or redact one, fill or create form fields, and check the rendered pages before delivery. Maps the request to `pdf-read` and the hidden skills `pdf-create` (with `document-design`), `pdf-edit`, `pdf-forms` and `pdf-qa`; Office files to Markdown is `markitdown`, DOCX or EPUB conversion is `pandoc`. Slide decks are `presentations`."
     emoji: "📄"
 disable-model-invocation: true
 ---

@@ -1,11 +1,10 @@
 ---
 name: understand-router
-description: "Router for reading, analysing, extracting, summarising, transcribing or answering questions about an input: PDF, PowerPoint, Office document, image, screenshot, audio, web page, dataset or uploaded file bundle. Selects the format-aware reader instead of treating binary bytes as text."
+description: "Router for reading, analyzing, summarizing, extracting text from, transcribing or answering questions about an input: PDF, PowerPoint, Word or Excel file, image or screenshot (OCR), audio, web page, dataset or uploaded files. Maps the input type to the format-aware reader (`pdf`, `presentations`, `markitdown`, `jina-reader`, `attachment`); creating or editing documents stays with `pdf`, `presentations` or `editing-documents`."
 tier: core
-tags: [router, understand, analyse, read, extract, summarise, ocr, document, image, audio, webpage, dataset]
+tags: [router, understand, analyse, read, extract, summarise, ocr, document, image, audio, webpage, dataset, office]
 metadata:
   player-one:
-    summary: "Router for reading, analyzing, summarizing, extracting text from, transcribing or answering questions about an input: PDF, PowerPoint, Word or Excel file, image or screenshot (OCR), audio, web page, dataset or uploaded files. Maps the input type to the format-aware reader (`pdf`, `presentations`, `markitdown`, `jina-reader`, `attachment`); creating or editing documents stays with `pdf`, `presentations` or `editing-documents`."
     emoji: "🔎"
 disable-model-invocation: true
 ---

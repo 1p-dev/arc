@@ -1,12 +1,11 @@
 ---
 name: ui-assistant
-tags: [site-assist, panel, web-ui, assistant, page-help, site-context, coverage, ui]
-description: "Site-assist behaviour for the Player One web UI: the mandatory skill search on every panel message, reading the operator's location from the hidden site-context marker (URL, on-screen surface markers, coverage level), loading the relevant ui, heal and domain skills, acting on pages through runtime tools, and handling a page with no assist coverage. Loaded while the Site Assist surface is active."
+tags: [site-assist, panel, web-ui, assistant, page-help, site-context, coverage, ui, location]
+description: "How to behave in the Help side panel (site assist) of the web UI: search skills on every panel message, read the page from the hidden site-context marker, load the page's `ui-*` skill, act through runtime tools. For the agent answering in that panel only, not ordinary chat."
 metadata:
   player-one:
     emoji: "\U0001F9ED"
     always: false
-    summary: "How to behave in the Help side panel (site assist) of the web UI: search skills on every panel message, read the page from the hidden site-context marker, load the page's `ui-*` skill, act through runtime tools. For the agent answering in that panel only, not ordinary chat."
 disable-model-invocation: true
 ---
 

@@ -1,11 +1,10 @@
 ---
 name: contacts-system
 tags: [contacts, contact, list, lists, directory, address-book, tags, admins, vips, reach, crud]
-description: "How the contacts directory is organised: named LISTS as the top-level partition, contacts within each list, channel rows ordered by priority, and free-form tags for ad-hoc grouping such as admins or VIPs. Read first to understand who the system can reach, why one address cannot belong to two contacts in the same list, or how to target all admins. Adding and editing contacts is contacts-manage."
+description: "How the contacts directory (address book) is organized: named lists, contacts within each list, channel rows by priority and how the runtime picks which channel to reach someone on, free-form tags such as admins or VIPs, how inbound senders are matched to a contact, and why one address cannot belong to two contacts in a list. For knowing who the system can reach or targeting a group; adding and editing contacts is contacts-manage."
 metadata:
   player-one:
     emoji: "📇"
-    summary: "How the contacts directory (address book) is organized: named lists, contacts within each list, channel rows by priority and how the runtime picks which channel to reach someone on, free-form tags such as admins or VIPs, how inbound senders are matched to a contact, and why one address cannot belong to two contacts in a list. For knowing who the system can reach or targeting a group; adding and editing contacts is contacts-manage."
 disable-model-invocation: true
 ---
 

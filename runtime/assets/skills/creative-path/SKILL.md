@@ -1,13 +1,12 @@
 ---
 name: creative-path
-description: "Read before creating or setting up any platform primitive: a job, flow, agent, skill, trigger, channel binding, webhook, cron schedule, sandboxed bot, or any multi-step plan touching more than one of them. Scans the primitives for a smarter composition, such as an existing flow to extend, a trigger that removes an agent turn, or a specialist that beats improvising. Fires on make, build, create, author, set up, design or configure aimed at a primitive, not on file edits or direct answers."
+description: "Read before creating or setting up any platform primitive (a job, flow, agent, skill, trigger, channel binding, webhook, cron schedule, sandboxed bot), committing to a plan that touches several, or answering a non-trivial 'what is the best way to...': scans for a smarter composition, such as extending an existing flow, an event trigger or poller that removes an agent turn, a scheduled digest, or handing to a specialist. Not for file edits or direct answers."
 metadata:
   player-one:
     emoji: "🪢"
     always: false
-    summary: "Read before creating or setting up any platform primitive (a job, flow, agent, skill, trigger, channel binding, webhook, cron schedule, sandboxed bot), committing to a plan that touches several, or answering a non-trivial 'what is the best way to...': scans for a smarter composition, such as extending an existing flow, an event trigger or poller that removes an agent turn, a scheduled digest, or handing to a specialist. Not for file edits or direct answers."
 tier: core
-tags: [composition, primitives, creative, lateral, create, build, author, setup]
+tags: [composition, primitives, creative, lateral, create, build, author, setup, design, configure]
 ---
 
 # Creative path

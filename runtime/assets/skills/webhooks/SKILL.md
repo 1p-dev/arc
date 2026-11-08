@@ -1,9 +1,9 @@
 ---
 name: webhooks
-description: "Inbound HTTP webhooks: a URL an external service (GitHub, CI, monitoring, a form) can POST to so it messages someone or runs an agent turn on the payload. Covers the webhook tool for create, list and revoke, enabling or disabling the hooks endpoint, declarative mappings and transforms, auth, security and debugging delivery. Triggers: set up a webhook, give me a URL to post to, wire GitHub into the agent, my hook is not firing."
+description: "Inbound HTTP webhooks: minting a URL an external service (GitHub, CI, monitoring, a form) can POST to so it messages someone or runs an agent turn, with the `webhook` tool to create, list and revoke, plus auth and debugging delivery. Watching a file or polling an API is `watchers`."
+tags: [payload, endpoint, mappings, transforms, hooks]
 metadata:
   player-one:
-    summary: "Inbound HTTP webhooks: minting a URL an external service (GitHub, CI, monitoring, a form) can POST to so it messages someone or runs an agent turn, with the `webhook` tool to create, list and revoke, plus auth and debugging delivery. Watching a file or polling an API is `watchers`."
     emoji: "🪝"
 tier: deferred
 disable-model-invocation: true

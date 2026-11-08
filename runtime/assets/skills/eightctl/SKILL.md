@@ -1,6 +1,6 @@
 ---
 name: eightctl
-description: "Control Eight Sleep pods with the eightctl CLI: status, temperature, alarms, and schedules. Activate when the user says: set my Eight Sleep temperature, check Eight Sleep status, set a sleep alarm, warm the bed."
+description: "Control an Eight Sleep pod with the eightctl CLI: status, temperature, alarms, schedules, audio. Applies only when the user asks to check or change their Eight Sleep bed, warm it or set a sleep alarm. Needs the eightctl binary and the user's Eight Sleep login."
 tier: deferred
 tags: [eight-sleep, sleep, temperature, smart-home, bed, alarm]
 homepage: https://eightctl.sh
@@ -9,7 +9,6 @@ metadata:
     "player-one":
       {
         "emoji": "🛌",
-        "summary": "Control an Eight Sleep pod with the eightctl CLI: status, temperature, alarms, schedules, audio. Applies only when the user asks to check or change their Eight Sleep bed, warm it or set a sleep alarm. Needs the eightctl binary and the user's Eight Sleep login.",
         "requires": { "bins": ["eightctl"] },
         "install":
           [

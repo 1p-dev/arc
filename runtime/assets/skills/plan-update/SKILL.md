@@ -1,8 +1,9 @@
 ---
 name: plan-update
-description: "Update the job's living plan document (plan.md) in the workspace -- tick tasks, record decisions, log operator input, update phase status. Used by all agents after completing work."
+description: "Updating the job's living plan (`plan.md` in the job workspace) after finishing work: tick tasks, record decisions and operator input, set phase status. For any agent working inside a job, after each task or decision; writing the first plan is `job-planning`."
+tags: [log]
 metadata:
-  {"player-one": {"summary": "Updating the job's living plan (`plan.md` in the job workspace) after finishing work: tick tasks, record decisions and operator input, set phase status. For any agent working inside a job, after each task or decision; writing the first plan is `job-planning`.", "emoji": "📝", "always": true}}
+  {"player-one": {"emoji": "📝", "always": true}}
 disable-model-invocation: true
 tier: deferred
 ---

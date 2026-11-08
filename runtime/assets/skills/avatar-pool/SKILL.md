@@ -1,12 +1,11 @@
 ---
 name: avatar-pool
-description: "Browse and assign a face from the spare avatar pool (avatar_browse, avatar_set): for a newly forged CRAFT or synthesised agent that ships no avatar, to swap an agent's look, or to change your own avatar. Match the persona name to the avatar's apparent gender."
-tags: [avatar, face, pool, avatar_browse, avatar_set, forge, persona, look, portrait]
+description: "Choose, change or set an agent's avatar or profile picture with avatar_browse and avatar_set: browse the spare face pool by gender or role and show a shortlist, give a newly forged CRAFT or synthesized agent a face, swap an agent's look, change your own, or apply an image the operator supplies. Any agent may set its own; setting another agent's avatar is main only."
+tags: [avatar, face, pool, avatar_browse, avatar_set, forge, persona, look, portrait, assign]
 metadata:
   player-one:
     emoji: "\U0001F5BC"
     always: false
-    summary: "Choose, change or set an agent's avatar or profile picture with avatar_browse and avatar_set: browse the spare face pool by gender or role and show a shortlist, give a newly forged CRAFT or synthesized agent a face, swap an agent's look, change your own, or apply an image the operator supplies. Any agent may set its own; setting another agent's avatar is main only."
 disable-model-invocation: true
 ---
 

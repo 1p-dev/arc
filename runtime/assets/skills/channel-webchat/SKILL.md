@@ -1,11 +1,10 @@
 ---
 name: channel-webchat
-description: Formatting and behaviour rules when the user is chatting through the Player One web UI. Auto-force-loaded from the live webchat context, with `:aa:` session-key inference as fallback. Covers rendered markdown, the tabs beside the chat, inline audio replies, workspace links, drag-and-drop file uploads, per-message actions, and tool-call cards.
+description: "How to behave and format when the operator chats through the Player One web UI: rendered markdown, [*] progress notes, messages sent mid-reply, tabs beside the chat, uploads, inline audio, workspace links, tool-call cards. For an agent replying in webchat; the platform force-loads it on a web chat."
 metadata:
   player-one:
     emoji: "\U0001F310"
     always: false
-    summary: "How to behave and format when the operator chats through the Player One web UI: rendered markdown, [*] progress notes, messages sent mid-reply, tabs beside the chat, uploads, inline audio, workspace links, tool-call cards. For an agent replying in webchat; the platform force-loads it on a web chat."
 disable-model-invocation: true
 ---
 

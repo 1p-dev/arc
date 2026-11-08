@@ -1,10 +1,9 @@
 ---
 name: telegram-connect
-description: "Connect a Telegram bot to Player One and route it to a specific agent: BotFather token capture (never pasted in chat), a second account alongside any existing bot, the account-scoped binding that decides which agent answers, DM and group policy, and pairing. Triggers: connect Telegram, add a Telegram bot, put this agent on Telegram, rotate the bot token, my bot answers as the wrong agent."
+description: "Connecting or adding a Telegram bot and putting a specific agent on it: creating the bot in BotFather, secure token capture, a new account beside existing bots, the binding that picks which agent answers and which project its chats file under, DM allowlist or pairing, group privacy mode, token rotation, taking a customer-facing bot live or off the air. Fixes a bot that is silent, ignores a group or answers as the wrong agent. Setup and repair; sending on Telegram is `channel-telegram`."
 tags: [telegram, channel, bot, connect, binding, botfather, routing]
 metadata:
   player-one:
-    summary: "Connecting or adding a Telegram bot and putting a specific agent on it: creating the bot in BotFather, secure token capture, a new account beside existing bots, the binding that picks which agent answers and which project its chats file under, DM allowlist or pairing, group privacy mode, token rotation, taking a customer-facing bot live or off the air. Fixes a bot that is silent, ignores a group or answers as the wrong agent. Setup and repair; sending on Telegram is `channel-telegram`."
     emoji: "\U0001F4AC"
 ---
 

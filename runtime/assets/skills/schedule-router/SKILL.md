@@ -1,12 +1,11 @@
 ---
 name: schedule-router
-tags: [schedule, reminder, remind, cron, timing, watcher, trigger, recurring, sentry, routing]
-description: "Routes pure reminders, ambient condition checks, timing and event requests, plus work already classified as a scheduled task, to a precise schedule, a Sentry pass, a watcher or a trigger. For a routine, workflow, automation or recurring task that produces a deliverable or takes an action on each run, load work-router first to choose scheduled task versus flow."
+tags: [schedule, reminder, remind, cron, timing, watcher, trigger, recurring, sentry, routing, condition]
+description: "Router for timing and event requests: set a reminder, schedule something for an exact time or every day or week, 'remind me later', 'keep an eye on X', recurring ambient checks, watching a file, polling an API for a change and reacting to a webhook. Maps a request to its lane: `cron-scheduling` (exact time), `sentry-guide` (approximate), `watchers` (events), after settling time zone and where it is delivered. A recurring routine that produces a deliverable or takes an action each run goes to `work-router` first."
 metadata:
   player-one:
     emoji: "\U0001F5D3"
     always: false
-    summary: "Router for timing and event requests: set a reminder, schedule something for an exact time or every day or week, 'remind me later', 'keep an eye on X', recurring ambient checks, watching a file, polling an API for a change and reacting to a webhook. Maps a request to its lane: `cron-scheduling` (exact time), `sentry-guide` (approximate), `watchers` (events), after settling time zone and where it is delivered. A recurring routine that produces a deliverable or takes an action each run goes to `work-router` first."
 disable-model-invocation: true
 ---
 

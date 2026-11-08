@@ -1,8 +1,9 @@
 ---
 name: ssh-into-windows
-description: "Connect Player One to any Windows machine through Windows OpenSSH Server and public-key authentication, then run PowerShell and Windows diagnostics safely: installing or testing sshd, authorized_keys files and their ACLs, verifying a connection, copying and running PowerShell scripts, troubleshooting Windows remotely, and launching an application in the logged-in desktop session."
+description: "Connecting Player One to a Windows machine over OpenSSH with public-key authentication and running PowerShell or Windows diagnostics: sshd setup, authorized_keys and ACLs, copying scripts, launching an app in the logged-in session. A computer already paired through Sidekick is `sidekick-router`."
+tags: [desktop]
 metadata:
-  {"player-one": {"summary": "Connecting Player One to a Windows machine over OpenSSH with public-key authentication and running PowerShell or Windows diagnostics: sshd setup, authorized_keys and ACLs, copying scripts, launching an app in the logged-in session. A computer already paired through Sidekick is `sidekick-router`.", "emoji": "🪟"}}
+  {"player-one": {"emoji": "🪟"}}
 ---
 
 # Remote access to Windows

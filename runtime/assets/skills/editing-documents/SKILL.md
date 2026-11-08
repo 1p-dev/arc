@@ -1,12 +1,11 @@
 ---
 name: editing-documents
-description: "Router for drafting or editing written documents in chat: letters, reports, proposals, articles, CVs, emails and similar prose. Recalls the operator's relevant writing preferences, keeps the editable source open in a tab beside the chat, and routes final delivery to PDF, PowerPoint, Office, Google Workspace or email capabilities."
+description: "Writing, drafting, editing, rewriting, proofreading or polishing a document with the operator: a letter, report, proposal, article, essay, CV or resume, or other prose. Recalls their writing preferences and voice, keeps the editable source open in a tab beside the chat with targeted edits, then routes delivery: PDF (pdf), slides (presentations), DOCX, EPUB or HTML (pandoc), a Google Doc (google-workspace), reading an uploaded Office file (understand-router). Owns the writing loop, not file conversion; an email to draft and send is email-send."
 keywords: [write document, edit document, draft, report, proposal, letter, article, cv, proofread, polish, writing style, export]
-tags: [router, writing, editing, documents, tone, preview, delivery]
+tags: [router, writing, editing, documents, tone, preview, delivery, powerpoint]
 metadata:
   player-one:
     emoji: "📝"
-    summary: "Writing, drafting, editing, rewriting, proofreading or polishing a document with the operator: a letter, report, proposal, article, essay, CV or resume, or other prose. Recalls their writing preferences and voice, keeps the editable source open in a tab beside the chat with targeted edits, then routes delivery: PDF (pdf), slides (presentations), DOCX, EPUB or HTML (pandoc), a Google Doc (google-workspace), reading an uploaded Office file (understand-router). Owns the writing loop, not file conversion; an email to draft and send is email-send."
 disable-model-invocation: true
 tier: deferred
 ---

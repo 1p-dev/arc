@@ -1,15 +1,14 @@
 ---
 name: spotify-player
-description: "Search and control Spotify playback from the terminal via spogo (preferred) or spotify_player. Activate when the user says: play a song on Spotify, search Spotify, pause Spotify, what's playing, control Spotify."
+description: "Searching and controlling Spotify playback from the terminal with spogo or spotify_player: play, pause, search, what is playing. For any request to play or control music on Spotify."
 tier: deferred
-tags: [spotify, music, playback, search, audio, player]
+tags: [spotify, music, playback, search, audio, player, song]
 homepage: https://www.spotify.com
 metadata:
   {
     "player-one":
       {
         "emoji": "🎵",
-        "summary": "Searching and controlling Spotify playback from the terminal with spogo or spotify_player: play, pause, search, what is playing. For any request to play or control music on Spotify.",
         "requires": { "anyBins": ["spogo", "spotify_player"] },
         "install":
           [

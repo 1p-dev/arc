@@ -1,10 +1,7 @@
 ---
 name: delete-project
 tags: [project, delete, remove, retire, decommission, merge, clean-up, migrate, unlink, admin]
-description: "Safely decommission a Player One Project through an inspected, itemised, confirmation-gated workflow, including which chats and resources migrate, are unlinked, preserved or permanently deleted. Load when the operator asks to delete, remove, merge, retire or clean up a project. Any agent can inspect and prepare the plan; executing it needs project-admin-set."
-metadata:
-  player-one:
-    summary: "Safe procedure for decommissioning a Player One Project: inventory its chats and resources, give each one outcome in a numbered proposal, get explicit confirmation, then execute in batches. Applies when the operator asks to delete, remove, merge, retire or clean up a project, including moving its chats, sub-projects, skills and other resources elsewhere first. Any agent can prepare the plan; executing needs project-admin-set."
+description: "Safe procedure for decommissioning a Player One Project: inventory its chats and resources, give each one outcome in a numbered proposal, get explicit confirmation, then execute in batches. Applies when the operator asks to delete, remove, merge, retire or clean up a project, including moving its chats, sub-projects, skills and other resources elsewhere first. Any agent can prepare the plan; executing needs project-admin-set."
 ---
 
 # Delete a project

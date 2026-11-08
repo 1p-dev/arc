@@ -1,11 +1,10 @@
 ---
 name: voiceover
-description: "Render narration or a voiceover where delivery matters through audio_say's narration route (ElevenLabs eleven_v4): script direction, audio tags, stability, accented voices and repeatable takes. Use for narration, voiceovers, emphasis or emotion in speech."
+description: "Rendering narration or a voiceover where delivery matters, through `audio_say` with the narration model (ElevenLabs eleven_v4): script direction, audio tags, stability, accented voices, repeatable takes. Ordinary spoken replies are `audio-respond`; setting up a voice is `voice-setup`."
 tier: deferred
 tags: [voiceover, voice-over, narration, narrate, tts, speech, audio_say, elevenlabs, eleven_v4, audio-tags, stability, accent, emphasis, emotion, take]
 metadata:
   player-one:
-    summary: "Rendering narration or a voiceover where delivery matters, through `audio_say` with the narration model (ElevenLabs eleven_v4): script direction, audio tags, stability, accented voices, repeatable takes. Ordinary spoken replies are `audio-respond`; setting up a voice is `voice-setup`."
     emoji: "🎙️"
 ---
 

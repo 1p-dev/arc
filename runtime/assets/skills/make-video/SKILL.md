@@ -1,9 +1,9 @@
 ---
 name: make-video
-description: "Make a video as an MP4 rendered from code: an animated explainer, promo, social ad, title sequence, lyric or beat-synced clip, or any motion graphic, with its own soundtrack and voiceover. Activate when the user says: make a video, create an animation, animate this, make a promo or explainer, add a voiceover, restyle this video, it looks cheap, dated or AI-made. Produces an MP4 in the workspace."
+description: "Render an MP4 from code (Pillow frames, NumPy sound, ffmpeg): animated explainers, promos, social ads, title sequences, beat-synced clips, with soundtrack and voiceover. Applies when asked to make or restyle a video or animation. An AI video model prompt (Seedance, Higgsfield) is video-production-router; realistic footage is out of scope."
 tier: deferred
-tags: [video, mp4, animation, motion-graphics, promo, explainer, social-ad, style, typography, soundtrack, music, voiceover, narration, render, pillow, numpy, ffmpeg]
-metadata: { "player-one": { "emoji": "🎥", "requires": { "bins": ["ffmpeg", "python3"] }, "summary": "Render an MP4 from code (Pillow frames, NumPy sound, ffmpeg): animated explainers, promos, social ads, title sequences, beat-synced clips, with soundtrack and voiceover. Applies when asked to make or restyle a video or animation. An AI video model prompt (Seedance, Higgsfield) is video-production-router; realistic footage is out of scope." } }
+tags: [video, mp4, animation, motion-graphics, promo, explainer, social-ad, style, typography, soundtrack, music, voiceover, narration, render, pillow, numpy, ffmpeg, lyric]
+metadata: { "player-one": { "emoji": "🎥", "requires": { "bins": ["ffmpeg", "python3"] } } }
 ---
 
 # Make a video

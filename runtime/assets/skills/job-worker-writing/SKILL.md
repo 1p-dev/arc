@@ -1,8 +1,9 @@
 ---
 name: job-worker-writing
-description: "Domain expertise for writing tasks: technical writing, documentation, articles, reports, editing, proofreading, and structured content production."
+description: "Role protocol adding writing expertise (audience, structure, editing, technical accuracy, British or American style) for the worker running a writing or documentation task in a job; extends job-worker. For that worker while it runs a job task, not for the main agent."
+tags: [articles, proofreading]
 metadata:
-  {"player-one": {"emoji": "✍️", "always": true, "summary": "Role protocol adding writing expertise (audience, structure, editing, technical accuracy, British or American style) for the worker running a writing or documentation task in a job; extends job-worker. For that worker while it runs a job task, not for the main agent."}}
+  {"player-one": {"emoji": "✍️", "always": true}}
 disable-model-invocation: true
 tier: deferred
 ---

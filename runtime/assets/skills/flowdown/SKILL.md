@@ -1,13 +1,13 @@
 ---
 name: flowdown
-description: "Author, review, lint, and preview Flowdown FLOW.md business-process specifications after flow-router has selected the source workflow. Use for readable FLOW.md authoring/editing and source validation only."
+description: "Writing or editing a Flowdown FLOW.md: turn the operator's process into plain business English (trigger, steps, decisions, approvals, waits, exceptions, healing), lint it with flowdown_lint until it passes (moving how-to guidance into a skill when lint asks), show it in a flow tab, then offer to build it. Applies to describing, drafting, changing, linting or showing a flow's source. Building, running, scheduling, triggers and providers belong to flow-router."
+tags: [specification, validation, workflow]
 color: emerald
 emoji: "📐"
 vibe: Turns rough process ideas into readable, auditable Flowdown source that people can understand before implementation.
 metadata:
   player-one:
     emoji: "📐"
-    summary: "Writing or editing a Flowdown FLOW.md: turn the operator's process into plain business English (trigger, steps, decisions, approvals, waits, exceptions, healing), lint it with flowdown_lint until it passes (moving how-to guidance into a skill when lint asks), show it in a flow tab, then offer to build it. Applies to describing, drafting, changing, linting or showing a flow's source. Building, running, scheduling, triggers and providers belong to flow-router."
 disable-model-invocation: true
 ---
 

@@ -1,9 +1,9 @@
 ---
 name: operator-notes
-description: "Keep what every agent here knows about the operator on their contact card: the notes, their name, their time zone and their language, with the operator_notes tool. Load when the operator tells you something lasting about themselves, tells you what to call them, asks you to remember or forget it, or their time zone or language is missing or wrong."
+description: "Keeping the operator's lasting profile on their contact card (notes, name, time zone, language) with the `operator_notes` tool. For any non-sandboxed agent when the operator shares something lasting about themselves or how to address them, or their time zone or language is wrong."
 tier: deferred
 tags: [operator, notes, profile, preferences, name, call-me, timezone, time-zone, language, voice-notes, transcription, about-me, user, notes-for-agents, remember, forget, user-md]
-metadata: { "player-one": { "summary": "Keeping the operator's lasting profile on their contact card (notes, name, time zone, language) with the `operator_notes` tool. For any non-sandboxed agent when the operator shares something lasting about themselves or how to address them, or their time zone or language is wrong.", "emoji": "🪪" } }
+metadata: { "player-one": { "emoji": "🪪" } }
 ---
 
 # The operator's notes

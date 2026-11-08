@@ -1,13 +1,12 @@
 ---
 name: tools-router
-description: "Routes give an agent a tool, wrap a capability, connect an API or install a CLI to the skill that owns that lane. Triggers: add a tool, custom tool, wrap this API, give the bot access to X, rotate the tool's key, the bot cannot use its tool, install a CLI, MCP. The main job: give the bot a tool is the dynamic-tools lane, never CLI installs or the flow tool surface."
+description: "Router for giving an agent a capability: authoring a custom tool, wrapping an API, giving a sandboxed bot a tool, installing a CLI or daemon, connecting an MCP server. Maps the request to the owning skill (`tool-author`, `agent-tools-sandboxed`, `toolbox`, `background-services`, `mcporter`, `web-tools`)."
 tier: core
-tags: [tools, routing, map, custom, dynamic, alias, http, api, wrap, sandbox, mcp, cli]
+tags: [tools, routing, map, custom, dynamic, alias, http, api, wrap, sandbox, mcp, cli, rotate]
 metadata:
   player-one:
     emoji: "\U0001F9F0"
     always: false
-    summary: "Router for giving an agent a capability: authoring a custom tool, wrapping an API, giving a sandboxed bot a tool, installing a CLI or daemon, connecting an MCP server. Maps the request to the owning skill (`tool-author`, `agent-tools-sandboxed`, `toolbox`, `background-services`, `mcporter`, `web-tools`)."
 disable-model-invocation: true
 ---
 

@@ -1,11 +1,10 @@
 ---
 name: contacts-manage
 tags: [contacts, contact, lists, crud, create, edit, move, tag, query, channels, address-book, merge, handle, last-seen, batch-add, paste, operator-card]
-description: "The contacts directory's tools: lists with contact_lists_manage, and contacts, channels, tags and merges with contacts_manage. Load when the operator asks to add, find, edit, tag, move or merge a contact, pastes in a block of contacts, or wants a contact list built."
+description: "Add, find, look up, edit, tag, move or merge contacts and manage contact lists with contacts_manage and contact_lists_manage: add a phone number, email address or other channel to a contact, paste in a block of contacts, build, rename or delete a list, set the primary operator, and the people and agents that arrive from connections and public links. How the directory is organized is contacts-system."
 metadata:
   player-one:
     emoji: "📇"
-    summary: "Add, find, look up, edit, tag, move or merge contacts and manage contact lists with contacts_manage and contact_lists_manage: add a phone number, email address or other channel to a contact, paste in a block of contacts, build, rename or delete a list, set the primary operator, and the people and agents that arrive from connections and public links. How the directory is organized is contacts-system."
 disable-model-invocation: true
 ---
 

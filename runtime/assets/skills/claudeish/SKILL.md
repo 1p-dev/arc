@@ -1,12 +1,11 @@
 ---
 name: claudeish
-description: "Work a coding task the way Claude Code works, with Player One's tools: plan before non-trivial edits, search Fold before reading, read before you write, keep diffs surgical, verify by running, fan read-heavy work out to sub-agents, and report honestly. Triggers: work like Claude Code, code this properly, be careful or surgical with this change, do a proper engineering pass, plan then implement."
+description: "The Claude Code working method on Player One's tools: plan before non-trivial edits, search Fold first, read before writing, surgical diffs, verify by running, fan out read-heavy work. For an agent doing a coding task itself in its own loop; inline versus harness is coding-router's call; the Codex-style variant is codexish."
 metadata:
   player-one:
     emoji: "🧠"
-    summary: "The Claude Code working method on Player One's tools: plan before non-trivial edits, search Fold first, read before writing, surgical diffs, verify by running, fan out read-heavy work. For an agent doing a coding task itself in its own loop; inline versus harness is coding-router's call; the Codex-style variant is codexish."
 tier: deferred
-tags: [coding, engineering, claude-code, craft, editing, verification, planning]
+tags: [coding, engineering, claude-code, craft, editing, verification, planning, implement]
 ---
 
 # claudeish

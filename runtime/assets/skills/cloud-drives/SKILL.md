@@ -1,12 +1,11 @@
 ---
 name: cloud-drives
-description: "Connect and manage cloud drive sync for a workspace with Google Drive, Dropbox, OneDrive or Box through the workspace_cloud tools: connecting a drive (Dropbox, OneDrive and Box through the user's own app, set up in chat), creating a cloud folder, folder attach conventions, where to write files so they actually sync, sync monitoring and reading sync errors. Triggers: connect a cloud drive or cloud account, set up Dropbox, OneDrive or Box, sync a folder with Google Drive or Dropbox, attach or detach a cloud folder, my files are not syncing."
+description: "Connect a cloud drive (Google Drive, Dropbox, OneDrive, Box, SharePoint) to a workspace and sync folders with it through the workspace_cloud tools: connect an account (walking the operator through the Dropbox, OneDrive or Box app setup), attach or detach cloud folders, where to save files so they sync, what never syncs, and reading sync status and errors. For connect-a-drive, save-it-to-my-Drive or my-files-are-not-syncing requests; credentials never pass through the agent."
 metadata:
   player-one:
     emoji: "☁️"
     always: false
-    summary: "Connect a cloud drive (Google Drive, Dropbox, OneDrive, Box, SharePoint) to a workspace and sync folders with it through the workspace_cloud tools: connect an account (walking the operator through the Dropbox, OneDrive or Box app setup), attach or detach cloud folders, where to save files so they sync, what never syncs, and reading sync status and errors. For connect-a-drive, save-it-to-my-Drive or my-files-are-not-syncing requests; credentials never pass through the agent."
-tags: [sharepoint, document library, microsoft 365, dropbox app, entra app registration, box custom app, redirect uri]
+tags: [sharepoint, document library, microsoft 365, dropbox app, entra app registration, box custom app, redirect uri, monitoring]
 ---
 
 # Cloud drives — connect, attach, sync

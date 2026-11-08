@@ -1,12 +1,11 @@
 ---
 name: bug-report
-description: "Submit a private, privacy-checked bug report or feature request for an unresolved Player One fault, after heal has not fixed it. Not for general AI help, third-party service problems, or bypassing CAPTCHA or Cloudflare."
-tags: [bug, report, fault, feature-request, support, ticket, escalate, privacy, platform-issue, broken]
+description: "Report a bug, file a support ticket or send a feature request to the Player One team for an unresolved platform fault once heal has not fixed it: pin down the goal, what failed and where, gather screenshots, logs and an optional chat link, run the privacy check, get the operator's approval and submit, or file a public GitHub issue. For an agent facing a platform problem it cannot explain, or an operator who wants Player One changed; not for general AI help, third-party service problems or bypassing a CAPTCHA or Cloudflare."
+tags: [bug, report, fault, feature-request, support, ticket, escalate, privacy, platform-issue, broken, private]
 metadata:
   player-one:
     emoji: "\U0001F41E"
     always: false
-    summary: "Report a bug, file a support ticket or send a feature request to the Player One team for an unresolved platform fault once heal has not fixed it: pin down the goal, what failed and where, gather screenshots, logs and an optional chat link, run the privacy check, get the operator's approval and submit, or file a public GitHub issue. For an agent facing a platform problem it cannot explain, or an operator who wants Player One changed; not for general AI help, third-party service problems or bypassing a CAPTCHA or Cloudflare."
 disable-model-invocation: true
 ---
 

@@ -1,6 +1,6 @@
 ---
 name: ordercli
-description: "Check past orders and live order status with the ordercli tool (Foodora; Deliveroo WIP). Activate when the user says: check my Foodora order, where is my food, what's my order status, list my past orders."
+description: "Checking past orders and live order status with the ordercli tool (Foodora works, Deliveroo is unfinished). For any agent when the user asks where their food is or to list their orders."
 tier: deferred
 tags: [foodora, food, delivery, orders, deliveroo, tracking]
 homepage: https://ordercli.sh
@@ -9,7 +9,6 @@ metadata:
     "player-one":
       {
         "emoji": "🛵",
-        "summary": "Checking past orders and live order status with the ordercli tool (Foodora works, Deliveroo is unfinished). For any agent when the user asks where their food is or to list their orders.",
         "requires": { "bins": ["ordercli"] },
         "install":
           [

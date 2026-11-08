@@ -1,8 +1,9 @@
 ---
 name: job-worker-code
-description: "Domain expertise for software engineering tasks: architecture, code structure, testing strategy, dependency analysis, implementation."
+description: "Role protocol adding software-engineering expertise (architecture fit, implementation order, testing, technical risks) for the worker running a coding task in a job; extends job-worker. For that worker while it runs a job task, not for the main agent."
+tags: [dependency]
 metadata:
-  {"player-one": {"emoji": "💻", "always": true, "summary": "Role protocol adding software-engineering expertise (architecture fit, implementation order, testing, technical risks) for the worker running a coding task in a job; extends job-worker. For that worker while it runs a job task, not for the main agent."}}
+  {"player-one": {"emoji": "💻", "always": true}}
 disable-model-invocation: true
 tier: deferred
 ---

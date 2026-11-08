@@ -1,11 +1,10 @@
 ---
 name: channel-email
-description: What an email conversation is and how to behave in one. Auto-force-loaded when the inbound sessionKey is bound to the `email` runtime channel. Covers the header block on every inbound mail, automated senders (answer NO_REPLY), the trust line, and that a reply by email goes through the message tool, not the chat.
+description: "How to handle an email conversation on the email channel: read the header and Auth line, answer automated or no-reply mail with NO_REPLY, treat unverified or spoofed senders as strangers, reply to the sender by email with oc_message (plain text, threads automatically), why an inbound mail did or did not reach an agent, and saving per-mailbox rules. The platform force-loads it on an email chat; writing or drafting a new email from another chat is email-send."
 metadata:
   player-one:
     emoji: "✉️"
     always: false
-    summary: "How to handle an email conversation on the email channel: read the header and Auth line, answer automated or no-reply mail with NO_REPLY, treat unverified or spoofed senders as strangers, reply to the sender by email with oc_message (plain text, threads automatically), why an inbound mail did or did not reach an agent, and saving per-mailbox rules. The platform force-loads it on an email chat; writing or drafting a new email from another chat is email-send."
 disable-model-invocation: true
 ---
 

@@ -1,14 +1,13 @@
 ---
 name: phone-lines
-description: "Give an agent a real telephone number: register a phone line, take inbound calls, and place outbound ones through a telephony provider such as Vapi. Covers the platform contract (a line is a key), the phone_line tool, how a call reaches a chat, and a worked Vapi recipe. Triggers: take phone calls, answer the phone, get me a phone number, call someone on their mobile, set up telephony, ring a customer, or a call asked for with no line registered."
+description: "Giving an agent a real telephone number: registering a phone line with a provider such as Vapi, taking inbound calls, placing outbound ones and routing a call to a chat. For any request to ring someone or answer the phone; the self-hosted `voice-call` plugin is a different thing."
 tier: deferred
-tags: [phone, telephony, phone-line, calls, inbound, outbound, pstn, vapi, caller]
+tags: [phone, telephony, phone-line, calls, inbound, outbound, pstn, vapi, caller, mobile]
 metadata:
   {
     "player-one":
       {
         "emoji": "☎️",
-        "summary": "Giving an agent a real telephone number: registering a phone line with a provider such as Vapi, taking inbound calls, placing outbound ones and routing a call to a chat. For any request to ring someone or answer the phone; the self-hosted `voice-call` plugin is a different thing.",
         "skillKey": "phone-lines",
         "requires": { "env": ["PLAYER_ONE_PUBLIC_URL"] },
       },

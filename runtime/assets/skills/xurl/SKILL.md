@@ -1,6 +1,6 @@
 ---
 name: xurl
-description: "Make authenticated requests to the X (Twitter) API with the xurl CLI. Activate when the user says: post a tweet, read my X timeline, call the Twitter API, search X, xurl."
+description: "Using X (Twitter) through the xurl CLI and raw authenticated API calls: posting a tweet with or without images or video, replying, quoting, reading timelines and mentions, searching posts, liking, reposting, bookmarks, following, blocking, DMs and user lookups. For any agent when the user asks to post to X or call the Twitter API."
 tier: deferred
 tags: [x, twitter, api, tweet, social, timeline]
 metadata:
@@ -8,7 +8,6 @@ metadata:
     "player-one":
       {
         "emoji": "🐦",
-        "summary": "Using X (Twitter) through the xurl CLI and raw authenticated API calls: posting a tweet with or without images or video, replying, quoting, reading timelines and mentions, searching posts, liking, reposting, bookmarks, following, blocking, DMs and user lookups. For any agent when the user asks to post to X or call the Twitter API.",
         "requires": { "bins": ["xurl"] },
         "install":
           [

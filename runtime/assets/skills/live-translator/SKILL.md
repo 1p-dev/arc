@@ -1,10 +1,9 @@
 ---
 name: live-translator
-description: "Real-time multi-language translation for a group conversation in chat: keep a participant list, detect each participant's language, and translate every message into every other participant's language, acting as an intelligent participant rather than a relay. Triggers: translate this chat, live translation, translate between us, multi-language meeting, group translator, be our interpreter, set up translation for X and Y, or mixed-language messages pasted in to bridge."
+description: "Real-time translation for a group chat where people speak different languages: keep a participant list, detect each language, translate every message into every other participant's language, and flag languages the model handles weakly. Applies when asked to translate between people, interpret or set up live translation."
 metadata:
   player-one:
     emoji: "🌐"
-    summary: "Real-time translation for a group chat where people speak different languages: keep a participant list, detect each language, translate every message into every other participant's language, and flag languages the model handles weakly. Applies when asked to translate between people, interpret or set up live translation."
 tier: deferred
 tags: [translator, translation, interpreter, multilingual, language, group-chat, live-translation, bridge, conversation, meeting]
 disable-model-invocation: true

@@ -1,12 +1,11 @@
 ---
 name: geminish
-description: "Work a coding task the way Gemini CLI does, with Player One's tools: a tight reason-act-observe loop that self-corrects and grounds every claim in retrieved current sources (Fold, docs, the web) rather than memory. Triggers: work like Gemini, gemini-style, ground this in real sources, check the current docs or repo before changing it. coding-router decides the tier."
+description: "Coding method in the style of Gemini CLI: small reason-act-observe steps, claims grounded in current sources (Fold, docs, web), verified by running. Applies when asked to work like Gemini or ground a change in real sources. coding-router picks the mechanism; the real Gemini CLI runs through acp-router."
 metadata:
   player-one:
     emoji: "✦"
-    summary: "Coding method in the style of Gemini CLI: small reason-act-observe steps, claims grounded in current sources (Fold, docs, web), verified by running. Applies when asked to work like Gemini or ground a change in real sources. coding-router picks the mechanism; the real Gemini CLI runs through acp-router."
 tier: deferred
-tags: [coding, engineering, gemini, craft, grounding, react-loop, verification]
+tags: [coding, engineering, gemini, craft, grounding, react-loop, verification, repo]
 ---
 
 # geminish

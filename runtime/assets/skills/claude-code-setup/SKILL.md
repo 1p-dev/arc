@@ -1,10 +1,9 @@
 ---
 name: claude-code-setup
-description: "Install and set up Claude Code on this instance as a coding harness, in chat through acpx and as claude --print: install the CLI, enable the ACP runtime, connect the user's Claude account with their permission, and verify. Triggers: set up or install Claude Code, use Claude Code here, connect Claude Code, enable the Claude coding agent, Claude Code says not authenticated. Sibling of the codex and gemini setup skills."
+description: "Install and set up Claude Code on this instance as a coding harness: install the claude CLI without sudo, enable the ACP runtime with oc_acpx_setup, connect the operator's Claude account with their permission, verify with oc_acp_test; then run it headless with claude --print (permission mode, streaming through cli_mirror, model choice). For install, set up, connect, not-authenticated or headless claude --print requests; launching sessions on a working harness is acp-router. Sibling of codex-setup."
 metadata:
   player-one:
     emoji: "🧰"
-    summary: "Install and set up Claude Code on this instance as a coding harness: install the claude CLI without sudo, enable the ACP runtime with oc_acpx_setup, connect the operator's Claude account with their permission, verify with oc_acp_test; then run it headless with claude --print (permission mode, streaming through cli_mirror, model choice). For install, set up, connect, not-authenticated or headless claude --print requests; launching sessions on a working harness is acp-router. Sibling of codex-setup."
 tier: deferred
 tags: [coding, claude-code, setup, install, acp, acpx, onboarding, harness]
 disable-model-invocation: true

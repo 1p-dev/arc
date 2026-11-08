@@ -1,6 +1,6 @@
 ---
 name: goplaces
-description: "Query the Google Places API (New) with the goplaces CLI: text search, place details, and resolve. Activate when the user says: find a place, look up a business location, search nearby restaurants, get place details, Google Places."
+description: "Query the Google Places API with the goplaces CLI: text search, nearby, place details, resolve. Applies when the user wants to find a place or business, search nearby restaurants or get place details. Needs the goplaces binary and a Places API key from the vault; calls may be billed."
 tier: deferred
 tags: [places, google, location, maps, search, business]
 homepage: https://github.com/steipete/goplaces
@@ -9,7 +9,6 @@ metadata:
     "player-one":
       {
         "emoji": "📍",
-        "summary": "Query the Google Places API with the goplaces CLI: text search, nearby, place details, resolve. Applies when the user wants to find a place or business, search nearby restaurants or get place details. Needs the goplaces binary and a Places API key from the vault; calls may be billed.",
         "requires": { "bins": ["goplaces"] },
         "install":
           [

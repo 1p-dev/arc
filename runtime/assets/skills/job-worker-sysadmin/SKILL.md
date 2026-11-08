@@ -1,8 +1,9 @@
 ---
 name: job-worker-sysadmin
-description: "Domain expertise for systems administration tasks: server management, deployments, DNS, networking, CI/CD, compilation, monitoring, containers, and infrastructure security."
+description: "Role protocol adding systems-administration expertise (servers, deployments, DNS, CI/CD, containers, monitoring, hardening) for the worker running a sysadmin task in a job; extends job-worker. For that worker while it runs a job task, not for the main agent."
+tags: [networking, infrastructure]
 metadata:
-  {"player-one": {"emoji": "🛠️", "always": true, "summary": "Role protocol adding systems-administration expertise (servers, deployments, DNS, CI/CD, containers, monitoring, hardening) for the worker running a sysadmin task in a job; extends job-worker. For that worker while it runs a job task, not for the main agent."}}
+  {"player-one": {"emoji": "🛠️", "always": true}}
 disable-model-invocation: true
 tier: deferred
 ---

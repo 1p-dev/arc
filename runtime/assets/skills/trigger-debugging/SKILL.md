@@ -1,11 +1,10 @@
 ---
 name: trigger-debugging
-description: Diagnose Flowdown triggers and providers when automatic runs do not fire, fire too often, stay in draft, fail approval, emit bad events, or do not start the expected accepted flow build. Also when the agent has gone quiet on a channel or a message vanished without a flow running.
+description: "Diagnosing why a flow did or did not run on its own: a Flowdown trigger or provider that does not fire, fires too often, stays draft or disabled, fails approval, emits an undeclared event or starts a stale build; a scheduled (cron) flow that did not run; an email or channel message that never started its flow (email pre-filters, claims, unclaimed handling, conversation locks); an agent gone quiet on a channel or a message that vanished. Debugging only; setting up a provider is `provider-setup`."
 metadata:
   player-one:
     emoji: "\U0001F9ED"
     always: false
-    summary: "Diagnosing why a flow did or did not run on its own: a Flowdown trigger or provider that does not fire, fires too often, stays draft or disabled, fails approval, emits an undeclared event or starts a stale build; a scheduled (cron) flow that did not run; an email or channel message that never started its flow (email pre-filters, claims, unclaimed handling, conversation locks); an agent gone quiet on a channel or a message that vanished. Debugging only; setting up a provider is `provider-setup`."
 disable-model-invocation: true
 ---
 

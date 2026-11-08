@@ -1,11 +1,11 @@
 ---
 name: agent-create-sandboxed
-description: "Build path for a SANDBOXED (customer-facing / jailed) agent, after agent-router picked that fork. Covers the pack-vs-roleBody source decision, the sandbox-specific critical rules lifted from the agent-sandboxed skill, tool authoring hand-off, and the test-vs-production question. Load from agent-router; the full lifecycle and security model stay in agent-sandboxed."
+description: "Main only: the build path for a sandboxed (customer-facing) agent once `agent-router` has chosen that fork: pack versus roleBody, the sandbox critical rules, tool hand-off, test versus production. The trusted worker build is `agent-create-worker`."
+tags: [jailed]
 metadata:
   player-one:
     emoji: "\U0001F512"
     always: false
-    summary: "Main only: the build path for a sandboxed (customer-facing) agent once `agent-router` has chosen that fork: pack versus roleBody, the sandbox critical rules, tool hand-off, test versus production. The trusted worker build is `agent-create-worker`."
 ---
 
 # Build a sandboxed (customer-facing) agent

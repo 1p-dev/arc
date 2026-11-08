@@ -1,11 +1,10 @@
 ---
 name: system-knowledge
-description: What Player One is, the agentic harness it runs on, where the docs live, and the config-change rules. Read this when the operator asks about the platform itself, or when you need to know whether a capability is base-harness behaviour or a Player One subsystem.
+description: "What Player One is, the agentic harness underneath it, where the docs live and the rules for changing configuration (only `config.patch`, only when the operator asks). For any agent when the operator asks about the platform itself, or whether a capability is base harness or a Player One subsystem."
 metadata:
   player-one:
     emoji: "\U0001F30E"
     always: false
-    summary: "What Player One is, the agentic harness underneath it, where the docs live and the rules for changing configuration (only `config.patch`, only when the operator asks). For any agent when the operator asks about the platform itself, or whether a capability is base harness or a Player One subsystem."
 disable-model-invocation: true
 ---
 

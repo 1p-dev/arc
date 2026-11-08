@@ -1,12 +1,11 @@
 ---
 name: attachment
-tags: [upload, uploads, file, files, zip, archive, attachment, export, documents, media-dump, large-file, import]
-description: "What to do when someone uploads files: a zip or archive, a media dump, an export, a pile of documents, or one large file. Work out whether they want a memory space or knowledge base built from it, it organised, processed or analysed, or simply stored, and ask first when that is not obvious. Use for most archive and zip uploads and any large file."
+tags: [upload, uploads, file, files, zip, archive, attachment, export, documents, media-dump, large-file, import, analyse]
+description: "What to do when someone uploads or attaches files: a zip or archive, a media dump, a data export, a pile of documents or one large file. Open a chat attachment correctly, size it up without unpacking, find readers for the formats (pdf, presentations, markitdown), and ask whether they want a memory space or knowledge base built from it, the files organized, processed or analyzed, or just stored. Not for voice recordings, already transcribed."
 metadata:
   player-one:
     emoji: "\U0001F4E6"
     always: false
-    summary: "What to do when someone uploads or attaches files: a zip or archive, a media dump, a data export, a pile of documents or one large file. Open a chat attachment correctly, size it up without unpacking, find readers for the formats (pdf, presentations, markitdown), and ask whether they want a memory space or knowledge base built from it, the files organized, processed or analyzed, or just stored. Not for voice recordings, already transcribed."
 ---
 
 # Someone uploaded files -- help them with what they actually want

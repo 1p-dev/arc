@@ -1,12 +1,11 @@
 ---
 name: context-search-basics
-description: "Routine use of `context_search`: what one call searches, writing the brief yourself, loading a skill or tool you can already name instead of searching, working from the ranked rows, loading a skill a search surfaced, reading memory-space and chat rows, and checking chats and cron runs because day notes lag."
+description: "How to use `context_search` day to day: what one call searches, writing the brief in your own words, loading a skill or tool you can already name rather than searching for it, working from the ranked rows and opening a record before quoting it, loading a skill a search surfaced, the memory-space slug a row gives for save_memory, opening a chat row with oc_sessions_history, and checking chats and cron runs before saying nothing happened on a day. For an agent unsure how to write a brief or act on what came back; a search that missed is search-router."
 tags: [search, context_search, brief, ranked, rows, load, skills_load, tools_load, memory-space, day-notes, discovery]
 metadata:
   player-one:
     emoji: "\U0001F50D"
     always: false
-    summary: "How to use `context_search` day to day: what one call searches, writing the brief in your own words, loading a skill or tool you can already name rather than searching for it, working from the ranked rows and opening a record before quoting it, loading a skill a search surfaced, the memory-space slug a row gives for save_memory, opening a chat row with oc_sessions_history, and checking chats and cron runs before saying nothing happened on a day. For an agent unsure how to write a brief or act on what came back; a search that missed is search-router."
 disable-model-invocation: true
 ---
 

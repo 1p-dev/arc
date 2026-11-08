@@ -1,11 +1,10 @@
 ---
 name: nano-main-router
-description: Main-agent specifics for the loop -- recovering trimmed context with context_search after compaction, saving with save_memory, agent lifecycle via agent-router, communication skill for async operator reach, resource-guard on memory pressure, and matching the user's technical level.
+description: "For the main agent only: main's extensions to the work loop. After compaction, re-run `context_search` for what the trimmed turns held, and save with `save_memory`; agent lifecycle goes to `agent-router`; reaching the operator when away is `communication`; memory pressure is `resource-guard`; match the user's technical level. Always in main's prompt."
 metadata:
   player-one:
     emoji: "\U0001F9ED"
     always: false
-    summary: "For the main agent only: main's extensions to the work loop. After compaction, re-run `context_search` for what the trimmed turns held, and save with `save_memory`; agent lifecycle goes to `agent-router`; reaching the operator when away is `communication`; memory pressure is `resource-guard`; match the user's technical level. Always in main's prompt."
 disable-model-invocation: true
 # dev (not loaded -- frontmatter comment): Main-agent extensions to the loop (compaction recovery, agent lifecycle, comms, tech level). Force-loaded into the main agent's prompt every turn; keep it tiny. The search extensions (memory is context_search, cross-project Fold through a Fold MCP server) moved word for word to `memory-router` on 2026-11-07; the compaction sentence stays because it fires on a compaction, not a brief, and the save sentence stays because saving is an every-turn rule (operator, 2026-11-07).
 ---

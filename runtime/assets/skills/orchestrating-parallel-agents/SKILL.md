@@ -1,13 +1,12 @@
 ---
 name: orchestrating-parallel-agents
-description: "Run several helper agents at once on shared work and integrate what they produce. Load before starting a second helper while one is still working, or when two or more agents will touch the same files, workspace, site or system: 'get a few agents on this', 'run these in parallel', 'coordinate them', 'who is doing what', 'they keep colliding', 'one agent undid another's work'. One helper on one slice is `delegate`."
+description: "For the orchestrator, the agent the operator is talking to, when asked to orchestrate, coordinate or lead work split across two or more helpers or specialists running at once, above all on shared files, sites or systems: briefing each with the roster and decisions, avoiding collisions, naming one publisher, resuming rather than respawning helpers, verifying their claims and reporting back with open decisions last. Not for one helper on one slice (`delegate`), and not a reason to create a job to get a coordinator."
 tier: core
 tags: [orchestration, delegation, parallel, helpers, teammate, coordination, collision, roster, shared-work, integration, context, effort, resume, reporting]
 metadata:
   player-one:
     emoji: "\U0001F9ED"
     always: false
-    summary: "For the orchestrator, the agent the operator is talking to, when asked to orchestrate, coordinate or lead work split across two or more helpers or specialists running at once, above all on shared files, sites or systems: briefing each with the roster and decisions, avoiding collisions, naming one publisher, resuming rather than respawning helpers, verifying their claims and reporting back with open decisions last. Not for one helper on one slice (`delegate`), and not a reason to create a job to get a coordinator."
 disable-model-invocation: true
 ---
 

@@ -1,11 +1,11 @@
 ---
 name: agent-verify
-description: "Prove a newly created agent actually works before handing it over -- infra, resolved toolset, live message round-trip, live tool invocation, recall smoke-check, and project/access. Includes the rule that a tenant-wide sandbox-agent check finding is never this agent's blocker. Load from agent-router at the end of a build."
+description: "Main only: proving a newly created agent works before handing it over, with the infra check, resolved toolset, live message round-trip, live tool call, recall check and project access check. Loaded from `agent-router` at the end of a build."
+tags: [smoke]
 metadata:
   player-one:
     emoji: "\U00002705"
     always: false
-    summary: "Main only: proving a newly created agent works before handing it over, with the infra check, resolved toolset, live message round-trip, live tool call, recall check and project access check. Loaded from `agent-router` at the end of a build."
 ---
 
 # Confirm a new agent: ready to work, ready to go

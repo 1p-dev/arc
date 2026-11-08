@@ -1,6 +1,6 @@
 ---
 name: himalaya
-description: "Manage email over IMAP/SMTP with the himalaya CLI: list, read, write, reply, forward, and search messages. Activate when the user says: check my email, send an email over IMAP, read my inbox, search my mail, reply to an email."
+description: "Email over IMAP/SMTP with the himalaya CLI: list, read, search, write, reply, forward. Applies only to local mail backends such as Notmuch, or a reviewed broker adapter; it is never configured with passwords from the shell. Connecting the operator's remote mailbox is email-connect; sending is email-send."
 tier: deferred
 tags: [email, imap, smtp, himalaya, inbox, mail]
 homepage: https://github.com/pimalaya/himalaya
@@ -9,7 +9,6 @@ metadata:
     "player-one":
       {
         "emoji": "📧",
-        "summary": "Email over IMAP/SMTP with the himalaya CLI: list, read, search, write, reply, forward. Applies only to local mail backends such as Notmuch, or a reviewed broker adapter; it is never configured with passwords from the shell. Connecting the operator's remote mailbox is email-connect; sending is email-send.",
         "requires": { "bins": ["himalaya"] },
         "install":
           [

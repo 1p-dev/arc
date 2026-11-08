@@ -1,10 +1,10 @@
 ---
 name: weather
-description: "Get current weather and forecasts via wttr.in or Open-Meteo. Activate when the user says: what's the weather, the forecast for tomorrow, will it rain, the weather in a city. Produces a current-conditions + forecast summary."
+description: "Current weather and forecasts for a place via wttr.in or Open-Meteo. For 'what is the weather', 'will it rain' and travel-weather checks; not for historical weather or climate analysis."
 tier: deferred
-tags: [weather, forecast, temperature, climate, rain]
+tags: [weather, forecast, temperature, climate, rain, tomorrow, city, conditions]
 homepage: https://wttr.in/:help
-metadata: { "player-one": { "summary": "Current weather and forecasts for a place via wttr.in or Open-Meteo. For 'what is the weather', 'will it rain' and travel-weather checks; not for historical weather or climate analysis.", "emoji": "☔", "requires": { "bins": ["curl"] } } }
+metadata: { "player-one": { "emoji": "☔", "requires": { "bins": ["curl"] } } }
 ---
 
 # Weather Skill

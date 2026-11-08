@@ -1,11 +1,11 @@
 ---
 name: memory-router
-description: Router for memory recall, saving, project/global Memory connections, creating/filling a Memory Space, the Memories UI, and Fold. Load when a request is about remembering, recalling, or managing Memory Spaces; it names the detail skill for each lane.
+description: "Map for memory and knowledge-base work: remember or recall something (search-router), saving, which memories an agent can search and sharing one with a project or globally, a memory search that finds nothing (attach or repair its Fold index), creating (memory-system) or filling (memory-building) a Memory Space, the Memories page, rescanning or modernizing legacy Spaces, and searching related code-repo Fold projects through a Fold MCP server. Applies when a request is about remembering, recalling or managing memory, or a task touches a repo listed under Related Fold projects. One ordinary save is just save_memory."
+tags: [connections]
 metadata:
   player-one:
     emoji: "🧠"
     always: false
-    summary: "Map for memory and knowledge-base work: remember or recall something (search-router), saving, which memories an agent can search and sharing one with a project or globally, a memory search that finds nothing (attach or repair its Fold index), creating (memory-system) or filling (memory-building) a Memory Space, the Memories page, rescanning or modernizing legacy Spaces, and searching related code-repo Fold projects through a Fold MCP server. Applies when a request is about remembering, recalling or managing memory, or a task touches a repo listed under Related Fold projects. One ordinary save is just save_memory."
 disable-model-invocation: true
 # dev (not loaded -- frontmatter comment): The memory router-of-routers. One screen; points each memory lane at its detail skill. Reached from common-router (keyword) and nano-loop (the basics paragraph). Keep it a map, not a manual.
 ---

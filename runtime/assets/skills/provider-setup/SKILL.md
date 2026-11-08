@@ -1,11 +1,11 @@
 ---
 name: provider-setup
-description: Set up a Flowdown trigger provider interactively from the operator chat — configure the connection, capture a sample event, register, and activate after explicit operator approval. Use when a flow needs to start from email, schedules, webhooks, APIs, files, queues, feeds, calendars, or any other external source.
+description: "Setting up a Flowdown trigger provider from the operator chat: connecting an external source (email, webhook, API, feed, calendar), capturing a sample event, then activating after approval. When a flow must start from a source not yet registered; a provider that does not fire is `trigger-debugging`."
+tags: [queues, schedules]
 metadata:
   player-one:
     emoji: "\U0001F50C"
     always: false
-    summary: "Setting up a Flowdown trigger provider from the operator chat: connecting an external source (email, webhook, API, feed, calendar), capturing a sample event, then activating after approval. When a flow must start from a source not yet registered; a provider that does not fire is `trigger-debugging`."
 disable-model-invocation: true
 ---
 

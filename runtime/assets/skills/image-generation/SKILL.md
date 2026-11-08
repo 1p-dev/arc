@@ -1,8 +1,8 @@
 ---
 name: image-generation
-description: "Generate, draw, make, edit or compose an image from a prompt with the image_generate tool or native model output: picking a provider, connecting its key through the providers tool rather than env or config, the per-provider parameter quirks (OpenAI takes size, Google, xai, fal and OpenRouter take aspectRatio and resolution), how an unpinned model auto-picks a connected provider, and the list action for recovery."
+description: "Making a picture with the image_generate tool or native model output: generate, draw, create, edit or compose an image, photo, illustration or artwork from a prompt or from reference images. Covers which image models are available (action list), connecting an image provider's API key through the providers tool, OpenAI key versus ChatGPT-plan images, size versus aspect ratio and resolution per provider, and missing or invalid key errors. Higgsfield photoreal assets are video-production-router."
 metadata:
-  {"player-one": {"emoji": "🖼️", "always": true, "summary": "Making a picture with the image_generate tool or native model output: generate, draw, create, edit or compose an image, photo, illustration or artwork from a prompt or from reference images. Covers which image models are available (action list), connecting an image provider's API key through the providers tool, OpenAI key versus ChatGPT-plan images, size versus aspect ratio and resolution per provider, and missing or invalid key errors. Higgsfield photoreal assets are video-production-router.", "tools": ["image_generate"]}}
+  {"player-one": {"emoji": "🖼️", "always": true, "tools": ["image_generate"]}}
 tier: deferred
 ---
 

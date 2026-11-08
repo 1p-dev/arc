@@ -1,10 +1,10 @@
 ---
 name: british-writing-style
-description: "Apply British professional writing style when drafting or editing text. Uses British English spelling, vocabulary, and punctuation conventions. Conservative, direct tone with banned AI patterns."
+description: "House rules for writing, drafting, editing or proofreading prose in British (UK) English: spelling, single quotes, no em dashes, short paragraphs, banned AI patterns. For any agent writing text a person will read (a reply, email, post or document) when British English is wanted; the American variant is american-writing-style."
+tags: [professional, vocabulary, punctuation, tone]
 metadata:
   player-one:
     emoji: "🇬🇧"
-    summary: "House rules for writing, drafting, editing or proofreading prose in British (UK) English: spelling, single quotes, no em dashes, short paragraphs, banned AI patterns. For any agent writing text a person will read (a reply, email, post or document) when British English is wanted; the American variant is american-writing-style."
 tier: deferred
 disable-model-invocation: true
 ---

@@ -1,11 +1,11 @@
 ---
 name: agent-manage-worker
-description: "Everything you do to a TRUSTED internal agent (worker or coordinator) after it exists -- re-inspect what it is, change its skills, tools, channels, memory, team membership or identity, repurpose it, and retire it. Load alongside agent-create-worker when building one, and on its own for any later change. Sandboxed agents follow agent-manage-sandboxed instead."
+description: "Main only: everything done to a trusted internal agent (worker or coordinator) after it exists: re-inspect it, change skills, tools, channels, memory, team or identity, repurpose or retire it. Sandboxed agents follow `agent-manage-sandboxed`; building one is `agent-create-worker`."
+tags: [membership]
 metadata:
   player-one:
     emoji: "\U0001F527"
     always: false
-    summary: "Main only: everything done to a trusted internal agent (worker or coordinator) after it exists: re-inspect it, change skills, tools, channels, memory, team or identity, repurpose or retire it. Sandboxed agents follow `agent-manage-sandboxed`; building one is `agent-create-worker`."
 ---
 
 # Managing a trusted internal agent

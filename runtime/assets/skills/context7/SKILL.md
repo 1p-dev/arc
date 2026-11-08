@@ -1,10 +1,10 @@
 ---
 name: context7
-description: "Current, version-accurate docs for any external library, framework, SDK, API, CLI or cloud service from Context7, instead of stale training memory: the latest API syntax, config, install steps, migration changes, a library-specific error, a working example. Not for general programming or your own business logic."
+description: "Current, version-accurate docs for an external library, framework, SDK, API, CLI or cloud service from Context7 instead of stale memory: latest syntax, setup, migration notes, a library-specific error. Any agent; not for general programming, your own business logic or code review."
 tier: deferred
 tags: [context7, documentation, api-docs, sdk, library, framework, external-api, current-docs, mcp, reference]
 homepage: https://context7.com
-metadata: { "player-one": { "emoji": "📚", "summary": "Current, version-accurate docs for an external library, framework, SDK, API, CLI or cloud service from Context7 instead of stale memory: latest syntax, setup, migration notes, a library-specific error. Any agent; not for general programming, your own business logic or code review." } }
+metadata: { "player-one": { "emoji": "📚" } }
 ---
 
 # context7

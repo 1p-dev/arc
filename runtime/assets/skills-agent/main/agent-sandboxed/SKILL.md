@@ -1,11 +1,11 @@
 ---
 name: agent-sandboxed
-description: How to design, create, equip, and maintain sandboxed (customer-facing) agents. Read this before creating any agent that will interact with users outside your organisation, or any time an operator asks about public-facing bots, support agents, intake forms, or external automations.
+description: "Main only: the full guide to sandboxed (customer-facing, jailed) agents such as a support bot, public chatbot or intake bot: why they are jailed and what toolset they get, design, creation, knowledge base and memory, read-only workspace shares, `sandbox_` tools, connecting a channel, handover checks, reviewing suggestions and later edits. Read before creating any agent that talks to people outside the organization. A plain-language explanation for the operator is `agent-sandboxed-explain`."
+tags: [forms, automations, equip, maintain]
 metadata:
   player-one:
     emoji: "\U0001F6E1\uFE0F"
     always: false
-    summary: "Main only: the full guide to sandboxed (customer-facing, jailed) agents such as a support bot, public chatbot or intake bot: why they are jailed and what toolset they get, design, creation, knowledge base and memory, read-only workspace shares, `sandbox_` tools, connecting a channel, handover checks, reviewing suggestions and later edits. Read before creating any agent that talks to people outside the organization. A plain-language explanation for the operator is `agent-sandboxed-explain`."
 ---
 
 # Sandboxed agents

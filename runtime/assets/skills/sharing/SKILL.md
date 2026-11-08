@@ -1,10 +1,9 @@
 ---
 name: sharing
-description: "Share this chat's files with other Player One installations, take in what members of a share send, or share one of this installation's agents. Load when the chat carries a [Shared ...] block, or the operator says: share this file with them, send them my changes, what did they change, take in their version, join this share, they sent me a share link, let them wake you, stop sharing, share my agent, connect to their agent, pair with another instance, put our agent on our website. Covers the share tool and who decides each of its actions, taking in sends, foreign agents, the a2a_connections pairing actions and the one step only a person takes."
+description: "Sharing with other Player One installations: share this chat's files or documents to work on them together (invite, send changes, take in a member's version, see what they changed, stop sharing), and share an agent by pairing code with another instance or open a sandboxed agent to anyone on a public link, such as on a website. Load when the chat carries a [Shared ...] block, or the operator asks to share, join a share or a share link, pair with or connect to another instance's agent, or stop sharing."
 tags: [sharing, shares, files, a2a, agents, pairing, connections, remote, public-link]
 metadata:
   player-one:
-    summary: "Sharing with other Player One installations: share this chat's files or documents to work on them together (invite, send changes, take in a member's version, see what they changed, stop sharing), and share an agent by pairing code with another instance or open a sandboxed agent to anyone on a public link, such as on a website. Load when the chat carries a [Shared ...] block, or the operator asks to share, join a share or a share link, pair with or connect to another instance's agent, or stop sharing."
     emoji: "\U0001F517"
 disable-model-invocation: true
 ---

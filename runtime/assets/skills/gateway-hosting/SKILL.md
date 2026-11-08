@@ -1,12 +1,12 @@
 ---
 name: gateway-hosting
-description: "Publish and manage tenant sites through the trusted hosting tool. Use when the operator wants to publish an app, inspect or stop a hosted site, or needs a custom-domain hand-off."
+description: "Publishing an app or static site with the hosting tool and managing it: host-app (a managed server at a stable public URL that restarts itself), a static mount, a temporary preview that expires, promote to permanent, list, logs, stop, restart, unmount. Custom domains are handed back to the operator. Applies when the operator wants an app or site published at a public URL, or a hosted one inspected, restarted or stopped. A site that is down is heal-hosting; hosting-router is the map."
+tags: [tenant]
 tier: core
 keywords: ["host", "deploy", "publish", "website", "domain", "online", "internet", "public", "url", "site", "binding"]
 metadata:
   player-one:
     emoji: "🌐"
-    summary: "Publishing an app or static site with the hosting tool and managing it: host-app (a managed server at a stable public URL that restarts itself), a static mount, a temporary preview that expires, promote to permanent, list, logs, stop, restart, unmount. Custom domains are handed back to the operator. Applies when the operator wants an app or site published at a public URL, or a hosted one inspected, restarted or stopped. A site that is down is heal-hosting; hosting-router is the map."
 disable-model-invocation: true
 ---
 

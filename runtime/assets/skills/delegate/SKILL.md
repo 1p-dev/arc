@@ -1,12 +1,11 @@
 ---
 name: delegate
 tags: [delegate, helper, teammate, background, sub-agent, slice, transcript, handoff]
-description: "Everything you do with a background helper. Start one for a self-contained slice, continue it through the same session, inspect its transcript, and fold its explicit reply back into your work. Tool: teammate for new and existing chats; oc_sessions_history for inspection. Not a job and not a conversation handoff."
+description: "Handing one self-contained slice of work to a background helper or sub-agent with the teammate tool so it runs in parallel or off this chat: pick a specialist agent (oc_agents_list), write its brief, send follow-ups to the same helper, check on it or read its transcript when it seems stuck, stand it down to take the work back, and consult an agent on another connected instance. Multi-part work needing a plan or several coordinated agents is a job (work-router). Not for job workers."
 metadata:
   player-one:
     emoji: "\U0001F6F0"
     always: false
-    summary: "Handing one self-contained slice of work to a background helper or sub-agent with the teammate tool so it runs in parallel or off this chat: pick a specialist agent (oc_agents_list), write its brief, send follow-ups to the same helper, check on it or read its transcript when it seems stuck, stand it down to take the work back, and consult an agent on another connected instance. Multi-part work needing a plan or several coordinated agents is a job (work-router). Not for job workers."
 disable-model-invocation: true
 ---
 

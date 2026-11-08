@@ -1,11 +1,11 @@
 ---
 name: watchers
-description: "Set up a watcher or trigger without a flow: watch a file and say when it changes, poll an API and notify when a value changes, or take an inbound webhook and message someone. Read before arming any watch, poll or notify-on-event. Covers the one-shot file watcher, the durable poll watcher, change detection, self-disable and the pre-flight notify self-test. Triggers: watch this file, tell me when it changes, poll an API, alert me when, ping me if."
+description: "Arming a watcher or trigger without a flow: watch a file, poll an API for a change, or take an inbound webhook and message someone, with a notify self-test first. For event or condition requests; clock-based reminders are `cron-scheduling`, a POST-in URL for a service is `webhooks`."
+tags: [alert, ping, detection]
 metadata:
   player-one:
     emoji: "👁️"
     always: false
-    summary: "Arming a watcher or trigger without a flow: watch a file, poll an API for a change, or take an inbound webhook and message someone, with a notify self-test first. For event or condition requests; clock-based reminders are `cron-scheduling`, a POST-in URL for a service is `webhooks`."
 disable-model-invocation: true
 ---
 

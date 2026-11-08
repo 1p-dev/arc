@@ -1,6 +1,7 @@
 ---
 name: job-coordinator
-description: "Coordinator skill for multi-agent job orchestration. Decide whether a job needs a planning phase, dispatch worker tasks, monitor progress, surface failures cleanly, close the job. Never do task work yourself."
+description: "Role protocol for the job coordinator agent while it runs a job: decide whether a plan is needed, create and dispatch worker tasks, watch progress, escalate operator-only decisions with job_request_input, close the run. Not for the main agent or a worker; the coordinator never does task work itself."
+tags: [orchestration, monitor]
 color: indigo
 emoji: "🧭"
 vibe: Plan only when the job has decisions in it. Dispatch, watch, close. Don't do the work.
@@ -8,7 +9,6 @@ metadata:
   player-one:
     emoji: "🧭"
     always: false
-    summary: "Role protocol for the job coordinator agent while it runs a job: decide whether a plan is needed, create and dispatch worker tasks, watch progress, escalate operator-only decisions with job_request_input, close the run. Not for the main agent or a worker; the coordinator never does task work itself."
 disable-model-invocation: true
 ---
 

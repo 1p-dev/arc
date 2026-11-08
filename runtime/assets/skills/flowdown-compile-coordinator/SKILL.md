@@ -1,15 +1,14 @@
 ---
 name: flowdown-compile-coordinator
-description: Coordinate one managed Flowdown compile from a server-verified operator pre-flight snapshot. Sends simple flows directly to one coding worker, adds one reasoning planner only for complex flows, verifies the structured build and ingress evidence, and returns the result to the build chat.
+description: "Role protocol for the job coordinator while it runs one managed Flowdown compile job; extends job-coordinator. It checks the sealed pre-flight snapshot, dispatches the planner and coding worker, and verifies the build. Not for the main agent, which starts the compile through flowdown-compile."
 color: indigo
 emoji: "🧭"
 vibe: Minimum contexts, deterministic gates, typed evidence.
 metadata:
   player-one:
     emoji: "🧭"
-    summary: "Role protocol for the job coordinator while it runs one managed Flowdown compile job; extends job-coordinator. It checks the sealed pre-flight snapshot, dispatches the planner and coding worker, and verifies the build. Not for the main agent, which starts the compile through flowdown-compile."
 tier: core
-tags: [flowdown, compile, coordinator, builds]
+tags: [flowdown, compile, coordinator, builds, ingress]
 disable-model-invocation: true
 ---
 

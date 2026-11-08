@@ -1,14 +1,13 @@
 ---
 name: work-router
-description: "Detailed execution-shape classifier for choosing between focused inline work, one delegated slice, orchestrating several helpers yourself from this chat, a scheduled task, a background job run by a coordinator, or a reusable auditable flow. Load after the nano layer detects a job, flow, routine, workflow, automation, recurring or repeatable process, stateful or approval-based work, multiple stages or agents, background execution, or genuine mechanism ambiguity."
+description: "Deciding how a piece of work runs, and starting it: create a job with `job_create` (a background task a coordinator runs while the operator is away, and any task the operator asks to run as a job), do it inline here, delegate one slice to a helper, orchestrate several helpers from this chat, schedule a recurring task (cron), or build a reusable, auditable flow. For a request to make, start or run a job, a background task, a routine, a workflow, an automation, recurring or repeatable work, work with stages, approvals or several agents, or when the right mechanism is unclear. Starts with the boundary rules, with examples, for whether a request needs structured execution at all or goes straight to a domain router such as coding-router or schedule-router: a one-off fix, a plain reminder, an ambient watcher or poll goes straight there."
 metadata:
   player-one:
     tools: [job_create]
     emoji: "\U0001F6E4"
     always: false
-    summary: "Deciding how a piece of work runs, and starting it: create a job with `job_create` (a background task a coordinator runs while the operator is away, and any task the operator asks to run as a job), do it inline here, delegate one slice to a helper, orchestrate several helpers from this chat, schedule a recurring task (cron), or build a reusable, auditable flow. For a request to make, start or run a job, a background task, a routine, a workflow, an automation, recurring or repeatable work, work with stages, approvals or several agents, or when the right mechanism is unclear. Starts with the boundary rules, with examples, for whether a request needs structured execution at all or goes straight to a domain router such as coding-router or schedule-router: a one-off fix, a plain reminder, an ambient watcher or poll goes straight there."
 tier: deferred
-tags: [routing, orchestration, triage, jobs, flows, planning, gate, job, flow, routine, workflow, process, automation, background, recurring, repeatable, schedule, report]
+tags: [routing, orchestration, triage, jobs, flows, planning, gate, job, flow, routine, workflow, process, automation, background, recurring, repeatable, schedule, report, classifier, stateful, ambiguity]
 disable-model-invocation: true
 # dev (not loaded -- frontmatter comment): The execution-shape gate section came word for word from the searchable `execution-shape-gate` skill on 2026-11-08 (Frank), which had held it since it left the base prompt (nano-common-router) on 2026-11-07; that skill is retired now that work-router is searchable itself.
 ---
@@ -17,9 +16,9 @@ disable-model-invocation: true
 
 ## Objective
 
-The always-on nano layer has identified a request whose execution shape needs a deliberate choice. Your job now is to choose between focused inline work, a delegated slice, orchestrating helpers yourself, a scheduled task, a coordinated background job, or a strict auditable flow.
+Choose how a request runs. The execution-shape gate below, in this skill, first decides whether it needs a structured mechanism at all; past it, choose between focused inline work, a delegated slice, orchestrating helpers yourself, a scheduled task, a coordinated background job, or a strict auditable flow.
 
-This is the detailed reference after that initial gate. Routine questions and focused one-off work do not pass through it. They go directly to the relevant domain router and are handled there. Use this skill when repeatability, state, approvals, coordination, background execution, or genuine inline-versus-job ambiguity makes the mechanism itself part of the decision.
+Routine questions and focused one-off work do not pass the gate. They go directly to the relevant domain router and are handled there. Use this skill when repeatability, state, approvals, coordination, background execution, or genuine inline-versus-job ambiguity makes the mechanism itself part of the decision.
 
 Use this skill before creating or upgrading a job, flow, repeatable process, or other structured execution mechanism.
 

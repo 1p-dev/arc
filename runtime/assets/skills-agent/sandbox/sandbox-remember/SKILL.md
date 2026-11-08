@@ -1,11 +1,10 @@
 ---
 name: sandbox-remember
-description: Saving-learning baseline for sandboxed agents. Use `suggestion_record` immediately to pass durable knowledge gaps, corrections, learnable failures, recurring user needs, and capability gaps to the owner for review.
+description: "For a sandboxed (customer-facing) agent only: how to pass durable learning to its owner with `suggestion_record` (knowledge gaps, corrections, tool failures, recurring needs, missing capability). It has no other way to write anything durable and never claims it changed itself."
 metadata:
   player-one:
     emoji: "\U0001F4DD"
     always: false
-    summary: "For a sandboxed (customer-facing) agent only: how to pass durable learning to its owner with `suggestion_record` (knowledge gaps, corrections, tool failures, recurring needs, missing capability). It has no other way to write anything durable and never claims it changed itself."
 disable-model-invocation: true
 ---
 

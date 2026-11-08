@@ -1,15 +1,14 @@
 ---
 name: gifgrep
-description: "Search GIF providers, download results, and extract stills or contact sheets with the gifgrep CLI/TUI. Activate when the user says: find a GIF, search for a GIF, download a GIF, get a reaction GIF."
+description: "Search GIF providers, download results and extract stills or contact sheets with the gifgrep CLI. Applies when the user wants to find, search for or download a GIF or reaction GIF. Needs the gifgrep binary."
 tier: deferred
-tags: [gif, search, image, download, meme, animation]
+tags: [gif, search, image, download, meme, animation, tui]
 homepage: https://gifgrep.com
 metadata:
   {
     "player-one":
       {
         "emoji": "🧲",
-        "summary": "Search GIF providers, download results and extract stills or contact sheets with the gifgrep CLI. Applies when the user wants to find, search for or download a GIF or reaction GIF. Needs the gifgrep binary.",
         "requires": { "bins": ["gifgrep"] },
         "install":
           [

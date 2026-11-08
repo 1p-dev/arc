@@ -1,10 +1,10 @@
 ---
 name: american-writing-style
-description: "Apply American professional writing style when drafting or editing text. Uses American English spelling, vocabulary, and punctuation conventions. Conservative, direct tone with banned AI patterns."
+description: "House rules for writing, drafting, editing or proofreading prose in American (US) English: spelling, double quotes, Oxford comma, no em dashes, short paragraphs, banned AI patterns. For any agent writing text a person will read (a reply, email, post or document) when American English is wanted; the British variant is british-writing-style."
+tags: [professional, vocabulary, punctuation, tone]
 metadata:
   player-one:
     emoji: "🇺🇸"
-    summary: "House rules for writing, drafting, editing or proofreading prose in American (US) English: spelling, double quotes, Oxford comma, no em dashes, short paragraphs, banned AI patterns. For any agent writing text a person will read (a reply, email, post or document) when American English is wanted; the British variant is british-writing-style."
 tier: deferred
 disable-model-invocation: true
 ---

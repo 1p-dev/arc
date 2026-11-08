@@ -1,6 +1,6 @@
 ---
 name: flow-router
-description: "Route Flowdown-related requests to the correct workflow: explain flows, author or edit FLOW.md, lint or review source, compile with the compiler LLM, accept or run a build, set up providers/triggers, approve automation, or debug trigger/runtime failures."
+description: "Entry point for Flowdown state-machine flows (FLOW.md) once that shape is chosen or the operator mentions flows, Flowdown or FLOW.md: explain flows, pick an approval, batch, webhook or fan-out pattern (flow-shapes), write or lint FLOW.md (flowdown), compile or recompile (flowdown-compile), test a built flow on real cases and record corrections in REVIEW.md (flow-test), copy a flow with other settings, one-shot callback URLs for Stripe or OAuth (flow-webhooks), providers, pause, resume or test-fire triggers, and debug a failed or stuck run. Never runs a flow in chat."
 color: violet
 emoji: "🔀"
 vibe: Keeps every Flowdown request on the right path, from authoring through compile, approval, runtime, and diagnostics.
@@ -8,9 +8,8 @@ metadata:
   player-one:
     emoji: "\U0001F500"
     always: false
-    summary: "Entry point for Flowdown state-machine flows (FLOW.md) once that shape is chosen or the operator mentions flows, Flowdown or FLOW.md: explain flows, pick an approval, batch, webhook or fan-out pattern (flow-shapes), write or lint FLOW.md (flowdown), compile or recompile (flowdown-compile), test a built flow on real cases and record corrections in REVIEW.md (flow-test), copy a flow with other settings, one-shot callback URLs for Stripe or OAuth (flow-webhooks), providers, pause, resume or test-fire triggers, and debug a failed or stuck run. Never runs a flow in chat."
 tier: core
-tags: [routing, flowdown, flows, compiler, triggers, providers]
+tags: [routing, flowdown, flows, compiler, triggers, providers, workflow, automation, llm]
 disable-model-invocation: true
 ---
 

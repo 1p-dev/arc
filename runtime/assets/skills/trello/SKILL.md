@@ -1,13 +1,13 @@
 ---
 name: trello
-description: "Manage Trello boards, lists, and cards via the Trello REST API. Activate when the user says: add a Trello card, move a card, create a Trello list, update a board, check my Trello."
+description: "Managing Trello boards, lists and cards through the Trello REST API, with the API key and token held in the Vault. For any agent when the user names Trello: adding or moving cards, creating lists, checking a board."
 tier: deferred
 tags: [trello, kanban, board, cards, tasks, project]
 homepage: https://developer.atlassian.com/cloud/trello/rest/
 metadata:
   {
     "player-one":
-      { "summary": "Managing Trello boards, lists and cards through the Trello REST API, with the API key and token held in the Vault. For any agent when the user names Trello: adding or moving cards, creating lists, checking a board.", "emoji": "📋" },
+      { "emoji": "📋" },
   }
 ---
 

@@ -1,12 +1,11 @@
 ---
 name: model-usage
-description: "Find where this instance's tokens and model spend are going and report it plainly: which sessions, agents or scheduled jobs burn the tokens, what model each runs on, and whether the spend is plan quota or real money. A read-only investigation of the live usage surfaces. Triggers: token usage, model usage, why so expensive, what are our costs, who is using all the tokens, where is my spend going, usage report, billing."
+description: "Read-only investigation of where this instance's tokens and spend go: which sessions, agents and scheduled jobs burn tokens, on which model, plan quota versus real money. Applies to token usage, cost, billing and why-is-it-expensive questions. It reports and does not tune config. Switching models is models-providers."
 tier: deferred
 tags: [usage, cost, tokens, spend, sessions, model, providers, report, billing]
 metadata:
   player-one:
     emoji: "📊"
-    summary: "Read-only investigation of where this instance's tokens and spend go: which sessions, agents and scheduled jobs burn tokens, on which model, plan quota versus real money. Applies to token usage, cost, billing and why-is-it-expensive questions. It reports and does not tune config. Switching models is models-providers."
 ---
 
 # Where the tokens are going

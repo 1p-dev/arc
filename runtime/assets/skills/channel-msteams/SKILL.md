@@ -1,11 +1,10 @@
 ---
 name: channel-msteams
-description: Formatting, button, card, file, thread and turn-behaviour rules for replying through Microsoft Teams. Auto-force-loaded when the inbound sessionKey is bound to the `msteams` runtime channel. Covers what Teams renders, buttons and Adaptive Cards, operator questions and approvals as buttons, files in chats and channels, threads, the name Teams shows on your messages, and progress lines.
+description: "Rules for replying through Microsoft Teams: what renders, buttons and Adaptive Cards, operator questions as buttons, files through OneDrive or SharePoint, channel threads, and which conversation is which chat. For an agent replying on or sending to Teams; the platform force-loads it on a Teams chat."
 metadata:
   player-one:
     emoji: "👥"
     always: false
-    summary: "Rules for replying through Microsoft Teams: what renders, buttons and Adaptive Cards, operator questions as buttons, files through OneDrive or SharePoint, channel threads, and which conversation is which chat. For an agent replying on or sending to Teams; the platform force-loads it on a Teams chat."
 tags: [teams, microsoft teams, adaptive card, sharepoint]
 disable-model-invocation: true
 ---

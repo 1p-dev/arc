@@ -1,11 +1,10 @@
 ---
 name: presentations
-description: "Router for presentation work: create or redesign an editable PowerPoint deck, inspect or edit an existing .pptx, apply a customer template or brand, write investor-deck content, convert slides, render slide previews, or validate a deck before delivery. Load this first for PowerPoint, PPTX, slides, decks and presentations."
+description: "Router for slides, decks and presentations: create, redesign or edit an editable PowerPoint (.pptx) deck, apply a customer template or brand, write or critique an investor pitch deck, read a deck's text and notes, make a Google Slides presentation, export a PDF copy, and render and check every slide before delivery. Maps the request to the hidden deck skills (`pptx-files`, `document-design`, `presentation-qa`, `pitch-deck-writing`), `markitdown` or `google-workspace`."
 tier: deferred
-tags: [router, presentation, powerpoint, pptx, slides, deck, design, edit, create, validate]
+tags: [router, presentation, powerpoint, pptx, slides, deck, design, edit, create, validate, convert]
 metadata:
   player-one:
-    summary: "Router for slides, decks and presentations: create, redesign or edit an editable PowerPoint (.pptx) deck, apply a customer template or brand, write or critique an investor pitch deck, read a deck's text and notes, make a Google Slides presentation, export a PDF copy, and render and check every slide before delivery. Maps the request to the hidden deck skills (`pptx-files`, `document-design`, `presentation-qa`, `pitch-deck-writing`), `markitdown` or `google-workspace`."
     emoji: "📊"
 disable-model-invocation: true
 ---

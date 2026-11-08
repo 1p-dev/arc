@@ -1,11 +1,10 @@
 ---
 name: quiz
-description: "Teach, test, practise or revise with cards, run by you turn by turn: a quiz of one question per card that shows right or wrong and why the moment the person taps, flashcards that turn over and are marked knew it or not yet, a short lesson with checks, then the score with the misses to retry; results kept in memory so the next round starts from the weak spots and shows progress. Load when the person asks to learn, be taught, practise, revise, memorise, be quizzed or tested, from their notes, a document, a page or what you know. Not for interviewing the operator to fill a Memory Space (memory-building)."
+description: "Teaching, testing and revising with cards you run turn by turn: quizzes, flashcards, short lessons, a score with the misses to retry, and progress kept in memory. For when the person asks to learn, practise, revise or be quizzed; not for interviewing the operator to fill a Memory Space (`memory-building`)."
 tier: deferred
 tags: [quiz, test, flashcards, revise, revision, study, learn, lesson, teach, practise, exam, memorise, vocabulary, ui_show]
 metadata:
   player-one:
-    summary: "Teaching, testing and revising with cards you run turn by turn: quizzes, flashcards, short lessons, a score with the misses to retry, and progress kept in memory. For when the person asks to learn, practise, revise or be quizzed; not for interviewing the operator to fill a Memory Space (`memory-building`)."
     emoji: "\U0001F393"
 disable-model-invocation: true
 ---

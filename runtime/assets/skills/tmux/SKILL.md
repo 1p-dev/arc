@@ -1,10 +1,10 @@
 ---
 name: tmux
-description: "Remote-control tmux sessions for interactive CLIs: send keystrokes and scrape pane output. Activate when the user says: drive an interactive CLI, control tmux, send keys to a session, automate a terminal program."
+description: "Driving interactive terminal programs in tmux sessions by sending keystrokes and scraping pane output, including watching Claude or Codex sessions. Only for interactive CLIs; one-off commands and background processes use `exec`."
 tier: deferred
-tags: [tmux, terminal, session, interactive, automation, keystrokes]
+tags: [tmux, terminal, session, interactive, automation, keystrokes, remote, keys]
 metadata:
-  { "player-one": { "summary": "Driving interactive terminal programs in tmux sessions by sending keystrokes and scraping pane output, including watching Claude or Codex sessions. Only for interactive CLIs; one-off commands and background processes use `exec`.", "emoji": "🧵", "os": ["darwin", "linux"], "requires": { "bins": ["tmux"] } } }
+  { "player-one": { "emoji": "🧵", "os": ["darwin", "linux"], "requires": { "bins": ["tmux"] } } }
 ---
 
 # tmux Session Control

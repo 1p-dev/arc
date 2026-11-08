@@ -1,11 +1,10 @@
 ---
 name: resource-guard
-description: "Reduce memory pressure before the container is OOM-killed: read resource status, find the biggest reducible consumers, shed background load without touching interactive chats. Disk pressure goes to heal-diskspace. Triggers: memory pressure, memory critically low, running out of memory, OOM, shed load, safe mode, safe mode locked, clear safe mode, background work held after a restart, disk full."
-tags: [resources, memory, disk, operations, safety]
+description: "Relieving memory pressure before the container is OOM-killed: reading `oc_resource_status`, shedding idle browsers, jobs and stray processes without touching interactive chats, and safe mode. For a memory-pressure warning or before heavy parallel work; disk pressure is `heal-diskspace`."
+tags: [resources, memory, disk, operations, safety, low, restart]
 tier: deferred
 metadata:
   player-one:
-    summary: "Relieving memory pressure before the container is OOM-killed: reading `oc_resource_status`, shedding idle browsers, jobs and stray processes without touching interactive chats, and safe mode. For a memory-pressure warning or before heavy parallel work; disk pressure is `heal-diskspace`."
     emoji: "🛡"
 ---
 

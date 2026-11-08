@@ -1,12 +1,11 @@
 ---
 name: judge-router
-description: "Judgement models and the judge tool: typed questions about a piece of text, answered with probabilities in a fraction of a second (TypeSafe's Jev, or OpenAI's Decisions API). Has a worked call you can copy. Load when the user asks for TypeSafe, OpenAI's Decisions API, a judgement model or the judge tool by name, or when you are about to call judge. Beta: TypeSafe is in private preview."
+description: "Using the judge tool: narrow typed questions about a piece of text (classify, route, score urgency, yes or no) answered with probabilities in under a second by TypeSafe's Jev or OpenAI's Decisions API. A first call, batching many items, writing good questions, use inside a scheduled task or flow, and children for recipes (inbox triage, watchers, batch classification), thresholds, and connecting TypeSafe or an OpenAI key. Applies only when the user names TypeSafe, a judgement model, OpenAI's Decisions API or judge, or when about to call judge. Beta."
 tier: deferred
 tags: [judge, judgement, judgment, typesafe, type-safe, jev, system-one, noul, calibrated, probabilities, openai, decisions]
 metadata:
   player-one:
     emoji: "⚖️"
-    summary: "Using the judge tool: narrow typed questions about a piece of text (classify, route, score urgency, yes or no) answered with probabilities in under a second by TypeSafe's Jev or OpenAI's Decisions API. A first call, batching many items, writing good questions, use inside a scheduled task or flow, and children for recipes (inbox triage, watchers, batch classification), thresholds, and connecting TypeSafe or an OpenAI key. Applies only when the user names TypeSafe, a judgement model, OpenAI's Decisions API or judge, or when about to call judge. Beta."
 ---
 
 # Judge

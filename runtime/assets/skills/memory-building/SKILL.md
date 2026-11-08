@@ -1,12 +1,11 @@
 ---
 name: memory-building
 tags: [memory, knowledge, knowledge-base, populate, fill, capture, quiz, ingest, onboarding, space]
-description: "Sit with the operator and fill a Memory Space or knowledge base: read the target's purpose and contracts, ask useful questions in plain English, take pasted material or file drops, and capture what comes out to its inbox. Load when they say let's build out X, help me fill the Y knowledge base, add some content to Z, quiz me about W, I have a bunch of files for V, or they have just created a fresh Memory Space."
+description: "A guided session to fill an existing Memory Space or knowledge base with the operator: check what it holds and what is missing, interview them one small plain-English question at a time, take pasted text, docs, notes and transcripts, and file each capture in its inbox. Applies to let's build out our support KB, help me fill X, quiz me about what belongs in Y, here is a pile of files for Z, or a freshly created Space. Creating one is memory-system; saving one fact is save_memory; being quizzed to learn is quiz."
 metadata:
   player-one:
     emoji: "📚"
     always: false
-    summary: "A guided session to fill an existing Memory Space or knowledge base with the operator: check what it holds and what is missing, interview them one small plain-English question at a time, take pasted text, docs, notes and transcripts, and file each capture in its inbox. Applies to let's build out our support KB, help me fill X, quiz me about what belongs in Y, here is a pile of files for Z, or a freshly created Space. Creating one is memory-system; saving one fact is save_memory; being quizzed to learn is quiz."
 disable-model-invocation: true
 ---
 

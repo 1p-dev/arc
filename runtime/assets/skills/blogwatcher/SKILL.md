@@ -1,15 +1,14 @@
 ---
 name: blogwatcher
-description: "Monitor blogs and RSS/Atom feeds for new posts with the blogwatcher CLI. Activate when the user says: watch a blog, monitor an RSS feed, track a website for updates, follow a feed, notify me of new posts. Reports new entries since the last check."
+description: "Monitor or watch blogs, news sites and RSS or Atom feeds for new posts with the blogwatcher CLI: add or remove a blog, scan for new articles, list them and mark them read. For a watch-a-blog, follow-a-feed, track-a-site-for-updates or tell-me-about-new-posts request; needs the blogwatcher binary installed."
 tier: deferred
-tags: [blog, rss, atom, feed, monitor, watch, news, updates]
+tags: [blog, rss, atom, feed, monitor, watch, news, updates, website]
 homepage: https://github.com/Hyaxia/blogwatcher
 metadata:
   {
     "player-one":
       {
         "emoji": "📰",
-        "summary": "Monitor or watch blogs, news sites and RSS or Atom feeds for new posts with the blogwatcher CLI: add or remove a blog, scan for new articles, list them and mark them read. For a watch-a-blog, follow-a-feed, track-a-site-for-updates or tell-me-about-new-posts request; needs the blogwatcher binary installed.",
         "requires": { "bins": ["blogwatcher"] },
         "install":
           [

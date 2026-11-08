@@ -1,6 +1,6 @@
 ---
 name: obsidian
-description: "Work with Obsidian vaults (plain-Markdown notes) and automate via obsidian-cli. Activate when the user says: add a note to Obsidian, search my Obsidian vault, open an Obsidian note, update my vault."
+description: "Adding, searching and editing notes in the operator's Obsidian vaults (plain Markdown folders) with obsidian-cli. For any agent when the operator names Obsidian or their vault; Notion is `notion`, and Player One's own memory is `memory-router`."
 tier: deferred
 tags: [obsidian, notes, markdown, vault, knowledge, pkm]
 homepage: https://help.obsidian.md
@@ -9,7 +9,6 @@ metadata:
     "player-one":
       {
         "emoji": "💎",
-        "summary": "Adding, searching and editing notes in the operator's Obsidian vaults (plain Markdown folders) with obsidian-cli. For any agent when the operator names Obsidian or their vault; Notion is `notion`, and Player One's own memory is `memory-router`.",
         "requires": { "bins": ["obsidian-cli"] },
         "install":
           [

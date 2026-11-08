@@ -1,12 +1,11 @@
 ---
 name: backup-router
-description: "Back up, move or restore a whole Player One instance, or import chosen items into one: move to a new Player One by code, download a backup to keep, restore from files, and why a restore is refused, stuck or still paused. Use for backup, restore, migrate, move to another Player One, export everything."
+description: "Router for backing up, moving or restoring a whole Player One instance, or importing chosen items into one: move or migrate to a new instance by code, download a backup to keep, restore from files, include secrets and the passphrase, a restore refused as not fresh, a move, pull or restore stuck, paused or waiting for Go live, not enough disk; reads backup_status. For explaining and diagnosing it to the operator, who does each step on the Admin Backups page; points on to backup-move, backup-restore and ui-backups."
 tier: deferred
 tags: [backup, backups, restore, move, migrate, migration, transfer, export, import, new-instance, move-code, pull, passphrase, secrets, go-live, fresh, download, archive, recovery, backup-status, storage, self-hosted, hosted]
 metadata:
   player-one:
     emoji: "\U0001F4E6"
-    summary: "Router for backing up, moving or restoring a whole Player One instance, or importing chosen items into one: move or migrate to a new instance by code, download a backup to keep, restore from files, include secrets and the passphrase, a restore refused as not fresh, a move, pull or restore stuck, paused or waiting for Go live, not enough disk; reads backup_status. For explaining and diagnosing it to the operator, who does each step on Admin > Backups; points on to backup-move, backup-restore and ui-backups."
 disable-model-invocation: true
 ---
 

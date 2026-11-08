@@ -1,9 +1,9 @@
 ---
 name: unreal-mcp
-description: "Drive a running Unreal Engine 5.5+ editor: spawn and transform actors, author and compile Blueprints, edit node graphs, control the viewport. Wraps the chongdashu/unreal-mcp server, which needs a live editor with the UnrealMCP plugin on the same host, so it cannot work on a stock cloud tenant. Triggers: control Unreal Engine, drive UE5 from chat, create an actor or blueprint in Unreal, connect Unreal to the agent, unreal mcp, ue5 mcp."
+description: "Driving a running Unreal Engine 5.5+ editor through MCP: spawning actors, authoring Blueprints, editing graphs, controlling the viewport. Needs the editor and plugin on the same host, so it cannot work on a stock cloud tenant. For when the operator wants to control Unreal from chat."
 tier: deferred
-tags: [unreal, unreal-engine, ue5, mcp, gamedev, game-dev, blueprint, actors, viewport, 3d]
-metadata: { "player-one": { "summary": "Driving a running Unreal Engine 5.5+ editor through MCP: spawning actors, authoring Blueprints, editing graphs, controlling the viewport. Needs the editor and plugin on the same host, so it cannot work on a stock cloud tenant. For when the operator wants to control Unreal from chat.", "emoji": "🎮" } }
+tags: [unreal, unreal-engine, ue5, mcp, gamedev, game-dev, blueprint, actors, viewport, 3d, unrealmcp, compile]
+metadata: { "player-one": { "emoji": "🎮" } }
 ---
 
 # unreal-mcp
