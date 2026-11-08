@@ -5,7 +5,7 @@ tags: [sandbox, agents, customer-facing, capabilities, explanation]
 metadata:
   player-one:
     emoji: "🔒"
-    summary: "Plain-language explanation of what a sandboxed (customer-facing, public) agent can know and do, and why it never joins teams or jobs. For any agent answering an operator's question about one; creating or changing a sandboxed agent is main's job through agent-router."
+    summary: "Plain-language explanation of what a sandboxed agent (a public, customer-facing bot reached by web chat, Telegram, WhatsApp or email) can know and do: its own knowledge and granted read-only memory, notifying its owner, owner-built sandbox_* tools, and why it has no shell, Vault or web search and never joins teams or jobs. For any agent answering an operator's question about one; creating or changing a sandboxed agent is main's job through agent-router."
 ---
 
 # Sandboxed agents in plain language

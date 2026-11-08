@@ -6,7 +6,7 @@ tier: deferred
 metadata:
   player-one:
     emoji: "🧹"
-    summary: "Restores exec admission when protected exec-memory reservations survive a cancelled or killed command: find the owned session, kill its process tree, verify accounting settles. Applies when exec is blocked by reservations or a command will not die. Real memory pressure is resource-guard. Not available to sandboxed agents."
+    summary: "Unblocking exec when commands are refused or a background command will not die because protected exec-memory reservations outlived a cancelled or killed command: oc_resource_status, find the owning session with process list, kill that one process tree, verify the reservation clears. Applies when exec says memory is reserved, a shell command is stuck or a kill does not settle. Real memory pressure is resource-guard. Not available to sandboxed agents."
 ---
 
 # Heal Exec Reservation

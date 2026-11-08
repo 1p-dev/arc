@@ -4,7 +4,7 @@ description: "Apply British professional writing style when drafting or editing 
 metadata:
   player-one:
     emoji: "🇬🇧"
-    summary: "House rules for drafting or editing prose in British English: spelling, single quotes, no em-dashes, banned AI patterns. For any agent writing text a person will read when British English is wanted; the American variant is american-writing-style."
+    summary: "House rules for writing, drafting, editing or proofreading prose in British (UK) English: spelling, single quotes, no em dashes, short paragraphs, banned AI patterns. For any agent writing text a person will read (a reply, email, post or document) when British English is wanted; the American variant is american-writing-style."
 tier: deferred
 disable-model-invocation: true
 ---

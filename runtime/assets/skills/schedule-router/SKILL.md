@@ -6,7 +6,7 @@ metadata:
   player-one:
     emoji: "\U0001F5D3"
     always: false
-    summary: "Router for timing and event requests: reminders, 'keep an eye on X', recurring checks, file or API watchers and webhooks. Maps a request to its lane: `cron-scheduling` (exact time), `sentry-guide` (approximate), `watchers` (events). A recurring routine that produces a deliverable goes to `work-router` first."
+    summary: "Router for timing and event requests: set a reminder, schedule something for an exact time or every day or week, 'remind me later', 'keep an eye on X', recurring ambient checks, watching a file, polling an API for a change and reacting to a webhook. Maps a request to its lane: `cron-scheduling` (exact time), `sentry-guide` (approximate), `watchers` (events), after settling time zone and where it is delivered. A recurring routine that produces a deliverable or takes an action each run goes to `work-router` first."
 disable-model-invocation: true
 ---
 

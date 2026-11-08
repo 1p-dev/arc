@@ -5,7 +5,7 @@ tier: deferred
 tags: [security, hardening, healthcheck, risk, deployment, ops]
 metadata:
   player-one:
-    summary: "Audit and harden the host a Player One deployment runs on and set the operator's risk tolerance: read-only checks first, numbered choices, approval before any change. Applies when asked to harden the server, run a security check or review deployment safety. Config changes go through config-safety."
+    summary: "Security audit and hardening of the machine Player One runs on: read-only checks first (OS, SSH and remote access, open ports and exposure, firewall, disk encryption, backups, OS updates, 1p security audit, 1p update status), a risk profile (home, hardened VPS, developer), a remediation plan with numbered choices and approval before each change, then an offer of scheduled periodic audits. Applies to harden or lock down the server, run a security check or review deployment safety. Not a fault check (heal); config changes go through config-safety."
 ---
 
 # Player One Host Hardening

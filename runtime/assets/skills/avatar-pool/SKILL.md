@@ -6,7 +6,7 @@ metadata:
   player-one:
     emoji: "\U0001F5BC"
     always: false
-    summary: "Browse and assign a face from the spare avatar pool with avatar_browse and avatar_set: for a newly forged CRAFT or synthesised agent that has no avatar, to swap an agent's look, or to change your own. Any agent may set its own; setting another agent's avatar is main only."
+    summary: "Choose, change or set an agent's avatar or profile picture with avatar_browse and avatar_set: browse the spare face pool by gender or role and show a shortlist, give a newly forged CRAFT or synthesized agent a face, swap an agent's look, change your own, or apply an image the operator supplies. Any agent may set its own; setting another agent's avatar is main only."
 disable-model-invocation: true
 ---
 

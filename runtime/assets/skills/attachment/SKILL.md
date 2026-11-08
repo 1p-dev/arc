@@ -6,7 +6,7 @@ metadata:
   player-one:
     emoji: "\U0001F4E6"
     always: false
-    summary: "What to do when someone uploads a zip, archive, media dump, export, pile of documents or one large file: size it up without unpacking, find readers for the formats, and ask whether they want a memory space built, the files organised, analysed or just stored. Not for voice recordings, already transcribed."
+    summary: "What to do when someone uploads or attaches files: a zip or archive, a media dump, a data export, a pile of documents or one large file. Open a chat attachment correctly, size it up without unpacking, find readers for the formats (pdf, presentations, markitdown), and ask whether they want a memory space or knowledge base built from it, the files organized, processed or analyzed, or just stored. Not for voice recordings, already transcribed."
 ---
 
 # Someone uploaded files -- help them with what they actually want

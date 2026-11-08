@@ -7,7 +7,7 @@ metadata:
   player-one:
     emoji: "🖥️"
     always: false
-    summary: "Router for a computer or browser paired through Sidekick: the operator's PC or Mac (screen, files, apps, shell) or their own browser tab. Maps 'on my machine', 'my screen', 'this page' and 'install Sidekick' to the right Sidekick skill. Operator's own chats only; the instance's managed browser is `playwright`."
+    summary: "Router for the operator's own PC or Mac, or their own browser tab, paired through Sidekick: run a command on their machine, see or screenshot their screen, click and type in their apps, read or write their files, act on the page they have open; plus installing and pairing Sidekick or its browser extension, a computer that will not connect, and where things are in the Sidekick app. Maps 'on my machine', 'my screen', 'this page' to sidekick-use, sidekick-setup, sidekick-troubleshoot or the ui-sidekick-* skills. Operator's own chats only; the instance's managed browser is `playwright`."
 disable-model-invocation: true
 # dev (not loaded -- frontmatter comment): One-screen entry for Sidekick, reached from common-router. Children in skill-data, unsearchable, loaded by name from here.
 # dev (not loaded -- frontmatter comment): sidekick-bridge. The "Until the next release" paragraph under the title, and the app's own labels below that still read Sidekick, change when the Sidekick release that renames the app's own strings ships (plan, Phase D).

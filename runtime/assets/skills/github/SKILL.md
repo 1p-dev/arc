@@ -8,7 +8,7 @@ metadata:
     "player-one":
       {
         "emoji": "🐙",
-        "summary": "GitHub operations through the gh CLI: issues, pull requests, CI runs and logs, merge readiness, releases, API queries. Applies when the task is about GitHub itself. Not local git commands, not other hosts such as GitLab, and not reviewing code changes (coding-agent).",
+        "summary": "Working with GitHub through the gh CLI: open, comment on or close an issue, create, check or merge a pull request and its review status, CI and workflow runs (status, failed logs, re-run), releases, repos, labels and gh api queries, gh auth login. Applies when the task is about GitHub itself. Not local git commands (commit, push, clone), and not other hosts such as GitLab.",
         "requires": { "bins": ["gh"] },
         "install":
           [
@@ -53,8 +53,8 @@ Use the `gh` CLI to interact with GitHub repositories, issues, PRs, and CI.
 - Local git operations (commit, push, pull, branch) → use `git` directly
 - Non-GitHub repos (GitLab, Bitbucket, self-hosted) → different CLIs
 - Cloning repositories → use `git clone`
-- Reviewing actual code changes → use `coding-agent` skill
-- Complex multi-file diffs → use `coding-agent` or read files directly
+- Reviewing actual code changes → use `coding-router`
+- Complex multi-file diffs → use `coding-router` or read files directly
 
 ## Setup
 

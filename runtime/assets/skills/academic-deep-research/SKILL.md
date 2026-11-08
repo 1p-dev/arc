@@ -6,7 +6,7 @@ homepage: https://github.com/kesslerio/academic-deep-research-clawhub-skill
 metadata:
   player-one:
     emoji: 🔬
-    summary: "A reproducible research method: two cycles per theme, APA 7th citations, an evidence hierarchy and three stop points for the operator. For the agent talking to the operator on a literature review or competitive intelligence that must be defensible; not a quick lookup, not a researcher worker's job task (job-worker-research)."
+    summary: "Deep research with a transparent, reproducible method for a literature review, competitive analysis, trend report or 'tell me everything about X': clarifying questions, a research plan the operator approves, two web search and fetch cycles per theme, parallel researcher teammates, an evidence hierarchy, APA 7th citations and a long written report. For the agent talking to the operator when research must be thorough and defensible; not a quick lookup or fact check, not a researcher worker's job task (job-worker-research)."
 tier: deferred
 disable-model-invocation: true
 ---

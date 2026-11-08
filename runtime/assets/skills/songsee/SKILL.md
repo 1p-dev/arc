@@ -9,7 +9,7 @@ metadata:
     "player-one":
       {
         "emoji": "🌊",
-        "summary": "Generating spectrograms and audio feature-panel images with the songsee CLI. For a request to visualise or analyse the sound of an audio file; transcribing speech is `openai-whisper` or `openai-whisper-api`.",
+        "summary": "Generating spectrograms and audio feature-panel images with the songsee CLI. For a request to visualize or analyze the sound of an audio file (mel, chroma, loudness, tempo panels, a time slice); transcribing speech is `openai-whisper` or `openai-whisper-api`.",
         "requires": { "bins": ["songsee"] },
         "install":
           [

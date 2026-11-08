@@ -5,7 +5,7 @@ metadata:
   player-one:
     emoji: "📁"
     always: false
-    summary: "Understanding and managing Player One Projects: what one contains, which project a chat or entity belongs to, switching the chat's project, creating, renaming, nesting or deleting one, and Project Knowledge connections. For any agent; the instance-wide audit is `organize-projects`."
+    summary: "Understanding and managing Player One Projects: what one contains, which project a chat, agent or job belongs to, switching this chat's project or moving chats (with their helpers) to another, putting an agent, job, flow, scheduled task or contact list in a project, creating, renaming, nesting as a sub-project or deleting one (setup-project, delete-project), its default workspace, project skills, and Project Knowledge connections for shared memory and workspaces. For any agent; the instance-wide audit is `organize-projects`."
 ---
 
 # Projects

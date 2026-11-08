@@ -7,7 +7,7 @@ metadata:
   player-one:
     emoji: "🌐"
     always: false
-    summary: "Map for putting something on the internet (host, deploy, publish, go live, public URL, custom domain): names the one skill that owns each lane (website-builder, gateway-hosting, interactive-page, background-services, cloudflare-quick-tunnel) and sends a hosted site that is down to heal-hosting. Holds no steps."
+    summary: "Map for putting something on the internet or showing web output: host, deploy, publish, go live, a public URL or link to share, keep an app running, a custom domain, a daemon in the background or at boot, a temporary tunnel to a port, and whether built HTML goes in a panel tab, a static mount or host-app. Names the one skill that owns each lane (website-builder, gateway-hosting, interactive-page, background-services, cloudflare-quick-tunnel) and sends a hosted site that is down to heal-hosting. Holds no steps."
 disable-model-invocation: true
 # dev (not loaded -- frontmatter comment): The map for putting something on the internet. Load-on-demand router (not force-loaded), reached from common-router.
 ---

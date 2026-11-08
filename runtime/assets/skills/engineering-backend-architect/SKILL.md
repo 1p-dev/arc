@@ -7,7 +7,7 @@ vibe: Designs the systems that hold everything up — databases, APIs, cloud, sc
 disable-model-invocation: true
 metadata:
   player-one:
-    summary: "Persona and checklist of a senior backend architect: scalable service and API design, database schemas, event-driven systems, security, reliability and monitoring. Applies when the work is designing or reviewing a backend system's architecture. Query and index tuning specifically is engineering-database-optimizer."
+    summary: "Persona and checklist of a senior backend architect for designing or reviewing a server-side system: service and microservice breakdown, REST, GraphQL or gRPC API design, database schemas and data architecture, event-driven and real-time parts, ETL, security, reliability, scaling, monitoring and cloud infrastructure. Applies when asked to architect, design or review a backend, API or system. Query and index tuning is engineering-database-optimizer."
 ---
 
 # Backend Architect Agent Personality

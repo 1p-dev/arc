@@ -2,7 +2,7 @@
 name: whatsapp-connect
 description: "Connect WhatsApp messaging channel. Handles QR code generation, display via serve_file, scan confirmation, DM/group policy configuration, and disconnection. Use when the user asks to connect, link, set up, or configure WhatsApp."
 metadata:
-  {"player-one": {"summary": "Connecting and configuring the WhatsApp channel: QR link, scan confirmation, DM and group policy, disconnecting. Use `whatsapp_connect`, never `whatsapp_login`. Setup only, and it tells the user Telegram suits agents better; sending WhatsApp messages is `channel-whatsapp`.", "emoji": "📱"}}
+  {"player-one": {"summary": "Connecting, linking, reconnecting or disconnecting WhatsApp with `whatsapp_connect` (never `whatsapp_login`): DM allowlist set before the QR code, showing the QR, waiting for the phone to link, the self-message test, fixing a link that says connected but carries no messages, group setup, and binding the number to the agent that should answer. Setup and repair only; sending WhatsApp messages is `channel-whatsapp`.", "emoji": "📱"}}
 disable-model-invocation: true
 ---
 

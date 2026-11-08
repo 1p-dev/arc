@@ -2,7 +2,7 @@
 name: jina-reader
 description: "Web content extraction via Jina AI Reader API. Three modes: read (URL to markdown), search (web search + full content), ground (fact-checking). Extracts clean content without exposing server IP."
 homepage: https://jina.ai/reader
-metadata: {"clawdbot":{"emoji":"📖","requires":{"bins":["curl","jq"]}},"player-one":{"summary":"Read a URL as clean markdown, search the web with full content, or fact-check a statement through the Jina Reader API, without exposing the server IP. Applies when a plain web_fetch fails (paywalls, heavy JavaScript) or clean extraction is wanted."}}
+metadata: {"clawdbot":{"emoji":"📖","requires":{"bins":["curl","jq"]}},"player-one":{"summary":"Reading or scraping a web page as clean markdown through the Jina Reader API (JavaScript rendered, one CSS-selected part, through a country proxy, or as a screenshot), searching the web with full page content, or fact-checking a claim, without exposing the server IP. Applies when a plain web_fetch fails (paywall, heavy JavaScript, blocked) or clean extraction is wanted."}}
 tier: deferred
 disable-model-invocation: true
 ---

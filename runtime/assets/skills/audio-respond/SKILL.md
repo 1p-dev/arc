@@ -6,7 +6,7 @@ metadata:
   player-one:
     emoji: "🔊"
     always: false
-    summary: "Reply with inline audio in webchat through audio_say, a compact player in the chat bubble. For an agent in webchat asked to say, read out or pronounce something, or while Speak back is on; not live voice calls (channel-voice), not narration or voiceover (voiceover), never oc_tts for webchat."
+    summary: "Speak a reply aloud in webchat with audio_say, an inline audio player in the chat bubble: for say it, read this out, send me an audio or voice message, how do you pronounce X, a different voice or accent, and every reply while Speak back is on; a missing text-to-speech key (no_credential) goes to voice-setup. Not live voice calls (channel-voice), not narration or voiceover (voiceover), never oc_tts for webchat."
 disable-model-invocation: true
 ---
 

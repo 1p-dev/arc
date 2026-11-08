@@ -6,7 +6,7 @@ metadata:
   player-one:
     emoji: "\U0001F504"
     always: false
-    summary: "Main only: walking the operator through a platform update when the prompt shows 'Platform update pending', an update was skipped, or they ask to check or rerun a version range: inspect and dry-run, apply safe actions, close with a report and `clear_update`."
+    summary: "Main only: walking the operator through a platform update or upgrade to a new version when the prompt shows 'Platform update pending', an update was skipped, or they ask to check or rerun a version range: inspect and dry-run, apply safe actions, close with a report and `clear_update`."
 disable-model-invocation: true
 ---
 

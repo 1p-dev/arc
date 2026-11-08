@@ -7,7 +7,7 @@ metadata:
   player-one:
     emoji: "\U0001F6E1"
     always: false
-    summary: "Mandatory before any write to 1p.json by any route (site_admin, config.patch, config.apply, a file edit): the schema is strict, so one unknown key or wrong enum value stops the runtime starting. Read it with the relevant config-section child skill before changing platform config; any agent."
+    summary: "Mandatory before any change to platform config (1p.json) by any route (site_admin update_config or update_agent, config.patch, config.apply, a file edit): the schema is strict, so one unknown key or wrong enum value stops the runtime starting. Covers which writer to use, deleting a key, confirming with the operator, the section map to each config-* child skill (models, agents, tools, channels, plugins, secrets, hooks, auth and the rest), and recovering a broken config. Any agent."
 disable-model-invocation: true
 ---
 

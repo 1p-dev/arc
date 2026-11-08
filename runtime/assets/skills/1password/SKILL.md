@@ -9,7 +9,7 @@ metadata:
     "player-one":
       {
         "emoji": "🔐",
-        "summary": "Connecting the 1Password CLI (`op`), checking sign-in and listing vault or item metadata, without ever exposing item values. For any agent when the operator names 1Password; using a secret goes through the Player One Vault (`vault-router`), not this skill.",
+        "summary": "Set up and connect the 1Password CLI (`op`): install it, sign in through the desktop app inside a tmux session, check sign-in with op whoami, and list vaults or item metadata, without ever reading or exposing item values. For any agent when the operator names 1Password or `op`; using a stored secret goes through the Player One Vault (`vault-router`), not this skill.",
         "requires": { "bins": ["op"] },
         "install":
           [

@@ -6,7 +6,7 @@ tags: [blender, blend, bpy, python, 3d, scene, render, animation, sidekick, brid
 metadata:
   player-one:
     emoji: "🟠"
-    summary: "Blender on the operator's own computer through Sidekick and Blender's Python: build, change, animate and render scenes with a background Blender, edit the scene open in their window through the Blender Lab bridge, preview a .blend beside the chat. For any Blender, .blend or bpy request."
+    summary: "Blender on the operator's own computer through Sidekick and Blender's Python: create, change, animate and render 3D scenes and videos with a background Blender, edit or inspect the scene open in their window through the Blender Lab MCP bridge, run long renders and report progress, preview a .blend beside the chat as a GLB. For any Blender, .blend, bpy or Blender render request; viewing other 3D or CAD files is 3d-models."
 disable-model-invocation: true
 ---
 

@@ -5,7 +5,7 @@ description: "The contacts directory's tools: lists with contact_lists_manage, a
 metadata:
   player-one:
     emoji: "📇"
-    summary: "The tools for the contacts directory: contact_lists_manage for lists, contacts_manage for contacts, channels, tags and merges. For adding, finding, editing, tagging, moving or merging a contact, pasting in a block of contacts, or building a list; how the directory is organised is contacts-system."
+    summary: "Add, find, look up, edit, tag, move or merge contacts and manage contact lists with contacts_manage and contact_lists_manage: add a phone number, email address or other channel to a contact, paste in a block of contacts, build, rename or delete a list, set the primary operator, and the people and agents that arrive from connections and public links. How the directory is organized is contacts-system."
 disable-model-invocation: true
 ---
 

@@ -2,7 +2,7 @@
 name: toolbox
 description: "Install and manage persistent CLI tools -- pip packages, npm globals, custom binaries. Tools survive container restarts. Use when you need a tool that is not already installed."
 metadata:
-  {"player-one": {"summary": "Installing persistent CLI tools for your own shell work (pip packages, npm globals, custom binaries) that survive container restarts, and what is pre-installed. For when a needed tool is missing; a daemon that must keep running is `background-services`, and giving a bot a tool is `tools-router`.", "emoji": "🧰", "always": true}}
+  {"player-one": {"summary": "Installing persistent CLI tools for your own shell work (pip install, npm install -g, cargo, go or uv tools, downloaded binaries) so they survive container restarts, and what is pre-installed (ffmpeg, pandoc, imagemagick, Playwright and more). For when a command is not found or a needed tool is missing; a daemon that must keep running is `background-services`, and giving a bot a tool is `tools-router`.", "emoji": "🧰", "always": true}}
 disable-model-invocation: true
 ---
 

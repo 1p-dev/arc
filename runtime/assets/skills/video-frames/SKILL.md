@@ -1,6 +1,6 @@
 ---
 name: video-frames
-description: "Extract frames or short clips from videos with ffmpeg. Activate when the user says: extract frames from a video, grab a clip, screenshot a video, pull thumbnails from a video. Produces image/clip files."
+description: "Extract single frames from videos with ffmpeg. Activate when the user says: extract frames from a video, screenshot a video, grab a still, pull thumbnails from a video. Produces image files."
 tier: deferred
 tags: [video, frames, ffmpeg, extract, clip, thumbnail]
 homepage: https://ffmpeg.org
@@ -9,7 +9,7 @@ metadata:
     "player-one":
       {
         "emoji": "🎬",
-        "summary": "Extracting single frames, thumbnails or short clips from a video file with ffmpeg. For requests to grab a frame, pull thumbnails or cut a clip from an existing video.",
+        "summary": "Extracting a still frame or thumbnail image from a video file with ffmpeg, at a timestamp or frame number. For requests to grab a frame, screenshot a moment in a video or pull a thumbnail. Its script saves single images only; it does not cut or edit clips.",
         "requires": { "bins": ["ffmpeg"] },
         "install":
           [

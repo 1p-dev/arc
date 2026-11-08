@@ -5,7 +5,7 @@ metadata:
   player-one:
     emoji: "📨"
     always: false
-    summary: "How the system reaches the human operator: ask a question, send a notification, configure which channels they receive things on (Telegram, Slack, WhatsApp, Discord, Signal, iMessage, LINE, in-app), or nudge them into a fresh chat from the bell. Outbound only, for agents, flows, cron jobs and webhooks; a flow that responds to inbound messages is flow-router."
+    summary: "How the system reaches the operator: ask them a question and wait for the answer (operator_ask), send a notification or alert (operator_notify), nudge them into a fresh chat from the bell, and set which channel and urgency they receive things on (Telegram, Slack, WhatsApp, Discord, Signal, iMessage, LINE, email, in-app) with operator_channel_config; also who gets an inbound channel message, and debugging a missed alert or a flow stuck waiting for the operator. For agents, flows, cron jobs and webhooks; a flow that answers inbound messages is flow-router."
 tier: core
 tags: [communication, operator, messaging, channels, telegram, slack, whatsapp, email, email-connect, discord, signal, imessage, line, in-app, smtp, imap, routing, notifications, notify, alerts, ask, reply, inbox, contact, reach, fan-out, urgency]
 disable-model-invocation: true

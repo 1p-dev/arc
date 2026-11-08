@@ -5,7 +5,7 @@ metadata:
   player-one:
     emoji: "✉️"
     always: false
-    summary: "How to behave in an email conversation: read the header and Auth line, answer automated mail with NO_REPLY, treat unverified senders as strangers, and send a reply by email through the message tool, not the chat. For an agent handling mail on the email channel; the platform force-loads it on an email chat."
+    summary: "How to handle an email conversation on the email channel: read the header and Auth line, answer automated or no-reply mail with NO_REPLY, treat unverified or spoofed senders as strangers, reply to the sender by email with oc_message (plain text, threads automatically), why an inbound mail did or did not reach an agent, and saving per-mailbox rules. The platform force-loads it on an email chat; writing or drafting a new email from another chat is email-send."
 disable-model-invocation: true
 ---
 

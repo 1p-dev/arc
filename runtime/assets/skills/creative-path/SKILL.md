@@ -5,7 +5,7 @@ metadata:
   player-one:
     emoji: "🪢"
     always: false
-    summary: "Read before creating or setting up any platform primitive (a job, flow, agent, skill, trigger, channel binding, webhook, cron schedule, sandboxed bot) or a plan touching several: scans for a smarter composition, such as extending an existing flow, a trigger that removes an agent turn, or a specialist. Not for file edits or direct answers."
+    summary: "Read before creating or setting up any platform primitive (a job, flow, agent, skill, trigger, channel binding, webhook, cron schedule, sandboxed bot), committing to a plan that touches several, or answering a non-trivial 'what is the best way to...': scans for a smarter composition, such as extending an existing flow, an event trigger or poller that removes an agent turn, a scheduled digest, or handing to a specialist. Not for file edits or direct answers."
 tier: core
 tags: [composition, primitives, creative, lateral, create, build, author, setup]
 ---

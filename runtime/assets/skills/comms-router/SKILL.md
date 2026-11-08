@@ -7,7 +7,7 @@ metadata:
   player-one:
     emoji: "📤"
     always: false
-    summary: "Router for reaching a person: write, draft, send or email something, message, DM or text someone, notify or alert the operator, connect an inbox, which channels are connected. Names the skill that owns each case; writing or drafting an email to edit before it goes, and a plain send, go to email-send, never the Google Workspace route."
+    summary: "Router for reaching a person: write, draft, send or reply to an email (email-send with the email-draft card), message, DM or text someone on Telegram, Slack or WhatsApp (oc_message), notify, alert or ask the operator and choose where their notifications go (communication), connect an inbox or Gmail (email-connect), connect Slack (slack-connect), the Google APIs for Gmail search or labels (google-workspace). A plain email send, or a draft to edit before it goes, never takes the Google Workspace route."
 ---
 
 # Comms Router — how to reach a person

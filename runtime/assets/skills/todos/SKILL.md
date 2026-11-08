@@ -1,7 +1,7 @@
 ---
 name: todos
 description: Use the conversation-scoped todo tool, read-only webchat visualiser, and Markdown checklist rendering. Load when maintaining, showing, or recovering a TODO list for multi-step work.
-metadata: {"player-one": {"summary": "The conversation's todo list: the `todo` tool (view, edit, statuses, revision), its read-only webchat card and its checklist format on text channels. For any agent keeping or showing a TODO list for multi-step work in this chat.", "emoji": "☑️"}}
+metadata: {"player-one": {"summary": "The conversation's todo list: the `todo` tool (view, edit, statuses, revision), its read-only webchat card and its checklist format on text channels. For any agent keeping, updating or showing a TODO list, task list or checklist to track progress on multi-step work in this chat.", "emoji": "☑️"}}
 tier: deferred
 tags: [todos, tasks, planning, conversation]
 ---

@@ -5,7 +5,7 @@ metadata:
   player-one:
     emoji: "\U0001F6E1\uFE0F"
     always: false
-    summary: "Main only: how to design, create, equip and maintain sandboxed (customer-facing) agents, and why they are jailed. Read before creating any agent that talks to people outside the organisation. A plain-language explanation for the operator is `agent-sandboxed-explain`."
+    summary: "Main only: the full guide to sandboxed (customer-facing, jailed) agents such as a support bot, public chatbot or intake bot: why they are jailed and what toolset they get, design, creation, knowledge base and memory, read-only workspace shares, `sandbox_` tools, connecting a channel, handover checks, reviewing suggestions and later edits. Read before creating any agent that talks to people outside the organization. A plain-language explanation for the operator is `agent-sandboxed-explain`."
 ---
 
 # Sandboxed agents

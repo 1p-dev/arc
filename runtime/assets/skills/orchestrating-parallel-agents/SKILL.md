@@ -7,7 +7,7 @@ metadata:
   player-one:
     emoji: "\U0001F9ED"
     always: false
-    summary: "For the orchestrator, the agent the operator is talking to, when two or more helpers will work at once on shared files, sites or systems: roster, collision avoidance and integrating results. Not for one helper on one slice (`delegate`), and not a reason to create a job to get a coordinator."
+    summary: "For the orchestrator, the agent the operator is talking to, when asked to orchestrate, coordinate or lead work split across two or more helpers or specialists running at once, above all on shared files, sites or systems: briefing each with the roster and decisions, avoiding collisions, naming one publisher, resuming rather than respawning helpers, verifying their claims and reporting back with open decisions last. Not for one helper on one slice (`delegate`), and not a reason to create a job to get a coordinator."
 disable-model-invocation: true
 ---
 

@@ -6,7 +6,7 @@ metadata:
   player-one:
     emoji: "🧠"
     always: false
-    summary: "Creating or administering a Memory Space through a short plain-English conversation and the memory_system_* tools, without inventing folders or a taxonomy. Applies when the operator asks to create a memory system or knowledge base, or to inspect, configure or remove one. Adding content to an existing Space is memory-building."
+    summary: "Creating a Memory Space or knowledge base (a place to remember X, for the operator, an agent or the public, in one project or everywhere) through a short plain-English conversation and memory_system_create, without inventing folders or a taxonomy; and administering one: inspect it, change or trigger its Engram sleep, repair its Fold search index, register an existing one, or delete and trash it. Applies when the operator asks to create, configure or remove a memory system or knowledge base. Adding content to an existing Space is memory-building."
 disable-model-invocation: true
 ---
 

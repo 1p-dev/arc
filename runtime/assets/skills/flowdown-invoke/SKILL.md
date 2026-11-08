@@ -6,7 +6,7 @@ emoji: "▶️"
 metadata:
   player-one:
     emoji: "▶️"
-    summary: "How to start an existing Flowdown flow: flow_describe for its call signature, typed input built from what the operator said, flow_runs_start, then poll flow_runs_events. Applies when asked to run, start, kick off or fire a flow. Not for compiling (flowdown-compile), authoring (flowdown) or debugging a failed run."
+    summary: "Running an existing saved flow on request (run, start, kick off, fire or launch the refund flow, the scheduler, the daily review): find it by name or description, flow_describe to check it can be started directly and read its inputs, build the typed input from what the operator said (a form card for missing values), flow_runs_start, then poll flow_runs_get until it ends and report the result in plain words. Not for compiling (flowdown-compile), authoring (flowdown) or debugging a failed run (flowdown-tools)."
 tier: core
 tags: [flowdown, invoke, run, start, fire, kick-off, agent]
 disable-model-invocation: true

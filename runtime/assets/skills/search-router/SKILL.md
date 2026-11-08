@@ -5,7 +5,7 @@ metadata:
   player-one:
     emoji: "🔍"
     always: false
-    summary: "Fixing or explaining a `context_search` call: a search that missed, a sharper brief, a second query angle, date windows, raw mode, source access, reading ranked or raw results. Router for when a search missed or a result needs explaining; routine searches do not need it."
+    summary: "Fixing or explaining a `context_search` call: a search that missed or found nothing, a sharper brief, a second query angle, exact keywords, date windows, narrowing or muting sources, raw mode, 'ranking failed', timeouts and 'Not searched' or capacity errors, reading ranked or raw results. Router for when a search missed or a result needs explaining; routine searches do not need it."
 tags: [search, brief, ranking, raw, query2, filters, sources, missed, recall, scores, diagnose]
 disable-model-invocation: true
 ---

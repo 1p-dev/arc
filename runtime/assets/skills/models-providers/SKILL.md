@@ -7,7 +7,7 @@ metadata:
   player-one:
     emoji: "\U0001F9ED"
     always: false
-    summary: "Models and providers at runtime: list or search the catalogue with power, cost and speed grades, see which model and plan you are on, switch this session's model, check connected providers and when an account's rate or weekly limit resets. Applies to which-models, switch-to-Opus, is-the-provider-down or when-do-our-limits-reset questions. Spend analysis is model-usage."
+    summary: "Models and providers at runtime: list or search the catalogue with power, cost and speed grades, see which model, plan and account you are on, switch this session's model or thinking effort, check connected providers and when an account's rate or weekly limit resets, connect an OpenAI-compatible or Ollama provider with an API key (OpenRouter, Groq, xAI), set instance defaults (image, embedding, speech, voice, web search, cheap and fast picks), ignore a model for routing, and call this instance's models from an external app through the OpenAI or Anthropic proxy. Applies to which-models, switch-to-Opus, add-a-provider or when-do-our-limits-reset questions. Spend analysis is model-usage; a broken provider is heal-models-providers."
 disable-model-invocation: true
 ---
 
@@ -95,6 +95,8 @@ Every active agent has this tool, and `list`, `pick`, `levels`, `effort_defaults
 - **`providers_info`** — every configured provider and the account behind each
   OAuth subscription (the same data the settings page shows, including whether
   the operator has switched an account off and until when).
+
+**When does a limit reset?** The `providers` tool's `action: "cooldowns"` lists each account on a cooldown with its reason (a rate limit, a weekly limit) and the time it comes back; give that time in the operator's time zone.
 
 The `providers` tool's `action: "list"` includes `unavailableModels`, and `action: "discover"` reports any discovered models already skipped by routing. `whoami` reports the automatic-routing status of the model serving the current run. These are routing signals, not provider disconnection or catalogue removal. The account rows also report a switched-off account: no end time means off until the operator turns it back on, a time means it comes back by itself then. That is deliberate operator intent, not a fault -- answer "the work account is off" truthfully rather than reporting it as healthy or as broken. For lifting a cooldown (per-account via the `providers` tool), the `heal-models-providers` skill has the recipe.
 

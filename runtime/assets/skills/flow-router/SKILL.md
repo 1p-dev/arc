@@ -8,7 +8,7 @@ metadata:
   player-one:
     emoji: "\U0001F500"
     always: false
-    summary: "Entry point for state-machine flow work in Flowdown: FLOW.md authoring, lint, compile, accepted builds, runs, triggers, providers and debugging; it picks the next skill and never runs a flow in chat. Applies once flow-select chose the state-machine shape, or when the operator mentions flows, Flowdown or FLOW.md."
+    summary: "Entry point for Flowdown state-machine flows (FLOW.md) once that shape is chosen or the operator mentions flows, Flowdown or FLOW.md: explain flows, pick an approval, batch, webhook or fan-out pattern (flow-shapes), write or lint FLOW.md (flowdown), compile or recompile (flowdown-compile), test a built flow on real cases and record corrections in REVIEW.md (flow-test), copy a flow with other settings, one-shot callback URLs for Stripe or OAuth (flow-webhooks), providers, pause, resume or test-fire triggers, and debug a failed or stuck run. Never runs a flow in chat."
 tier: core
 tags: [routing, flowdown, flows, compiler, triggers, providers]
 disable-model-invocation: true

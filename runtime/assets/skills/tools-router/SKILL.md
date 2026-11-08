@@ -49,6 +49,6 @@ failing partway.
 
 - Flowdown runtime verbs, flow toolsets, `flow_runs_*` → `flow-router` /
   `flowdown-tools`.
-- "Tool not found" / `unavailable_for_agent` errors → `nano-tool-naming`
+- "Tool not found" / `unavailable_for_agent` errors → `tool-loading`
   is already force-loaded; follow its escalation, load nothing.
 - Hosting a service or site → `hosting-router`.

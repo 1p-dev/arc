@@ -5,7 +5,7 @@ description: Assistance with writing literature reviews by searching for academi
 metadata:
   player-one:
     emoji: "📚"
-    summary: "Find academic papers and draft literature-review sections with citations, searching Semantic Scholar, OpenAlex, Crossref and PubMed through the lit_search.py script. Applies when the user wants papers on a topic, details for specific DOIs, or a literature review. General web research is deep-research-pro."
+    summary: "Find academic papers, studies and journal articles on a topic and write a literature review or its sections with citations, searching Semantic Scholar, OpenAlex, Crossref and PubMed (abstracts, DOIs, citation counts, deduplicated) through the lit_search.py script. Applies when the user wants scholarly or biomedical sources, details for specific DOIs, a bibliography or a literature review. General web research is deep-research-pro."
 tier: deferred
 disable-model-invocation: true
 ---

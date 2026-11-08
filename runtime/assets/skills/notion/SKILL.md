@@ -6,7 +6,7 @@ tags: [notion, notes, database, pages, wiki, docs]
 homepage: https://developers.notion.com
 metadata:
   {
-    "player-one": { "summary": "Creating, reading and updating Notion pages, databases and blocks through the Notion API, with the token held in the Vault. For any agent when the operator names Notion or their Notion workspace; Obsidian vaults are `obsidian`.", "emoji": "📝", "requires": { "bins": ["curl"] } },
+    "player-one": { "summary": "Searching, reading, creating and updating Notion pages, databases (data sources), their rows and properties, and blocks through the Notion API, with the token held in the Vault. For any agent when the operator names Notion or their Notion workspace; Obsidian vaults are `obsidian`.", "emoji": "📝", "requires": { "bins": ["curl"] } },
   }
 ---
 

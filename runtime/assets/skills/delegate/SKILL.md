@@ -6,7 +6,7 @@ metadata:
   player-one:
     emoji: "\U0001F6F0"
     always: false
-    summary: "Starting and managing a background helper with the teammate tool: brief it for a self-contained slice, continue the same helper, inspect its transcript, take the work back. Applies when a slice is heavy, slow or parallel and can stand alone. Multi-part coordinated work is a job (work-router); not for job workers."
+    summary: "Handing one self-contained slice of work to a background helper or sub-agent with the teammate tool so it runs in parallel or off this chat: pick a specialist agent (oc_agents_list), write its brief, send follow-ups to the same helper, check on it or read its transcript when it seems stuck, stand it down to take the work back, and consult an agent on another connected instance. Multi-part work needing a plan or several coordinated agents is a job (work-router). Not for job workers."
 disable-model-invocation: true
 ---
 

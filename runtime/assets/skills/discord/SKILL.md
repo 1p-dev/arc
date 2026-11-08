@@ -3,7 +3,7 @@ name: discord
 description: "Operate Discord through the message tool (channel=discord): send and manage messages, threads, reactions, roles, and moderation. Activate when the user says: send a Discord message, post to Discord, reply in a Discord thread, manage a Discord channel."
 tier: deferred
 tags: [discord, chat, message, channel, community, moderation]
-metadata: { "player-one": { "emoji": "🎮", "requires": { "config": ["channels.discord.token"] }, "summary": "Operating Discord through the message tool (channel discord): send, edit, delete, react, threads, polls, pins, search, and gated roles and moderation. Applies when the task is to post or manage something in Discord. Reply formatting and button rules for a Discord chat are channel-discord." } }
+metadata: { "player-one": { "emoji": "🎮", "requires": { "config": ["channels.discord.token"] }, "summary": "Posting to or managing a Discord server through the message tool (channel discord): send or reply with a message or file, read a channel, edit, delete, react, threads, polls, pins, search, and gated roles, moderation and presence. Applies when the task is to post, announce, reply or manage something in Discord. Reply formatting and button rules for a Discord chat are channel-discord." } }
 allowed-tools: ["message"]
 ---
 

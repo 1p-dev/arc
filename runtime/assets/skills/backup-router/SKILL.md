@@ -6,7 +6,7 @@ tags: [backup, backups, restore, move, migrate, migration, transfer, export, imp
 metadata:
   player-one:
     emoji: "\U0001F4E6"
-    summary: "Router for backing up, moving or restoring a whole Player One instance, or importing chosen items: move by code, download a backup, restore from files, why a restore is refused, stuck or paused. For explaining and diagnosing it to the operator, who does each step; points on to backup-move, backup-restore and ui-backups."
+    summary: "Router for backing up, moving or restoring a whole Player One instance, or importing chosen items into one: move or migrate to a new instance by code, download a backup to keep, restore from files, include secrets and the passphrase, a restore refused as not fresh, a move, pull or restore stuck, paused or waiting for Go live, not enough disk; reads backup_status. For explaining and diagnosing it to the operator, who does each step on Admin > Backups; points on to backup-move, backup-restore and ui-backups."
 disable-model-invocation: true
 ---
 

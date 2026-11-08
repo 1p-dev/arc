@@ -4,7 +4,7 @@ tags: [interactive, page, html, form, picker, preview, ui, drawing, upload, drag
 description: "Build an interactive web page (HTML + CSS + JS) that the operator opens in a tab beside the chat, interacts with, and that sends results back into your chat session. Use when chat markdown can't render what you need: pickers, custom forms, drawing pads, file drops, choice grids, drag-drop, audio controls, anything that's a real UI not just text."
 keywords: ["interactive page", "choice page", "custom UI", "form", "picker", "html ui", "page callback", "hosted page", "PlayerOne.message", "PlayerOne.reply"]
 metadata:
-  {"player-one": {"emoji": "🪟", "summary": "Building an interactive HTML page the operator opens in a tab beside the chat, which posts results back into the session: pickers, custom forms, drawing pads, file drops. Applies when chat text or a form card cannot carry the interaction. A purely informational page needs only a panels file tab."}}
+  {"player-one": {"emoji": "🪟", "summary": "Building a small interactive HTML page the operator opens in a tab beside the chat, which posts their input back into this session: a choice page of cards, an elaborate custom form, a color, font, layout or image picker, sliders, drag-to-reorder, a drawing canvas or crop tool, a file or image drop zone. Applies when chat text or a form card cannot carry the interaction; not a multi-user app with server logic. A purely informational page needs only a panels file tab."}}
 disable-model-invocation: true
 tier: deferred
 ---

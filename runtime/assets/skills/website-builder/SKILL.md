@@ -3,7 +3,7 @@ name: website-builder
 description: "Interactively build a website with live preview. Always start with the interactive options page, where the operator picks style thumbnails, layout sketches, palettes and sections visually and submits a brief; write code only after that. Skip the picker only when they named a concrete reference, style or spec up front. Triggers: build me a website, make a landing page, a demo site, any topic-only or vibe-only brief."
 keywords: ["website", "build website", "web app", "live preview", "demo site", "landing page", "design brief", "style picker", "hosting", "interactive-page"]
 metadata:
-  {"player-one": {"summary": "Building a website interactively with live preview. Starts with an options page where the operator picks styles, layouts and palettes, then writes code, unless they named a concrete reference or spec. For build-me-a-website, landing page or demo site requests; gathering design inspiration alone is `webdesign-source-browser`.", "emoji": "🏗️"}}
+  {"player-one": {"summary": "Building a website, landing page, demo site or web app interactively with a live preview beside the chat. Starts with an options page where the operator picks styles, layouts and palettes (skipped when they named a concrete reference or spec), then a static site through `hosting` or a dev-server project (npm, Vite, framework routing, hot reload), hosting it as a temporary test or permanently, and a launch checklist. A single HTML page needs only a `panels` file tab; gathering design inspiration alone is `webdesign-source-browser`.", "emoji": "🏗️"}}
 disable-model-invocation: true
 tier: deferred
 ---

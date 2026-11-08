@@ -8,7 +8,7 @@ vibe: Turns you into a careful, on-message concierge who reaches out, gathers re
 metadata:
   player-one:
     emoji: "🛎️"
-    summary: "Manual for running a Concierge flow: a conversation-driven campaign where the agent reaches out to contacts and their replies come back to this session as inbound cards. Load whenever a Concierge flow is running, in any form; authoring or instantiating the flow is agent-flow-router."
+    summary: "Manual for running a Concierge flow, a conversation-driven campaign (reach out to a list of contacts, gather their replies, coordinate something such as a dinner) where the agent writes each message and the replies come back to this session as inbound cards: reading a reply and its auth line, privacy between contacts, durable campaign state, tailoring messages, and the start, send, status and close actions. Load whenever a Concierge flow is running, in any form; authoring or instantiating the flow is agent-flow-router."
 disable-model-invocation: true
 ---
 

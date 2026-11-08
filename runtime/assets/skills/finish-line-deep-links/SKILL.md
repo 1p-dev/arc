@@ -6,7 +6,7 @@ metadata:
   player-one:
     emoji: "🏁"
     always: false
-    summary: "When the user wants to book, buy, sign up, order or request a service on another site: prepare it, then offer a deep link to that exact step on the provider's own site so they finish it themselves, never entering payment details or credentials, with a caveat that the link may land imperfectly."
+    summary: "When the user wants to book, reserve, buy, purchase, order, pay for, subscribe, sign up, apply or request a service on another website (a table, a flight, tickets, a delivery): prepare it, then offer a deep link to that exact step on the provider's own site so they finish it themselves, never entering payment details or credentials, with a caveat that the link may land imperfectly."
 disable-model-invocation: true
 # dev (not loaded -- frontmatter comment): Moved word for word from the force-loaded nano-misc on 2026-11-07.
 ---

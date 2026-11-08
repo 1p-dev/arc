@@ -5,7 +5,7 @@ metadata:
   player-one:
     emoji: "🔬"
     always: false
-    summary: "Method for multi-source web research ending in a cited report. Applies when the brief asks to research, compare, investigate or write a sourced report: run it inline for a quick dig, or name it in a research job's brief; the job's coordinator and researcher workers load it themselves."
+    summary: "Researching a topic on the web and writing a sourced report with citations: research, look into, dig into, deep dive, investigate, compare A vs B or several options, fact-check, what is the current state of or the latest on something. Runs on web_search and web_fetch: a quick dig inline, a deep multi-angle report as a research job (name this skill in the job brief; its coordinator and researcher workers load it). Academic papers and literature reviews are literature-review."
 tier: deferred
 tags: [research, deep-research, web, search, sources, citations, report, synthesis, investigate, compare, fact-check, literature, jobs, coordinator, orchestration]
 ---
