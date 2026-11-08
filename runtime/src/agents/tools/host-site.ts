@@ -67,6 +67,7 @@ import {
 } from "./host-app/supervisor.js";
 import type { AppSpec, AppState, AppUrlBinding, SiteKind } from "./host-app/types.js";
 import { DEFAULT_RESPAWN_POLICY } from "./host-app/types.js";
+import { withPageTransitions } from "./host-site-page-transitions.js";
 
 // ── Types ────────────────────────────────────────────────────────────────
 
@@ -651,8 +652,12 @@ export async function tryServeMountedSite(
     return true;
   }
 
+  const contentType = guessMime(servedPath);
+  if (contentType.startsWith("text/html")) {
+    data = withPageTransitions(data);
+  }
   res.writeHead(200, {
-    "Content-Type": guessMime(servedPath),
+    "Content-Type": contentType,
     "Content-Length": data.length,
     "Cache-Control": "no-cache",
   });

@@ -51,6 +51,7 @@ vi.mock("../../gateway/loopback/subagent-backend.js", () => ({
 
 const { initHostSite, createHostSiteTool, tryServeMountedSite, __resetHostSiteStateForTests } =
   await import("./host-site.js");
+const { PAGE_TRANSITIONS_STYLE } = await import("./host-site-page-transitions.js");
 
 const MOUNT_ID = "0f1e2d3c4b5a69788796a5b4c3d2e1f0";
 
@@ -119,6 +120,22 @@ describe("serving a mount", () => {
     expect(index.body).toContain("live");
     expect((await get("/assets/app.css")).body).toBe("body{}");
     expect((await get("/assets")).status).toBe(301);
+  });
+
+  it("puts the page-transition rule in an HTML page's head, with the length to match, and leaves other files alone", async () => {
+    await fs.writeFile(
+      path.join(workspaceDir, "site", "about.html"),
+      "<!doctype html><html><head><title>About</title></head><body>about</body></html>",
+      "utf-8",
+    );
+    await registerMount("site");
+
+    const about = await get("/about.html");
+    expect(about.body).toBe(
+      `<!doctype html><html><head>${PAGE_TRANSITIONS_STYLE}<title>About</title></head><body>about</body></html>`,
+    );
+    expect(Number(about.headers["Content-Length"])).toBe(Buffer.byteLength(about.body));
+    expect((await get("/assets/app.css")).body).toBe("body{}");
   });
 
   it("serves nothing for a mount whose directory is absolute", async () => {
