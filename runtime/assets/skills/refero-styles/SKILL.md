@@ -107,12 +107,13 @@ Rules:
 - **Blank line between figures** is fine but not required — the CSS gives each card its own vertical margin.
 - **Default to 6 styles.** Variety, not a wall.
 - If the user asked for a vibe ("clean", "playful", "dark", "editorial"), filter by brand association from the extracted list. If you don't know which match, say so and show a mixed selection.
+- **Name each style by its refero name and caption.** A mood label of your own ("warm editorial") travels further than the picture and gets built from in its place.
 
 Close with a one-liner: "Pick one and I'll wire it into the project — paste the URL or just say the name."
 
 ### Step 3: optional second pass
 
-If the user replies with a brand name or URL, switch to Apply mode.
+If the user replies with a brand name or URL, switch to Apply mode. Their latest pick is the reference: when they change their mind, the new style's screenshot and page URLs replace the old ones.
 
 ## Apply mode — wire a style into the project
 
@@ -135,19 +136,21 @@ Accept either:
 
 2. **Write artefacts into the project** under `.refero/<brand-slug>/`:
    - `DESIGN.md` — verbatim the file refero provides
-   - `tokens.css` — the palette as CSS custom properties + `font-family` stack with the public fallbacks
+   - `tokens.css` — the palette as CSS custom properties + a `font-family` stack per role, each opening with a public face of the same class
    - `prompt.txt` — the short prompt blurb (useful for downstream image / mock generation)
    - `source.txt` — the refero URL and screenshot URL on separate lines, so the user can re-open them
 
    Create the `.refero/` directory if it doesn't exist. Pick a slug from the brand name (lowercase, hyphenated).
 
-3. **Surface to the user**:
+3. **Look at the screenshot** with the `image` tool before you describe the style or build from it. The name, caption, prompt blurb, DESIGN.md and tokens describe the brand in words and values; the screenshot shows the composition, hierarchy and imagery being matched, and wins when they disagree. Building or restyling a site from the style is `website-builder`'s "Building from a selected reference": hand it both URLs.
+
+4. **Surface to the user**:
    - The brand name and the path to the new `.refero/<brand>/` folder
    - The hero screenshot inline as a markdown image, linked to the refero page:
      ```markdown
      [![<Brand> — refero](https://images.refero.design/.../<id>.jpg)](https://styles.refero.design/style/<uuid>)
      ```
-   - A one-line caveat about brand fonts: proprietary fonts (e.g. "Anthropic Sans") aren't downloadable from refero — the `tokens.css` wires up the named fallback (Inter, DM Sans, etc.) and notes the proprietary name in a comment.
+   - A one-line caveat about brand fonts: proprietary fonts (e.g. "Anthropic Sans") aren't downloadable from refero — `tokens.css` notes the proprietary name in a comment and stands in a public face of the same class, chosen under `frontend-design`'s font rule rather than taken from refero's fallback list.
 
 ## tokens.css template
 
@@ -157,10 +160,11 @@ Accept either:
   --color-<token>: #<hex>;
   /* ... */
 
-  /* Typography — proprietary names noted in comments; stacks use public fallbacks */
-  --font-sans: "Inter", "DM Sans", system-ui, sans-serif; /* brand: Anthropic Sans */
-  --font-serif: "Playfair Display", "Lora", Georgia, serif; /* brand: Anthropic Serif */
-  --font-mono: "JetBrains Mono", "IBM Plex Mono", ui-monospace, monospace; /* brand: Anthropic Mono */
+  /* Typography — proprietary names noted in comments; each stack opens with a
+     public face of the same class, chosen under frontend-design's font rule */
+  --font-sans: "<public sans>", sans-serif; /* brand: Anthropic Sans */
+  --font-serif: "<public serif>", Georgia, serif; /* brand: Anthropic Serif */
+  --font-mono: "<public mono>", ui-monospace, monospace; /* brand: Anthropic Mono */
 }
 ```
 
@@ -177,7 +181,7 @@ Saved Anthropic style to .refero/anthropic/
   - prompt.txt
   - source.txt
 
-Note: brand fonts (Anthropic Sans/Serif/Mono) are proprietary; tokens.css uses public fallbacks.
+Note: brand fonts (Anthropic Sans/Serif/Mono) are proprietary; tokens.css stands in public faces of the same class.
 ```
 
 ## Paid upgrade — Refero MCP
