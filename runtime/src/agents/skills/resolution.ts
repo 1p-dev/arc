@@ -51,6 +51,10 @@ import { resolveAgentSkillRole, type AgentSkillRole } from "./agent-skill-role.j
 import { catalogRefreshWorkspaceSource, catalogResolve, catalogWorkspaceSkillFileByDir } from "./catalog/wiring.js";
 import { projectSkillScope } from "./project-skill-scope.js";
 import type { SkillResolutionContext } from "./resolution-context.js";
+import { isSkillName } from "./skill-name.js";
+
+// Every leg below joins a name onto a skills folder; the rule for what a name may be lives in skill-name.ts.
+export { isSkillName };
 
 // The context type and the active project moved below this module so the
 // project skill scope can read them without importing the chain that reads
@@ -187,16 +191,6 @@ function jailed(context: SkillResolutionContext): boolean {
  * transcript) see whether the skill is in the wrong place or under the wrong
  * name, instead of being offered the same name back (#711).
  */
-/**
- * A skill name is one folder name: every leg below joins it onto a skills
- * folder, so a name with a separator of either kind, `.`, `..` or a NUL is not
- * a skill name, and resolves nothing.
- */
-export function isSkillName(name: string): boolean {
-  // oxlint-disable-next-line no-control-regex -- a NUL or separator in a skill name is what this refuses.
-  return name.length > 0 && name !== "." && name !== ".." && !/[\\/\0]/.test(name);
-}
-
 export function describeSkillLookup(skillName: string, context: SkillResolutionContext): string[] {
   const lines: string[] = [];
   if (!jailed(context)) {

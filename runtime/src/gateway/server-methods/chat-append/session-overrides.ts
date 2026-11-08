@@ -3,10 +3,10 @@
  * its validation.
  *
  * Split out of `chat-append.ts` by plugin-migration chunk 09 series B, bodies
- * verbatim by line range. Seven keys, six refusal sentences, and every one of
- * those sentences is what a caller renders -- none of the five UI call sites
- * branches on the error code.
+ * verbatim by line range. Every refusal sentence is what a caller renders --
+ * none of the UI call sites branches on the error code.
  */
+import { readStartSkills } from "../../../sessions/start-skills.js";
 
 export type ChatSessionOverrides = {
   model?: string | null;
@@ -16,6 +16,8 @@ export type ChatSessionOverrides = {
   reasoningLevel?: string | null;
   responseUsage?: "off" | "tokens" | "full" | "on" | null;
   elevatedLevel?: string | null;
+  /** Skills the new chat starts with (sessions/start-skills.ts). */
+  skills?: string[];
 };
 
 const CHAT_SESSION_OVERRIDE_KEYS = new Set<keyof ChatSessionOverrides>([
@@ -26,6 +28,7 @@ const CHAT_SESSION_OVERRIDE_KEYS = new Set<keyof ChatSessionOverrides>([
   "reasoningLevel",
   "responseUsage",
   "elevatedLevel",
+  "skills",
 ]);
 
 export function parseChatSessionOverrides(
@@ -42,6 +45,12 @@ export function parseChatSessionOverrides(
     const key = rawKey as keyof ChatSessionOverrides;
     if (!CHAT_SESSION_OVERRIDE_KEYS.has(key)) {
       return { ok: false, message: `sessionOverrides contains an unsupported field: ${rawKey}` };
+    }
+    if (key === "skills") {
+      const skills = readStartSkills(value);
+      if (!skills.ok) return { ok: false, message: skills.message };
+      if (skills.value) parsed.skills = skills.value;
+      continue;
     }
     if (key === "fastMode") {
       if (value !== null && typeof value !== "boolean") {

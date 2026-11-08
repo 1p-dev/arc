@@ -354,6 +354,8 @@ export interface AutoSendMessageConfig {
   suppressPreview?: boolean;
   /** Only fire if the session's history is empty once it has loaded. */
   onlyWhenEmpty?: boolean;
+  /** Start-time settings for the new session, such as the skills it starts with (lib/startChat.ts). */
+  sessionOverrides?: Record<string, unknown>;
 }
 
 interface ChatUploadProgressState {
@@ -763,7 +765,10 @@ export function AgentRuntimeProvider({
       autoSendMessage.extraSystemPrompt,
       undefined,
       autoSendMessage.displayText,
-      { suppressPreview: autoSendMessage.suppressPreview },
+      {
+        suppressPreview: autoSendMessage.suppressPreview,
+        ...(autoSendMessage.sessionOverrides ? { sessionOverrides: autoSendMessage.sessionOverrides } : {}),
+      },
     );
   }, [autoSendMessage, readOnly, submitMessage]);
 

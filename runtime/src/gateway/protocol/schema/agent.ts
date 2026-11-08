@@ -101,6 +101,12 @@ export const SessionOverridesSchema = Type.Object(
       Type.Union([Type.Literal("off"), Type.Literal("tokens"), Type.Literal("full"), Type.Literal("on"), Type.Null()]),
     ),
     elevatedLevel: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
+    /**
+     * Skills the new chat starts with, pinned into its `loadedSkills` before the
+     * first turn (sessions/start-skills.ts). Start-time only: `sessions.patch`
+     * has no such key, so a running chat's skills are the agent's to load.
+     */
+    skills: Type.Optional(Type.Array(NonEmptyString, { minItems: 1, maxItems: 8 })),
   },
   { additionalProperties: false },
 );

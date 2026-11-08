@@ -171,6 +171,30 @@ describe("kickoff auto-send emptiness", () => {
     expect(state.sendMessage.mock.calls[0]?.[0]).toBe("Explain delivery.");
   });
 
+  it("sends the skills a kickoff starts with as the first send's sessionOverrides", async () => {
+    const autoSend = resolveChatKickoffAutoSend({
+      kickoff: { text: "Help me set up a decision model.", skills: ["decision-provider-setup"] },
+    });
+    render(
+      <AgentRuntimeProvider
+        agentName="delivery-guide"
+        sessionKey={SESSION_KEY}
+        autoSendMessage={autoSend}
+      >
+        <div />
+      </AgentRuntimeProvider>,
+    );
+    await runAutoSendWindow();
+
+    expect(state.sendMessage).toHaveBeenCalledTimes(1);
+    const [text, , , displayText, options] = state.sendMessage.mock.calls[0] ?? [];
+    expect(text).toBe("Help me set up a decision model.");
+    expect(displayText).toBe("Help me set up a decision model.");
+    expect(options).toEqual(
+      expect.objectContaining({ sessionOverrides: { skills: ["decision-provider-setup"] } }),
+    );
+  });
+
   it("does not re-send when the prompt is already sitting undelivered in the queue", async () => {
     // The reload case: nothing was ever delivered, so the transcript is still
     // empty, but this prompt is already queued. Counting only transcript rows

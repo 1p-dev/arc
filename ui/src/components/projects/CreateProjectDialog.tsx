@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -17,15 +16,9 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useProject } from "@/contexts/ProjectContext";
 import { useGateway } from "@/gateway/hooks";
-import {
-  createChatKickoffSessionKey,
-  navigateToChatKickoff,
-} from "@/lib/chatKickoff";
+import { useStartChat } from "@/hooks/useStartChat";
 import { projectsMonitor } from "@/monitors/instances";
-import {
-  assignInitialSessionProject,
-  createProjectSetup,
-} from "@/monitors/projects";
+import { createProjectSetup } from "@/monitors/projects";
 
 export function CreateProjectDialog({
   open,
@@ -35,7 +28,7 @@ export function CreateProjectDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const gateway = useGateway();
-  const navigate = useNavigate();
+  const startChat = useStartChat();
   const { projects, setSelectedProjectId } = useProject();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -67,16 +60,14 @@ export function CreateProjectDialog({
       });
       await projectsMonitor.refresh();
       setSelectedProjectId(project.id);
-      const sessionKey = createChatKickoffSessionKey("main");
-      await assignInitialSessionProject(gateway, sessionKey, project.id);
+      await startChat({
+        prompt: `Load the setup-project skill for Project "${project.name}" (${project.id}) and begin the guided setup.`,
+        agentId: "main",
+        projectId: project.id,
+        hidden: true,
+      });
       onOpenChange(false);
       toast.success("Project created.");
-      navigateToChatKickoff(
-        navigate,
-        `Load the setup-project skill for Project "${project.name}" (${project.id}) and begin the guided setup.`,
-        "main",
-        { sessionKey, hidden: true },
-      );
     } catch (error) {
       toast.error(
         error instanceof Error && error.message === "project_name_exists"

@@ -1022,6 +1022,67 @@ describe("gateway agent handler", () => {
     }
   });
 
+  it("pins first-turn sessionOverrides.skills into the session's loaded skills before the turn", async () => {
+    mockMainSessionEntry({ sessionId: "existing-session-id" });
+    let persisted: Record<string, { loadedSkills?: string[] }> = {};
+    mocks.updateSessionStoreKeys.mockImplementation(async ({ mutate: updater }) => {
+      const store: Record<string, Record<string, unknown>> = {
+        "agent:main:main": buildExistingMainStoreEntry({ loadedSkills: ["already-loaded"] }),
+      };
+      const result = await updater(store);
+      persisted = store as Record<string, { loadedSkills?: string[] }>;
+      return result;
+    });
+    mocks.agentCommand.mockResolvedValue({ payloads: [{ text: "ok" }], meta: { durationMs: 100 } });
+
+    await invokeAgent(
+      {
+        message: "Help me set up a decision provider",
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        sessionOverrides: { skills: ["decision-provider-setup", "already-loaded"] },
+        idempotencyKey: "test-start-skills-pinned",
+      },
+      { client: { connect: { scopes: ["operator.write"] } } as AgentHandlerArgs["client"] },
+    );
+
+    expect(persisted["agent:main:main"]?.loadedSkills).toEqual(["already-loaded", "decision-provider-setup"]);
+  });
+
+  it.each([
+    ["a parent path", ["../secrets"]],
+    ["a nested path", ["skills/judge"]],
+    ["a backslash path", ["..\\secrets"]],
+    ["a NUL", ["judge\u0000x"]],
+    ["the parent name", [".."]],
+    ["nine skills", ["a", "b", "c", "d", "e", "f", "g", "h", "i"]],
+    ["a non-array", "decision-provider-setup"],
+  ])("refuses first-turn sessionOverrides.skills holding %s, before anything runs", async (_label, skills) => {
+    const respond = vi.fn();
+    const callsBefore = mocks.agentCommand.mock.calls.length;
+    const writesBefore = mocks.updateSessionStoreKeys.mock.calls.length;
+
+    await invokeAgent(
+      {
+        message: "test start skills",
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        sessionOverrides: { skills } as never,
+        idempotencyKey: `test-start-skills-refused-${_label}`,
+      },
+      { client: { connect: { scopes: ["operator.write"] } } as AgentHandlerArgs["client"], respond },
+    );
+
+    expect(mocks.agentCommand).toHaveBeenCalledTimes(callsBefore);
+    expect(mocks.updateSessionStoreKeys).toHaveBeenCalledTimes(writesBefore);
+    expect(respond).toHaveBeenCalledWith(
+      false,
+      undefined,
+      // The protocol schema refuses the shape (array, count); the handler refuses a name that is a path.
+      expect.objectContaining({ message: expect.stringMatching(/skills/) }),
+    );
+  });
+
   it("persists a refused first-turn model override before dispatching the kept model", async () => {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-agent-model-refused-"));
     const transcriptPath = path.join(tempDir, "existing-session-id.jsonl");

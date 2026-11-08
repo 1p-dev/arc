@@ -312,15 +312,19 @@ describe("PlatformUpgradeNotice placement", () => {
   const UI_SRC = path.resolve(__dirname, "..");
   const source = (relative: string) => fs.readFileSync(path.join(UI_SRC, relative), "utf8");
 
-  it("sits above the 'How can <agent> help today?' heading on the new-chat landing", () => {
+  it("sits first in the landing's notice slot, above the 'How can <agent> help today?' heading", () => {
     const index = source("pages/Index.tsx");
-    const notice = index.indexOf("<PlatformUpgradeNotice />");
-    const heading = index.indexOf("<h1", notice);
-    expect(notice).toBeGreaterThan(-1);
-    expect(index.indexOf("<PlatformUpgradeNotice />", notice + 1)).toBe(-1);
-    // Nothing but the notice's own wrapper between it and the heading.
-    expect(index.slice(notice, heading).replace(/\s+/g, "")).toBe("<PlatformUpgradeNotice/></div>");
+    const slot = index.indexOf("<HomeNotices />");
+    const heading = index.indexOf("<h1", slot);
+    expect(slot).toBeGreaterThan(-1);
+    expect(index.indexOf("<HomeNotices />", slot + 1)).toBe(-1);
+    // Nothing between the slot and the heading.
+    expect(index.slice(slot, heading).replace(/\s+/g, "")).toBe("<HomeNotices/>");
     expect(index.indexOf("help today?", heading)).toBeGreaterThan(heading);
+    expect(index).not.toMatch(/<PlatformUpgradeNotice/);
+    const slotSource = source("components/chat-home/notices/HomeNotices.tsx");
+    expect(slotSource.indexOf("Notice: PlatformUpgradeNotice")).toBeGreaterThan(-1);
+    expect(slotSource.indexOf("Notice: PlatformUpgradeNotice")).toBeLessThan(slotSource.indexOf("Notice: DecisionModelNotice"));
   });
 
   it("is not drawn as a band by the shell", () => {
