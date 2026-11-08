@@ -4,7 +4,7 @@ description: "Making any web page the operator will see, however small: a quick 
 tags: [layout, sketches, palettes, reference, screenshot]
 keywords: ["website", "build website", "web app", "live preview", "demo site", "landing page", "design brief", "style picker", "hosting", "interactive-page"]
 metadata:
-  {"player-one": {"emoji": "🏗️", "tools": ["panels", "workspace_write_file", "workspace_edit_file"]}}
+  {"player-one": {"emoji": "🏗️", "tools": ["panels", "workspace_create", "workspace_write_file", "workspace_edit_file", "exec", "hosting"]}}
 disable-model-invocation: true
 tier: deferred
 ---

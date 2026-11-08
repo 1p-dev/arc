@@ -62,6 +62,12 @@ export interface LiveToolAttach<T extends ToolLike> {
 
 /** The search whose hydrated result carries the attach marker, as `tools_load`'s does. */
 const SEARCH_ATTACH_TOOL = "context_search";
+/**
+ * Every tool whose result may carry `tools_load`'s marker without being a
+ * load: the hydrated search, and `skills_load`, which attaches the tools its
+ * skills declare (`agents/skills/tools/load.ts`).
+ */
+const RESULT_ATTACH_TOOLS: ReadonlySet<string> = new Set([SEARCH_ATTACH_TOOL, "skills_load"]);
 
 function readNameList(source: unknown, field: string): string[] {
   if (!source || typeof source !== "object") {
@@ -479,7 +485,8 @@ export function createLiveToolAttach<T extends ToolLike>(params: {
   };
 
   /**
-   * `context_search`: a hydrated result that loaded tools carries
+   * `context_search` and `skills_load`: a hydrated result that loaded tools,
+   * or a skill load that attached the tools its skills declare, carries
    * `tools_load`'s marker, and they attach to the run exactly as a load's do,
    * so the result's "attached" is true in this turn. Nothing else of the load
    * wrapper applies: there is no carried call, and no no-op loop to count.
@@ -493,7 +500,7 @@ export function createLiveToolAttach<T extends ToolLike>(params: {
       } catch (error) {
         // The search itself succeeded; the next run recovers from the
         // persisted loadedTools.
-        log.warn(`live tool attach after ${SEARCH_ATTACH_TOOL} failed: ${String(error)}`);
+        log.warn(`live tool attach after ${tool.name} failed: ${String(error)}`);
       }
       return result;
     }) as T["execute"],
@@ -504,7 +511,7 @@ export function createLiveToolAttach<T extends ToolLike>(params: {
       if (typeof tool.execute !== "function") {
         return tool;
       }
-      if (tool.name === SEARCH_ATTACH_TOOL) {
+      if (RESULT_ATTACH_TOOLS.has(tool.name)) {
         return wrapSearch(tool, (tool.execute as (...args: unknown[]) => unknown).bind(tool));
       }
       if (tool.name !== "tools_load") {

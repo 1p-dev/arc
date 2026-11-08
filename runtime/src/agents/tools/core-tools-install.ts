@@ -645,7 +645,13 @@ export function installCoreAgentTools(): void {
 
   // --- Skills search & refresh ---
   api.registerTool((ctx: any) => createSkillsSearchTool(ctx.workspaceDir, ctx.agentId, ctx.sessionKey));
-  api.registerTool((ctx: any) => createSkillsLoadTool(bundledRoots, ctx.workspaceDir, ctx.agentId, ctx.sessionKey));
+  // The owner flag gates the owner-only tools a loaded skill declares, as it
+  // gates them for tools_load and context_search.
+  api.registerTool((ctx: any) =>
+    createSkillsLoadTool(bundledRoots, ctx.workspaceDir, ctx.agentId, ctx.sessionKey, {
+      senderIsOwner: ctx.senderIsOwner,
+    }),
+  );
   // Jailed variant: workspace-only skill loading for sandboxed agents. Gated by
   // the SANDBOX_BUILTINS floor (non-sandbox agents never have it in their allow).
   api.registerTool((ctx: any) =>

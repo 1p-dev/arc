@@ -36,18 +36,32 @@ async function hydratedSkills(ctx: { agentId: string; sessionKey: string; worksp
   return have.skills;
 }
 
+/**
+ * Attach the tools loaded skills declare, through the hydrated search's gated
+ * attach: the same gates and store write as `tools_load`. Loaded only when a
+ * load has a skill that declares tools.
+ */
+async function attachDeclaredTools(
+  ctx: { agentId: string; sessionKey: string; senderIsOwner?: boolean },
+  names: readonly string[],
+) {
+  const { attachTools } = await import("../../../search/hydrate/attach.runtime.js");
+  return attachTools(ctx, names);
+}
+
 export function createSkillsLoadTool(
   bundledRoots: BundledRootsFn,
   workspaceDir?: string,
   agentId?: string,
   registrationSessionKey?: string,
-  opts?: { sandbox?: boolean },
+  opts?: { sandbox?: boolean; senderIsOwner?: boolean },
 ) {
   return createWithDeps(
     {
       resolveEffectiveHintedSkills,
       resolvePrefixHeldSkills,
       hydratedSkills,
+      attachDeclaredTools,
       readSkillNoteSources,
       // The plugin's default parameter narrows to the literal 4096; the seam
       // takes any limit, so widen it rather than loosen the seam's type.

@@ -52,6 +52,7 @@ import {
   resolveWorkspaceSkill,
   type ResolvedSkill,
 } from "../resolution.js";
+import { resolveSkillTools } from "../skill-search-facts.js";
 import {
   discoverWorkspaceSkills,
   readCanonicalBundledSkill,
@@ -98,9 +99,65 @@ export interface SkillsLoadDeps {
     sessionKey: string;
     workspaceDir?: string;
   }) => Promise<ReadonlySet<string>>;
+  /**
+   * Attach the tools the loaded skills declare (`metadata.player-one.tools`)
+   * through the gated attach the hydrated context_search uses
+   * (`search/hydrate/attach.runtime.ts`): the same gates as `tools_load`, and
+   * the same marker on the result, which the live attach reads. Absent, a
+   * load attaches nothing.
+   */
+  attachDeclaredTools?: (
+    ctx: { agentId: string; sessionKey: string; senderIsOwner?: boolean },
+    names: readonly string[],
+  ) => Promise<DeclaredToolsAttach>;
   readSkillNoteSources: ReadSkillNoteSources;
   limitSkillNoteForLoad: LimitNote;
   bundledRoots: () => BundledRoots;
+}
+
+/** What attaching a load's declared tools did: live now, refused with the reason, and already loaded before. */
+export type DeclaredToolsAttach = {
+  attached: Array<{ name: string; description: string }>;
+  refused: Array<{ name: string; reason: string }>;
+  alreadyPresent: string[];
+};
+
+/**
+ * A load's text with its declared tools attached: the section the model reads
+ * first, and the marker the live attach and pi read (`addedToolNames`, the
+ * names newly loaded, and `details.alreadyPresent`, those the session had), the
+ * shape a `tools_load` and a hydrated search answer with.
+ */
+export function withDeclaredTools(
+  text: string,
+  outcome: DeclaredToolsAttach,
+):
+  | string
+  | {
+      content: Array<{ type: "text"; text: string }>;
+      details: { status: "ok"; alreadyPresent?: string[] };
+      addedToolNames?: string[];
+    } {
+  if (outcome.attached.length === 0 && outcome.refused.length === 0) {
+    return text;
+  }
+  const lines = ["## Tools these skills use, attached (live now: call them directly, no tools_load needed)"];
+  for (const tool of outcome.attached) {
+    lines.push(tool.description ? `- ${tool.name}: ${tool.description}` : `- ${tool.name}`);
+  }
+  for (const tool of outcome.refused) {
+    lines.push(`- ${tool.name}: not attached, ${tool.reason}`);
+  }
+  const present = new Set(outcome.alreadyPresent);
+  const names = outcome.attached.map((tool) => tool.name);
+  const added = names.filter((name) => !present.has(name));
+  const alreadyPresent = names.filter((name) => present.has(name));
+  return {
+    // First, so the runtime's tail truncation of an oversized load never cuts it.
+    content: [{ type: "text", text: `${lines.join("\n")}\n\n---\n\n${text}` }],
+    details: { status: "ok", ...(alreadyPresent.length > 0 ? { alreadyPresent } : {}) },
+    ...(added.length > 0 ? { addedToolNames: added } : {}),
+  };
 }
 
 /**
@@ -397,7 +454,7 @@ export function createSkillsLoadTool(
   workspaceDir?: string,
   agentId?: string,
   registrationSessionKey?: string,
-  opts?: { sandbox?: boolean },
+  opts?: { sandbox?: boolean; senderIsOwner?: boolean },
 ) {
   const { limitSkillNoteForLoad, readSkillNoteSources, resolveEffectiveHintedSkills, resolvePrefixHeldSkills } = deps;
   const sandbox = opts?.sandbox === true;
@@ -441,6 +498,36 @@ export function createSkillsLoadTool(
   // suggestion never names one. Nothing, for a caller the policy does not know.
   const prefixHeld = async (): Promise<ReadonlySet<string>> =>
     agentId && resolvePrefixHeldSkills ? await resolvePrefixHeldSkills(agentId, workspaceDir) : new Set<string>();
+  /**
+   * The load's result, with the tools its delivered skills declare attached.
+   * A preview, a jailed load or a caller with no session attaches nothing, and
+   * an attach that throws leaves the load as it was: the agent can still call
+   * `tools_load`.
+   */
+  const finish = async (
+    text: string,
+    delivered: ReadonlyArray<{ hit: ResolvedSkill }>,
+    sessionKey: string,
+    preview: boolean,
+  ) => {
+    if (preview || sandbox || !agentId || !sessionKey || !deps.attachDeclaredTools) {
+      return text;
+    }
+    const declared = [...new Set(delivered.flatMap((d) => resolveSkillTools(d.hit.content)))];
+    if (declared.length === 0) {
+      return text;
+    }
+    try {
+      const outcome = await deps.attachDeclaredTools(
+        { agentId, sessionKey, senderIsOwner: opts?.senderIsOwner },
+        declared,
+      );
+      return withDeclaredTools(text, outcome);
+    } catch (error) {
+      logDebug(`skills: skills_load could not attach declared tools (${declared.join(", ")}): ${String(error)}`);
+      return text;
+    }
+  };
   const suggest = async (name: string, limit: number, sessionKey: string): Promise<SearchableSkill[]> => {
     const hinted = agentId ? await resolveEffectiveHintedSkills(agentId, workspaceDir) : undefined;
     const resolutionContext = { sessionKey, workspaceDir, agentId, sandbox };
@@ -634,7 +721,7 @@ export function createSkillsLoadTool(
             overBy > 0
               ? `> ⚠️ This skill is ${body.length.toLocaleString()} chars and exceeds the tool-result limit — the end (~${overBy.toLocaleString()} chars) will be truncated by the gateway. Use \`preview: true\` to scan it; if you need the full body, the skill is too large and should be split into smaller skills.\n\n`
               : "";
-          return warn + body + persistFooterWithSkips;
+          return finish(warn + body + persistFooterWithSkips, [only], sessionKey, preview);
         }
         const suggestions = await suggest(only.name, 8, sessionKey);
         // Single-miss legacy heading uses `#`, not `##`.
@@ -644,6 +731,7 @@ export function createSkillsLoadTool(
 
       const sections: string[] = [];
       const omitted: string[] = [];
+      const deliveredHits: Array<{ hit: ResolvedSkill }> = [];
       if (hits.length > 0) {
         const modeTag = preview ? " (preview)" : "";
         // Budget-aware assembly. With no per-call skill cap, a multi-skill load
@@ -702,6 +790,7 @@ export function createSkillsLoadTool(
             : `Loaded ${deliveredNames.length}/${names.length} skill(s)${modeTag}: ${deliveredNames.join(", ")}${suffix ? ` (${suffix})` : ""}`;
         sections.push(`> ${summary}`);
         sections.push(...delivered);
+        deliveredHits.push(...hits.filter((h) => deliveredNames.includes(h.name)));
       }
 
       if (misses.length > 0) {
@@ -718,7 +807,7 @@ export function createSkillsLoadTool(
         }
       }
 
-      return sections.join("\n\n---\n\n") + persistFooterWithSkips;
+      return finish(sections.join("\n\n---\n\n") + persistFooterWithSkips, deliveredHits, sessionKey, preview);
     },
   };
 }

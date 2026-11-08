@@ -104,7 +104,8 @@ async function load(agentId: string, name: string): Promise<string> {
     },
     workspace(agentId),
   );
-  return await tool.execute("call", { skill: name });
+  // No attach dep: a load answers with its text alone.
+  return (await tool.execute("call", { skill: name })) as string;
 }
 
 beforeEach(() => {
