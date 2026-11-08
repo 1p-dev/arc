@@ -2267,7 +2267,8 @@ async function agentCommandInternalAdmitted(
             onProviderPromptTokens: fallbackCompaction.observeProviderPromptTokens, // secret-scan-ok -- token callback
             preDispatchFallbackTransition: isFirstDispatchedCandidate ? preDispatchFallbackTransition : undefined,
             fallbackTransition: runOptions?.fallbackTransition,
-            resolvedThinkLevel: thinkingFor(providerOverride, modelOverride).level,
+            // An agent's mid-turn switch may have set this candidate's effort.
+            resolvedThinkLevel: runOptions?.thinkLevel ?? thinkingFor(providerOverride, modelOverride).level,
             timeoutMs,
             runId,
             opts,

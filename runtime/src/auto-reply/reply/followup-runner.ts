@@ -345,7 +345,8 @@ export function createFollowupRunner(params: {
                 // the requested model runs at ITS own effort, never at the
                 // level the requested model's entry or the chat's pin named
                 // (operator, 2026-09-15).
-                thinkLevel: resolveRunAttemptThinkLevel(queued.run, provider, model),
+                // An agent's mid-turn switch may have set this candidate's effort.
+                thinkLevel: runOptions?.thinkLevel ?? resolveRunAttemptThinkLevel(queued.run, provider, model),
                 verboseLevel: queued.run.verboseLevel,
                 reasoningLevel: queued.run.reasoningLevel,
                 suppressToolErrorWarnings: opts?.suppressToolErrorWarnings,

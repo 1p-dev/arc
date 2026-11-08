@@ -77,6 +77,7 @@ import {
 } from "./model-selection.js";
 import type { FailoverReason } from "./pi-embedded-helpers.js";
 import { isLikelyContextOverflowError } from "./pi-embedded-helpers.js";
+import type { ThinkLevel } from "../auto-reply/thinking.js";
 import { isModelSwitchRequest } from "./pi-embedded-runner/run/model-switch-seam.js";
 import { providerDisplayName } from "./providers/provider-issue.js";
 import {
@@ -211,6 +212,12 @@ export type ModelFallbackRunOptions = {
    * (merged with any user abort signal) for the bound to take effect.
    */
   signal?: AbortSignal;
+  /**
+   * The effort an agent's mid-turn switch set for this candidate
+   * (`pi-embedded-runner/run/model-switch-seam.ts`). Callers run the
+   * candidate at it instead of the level they resolved when the turn began.
+   */
+  thinkLevel?: ThinkLevel;
 };
 
 export type BeforeUndersizedCandidateParams = {
@@ -1210,6 +1217,8 @@ export async function runWithModelFallback<T>(params: {
   let sourceCandidateIndex = 0;
   let deferredCandidateIndex = 0;
   const switchQueued: SwitchQueued = new WeakSet();
+  /** The effort a switch set, per queued candidate. */
+  const switchThinkLevels = new WeakMap<ModelCandidate, ThinkLevel>();
   /** The target of the switch now dispatching: the hop is the agent's choice, not a fault. */
   let switchTarget: ModelCandidate | undefined;
   /** The last switch's target, kept after its dispatch for the hop back. */
@@ -1655,6 +1664,10 @@ export async function runWithModelFallback<T>(params: {
         },
       };
     }
+    const switchThinkLevel = switchThinkLevels.get(candidate);
+    if (switchThinkLevel) {
+      runOptions = { ...runOptions, thinkLevel: switchThinkLevel };
+    }
     lastDispatchedCandidate = candidate;
     const attemptRun = await runFallbackAttempt({
       run: params.run,
@@ -1746,6 +1759,9 @@ export async function runWithModelFallback<T>(params: {
       // safe seam. Run the target next; it resumes the persisted turn. Not a
       // failure: no attempt row, no account marks, no transition card.
       const target: ModelCandidate = { provider: err.target.provider, model: err.target.model };
+      if (err.target.thinkLevel) {
+        switchThinkLevels.set(target, err.target.thinkLevel);
+      }
       const back: ModelCandidate = { provider: candidate.provider, model: candidate.model };
       switchQueued.add(target);
       switchQueued.add(back);

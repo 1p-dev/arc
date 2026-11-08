@@ -2719,15 +2719,17 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             const current = { provider: params.provider, model: params.modelId };
             if (
               target.provider.toLowerCase() === current.provider.toLowerCase() &&
-              target.model === current.model
+              target.model === current.model &&
+              (target.thinkLevel === undefined || target.thinkLevel === params.thinkLevel)
             ) {
               modelSwitchPending = undefined;
-              return { accepted: false, reason: "same_model" };
+              return { accepted: false, reason: "unchanged" };
             }
             modelSwitchPending = target;
             log.info(
-              `model switch offered mid-turn: ${current.provider}/${current.model} -> ` +
-                `${target.provider}/${target.model} runId=${params.runId} sessionKey=${params.sessionKey ?? "?"}`,
+              `model switch offered mid-turn: ${current.provider}/${current.model}[${params.thinkLevel ?? "-"}] -> ` +
+                `${target.provider}/${target.model}[${target.thinkLevel ?? "-"}] ` +
+                `runId=${params.runId} sessionKey=${params.sessionKey ?? "?"}`,
             );
             return { accepted: true };
           },

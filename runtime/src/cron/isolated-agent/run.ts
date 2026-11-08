@@ -764,7 +764,8 @@ export async function runCronIsolatedAgentTurn(params: {
             onProviderPromptTokens: fallbackCompaction.observeProviderPromptTokens, // secret-scan-ok -- token callback
             fallbackTransition: runOptions?.fallbackTransition,
             ...resolveCronCandidateAuthProfile(providerOverride),
-            thinkLevel: thinkLevelFor(providerOverride, modelOverride),
+            // An agent's mid-turn switch may have set this candidate's effort.
+            thinkLevel: runOptions?.thinkLevel ?? thinkLevelFor(providerOverride, modelOverride),
             fastMode: resolveFastModeState({
               cfg: cfgWithAgentDefaults,
               provider: providerOverride,

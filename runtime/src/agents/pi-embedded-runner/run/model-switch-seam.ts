@@ -1,4 +1,5 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
+import type { ThinkLevel } from "../../../auto-reply/thinking.js";
 
 /**
  * An agent's own model switch, taking effect inside the running turn
@@ -20,10 +21,16 @@ import type { StreamFn } from "@earendil-works/pi-agent-core";
  * mid-turn; a switch is the same hop, chosen instead of suffered.
  */
 
-export type ModelSwitchTarget = { provider: string; model: string };
+/**
+ * Where the turn goes: a model, and the effort it runs at when the switch set
+ * one. An effort-only switch is the same model with a new `thinkLevel`: the
+ * attempt bakes the level into its system prompt, the provider's effort
+ * wrappers and the transcript snapshot, so it too needs a fresh attempt.
+ */
+export type ModelSwitchTarget = { provider: string; model: string; thinkLevel?: ThinkLevel };
 
 /** What the switching tool learns: whether this turn takes the switch. */
-export type ModelSwitchOffer = { accepted: true } | { accepted: false; reason: "no_live_run" | "same_model" };
+export type ModelSwitchOffer = { accepted: true } | { accepted: false; reason: "no_live_run" | "unchanged" };
 
 type Handler = (target: ModelSwitchTarget) => ModelSwitchOffer;
 

@@ -31,9 +31,9 @@ describe("model switch seam", () => {
 
   it("leaves a later attempt's handler in place when an earlier one cleans up", () => {
     const first = registerRunModelSwitch(["k"], () => ({ accepted: true }));
-    registerRunModelSwitch(["k"], () => ({ accepted: false, reason: "same_model" }));
+    registerRunModelSwitch(["k"], () => ({ accepted: false, reason: "unchanged" }));
     first();
-    expect(offerRunModelSwitch("k", TARGET)).toEqual({ accepted: false, reason: "same_model" });
+    expect(offerRunModelSwitch("k", TARGET)).toEqual({ accepted: false, reason: "unchanged" });
   });
 
   it("pauses before the provider call only while a switch is pending", async () => {

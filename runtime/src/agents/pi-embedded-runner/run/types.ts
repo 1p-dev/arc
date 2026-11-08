@@ -94,7 +94,7 @@ export type EmbeddedRunAttemptResult = {
    * The agent switched its own model and the turn stopped at a safe seam to
    * resume on it (`run/model-switch-seam.ts`); run.ts raises it to the walk.
    */
-  modelSwitchRequest?: { provider: string; model: string };
+  modelSwitchRequest?: { provider: string; model: string; thinkLevel?: ThinkLevel };
   /** The request a `promptDryRun` attempt assembled instead of sending. */
   promptDryRun?: AssembledPromptInput;
 };

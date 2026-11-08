@@ -494,6 +494,8 @@ async function runAgentTurnWithFallbackUnchecked(
                 groupSpace: params.sessionCtx.GroupSpace?.trim() ?? undefined,
                 ...senderContext,
                 ...runBaseParams,
+                // The effort an agent's mid-turn switch set, over the turn's own.
+                ...(runOptions?.thinkLevel ? { thinkLevel: runOptions.thinkLevel } : {}),
                 prompt: attemptPrompt,
                 // System-provided request context rides a hidden entry ahead of
                 // the clean turn and stays out of the visible prompt body.
