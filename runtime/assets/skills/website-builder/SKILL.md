@@ -3,7 +3,7 @@ name: website-builder
 description: "Interactively build a website with live preview. Always start with the interactive options page, where the operator picks style thumbnails, layout sketches, palettes and sections visually and submits a brief; write code only after that. Skip the picker only when they named a concrete reference, style or spec up front. Triggers: build me a website, make a landing page, a demo site, any topic-only or vibe-only brief."
 keywords: ["website", "build website", "web app", "live preview", "demo site", "landing page", "design brief", "style picker", "hosting", "interactive-page"]
 metadata:
-  {"player-one": {"summary": "Building a website, landing page, demo site or web app interactively with a live preview beside the chat. Starts with an options page where the operator picks styles, layouts and palettes (skipped when they named a concrete reference or spec), then a static site through `hosting` or a dev-server project (npm, Vite, framework routing, hot reload), hosting it as a temporary test or permanently, and a launch checklist. A single HTML page needs only a `panels` file tab; gathering design inspiration alone is `webdesign-source-browser`.", "emoji": "🏗️"}}
+  {"player-one": {"summary": "Making any web page the operator will see, however small: a quick HTML page, one-file demo, mock-up or small game in a tab beside the chat, up to a website, landing page or web app. Brings in the design skills (frontend-design, refero-styles, interactive-page) so nothing is hand-written without them, the options page where the operator picks a style (skipped for a closed brief), and how to show it: a single page in a panels file tab with its JavaScript in a separate file (the preview blocks inline scripts), a static site through hosting, or a dev-server project (npm, Vite, hot reload); temporary or permanent hosting and a launch checklist. Gathering inspiration alone is webdesign-source-browser.", "emoji": "🏗️"}}
 disable-model-invocation: true
 tier: deferred
 ---
@@ -174,7 +174,7 @@ How to offer:
 - The user wants a project that needs a dev server, npm packages or routing
 - The user asks to "set up a website project" or "start a new site"
 
-For an HTML page, game or demo with its own CSS and JS and no dev server needed, open the HTML file in a `panels` `file` tab instead. This skill is for projects that benefit from a real dev server (hot reload, multiple files, npm dependencies, routing).
+For an HTML page, game or demo with its own CSS and JS and no dev server needed, open the HTML file in a `panels` `file` tab instead. The file tab's preview blocks inline `<script>` blocks and inline handlers such as `onclick="..."`, so a page whose code is inline shows but does nothing when clicked: put the code in a `.js` file beside the page, load it with `<script src="page.js"></script>`, and attach handlers there with `addEventListener`. Styles may stay inline. This skill is for projects that benefit from a real dev server (hot reload, multiple files, npm dependencies, routing).
 
 **Hard boundary:**
 - `panels` `file` tab = an HTML file and the CSS, JS and pictures it links beside it. No hosting, no question.
