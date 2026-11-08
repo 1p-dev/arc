@@ -60,4 +60,6 @@ export const RENAMED_SKILLS: Readonly<Record<string, string>> = {
   "nano-main-flow": "nano-main-router", // b3399ee2c: renamed
   "nano-main-silent-reply": "nano-silent-reply", // 45271a70f: renamed and moved to universal
   "gmail-send": "email-send", // 643d49e3e: renamed, as it sends from any connected inbox
+  "execution-shape-gate": "work-router", // fb226e0852: its whole body moved into work-router
+  healthcheck: "host-hardening", // f09c00d611: renamed, as it audits and hardens the host
 };
