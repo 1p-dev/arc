@@ -5,6 +5,7 @@ tier: core
 tags: [models, providers, routing, map, catalogue, switch, model, account, plan, search]
 metadata:
   player-one:
+    tools: [models, providers]
     emoji: "\U0001F9ED"
     always: false
     summary: "Models and providers at runtime: list or search the catalogue with power, cost and speed grades, see which model, plan and account you are on, switch this session's model or thinking effort, check connected providers and when an account's rate or weekly limit resets, connect an OpenAI-compatible or Ollama provider with an API key (OpenRouter, Groq, xAI), set instance defaults (image, embedding, speech, voice, web search, cheap and fast picks), ignore a model for routing, and call this instance's models from an external app through the OpenAI or Anthropic proxy. Applies to which-models, switch-to-Opus, add-a-provider or when-do-our-limits-reset questions. Spend analysis is model-usage; a broken provider is heal-models-providers."

@@ -552,3 +552,42 @@ describe("when one stage or item fails", () => {
     expect(out.split("\n")[0]).toContain("memory went unjudged (socket hang up)");
   });
 });
+
+describe("tools a skill declares", () => {
+  function withDeclaredTools(h: Harness): void {
+    const load = h.deps.loadSkill;
+    h.deps.loadSkill = async (name) => {
+      const loaded = await load(name);
+      return loaded && name === "schedule-router" ? { ...loaded, tools: ["oc_cron", "cron"] } : loaded;
+    };
+  }
+
+  it("attach with the skill when it inlines, in the same call", async () => {
+    const h = harness();
+    withDeclaredTools(h);
+    const out = await search(h);
+    expect(out).toContain("## schedule-router/SKILL.md");
+    expect(h.state.attached).toEqual(expect.arrayContaining(["cron", "oc_cron"]));
+    // Named once even when the judge also attached it.
+    expect(h.state.attached.filter((name) => name === "cron")).toHaveLength(1);
+  });
+
+  it("stay out when the caller keeps tools out of the result", async () => {
+    const h = harness();
+    withDeclaredTools(h);
+    await search(h, { attach: ["skills", "memory"] });
+    expect(h.state.attached).toEqual([]);
+  });
+
+  it("stay out when the skill is only a pointer", async () => {
+    const h = harness();
+    const load = h.deps.loadSkill;
+    h.deps.loadSkill = async (name) => {
+      const loaded = await load(name);
+      return loaded && name === "huge-skill" ? { ...loaded, tools: ["oc_cron"] } : loaded;
+    };
+    const out = await search(h);
+    expect(out).not.toContain("## huge-skill/SKILL.md");
+    expect(h.state.attached).not.toContain("oc_cron");
+  });
+});

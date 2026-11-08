@@ -5,7 +5,7 @@ description: "Show files, folders, sites, the managed browser, flows, agent temp
 tier: deferred
 tags: [tabs, tab, panel, preview, show, beside-the-chat, open-tabs, panel-event, file, folder, site, url, browser, flow, forge, provider-approval]
 metadata:
-  {"player-one": {"emoji": "🗂️"}}
+  {"player-one": {"emoji": "🗂️", "tools": ["panels"]}}
 disable-model-invocation: true
 ---
 

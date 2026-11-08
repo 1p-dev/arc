@@ -15,6 +15,7 @@
 
 import { limitSkillNoteForLoad, readSkillNoteSources } from "../../agents/skills/notes.js";
 import { resolveSkillWithContext } from "../../agents/skills/resolution.js";
+import { resolveSkillTools } from "../../agents/skills/skill-summary.js";
 import { discoverWorkspaceSkills } from "../../agents/skills/sync.js";
 import { formatSkillBody, readAttachedNotes, type SkillNoteSources } from "../../agents/skills/tools/skill-body.js";
 import type { LoadedSkillBody } from "../context-search-hydrated.js";
@@ -61,7 +62,8 @@ export async function loadSkillBody(ctx: SkillContext, name: string): Promise<Lo
     hit,
     notes,
   });
-  return { body, digest: digestOfSkill(hit.content, notes) };
+  const tools = resolveSkillTools(hit.content);
+  return { body, digest: digestOfSkill(hit.content, notes), ...(tools.length > 0 ? { tools } : {}) };
 }
 
 /** The digest a skill has now, or undefined when it does not resolve. */

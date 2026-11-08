@@ -3,6 +3,7 @@ name: communication
 description: "The unified way to reach the human operator: ask a question, send a notification, configure channels. Anything in the system that needs the operator, whether an agent, a flow, a cron job or a webhook, comes through here. Covers the operator tools, the channels admin page, routing across Telegram, Slack, WhatsApp, Discord, Signal, iMessage, LINE and in-app, and how replies flow back."
 metadata:
   player-one:
+    tools: [oc_message]
     emoji: "📨"
     always: false
     summary: "How the system reaches the operator: ask them a question and wait for the answer (operator_ask), send a notification or alert (operator_notify), nudge them into a fresh chat from the bell, and set which channel and urgency they receive things on (Telegram, Slack, WhatsApp, Discord, Signal, iMessage, LINE, email, in-app) with operator_channel_config; also who gets an inbound channel message, and debugging a missed alert or a flow stuck waiting for the operator. For agents, flows, cron jobs and webhooks; a flow that answers inbound messages is flow-router."

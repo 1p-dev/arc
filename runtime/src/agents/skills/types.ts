@@ -24,6 +24,8 @@ export type PlayerOneSkillMetadata = {
   homepage?: string;
   /** The judge-facing summary the hydrated search reads (`skill-summary.ts`). */
   summary?: string;
+  /** The tools this skill drives, attached with it when the hydrated search inlines it (`skill-summary.ts`). */
+  tools?: string[];
   os?: string[];
   requires?: {
     bins?: string[];

@@ -65,7 +65,8 @@ import {
 export type { HydratedSearchResult } from "./hydrate/execute.js";
 
 /** A skill's body as the result inlines it, with the digest the record keeps. */
-export type LoadedSkillBody = { body: string; digest: string };
+/** A skill as the result inlines it, its digest for the record, and the tools it declares (attached with it). */
+export type LoadedSkillBody = { body: string; digest: string; tools?: readonly string[] };
 /** A note's span as the result inlines it. */
 export type ReadSpan = { text: string; digest: string; reference: string; space?: string };
 
@@ -212,7 +213,7 @@ export async function handleHydratedSearch(
     thresholds,
     shares: HYDRATE_SOFT_SHARES,
   });
-  const done = await executePlan(plan, fetched, deps);
+  const done = await executePlan(plan, fetched, deps, { attachTools: options.attach.has("tools") });
   problems.push(...fetched.problems);
   if (Object.keys(done.additions.skills).length > 0 || Object.keys(done.additions.notes).length > 0) {
     await orProblem(

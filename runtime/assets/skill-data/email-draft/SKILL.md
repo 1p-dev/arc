@@ -6,6 +6,7 @@ tier: deferred
 tags: [email, draft, card, ui_show, review, edit, cc, bcc, subject, send]
 metadata:
   player-one:
+    tools: [ui_show]
     emoji: "✉️"
 disable-model-invocation: true
 ---

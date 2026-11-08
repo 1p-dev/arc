@@ -117,8 +117,17 @@ export async function executePlan(
   plan: HydratePlan,
   fetched: FetchedBodies,
   deps: Pick<HydratedSearchDeps, "attachTools">,
+  options: { attachTools: boolean } = { attachTools: true },
 ): Promise<ExecutedPlan> {
-  const toAttach = plan.decisions.filter((d) => d.action === "attach").map((d) => d.judged.candidate.id);
+  const judgedTools = plan.decisions.filter((d) => d.action === "attach").map((d) => d.judged.candidate.id);
+  // A skill that inlines brings the tools it declares, through the same attach
+  // and its gates, unless the caller kept tools out of this result.
+  const declaredTools = options.attachTools
+    ? plan.decisions
+        .filter((d) => d.judged.group === "skills" && (d.action === "inline" || d.action === "inline-part"))
+        .flatMap((d) => fetched.skills.get(d.judged.candidate.id)?.tools ?? [])
+    : [];
+  const toAttach = [...new Set([...judgedTools, ...declaredTools])];
   const tools = toAttach.length > 0 ? await attachOrRefuse(toAttach, deps) : undefined;
   const done: ExecutedPlan = {
     attached: tools?.attached ?? [],

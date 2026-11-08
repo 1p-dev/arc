@@ -5,6 +5,7 @@ parent: vault-router
 tier: deferred
 metadata:
   player-one:
+    tools: [oc_vault]
     emoji: "🔐"
 disable-model-invocation: true
 ---
