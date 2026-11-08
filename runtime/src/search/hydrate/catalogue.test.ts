@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { Candidate } from "../context-search-candidates.js";
-import { catalogueCandidates, dropLoadableSkillFiles, mergeCatalogue, skillNameOfFileHit } from "./catalogue.js";
+import {
+  catalogueCandidates,
+  dropLoadableSkillFiles,
+  isDiscoveryTool,
+  mergeCatalogue,
+  skillNameOfFileHit,
+} from "./catalogue.js";
 
 function candidate(kind: Candidate["kind"], id: string, extra: Partial<Candidate> = {}): Candidate {
   return {
@@ -106,5 +112,14 @@ describe("a skill's own file reached as a note", () => {
     const loadable = async (name: string) => name === "email-draft";
     expect(await dropLoadableSkillFiles([mine, theirs, plain], loadable)).toEqual([theirs, plain]);
     expect(await dropLoadableSkillFiles([mine], undefined)).toEqual([mine]);
+  });
+});
+
+describe("discovery tools", () => {
+  it("are the tools that find and load, and nothing else", () => {
+    for (const name of ["context_search", "tools_search", "tools_load", "skills_search", "skills_load"]) {
+      expect(isDiscoveryTool(name), name).toBe(true);
+    }
+    expect(isDiscoveryTool("job_create")).toBe(false);
   });
 });

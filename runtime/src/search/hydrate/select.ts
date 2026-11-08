@@ -151,6 +151,21 @@ function placeNote(judged: JudgedCandidate, input: SelectorInput, spent: Spent, 
   return { action: "inline-part", reason, bytes };
 }
 
+/** Skills about finding and loading things: the search itself does that work. */
+const DISCOVERY_SKILLS: ReadonlySet<string> = new Set([
+  "context-search-basics",
+  "skill-loading",
+  "tool-loading",
+  "search-index",
+  "search-router",
+  "fold-memory",
+  "player-one-context-search",
+]);
+
+export function isDiscoverySkill(name: string): boolean {
+  return DISCOVERY_SKILLS.has(name);
+}
+
 function place(items: readonly JudgedCandidate[], index: number, input: SelectorInput, spent: Spent): Placement {
   const judged = items[index];
   const { probability, group } = judged;
@@ -164,6 +179,12 @@ function place(items: readonly JudgedCandidate[], index: number, input: Selector
     return pointer("lower-band");
   }
   if (!isAttachableGroup(group)) {
+    return pointer("pointer-only");
+  }
+  // A skill that teaches searching or loading is a pointer, never inlined: the
+  // search is already running, and on mai (2026-11-08) a brief to open signed
+  // agreements got search-index inlined twice despite the judge's framing.
+  if (group === "skills" && isDiscoverySkill(judged.candidate.id)) {
     return pointer("pointer-only");
   }
   if (!input.attach.has(group)) {

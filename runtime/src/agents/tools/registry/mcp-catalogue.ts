@@ -122,8 +122,8 @@ export function loadableAgentMcpTools(agentId: string): AgentMcpTool[] {
 }
 
 /** How much of the tool's own description the summary carries, and of the server's account. */
-const SUMMARY_DESCRIPTION_CHARS = 260;
-const SUMMARY_ABOUT_CHARS = 110;
+const SUMMARY_DESCRIPTION_CHARS = 240;
+const SUMMARY_ABOUT_CHARS = 130;
 
 function clipped(text: string, limit: number): string {
   const line = text.replace(/\s+/g, " ").trim();

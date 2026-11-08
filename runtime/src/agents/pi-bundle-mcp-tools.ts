@@ -2,7 +2,7 @@ import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
-import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
+import type { CallToolResult, Prompt, Tool } from "@modelcontextprotocol/sdk/types.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { logDebug, logWarn } from "../logger.js";
 import { listSignedRequestDestinations } from "../signed-requests/destinations.js";
@@ -51,10 +51,23 @@ const NO_BUNDLE_MCP_TOOLS: BundleMcpToolRuntime = {
   dispose: async () => {},
 };
 
-/** The server's own account of itself, for the catalogue: its instructions, else its description. */
-function serverAbout(client: Client): string | undefined {
+/**
+ * The server's own account of itself, for the catalogue: its instructions,
+ * else its description, else what its prompts say they are for. A server that
+ * gives neither still names its subject in its prompts (mai, 2026-11-08: the
+ * "meme" server's tools say "one of your agents", its prompts say "a meme"),
+ * and the judge needs that subject to match a brief to the tools.
+ */
+function serverAbout(client: Client, prompts: readonly Prompt[] = []): string | undefined {
   const about = client.getInstructions?.() ?? client.getServerVersion?.()?.description;
-  return typeof about === "string" && about.trim() ? about.trim() : undefined;
+  if (typeof about === "string" && about.trim()) {
+    return about.trim();
+  }
+  const fromPrompts = prompts
+    .map((prompt) => prompt.description?.trim())
+    .filter((text): text is string => !!text)
+    .join(" ");
+  return fromPrompts || undefined;
 }
 
 type BundleMcpSession = {
@@ -370,7 +383,13 @@ export async function createBundleMcpToolRuntime(params: {
   const catalogueServers: McpCatalogueServer[] = [];
   const skippedSignedServers: string[] = [];
   const residentToolNames = new Set<string>();
-  const listServer = (serverName: string, rawServer: unknown, client: Client, added: McpCatalogueTool[]) => {
+  const listServer = (
+    serverName: string,
+    rawServer: unknown,
+    client: Client,
+    added: McpCatalogueTool[],
+    prompts: readonly Prompt[] = [],
+  ) => {
     const resident = isResidentMcpServer(rawServer);
     if (resident) {
       for (const tool of added) {
@@ -379,7 +398,7 @@ export async function createBundleMcpToolRuntime(params: {
     }
     catalogueServers.push({
       serverName,
-      about: serverAbout(client),
+      about: serverAbout(client, prompts),
       ownerOnly: asksForInstanceSignature(rawServer),
       resident,
       tools: added,
@@ -423,7 +442,7 @@ export async function createBundleMcpToolRuntime(params: {
             }
           },
         });
-        listServer(serverName, rawServer, lease.client, added);
+        listServer(serverName, rawServer, lease.client, added, lease.prompts);
         promptSources.push({
           serverName,
           prompts: lease.prompts,
@@ -468,7 +487,7 @@ export async function createBundleMcpToolRuntime(params: {
           tools,
           callTool: async (name, args) => (await client.callTool({ name, arguments: args })) as CallToolResult,
         });
-        listServer(serverName, rawServer, client, added);
+        listServer(serverName, rawServer, client, added, prompts);
       } catch (error) {
         logWarn(
           `bundle-mcp: failed to start server "${serverName}" (${description}): ${describeStartFailure(error, false)}`,

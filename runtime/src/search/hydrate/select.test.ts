@@ -17,7 +17,7 @@ import {
   type JudgedCandidate,
   type SelectorInput,
 } from "./plan.js";
-import { rankedWalk } from "./select.js";
+import { isDiscoverySkill, rankedWalk } from "./select.js";
 
 function item(kind: CandidateKind, id: string, probability: number, sizeBytes = 0, extra: Partial<Candidate> = {}) {
   const candidate: Candidate = {
@@ -302,5 +302,15 @@ describe("ranked-walk", () => {
       usedBytes: 0,
       aimBytes: 50_000,
     });
+  });
+});
+
+describe("skills that teach searching or loading", () => {
+  it("are pointers however strong, and the task's own skill still inlines", () => {
+    const plan = walk([skill("search-index", 0.9, 5_000), skill("panels", 0.8, 4_000)]);
+    expect(placed(plan)["search-index"]).toBe("pointer pointer-only 0");
+    expect(placed(plan)["panels"]).toMatch(/^inline /);
+    expect(isDiscoverySkill("context-search-basics")).toBe(true);
+    expect(isDiscoverySkill("website-builder")).toBe(false);
   });
 });
