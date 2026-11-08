@@ -13,6 +13,8 @@ disable-model-invocation: true
 
 `nano-loop` decides **when** to save, and `nano-saving-memory` sends ordinary saves straight to `save_memory`. This reference covers unusual filing questions and troubleshooting; it is not a prerequisite for a normal save.
 
+When the operator says "remember this", "keep this please", "save this", "put this in our knowledge base", or any phrasing that means "persist information across sessions", call `save_memory` directly.
+
 Use `context_search` to recall memory. Load `player-one-memory-search` only when you need the wider search and memory architecture. For a guided, multi-turn session that fills a Memory Space from interviews, pasted material or file drops, load `memory-building`.
 
 ## Choose the destination
@@ -57,6 +59,8 @@ An `EACCES` failure opening a Memory Space's `system/settings.json` means its wo
 A bare `save_memory({ lesson: "..." })` has no destination and is refused.
 
 Use discovery when the operator has not named a Memory Space and you do not already know the correct target. If the operator names one, request its guide directly. If access is denied, tell the operator rather than routing around the boundary.
+
+Don't assume `engram`: that's main's slug; other agents have their own.
 
 ## File through a Memory Space guide
 

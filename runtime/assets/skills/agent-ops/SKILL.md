@@ -5,7 +5,7 @@ metadata:
   player-one:
     emoji: "\U0001F4CB"
     always: false
-    summary: "Working rules for any agent editing files or config or handing a file to the operator: edit rather than rewrite, config.patch at root level and retrying its errors, never touch 1p.json, where files go in the workspace (apps, repos, misc, tmp), saving an image, video, PDF or document for the operator with workspace_write_file and a real workspace UUID, and the direct save_memory route for remember-this. Read before config, file or output-delivery work."
+    summary: "Working rules for any agent editing files or config or handing a file to the operator: edit rather than rewrite, config.patch at root level and retrying its errors, never touch 1p.json, where files go in the workspace (apps, repos, misc, tmp), saving an image, video, PDF or document for the operator with workspace_write_file and a real workspace UUID, and where memory work goes (save_memory directly, agent-memory for its forms, memory-router for the rest). Read before config, file or output-delivery work."
 disable-model-invocation: true
 ---
 
@@ -66,21 +66,7 @@ Inline HTML media tags also work: `<video controls src="URL">`, `<audio controls
 
 ## Memory and knowledge bases
 
-When the operator says "remember this", "keep this please", "save this", "put this in our knowledge base", or any phrasing that means "persist information across sessions", call `save_memory` directly. Do not search or load another memory skill first, and do not guess a path or slug.
-
-`save_memory` is a guide tool for Memory Spaces: it returns the target's contracts and guarded Workspace target, then you save through `workspace_write_file` or `workspace_edit_file`. Create ordinary durable notes only in the returned inbox path and retain intact source/reference files only in the library. Small, clear edits to an existing durable memory file are allowed; Engram handles everything else.
-
-```
-save_memory({})                                  # discover: returns the memory systems writable by you
-save_memory({ target_slug: "<slug>" })           # returns READ.md + WRITE.md + guarded inbox/library target
-save_memory({ skill: "<name>", lesson: "..." })  # writes to a skill's NOTES.md (the only direct-write route)
-```
-
-Start with `save_memory({})` unless the operator named the system explicitly. Don't assume `engram` — that's main's slug; other agents have their own.
-
-For the full memory surface — recall, creating or deleting systems, sleep cadence and access — load the `memory-router` skill. It routes creation to `memory-system`, guided capture to `memory-building`, and administration to the `memory_system_*` tools. Ordinary save triggers stay on the direct `save_memory` path.
-
-When the operator wants to do a **bulk capture session** — sitting down to fill a memory system, accepting paste / file drops / chat answers in a guided loop — load the `memory-building` skill. It runs a small, conversational interview with gap analysis and routes everything through `save_memory`.
+To save something ("remember this", "put this in our knowledge base"), call `save_memory` directly; `agent-memory` has its forms and the unusual filing questions. For the wider memory surface (recall, creating or filling a Memory Space, access, sleep), load `memory-router`; a guided bulk capture session is `memory-building`.
 
 ## Platform formatting
 
