@@ -81,7 +81,6 @@ const RETIRED_UNIVERSAL = [
   "pitch-deck-writing", // -> child behind the presentations router (2026-07-17)
   "context-search", // -> search-router (advanced search routing and tuning, 2026-07-29)
   "context-sources", // -> child behind search-router (source-access management, 2026-07-29)
-  "work-router", // -> child behind nano-common-router (execution-shape detail, 2026-07-29)
   "user-prompt", // -> removed 2026-10-08: the tool is retired; cards (`ui_show` from the yes-or-no, fields, pick-one and one-tap recipes) replace it (ui-cards DECISIONS 48)
   "gmail-send", // -> email-send: it sends from any connected inbox, not only Gmail (2026-11-06)
   "claw-code", // -> removed 2026-10-16 with the `claw` CLI and its submodule (unmaintained upstream); coding-router covers coding work

@@ -5,6 +5,7 @@ metadata:
   player-one:
     emoji: "\U0001F6E4"
     always: false
+    summary: "Deciding how a piece of work runs, and starting it: inline in this chat, one delegated slice, several helpers orchestrated from here, a scheduled task, a background job a coordinator runs (job_create), or a reusable auditable flow. For a request to make, start or run a job, a routine, a workflow, an automation, recurring or repeatable work, work with stages, approvals or several agents, or when the right mechanism is unclear."
 tier: deferred
 tags: [routing, orchestration, triage, jobs, flows, planning]
 disable-model-invocation: true

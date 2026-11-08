@@ -272,7 +272,6 @@ const RETIRED_UNIVERSAL_SKILLS = [
   "pitch-deck-writing", // -> child behind the presentations router (2026-07-17)
   "context-search", // -> search-router (advanced search routing and tuning, 2026-07-29)
   "context-sources", // -> child behind search-router (source-access management, 2026-07-29)
-  "work-router", // -> child behind nano-common-router (execution-shape detail, 2026-07-29)
   "user-prompt", // -> removed 2026-10-08: the tool is retired; cards replace it (ui-cards DECISIONS 48)
   "claw-code", // -> removed 2026-10-16 with the `claw` CLI (unmaintained upstream); coding-router covers coding work
   "agent-sharing", // -> sharing, which also covers shares of files (private-repo/1p/plans/shared-documents/, 2026-10-26)

@@ -171,7 +171,7 @@ export const FORCE_DISABLED_FILES: readonly string[] = ["SOUL.md", "IDENTITY.md"
  */
 export const DEPRECATED_FORCE_LOADED_SKILLS: readonly string[] = [
   "agent-core", // -> split into the nano-* skills (2026-04-16)
-  "work-router", // -> hidden child behind execution-shape-gate
+  "work-router", // -> found by context_search (searchable since 2026-11-08); never force-loaded
   "nano-handoff", // -> nano-delegate (handoff removal, 2026-06-29)
   "agent-security", // -> nano-agent-security (nano-* rename, 2026-07-01)
   "context-search", // -> search-router; the replacement is search-only
@@ -315,7 +315,7 @@ export const DEPRECATED_HINTED_SKILLS: readonly string[] = [
 export const RETIRED_HINTED_SKILLS: readonly string[] = [
   "context-search", // -> search-router; no replacement default hint
   "user-prompt", // -> removed 2026-10-08 with its tool; cards replace it (ui-cards DECISIONS 48)
-  "work-router", // -> hidden child behind execution-shape-gate
+  "work-router", // -> found by context_search (searchable since 2026-11-08); never hinted
   "agent-memory", // ordinary saves go straight through nano-saving-memory + save_memory
 ];
 

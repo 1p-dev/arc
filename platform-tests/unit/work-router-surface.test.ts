@@ -5,18 +5,20 @@ import { describe, expect, it } from "vitest";
 const root = join(__dirname, "../..");
 
 describe("work router surface", () => {
-  it("keeps the detailed router hidden behind the searchable execution-shape gate", () => {
+  it("keeps the detailed router searchable beside the execution-shape gate", () => {
     // The gate left the base prompt (nano-common-router) on 2026-11-07 for a
-    // searchable skill; work-router stays an unsearchable child, so the gate is
-    // its route and its summary has to name it.
+    // searchable skill, and work-router joined the searchable library on
+    // 2026-11-08 (Frank) so the hydrated search inlines it in the same call
+    // that attaches job_create; the gate still names it.
     const gate = readFileSync(join(root, "runtime/assets/skills/execution-shape-gate/SKILL.md"), "utf8");
     const map = readFileSync(join(root, "runtime/assets/skills/common-router/SKILL.md"), "utf8");
     const nano = readFileSync(join(root, "runtime/assets/skill-data/nano-common-router/SKILL.md"), "utf8");
-    const router = readFileSync(join(root, "runtime/assets/skill-data/work-router/SKILL.md"), "utf8");
+    const router = readFileSync(join(root, "runtime/assets/skills/work-router/SKILL.md"), "utf8");
     const schedule = readFileSync(join(root, "runtime/assets/skills/schedule-router/SKILL.md"), "utf8");
 
-    expect(existsSync(join(root, "runtime/assets/skills/work-router/SKILL.md"))).toBe(false);
-    expect(existsSync(join(root, "runtime/assets/skill-data/work-router/SKILL.md"))).toBe(true);
+    expect(existsSync(join(root, "runtime/assets/skills/work-router/SKILL.md"))).toBe(true);
+    expect(existsSync(join(root, "runtime/assets/skill-data/work-router/SKILL.md"))).toBe(false);
+    expect(router).toMatch(/^\s+summary: ".+"$/m);
     // A nano skill is the base prompt, never a parent (operator ruling
     // 2026-09-16); the child relationship is the skill-data location above.
     expect(router).not.toMatch(/^parent:/m);
@@ -52,7 +54,7 @@ describe("work router surface", () => {
   });
 
   it("keeps general job creation outcome-first and adaptive", () => {
-    const router = readFileSync(join(root, "runtime/assets/skill-data/work-router/SKILL.md"), "utf8");
+    const router = readFileSync(join(root, "runtime/assets/skills/work-router/SKILL.md"), "utf8");
     const orchestration = readFileSync(
       join(root, "runtime/assets/skill-data/player-one-orchestration/SKILL.md"),
       "utf8",
@@ -97,7 +99,7 @@ describe("work router surface", () => {
     expect(promptBuilderSource).not.toContain("pre-created Setup & Plan");
   });
 
-  it("retires searchable, hinted, and legacy preload copies", () => {
+  it("is searchable again, and still never hinted or preloaded", () => {
     const builder = readFileSync(join(root, "runtime/scripts/build-skills-index.mjs"), "utf8");
     // The retired-name lists moved with the sync engine: the plugin file is
     // now a thin wrapper that only resolves the bundle roots.
@@ -110,8 +112,11 @@ describe("work router surface", () => {
       "utf8",
     );
 
-    expect(builder).toContain('"work-router"');
-    expect(runtime).toContain('"work-router"');
+    // Back in the searchable library (Frank, 2026-11-08): neither the index
+    // builder nor the boot sync may list it as a retired name, or the prune
+    // would delete the copy it just installed.
+    expect(builder).not.toContain('"work-router"');
+    expect(runtime).not.toContain('"work-router"');
     expect(registry).not.toContain('preloadSkills: ["work-router"]');
   });
 });

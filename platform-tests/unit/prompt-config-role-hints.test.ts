@@ -147,7 +147,10 @@ describe("prompt-config role inference", () => {
     );
     expect(getEffectiveSkillsConfig(config, "passthrough", false).forceLoaded).toEqual([]);
     expect(getEffectiveToolsConfig(config, "support-bot", true).forceLoaded).toContain("todo");
-    expect(getEffectiveToolsConfig(config, "main", false).forceLoaded).toContain("todo");
+    // An active agent's lean kernel adds nothing to an operator's own list
+    // (Frank, 2026-11-07): todo loads by name, named in nano-tool-list.
+    expect(getEffectiveToolsConfig(config, "main", false).forceLoaded).toEqual(["read"]);
+    expect(getEffectiveSkillsConfig(config, "main", false).forceLoaded).toContain("nano-tool-list");
   });
 
   it("gives workers lean domain hints, not memory or the legacy meta tail", () => {
