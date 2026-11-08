@@ -23,6 +23,7 @@ import type { PluginHookBeforeAgentStartResult } from "../../plugins/types.js";
 import { CommandLaneWithdrawnError, enqueueCommandInLane } from "../../process/command-queue.js";
 import { withTurnSlot } from "../../process/turn-budget.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import { addHandedOverRunCost } from "../../sessions/run-cost.js";
 import { isMarkdownCapableMessageChannel } from "../../utils/message-channel.js";
 import { accountServesOnPlan, applyAccountPlanCost } from "../account-plan-cost.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
@@ -1449,6 +1450,20 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
               };
               // Hoisted so the retry-limit error path can use the most recent API total.
               let lastTurnTotal: number | undefined;
+              // This run's calls so far, priced at this model, when it hands the
+              // turn over by throwing: only the run that ends the turn is
+              // persisted, so without this they are never counted
+              // (sessions/run-cost.ts).
+              const recordHandedOverCost = () =>
+                addHandedOverRunCost({
+                  cfg: params.config ?? {},
+                  agentId: workspaceResolution.agentId,
+                  sessionKey: params.sessionKey,
+                  usage: toNormalizedUsage(usageAccumulator),
+                  provider,
+                  model: modelId,
+                  accountPlan: accountServesOnPlan(effectiveModel.provider, apiKeyInfo, { store: authStore }),
+                });
               while (true) {
                 if (runLoopIterations >= MAX_RUN_LOOP_ITERATIONS) {
                   const message = `Exceeded retry limit after ${runLoopIterations} attempts (max=${MAX_RUN_LOOP_ITERATIONS}).`;
@@ -1707,11 +1722,21 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                         new Set([...bootstrapPromptWarningSignaturesSeen, attempt.bootstrapPromptWarningSignature]),
                       )
                     : bootstrapPromptWarningSignaturesSeen);
+                const lastAssistantUsage = normalizeUsage(lastAssistant?.usage as UsageLike);
+                const attemptUsage = attempt.attemptUsage ?? lastAssistantUsage;
+                mergeUsageIntoAccumulator(usageAccumulator, attemptUsage);
+                // Keep prompt size from the latest model call so session totalTokens
+                // reflects current context usage, not accumulated tool-loop usage.
+                lastRunPromptUsage = lastAssistantUsage ?? attemptUsage;
+                lastTurnTotal = lastAssistantUsage?.total ?? attemptUsage?.total;
+                const attemptCompactionCount = Math.max(0, attempt.compactionCount ?? 0);
+                autoCompactionCount += attemptCompactionCount;
                 // The agent switched its own model and the turn stopped at a
                 // safe seam: the walk runs the new model next and it resumes
                 // the persisted turn (run/model-switch-seam.ts). Not a failure,
                 // so nothing below (failover, account marks) applies.
                 if (attempt.modelSwitchRequest && !aborted && !promptError && !timedOut) {
+                  await recordHandedOverCost();
                   log.info(
                     `model switch mid-turn: ${provider}/${modelId} -> ` +
                       `${attempt.modelSwitchRequest.provider}/${attempt.modelSwitchRequest.model} ` +
@@ -1722,15 +1747,6 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                     target: attempt.modelSwitchRequest,
                   });
                 }
-                const lastAssistantUsage = normalizeUsage(lastAssistant?.usage as UsageLike);
-                const attemptUsage = attempt.attemptUsage ?? lastAssistantUsage;
-                mergeUsageIntoAccumulator(usageAccumulator, attemptUsage);
-                // Keep prompt size from the latest model call so session totalTokens
-                // reflects current context usage, not accumulated tool-loop usage.
-                lastRunPromptUsage = lastAssistantUsage ?? attemptUsage;
-                lastTurnTotal = lastAssistantUsage?.total ?? attemptUsage?.total;
-                const attemptCompactionCount = Math.max(0, attempt.compactionCount ?? 0);
-                autoCompactionCount += attemptCompactionCount;
                 const activeErrorContext = resolveActiveErrorContext({
                   lastAssistant,
                   provider,
@@ -2417,6 +2433,7 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                       resolveFailoverStatus(assistantFailoverReason ?? "unknown") ??
                       (isTimeoutErrorMessage(message) ? 408 : undefined);
                     logAssistantFailoverDecision("fallback_model", { status });
+                    await recordHandedOverCost();
                     throw new FailoverError(message, {
                       reason: assistantFailoverReason ?? "unknown",
                       provider: activeErrorContext.provider,

@@ -4,7 +4,7 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import { loadConfig } from "../../config/config.js";
 import { type SessionSystemPromptReport, type SessionEntry, updateSessionStoreEntry } from "../../config/sessions.js";
 import { logVerbose } from "../../globals.js";
-import { estimateUsageCost, resolveModelCostConfig } from "../../utils/usage-format.js";
+import { estimateSessionRunCostUsd } from "../../sessions/run-cost.js";
 
 function applyCliSessionIdToSessionPatch(
   params: {
@@ -41,25 +41,6 @@ function applyMemoryReminderReplyIncrement(
   }
   const current = resolveNonNegativeNumber(entry.memoryReminderReplyCount) ?? 0;
   patch.memoryReminderReplyCount = Math.floor(current) + 1;
-}
-
-function estimateSessionRunCostUsd(params: {
-  cfg: PlayerOneConfig;
-  usage?: NormalizedUsage;
-  providerUsed?: string;
-  modelUsed?: string;
-  accountPlan?: boolean;
-}): number | undefined {
-  if (!hasNonzeroUsage(params.usage)) {
-    return undefined;
-  }
-  const cost = resolveModelCostConfig({
-    provider: params.providerUsed,
-    model: params.modelUsed,
-    config: params.cfg,
-    accountPlan: params.accountPlan,
-  });
-  return resolveNonNegativeNumber(estimateUsageCost({ usage: params.usage, cost }));
 }
 
 export async function persistSessionUsageUpdate(params: {
