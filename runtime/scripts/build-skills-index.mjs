@@ -84,6 +84,7 @@ const RETIRED_UNIVERSAL = [
   "user-prompt", // -> removed 2026-10-08: the tool is retired; cards (`ui_show` from the yes-or-no, fields, pick-one and one-tap recipes) replace it (ui-cards DECISIONS 48)
   "gmail-send", // -> email-send: it sends from any connected inbox, not only Gmail (2026-11-06)
   "claw-code", // -> removed 2026-10-16 with the `claw` CLI and its submodule (unmaintained upstream); coding-router covers coding work
+  "execution-shape-gate", // -> work-router, which carries the gate now that it is searchable (2026-11-08)
 ];
 
 // Retired ROLE skills -- names the bundle USED to carry under

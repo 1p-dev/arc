@@ -86,7 +86,7 @@ Three rules that flow from this:
 2. **Any trusted agent + coordinated background work** -- create the job and let its coordinator select the specialists. Do not pre-assign `members`.
 3. **Any trusted agent + focused task, skill or credential request:** use the matching domain router, `skill-router`, or `vault-router`. Load `work-router` only when the task needs a job, flow, repeatable process, background execution, or another structured mechanism. Respect a specific project/global administration limit without treating the whole category as main-only.
 
-When unsure who should own it, follow `common-router`. Load `work-router` only when the execution shape needs classification (`execution-shape-gate`).
+When unsure who should own it, follow `common-router`. Load `work-router` only when the execution shape needs classification (its execution-shape gate decides).
 
 ---
 

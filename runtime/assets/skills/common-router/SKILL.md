@@ -8,7 +8,7 @@ metadata:
     always: false
     summary: "Map of which router skill to load for each common kind of platform request: coding, scheduling and reminders, reaching a person, models and providers, skills, building a web page, hosting, connecting accounts or keys, Vault items, media, reading or analysing an input, browser work, Sidekick, PDF and slide files, 3D models, sharing with another installation, teams, tools, memory and voice. For when it is unclear which router covers a request, or a request spans several areas; each router it names also has its own entry."
 disable-model-invocation: true
-# dev (not loaded -- frontmatter comment): The domain half of the old force-loaded nano-common-router, moved word for word on 2026-11-07 when the hydrated context_search began reading every router's own summary. The execution-shape gate went to `execution-shape-gate`; heal, bug-report, the public addresses and the UI lines went to `player-one-help-router`. Keep main's agent-lifecycle router off this map: it is main-only (agent-skill-family.test.ts).
+# dev (not loaded -- frontmatter comment): The domain half of the old force-loaded nano-common-router, moved word for word on 2026-11-07 when the hydrated context_search began reading every router's own summary. The execution-shape gate went to `execution-shape-gate` (folded into `work-router` on 2026-11-08); heal, bug-report, the public addresses and the UI lines went to `player-one-help-router`. Keep main's agent-lifecycle router off this map: it is main-only (agent-skill-family.test.ts).
 ---
 
 # Routers
@@ -22,7 +22,7 @@ REPEAT, if you see a keyword here LOAD THE ROUTE. DO NOT IMPROVISE, agentic syst
 **Team first.** In a team? Work a teammate may own goes through the Team section (`team-skill`, then the owner it names) before any router below.
 
 - Coding — write / build / test / debug / lint / scaffold (or "use claude code / codex") → load `coding-router`, even if you'll hand the code to a worker/helper; it triages the work (bounded coding inline with a coding model, or a specialised harness like Claude Code / Codex for advanced work), makes sure the user is told and gets to choose, and sets the spawn's `taskType: "coding"` so a delegated coding worker gets a coding model.
-- Scheduling / reminder / "remind me" / "every…" / watch a file / poll an API / webhook → `schedule-router` for pure timing, ambient conditions, or event routing, or after the execution shape is already known. A recurring routine that produces a deliverable or takes an action each run matches the `work-router` gate in `execution-shape-gate` first.
+- Scheduling / reminder / "remind me" / "every…" / watch a file / poll an API / webhook → `schedule-router` for pure timing, ambient conditions, or event routing, or after the execution shape is already known. A recurring routine that produces a deliverable or takes an action each run matches the execution-shape gate at the top of `work-router` first.
 - Reach a person — send / email / message / notify / DM, or set up a channel (Telegram / Slack / WhatsApp / email) → `comms-router`.
 - Anything about MODELS or PROVIDERS at runtime — which model you're on, which account / plan is paying, what's available, switching model → `models-providers`.
 - Make / edit / find / capture a skill (the skills system itself) → `skill-router`.

@@ -162,7 +162,7 @@ Two principles the authoring guide teaches, driven by real failures:
 
 - The main agent's decision tree routes repeatable-process asks to `flow-router`, which then chooses authoring, linting, compilation, run management, trigger setup, provider approval, or debugging.
 - `context_search` surfaces relevant flows alongside skills, memory, and FTS hits — agent-local flows get a boost over shared ones.
-- The searchable `execution-shape-gate` detects flow-shaped work. It exact-loads `work-router` when choosing between inline work, a scheduled task, a job, and Flowdown needs the detailed decision tree.
+- The searchable `work-router` detects flow-shaped work with its execution-shape gate, and carries the detailed decision tree for choosing between inline work, a scheduled task, a job, and Flowdown.
 
 ### Flowdown route map
 

@@ -5,12 +5,12 @@ import { describe, expect, it } from "vitest";
 const root = join(__dirname, "../..");
 
 describe("work router surface", () => {
-  it("keeps the detailed router searchable beside the execution-shape gate", () => {
-    // The gate left the base prompt (nano-common-router) on 2026-11-07 for a
-    // searchable skill, and work-router joined the searchable library on
-    // 2026-11-08 (Frank) so the hydrated search inlines it in the same call
-    // that attaches job_create; the gate still names it.
-    const gate = readFileSync(join(root, "runtime/assets/skills/execution-shape-gate/SKILL.md"), "utf8");
+  it("keeps the execution-shape gate at the top of the searchable work-router", () => {
+    // The gate left the base prompt (nano-common-router) on 2026-11-07 for the
+    // searchable execution-shape-gate skill, and work-router joined the
+    // searchable library on 2026-11-08 (Frank) so the hydrated search inlines it
+    // in the same call that attaches job_create. The gate then moved word for
+    // word into work-router and its own skill was retired the same day.
     const map = readFileSync(join(root, "runtime/assets/skills/common-router/SKILL.md"), "utf8");
     const nano = readFileSync(join(root, "runtime/assets/skill-data/nano-common-router/SKILL.md"), "utf8");
     const router = readFileSync(join(root, "runtime/assets/skills/work-router/SKILL.md"), "utf8");
@@ -18,6 +18,7 @@ describe("work router surface", () => {
 
     expect(existsSync(join(root, "runtime/assets/skills/work-router/SKILL.md"))).toBe(true);
     expect(existsSync(join(root, "runtime/assets/skill-data/work-router/SKILL.md"))).toBe(false);
+    expect(existsSync(join(root, "runtime/assets/skills/execution-shape-gate"))).toBe(false);
     expect(router).toMatch(/^\s+summary: ".+"$/m);
     // A nano skill is the base prompt, never a parent (operator ruling
     // 2026-09-16); the child relationship is the skill-data location above.
@@ -26,21 +27,23 @@ describe("work router surface", () => {
     expect(router).not.toContain("The single entry point for all work routing");
     expect(router).not.toContain("Every work request passes through here");
 
-    expect(gate).toMatch(/^name: execution-shape-gate$/m);
-    expect(gate).toMatch(/^\s+summary: ".*\bwork-router\b.*"$/m);
-    expect(gate).toContain("Moved from the base prompt (nano-common-router) on 2026-11-07.");
-    expect(gate).toContain("Do not load `work-router` solely");
-    expect(gate).toContain("Apply this execution-shape gate before the domain routers");
+    // The gate comes before Step 0, and the summary tells the judge it is there.
+    const gateAt = router.indexOf("## First: the execution-shape gate");
+    expect(gateAt).toBeGreaterThan(0);
+    expect(gateAt).toBeLessThan(router.indexOf("## Step 0"));
+    expect(router).toMatch(/^\s+summary: ".*goes straight to a domain router such as coding-router or schedule-router.*"$/m);
+    expect(router).toContain("Do not load `work-router` solely");
+    expect(router).toContain("Apply this execution-shape gate before the domain routers");
     // The scheduling line in the map defers to the gate by name.
-    expect(map).toContain("matches the `work-router` gate in `execution-shape-gate` first");
-    expect(gate).toContain('"Add a null check"');
-    expect(gate).toContain('"Remind me every day at 08:30 to check my email" → `schedule-router` only');
-    expect(gate).toContain('"Keep an eye on my inbox and tell me only if something is urgent"');
-    expect(gate).toContain('"I\'d like to make a daily routine to scan my emails" → `work-router` first');
-    expect(gate).toContain('"Research competitor pricing and write a report"');
-    expect(gate).toContain('"Make onboarding repeatable and auditable"');
+    expect(map).toContain("matches the execution-shape gate at the top of `work-router` first");
+    expect(router).toContain('"Add a null check" → `coding-router` only');
+    expect(router).toContain('"Remind me every day at 08:30 to check my email" → `schedule-router` only');
+    expect(router).toContain('"Keep an eye on my inbox and tell me only if something is urgent"');
+    expect(router).toContain('"I\'d like to make a daily routine to scan my emails" → `work-router` first');
+    expect(router).toContain('"Research competitor pricing and write a report" → `work-router` for a job decision');
+    expect(router).toContain('"Make onboarding repeatable and auditable"');
     expect(nano).not.toContain("execution-shape gate");
-    expect(router).toContain('"I\'d like to make a daily routine to scan my emails"');
+    expect(router).toContain('"I\'d like to make a daily routine to scan my emails" | CRON');
     expect(schedule).toContain("load `work-router` first");
     expect(schedule).toContain("scheduled-task-versus-flow decision");
   });
@@ -118,5 +121,9 @@ describe("work router surface", () => {
     expect(builder).not.toContain('"work-router"');
     expect(runtime).not.toContain('"work-router"');
     expect(registry).not.toContain('preloadSkills: ["work-router"]');
+    // The gate's old searchable skill is retired on both lists, so installed
+    // copies are pruned rather than left to shadow work-router.
+    expect(builder).toContain('"execution-shape-gate"');
+    expect(runtime).toContain('"execution-shape-gate"');
   });
 });

@@ -275,6 +275,7 @@ const RETIRED_UNIVERSAL_SKILLS = [
   "user-prompt", // -> removed 2026-10-08: the tool is retired; cards replace it (ui-cards DECISIONS 48)
   "claw-code", // -> removed 2026-10-16 with the `claw` CLI (unmaintained upstream); coding-router covers coding work
   "agent-sharing", // -> sharing, which also covers shares of files (private-repo/1p/plans/shared-documents/, 2026-10-26)
+  "execution-shape-gate", // -> work-router, which carries the gate now that it is searchable (2026-11-08)
 ];
 
 /**

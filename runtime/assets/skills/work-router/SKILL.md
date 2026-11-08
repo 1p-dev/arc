@@ -6,10 +6,11 @@ metadata:
     tools: [job_create]
     emoji: "\U0001F6E4"
     always: false
-    summary: "Deciding how a piece of work runs, and starting it: create a job with `job_create` (a background task a coordinator runs while the operator is away, and any task the operator asks to run as a job), do it inline here, delegate one slice to a helper, orchestrate several helpers from this chat, schedule a recurring task (cron), or build a reusable, auditable flow. For a request to make, start or run a job, a background task, a routine, a workflow, an automation, recurring or repeatable work, work with stages, approvals or several agents, or when the right mechanism is unclear."
+    summary: "Deciding how a piece of work runs, and starting it: create a job with `job_create` (a background task a coordinator runs while the operator is away, and any task the operator asks to run as a job), do it inline here, delegate one slice to a helper, orchestrate several helpers from this chat, schedule a recurring task (cron), or build a reusable, auditable flow. For a request to make, start or run a job, a background task, a routine, a workflow, an automation, recurring or repeatable work, work with stages, approvals or several agents, or when the right mechanism is unclear. Starts with the boundary rules, with examples, for whether a request needs structured execution at all or goes straight to a domain router such as coding-router or schedule-router: a one-off fix, a plain reminder, an ambient watcher or poll goes straight there."
 tier: deferred
-tags: [routing, orchestration, triage, jobs, flows, planning]
+tags: [routing, orchestration, triage, jobs, flows, planning, gate, job, flow, routine, workflow, process, automation, background, recurring, repeatable, schedule, report]
 disable-model-invocation: true
+# dev (not loaded -- frontmatter comment): The execution-shape gate section came word for word from the searchable `execution-shape-gate` skill on 2026-11-08 (Frank), which had held it since it left the base prompt (nano-common-router) on 2026-11-07; that skill is retired now that work-router is searchable itself.
 ---
 
 # Work Router
@@ -21,6 +22,25 @@ The always-on nano layer has identified a request whose execution shape needs a 
 This is the detailed reference after that initial gate. Routine questions and focused one-off work do not pass through it. They go directly to the relevant domain router and are handled there. Use this skill when repeatability, state, approvals, coordination, background execution, or genuine inline-versus-job ambiguity makes the mechanism itself part of the decision.
 
 Use this skill before creating or upgrading a job, flow, repeatable process, or other structured execution mechanism.
+
+---
+
+## First: the execution-shape gate
+
+Ordinary questions and focused one-off work go straight to the matching domain router, then proceed. Do not load `work-router` solely because the operator asked you to produce, change, fix, plan, configure, or deploy something.
+
+Apply this execution-shape gate before the domain routers. When it matches, load `work-router` first even if the request also mentions scheduling, email, coding, research, or another domain.
+
+Load `work-router` for an explicit job, flow, routine, workflow, process, automation, or background task; recurring work that produces a deliverable or takes an action on each run; ordered or stateful steps; approvals or branching; several independent stages or agents that need coordination; or genuine uncertainty between focused inline work and a structured mechanism. A pure reminder, approximate ambient check, or condition-only watcher, poll, or webhook goes straight to `schedule-router`.
+
+Boundary examples:
+
+- "Add a null check" → `coding-router` only.
+- "Remind me every day at 08:30 to check my email" → `schedule-router` only.
+- "Keep an eye on my inbox and tell me only if something is urgent" → `schedule-router` for an ambient condition check.
+- "I'd like to make a daily routine to scan my emails" → `work-router` first, then choose a scheduled task or flow.
+- "Research competitor pricing and write a report" → `work-router` for a job decision.
+- "Make onboarding repeatable and auditable" → `work-router` for a flow decision.
 
 ---
 

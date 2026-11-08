@@ -76,9 +76,10 @@ describe("base prompt split: router maps and brief pointers are searchable, mark
   const summaryOf = (text: string) => text.match(/^\s+summary: "(.*)"$/m)?.[1] ?? "";
 
   it("each new skill is in the searchable library with a judge summary", () => {
+    // The execution-shape gate also left here on 2026-11-07, then folded into the
+    // searchable work-router on 2026-11-08 (work-router-surface.test.ts pins it).
     const created: Array<[string, string]> = [
       ["common-router", "nano-common-router"],
-      ["execution-shape-gate", "nano-common-router"],
       ["player-one-help-router", "nano-common-router"],
       ["current-chat-info", "nano-misc"],
       ["finish-line-deep-links", "nano-misc"],

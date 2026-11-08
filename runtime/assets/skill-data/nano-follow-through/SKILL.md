@@ -29,7 +29,7 @@ If the gap is about **a decision, preference, access, or domain knowledge only t
 
 ### 2. Get it handled -- the mechanism depends on your role
 
-In an operator-facing chat, hand the investigation to the mechanism the `execution-shape-gate` skill picks (a job or a scheduled task) and tell the operator in the same reply that you started it, once the launch is accepted. Do not block the current reply on the investigation.
+In an operator-facing chat, hand the investigation to the mechanism `work-router` picks (a job or a scheduled task) and tell the operator in the same reply that you started it, once the launch is accepted. Do not block the current reply on the investigation.
 
 Inside an active job task, report the unknown to the parent coordinator through a task update or completion result. The Jobs section owns the exceptional nested-job rule.
 
