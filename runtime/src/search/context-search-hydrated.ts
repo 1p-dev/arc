@@ -35,7 +35,12 @@ import {
   type RankedSearchLog,
 } from "./context-search-rankers.js";
 import type { ContextSearchParams, UnifiedResult } from "./context-search-shared.js";
-import { catalogueCandidates, dropLoadableSkillFiles, isDiscoveryTool, mergeCatalogue } from "./hydrate/catalogue.js";
+import {
+  catalogueCandidates,
+  dropLoadableSkillFiles,
+  isSearchableCandidate,
+  mergeCatalogue,
+} from "./hydrate/catalogue.js";
 import {
   capPointers,
   executePlan,
@@ -141,9 +146,7 @@ export async function handleHydratedSearch(
         )
       : [];
   const sent = mergeCatalogue(
-    (await dropLoadableSkillFiles(gathered.sent, deps.skillLoadable)).filter(
-      (candidate) => candidate.kind !== "tool" || !isDiscoveryTool(candidate.id),
-    ),
+    (await dropLoadableSkillFiles(gathered.sent, deps.skillLoadable)).filter(isSearchableCandidate),
     catalogue,
   );
   const lead = [explain(), fan.sourceNote];

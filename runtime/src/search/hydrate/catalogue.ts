@@ -72,6 +72,28 @@ export function isDiscoveryTool(name: string): boolean {
   return DISCOVERY_TOOLS.has(name);
 }
 
+/**
+ * A channel's skill (`channel-<name>`): the runtime force-loads it on its own
+ * channel (`agents/prompt/skill-injections.ts`), and it is wrong on any other,
+ * so the search never brings it. Its body teaches behaviour inside one kind of
+ * conversation, which a brief about a task never needs: an email draft brief
+ * from the web chat is `email-send`, not `channel-email`.
+ */
+export function isChannelSkill(name: string): boolean {
+  return name.startsWith("channel-");
+}
+
+/** Whether the search may bring this candidate at all, from the catalogue or a strand. */
+export function isSearchableCandidate(candidate: { kind: string; id: string }): boolean {
+  if (candidate.kind === "tool") {
+    return !isDiscoveryTool(candidate.id);
+  }
+  if (candidate.kind === "skill") {
+    return !isChannelSkill(candidate.id);
+  }
+  return true;
+}
+
 export function mergeCatalogue(sent: readonly Candidate[], catalogue: readonly Candidate[]): Candidate[] {
   if (catalogue.length === 0) {
     return [...sent];

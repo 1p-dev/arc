@@ -25,7 +25,7 @@ import { listTools } from "../../agents/tools/registry/catalog.js";
 import { agentMcpToolEntries } from "../../agents/tools/registry/mcp-catalogue.js";
 import { skillSearchResult, toolSearchResult } from "../context-search-providers.js";
 import type { UnifiedResult } from "../context-search-shared.js";
-import { isDiscoveryTool } from "./catalogue.js";
+import { isChannelSkill, isDiscoveryTool } from "./catalogue.js";
 
 export type CatalogueContext = { agentId: string; workspaceDir?: string; sessionKey?: string };
 
@@ -39,7 +39,7 @@ export async function catalogueSkills(ctx: CatalogueContext): Promise<UnifiedRes
     { sessionKey: ctx.sessionKey, workspaceDir: ctx.workspaceDir, agentId: ctx.agentId },
     held,
   );
-  return skills.map(skillSearchResult);
+  return skills.filter((skill) => !isChannelSkill(skill.name)).map(skillSearchResult);
 }
 
 /**

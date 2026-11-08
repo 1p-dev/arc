@@ -4,6 +4,7 @@ import {
   catalogueCandidates,
   dropLoadableSkillFiles,
   isDiscoveryTool,
+  isSearchableCandidate,
   mergeCatalogue,
   skillNameOfFileHit,
 } from "./catalogue.js";
@@ -120,5 +121,15 @@ describe("discovery tools", () => {
       expect(isDiscoveryTool(name), name).toBe(true);
     }
     expect(isDiscoveryTool("job_create")).toBe(false);
+  });
+});
+
+describe("channel skills", () => {
+  it("are never a search candidate: the runtime attaches them by channel", () => {
+    expect(isSearchableCandidate(candidate("skill", "channel-email"))).toBe(false);
+    expect(isSearchableCandidate(candidate("skill", "channel-webchat"))).toBe(false);
+    expect(isSearchableCandidate(candidate("skill", "email-send"))).toBe(true);
+    expect(isSearchableCandidate(candidate("tool", "tools_search"))).toBe(false);
+    expect(isSearchableCandidate(candidate("tool", "oc_message"))).toBe(true);
   });
 });
