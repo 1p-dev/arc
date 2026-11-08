@@ -54,6 +54,6 @@ export async function validateTypeSafeProviderCredential(params: {
     throw new ProviderCredentialValidationUnavailableError(`Could not verify the TypeSafe key: ${probe.message}`);
   }
   throw new ProviderCredentialValidationError(
-    `TypeSafe did not accept this key (HTTP ${probe.status}). TypeSafe is in private preview, so keys are issued to invited accounts only. Create or check yours at ${TYPESAFE_KEY_CONSOLE_URL}.`,
+    `TypeSafe did not accept this key (HTTP ${probe.status}). Check it, or create a new one, at ${TYPESAFE_KEY_CONSOLE_URL}.`,
   );
 }

@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 193,
+  "revision": 194,
   "news": null,
   "newsHistory": [
     {
@@ -77,8 +77,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "typesafe",
-      "sha256": "5dbbdd3629e80a7e3bc7886575f1ae9c919c51bf24990fe010f5b90d2cf632c6",
-      "url": "typesafe.5dbbdd3629e80a7e.json"
+      "sha256": "ed328d9a85d33a08421421d884a2473245a48c897a1a99f618cbcaec710ddb76",
+      "url": "typesafe.ed328d9a85d33a08.json"
     },
     {
       "id": "venice",
@@ -4709,8 +4709,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "off"
       },
       "releasedAt": "2026-09-10",
-      "tagline": "Typed judgments with probabilities, in private preview",
-      "description": "Jev 1.13 from TypeSafe answers narrow typed questions about a piece of text -- pick one option, rate against a rubric, or yes/no -- and returns probabilities in a fraction of a second. A judgment specialist: it writes no text, calls no tools, and cannot chat or drive agent loops. TypeSafe is in private preview, so a key needs an invitation."
+      "tagline": "Typed judgments with probabilities",
+      "description": "Jev 1.13 from TypeSafe answers narrow typed questions about a piece of text -- pick one option, rate against a rubric, or yes/no -- and returns probabilities in a fraction of a second. A judgment specialist: it writes no text, calls no tools, and cannot chat or drive agent loops. Anyone can sign up for a key in the TypeSafe console."
     }
   ],
   "superseded": {},

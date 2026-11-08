@@ -25,7 +25,8 @@ describe("validateTypeSafeProviderCredential", () => {
       (e: unknown) => e,
     );
     expect(error).toBeInstanceOf(ProviderCredentialValidationError);
-    expect((error as Error).message).toContain("private preview");
+    expect((error as Error).message).toContain("Check it, or create a new one");
+    expect((error as Error).message).not.toMatch(/invit|private preview/);
     expect((error as Error).message).toContain(TYPESAFE_KEY_CONSOLE_URL);
   });
 
