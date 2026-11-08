@@ -48,6 +48,7 @@
  */
 
 import { listThinkingLevels, resolveThinkingDefaultForModel } from "../../auto-reply/thinking.js";
+import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { ACCOUNT_LEGEND, accountField } from "../../canon/account-kind.js";
 import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import { resolvePlayerOneStateDir as getStateDir } from "../../canon/paths.js";
@@ -69,6 +70,7 @@ import { resolveSessionAgentIds } from "../agent-scope.js";
 import { checkOnboardStatus } from "../auth-profiles/onboard-status.js";
 import { configuredModelPick } from "../model-picks.js";
 import { splitTrailingAuthProfile } from "../model-ref-profile.js";
+import { offerRunModelSwitch } from "../pi-embedded-runner/run/model-switch-seam.js";
 import { resolveProviderDisplay } from "../providers/provider-display.js";
 import { modelRefusalFromResolverError, resolveNamedEffortChoice } from "../session-model-authority.js";
 import { accountKindOfProfile, accountKindServed, isSubscriptionServed } from "./model-billing.js";
@@ -96,8 +98,6 @@ import { executeListKind, isModelListKind, MODEL_LIST_KINDS } from "./models-kin
 import { askForAccess } from "./permission-request-tool.js";
 import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
 import { toolRefusalResult } from "./registry/tool-result.js";
-import type { ThinkLevel } from "../../auto-reply/thinking.js";
-import { offerRunModelSwitch } from "../pi-embedded-runner/run/model-switch-seam.js";
 import { getResolvedSessionEffort } from "./session-effort.js";
 
 function ok(data: Record<string, unknown>) {

@@ -59,7 +59,6 @@ function run(sessionKey: string, params: Record<string, unknown>): Promise<ToolR
   )("call", params);
 }
 
-
 const WORKER = "agent:researcher:main";
 
 /**

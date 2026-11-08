@@ -166,13 +166,6 @@ import { applyExtraParamsToAgent, resolveExtraParams } from "../extra-params.js"
 import { logToolSchemasForGoogle, sanitizeSessionHistory, sanitizeToolsForGoogle } from "../google.js";
 import { getDmHistoryLimitFromSessionKey, limitHistoryTurns } from "../history.js";
 import { createLiveToolAttach } from "../live-tool-attach.js";
-import {
-  isModelSwitchSeamPause,
-  MODEL_SWITCH_SEAM_PAUSE_MESSAGE,
-  type ModelSwitchTarget,
-  registerRunModelSwitch,
-  wrapStreamFnModelSwitchSeam,
-} from "./model-switch-seam.js";
 import { log } from "../logger.js";
 import { buildEmbeddedMessageActionDiscoveryInput } from "../message-action-discovery-input.js";
 import { buildModelAliasLines } from "../model.js";
@@ -269,6 +262,13 @@ import {
   SYSTEM_ENTRY_TOOLS_UNAVAILABLE_MODEL_NOTICE,
 } from "./input-system-entry.js";
 import { closeInterruptedTurnIfNeeded } from "./interrupted-turn.js";
+import {
+  isModelSwitchSeamPause,
+  MODEL_SWITCH_SEAM_PAUSE_MESSAGE,
+  type ModelSwitchTarget,
+  registerRunModelSwitch,
+  wrapStreamFnModelSwitchSeam,
+} from "./model-switch-seam.js";
 import { createPromptDryRunCapture } from "./prompt-dry-run.js";
 import {
   createEmbeddedRunQueueHandle,
@@ -2713,27 +2713,24 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         });
       };
       if (params.acceptsModelSwitch) {
-        modelSwitchCleanup = registerRunModelSwitch(
-          [params.sessionKey ?? "", sandboxSessionKey ?? ""],
-          (target) => {
-            const current = { provider: params.provider, model: params.modelId };
-            if (
-              target.provider.toLowerCase() === current.provider.toLowerCase() &&
-              target.model === current.model &&
-              (target.thinkLevel === undefined || target.thinkLevel === params.thinkLevel)
-            ) {
-              modelSwitchPending = undefined;
-              return { accepted: false, reason: "unchanged" };
-            }
-            modelSwitchPending = target;
-            log.info(
-              `model switch offered mid-turn: ${current.provider}/${current.model}[${params.thinkLevel ?? "-"}] -> ` +
-                `${target.provider}/${target.model}[${target.thinkLevel ?? "-"}] ` +
-                `runId=${params.runId} sessionKey=${params.sessionKey ?? "?"}`,
-            );
-            return { accepted: true };
-          },
-        );
+        modelSwitchCleanup = registerRunModelSwitch([params.sessionKey ?? "", sandboxSessionKey ?? ""], (target) => {
+          const current = { provider: params.provider, model: params.modelId };
+          if (
+            target.provider.toLowerCase() === current.provider.toLowerCase() &&
+            target.model === current.model &&
+            (target.thinkLevel === undefined || target.thinkLevel === params.thinkLevel)
+          ) {
+            modelSwitchPending = undefined;
+            return { accepted: false, reason: "unchanged" };
+          }
+          modelSwitchPending = target;
+          log.info(
+            `model switch offered mid-turn: ${current.provider}/${current.model}[${params.thinkLevel ?? "-"}] -> ` +
+              `${target.provider}/${target.model}[${target.thinkLevel ?? "-"}] ` +
+              `runId=${params.runId} sessionKey=${params.sessionKey ?? "?"}`,
+          );
+          return { accepted: true };
+        });
       }
       let fallbackSystemEntry = params.resumeFailedTurn
         ? undefined

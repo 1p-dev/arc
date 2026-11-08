@@ -109,8 +109,8 @@ import { resolveGlobalLane, resolveSessionLane, turnClassForRun } from "./lanes.
 import { log } from "./logger.js";
 import { resolveModelAsync } from "./model.js";
 import { runEmbeddedAttempt } from "./run/attempt.js";
-import { ModelSwitchRequest } from "./run/model-switch-seam.js";
 import { createFailoverDecisionLogger } from "./run/failover-observation.js";
+import { ModelSwitchRequest } from "./run/model-switch-seam.js";
 import type { RunEmbeddedPiAgentParams } from "./run/params.js";
 import { buildEmbeddedRunPayloads } from "./run/payloads.js";
 import { buildResolvedRunTerminalErrorData } from "./run/terminal-lifecycle.js";

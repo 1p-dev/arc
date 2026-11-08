@@ -3,6 +3,7 @@ import fs from "node:fs";
 import { releaseA2aConversationContacts } from "../../a2a/conversation/contact-cleanup.js";
 import { isAuthorizedAcpSession } from "../../acp/runtime/session-authority.js";
 import { resolveDefaultAgentId } from "../../agents/agent-scope.js";
+import { offerRunModelSwitch } from "../../agents/pi-embedded-runner/run/model-switch-seam.js";
 import {
   abortEmbeddedPiRun,
   isEmbeddedPiRunActive,
@@ -14,6 +15,7 @@ import { isAuthorizedSessionAgent } from "../../agents/session-agent-authority.j
 import { getSubagentRunByChildSessionKey, purgeSubagentRunsForSession } from "../../agents/subagent-registry.js";
 import { listTestHarnessRequests, readTestHarnessRequest } from "../../agents/test-harness/captures.js";
 import { clearSessionQueues } from "../../auto-reply/reply/queue/cleanup.js";
+import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { isSamePath } from "../../canon/paths.js";
 import { getChat, updateChat } from "../../chat-catalog/store.js";
 import { createChatCompactionUsagePatch, createChatUsageResetPatch } from "../../chat-catalog/types.js";
@@ -1730,6 +1732,24 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       }
     }
     respond(true, result, undefined);
+    // The operator's own picker change moves a turn that is running now, as
+    // the agent's own switch does (agents/pi-embedded-runner/run/model-switch-seam.ts):
+    // the turn stops at its next safe seam and resumes on the new model or
+    // effort, and the transcript's divider lands where it took effect. The
+    // agent's switch offers from its tool, which knows whether the turn took it.
+    if (
+      p.initiatedBy !== "agent" &&
+      !applied.modelRefused &&
+      (p.model !== undefined || p.thinkingLevel !== undefined) &&
+      resolved.provider &&
+      resolved.model
+    ) {
+      offerRunModelSwitch(target.canonicalKey ?? key, {
+        provider: resolved.provider,
+        model: resolved.model,
+        ...(thinking.level ? { thinkLevel: thinking.level as ThinkLevel } : {}),
+      });
+    }
     // Parity with the slash-directive path: announce the change to the agent
     // (same system events /model + /think produce), so a picker/RPC change is
     // learned on the next turn exactly like a typed command.

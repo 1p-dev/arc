@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { WebSocket } from "ws";
 import { realCatalogue } from "../../test/helpers/models.js";
+import { registerRunModelSwitch } from "../agents/pi-embedded-runner/run/model-switch-seam.js";
 import { acquireSessionWriteLock } from "../agents/session-write-lock.js";
 import {
   resetModelFallbackFixture,
@@ -474,6 +475,46 @@ describe("gateway server sessions", () => {
     expect(created.ok).toBe(false);
     expect(created.error?.message).toContain("sessions.create invalid agent id");
     expect(Object.keys(loadSessionStore(storePath, "test"))).toEqual([]);
+    ws.close();
+  });
+
+  test("sessions.patch offers the operator's model or effort change to the running turn", async () => {
+    await createSessionStoreDir();
+    await writeSessionStore({
+      entries: {
+        main: {
+          sessionId: "sess-main",
+          updatedAt: Date.now(),
+          providerOverride: "anthropic",
+          modelOverride: "claude-opus-4-5",
+        },
+      },
+    });
+    const offered: Array<{ provider: string; model: string; thinkLevel?: string }> = [];
+    const cleanup = registerRunModelSwitch(["agent:main:main"], (target) => {
+      offered.push(target);
+      return { accepted: true };
+    });
+    onTestFinished(cleanup);
+    const { ws } = await openClient();
+
+    const operator = await rpcReq(ws, "sessions.patch", { key: "agent:main:main", thinkingLevel: "high" });
+    expect(operator.ok).toBe(true);
+    expect(offered).toHaveLength(1);
+    expect(offered[0]?.thinkLevel).toBe("high");
+
+    // The agent's own switch offers from its tool, not from here.
+    const agent = await rpcReq(ws, "sessions.patch", {
+      key: "agent:main:main",
+      thinkingLevel: "low",
+      initiatedBy: "agent",
+    });
+    expect(agent.ok).toBe(true);
+    expect(offered).toHaveLength(1);
+
+    // A change that is neither model nor effort moves nothing.
+    await rpcReq(ws, "sessions.patch", { key: "agent:main:main", label: "Renamed" });
+    expect(offered).toHaveLength(1);
     ws.close();
   });
 

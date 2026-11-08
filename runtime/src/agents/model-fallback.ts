@@ -1,3 +1,4 @@
+import type { ThinkLevel } from "../auto-reply/thinking.js";
 import {
   type DisplacementError,
   explainDisplacement,
@@ -77,7 +78,6 @@ import {
 } from "./model-selection.js";
 import type { FailoverReason } from "./pi-embedded-helpers.js";
 import { isLikelyContextOverflowError } from "./pi-embedded-helpers.js";
-import type { ThinkLevel } from "../auto-reply/thinking.js";
 import { isModelSwitchRequest } from "./pi-embedded-runner/run/model-switch-seam.js";
 import { providerDisplayName } from "./providers/provider-issue.js";
 import {
