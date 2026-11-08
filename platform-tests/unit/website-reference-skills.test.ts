@@ -101,34 +101,33 @@ describe("website reference skills", () => {
   });
 
   it("finishes every build with frontend-design's polish pass and smooth, consistent pages", () => {
-    for (const heading of ["## Polish pass", "## Common beginner mistakes"]) expect(frontend).toContain(heading);
-    for (const check of ["**Viewport and margins**", "**Spacing**", "**Type scale**", "**Controls**"]) {
-      expect(frontend).toContain(check);
-    }
-    expect(frontend).toContain("Smart and conservative.");
+    expect(frontend).toContain("## Polish pass");
+    expect(frontend).toContain("the common beginner UI mistakes");
+    expect(frontend).toContain("Smart and conservative");
     // website-builder runs the pass rather than restating it, and owns the site-wide finish.
-    expect(builder).toContain("run `frontend-design`'s polish pass and its list of beginner mistakes over every page");
+    expect(builder).toContain("run `frontend-design`'s polish pass over every page");
     expect(builder).not.toContain("## Polish pass");
-    expect(builder).toContain("@view-transition { navigation: auto; }");
-    expect(builder).toContain('<script type="speculationrules">');
-    expect(builder).toContain("**Established parts before hand-made ones.**");
+    expect(builder).toContain("**Moving between pages is smooth, without a blank full reload**");
+    expect(builder).toContain("a published site carries only what you wrote");
+    expect(builder).toContain("**Established CSS and libraries**");
   });
 
   it("checks security before a site is hosted or released", () => {
     expect(builder).toContain("**Check security before anything goes out.**");
-    expect(builder).toContain("run the **Security** block of the launch checklist before the\nfirst `hosting mount`");
+    expect(builder).toContain("run the **Security** check of the launch checklist before the\nfirst `hosting mount`");
     expect(builder).toContain("suggest logging in to it, over SSH\nor through `sidekick-router`");
     expect(builder).toContain("Change the host only once the operator agrees.");
-    expect(builder).toContain("Log in with\na public key wherever the host allows it");
+    expect(builder).toContain("Making a site permanent or public runs the whole launch checklist");
+    expect(builder).toContain("Log in with a public\nkey wherever the host allows it");
     const security = builder.slice(builder.indexOf("**Security**\n"), builder.indexOf("**Going live**"));
-    for (const check of [
-      "Nothing secret is served",
-      "`innerHTML`",
-      "`npm audit --omit=dev`",
-      "Content-Security-Policy",
-    ]) {
-      expect(security).toContain(check);
-    }
+    expect(security).toContain("checked for the common web security gotchas");
+  });
+
+  it("checks the legal requirements of the business's and visitors' regions before launch", () => {
+    const legal = builder.slice(builder.indexOf("**Legal**\n"), builder.indexOf("**Security**\n"));
+    expect(legal).toContain("Ask where the business is based and where its visitors are");
+    expect(legal).toContain("this is a checklist, not legal advice");
+    expect(builder).toContain("Then ask whether they want a full, in-depth report");
   });
 
   it("routes to website-builder instead of restating the loop", () => {

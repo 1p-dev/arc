@@ -60,7 +60,7 @@ Show it with `ui_show` as a card you compose yourself under `ui-cards`, `placeme
 What goes on it (pick what's relevant, don't overwhelm):
 
 - **Style shortlist** — six mood-board thumbnails, each a clearly different direction (light and dark, editorial and product-led, quiet and loud), so the operator starts from a real spread. Use the `refero-styles` skill to pull real screenshots; draw them as a `ChoiceCards` of one pick, two columns, each option a template child with the screenshot as an `Image`, a name, one line on the feel and its type ("sharp grotesk, mono labels"), and a `Link` to the source page. This is the single most valuable element — let the operator pick a vibe by looking at it. Each option's data carries its screenshot URL and source page URL, so the answer names the exact reference that was picked.
-- **Type** — 3-4 font pairings as choices, each naming its display and body faces and the feel they give ("high-contrast serif headings over a quiet humanist sans"), the first being "the style's own fonts". The pairings you suggest follow `frontend-design`'s font rule; a style's own fonts are used as its guide gives them.
+- **Type** — 3-4 font pairings as choices, each naming its faces and the feel they give, the first being "the style's own fonts". The pairings you suggest follow `frontend-design`'s font rule.
 - **Layout shortlist** — 3-4 layouts (hero+grid, sidebar, single-column long-scroll, full-bleed) as choices.
 - **Palette** — a few palettes to choose from, when the style does not already set one.
 - **Sections checklist** — what does the site need? Hero, features, pricing, FAQ, contact, blog, gallery, testimonials, footer.
@@ -142,20 +142,20 @@ offer to make it permanent.
 permanent site misbehaves, that's the `heal-hosting` skill.
 
 **Check security before anything goes out.** A mount is reachable by anyone who
-has its link, so run the **Security** block of the launch checklist before the
+has its link, so run the **Security** check of the launch checklist before the
 first `hosting mount`, and again before `hosting promote` or a `public: true`
 app. Fix what fails; anything you cannot fix, name to the operator before you
-host, never after.
+host. Making a site permanent or public runs the whole launch checklist, its
+**Search and sharing** block included: write each page's title, description and
+Open Graph tags as you build it, so they are there when the link is first
+shared.
 
 When the site is served from a machine the operator runs (their own server or
 VPS, or a computer paired through Sidekick), suggest logging in to it, over SSH
-or through `sidekick-router`, to review the host against best practice and
-harden it where it falls short: system updates applied, a firewall open only
-on the ports the site needs, SSH by key only with root login off, fail2ban or
-an equivalent, TLS renewing on its own, and the web server sending the headers
-in the checklist. Change the host only once the operator agrees. Log in with
-a public key wherever the host allows it, never a password you keep: offer to
-add your public key to the account's `authorized_keys` first.
+or through `sidekick-router`, to review the host against hardening best
+practice. Change the host only once the operator agrees. Log in with a public
+key wherever the host allows it, offering to add yours to the account's
+`authorized_keys` first.
 
 ### The link is the key: say so when you hand it over
 
@@ -369,7 +369,7 @@ The workspace files persist. The user can pick up the project later.
 
 ## Launch checklist: before the site is called ready
 
-When the operator says the site is done, do not just agree. Check every item below yourself first, fix what you can, then show the operator the list with each item marked done or needing them. The site is ready for the public only when every line is ticked.
+When the operator says the site is done, do not just agree. Check every item below yourself first, fix what you can, then show the operator the list with each item marked done or needing them. The site is ready for the public only when every line is ticked. Then ask whether they want a full, in-depth report: for each region that applies, the law, what it requires of this site and how the site meets it; the security findings with what was fixed and what remains; and the performance, accessibility and search results with their figures. Write it only when they say yes.
 
 **Search and sharing**
 
@@ -395,7 +395,7 @@ When the operator says the site is done, do not just agree. Check every item bel
 - [ ] No lorem ipsum, placeholder names ("Your Company"), sample phone numbers or leftover TODOs.
 - [ ] Contact details, prices and dates are correct, and the spelling is checked.
 - [ ] Every link goes somewhere real: no `#`, no `localhost`, no preview or `/__files__/` links.
-- [ ] A privacy page, and a cookie notice if the site uses analytics or collects anything.
+- [ ] The legal pages and notices the **Legal** block below requires are in place.
 
 **Works for everyone**
 
@@ -404,17 +404,14 @@ When the operator says the site is done, do not just agree. Check every item bel
 - [ ] There is a proper 404 page.
 - [ ] Mobile PageSpeed (Lighthouse) performance is 80 or better.
 
+**Legal**
+
+- [ ] Ask where the business is based and where its visitors are, then check the site against the privacy, cookie-consent, consumer, accessibility and business-disclosure laws of each of those regions (GDPR in the EU, for example), and fix what falls short. Name the laws you checked to the operator, and say this is a checklist, not legal advice; for a shop, a membership site or anything handling health, financial or children's data, suggest they have it reviewed.
+
 **Security**
 
-- [ ] Nothing secret is served: no API keys, tokens or passwords in the HTML, JS, source maps or config the site ships, and no `.env`, `.git`, backups or private files in the served folder. Only publishable keys (a Stripe `pk_` key, a public analytics ID) reach the browser; anything else stays on a server.
-- [ ] Nothing a visitor or a URL supplies goes into the page as HTML: no `innerHTML`, `document.write` or `eval` with outside input; use `textContent` or escape it.
-- [ ] Forms post over HTTPS to an endpoint that validates and escapes on the server, with spam protection (a honeypot field or Turnstile) and rate limiting, and collect only what is needed.
-- [ ] Third-party scripts and styles come from trusted sources at pinned versions, with `integrity` (SRI) on CDN files; unused ones are removed.
-- [ ] Links that open a new tab carry `rel="noopener noreferrer"`.
-- [ ] Dependencies: `npm audit --omit=dev` reports no high or critical issue, and the lockfile is kept.
-- [ ] A running server runs a production build, never a dev server; errors show no stack traces; admin and editing routes need a login; cookies are `Secure`, `HttpOnly` and `SameSite`; CORS names its origins rather than `*`.
+- [ ] The site is checked for the common web security gotchas and what fails is fixed: secrets or private files in what is served, outside input rendered as HTML, unprotected forms, unpinned third-party scripts, vulnerable dependencies, a dev server or debug output in production, loose cookies or CORS, and missing security headers on the final domain.
 - [ ] A host the operator runs has been reviewed and, with their agreement, hardened ("Check security before anything goes out" above).
-- [ ] On the final domain the responses carry HSTS, a Content-Security-Policy, `X-Content-Type-Options: nosniff`, a `Referrer-Policy` and `frame-ancestors` (or `X-Frame-Options`). Check them with `curl -I`.
 
 **Going live**
 
@@ -429,11 +426,11 @@ When building the frontend, also load the `frontend-design` skill for the craft 
 
 ### Professional finish
 
-The aim is a site that looks professionally made, not a demo. Before you present any build or change, run `frontend-design`'s polish pass and its list of beginner mistakes over every page, and fix what they find. For the site as a whole:
+The bar is a site that reads as professionally made. Before you present any build or change, run `frontend-design`'s polish pass over every page. Across the site:
 
-- **Moving between pages is smooth, never a blank reload.** A multi-page static site carries `@view-transition { navigation: auto; }` in its stylesheet, so the browser crossfades from one page to the next, and a speculation rule so a page is ready before the click: `<script type="speculationrules">{"prefetch":[{"where":{"href_matches":"/*"},"eagerness":"moderate"}]}</script>`. An app-like site with shared state uses its framework's client-side router. The preview adds a transition rule to hosted pages itself; a published site has only what you wrote, so always write it.
-- **Established parts before hand-made ones.** Start from `modern-normalize` for a consistent base. Style form controls through an established layer rather than from scratch: `@tailwindcss/forms` with Tailwind, the component library a framework project already uses (shadcn/ui, Radix), or one shared control class with the sizes from the polish pass. A date picker, a select with search or a carousel comes from a maintained library, never a quick custom build.
-- **Motion with restraint**: buttons, links, cards and menus ease between states, and a page may reveal its first screen once. That is all; see `frontend-design`'s Motion.
+- **Moving between pages is smooth, without a blank full reload**: cross-document view transitions and prefetching on a multi-page site, the framework's client-side router on an app-like one. The preview adds a transition rule to hosted pages by itself; a published site carries only what you wrote, so write it into the site.
+- **Established CSS and libraries** for the base styles, form controls and widgets (a reset, the project's component library, a maintained date picker) rather than hand-built ones.
+- **Motion** as `frontend-design` describes it.
 
 ### Write the copy in the operator's voice
 
