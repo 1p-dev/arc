@@ -629,8 +629,9 @@ describe("the tool definition", () => {
     // own preferences note named.
     // Reworded on 2026-11-07 with the hydrated search, whose result is the
     // context itself: the rules stay, in fewer words.
-    const load = "A skill or tool you can name: load it with skills_load or tools_load, not a search.";
-    const once = "Then work from what came back; a second search is for a different subject.";
+    // Reworded again on 2026-11-08 (Frank: say what it is for, carefully keep the rules).
+    const load = "A skill or tool you can already name: load it with skills_load or tools_load.";
+    const once = "Work from the result, and search again for a different subject.";
     expect(tool.description).toContain(load);
     expect(tool.description).toContain(once);
     const { readFileSync } = await import("node:fs");
@@ -650,7 +651,7 @@ describe("the tool definition", () => {
     const brief = properties.brief.description!;
     expect(brief).toContain("facts");
     expect(brief).toContain("not guesses");
-    expect(brief).toContain("most first");
+    expect(brief).toContain("most important first");
     expect(brief).toContain("leave out");
     expect(brief).toContain("No contact details");
   });
@@ -673,7 +674,7 @@ describe("the tool definition", () => {
     // On mai an agent ran a ranked and a raw search in parallel for one
     // question and read the two as one answer.
     expect(tool.description).toContain(
-      "`raw: true` is for an exact lookup or a catalogue sweep, never beside a ranked search.",
+      "`raw: true` is for an exact lookup or a catalogue sweep, not alongside a ranked search.",
     );
   });
 

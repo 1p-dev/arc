@@ -148,7 +148,7 @@ export function createContextSearchTool(
         brief: {
           type: "string",
           description:
-            "Needed unless raw. What you're doing and what you're looking for, the most important first (a file, a past decision, a skill, a tool, an agent to hand work to...), with what you already know and any exact names or error text. The judge sees only this, so say what would actually help you. No contact details.",
+            "Needed unless raw. What you're doing and what you're looking for, the most important first (a file, a past decision, a skill, a tool, an agent to hand work to...), with what you already know (facts, not guesses), any exact names or error text, and what to leave out. The judge sees only this, so say what would actually help you. No contact details.",
         },
         query: {
           type: "string",

@@ -67,8 +67,8 @@ describe("the context_search tool surface", () => {
     // 4215 from 2026-11-07 (hydrated context search, Frank's decision): the
     // result is the context itself, and `attach`, `budget` and `refresh` say
     // which groups may come in, how much, and what to return again.
-    // 4247 from 2026-11-08: the parameter texts say what each is for in plain words.
-    expect(Buffer.byteLength(JSON.stringify(tool.parameters), "utf8")).toBe(4247);
+    // 4288 from 2026-11-08: the parameter texts say what each is for in plain words.
+    expect(Buffer.byteLength(JSON.stringify(tool.parameters), "utf8")).toBe(4288);
   });
 
   it("pins the parameter names and their order", () => {
@@ -128,7 +128,7 @@ describe("the context_search tool surface", () => {
         ]),
     );
     expect(bytes).toEqual({
-      brief: 308,
+      brief: 349,
       query: 150,
       query2: 173,
       keywords: 155,
