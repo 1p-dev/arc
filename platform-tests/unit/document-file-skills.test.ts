@@ -13,16 +13,21 @@ const children = [
   "pdf-edit",
   "pdf-forms",
   "pdf-qa",
-  "pdf-read",
   "pitch-deck-writing",
   "pptx-files",
   "presentation-qa",
 ];
 
 describe("PDF and presentation skill graph", () => {
-  it("exposes only the format routers to skill search", () => {
+  it("exposes the format routers and pdf-read to skill search, and keeps the rest hidden", () => {
     expect(existsSync(join(root, "runtime/assets/skills/pdf/SKILL.md"))).toBe(true);
     expect(existsSync(join(root, "runtime/assets/skills/presentations/SKILL.md"))).toBe(true);
+    // pdf-read joined the searchable library on 2026-11-08 (Frank) so a
+    // read-this-PDF brief finds it in one search; the other leaves stay
+    // behind their router.
+    expect(existsSync(join(root, "runtime/assets/skills/pdf-read/SKILL.md"))).toBe(true);
+    expect(existsSync(join(root, "runtime/assets/skill-data/pdf-read/SKILL.md"))).toBe(false);
+    expect(indexBuilder).not.toContain('"pdf-read"');
     for (const name of children) {
       expect(existsSync(join(root, "runtime/assets/skill-data", name, "SKILL.md")), name).toBe(true);
       expect(existsSync(join(root, "runtime/assets/skills", name, "SKILL.md")), name).toBe(false);

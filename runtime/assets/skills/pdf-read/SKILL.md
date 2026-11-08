@@ -7,6 +7,7 @@ tags: [pdf, read, analyse, extract, ocr, tables]
 metadata:
   player-one:
     emoji: "🔎"
+    summary: "Reading and analysing a PDF reliably: the native oc_pdf tool when meaning, layout, figures or handwriting matter; markitdown or pdftotext for exact text, quoting, search and large documents in chunks; player-one-docs pdf inspect for metadata, page sizes, encryption and form fields; and OCR with ocrmypdf for scanned pages, keeping the original. Checks charts and precise numbers against the rendered page and cites page numbers. Applies when asked to read, summarise, extract from or answer questions about a PDF, including tables and scanned documents. Making or editing PDFs is the pdf router."
 disable-model-invocation: true
 ---
 

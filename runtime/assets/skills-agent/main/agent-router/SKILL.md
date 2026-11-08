@@ -5,7 +5,7 @@ metadata:
   player-one:
     emoji: "\U0001F916"
     always: false
-    summary: "Main only. Router for anything about an agent's existence: make, create, set up or build an agent, assistant, support or customer-facing bot, worker or coordinator; change, tune, equip, give memory to, verify, rebuild, repurpose, delete or retire one. Forks trusted-internal from sandboxed customer-facing and names the skill for each stage, including the hidden `reforge-agent` (rebuild or repurpose), `synthesise-peks` (a custom pack when no template fits) and `team-management` (rosters and org chart). Read first when the operator says make an agent or delete that agent."
+    summary: "Main only. Router for anything about an agent's existence: make, create, set up or build an agent, assistant, support or customer-facing bot, worker or coordinator; change, tune, equip, give memory to, verify, rebuild, repurpose, delete or retire one. Forks trusted-internal from sandboxed customer-facing and names the skill for each stage, including the hidden `reforge-agent` (rebuild or repurpose) and `synthesise-peks` (a custom pack when no template fits), and `team-management` (rosters and org chart). Read first when the operator says make an agent or delete that agent."
 ---
 
 # Agent router

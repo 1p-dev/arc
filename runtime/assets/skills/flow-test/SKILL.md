@@ -7,6 +7,7 @@ disable-model-invocation: true
 metadata:
   player-one:
     emoji: "🧪"
+    summary: "The testing phase of a Flowdown flow that has an accepted build, run with the operator: try their real cases through the scenario runner with external sends off, show each decision and what the flow would do in plain language, record every correction in REVIEW.md and a locked scenario, apply the fix through flowdown-revise, and re-test until their cases pass grounded. TESTING.md in the flow dir keeps the loop resumable across sessions. Applies after a build is accepted, or when the operator says test it, try it, check it or is it doing the right thing about a built flow. Not for building a flow from scratch (flowdown-compile)."
 ---
 
 # Flowdown — the testing phase, with the user

@@ -32,7 +32,7 @@ describe("common router (the map moved out of nano-common-router, 2026-11-07)", 
 describe("team first at intake (#767)", () => {
   const router = read("runtime/assets/skills/common-router/SKILL.md");
   const team = read("runtime/assets/skill-data/nano-team/SKILL.md");
-  const management = read("runtime/assets/skill-data/team-management/SKILL.md");
+  const management = read("runtime/assets/skills/team-management/SKILL.md");
   const body = bodyOf;
 
   it("the router sends team members to the Team section before any domain router", () => {

@@ -5,7 +5,7 @@ description: "Show files, folders, sites, the managed browser, flows, agent temp
 tier: deferred
 tags: [tabs, tab, panel, preview, show, beside-the-chat, open-tabs, panel-event, file, folder, site, url, browser, flow, forge, provider-approval]
 metadata:
-  {"player-one": {"emoji": "🗂️", "tools": ["panels"]}}
+  {"player-one": {"emoji": "🗂️", "tools": ["panels"], "summary": "Showing things in tabs beside the web chat with the panels tool: which kind to open (a workspace file, including HTML pages, documents, images, video and 3D; a folder browser; a hosted site or any URL; the managed browser's live view; a flow; the agent template catalogue; a provider approval; a card), titling tabs, one tab per thing (update rather than open another), closing tabs, reading the open-tabs state and the silent entries when the person opens, switches, edits or moves within a tab, and a site that refuses to be shown in a frame. Applies whenever something the operator would look at is made or changed in the web chat (show it without being asked), or the operator asks to open, preview or show something beside the chat. Other channels get a file or link in the reply instead."}}
 disable-model-invocation: true
 ---
 
