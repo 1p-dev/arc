@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const updates: Array<{ storePath: string; sessionKey: string; patch: unknown }> = [];
 let entry: { estimatedCostUsd?: number } | null = { estimatedCostUsd: 0.5 };
 
-vi.mock("../config/sessions.js", () => ({
+vi.mock("../config/sessions.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../config/sessions.js")>()),
   resolveStorePath: () => "/tmp/store",
   updateSessionStoreEntry: async (params: {
     storePath: string;
