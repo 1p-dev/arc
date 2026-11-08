@@ -253,12 +253,15 @@ describe("tools_load: arguments and context", () => {
     expect(exact.message).not.toContain("is registered as");
   });
 
-  it("says to check the name with tools_search when no registered tool comes close", async () => {
+  it("says to find the tool with context_search when no registered tool comes close", async () => {
+    // 2026-11-07 (Frank): tools_search left the kernel, so the note points at
+    // context_search with `attach: ["tools"]` instead of at tools_search.
     const tool = createToolsLoadTool("agent:main:x", "main", true);
     const result: Record<string, any> = await tool.execute("c", { tools: ["qqqxv"] }, {});
     expect(result.message).toContain("NOTE: qqqxv is not a registered tool on this platform");
     expect(result.message).not.toContain("Closest:");
-    expect(result.message).toContain("Check the name with `tools_search`");
+    expect(result.message).toContain('Find the right one with `context_search` (attach: ["tools"]) rather than retrying the same name.');
+    expect(result.message).not.toContain("tools_search");
   });
 
   it("refuses when every requested tool is outside the policy, with the one remedy phrase", async () => {

@@ -1195,10 +1195,13 @@ describe("secure vault agent tools", () => {
     );
   });
 
-  it("force-loads only the ordinary-agent surface, including over stale custom config", () => {
+  it("offers the vault on the ordinary-agent surface only, including over stale custom config", () => {
     const empty = { tools: { forceLoaded: [], hinted: [] } } as any;
-    expect(getEffectiveToolsConfig(empty, "main", false).forceLoaded).toContain("oc_vault");
-    expect(getEffectiveToolsConfig(empty, "worker-a", false).forceLoaded).toContain("oc_vault");
+    // 2026-11-07 (Frank): an ordinary agent no longer force-loads oc_vault. The
+    // lean kernel is context_search, tools_load and skills_load, and the vault
+    // is one tools_load away (it is still allowed, so it is discoverable below).
+    expect(getEffectiveToolsConfig(empty, "main", false).forceLoaded).not.toContain("oc_vault");
+    expect(getEffectiveToolsConfig(empty, "worker-a", false).forceLoaded).not.toContain("oc_vault");
 
     const stale = {
       tools: { forceLoaded: ["oc_vault", "oc_vault_manage"], hinted: [] },
@@ -1219,7 +1222,8 @@ describe("secure vault agent tools", () => {
       ownerOnly: true,
     });
     const workerVisibility = resolveToolVisibility(empty, "worker-a", "agent:worker-a:test:vault");
-    expect(workerVisibility.forceLoaded.map((entry) => entry.name)).toContain("oc_vault");
+    expect(workerVisibility.forceLoaded.map((entry) => entry.name)).not.toContain("oc_vault");
+    expect(workerVisibility.discoverable.map((entry) => entry.name)).toContain("oc_vault");
     expect(
       [
         ...workerVisibility.forceLoaded,

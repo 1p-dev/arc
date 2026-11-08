@@ -102,6 +102,12 @@ describe("allow-list order stays byte-identical for every group x sandbox x spea
   });
 
   it("emits the pinned order for every combination", () => {
+    // RE-PINNED 2026-11-07 (Frank): every active, non-jailed group now starts
+    // from the lean kernel `context_search tools_load skills_load` (config.ts
+    // LEAN_TOOL_KERNEL), so the long role lists are gone from the force-loaded
+    // tier and nothing universal (todo, timer, ui_show, ui_update, oc_vault) is
+    // added. `support` shows only `tools_load skills_load` because its group
+    // allow-list does not admit context_search. The jailed rows are unchanged.
     const rows: string[] = [];
     for (const group of listGroups()) {
       for (const isSandbox of [false, true]) {

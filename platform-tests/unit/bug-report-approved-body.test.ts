@@ -33,7 +33,10 @@ describe("bug-report skill", () => {
     // The description is search keywords and a load decision only (operator
     // ruling 2026-09-16); the rule lives in the body, which is what the agent
     // reads once the skill is loaded.
-    const description = skill.slice(0, skill.indexOf("\n---", 4));
+    // The description field alone: the judge-facing `summary` beside it has its
+    // own limit (shipped-index-summary.test.ts), added on 2026-11-07.
+    const description = /^description:\s*(.*)$/m.exec(skill.slice(0, skill.indexOf("\n---", 4)))?.[1] ?? "";
+    expect(description.length).toBeGreaterThan(0);
     expect(description.length).toBeLessThan(600);
   });
 });

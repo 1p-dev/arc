@@ -27,7 +27,7 @@ describe("work router surface", () => {
     expect(router).not.toContain("Every work request passes through here");
 
     expect(gate).toMatch(/^name: execution-shape-gate$/m);
-    expect(gate).toMatch(/^\s+summary: ".*`work-router`.*"$/m);
+    expect(gate).toMatch(/^\s+summary: ".*\bwork-router\b.*"$/m);
     expect(gate).toContain("Moved from the base prompt (nano-common-router) on 2026-11-07.");
     expect(gate).toContain("Do not load `work-router` solely");
     expect(gate).toContain("Apply this execution-shape gate before the domain routers");

@@ -805,10 +805,13 @@ const FLOW_EDITOR_DIRECTIVE = [
 // The toolsets table left the base prompt on 2026-09-16 (operator ruling):
 // groups are found through context_search's [toolsets] rows instead, so the
 // fixture's two toolsets (job-admin, empty-set) render nothing here.
+// The hint line pointed at `tools_search` until 2026-11-07 (Frank): tools_search
+// left the default tool kernel, so it now points at context_search with
+// `attach: ["tools"]` (tools-sections.ts).
 const TOOLS_PROMPT = [
   "## Available Tools",
   "",
-  'Tools you can use this session. Their schemas are not loaded by default. Attach exact tools with `tools_load({ tools: ["<name>"] })`, or use `tools_search` with `name=` to inspect a schema inline.',
+  'Tools you can use this session. Their schemas are not loaded by default. Attach exact tools with `tools_load({ tools: ["<name>"] })`; to find one by what it does, use `context_search` with `attach: ["tools"]`.',
   "",
   "| Tool | Description |",
   "|------|-------------|",

@@ -65,6 +65,11 @@ const NANO_BASELINE = [
   "nano-team",
   "nano-follow-through",
   "nano-tool-naming",
+  // Joined 2026-11-07 (Frank), right after nano-tool-naming: it names the basic
+  // tools to load now that the default tool kernel is only three tools.
+  // (`nano-platform-reference` is not here: it left this list in the base-prompt
+  // split earlier the same day, and the skill is deleted.)
+  "nano-tool-list",
   "nano-narration",
   "nano-guard",
   "nano-boundaries",
@@ -75,7 +80,19 @@ const NANO_BASELINE = [
   "nano-todo",
 ];
 
-const DISCOVERY_KERNEL = [
+/**
+ * The whole default tool surface of every active, non-jailed agent (main,
+ * coordinator, worker, general, flowdown-compiler and any forged role), since
+ * 2026-11-07 (Frank): find, load a tool, load a skill. It replaces the old
+ * discovery kernel (teammate, context_search, skills_load, tools_search,
+ * tools_load, oc_vault, save_memory, todo) plus each role's own extras
+ * (read/edit/exec, the coordinator's run-control tools, flow_build). Nothing
+ * universal is added on top any more (todo, timer, ui_show, ui_update, oc_vault).
+ */
+const LEAN_KERNEL = ["context_search", "tools_load", "skills_load"];
+
+/** The old main/worker default, as provisioning persisted it into prompt-config.json. */
+const OLD_MAIN_DEFAULT = [
   "teammate",
   "context_search",
   "skills_load",
@@ -84,6 +101,9 @@ const DISCOVERY_KERNEL = [
   "oc_vault",
   "save_memory",
   "todo",
+  "read",
+  "edit",
+  "exec",
 ];
 
 const savedEnv = new Map<string, string | undefined>();
@@ -258,12 +278,48 @@ describe("getEffectiveToolsConfig", () => {
     ).toEqual({ forceLoaded: [], hinted: [] });
   });
 
-  it("adds the universally required tools to an ordinary agent", () => {
+  it("adds nothing universal to an ordinary agent's own stored list", () => {
+    // Until 2026-11-07 an ordinary agent always also held todo, timer, ui_show,
+    // ui_update and oc_vault. The lean kernel (Frank) takes none of them: an
+    // agent loads them by name when it needs them, so an operator's stored list
+    // reads back exactly as stored.
     const resolved = getEffectiveToolsConfig(
       withTools({ forceLoaded: ["read"], hinted: [] }),
       "ada",
     );
-    expect(resolved.forceLoaded).toEqual(["read", "todo", "timer", "ui_show", "ui_update", "oc_vault"]);
+    expect(resolved.forceLoaded).toEqual(["read"]);
+  });
+
+  it("reads a stored copy of a role's old default as the new default", () => {
+    // Provisioning persisted the old role defaults into prompt-config.json, so
+    // without this an existing agent would keep its long list for ever. Only an
+    // exact match of an old default is recognised, with or without tools_search.
+    const oldMainWithoutToolsSearch = OLD_MAIN_DEFAULT.filter((name) => name !== "tools_search");
+    for (const stored of [OLD_MAIN_DEFAULT, oldMainWithoutToolsSearch]) {
+      for (const agentId of ["main", "worker", "general", "ada"]) {
+        expect(
+          getEffectiveToolsConfig(withTools({ forceLoaded: [...stored], hinted: [] }), agentId)
+            .forceLoaded,
+        ).toEqual(LEAN_KERNEL);
+      }
+    }
+    // A list that adds anything to an old default is the operator's own: it
+    // wins as stored (minus the deprecated tools_search) and gets nothing added.
+    const operatorOwn = [...OLD_MAIN_DEFAULT, "web_search"];
+    expect(
+      getEffectiveToolsConfig(withTools({ forceLoaded: operatorOwn, hinted: [] }), "main")
+        .forceLoaded,
+    ).toEqual(operatorOwn.filter((name) => name !== "tools_search"));
+  });
+
+  it("strips tools_search from a stored list", () => {
+    // It left the kernel on 2026-11-07 and is deprecated as a force-loaded name
+    // (it stays loadable by name through tools_load).
+    expect(DEPRECATED_FORCE_LOADED_TOOLS).toContain("tools_search");
+    expect(
+      getEffectiveToolsConfig(withTools({ forceLoaded: ["tools_search", "read"], hinted: [] }), "main")
+        .forceLoaded,
+    ).toEqual(["read"]);
   });
 
   it("adds nothing universal to passthrough", () => {
@@ -342,13 +398,15 @@ describe("getEffectiveToolsConfig", () => {
   it("a configured force list REPLACES the role kernel", () => {
     // The opposite of the skills rule, and the reason `ensureFlowdownCompilerPromptConfig`
     // deletes any per-agent tools override it finds: setting one would strip
-    // read/edit/exec and leave the worker with only the listed names.
+    // the kernel (context_search, tools_load, skills_load; before 2026-11-07
+    // also read/edit/exec) and leave the worker with only the listed names.
     const resolved = getEffectiveToolsConfig(
       withTools({ forceLoaded: ["read"], hinted: [] }),
       "worker",
     );
     expect(resolved.forceLoaded).not.toContain("context_search");
     expect(resolved.forceLoaded).not.toContain("tools_load");
+    expect(resolved.forceLoaded).not.toContain("skills_load");
   });
 
   it("an empty hint list falls back to the role default", () => {
@@ -362,53 +420,19 @@ describe("getEffectiveToolsConfig", () => {
 
   it("resolves the shipped tool lists byte for byte", () => {
     // BYTE PIN. These arrays go onto the API tools field every turn.
-    const mainAndWorker = [...DISCOVERY_KERNEL, "read", "edit", "exec", "timer", "ui_show", "ui_update"];
-    expect(getEffectiveToolsConfig(EMPTY, "main")).toEqual({
-      forceLoaded: mainAndWorker,
-      hinted: [],
-    });
-    expect(getEffectiveToolsConfig(EMPTY, "worker")).toEqual({
-      forceLoaded: mainAndWorker,
-      hinted: [],
-    });
-    expect(getEffectiveToolsConfig(EMPTY, "some-forged-agent")).toEqual({
-      forceLoaded: mainAndWorker,
-      hinted: [],
-    });
-
-    expect(getEffectiveToolsConfig(EMPTY, "coordinator")).toEqual({
-      forceLoaded: [
-        ...DISCOVERY_KERNEL,
-        "read",
-        "write",
-        "workspace_list_files",
-        "workspace_read_file",
-        "workspace_write_file",
-        "task_add",
-        "task_fail",
-        "task_drop",
-        "task_retry",
-        "task_spawn_worker",
-        "job_status",
-        "job_cancel",
-        "job_resume",
-        "job_request_input",
-        "job_provide_input",
-        "run_complete",
-        "job_close",
-        "worker_list",
-        "worker_status",
-        "worker_cancel",
-        "session_digest",
-        "operator_ask",
-        "operator_notify",
-        "operator_open_chat",
-        "timer",
-        "ui_show",
-        "ui_update",
-      ],
-      hinted: [],
-    });
+    //
+    // RE-PINNED 2026-11-07 (Frank): every active, non-jailed role resolves to
+    // the lean kernel and nothing is added on top. Before, main and worker were
+    // the discovery kernel + read/edit/exec + timer/ui_show/ui_update, and the
+    // coordinator carried its run-control tools too (read/edit/exec, the
+    // coordinator's task_* / job_* / worker_* tools and flow_build now load by
+    // name). The lean kernel orders tools_load before skills_load.
+    for (const agentId of ["main", "worker", "some-forged-agent", "general", "flowdown-compiler", "coordinator"]) {
+      expect(getEffectiveToolsConfig(EMPTY, agentId), agentId).toEqual({
+        forceLoaded: ["context_search", "tools_load", "skills_load"],
+        hinted: [],
+      });
+    }
   });
 });
 

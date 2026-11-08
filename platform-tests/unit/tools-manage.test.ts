@@ -37,9 +37,15 @@ describe("tools_manage", () => {
     expect(saved?.tools?.forceLoaded).toEqual(
       [...getDefaultForceLoadedTools("main"), "web_search"].sort(),
     );
-    expect(getEffectiveToolsConfig(saved!, "main").forceLoaded).toEqual(
-      expect.arrayContaining(["tools_search", "tools_load", "web_search"]),
-    );
+    // 2026-11-07 (Frank): the role kernel is context_search, tools_load and
+    // skills_load (`tools_search` left it), and the lean kernel adds nothing
+    // universal, so the stored list reads back exactly as saved.
+    expect(getEffectiveToolsConfig(saved!, "main").forceLoaded).toEqual([
+      "context_search",
+      "skills_load",
+      "tools_load",
+      "web_search",
+    ]);
   });
 
   it("keeps an existing explicit force list explicit", async () => {
@@ -64,11 +70,16 @@ describe("tools_manage", () => {
   it("can remove a role-default tool and reset to defaults", async () => {
     const tool = createToolsManageTool(workspace, "main");
 
-    const removed = await tool.execute("call", { action: "remove", tool: "exec" });
+    // `exec` stopped being a role default on 2026-11-07 (the lean kernel), so
+    // the role-default tool removed here is `skills_load`, one of the three the
+    // kernel does hold; the other two stay. Plugin tools such as it are not in
+    // this unit test's registry, and tools_manage refuses an unregistered name.
+    recordPluginTool({ name: "skills_load", description: "Load a skill" });
+    const removed = await tool.execute("call", { action: "remove", tool: "skills_load" });
     expect(removed.status).toBe("ok");
     const overridden = await readPromptConfig(workspace);
-    expect(overridden?.tools?.forceLoaded).not.toContain("exec");
-    expect(overridden?.tools?.forceLoaded).toContain("tools_search");
+    expect(overridden?.tools?.forceLoaded).not.toContain("skills_load");
+    expect(overridden?.tools?.forceLoaded).toEqual(["context_search", "tools_load"]);
 
     const reset = await tool.execute("call", { action: "reset" });
     expect(reset.status).toBe("ok");
@@ -102,6 +113,9 @@ describe("tools_manage", () => {
     const unregistered: Record<string, any> = await tool.execute("call", { action: "force", tool: "zz_no_such_tool" });
     expect(unregistered).toMatchObject({ status: "error", error: "not_found" });
     expect(unregistered.message).toContain('Tool "zz_no_such_tool" is not registered');
+    // 2026-11-07: the hint points at context_search, not tools_search.
+    expect(unregistered.message).toContain('Find the correct name with context_search (attach: ["tools"])');
+    expect(unregistered.message).not.toContain("tools_search");
 
     const unknownSet: Record<string, any> = await tool.execute("call", { action: "hint", toolset: "zz-no-such-set" });
     expect(unknownSet).toMatchObject({ status: "error", error: "unknown_toolset" });

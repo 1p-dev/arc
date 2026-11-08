@@ -76,7 +76,13 @@ describe("ordinary runtime-tool visibility floor", () => {
     );
 
     expect(visibility.forceLoaded.map((tool) => tool.name)).toContain("tools_load");
-    expect(visibility.forceLoaded.map((tool) => tool.name)).toContain("teammate");
+    // 2026-11-07 (Frank): teammate left the default force-loaded kernel (now
+    // context_search, tools_load and skills_load only; a loaded tool joins the
+    // running turn, so answering a team message costs one tools_load). The floor
+    // still admits it past this minimal policy, so it is a discoverable tool
+    // here rather than a force-loaded one.
+    expect(visibility.forceLoaded.map((tool) => tool.name)).not.toContain("teammate");
+    expect(visibility.discoverable.map((tool) => tool.name)).toContain("teammate");
   });
 
   it("keeps operator_notify visible under an exclusive allowlist that omits it", () => {

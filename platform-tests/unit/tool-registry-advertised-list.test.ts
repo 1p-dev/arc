@@ -105,6 +105,14 @@ describe("advertised tool list is byte-identical per agent kind for a fixed cata
   });
 
   it("emits the pinned three tiers for every group, and for the jailed support agent", () => {
+    // RE-PINNED 2026-11-07 (Frank): every active, non-jailed group is
+    // force-loaded `context_search tools_load skills_load` only (config.ts
+    // LEAN_TOOL_KERNEL), with nothing universal added. The tools that left the
+    // force-loaded tier (teammate, tools_search, oc_vault, save_memory, todo,
+    // read/edit/exec, timer, ui_show, ui_update and the coordinator's run-control
+    // tools) did not leave the group: the allow-lists are unchanged, so each
+    // now sits in that group's discoverable tier. Hinted tiers and the jailed
+    // support row are unchanged.
     registerFixtureTools();
     const rows: string[] = [];
     const kinds: Array<{ group: ToolGroup; isSandbox: boolean }> = [

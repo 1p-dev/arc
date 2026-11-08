@@ -21,11 +21,15 @@ const EMPTY_CONFIG: PromptConfig = {
 };
 
 describe("timer tool policy", () => {
-  it("allows and advertises timer to every ordinary role", () => {
+  it("allows timer to every ordinary role, which loads it by name", () => {
     for (const tools of [TOOLS_ANY_ACTIVE, MAIN_EXTRA_TOOLS, COORDINATOR_TOOLS, WORKER_TOOLS, SUPPORT_TOOLS]) {
       expect(tools).toContain("timer");
     }
-    expect(getEffectiveToolsConfig(EMPTY_CONFIG, "main").forceLoaded).toContain("timer");
+    // 2026-11-07 (Frank): the lean kernel force-loads context_search, tools_load
+    // and skills_load only, and adds no universal tools, so timer is allowed but
+    // no longer on an ordinary agent's tools field every turn. It costs one
+    // tools_load (nano-tool-list names it).
+    expect(getEffectiveToolsConfig(EMPTY_CONFIG, "main").forceLoaded).not.toContain("timer");
     expect(getTool("timer")?.source).toBe("player-one");
   });
 

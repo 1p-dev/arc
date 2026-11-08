@@ -54,7 +54,12 @@ describe("todo tool policy", () => {
     ]) {
       expect(tools).toContain("todo");
     }
-    expect(getEffectiveToolsConfig(EMPTY_CONFIG, "main").forceLoaded).toContain("todo");
+    // 2026-11-07 (Frank): only the jailed half is still advertised every turn.
+    // An ordinary agent takes the lean kernel (context_search, tools_load,
+    // skills_load) with nothing universal added, so todo is allowed there and
+    // loaded by name when needed (nano-tool-list names it). A jailed agent has
+    // no tools_load, so for it the advertisement is unchanged.
+    expect(getEffectiveToolsConfig(EMPTY_CONFIG, "main").forceLoaded).not.toContain("todo");
     expect(getEffectiveToolsConfig(EMPTY_CONFIG, "support-1", true).forceLoaded).toContain("todo");
   });
 
@@ -69,13 +74,15 @@ describe("todo tool policy", () => {
 
   it("survives a persisted override that predates the todo tool", () => {
     // Agents provisioned before todo existed carry a narrower stored list.
-    // `universallyRequired` is unioned in so they do not have to be re-forged.
+    // `universallyRequired` is unioned in so a jailed one does not have to be
+    // re-forged. Since 2026-11-07 (Frank) an ordinary agent's stored list is the
+    // operator's own and wins as stored: the lean kernel adds nothing universal.
     const stale: PromptConfig = {
       ...EMPTY_CONFIG,
       tools: { forceLoaded: ["read", "save_memory"], hinted: [] },
     };
     expect(getEffectiveToolsConfig(stale, "support-1", true).forceLoaded).toContain("todo");
-    expect(getEffectiveToolsConfig(stale, "main", false).forceLoaded).toContain("todo");
+    expect(getEffectiveToolsConfig(stale, "main", false).forceLoaded).toEqual(["read", "save_memory"]);
   });
 
   it("pairs the tool with the guidance that tells the agent to use it", () => {
