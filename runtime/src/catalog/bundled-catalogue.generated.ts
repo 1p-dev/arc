@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 194,
+  "revision": 195,
   "news": null,
   "newsHistory": [
     {
@@ -147,8 +147,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "vercel-ai-gateway",
-      "sha256": "497369acd53ec28d1680ebad4e36c5299277d16c1008096effa316f023f2d060",
-      "url": "vercel-ai-gateway.497369acd53ec28d.json"
+      "sha256": "a870b81056813da30d02bbddbff6fd2c0cb0dd42702924488eab536eac81a4c6",
+      "url": "vercel-ai-gateway.a870b81056813da3.json"
     },
     {
       "id": "minimax",
@@ -9903,6 +9903,136 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "tagline": "Z.ai's multimodal GLM-5 at flash price, via Vercel",
       "description": "GLM-5.3 Flash through Vercel AI Gateway, routed to Z.ai's own endpoint: Z.ai's first natively multimodal GLM-5, with a 1M-token context and 131K output. $0.15/$0.50 per 1M tokens, $0.03 cache reads; if Z.ai's endpoint is down another provider serves it at its own price.",
       "docs": "https://vercel.com/ai-gateway/models/glm-5.3-flash"
+    },
+    {
+      "id": "typesafe-ai/jev-1.13.0",
+      "name": "Jev 1.13",
+      "reasoning": false,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 32000,
+      "cost": {
+        "input": 0.042,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "vercel-typesafe",
+      "capabilities": {
+        "agentic": "limited",
+        "vision": "unsupported",
+        "judgement": "limited",
+        "chat": "unsupported",
+        "tool-use": "unsupported"
+      },
+      "effort": {
+        "levels": [
+          "off"
+        ],
+        "native": "off",
+        "default": "off"
+      },
+      "releasedAt": "2026-09-10",
+      "tagline": "TypeSafe's decision model, through Vercel",
+      "description": "Jev 1.13 from TypeSafe through Vercel AI Gateway: answers narrow typed questions about a piece of text with probabilities in a fraction of a second, and writes no text. $0.042 per 1M input tokens, output free. Judges only when chosen under Admin, Models, Judgement Models."
+    },
+    {
+      "id": "microsoft/microsoft-decision-1",
+      "name": "Microsoft Decision-1",
+      "reasoning": false,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 32768,
+      "cost": {
+        "input": 0.042,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "vercel-microsoft-decision",
+      "capabilities": {
+        "agentic": "limited",
+        "vision": "unsupported",
+        "judgement": "limited",
+        "chat": "unsupported",
+        "tool-use": "unsupported"
+      },
+      "effort": {
+        "levels": [
+          "off"
+        ],
+        "native": "off",
+        "default": "off"
+      },
+      "tagline": "Microsoft's decision model, through Vercel",
+      "description": "Microsoft Decision-1 through Vercel AI Gateway, served by Azure: typed answers with probabilities, no text. In public preview. $0.042 per 1M input tokens. Judges only when chosen under Admin, Models, Judgement Models."
+    },
+    {
+      "id": "perplexity/pplx-decider-v1.2",
+      "name": "Perplexity Decider 1.2",
+      "reasoning": false,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 262144,
+      "cost": {
+        "input": 0.02,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "vercel-perplexity-decider",
+      "capabilities": {
+        "agentic": "limited",
+        "vision": "unsupported",
+        "judgement": "limited",
+        "chat": "unsupported",
+        "tool-use": "unsupported"
+      },
+      "effort": {
+        "levels": [
+          "off"
+        ],
+        "native": "off",
+        "default": "off"
+      },
+      "tagline": "Perplexity's decision model, the cheapest, through Vercel",
+      "description": "Perplexity Decider 1.2 through Vercel AI Gateway: typed answers with probabilities, no text, with a 262K-token context. $0.02 per 1M input tokens. Judges only when chosen under Admin, Models, Judgement Models."
+    },
+    {
+      "id": "openai/gpt-6-luna-decisions",
+      "name": "GPT-6 Luna Decisions",
+      "reasoning": false,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 1050000,
+      "cost": {
+        "input": 0.1,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "vercel-openai-decisions",
+      "capabilities": {
+        "agentic": "limited",
+        "vision": "unsupported",
+        "judgement": "limited",
+        "chat": "unsupported",
+        "tool-use": "unsupported"
+      },
+      "effort": {
+        "levels": [
+          "off"
+        ],
+        "native": "off",
+        "default": "off"
+      },
+      "releasedAt": "2026-10-22",
+      "tagline": "OpenAI's Decisions API, through Vercel",
+      "description": "GPT-6 Luna on OpenAI's Decisions API through Vercel AI Gateway: typed answers with probabilities, no text. $0.10 per 1M input tokens. Judges only when chosen under Admin, Models, Judgement Models."
     }
   ],
   "superseded": {

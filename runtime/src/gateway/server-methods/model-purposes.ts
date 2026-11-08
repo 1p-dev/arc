@@ -14,8 +14,6 @@ import {
   curatedCatalogueRevision,
   curatedDefaultFor,
   curatedDispatchModelId,
-  curatedJudgementChain,
-  curatedJudgementOfferedModelIdsForProvider,
   curatedKindDispatchId,
   curatedKindModel,
   curatedKindModels,
@@ -26,6 +24,7 @@ import {
 import { type PlayerOneConfig, loadConfig } from "../../config/config.js";
 import { resolveAgentModelPrimaryValue } from "../../config/model-input.js";
 import type { VoiceModelsConfig } from "../../config/types.agent-defaults.js";
+import { decisionsEndpointFor, judgementDefaultFor, judgementOfferedModelIds } from "../../judge/judgement-providers.js";
 import { type JudgementAccount, judgementAccountFor, judgementAdapterProviders } from "../../judge/service.js";
 import { defaultAudioModelFor, defaultImageModelFor } from "../../media-understanding/defaults.js";
 import { buildMediaUnderstandingRegistry } from "../../media-understanding/provider-registry.js";
@@ -295,8 +294,13 @@ const VOICE_MODELS_KEY = {
 /** A purpose's rows on one provider. */
 function rowsFor(purpose: ModelPurpose, provider: string): PurposeRow[] {
   if (purpose === "judgement") {
+    // A decisions endpoint's models are its own: the catalogue has no rows for them.
+    const endpoint = decisionsEndpointFor(provider);
+    if (endpoint) {
+      return endpoint.models.map((id) => ({ id, name: id }));
+    }
     // The native rows, and the opt-in ones the operator may choose though the judge never takes them by default.
-    const ids = new Set(curatedJudgementOfferedModelIdsForProvider(provider));
+    const ids = new Set(judgementOfferedModelIds(provider));
     return curatedRowsForProvider(provider)
       .filter((row) => ids.has(row.id))
       .map(chatRow);
@@ -335,10 +339,8 @@ function defaultFor(purpose: ModelPurpose, provider: string): string | undefined
     return defaultImageModelFor(provider);
   }
   if (purpose === "judgement") {
-    // The chain holds each provider's leading judgement row as `provider/id`.
-    return curatedJudgementChain()
-      .map(splitRef)
-      .find((ref) => ref?.provider === provider)?.id;
+    // The chain's leading model on this provider; an opt-in-only provider has none.
+    return judgementDefaultFor(provider);
   }
   return curatedDefaultFor(provider, purpose);
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { JudgementQuestions, JudgementState } from "../canon/judgement-contract.js";
-import { openAiJudgementAdapter } from "./openai-adapter.js";
+import { openAiDecisionsAdapter, openAiJudgementAdapter } from "./openai-adapter.js";
 import { JudgementError } from "./types.js";
 
 const questions: JudgementQuestions = {
@@ -264,5 +264,49 @@ describe("the OpenAI judgement adapter", () => {
       throw new Error("socket hang up");
     }) as unknown as typeof fetch;
     await expect(call(failing)).rejects.toMatchObject({ kind: "transient" });
+  });
+});
+
+describe("an adapter for another endpoint that speaks OpenAI's Decisions API", () => {
+  const judgeWith = (adapter: ReturnType<typeof openAiDecisionsAdapter>, fetchFn: typeof fetch, baseUrl?: string) =>
+    adapter.judge({
+      model: "typesafe-ai/jev-1.13.0",
+      apiKey: "k",
+      state: "hello",
+      questions,
+      signal: new AbortController().signal,
+      fetchFn,
+      ...(baseUrl ? { baseUrl } : {}),
+    });
+
+  it("posts to its fixed base, whatever the connection names, and reads the same answers", async () => {
+    const fetchFn = answering(200, { model: "typesafe-ai/jev-1.13.0", answers });
+    const adapter = openAiDecisionsAdapter({
+      provider: "vercel-ai-gateway",
+      vendor: "Vercel AI Gateway",
+      fixedBaseUrl: "https://ai-gateway.vercel.sh/v1",
+    });
+    const result = await judgeWith(adapter, fetchFn, "https://ai-gateway.vercel.sh");
+    expect(sent(fetchFn).url).toBe("https://ai-gateway.vercel.sh/v1/decisions");
+    expect(sent(fetchFn).body.model).toBe("typesafe-ai/jev-1.13.0");
+    expect(result.answers.kind).toMatchObject({ choice: "billing" });
+    expect(adapter.provider).toBe("vercel-ai-gateway");
+  });
+
+  it("posts to the connection's base when it has no fixed one, and names its vendor in a failure", async () => {
+    const fetchFn = answering(401, { error: { message: "bad key", code: "invalid_api_key" } });
+    const adapter = openAiDecisionsAdapter({ provider: "acme-decide", vendor: "acme-decide" });
+    await expect(judgeWith(adapter, fetchFn, "https://decide.acme.example/v1/")).rejects.toMatchObject({
+      kind: "auth",
+      message: expect.stringMatching(/^acme-decide: /),
+    });
+    expect(sent(fetchFn).url).toBe("https://decide.acme.example/v1/decisions");
+  });
+
+  it("refuses to call anywhere when the connection names no endpoint and the adapter has none", async () => {
+    const fetchFn = answering(200, { answers });
+    const adapter = openAiDecisionsAdapter({ provider: "acme-decide", vendor: "acme-decide" });
+    await expect(judgeWith(adapter, fetchFn)).rejects.toMatchObject({ kind: "not_connected" });
+    expect(fetchFn).not.toHaveBeenCalled();
   });
 });

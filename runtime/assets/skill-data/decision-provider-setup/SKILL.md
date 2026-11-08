@@ -1,6 +1,6 @@
 ---
 name: decision-provider-setup
-description: "Walking the customer through getting a decision model (a judgement provider) when Player One has none: TypeSafe's Jev first, OpenAI's Decisions API as the alternative, signing up, getting an API key and connecting it, with a step-by-step guide open in a tab beside the chat. Pinned into the chat the new-chat notice opens."
+description: "Walking the customer through getting a decision model (a judgement provider) when Player One has none: signing up for TypeSafe's Jev from scratch, getting an API key and connecting it, with a step-by-step guide open in a tab beside the chat; OpenAI's Decisions API, Vercel AI Gateway and any OpenAI-compatible decisions endpoint as the alternatives. Pinned into the chat the new-chat notice opens."
 parent: judge-router
 tier: deferred
 metadata:
@@ -26,16 +26,16 @@ TypeSafe's published comparison for the same work, speed relative to Claude Sonn
 Checked on 2026-11-08.
 
 - **TypeSafe, Jev** (`https://typesafe.ai`): built for exactly this, the cheapest and fastest, and the one to recommend. Public sign-up is open: anyone can create an account with Google or an email code. $0.042 per million input tokens, output free. It works as soon as its key is connected.
-- **OpenAI, Decisions API** (GPT-6 Luna): generally available since 22 October 2026, $0.10 per million input tokens. It needs an OpenAI API key with billing set up, and it only answers once the customer picks it on Admin > Judgement Models, because Player One never chooses it automatically. The quickest route when they already have an OpenAI key connected.
-
-Other companies offer decision models too (Microsoft, Perplexity, Liquid AI, Cloudflare among them), but Player One cannot connect them yet. If the customer asks, say so plainly and steer them to one of the two above.
+- **OpenAI, Decisions API** (GPT-6 Luna): generally available since 22 October 2026, $0.10 per million input tokens. It needs an OpenAI API key with billing set up, and it only answers once the customer picks it on Admin > Judgement Models, because Player One never chooses it automatically.
+- **Vercel AI Gateway**: one key reaches several decision models (Jev, Microsoft Decision-1, Perplexity Decider, OpenAI's), each picked on Admin > Judgement Models. For a customer who wants a vendor TypeSafe and OpenAI are not.
+- **Any other decisions server**: one that speaks OpenAI's Decisions API (`POST /v1/decisions`) connects with `providers` `connect`, `apiType: "decisions"`, a name, its `baseUrl` and the model ids it serves in `models`. The judge then uses it, with no pick needed. For a vendor none of the above carries.
 
 If the customer finds TypeSafe's sign-up closed (a waitlist, or a notice that sign-ups are paused), take the OpenAI route instead, and update the guide to say so.
 
 ## How to run it
 
-1. Check first. `providers_info`: if an OpenAI key is already connected, offer the short route (pick GPT-6 Luna) beside the recommended one (TypeSafe), and let them choose.
-2. Write the guide below into the chat's Project workspace as `setup/decision-model-guide.md`, with only the route they chose, and open it with `panels` as a `file` tab titled "Decision model setup". They follow it in the tab while you talk in the chat.
+1. Assume the customer has no account or key with any of these yet: start them on TypeSafe's sign-up, from creating the account. Offer OpenAI only if TypeSafe's sign-up is closed or they ask for it.
+2. Write the guide below into the chat's Project workspace as `setup/decision-model-guide.md`, with only the route they are taking, and open it with `panels` as a `file` tab titled "Decision model setup". They follow it in the tab while you talk in the chat.
 3. Go one step at a time. When they finish a step, tick it in the file (`- [x]`); the tab refreshes by itself. If something on the site looks different from the guide, believe them, and correct the guide.
 4. Collect the key in the chat, never in a message: a `form` card with a `secret` field with `persist`, then `providers` `connect` with the returned vault reference. Load `models-providers` first for the data-terms confirmation every connect needs. A rejected key is TypeSafe's or OpenAI's answer, so read it to them in plain words (a billing message means billing).
 5. For OpenAI, open Admin > Judgement Models as a `url` tab (`/admin/judgement-models`) for them to pick OpenAI GPT-6 Luna; choosing it is theirs.
