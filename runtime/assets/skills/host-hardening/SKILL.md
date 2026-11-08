@@ -1,11 +1,12 @@
 ---
-name: healthcheck
+name: host-hardening
 description: "Audit and harden host security and risk-tolerance for a Player One deployment. Activate when the user says: harden my server, run a security check, set risk tolerance, lock down the host, review deployment safety. Coordinates with config-safety for any config changes."
 tier: deferred
-tags: [security, hardening, healthcheck, risk, deployment, ops]
+tags: [security, hardening, host, audit, risk, deployment, ops]
 metadata:
   player-one:
     summary: "Security audit and hardening of the machine Player One runs on: read-only checks first (OS, SSH and remote access, open ports and exposure, firewall, disk encryption, backups, OS updates, 1p security audit, 1p update status), a risk profile (home, hardened VPS, developer), a remediation plan with numbered choices and approval before each change, then an offer of scheduled periodic audits. Applies to harden or lock down the server, run a security check or review deployment safety. Not a fault check (heal); config changes go through config-safety."
+# dev (not loaded -- frontmatter comment): Renamed from `healthcheck` on 2026-11-08 (Frank): it is a security audit and hardening of the host, not a fault or health check (that is heal). The cron job names below keep their `healthcheck:` prefix on purpose: existing installs match them by exact name, and a new prefix would schedule a second copy beside the old one.
 ---
 
 # Player One Host Hardening
@@ -180,7 +181,7 @@ After Player One install or first hardening pass, run at least one baseline audi
 - `1p update status`
 
 Ongoing monitoring is recommended. Use the Player One cron tool/CLI to schedule periodic audits (Runtime scheduler). Do not create scheduled tasks without explicit approval. Store outputs in a user-approved location and avoid secrets in logs.
-When scheduling headless cron runs, include a note in the output that instructs the user to call `healthcheck` so issues can be fixed.
+When scheduling headless cron runs, include a note in the output that instructs the user to call `host-hardening` so issues can be fixed.
 
 ### Required prompt to schedule (always)
 

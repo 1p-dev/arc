@@ -276,6 +276,7 @@ const RETIRED_UNIVERSAL_SKILLS = [
   "claw-code", // -> removed 2026-10-16 with the `claw` CLI (unmaintained upstream); coding-router covers coding work
   "agent-sharing", // -> sharing, which also covers shares of files (private-repo/1p/plans/shared-documents/, 2026-10-26)
   "execution-shape-gate", // -> work-router, which carries the gate now that it is searchable (2026-11-08)
+  "healthcheck", // -> host-hardening: a security audit and hardening of the host, not a health check (2026-11-08)
 ];
 
 /**
