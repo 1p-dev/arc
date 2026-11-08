@@ -7,7 +7,7 @@ metadata:
   player-one:
     emoji: "🌐"
     always: false
-    summary: "Map for putting something on the internet or showing web output: host, deploy, publish, go live, a public URL or link to share, keep an app running, a custom domain, a daemon in the background or at boot, a temporary tunnel to a port, and whether built HTML goes in a panel tab, a static mount or host-app. Names the one skill that owns each lane (website-builder, gateway-hosting, interactive-page, background-services, cloudflare-quick-tunnel) and sends a hosted site that is down to heal-hosting. Holds no steps."
+    summary: "Map for putting something on the internet or showing web output: host, deploy, publish, go live, a public URL or link to share, keep an app running, managing a hosted site, a custom domain (handed back to the operator), a daemon in the background or at boot, a temporary tunnel to a port, and whether built HTML goes in a panel tab, a static mount or host-app. Names the one skill that owns each lane (website-builder, gateway-hosting, interactive-page, background-services, cloudflare-quick-tunnel) and sends a hosted site that is down to heal-hosting. Holds no steps."
 disable-model-invocation: true
 # dev (not loaded -- frontmatter comment): The map for putting something on the internet. Load-on-demand router (not force-loaded), reached from common-router.
 ---
@@ -25,7 +25,7 @@ If something already hosted is **down** -- the public link 404s after a restart,
 | The request | Load |
 |---|---|
 | "Host this", "give me a public URL", "put my app online", and the keep-it-running-vs-just-testing decision | `website-builder` |
-| Attach the operator's own domain, manage port↔domain bindings (self-service) | `gateway-hosting` |
+| Manage a hosted site: list, logs, stop, restart, unmount. A custom domain is not self-service: the `hosting` tool has no domain action, so it is handed back to the operator (`gateway-hosting` covers the hand-off) | `gateway-hosting` |
 | A page that must post results back into the chat (picker, form, dropzone) -- not a public site | `interactive-page` |
 | An already-hosted site is down / 404s after a restart / won't stay up | `heal-hosting` |
 | A daemon with no web page -- "run this in the background", "start at boot", a sync agent or userspace VPN (e.g. Tailscale) | `background-services` |
