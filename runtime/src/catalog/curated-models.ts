@@ -1230,17 +1230,37 @@ export function curatedJudgementModelIdsForProvider(provider: string): string[] 
 }
 
 /**
- * The chat models that can also answer judgement questions but are never the
- * judge by default: rows graded `judgement: "limited"`, as `provider/id`, in
- * catalogue order. OpenAI's gpt-6-luna is one (its Decisions API). They stay out
- * of the chain, so connecting the provider changes nothing: the judge uses one
- * only when a call pins it or the operator chose it (`agents.defaults.
- * judgementModel`). Kept apart from the `native` rows because a chat model's id
- * is also a judgement id there, and `curatedJudgementModelIdsForProvider` is how
- * search ranking tells a judgement model from a chat model.
+ * The models that can answer judgement questions after the `native` ones: rows
+ * graded `judgement: "limited"`, as `provider/id`, in catalogue order. OpenAI's
+ * gpt-6-luna (its Decisions API) and a gateway's decision models are such rows.
+ * They are the judge's fallbacks (`curatedJudgementFallbackChain`), and a call or
+ * the operator may also name one. Kept apart from the `native` rows because a
+ * chat model's id is also a judgement id there, and
+ * `curatedJudgementModelIdsForProvider` is how search ranking tells a judgement
+ * model from a chat model.
  */
 export function curatedJudgementOptInRefs(): string[] {
   return judgementOptInRows().map((m) => `${m.provider}/${m.id}`);
+}
+
+/**
+ * The judge's fallbacks: each provider's first `limited` row, in catalogue
+ * provider order, for the providers with no `native` row. The judge takes them
+ * after the `native` chain, so a tenant whose only judging account is OpenAI or
+ * Vercel AI Gateway still has a judge (operator, 2026-11-08: "the system should
+ * use a judgement model when it has access to one").
+ */
+export function curatedJudgementFallbackChain(): string[] {
+  const leading = new Set(curatedJudgementChain().map((ref) => ref.slice(0, ref.indexOf("/"))));
+  const out: string[] = [];
+  for (const m of judgementOptInRows()) {
+    if (leading.has(m.provider)) {
+      continue;
+    }
+    leading.add(m.provider);
+    out.push(`${m.provider}/${m.id}`);
+  }
+  return out;
 }
 
 function judgementOptInRows() {
@@ -1249,7 +1269,7 @@ function judgementOptInRows() {
     .filter((m) => effectiveCapabilities(m).judgement === "limited" && !isDisabledModel(`${m.provider}/${m.id}`));
 }
 
-/** The judgement models one provider offers for choosing: the `native` rows, then the opt-in ones. */
+/** The judgement models one provider offers for choosing: the `native` rows, then the `limited` ones. */
 export function curatedJudgementOfferedModelIdsForProvider(provider: string): string[] {
   const optIn = judgementOptInRows()
     .filter((m) => m.provider === provider)

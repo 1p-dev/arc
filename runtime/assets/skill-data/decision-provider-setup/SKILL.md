@@ -26,8 +26,8 @@ TypeSafe's published comparison for the same work, speed relative to Claude Sonn
 Checked on 2026-11-08.
 
 - **TypeSafe, Jev** (`https://typesafe.ai`): built for exactly this, the cheapest and fastest, and the one to recommend. Public sign-up is open: anyone can create an account with Google or an email code. $0.042 per million input tokens, output free. It works as soon as its key is connected.
-- **OpenAI, Decisions API** (GPT-6 Luna): generally available since 22 October 2026, $0.10 per million input tokens. It needs an OpenAI API key with billing set up, and it only answers once the customer picks it on Admin > Judgement Models, because Player One never chooses it automatically.
-- **Vercel AI Gateway**: one key reaches several decision models (Jev, Microsoft Decision-1, Perplexity Decider, OpenAI's), each picked on Admin > Judgement Models. For a customer who wants a vendor TypeSafe and OpenAI are not.
+- **OpenAI, Decisions API** (GPT-6 Luna): generally available since 22 October 2026, $0.10 per million input tokens. It needs an OpenAI API key with billing set up, and works as soon as that key is connected.
+- **Vercel AI Gateway**: one key reaches several decision models (Jev, Microsoft Decision-1, Perplexity Decider, OpenAI's). Jev answers as soon as the key is connected; the others are picked on Admin > Judgement Models. For a customer who wants a vendor TypeSafe and OpenAI are not.
 - **Any other decisions server**: one that speaks OpenAI's Decisions API (`POST /v1/decisions`) connects with `providers` `connect`, `apiType: "decisions"`, a name, its `baseUrl` and the model ids it serves in `models`. The judge then uses it, with no pick needed. For a vendor none of the above carries.
 
 If the customer finds TypeSafe's sign-up closed (a waitlist, or a notice that sign-ups are paused), take the OpenAI route instead, and update the guide to say so.
@@ -38,8 +38,7 @@ If the customer finds TypeSafe's sign-up closed (a waitlist, or a notice that si
 2. Write the guide below into the chat's Project workspace as `setup/decision-model-guide.md`, with only the route they are taking, and open it with `panels` as a `file` tab titled "Decision model setup". They follow it in the tab while you talk in the chat.
 3. Go one step at a time. When they finish a step, tick it in the file (`- [x]`); the tab refreshes by itself. If something on the site looks different from the guide, believe them, and correct the guide.
 4. Collect the key in the chat, never in a message: a `form` card with a `secret` field with `persist`, then `providers` `connect` with the returned vault reference. Load `models-providers` first for the data-terms confirmation every connect needs. A rejected key is TypeSafe's or OpenAI's answer, so read it to them in plain words (a billing message means billing).
-5. For OpenAI, open Admin > Judgement Models as a `url` tab (`/admin/judgement-models`) for them to pick OpenAI GPT-6 Luna; choosing it is theirs.
-6. Done when `providers_info` lists the provider and a small `judge` call answers (`judge-router` has one to copy). Tick the last step, tell them it works, and close the tabs. The notice on the new-chat page goes by itself.
+5. Done when `providers_info` lists the provider and a small `judge` call answers (`judge-router` has one to copy). Tick the last step, tell them it works, and close the tabs. The notice on the new-chat page goes by itself.
 
 `judge-typesafe` and `judge-openai` hold the price, the limits and what leaves their Player One; load the one for their route before you connect.
 
@@ -66,7 +65,6 @@ A decision model makes Player One's quick decisions many times faster and cheape
 - [ ] **Add billing.** Open [Billing](https://platform.openai.com/settings/organization/billing) and add a payment method and some credit.
 - [ ] **Create an API key.** Open [API keys](https://platform.openai.com/api-keys), choose **Create new secret key**, name it "Player One" and copy it.
 - [ ] **Paste it into the box in the chat.**
-- [ ] **Choose it.** On the Judgement Models page in the other tab, pick **OpenAI, GPT-6 Luna**.
 - [ ] **Done.** Player One tries a first decision.
 
 Questions as you go? Ask in the chat.

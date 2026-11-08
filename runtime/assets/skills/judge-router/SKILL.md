@@ -10,7 +10,7 @@ metadata:
 
 # Judge
 
-A judgement model takes a piece of evidence and a set of narrow typed questions, and returns answers with probabilities. It writes no text and calls no tools. It answers in under a second for a fraction of a cent, so a decision an automation makes on every email, every poll or every row can be a `judge` call instead of an agent turn. TypeSafe (model Jev) is the provider built for it, and OpenAI's Decisions API (GPT-6 Luna) answers too, once the customer picks it on Admin > Judgement Models.
+A judgement model takes a piece of evidence and a set of narrow typed questions, and returns answers with probabilities. It writes no text and calls no tools. It answers in under a second for a fraction of a cent, so a decision an automation makes on every email, every poll or every row can be a `judge` call instead of an agent turn. TypeSafe (model Jev) is the provider built for it, and when it is not connected the judge falls back to OpenAI's Decisions API (GPT-6 Luna) or Vercel AI Gateway, whichever key the customer has.
 
 **Beta, and only when asked.** TypeSafe is new: anyone can sign up for a key (checked 2026-11-08), and the API may still change. Say so when you offer to build with it. Bring it up only when the user names TypeSafe, a judgement model or `judge`, or when `providers_info` already lists `typesafe`. If `judge` answers "no judgement provider is connected", make the judgement yourself and carry on; `judge-typesafe` has the connect steps if the user wants them, and `judge-openai` covers an OpenAI API key. `decision-provider-setup` walks a customer through signing up for either, or connecting Vercel AI Gateway or any other server that speaks OpenAI's Decisions API.
 

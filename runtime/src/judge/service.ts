@@ -30,12 +30,18 @@ import { JudgementError, type JudgementAdapter } from "./types.js";
  * exist is judge/judgement-providers.ts: the catalogue's, then the decisions
  * endpoints connected here.
  *
- * A chat model that can also judge (OpenAI's gpt-6-luna, through its Decisions
- * API) is graded `judgement: "limited"` and is an OPT-IN: it is never taken
- * from the chain, so connecting its provider changes nothing, and it answers
- * only when a call pins it or the operator chose it. The default matters:
- * search ranking takes the connected judgement model before the chat pick, so
- * a default would move ranking for every tenant holding that provider's key.
+ * A model graded `judgement: "limited"` (OpenAI's gpt-6-luna through its
+ * Decisions API, a gateway's decision models) is a FALLBACK: the chain takes it
+ * after the `native` rows and the decisions endpoints, so the system judges
+ * whenever it has access to any judgement model (operator, 2026-11-08). Search
+ * ranking takes the connected judgement model before the chat pick, so an
+ * OpenAI key alone now ranks search through the Decisions API.
+ *
+ * FALLBACK ON FAILURE, like routing: a call that pins no model and fails on its
+ * target (a refused key, a spent account, an outage or an unreadable answer)
+ * moves to the next usable model in the chain, inside the same deadline. A
+ * pinned call never moves: its caller tuned a threshold against that model.
+ * Every result names the provider and model that answered.
  *
  * Every call carries an OVERALL deadline. TypeSafe's own SDK allows ten seconds
  * per attempt with two retries and no total budget, which is thirty seconds a
@@ -233,22 +239,25 @@ function splitRef(ref: string): JudgementTarget {
 }
 
 /**
- * Which judgement model would answer right now, or null when none can. Cheap
- * (no network), so callers may ask it to decide what to say.
+ * The judgement models that would answer right now, in the order the judge
+ * tries them; empty when none can. Cheap (no network), so callers may ask it
+ * to decide what to say.
  *
- * The order: the call's own pin; else the operator's choice
+ * The first: the call's own pin; else the operator's choice
  * (`agents.defaults.judgementModel`) when its provider is usable here; else
- * the catalogue chain's first usable provider with its leading model. A choice
- * on a provider that is not connected, switched off, has no account that can
- * serve or has no adapter falls to the chain, as if nothing were chosen.
+ * the chain's first usable provider with its leading model. A choice on a
+ * provider that is not connected, switched off, has no account that can serve
+ * or has no adapter falls to the chain, as if nothing were chosen. An unpinned
+ * call then has the rest of the usable chain behind it, to fall back on.
  *
- * An opt-in model (see the top of this file) is reached by a pin or a choice
- * that names it exactly, and by nothing else.
+ * A `limited` model is reached by the chain as a fallback, and by a pin or a
+ * choice that names it exactly. A bare-id pin that names one is never handed
+ * to another vendor.
  */
-export function resolveJudgementTarget(
+export function judgementCandidates(
   params: { cfg?: PlayerOneConfig; agentDir?: string; model?: string },
   deps: JudgeServiceDeps = productionDeps(params),
-): JudgementTarget | null {
+): JudgementTarget[] {
   const usable = usableTargets(deps);
   // Looked up only when a pin or a choice needs it: the default path never does.
   let optInCache: JudgementTarget[] | undefined;
@@ -258,36 +267,53 @@ export function resolveJudgementTarget(
     const chosen = params.cfg?.agents?.defaults?.judgementModel?.trim();
     const choice = chosen?.includes("/") ? splitRef(chosen) : undefined;
     const host = choice ? usable.find((target) => target.provider === choice.provider) : undefined;
-    if (host && choice?.model) {
-      return { provider: host.provider, model: (deps.dispatchModelId ?? keepModel)(host.provider, choice.model) };
+    const chosenTarget =
+      host && choice?.model
+        ? { provider: host.provider, model: (deps.dispatchModelId ?? keepModel)(host.provider, choice.model) }
+        : choice
+          ? optIn().find(
+              (target) =>
+                target.provider === choice.provider &&
+                target.model === (deps.dispatchModelId ?? keepModel)(choice.provider, choice.model),
+            )
+          : undefined;
+    if (!chosenTarget) {
+      return usable;
     }
-    const chosenOptIn = choice
-      ? optIn().find(
-          (target) =>
-            target.provider === choice.provider &&
-            target.model === (deps.dispatchModelId ?? keepModel)(choice.provider, choice.model),
-        )
-      : undefined;
-    return chosenOptIn ?? usable[0] ?? null;
+    const same = (target: JudgementTarget) =>
+      target.provider === chosenTarget.provider && target.model === chosenTarget.model;
+    return [chosenTarget, ...usable.filter((target) => !same(target))];
   }
   // A caller may pin `provider/model` or a bare model id. The pin must name a
   // connected provider; the model id itself is the vendor's to accept or
   // refuse, so a newer pinned version works before the catalogue lists it.
-  // An opt-in model must be named exactly.
+  // A `limited` model must be named exactly. A pin has no fallback.
   const wanted = pinned.includes("/") ? splitRef(pinned) : { provider: "", model: pinned };
   const host = wanted.provider
     ? usable.find((target) => target.provider === wanted.provider)
     : (usable.find((target) => target.model === wanted.model) ??
       optIn().find((target) => target.model === wanted.model) ??
-      // A bare id that names an opt-in model is never handed to another vendor, even when that model is unusable.
+      // A bare id that names a `limited` model is never handed to another vendor, even when that model is unusable.
       (isOptInModel(wanted.model, deps) ? undefined : usable[0]));
   if (host) {
-    return { provider: host.provider, model: wanted.model };
+    return [{ provider: host.provider, model: wanted.model }];
   }
-  return wanted.provider
-    ? (optIn().find((target) => target.provider === wanted.provider && target.model === wanted.model) ?? null)
-    : null;
+  const exact = wanted.provider
+    ? optIn().find((target) => target.provider === wanted.provider && target.model === wanted.model)
+    : undefined;
+  return exact ? [exact] : [];
 }
+
+/** Which judgement model would answer first right now, or null when none can (judgementCandidates). */
+export function resolveJudgementTarget(
+  params: { cfg?: PlayerOneConfig; agentDir?: string; model?: string },
+  deps: JudgeServiceDeps = productionDeps(params),
+): JudgementTarget | null {
+  return judgementCandidates(params, deps)[0] ?? null;
+}
+
+/** Failures the next model in the chain may not have: a key, an account, an outage, an unreadable answer. */
+const FALLS_BACK: ReadonlySet<string> = new Set(["auth", "account", "transient", "bad_response", "not_connected"]);
 
 export async function judge(
   params: {
@@ -306,10 +332,46 @@ export async function judge(
   if (problems.length > 0) {
     throw new JudgementError("invalid_request", problems.join("; "));
   }
-  const target = resolveJudgementTarget(params, deps);
-  if (!target) {
+  const candidates = judgementCandidates(params, deps);
+  if (candidates.length === 0) {
     throw pinNotUsable(params.model, deps) ?? new JudgementError("not_connected", notUsableMessage(params, deps));
   }
+  const started = deps.now();
+  const deadline = started + (params.deadlineMs ?? DEFAULT_DEADLINE_MS);
+  let lastError: unknown;
+  for (const target of candidates) {
+    if (deps.now() >= deadline) {
+      break;
+    }
+    try {
+      return await judgeOn(target, params, deps, { started, deadline });
+    } catch (error) {
+      lastError = error;
+      if (params.signal?.aborted) {
+        throw error;
+      }
+      // Only an unpinned call falls back, and only on a failure the next model may not share.
+      if (params.model?.trim() || !(error instanceof JudgementError) || !FALLS_BACK.has(error.kind)) {
+        throw error;
+      }
+    }
+  }
+  if (lastError instanceof JudgementError) {
+    throw lastError;
+  }
+  throw new JudgementError(
+    "transient",
+    `the judgement call did not finish in time${lastError instanceof Error ? `: ${lastError.message}` : ""}`,
+  );
+}
+
+/** One target's call, with its retries inside the shared deadline. */
+async function judgeOn(
+  target: JudgementTarget,
+  params: { state: JudgementState; questions: JudgementQuestions; signal?: AbortSignal },
+  deps: JudgeServiceDeps,
+  clock: { started: number; deadline: number },
+): Promise<JudgementResult> {
   const adapter = deps.adapters.find((candidate) => candidate.provider === target.provider);
   if (!adapter) {
     throw new JudgementError("not_connected", `no adapter for judgement provider ${target.provider}`);
@@ -327,12 +389,9 @@ export async function judge(
   if (!apiKey) {
     throw new JudgementError("not_connected", `no usable credential for ${target.provider}`);
   }
-
-  const started = deps.now();
-  const deadline = started + (params.deadlineMs ?? DEFAULT_DEADLINE_MS);
   let lastError: unknown;
   for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
-    const remaining = deadline - deps.now();
+    const remaining = clock.deadline - deps.now();
     if (remaining <= 0) {
       break;
     }
@@ -353,7 +412,7 @@ export async function judge(
         model: response.model,
         answers: response.answers,
         ...(response.usage ? { usage: response.usage } : {}),
-        latencyMs: deps.now() - started,
+        latencyMs: deps.now() - clock.started,
       };
     } catch (error) {
       lastError = error;
@@ -362,7 +421,7 @@ export async function judge(
       }
       const retryable = error instanceof JudgementError && error.kind === "transient";
       const delay = RETRY_DELAYS_MS[attempt];
-      if (!retryable || delay === undefined || deps.now() + delay >= deadline) {
+      if (!retryable || delay === undefined || deps.now() + delay >= clock.deadline) {
         break;
       }
       await deps.sleep(delay);

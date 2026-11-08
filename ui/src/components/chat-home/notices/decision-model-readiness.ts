@@ -6,10 +6,10 @@ import type { PurposeAnswer } from "@/gateway/modelPurposesApi";
  * Models draws the same answer).
  *
  * The judge takes the saved pick while its provider is usable, and otherwise
- * the catalogue's default on the first usable provider that has one
- * (runtime/src/judge/service.ts). So there is one exactly when a usable
- * provider has a saved pick or a default; a usable provider with neither (an
- * OpenAI key, whose Decisions API is never automatic) is not enough.
+ * the default of the first usable provider that has one, in the judge's order
+ * (runtime/src/judge/judgement-providers.ts). So there is one exactly when a
+ * usable provider has a saved pick or a default; a usable provider with
+ * neither is not enough.
  *
  * `unknown` when there is no answer yet, so nothing is claimed before the
  * runtime has said.

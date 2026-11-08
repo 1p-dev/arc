@@ -3,6 +3,7 @@ import type { JudgementQuestions } from "../canon/judgement-contract.js";
 import { curatedJudgementChain, curatedJudgementOptInRefs } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { judge, judgementAdapterProviders, resolveJudgementTarget, type JudgeServiceDeps } from "./service.js";
+import { judgementChain } from "./judgement-providers.js";
 import type { JudgementAdapter } from "./types.js";
 
 // A chat model that can also judge (OpenAI's gpt-6-luna) is an opt-in: graded
@@ -35,8 +36,8 @@ function deps(overrides: Partial<JudgeServiceDeps> = {}): JudgeServiceDeps {
 
 const choosing = (judgementModel: string): PlayerOneConfig => ({ agents: { defaults: { judgementModel } } });
 
-describe("opt-in judgement models", () => {
-  it("are never the default: connecting their provider alone changes nothing", () => {
+describe("`limited` judgement models outside the chain", () => {
+  it("are never taken unasked while the chain leaves them out", () => {
     expect(resolveJudgementTarget({}, deps())).toEqual({ provider: "specialist", model: "judge-1" });
     // With the specialist gone there is no default at all, though the generalist is connected.
     expect(resolveJudgementTarget({}, deps({ chain: () => [] }))).toBeNull();
@@ -132,30 +133,32 @@ describe("opt-in judgement models", () => {
   });
 });
 
-describe("opt-in judgement models in the shipped catalogue", () => {
-  it("leave a tenant holding only that provider's key with no judge until the model is chosen or pinned", () => {
+describe("fallback judgement models in the shipped catalogue", () => {
+  it("give a tenant holding only that provider's key a judge: the provider's first `limited` model", () => {
     const optIns = curatedJudgementOptInRefs();
-    const provider = (optIns[0] ?? "").split("/")[0] ?? "";
-    const real = (overrides: Partial<JudgeServiceDeps> = {}) =>
-      deps({
-        chain: curatedJudgementChain,
-        optIns: curatedJudgementOptInRefs,
-        adapters: judgementAdapterProviders().map((id) => adapter(id)),
-        isConnected: (id) => id === provider,
-        ...overrides,
-      });
-    expect(resolveJudgementTarget({}, real())).toBeNull();
-    expect(resolveJudgementTarget({ model: optIns[0] }, real())).toMatchObject({ provider });
-    expect(resolveJudgementTarget({ cfg: choosing(optIns[0] ?? "") }, real())).toMatchObject({ provider });
+    const first = optIns[0] ?? "";
+    const provider = first.split("/")[0] ?? "";
+    const real = deps({
+      chain: () => judgementChain({ endpoints: () => [] }),
+      optIns: curatedJudgementOptInRefs,
+      adapters: judgementAdapterProviders().map((id) => adapter(id)),
+      isConnected: (id) => id === provider,
+    });
+    expect(resolveJudgementTarget({}, real)).toEqual({ provider, model: first.slice(provider.length + 1) });
   });
 
-  it("each have an adapter, and none is in the chain the judge takes by default", () => {
+  it("each have an adapter, never lead the native chain, and sit after it in the judge's chain", () => {
     const optIns = curatedJudgementOptInRefs();
     expect(optIns.length).toBeGreaterThan(0);
-    const chain = new Set(curatedJudgementChain());
+    const native = curatedJudgementChain();
+    const chain = judgementChain({ endpoints: () => [] });
+    expect(chain.slice(0, native.length)).toEqual(native);
     for (const ref of optIns) {
       expect(judgementAdapterProviders(), ref).toContain(ref.slice(0, ref.indexOf("/")));
-      expect(chain.has(ref), `${ref} must not lead the judgement chain`).toBe(false);
+      expect(native.includes(ref), `${ref} must not lead the native chain`).toBe(false);
+    }
+    for (const ref of chain.slice(native.length)) {
+      expect(optIns, `${ref} is a fallback`).toContain(ref);
     }
   });
 });

@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 195,
+  "revision": 197,
   "news": null,
   "newsHistory": [
     {
@@ -32,8 +32,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "openai",
-      "sha256": "aa359e1d6347ba4d9ea5e60814f089f706669c4440ccd29b0a2e6f21964dbc2c",
-      "url": "openai.aa359e1d6347ba4d.json"
+      "sha256": "b6e23dea973a5433f1ee513ad30d9a3103d4c43428eae35c5311f505de17c800",
+      "url": "openai.b6e23dea973a5433.json"
     },
     {
       "id": "openai-codex",
@@ -42,8 +42,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "xai",
-      "sha256": "9f711e386416bd8b13581286fb894bba1a4d46482b777922855e0c8db2701196",
-      "url": "xai.9f711e386416bd8b.json"
+      "sha256": "5a6f4cfb226ddd36f84e7ab1c75721d26d87e0f04cdfe9aa34494c2b1adc6aee",
+      "url": "xai.5a6f4cfb226ddd36.json"
     },
     {
       "id": "google",
@@ -147,8 +147,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "vercel-ai-gateway",
-      "sha256": "a870b81056813da30d02bbddbff6fd2c0cb0dd42702924488eab536eac81a4c6",
-      "url": "vercel-ai-gateway.a870b81056813da3.json"
+      "sha256": "88e02f429fbea29c70dfc928cc15c17d7636eff7c0d8aaac619e8628d18ca59d",
+      "url": "vercel-ai-gateway.88e02f429fbea29c.json"
     },
     {
       "id": "minimax",
@@ -1542,7 +1542,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "releasedAt": "2026-09-22",
       "tagline": "OpenAI's most efficient model for high-volume work",
-      "description": "GPT-6 Luna (22 Sep 2026): OpenAI's most efficient model for focused, high-volume tasks such as summarisation, extraction and focused coding, built on GPT-6 Astra's advances. 1.05M-token context (922k of it input), 128k-token output cap and reasoning effort from none through max. $0.10/$0.50 per 1M tokens. It also answers typed judgement questions through OpenAI's Decisions API, when chosen under Admin, Models, Judgement Models.",
+      "description": "GPT-6 Luna (22 Sep 2026): OpenAI's most efficient model for focused, high-volume tasks such as summarisation, extraction and focused coding, built on GPT-6 Astra's advances. 1.05M-token context (922k of it input), 128k-token output cap and reasoning effort from none through max. $0.10/$0.50 per 1M tokens. It also answers typed judgement questions through OpenAI's Decisions API, when no TypeSafe key is connected or when chosen under Admin, Models, Judgement Models.",
       "docs": "https://developers.openai.com/api/docs/models/gpt-6-luna",
       "knowledgeCutoff": "2026-05-18"
     },
@@ -2457,33 +2457,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "docs": "https://docs.x.ai/developers/models/grok-imagine-image-2.0"
     },
     {
-      "id": "grok-imagine-image-quality",
-      "name": "Grok Imagine Image Quality",
-      "reasoning": false,
-      "input": [
-        "text"
-      ],
-      "tokenizerFamily": "xai",
-      "capabilities": {
-        "agentic": "limited",
-        "vision": "unsupported",
-        "image": "native",
-        "chat": "unsupported",
-        "tool-use": "unsupported"
-      },
-      "effort": {
-        "levels": [
-          "off"
-        ],
-        "native": "off",
-        "default": "off"
-      },
-      "tagline": "Highest-quality Grok Imagine output",
-      "description": "grok-imagine-image-quality: the highest-quality Grok Imagine tier, billed $0.05 per image. Takes aspect ratio and 1K/2K resolution. An image-generation specialist -- it does not chat or drive agent loops.",
-      "docs": "https://docs.x.ai/developers/models/grok-imagine-image-quality",
-      "retiresOn": "2026-11-02"
-    },
-    {
       "id": "grok-imagine-image",
       "name": "Grok Imagine Image",
       "reasoning": false,
@@ -2529,7 +2502,12 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "grok-4-fast": "grok-4.20-0309-reasoning",
     "grok-4-1-fast": "grok-4.20-0309-reasoning"
   },
-  "removed": [],
+  "removed": [
+    {
+      "idPattern": "grok-imagine-image-quality",
+      "flags": "i"
+    }
+  ],
   "disabled": [],
   "speech": {
     "models": [
@@ -9935,7 +9913,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "releasedAt": "2026-09-10",
       "tagline": "TypeSafe's decision model, through Vercel",
-      "description": "Jev 1.13 from TypeSafe through Vercel AI Gateway: answers narrow typed questions about a piece of text with probabilities in a fraction of a second, and writes no text. $0.042 per 1M input tokens, output free. Judges only when chosen under Admin, Models, Judgement Models."
+      "description": "Jev 1.13 from TypeSafe through Vercel AI Gateway: answers narrow typed questions about a piece of text with probabilities in a fraction of a second, and writes no text. $0.042 per 1M input tokens, output free. The judge falls back to it when no other judgement model is connected."
     },
     {
       "id": "microsoft/microsoft-decision-1",
@@ -9967,7 +9945,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "off"
       },
       "tagline": "Microsoft's decision model, through Vercel",
-      "description": "Microsoft Decision-1 through Vercel AI Gateway, served by Azure: typed answers with probabilities, no text. In public preview. $0.042 per 1M input tokens. Judges only when chosen under Admin, Models, Judgement Models."
+      "description": "Microsoft Decision-1 through Vercel AI Gateway, served by Azure: typed answers with probabilities, no text. In public preview. $0.042 per 1M input tokens. Judges when chosen under Admin, Models, Judgement Models."
     },
     {
       "id": "perplexity/pplx-decider-v1.2",
@@ -9999,7 +9977,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "off"
       },
       "tagline": "Perplexity's decision model, the cheapest, through Vercel",
-      "description": "Perplexity Decider 1.2 through Vercel AI Gateway: typed answers with probabilities, no text, with a 262K-token context. $0.02 per 1M input tokens. Judges only when chosen under Admin, Models, Judgement Models."
+      "description": "Perplexity Decider 1.2 through Vercel AI Gateway: typed answers with probabilities, no text, with a 262K-token context. $0.02 per 1M input tokens. Judges when chosen under Admin, Models, Judgement Models."
     },
     {
       "id": "openai/gpt-6-luna-decisions",
@@ -10032,7 +10010,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "releasedAt": "2026-10-22",
       "tagline": "OpenAI's Decisions API, through Vercel",
-      "description": "GPT-6 Luna on OpenAI's Decisions API through Vercel AI Gateway: typed answers with probabilities, no text. $0.10 per 1M input tokens. Judges only when chosen under Admin, Models, Judgement Models."
+      "description": "GPT-6 Luna on OpenAI's Decisions API through Vercel AI Gateway: typed answers with probabilities, no text. $0.10 per 1M input tokens. Judges when chosen under Admin, Models, Judgement Models."
     }
   ],
   "superseded": {

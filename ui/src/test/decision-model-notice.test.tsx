@@ -82,7 +82,7 @@ describe("decisionModelReadiness: there is a decision model when the judge has a
     expect(decisionModelReadiness({ providers: [typesafe({}), openai({})] })).toBe("missing");
   });
 
-  it("is missing with only an OpenAI key, whose Decisions API is never automatic", () => {
+  it("is missing when the only usable provider offers no default and nothing is picked", () => {
     expect(decisionModelReadiness({ providers: [typesafe({}), openai({ usable: true, reason: undefined })] })).toBe(
       "missing",
     );
