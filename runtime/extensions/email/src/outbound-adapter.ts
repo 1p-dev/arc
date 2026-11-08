@@ -101,11 +101,20 @@ async function embedBodyPictures(
   attachments: Attachment[],
   localRoots: readonly string[] | undefined,
 ): Promise<{ body: string; attachments: Attachment[] }> {
-  const sources = [...new Set([...body.matchAll(BODY_PICTURE)].map((m) => m[2]!).filter((src) => src.startsWith("/") || src.startsWith("file:")))];
+  const sources = [
+    ...new Set(
+      [...body.matchAll(BODY_PICTURE)]
+        .map((m) => m[2]!)
+        .filter((src) => src.startsWith("/") || src.startsWith("file:")),
+    ),
+  ];
   if (sources.length === 0) return { body, attachments };
   const cids = new Map<string, string>();
   const embedded: Attachment[] = [];
-  let total = attachments.reduce((sum, a) => sum + (typeof a.content === "string" ? a.content.length : a.content.length), 0);
+  let total = attachments.reduce(
+    (sum, a) => sum + (typeof a.content === "string" ? a.content.length : a.content.length),
+    0,
+  );
   for (const [index, src] of sources.entries()) {
     const media = await loadWebMedia(src, MAX_ATTACHMENT_BYTES, { localRoots });
     total += media.buffer.length;
@@ -124,7 +133,10 @@ async function embedBodyPictures(
     });
   }
   const sameFile = (a: Attachment, b: Attachment) =>
-    a.filename === b.filename && Buffer.isBuffer(a.content) && Buffer.isBuffer(b.content) && a.content.equals(b.content);
+    a.filename === b.filename &&
+    Buffer.isBuffer(a.content) &&
+    Buffer.isBuffer(b.content) &&
+    a.content.equals(b.content);
   const kept = attachments.filter((a) => !embedded.some((e) => sameFile(a, e)));
   const rewritten = body.replace(BODY_PICTURE, (whole, alt: string, src: string, title: string) =>
     cids.has(src) ? `![${alt}](cid:${cids.get(src)}${title})` : whole,

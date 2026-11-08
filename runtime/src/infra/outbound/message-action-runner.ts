@@ -1,5 +1,4 @@
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
-import { absolutiseBodyPictures } from "./email-body-pictures.js";
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
 import { readNumberParam, readStringArrayParam, readStringParam } from "../../agents/tools/common.js";
 import { parseReplyDirectives } from "../../auto-reply/reply/reply-directives.js";
@@ -20,6 +19,7 @@ import { throwIfAborted } from "./abort.js";
 import { resolveOutboundChannelPlugin } from "./channel-resolution.js";
 import { listConfiguredMessageChannels, resolveMessageChannelSelection } from "./channel-selection.js";
 import type { OutboundSendDeps } from "./deliver.js";
+import { absolutiseBodyPictures } from "./email-body-pictures.js";
 import { normalizeMessageActionInput } from "./message-action-normalization.js";
 import {
   assertSendCarriesNoBuffer,

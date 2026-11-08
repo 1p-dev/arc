@@ -201,7 +201,12 @@ describe("emailOutbound embeds the workspace pictures its body names", () => {
     const { input } = h.sent[0]!;
     expect(input.body).toBe("Hello,\n\n![The windmill](cid:picture-1@player-one)\n\nBest,\nFrank");
     expect(input.attachments).toEqual([
-      { filename: "windmill.jpg", contentType: "image/jpeg", content: Buffer.from("JPEGDATA"), cid: "picture-1@player-one" },
+      {
+        filename: "windmill.jpg",
+        contentType: "image/jpeg",
+        content: Buffer.from("JPEGDATA"),
+        cid: "picture-1@player-one",
+      },
     ]);
   });
 
