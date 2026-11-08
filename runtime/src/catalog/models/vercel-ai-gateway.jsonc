@@ -490,9 +490,9 @@
     // and routes it to any decision model it carries (vercel.com/docs/ai-gateway/sdks-and-apis/openai-decisions, updated
     // 2026-10-08; slugs, prices and contexts from vercel.com/ai-gateway/models?capabilities=decision, read 2026-11-08).
     // The judge's Vercel adapter (judge/judgement-providers.ts) calls them. Display-only specialists like TypeSafe's
-    // rows: no chat `api`, never chat-dispatched. Graded `judgement: "limited"`, so they are OPT-INS: a Vercel key
-    // connected for chat never starts judging (or ranking search) through Vercel; the operator picks one on Admin >
-    // Judgement Models. Jev is pinned to the version typesafe.jsonc pins, never the moving `typesafe-ai/jev`.
+    // rows: no chat `api`, never chat-dispatched. Graded `judgement: "limited"`, so they are FALLBACKS: the judge takes
+    // the first (Jev) after TypeSafe, any decisions endpoint and OpenAI, and the operator may pick any of them on
+    // Admin > Judgement Models. Jev is pinned to the version typesafe.jsonc pins, never the moving `typesafe-ai/jev`.
     {
       "id": "typesafe-ai/jev-1.13.0",
       "name": "Jev 1.13",
@@ -511,7 +511,7 @@
       "effort": { "levels": ["off"], "native": "off", "default": "off" },
       "releasedAt": "2026-09-10",
       "tagline": "TypeSafe's decision model, through Vercel",
-      "description": "Jev 1.13 from TypeSafe through Vercel AI Gateway: answers narrow typed questions about a piece of text with probabilities in a fraction of a second, and writes no text. $0.042 per 1M input tokens, output free. Judges only when chosen under Admin, Models, Judgement Models.",
+      "description": "Jev 1.13 from TypeSafe through Vercel AI Gateway: answers narrow typed questions about a piece of text with probabilities in a fraction of a second, and writes no text. $0.042 per 1M input tokens, output free. The judge falls back to it when no other judgement model is connected.",
     },
     {
       "id": "microsoft/microsoft-decision-1",
@@ -530,7 +530,7 @@
       },
       "effort": { "levels": ["off"], "native": "off", "default": "off" },
       "tagline": "Microsoft's decision model, through Vercel",
-      "description": "Microsoft Decision-1 through Vercel AI Gateway, served by Azure: typed answers with probabilities, no text. In public preview. $0.042 per 1M input tokens. Judges only when chosen under Admin, Models, Judgement Models.",
+      "description": "Microsoft Decision-1 through Vercel AI Gateway, served by Azure: typed answers with probabilities, no text. In public preview. $0.042 per 1M input tokens. Judges when chosen under Admin, Models, Judgement Models.",
     },
     {
       "id": "perplexity/pplx-decider-v1.2",
@@ -549,7 +549,7 @@
       },
       "effort": { "levels": ["off"], "native": "off", "default": "off" },
       "tagline": "Perplexity's decision model, the cheapest, through Vercel",
-      "description": "Perplexity Decider 1.2 through Vercel AI Gateway: typed answers with probabilities, no text, with a 262K-token context. $0.02 per 1M input tokens. Judges only when chosen under Admin, Models, Judgement Models.",
+      "description": "Perplexity Decider 1.2 through Vercel AI Gateway: typed answers with probabilities, no text, with a 262K-token context. $0.02 per 1M input tokens. Judges when chosen under Admin, Models, Judgement Models.",
     },
     {
       "id": "openai/gpt-6-luna-decisions",
@@ -569,7 +569,7 @@
       "effort": { "levels": ["off"], "native": "off", "default": "off" },
       "releasedAt": "2026-10-22",
       "tagline": "OpenAI's Decisions API, through Vercel",
-      "description": "GPT-6 Luna on OpenAI's Decisions API through Vercel AI Gateway: typed answers with probabilities, no text. $0.10 per 1M input tokens. Judges only when chosen under Admin, Models, Judgement Models.",
+      "description": "GPT-6 Luna on OpenAI's Decisions API through Vercel AI Gateway: typed answers with probabilities, no text. $0.10 per 1M input tokens. Judges when chosen under Admin, Models, Judgement Models.",
     },
   ],
   "superseded": {

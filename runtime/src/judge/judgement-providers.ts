@@ -5,15 +5,16 @@
  * lists (`models.purposes`) both read this, so the Judgement Models page offers
  * exactly what the judge can use.
  *
- * Catalogue providers keep the catalogue's rules: its `native` rows lead the
- * chain, and its opt-in rows (a chat model that can also judge, or a gateway's
- * decision models) answer only when chosen or pinned, so connecting a key for
- * something else never changes what judges. A decisions endpoint joins the
- * chain after them with its first model, since it was connected for nothing
- * but judging.
+ * The judge uses a judgement model whenever it has access to one (operator,
+ * 2026-11-08), in this order: the catalogue's `native` rows (TypeSafe's Jev),
+ * then the decisions endpoints connected here (connected for nothing but
+ * judging), then the catalogue's fallbacks, each provider's first `limited`
+ * row (OpenAI's GPT-6 Luna, Vercel AI Gateway's decision models). An unpinned
+ * call that fails on one moves to the next (judge/service.ts).
  */
 import {
   curatedJudgementChain,
+  curatedJudgementFallbackChain,
   curatedJudgementOfferedModelIdsForProvider,
   curatedJudgementOptInRefs,
 } from "../catalog/curated-models.js";
@@ -68,15 +69,20 @@ function customEndpoints(sources: JudgementProviderSources): DecisionsEndpoint[]
   return sources.endpoints().filter((endpoint) => !known.has(endpoint.provider));
 }
 
-/** The judgement chain: the catalogue's leading row per provider, then each decisions endpoint's first model. */
+/**
+ * The judgement chain, one model per provider, in the order the judge tries
+ * them: the catalogue's `native` leads, each decisions endpoint's first model,
+ * then the catalogue's fallbacks.
+ */
 export function judgementChain(sources: JudgementProviderSources = PRODUCTION): string[] {
-  return [
-    ...curatedJudgementChain(),
-    ...customEndpoints(sources).map((endpoint) => `${endpoint.provider}/${endpoint.models[0]}`),
-  ];
+  const native = curatedJudgementChain();
+  const custom = customEndpoints(sources).map((endpoint) => `${endpoint.provider}/${endpoint.models[0]}`);
+  const taken = new Set([...native, ...custom].map((ref) => ref.slice(0, ref.indexOf("/"))));
+  const fallbacks = curatedJudgementFallbackChain().filter((ref) => !taken.has(ref.slice(0, ref.indexOf("/"))));
+  return [...native, ...custom, ...fallbacks];
 }
 
-/** The `provider/model` refs that judge only when chosen or pinned. */
+/** The catalogue's `limited` rows, every one of which a call or the operator may name. */
 export function judgementOptInRefs(): string[] {
   return curatedJudgementOptInRefs();
 }
@@ -94,7 +100,7 @@ export function judgementOfferedModelIds(provider: string, sources: JudgementPro
   return decisionsEndpointFor(provider, sources)?.models ?? curatedJudgementOfferedModelIdsForProvider(provider);
 }
 
-/** The model a provider judges with when nothing is chosen, or undefined when it judges only when chosen. */
+/** The model a provider judges with when nothing is chosen, or undefined when it offers none. */
 export function judgementDefaultFor(provider: string, sources: JudgementProviderSources = PRODUCTION): string | undefined {
   const lead = judgementChain(sources).find((ref) => ref.slice(0, ref.indexOf("/")) === provider);
   return lead?.slice(lead.indexOf("/") + 1);

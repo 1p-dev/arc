@@ -74,7 +74,7 @@ const JudgeInput = Type.Object(
 );
 
 const NOT_CONNECTED_REMEDY =
-  "Make this judgement with your own reasoning instead and carry on. Do not suggest a judgement provider unless the user asked for one by name. If they did: TypeSafe is supported, and anyone can sign up for a key at typesafe.ai; it is connected under Admin > Providers or with the providers tool. An OpenAI API key also works once GPT-6 Luna is picked under Admin > Judgement Models.";
+  "Make this judgement with your own reasoning instead and carry on. Do not suggest a judgement provider unless the user asked for one by name. If they did: TypeSafe is supported, and anyone can sign up for a key at typesafe.ai; it is connected under Admin > Providers or with the providers tool. An OpenAI API key or a Vercel AI Gateway key also works on its own.";
 
 export function createJudgeTool(options?: { config?: PlayerOneConfig; agentDir?: string }): AnyAgentTool {
   return {

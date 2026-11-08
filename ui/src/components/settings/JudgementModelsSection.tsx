@@ -24,7 +24,7 @@ import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 // pick only while its provider is connected and switched on.
 
 const NEEDS_PROVIDER = "Needs a judgement provider connected under Admin > Providers.";
-// A provider offered only by choice (OpenAI's GPT-6 Luna) has no default, so Automatic never takes it.
+// Automatic takes the first usable provider's default; a provider whose models are all offered only by choice has none.
 const AUTOMATIC_HAS_NONE =
   "Automatic has no judgement provider to use. Pick a model below to use it, or connect a judgement provider under Admin > Providers.";
 

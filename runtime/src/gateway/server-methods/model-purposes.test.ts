@@ -694,7 +694,7 @@ describe("models.purposes on the real catalogue", () => {
 });
 
 describe("models.purposes: judgement choices on the real catalogue", () => {
-  it("offers a chat model graded judgement-limited as a choice, with no default, so the judge never takes it unasked", () => {
+  it("offers a chat model graded judgement-limited as a choice and as its provider's default, so its key alone gives a judge", () => {
     const refs = curatedJudgementOptInRefs();
     expect(refs.length).toBeGreaterThan(0);
     const [providerId, ...rest] = (refs[0] ?? "").split("/");
@@ -705,6 +705,6 @@ describe("models.purposes: judgement choices on the real catalogue", () => {
     });
     const entry = provider(payload, "judgement", providerId ?? "");
     expect(entry.rows.map((row) => row.id)).toContain(id);
-    expect(entry.default).toBeUndefined();
+    expect(entry.default).toBe(id);
   });
 });
