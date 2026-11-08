@@ -39,11 +39,11 @@ Then implement working code (HTML/CSS/JS, React, Vue, etc.) that is:
 
 Focus on:
 
-- **Typography**: Choose fonts that are beautiful, unique, and interesting, and pair a distinctive display font with a refined body font. The faces models reach for by default now read as AI-made at a glance, so use none of them for display or body text: Inter, Roboto, Arial, Open Sans, Poppins, Montserrat, system UI stacks, Space Grotesk, DM Sans, Plus Jakarta Sans, Manrope, Outfit, Geist, Syne, Instrument Serif, Playfair Display and Fraunces. Look past the first face that comes to mind; it is usually on this list or the next one to join it. A selected reference set in one of these faces may keep it, and you tell the operator in one line that the face is widely read as AI-made and offer a same-class alternative.
+- **Typography**: Choose fonts that are beautiful, unique, and interesting, and pair a distinctive display font with a refined body font. The faces models reach for by default now read as AI-made at a glance, so use none of them for display or body text: Inter, Roboto, Arial, Open Sans, Poppins, Montserrat, system UI stacks, Space Grotesk, DM Sans, Plus Jakarta Sans, Manrope, Outfit, Geist, Syne, Instrument Serif, Playfair Display and Fraunces. Look past the first face that comes to mind; it is usually on this list or the next one to join it. The list governs the faces you choose yourself. When the style guide the operator selected names its fonts, use those, listed faces included, and say nothing against them.
 - **Colour and theme**: Commit to a cohesive aesthetic. Use CSS variables for consistency. Dominant colours with sharp accents outperform timid, evenly-distributed palettes.
-- **Motion**: Use animations for effects and micro-interactions. Prioritise CSS-only solutions for HTML. Use Motion library for React when available. Focus on high-impact moments: one well-orchestrated page load with staggered reveals creates more delight than scattered micro-interactions.
+- **Motion**: Smart and conservative: interactive elements ease cleanly between their states, a page reveals itself once at most, and `prefers-reduced-motion` is honoured. Use the Motion library in React when it is available.
 - **Spatial composition**: Unexpected layouts. Asymmetry. Overlap. Diagonal flow. Grid-breaking elements. Generous negative space OR controlled density.
-- **Backgrounds and visual details**: Create atmosphere and depth rather than defaulting to solid colours. Apply creative forms like gradient meshes, noise textures, geometric patterns, layered transparencies, dramatic shadows, decorative borders, and grain overlays.
+- **Backgrounds and visual details**: Create atmosphere and depth where the direction calls for it (gradient meshes, noise and grain, geometric patterns, layered transparencies), kept behind the content and never at the cost of legibility.
 
 ## Anti-Patterns (NEVER do these)
 
@@ -51,6 +51,10 @@ Focus on:
 - Form without function: decorative elements that harm usability or performance
 - Inaccessible designs: missing keyboard navigation, insufficient contrast, no screen reader support
 - Converging on the same choices across designs
+
+## Polish pass
+
+The bar is a page that reads as professionally made. Before presenting one, make a separate pass at phone and desktop widths, once it works, and fix what you find: margins and the mobile viewport, consistent gaps on one spacing scale, a small managed type scale with few sizes, buttons and inputs of consistent size with all their states, and the common beginner UI mistakes.
 
 ## Function-First Checklist
 
