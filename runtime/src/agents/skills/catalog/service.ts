@@ -12,6 +12,7 @@
 
 import * as fsp from "node:fs/promises";
 import * as path from "node:path";
+import { mayDeclareLinks, readSkillLinksFromFrontmatter } from "../pairings/links.js";
 import { overrideChain, pickWinner } from "./precedence.js";
 import { computeSourceSignature, scanSourceRoot } from "./scan.js";
 import type { CatalogEntry, CatalogSnapshotFile, NoteHome, ResolveContext, SourceId, SourceScan } from "./types.js";
@@ -36,6 +37,13 @@ export interface SkillCatalogOptions {
 export class SkillCatalog {
   private sources = new Map<string, SourceState>();
   private byName = new Map<string, CatalogEntry[]>();
+  /**
+   * Tool name -> the bodies that declare themselves its guide
+   * (`metadata.player-one.guides`, pairings/links.ts). Built with `byName`,
+   * so it changes only when a source does; it holds the entries themselves,
+   * never a copy of a skill's text.
+   */
+  private guidesByTool = new Map<string, CatalogEntry[]>();
   private readonly opts: SkillCatalogOptions;
 
   constructor(opts: SkillCatalogOptions = {}) {
@@ -123,6 +131,19 @@ export class SkillCatalog {
   /** Applicable bodies strongest-first (the override chain). No I/O. */
   chain(name: string, ctx: ResolveContext = {}): CatalogEntry[] {
     return overrideChain(this.entriesFor(name), ctx);
+  }
+
+  /**
+   * The guide this context gets for a tool: of the bodies declaring it, those
+   * that are their own name's winner here (a workspace copy without the link
+   * shadows a shipped one with it), strongest first by the same precedence.
+   * Null when none applies. No I/O.
+   */
+  guideFor(tool: string, ctx: ResolveContext = {}): CatalogEntry | null {
+    const declared = this.guidesByTool.get(tool);
+    if (!declared) return null;
+    const live = declared.filter((entry) => this.resolve(entry.name, ctx) === entry);
+    return pickWinner(live, ctx);
   }
 
   /** All entries (for search-index builds and parity diffs). */
@@ -232,11 +253,20 @@ export class SkillCatalog {
 
   private reindex(): void {
     this.byName = new Map();
+    this.guidesByTool = new Map();
     for (const state of this.sources.values()) {
       for (const entry of state.entries) {
         const list = this.byName.get(entry.name);
         if (list) list.push(entry);
         else this.byName.set(entry.name, [entry]);
+        // A substring test first: only the few skills that may declare links
+        // have their metadata parsed.
+        if (!mayDeclareLinks(entry.frontmatter)) continue;
+        for (const tool of readSkillLinksFromFrontmatter(entry.frontmatter).guides) {
+          const guides = this.guidesByTool.get(tool);
+          if (guides) guides.push(entry);
+          else this.guidesByTool.set(tool, [entry]);
+        }
       }
     }
   }

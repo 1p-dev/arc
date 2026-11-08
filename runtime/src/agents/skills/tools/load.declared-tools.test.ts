@@ -173,3 +173,48 @@ describe("withDeclaredTools", () => {
     expect(withDeclaredTools("body", { attached: [], refused: [], alreadyPresent: [] })).toBe("body");
   });
 });
+
+describe("skills_load records what it puts in the chat", () => {
+  function recording(recorded: Array<{ ctx: unknown; names: string[] }>, sessionKey = "agent:main:aa:chat-1") {
+    return createSkillsLoadTool(
+      {
+        resolveEffectiveHintedSkills: async () => new Set<string>(),
+        recordLoaded: async (ctx, loaded) => {
+          recorded.push({ ctx, names: loaded.map((s) => s.name) });
+        },
+        readSkillNoteSources: async () => ({ project: null, user: null, shared: null }),
+        limitSkillNoteForLoad: (content) => ({
+          content,
+          truncated: false,
+          sourceBytes: content.length,
+          loadedBytes: content.length,
+          omittedBytes: 0,
+          limitBytes: 4096,
+        }),
+        bundledRoots: () => [],
+      },
+      workspace,
+      "main",
+      sessionKey,
+    );
+  }
+
+  it("records every skill a load delivered, so the search and a tool's guide skip it", async () => {
+    place("one");
+    place("two");
+    const recorded: Array<{ ctx: unknown; names: string[] }> = [];
+    await recording(recorded).execute("call", { skill: "one" });
+    await recording(recorded).execute("call", { skills: ["one", "two", "missing"] });
+    expect(recorded).toEqual([
+      { ctx: { agentId: "main", sessionKey: "agent:main:aa:chat-1" }, names: ["one"] },
+      { ctx: { agentId: "main", sessionKey: "agent:main:aa:chat-1" }, names: ["one", "two"] },
+    ]);
+  });
+
+  it("records nothing for a preview", async () => {
+    place("one");
+    const recorded: Array<{ ctx: unknown; names: string[] }> = [];
+    await recording(recorded).execute("call", { skill: "one", preview: true });
+    expect(recorded).toEqual([]);
+  });
+});

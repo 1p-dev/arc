@@ -27,6 +27,8 @@ export type InlinedSkill = {
   probability: number;
   /** The SKILL.md with its notes, as skills_load returns it. */
   body: string;
+  /** Set for a tool's guide, sent because the tool attached (agents/skills/pairings/). */
+  guideFor?: string;
 };
 
 export type InlinedNote = {
@@ -202,7 +204,8 @@ export function renderHydratedResult(result: HydratedResult, fenceToken?: string
   }
 
   for (const skill of result.skills) {
-    line("", `## ${skill.name}/SKILL.md (${skill.probability.toFixed(2)})`);
+    const why = skill.guideFor ? `guide for ${skill.guideFor}` : skill.probability.toFixed(2);
+    line("", `## ${skill.name}/SKILL.md (${why})`);
     fenced(skill.body);
   }
 

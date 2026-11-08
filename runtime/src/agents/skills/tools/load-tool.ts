@@ -10,7 +10,7 @@
 import { resolveEffectiveHintedSkills } from "../../prompt-config/config.js";
 import { limitSkillNoteForLoad, readSkillNoteSources } from "../notes.js";
 import { resolvePrefixHeldSkills } from "../prefix-held.js";
-import { createSkillsLoadTool as createWithDeps } from "./load.js";
+import { createSkillsLoadTool as createWithDeps, type SkillNoteSources } from "./load.js";
 
 export { classifySkillChangeRoute, type SkillChangeRoute } from "./load.js";
 
@@ -49,6 +49,24 @@ async function attachDeclaredTools(
   return attachTools(ctx, names);
 }
 
+/**
+ * Record the skills a load put in this chat in the hydration record, with the
+ * digest the search keeps (`skill.runtime.ts`), so a changed skill reads as
+ * not had.
+ */
+async function recordLoaded(
+  ctx: { agentId: string; sessionKey: string },
+  loaded: ReadonlyArray<{ name: string; content: string; notes: SkillNoteSources | null }>,
+) {
+  const [{ recordHydrated }, { digestOfSkill }] = await Promise.all([
+    import("../../../search/hydrate/record.runtime.js"),
+    import("../../../search/hydrate/skill.runtime.js"),
+  ]);
+  const none: SkillNoteSources = { shared: null, user: null, project: null };
+  const skills = Object.fromEntries(loaded.map((s) => [s.name, digestOfSkill(s.content, s.notes ?? none)]));
+  await recordHydrated(ctx, { skills });
+}
+
 export function createSkillsLoadTool(
   bundledRoots: BundledRootsFn,
   workspaceDir?: string,
@@ -62,6 +80,7 @@ export function createSkillsLoadTool(
       resolvePrefixHeldSkills,
       hydratedSkills,
       attachDeclaredTools,
+      recordLoaded,
       readSkillNoteSources,
       // The plugin's default parameter narrows to the literal 4096; the seam
       // takes any limit, so widen it rather than loosen the seam's type.

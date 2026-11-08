@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { isDiscoveryTool } from "../../agents/tools/registry/discovery-tools.js";
 import type { Candidate } from "../context-search-candidates.js";
 import {
   catalogueCandidates,
   dropLoadableSkillFiles,
-  isDiscoveryTool,
   isSearchableCandidate,
   mergeCatalogue,
   skillNameOfFileHit,

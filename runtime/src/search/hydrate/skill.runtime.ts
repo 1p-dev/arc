@@ -14,8 +14,8 @@
  */
 
 import { limitSkillNoteForLoad, readSkillNoteSources } from "../../agents/skills/notes.js";
+import { readSkillLinks } from "../../agents/skills/pairings/links.js";
 import { resolveSkillWithContext } from "../../agents/skills/resolution.js";
-import { resolveSkillTools } from "../../agents/skills/skill-search-facts.js";
 import { discoverWorkspaceSkills } from "../../agents/skills/sync.js";
 import { formatSkillBody, readAttachedNotes, type SkillNoteSources } from "../../agents/skills/tools/skill-body.js";
 import type { LoadedSkillBody } from "../context-search-hydrated.js";
@@ -28,7 +28,8 @@ export type SkillContext = {
   workspaceDir?: string;
 };
 
-function digestOfSkill(content: string, notes: SkillNoteSources): string {
+/** The digest the hydration record keeps for a skill: its SKILL.md and attached notes. */
+export function digestOfSkill(content: string, notes: SkillNoteSources): string {
   return contentDigest(content, notes.shared, notes.user, notes.project);
 }
 
@@ -62,7 +63,7 @@ export async function loadSkillBody(ctx: SkillContext, name: string): Promise<Lo
     hit,
     notes,
   });
-  const tools = resolveSkillTools(hit.content);
+  const { tools } = readSkillLinks(hit.content);
   return { body, digest: digestOfSkill(hit.content, notes), ...(tools.length > 0 ? { tools } : {}) };
 }
 

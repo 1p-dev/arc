@@ -7,6 +7,7 @@ keywords: ["host", "deploy", "publish", "website", "domain", "online", "internet
 metadata:
   player-one:
     emoji: "🌐"
+    guides: [hosting]
 disable-model-invocation: true
 ---
 

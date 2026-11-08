@@ -250,3 +250,45 @@ describe("snapshot warm boot", () => {
     expect(cat2.resolve("alpha", {})).not.toBeNull();
   });
 });
+
+describe("guideFor: the tool -> guide index", () => {
+  async function writeGuide(rootDir: string, name: string, guides: string[]) {
+    const d = path.join(rootDir, name);
+    await fsp.mkdir(d, { recursive: true });
+    await fsp.writeFile(
+      path.join(d, "SKILL.md"),
+      `---\nname: ${name}\ndescription: "guide"\nmetadata:\n  {"player-one": {"guides": ${JSON.stringify(guides)}}}\n---\nbody\n`,
+    );
+  }
+
+  it("finds the skill that declares itself a tool's guide, and none for an unguided tool", async () => {
+    const bundled = src("bundled");
+    await writeGuide(bundled.rootDir, "panels", ["panels"]);
+    await writeSkill(bundled.rootDir, "plain");
+    const cat = await buildCatalog([bundled]);
+    expect(cat.guideFor("panels")?.name).toBe("panels");
+    expect(cat.guideFor("exec")).toBeNull();
+  });
+
+  it("takes the strongest guide by precedence, and a body that lost its own name gives none", async () => {
+    const bundled = src("bundled");
+    const ws = src("workspace", "blake");
+    await writeGuide(bundled.rootDir, "panels", ["panels"]);
+    await writeGuide(ws.rootDir, "my-panels", ["panels"]);
+    // blake's own copy of the shipped guide, without the link, shadows it.
+    await writeSkill(ws.rootDir, "panels", "mine");
+    const cat = await buildCatalog([bundled, ws]);
+    expect(cat.guideFor("panels", {})?.name).toBe("panels");
+    expect(cat.guideFor("panels", { agentId: "blake" })?.name).toBe("my-panels");
+  });
+
+  it("follows a source that changes", async () => {
+    const bundled = src("bundled");
+    await writeSkill(bundled.rootDir, "panels");
+    const cat = await buildCatalog([bundled]);
+    expect(cat.guideFor("panels")).toBeNull();
+    await writeGuide(bundled.rootDir, "panels", ["panels"]);
+    await cat.refreshSource(bundled.key);
+    expect(cat.guideFor("panels")?.name).toBe("panels");
+  });
+});

@@ -51,5 +51,10 @@ export function createHydratedSearchDeps(ctx: HydratedSearchRuntimeContext): Hyd
     selectorName: () => undefined,
     catalogue: () => catalogueResults(ctx),
     skillLoadable: (name) => skillResolves(ctx, name),
+    guides: async (tools, budgetBytes) => {
+      const { deliverGuides, guidePointerLine } = await import("../agents/skills/pairings/deliver.runtime.js");
+      const delivered = await deliverGuides(ctx, tools, { budgetBytes });
+      return delivered ? { sent: delivered.sent, pointerLines: delivered.pointers.map(guidePointerLine) } : null;
+    },
   };
 }

@@ -21,25 +21,6 @@ import { resolvePlayerOneManifestBlock } from "../../shared/frontmatter.js";
 import { parseFrontmatter } from "./frontmatter.js";
 import { SKILL_DESCRIPTION_MAX_CHARS } from "./skill-description-limit.js";
 
-/**
- * The tools a skill drives, declared in its own front matter
- * (`metadata.player-one.tools: [ui_show]`), or none. When the hydrated search
- * inlines the skill it attaches these in the same call, so a tool a brief would
- * never name (the draft card behind an email, the cron tool behind a schedule)
- * arrives with the skill that uses it (mai, 2026-11-08: four of the most missed
- * items were such tools).
- */
-export function resolveSkillTools(content: string): string[] {
-  const block = resolvePlayerOneManifestBlock({ frontmatter: parseFrontmatter(content) });
-  const raw = block?.tools;
-  if (!Array.isArray(raw)) {
-    return [];
-  }
-  return [...new Set(raw.filter((name): name is string => typeof name === "string").map((name) => name.trim()))].filter(
-    Boolean,
-  );
-}
-
 /** The SKILL.md in bytes: what loading the skill whole costs before its notes. */
 export function skillFileBytes(content: string): number {
   return Buffer.byteLength(content, "utf8");

@@ -174,6 +174,18 @@ const IDENTICAL_NOOP_LIMIT = 3;
 const MAX_TRACKED_NOOP_KEYS = 32;
 
 /** Tool-call id from either execute-args shape (legacy tuple or options object). */
+/**
+ * Carry a load's guide block (`guideText`, tools-load.ts) onto the result of
+ * the call the load replayed, after that call's own content.
+ */
+function appendGuideText(target: object, load: unknown): void {
+  const text = load && typeof load === "object" ? (load as Record<string, unknown>).guideText : undefined;
+  const content = (target as Record<string, unknown>).content;
+  if (typeof text === "string" && text.length > 0 && Array.isArray(content)) {
+    content.push({ type: "text", text });
+  }
+}
+
 function readToolCallId(args: unknown[]): string | undefined {
   const first = args[0];
   if (typeof first === "string") {
@@ -587,6 +599,9 @@ export function createLiveToolAttach<T extends ToolLike>(params: {
               // replayed result re-emits their `tool_reference` too.
               const announced = extractAddedToolNames(result);
               (realResult as Record<string, unknown>).addedToolNames = [...new Set([...existingNames, ...announced])];
+              // The load sent the tool's guide (agents/skills/pairings/); the
+              // replayed call's result is what the model reads, so it rides there.
+              appendGuideText(realResult, result);
               return realResult;
             }
             return realResult ?? result;

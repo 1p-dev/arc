@@ -22,10 +22,11 @@ import { listSearchableSkills } from "../../agents/skills/sync.js";
 import { readAgentToolLoadCeiling } from "../../agents/tools/policy/mcp-tools.js";
 import { toolHardExclusion } from "../../agents/tools/policy/tool-hard-exclusions.js";
 import { listTools } from "../../agents/tools/registry/catalog.js";
+import { isDiscoveryTool } from "../../agents/tools/registry/discovery-tools.js";
 import { agentMcpToolEntries } from "../../agents/tools/registry/mcp-catalogue.js";
 import { skillSearchResult, toolSearchResult } from "../context-search-providers.js";
 import type { UnifiedResult } from "../context-search-shared.js";
-import { isChannelSkill, isDiscoveryTool } from "./catalogue.js";
+import { isChannelSkill } from "./catalogue.js";
 
 export type CatalogueContext = { agentId: string; workspaceDir?: string; sessionKey?: string };
 

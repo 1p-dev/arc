@@ -204,6 +204,40 @@ describe("transparent autoload", () => {
     expect(seen?.params).toEqual({ query: "cats" });
   });
 
+  it("carries the load's guide onto the replayed call's result, after its own content", async () => {
+    const realTool: TestTool = {
+      name: "web_search",
+      execute: async () => ({ status: "ok", content: [{ type: "text", text: "search results" }] }),
+    };
+    const attach = createLiveToolAttach<TestTool>({
+      resolveDefs: (names) => (names.includes("web_search") ? [realTool] : []),
+      allowedToolNames: new Set(["tools_load"]),
+      loadableToolNames: new Set(["web_search"]),
+    });
+    const wrapped = attach.wrapTools([
+      {
+        name: "tools_load",
+        execute: async () => ({
+          status: "ok",
+          addedToolNames: ["web_search"],
+          content: [
+            { type: "text", text: "loaded" },
+            { type: "text", text: "## Guide for web_search" },
+          ],
+          guideText: "## Guide for web_search",
+        }),
+      },
+    ]);
+    attach.setAgent({ state: { tools: [] as TestTool[] } });
+
+    const result = (await (wrapped[0].execute as (...a: unknown[]) => Promise<unknown>)({
+      toolCallId: "call-1",
+      params: { tools: ["web_search"], call: { query: "cats" } },
+    })) as { content: Array<{ text: string }> };
+
+    expect(result.content.map((block) => block.text)).toEqual(["search results", "## Guide for web_search"]);
+  });
+
   it("runs a carried call named without the oc_ prefix under the registered tool (#869)", async () => {
     // tools_load resolves `sessions_history` to `oc_sessions_history` and
     // attaches that; the call the model carried still names the bare form.

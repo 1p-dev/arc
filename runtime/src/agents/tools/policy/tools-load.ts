@@ -42,6 +42,7 @@
 import { truncateForModel } from "../../../infra/truncate-for-model.js";
 import { createSubsystemLogger } from "../../../logging/subsystem.js";
 import type { SessionOwnerAuthoritySource } from "../../session-owner-authority.js";
+import { payloadTextResult } from "../common.js";
 import { searchTools } from "../registry/catalog.js";
 import { getToolset, listToolsets } from "../registry/toolsets.js";
 import { agentToolDescription, agentToolExists, agentToolIsOwnerOnly, readAgentToolLoadCeiling } from "./mcp-tools.js";
@@ -203,11 +204,45 @@ export function callNotRunNote(attached: boolean): string {
 // tool policy-denied" can never diverge. The loader reads it through
 // readAgentToolLoadCeiling, which adds only the agent's MCP tools.
 
+/**
+ * What a load needs to send the guides of the tools it was asked for by name
+ * (`agents/skills/pairings/`): the skill a tool's manual lives in arrives with
+ * the tool, once per window. Absent, a load sends none.
+ */
+export type ToolsLoadGuides = {
+  workspaceDir?: string;
+  deliverGuides: (
+    ctx: { agentId: string; sessionKey: string; workspaceDir?: string },
+    tools: readonly string[],
+  ) => Promise<{ text: string } | null>;
+};
+
+/**
+ * A load's result with its guides: the payload text the model always reads,
+ * then the guides as a block of their own, so a skill's text is not escaped
+ * into JSON. The payload's fields stay on the result, where the live attach
+ * and pi read the load's marker, and `guideText` lets the live attach carry
+ * the guides onto a replayed call's result.
+ */
+function withGuides(result: Record<string, unknown>, guides: { text: string } | null) {
+  if (!guides) {
+    return result;
+  }
+  const payload = payloadTextResult(result);
+  return {
+    ...result,
+    content: [...payload.content, { type: "text" as const, text: guides.text }],
+    details: result,
+    guideText: guides.text,
+  };
+}
+
 export function createToolsLoadTool(
   registrationSessionKey?: string,
   registrationAgentId?: string,
   registrationSenderIsOwner?: boolean,
   deliveryContext?: SessionDeliveryContext,
+  guideOptions?: ToolsLoadGuides,
 ) {
   return {
     name: "tools_load",
@@ -423,6 +458,17 @@ export function createToolsLoadTool(
         // ── Apply ────────────────────────────────────────────────────────
         const diff = await loadTools(agentId, sessionKey, toLoad);
 
+        // Guides follow tools named one by one: a toolset is a request for a
+        // group, not for each tool's manual. One hop only (pairings/expand.ts).
+        const named = new Set(acceptedTools);
+        const guidesFor = (live: readonly string[]) =>
+          guideOptions
+            ? guideOptions.deliverGuides(
+                { agentId, sessionKey, workspaceDir: guideOptions.workspaceDir },
+                live.filter((name) => named.has(name)),
+              )
+            : Promise.resolve(null);
+
         // When a toolset expansion is clamped to the agent's policy, some
         // requested tools are silently dropped (reported as `unavailableTools`).
         // SHOW the agent exactly which tools were policy-denied and what to do,
@@ -452,29 +498,33 @@ export function createToolsLoadTool(
         // "not found" -- the loop #513/#515 closed, reached by the branch
         // that fix did not touch (#564).
         if (diff.added.length === 0) {
-          return ok({
-            loaded: [],
-            toolsets: acceptedToolsets,
-            alreadyPresent: diff.alreadyPresent,
-            ...(unknownTools.length ? { unknownTools } : {}),
-            ...(unknownToolsets.length ? { unknownToolsets } : {}),
-            ...(unavailableTools.length ? { unavailableTools } : {}),
-            ...(ownerOnlyBlocked.length ? { ownerOnlyBlocked } : {}),
-            ...(hardExcluded.length ? { excludedByDesign: hardExcluded.map((e) => e.name) } : {}),
-            ...(aliasPairs.length ? { aliases } : {}),
-            autoBump: { scheduled: false, remaining: 0, batched: false, skipped: "noop" },
-            message:
-              (diff.alreadyPresent.length > 0
-                ? "Already loaded earlier in this session -- the schemas are already attached. No action needed; just continue with the user's request."
-                : "Nothing was attached by this call, and nothing was already loaded.") +
-              (callNotRun ? callNotRunNote(diff.alreadyPresent.length > 0) : "") +
-              aliasNote +
-              unknownNote +
-              unknownToolsetNote +
-              unavailNote +
-              ownerOnlyNote +
-              excludedNote,
-          });
+          const noopGuides = await guidesFor(diff.alreadyPresent);
+          return withGuides(
+            ok({
+              loaded: [],
+              toolsets: acceptedToolsets,
+              alreadyPresent: diff.alreadyPresent,
+              ...(unknownTools.length ? { unknownTools } : {}),
+              ...(unknownToolsets.length ? { unknownToolsets } : {}),
+              ...(unavailableTools.length ? { unavailableTools } : {}),
+              ...(ownerOnlyBlocked.length ? { ownerOnlyBlocked } : {}),
+              ...(hardExcluded.length ? { excludedByDesign: hardExcluded.map((e) => e.name) } : {}),
+              ...(aliasPairs.length ? { aliases } : {}),
+              autoBump: { scheduled: false, remaining: 0, batched: false, skipped: "noop" },
+              message:
+                (diff.alreadyPresent.length > 0
+                  ? "Already loaded earlier in this session -- the schemas are already attached. No action needed; just continue with the user's request."
+                  : "Nothing was attached by this call, and nothing was already loaded.") +
+                (callNotRun ? callNotRunNote(diff.alreadyPresent.length > 0) : "") +
+                aliasNote +
+                unknownNote +
+                unknownToolsetNote +
+                unavailNote +
+                ownerOnlyNote +
+                excludedNote,
+            }),
+            noopGuides,
+          );
         }
 
         // Loaded tools are deliberately absent from the base system prompt
@@ -488,37 +538,41 @@ export function createToolsLoadTool(
           return summary ? `- ${name}: ${summary}` : `- ${name}`;
         });
 
-        return ok({
-          loaded: diff.added,
-          // pi 0.8x deferred tool loading: the runtime lifts this onto the
-          // ToolResultMessage so supporting Anthropic models declare the newly
-          // loaded tools with defer_loading and the cached prefix survives.
-          addedToolNames: diff.added,
-          toolsets: acceptedToolsets,
-          ...(diff.alreadyPresent.length ? { alreadyPresent: diff.alreadyPresent } : {}),
-          ...(unknownTools.length ? { unknownTools } : {}),
-          ...(unknownToolsets.length ? { unknownToolsets } : {}),
-          ...(unavailableTools.length ? { unavailableTools } : {}),
-          ...(ownerOnlyBlocked.length ? { ownerOnlyBlocked } : {}),
-          ...(hardExcluded.length ? { excludedByDesign: hardExcluded.map((e) => e.name) } : {}),
-          ...(aliasPairs.length ? { aliases } : {}),
-          // Wire-compat stub: old UI builds check autoBump.scheduled === true.
-          autoBump: { scheduled: false, remaining: 0, batched: false, skipped: "live-attach" },
-          message:
-            `Now available:\n${nowAvailableLines.join("\n")}\n\n` +
-            "These tools are attached to your current run -- call them directly now, in this turn. " +
-            "Do not ask the user to continue and do not announce the load." +
-            (callNotRun ? callNotRunNote(true) : "") +
-            aliasNote +
-            // A misspelt name beside good ones was reported only in the
-            // payload's `unknownTools`, so "call the one you meant" could point
-            // at a tool that never loaded; the no-op branch already said so.
-            unknownNote +
-            unknownToolsetNote +
-            unavailNote +
-            ownerOnlyNote +
-            excludedNote,
-        });
+        const loadGuides = await guidesFor([...diff.added, ...diff.alreadyPresent]);
+        return withGuides(
+          ok({
+            loaded: diff.added,
+            // pi 0.8x deferred tool loading: the runtime lifts this onto the
+            // ToolResultMessage so supporting Anthropic models declare the newly
+            // loaded tools with defer_loading and the cached prefix survives.
+            addedToolNames: diff.added,
+            toolsets: acceptedToolsets,
+            ...(diff.alreadyPresent.length ? { alreadyPresent: diff.alreadyPresent } : {}),
+            ...(unknownTools.length ? { unknownTools } : {}),
+            ...(unknownToolsets.length ? { unknownToolsets } : {}),
+            ...(unavailableTools.length ? { unavailableTools } : {}),
+            ...(ownerOnlyBlocked.length ? { ownerOnlyBlocked } : {}),
+            ...(hardExcluded.length ? { excludedByDesign: hardExcluded.map((e) => e.name) } : {}),
+            ...(aliasPairs.length ? { aliases } : {}),
+            // Wire-compat stub: old UI builds check autoBump.scheduled === true.
+            autoBump: { scheduled: false, remaining: 0, batched: false, skipped: "live-attach" },
+            message:
+              `Now available:\n${nowAvailableLines.join("\n")}\n\n` +
+              "These tools are attached to your current run -- call them directly now, in this turn. " +
+              "Do not ask the user to continue and do not announce the load." +
+              (callNotRun ? callNotRunNote(true) : "") +
+              aliasNote +
+              // A misspelt name beside good ones was reported only in the
+              // payload's `unknownTools`, so "call the one you meant" could point
+              // at a tool that never loaded; the no-op branch already said so.
+              unknownNote +
+              unknownToolsetNote +
+              unavailNote +
+              ownerOnlyNote +
+              excludedNote,
+          }),
+          loadGuides,
+        );
       } catch (error) {
         return err("load_failed", (error as Error).message);
       }

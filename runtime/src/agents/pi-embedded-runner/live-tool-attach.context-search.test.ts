@@ -239,3 +239,57 @@ describe("a hydrated context_search that attaches nothing", () => {
     expect(result.content[0].text).toContain("tool, needs tools_load");
   });
 });
+
+describe("a hydrated context_search whose attached tool has a guide", () => {
+  async function run(guides: HydratedSearchDeps["guides"]) {
+    const deps = { ...searchDeps(false), guides };
+    return (await handleHydratedSearch(
+      { agentId: "main", workspaceDir: "/tmp/ws" },
+      { brief: "schedule a daily post", keywords: "schedule" },
+      "schedule a daily post",
+      readHydrateOptions({}),
+      deps,
+    )) as SearchResult;
+  }
+
+  it("asks for the guides of the tools the judge attached, and inlines the guide marked as one", async () => {
+    const asked: Array<{ tools: readonly string[]; budget: number }> = [];
+    const result = await run(async (tools, budget) => {
+      asked.push({ tools, budget });
+      return { sent: [{ tool: "cron", name: "schedule-router", body: "How to schedule." }], pointerLines: [] };
+    });
+    expect(asked).toHaveLength(1);
+    expect(asked[0].tools).toEqual(["cron"]);
+    expect(asked[0].budget).toBeGreaterThan(0);
+    const text = result.content[0].text ?? "";
+    expect(text).toContain("## schedule-router/SKILL.md (guide for cron)");
+    expect(text).toContain("How to schedule.");
+  });
+
+  it("names a guide it could not send in the footer", async () => {
+    const result = await run(async () => ({
+      sent: [],
+      pointerLines: ["- cron: its guide is the schedule-router skill (30 kB), too long to send with the tool."],
+    }));
+    expect(result.content[0].text).toContain("Guide not sent for cron: its guide is the schedule-router skill (30 kB)");
+  });
+
+  it("is unchanged when the search attached nothing", async () => {
+    const asked: unknown[] = [];
+    const deps = {
+      ...searchDeps(false),
+      guides: async (tools: readonly string[]) => {
+        asked.push(tools);
+        return null;
+      },
+    };
+    await handleHydratedSearch(
+      { agentId: "main", workspaceDir: "/tmp/ws" },
+      { brief: "schedule a daily post", keywords: "schedule", attach: ["skills", "memory"] },
+      "schedule a daily post",
+      readHydrateOptions({ attach: ["skills", "memory"] }),
+      deps,
+    );
+    expect(asked).toEqual([]);
+  });
+});

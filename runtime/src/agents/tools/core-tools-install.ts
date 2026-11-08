@@ -672,14 +672,25 @@ export function installCoreAgentTools(): void {
     // tool context (player-one-tools.ts). tools_load uses it to refuse owner-only
     // loads for a non-owner sender (e.g. a spawned subagent) up-front rather than
     // "loading" a name that can never dispatch.
-    return createToolsLoadTool(ctx.sessionKey, ctx.agentId, ctx.senderIsOwner, {
-      ownerAuthoritySource: ctx.ownerAuthoritySource,
-      channel: ctx.messageChannel,
-      accountId: ctx.agentAccountId,
-      to: ctx.messageTo,
-      threadId: ctx.messageThreadId,
-      teamChat: ctx.teamChat,
-    });
+    return createToolsLoadTool(
+      ctx.sessionKey,
+      ctx.agentId,
+      ctx.senderIsOwner,
+      {
+        ownerAuthoritySource: ctx.ownerAuthoritySource,
+        channel: ctx.messageChannel,
+        accountId: ctx.agentAccountId,
+        to: ctx.messageTo,
+        threadId: ctx.messageThreadId,
+        teamChat: ctx.teamChat,
+      },
+      {
+        // A tool's guide skill arrives with it (agents/skills/pairings/).
+        workspaceDir: ctx.workspaceDir,
+        deliverGuides: async (guideCtx, tools) =>
+          (await import("../skills/pairings/deliver.runtime.js")).deliverGuides(guideCtx, tools),
+      },
+    );
   });
   api.registerTool((ctx: any) => createToolsListTool(ctx.workspaceDir, ctx.agentId, ctx.sessionKey));
   api.registerTool((ctx: any) => createToolsManageTool(ctx.workspaceDir, ctx.agentId));

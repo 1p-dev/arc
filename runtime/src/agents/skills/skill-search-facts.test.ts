@@ -7,12 +7,7 @@
 import { describe, expect, it } from "vitest";
 import { CANDIDATE_TEXT_LIMITS } from "../../search/context-search-candidates.js";
 import { SKILL_DESCRIPTION_MAX_CHARS } from "./skill-description-limit.js";
-import {
-  bundledSkillFrontMatterErrors,
-  resolveSkillTools,
-  skillFileBytes,
-  skillSearchFacts,
-} from "./skill-search-facts.js";
+import { bundledSkillFrontMatterErrors, skillFileBytes, skillSearchFacts } from "./skill-search-facts.js";
 
 const DESCRIPTION = "Wiring a Telegram bot to this instance; for a brief about Telegram setup.";
 
@@ -65,19 +60,5 @@ describe("the bundled-skill front-matter check", () => {
 
   it("uses the judge's limit: the description is clipped nowhere before the judge reads it", () => {
     expect(CANDIDATE_TEXT_LIMITS.skillDescription).toBe(SKILL_DESCRIPTION_MAX_CHARS);
-  });
-});
-
-describe("resolveSkillTools", () => {
-  it("reads the declared tools from the player-one block, in either spelling", () => {
-    const yaml = '---\nname: a\nmetadata:\n  player-one:\n    tools: [ui_show, " ui_update ", ui_show]\n---\nbody';
-    expect(resolveSkillTools(yaml)).toEqual(["ui_show", "ui_update"]);
-    const json = '---\nname: a\nmetadata: {"player-one": {"tools": ["oc_cron"]}}\n---\nbody';
-    expect(resolveSkillTools(json)).toEqual(["oc_cron"]);
-  });
-
-  it("is empty without the field or with something that is not a list", () => {
-    expect(resolveSkillTools("---\nname: a\n---\nbody")).toEqual([]);
-    expect(resolveSkillTools("---\nname: a\nmetadata:\n  player-one:\n    tools: ui_show\n---\nb")).toEqual([]);
   });
 });

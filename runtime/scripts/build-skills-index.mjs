@@ -36,7 +36,10 @@ import * as path from "path";
 import { fileURLToPath } from "url";
 import { resolveSkillEmoji } from "../src/agents/skills/frontmatter.js";
 import { digestSkillDirectory } from "../src/agents/skills/skill-digest.js";
+import { linkErrors, readSkillLinks } from "../src/agents/skills/pairings/links.js";
 import { bundledSkillFrontMatterErrors, skillFileBytes } from "../src/agents/skills/skill-search-facts.js";
+import { isDiscoveryTool } from "../src/agents/tools/registry/discovery-tools.js";
+import { TOOL_SUMMARIES } from "../src/agents/tools/registry/tool-summaries.js";
 
 // A runtime build step since ruling R4: the skill content ships as runtime
 // assets, and the index is written beside it so every layout reads
@@ -154,13 +157,28 @@ async function readDirs(dir) {
 
 const frontMatterErrors = [];
 
+// The links between skills and tools (src/agents/skills/pairings/links.ts):
+// every shipped tool has a judge summary, so the summary table is the list of
+// names a shipped link may use. Guides are collected across skills to check
+// that each tool has one.
+const isKnownTool = (name) => Object.hasOwn(TOOL_SUMMARIES, name);
+const guidesOfTool = new Map();
+
 async function indexEntry(name, kind, role, dir) {
   const content = await fs.readFile(path.join(dir, name, "SKILL.md"), "utf-8").catch(() => null);
   if (!content) {
     return null;
   }
+  const where = path.relative(contentRoot, path.join(dir, name, "SKILL.md"));
   for (const error of bundledSkillFrontMatterErrors(content)) {
-    frontMatterErrors.push(`${path.relative(contentRoot, path.join(dir, name, "SKILL.md"))}: ${error}`);
+    frontMatterErrors.push(`${where}: ${error}`);
+  }
+  const links = readSkillLinks(content);
+  for (const error of linkErrors({ links, sizeBytes: skillFileBytes(content), isKnownTool, isDiscoveryTool })) {
+    frontMatterErrors.push(`${where}: ${error}`);
+  }
+  for (const tool of links.guides) {
+    guidesOfTool.set(tool, [...(guidesOfTool.get(tool) ?? []), where]);
   }
   const tier = field(content, "tier") === "deferred" ? "deferred" : "core";
   return {
@@ -204,6 +222,12 @@ for (const role of ROLES) {
     if (e) {
       skills.push(e);
     }
+  }
+}
+
+for (const [tool, skillFiles] of guidesOfTool) {
+  if (skillFiles.length > 1) {
+    frontMatterErrors.push(`${tool} has ${skillFiles.length} shipped guides, and may have one: ${skillFiles.join(", ")}`);
   }
 }
 

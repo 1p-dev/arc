@@ -297,3 +297,18 @@ export async function catalogResolve(skillName: string, ctx: ResolveContext): Pr
   const catalog = await ensureSkillCatalog();
   return catalog.resolve(skillName, ctx);
 }
+
+/**
+ * The guide skill this caller gets for a tool (`metadata.player-one.guides`),
+ * by name with its SKILL.md size, or null. A map read on the catalogue's
+ * guide index (`SkillCatalog.guideFor`); the body is loaded, when it is sent,
+ * by name through the same resolution `skills_load` uses.
+ */
+export async function catalogGuideFor(
+  tool: string,
+  ctx: ResolveContext,
+): Promise<{ name: string; sizeBytes: number } | null> {
+  const catalog = await ensureSkillCatalog();
+  const entry = catalog.guideFor(tool, ctx);
+  return entry ? { name: entry.name, sizeBytes: entry.size } : null;
+}

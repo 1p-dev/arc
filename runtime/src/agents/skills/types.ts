@@ -22,8 +22,10 @@ export type PlayerOneSkillMetadata = {
   primaryEnv?: string;
   emoji?: string;
   homepage?: string;
-  /** The tools this skill drives, attached with it when the hydrated search inlines it (`skill-search-facts.ts`). */
+  /** The tools this skill uses, attached whenever it is loaded (`pairings/links.ts`). */
   tools?: string[];
+  /** The tools this skill is the manual for: it arrives when one is loaded (`pairings/links.ts`). */
+  guides?: string[];
   os?: string[];
   requires?: {
     bins?: string[];

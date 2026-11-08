@@ -150,7 +150,7 @@ describe("skills_search and skills_load agree on workspace skills", () => {
     const both = (await inlined.execute("call", { skills: ["image-generation", "thing-helper"] })) as string;
     expect(both).toContain("# thing-helper body");
     expect(both).not.toContain("# image-generation body");
-    expect(both).toContain("already in this chat in full from context_search (use that text): image-generation");
+    expect(both).toContain("already in this chat in full (use that text): image-generation");
     const preview = (await inlined.execute("call", { skill: "image-generation", preview: true })) as string;
     expect(preview).toContain("image-generation");
     expect(preview).not.toContain("already in this chat");

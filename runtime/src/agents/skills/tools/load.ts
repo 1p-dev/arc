@@ -43,6 +43,7 @@ import { loadSkill } from "../../../sessions/session-skill-state.js";
 import { readAgentToolAllowlistDetailed } from "../../tools/policy/allowlist.js";
 import { resolveAgentSkillRole } from "../agent-skill-role.js";
 import { formatResolvedSkillSource } from "../output.js";
+import { readSkillLinks } from "../pairings/links.js";
 import type { ResolvePrefixHeldSkills } from "../prefix-held.js";
 import { projectSkillScope, readScopeVisibility } from "../project-skill-scope.js";
 import {
@@ -52,7 +53,6 @@ import {
   resolveWorkspaceSkill,
   type ResolvedSkill,
 } from "../resolution.js";
-import { resolveSkillTools } from "../skill-search-facts.js";
 import {
   discoverWorkspaceSkills,
   readCanonicalBundledSkill,
@@ -110,6 +110,16 @@ export interface SkillsLoadDeps {
     ctx: { agentId: string; sessionKey: string; senderIsOwner?: boolean },
     names: readonly string[],
   ) => Promise<DeclaredToolsAttach>;
+  /**
+   * Record the skills a load put in this chat in full in the session's
+   * hydration record (`search/hydrate/record.runtime.ts`), the one record the
+   * search, `skills_load` and a tool's guide all consult, so none of them
+   * sends the same text again in this window. Absent, nothing is recorded.
+   */
+  recordLoaded?: (
+    ctx: { agentId: string; sessionKey: string },
+    loaded: ReadonlyArray<{ name: string; content: string; notes: SkillNoteSources | null }>,
+  ) => Promise<void>;
   readSkillNoteSources: ReadSkillNoteSources;
   limitSkillNoteForLoad: LimitNote;
   bundledRoots: () => BundledRoots;
@@ -506,14 +516,22 @@ export function createSkillsLoadTool(
    */
   const finish = async (
     text: string,
-    delivered: ReadonlyArray<{ hit: ResolvedSkill }>,
+    delivered: ReadonlyArray<{ name: string; hit: ResolvedSkill; notes?: SkillNoteSources | null }>,
     sessionKey: string,
     preview: boolean,
   ) => {
+    if (!preview && agentId && sessionKey && deps.recordLoaded && delivered.length > 0) {
+      await deps
+        .recordLoaded(
+          { agentId, sessionKey },
+          delivered.map((d) => ({ name: d.name, content: d.hit.content, notes: d.notes ?? null })),
+        )
+        .catch(() => undefined);
+    }
     if (preview || sandbox || !agentId || !sessionKey || !deps.attachDeclaredTools) {
       return text;
     }
-    const declared = [...new Set(delivered.flatMap((d) => resolveSkillTools(d.hit.content)))];
+    const declared = [...new Set(delivered.flatMap((d) => readSkillLinks(d.hit.content).tools))];
     if (declared.length === 0) {
       return text;
     }
@@ -599,8 +617,9 @@ export function createSkillsLoadTool(
       const held = await prefixHeld();
       const baseLoaded = names.filter((name) => held.has(name));
       names = names.filter((name) => !held.has(name));
-      // A skill context_search already inlined in full in this window is in the
-      // chat: loading it again would put the same text in twice. A preview or a
+      // A skill already in this window in full (inlined by context_search, sent
+      // as a tool's guide, or loaded here before) is in the chat: loading it
+      // again would put the same text in twice. A preview or a
       // pin asks for something else, so those still run.
       const inChat =
         !preview && !persistent && agentId && sessionKey && deps.hydratedSkills
@@ -611,7 +630,7 @@ export function createSkillsLoadTool(
       const skipNote = [
         baseLoaded.length > 0 ? `skipped, base prompt loaded: ${baseLoaded.join(", ")}` : "",
         searchLoaded.length > 0
-          ? `skipped, already in this chat in full from context_search (use that text): ${searchLoaded.join(", ")}`
+          ? `skipped, already in this chat in full (use that text): ${searchLoaded.join(", ")}`
           : "",
       ]
         .filter(Boolean)
@@ -721,7 +740,12 @@ export function createSkillsLoadTool(
             overBy > 0
               ? `> ⚠️ This skill is ${body.length.toLocaleString()} chars and exceeds the tool-result limit — the end (~${overBy.toLocaleString()} chars) will be truncated by the gateway. Use \`preview: true\` to scan it; if you need the full body, the skill is too large and should be split into smaller skills.\n\n`
               : "";
-          return finish(warn + body + persistFooterWithSkips, [only], sessionKey, preview);
+          return finish(
+            warn + body + persistFooterWithSkips,
+            [{ name: only.name, hit: only.hit, notes: only.notes }],
+            sessionKey,
+            preview,
+          );
         }
         const suggestions = await suggest(only.name, 8, sessionKey);
         // Single-miss legacy heading uses `#`, not `##`.
@@ -731,7 +755,7 @@ export function createSkillsLoadTool(
 
       const sections: string[] = [];
       const omitted: string[] = [];
-      const deliveredHits: Array<{ hit: ResolvedSkill }> = [];
+      const deliveredHits: Array<{ name: string; hit: ResolvedSkill; notes?: SkillNoteSources | null }> = [];
       if (hits.length > 0) {
         const modeTag = preview ? " (preview)" : "";
         // Budget-aware assembly. With no per-call skill cap, a multi-skill load

@@ -5,7 +5,7 @@ description: "Showing things in tabs beside the web chat with the panels tool: w
 tier: deferred
 tags: [tabs, tab, panel, preview, show, beside-the-chat, open-tabs, panel-event, file, folder, site, url, browser, flow, forge, provider-approval]
 metadata:
-  {"player-one": {"emoji": "🗂️", "tools": ["panels"]}}
+  {"player-one": {"emoji": "🗂️", "guides": ["panels"]}}
 disable-model-invocation: true
 ---
 

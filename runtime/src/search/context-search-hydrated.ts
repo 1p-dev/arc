@@ -105,6 +105,18 @@ export type HydratedSearchDeps = RankedSearchDeps & {
   catalogue?: () => Promise<readonly UnifiedResult[]>;
   /** Whether the agent can load a skill by this name; a `SKILL.md` hit of one is dropped as a note. */
   skillLoadable?: (name: string) => Promise<boolean>;
+  /**
+   * The guides of the tools the judge attached, sent once per window and
+   * within the room this result has left (agents/skills/pairings/). Absent,
+   * a search sends none.
+   */
+  guides?: (
+    tools: readonly string[],
+    budgetBytes: number,
+  ) => Promise<{
+    sent: ReadonlyArray<{ tool: string; name: string; body: string }>;
+    pointerLines: readonly string[];
+  } | null>;
 };
 
 /** Problems as a lead sentence, for a result that has no account line. */
@@ -230,6 +242,34 @@ export async function handleHydratedSearch(
       undefined,
       () => deps.recordHydrated(done.additions),
     );
+  }
+
+  // A tool the judge attached brings its guide; a tool a skill brought does
+  // not (one hop, agents/skills/pairings/expand.ts). Recorded by the sender,
+  // after this result's own record, so a skill inlined above is not sent twice.
+  const attachedNames = new Set(done.attached.map((tool) => tool.name));
+  const judgedTools = plan.decisions.filter((d) => d.action === "attach" && attachedNames.has(d.judged.candidate.id));
+  if (deps.guides && judgedTools.length > 0) {
+    const room = Math.max(0, plan.account.aimBytes - plan.account.usedBytes);
+    const guides = await orProblem(problems, "the attached tools' guides could not be sent", null, () =>
+      deps.guides!(
+        judgedTools.map((d) => d.judged.candidate.id),
+        room,
+      ),
+    );
+    const probabilityOf = new Map(judgedTools.map((d) => [d.judged.candidate.id, d.judged.probability]));
+    for (const guide of guides?.sent ?? []) {
+      done.skills.push({
+        name: guide.name,
+        probability: probabilityOf.get(guide.tool) ?? 0,
+        body: guide.body,
+        guideFor: guide.tool,
+      });
+    }
+    if (guides && guides.pointerLines.length > 0) {
+      // One footer line each: the footer is read as sentences, not a list.
+      footer.push(...guides.pointerLines.map((line) => `Guide not sent for ${line.replace(/^- /, "")}`));
+    }
   }
 
   // The pointer rows, best first, as many as the caller's `limit` allows.
