@@ -53,6 +53,7 @@ function isAbsentOrZero(value: unknown): boolean {
 
 function isPiPlayerOneCompactionSafeSeamAssistant(params: {
   message: unknown;
+  pauseMessage: string;
   api: string;
   provider: string;
   model: string;
@@ -78,7 +79,7 @@ function isPiPlayerOneCompactionSafeSeamAssistant(params: {
   return (
     message.role === "assistant" &&
     message.stopReason === "error" &&
-    message.errorMessage === PLAYER_ONE_COMPACTION_SAFE_SEAM_PAUSE_MESSAGE &&
+    message.errorMessage === params.pauseMessage &&
     message.api === params.api &&
     message.provider === params.provider &&
     message.model === params.model &&
@@ -117,6 +118,13 @@ export function capturePlayerOneCompactionSafeSeamSnapshot(params: {
 
 export function removePlayerOneCompactionSafeSeamSyntheticTail(params: {
   request: PlayerOneCompactionRequest | undefined;
+  /**
+   * The text the pause threw, which pi recorded on the tail. Compaction's by
+   * default; a mid-turn model switch pauses at the same seam with its own
+   * (`run/model-switch-seam.ts`) and says it paused with `paused`.
+   */
+  pauseMessage?: string;
+  paused?: boolean;
   snapshot: PlayerOneCompactionSafeSeamSnapshot | undefined;
   session: PlayerOneCompactionSafeSeamSession;
   sessionManager: PlayerOneCompactionSafeSeamSessionManager;
@@ -125,9 +133,10 @@ export function removePlayerOneCompactionSafeSeamSyntheticTail(params: {
   model: string;
   sessionKey?: string;
 }): boolean {
-  if (!params.request || !params.snapshot) {
+  if (!(params.paused ?? params.request) || !params.snapshot) {
     return false;
   }
+  const pauseMessage = params.pauseMessage ?? PLAYER_ONE_COMPACTION_SAFE_SEAM_PAUSE_MESSAGE;
   const internals = params.sessionManager as PlayerOneCompactionSafeSeamSessionManagerInternals;
   const fileEntries = internals.fileEntries;
   const byId = internals.byId;
@@ -156,12 +165,14 @@ export function removePlayerOneCompactionSafeSeamSyntheticTail(params: {
     !stateTail ||
     !isPiPlayerOneCompactionSafeSeamAssistant({
       message: leaf.message,
+      pauseMessage,
       api: params.api,
       provider: params.provider,
       model: params.model,
     }) ||
     !isPiPlayerOneCompactionSafeSeamAssistant({
       message: stateTail,
+      pauseMessage,
       api: params.api,
       provider: params.provider,
       model: params.model,
@@ -190,7 +201,7 @@ export function removePlayerOneCompactionSafeSeamSyntheticTail(params: {
   }
   markSessionTranscriptSeqFullRewrite(params.sessionManager as SessionManager);
   params.session.agent.state.messages = params.snapshot.messagesBefore;
-  if (params.session.agent.state.errorMessage === PLAYER_ONE_COMPACTION_SAFE_SEAM_PAUSE_MESSAGE) {
+  if (params.session.agent.state.errorMessage === pauseMessage) {
     params.session.agent.state.errorMessage = undefined;
   }
   const sessionFile = params.sessionManager.getSessionFile();

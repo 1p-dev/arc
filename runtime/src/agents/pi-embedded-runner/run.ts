@@ -109,6 +109,7 @@ import { resolveGlobalLane, resolveSessionLane, turnClassForRun } from "./lanes.
 import { log } from "./logger.js";
 import { resolveModelAsync } from "./model.js";
 import { runEmbeddedAttempt } from "./run/attempt.js";
+import { ModelSwitchRequest } from "./run/model-switch-seam.js";
 import { createFailoverDecisionLogger } from "./run/failover-observation.js";
 import type { RunEmbeddedPiAgentParams } from "./run/params.js";
 import { buildEmbeddedRunPayloads } from "./run/payloads.js";
@@ -1585,6 +1586,7 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                   telephonyTurn: params.telephonyTurn,
                   isFallbackRetry: params.isFallbackRetry,
                   resumeFailedTurn: turnPersisted,
+                  acceptsModelSwitch: params.acceptsModelSwitch,
                   onTurnPersisted: markTurnPersisted,
                   beforeSessionAccess: params.beforeSessionAccess,
                   // Stamp the observing model so the projection carries tokenizer
@@ -1705,6 +1707,21 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                         new Set([...bootstrapPromptWarningSignaturesSeen, attempt.bootstrapPromptWarningSignature]),
                       )
                     : bootstrapPromptWarningSignaturesSeen);
+                // The agent switched its own model and the turn stopped at a
+                // safe seam: the walk runs the new model next and it resumes
+                // the persisted turn (run/model-switch-seam.ts). Not a failure,
+                // so nothing below (failover, account marks) applies.
+                if (attempt.modelSwitchRequest && !aborted && !promptError && !timedOut) {
+                  log.info(
+                    `model switch mid-turn: ${provider}/${modelId} -> ` +
+                      `${attempt.modelSwitchRequest.provider}/${attempt.modelSwitchRequest.model} ` +
+                      `runId=${params.runId} sessionKey=${params.sessionKey ?? "?"}`,
+                  );
+                  throw new ModelSwitchRequest({
+                    from: { provider, model: modelId },
+                    target: attempt.modelSwitchRequest,
+                  });
+                }
                 const lastAssistantUsage = normalizeUsage(lastAssistant?.usage as UsageLike);
                 const attemptUsage = attempt.attemptUsage ?? lastAssistantUsage;
                 mergeUsageIntoAccumulator(usageAccumulator, attemptUsage);

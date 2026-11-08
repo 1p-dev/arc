@@ -785,3 +785,84 @@ describe("runWithModelFallback + runEmbeddedPiAgent tool-support policy", () => 
     });
   });
 });
+
+/**
+ * An agent's own model switch, mid-turn (private-repo/1p/tasks/model-switch-mid-turn.md),
+ * driven through the real runner and walk: the attempt stops at a safe seam
+ * with the switch, and the target's attempt resumes the persisted turn.
+ */
+describe("runWithModelFallback + runEmbeddedPiAgent: an agent's mid-turn model switch", () => {
+  async function runSwitching(params: { agentDir: string; workspaceDir: string; runId: string }) {
+    const cfg = makeConfig();
+    let index = 0;
+    return await runWithModelFallback({
+      cfg,
+      provider: "openai",
+      model: "mock-1",
+      runId: params.runId,
+      agentDir: params.agentDir,
+      includeFallbackTransition: true,
+      run: (provider, model, options) => {
+        // As the walk's callers do: every call after the first resumes the
+        // turn the first one persisted.
+        const isFallbackRetry = options?.fallbackTransition !== undefined || index > 0;
+        index += 1;
+        return runEmbeddedPiAgent({
+          fallbackTransition: options?.fallbackTransition,
+          sessionId: `session:${params.runId}`,
+          sessionKey: "agent:test:switch",
+          sessionFile: path.join(params.workspaceDir, `${params.runId}.jsonl`),
+          workspaceDir: params.workspaceDir,
+          agentDir: params.agentDir,
+          config: cfg,
+          prompt: "hello",
+          provider,
+          model,
+          authProfileIdSource: "auto",
+          timeoutMs: 5_000,
+          runId: params.runId,
+          isFallbackRetry,
+          resumeFailedTurn: isFallbackRetry,
+          acceptsModelSwitch: true,
+          enqueue: async (task) => await task(),
+        });
+      },
+    });
+  }
+
+  it("continues the same turn on the model the agent switched to", async () => {
+    await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
+      await writeAuthStore(agentDir);
+      runEmbeddedAttemptMock.mockImplementation(async (params: unknown) => {
+        const attemptParams = params as { provider: string };
+        if (attemptParams.provider === "openai") {
+          // The models tool ran; the next provider call met the seam.
+          return makeAttempt({
+            lastAssistant: buildAssistant({ provider: "openai", model: "mock-1", stopReason: "toolUse" }),
+            modelSwitchRequest: { provider: "mistral", model: "mock-3" },
+          });
+        }
+        return makeAttempt({
+          assistantTexts: ["done on mistral"],
+          lastAssistant: buildAssistant({ provider: "mistral", model: "mock-3", stopReason: "stop" }),
+        });
+      });
+
+      const result = await runSwitching({ agentDir, workspaceDir, runId: "run:switch" });
+
+      expect(result.provider).toBe("mistral");
+      expect(result.model).toBe("mock-3");
+      expect(result.result.payloads?.[0]?.text).toContain("done on mistral");
+      const calls = runEmbeddedAttemptMock.mock.calls.map(
+        ([p]) => p as { provider: string; modelId: string; resumeFailedTurn?: boolean; acceptsModelSwitch?: boolean },
+      );
+      expect(calls.map((c) => `${c.provider}/${c.modelId}`)).toEqual(["openai/mock-1", "mistral/mock-3"]);
+      // The new model resumes the persisted turn, and can itself switch again.
+      expect(calls[1]).toMatchObject({ resumeFailedTurn: true, acceptsModelSwitch: true });
+      // A switch is not a failure: the account it left is not marked.
+      const usageStats = await readUsageStats(agentDir);
+      expect(usageStats["openai:p1"]?.failureCounts).toBeUndefined();
+      expect(usageStats["openai:p1"]?.cooldownUntil).toBeUndefined();
+    });
+  });
+});

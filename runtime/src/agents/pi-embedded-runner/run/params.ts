@@ -89,6 +89,13 @@ export type RunEmbeddedPiAgentParams = {
    */
   resumeFailedTurn?: boolean;
   /**
+   * The caller runs this inside the model-fallback walk, which takes a
+   * `ModelSwitchRequest`: an agent's own model switch then moves the running
+   * turn onto the new model (`run/model-switch-seam.ts`). Unset, the switch
+   * applies from the next run, as it did before.
+   */
+  acceptsModelSwitch?: boolean;
+  /**
    * Fires once when this run's actionable input is durably present in Pi's
    * SessionManager. Model fallback and in-run auth rotation use this explicit
    * boundary to decide whether to continue or submit the original input.

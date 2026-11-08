@@ -166,6 +166,13 @@ import { applyExtraParamsToAgent, resolveExtraParams } from "../extra-params.js"
 import { logToolSchemasForGoogle, sanitizeSessionHistory, sanitizeToolsForGoogle } from "../google.js";
 import { getDmHistoryLimitFromSessionKey, limitHistoryTurns } from "../history.js";
 import { createLiveToolAttach } from "../live-tool-attach.js";
+import {
+  isModelSwitchSeamPause,
+  MODEL_SWITCH_SEAM_PAUSE_MESSAGE,
+  type ModelSwitchTarget,
+  registerRunModelSwitch,
+  wrapStreamFnModelSwitchSeam,
+} from "./model-switch-seam.js";
 import { log } from "../logger.js";
 import { buildEmbeddedMessageActionDiscoveryInput } from "../message-action-discovery-input.js";
 import { buildModelAliasLines } from "../model.js";
@@ -1888,6 +1895,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     // `sessions_yield`, without the model having to emit a bare NO_REPLY. See
     // plugin/patches/auto-yield-after-tools-load.md.
     let yieldTriggerCleanup: (() => void) | null = null;
+    let modelSwitchCleanup: (() => void) | undefined;
     // Check if the model supports native image input
     const modelHasVision = params.model.input?.includes("image") ?? false;
     const toolsRaw = params.disableTools
@@ -2495,6 +2503,12 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       let playerOneCompactionPausedRequest: PlayerOneCompactionRequest | undefined;
       let playerOneCompactionPausePropagated = false;
       let playerOneCompactionSafeSeamSnapshot: PlayerOneCompactionSafeSeamSnapshot | undefined;
+      // The agent's own model switch, offered to this turn (run/model-switch-seam.ts):
+      // pending from the offer, paused once the next provider call meets it.
+      let modelSwitchPending: ModelSwitchTarget | undefined;
+      let modelSwitchPaused = false;
+      let modelSwitchPausePropagated = false;
+      let modelSwitchSnapshot: PlayerOneCompactionSafeSeamSnapshot | undefined;
       let compactionWarningMonitor: ReturnType<typeof createCompactionWarningMonitor> | undefined;
       let refreshCompactionBoundaryInputs: (() => void) | undefined;
       const configuredExtraParams = resolveExtraParams({
@@ -2691,6 +2705,34 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           sessionManager: activeSessionManager,
         });
       };
+      const captureModelSwitchPause = () => {
+        modelSwitchPaused = true;
+        modelSwitchSnapshot = capturePlayerOneCompactionSafeSeamSnapshot({
+          session: activeSession,
+          sessionManager: activeSessionManager,
+        });
+      };
+      if (params.acceptsModelSwitch) {
+        modelSwitchCleanup = registerRunModelSwitch(
+          [params.sessionKey ?? "", sandboxSessionKey ?? ""],
+          (target) => {
+            const current = { provider: params.provider, model: params.modelId };
+            if (
+              target.provider.toLowerCase() === current.provider.toLowerCase() &&
+              target.model === current.model
+            ) {
+              modelSwitchPending = undefined;
+              return { accepted: false, reason: "same_model" };
+            }
+            modelSwitchPending = target;
+            log.info(
+              `model switch offered mid-turn: ${current.provider}/${current.model} -> ` +
+                `${target.provider}/${target.model} runId=${params.runId} sessionKey=${params.sessionKey ?? "?"}`,
+            );
+            return { accepted: true };
+          },
+        );
+      }
       let fallbackSystemEntry = params.resumeFailedTurn
         ? undefined
         : prepareFallbackTransitionContext({
@@ -2957,6 +2999,14 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           getScheduler: () => playerOneCompactionScheduler,
           getBoundaries: () => compactionBoundaries,
           onPause: capturePlayerOneCompactionPause,
+        });
+      }
+      // Outside the allowance guard, so a pending switch wins over an
+      // output-allowance compaction: the new model compacts for its own window.
+      if (params.acceptsModelSwitch) {
+        activeSession.agent.streamFunction = wrapStreamFnModelSwitchSeam(activeSession.agent.streamFunction, {
+          pending: () => modelSwitchPending,
+          onPause: captureModelSwitchPause,
         });
       }
 
@@ -4087,6 +4137,10 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             if (yieldMessage) {
               await persistSessionsYieldContextMessage(activeSession, yieldMessage);
             }
+          } else if (isModelSwitchSeamPause(err)) {
+            // The switch's tool batch is durable; hand the turn to run.ts.
+            modelSwitchPaused = true;
+            modelSwitchPausePropagated = true;
           } else if (isPlayerOneCompactionSafeSeamPause(err)) {
             // The preceding assistant/tool batch is complete. Return control to
             // run.ts without classifying this intentional pause as a model error.
@@ -4119,6 +4173,24 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           model: params.model.id,
           sessionKey: params.sessionKey,
         });
+        const removedModelSwitchSyntheticTail = removePlayerOneCompactionSafeSeamSyntheticTail({
+          request: undefined,
+          paused: modelSwitchPaused,
+          pauseMessage: MODEL_SWITCH_SEAM_PAUSE_MESSAGE,
+          snapshot: modelSwitchSnapshot,
+          session: activeSession,
+          sessionManager,
+          api: params.model.api,
+          provider: params.model.provider,
+          model: params.model.id,
+          sessionKey: params.sessionKey,
+        });
+        if (modelSwitchPaused && !modelSwitchPausePropagated && !removedModelSwitchSyntheticTail) {
+          // As for compaction below: not the exact control artefact, so it is
+          // an ordinary failure and the turn does not move models.
+          log.warn(`model switch pause left an unexpected tail; not switching mid-turn. runId=${params.runId}`);
+          modelSwitchPaused = false;
+        }
         if (
           playerOneCompactionPausedRequest &&
           !playerOneCompactionPausePropagated &&
@@ -4485,6 +4557,11 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         // Client tool call detected (OpenResponses hosted tools)
         clientToolCall: clientToolCallDetected ?? undefined,
         yieldDetected: yieldDetected || undefined,
+        // A switch the turn met at a seam, or one pending when compaction
+        // paused it first: either way the turn resumes on the new model.
+        ...(modelSwitchPending && !yieldDetected && (modelSwitchPaused || playerOneCompactionPaused)
+          ? { modelSwitchRequest: modelSwitchPending }
+          : {}),
         ...(promptDryRun ? { promptDryRun: promptDryRun.result() } : {}),
       };
     } finally {
@@ -4503,6 +4580,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       // trigger we published so a later attempt on the same session does not
       // call into this attempt's (now disposed) abort controller.
       yieldTriggerCleanup?.();
+      modelSwitchCleanup?.();
       const toolFlushTimeoutMs = yieldDetected
         ? resolveSessionsYieldAbortSettleTimeoutMs(yieldSettleTimeoutMs)
         : undefined;

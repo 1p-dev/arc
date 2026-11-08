@@ -90,6 +90,11 @@ export type EmbeddedRunAttemptResult = {
   clientToolCall?: { name: string; params: Record<string, unknown> };
   /** True when sessions_yield tool was called during this attempt. */
   yieldDetected?: boolean;
+  /**
+   * The agent switched its own model and the turn stopped at a safe seam to
+   * resume on it (`run/model-switch-seam.ts`); run.ts raises it to the walk.
+   */
+  modelSwitchRequest?: { provider: string; model: string };
   /** The request a `promptDryRun` attempt assembled instead of sending. */
   promptDryRun?: AssembledPromptInput;
 };

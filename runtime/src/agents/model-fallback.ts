@@ -77,6 +77,7 @@ import {
 } from "./model-selection.js";
 import type { FailoverReason } from "./pi-embedded-helpers.js";
 import { isLikelyContextOverflowError } from "./pi-embedded-helpers.js";
+import { isModelSwitchRequest } from "./pi-embedded-runner/run/model-switch-seam.js";
 import { providerDisplayName } from "./providers/provider-issue.js";
 import {
   getPrimedCapabilities,
@@ -1109,6 +1110,14 @@ function resolveCooldownDecision(params: {
   };
 }
 
+/**
+ * The candidates an agent's own mid-turn model switch queued
+ * (`pi-embedded-runner/run/model-switch-seam.ts`): the target, then the model
+ * that was serving, so a target that cannot serve hands the turn back. Kept by
+ * identity, since the same model can sit in the chain as well.
+ */
+type SwitchQueued = WeakSet<ModelCandidate>;
+
 export async function runWithModelFallback<T>(params: {
   cfg: PlayerOneConfig | undefined;
   provider: string;
@@ -1200,6 +1209,11 @@ export async function runWithModelFallback<T>(params: {
   }> = [];
   let sourceCandidateIndex = 0;
   let deferredCandidateIndex = 0;
+  const switchQueued: SwitchQueued = new WeakSet();
+  /** The target of the switch now dispatching: the hop is the agent's choice, not a fault. */
+  let switchTarget: ModelCandidate | undefined;
+  /** The last switch's target, kept after its dispatch for the hop back. */
+  let lastSwitchTarget: ModelCandidate | undefined;
   /** The candidates passed over on context fit so far, as explainer trace rows
    * (skipped, with the measured fit text), in candidate order. */
   const deferredTraceRows = (): TraceStep[] =>
@@ -1566,7 +1580,8 @@ export async function runWithModelFallback<T>(params: {
     // continue to next candidate) from a user abort (opts.abortSignal inside the
     // run fn -> AbortError -> shouldRethrowAbort stops the loop). The primary
     // candidate is never bounded here.
-    const candidateTimeoutMs = isPrimary ? 0 : resolveFallbackCandidateTimeoutMs();
+    // A switch's candidates run the rest of a turn, as the primary does.
+    const candidateTimeoutMs = isPrimary || switchQueued.has(candidate) ? 0 : resolveFallbackCandidateTimeoutMs();
     let candidateTimedOut = false;
     let candidateTimer: ReturnType<typeof setTimeout> | undefined;
     if (candidateTimeoutMs > 0) {
@@ -1586,7 +1601,11 @@ export async function runWithModelFallback<T>(params: {
       }, candidateTimeoutMs);
       runOptions = { ...runOptions, signal: controller.signal };
     }
-    if (params.includeFallbackTransition && (!isPrimary || lastDispatchedCandidate !== undefined)) {
+    if (
+      params.includeFallbackTransition &&
+      (!isPrimary || lastDispatchedCandidate !== undefined) &&
+      candidate !== switchTarget
+    ) {
       fallbackTransitionAttempt += 1;
       // The explainer rides the hop: the walk so far -- candidates deferred
       // on context fit (never dispatched) and attempts, in candidate order --
@@ -1594,6 +1613,12 @@ export async function runWithModelFallback<T>(params: {
       const trace = toFallbackTraceSteps(attempts, candidate, [...(params.priorTrace ?? []), ...deferredTraceRows()]);
       const chosenRef = `${params.provider}/${params.model}`;
       const now = Date.now();
+      // Back on the model that switched away: the hop is FROM the switch's
+      // target, whether it failed or was passed over before dispatch.
+      const switchedFrom = switchQueued.has(candidate) ? lastSwitchTarget : undefined;
+      const switchedFromAttempt = switchedFrom
+        ? attempts.findLast((a) => a.provider === switchedFrom.provider && a.model === switchedFrom.model)
+        : undefined;
       const explained = explainDisplacement({
         selection: "runtime",
         chosenRef,
@@ -1603,8 +1628,8 @@ export async function runWithModelFallback<T>(params: {
       runOptions = {
         ...runOptions,
         fallbackTransition: {
-          fromProvider: lastDispatchedCandidate?.provider ?? params.provider,
-          fromModel: lastDispatchedCandidate?.model ?? params.model,
+          fromProvider: switchedFrom?.provider ?? lastDispatchedCandidate?.provider ?? params.provider,
+          fromModel: switchedFrom?.model ?? lastDispatchedCandidate?.model ?? params.model,
           toProvider: candidate.provider,
           toModel: candidate.model,
           // The headline reason belongs to the model the chat fell FROM, and is
@@ -1617,8 +1642,9 @@ export async function runWithModelFallback<T>(params: {
           // "rate-limited, about 23 days to go" (mai, session 073803f1). A
           // genuine fit deferral still lands on the same string, from its row's
           // reason and measurement note.
-          reason:
-            lastDispatchedCandidate === undefined
+          reason: switchedFrom
+            ? formatFallbackAttemptReason(switchedFromAttempt)
+            : lastDispatchedCandidate === undefined
               ? formatSelectedModelDisplacementReason({ steps: trace, chosenRef, now })
               : formatFallbackAttemptReason(lastDispatchedAttempt),
           trace,
@@ -1715,6 +1741,27 @@ export async function runWithModelFallback<T>(params: {
       return attemptRun.success;
     }
     const err = attemptRun.error;
+    if (isModelSwitchRequest(err)) {
+      // The agent switched its own model mid-turn and the turn paused at a
+      // safe seam. Run the target next; it resumes the persisted turn. Not a
+      // failure: no attempt row, no account marks, no transition card.
+      const target: ModelCandidate = { provider: err.target.provider, model: err.target.model };
+      const back: ModelCandidate = { provider: candidate.provider, model: candidate.model };
+      switchQueued.add(target);
+      switchQueued.add(back);
+      switchTarget = target;
+      lastSwitchTarget = target;
+      candidates.splice(sourceCandidateIndex, 0, target, back);
+      log.info(
+        `model switch mid-turn: ${sanitizeForLog(candidate.provider)}/${sanitizeForLog(candidate.model)} -> ` +
+          `${sanitizeForLog(target.provider)}/${sanitizeForLog(target.model)}; resuming the turn on it` +
+          `${params.runId ? ` runId=${params.runId}` : ""}`,
+      );
+      continue;
+    }
+    if (candidate === switchTarget) {
+      switchTarget = undefined;
+    }
     {
       if (transientProbeProviderForAttempt) {
         const probeFailureReason = describeFailoverError(err).reason;

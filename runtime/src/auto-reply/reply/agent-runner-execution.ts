@@ -479,6 +479,8 @@ async function runAgentTurnWithFallbackUnchecked(
                 ...embeddedContext,
                 isFallbackRetry,
                 resumeFailedTurn,
+                // Inside the walk: an agent's own model switch moves this turn.
+                acceptsModelSwitch: true,
                 onTurnPersisted: () => {
                   turnPersisted = true;
                 },

@@ -755,6 +755,8 @@ export async function runCronIsolatedAgentTurn(params: {
             model: modelOverride,
             isFallbackRetry,
             resumeFailedTurn: isFallbackRetry && turnPersisted,
+            // Inside the walk: an agent's own model switch moves this turn.
+            acceptsModelSwitch: true,
             onTurnPersisted: () => {
               turnPersisted = true;
             },

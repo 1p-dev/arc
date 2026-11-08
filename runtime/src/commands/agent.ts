@@ -746,6 +746,9 @@ function runAgentAttempt(params: {
     model: params.modelOverride,
     isFallbackRetry: params.isFallbackRetry,
     resumeFailedTurn: params.resumeFailedTurn,
+    // Every runAgentAttempt runs inside the walk: an agent's own model
+    // switch moves this turn.
+    acceptsModelSwitch: true,
     onTurnPersisted: params.onTurnPersisted,
     beforeSessionAccess: params.beforeSessionAccess,
     onProviderPromptTokens: params.onProviderPromptTokens, // secret-scan-ok -- token callback
