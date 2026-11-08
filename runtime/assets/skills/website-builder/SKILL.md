@@ -1,6 +1,6 @@
 ---
 name: website-builder
-description: "Interactively build a website with live preview. Always start with the interactive options page, where the operator picks style thumbnails, layout sketches, palettes and sections visually and submits a brief; write code only after that. Skip the picker only when they named a concrete reference, style or spec up front. Triggers: build me a website, make a landing page, a demo site, any topic-only or vibe-only brief."
+description: "Interactively build a website with live preview. Always start with the interactive options page, where the operator picks style thumbnails, layout sketches, palettes and sections visually and submits a brief; write code only after that. Skip the picker only when they named a concrete reference, style or spec up front. A selected reference is the design constraint: inspect its screenshot before coding and compare the render with it before handing over. Triggers: build me a website, make a landing page, a demo site, any topic-only or vibe-only brief."
 keywords: ["website", "build website", "web app", "live preview", "demo site", "landing page", "design brief", "style picker", "hosting", "interactive-page"]
 metadata:
   {"player-one": {"summary": "Building a website interactively with live preview. Starts with an options page where the operator picks styles, layouts and palettes, then writes code, unless they named a concrete reference or spec. For build-me-a-website, landing page or demo site requests; gathering design inspiration alone is `webdesign-source-browser`.", "emoji": "🏗️"}}
@@ -20,7 +20,7 @@ Website building leans on three other skills hard. Load them now (one `skills_lo
 
 - **`interactive-page`** — for the options page in STEP 0 (the visual style/layout/sections picker that gathers the brief). Without it you won't know how to wire `hosting` + `__1p.js` + `PlayerOne.reply()`.
 - **`refero-styles`** — for pulling real design references (screenshots, fonts, palettes) into the options page. The single most valuable element of the picker is a row of real brand thumbnails the operator can click; refero is how you get them.
-- **`frontend-design`** — for the aesthetic guardrails (typography, hierarchy, anti-AI-slop) that apply once you start writing the actual site. Loading early means STEP 0's options page itself looks intentional, not generic.
+- **`frontend-design`** — for the craft (typography, hierarchy, anti-AI-slop) once you write the actual site, and for choices a selected reference leaves open. Loading early means STEP 0's options page itself looks intentional, not generic.
 
 ```
 skills_load({ skills: ["interactive-page", "refero-styles", "frontend-design"] })
@@ -59,7 +59,7 @@ Use `hosting` + the `interactive-page` skill. The page replaces the chat Q&A wit
 
 What goes on the page (pick what's relevant — don't overwhelm):
 
-- **Style shortlist** — 3-5 mood-board thumbnails. Use the `refero-styles` skill to pull real screenshots + fonts + palettes; render each as a clickable card. This is the single most valuable element — let the operator pick a vibe by looking at it.
+- **Style shortlist** — 3-5 mood-board thumbnails. Use the `refero-styles` skill to pull real screenshots + fonts + palettes; render each as a clickable card. This is the single most valuable element — let the operator pick a vibe by looking at it. Each card's reply data carries its screenshot URL and source page URL, so the brief names the exact reference that was picked.
 - **Layout shortlist** — 3-4 layout sketches (hero+grid, sidebar, single-column long-scroll, full-bleed). Inline SVG works.
 - **Colour picker** — a few palettes to choose from, or a free-pick swatch grid.
 - **Sections checklist** — what does the site need? Hero, features, pricing, FAQ, contact, blog, gallery, testimonials, footer.
@@ -88,6 +88,7 @@ you:  [[e:web-page-reply]] arrives in chat with the structured brief
       hosting({ action: "unmount", id: <options-page id> })
       workspace_create("the-real-site")  // a FRESH workspace — see below
       ...scaffold the actual site from the brief...
+      // a reference in the brief → "Building from a selected reference" below
       panels({ action: "close", tabId: <the picker's tab> })
       panels({ action: "open", kind: "file", title: "<site name>", workspaceId: <real-site id>, path: "index.html" })  // its CSS, JS and pictures load with it
       // only when the site needs hosting (see "Hard boundary"): hosting mount, then a url tab on the mount instead
@@ -98,6 +99,24 @@ you:  [[e:web-page-reply]] arrives in chat with the structured brief
 **Always show the real site in a tab.** Unmounting the picker does not change its tab, and a tab keeps its kind, so close the picker's tab and open the real site: a `file` tab on its `index.html`, or, when it needs hosting, a `url` tab on the new mount. Same rule after any later remount.
 
 Skip STEP 0 only when the brief is clearly CLOSED above. "Build me a demo website" is OPEN — the operator didn't tell you what kind. Don't guess.
+
+## Building from a selected reference
+
+A reference the operator selected (a refero style, a gallery pick, an attached screenshot, a site they named) is the design constraint for the build or restyle. The screenshot is the evidence. The style's name, its caption, any mood label you gave it, its DESIGN.md and its tokens are supporting notes: when they disagree with the picture, the picture wins. `frontend-design`'s push for a bold, original direction applies only to the choices the reference leaves open.
+
+The brief carries the exact screenshot URL (or file path) and the source page URL from the pick to the build, and to any agent you delegate to. When the operator changes their pick, the latest confirmed choice replaces the earlier one in the brief, the reference notes and the build; build from one reference unless they asked for a blend.
+
+Run this loop on every build or restyle from a reference, without stopping for approval between steps:
+
+1. **Inspect.** Look at the screenshot itself with the `image` tool (pass the URL or path as given) before writing any site code. Showing a thumbnail, reading a caption or saving tokens is not inspecting it.
+2. **Visual brief.** Write a short brief from what you saw: composition and grid, hierarchy, typography (class, scale, weight, case), proportions, spacing and density, palette and where each colour sits, components (nav, buttons, cards, media frames) and the dominant imagery. Save it as `reference-brief.md` in the site's workspace with the two URLs.
+3. **Implement.** Adapt the design language to the operator's purpose and content: match the composition, rhythm, type and colour balance, and replace the reference's brand, copy and product with theirs. When the reference shows software (an app window, an editor, a dashboard), keep the role that element plays in the layout and fill it with the operator's own subject, such as their work or photography in the same frame; a fake application built to imitate the screenshot is wrong. For a restyle, first judge whether the existing structure can express the reference's composition; when it cannot, change the markup and layout, not only colours and fonts.
+4. **Render.** Screenshot the page in a real browser (`playwright`) at a desktop size comparable to the reference: its width, or 1440 px when unknown.
+5. **Compare.** Pass the reference and the render together in one `image` call and check them against the visual brief. A page that loads with no console errors and working links is functionally correct; that says nothing about whether it looks like the reference, and only this comparison does.
+6. **Correct.** Fix the major mismatches (composition, hero structure, scale, colour balance, missing components), then render and compare once more. Then check phone width and that the interactions work.
+7. **Present.** Report visual fidelity and functional correctness separately: what matches the reference, what deliberately differs and why, and which functional checks passed.
+
+When you could not inspect the reference or complete a meaningful comparison (the image or browser tool failed, the screenshot would not load, it shows only a fragment of the page), say so when you present the site, and do not describe it as matching the reference.
 
 ## Permanent or testing? Ask before you host
 
@@ -159,7 +178,7 @@ How to offer:
 
 > "I can build this here, but for the best experience -- live preview, hot reload, iterative design -- I'd recommend handing off to **[agent name]**. Want me to do that, or shall I handle it directly?"
 
-4. If the operator says yes, create a job or delegate to the agent. Pass along the **brief you gathered in STEP 0**, not just the original prompt.
+4. If the operator says yes, create a job or delegate to the agent. Pass along the **brief you gathered in STEP 0**, not just the original prompt; with a selected reference, that includes its exact screenshot URL, source page URL and visual brief, and tells the agent to load this skill and follow "Building from a selected reference".
 5. If the operator says no, or there is no suitable agent, proceed with the workflow below.
 
 **Skip the offer when:**
@@ -385,12 +404,7 @@ Search engines index the site on the customer's **own domain**. A temporary addr
 
 ## Design quality
 
-When building the frontend, also load the `frontend-design` skill. It provides aesthetic guidelines that prevent generic AI-looking output. Key principles:
-
-- **Function first** -- get interactions and behaviour working before polishing visuals
-- **Bold aesthetic direction** -- commit to a specific look, do not default to generic
-- **Typography matters** -- distinctive fonts, not system defaults
-- **No AI slop** -- avoid the purple-gradient-on-white, Inter font, cookie-cutter look
+When building the frontend, also load the `frontend-design` skill for the craft and for the direction when nobody chose one. A selected reference sets the direction instead ("Building from a selected reference" above).
 
 ### Write the copy in the operator's voice
 
@@ -398,7 +412,7 @@ The site's headlines, body, CTAs and form labels are prose the operator will pub
 
 ### Finding design references
 
-**Default starting point: the `refero-styles` skill.** Refero Styles (https://styles.refero.design) is a curated gallery of brand design styles — each one ships with a colour palette, font stack, DESIGN.md, prompt blurb, and hero screenshot. Browse mode shows the operator a stacked figure-caption shortlist they can pick from in one turn; apply mode wires the chosen style's `tokens.css` + `DESIGN.md` into `.refero/<brand>/` so the build is anchored to a specific aesthetic from line one. Use it for **any** brief that mentions a style, brand, vibe, or visual direction — or, when the brief is open, lead with "want me to show you some refero styles to pick from?" before writing code.
+**Default starting point: the `refero-styles` skill.** Refero Styles (https://styles.refero.design) is a curated gallery of brand design styles — each one ships with a colour palette, font stack, DESIGN.md, prompt blurb, and hero screenshot. Browse mode shows the operator a stacked figure-caption shortlist they can pick from in one turn; apply mode saves the chosen style's screenshot and page URLs, `tokens.css` and `DESIGN.md` under `.refero/<brand>/`, and the build then follows "Building from a selected reference". Use it for **any** brief that mentions a style, brand, vibe, or visual direction — or, when the brief is open, lead with "want me to show you some refero styles to pick from?" before writing code.
 
 If Refero Styles doesn't fit the brief (e.g. the operator wants regional taste, motion-heavy references, template starting points, or to compare full landing-page layouts), load the `webdesign-source-browser` skill. It curates approved inspiration galleries, template libraries, and motion-first sources with consistent metadata (region, access, preview handling) so you can shortlist 3-5 strong references quickly.
 

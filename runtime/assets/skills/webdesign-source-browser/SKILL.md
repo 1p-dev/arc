@@ -500,6 +500,6 @@ Use this skill when the operator says things like:
 After a direction is chosen, either:
 - continue with a design shortlisting pass
 - hand off to a design specialist
-- move into a build skill or website-building workflow
+- move into `website-builder`, carrying the chosen reference's screenshot and page URLs into its "Building from a selected reference"
 
 This skill ends when the operator has a clear set of references or a preferred design direction.

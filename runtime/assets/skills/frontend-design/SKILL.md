@@ -13,9 +13,11 @@ This skill guides creation of distinctive, production-grade frontend interfaces 
 
 **Function first.** Every design decision must serve the user's goal. Beautiful interfaces that do not work are worthless. Get the interaction model, data flow, and component behaviour right, then make it look exceptional.
 
+**A selected reference sets the direction.** When the operator chose a visual reference (a screenshot, a refero style, a site), its design language and composition are the brief. The tone extremes, unexpected layouts, font list and variety below apply only to the choices it leaves open. `website-builder` owns the reference loop: inspecting the screenshot, the visual brief, and comparing the render with it.
+
 ## Design Thinking
 
-Before coding, understand the context and commit to a BOLD aesthetic direction:
+Before coding, understand the context and, unless a selected reference already sets it, commit to a BOLD aesthetic direction:
 
 - **Purpose**: What problem does this interface solve? Who uses it?
 - **Function**: What must it do? Map the user flows and interactions before touching visuals.
@@ -36,7 +38,7 @@ Then implement working code (HTML/CSS/JS, React, Vue, etc.) that is:
 
 Focus on:
 
-- **Typography**: Choose fonts that are beautiful, unique, and interesting. Avoid generic fonts like Arial and Inter; opt for distinctive choices that elevate the design. Pair a distinctive display font with a refined body font.
+- **Typography**: Choose fonts that are beautiful, unique, and interesting, and pair a distinctive display font with a refined body font. The faces models reach for by default now read as AI-made at a glance, so use none of them for display or body text: Inter, Roboto, Arial, Open Sans, Poppins, Montserrat, system UI stacks, Space Grotesk, DM Sans, Plus Jakarta Sans, Manrope, Outfit, Geist, Syne, Instrument Serif, Playfair Display and Fraunces. Look past the first face that comes to mind; it is usually on this list or the next one to join it. A selected reference set in one of these faces may keep it, and you tell the operator in one line that the face is widely read as AI-made and offer a same-class alternative.
 - **Colour and theme**: Commit to a cohesive aesthetic. Use CSS variables for consistency. Dominant colours with sharp accents outperform timid, evenly-distributed palettes.
 - **Motion**: Use animations for effects and micro-interactions. Prioritise CSS-only solutions for HTML. Use Motion library for React when available. Focus on high-impact moments: one well-orchestrated page load with staggered reveals creates more delight than scattered micro-interactions.
 - **Spatial composition**: Unexpected layouts. Asymmetry. Overlap. Diagonal flow. Grid-breaking elements. Generous negative space OR controlled density.
@@ -44,10 +46,10 @@ Focus on:
 
 ## Anti-Patterns (NEVER do these)
 
-- Generic AI aesthetics: overused font families (Inter, Roboto, Arial, system fonts), purple gradients on white, predictable layouts, cookie-cutter components
+- Generic AI aesthetics: the default AI fonts (see Typography), purple gradients on white, predictable layouts, cookie-cutter components
 - Form without function: decorative elements that harm usability or performance
 - Inaccessible designs: missing keyboard navigation, insufficient contrast, no screen reader support
-- Converging on the same choices across designs (e.g. always picking Space Grotesk)
+- Converging on the same choices across designs
 
 ## Function-First Checklist
 
