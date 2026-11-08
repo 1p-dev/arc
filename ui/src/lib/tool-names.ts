@@ -268,9 +268,10 @@ const TOOL_PROGRESS_LABELS: Record<string, string> = {
   oc_vault_manage: "Managing the vault",
   gateway: "Talking to the runtime",
   site_admin: "Administering the site",
-  // The nodes tool: the verb is the device, the hint what it was asked to do.
-  nodes: "Node",
-  oc_nodes: "Node",
+  // The nodes tool names each action (TOOL_ACTION_LABELS); this is the verb
+  // for an action not listed there.
+  nodes: "Using a device",
+  oc_nodes: "Using a device",
 };
 
 /**
@@ -379,39 +380,439 @@ export function humaniseName(raw: string): string {
   return words ? sentenceCase(words).replace(PRODUCT_NAME_WORDS, "Player One") : raw;
 }
 
+/** An action's verb, or a function of the call's arguments when one action reads two ways. */
+type ActionLabel = string | ((args: Record<string, unknown>) => string);
+
 /**
- * The verb for a call whose tool does different things by its `action`, so
- * the step says what the call did rather than what the tool is for
- * (operator, 2026-11-08: a model switch read "Checking models").
+ * Verbs for a tool that does different things by its `action` argument.
+ * `default` is the verb for an action not listed, and goes in place of the
+ * tool's TOOL_PROGRESS_LABELS verb; without it that verb applies.
  */
-function actionProgressLabel(raw: string, args: Record<string, unknown> | undefined): string | undefined {
-  if (raw !== "models" || !args) return undefined;
-  const action = typeof args.action === "string" ? args.action : "list";
-  const hasModel = typeof args.model === "string" && args.model.trim() !== "";
-  switch (action) {
-    case "switch":
-      return hasModel ? "Switching model" : "Changing effort";
-    case "set":
-      return "Changing model default";
-    case "set_effort_default":
-      return "Changing effort default";
-    case "ignore":
-      return "Ignoring model";
-    case "unignore":
-      return "Restoring model";
-    case "levels":
-      return "Checking effort levels";
-    case "effort_defaults":
-      return "Checking effort defaults";
-    default:
-      return undefined;
-  }
+type ToolActionLabels = { default?: string; actions: Record<string, ActionLabel> };
+
+/**
+ * The step says what the call did rather than what the tool is for
+ * (operator, 2026-11-08: a model switch read "Checking models"). An action
+ * that reads the same as the tool's verb is left out. Keyed by the bare tool
+ * name: the oc_ spelling of a tool reads the same.
+ */
+const TOOL_ACTION_LABELS: Record<string, ToolActionLabels> = {
+  models: {
+    actions: {
+      switch: (args) =>
+        typeof args.model === "string" && args.model.trim() !== "" ? "Switching model" : "Changing effort",
+      set: "Changing model default",
+      set_effort_default: "Changing effort default",
+      ignore: "Ignoring model",
+      unignore: "Restoring model",
+      levels: "Checking effort levels",
+      effort_defaults: "Checking effort defaults",
+    },
+  },
+  providers: {
+    default: "Checking providers",
+    actions: {
+      available: "Checking available providers",
+      discover: "Finding a provider's models",
+      connect: "Connecting provider",
+      set_order: "Reordering providers",
+      disconnect: "Disconnecting provider",
+      cooldowns: "Checking cooldowns",
+      clear_cooldown: "Clearing cooldown",
+    },
+  },
+  cron: {
+    actions: {
+      status: "Checking the scheduler",
+      list: "Listing scheduled jobs",
+      update: "Updating scheduled job",
+      remove: "Removing scheduled job",
+      run: "Running scheduled job",
+      runs: "Reading run history",
+      wake: "Sending a wake-up",
+      "disable-self": "Pausing this job",
+      "watch-state": "Checking for changes",
+      attempt: "Counting attempts",
+      "reset-attempts": "Resetting attempts",
+      "reschedule-self": "Rescheduling this job",
+      "delete-self": "Removing this job",
+    },
+  },
+  timer: {
+    actions: {
+      cancel: "Cancelling timer",
+      list: "Listing timers",
+    },
+  },
+  process: {
+    actions: {
+      list: "Listing processes",
+      log: "Reading process output",
+      write: "Writing to process",
+      "send-keys": "Sending keys",
+      submit: "Submitting input",
+      paste: "Pasting into process",
+      kill: "Stopping process",
+      clear: "Clearing finished process",
+      remove: "Removing process",
+    },
+  },
+  browser: {
+    actions: {
+      status: "Checking browser",
+      start: "Starting browser",
+      stop: "Stopping browser",
+      profiles: "Listing browser profiles",
+      sessions: "Listing browser sessions",
+      create_profile: "Creating browser profile",
+      delete_profile: "Deleting browser profile",
+      link_profile: "Linking browser profile",
+      unlink_profile: "Unlinking browser profile",
+      set_default_profile: "Setting default profile",
+      observe: "Watching the browser",
+      start_login: "Starting sign-in",
+      login_status: "Checking sign-in",
+      finish_login: "Finishing sign-in",
+      tabs: "Listing tabs",
+      open: "Opening page",
+      focus: "Switching tab",
+      close: "Closing tab",
+      claim: "Taking over a tab",
+      snapshot: "Reading page",
+      screenshot: "Taking screenshot",
+      navigate: "Opening page",
+      console: "Reading console",
+      pdf: "Saving page as PDF",
+      upload: "Uploading file",
+      dialog: "Answering dialog",
+      act: "Using the page",
+    },
+  },
+  panels: {
+    actions: {
+      list: "Listing tabs",
+      focus: "Switching tab",
+      update: "Updating tab",
+      close: "Closing tab",
+    },
+  },
+  message: {
+    actions: {
+      broadcast: "Broadcasting message",
+      poll: "Starting a poll",
+      "poll-vote": "Voting in poll",
+      react: "Reacting",
+      reactions: "Reading reactions",
+      read: "Reading messages",
+      edit: "Editing message",
+      unsend: "Unsending message",
+      reply: "Replying",
+      renameGroup: "Renaming group",
+      setGroupIcon: "Changing group icon",
+      addParticipant: "Adding to group",
+      removeParticipant: "Removing from group",
+      leaveGroup: "Leaving group",
+      sendAttachment: "Sending attachment",
+      delete: "Deleting message",
+      pin: "Pinning message",
+      unpin: "Unpinning message",
+      "list-pins": "Listing pins",
+      permissions: "Checking permissions",
+      "thread-create": "Starting a thread",
+      "thread-list": "Listing threads",
+      "thread-reply": "Replying in thread",
+      search: "Searching messages",
+      sticker: "Sending sticker",
+      "sticker-search": "Searching stickers",
+      "member-info": "Looking up member",
+      "role-info": "Looking up role",
+      "emoji-list": "Listing emoji",
+      "emoji-upload": "Uploading emoji",
+      "sticker-upload": "Uploading sticker",
+      "role-add": "Adding role",
+      "role-remove": "Removing role",
+      "channel-info": "Checking channel",
+      "channel-list": "Listing channels",
+      "channel-create": "Creating channel",
+      "channel-edit": "Editing channel",
+      "channel-delete": "Deleting channel",
+      "channel-move": "Moving channel",
+      "category-create": "Creating category",
+      "category-edit": "Editing category",
+      "category-delete": "Deleting category",
+      "topic-create": "Creating topic",
+      "topic-edit": "Editing topic",
+      "voice-status": "Checking voice status",
+      "event-list": "Listing events",
+      "event-create": "Creating event",
+      timeout: "Timing out member",
+      kick: "Removing member",
+      ban: "Banning member",
+      "set-profile": "Updating profile",
+      "set-presence": "Setting status",
+      "download-file": "Downloading file",
+    },
+  },
+  gateway: {
+    actions: {
+      restart: "Restarting the runtime",
+      "config.get": "Reading settings",
+      "config.schema.lookup": "Looking up settings",
+      "config.apply": "Applying settings",
+      "config.patch": "Changing settings",
+      "delivery.unpin": "Unlinking chat delivery",
+      "update.run": "Updating the runtime",
+    },
+  },
+  nodes: {
+    actions: {
+      status: "Checking devices",
+      describe: "Describing device",
+      devices: "Listing devices",
+      forget: "Forgetting device",
+      pending: "Checking pairing requests",
+      approve: "Approving device",
+      reject: "Rejecting device",
+      notify: "Sending notification",
+      camera_snap: "Taking photo",
+      camera_list: "Listing cameras",
+      camera_clip: "Recording video",
+      photos_latest: "Fetching latest photos",
+      screen_record: "Recording screen",
+      screen_capture: "Capturing screen",
+      displays: "Listing displays",
+      windows: "Listing windows",
+      ui_snapshot: "Reading screen",
+      ui_verify: "Checking screen",
+      input_click: "Clicking",
+      input_drag: "Dragging",
+      input_type: "Typing",
+      input_key: "Pressing key",
+      input_scroll: "Scrolling",
+      fs_list: "Listing files",
+      fs_stat: "Checking file",
+      fs_read: "Reading file",
+      fs_write: "Writing file",
+      location_get: "Getting location",
+      notifications_list: "Reading notifications",
+      notifications_action: "Handling notification",
+      device_status: "Checking device",
+      device_info: "Checking device",
+      device_permissions: "Checking device permissions",
+      device_health: "Checking device health",
+      run: "Running command",
+      invoke: "Calling device",
+    },
+  },
+  oc_vault: {
+    actions: {
+      search: "Searching the vault",
+      generate: "Generating a secret",
+      request: "Requesting a secret",
+      access_request: "Requesting access",
+      access_request_status: "Checking access request",
+      share: "Sharing a secret",
+      grant_revoke: "Revoking access",
+      release: "Releasing a secret",
+      read: "Reading a secret",
+    },
+  },
+  oc_vault_manage: {
+    actions: {
+      status: "Checking the vault",
+      item: "Reading vault item",
+      items: "Listing vault items",
+      update: "Updating vault item",
+      enable: "Enabling vault item",
+      disable: "Disabling vault item",
+      delete: "Deleting vault item",
+      references: "Finding where it is used",
+      reload_keys: "Reloading vault keys",
+      rewrap_keys: "Rewrapping vault keys",
+      grants: "Listing vault access",
+      grant: "Granting vault access",
+      revoke: "Revoking vault access",
+      access_mode: "Setting access mode",
+      access_requests: "Listing access requests",
+      access_request_decide: "Answering access request",
+      access_history: "Reading access history",
+      capability_grants: "Listing capability grants",
+      capability_grant: "Granting capability",
+      capability_grant_revoke: "Revoking capability",
+      capability_requests: "Listing capability requests",
+      capability_request_decide: "Answering capability request",
+      bindings: "Listing bindings",
+      binding_revoke: "Revoking binding",
+      sessions: "Listing vault sessions",
+      session_revoke: "Ending vault session",
+      audit: "Reading the audit log",
+      migration_status: "Checking migration",
+      migration_import: "Importing secrets",
+    },
+  },
+  teammate: {
+    default: "Talking to a teammate",
+    actions: {
+      start: "Starting a teammate chat",
+      send: "Messaging teammate",
+      wait: "Waiting for teammate",
+    },
+  },
+  subagents: {
+    actions: {
+      kill: "Stopping a helper",
+      steer: "Redirecting a helper",
+    },
+  },
+  todo: {
+    actions: {
+      view: "Reading to-do list",
+    },
+  },
+  serve_file: {
+    actions: {
+      list: "Listing served files",
+      remove: "Taking file offline",
+    },
+  },
+  tools_manage: {
+    actions: {
+      force: "Pinning tool",
+      hint: "Suggesting tool",
+      remove: "Unpinning tool",
+      reset: "Resetting tools",
+    },
+  },
+  project_admin: {
+    actions: {
+      create: "Creating project",
+      update: "Updating project",
+      set_default_workspace: "Setting project workspace",
+      delete: "Deleting project",
+      repair_defaults: "Repairing project",
+    },
+  },
+  project_membership: {
+    actions: {
+      list: "Checking project members",
+      add: "Adding to project",
+      remove: "Removing from project",
+    },
+  },
+  project_sessions: {
+    actions: {
+      set: "Moving chats to project",
+    },
+  },
+  project_skills: {
+    actions: {
+      get: "Reading project skill",
+    },
+  },
+  project_skills_admin: {
+    default: "Managing project skills",
+    actions: {
+      create: "Creating project skill",
+      update: "Updating project skill",
+      copy: "Copying skill",
+      move: "Moving skill",
+      set_visibility: "Changing skill visibility",
+      trash: "Moving skill to the bin",
+      restore: "Restoring skill",
+      delete_permanently: "Deleting skill",
+    },
+  },
+  site_admin: {
+    actions: {
+      list_agents: "Listing agents",
+      get_agent: "Reading agent settings",
+      update_agent: "Updating agent",
+      get_config: "Reading settings",
+      update_config: "Changing settings",
+      batch: "Applying settings",
+      restart: "Restarting the runtime",
+      begin_update: "Starting update",
+      clear_update: "Finishing update",
+    },
+  },
+  hosting: {
+    default: "Hosting a site",
+    actions: {
+      "host-app": "Hosting an app",
+      promote: "Making site permanent",
+      list: "Listing hosted sites",
+      stop: "Stopping app",
+      restart: "Restarting app",
+      logs: "Reading app logs",
+      unmount: "Taking site down",
+      "ack-migration": "Dismissing migration notice",
+    },
+  },
+  chat_folders: {
+    default: "Organising chats",
+    actions: {
+      list: "Listing folders",
+      list_chats: "Listing chats in folder",
+      create: "Creating folder",
+      rename: "Renaming folder",
+      move: "Moving folder",
+      reorder: "Reordering folders",
+      delete: "Deleting folder",
+      assign: "Filing chats",
+    },
+  },
+  connections: {
+    default: "Managing connections",
+    actions: {
+      catalogue: "Listing connections",
+      requirements: "Checking what it needs",
+      start: "Connecting",
+      status: "Checking connection",
+      disconnect: "Disconnecting",
+    },
+  },
+  webhook: {
+    default: "Managing webhooks",
+    actions: {
+      create: "Creating webhook",
+      list: "Listing webhooks",
+      revoke: "Revoking webhook",
+    },
+  },
+  phone_line: {
+    default: "Managing phone line",
+    actions: {
+      list: "Listing phone lines",
+      register: "Adding phone line",
+      update: "Updating phone line",
+      remove: "Removing phone line",
+      test: "Testing phone line",
+      prepare: "Preparing a call",
+      control: "Controlling the call",
+    },
+  },
+};
+
+function toolActionLabels(raw: string): ToolActionLabels | undefined {
+  return TOOL_ACTION_LABELS[raw] ?? TOOL_ACTION_LABELS[raw.replace(/^oc_/, "")];
+}
+
+/**
+ * The verb a call's own action has, or undefined when the tool takes no
+ * action or this one is not listed (the tool's default verb then applies).
+ */
+export function actionProgressLabel(raw: string, args: Record<string, unknown> | undefined): string | undefined {
+  const table = toolActionLabels(raw);
+  const action = args?.action;
+  if (!table || !args || typeof action !== "string" || !Object.hasOwn(table.actions, action)) return undefined;
+  const label = table.actions[action];
+  return typeof label === "function" ? label(args) : label;
 }
 
 export function toolProgressLabel(raw: string, args?: Record<string, unknown>): string {
   const byAction = actionProgressLabel(raw, args);
   if (byAction) return byAction;
-  const known = TOOL_PROGRESS_LABELS[raw];
+  const known = toolActionLabels(raw)?.default ?? TOOL_PROGRESS_LABELS[raw];
   if (known) return known;
   return sentenceCase(raw.replace(/^(oc_|sandbox_)/, "").replace(/_/g, " "));
 }

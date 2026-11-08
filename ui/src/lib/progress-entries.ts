@@ -5,7 +5,13 @@
 // log opens to. Nothing here keeps its own event history.
 
 import { PROGRESS_HINT_SEPARATOR, type ProgressHint } from "./progress-hints";
-import { TOOL_LIST_EXPANSIONS, humaniseName, toolHintKind, toolProgressLabel } from "./tool-names";
+import {
+  TOOL_LIST_EXPANSIONS,
+  actionProgressLabel,
+  humaniseName,
+  toolHintKind,
+  toolProgressLabel,
+} from "./tool-names";
 import { parseToolsLoadResult } from "./tools-loaded";
 
 function loadedToolLabel(name: string): string {
@@ -232,14 +238,16 @@ export function toolHint(toolName: string, args: Record<string, unknown> | undef
     case "name":
       return clip(firstString(args, ["label", "title", "agentId", "task", "name"]));
     case "action": {
-      // Action-taking tools (nodes, the vault): the action as words ("camera
-      // snap", "access request") and its subject after a colon, the command a
+      // Action-taking tools (nodes, the vault): the subject, the command a
       // node ran or the item the vault was asked about (operator, 2026-09-06:
       // "show the command value of action for the nodes tool, like we do for
-      // skills / tools", "and do something for the vault command too").
-      const action = firstString(args, ["action"]).replace(/_/g, " ");
+      // skills / tools", "and do something for the vault command too"). An
+      // action with its own verb is already said by the verb; any other
+      // reads as words ("access mode") before the subject.
       const subject =
-        firstList(args, ["command"]).join(" ") || firstString(args, ["name", "query", "ref", "item", "label"]);
+        firstList(args, ["command"]).join(" ") || firstString(args, ["path", "name", "query", "ref", "item", "label"]);
+      if (actionProgressLabel(toolName, args)) return clip(subject);
+      const action = firstString(args, ["action"]).replace(/_/g, " ");
       return clip(subject ? `${action}: ${subject}` : action);
     }
     default:

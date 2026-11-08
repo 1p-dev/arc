@@ -427,17 +427,18 @@ describe("the thing a step names, typed", () => {
 });
 
 describe("the nodes tool", () => {
-  it("names the action as words, with the command a run ran", () => {
+  it("names the action in the verb, with the command a run ran", () => {
     const [run] = buildProgressEntries(
       [{ type: "tool-call", toolCallId: "n1", toolName: "nodes", args: { action: "run", node: "host.example.com", command: ["pwsh", "-Command", "Get-Date"] }, result: "x" }],
       { isRunning: false },
     );
-    expect(run).toMatchObject({ label: "Node · run: pwsh -Command Get-Date", verb: "Node", hint: { text: "run: pwsh -Command Get-Date", kind: "action" } });
+    expect(run).toMatchObject({ label: "Running command · pwsh -Command Get-Date", verb: "Running command", hint: { text: "pwsh -Command Get-Date", kind: "action" } });
     const [snap] = buildProgressEntries(
       [{ type: "tool-call", toolCallId: "n2", toolName: "oc_nodes", args: { action: "camera_snap", node: "phone" }, result: "x" }],
       { isRunning: false },
     );
-    expect(snap).toMatchObject({ label: "Node · camera snap", hint: { text: "camera snap", kind: "action" } });
+    expect(snap).toMatchObject({ label: "Taking photo" });
+    expect(snap?.hint).toBeUndefined();
   });
 
   it("names the vault's action and the item it concerns the same way", () => {
@@ -445,12 +446,17 @@ describe("the nodes tool", () => {
       [{ type: "tool-call", toolCallId: "v1", toolName: "oc_vault", args: { action: "read", name: "OPENAI_API_KEY" }, result: "x" }],
       { isRunning: false },
     );
-    expect(read).toMatchObject({ label: "Using the vault · read: OPENAI_API_KEY", hint: { text: "read: OPENAI_API_KEY", kind: "action" } });
+    expect(read).toMatchObject({ label: "Reading a secret · OPENAI_API_KEY", hint: { text: "OPENAI_API_KEY", kind: "action" } });
     const [search] = buildProgressEntries(
       [{ type: "tool-call", toolCallId: "v2", toolName: "oc_vault", args: { action: "access_request", query: "brevo" }, result: "x" }],
       { isRunning: false },
     );
-    expect(search?.hint).toEqual({ text: "access request: brevo", kind: "action" });
+    expect(search).toMatchObject({ label: "Requesting access · brevo", hint: { text: "brevo", kind: "action" } });
+  });
+
+  it("keeps the action as words for an action with no verb of its own", () => {
+    expect(toolEntryLabel("oc_vault", { action: "rotate_everything", name: "X" })).toBe("Using the vault · rotate everything: X");
+    expect(toolEntryLabel("nodes", { action: "teleport", node: "phone" })).toBe("Using a device · teleport");
   });
 });
 
@@ -468,5 +474,41 @@ describe("models: the step says what the call did", () => {
   it("keeps the listing as a check", () => {
     expect(toolEntryLabel("models", { action: "list", provider: "openai" })).toBe("Checking models");
     expect(toolEntryLabel("models", {})).toBe("Checking models");
+  });
+});
+
+describe("tools that take an action: the step names the action", () => {
+  it("gives each listed action its own verb", () => {
+    expect(toolEntryLabel("cron", { action: "remove", jobId: "j1" })).toBe("Removing scheduled job");
+    expect(toolEntryLabel("oc_cron", { action: "list" })).toBe("Listing scheduled jobs");
+    expect(toolEntryLabel("timer", { action: "cancel", timer_id: "t1" })).toBe("Cancelling timer");
+    expect(toolEntryLabel("process", { action: "kill", sessionId: "s1" })).toBe("Stopping process");
+    expect(toolEntryLabel("panels", { action: "close", id: "tab-1" })).toBe("Closing tab");
+    expect(toolEntryLabel("oc_message", { action: "react", emoji: "+1" })).toBe("Reacting");
+    expect(toolEntryLabel("gateway", { action: "config.patch" })).toBe("Changing settings");
+    expect(toolEntryLabel("oc_vault_manage", { action: "audit" })).toBe("Reading the audit log");
+  });
+
+  it("keeps the browser's page beside the action's verb", () => {
+    expect(toolEntryLabel("browser", { action: "navigate", url: "https://www.example.com/a" })).toBe("Opening page · example.com/a");
+    expect(toolEntryLabel("browser", { action: "screenshot" })).toBe("Taking screenshot");
+  });
+
+  it("falls back to the tool's own verb for an action not worth its own", () => {
+    expect(toolEntryLabel("cron", { action: "add", job: {} })).toBe("Scheduling");
+    expect(toolEntryLabel("oc_message", { action: "send", message: "hi" })).toBe("Sending message");
+    expect(toolEntryLabel("timer", { system_message: "ping" })).toBe("Setting a timer");
+    expect(toolEntryLabel("browser", { action: "act", kind: "click" })).toBe("Using the page");
+  });
+
+  it("falls back to the table's default where the tool has no other verb", () => {
+    expect(toolEntryLabel("teammate", { action: "send", message: "hi" })).toBe("Messaging teammate");
+    expect(toolEntryLabel("teammate", {})).toBe("Talking to a teammate");
+    expect(toolEntryLabel("providers", { action: "list" })).toBe("Checking providers");
+    expect(toolEntryLabel("providers", { action: "connect", provider: "xai" })).toBe("Connecting provider");
+  });
+
+  it("does not read an inherited property as an action", () => {
+    expect(toolEntryLabel("cron", { action: "toString" })).toBe("Scheduling");
   });
 });
