@@ -110,6 +110,7 @@ import {
   resolveGatewaySessionStoreTarget,
 } from "../session-utils.js";
 import { applySessionsPatchToStore } from "../sessions-patch.js";
+import { pinStartSkills, readStartSkills } from "../../sessions/start-skills.js";
 import { appendModelFitRefusalSystemEntry } from "../system-entry.js";
 import { formatForLog } from "../ws-log.js";
 import { transcribeAudioAttachments, webchatTranscribableAttachments } from "./agent-audio-transcription.js";
@@ -452,6 +453,7 @@ export const agentHandlers: GatewayRequestHandlers = {
         reasoningLevel?: string | null;
         responseUsage?: string | null;
         elevatedLevel?: string | null;
+        skills?: string[];
       };
       to?: string;
       replyTo?: string;
@@ -617,9 +619,18 @@ export const agentHandlers: GatewayRequestHandlers = {
     // check as the `model`/`provider` params; the other keys are ungated. Only
     // defined keys survive so an empty bag is a no-op.
     let sessionOverridesPatch: Partial<SessionsPatchParams> | undefined;
+    // Skills the new chat starts with ride the same bag but are not a
+    // sessions.patch key: they are pinned into `loadedSkills` beside the patch.
+    let startSkills: string[] | undefined;
     {
-      const raw = request.sessionOverrides;
-      if (raw && typeof raw === "object") {
+      const { skills: rawSkills, ...raw } = request.sessionOverrides ?? {};
+      const skills = readStartSkills(rawSkills);
+      if (!skills.ok) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, skills.message));
+        return;
+      }
+      startSkills = skills.value;
+      if (request.sessionOverrides && typeof request.sessionOverrides === "object") {
         if (Object.prototype.hasOwnProperty.call(raw, "model") && raw.model !== undefined && !allowModelOverride) {
           respond(
             false,
@@ -1266,7 +1277,11 @@ export const agentHandlers: GatewayRequestHandlers = {
               key: requestedSessionKey,
               store,
             });
-            const merged = mergeSessionEntry(store[primaryKey], nextEntryPatch);
+            const patched = mergeSessionEntry(store[primaryKey], nextEntryPatch);
+            const merged =
+              startSkills && !inlineUserTurnRejection
+                ? { ...patched, loadedSkills: pinStartSkills(patched.loadedSkills, startSkills) }
+                : patched;
             store[primaryKey] = merged;
             // Bake start-time session overrides into the (possibly brand-new)
             // entry via the same validated applier sessions.patch uses, so the

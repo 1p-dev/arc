@@ -1,10 +1,10 @@
 ---
 name: website-builder
-description: "Making any web page the operator will see, however small: a quick HTML page, one-file demo, mock-up or small game in a tab beside the chat, up to a website, landing page or web app. Brings in the design skills (frontend-design, refero-styles, interactive-page) so nothing is hand-written without them, the options page where the operator picks a style (skipped for a closed brief), and how to show it: a single page in a panels file tab with its JavaScript in a separate file (the preview blocks inline scripts), a static site through hosting, or a dev-server project (npm, Vite, hot reload); temporary or permanent hosting and a launch checklist. A selected visual reference is the design constraint, checked against the render before handover. Gathering inspiration alone is webdesign-source-browser."
+description: "Making any web page the operator will see, however small: a quick HTML page, one-file demo, mock-up or small game in a tab beside the chat, up to a website, landing page or web app. Always starts with a picker card the agent composes, where the operator picks real style screenshots, a layout, a palette and sections and submits a brief; code comes only after that, unless they named a concrete reference, style or spec up front. Brings in the design skills (ui-cards, refero-styles, frontend-design) so nothing is hand-written without them, and how to show it: a single page in a panels file tab with its JavaScript in a separate file (the preview blocks inline scripts), a static site through hosting, or a dev-server project (npm, Vite, hot reload); temporary or permanent hosting and a launch checklist. A selected visual reference is the design constraint: its screenshot is inspected before coding and the render compared with it before handover. Gathering inspiration alone is webdesign-source-browser."
 tags: [layout, sketches, palettes, reference, screenshot]
-keywords: ["website", "build website", "web app", "live preview", "demo site", "landing page", "design brief", "style picker", "hosting", "interactive-page"]
+keywords: ["website", "build website", "web app", "live preview", "demo site", "landing page", "design brief", "style picker", "hosting", "ui_show"]
 metadata:
-  {"player-one": {"emoji": "🏗️", "tools": ["panels", "workspace_create", "workspace_write_file", "workspace_edit_file", "exec", "hosting"]}}
+  {"player-one": {"emoji": "🏗️", "tools": ["ui_show", "panels", "workspace_create", "workspace_write_file", "workspace_edit_file", "exec", "hosting"]}}
 disable-model-invocation: true
 tier: deferred
 ---
@@ -19,19 +19,19 @@ Interactive website building with live preview. This skill guides you through sc
 
 Website building leans on three other skills hard. Load them now (one `skills_load` with the array) so they're attached before STEP 0:
 
-- **`interactive-page`** — for the options page in STEP 0 (the visual style/layout/sections picker that gathers the brief). Without it you won't know how to wire `hosting` + `__1p.js` + `PlayerOne.reply()`.
-- **`refero-styles`** — for pulling real design references (screenshots, fonts, palettes) into the options page. The single most valuable element of the picker is a row of real brand thumbnails the operator can click; refero is how you get them.
-- **`frontend-design`** — for the craft (typography, hierarchy, anti-AI-slop) once you write the actual site, and for choices a selected reference leaves open. Loading early means STEP 0's options page itself looks intentional, not generic.
+- **`ui-cards`** — for the picker card in STEP 0, which you compose yourself from card components.
+- **`refero-styles`** — for pulling real design references (screenshots, fonts, palettes) into the picker card. The single most valuable element of the picker is a row of real brand thumbnails the operator can click; refero is how you get them.
+- **`frontend-design`** — for the craft (typography, hierarchy, anti-AI-slop) once you write the actual site, and for choices a selected reference leaves open. Loading early means STEP 0's picker itself looks intentional, not generic.
 
 ```
-skills_load({ skills: ["interactive-page", "refero-styles", "frontend-design"] })
+skills_load({ skills: ["ui-cards", "refero-styles", "frontend-design"] })
 ```
 
 Skip this only if you've already loaded them in this session.
 
-## STEP 0 — Start with an interactive options page. Always. (almost)
+## STEP 0 — Start with a picker card. Always. (almost)
 
-**Your default first move on any website request is to build an options page.** Not write HTML. Not pick a colour. Not scaffold. Build the picker, host it, hand the operator a URL, wait for their `PlayerOne.reply()` with the structured brief, THEN build.
+**Your default first move on any website request is to show a picker card.** Not write HTML. Not pick a colour. Not scaffold. Show the picker with `ui_show`, end your turn, take the brief from its answer, THEN build.
 
 This is the path 9 times out of 10. Don't think of it as "if the brief is open". Think of it as "unless they've already given me an exact style". Most briefs — even ones that sound clear in chat — are actually missing two or three decisions you'd otherwise have to invent. Imagined choices that diverge from the operator's taste are the #1 cause of "no, redo it from scratch".
 
@@ -54,50 +54,41 @@ If you're inventing the style, the layout, the palette, or the sections — you'
 - the operator says "you decide" or "surprise me"
 - anything where you'd otherwise be guessing the style
 
-### How to build an options page
+### How to build the picker card
 
-Use `hosting` + the `interactive-page` skill. The page replaces the chat Q&A with a visual picker: the operator sees styles, layouts, palettes side by side, clicks the ones they want, fills any text fields, hits a submit button. One `PlayerOne.reply("Brief ready", { … })` comes back as a structured brief.
+Show it with `ui_show` as a card you compose yourself under `ui-cards`, `placement: "tab"` so it opens beside the chat. No recipe covers it: do not ask `ui_show` for one, design the card to fit this brief. A `FormFlow` with a step per decision suits it (look, then subject and content), its `action` the card's final action, so one submit returns the whole brief.
 
-What goes on the page (pick what's relevant — don't overwhelm):
+What goes on it (pick what's relevant, don't overwhelm):
 
-- **Style shortlist** — six mood-board thumbnails, each a clearly different direction (light and dark, editorial and product-led, quiet and loud), so the operator starts from a real spread. Use the `refero-styles` skill to pull real screenshots + fonts + palettes; render each as a clickable card. This is the single most valuable element — let the operator pick a vibe by looking at it. Each card's reply data carries its screenshot URL and source page URL, so the brief names the exact reference that was picked.
-- **Layout shortlist** — 3-4 layout sketches (hero+grid, sidebar, single-column long-scroll, full-bleed). Inline SVG works.
-- **Colour picker** — a few palettes to choose from, or a free-pick swatch grid.
+- **Style shortlist** — six mood-board thumbnails, each a clearly different direction (light and dark, editorial and product-led, quiet and loud), so the operator starts from a real spread. Use the `refero-styles` skill to pull real screenshots; draw them as a `ChoiceCards` of one pick, two columns, each option a template child with the screenshot as an `Image`, a name, one line on the feel and a `Link` to the source page. This is the single most valuable element — let the operator pick a vibe by looking at it. Each option's data carries its screenshot URL and source page URL, so the answer names the exact reference that was picked.
+- **Layout shortlist** — 3-4 layouts (hero+grid, sidebar, single-column long-scroll, full-bleed) as choices.
+- **Palette** — a few palettes to choose from, when the style does not already set one.
 - **Sections checklist** — what does the site need? Hero, features, pricing, FAQ, contact, blog, gallery, testimonials, footer.
 - **Tone questions** — formal/playful, dense/spacious, photo-led/illustration-led.
-- **Content prompts** — site name, tagline, hero copy, primary CTA.
+- **Content prompts** — site name, tagline, hero copy, primary CTA, as text fields.
 
-Why this works better than asking in chat: the operator can SEE styles side-by-side instead of imagining "minimal vs. bold" from words. One submit returns the whole brief at once. The answer comes back as structured JSON so you build from a clear spec.
+Why this works better than asking in chat: the operator can SEE styles side-by-side instead of imagining "minimal vs. bold" from words, and one submit returns the whole brief as structured values you build from.
 
 ### The flow
 
 ```
 operator: build me a demo website
 ↓
-you:  workspace_create("design-brief")
-      workspace_write_file(id, "index.html", <options-page HTML>)
-      workspace_write_file(id, "style.css", ...)
-      <script src="__1p.js"></script>  // in the HTML, lets the page post back
-      hosting({ action: "mount", workspaceId: id })
-      panels({ action: "open", kind: "url", title: "Site picker", url: <the URL>, workspaceId: id })
-      "I've put a quick picker beside the chat — pick a style and any
-       sections you want, then click Build."
+you:  ui_show({ title, summary, placement: "tab", components: [FormFlow, steps, ChoiceCards…], data, finalActions: [<the FormFlow's action>] })
+      "I've put a quick picker beside the chat — pick a style and anything
+       else you want, then press Build."
+      end the turn
 ↓
-operator: clicks through, hits Build → PlayerOne.reply("Brief ready", { ...brief... })
+operator: picks, presses Build → the card's answer arrives as the next message, a line per field
 ↓
-you:  [[e:web-page-reply]] arrives in chat with the structured brief
-      hosting({ action: "unmount", id: <options-page id> })
-      workspace_create("the-real-site")  // a FRESH workspace — see below
+you:  workspace_create("the-real-site")
       ...scaffold the actual site from the brief...
       // a reference in the brief → "Building from a selected reference" below
-      panels({ action: "close", tabId: <the picker's tab> })
       panels({ action: "open", kind: "file", title: "<site name>", workspaceId: <real-site id>, path: "index.html" })  // its CSS, JS and pictures load with it
       // only when the site needs hosting (see "Hard boundary"): hosting mount, then a url tab on the mount instead
 ```
 
-**Build the real site in its own workspace, not the picker's.** The picker's tab live-reloads on that workspace's file changes. If you reuse the picker's workspace, the moment you start writing the real site the tab refreshes against the now-unmounted picker mount and shows "file not found", and the operator is left staring at an error until you point the tab somewhere else.
-
-**Always show the real site in a tab.** Unmounting the picker does not change its tab, and a tab keeps its kind, so close the picker's tab and open the real site: a `file` tab on its `index.html`, or, when it needs hosting, a `url` tab on the new mount. Same rule after any later remount.
+**Always show the real site in a tab**: a `file` tab on its `index.html`, or, when it needs hosting, a `url` tab on the mount. Same rule after any later remount.
 
 Skip STEP 0 only when the brief is clearly CLOSED above. "Build me a demo website" is OPEN — the operator didn't tell you what kind. Don't guess.
 
@@ -251,7 +242,7 @@ This is the only platform-specific footgun. The rest of the HTML/CSS/JS you writ
 
 ### Want the page to send results back to your chat?
 
-The mount also exposes an interactive-page wiring: include `<script src="__1p.js"></script>` and the page gets `window.PlayerOne.message(text, data)` / `PlayerOne.reply(text, data)` to post into your chat session. Use it for choice pages, custom forms, pickers, drop zones — anything where the operator interacts and you need the result. Full pattern lives in the **`interactive-page`** skill; load it when you want that behaviour.
+The mount also exposes an interactive-page wiring: include `<script src="__1p.js"></script>` and the page gets `window.PlayerOne.message(text, data)` / `PlayerOne.reply(text, data)` to post into your chat session. Use it for what a card cannot carry, such as a drawing pad or a drop zone; choices, forms and the STEP 0 picker are cards. Full pattern lives in the **`interactive-page`** skill; load it when you want that behaviour.
 
 Continue below only if the operator needs npm/HMR/framework routing.
 

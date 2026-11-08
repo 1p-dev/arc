@@ -26,6 +26,8 @@ export type ChatKickoffState = {
     text: string;
     /** Hide the synthetic first message and show only the agent's reply. */
     hidden?: boolean;
+    /** Skills the new chat starts with, pinned by the runtime before the first turn. */
+    skills?: string[];
   };
 };
 
@@ -34,6 +36,13 @@ export interface ChatKickoffOptions {
   sessionKey?: string;
   /** Send a synthetic kickoff which is never shown as an operator message. */
   hidden?: boolean;
+  /**
+   * Skills the new chat starts with. They ride the first send as
+   * `sessionOverrides.skills`, and the runtime pins them into the session
+   * before the turn runs, so the agent has them from its first reply and the
+   * transcript shows nothing of it.
+   */
+  skills?: string[];
 }
 
 /**
@@ -71,12 +80,14 @@ export function resolveChatKickoffAutoSend(
 ) {
   const kickoff = state?.kickoff;
   if (!kickoff?.text) return undefined;
-  if (kickoff.hidden) return hiddenKickoffAutoSend(kickoff.text);
+  const sessionOverrides = kickoff.skills?.length ? { sessionOverrides: { skills: kickoff.skills } } : {};
+  if (kickoff.hidden) return { ...hiddenKickoffAutoSend(kickoff.text), ...sessionOverrides };
   return {
     text: kickoff.text,
     displayText: kickoff.text,
-    onlyWhenEmpty: true,
-  } as const;
+    onlyWhenEmpty: true as const,
+    ...sessionOverrides,
+  };
 }
 
 /** Navigate to a fresh chat with `agentId` and auto-send `prompt` on arrival. */
@@ -92,6 +103,7 @@ export function navigateToChatKickoff(
     kickoff: {
       text: prompt,
       ...(options.hidden ? { hidden: true } : {}),
+      ...(options.skills?.length ? { skills: [...options.skills] } : {}),
     },
   };
   navigate(path, { state });

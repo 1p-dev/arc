@@ -71,11 +71,19 @@ describe("website reference skills", () => {
   it("carries the exact reference and the latest pick through the brief and delegation", () => {
     expect(builder).toContain("exact screenshot URL (or file path) and the source page URL");
     expect(builder).toContain("the latest confirmed choice replaces the earlier one");
-    expect(builder).toContain("Each card's reply data carries its screenshot URL and source page URL");
-    // The picker opens with six styles, matching refero-styles' default six.
-    expect(builder).toContain("**Style shortlist** — six mood-board thumbnails");
+    expect(builder).toContain("Each option's data carries its screenshot URL and source page URL");
     expect(builder).toContain("that includes its exact screenshot URL, source page URL and visual brief");
     expect(refero).toContain("the new style's screenshot and page URLs replace the old ones");
+  });
+
+  it("gathers the brief on a picker card it composes, opening with six styles", () => {
+    // The picker is a ui_show card the agent designs; no recipe covers it, and a hosted page is not the way.
+    expect(builder).toContain("as a card you compose yourself under `ui-cards`");
+    expect(builder).toContain("No recipe covers it: do not ask `ui_show` for one");
+    expect(builder).toContain('skills_load({ skills: ["ui-cards", "refero-styles", "frontend-design"] })');
+    expect(builder).not.toContain('PlayerOne.reply("Brief ready"');
+    // Six styles, matching refero-styles' default six.
+    expect(builder).toContain("**Style shortlist** — six mood-board thumbnails");
   });
 
   it("adapts the design language without a fake app, and restructures when a restyle needs it", () => {

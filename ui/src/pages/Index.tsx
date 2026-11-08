@@ -53,7 +53,7 @@ import {
 } from "@/lib/sidebar-agent-scope";
 import type { AgentEntry } from "@/monitors/agents";
 import { NewChatAgentNote } from "@/components/chat/NewChatAgentNote";
-import { PlatformUpgradeNotice } from "@/components/platform/PlatformUpgradeNotice";
+import { HomeNotices } from "@/components/chat-home/notices/HomeNotices";
 import { PlayerOneInlineMark } from "@/components/PlayerOneInlineMark";
 import { ExamplePromptBox } from "@/components/chat-home/ExamplePromptBox";
 import { ChatPageLoadingState } from "@/components/chat/OpenedChatLoadingState";
@@ -1307,13 +1307,11 @@ export default function Dashboard() {
                     it is hidden rather than given alt text that would be read
                     out before "How can". */}
                 <div className="w-full max-w-[795px] mx-auto px-3 text-center">
-                  {/* A newer platform version, when there is one: a quiet
-                      one-line card above the greeting, in the composer's
-                      column. It renders nothing otherwise, so the hero does
-                      not move for it. */}
-                  <div className="mb-6 flex justify-center empty:hidden">
-                    <PlatformUpgradeNotice />
-                  </div>
+                  {/* The landing's notices (a newer platform version, no
+                      decision model): quiet one-line cards above the greeting,
+                      in the composer's column. Empty, the slot takes no space,
+                      so the hero does not move for it. */}
+                  <HomeNotices />
                   <h1 className={cn(
                     // items-baseline, not items-center: a replaced element's baseline is its
                     // bottom edge, so the mark sits ON the text baseline. Centring

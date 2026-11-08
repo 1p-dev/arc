@@ -54,6 +54,33 @@ describe("chat kickoff navigation", () => {
     });
   });
 
+  it("carries the skills a chat starts with into its first send, visible or hidden", () => {
+    const navigate = vi.fn();
+    const sessionKey = "agent:main:aa:33333333-3333-4333-8333-333333333333";
+    navigateToChatKickoff(navigate, "Help me set up a decision model.", "main", {
+      sessionKey,
+      skills: ["decision-provider-setup"],
+    });
+    const state = navigate.mock.calls[0][1].state;
+    expect(state).toEqual({
+      kickoff: { text: "Help me set up a decision model.", skills: ["decision-provider-setup"] },
+    });
+    expect(resolveChatKickoffAutoSend(state)).toEqual({
+      text: "Help me set up a decision model.",
+      displayText: "Help me set up a decision model.",
+      onlyWhenEmpty: true,
+      sessionOverrides: { skills: ["decision-provider-setup"] },
+    });
+    expect(
+      resolveChatKickoffAutoSend({ kickoff: { text: "Begin.", hidden: true, skills: ["setup-project"] } }),
+    ).toEqual({
+      text: `${HIDDEN_KICKOFF_PREFIX} Begin.`,
+      suppressPreview: true,
+      onlyWhenEmpty: true,
+      sessionOverrides: { skills: ["setup-project"] },
+    });
+  });
+
   it("keeps ordinary kickoff messages visible", () => {
     expect(
       resolveChatKickoffAutoSend({ kickoff: { text: "Open this alert." } }),
