@@ -344,6 +344,7 @@ const TOOL_HINT_KINDS: Record<string, ProgressHintKind> = {
   vault: "action",
   oc_vault: "action",
   oc_vault_manage: "action",
+  models: "name",
   oc_sessions_spawn: "name",
   sessions_spawn: "name",
   task_spawn_worker: "name",
@@ -378,7 +379,38 @@ export function humaniseName(raw: string): string {
   return words ? sentenceCase(words).replace(PRODUCT_NAME_WORDS, "Player One") : raw;
 }
 
-export function toolProgressLabel(raw: string): string {
+/**
+ * The verb for a call whose tool does different things by its `action`, so
+ * the step says what the call did rather than what the tool is for
+ * (operator, 2026-11-08: a model switch read "Checking models").
+ */
+function actionProgressLabel(raw: string, args: Record<string, unknown> | undefined): string | undefined {
+  if (raw !== "models" || !args) return undefined;
+  const action = typeof args.action === "string" ? args.action : "list";
+  const hasModel = typeof args.model === "string" && args.model.trim() !== "";
+  switch (action) {
+    case "switch":
+      return hasModel ? "Switching model" : "Changing effort";
+    case "set":
+      return "Changing model default";
+    case "set_effort_default":
+      return "Changing effort default";
+    case "ignore":
+      return "Ignoring model";
+    case "unignore":
+      return "Restoring model";
+    case "levels":
+      return "Checking effort levels";
+    case "effort_defaults":
+      return "Checking effort defaults";
+    default:
+      return undefined;
+  }
+}
+
+export function toolProgressLabel(raw: string, args?: Record<string, unknown>): string {
+  const byAction = actionProgressLabel(raw, args);
+  if (byAction) return byAction;
   const known = TOOL_PROGRESS_LABELS[raw];
   if (known) return known;
   return sentenceCase(raw.replace(/^(oc_|sandbox_)/, "").replace(/_/g, " "));

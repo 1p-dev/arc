@@ -61,18 +61,16 @@ import { resolveRoleHint, resolveSkillsRoleHint } from "./roles.js";
  *     turn (used by the prompt preview panel)
  *   - copy — duplicate one agent's config into another's workspace
  *   - inspect — same as preview but also returns each file's full content
- *     and the last captured system prompt (for the deep-dive panel)
+ *     (the Prompt tab's toggles; the prompt itself is `prompt-config.assemble`)
  *   - system-prompt — return the most recent captured llm_input (from the
  *     in-memory cache, falling back to the on-disk .prompt-capture.json)
  *
- * The last two read from the prompt-capture machinery (shared with the
- * llm_input hooks) via `getLlmInputCache()` + `loadCaptureFromDisk`, and both
- * answer "prompt capture is off" while `diagnostics.promptCapture` is false,
- * which is the default (operator, 2026-09-14). `inspect` still serves its other
- * half -- the bootstrap files, the custom files and the plugin toggles are
- * prompt CONFIG, not capture, and the Prompt tab edits them whether or not
- * anything is being captured; only `baseSystemPrompt` goes null, with a reason
- * beside it. `system-prompt` is capture and nothing else, so it refuses.
+ * `system-prompt` reads the prompt-capture machinery (shared with the
+ * llm_input hooks) via `getLlmInputCache()` + `loadCaptureFromDisk`, and refuses
+ * while `diagnostics.promptCapture` is off, the default (operator,
+ * 2026-09-14). `inspect` no longer carries the last capture: a last turn's
+ * prompt is not the agent's prompt, and the Prompt tab builds the real one
+ * with `prompt-config.assemble` (operator, 2026-11-08).
  */
 /**
  * Core handlers since plugin-migration chunk 23 (cutover batch 1); the bodies
@@ -417,54 +415,11 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
       });
     }
 
-    // Include the cached system prompt when the feature is on (latest across
-    // any session of this agent; in-memory first, then disk fallback). Off, the
-    // panel that renders it is hidden rather than shown empty, so the payload
-    // says which it is instead of leaving the UI to guess.
-    const promptCaptureEnabled = isPromptCaptureEnabled();
-    const cache = getLlmInputCache();
-    let cached: ReturnType<typeof cache.get> = undefined;
-    if (promptCaptureEnabled) {
-      for (const [k, v] of cache) {
-        if (!k.startsWith(`${agentId}::`)) {
-          continue;
-        }
-        if (!cached || v.capturedAt > cached.capturedAt) {
-          cached = v;
-        }
-      }
-      if (!cached) {
-        cached = (await loadCaptureFromDisk(agentId)) ?? undefined;
-      }
-    }
-    const baseSystemPrompt = cached
-      ? {
-          content: cached.systemPrompt,
-          userPrompt: cached.userPrompt,
-          historyCount: cached.historyCount,
-          provider: cached.provider,
-          model: cached.model,
-          imagesCount: cached.imagesCount,
-          tools: cached.tools ?? [],
-          capturedAt: cached.capturedAt,
-          // Which session the capture came from: a long-lived chat carries
-          // every tool ever attached to it, so the tool count only reads
-          // right beside the session it measured.
-          sessionKey: cached.sessionKey ?? null,
-          inputTokens: cached.inputTokens ?? null,
-          outputTokens: cached.outputTokens ?? null,
-        }
-      : null;
-
     respond(true, {
       agentId,
       sections,
       config,
       basePromptMode: config.basePrompt.mode,
-      baseSystemPrompt,
-      promptCapture: promptCaptureEnabled
-        ? { enabled: true }
-        : { enabled: false, reason: PROMPT_CAPTURE_DISABLED_REASON },
     });
   },
 };

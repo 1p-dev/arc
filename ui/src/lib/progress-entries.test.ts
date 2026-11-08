@@ -453,3 +453,20 @@ describe("the nodes tool", () => {
     expect(search?.hint).toEqual({ text: "access request: brevo", kind: "action" });
   });
 });
+
+describe("models: the step says what the call did", () => {
+  it("reads a switch as a switch, with the model it names", () => {
+    expect(toolEntryLabel("models", { action: "switch", model: "openai/gpt-6-astra", thinkingLevel: "high" })).toBe(
+      "Switching model · openai/gpt-6-astra (high)",
+    );
+  });
+
+  it("reads a thinking-only switch as an effort change", () => {
+    expect(toolEntryLabel("models", { action: "switch", thinkingLevel: "high" })).toBe("Changing effort · effort high");
+  });
+
+  it("keeps the listing as a check", () => {
+    expect(toolEntryLabel("models", { action: "list", provider: "openai" })).toBe("Checking models");
+    expect(toolEntryLabel("models", {})).toBe("Checking models");
+  });
+});

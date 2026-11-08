@@ -200,6 +200,14 @@ function shortUrl(url: string): string {
 /** The one argument worth putting beside the verb: a file, a query, a name. */
 export function toolHint(toolName: string, args: Record<string, unknown> | undefined): string {
   if (!args) return "";
+  if (toolName === "models") {
+    // The model a change names, or the effort level a thinking-only switch sets.
+    const model = firstString(args, ["model"]);
+    const level = firstString(args, ["thinkingLevel"]);
+    const action = firstString(args, ["action"]) || "list";
+    if (!["switch", "set", "ignore", "unignore", "set_effort_default", "levels"].includes(action)) return "";
+    return clip(model ? (level ? `${model} (${level})` : model) : level ? `effort ${level}` : "");
+  }
   switch (toolHintKind(toolName)) {
     case "file":
       return clip(
@@ -250,7 +258,7 @@ export function toolEntryHint(
 }
 
 export function toolEntryLabel(toolName: string, args: Record<string, unknown> | undefined): string {
-  const verb = toolProgressLabel(toolName);
+  const verb = toolProgressLabel(toolName, args);
   const hint = toolHint(toolName, args);
   return hint ? `${verb}${PROGRESS_HINT_SEPARATOR}${hint}` : verb;
 }
@@ -417,7 +425,7 @@ export function buildProgressEntries(
           id: toolId,
           kind: "tool",
           label: step?.label ?? toolEntryLabel(toolName, args),
-          ...(hint ? { verb: step?.verb ?? toolProgressLabel(toolName), hint } : {}),
+          ...(hint ? { verb: step?.verb ?? toolProgressLabel(toolName, args), hint } : {}),
           status,
           tool,
         });
