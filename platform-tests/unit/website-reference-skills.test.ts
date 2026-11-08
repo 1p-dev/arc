@@ -72,6 +72,8 @@ describe("website reference skills", () => {
     expect(builder).toContain("exact screenshot URL (or file path) and the source page URL");
     expect(builder).toContain("the latest confirmed choice replaces the earlier one");
     expect(builder).toContain("Each card's reply data carries its screenshot URL and source page URL");
+    // The picker opens with six styles, matching refero-styles' default six.
+    expect(builder).toContain("**Style shortlist** — six mood-board thumbnails");
     expect(builder).toContain("that includes its exact screenshot URL, source page URL and visual brief");
     expect(refero).toContain("the new style's screenshot and page URLs replace the old ones");
   });
