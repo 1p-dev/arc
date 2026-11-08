@@ -7,6 +7,7 @@ import path from "node:path";
 import type { Duplex } from "node:stream";
 import { generateNoVncPassword, NOVNC_PASSWORD_ENV_KEY } from "../agents/sandbox/novnc-auth.js";
 import { loadConfig } from "../config/config.js";
+import { readConfiguredPublicUrl } from "../gateway/public-url.js";
 import { createManagedTempDirSync } from "../infra/managed-temp.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { createPluginRuntime } from "../plugins/runtime/index.js";
@@ -285,6 +286,7 @@ function resolvePublicLoginUrl(path: string): string {
   const candidates = [
     process.env.PLAYER_ONE_PUBLIC_URL,
     process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL,
+    readConfiguredPublicUrl(),
     process.env.PLAYER_ONE_GATEWAY_LISTEN_URL,
     // Last, and a different fact: the former sidecar's INTERNAL URL.
     process.env.PLAYER_ONE_GATEWAY_URL,

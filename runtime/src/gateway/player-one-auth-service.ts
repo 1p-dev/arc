@@ -43,6 +43,7 @@ import { PAIRING_SETUP_BOOTSTRAP_PROFILE } from "../shared/device-bootstrap-prof
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { registerMaintenanceJob } from "./maintenance-scheduler.js";
 import { ADMIN_SCOPE, APPROVALS_SCOPE, PAIRING_SCOPE, READ_SCOPE, WRITE_SCOPE } from "./method-scopes.js";
+import { readConfiguredPublicUrl } from "./public-url.js";
 import type { GatewayRole } from "./role-policy.js";
 
 export const PLAYER_ONE_AUTH_TOKEN_LIFETIME_MS = 24 * 60 * 60 * 1000;
@@ -594,8 +595,8 @@ function parseRoutableHttpUrl(value: string | undefined): URL | null {
 /**
  * The public origin the sign-in callback is built under, by the A2A rule: the
  * first of `ROUTABLE_PUBLIC_URL_ENV_NAMES` that parses and is not a bind
- * address. A name holding something unusable is skipped, not taken, so the
- * next name can still answer.
+ * address, else `gateway.publicUrl` from the config. A name holding something
+ * unusable is skipped, not taken, so the next name can still answer.
  */
 function resolvePublicOriginForSignIn(env: NodeJS.ProcessEnv): URL | null {
   for (const name of ROUTABLE_PUBLIC_URL_ENV_NAMES) {
@@ -604,7 +605,7 @@ function resolvePublicOriginForSignIn(env: NodeJS.ProcessEnv): URL | null {
       return origin;
     }
   }
-  return null;
+  return parseRoutableHttpUrl(readConfiguredPublicUrl());
 }
 
 /** The configured list's entries, split on commas and whitespace; empty when the value holds only separators. */

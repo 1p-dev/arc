@@ -20,6 +20,7 @@
 
 import type { IncomingMessage } from "node:http";
 import { PUBLIC_GATEWAY_URL_ENV_NAMES } from "../../gateway/player-one-auth-service.js";
+import { readConfiguredPublicUrl } from "../../gateway/public-url.js";
 import { reconstructForwardedRequestUrl } from "../../infra/net/forwarded-request-url.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 // FROM ITS OWNER, NOT THROUGH `service.ts`'s RE-EXPORT. `service.ts:187`
@@ -80,7 +81,9 @@ export function resolveA2aExpectedOrigin(env: NodeJS.ProcessEnv = process.env): 
     }
     return origin;
   }
-  return null;
+  // Checked by its own parser (an origin, never a bind address), so it needs
+  // no bind-address test here.
+  return normalizeA2aOrigin(readConfiguredPublicUrl() ?? "") ?? null;
 }
 
 /**
