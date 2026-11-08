@@ -141,29 +141,29 @@ export function createContextSearchTool(
     name: "context_search",
     label: "Context Search",
     description:
-      "Your first call at every boundary: a new conversation, a new task, a change of direction. Skip it only when the answer is the same for everyone and touches nothing this person owns, chose or configured. It searches skills, tools, flows, triggers, agents, Forge templates, chats, jobs, tasks, workspace files and Fold memory (`query`, `query2`, `keywords`), a judge reads summaries of what was found against your `brief` and decides what an agent doing this work needs in hand, and the result IS the context: the tools you need attached and callable now, the skills you need in full, the memory notes that fit in full or in part with a reference, and pointers for the rest with their sizes. What this session already has is left out and named; after a compaction it comes back. Write the brief yourself: the task, what you intend to do, what you may need and of what kind, what you already know, exact names or error text. Then work from what came back; a second search is for a different subject. A skill or tool you can name: load it with skills_load or tools_load, not a search. `attach: []` returns pointers alone, for a question about what exists. `budget` sets the size you aim for. `raw: true` is for an exact lookup or a catalogue sweep, never beside a ranked search.",
+      "Your first call at every boundary: a new conversation, a new task, a change of direction. Skip it only when the answer is the same for everyone and touches nothing this person owns, chose or configured. It finds what you need for the task in front of you and brings it into this chat. It looks through their memory and files, past chats and jobs, and the platform's skills, tools, flows and agents; a judge reads what it found against your `brief`, and you get back what someone doing this work needs: the notes and files that answer it, the skills in full, the tools attached and ready to call, and pointers to the rest with their sizes. What this chat already has is named, not repeated; after a compaction it comes back. Write the brief the way you'd ask a colleague to fetch what you need: what you're doing, what you're looking for, what you already know, exact names or error text. `query` and `keywords` decide what can be found; the brief decides what you get. Work from the result, and search again for a different subject. A skill or tool you can already name: load it with skills_load or tools_load. `attach: []` returns pointers only; `budget` sets the size; `raw: true` is for an exact lookup or a catalogue sweep, not alongside a ranked search.",
     parameters: {
       type: "object",
       properties: {
         brief: {
           type: "string",
           description:
-            "Needed unless raw. The task; what you need and its kind (skill, tool, flow, agent to hand work to, past decision, chat, job, code, file), the one you need most first; facts you know, not guesses; exact names or error text; what to leave out. No contact details. The ranker sees only the brief and keeps what it asks for.",
+            "Needed unless raw. What you're doing and what you're looking for, the most important first (a file, a past decision, a skill, a tool, an agent to hand work to...), with what you already know and any exact names or error text. The judge sees only this, so say what would actually help you. No contact details.",
         },
         query: {
           type: "string",
           description:
-            "Natural-language question for semantic (Fold) search, and keyword search when keywords is absent. A search needs query or keywords.",
+            "What you're looking for, as a sentence: searched by meaning in memory, and by keyword too when you give no keywords. A search needs query or keywords.",
         },
         query2: {
           type: "string",
           description:
-            "A genuinely different second angle, by default the capability behind the task (writing, connecting, researching), which reaches the skill and tool catalogues. Never a paraphrase.",
+            "A second, different angle, usually the capability behind the task (writing, connecting, researching), which helps reach the right skills and tools. Not a rewording of query.",
         },
         keywords: {
           type: "string",
           description:
-            "A few exact terms, not a sentence, for the full-text, skill, tool and flow sources. Without query, Fold is skipped.",
+            "A few exact terms (names, file names, error text) for the keyword sources: files, chats, jobs, skills, tools, flows. Without query, memory is not searched.",
         },
         after: {
           type: "string",
@@ -212,17 +212,17 @@ export function createContextSearchTool(
           type: "array",
           items: { type: "string", enum: ["skills", "tools", "memory"] },
           description:
-            "Which groups the result may attach or inline, default all three. [] returns pointers alone, for a question about what exists rather than work to do.",
+            "Which kinds the result may bring in, default all three. [] gives pointers only, for when you want to know what exists rather than do the work.",
         },
         budget: {
           type: "number",
           description:
-            "The size the result aims for, in bytes (default 50000). It stays as small as the task allows whatever you set.",
+            "Roughly how many bytes the result may bring in (default 50000). It stays as small as the task allows.",
         },
         refresh: {
           type: "array",
           items: { type: "string" },
-          description: "Skill names or note references to return again although this session already has them.",
+          description: "Skills or notes to bring in again, by name or reference, though this chat already has them.",
         },
         timeout: {
           type: "number",

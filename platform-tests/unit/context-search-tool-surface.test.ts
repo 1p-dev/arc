@@ -40,8 +40,9 @@ describe("the context_search tool surface", () => {
     // call, since the force-loaded prose that taught it leaves the prefix:
     // when to search and when not, that the result is the context itself,
     // how to write the brief, load a named skill rather than search, and
-    // the three switches.
-    expect(Buffer.byteLength(tool.description, "utf8")).toBe(1274);
+    // the three switches. 1258 from 2026-11-08 (Frank): rewritten to say
+    // what the call does and how to ask, the opening rules kept word for word.
+    expect(Buffer.byteLength(tool.description, "utf8")).toBe(1258);
     // 4892 until 2026-09-16, when the skills cap (at most five, ordered by
     // relevance) went into the wording: 33 bytes more, on purpose. 5019 from
     // the same day: forge_templates is opt-in (default 0, floor 0.60), and the
@@ -66,7 +67,8 @@ describe("the context_search tool surface", () => {
     // 4215 from 2026-11-07 (hydrated context search, Frank's decision): the
     // result is the context itself, and `attach`, `budget` and `refresh` say
     // which groups may come in, how much, and what to return again.
-    expect(Buffer.byteLength(JSON.stringify(tool.parameters), "utf8")).toBe(4215);
+    // 4247 from 2026-11-08: the parameter texts say what each is for in plain words.
+    expect(Buffer.byteLength(JSON.stringify(tool.parameters), "utf8")).toBe(4247);
   });
 
   it("pins the parameter names and their order", () => {
@@ -126,10 +128,10 @@ describe("the context_search tool surface", () => {
         ]),
     );
     expect(bytes).toEqual({
-      brief: 320,
-      query: 131,
-      query2: 178,
-      keywords: 115,
+      brief: 308,
+      query: 150,
+      query2: 173,
+      keywords: 155,
       after: 121,
       before: 43,
       sources: 104,
@@ -137,9 +139,9 @@ describe("the context_search tool surface", () => {
       raw: 127,
       publicChats: 119,
       limit: 103,
-      attach: 148,
-      budget: 110,
-      refresh: 86,
+      attach: 142,
+      budget: 101,
+      refresh: 91,
       timeout: 62,
       types: 154,
       verbose: 105,

@@ -48,8 +48,13 @@ export const JUDGE_MAX_PARTS = 8;
 // ---------------------------------------------------------------------------
 
 /** Who the judgement serves (decision: the judge is told it serves an agent about to work). */
+// The second and third sentences: on mai (2026-11-08) a brief to open some documents that also said "need file search tools" got
+// three search-how-to skills inlined and six search tools attached, and not
+// the note listing the files.
 export const HYDRATE_READER =
-  "An AI agent is about to do the work in `brief`, or is preparing itself to do it, or is answering the question in it.";
+  "An AI agent is about to do the work in `brief`, or is preparing itself to do it, or is answering the question in it. " +
+  "It needs what does that: the facts, files and notes that answer it, and the skills and tools that act on it. " +
+  "This search is already finding things for it, so a skill or tool for searching, indexing or loading helps only when the task itself is about searching or indexing.";
 
 /** Related is not enough: the bar is in hand. */
 export const IN_HAND_NO = "it is related to the brief, but the agent does not need it in hand";
