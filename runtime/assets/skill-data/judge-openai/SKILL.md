@@ -1,6 +1,6 @@
 ---
 name: judge-openai
-description: "OpenAI's Decisions API as a judgement model: when it judges (a fallback after TypeSafe), what it needs, what leaves the customer's Player One, price, and limits."
+description: "OpenAI's Decisions API as a decision model: when it judges (a fallback after TypeSafe), what it needs, what leaves the customer's Player One, price, and limits."
 parent: judge-router
 tier: deferred
 metadata:
@@ -15,9 +15,9 @@ OpenAI's Decisions API answers the same typed questions as TypeSafe's Jev, with 
 
 ## A fallback after TypeSafe
 
-The judge uses a judgement model whenever it has one: TypeSafe's Jev first, then a decisions endpoint the customer connected, then GPT-6 Luna on an OpenAI API key, then Vercel AI Gateway. So an OpenAI key alone makes `judge` work, and an unpinned call that fails on TypeSafe falls back to it. The customer can also pick it on Admin > Judgement Models (OpenAI, GPT-6 Luna), and a call can name `openai/gpt-6-luna` in its `model`.
+The judge uses a decision model whenever it has one: TypeSafe's Jev first, then a decisions endpoint the customer connected, then GPT-6 Luna on an OpenAI API key, then Vercel AI Gateway. So an OpenAI key alone makes `judge` work, and an unpinned call that fails on TypeSafe falls back to it. The customer can also pick it on Admin > Decision Models (OpenAI, GPT-6 Luna), and a call can name `openai/gpt-6-luna` in its `model`.
 
-The judgement model also ranks agents' search results, unless there is a Search ranking rule on Agent Models, so an OpenAI key alone ranks search through the Decisions API. It has not been measured on a search-ranking call, which asks up to 80 questions in one request; if searches slow down or lose their ranking, a TypeSafe key, or a Search ranking rule, takes it off that job.
+The decision model also ranks agents' search results, unless there is a Search ranking rule on Agent Models, so an OpenAI key alone ranks search through the Decisions API. It has not been measured on a search-ranking call, which asks up to 80 questions in one request; if searches slow down or lose their ranking, a TypeSafe key, or a Search ranking rule, takes it off that job.
 
 Player One calls it with the OpenAI API key only. A ChatGPT (Codex) sign-in is not used for it.
 

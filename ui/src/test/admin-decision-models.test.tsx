@@ -7,7 +7,7 @@ import type { ModelPurposes, PurposeProvider } from "@/gateway/modelPurposesApi"
 import { fixtureModelPurposes } from "@/test/helpers/model-purposes";
 
 /**
- * Admin > Judgement Models: the model the judge tool answers with when a
+ * Admin > Decision Models: the model the judge tool answers with when a
  * call names none. Its rows are models.purposes' `judgement` answer on the
  * fixture catalogue, and a pick writes agents.defaults.judgementModel.
  */
@@ -30,7 +30,7 @@ vi.mock("@/gateway/store", async () => {
 vi.mock("@/site-assist/SiteAssistContext", () => ({ useAssistDefinition: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-import { JudgementModelsSection } from "@/components/settings/JudgementModelsSection";
+import { DecisionModelsSection } from "@/components/settings/DecisionModelsSection";
 
 function judgement(): PurposeProvider {
   return (state.purposes as ModelPurposes).purposes.judgement.providers[0];
@@ -53,7 +53,7 @@ function automatic(list: HTMLElement): HTMLButtonElement {
 function renderPage() {
   return render(
     <MemoryRouter>
-      <JudgementModelsSection />
+      <DecisionModelsSection />
     </MemoryRouter>,
   );
 }
@@ -78,11 +78,11 @@ afterEach(() => {
   cleanup();
 });
 
-describe("Admin > Judgement Models", () => {
-  it("lists each judgement provider's rows, the default marked, and Automatic in use when nothing is chosen", async () => {
+describe("Admin > Decision Models", () => {
+  it("lists each decision model provider's rows, the default marked, and Automatic in use when nothing is chosen", async () => {
     const provider = judgement();
     renderPage();
-    const list = await waitFor(() => screen.getByRole("group", { name: "Judgement models" }));
+    const list = await waitFor(() => screen.getByRole("group", { name: "Decision models" }));
     for (const row of provider.rows) expect(cardFor(list, provider.provider, row.id)).toBeTruthy();
     expect(within(cardFor(list, provider.provider, provider.default!)).getByText("Default")).toBeTruthy();
     expect(automatic(list).getAttribute("aria-pressed")).toBe("true");
@@ -91,7 +91,7 @@ describe("Admin > Judgement Models", () => {
   it("writes agents.defaults.judgementModel for a pick, and clears it for Automatic", async () => {
     const provider = judgement();
     renderPage();
-    const list = await waitFor(() => screen.getByRole("group", { name: "Judgement models" }));
+    const list = await waitFor(() => screen.getByRole("group", { name: "Decision models" }));
     fireEvent.click(cardFor(list, provider.provider, provider.default!));
     await waitFor(() =>
       expect(patches()).toEqual([
@@ -109,7 +109,7 @@ describe("Admin > Judgement Models", () => {
     const row = provider.rows[0];
     provider.current = { saved: row.id, row: row.id, status: "current" };
     renderPage();
-    const list = await waitFor(() => screen.getByRole("group", { name: "Judgement models" }));
+    const list = await waitFor(() => screen.getByRole("group", { name: "Decision models" }));
     expect(cardFor(list, provider.provider, row.id).getAttribute("aria-pressed")).toBe("true");
     expect(automatic(list).getAttribute("aria-pressed")).toBe("false");
   });
@@ -119,7 +119,7 @@ describe("Admin > Judgement Models", () => {
     const row = provider.rows[0];
     provider.current = { saved: "fixture-judge-legacy", row: row.id, status: "replaced" };
     renderPage();
-    const list = await waitFor(() => screen.getByRole("group", { name: "Judgement models" }));
+    const list = await waitFor(() => screen.getByRole("group", { name: "Decision models" }));
     expect(screen.getByText(new RegExp(`The saved model fixture-judge-legacy was replaced by ${row.name}`))).toBeTruthy();
     expect(cardFor(list, provider.provider, row.id).getAttribute("aria-pressed")).toBe("true");
   });
@@ -128,7 +128,7 @@ describe("Admin > Judgement Models", () => {
     const provider = judgement();
     provider.current = { saved: "fixture-judge-unlisted", status: "not-offered" };
     renderPage();
-    const list = await waitFor(() => screen.getByRole("group", { name: "Judgement models" }));
+    const list = await waitFor(() => screen.getByRole("group", { name: "Decision models" }));
     expect(screen.getByText(/fixture-judge-unlisted is not one the catalogue lists/)).toBeTruthy();
     expect(automatic(list).getAttribute("aria-pressed")).toBe("false");
   });
@@ -137,13 +137,13 @@ describe("Admin > Judgement Models", () => {
     const provider = judgement();
     delete provider.default;
     renderPage();
-    const list = await waitFor(() => screen.getByRole("group", { name: "Judgement models" }));
+    const list = await waitFor(() => screen.getByRole("group", { name: "Decision models" }));
     expect(
       screen.getByText(
-        "Automatic has no judgement provider to use. Pick a model below to use it, or connect a judgement provider under Admin > Providers.",
+        "Automatic has no decision model provider to use. Pick a model below to use it, or connect a decision model provider under Admin > Providers.",
       ),
     ).toBeTruthy();
-    expect(screen.queryByText("Needs a judgement provider connected under Admin > Providers.")).toBeNull();
+    expect(screen.queryByText("Needs a decision model provider connected under Admin > Providers.")).toBeNull();
     // The model is still pickable.
     fireEvent.click(cardFor(list, provider.provider, provider.rows[0].id));
     await waitFor(() =>
@@ -157,13 +157,13 @@ describe("Admin > Judgement Models", () => {
     const provider = judgement();
     Object.assign(provider, { usable: false, reason: "not-connected" });
     renderPage();
-    const list = await waitFor(() => screen.getByRole("group", { name: "Judgement models" }));
+    const list = await waitFor(() => screen.getByRole("group", { name: "Decision models" }));
     const card = cardFor(list, provider.provider, provider.default!);
     expect(card.disabled).toBe(true);
     const group = card.closest("section") as HTMLElement;
     expect(within(group).getByText(/Not connected\./)).toBeTruthy();
     expect(within(group).getByRole("link", { name: "Providers" }).getAttribute("href")).toBe("/admin/providers");
-    expect(screen.getByText("Needs a judgement provider connected under Admin > Providers.")).toBeTruthy();
+    expect(screen.getByText("Needs a decision model provider connected under Admin > Providers.")).toBeTruthy();
     fireEvent.click(card);
     expect(patches()).toEqual([]);
   });
@@ -172,22 +172,22 @@ describe("Admin > Judgement Models", () => {
     const provider = judgement();
     Object.assign(provider, { usable: false, reason: "switched-off" });
     const first = renderPage();
-    let list = await waitFor(() => screen.getByRole("group", { name: "Judgement models" }));
+    let list = await waitFor(() => screen.getByRole("group", { name: "Decision models" }));
     expect(cardFor(list, provider.provider, provider.default!).disabled).toBe(true);
     expect(within(list).getByText(/Switched off\./)).toBeTruthy();
     first.unmount();
 
     Object.assign(provider, { reason: "unavailable" });
     renderPage();
-    list = await waitFor(() => screen.getByRole("group", { name: "Judgement models" }));
+    list = await waitFor(() => screen.getByRole("group", { name: "Decision models" }));
     expect(within(list).getByText(/Its accounts can't be used right now\./)).toBeTruthy();
   });
 
-  it("says what it needs when no judgement provider offers a model", async () => {
+  it("says what it needs when no decision model provider offers a model", async () => {
     (state.purposes as ModelPurposes).purposes.judgement.providers = [];
     renderPage();
     await waitFor(() =>
-      expect(screen.getByText("Needs a judgement provider connected under Admin > Providers.")).toBeTruthy(),
+      expect(screen.getByText("Needs a decision model provider connected under Admin > Providers.")).toBeTruthy(),
     );
   });
 });

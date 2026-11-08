@@ -27,7 +27,7 @@ export function ProviderDataTermsConsent({
   disabled?: boolean;
   /** The provider's terms and data-use pages for this kind of connection. */
   links?: { terms?: string; dataUse?: string };
-  /** A judgement provider, which is also sent the browser pages agents work on. */
+  /** A decision model provider, which is also sent the browser pages agents work on. */
   judgement?: boolean;
 }) {
   const id = useId();

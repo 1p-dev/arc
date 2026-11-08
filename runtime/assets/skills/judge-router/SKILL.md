@@ -1,19 +1,19 @@
 ---
 name: judge-router
-description: "Judgement models and the judge tool: typed questions about a piece of text, answered with probabilities in a fraction of a second (TypeSafe's Jev, or OpenAI's Decisions API). Has a worked call you can copy. Load when the user asks for TypeSafe, OpenAI's Decisions API, a judgement model or the judge tool by name, or when you are about to call judge. Beta: TypeSafe's API may still change."
+description: "Decision models (formerly called judgement models) and the judge tool: typed questions about a piece of text, answered with probabilities in a fraction of a second (TypeSafe's Jev, or OpenAI's Decisions API). Has a worked call you can copy. Load when the user asks for TypeSafe, OpenAI's Decisions API, a decision model or the judge tool by name, or when you are about to call judge. Beta: TypeSafe's API may still change."
 tier: deferred
-tags: [judge, judgement, judgment, typesafe, type-safe, jev, system-one, noul, calibrated, probabilities, openai, decisions]
+tags: [judge, decision-model, decision-models, judgement, judgment, typesafe, type-safe, jev, system-one, noul, calibrated, probabilities, openai, decisions]
 metadata:
   player-one:
     emoji: "⚖️"
-    summary: "Using the judge tool: typed questions about a piece of text answered with probabilities in under a second (TypeSafe's Jev or OpenAI's Decisions API). Applies when the user names TypeSafe, a judgement model, OpenAI's Decisions API or judge, or when about to call judge. Beta: bring it up only when asked."
+    summary: "Using the judge tool: typed questions about a piece of text answered with probabilities in under a second (TypeSafe's Jev or OpenAI's Decisions API). Applies when the user names TypeSafe, a decision model, OpenAI's Decisions API or judge, or when about to call judge. Beta: bring it up only when asked."
 ---
 
 # Judge
 
-A judgement model takes a piece of evidence and a set of narrow typed questions, and returns answers with probabilities. It writes no text and calls no tools. It answers in under a second for a fraction of a cent, so a decision an automation makes on every email, every poll or every row can be a `judge` call instead of an agent turn. TypeSafe (model Jev) is the provider built for it, and when it is not connected the judge falls back to OpenAI's Decisions API (GPT-6 Luna) or Vercel AI Gateway, whichever key the customer has.
+A decision model takes a piece of evidence and a set of narrow typed questions, and returns answers with probabilities. It writes no text and calls no tools. It answers in under a second for a fraction of a cent, so a decision an automation makes on every email, every poll or every row can be a `judge` call instead of an agent turn. TypeSafe (model Jev) is the provider built for it, and when it is not connected the judge falls back to OpenAI's Decisions API (GPT-6 Luna) or Vercel AI Gateway, whichever key the customer has.
 
-**Beta, and only when asked.** TypeSafe is new: anyone can sign up for a key (checked 2026-11-08), and the API may still change. Say so when you offer to build with it. Bring it up only when the user names TypeSafe, a judgement model or `judge`, or when `providers_info` already lists `typesafe`. If `judge` answers "no judgement provider is connected", make the judgement yourself and carry on; `judge-typesafe` has the connect steps if the user wants them, and `judge-openai` covers an OpenAI API key. `decision-provider-setup` walks a customer through signing up for either, or connecting Vercel AI Gateway or any other server that speaks OpenAI's Decisions API.
+**Beta, and only when asked.** TypeSafe is new: anyone can sign up for a key (checked 2026-11-08), and the API may still change. Say so when you offer to build with it. Bring it up only when the user names TypeSafe, a decision model or `judge`, or when `providers_info` already lists `typesafe`. If `judge` answers "no decision model provider is connected", make the judgement yourself and carry on; `judge-typesafe` has the connect steps if the user wants them, and `judge-openai` covers an OpenAI API key. `decision-provider-setup` walks a customer through signing up for either, or connecting Vercel AI Gateway or any other server that speaks OpenAI's Decisions API.
 
 ## Use it
 
@@ -58,7 +58,7 @@ This page is enough for a first call. Load the children only for what the table 
 
 - `noul` is the probability of yes. `score` is a probability-weighted level index: 2.1 on a 0 to 3 rubric is "mostly level 2". `confidence` is how concentrated the distribution is, not the chance of being right.
 - Keep `provider` and `model` with any verdict you act on. A threshold tuned on one model means nothing on another.
-- With no `model` in the call, the answer comes from the installation's judgement model, which the operator picks on Admin > Judgement Models (`/admin/judgement-models`), else the catalogue's curated one.
+- With no `model` in the call, the answer comes from the installation's decision model, which the operator picks on Admin > Decision Models (`/admin/decision-models`), else the catalogue's curated one.
 
 **Catching an uncertain answer is your job.** The tool returns the numbers and flags nothing, on purpose: what counts as sure enough depends on what happens next, and only you know that. Check every answer before you act on it:
 

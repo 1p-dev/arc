@@ -1,7 +1,7 @@
 ---
 name: ui-admin
-description: "Router for the Admin area (/admin). Load when the operator asks about an Admin page whose page skill is not yet known: Branding, Runtime, Providers, Agent Models, Image Models, Embedding Models, Voice Models, Judgement Models, LLM Endpoints, Messaging, Phone lines, Webhooks, Alerts, Sharing, MCP, Vault, API keys, Devices, Engram, Skills, Fold, Chat Index, Resources, Usage or Backups."
-tags: [admin, admin-menu, overview, back-to-site, settings, configure, supervise, installation, memory-models, large-judgement-models, background-tasks, maintenance]
+description: "Router for the Admin area (/admin). Load when the operator asks about an Admin page whose page skill is not yet known: Branding, Runtime, Providers, Agent Models, Image Models, Embedding Models, Voice Models, Decision Models, LLM Endpoints, Messaging, Phone lines, Webhooks, Alerts, Sharing, MCP, Vault, API keys, Devices, Engram, Skills, Fold, Chat Index, Resources, Usage or Backups."
+tags: [admin, admin-menu, overview, back-to-site, settings, configure, supervise, installation, memory-models, decision-models, judgement-models, large-judgement-models, background-tasks, maintenance]
 parent: ui-assistant
 metadata:
   player-one:
@@ -34,7 +34,7 @@ Match the page in front of the operator to its skill -- one hop, not the family:
 | Image Models (`/admin/images`) | the `ui-images` skill | two tabs: **Generation** (the default image-generation model) and **Vision** (`/admin/images/vision`, the model that describes images agents are sent) |
 | Embedding Models (`/admin/embedding-models`) | the `ui-embedding-models` skill | the installation's default embedding model, the model that turns text into embeddings so text can be compared by meaning |
 | Voice Models (`/admin/voice`) | the `ui-voice` skill | the installation's voice models (spoken replies, narration, file and live-call transcription, Fast voice), and on Health and agents (`/admin/voice/health`) the voice checks and each agent's voice; an agent's own voice is set on its page |
-| Judgement Models (`/admin/judgement-models`) | the `ui-judgement-models` skill | the model the judge tool answers typed questions with when a call names none |
+| Decision Models (`/admin/decision-models`) | the `ui-decision-models` skill | the model the judge tool answers typed questions with when a call names none |
 | LLM Endpoints (`/admin/endpoints`) | the `ui-endpoints` skill | the OpenAI- and Anthropic-compatible base URLs for external apps, with quickstarts |
 | Sharing (`/admin/agent-sharing`) | the `ui-sharing` skill | everything this installation shares (files, public links, chat invites) and agents paired with other installations, in five tabs: Shared by you, Requests (`/admin/agent-sharing/requests`), Shared with you (`/admin/agent-sharing/shared-with-you`), Pairing (`/admin/agent-sharing/pairing`) and People & agents (`/admin/agent-sharing/people`, everybody who talked to an agent here, as contacts) |
 | MCP (`/admin/mcp`) | the `ui-mcp` skill | connecting a coding harness (Claude Code, Codex, Cursor, VS Code, any MCP client) to Player One in three steps: a key (create, paste or reissue), the harness with one prompt or the lines by hand, and the watch line; what a harness can do |

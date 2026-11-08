@@ -69,7 +69,7 @@ interface ProviderDef {
   /** For api-key providers: a caveat shown in the enter-key modal, rendered in a
    *  warning box like CostWarning (e.g. a per-key usage limit). */
   apiKeyWarning?: string;
-  /** A judgement provider: its data-terms box says it is also sent the browser pages agents work on. */
+  /** A decision model provider: its data-terms box says it is also sent the browser pages agents work on. */
   judgement?: boolean;
   /** For api-key providers: a "where to get your key" link + guidance shown in
    *  the enter-key modal (where to create an account and find the API key). */
@@ -311,17 +311,17 @@ const API_KEY_PROVIDERS: ProviderDef[] = [
     },
   },
   {
-    // TypeSafe -- JUDGEMENT models only (Jev): typed questions in, probabilities
+    // TypeSafe -- DECISION models only (Jev): typed questions in, probabilities
     // out, no text generated. Like fal it has no chat models, so it never
-    // appears in the chat model picker; its row sits under the Judgement
+    // appears in the chat model picker; its row sits under the Decision
     // capability. Base URL / api / discovery come from KNOWN_PROVIDERS.typesafe.
     // The runtime proves the key with TypeSafe (a free GET) before it links it,
     // so a wrong key is refused in this modal rather than sitting "configured"
     // until the first judge call fails.
     id: "typesafe",
-    name: "TypeSafe (judgement)",
+    name: "TypeSafe (decision models)",
     judgement: true,
-    description: "Built-in TypeSafe -- fast typed judgements for flows, watchers and triage",
+    description: "Built-in TypeSafe -- fast typed decisions for flows, watchers and triage",
     color: "bg-emerald-500/10 text-emerald-600",
     auth: "api-key",
     placeholder: "TypeSafe API key",
@@ -331,7 +331,7 @@ const API_KEY_PROVIDERS: ProviderDef[] = [
     apiKeyHelp: {
       url: "https://console.typesafe.ai/settings/keys",
       linkText: "Open your TypeSafe API keys",
-      hint: "create a key in the TypeSafe console, then paste it here. Player One checks it with TypeSafe before saving. Once connected, your agents gain a judge tool and your flows can ask for a judgement by name.",
+      hint: "create a key in the TypeSafe console, then paste it here. Player One checks it with TypeSafe before saving. Once connected, your agents gain a judge tool and your flows can ask for a decision by name.",
     },
   },
 ];

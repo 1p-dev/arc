@@ -160,20 +160,20 @@ export const RULE_SCENARIOS: RuleScenario[] = [
   {
     // context_search's ranker resolves its model under routingScope
     // "search-ranking" (runtime: SEARCH_RANKING_ROUTING_SCOPE). A rule here
-    // picks that model; a judgement model runs the judgement route.
+    // picks that model; a decision model runs the judgement route.
     id: "search-ranking",
     label: "Search ranking",
-    description: "The model that ranks context_search results against an agent's brief (a fast or judgement model)",
+    description: "The model that ranks context_search results against an agent's brief (a fast or decision model)",
     when: [{ provider: "scope", value: "search-ranking" }],
   },
   {
     // The browser tool's locate step (find and steps on act) resolves its
     // model under routingScope "browser-locate" (runtime:
-    // BROWSER_LOCATE_ROUTING_SCOPE). A rule here picks that model; a judgement
+    // BROWSER_LOCATE_ROUTING_SCOPE). A rule here picks that model; a decision
     // model runs the judgement route.
     id: "browser-locate",
     label: "Browser locate",
-    description: "The model that picks which element on a web page an agent meant to click or type into (a fast or judgement model)",
+    description: "The model that picks which element on a web page an agent meant to click or type into (a fast or decision model)",
     when: [{ provider: "scope", value: "browser-locate" }],
   },
   {
