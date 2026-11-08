@@ -2174,6 +2174,15 @@
   overflow: hidden;
   position: relative;
 }
+/* A form's body clips while its height springs between steps, and a step's choices and fields run to its edges: the
+   clip box reaches 16 px past the content on every side, the content padded back in place, so a choice's shadow and
+   its selection ring are drawn whole rather than cut at the body's edge */
+.ui-card .uc-form-body {
+  margin: -16px;
+}
+.ui-card .uc-form-body > div {
+  padding: 16px;
+}
 
 /* ── CardStack: the deck, and the fullscreen fan or grid over a scrim ──
    The deck is the card's own surface: the stage is the top card's box plus exactly what the turned cards
