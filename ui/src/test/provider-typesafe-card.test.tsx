@@ -66,7 +66,7 @@ describe("the TypeSafe provider card", () => {
     const save = screen.getByRole("button", { name: "Save provider" });
     const consent = screen.getByRole("checkbox") as HTMLInputElement;
     // Judged text leaves the customer's Player One for TypeSafe, under TypeSafe's terms.
-    expect(consent).toHaveAccessibleName(/TypeSafe \(judgement\) handles my data under its own terms, not Player One's/);
+    expect(consent).toHaveAccessibleName(/TypeSafe \(decision models\) handles my data under its own terms, not Player One's/);
     expect(consent.checked).toBe(false);
     expect(save).toBeDisabled();
 

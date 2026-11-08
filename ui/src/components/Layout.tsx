@@ -65,7 +65,7 @@ const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/admin/embedding-models": { title: "Embedding Models", subtitle: "The default model for anything that embeds text" },
   "/admin/voice": { title: "Voice Models", subtitle: "The models agents speak, listen and hold calls with" },
   "/admin/voice/health": { title: "Voice Models", subtitle: "Voice health and each agent's voice" },
-  "/admin/judgement-models": { title: "Judgement Models", subtitle: "The model the judge tool answers with" },
+  "/admin/decision-models": { title: "Decision Models", subtitle: "The model the judge tool answers with" },
   "/admin/search": { title: "Chat Index", subtitle: "Your chat list and what your agents can search" },
   "/admin/development-testing": { title: "Development Testing", subtitle: "Internal test surfaces" },
   "/admin/devices": { title: "Devices", subtitle: "Paired devices and access" },

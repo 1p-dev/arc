@@ -148,7 +148,7 @@ export const ADMIN_NAV: NavNode[] = [
       { key: "admin-image-models", to: "/admin/images", label: "Image Models", description: "Generation, the model that creates new images, and Vision, the model that describes images agents are sent", icon: ImageIcon },
       { key: "admin-memory-models", to: "/admin/embedding-models", label: "Embedding Models", description: "The model that turns text into embeddings, so text can be compared by meaning", icon: Binary },
       { key: "admin-voice", to: "/admin/voice", label: "Voice Models", description: "Voice models for speech, transcription and live calls; voice health and each agent's voice", icon: Mic },
-      { key: "admin-judgement-models", to: "/admin/judgement-models", label: "Judgement Models", description: "The model the judge tool asks typed questions with, answered with probabilities, when a call names none", icon: Scale },
+      { key: "admin-decision-models", to: "/admin/decision-models", label: "Decision Models", description: "The model the judge tool asks typed questions with, answered with probabilities, when a call names none", icon: Scale },
       { key: "admin-endpoints", to: "/admin/endpoints", label: "LLM Endpoints", description: "OpenAI-compatible endpoint giving external apps raw access to your models", icon: PlugZap },
     ],
   },

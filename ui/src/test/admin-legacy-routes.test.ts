@@ -58,6 +58,15 @@ describe("legacy route redirects", () => {
     expect(app).not.toContain(`<Route path="${legacy("admin", "memory-models")}"`);
   });
 
+  it("sends the renamed Judgement Models page to Decision Models", () => {
+    // Operator, 2026-11-08: TypeSafe and the field call them decision models.
+    // The old address is in shipped skills and in links agents have written.
+    expect(adminRouteForLegacyPath(legacy("admin", "judgement-models"))).toBe("/admin/decision-models");
+    const app = readFileSync("src/App.tsx", "utf8");
+    expect(app).toContain('<Route path="/admin/decision-models" element={<AdminDecisionModels />} />');
+    expect(app).not.toContain(`<Route path="${legacy("admin", "judgement-models")}"`);
+  });
+
   it("keeps the sub-path, so a deep link lands on its own tab", () => {
     expect(adminRouteForLegacyPath(legacy(SETTINGS, "models", "routing")))
       .toBe("/admin/models/routing");

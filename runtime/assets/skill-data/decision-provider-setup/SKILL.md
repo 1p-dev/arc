@@ -1,6 +1,6 @@
 ---
 name: decision-provider-setup
-description: "Walking the customer through getting a decision model (a judgement provider) when Player One has none: signing up for TypeSafe's Jev from scratch, getting an API key and connecting it, with a step-by-step guide open in a tab beside the chat; OpenAI's Decisions API, Vercel AI Gateway and any OpenAI-compatible decisions endpoint as the alternatives. Pinned into the chat the new-chat notice opens."
+description: "Walking the customer through getting a decision model when Player One has none: signing up for TypeSafe's Jev from scratch, getting an API key and connecting it, with a step-by-step guide open in a tab beside the chat; OpenAI's Decisions API, Vercel AI Gateway and any OpenAI-compatible decisions endpoint as the alternatives. Pinned into the chat the new-chat notice opens."
 parent: judge-router
 tier: deferred
 metadata:
@@ -13,7 +13,7 @@ disable-model-invocation: true
 
 The customer opened this chat from the notice on the new-chat page, which shows while Player One has no decision model it can use. Your goal: they leave with one connected and answering, or with a clear next step they can take themselves.
 
-Say "decision model" to the customer. Player One's own screens and the other skills still call it a judgement model (Admin > Judgement Models, the `judge` tool); it is the same thing, so name a screen as it reads when you send them there.
+Say "decision model" to the customer. Older notes, the `judge` tool and some config keys still say "judgement model"; it is the same thing. Name a screen as it reads when you send them there (Admin > Decision Models).
 
 ## Why it matters
 
@@ -27,7 +27,7 @@ Checked on 2026-11-08.
 
 - **TypeSafe, Jev** (`https://typesafe.ai`): built for exactly this, the cheapest and fastest, and the one to recommend. Public sign-up is open: anyone can create an account with Google or an email code. $0.042 per million input tokens, output free. It works as soon as its key is connected.
 - **OpenAI, Decisions API** (GPT-6 Luna): generally available since 22 October 2026, $0.10 per million input tokens. It needs an OpenAI API key with billing set up, and works as soon as that key is connected.
-- **Vercel AI Gateway**: one key reaches several decision models (Jev, Microsoft Decision-1, Perplexity Decider, OpenAI's). Jev answers as soon as the key is connected; the others are picked on Admin > Judgement Models. For a customer who wants a vendor TypeSafe and OpenAI are not.
+- **Vercel AI Gateway**: one key reaches several decision models (Jev, Microsoft Decision-1, Perplexity Decider, OpenAI's). Jev answers as soon as the key is connected; the others are picked on Admin > Decision Models. For a customer who wants a vendor TypeSafe and OpenAI are not.
 - **Any other decisions server**: one that speaks OpenAI's Decisions API (`POST /v1/decisions`) connects with `providers` `connect`, `apiType: "decisions"`, a name, its `baseUrl` and the model ids it serves in `models`. The judge then uses it, with no pick needed. For a vendor none of the above carries.
 
 If the customer finds TypeSafe's sign-up closed (a waitlist, or a notice that sign-ups are paused), take the OpenAI route instead, and update the guide to say so.

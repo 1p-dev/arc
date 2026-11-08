@@ -30,7 +30,7 @@ The web UI's main areas, one line each, with their assist coverage. This is the 
 | Admin > Image Models (`/admin/images`) | Generation, the image-generation model; Vision (`/admin/images/vision`), the model that describes images agents are sent | partial | `ui-images` |
 | Admin > Embedding Models (`/admin/embedding-models`) | The installation's default embedding model, the model that turns text into embeddings | partial | `ui-embedding-models` |
 | Admin > Voice Models (`/admin/voice`) | The installation's voice models, one pick per voice provider; Health and agents (`/admin/voice/health`) holds the voice checks and each agent's voice, which is set on the agent's page | partial | `ui-voice` |
-| Admin > Judgement Models (`/admin/judgement-models`) | The model the judge tool answers with when a call names none | partial | `ui-judgement-models` |
+| Admin > Decision Models (`/admin/decision-models`) | The model the judge tool answers with when a call names none | partial | `ui-decision-models` |
 | Admin > Messaging (`/admin/channels`) | Every messaging and email connection, including installed extension channels, with its live status: connect, disconnect, repair, refresh and test | partial | `ui-messaging` |
 | Admin > Phone lines (`/admin/phone-lines`) | The telephone lines agents answer and call from, with the provider URLs, Test, Edit and Remove, and the recent calls with Open chat and Hang up on a live one; a line is registered by asking the assistant | partial | `ui-phone-lines` |
 | Admin > Chat Index (`/admin/search`) | Session and full-text index diagnostics and rebuilds, with a running rebuild followed live while the page is open; behind Advanced | info | `ui-search-index` |

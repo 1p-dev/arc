@@ -76,7 +76,7 @@ Generated from commit `28ac56937` by `scripts/docs/generate-ui-routes.py`, which
 | `/admin/embedding-models` | Admin > Models > Embedding Models | none | The installation's default embedding model, the model that turns text into embeddings so text can be compared by meaning. |
 | `/admin/endpoints` | Admin > Models > LLM Endpoints | none | The OpenAI-compatible and Anthropic-compatible endpoints external apps call for raw model access. |
 | `/admin/images` | Admin > Models > Image Models | none | Generation: the model that creates new images, separate from the agent chain. |
-| `/admin/judgement-models` | Admin > Models > Judgement Models | none | The model the judge tool answers typed questions with when a call names none. |
+| `/admin/decision-models` | Admin > Models > Decision Models | none | The model the judge tool answers typed questions with when a call names none. |
 | `/admin/models` | Admin > Models > Agent Models | none | The model chain agents use when no routing rule matches. |
 | `/admin/providers` | Admin > Models > Providers | none | Connected AI services, signed-in accounts, and the order they are tried in. |
 | `/admin/voice` | Admin > Models > Voice Models | none | The installation's voice models: spoken replies, narration, file and live-call transcription, and Fast voice. |

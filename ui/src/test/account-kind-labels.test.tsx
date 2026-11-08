@@ -233,7 +233,7 @@ describe("the model info card", () => {
   });
 });
 
-describe("the admin model lists (Voice, Image, Embedding, Judgement, Web Search)", () => {
+describe("the admin model lists (Voice, Image, Embedding, Decision, Web Search)", () => {
   it("label each provider group with the kind the runtime gives", () => {
     render(
       <MemoryRouter>
