@@ -49,26 +49,18 @@
 .ui-card .uc-card[data-tier="tile"] {
   padding: var(--uc-pad-tile);
 }
-/* The stay tile's picture, in a tile and in a choice drawn as a stay (below): flush with the top and sides, 132 px
-   tall whatever the width (the demo's stays at 374 by 132), its top corners the tile's, the text 10 px under it; a
-   product's picture is flush the same way and square (below) */
+/* A tile's opening picture, in a tile and in a choice drawn as a stay (below): flush with the top and sides, square at
+   the tile's full width, its top corners the tile's, the text 10 px under it. A product's picture (DECISIONS 70, a
+   large feature asked to cover) fills the square from the centre (Image.tsx); a picture asked to contain sits whole
+   inside it. Frank, 2026-11-09: the stays' 132 px band was too short, square is the default. */
 .ui-card .uc-card[data-tier="tile"] > .uc-column > .uc-figure:first-child:is([data-variant="mediumFeature"], [data-variant="largeFeature"], [data-variant="header"]),
 .ui-card .uc-choice:not([data-layout="row"]) > .uc-choice-slot > .uc-column > .uc-figure[data-variant="header"]:first-child {
   width: auto;
   max-width: none;
   margin: calc(-1 * var(--uc-pad-tile)) calc(-1 * var(--uc-pad-tile)) calc(10px - var(--uc-col-gap));
 }
-.ui-card .uc-card[data-tier="tile"] > .uc-column > .uc-figure:first-child:is([data-variant="mediumFeature"], [data-variant="largeFeature"], [data-variant="header"]):not([data-variant="largeFeature"][data-fit="cover"]) .uc-img-box,
+.ui-card .uc-card[data-tier="tile"] > .uc-column > .uc-figure:first-child:is([data-variant="mediumFeature"], [data-variant="largeFeature"], [data-variant="header"]) .uc-img-box,
 .ui-card .uc-choice:not([data-layout="row"]) > .uc-choice-slot > .uc-column > .uc-figure[data-variant="header"]:first-child .uc-img-box {
-  aspect-ratio: auto;
-  height: 132px;
-  border-radius: var(--uc-radius-tile-picture) var(--uc-radius-tile-picture) 0 0;
-}
-/* A product's picture (DECISIONS 70): a tile that opens with a large feature asked to cover its box (`variant:
-   "largeFeature"`, `fit: "cover"`, the products recipe's) draws it square at the tile's full width, flush as the stay's,
-   the picture filling it from the centre (Image.tsx), never the stay's 132 px band. A picture left at the default, a
-   header, or one asked to contain keeps the band. */
-.ui-card .uc-card[data-tier="tile"] > .uc-column > .uc-figure:first-child[data-variant="largeFeature"][data-fit="cover"] .uc-img-box {
   aspect-ratio: 1;
   border-radius: var(--uc-radius-tile-picture) var(--uc-radius-tile-picture) 0 0;
 }

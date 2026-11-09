@@ -819,10 +819,10 @@ describe("the recipes lane's batch 3 against the demo (lane cards-polish)", () =
     expect(find(".ui-card .uc-disc-inner .uc-facts dd")).toMatch(/font-weight:\s*400/);
   });
 
-  it("draws a stay drawn through a template child as the demo's stay tile: its picture flush and 132 px tall, 12 px in, 16 px corners, lines 4 px apart (4, 5)", () => {
+  it("draws a stay drawn through a template child as the demo's stay tile: its picture flush and square (Frank, 2026-11-09), 12 px in, 16 px corners, lines 4 px apart (4, 5)", () => {
     const pic = '.ui-card .uc-choice:not([data-layout="row"]) > .uc-choice-slot > .uc-column > .uc-figure[data-variant="header"]:first-child';
     expect(find(pic)).toMatch(/margin:\s*calc\(-1 \* var\(--uc-pad-tile\)\)/);
-    expect(find(`${pic} .uc-img-box`)).toMatch(/aspect-ratio:\s*auto;\s*height:\s*132px/);
+    expect(find(`${pic} .uc-img-box`)).toMatch(/aspect-ratio:\s*1;/);
     expect(find('.ui-card .uc-choice:not([data-layout="row"]):has(> .uc-choice-slot > .uc-column > .uc-figure[data-variant="header"]:first-child)')).toMatch(/padding:\s*var\(--uc-pad-tile\);\s*border-radius:\s*var\(--uc-radius-tile-picture\)/);
     expect(find('.ui-card .uc-choice:not([data-layout="row"]) > .uc-choice-slot > .uc-column')).toMatch(/--uc-col-gap:\s*var\(--uc-gap-line\);\s*gap:\s*var\(--uc-col-gap\)/);
   });

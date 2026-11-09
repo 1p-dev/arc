@@ -3,8 +3,8 @@
  * tile's short wide band (132 px, `fit: "contain"`), a small image in "a horizontal little bar". Now the products
  * recipe's picture is a large feature asked to cover its box (`variant: "largeFeature"`, `fit: "cover"`, both canon
  * props), and a tile that opens with such a picture draws it square at the tile's full width, the picture filling it,
- * centred; the stay band's rule does not apply to it. A tile that opens with a picture left at the default (the
- * skill's stays example), a header picture, or a large feature asked to contain, keeps the stay's 132 px band.
+ * centred. Since 2026-11-09 (Frank: the 132 px band was too short) every tile's opening picture is square: one left at
+ * the default (the skill's stays example), a header picture, or a large feature asked to contain.
  *
  * jsdom cannot parse the card family's stylesheet, so the rules are read from components.css and their selectors
  * matched against the real DOM the surface draws.
@@ -132,14 +132,14 @@ describe("a product's picture is square and filled (DECISIONS 70)", () => {
     }
   });
 
-  it("keeps the stay's 132 px band for a tile that opens with a picture at the default, a header, or a large feature asked to contain", async () => {
+  it("draws a tile's opening picture square too at the default, as a header, or as a large feature asked to contain", async () => {
     for (const [serial, image] of [{}, { variant: "header" }, { variant: "largeFeature", fit: "contain" }, { variant: "mediumFeature", fit: "cover" }].entries()) {
       const { container, unmount } = render(<UiSurface card={card(tiles(image), ITEMS, `ui_settle70stays0000000${serial}`)} onAction={() => {}} live />);
       await screen.findByText("Rosselli");
       expect(container.querySelector('[data-ui-cards="diagnostics"]')).toBeNull();
       for (const box of container.querySelectorAll('.uc-card[data-tier="tile"] > .uc-column > .uc-figure:first-child .uc-img-box')) {
-        expect(band(box), JSON.stringify(image)).toHaveLength(1);
-        expect(square(box), JSON.stringify(image)).toEqual([]);
+        expect(band(box), JSON.stringify(image)).toEqual([]);
+        expect(square(box), JSON.stringify(image)).toHaveLength(1);
       }
       unmount();
     }
