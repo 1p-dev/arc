@@ -4,7 +4,7 @@ import { isLoopbackHost, normalizeHostHeader } from "./net.js";
 type OriginCheckResult =
   | {
       ok: true;
-      matchedBy: "allowlist" | "sidekick-extension" | "host-header-fallback" | "local-loopback";
+      matchedBy: "allowlist" | "public-origin" | "sidekick-extension" | "host-header-fallback" | "local-loopback";
     }
   | { ok: false; reason: string };
 
@@ -42,6 +42,12 @@ export function checkBrowserOrigin(params: {
   requestHost?: string;
   origin?: string;
   allowedOrigins?: string[];
+  /**
+   * The instance's own public origin (`resolvePublicOrigin`). It is admitted
+   * without a list entry, because an address given after start-up, as the
+   * platform gives a warm gateway its owner's, is in no list the boot seeded.
+   */
+  publicOrigin?: string;
   allowHostHeaderOriginFallback?: boolean;
   isLocalClient?: boolean;
   /**
@@ -62,6 +68,10 @@ export function checkBrowserOrigin(params: {
   const allowlist = new Set((params.allowedOrigins ?? []).map((value) => value.trim().toLowerCase()).filter(Boolean));
   if (allowlist.has("*") || allowlist.has(parsedOrigin.origin)) {
     return { ok: true, matchedBy: "allowlist" };
+  }
+
+  if (params.publicOrigin && params.publicOrigin.toLowerCase() === parsedOrigin.origin) {
+    return { ok: true, matchedBy: "public-origin" };
   }
 
   // The Sidekick browser extensions, built in, as they are for framing

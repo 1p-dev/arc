@@ -5,6 +5,8 @@
  * adapter needs no route of its own.
  */
 
+import { readConfiguredPublicUrl } from "../gateway/public-url.js";
+
 export function canonicalHttpsUrl(value: string, label: string): string {
   let parsed: URL;
   try {
@@ -33,6 +35,7 @@ export function resolveConnectionCallbackUrl(adapterId: string, env: NodeJS.Proc
   const raw =
     env.PLAYER_ONE_GATEWAY_PUBLIC_URL?.trim() ||
     env.PLAYER_ONE_PUBLIC_URL?.trim() ||
+    readConfiguredPublicUrl() ||
     env.PLAYER_ONE_GATEWAY_LISTEN_URL?.trim();
   if (!raw) {
     throw new Error("This Player One instance has no public gateway URL configured for OAuth callbacks");

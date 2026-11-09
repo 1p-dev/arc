@@ -245,3 +245,44 @@ describe("isLocalDirectRequest on the probe's connection", () => {
     ).toEqual({ ok: true, matchedBy: "local-loopback" });
   });
 });
+
+/**
+ * A warm gateway is given its owner's address after it has booted, so that
+ * address is in no allowlist the boot seeded. The origin check admits the
+ * instance's own public origin by itself, and nothing that only resembles it.
+ */
+describe("checkBrowserOrigin with the instance's public origin", () => {
+  const publicOrigin = "https://owner.example.com";
+
+  it("admits the public origin with no allowlist entry", () => {
+    expect(checkBrowserOrigin({ origin: "https://owner.example.com", publicOrigin })).toEqual({
+      ok: true,
+      matchedBy: "public-origin",
+    });
+  });
+
+  it("compares hosts case-insensitively, as a browser serialises them", () => {
+    expect(checkBrowserOrigin({ origin: "https://OWNER.example.com", publicOrigin })).toEqual({
+      ok: true,
+      matchedBy: "public-origin",
+    });
+  });
+
+  it.each([
+    { name: "another scheme", origin: "http://owner.example.com" },
+    { name: "another port", origin: "https://owner.example.com:8443" },
+    { name: "a subdomain", origin: "https://evil.owner.example.com" },
+    { name: "a suffix lookalike", origin: "https://owner.example.com.evil.test" },
+    { name: "a prefix lookalike", origin: "https://xowner.example.com" },
+    { name: "a userinfo trick", origin: "https://owner.example.com@evil.test" },
+  ])("refuses $name", ({ origin }) => {
+    expect(checkBrowserOrigin({ origin, publicOrigin })).toEqual({ ok: false, reason: "origin not allowed" });
+  });
+
+  it("admits nothing extra when no public origin is known", () => {
+    expect(checkBrowserOrigin({ origin: "https://owner.example.com" })).toEqual({
+      ok: false,
+      reason: "origin not allowed",
+    });
+  });
+});

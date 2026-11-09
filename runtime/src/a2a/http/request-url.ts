@@ -19,7 +19,7 @@
  */
 
 import type { IncomingMessage } from "node:http";
-import { PUBLIC_GATEWAY_URL_ENV_NAMES } from "../../gateway/player-one-auth-service.js";
+import { PUBLIC_URL_ENV_NAMES, readConfiguredPublicUrl } from "../../gateway/public-url.js";
 import { reconstructForwardedRequestUrl } from "../../infra/net/forwarded-request-url.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 // FROM ITS OWNER, NOT THROUGH `service.ts`'s RE-EXPORT. `service.ts:187`
@@ -35,12 +35,15 @@ const log = createSubsystemLogger("a2a-pairing");
 
 export type A2aOriginResolution = { ok: true; url: string; origin: string } | { ok: false; detail: string };
 
+/** Addresses a process binds to and no peer can dial. */
+const UNROUTABLE_BIND_HOSTS = new Set(["0.0.0.0", "::", "0000:0000:0000:0000:0000:0000:0000:0000"]);
+
 /**
  * Where peers reach this instance, and NOT where it binds.
  *
- * The auth service's list is shared, minus the LISTEN-URL entry: the
- * listen URL is where the process binds, which on anything behind an ingress is
- * not an address a peer can use, and on a default install is
+ * The names are `PUBLIC_URL_ENV_NAMES`, which leaves out the listen URL: that
+ * is where the process binds, which on anything behind an ingress is not an
+ * address a peer can use, and on a default install is
  * `http://0.0.0.0:18789`. That normalises cleanly, so it was accepted, and
  * every peer request was then refused `wrong_origin` against an origin nobody
  * can address -- with a log line naming a plausible-looking URL, so the
@@ -51,15 +54,8 @@ export type A2aOriginResolution = { ok: true; url: string; origin: string } | { 
  * through a public-URL name. Loopback is NOT refused: two instances on one box
  * is a legitimate pairing, and the end-to-end tests are exactly that.
  */
-const A2A_PUBLIC_ORIGIN_ENV_NAMES = PUBLIC_GATEWAY_URL_ENV_NAMES.filter(
-  (name: string) => name !== "PLAYER_ONE_GATEWAY_LISTEN_URL",
-);
-
-/** Addresses a process binds to and no peer can dial. */
-const UNROUTABLE_BIND_HOSTS = new Set(["0.0.0.0", "::", "0000:0000:0000:0000:0000:0000:0000:0000"]);
-
 export function resolveA2aExpectedOrigin(env: NodeJS.ProcessEnv = process.env): string | null {
-  for (const name of A2A_PUBLIC_ORIGIN_ENV_NAMES) {
+  for (const name of PUBLIC_URL_ENV_NAMES) {
     const value = env[name];
     if (typeof value !== "string" || !value.trim()) {
       continue;
@@ -80,7 +76,9 @@ export function resolveA2aExpectedOrigin(env: NodeJS.ProcessEnv = process.env): 
     }
     return origin;
   }
-  return null;
+  // Checked by its own parser (an origin, never a bind address), so it needs
+  // no bind-address test here.
+  return normalizeA2aOrigin(readConfiguredPublicUrl() ?? "") ?? null;
 }
 
 /**
