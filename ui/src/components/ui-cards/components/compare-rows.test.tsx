@@ -57,6 +57,31 @@ function table(container: HTMLElement) {
 }
 
 describe("the compare's rows from the data, through the real surface", () => {
+  it("keeps a blank cell's column, so the cells after it stay under their own product", async () => {
+    // mai, 2026-11-09: an agent left unknown specs blank, as the layout rule asks, and each blank cell drew
+    // nothing, so the row's later values slid one product left.
+    const rows: Row[] = [
+      { label: "Heat-up", cells: [{ best: "3 seconds" }, { value: "" }, { value: "" }] },
+      { label: "Built-in grinder", cells: [{ value: "" }, { value: "" }, { best: "Yes" }] },
+    ];
+    const { container } = render(<UiSurface card={compareCard(rows)} onAction={vi.fn()} readOnly={false} live />);
+    await screen.findByText("Corvo Book 14");
+    const { rows: drawn, cells } = table(container);
+    expect(cells(drawn[0] as HTMLElement)).toEqual([
+      ["Heat-up", null],
+      ["3 seconds", "success"],
+      ["", null],
+      ["", null],
+    ]);
+    expect(cells(drawn[1] as HTMLElement)).toEqual([
+      ["Built-in grinder", null],
+      ["", null],
+      ["", null],
+      ["Yes", "success"],
+    ]);
+    expect(drawn[0]?.querySelector('[data-blank][aria-hidden="true"]')).not.toBeNull();
+  });
+
   it("draws a row per spec, eight for eight, each its label then a cell per product, the best in green", async () => {
     const { container } = render(<UiSurface card={compareCard()} onAction={vi.fn()} readOnly={false} live />);
     await screen.findByText("Corvo Book 14");

@@ -115,8 +115,13 @@ const isFigure = (s: string) => !s.includes("\n") && (s.length <= 12 || (s.lengt
 
 function Text({ text, variant, tone, maxLines, accessibility, weight, density: _density }: ComponentProps<TextProps>) {
   const source = typeof text === "string" ? text : text == null ? "" : String(text);
-  // A part an item does not have (a row bound to a description only some rows carry) is not drawn at all.
-  if (source.trim() === "") return null;
+  // A part an item does not have (a row bound to a description only some rows carry) is not drawn at all. A part it
+  // has but left blank, in a weighted slot, keeps the slot empty: a table row's blank cell holds its column, so the
+  // cells after it stay under their own product (mai, 2026-11-09: a blank spec slid the next value one column left).
+  if (source.trim() === "") {
+    const slot = typeof text === "string" ? weightStyle(weight) : undefined;
+    return slot ? <div className="uc-text" data-view="Text" data-blank="" style={slot} aria-hidden="true" /> : null;
+  }
   const kind: TextVariant = typeof variant === "string" && VARIANTS.has(variant) ? (variant as TextVariant) : "body";
   const lines = typeof maxLines === "number" && Number.isFinite(maxLines) && maxLines >= 1 ? Math.floor(maxLines) : undefined;
   const style = {
