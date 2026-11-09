@@ -16,6 +16,7 @@ function send(params: {
   baseUrl?: string;
   enabled: boolean;
   payload?: Record<string, unknown>;
+  apiKey?: string;
 }): { payload: Record<string, unknown>; modelId: string } {
   const payload = params.payload ?? {};
   let modelId = "";
@@ -27,7 +28,7 @@ function send(params: {
   void createCatalogueFastModeWrapper(underlying, params.enabled)(
     { provider: params.provider, id: params.id, api: params.api, baseUrl: params.baseUrl } as Model<"openai-responses">,
     { messages: [] } as Context,
-    {},
+    params.apiKey ? { apiKey: params.apiKey } : {},
   );
   return { payload, modelId };
 }
@@ -95,6 +96,44 @@ describe("catalogue fast mode", () => {
   });
 });
 
+describe("catalogue fast mode: Anthropic's speed", () => {
+  const row = Object.values(CURATED)
+    .flat()
+    .find((candidate) => candidate.fast?.kind === "speed")!;
+  // pragma: allowlist nextline secret
+  const SIGN_IN_TOKEN = "sk-ant-oat01-test-token";
+  // pragma: allowlist nextline secret
+  const API_KEY = "sk-ant-api03-test-key";
+
+  it("asks for fast speed with an API key", () => {
+    const sent = send({ provider: row.provider, id: row.id, api: row.api!, enabled: true, apiKey: API_KEY });
+    expect(sent.payload).toEqual({ speed: "fast" });
+    expect(sent.modelId).toBe(row.id);
+  });
+
+  it("sends a sign-in turn at standard speed, since the sign-in answers fast mode with a 429", () => {
+    expect(
+      send({ provider: row.provider, id: row.id, api: row.api!, enabled: true, apiKey: SIGN_IN_TOKEN }).payload,
+    ).toEqual({});
+  });
+
+  it("leaves an explicit speed alone, and sends none when fast mode is off", () => {
+    expect(
+      send({
+        provider: row.provider,
+        id: row.id,
+        api: row.api!,
+        enabled: true,
+        apiKey: API_KEY,
+        payload: { speed: "standard" },
+      }).payload,
+    ).toEqual({ speed: "standard" });
+    expect(
+      send({ provider: row.provider, id: row.id, api: row.api!, enabled: false, apiKey: API_KEY }).payload,
+    ).toEqual({});
+  });
+});
+
 describe("catalogue fast mode declarations", () => {
   const rows = Object.values(CURATED).flat();
 
@@ -120,6 +159,9 @@ describe("catalogue fast mode declarations", () => {
       }
       if (row.fast?.kind === "model-id") {
         expect(row.fast.id, `${row.provider}/${row.id}`).not.toBe(row.id);
+      }
+      if (row.fast?.kind === "speed") {
+        expect(row.api, `${row.provider}/${row.id}`).toBe("anthropic-messages");
       }
     }
   });

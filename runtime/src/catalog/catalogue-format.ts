@@ -573,8 +573,21 @@ export interface CuratedThinkingOff {
  *   ChatGPT subscription both call it Fast; "priority" is the tier).
  * - `model-id`: a faster sibling id on the same provider, sent in place of the
  *   row's own id.
+ * - `speed`: the Anthropic Messages API's top-level `speed: "fast"` (Claude
+ *   Fable 5.2). It is sent with an API key only: over the Claude sign-in the
+ *   provider answers 429 "Usage credits are required for fast mode".
+ *
+ * A runtime that does not know a row's kind drops the row (the lenient read),
+ * so a kind some released runtime lacks is gated: the row carries
+ * `minRuntimeVersion` at or above FAST_KIND_MIN_RUNTIME's entry for it.
  */
-export type CuratedFastMode = { kind: "service-tier"; tier: "priority" } | { kind: "model-id"; id: string };
+export type CuratedFastMode =
+  | { kind: "service-tier"; tier: "priority" }
+  | { kind: "model-id"; id: string }
+  | { kind: "speed" };
+
+/** The first release that reads each fast kind added after the lenient read shipped; the gate holds rows to it. */
+export const FAST_KIND_MIN_RUNTIME: Readonly<Record<string, string>> = { speed: "4.0.24" };
 
 /** Display metadata shared by every curated row. */
 export interface CuratedModelMeta {
@@ -1431,7 +1444,7 @@ const COMPAT_FIELDS = [...COMPAT_FLAGS, "openAiPayloadNormalization", "bedrockRe
 const EFFORT_TOGGLE_FIELDS = ["fast", "verbosity"] as const;
 const THINKING_OFF_FIELDS = ["type", "maxEffort"] as const;
 const SIGN_IN_FIELDS = ["clientVersion"] as const;
-const FAST_KINDS = ["service-tier", "model-id"] as const;
+const FAST_KINDS = ["service-tier", "model-id", "speed"] as const;
 const FAST_SERVICE_TIERS = ["priority"] as const;
 const ACCOUNT_FIELDS = ["termsNote", "billingNote", "accountPlan", "plan", "planUnlessDeclined", "unattended"] as const;
 const LINK_FIELDS = [...PROVIDER_PAGE_LINKS, "modelsEndpoint"] as const;
@@ -1871,8 +1884,23 @@ function checkRow(value: unknown, at: string, errors: string[]): void {
       if (!isNonEmptyString(fast.id)) {
         errors.push(`${label}.fast.id must be a non-empty string`);
       }
+    } else if (fast.kind === "speed") {
+      checkKeys(fast, ["kind"], ["kind"], `${label}.fast`, errors);
+      if (value.api !== "anthropic-messages") {
+        errors.push(`${label}.fast kind "speed" needs api "anthropic-messages"`);
+      }
     } else {
-      errors.push(`${label}.fast.kind must be "service-tier" or "model-id"`);
+      errors.push(`${label}.fast.kind must be "service-tier", "model-id" or "speed"`);
+    }
+    const kind = isObject(fast) && typeof fast.kind === "string" ? fast.kind : undefined;
+    const gate = kind === undefined ? undefined : FAST_KIND_MIN_RUNTIME[kind];
+    if (
+      gate !== undefined &&
+      (typeof value.minRuntimeVersion !== "string" || !runtimeSatisfiesMinimum(value.minRuntimeVersion, gate))
+    ) {
+      errors.push(
+        `${label}.fast kind ${JSON.stringify(kind)} needs minRuntimeVersion ${gate} or later: an older runtime drops a row whose fast kind it does not know`,
+      );
     }
   }
   if (value.compat !== undefined) {

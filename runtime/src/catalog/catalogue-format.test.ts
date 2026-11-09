@@ -119,6 +119,26 @@ describe("the strict schema", () => {
     expect(errorsOf(providerFile({ models: [tools] })).join("\n")).toContain('unknown field "supportsTools"');
   });
 
+  it("holds a fast kind older runtimes do not know to the release that reads it", () => {
+    const speed = (extra: Record<string, unknown>) =>
+      providerFile({
+        models: [chatRow("a", { recommended: true }), chatRow("b", { fast: { kind: "speed" }, ...extra })],
+        superseded: {},
+      });
+    const gated = { api: "anthropic-messages", minRuntimeVersion: "4.0.24" };
+    expect(errorsOf(speed(gated))).toEqual([]);
+    expect(errorsOf(speed({ ...gated, minRuntimeVersion: "4.1.0" }))).toEqual([]);
+    expect(errorsOf(speed({ api: "anthropic-messages" })).join("\n")).toContain("needs minRuntimeVersion 4.0.24");
+    expect(errorsOf(speed({ ...gated, minRuntimeVersion: "4.0.23" })).join("\n")).toContain(
+      "needs minRuntimeVersion 4.0.24",
+    );
+    expect(errorsOf(speed({ ...gated, api: "openai-responses" })).join("\n")).toContain(
+      'fast kind "speed" needs api "anthropic-messages"',
+    );
+    // A runtime older than the gate never sees the row, so it never meets the kind.
+    expect(errorsOf(speed(gated), "4.0.23")).toEqual([]);
+  });
+
   it("refuses a dispatchable row with no price, and an effort default outside its levels", () => {
     const { cost: _cost, ...noCost } = chatRow("a", { recommended: true });
     expect(errorsOf(providerFile({ models: [noCost] })).join("\n")).toContain("has an api but no cost");
