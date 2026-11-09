@@ -74,6 +74,11 @@ function validateListRef(params: {
       ruleIndex: params.ruleIndex,
     });
   }
+  // An Auto pick routes with no models listed: the routing below it serves
+  // until the decision model picks (agents/auto-model).
+  if ("auto" in params.use) {
+    return [];
+  }
   if ("models" in params.use && params.use.models.length === 0) {
     return [
       {
@@ -285,6 +290,10 @@ function predicatesSubsume(earlier: RoutingPredicate[], later: RoutingPredicate[
 }
 
 function hasConfiguredRoute(table: ModelRoutingConfig, use: RoutingListRef): boolean {
+  // An Auto pick always routes, with or without listed models.
+  if ("auto" in use) {
+    return true;
+  }
   if ("models" in use) {
     return use.models.length > 0;
   }
