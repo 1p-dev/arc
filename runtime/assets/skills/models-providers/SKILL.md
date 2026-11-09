@@ -63,6 +63,13 @@ single tool loads in the same turn.
     as low as cost goes while still doing text work and categorisation;
     `fast` is very quick with OK quality. Fold's summaries and chat titles ask
     for `cheap`.
+  - `action: "recommend", work: "..."`: when the operator asks you to find a
+    model for some work. With a decision model connected, its choice from the
+    eligible models (each listed once whatever accounts serve it), the
+    accounts and the routing, with an effort and the top options'
+    probabilities. With none, or when it fails, those same models, accounts
+    and routing for you to recommend from yourself. It switches nothing:
+    say what you recommend and why, and switch only when asked.
   - `action: "set", setting: ..., model: "provider/model-id"`: changes one of
     the instance's model defaults, the settings the admin model pages write.
     The settings are image-generation, image-description, web-search (a

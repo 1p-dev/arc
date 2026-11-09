@@ -54,6 +54,8 @@ Steps 2, 3, 4 and 6 can also hold a route **by need** (`{ need: "cheap" }`)
 instead of models: it resolves on every call to the need tier's answer, so
 it follows the catalogue and the connected accounts without naming a model.
 
+A rule or the default can be an **Auto pick** (`{ auto: true }`, set with the `routing` tool's `auto: true` only when the operator asks for it): a chat it serves with no pinned model asks the decision model once, from its first message, for its model and effort, and pins the answer as Auto's choice. Listed `models` narrow the choice and serve until it picks; with none, the routing below the pick serves meanwhile. It needs a decision model connected, applies to chats and the workers a job starts, never to a pick by need or a per-chat route, and the first rule a context matches decides whether it applies.
+
 Every route is an ordered chain: first entry is the primary, the rest are fallbacks tried in order when a provider fails. Models the catalogue does not know, or that a provider rejected (`model_not_found`), are skipped and flagged. These flags clear automatically when models or providers change. An operator, or the main agent on their request, can also ignore a model persistently with the `models` tool. Ignore affects automatic routing only; explicit manual selection remains available. An entry can also be unusable at a different level: its accounts or its whole provider switched off by the operator on the Providers page -- a state with a different owner and a different fix, read from the `providers` tool, and never lifted by anything at the routing level.
 
 The selected chain is complete: a matching rule or per-agent route does **not**
