@@ -20,7 +20,7 @@ import type {
 } from "../../channels/plugins/types.js";
 import { listChatChannels } from "../../channels/registry.js";
 import type { PlayerOneConfig } from "../../config/config.js";
-import { loadConfig, readConfigFileSnapshot } from "../../config/config.js";
+import { getRuntimeConfigSnapshot, loadConfig, readConfigFileSnapshot } from "../../config/config.js";
 import { getChannelActivity } from "../../infra/channel-activity.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -206,6 +206,23 @@ function concisePluginError(error: string | undefined): string {
   return `Channel plugin failed to load: ${detail}`;
 }
 
+/**
+ * The account a logout acts on. The config on disk holds a Vault reference where a token was saved
+ * through Vault, which only the gateway's runtime snapshot has resolved, and a plugin may resolve
+ * its token strictly; so the snapshot answers when the file cannot. The logout still writes the file.
+ */
+function resolveLogoutAccount(plugin: ChannelPlugin, cfg: PlayerOneConfig, accountId: string): unknown {
+  try {
+    return plugin.config.resolveAccount(cfg, accountId);
+  } catch (fromFile) {
+    const live = getRuntimeConfigSnapshot();
+    if (!live) {
+      throw fromFile;
+    }
+    return plugin.config.resolveAccount(live, accountId);
+  }
+}
+
 export async function logoutChannelAccount(params: {
   channelId: ChannelId;
   accountId?: string | null;
@@ -220,7 +237,7 @@ export async function logoutChannelAccount(params: {
     params.plugin.config.defaultAccountId?.(params.cfg) ||
     params.plugin.config.listAccountIds(params.cfg)[0] ||
     DEFAULT_ACCOUNT_ID;
-  const account = params.plugin.config.resolveAccount(params.cfg, resolvedAccountId);
+  const account = resolveLogoutAccount(params.plugin, params.cfg, resolvedAccountId);
   await params.context.stopChannel(params.channelId, resolvedAccountId);
   const result = await params.plugin.gateway?.logoutAccount?.({
     cfg: params.cfg,
