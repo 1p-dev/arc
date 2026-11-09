@@ -4,7 +4,7 @@
  *
  * Every purpose but image generation comes from `models.purposes` over the
  * loopback, the same answer the Image Models, Agent Models, Embedding Models,
- * Voice Models and Judgement Models pages read: its rows, the catalogue's
+ * Voice Models and Decision Models pages read: its rows, the catalogue's
  * default per provider, whether this installation can use each provider (and
  * why not) and the instance's current choice as the runtime will resolve it.
  * So the tool and the pages cannot disagree, and no rule is restated here.

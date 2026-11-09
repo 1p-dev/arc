@@ -65,7 +65,7 @@ describe("the judge tool", () => {
     const context = details.errorContext as { kind: string; remedy: string };
     expect(context.kind).toBe("config");
     expect(context.remedy).toContain("your own reasoning");
-    expect(context.remedy).toContain("Do not suggest a judgement provider unless the user asked for one by name");
+    expect(context.remedy).toContain("Do not suggest a decision model provider unless the user asked for one by name");
     expect(context.remedy).toContain("anyone can sign up");
     expect(context.remedy).not.toMatch(/invitation|private preview/);
   });

@@ -1,5 +1,5 @@
 /**
- * What a locate asks: one choice question per step for a judgement model, or
+ * What a locate asks: one choice question per step for a decision model, or
  * one prompt for a chat model, and how each answer is read back. Pure.
  *
  * Every step of a batch is asked in one call, one question per step. Each

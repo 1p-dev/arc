@@ -1,7 +1,7 @@
 /**
  * Narrowing a page's candidates before a model sees them: the exact-label
  * match that needs no model at all, and the shortlist that cuts a large page
- * (Wikipedia gives two to three thousand elements) to what a judgement model
+ * (Wikipedia gives two to three thousand elements) to what a decision model
  * takes in one question. Pure.
  */
 

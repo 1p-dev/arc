@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 # OpenAI Decisions API
 
-OpenAI's Decisions API answers the same typed questions as TypeSafe's Jev, with GPT-6 Luna. It is generally available, so there is no invitation and no preview. In Player One it is a judgement choice on the OpenAI provider, not a provider of its own: an OpenAI API key is all it needs.
+OpenAI's Decisions API answers the same typed questions as TypeSafe's Jev, with GPT-6 Luna. It is generally available, so there is no invitation and no preview. In Player One it is a decision model choice on the OpenAI provider, not a provider of its own: an OpenAI API key is all it needs.
 
 ## A fallback after TypeSafe
 

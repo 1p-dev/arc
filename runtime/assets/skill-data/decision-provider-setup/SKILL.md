@@ -54,7 +54,7 @@ A decision model makes Player One's quick decisions many times faster and cheape
 ## TypeSafe (recommended)
 
 - [ ] **Create your account.** Open [console.typesafe.ai](https://console.typesafe.ai) and choose **Continue with Google**, or type your email, choose **Continue** and enter the code TypeSafe emails you.
-- [ ] **Create an API key.** In the console's menu, open **API Keys**, create a key, and name it "Player One".
+- [ ] **Create an API key.** Open [API keys](https://console.typesafe.ai/keys) (TypeSafe's quickstart links it; if it does not load, find **API Keys** in the console menu), create a key, and name it "Player One".
 - [ ] **Copy the key now.** It may not be shown again.
 - [ ] **Paste it into the box in the chat.** Not into a message: the box keeps it out of the conversation and stores it safely.
 - [ ] **Done.** Player One checks the key and tries a first decision.

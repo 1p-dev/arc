@@ -5,7 +5,7 @@
  * `read.runtime.ts`.
  *
  * The page is cut into short passages and a model picks one, by id, the way
- * locate picks an element. A judgement model generates no text and a chat
+ * locate picks an element. A decision model generates no text and a chat
  * model may only name a passage it was offered, so what reaches the agent is
  * always the page's own words: an answer cannot be made up, only missed.
  */
@@ -285,7 +285,7 @@ export function readFromPicks(picks: readonly ReadPick[] | null, route: keyof ty
 export type ReadJudged = { picks: ReadPick[] | null; partial: boolean; calls: number; rounds: number };
 
 /**
- * A read on a judgement model: every part of the first round asked in
+ * A read on a decision model: every part of the first round asked in
  * parallel, then, when the page took more than one part, a final round among
  * each part's best two. `ask` makes one judgement call.
  */

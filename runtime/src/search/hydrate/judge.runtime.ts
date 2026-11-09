@@ -113,7 +113,7 @@ async function chatGroup(
 
 /**
  * The hydrated search's `judgeGroup`. The helper is chosen once for every
- * group of the call. A judgement model gets the group's parts in parallel; a
+ * group of the call. A decision model gets the group's parts in parallel; a
  * chat model gets one prompt for the group. Scores come back under the
  * group's keys either way.
  */

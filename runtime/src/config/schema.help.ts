@@ -1005,7 +1005,7 @@ export const FIELD_HELP: Record<string, string> = {
   "agents.defaults.voiceModels.realtimeVoice":
     "The speech-to-speech model a Fast voice call runs on, per voice provider. Fast voice stays each agent's own switch, off by default; this only chooses its model.",
   "agents.defaults.judgementModel":
-    "The installation's judgement model (provider/model), used by the judge tool when a call pins none and that provider is connected and switched on; otherwise the model catalogue's leading judgement model. A superseded id runs as its successor. Admin > Judgement Models sets it.",
+    "The installation's decision model (provider/model), used by the judge tool when a call pins none and that provider is connected and switched on; otherwise the model catalogue's leading decision model. A superseded id runs as its successor. Admin > Decision Models sets it.",
   "agents.defaults.pdfModel.primary":
     "Optional PDF model (provider/model) for the PDF analysis tool. Defaults to imageModel, then session model.",
   "agents.defaults.pdfModel.fallbacks": "Ordered fallback PDF models (provider/model).",

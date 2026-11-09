@@ -151,9 +151,9 @@ export type AgentDefaultsConfig = {
    */
   voiceModels?: VoiceModelsConfig;
   /**
-   * The installation's judgement model (`provider/model`), used by the judge
+   * The installation's decision model (`provider/model`), used by the judge
    * when a call pins none and its provider is usable; otherwise the model
-   * catalogue's leading judgement model. Admin > Judgement Models sets it.
+   * catalogue's leading decision model. Admin > Decision Models sets it.
    */
   judgementModel?: string;
   /** Optional PDF-capable model and fallbacks (provider/model). Accepts string or {primary,fallbacks}. */

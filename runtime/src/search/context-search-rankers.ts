@@ -2,7 +2,7 @@
  * Ranked context_search, step two: what the ranker is asked, how its answer is
  * read, and what the calling agent sees (private-repo/1p/plans/context-search-ranking/).
  *
- * Two rankers produce the same output. A judgement model (Jev) gets one `noul`
+ * Two rankers produce the same output. A decision model (Jev) gets one `noul`
  * question per candidate through the judge service; a cheap chat model gets one
  * plain prompt through `completeSimpleText` and answers with JSON. Both read
  * the same per-kind definitions and the same candidate text, and both answer
@@ -198,12 +198,12 @@ const WORK_GUIDE = {
 };
 
 /**
- * Both rankers get these definitions: for the judgement model they are the
+ * Both rankers get these definitions: for the decision model they are the
  * question and its criteria, for the chat model a section of the prompt. The
  * bar is "the agent would be worse off without it"; shared words or a shared
  * subject never count. The directions are the operator's (2026-09-24),
  * chosen over numeric weights so the model applies them in context. Every
- * word is paid on every candidate, and the judgement model reads literally,
+ * word is paid on every candidate, and the decision model reads literally,
  * so each stays tight.
  */
 export const KIND_GUIDE: Record<CandidateKind, KindGuide> = {

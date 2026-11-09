@@ -1248,7 +1248,7 @@ export function curatedJudgementOptInRefs(): string[] {
  * provider order, for the providers with no `native` row. The judge takes them
  * after the `native` chain, so a tenant whose only judging account is OpenAI or
  * Vercel AI Gateway still has a judge (operator, 2026-11-08: "the system should
- * use a judgement model when it has access to one").
+ * use a decision model when it has access to one").
  */
 export function curatedJudgementFallbackChain(): string[] {
   const leading = new Set(curatedJudgementChain().map((ref) => ref.slice(0, ref.indexOf("/"))));
@@ -1269,7 +1269,7 @@ function judgementOptInRows() {
     .filter((m) => effectiveCapabilities(m).judgement === "limited" && !isDisabledModel(`${m.provider}/${m.id}`));
 }
 
-/** The judgement models one provider offers for choosing: the `native` rows, then the `limited` ones. */
+/** The decision models one provider offers for choosing: the `native` rows, then the `limited` ones. */
 export function curatedJudgementOfferedModelIdsForProvider(provider: string): string[] {
   const optIn = judgementOptInRows()
     .filter((m) => m.provider === provider)
