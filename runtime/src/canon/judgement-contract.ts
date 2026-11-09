@@ -11,7 +11,7 @@
  *   noul    is this one statement true                     -> probability of yes
  *
  * One owner, because three parties must agree on it and none of them is the
- * vendor: the `judge` agent tool, the Flowdown judge verb, and every provider
+ * vendor: the `decide` agent tool, the Flowdown judge verb, and every provider
  * adapter under src/judge. TypeSafe's Jev is the first backend and this shape
  * follows its primitives closely, but the wire format is the ADAPTER's -- no
  * endpoint, header or vendor field name appears here. A second vendor is a

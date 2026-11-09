@@ -79,7 +79,7 @@ const PLAYER_ONE_BUILTIN: ReadonlyArray<Omit<ToolEntry, "source">> = [
     description: "Generate images with the configured image-generation model",
   },
   {
-    name: "judge",
+    name: "decide",
     description:
       "Ask a connected judgment model (TypeSafe Jev) typed questions about a piece of text and get probabilities back. Needs a judgment provider connected under Admin > Providers",
   },

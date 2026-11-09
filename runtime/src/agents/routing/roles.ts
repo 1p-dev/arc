@@ -29,7 +29,7 @@ export const MODEL_ROLES = [
   "image",
   // Judgment models (TypeSafe's Jev, and whatever follows it): they answer typed
   // questions -- choice, score, noul -- with probabilities and generate no text.
-  // Like image generators they never drive chat or an agent loop; the `judge`
+  // Like image generators they never drive chat or an agent loop; the `decide`
   // tool and the Flowdown judge verb are their only consumers. The id keeps the
   // British spelling by operator ruling (2026-09-17); it is a catalogue fact the
   // UI and the skills share, so do not respell it.

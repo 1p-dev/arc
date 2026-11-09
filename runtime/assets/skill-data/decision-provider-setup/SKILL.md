@@ -13,11 +13,11 @@ disable-model-invocation: true
 
 The customer opened this chat from the notice on the new-chat page, which shows while Player One has no decision model it can use. Your goal: they leave with one connected and answering, or with a clear next step they can take themselves.
 
-Say "decision model" to the customer. Older notes, the `judge` tool and some config keys still say "judgement model"; it is the same thing. Name a screen as it reads when you send them there (Admin > Decision Models).
+Say "decision model" to the customer. Older notes, the `decide` tool and some config keys still say "judgement model"; it is the same thing. Name a screen as it reads when you send them there (Admin > Decision Models).
 
 ## Why it matters
 
-A decision model answers narrow typed questions about a piece of text (which option fits, how urgent, is this true) with probabilities, in well under a second, and writes no prose. Player One uses one wherever a step needs a quick decision rather than a conversation: the `judge` tool that automations and flows call on every email, row or poll; ranking agents' search results; and the browser picking the element an agent means, checking an action worked, and finding the passage that answers a question. Without one, those steps go to a general chat model, which is many times slower and costlier, or are skipped.
+A decision model answers narrow typed questions about a piece of text (which option fits, how urgent, is this true) with probabilities, in well under a second, and writes no prose. Player One uses one wherever a step needs a quick decision rather than a conversation: the `decide` tool that automations and flows call on every email, row or poll; ranking agents' search results; and the browser picking the element an agent means, checking an action worked, and finding the passage that answers a question. Without one, those steps go to a general chat model, which is many times slower and costlier, or are skipped.
 
 TypeSafe's published comparison for the same work, speed relative to Claude Sonnet 5: Jev 193.6× faster at $0.39, Claude Haiku 4.5 6.2× at $19.49, Claude Sonnet 5 1.0× at $117.38, Claude Opus 5 2.1× at $176.05. These are TypeSafe's figures; present them as theirs.
 
@@ -38,7 +38,9 @@ If the customer finds TypeSafe's sign-up closed (a waitlist, or a notice that si
 2. Write the guide below into the chat's Project workspace as `setup/decision-model-guide.md`, with only the route they are taking, and open it with `panels` as a `file` tab titled "Decision model setup". They follow it in the tab while you talk in the chat.
 3. Go one step at a time. When they finish a step, tick it in the file (`- [x]`); the tab refreshes by itself. If something on the site looks different from the guide, believe them, and correct the guide.
 4. Collect the key in the chat, never in a message: a `form` card with a `secret` field with `persist`, then `providers` `connect` with the returned vault reference. Load `models-providers` first for the data-terms confirmation every connect needs. A rejected key is TypeSafe's or OpenAI's answer, so read it to them in plain words (a billing message means billing).
-5. Done when `providers_info` lists the provider and a small `judge` call answers (`judge-router` has one to copy). Tick the last step, tell them it works, and close the tabs. The notice on the new-chat page goes by itself.
+5. Done when `providers_info` lists the provider and a small `decide` call answers (`judge-router` has one to copy). Tick the last step, tell them it works, and close the tabs. The notice on the new-chat page goes by itself.
+
+**Tell them early that this costs very little.** Decision models are very cheap, so they only need a small amount of credits: a few dollars at most, and on OpenAI the smallest top-up the billing page offers. For example, $5 of credits on TypeSafe would last for thousands of searches at November 2026 prices, and far more of the small everyday decisions. A few cents of credits covers hundreds. There is no reason to buy a large balance or a paid plan. Say it when you start, and again at the billing step.
 
 `judge-typesafe` and `judge-openai` hold the price, the limits and what leaves their Player One; load the one for their route before you connect.
 
@@ -49,9 +51,11 @@ Write it in the customer's language. Links open in a new browser tab, which is f
 ```markdown
 # Set up a decision model
 
-A decision model makes Player One's quick decisions many times faster and cheaper than a chat model. This takes about five minutes. Tick off each step in the chat as you go.
+A decision model makes Player One's quick decisions many times faster and cheaper than a chat model. This takes about five minutes. These models are very cheap, so you only need a small amount of credits: a few cents' worth covers thousands of decisions. Tick off each step in the chat as you go.
 
 ## TypeSafe (recommended)
+
+If TypeSafe asks you to add credits, a small amount is enough: $5 would last for thousands of searches at November 2026 prices.
 
 - [ ] **Create your account.** Open [console.typesafe.ai](https://console.typesafe.ai) and choose **Continue with Google**, or type your email, choose **Continue** and enter the code TypeSafe emails you.
 - [ ] **Create an API key.** Open [API keys](https://console.typesafe.ai/keys) (TypeSafe's quickstart links it; if it does not load, find **API Keys** in the console menu), create a key, and name it "Player One".
@@ -62,7 +66,7 @@ A decision model makes Player One's quick decisions many times faster and cheape
 ## OpenAI Decisions API
 
 - [ ] **Sign in.** Open [platform.openai.com](https://platform.openai.com) and sign in or create an account.
-- [ ] **Add billing.** Open [Billing](https://platform.openai.com/settings/organization/billing) and add a payment method and some credit.
+- [ ] **Add billing.** Open [Billing](https://platform.openai.com/settings/organization/billing) and add a payment method and a small amount of credits. A few dollars is plenty: decisions cost a fraction of a cent each.
 - [ ] **Create an API key.** Open [API keys](https://platform.openai.com/api-keys), choose **Create new secret key**, name it "Player One" and copy it.
 - [ ] **Paste it into the box in the chat.**
 - [ ] **Done.** Player One tries a first decision.

@@ -27,7 +27,7 @@ import { createCronTool } from "./tools/cron-tool.js";
 import { createGatewayTool } from "./tools/gateway-tool.js";
 import { createImageGenerateTool } from "./tools/image-generate-tool.js";
 import { createImageTool } from "./tools/image-tool.js";
-import { createJudgeTool } from "./tools/judge-tool.js";
+import { createDecideTool } from "./tools/decide-tool.js";
 import { createMessageTool } from "./tools/message-tool.js";
 import { createNodesTool } from "./tools/nodes-tool.js";
 import { createPdfTool } from "./tools/pdf-tool.js";
@@ -390,7 +390,7 @@ export function createPlayerOneTools(
     // Attached unconditionally, like image_generate above and for the same
     // reason (#91): with no judgment provider connected it answers "not
     // connected" rather than vanishing from under a catalogue that lists it.
-    createJudgeTool({ config: options?.config, agentDir: options?.agentDir }),
+    createDecideTool({ config: options?.config, agentDir: options?.agentDir }),
     createGatewayTool({
       agentSessionKey: options?.agentSessionKey,
       config: options?.config,
@@ -540,7 +540,7 @@ export function createPlayerOneTools(
     "web_search",
     "web_fetch",
     "image_generate",
-    "judge",
+    "decide",
     "webhook",
     "connections",
     "channel_pairing",

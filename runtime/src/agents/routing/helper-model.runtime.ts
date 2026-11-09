@@ -40,7 +40,7 @@ export type HelperModelContext = {
  * The job: its routing scope, and its name in a sentence an operator reads.
  * `judgement: false` keeps it off judgement models, whose vendor is not the
  * agent's own: a sandboxed agent's browser locate never sends page text there,
- * as `judge` itself is kept out of the sandbox.
+ * as `decide` itself is kept out of the sandbox.
  */
 export type HelperJob = { scope: string; label: string; judgement?: boolean };
 

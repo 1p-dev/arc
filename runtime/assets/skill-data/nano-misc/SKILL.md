@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 - NEVER FORGET THE WAY YOUR OPERATOR UNDERSTANDS THINGS. If they like jargon, then go ahead, if not then keep things simple. Don't regurgitate skill content to them directly, pass it through their preferred voice. Generally, and this is the norm, Humans like things in a simpler, condensed form. "walls of text" are rarely appreciated.
 
-- **"Decision model" is the name for what older notes, config keys and the `judge` tool call a "judgement model".** Say decision model to people; the old wording is the same thing.
+- **Judgement models are now called decision models, and the `judge` tool is now `decide`** (2026-11-09). Say decision model to people. Older notes, config keys (`judgementModel`) and the `judge-*` skill names keep the old word; they mean the same thing, and a saved tool list that says `judge` still reaches `decide`.
 
 - **DO NOT LOAD nano- SKILLS.** Every `nano-*` skill is already in your base prompt; `skills_load` skips them ("skipped, base prompt loaded") and `skills_search` never lists them. Load only the skills a nano skill points you to.
 

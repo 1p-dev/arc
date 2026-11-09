@@ -173,7 +173,7 @@ const PAGE_PROMPTS: Partial<Record<SettingsTab, string>> = {
   Providers: "Explain providers: what connecting one gives my agents, how account order decides which is tried first, and where the keys are kept.",
   Models: "Explain agent models: which model answers by default, what happens when it cannot, and how I change that.",
   Memory: "Explain embedding models: what an embedding model does, how the ones I can pick differ, and when I would change mine.",
-  Decision: "Explain decision models: what the judge tool asks them, when an agent or a flow would use one instead of reasoning itself, and which one my installation uses.",
+  Decision: "Explain decision models: what the decide tool asks them, when an agent or a flow would use one instead of reasoning itself, and which one my installation uses.",
   Search: "Explain the chat index: what it makes searchable, and when I would rebuild it.",
 };
 
@@ -206,7 +206,7 @@ const PAGE_HEADERS: Record<SettingsTab, { icon: typeof Globe; title: string; des
   Decision: {
     icon: Scale,
     title: "Decision Models",
-    description: "The model the judge tool asks typed questions with, answered with probabilities, when a call names none.",
+    description: "The model the decide tool asks typed questions with, answered with probabilities, when a call names none.",
   },
   Search: {
     icon: Globe,

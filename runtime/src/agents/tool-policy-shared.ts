@@ -9,6 +9,9 @@ type ToolProfilePolicy = {
 const TOOL_NAME_ALIASES: Record<string, string> = {
   bash: "exec",
   "apply-patch": "apply_patch",
+  // The judge tool became decide (operator, 2026-11-09): saved allow and deny lists and
+  // old calls under the former name reach the same tool.
+  judge: "decide",
 };
 
 export const TOOL_GROUPS: Record<string, string[]> = { ...CORE_TOOL_GROUPS };

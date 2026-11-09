@@ -949,7 +949,7 @@ export function ProvidersSection({
             ? {
                 status: "media",
                 specialist: "judgement",
-                verifyHint: "Key verified when it was connected: ask an agent to judge something to try it",
+                verifyHint: "Key verified when it was connected: ask an agent to decide something to try it",
               }
             : mediaOnly
               ? { status: "media", specialist: "media", verifyHint: "Configured: generate media to verify" }

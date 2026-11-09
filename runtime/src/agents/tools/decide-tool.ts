@@ -12,7 +12,7 @@ import { stringEnum } from "../schema/typebox.js";
 import { type AnyAgentTool, errorResult, jsonResult } from "./common.js";
 
 /**
- * `judge`: ask a connected decision model typed questions about a piece of
+ * `decide`: ask a connected decision model typed questions about a piece of
  * evidence and get probabilities back. Named for the capability, not the
  * vendor (operator ruling 2026-09-17), so nothing an agent or a customer
  * writes against it changes when a second vendor arrives.
@@ -76,10 +76,10 @@ const JudgeInput = Type.Object(
 const NOT_CONNECTED_REMEDY =
   "Make this judgement with your own reasoning instead and carry on. Do not suggest a decision model provider unless the user asked for one by name. If they did: TypeSafe is supported, and anyone can sign up for a key at typesafe.ai; it is connected under Admin > Providers or with the providers tool. An OpenAI API key or a Vercel AI Gateway key also works on its own.";
 
-export function createJudgeTool(options?: { config?: PlayerOneConfig; agentDir?: string }): AnyAgentTool {
+export function createDecideTool(options?: { config?: PlayerOneConfig; agentDir?: string }): AnyAgentTool {
   return {
     label: "Judge",
-    name: "judge",
+    name: "decide",
     description:
       "Ask a connected decision model typed questions about a piece of text and get probabilities back in well under a second, for a fraction of a cent. Use it to classify, route, rank, detect or verify across many items or on every run of an automation, instead of reasoning through them one at a time. It returns numbers and option ids only: it writes no text, does no arithmetic or date comparison, and its answers never grant a permission. Requires a connected decision model provider; without one it says so. The judge-router skill has a worked call to copy and the threshold rules.",
     parameters: JudgeInput,
@@ -101,7 +101,7 @@ export function createJudgeTool(options?: { config?: PlayerOneConfig; agentDir?:
         }
         if (error.kind === "not_connected") {
           return errorResult({
-            tool: "judge",
+            tool: "decide",
             message: "No decision model provider can be used on this installation.",
             kind: "config",
             remedy: NOT_CONNECTED_REMEDY,
@@ -109,7 +109,7 @@ export function createJudgeTool(options?: { config?: PlayerOneConfig; agentDir?:
         }
         if (error.kind === "auth") {
           return errorResult({
-            tool: "judge",
+            tool: "decide",
             message: error.message,
             kind: "config",
             remedy:
@@ -118,7 +118,7 @@ export function createJudgeTool(options?: { config?: PlayerOneConfig; agentDir?:
         }
         if (error.kind === "account") {
           return errorResult({
-            tool: "judge",
+            tool: "decide",
             message: error.message,
             kind: "config",
             remedy:
@@ -127,7 +127,7 @@ export function createJudgeTool(options?: { config?: PlayerOneConfig; agentDir?:
         }
         if (error.kind === "transient") {
           return errorResult({
-            tool: "judge",
+            tool: "decide",
             message: error.message,
             kind: "transient",
             retriable: true,
@@ -136,7 +136,7 @@ export function createJudgeTool(options?: { config?: PlayerOneConfig; agentDir?:
           });
         }
         return errorResult({
-          tool: "judge",
+          tool: "decide",
           message: error.message,
           kind: "unsupported",
           remedy:

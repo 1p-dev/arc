@@ -4,7 +4,7 @@ import { JudgementError } from "../../judge/types.js";
 const service = vi.hoisted(() => ({ judge: vi.fn() }));
 vi.mock("../../judge/service.js", () => ({ judge: service.judge }));
 
-const { createJudgeTool } = await import("./judge-tool.js");
+const { createDecideTool } = await import("./decide-tool.js");
 
 const args = {
   state: { text: "I want my money back." },
@@ -12,7 +12,7 @@ const args = {
 };
 
 async function run() {
-  const tool = createJudgeTool();
+  const tool = createDecideTool();
   const result = await tool.execute("call-1", args, new AbortController().signal, undefined as never);
   return result.details as Record<string, unknown>;
 }
@@ -33,10 +33,10 @@ beforeEach(() => {
   service.judge.mockClear();
 });
 
-describe("the judge tool", () => {
+describe("the decide tool", () => {
   it("is named for the capability and says what it must never be used for", () => {
-    const tool = createJudgeTool();
-    expect(tool.name).toBe("judge");
+    const tool = createDecideTool();
+    expect(tool.name).toBe("decide");
     expect(tool.description).toContain("never grant a permission");
     expect(tool.description).toContain("no arithmetic");
   });

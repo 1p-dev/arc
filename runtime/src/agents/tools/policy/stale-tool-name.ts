@@ -53,6 +53,7 @@ export type StoredPolicyList = (typeof STORED_POLICY_LISTS)[number];
  */
 export const RENAMED_TOOL_ALIASES: Readonly<Record<string, string>> = {
   host_site: "hosting",
+  judge: "decide",
 };
 
 /** What a policy entry is, against the tools this runtime actually has. */

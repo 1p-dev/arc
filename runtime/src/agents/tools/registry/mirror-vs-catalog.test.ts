@@ -25,7 +25,7 @@ import { listTools } from "./catalog.js";
  * once: one more in each count and one more shared, with the only-mirror,
  * only-core and same-description lists unchanged.
  *
- * Re-measured 2026-09-17 for `judge` (97d6b8f7b), added to both tables at once
+ * Re-measured 2026-09-17 for `decide` (then `judge`) (97d6b8f7b), added to both tables at once
  * in the same way: 34, 34 and 28 shared, every list unchanged. The commit that
  * added it did not run this lane, so the full battery before 0.3.248 found it.
  *
