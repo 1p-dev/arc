@@ -7,6 +7,7 @@ import PageHeader from "@/components/PageHeader";
 import PageShell from "@/components/PageShell";
 import { ChannelConnectDialog } from "@/components/connections/ChannelConnectDialog";
 import { ConnectDialog } from "@/components/connections/ConnectDialog";
+import { PairingRequests } from "@/components/connections/PairingRequests";
 import {
   givesLine,
   safeIcon,
@@ -284,13 +285,16 @@ export default function ExternalConnections() {
                   </Button>
                 </li>
                 {channelRows.map((row) => (
-                  <li key={row.id} className="flex items-center gap-3 px-4 py-3">
+                  <li key={row.id} className="flex items-start gap-3 px-4 py-3">
                     <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-muted">
                       <MessageCircle className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
                     </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="text-sm font-medium">{row.label}</div>
-                      <div className="text-xs text-muted-foreground">{STATE_WORDS[row.state]}</div>
+                    <div className="min-w-0 flex-1 space-y-2">
+                      <div>
+                        <div className="text-sm font-medium">{row.label}</div>
+                        <div className="text-xs text-muted-foreground">{STATE_WORDS[row.state]}</div>
+                      </div>
+                      {row.state !== "unconfigured" && <PairingRequests channel={row.id} />}
                     </div>
                     {(() => {
                       const form = row.state === "unconfigured" ? channelForms.find((entry) => entry.channel === row.id) : undefined;

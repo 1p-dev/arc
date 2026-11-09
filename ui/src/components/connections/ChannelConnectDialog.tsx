@@ -6,6 +6,7 @@ import { Notice, NoticeText } from "@/components/ui/notice";
 import { useGateway } from "@/gateway/hooks";
 import { captureVaultMaterial } from "@/gateway/vaultApi";
 import { FieldInput, WhatToSetUp } from "./ConnectDialog";
+import { PairingRequests } from "./PairingRequests";
 import { firstProblem, initialValues, type ChannelForm, type FieldValues } from "./connection-model";
 
 /**
@@ -37,6 +38,7 @@ export function ChannelConnectDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  const [approved, setApproved] = useState<string | null>(null);
 
   const patch = async (change: Record<string, unknown>) => {
     const current = await gw.request("config.get", {});
@@ -98,9 +100,17 @@ export function ChannelConnectDialog({
         </DialogHeader>
 
         {done ? (
-          <p className="text-sm text-muted-foreground" role="status">
-            It is starting now. Message it from your own account: the first message gets a pairing code, which the assistant can approve for you.
-          </p>
+          <div className="space-y-3 text-sm">
+            {approved ? (
+              <p role="status">{approved} can message it now. Send it another message to start.</p>
+            ) : (
+              <p className="flex items-center gap-2 text-muted-foreground" role="status">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                It is starting. Send it a message from your own account, and approve yourself here.
+              </p>
+            )}
+            <PairingRequests channel={form.channel} watching={!approved} onApproved={setApproved} />
+          </div>
         ) : (
           <div className="space-y-4">
             <WhatToSetUp requirements={{ consoleUrl: form.consoleUrl, notes: form.notes }} />

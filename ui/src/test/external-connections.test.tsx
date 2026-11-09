@@ -84,6 +84,8 @@ function answers(overrides: Record<string, unknown> = {}) {
     "connections.start": { connectionId: "state-1", authorizationUrl: "https://dropbox.test/authorize?x=1" },
     "connections.status": { status: "pending" },
     "connections.disconnect": { ok: true },
+    "channel.pair.list": { requests: [] },
+    "channel.pair.approve": { ok: true },
     ...overrides,
   };
   request.mockImplementation(async (method: string) =>
@@ -371,6 +373,19 @@ describe("the Connections page", () => {
     expect(JSON.parse(patched.raw)).toEqual({ channels: { telegram: { enabled: true, botToken: ref } } });
     expect(patched.baseHash).toBe("h1");
     expect(JSON.stringify(request.mock.calls)).not.toContain("123:abc");
+  });
+
+  it("shows who is waiting to message a connected app, and approves them with one press", async () => {
+    answers({
+      "channel.pair.list": { requests: [{ id: "4242", code: "AB12CD", label: "@branko", createdAt: "2026-11-09" }] },
+    });
+    page();
+    const row = (await screen.findByText("Telegram")).closest("li") as HTMLElement;
+    expect(await within(row).findByText("@branko")).toBeInTheDocument();
+    fireEvent.click(within(row).getByRole("button", { name: /Approve/ }));
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith("channel.pair.approve", { channel: "telegram", code: "AB12CD" }),
+    );
   });
 
   it("hands a person to the assistant from a row", async () => {

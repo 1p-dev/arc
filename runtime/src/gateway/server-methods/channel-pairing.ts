@@ -18,12 +18,24 @@ function accountIdFrom(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
+/** Who is asking, in words a person knows them by: a handle, else a name. Never longer than a line. */
+export function pairingRequestLabel(meta: Record<string, string> | undefined): string | undefined {
+  const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+  const handle = text(meta?.username).replace(/^@+/u, "");
+  const name =
+    [text(meta?.firstName), text(meta?.lastName)].filter(Boolean).join(" ") || text(meta?.name) || text(meta?.tag);
+  const label = handle ? `@${handle}` : name;
+  return label ? label.slice(0, 80) : undefined;
+}
+
 function projectPairingRequest(request: PairingRequest) {
   const accountId = accountIdFrom(request.meta?.accountId);
+  const label = pairingRequestLabel(request.meta);
   return {
     id: request.id,
     code: request.code,
     createdAt: request.createdAt,
+    ...(label ? { label } : {}),
     ...(accountId ? { accountId } : {}),
     ...(typeof request.lastSeenAt === "string" && request.lastSeenAt ? { lastSeenAt: request.lastSeenAt } : {}),
   };
