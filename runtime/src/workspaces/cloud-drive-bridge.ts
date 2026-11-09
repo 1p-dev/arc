@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { connectionOwnerAgentId } from "../connections/owner-agent.js";
 import { isOAuthProvider, type WorkspaceRemote } from "../orchestration/types.js";
 import { CLOUD_DRIVE_PROVIDERS, normalizeRemoteOptions } from "./cloud-drive-providers.js";
 import { buildCloudDriveSetupSessionKey } from "./cloud-drive-setup.js";
@@ -43,7 +44,11 @@ function normalizedRemotePath(remotePath?: string): string {
 }
 
 function callerFor(provider: Parameters<typeof buildCloudDriveSetupSessionKey>[0], projectId: string) {
-  return { sessionKey: buildCloudDriveSetupSessionKey(provider, projectId), agentId: "main" as const, projectId };
+  return {
+    sessionKey: buildCloudDriveSetupSessionKey(provider, projectId),
+    agentId: connectionOwnerAgentId(),
+    projectId,
+  };
 }
 
 async function brokerAccessToken(scope: BrokerLeaseScope, forceRefresh: boolean) {

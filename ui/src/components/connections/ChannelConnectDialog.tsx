@@ -15,6 +15,7 @@ import { firstProblem, initialValues, type ChannelForm, type FieldValues } from 
 export function ChannelConnectDialog({
   form,
   label,
+  ownerAgentId,
   enablePatch,
   onClose,
   onConnected,
@@ -22,6 +23,8 @@ export function ChannelConnectDialog({
 }: {
   form: ChannelForm;
   label: string;
+  /** The agent the tokens are saved for: this installation's default agent, from the catalogue. */
+  ownerAgentId: string;
   /** What the plugin settings need before this app can run, when they keep it off. */
   enablePatch?: Record<string, unknown>;
   onClose: () => void;
@@ -65,7 +68,7 @@ export function ChannelConnectDialog({
         if (!key || !field.persist || typeof value !== "string") continue;
         const captured = await captureVaultMaterial(baseUrl, auth, value.trim(), {
           operation: "user-prompt",
-          agentId: "main",
+          agentId: ownerAgentId,
           promptId: `connections-page:${form.channel}`,
           fieldId: field.id,
           fieldLabel: field.label,

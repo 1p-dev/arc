@@ -3,6 +3,7 @@ import { loadConfig } from "../../config/config.js";
 import { connectCard } from "../../connections/connect-card.js";
 import { ConnectionFailure, type ConnectionFailureCode } from "../../connections/failures.js";
 import { GOOGLE_WORKSPACE_SERVICES } from "../../connections/google-workspace-config.js";
+import { isConnectionOwnerAgent } from "../../connections/owner-agent.js";
 import { CONNECTIONS_PAGE_PATH, getGatewayConnectionRuntime } from "../../connections/runtime.js";
 import { withFreeSecretNames } from "../../connections/secret-names.js";
 import type { ConnectionCallerContext, ConnectionRef, ConnectionRuntime } from "../../connections/types.js";
@@ -147,6 +148,8 @@ export type ConnectionsToolDependencies = {
   getProjectId?: (sessionKey: string) => string;
   /** The mailbox ids of the email channel, which connects outside the connection catalogue. */
   getEmailAccounts?: () => string[];
+  /** Whether this agent may set connections up: the installation's default agent. */
+  isOwnerAgent?: (agentId: string | undefined) => boolean;
 };
 
 function vaultRef(value: unknown): VaultRef | undefined {
@@ -233,6 +236,7 @@ export function createConnectionsTool(
 ): AnyAgentTool {
   const getRuntime = dependencies.getRuntime ?? getGatewayConnectionRuntime;
   const getProjectId = dependencies.getProjectId ?? getSessionProjectId;
+  const isOwnerAgent = dependencies.isOwnerAgent ?? isConnectionOwnerAgent;
   const getEmailAccounts =
     dependencies.getEmailAccounts ??
     (() => {
@@ -253,10 +257,10 @@ export function createConnectionsTool(
       // Any agent the owner is talking to may see what is connected, and use what Vault has given
       // it, which Vault decides; setting one up stays with the main agent.
       const anyAgent = requestedAction === "list" || requestedAction === "use";
-      if (caller.senderIsOwner !== true || (caller.agentId !== "main" && !anyAgent)) {
+      if (caller.senderIsOwner !== true || (!isOwnerAgent(caller.agentId) && !anyAgent)) {
         return failure(
           "access_denied",
-          "Setting up a connection is restricted to the owner-facing main agent.",
+          "Setting up a connection is restricted to this installation's main agent.",
           `Tell the person they can connect it on the Connections page, ${CONNECTIONS_PAGE_PATH}, or in their main chat.`,
           "policy",
         );

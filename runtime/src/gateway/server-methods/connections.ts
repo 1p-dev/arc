@@ -5,6 +5,7 @@
  */
 import { resolveConnectionCallbackUrl } from "../../connections/callback-url.js";
 import { CHANNEL_CONNECT_PACKS } from "../../connections/channel-packs.js";
+import { connectionOwnerAgentId } from "../../connections/owner-agent.js";
 import { CONNECTIONS_PAGE_SESSION, getGatewayConnectionRuntime } from "../../connections/runtime.js";
 import { withFreeSecretNames } from "../../connections/secret-names.js";
 import type { ConnectionCallerContext, ConnectionRuntime } from "../../connections/types.js";
@@ -12,7 +13,10 @@ import type { VaultRef } from "../../vault/types.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import type { GatewayRequestHandlers, RespondFn } from "./types.js";
 
-const PAGE_CALLER: ConnectionCallerContext = { sessionKey: CONNECTIONS_PAGE_SESSION, agentId: "main" };
+/** The page acts for this installation's default agent, which a connection made here then belongs to. */
+function pageCaller(): ConnectionCallerContext {
+  return { sessionKey: CONNECTIONS_PAGE_SESSION, agentId: connectionOwnerAgentId() };
+}
 
 function text(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
@@ -60,6 +64,8 @@ export const connectionsHandlers: GatewayRequestHandlers = {
       adapters: withFreeSecretNames(await runtime.catalogue(), await runtime.list().catch(() => [])),
       signIn: signIn(),
       channelForms: CHANNEL_CONNECT_PACKS,
+      // The agent a secret captured on the page is saved for, so it can use the connection after.
+      ownerAgentId: connectionOwnerAgentId(),
     }));
   },
   "connections.list": async ({ params, respond }) => {
@@ -85,7 +91,7 @@ export const connectionsHandlers: GatewayRequestHandlers = {
       refuse(respond, "adapter and connectionId are required");
       return;
     }
-    await answer(respond, async (runtime) => await runtime.status({ adapter, connectionId, caller: PAGE_CALLER }));
+    await answer(respond, async (runtime) => await runtime.status({ adapter, connectionId, caller: pageCaller() }));
   },
   "connections.start": async ({ params, respond }) => {
     const input = record(params);
@@ -102,7 +108,7 @@ export const connectionsHandlers: GatewayRequestHandlers = {
           adapter,
           credentialRef: vaultRef(credentialItemId),
           options: record(input.options),
-          caller: PAGE_CALLER,
+          caller: pageCaller(),
         }),
     );
   },
@@ -116,7 +122,7 @@ export const connectionsHandlers: GatewayRequestHandlers = {
     }
     await answer(
       respond,
-      async (runtime) => await runtime.disconnect({ adapter, credentialRef: vaultRef(itemId), caller: PAGE_CALLER }),
+      async (runtime) => await runtime.disconnect({ adapter, credentialRef: vaultRef(itemId), caller: pageCaller() }),
     );
   },
 };

@@ -187,3 +187,33 @@ describe("connections tool: using a connection", () => {
     expect(text).not.toContain("/admin/connections?connect=dropbox");
   });
 });
+
+describe("connections tool: the installation's own main agent", () => {
+  const start = vi.fn(async () => ({ connectionId: "intent-1", authorizationUrl: "https://provider.test" }));
+  const build = (agentId: string) =>
+    createConnectionsTool(
+      { agentId, sessionKey: `agent:${agentId}:main`, senderIsOwner: true },
+      {
+        getRuntime: () => ({ start }) as any,
+        getProjectId: () => "project-1",
+        getEmailAccounts: () => [],
+        // An installation whose default agent is dev, with no agent called main.
+        isOwnerAgent: (id) => id === "dev",
+      },
+    );
+  const startArgs = {
+    action: "start",
+    adapter: "dropbox",
+    credentialRef: { source: "vault", provider: "player-one", id: "item-1" },
+  };
+
+  it("lets the default agent set a connection up, whatever it is called", async () => {
+    expect(JSON.stringify(await execute(build("dev"), startArgs))).toContain("intent-1");
+  });
+
+  it("refuses setup to an agent called main that is not this installation's default", async () => {
+    start.mockClear();
+    expect(JSON.stringify(await execute(build("main"), startArgs))).toContain("access_denied");
+    expect(start).not.toHaveBeenCalled();
+  });
+});

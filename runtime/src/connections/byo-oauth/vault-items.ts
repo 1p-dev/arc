@@ -1,6 +1,7 @@
 import type { VaultSearchResult, VaultService } from "../../vault/service.js";
 import type { VaultAuthorizationContext, VaultItemMetadata, VaultStoredItem } from "../../vault/types.js";
 import { optionalText, uniqueStrings } from "../google-workspace-config.js";
+import { isConnectionOwnerAgent } from "../owner-agent.js";
 import type { ConnectionCallerContext, ConnectionItemView } from "../types.js";
 import type { ByoOAuthProviderDescriptor } from "./types.js";
 
@@ -39,7 +40,7 @@ export function callerVaultContext(caller: ConnectionCallerContext): VaultAuthor
     sessionKey: callerSession(caller),
     consumer: "connections",
     purpose: "manage a tenant-owned external connection",
-    mainAgent: agentId === "main",
+    mainAgent: isConnectionOwnerAgent(agentId),
     sandboxed: false,
     passthrough: false,
   };

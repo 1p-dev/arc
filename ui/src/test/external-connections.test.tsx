@@ -67,7 +67,7 @@ const dropbox: ConnectionManifest = {
 
 function answers(overrides: Record<string, unknown> = {}) {
   const table: Record<string, unknown> = {
-    "connections.catalogue": { adapters: [dropbox], signIn: { ready: true } },
+    "connections.catalogue": { adapters: [dropbox], signIn: { ready: true }, ownerAgentId: "dev" },
     "connections.list": { connections: [] },
     "channels.status": {
       channelOrder: ["telegram"],
@@ -155,7 +155,8 @@ describe("the Connections page", () => {
       "s3cret",
       expect.objectContaining({
         operation: "user-prompt",
-        agentId: "main",
+        // The installation's default agent, as the catalogue names it, never a literal main.
+        agentId: "dev",
         persist: expect.objectContaining({ name: "dropbox-app", kind: "credential-bundle" }),
       }),
     );

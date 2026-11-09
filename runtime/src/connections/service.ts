@@ -13,6 +13,7 @@ import { createGoogleWorkspaceConnectionAdapter } from "./google-workspace.js";
 import type { GoogleWorkspaceConnectionAdapterDependencies } from "./google-workspace.js";
 import { createMicrosoft365ConnectionAdapter } from "./microsoft-365.js";
 import type { Microsoft365ConnectionAdapterDependencies } from "./microsoft-365.js";
+import { isConnectionOwnerAgent } from "./owner-agent.js";
 import { resolvePlayerOneTestServiceReceiverUrl } from "./player-one-test-service-oauth.js";
 import { createPlayerOneTestServiceConnectionAdapter } from "./player-one-test-service.js";
 import type { PlayerOneTestServiceConnectionAdapterDependencies } from "./player-one-test-service.js";
@@ -78,7 +79,7 @@ function agentContext(caller: ConnectionCallerContext, consumer: string, purpose
     sessionKey,
     consumer,
     purpose,
-    mainAgent: agentId === "main",
+    mainAgent: isConnectionOwnerAgent(agentId),
     sandboxed: false,
     passthrough: false,
   };

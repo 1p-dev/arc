@@ -76,7 +76,13 @@ export type ChannelForm = {
   step: ConnectionStep;
 };
 
-export type Catalogue = { adapters: ConnectionManifest[]; signIn?: SignInReadiness; channelForms?: ChannelForm[] };
+export type Catalogue = {
+  adapters: ConnectionManifest[];
+  signIn?: SignInReadiness;
+  channelForms?: ChannelForm[];
+  /** This installation's default agent, which a connection made on the page belongs to. */
+  ownerAgentId?: string;
+};
 
 export type FieldValue = string | string[] | boolean;
 export type FieldValues = Record<string, FieldValue>;

@@ -88,6 +88,8 @@ export default function ExternalConnections() {
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [channelForms, setChannelForms] = useState<ChannelForm[]>([]);
+  // An older runtime names no owner; its default agent was always main.
+  const [ownerAgentId, setOwnerAgentId] = useState("main");
   const [channelDialog, setChannelDialog] = useState<{ form: ChannelForm; label: string; enablePatch?: Record<string, unknown> } | null>(null);
   const [dialog, setDialog] = useState<DialogState>(null);
   const [confirming, setConfirming] = useState<ConnectedAccount | null>(null);
@@ -105,6 +107,7 @@ export default function ExternalConnections() {
       setAdapters(payload.adapters);
       if (payload.signIn) setSignIn(payload.signIn);
       if (payload.channelForms) setChannelForms(payload.channelForms);
+      if (payload.ownerAgentId) setOwnerAgentId(payload.ownerAgentId);
     }
     if (list.ok) setAccounts((list.payload as { connections: ConnectedAccount[] }).connections);
     if (status.ok) setChannels(status.payload as ChannelsStatus);
@@ -319,6 +322,7 @@ export default function ExternalConnections() {
       {dialog && (
         <ConnectDialog
           manifest={dialog.manifest}
+          ownerAgentId={ownerAgentId}
           reconnect={dialog.reconnect}
           onClose={() => {
             setDialog(null);
@@ -335,6 +339,7 @@ export default function ExternalConnections() {
       {channelDialog && (
         <ChannelConnectDialog
           form={channelDialog.form}
+          ownerAgentId={ownerAgentId}
           label={channelDialog.label}
           enablePatch={channelDialog.enablePatch}
           onClose={() => setChannelDialog(null)}

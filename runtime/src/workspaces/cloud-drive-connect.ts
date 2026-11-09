@@ -1,3 +1,4 @@
+import { connectionOwnerAgentId } from "../connections/owner-agent.js";
 import type { CloudDriveReadiness } from "../connections/types.js";
 import type { OAuthProvider, WorkspaceRemote } from "../orchestration/types.js";
 import { CLOUD_DRIVE_PROVIDERS } from "./cloud-drive-providers.js";
@@ -35,7 +36,7 @@ export type CloudDriveConnectDependencies = {
   readiness(input: {
     provider: OAuthProvider;
     connectionId?: string;
-    caller: { sessionKey: string; agentId: "main"; projectId: string };
+    caller: { sessionKey: string; agentId: string; projectId: string };
   }): Promise<CloudDriveReadiness>;
   rcloneStatus(): Promise<{ running: boolean }>;
   connectRemote(input: {
@@ -114,7 +115,7 @@ export async function connectCloudDriveForWorkspace(
   const readiness = await dependencies.readiness({
     provider,
     ...(connectionId ? { connectionId } : {}),
-    caller: { sessionKey, agentId: "main", projectId },
+    caller: { sessionKey, agentId: connectionOwnerAgentId(), projectId },
   });
 
   const step = await connectWhenCloudDriveReady({ provider, projectId, readiness }, dependencies);

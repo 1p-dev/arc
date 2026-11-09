@@ -44,12 +44,15 @@ type Phase =
  */
 export function ConnectDialog({
   manifest,
+  ownerAgentId,
   reconnect,
   onClose,
   onConnected,
   onAskAssistant,
 }: {
   manifest: ConnectionManifest;
+  /** The agent the secret is saved for: this installation's default agent, from the catalogue. */
+  ownerAgentId: string;
   reconnect?: { itemId: string };
   onClose: () => void;
   onConnected: () => void;
@@ -154,7 +157,7 @@ export function ConnectDialog({
         if (!baseUrl || !token) throw new Error("Reconnect to the runtime and try again.");
         const captured = await captureVaultMaterial(baseUrl, token, value, {
           operation: "user-prompt",
-          agentId: "main",
+          agentId: ownerAgentId,
           promptId: `connections-page:${manifest.id}`,
           fieldId: held.id,
           fieldLabel: held.label,

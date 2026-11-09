@@ -39,6 +39,7 @@ import {
   GoogleWorkspaceAccessTokenProjector,
   parseGoogleWorkspaceOAuthBundle,
 } from "./google-workspace-oauth.js";
+import { isConnectionOwnerAgent } from "./owner-agent.js";
 import { connectionVisibleToProject } from "./project-visibility.js";
 import { ConnectionOAuthIntentStore } from "./store.js";
 import type {
@@ -370,7 +371,7 @@ function callerVaultContext(caller: ConnectionCallerContext): VaultAuthorization
     sessionKey,
     consumer: "connections",
     purpose: "manage a tenant-owned external connection",
-    mainAgent: agentId === "main",
+    mainAgent: isConnectionOwnerAgent(agentId),
     sandboxed: false,
     passthrough: false,
   };
