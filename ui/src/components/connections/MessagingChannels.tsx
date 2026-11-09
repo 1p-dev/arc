@@ -184,6 +184,19 @@ export type MessagingChannelsProps = {
 };
 
 /**
+ * The Alerts target field an approved sender's id fills, per channel: a
+ * direct message to someone goes to their own id on these. WhatsApp is left
+ * out because its target is a JID, not the id the allow list keeps.
+ */
+const ALERT_TARGET_FIELD: Record<string, string> = {
+  telegram: "chat_id",
+  slack: "user_id",
+  discord: "user_id",
+  signal: "to",
+  line: "user_id",
+};
+
+/**
  * Every messaging and email app the assistant can use, with live status, set up, repair, test,
  * inbound routing and disconnect: the Messaging page's list, as a section of the Connections page.
  */
@@ -240,25 +253,72 @@ export function MessagingChannels({
    */
   const testChannel = useCallback(async (channel: string) => {
     const channelLabel = status?.channelLabels?.[channel] ?? channel;
-    setTesting((t) => ({ ...t, [channel]: true }));
-    const res = await gw.request("operator.testChannel", { channel });
-    setTesting((t) => { const n = { ...t }; delete n[channel]; return n; });
+    const run = async (): Promise<void> => {
+      setTesting((t) => ({ ...t, [channel]: true }));
+      const res = await gw.request("operator.testChannel", { channel });
+      setTesting((t) => { const n = { ...t }; delete n[channel]; return n; });
 
-    const payload = (res.payload ?? {}) as {
-      ok?: boolean;
-      error?: string;
-      failed?: Array<{ channel: string; error: string }>;
+      const payload = (res.payload ?? {}) as {
+        ok?: boolean;
+        error?: string;
+        failed?: Array<{ channel: string; error: string }>;
+      };
+      if (res.ok && payload.ok) {
+        toast.success(`${channelLabel}: test message sent`);
+        return;
+      }
+      const reason =
+        payload.error
+        ?? payload.failed?.[0]?.error
+        ?? (res.error as { message?: string } | undefined)?.message
+        ?? "send_failed";
+      if (reason === "no_target_configured") {
+        await offerAlertTarget();
+        return;
+      }
+      toast.error(`${channelLabel}: ${reason}`);
     };
-    if (res.ok && payload.ok) {
-      toast.success(`${channelLabel}: test message sent`);
-      return;
-    }
-    const reason =
-      payload.error
-      ?? payload.failed?.[0]?.error
-      ?? (res.error as { message?: string } | undefined)?.message
-      ?? "send_failed";
-    toast.error(`${channelLabel}: ${reason}`);
+
+    /**
+     * The test is a sample alert, and nobody gets this channel's alerts yet.
+     * A raw "no_target_configured" told the operator nothing. When exactly one
+     * person is approved to message the channel, that is almost always the
+     * operator, so offer them as the target in one click; otherwise point at
+     * the Alerts page, where targets are chosen.
+     */
+    const offerAlertTarget = async (): Promise<void> => {
+      const field = ALERT_TARGET_FIELD[channel];
+      const allowed = field ? await gw.request("channel.allow.list", { channel }) : null;
+      const entries = ((allowed?.ok ? allowed.payload : null) as { entries?: Array<{ id: string; label?: string }> } | null)?.entries ?? [];
+      const title = `${channelLabel}: nobody gets alerts here yet`;
+      if (field && entries.length === 1) {
+        const who = entries[0];
+        const name = who.label ?? who.id;
+        toast.message(title, {
+          description: `Test sends a sample alert. Send ${channelLabel} alerts to ${name}?`,
+          action: {
+            label: `Send to ${name}`,
+            onClick: () => void (async () => {
+              const saved = await gw.request("operator.setConfig", {
+                channels: { [channel]: [{ [field]: who.id, ...(who.label ? { label: who.label } : {}) }] },
+              });
+              if (!saved.ok) {
+                toast.error(`${channelLabel}: ${(saved.error as { message?: string } | undefined)?.message ?? "could not save the alert target"}`);
+                return;
+              }
+              await run();
+            })(),
+          },
+        });
+        return;
+      }
+      toast.message(title, {
+        description: "Test sends a sample alert. Choose who gets them on the Alerts page.",
+        action: { label: "Open Alerts", onClick: () => window.location.assign("/admin/alerts") },
+      });
+    };
+
+    await run();
   }, [gw, status]);
 
   /**
