@@ -55,6 +55,11 @@ function body(name: string): string {
 
 // The skills tools answer through a Record<string, unknown> payload helper, so
 // the result type carries only `status`; the rows are read back with a check.
+/** A skills_load result as its text: a load that attaches tools comes back as a result object. */
+function loadText(result: string | { content: Array<{ text: string }> }): string {
+  return typeof result === "string" ? result : result.content.map((part) => part.text).join("\n");
+}
+
 function resultsOf(result: unknown): Array<{ name: string }> {
   const results = (result as { results?: unknown }).results;
   if (!Array.isArray(results)) {
@@ -178,8 +183,8 @@ describe("project skill RPCs and tools", () => {
     expect(result).not.toHaveProperty("path");
     expect(JSON.stringify(result)).not.toContain(process.env.PLAYER_ONE_STATE_DIR);
 
-    const loaded = await createSkillsLoadTool(bundledRoots, undefined, "main", sessionKey)
-      .execute("load", { skill: "agent-created" });
+    const loaded = loadText(await createSkillsLoadTool(bundledRoots, undefined, "main", sessionKey)
+      .execute("load", { skill: "agent-created" }));
     expect(loaded).toContain(`Source: project/skills (project ${project.id})`);
     expect(loaded).toContain(`Saving changes: write changes directly to this skill with \`project_skills_admin\` with \`project: "${project.id}"\``);
     expect(loaded).toContain("Only reusable guidance that changes future use of this skill belongs in the skill or its notes");
@@ -189,8 +194,8 @@ describe("project skill RPCs and tools", () => {
     expect(loaded.indexOf("Saving changes:")).toBeLessThan(loaded.indexOf("---\nname: agent-created"));
     expect(loaded).not.toContain(process.env.PLAYER_ONE_STATE_DIR);
 
-    const preview = await createSkillsLoadTool(bundledRoots, undefined, "main", sessionKey)
-      .execute("preview", { skill: "agent-created", preview: true });
+    const preview = loadText(await createSkillsLoadTool(bundledRoots, undefined, "main", sessionKey)
+      .execute("preview", { skill: "agent-created", preview: true }));
     expect(preview).toContain(`Source: project/skills (project ${project.id})`);
     expect(preview).toContain(`Saving changes: this skill can be updated with \`project_skills_admin\` with \`project: "${project.id}"\``);
     expect(preview.indexOf("Source:")).toBeLessThan(preview.indexOf("Saving changes:"));
