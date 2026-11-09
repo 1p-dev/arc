@@ -232,7 +232,11 @@ export default function PanelHost({
         {[
           // Every tab is a tab with its own close, a lone one too: the operator closes it where its name is, which
           // does what the band's close does (2026-10-13, amending ruling 4: one tab used to show a bare title).
-          ...state.tabs.map((tab) => {
+          // Newest first: a tab just opened stands at the left, and the oldest are pushed right and into the "More
+          // tabs" menu, so what just opened is never the one hidden there (operator, 2026-11-09). Only the band is
+          // reversed: both stores keep opening order, and the panes below keep theirs, since moving a frame in the
+          // DOM reloads it.
+          ...[...state.tabs].reverse().map((tab) => {
             const active = tab.id === state.activeTabId;
             return (
               // The pages' tab (underline, type, overflow) holding a title button and its close button side by

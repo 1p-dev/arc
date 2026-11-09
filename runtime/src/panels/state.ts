@@ -213,7 +213,8 @@ export function closePanelTab(state: PanelsState, tabId: unknown): PanelResult {
   const tabs = state.tabs.filter((t) => t.id !== tab.id);
   let activeTabId = state.activeTabId;
   if (activeTabId === tab.id) {
-    // The neighbour on the left, as a browser does; the first tab when the closed one was first.
+    // The next older tab, else the next newer. The band shows the newest first (ui PanelHost, operator 2026-11-09),
+    // so that is the neighbour on the right, else the one on the left, as a browser does.
     activeTabId = tabs[Math.max(0, index - 1)]?.id ?? null;
   }
   return { ok: true, state: bump(state, { tabs, activeTabId }), change: { type: "closed", tab } };

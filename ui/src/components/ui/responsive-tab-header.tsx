@@ -89,6 +89,15 @@ function ResponsiveTabHeader({
   const [actionSlotCollapsed, setActionSlotCollapsed] = useState(false);
   const tabItems = Children.toArray(children).filter(isValidElement) as ReactElement[];
   const canOverflow = overflowTabs && tabItems.length > 1;
+  // The tab the person is on, read from the `active` its ResponsiveTab is given (-1 when no child says so, such as a
+  // strip of tabs wrapped in a component of their own). It never goes into the menu: see the fold below.
+  const activeIndex = tabItems.findIndex((item) => (item.props as ResponsiveTabProps).active === true);
+  /**
+   * How many tabs, from the start, stand in the strip. When the active tab is
+   * further along than that, it stands at the strip's end as well, in place of
+   * the tab that would have been last, so the tab on screen is never the one
+   * hidden in the menu (operator, 2026-11-09).
+   */
   const [visibleTabCount, setVisibleTabCount] = useState(tabItems.length);
   const [overflowOpen, setOverflowOpen] = useState(false);
   const hasActions = Boolean(actions);
@@ -243,16 +252,27 @@ function ResponsiveTabHeader({
       }
 
       // Something must go into the popover, so its trigger has to fit too.
-      let used = OVERFLOW_TRIGGER_WIDTH_PX;
-      let fits = 0;
-      for (const width of widths) {
-        if (used + width > available) break;
-        used += width;
-        fits += 1;
-      }
-      // Never hide every tab: one visible tab plus the popover beats a bare
-      // trigger that gives no clue what section you are in.
-      const next = Math.max(1, fits);
+      // The tabs from the start that fit beside it, less any room `reserved`.
+      const leadingFit = (reservedWidth: number, skip: number) => {
+        let used = OVERFLOW_TRIGGER_WIDTH_PX + reservedWidth;
+        let fits = 0;
+        for (const [index, width] of widths.entries()) {
+          if (index === skip) continue;
+          if (used + width > available) break;
+          used += width;
+          fits += 1;
+        }
+        return fits;
+      };
+      const fits = leadingFit(0, -1);
+      // An active tab past that point keeps its own room first and the tabs
+      // before it fill what is left; it may then stand alone with the trigger.
+      // Without one, never hide every tab: one visible tab plus the popover
+      // beats a bare trigger that gives no clue what section you are in.
+      const activeWidth = activeIndex >= 0 ? widths[activeIndex] : undefined;
+      const next = activeWidth !== undefined && activeIndex >= fits
+        ? leadingFit(activeWidth, activeIndex)
+        : Math.max(1, fits);
       setVisibleTabCount((current) => (current === next ? current : next));
     };
 
@@ -262,10 +282,17 @@ function ResponsiveTabHeader({
       if (target) observer.observe(target);
     }
     return () => observer.disconnect();
-  }, [canOverflow, tabItems.length, actionsCollapsed, hasLeading, hasActions, hasPersistentActions]);
+  }, [canOverflow, tabItems.length, activeIndex, actionsCollapsed, hasLeading, hasActions, hasPersistentActions]);
 
-  const visibleTabs = canOverflow ? tabItems.slice(0, visibleTabCount) : tabItems;
-  const overflowedTabs = canOverflow ? tabItems.slice(visibleTabCount) : [];
+  const pinActive = canOverflow && activeIndex >= visibleTabCount;
+  const visibleTabs = !canOverflow
+    ? tabItems
+    : pinActive
+      ? [...tabItems.slice(0, visibleTabCount), tabItems[activeIndex]]
+      : tabItems.slice(0, visibleTabCount);
+  const overflowedTabs = canOverflow
+    ? tabItems.filter((_, index) => index >= visibleTabCount && !(pinActive && index === activeIndex))
+    : [];
   // Collapsed actions go in the shared menu unless the caller supplies its own
   // replacement. Before this they were simply hidden, which lost the buttons.
   const actionsInOverflow = actionSlotCollapsed && hasActions && !collapsedActions;

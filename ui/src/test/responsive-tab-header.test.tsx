@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ResponsiveTab,
@@ -212,6 +212,71 @@ describe("ResponsiveTabHeader", () => {
     expect(strip?.textContent).toContain("All");
     expect(strip?.textContent).not.toContain("Research");
     expect(screen.getByRole("button", { name: "More tabs" })).toBeInTheDocument();
+  });
+
+  // A tab picked from the menu, or one the agent reopened beside the chat, used to stay in the menu while it was the
+  // tab on screen. It takes the strip's last place instead (operator, 2026-11-09).
+  it("keeps the active tab in the strip, in place of the last tab that would have fitted", () => {
+    const names = ["Alpha", "Beta", "Gamma", "Delta", "Echo"];
+    const header = (active: string) => (
+      <ResponsiveTabHeader data-testid="tab-header" overflowLabel="More tabs">
+        {names.map((name) => (
+          <ResponsiveTab key={name} active={name === active}>{name}</ResponsiveTab>
+        ))}
+      </ResponsiveTabHeader>
+    );
+    const { rerender } = render(header("Delta"));
+    const root = screen.getByTestId("tab-header");
+    const measureRow = root.querySelector<HTMLElement>("[aria-hidden='true']")!;
+    for (const child of Array.from(measureRow.children)) {
+      Object.defineProperty(child, "offsetWidth", { configurable: true, get: () => 100 });
+    }
+    Object.defineProperty(root, "clientWidth", { configurable: true, get: () => 260 });
+    const strip = () => Array.from(root.querySelectorAll("[data-tab-header-tabs] > button")).map((b) => b.textContent);
+    const menu = () => {
+      act(() => fireEvent.click(screen.getByRole("button", { name: "More tabs" })));
+      const items = Array.from(document.querySelectorAll("[data-tab-header-overflow-tabs] > button")).map((b) => b.textContent);
+      act(() => fireEvent.click(screen.getByRole("button", { name: "More tabs" })));
+      return items;
+    };
+
+    act(() => {
+      notifyResize([], {} as ResizeObserver);
+      vi.advanceTimersByTime(0);
+    });
+    // Two 100px tabs fit beside the 44px trigger in 260px. Delta, fourth, keeps its room first, so Alpha stands
+    // with it and Beta joins the menu; the strip and the menu keep the tabs' own order.
+    expect(strip()).toEqual(["Alpha", "Delta"]);
+    expect(menu()).toEqual(["Beta", "Gamma", "Echo"]);
+
+    // A tab that fits where it is changes nothing, and moving to another refolds without any resize.
+    rerender(header("Beta"));
+    expect(strip()).toEqual(["Alpha", "Beta"]);
+    expect(menu()).toEqual(["Gamma", "Delta", "Echo"]);
+    rerender(header("Echo"));
+    expect(strip()).toEqual(["Alpha", "Echo"]);
+  });
+
+  it("folds as before when no tab says it is active", () => {
+    render(
+      <ResponsiveTabHeader data-testid="tab-header" overflowLabel="More tabs">
+        <ResponsiveTab>Alpha</ResponsiveTab>
+        <ResponsiveTab>Beta</ResponsiveTab>
+        <ResponsiveTab>Gamma</ResponsiveTab>
+      </ResponsiveTabHeader>,
+    );
+    const root = screen.getByTestId("tab-header");
+    const measureRow = root.querySelector<HTMLElement>("[aria-hidden='true']")!;
+    for (const child of Array.from(measureRow.children)) {
+      Object.defineProperty(child, "offsetWidth", { configurable: true, get: () => 100 });
+    }
+    Object.defineProperty(root, "clientWidth", { configurable: true, get: () => 160 });
+    act(() => {
+      notifyResize([], {} as ResizeObserver);
+      vi.advanceTimersByTime(0);
+    });
+    // Not even one tab fits beside the trigger, and the first still stands rather than a bare trigger.
+    expect(Array.from(root.querySelectorAll("[data-tab-header-tabs] > button")).map((b) => b.textContent)).toEqual(["Alpha"]);
   });
 
   it("puts collapsed actions in the overflow menu when no replacement is given", () => {
