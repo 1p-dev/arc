@@ -18,6 +18,7 @@
 // without further code changes.
 
 import { loadConfig } from "../../config/io.js";
+import { readConfiguredPublicUrl } from "../../gateway/public-url.js";
 
 export type FeatureStatus = {
   available: boolean;
@@ -41,14 +42,14 @@ export function getRuntimeCapabilities(): FeatureCapabilities {
 }
 
 /**
- * Public base URL (no trailing slash) for inbound HTTP. Returns null if
- * unset or only-whitespace. Domain modules that mint URLs read this and
- * fail gracefully if absent.
+ * Public base URL (no trailing slash) for inbound HTTP: `PLAYER_ONE_PUBLIC_URL`,
+ * else `gateway.publicUrl` from the config. Returns null if neither is set.
+ * Domain modules that mint URLs read this and fail gracefully if absent.
  */
 export function getPublicBaseUrl(): string | null {
   const raw = process.env.PLAYER_ONE_PUBLIC_URL?.trim();
   if (!raw) {
-    return null;
+    return readConfiguredPublicUrl() ?? null;
   }
   return raw.replace(/\/+$/, "");
 }
@@ -60,7 +61,7 @@ function computeWebhooksCapability(): FeatureStatus {
       available: false,
       reason:
         "PLAYER_ONE_PUBLIC_URL is not configured on this gateway. " +
-        "Set it to the gateway's externally-reachable base URL " +
+        "Set it (or gateway.publicUrl in the config) to the gateway's externally-reachable base URL " +
         "(e.g. https://your.host) so webhook URLs can be minted. " +
         "See dev-skills/operations/SKILL.md → Public URL configuration.",
     };

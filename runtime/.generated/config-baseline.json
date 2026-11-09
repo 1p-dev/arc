@@ -41480,6 +41480,20 @@
       "hasChildren": false
     },
     {
+      "path": "gateway.publicUrl",
+      "kind": "core",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "network"
+      ],
+      "label": "Gateway Public URL",
+      "help": "Where this instance is reached from outside, as an origin such as https://example.com. Used only when the PLAYER_ONE_GATEWAY_PUBLIC_URL and PLAYER_ONE_PUBLIC_URL environment variables are unset; changing it restarts the gateway.",
+      "hasChildren": false
+    },
+    {
       "path": "gateway.push",
       "kind": "core",
       "type": "object",

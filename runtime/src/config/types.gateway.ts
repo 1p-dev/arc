@@ -425,6 +425,12 @@ export type GatewayConfig = {
   bind?: GatewayBindMode;
   /** Custom IP address for bind="custom" mode. Fallback: 0.0.0.0. */
   customBindHost?: string;
+  /**
+   * Where this instance is reached from outside, as an origin (https://host).
+   * Read only when neither PLAYER_ONE_GATEWAY_PUBLIC_URL nor PLAYER_ONE_PUBLIC_URL
+   * is set; the platform writes it when it hands a warm gateway to its owner.
+   */
+  publicUrl?: string;
   controlUi?: GatewayControlUiConfig;
   auth?: GatewayAuthConfig;
   tailscale?: GatewayTailscaleConfig;

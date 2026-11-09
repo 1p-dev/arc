@@ -31,6 +31,7 @@
 
 import { createHmac } from "node:crypto";
 import { COMPONENTS, type ComponentSpec, LIMITS, resolveBindingPath } from "../canon/a2ui-chat-catalogue.mjs";
+import { readConfiguredPublicUrl } from "../gateway/public-url.js";
 import { isValidAgentId, normalizeAgentId } from "../routing/session-key.js";
 import { signedFileLinkMessage } from "../workspaces/signed-file-link.js";
 import type { CardRecord, CardSpec, LocatedError } from "./types.js";
@@ -741,7 +742,11 @@ export type CardMediaDeps = {
 
 /** The collaborators the read RPCs use. */
 export const defaultCardMediaDeps: CardMediaDeps = {
-  origin: () => process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL?.trim() || process.env.PLAYER_ONE_PUBLIC_URL?.trim() || null,
+  origin: () =>
+    process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL?.trim() ||
+    process.env.PLAYER_ONE_PUBLIC_URL?.trim() ||
+    readConfiguredPublicUrl() ||
+    null,
   // Loaded on first use, so a card without a handle never reaches the
   // database or the pairing store, and this module stays light to import.
   workspaceFor: async (sessionKey) => {

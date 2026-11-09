@@ -7,6 +7,7 @@ import {
 } from "../../canon/paths.js";
 import { renderOpenOperatorQuestionsSection } from "../../channels/operator/open-questions.js";
 import { readAgentCardName } from "../../flowdown/runtime/agent-card-names.js";
+import { getPublicBaseUrl } from "../../flowdown/runtime/capabilities.js";
 import { renderPendingAsksSection as renderPendingAsksSectionV4 } from "../../flowdown/runtime/pending-asks-prompt.js";
 import { updateGateCurrentVersion, updateGateMainWorkspace } from "../../infra/boot-state.js";
 import type { SidekickLineEntry } from "../../infra/sidekick-session-lines.js";
@@ -278,7 +279,7 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
       stateDir,
       configFile,
       workspaceDir,
-      publicUrl: process.env.PLAYER_ONE_PUBLIC_URL?.trim().replace(/\/+$/, ""),
+      publicUrl: getPublicBaseUrl() ?? undefined,
       toolsDir: process.env.PLAYER_ONE_TOOLS?.trim() || nodePath.join(stateDir, "tools"),
       showPersistenceNote: stateDir.startsWith("/data") && !persistenceNoteOff,
     });

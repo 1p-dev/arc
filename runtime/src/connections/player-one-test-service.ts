@@ -1,3 +1,4 @@
+import { readConfiguredPublicUrl } from "../gateway/public-url.js";
 import { withTimeout } from "../infra/timeout.js";
 import { getVaultService } from "../vault/runtime.js";
 import { VaultAccessDeniedError, type VaultSearchResult, type VaultService } from "../vault/service.js";
@@ -146,6 +147,7 @@ function callbackUrl(deps: PlayerOneTestServiceConnectionAdapterDependencies): s
   const raw =
     env.PLAYER_ONE_GATEWAY_PUBLIC_URL?.trim() ||
     env.PLAYER_ONE_PUBLIC_URL?.trim() ||
+    readConfiguredPublicUrl() ||
     env.PLAYER_ONE_GATEWAY_LISTEN_URL?.trim();
   if (!raw) {
     throw new Error("This Player One instance has no public gateway URL for OAuth callbacks");

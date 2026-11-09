@@ -14,3 +14,9 @@ export const LOGOMARK_LIGHT = "/1p-logomark-light.png";
 
 /** The PLAYER ONE wordmark in its light colourway, 925 x 284. */
 export const WORDMARK_LIGHT = "/1p-wordmark-light.png";
+
+/** The PLAYER ONE wordmark in navy, for a light page, 925 x 284. */
+export const WORDMARK_NAVY = "/1p-wordmark-navy.svg";
+
+/** The PLAYER ONE wordmark in cream, for a dark page, 925 x 284. */
+export const WORDMARK_CREAM = "/1p-wordmark-cream.svg";

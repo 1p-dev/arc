@@ -794,6 +794,7 @@ export const PlayerOneSchema = z
           ])
           .optional(),
         customBindHost: z.string().optional(),
+        publicUrl: z.string().optional(),
         controlUi: z
           .object({
             enabled: z.boolean().optional(),

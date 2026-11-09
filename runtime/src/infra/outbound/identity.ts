@@ -4,6 +4,7 @@ import { AVATAR_VERSION_PARAM, buildAvatarVersion } from "../../agents/avatar-ca
 import { resolveAgentAvatar } from "../../agents/identity-avatar.js";
 import { resolveAgentIdentity } from "../../agents/identity.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { getPublicBaseUrl } from "../../flowdown/runtime/capabilities.js";
 
 /** Where the instance serves an agent's avatar image without sign-in (`gateway/player-one-http/routes.ts`). */
 const PUBLIC_AVATAR_ROUTE = "/__avatars__";
@@ -49,7 +50,7 @@ export function resolveAgentOutboundIdentity(cfg: PlayerOneConfig, agentId: stri
  * service then shows its own default (the app's icon on Slack).
  */
 function resolvePublicAvatarUrl(agentId: string): string | undefined {
-  const base = process.env.PLAYER_ONE_PUBLIC_URL?.trim();
+  const base = getPublicBaseUrl();
   if (!base) {
     return undefined;
   }

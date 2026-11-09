@@ -13,7 +13,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const configState = vi.hoisted(() => ({ hooksEnabled: true }));
+const configState = vi.hoisted(() => ({ hooksEnabled: true, publicUrl: undefined as string | undefined }));
 
 // Aimed at the module capabilities.ts actually imports. It used to name the
 // `config-runtime` seam, which the runtime module no longer goes through: left
@@ -21,7 +21,10 @@ const configState = vi.hoisted(() => ({ hooksEnabled: true }));
 // developer's own config again -- the exact failure the header describes.
 vi.mock("../../runtime/src/config/io.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  loadConfig: () => ({ hooks: { enabled: configState.hooksEnabled } }),
+  loadConfig: () => ({
+    hooks: { enabled: configState.hooksEnabled },
+    ...(configState.publicUrl === undefined ? {} : { gateway: { publicUrl: configState.publicUrl } }),
+  }),
 }));
 import {
   getRuntimeCapabilities,
@@ -40,6 +43,7 @@ describe("runtime capabilities", () => {
   afterEach(() => {
     if (prev === undefined) delete process.env[ENV_KEY];
     else process.env[ENV_KEY] = prev;
+    configState.publicUrl = undefined;
   });
 
   describe("getPublicBaseUrl", () => {
@@ -71,6 +75,26 @@ describe("runtime capabilities", () => {
       process.env[ENV_KEY] = "https://example.com///";
       expect(getPublicBaseUrl()).toBe("https://example.com");
     });
+
+    // A warm gateway from the platform's pool boots with no address and is
+    // given one in the config when it is handed to its owner.
+    it("falls back to gateway.publicUrl when the environment sets no address", () => {
+      configState.publicUrl = "https://owner.example.com";
+      expect(getPublicBaseUrl()).toBe("https://owner.example.com");
+    });
+
+    it("keeps the environment ahead of gateway.publicUrl", () => {
+      process.env[ENV_KEY] = "https://env.example.com";
+      configState.publicUrl = "https://owner.example.com";
+      expect(getPublicBaseUrl()).toBe("https://env.example.com");
+    });
+
+    it("reads an unusable gateway.publicUrl as no address", () => {
+      configState.publicUrl = "http://0.0.0.0:18789";
+      expect(getPublicBaseUrl()).toBeNull();
+      configState.publicUrl = "javascript:alert(1)";
+      expect(getPublicBaseUrl()).toBeNull();
+    });
   });
 
   describe("getRuntimeCapabilities", () => {
@@ -97,6 +121,11 @@ describe("runtime capabilities", () => {
       expect(caps.webhooks.available).toBe(false);
       expect(caps.webhooks.reason).toMatch(/hooks\.enabled is false/);
       configState.hooksEnabled = true;
+    });
+
+    it("reports webhooks available when only gateway.publicUrl gives the address", () => {
+      configState.publicUrl = "https://owner.example.com";
+      expect(getRuntimeCapabilities().webhooks.available).toBe(true);
     });
 
     it("re-reads env on every call (no caching)", () => {

@@ -11322,6 +11322,9 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
           customBindHost: {
             type: "string",
           },
+          publicUrl: {
+            type: "string",
+          },
           controlUi: {
             type: "object",
             properties: {
@@ -13572,6 +13575,11 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     "gateway.customBindHost": {
       label: "Gateway Custom Bind Host",
       help: "Explicit bind host/IP used when gateway.bind is set to custom for manual interface targeting. Use a precise address and avoid wildcard binds unless external exposure is required.",
+      tags: ["network"],
+    },
+    "gateway.publicUrl": {
+      label: "Gateway Public URL",
+      help: "Where this instance is reached from outside, as an origin such as https://example.com. Used only when the PLAYER_ONE_GATEWAY_PUBLIC_URL and PLAYER_ONE_PUBLIC_URL environment variables are unset; changing it restarts the gateway.",
       tags: ["network"],
     },
     "gateway.controlUi": {
