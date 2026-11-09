@@ -5,6 +5,7 @@ import {
   curatedAnthropicAdaptiveThinking,
   curatedEffortSpec,
   curatedModelParams,
+  isCuratedChatUnsupported,
 } from "../../src/catalog/curated-models.js";
 import { registerCuratedProviders } from "../../src/catalog/register-curated-providers.js";
 import { fixtureModel, installFixtureCatalogue, realCatalogue } from "../../test/helpers/models.js";
@@ -25,8 +26,14 @@ function primaryOf(cfg: ReturnType<typeof applyVercelAiGatewayConfig>): string |
   return typeof model === "object" && model !== null ? model.primary : model;
 }
 
+/** The gateway's chat rows: its decision rows answer the decision service, never chat. */
 function vercelRows() {
-  const rows = realCatalogue.all().filter((model) => model.provider === VERCEL_AI_GATEWAY_PROVIDER_ID);
+  const rows = realCatalogue
+    .all()
+    .filter(
+      (model) =>
+        model.provider === VERCEL_AI_GATEWAY_PROVIDER_ID && !isCuratedChatUnsupported(model.provider, model.id),
+    );
   expect(rows.length).toBeGreaterThan(0);
   return rows;
 }
