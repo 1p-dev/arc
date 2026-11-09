@@ -101,6 +101,12 @@ export interface JudgementResult {
    * that answer and not calibrated.
    */
   chat?: true;
+  /**
+   * The request was too large for one call and was asked in parts
+   * (judge/split.ts): how many, and how many failed. A failed part costs only
+   * what it held, such as a slice of a choice's options.
+   */
+  parts?: { total: number; failed: number };
 }
 
 /**

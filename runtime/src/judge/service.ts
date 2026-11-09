@@ -12,10 +12,12 @@ import {
   type JudgementResult,
   type JudgementState,
 } from "../canon/judgement-contract.js";
-import { curatedDispatchModelId } from "../catalog/curated-models.js";
+import { curatedDispatchModelId, curatedTokenizerFamily } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
+import { fitsJudgeBudget, type JudgeBudget, judgeBudgetFor } from "./budget.js";
 import { judgementAdapters, judgementChain, judgementOptInRefs, judgementProviderIds } from "./judgement-providers.js";
-import { JudgementError, type JudgementAdapter } from "./types.js";
+import { finalRoundRequest, type JudgeSplitMode, mergeSplit, planSplit } from "./split.js";
+import { JudgementError, type JudgementAdapter, type JudgementAdapterResponse } from "./types.js";
 
 /**
  * The judge service: one owner for "ask a decision model", read by the `judge`
@@ -124,6 +126,10 @@ export interface JudgeServiceDeps {
   fetchFn?: typeof fetch;
   /** The id to send for a configured `provider/model` (a superseded id runs as its successor). */
   dispatchModelId?: (provider: string, model: string) => string;
+  /** A provider's limits for one call (budget.ts judgeBudgetFor); tests hand in small ones. */
+  budget?: (provider: string) => JudgeBudget;
+  /** The tokenizer family a request is counted in (the catalogue's for the model). */
+  tokenizerFamily?: (provider: string, model: string) => string;
 }
 
 function productionDeps(params: { cfg?: PlayerOneConfig; agentDir?: string }): JudgeServiceDeps {
@@ -338,6 +344,11 @@ export type JudgeParams = {
   signal?: AbortSignal;
   /** Ask a chat model when no decision model can (an unpinned call only). */
   chatFallback?: JudgeChatFallback;
+  /**
+   * How a request too large for one call comes back together (split.ts):
+   * merged with no further call (the default), or by a final round.
+   */
+  split?: JudgeSplitMode;
 };
 
 export async function judge(
@@ -409,10 +420,17 @@ async function judgeWithDecisionModels(params: JudgeParams, deps: JudgeServiceDe
   );
 }
 
-/** One target's call, with its retries inside the shared deadline. */
+type JudgeRequestBody = { state: JudgementState; questions: JudgementQuestions };
+
+/**
+ * One target's answer: one call when the request fits the target's limits,
+ * else the split's parts side by side, put back together (split.ts). A part
+ * that fails costs only what it held; a question no part answered fails the
+ * whole call, so the next decision model can try.
+ */
 async function judgeOn(
   target: JudgementTarget,
-  params: { state: JudgementState; questions: JudgementQuestions; signal?: AbortSignal },
+  params: JudgeRequestBody & { signal?: AbortSignal; split?: JudgeSplitMode },
   deps: JudgeServiceDeps,
   clock: { started: number; deadline: number },
 ): Promise<JudgementResult> {
@@ -433,6 +451,72 @@ async function judgeOn(
   if (!apiKey) {
     throw new JudgementError("not_connected", `no usable credential for ${target.provider}`);
   }
+  const ask = (request: JudgeRequestBody) =>
+    askWithRetries(target, adapter, apiKey, request, params.signal, deps, clock);
+  const whole: JudgeRequestBody = { state: params.state, questions: params.questions };
+  const family = (deps.tokenizerFamily ?? curatedTokenizerFamily)(target.provider, target.model);
+  const budget = (deps.budget ?? judgeBudgetFor)(target.provider);
+  const plan = planSplit(whole, (request) => fitsJudgeBudget(request, family, budget));
+  if (!plan) {
+    const response = await ask(whole);
+    return {
+      provider: target.provider,
+      model: response.model,
+      answers: response.answers,
+      ...(response.usage ? { usage: response.usage } : {}),
+      latencyMs: deps.now() - clock.started,
+    };
+  }
+  const settled = await Promise.allSettled(plan.parts.map((part) => ask(part.request)));
+  const partAnswers = settled.map((outcome) => (outcome.status === "fulfilled" ? outcome.value.answers : null));
+  let answers = mergeSplit(plan, partAnswers);
+  if (Object.keys(params.questions).some((id) => !answers[id])) {
+    const failure = settled.find((outcome) => outcome.status === "rejected")?.reason;
+    throw failure instanceof JudgementError
+      ? failure
+      : new JudgementError("transient", "no part of the split request was answered");
+  }
+  const responses = settled.flatMap((outcome) => (outcome.status === "fulfilled" ? [outcome.value] : []));
+  if (params.split === "final-round") {
+    const final = finalRoundRequest(whole, plan, partAnswers);
+    if (final) {
+      try {
+        const response = await ask(final);
+        responses.push(response);
+        answers = { ...answers, ...response.answers };
+      } catch {
+        // The merged answers stand: a final round that fails changes nothing.
+      }
+    }
+  }
+  const counted = responses.filter((response) => response.usage);
+  return {
+    provider: target.provider,
+    model: responses[0].model,
+    answers,
+    ...(counted.length > 0
+      ? {
+          usage: {
+            inputTokens: counted.reduce((sum, response) => sum + (response.usage?.inputTokens ?? 0), 0), // secret-scan-ok: token counts, not a secret
+            outputTokens: counted.reduce((sum, response) => sum + (response.usage?.outputTokens ?? 0), 0), // secret-scan-ok: token counts, not a secret
+          },
+        }
+      : {}),
+    latencyMs: deps.now() - clock.started,
+    parts: { total: plan.parts.length, failed: settled.filter((outcome) => outcome.status === "rejected").length },
+  };
+}
+
+/** One call to the target's adapter, with its retries inside the shared deadline. */
+async function askWithRetries(
+  target: JudgementTarget,
+  adapter: JudgementAdapter,
+  apiKey: string,
+  request: JudgeRequestBody,
+  callerSignal: AbortSignal | undefined,
+  deps: JudgeServiceDeps,
+  clock: { started: number; deadline: number },
+): Promise<JudgementAdapterResponse> {
   let lastError: unknown;
   for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
     const remaining = clock.deadline - deps.now();
@@ -440,27 +524,20 @@ async function judgeOn(
       break;
     }
     const timeout = AbortSignal.timeout(remaining);
-    const signal = params.signal ? AbortSignal.any([params.signal, timeout]) : timeout;
+    const signal = callerSignal ? AbortSignal.any([callerSignal, timeout]) : timeout;
     try {
-      const response = await adapter.judge({
+      return await adapter.judge({
         model: target.model,
         apiKey,
         baseUrl: deps.resolveBaseUrl(target.provider),
-        state: params.state,
-        questions: params.questions,
+        state: request.state,
+        questions: request.questions,
         signal,
         fetchFn: deps.fetchFn,
       });
-      return {
-        provider: target.provider,
-        model: response.model,
-        answers: response.answers,
-        ...(response.usage ? { usage: response.usage } : {}),
-        latencyMs: deps.now() - clock.started,
-      };
     } catch (error) {
       lastError = error;
-      if (params.signal?.aborted) {
+      if (callerSignal?.aborted) {
         throw error;
       }
       const retryable = error instanceof JudgementError && error.kind === "transient";
