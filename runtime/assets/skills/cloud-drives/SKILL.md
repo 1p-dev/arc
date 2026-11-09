@@ -5,6 +5,7 @@ metadata:
   player-one:
     emoji: "☁️"
     always: false
+    tools: [connections]
 tags: [sharepoint, document library, microsoft 365, dropbox app, entra app registration, box custom app, redirect uri, monitoring]
 ---
 
@@ -16,6 +17,8 @@ if they aren't attached). If the toolset loads as unavailable for you, you are
 a restricted agent: don't improvise — tell the user to open their workspace's
 **Cloud sync** tab in the Workspaces UI, where they can do all of this
 themselves.
+
+**What is connected, or what is in a connected drive, without syncing a folder:** any agent can call `connections` `list`, then `connections` `use` with the account's `connectionRef` and a capability from `catalogue` (Dropbox `api`, OneDrive `graph`, Box `api`), and pass the `vaultBinding` it returns to `exec` with its own `curl` to the provider's API. An agent without the `workspace_cloud_*` tools does this instead of giving up. If `use` answers `not_allowed`, the account belongs to another agent: say so, and that the operator can give it access, never ask for a key.
 
 **Always start with `workspace_cloud_status`.** It answers, in one call: which providers can be connected, which accounts are already connected, whether the sync service is running, and what is already attached with its last sync result. Most requests end up needing none of the other tools.
 
