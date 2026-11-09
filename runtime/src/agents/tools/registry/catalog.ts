@@ -87,7 +87,7 @@ const PLAYER_ONE_BUILTIN: ReadonlyArray<Omit<ToolEntry, "source">> = [
   {
     name: "connections",
     description:
-      "Set up and manage tenant-owned external connections through Player One, including Google Workspace OAuth",
+      "What is connected (Google, Gmail, Microsoft, Dropbox, OneDrive, Box, email inboxes) and what each gives; use a connected account's API without its token; set one up or remove it (main agent only)",
   },
   {
     name: "channel_pairing",

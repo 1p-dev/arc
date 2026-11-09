@@ -21,7 +21,7 @@ exports[`tool catalogue: the built-in mirror as data > advertises exactly the pi
     "parameters": null,
   },
   {
-    "description": "Set up and manage tenant-owned external connections through Player One, including Google Workspace OAuth",
+    "description": "What is connected (Google, Gmail, Microsoft, Dropbox, OneDrive, Box, email inboxes) and what each gives; use a connected account's API without its token; set one up or remove it (main agent only)",
     "label": null,
     "name": "connections",
     "parameters": null,
