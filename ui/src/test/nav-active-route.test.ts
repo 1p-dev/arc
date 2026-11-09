@@ -31,7 +31,7 @@ describe("active nav route", () => {
     // So is Image Models' Vision tab.
     expect(activeNavRoute(ADMIN_NAV, "/admin/images/vision")).toBe("/admin/images");
     expect(openGroupForPath(ADMIN_NAV, "/admin/images/vision")).toBe("admin-models");
-    expect(openGroupForPath(ADMIN_NAV, "/admin/judgement-models")).toBe("admin-models");
+    expect(openGroupForPath(ADMIN_NAV, "/admin/decision-models")).toBe("admin-models");
   });
 
   it("applies the same rule to the main menu", () => {

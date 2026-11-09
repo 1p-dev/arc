@@ -532,7 +532,7 @@ export function ModelPickerModal({
             { key: "vision", label: "Vision" },
             { key: "translate", label: "Translate" },
             { key: "image", label: "Image" },
-            { key: "judgement", label: "Judgement" },
+            { key: "judgement", label: "Decision" },
           ] as const
         )
           .filter(
@@ -748,7 +748,7 @@ export function ModelPickerModal({
                             }}
                             title={
                               notChat
-                                ? `${displayModelName(m)} is a specialist (image, translate or judgement) — it cannot run chats or agents, so it can't be selected here.`
+                                ? `${displayModelName(m)} is a specialist (image, translate or decision model) — it cannot run chats or agents, so it can't be selected here.`
                                 : crossFamily
                                   ? `${displayModelName(m)} counts tokens differently from your current model, so this thread's size can't be checked in advance — it may need compacting on the next turn.${armed ? " Click again to switch." : " Click to continue."}`
                                   : tooSmall && effectiveTokens

@@ -81,6 +81,6 @@ Tested in English, German, Spanish, Dutch, Portuguese, French, Italian, Polish, 
 
 | `errorContext.kind` | Means | Do |
 | --- | --- | --- |
-| `config` | No judgement provider connected, or its key was refused | Make the judgement yourself. Mention a provider only if the user asked for one by name |
+| `config` | No decision model provider connected, or its key was refused | Make the decision yourself. Mention a provider only if the user asked for one by name |
 | `transient` | Rate limit, overload, timeout | Retry once, then judge it yourself and say the judge was unavailable |
 | `unsupported` | A malformed question, or the request is too large (64k tokens in total, 32k for state plus the longest question) | Fix the named question, or send less state |

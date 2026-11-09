@@ -65,7 +65,7 @@ Admin owns everything you configure or supervise about the installation. It is a
 | **Image Models** | `/admin/images` | Two tabs, each its own route: Generation (`/admin/images`, the model that creates new images) and Vision (`/admin/images/vision`, the model that describes images agents are sent), separate from the Agent Models chain. Providers not connected are greyed out. |
 | **Embedding Models** | `/admin/embedding-models` | The installation's default embedding model: the model that turns text into embeddings, so text can be compared by meaning. A pick saves at once. `/admin/memory-models` redirects here. |
 | **Voice Models** | `/admin/voice` | Two tabs, each its own route: Models (`/admin/voice`, the installation's voice models for spoken replies, narration, file and live-call transcription and Fast voice, one pick per voice provider) and Health and agents (`/admin/voice/health`, the voice checks and each agent's voice). An agent's own voice is set on its page. |
-| **Judgement Models** | `/admin/judgement-models` | The model the judge tool asks typed questions with, answered with probabilities, when a call names none; or Automatic. Providers not connected are greyed out. |
+| **Decision Models** | `/admin/decision-models` | The model the judge tool asks typed questions with, answered with probabilities, when a call names none; or Automatic. Providers not connected are greyed out. |
 | **LLM Endpoints** | `/admin/endpoints` | Private OpenAI-compatible and Anthropic-compatible endpoints for external apps. The keys they authenticate with are on **API keys**, under Security. |
 
 **Communications**

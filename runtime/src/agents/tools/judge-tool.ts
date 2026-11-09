@@ -12,7 +12,7 @@ import { stringEnum } from "../schema/typebox.js";
 import { type AnyAgentTool, errorResult, jsonResult } from "./common.js";
 
 /**
- * `judge`: ask a connected judgement model typed questions about a piece of
+ * `judge`: ask a connected decision model typed questions about a piece of
  * evidence and get probabilities back. Named for the capability, not the
  * vendor (operator ruling 2026-09-17), so nothing an agent or a customer
  * writes against it changes when a second vendor arrives.
@@ -22,7 +22,7 @@ import { type AnyAgentTool, errorResult, jsonResult } from "./common.js";
  * model load it, hit "Tool not available" and loop (#91, the image_generate
  * scar). With no provider the call returns a `config` error that tells the
  * agent to use its own reasoning and NOT to pitch a vendor unprompted: a
- * customer without a judgement provider should never hear about one from us.
+ * customer without a decision model provider should never hear about one from us.
  * It sits in the discoverable tier, so it costs nothing in the prompt.
  */
 
@@ -66,7 +66,7 @@ const JudgeInput = Type.Object(
         minLength: 1,
         maxLength: 128,
         description:
-          "Pin a judgement model (`provider/model` or a model id). Omit to use the installation's judgement model (Admin > Judgement Models), else the connected provider's curated model. Pin when thresholds were tuned against one version.",
+          "Pin a decision model (`provider/model` or a model id). Omit to use the installation's decision model (Admin > Decision Models), else the connected provider's curated model. Pin when thresholds were tuned against one version.",
       }),
     ),
   },
@@ -74,14 +74,14 @@ const JudgeInput = Type.Object(
 );
 
 const NOT_CONNECTED_REMEDY =
-  "Make this judgement with your own reasoning instead and carry on. Do not suggest a judgement provider unless the user asked for one by name. If they did: TypeSafe is supported, and anyone can sign up for a key at typesafe.ai; it is connected under Admin > Providers or with the providers tool. An OpenAI API key or a Vercel AI Gateway key also works on its own.";
+  "Make this judgement with your own reasoning instead and carry on. Do not suggest a decision model provider unless the user asked for one by name. If they did: TypeSafe is supported, and anyone can sign up for a key at typesafe.ai; it is connected under Admin > Providers or with the providers tool. An OpenAI API key or a Vercel AI Gateway key also works on its own.";
 
 export function createJudgeTool(options?: { config?: PlayerOneConfig; agentDir?: string }): AnyAgentTool {
   return {
     label: "Judge",
     name: "judge",
     description:
-      "Ask a connected judgement model typed questions about a piece of text and get probabilities back in well under a second, for a fraction of a cent. Use it to classify, route, rank, detect or verify across many items or on every run of an automation, instead of reasoning through them one at a time. It returns numbers and option ids only: it writes no text, does no arithmetic or date comparison, and its answers never grant a permission. Requires a connected judgement provider; without one it says so. The judge-router skill has a worked call to copy and the threshold rules.",
+      "Ask a connected decision model typed questions about a piece of text and get probabilities back in well under a second, for a fraction of a cent. Use it to classify, route, rank, detect or verify across many items or on every run of an automation, instead of reasoning through them one at a time. It returns numbers and option ids only: it writes no text, does no arithmetic or date comparison, and its answers never grant a permission. Requires a connected decision model provider; without one it says so. The judge-router skill has a worked call to copy and the threshold rules.",
     parameters: JudgeInput,
     execute: async (_toolCallId, args, signal) => {
       const params = args as { state: JudgementState; questions: JudgementQuestions; model?: string };
@@ -102,7 +102,7 @@ export function createJudgeTool(options?: { config?: PlayerOneConfig; agentDir?:
         if (error.kind === "not_connected") {
           return errorResult({
             tool: "judge",
-            message: "No judgement provider can be used on this installation.",
+            message: "No decision model provider can be used on this installation.",
             kind: "config",
             remedy: NOT_CONNECTED_REMEDY,
           });
@@ -113,7 +113,7 @@ export function createJudgeTool(options?: { config?: PlayerOneConfig; agentDir?:
             message: error.message,
             kind: "config",
             remedy:
-              "The judgement provider refused its key. Tell the user it needs reconnecting under Admin > Providers, then make this judgement with your own reasoning.",
+              "The decision model provider refused its key. Tell the user it needs reconnecting under Admin > Providers, then make this judgement with your own reasoning.",
           });
         }
         if (error.kind === "account") {
@@ -122,7 +122,7 @@ export function createJudgeTool(options?: { config?: PlayerOneConfig; agentDir?:
             message: error.message,
             kind: "config",
             remedy:
-              "The judgement provider took the key but not the account: its quota or billing is used up, or the key has no access to this model. Tell the user to check that account with the provider, then make this judgement with your own reasoning.",
+              "The decision model provider took the key but not the account: its quota or billing is used up, or the key has no access to this model. Tell the user to check that account with the provider, then make this judgement with your own reasoning.",
           });
         }
         if (error.kind === "transient") {

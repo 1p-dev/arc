@@ -8,7 +8,7 @@ const TYPESAFE_OFFICIAL_ORIGIN = "https://api.typesafe.ai";
 const TYPESAFE_MODELS_URL = `${TYPESAFE_OFFICIAL_ORIGIN}/v1/models`;
 
 /** Where a customer creates a key. Named in the refusal so it is actionable. */
-export const TYPESAFE_KEY_CONSOLE_URL = "https://console.typesafe.ai/settings/keys";
+export const TYPESAFE_KEY_CONSOLE_URL = "https://console.typesafe.ai/keys";
 
 function isOfficialTypeSafeBaseUrl(baseUrl?: string): boolean {
   if (!baseUrl?.trim()) {

@@ -157,7 +157,7 @@ Failover exhausts every usable account on a provider before the chain moves to t
 - Admin > Agent Models > Effort (`/admin/models/effort`) sets the thinking default, globally and per model, across the installation. A level written on a chain entry (`provider/model[high]`, on the Default tab, a rule or an agent's own chain) sits above those defaults and follows its entry through fallback; an explicit setting in a chat still wins over everything. The Simulate tab proves the level per entry.
 - Admin > Agent Models > Web Search (`/admin/models/web-search`) sets the model agents search the web with, one per search provider that runs a model.
 - Admin > Image Models sets two models, both separate from the agent chain: Generation (`/admin/images`), the model that creates images, and Vision (`/admin/images/vision`), the model that describes images agents are sent.
-- Admin > Embedding Models (`/admin/embedding-models`), Voice Models (`/admin/voice`) and Judgement Models (`/admin/judgement-models`) set the installation's embedding, voice and judgement models.
+- Admin > Embedding Models (`/admin/embedding-models`), Voice Models (`/admin/voice`) and Decision Models (`/admin/decision-models`) set the installation's embedding, voice and decision models.
 
 The precedence between all of these is on [Models, providers and routing](../subsystems/models.md).
 

@@ -97,7 +97,7 @@ export interface ProviderDataTermsCopy {
  * skill carries the same statement for an agent that connects a provider in chat.
  */
 /**
- * What a judgement provider is sent beyond the text an agent asks it to judge:
+ * What a decision model provider is sent beyond the text an agent asks it to judge:
  * the web pages agents work on, when it picks what to click in the browser,
  * checks that an action worked, or finds the passage that answers a question
  * (private-repo/1p/plans/browser-locate/: `find`, `expect` and `read`). The operator ruled
@@ -105,7 +105,7 @@ export interface ProviderDataTermsCopy {
  * provider must say so; TypeSafe's terms were read the same day and do.
  */
 export const JUDGEMENT_DATA_SENTENCE =
-  "As a judgement model it is also sent the web pages your agents work on in the browser, so it can pick what to click or type into, check that an action worked and find the answer to a question, including pages you are signed in to.";
+  "As a decision model it is also sent the web pages your agents work on in the browser, so it can pick what to click or type into, check that an action worked and find the answer to a question, including pages you are signed in to.";
 
 export function providerDataTermsCopy(
   providerName: string,

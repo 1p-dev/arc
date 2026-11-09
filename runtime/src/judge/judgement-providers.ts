@@ -1,11 +1,11 @@
 /**
  * Which providers the judge can call, and with which models: the catalogue's
- * judgement providers, then the decisions endpoints connected on this
+ * decision model providers, then the decisions endpoints connected on this
  * installation (judge/decisions-endpoints.ts). The judge service and the model
- * lists (`models.purposes`) both read this, so the Judgement Models page offers
+ * lists (`models.purposes`) both read this, so the Decision Models page offers
  * exactly what the judge can use.
  *
- * The judge uses a judgement model whenever it has access to one (operator,
+ * The judge uses a decision model whenever it has access to one (operator,
  * 2026-11-08), in this order: the catalogue's `native` rows (TypeSafe's Jev),
  * then the decisions endpoints connected here (connected for nothing but
  * judging), then the catalogue's fallbacks, each provider's first `limited`
@@ -95,7 +95,7 @@ export function decisionsEndpointFor(
   return customEndpoints(sources).find((endpoint) => endpoint.provider === provider);
 }
 
-/** The judgement model ids a provider offers for choosing: its catalogue rows, or a decisions endpoint's models. */
+/** The decision model ids a provider offers for choosing: its catalogue rows, or a decisions endpoint's models. */
 export function judgementOfferedModelIds(provider: string, sources: JudgementProviderSources = PRODUCTION): string[] {
   return decisionsEndpointFor(provider, sources)?.models ?? curatedJudgementOfferedModelIdsForProvider(provider);
 }

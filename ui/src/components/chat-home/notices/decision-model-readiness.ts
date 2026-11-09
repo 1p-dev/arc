@@ -2,7 +2,7 @@ import type { PurposeAnswer } from "@/gateway/modelPurposesApi";
 
 /**
  * Whether Player One has a decision model it can use, read from the runtime's
- * `models.purposes` answer for the `judgement` purpose (Admin > Judgement
+ * `models.purposes` answer for the `judgement` purpose (Admin > Decision
  * Models draws the same answer).
  *
  * The judge takes the saved pick while its provider is usable, and otherwise

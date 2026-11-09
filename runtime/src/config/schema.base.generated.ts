@@ -15499,8 +15499,8 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       tags: ["advanced"],
     },
     "agents.defaults.judgementModel": {
-      label: "Judgement Model",
-      help: "The installation's judgement model (provider/model), used by the judge tool when a call pins none and that provider is connected and switched on; otherwise the model catalogue's leading judgement model. A superseded id runs as its successor. Admin > Judgement Models sets it.",
+      label: "Decision Model",
+      help: "The installation's decision model (provider/model), used by the judge tool when a call pins none and that provider is connected and switched on; otherwise the model catalogue's leading decision model. A superseded id runs as its successor. Admin > Decision Models sets it.",
       tags: ["advanced"],
     },
     "agents.defaults.pdfModel.primary": {

@@ -158,7 +158,7 @@ function describeLastSignIn(attempt: LastSignIn): string {
 
 type TestResult = {
   // "media" => a specialist provider with no chat model to probe -- fal's image
-  // generation, TypeSafe's judgement models. The chat credential test does not
+  // generation, TypeSafe's decision models. The chat credential test does not
   // apply; the API is NOT called. `verifyHint` names the honest next step, and
   // `specialist` says which kind so the icon and tooltip match.
   status: "idle" | "testing" | "ok" | "fail" | "media";
@@ -236,7 +236,7 @@ const PROVIDER_DISPLAY: Record<string, { name: string; color: string }> = {
   xai: { name: "xAI", color: "bg-neutral-500/10 text-neutral-600" },
   "cloud-ollama": { name: "Ollama Cloud", color: "bg-[hsl(var(--status-running)/0.12)] text-[hsl(var(--status-running))]" },
   fal: { name: "fal (image generation)", color: "bg-sky-500/10 text-sky-600" },
-  typesafe: { name: "TypeSafe (judgement)", color: "bg-emerald-500/10 text-emerald-600" },
+  typesafe: { name: "TypeSafe (decision models)", color: "bg-emerald-500/10 text-emerald-600" },
   kimi: { name: "Kimi Code", color: "bg-teal-500/10 text-teal-600" },
   "kimi-code": { name: "Kimi Code", color: "bg-teal-500/10 text-teal-600" },
   "kimi-coding": { name: "Kimi Code", color: "bg-teal-500/10 text-teal-600" },
@@ -937,7 +937,7 @@ export function ProvidersSection({
         const mediaOnly =
           providerModels.length > 0 &&
           providerModels.every((m) => m.capabilities?.chat === "unsupported");
-        // A judgement provider's key is proven with the provider at connect time
+        // A decision model provider's key is proven with the provider at connect time
         // (the runtime refuses to link one it rejects), so "verified" is honest
         // here in a way it is not for a media provider, whose key is first
         // exercised by generating something.
@@ -1868,7 +1868,7 @@ export function ProvidersSection({
                           className="flex h-7 items-center gap-1 px-1.5 sm:px-2 rounded text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors disabled:opacity-50"
                           title={test.status === "media"
                             ? test.specialist === "judgement"
-                              ? "Judgement-only provider -- there is no chat model to test. The key was checked with the provider when it was connected."
+                              ? "Decision-model-only provider -- there is no chat model to test. The key was checked with the provider when it was connected."
                               : "Media-only provider -- the chat credential test doesn't apply. The API was not called; verify by generating media."
                             : "Test credential"}
                         >

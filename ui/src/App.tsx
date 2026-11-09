@@ -76,7 +76,7 @@ const AdminModels = lazyWithRetry(() => import("./pages/admin/AdminModels"));
 const AdminImages = lazyWithRetry(() => import("./pages/admin/AdminImages"));
 // Embedding Models; the file keeps its old name. /admin/memory-models redirects here (legacy-routes.ts).
 const AdminMemoryModels = lazyWithRetry(() => import("./pages/admin/AdminMemoryModels"));
-const AdminJudgementModels = lazyWithRetry(() => import("./pages/admin/AdminJudgementModels"));
+const AdminDecisionModels = lazyWithRetry(() => import("./pages/admin/AdminDecisionModels"));
 const AdminVoice = lazyWithRetry(() => import("./pages/admin/AdminVoice"));
 const AdminPhoneLines = lazyWithRetry(() => import("./pages/admin/AdminPhoneLines"));
 const AdminSearch = lazyWithRetry(() => import("./pages/admin/AdminSearch"));
@@ -267,7 +267,7 @@ export const appRoutes = (
       <Route path="/admin/embedding-models" element={<AdminMemoryModels />} />
       <Route path="/admin/voice" element={<AdminVoice />} />
       <Route path="/admin/voice/health" element={<AdminVoice />} />
-      <Route path="/admin/judgement-models" element={<AdminJudgementModels />} />
+      <Route path="/admin/decision-models" element={<AdminDecisionModels />} />
       <Route path="/admin/endpoints" element={<Endpoints />} />
       <Route path="/admin/api-keys" element={<ApiKeys />} />
       <Route path="/admin/api-keys/mcp" element={<ApiKeys />} />

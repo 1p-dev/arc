@@ -58,7 +58,7 @@ export const NATIVE_TOOL_SUMMARIES: Readonly<Record<string, string>> = {
   permission_request:
     "Asks the operator for more access, for yourself or another agent: a permission mode, tools, or a sandboxed agent's workspaces or admin rights. They answer on a card; agents never change permissions themselves.",
   judge:
-    "Asks a connected judgement model questions about text and gets probabilities back in under a second, for classifying, routing, ranking or verifying many items. Returns numbers only; needs a provider connected.",
+    "Asks a connected decision model questions about text and gets probabilities back in under a second, for classifying, routing, ranking or verifying many items. Returns numbers only; needs a provider connected.",
 
   // ── Scheduling ────────────────────────────────────────────────────────
   oc_cron:

@@ -17,6 +17,10 @@ export const LEGACY_ROUTE_MAP: ReadonlyArray<readonly [from: string, to: string]
   // Memory Models became Embedding Models (operator, 2026-09-25): the setting
   // is the installation's embedding model, and drives no memory search.
   ["/admin/memory-models", "/admin/embedding-models"],
+  // Judgement Models became Decision Models (operator, 2026-11-08): TypeSafe
+  // and the field call them decision models. The old address is in shipped
+  // skills and in links agents have already written.
+  ["/admin/judgement-models", "/admin/decision-models"],
   // The Backups Import tab folded into Restore (2026-09-30): a selective
   // backup dropped on Restore goes to the same merge review, now called Import
   // chosen items. Both of the tab's old slugs are in shipped skills and in

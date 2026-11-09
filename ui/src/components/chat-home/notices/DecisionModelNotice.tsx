@@ -17,7 +17,7 @@ import { DECISION_MODEL_SETUP_PROMPT, DECISION_MODEL_SETUP_SKILL } from "./decis
 
 /**
  * A one-line notice on the new-chat landing while Player One has no decision
- * model it can use (a judgement provider: TypeSafe's Jev, OpenAI's Decisions
+ * model it can use (a decision model provider: TypeSafe's Jev, OpenAI's Decisions
  * API, Vercel AI Gateway or a decisions endpoint). Parts of the platform run on one, and without it they fall
  * back to a chat model that is far slower and costlier.
  *
