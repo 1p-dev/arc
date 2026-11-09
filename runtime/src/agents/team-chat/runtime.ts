@@ -41,9 +41,14 @@ const TEAM_CHAT_ACTIONS = new Set(["start", "send", "post", "wait", "open", "sta
  * action; a refusal that names the next step is paid once, a silent drop for
  * ever.
  */
-const NON_START_FIELD_REFUSALS: Record<"model" | "effort" | "title" | "description", (action: string) => string> = {
+const NON_START_FIELD_REFUSALS: Record<
+  "model" | "effort" | "auto" | "title" | "description",
+  (action: string) => string
+> = {
   model: (action) =>
     `${action} does not accept model. A model is chosen by action=start, on the session it creates; a running session changes its own with models(action=switch).`,
+  auto: (action) =>
+    `${action} does not accept auto. Auto chooses the model of a chat action=start creates, from its first message; a running session changes its own model with models(action=switch).`,
   effort: (action) =>
     `${action} does not accept effort. An effort level is chosen by action=start, on the session it creates; a running session changes its own with models(action=switch).`,
   title: (action) =>
@@ -352,7 +357,7 @@ export function createAgentChatRuntime(
     // `start` creates a session, so only `start` can carry a pin.
     let pin: TeamChatSessionPin | undefined;
     if (action !== "start") {
-      for (const key of ["model", "effort", "title", "description"] as const) {
+      for (const key of ["model", "effort", "auto", "title", "description"] as const) {
         if (args[key] !== undefined) {
           // Named where it cannot apply. Refuse with the alternative in the
           // sentence, the same shape as the `label` refusal on the tool: only
@@ -368,6 +373,18 @@ export function createAgentChatRuntime(
     if (action === "start") {
       const namedModel = typeof args.model === "string" ? args.model.trim() : "";
       const namedEffort = typeof args.effort === "string" ? args.effort.trim() : "";
+      if (args.auto === true) {
+        // Auto chooses both, from the new chat's first message. The decision
+        // model's availability is checked where the start flag is written
+        // (sessions.patch), inside the rollback that removes the half-made chat.
+        if (namedModel || namedEffort) {
+          return jsonResult({
+            status: "error",
+            error: "auto chooses the model and the effort: name neither beside it, or leave auto off.",
+          });
+        }
+        pin = { auto: true };
+      }
       if (namedEffort) {
         const checked = resolveNamedEffortChoice(namedEffort);
         if (!checked.ok) {

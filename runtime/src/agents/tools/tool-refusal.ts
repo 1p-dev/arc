@@ -260,6 +260,9 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "work_required",
   "reason_required",
   "set_refused",
+  // `task_spawn_worker` with `auto`: no decision model can answer, so Auto
+  // cannot choose the worker's model; the sentence says to spawn without it.
+  "auto_unavailable",
   // `contacts_manage`: the operator's own card cannot be deleted or taken out
   // of the main list; the sentence says to edit its name, description or
   // picture instead.

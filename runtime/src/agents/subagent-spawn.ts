@@ -84,6 +84,13 @@ export type SpawnSubagentParams = {
    */
   routeRole?: string;
   thinking?: string;
+  /**
+   * Start the child on Auto: its first turn asks the decision model for its
+   * model and effort, from the task (agents/auto-model). Never beside `model`
+   * or `thinking`; the configured `subagents.model` and `subagents.thinking`
+   * stand aside for it. Refused when no decision model can answer.
+   */
+  autoModel?: true;
   runTimeoutSeconds?: number;
   thread?: boolean;
   mode?: SpawnSubagentMode;
@@ -649,26 +656,42 @@ export async function spawnSubagentDirect(
   // Router at run time with the context it holds by then -- agent, taskKind
   // derived from its session key, and the capability scope stored just below.
   // There is no session pin to consult: the child session does not exist yet.
-  const spawnChoice = resolveSessionModelChoice({
-    cfg,
-    agentId: targetAgentId,
-    spawn: {
-      model: typeof modelOverride === "string" ? modelOverride : undefined,
-      effort: thinkingOverrideRaw,
-    },
-    roleDefaultEffort:
-      readStringParam(targetAgentConfig?.subagents ?? {}, "thinking") ??
-      readStringParam(cfg.agents?.defaults?.subagents ?? {}, "thinking"),
-  });
+  //
+  // On Auto the child's first turn chooses both (agents/auto-model), so
+  // nothing is resolved here: the configured `subagents.model` and
+  // `subagents.thinking` stand aside, and naming either is refused.
+  const startOnAuto = params.autoModel === true;
+  if (startOnAuto && (modelOverride?.trim() || thinkingOverrideRaw?.trim())) {
+    return {
+      status: "error",
+      error: "autoModel chooses the model and the effort: name neither beside it.",
+    };
+  }
+  const spawnChoice = resolveSessionModelChoice(
+    startOnAuto
+      ? { cfg, agentId: targetAgentId, roleDefault: null, roleDefaultEffort: null }
+      : {
+          cfg,
+          agentId: targetAgentId,
+          spawn: {
+            model: typeof modelOverride === "string" ? modelOverride : undefined,
+            effort: thinkingOverrideRaw,
+          },
+          roleDefaultEffort:
+            readStringParam(targetAgentConfig?.subagents ?? {}, "thinking") ??
+            readStringParam(cfg.agents?.defaults?.subagents ?? {}, "thinking"),
+        },
+  );
   const resolvedModel = spawnChoice.model;
 
   // A level nobody can read is a refusal, not a silent drop to the ladder: the
   // caller meant to change one. The hint is model-aware, so it says what THIS
   // child's model accepts rather than the whole vocabulary.
-  const thinkingCandidateRaw =
-    thinkingOverrideRaw ||
-    readStringParam(targetAgentConfig?.subagents ?? {}, "thinking") ||
-    readStringParam(cfg.agents?.defaults?.subagents ?? {}, "thinking");
+  const thinkingCandidateRaw = startOnAuto
+    ? undefined
+    : thinkingOverrideRaw ||
+      readStringParam(targetAgentConfig?.subagents ?? {}, "thinking") ||
+      readStringParam(cfg.agents?.defaults?.subagents ?? {}, "thinking");
   if (thinkingCandidateRaw && !spawnChoice.effort) {
     const { provider, model } = splitModelRef(resolvedModel);
     const hint = formatThinkingLevels(provider, model);
@@ -714,6 +737,9 @@ export async function spawnSubagentDirect(
     subagentRole: childCapabilities.role === "main" ? null : childCapabilities.role,
     subagentControlScope: childCapabilities.controlScope,
     ...(routingScope ? { subagentRoutingScope: routingScope } : {}),
+    // The start flag, written by the one handler that refuses it when no
+    // decision model can answer; a refusal unwinds the half-made child below.
+    ...(startOnAuto ? { autoModel: true } : {}),
   };
   if (resolvedModel) {
     initialChildSessionPatch.model = resolvedModel;

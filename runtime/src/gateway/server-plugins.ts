@@ -582,6 +582,7 @@ function createGatewaySubagentRuntime(options?: {
           sessionKey: params.sessionKey,
           model: params.model,
           thinking: params.thinking,
+          ...(params.autoModel ? { autoModel: true as const } : {}),
           routeRole: params.routeRole,
           mode: "run",
           cleanup: params.cleanup ?? "keep",

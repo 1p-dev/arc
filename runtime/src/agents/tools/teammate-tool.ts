@@ -82,6 +82,12 @@ const TeammateToolSchema = Type.Object({
         "action=start only. OMIT THIS unless one of two things is true: the operator asked for a particular model, or a skill, brief, AGENTS.md or team page you are following names one for this work. Absent either, leave it off and let the teammate's own routing decide -- that is the right answer for nearly every chat, and a model is not to be picked because the task feels hard or a dearer one might do better. When one of those two cases does apply: pin the new teammate's session to a named model (provider/model-id, a bare id, or an alias), exactly as an operator pinning it from the dashboard would. The pin is exact and strict -- a model this instance's catalogue does not carry is refused by name and no session is created; an unavailable one falls back down the usual chain. models(action=list) shows what this instance carries.",
     }),
   ),
+  auto: Type.Optional(
+    Type.Boolean({
+      description:
+        "action=start only. Start the new teammate's chat on Auto: before its first turn the decision model reads `message` and picks the model and effort for it, from the connected models and the operator's routing. Use it when the operator asked for Auto, or a skill, brief, AGENTS.md or team page you are following says to; otherwise leave it off and let routing decide. Never with `model` or `effort`. Refused, and no session created, when no decision model is connected.",
+    }),
+  ),
   effort: Type.Optional(
     Type.Union(
       [

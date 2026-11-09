@@ -181,6 +181,14 @@ export const SessionsPatchParamsSchema = Type.Object(
      * before (old tracker #331).
      */
     initiatedBy: Type.Optional(Type.Literal("agent")),
+    /**
+     * Start the chat on Auto: its next turn asks the decision model for its
+     * model and effort before it runs, and pins the answer (agents/auto-model).
+     * Not beside a `model` or `thinkingLevel`, not on a pinned chat, and
+     * refused while no decision model can answer. The spawns start their chats
+     * on Auto through this.
+     */
+    autoModel: Type.Optional(Type.Literal(true)),
     spawnedBy: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
     /** Append a child session key to this session's forward children index. */
     appendChildSessionKey: Type.Optional(NonEmptyString),

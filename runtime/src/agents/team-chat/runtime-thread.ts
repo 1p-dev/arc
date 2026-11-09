@@ -357,6 +357,9 @@ async function createTeamChatSession(params: {
         // leaving a teammate running on a model nobody picked.
         ...(params.pin?.model ? { model: params.pin.model, initiatedBy: "agent" } : {}),
         ...(params.pin?.effort ? { thinkingLevel: params.pin.effort, initiatedBy: "agent" } : {}),
+        // Or Auto: the first turn asks the decision model and pins its answer.
+        // Refused (and so rolled back) while no decision model can answer.
+        ...(params.pin?.auto ? { autoModel: true } : {}),
         // What this chat is for, on the same call that records the parentage,
         // so it is unwound with the session if anything here is refused.
         ...(params.identity?.description ? { description: params.identity.description } : {}),
@@ -415,6 +418,8 @@ async function createTeamChatSession(params: {
 export type TeamChatSessionPin = {
   model?: string;
   effort?: string;
+  /** Start on Auto: never beside `model` or `effort`. */
+  auto?: true;
 };
 
 /**

@@ -67,7 +67,7 @@ Where the work does not share a surface - separate documents, separate systems, 
 
 ## Set model and effort at spawn, and ask once
 
-Routing decides by default. The moment the operator states a preference - a level, a model, or a kind of work that warrants more thinking - record it and apply it at every relevant spawn from then on. Do not make them repeat it, and do not ask again for each new helper.
+Routing decides by default. The moment the operator states a preference - a level, a model, a kind of work that warrants more thinking, or "use Auto" - record it and apply it at every relevant spawn from then on. Auto is `auto: true` on `teammate(action: "start")` or `task_spawn_worker`: the decision model reads the helper's first message and picks its model and effort. It needs a decision model connected and is never combined with a named model or effort. Do not make them repeat it, and do not ask again for each new helper.
 
 Record the **scope** with the preference, because it is rarely universal: this agent, this kind of work, or this whole effort. When an operator asks for more thinking on live work, that is a session-level pin at spawn - never the instance-wide default, which is theirs alone to change.
 

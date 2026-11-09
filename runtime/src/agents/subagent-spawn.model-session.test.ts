@@ -158,4 +158,64 @@ describe("spawnSubagentDirect runtime model persistence", () => {
     expect(operations.indexOf("store:update")).toBeGreaterThan(operations.indexOf("gateway:sessions.patch"));
     expect(operations.indexOf("gateway:agent")).toBeGreaterThan(operations.indexOf("store:update"));
   });
+  it("starts the child on Auto: the flag rides the first patch, and no model or effort is resolved", async () => {
+    const patches: Record<string, unknown>[] = [];
+    let agentParams: Record<string, unknown> | undefined;
+    callGatewayMock.mockImplementation(async (opts: { method?: string; params?: Record<string, unknown> }) => {
+      if (opts.method === "sessions.patch") {
+        patches.push(opts.params ?? {});
+        return { ok: true };
+      }
+      if (opts.method === "agent") {
+        agentParams = opts.params;
+        return { runId: "run-1", status: "accepted", acceptedAt: 1000 };
+      }
+      return { ok: true };
+    });
+
+    const result = await spawnSubagentDirect(
+      { task: "Plan the migration", autoModel: true },
+      { agentSessionKey: "agent:main:main", agentChannel: "discord" },
+    );
+
+    expect(result).toMatchObject({ status: "accepted" });
+    const first = patches[0];
+    expect(first).toMatchObject({ autoModel: true });
+    expect(first).not.toHaveProperty("model");
+    expect(first).not.toHaveProperty("thinkingLevel");
+    expect(agentParams?.thinking).toBeUndefined();
+  });
+
+  it("refuses Auto beside a named model or effort, creating nothing", async () => {
+    for (const named of [{ model: "openai-codex/gpt-5.4" }, { thinking: "high" }]) {
+      const result = await spawnSubagentDirect(
+        { task: "test", autoModel: true, ...named },
+        { agentSessionKey: "agent:main:main", agentChannel: "discord" },
+      );
+      expect(result).toMatchObject({ status: "error" });
+      expect(String((result as { error?: string }).error)).toContain("autoModel chooses the model and the effort");
+    }
+    expect(callGatewayMock).not.toHaveBeenCalled();
+  });
+
+  it("unwinds the half-made child when sessions.patch refuses Auto", async () => {
+    const methods: string[] = [];
+    callGatewayMock.mockImplementation(async (opts: { method?: string; params?: Record<string, unknown> }) => {
+      methods.push(opts.method ?? "");
+      if (opts.method === "sessions.patch" && opts.params?.autoModel === true) {
+        throw new Error("Auto needs a decision model connected (Admin, Decision Models)");
+      }
+      return { ok: true };
+    });
+
+    const result = await spawnSubagentDirect(
+      { task: "test", autoModel: true },
+      { agentSessionKey: "agent:main:main", agentChannel: "discord" },
+    );
+
+    expect(result).toMatchObject({ status: "error" });
+    expect(String((result as { error?: string }).error)).toContain("decision model");
+    expect(methods).toContain("sessions.delete");
+    expect(methods).not.toContain("agent");
+  });
 });

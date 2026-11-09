@@ -36,9 +36,13 @@ function config(): PlayerOneConfig {
   } as PlayerOneConfig;
 }
 
-function harness(options?: { refuseModel?: string }) {
+function harness(options?: { refuseModel?: string; refuseAuto?: boolean }) {
   const gateway = vi.fn(async (request: { method: string; params?: Record<string, unknown> }) => {
     if (request.method === "sessions.patch") {
+      // Auto is refused by throwing, as sessions.patch refuses an invalid patch.
+      if (options?.refuseAuto && request.params?.autoModel === true) {
+        throw new Error("Auto needs a decision model connected (Admin, Decision Models)");
+      }
       // The gateway refuses a pin on the RESULT rather than by throwing
       // (#488 and the agent-catalogue arm beside it), which is exactly the
       // shape a caller can miss.
@@ -135,6 +139,39 @@ describe("teammate action=start — the model and effort the starter names", () 
     expect(patch).not.toHaveProperty("model");
     expect(patch).not.toHaveProperty("thinkingLevel");
     expect(patch).not.toHaveProperty("initiatedBy");
+  });
+
+  it("starts the new chat on Auto, pinning nothing itself", async () => {
+    const { gateway, deliverSessionInput, execute } = harness();
+    const result = await execute({ action: "start", agentId: "researcher", message: "Plan the migration", auto: true });
+    expect(result.details).toMatchObject({ status: "accepted" });
+    const patch = patchCall(gateway);
+    expect(patch).toMatchObject({ autoModel: true });
+    expect(patch).not.toHaveProperty("model");
+    expect(patch).not.toHaveProperty("thinkingLevel");
+    // Marked before the first delivery, so the first turn is the one that asks.
+    expect(patchOrder(gateway)).toBeLessThan(deliverSessionInput.mock.invocationCallOrder[0]);
+  });
+
+  it("refuses auto beside a model or effort before anything is created", async () => {
+    const { gateway, execute } = harness();
+    for (const named of [{ model: KNOWN }, { effort: "high" }]) {
+      const result = await execute({ action: "start", agentId: "researcher", message: "hi", auto: true, ...named });
+      expect(result.details).toMatchObject({ status: "error" });
+      expect((result.details as { error: string }).error).toContain("auto chooses the model and the effort");
+    }
+    expect(gateway).not.toHaveBeenCalled();
+  });
+
+  it("rolls the session back when Auto is refused, and delivers nothing", async () => {
+    const { gateway, deliverSessionInput, execute } = harness({ refuseAuto: true });
+    const result = await execute({ action: "start", agentId: "researcher", message: "hi", auto: true });
+    expect(result.details).toMatchObject({ status: "error" });
+    expect((result.details as { error: string }).error).toContain("decision model");
+    expect(deliverSessionInput).not.toHaveBeenCalled();
+    expect(gateway.mock.calls.some(([request]) => (request as { method: string }).method === "sessions.delete")).toBe(
+      true,
+    );
   });
 
   it("relays a refused pin BY NAME, delivers nothing, and rolls the session back", async () => {

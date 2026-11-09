@@ -17,6 +17,12 @@ vi.mock("../agents/auth-profiles.js", async (importOriginal) => {
       actual.ensureAuthProfileStore(...args),
   };
 });
+// Whether a decision model can answer, for the Auto arm: answering by
+// default, switched off by a test.
+const autoMock = vi.hoisted(() => ({ unavailable: undefined as string | undefined }));
+vi.mock("../agents/auto-model/available.js", () => ({
+  autoModelUnavailable: () => autoMock.unavailable,
+}));
 import { setProvidersDbPathForTests, upsertProvider } from "../agents/providers/store.js";
 import { flushRouterCaches } from "../agents/routing/router.js";
 import { flagModelUnavailable, setRoutingDbPathForTests, writeRoutingTable } from "../agents/routing/store.js";
@@ -40,6 +46,7 @@ const EMPTY_CFG = {} as PlayerOneConfig;
 
 afterEach(() => {
   authStoreMock.store = null;
+  autoMock.unavailable = undefined;
   resetVoiceRoutingSessionsForTests();
   resetModelFallbackFixture();
 });
@@ -918,5 +925,48 @@ describe("an agent's pin is strict about the catalogue; the operator's is not", 
 
     expect((result as { modelRefused?: unknown }).modelRefused).toBeUndefined();
     expect(entry.modelOverride).toBe("claude-imaginary-9");
+  });
+  test("autoModel starts a chat with no pin on Auto", async () => {
+    const entry = expectPatchOk(
+      await runPatch({
+        storeKey: "agent:main:subagent:child",
+        patch: { key: "agent:main:subagent:child", autoModel: true },
+      }),
+    );
+    expect(entry.autoModelPending).toBe(true);
+  });
+
+  test("autoModel is refused beside a named model or effort", async () => {
+    expectPatchError(
+      await runPatch({ patch: { key: MAIN_SESSION_KEY, autoModel: true, model: "anthropic/claude-opus-5-5" } }),
+      "autoModel chooses the model and the effort",
+    );
+    expectPatchError(
+      await runPatch({ patch: { key: MAIN_SESSION_KEY, autoModel: true, thinkingLevel: "high" } }),
+      "autoModel chooses the model and the effort",
+    );
+  });
+
+  test("autoModel is refused on a pinned chat", async () => {
+    const store: Record<string, SessionEntry> = {
+      [MAIN_SESSION_KEY]: {
+        sessionId: "s1",
+        updatedAt: 1,
+        providerOverride: "anthropic",
+        modelOverride: "claude-opus-5-5",
+      },
+    };
+    expectPatchError(
+      await runPatch({ store, patch: { key: MAIN_SESSION_KEY, autoModel: true } }),
+      "pinned to anthropic/claude-opus-5-5",
+    );
+  });
+
+  test("autoModel is refused while no decision model can answer", async () => {
+    autoMock.unavailable = "Auto needs a decision model connected";
+    expectPatchError(
+      await runPatch({ patch: { key: MAIN_SESSION_KEY, autoModel: true } }),
+      "Auto needs a decision model connected",
+    );
   });
 });

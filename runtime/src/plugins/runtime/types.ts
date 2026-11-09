@@ -123,6 +123,12 @@ export type SubagentSpawnParams = {
   model?: string;
   /** The reasoning effort level to pin beside `model`, from the same ladder. */
   thinking?: string;
+  /**
+   * Start the child on Auto: its first turn asks the decision model for its
+   * model and effort (agents/auto-model). Never beside `model` or `thinking`;
+   * refused when no decision model can answer.
+   */
+  autoModel?: true;
   routeRole?: string;
   cleanup?: "delete" | "keep";
   expectsCompletionMessage?: boolean;

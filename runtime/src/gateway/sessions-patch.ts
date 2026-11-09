@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
+import { autoModelUnavailable } from "../agents/auto-model/available.js";
 import type { ModelCatalogEntry } from "../agents/model-catalog.js";
 import {
   type ModelPinRefusal,
@@ -177,6 +178,11 @@ export async function applySessionsPatchToStore(params: {
   // result so the caller can notify without dropping the turn.
   let modelRefused: ModelFitRefusal | ModelPinRefusal | AgentModelNotInCatalogueRefusal | undefined;
   let acceptedModelSelection = false;
+  // Auto chooses the model and the effort, so a patch naming either beside it
+  // is refused before any arm runs (the Auto arm itself is below the model's).
+  if (patch.autoModel === true && (typeof patch.model === "string" || typeof patch.thinkingLevel === "string")) {
+    return invalid("autoModel chooses the model and the effort: name neither beside it.");
+  }
 
   if ("spawnedBy" in patch) {
     const raw = patch.spawnedBy;
@@ -711,6 +717,22 @@ export async function applySessionsPatchToStore(params: {
         }
       }
     }
+  }
+
+  // Auto for a chat that has not chosen: its next turn asks the decision
+  // model for its model and effort and pins the answer (commands/agent.ts).
+  // The spawns start their chats on Auto through here, so the refusals live
+  // here once (a model or effort named beside it is refused before any arm).
+  if (patch.autoModel === true) {
+    if (next.modelOverride) {
+      const pinned = `${next.providerOverride ? `${next.providerOverride}/` : ""}${next.modelOverride}`;
+      return invalid(`this chat is pinned to ${pinned}; Auto chooses only for a chat with no pinned model.`);
+    }
+    const unavailable = autoModelUnavailable({ cfg, agentId: sessionAgentId });
+    if (unavailable) {
+      return invalid(unavailable);
+    }
+    next.autoModelPending = true;
   }
 
   // Reconcile the thinking level against the effective model's catalogue effort
