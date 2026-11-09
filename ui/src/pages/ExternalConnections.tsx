@@ -7,6 +7,7 @@ import PageHeader from "@/components/PageHeader";
 import PageShell from "@/components/PageShell";
 import { ChannelConnectDialog } from "@/components/connections/ChannelConnectDialog";
 import { ConnectDialog } from "@/components/connections/ConnectDialog";
+import { AllowedSenders } from "@/components/connections/AllowedSenders";
 import { PairingRequests } from "@/components/connections/PairingRequests";
 import {
   givesLine,
@@ -89,6 +90,8 @@ export default function ExternalConnections() {
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [channelForms, setChannelForms] = useState<ChannelForm[]>([]);
+  // Each approval reads who may message the bots again.
+  const [approvals, setApprovals] = useState(0);
   // An older runtime names no owner; its default agent was always main.
   const [ownerAgentId, setOwnerAgentId] = useState("main");
   const [channelDialog, setChannelDialog] = useState<{ form: ChannelForm; label: string; enablePatch?: Record<string, unknown> } | null>(null);
@@ -294,7 +297,12 @@ export default function ExternalConnections() {
                         <div className="text-sm font-medium">{row.label}</div>
                         <div className="text-xs text-muted-foreground">{STATE_WORDS[row.state]}</div>
                       </div>
-                      {row.state !== "unconfigured" && <PairingRequests channel={row.id} />}
+                      {row.state !== "unconfigured" && (
+                        <>
+                          <PairingRequests channel={row.id} onApproved={() => setApprovals((count) => count + 1)} />
+                          <AllowedSenders channel={row.id} refreshKey={approvals} />
+                        </>
+                      )}
                     </div>
                     {(() => {
                       const form = row.state === "unconfigured" ? channelForms.find((entry) => entry.channel === row.id) : undefined;

@@ -605,6 +605,65 @@ async function mutateChannelAllowFromStoreEntry(
   });
 }
 
+/**
+ * Who each approved sender is, by id, for a page to show a name instead of a number. Kept beside the
+ * allow-list rather than in it: the allow-list is rewritten whole on every change, by code that knows
+ * only ids, and its readers stay as they are. A name is a nicety; the allow-list alone decides access.
+ */
+type AllowFromLabels = { version: 1; labels: Record<string, string> };
+
+function resolveAllowFromLabelsPath(channel: PairingChannel, env: NodeJS.ProcessEnv, accountId?: string): string {
+  return resolveAllowFromPath(channel, env, accountId).replace(/-allowFrom\.json$/u, "-allowFromLabels.json");
+}
+
+async function readAllowFromLabelsAt(filePath: string): Promise<Record<string, string>> {
+  const { value } = await readJsonFile<AllowFromLabels>(filePath, { version: 1, labels: {} });
+  const labels = value && typeof value === "object" ? value.labels : undefined;
+  return labels && typeof labels === "object" && !Array.isArray(labels) ? { ...labels } : {};
+}
+
+/** The names of the approved senders of one account, the unscoped legacy file's included for the default. */
+export async function readChannelAllowFromLabels(
+  channel: PairingChannel,
+  env: NodeJS.ProcessEnv = process.env,
+  accountId?: string,
+): Promise<Record<string, string>> {
+  const resolvedAccountId = resolveAllowFromAccountId(accountId);
+  const scoped = await readAllowFromLabelsAt(resolveAllowFromLabelsPath(channel, env, resolvedAccountId));
+  if (!shouldIncludeLegacyAllowFromEntries(resolvedAccountId)) {
+    return scoped;
+  }
+  return { ...(await readAllowFromLabelsAt(resolveAllowFromLabelsPath(channel, env))), ...scoped };
+}
+
+/** Names an approved sender, or forgets the name when `label` is absent. */
+export async function setChannelAllowFromLabel(params: {
+  channel: PairingChannel;
+  entry: string | number;
+  label?: string;
+  accountId?: string;
+  env?: NodeJS.ProcessEnv;
+}): Promise<void> {
+  const env = params.env ?? process.env;
+  const id = normalizeId(params.entry);
+  if (!id) {
+    return;
+  }
+  const filePath = resolveAllowFromLabelsPath(params.channel, env, resolveAllowFromAccountId(params.accountId));
+  await withFileLock(filePath, { version: 1, labels: {} } satisfies AllowFromLabels, async () => {
+    const labels = await readAllowFromLabelsAt(filePath);
+    const label = params.label?.trim().slice(0, 80);
+    if (label) {
+      labels[id] = label;
+    } else if (Object.hasOwn(labels, id)) {
+      delete labels[id];
+    } else {
+      return;
+    }
+    await writeJsonFile(filePath, { version: 1, labels } satisfies AllowFromLabels);
+  });
+}
+
 export async function addChannelAllowFromStoreEntry(
   params: AllowFromStoreEntryUpdateParams,
 ): Promise<{ changed: boolean; allowFrom: string[] }> {

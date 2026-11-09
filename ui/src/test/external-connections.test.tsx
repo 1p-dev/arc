@@ -86,6 +86,8 @@ function answers(overrides: Record<string, unknown> = {}) {
     "connections.disconnect": { ok: true },
     "channel.pair.list": { requests: [] },
     "channel.pair.approve": { ok: true },
+    "channel.allow.list": { entries: [] },
+    "channel.allow.remove": { removed: true },
     ...overrides,
   };
   request.mockImplementation(async (method: string) =>
@@ -385,6 +387,18 @@ describe("the Connections page", () => {
     fireEvent.click(within(row).getByRole("button", { name: /Approve/ }));
     await waitFor(() =>
       expect(request).toHaveBeenCalledWith("channel.pair.approve", { channel: "telegram", code: "AB12CD" }),
+    );
+  });
+
+  it("shows who may message a connected app, by name or by id, and removes one with one press", async () => {
+    answers({ "channel.allow.list": { entries: [{ id: "111", label: "@branko" }, { id: "222" }] } });
+    page();
+    const row = (await screen.findByText("Telegram")).closest("li") as HTMLElement;
+    expect(await within(row).findByText("@branko")).toBeInTheDocument();
+    expect(within(row).getByText("222")).toBeInTheDocument();
+    fireEvent.click(within(row).getByRole("button", { name: "Remove @branko" }));
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith("channel.allow.remove", { channel: "telegram", id: "111" }),
     );
   });
 

@@ -2,6 +2,7 @@ import { resolvePairingChannel } from "../../channels/plugins/pairing.js";
 import {
   approveChannelPairingCode,
   listChannelPairingRequests,
+  setChannelAllowFromLabel,
   type PairingRequest,
 } from "../../pairing/pairing-store.js";
 import {
@@ -118,6 +119,13 @@ export const channelPairingHandlers: GatewayRequestHandlers = {
         return;
       }
       const approvedAccountId = accountId ?? accountIdFrom(approved.entry?.meta?.accountId);
+      // Remember who this is, so the list of who may message the bot shows a name, not a number.
+      const label = pairingRequestLabel(approved.entry?.meta);
+      if (label) {
+        await setChannelAllowFromLabel({ channel, entry: approved.id, label, accountId: approvedAccountId }).catch(
+          () => undefined,
+        );
+      }
       respond(
         true,
         {

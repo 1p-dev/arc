@@ -24,6 +24,7 @@ import { agentHandlers } from "./server-methods/agent.js";
 import { agentsHandlers } from "./server-methods/agents.js";
 import { apiKeysHandlers } from "./server-methods/api-keys.js";
 import { browserHandlers } from "./server-methods/browser.js";
+import { channelAllowHandlers } from "./server-methods/channel-allow.js";
 import { channelPairingHandlers } from "./server-methods/channel-pairing.js";
 import { channelsHandlers } from "./server-methods/channels.js";
 import { chatAppendHandlers } from "./server-methods/chat-append.js";
@@ -183,6 +184,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...channelsHandlers,
   ...connectionsHandlers,
   ...channelPairingHandlers,
+  ...channelAllowHandlers,
   ...chatAppendHandlers,
   ...chatHandlers,
   // UI cards (private-repo/1p/plans/ui-cards/, seam S6): the two read RPCs.

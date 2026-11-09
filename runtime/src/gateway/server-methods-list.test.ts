@@ -78,6 +78,8 @@ const ADVERTISED = [
   "apikeys.revoke",
   "apikeys.setPreview",
   "browser.request",
+  "channel.allow.list",
+  "channel.allow.remove",
   "channel.pair.approve",
   "channel.pair.list",
   "channels.inbound.get",
