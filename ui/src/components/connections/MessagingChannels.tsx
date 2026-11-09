@@ -469,7 +469,7 @@ export function MessagingChannels({
               {refreshing
                 ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
                 : <RefreshCcw className="w-3.5 h-3.5" aria-hidden="true" />}
-              {refreshing ? "Checking…" : "Refresh"}
+              {refreshing ? "Checking…" : "Re-check"}
             </button>
           </div>
         </div>
