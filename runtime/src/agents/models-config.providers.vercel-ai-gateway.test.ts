@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { VERCEL_AI_GATEWAY_BASE_URL } from "../../extensions/vercel-ai-gateway/provider-catalog.js";
 import { realCatalogue } from "../../test/helpers/models.js";
+import { isCuratedChatUnsupported } from "../catalog/curated-models.js";
 import { captureEnv } from "../test-utils/env.js";
 import { NON_ENV_SECRETREF_MARKER } from "./model-auth-markers.js";
 import { resolveImplicitProvidersForTest } from "./models-config.e2e-harness.js";
@@ -28,8 +29,13 @@ describe("vercel-ai-gateway provider resolution", () => {
       expect(provider?.apiKey).toBe("AI_GATEWAY_API_KEY");
       expect(provider?.api).toBe("anthropic-messages");
       expect(provider?.baseUrl).toBe(VERCEL_AI_GATEWAY_BASE_URL);
-      const rows = realCatalogue.all().filter((model) => model.provider === "vercel-ai-gateway");
+      // The gateway's decision models (judgement-only rows, chat "unsupported") are the
+      // judge's, not the chat provider's: they never appear among its chat models.
+      const rows = realCatalogue
+        .all()
+        .filter((model) => model.provider === "vercel-ai-gateway" && !isCuratedChatUnsupported(model.provider, model.id));
       expect(rows.length).toBeGreaterThan(0);
+      expect(realCatalogue.all().some((model) => model.provider === "vercel-ai-gateway" && isCuratedChatUnsupported(model.provider, model.id))).toBe(true);
       expect(provider?.models?.map((model) => model.id)).toEqual(rows.map((model) => model.id));
     } finally {
       envSnapshot.restore();
