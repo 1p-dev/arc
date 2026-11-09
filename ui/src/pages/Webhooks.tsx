@@ -290,8 +290,8 @@ export default function Webhooks() {
             ? "The Player One plugin (where Webhooks lives) isn't loaded on your runtime. Restart the runtime from the Player One repo to enable this page."
             : error;
           return (
-            <div className="rounded-lg border border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.08)] px-4 py-3 flex items-start gap-3">
-              <span className="inline-flex w-5 h-5 rounded-full bg-[hsl(var(--status-warn)/0.15)] items-center justify-center text-[hsl(var(--status-warn))] text-xs font-bold shrink-0 mt-0.5">!</span>
+            <div className="rounded-lg bg-[color-mix(in_srgb,hsl(var(--status-warn))_8%,hsl(var(--card)))] shadow-surface px-4 py-3 flex items-start gap-3">
+              <span className="inline-flex w-5 h-5 rounded-full bg-[color-mix(in_srgb,hsl(var(--status-warn))_15%,hsl(var(--card)))] items-center justify-center text-[hsl(var(--status-warn))] text-xs font-bold shrink-0 mt-0.5">!</span>
               <div className="flex-1 min-w-0">
                 <div className="text-sm font-semibold text-foreground">{title}</div>
                 <div className="text-xs text-muted-foreground mt-0.5">{detail}</div>
@@ -299,7 +299,7 @@ export default function Webhooks() {
               <button
                 type="button"
                 onClick={() => setError(null)}
-                className="text-xs font-semibold text-muted-foreground hover:text-foreground cursor-pointer shrink-0 px-2 py-1 rounded-full hover:bg-[hsl(var(--status-warn)/0.12)] transition-colors"
+                className="text-xs font-semibold text-muted-foreground hover:text-foreground cursor-pointer shrink-0 px-2 py-1 rounded-full hover:bg-[color-mix(in_srgb,hsl(var(--status-warn))_12%,hsl(var(--card)))] transition-colors"
               >
                 Dismiss
               </button>
@@ -308,14 +308,14 @@ export default function Webhooks() {
         })()}
 
         {caps && !caps.webhooks.available && (
-          <div className="rounded-md border border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.08)] px-3 py-3 text-sm text-foreground">
+          <div className="rounded-md bg-[color-mix(in_srgb,hsl(var(--status-warn))_8%,hsl(var(--card)))] shadow-surface px-3 py-3 text-sm text-foreground">
             <div className="font-medium mb-1">Webhooks are not available on this runtime.</div>
             <div className="text-xs">{caps.webhooks.reason}</div>
           </div>
         )}
 
         {caps?.webhooks.available && data?.publicUrl && (
-          <div className="rounded-md border border-[hsl(var(--status-done)/0.3)] bg-[hsl(var(--status-done)/0.08)] px-3 py-2 text-sm text-foreground">
+          <div className="rounded-md bg-[color-mix(in_srgb,hsl(var(--status-done))_8%,hsl(var(--card)))] shadow-surface px-3 py-2 text-sm text-foreground">
             Webhook ingress is live at <code className="font-mono">{data.publicUrl}/webhooks/&lt;name&gt;</code>
           </div>
         )}
@@ -325,7 +325,7 @@ export default function Webhooks() {
             delivery abuse guard). Operators went looking for a button and concluded
             the feature was broken, so the page says where creation actually lives. */}
         <div className="text-xs text-muted-foreground">
-          To add a webhook, ask your agent for one — for example “create an agent-turn webhook
+          To add a webhook, ask your agent for one: for example “create an agent-turn webhook
           pointing at the main agent”. It mints the URL and hands it back. This page is for
           seeing and revoking what exists.
         </div>
@@ -380,7 +380,7 @@ export default function Webhooks() {
         </div>
 
         {rows.length === 0 && !loading && (
-          <div className="rounded-lg border border-border bg-card shadow-sm">
+          <div className="rounded-lg bg-card shadow-surface">
             <EmptyState
               icon={Webhook}
               title="No active webhooks"
@@ -393,7 +393,7 @@ export default function Webhooks() {
             header otherwise bleeds past the viewport on mobile and reads
             as a broken page. When rows exist, the wrapper scrolls
             horizontally instead of clipping. */}
-        <div className={`overflow-x-auto rounded-lg border border-border bg-card shadow-sm ${rows.length === 0 ? "hidden" : ""}`}>
+        <div className={`overflow-x-auto rounded-lg bg-card shadow-surface ${rows.length === 0 ? "hidden" : ""}`}>
           <table className="w-full text-sm min-w-[720px]">
             <thead className="bg-muted text-left text-xs uppercase tracking-wide text-muted-foreground">
               <tr>
@@ -513,10 +513,10 @@ export default function Webhooks() {
                       {REGISTRY_KINDS.has(r.kind) && r.id && (
                         <button
                           onClick={() => setEnabled(r, r.enabled === false)}
-                          className={`text-xs font-medium rounded-full px-2 py-0.5 border transition-colors ${
+                          className={`text-xs font-medium rounded-full px-2 py-0.5 transition-colors ${
                             r.enabled === false
-                              ? "border-border text-muted-foreground hover:bg-muted"
-                              : "border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+                              ? "bg-[color-mix(in_srgb,hsl(var(--muted))_45%,hsl(var(--card)))] text-muted-foreground hover:bg-muted"
+                              : "bg-emerald-100 text-emerald-700 hover:bg-emerald-200"
                           }`}
                           title={r.enabled === false ? "Enable this endpoint" : "Disable this endpoint (stops handling POSTs)"}
                         >

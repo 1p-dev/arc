@@ -130,6 +130,7 @@ function busyIssue(overrides: Partial<Issue> = {}): Issue {
 
 /** Run a Test and wait for the failure block to settle. */
 async function runFailingTest(): Promise<void> {
+  fireEvent.click(await screen.findByRole("button", { name: /account actions$/ }));
   fireEvent.click(await screen.findByRole("button", { name: "Test" }));
   await waitFor(() => {
     expect(
@@ -289,6 +290,7 @@ describe("providers: a failing account says it once", () => {
     });
 
     render(<ProvidersSection />);
+    fireEvent.click(await screen.findByRole("button", { name: /account actions$/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Test" }));
 
     const ok = await screen.findByText(/openai-codex\/gpt-test/);

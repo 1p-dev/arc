@@ -77,7 +77,7 @@ export function PromptCaptureToggle() {
   if (!devMode) return null;
 
   return (
-    <div className="rounded-xl border border-border p-4 space-y-3 sm:p-5">
+    <div className="rounded-xl bg-card shadow-surface p-4 space-y-3 sm:p-5">
       <div className="flex items-start gap-3">
         <ScanText className="w-4 h-4 shrink-0 mt-0.5 text-brand-icon" />
         <div className="flex-1 min-w-0">

@@ -54,7 +54,7 @@ function pressureBadgeVariant(state: PressureState | undefined) {
 
 function StatusMetric({ label, value, hint }: { label: string; value: ReactNode; hint: string }) {
   return (
-    <div className="rounded-lg border border-border bg-background p-4">
+    <div className="rounded-lg bg-card shadow-surface p-4">
       <div className="text-xs font-medium text-muted-foreground">{label}</div>
       <div className="mt-1 text-base font-semibold text-foreground">{value}</div>
       <div className="mt-1 text-xs text-muted-foreground">{hint}</div>

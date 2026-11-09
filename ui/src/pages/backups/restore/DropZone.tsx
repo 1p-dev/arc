@@ -118,8 +118,8 @@ export function DropZone({
         className={cn(
           "flex flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed px-6 py-10 text-center transition-[border-color,box-shadow,background-color] motion-reduce:transition-none",
           state.dragging
-            ? "border-primary bg-primary/10 ring-4 ring-primary/20"
-            : "border-border bg-card/40",
+            ? "border-primary bg-[color-mix(in_srgb,hsl(var(--primary))_10%,hsl(var(--card)))]"
+            : "border-border bg-card",
         )}
       >
         <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-sidebar-accent" aria-hidden="true">

@@ -393,7 +393,7 @@ function EndpointCard({
   const qs = buildQuickstart(ep, origin);
 
   return (
-    <div className={`rounded-lg border border-border bg-card shadow-sm p-4 ${ep.enabled ? "" : "opacity-60"}`}>
+    <div className={`rounded-lg bg-card shadow-surface p-4 ${ep.enabled ? "" : "opacity-60"}`}>
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant="secondary">{ep.label}</Badge>
         {!ep.enabled && (

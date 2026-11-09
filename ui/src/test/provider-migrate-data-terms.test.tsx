@@ -105,6 +105,7 @@ const migrateCalls = () => state.request.mock.calls.filter(([method]) => method 
 
 async function pressMigrate(): Promise<HTMLElement> {
   render(<ProvidersSection />);
+  fireEvent.click(await screen.findByRole("button", { name: /account actions$/ }));
   fireEvent.click(await screen.findByRole("button", { name: "Migrate" }));
   return screen.findByRole("dialog");
 }

@@ -585,10 +585,10 @@ function AdvancedControls({
       <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center sm:gap-3 sm:flex-wrap">
         <button
           onClick={() => setDevMode(!devMode)}
-          className={`flex items-center justify-center gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-lg border text-xs sm:text-sm font-medium transition-colors ${
+          className={`flex items-center justify-center gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-lg text-xs sm:text-sm font-medium shadow-surface transition-colors ${
             devMode
-              ? "border-primary bg-primary/10 text-primary"
-              : "border-border text-muted-foreground hover:text-foreground hover:bg-accent"
+              ? "bg-primary text-primary-foreground"
+              : "bg-card text-muted-foreground hover:text-foreground hover:bg-accent"
           }`}
         >
           <Code className="w-4 h-4 shrink-0" />
@@ -597,10 +597,10 @@ function AdvancedControls({
         {DEVELOPMENT_ENABLED && (
           <button
             onClick={() => setDevelopmentMode(!developmentMode)}
-            className={`flex items-center justify-center gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-lg border text-xs sm:text-sm font-medium transition-colors ${
+            className={`flex items-center justify-center gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-lg text-xs sm:text-sm font-medium shadow-surface transition-colors ${
               developmentMode
-                ? "border-primary bg-primary/10 text-primary"
-                : "border-border text-muted-foreground hover:text-foreground hover:bg-accent"
+                ? "bg-primary text-primary-foreground"
+                : "bg-card text-muted-foreground hover:text-foreground hover:bg-accent"
             }`}
           >
             <Code className="w-4 h-4 shrink-0" />
@@ -651,7 +651,7 @@ function AdvancedControls({
         onClick={() => setShowRestartModal(false)}
       >
         <div
-          className="bg-card border border-destructive/50 rounded-xl p-6 max-w-md mx-4 shadow-xl"
+          className="bg-card rounded-2xl p-6 max-w-md mx-4 shadow-floating"
           onClick={(e) => e.stopPropagation()}
         >
           <div className="flex items-center gap-2 mb-3">

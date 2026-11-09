@@ -738,7 +738,7 @@ export default function Fold() {
         ) : null}
 
         <section
-          className="rounded-xl border border-border bg-card"
+          className="rounded-xl bg-card shadow-surface"
           aria-label="Fold summary"
         >
           <div className="grid gap-px overflow-hidden rounded-xl bg-border sm:grid-cols-2 xl:grid-cols-5">
@@ -825,10 +825,10 @@ export default function Fold() {
               return (
                 <section
                   key={group.key}
-                  className="overflow-hidden rounded-xl border border-border bg-card"
+                  className="overflow-hidden rounded-xl bg-card shadow-surface"
                   aria-labelledby={`fold-group-${group.key.replace(/[^a-zA-Z0-9_-]/g, "-")}`}
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/30 px-4 py-3 sm:px-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-[color-mix(in_srgb,hsl(var(--muted))_30%,hsl(var(--card)))] px-4 py-3 sm:px-5">
                     <h2
                       id={`fold-group-${group.key.replace(/[^a-zA-Z0-9_-]/g, "-")}`}
                       className="font-semibold"

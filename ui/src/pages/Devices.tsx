@@ -545,7 +545,7 @@ export default function Devices() {
                 const detail = [p.platform, p.hardware].filter(Boolean).join(" · ");
                 const busyRequest = deciding === p.requestId;
                 return (
-                  <li key={p.requestId} className="rounded-lg border border-border bg-card p-3">
+                  <li key={p.requestId} className="rounded-lg bg-card p-3">
                     <div className="flex items-center gap-2 flex-wrap">
                       <MonitorSmartphone className="w-4 h-4 text-muted-foreground shrink-0" />
                       <span className="text-sm font-medium text-foreground truncate">{name}</span>
@@ -619,7 +619,7 @@ export default function Devices() {
             so the name itself doesn't get squeezed to "Goo…", and the
             Sign-out button becomes icon-only with the label hidden. */}
         {currentDevice && (
-          <div className="rounded-xl border-2 border-primary/40 bg-primary/[0.04] p-3 sm:p-4">
+          <div className="rounded-xl shadow-surface bg-[color-mix(in_srgb,hsl(var(--primary))_6%,hsl(var(--card)))] p-3 sm:p-4">
             <div className="flex items-center gap-2.5 sm:gap-3">
               <div className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
                 <MonitorSmartphone className="w-5 h-5 text-primary" />
@@ -663,7 +663,7 @@ export default function Devices() {
         {reservedDevices.map((device) => (
           <div
             key={device.deviceId}
-            className="rounded-xl border-2 border-border bg-muted/30 p-3 sm:p-4"
+            className="rounded-xl shadow-surface bg-[color-mix(in_srgb,hsl(var(--muted))_30%,hsl(var(--card)))] p-3 sm:p-4"
           >
             <div className="flex items-center gap-2.5 sm:gap-3">
               <div className="w-9 h-9 rounded-lg bg-muted flex items-center justify-center shrink-0">
@@ -695,7 +695,7 @@ export default function Devices() {
           </div>
         ) : otherDevices.length === 0 ? (
           !loading && (
-            <div className="rounded-lg border border-border p-6 text-sm text-muted-foreground text-center">
+            <div className="rounded-lg bg-card shadow-surface p-6 text-sm text-muted-foreground text-center">
               No other devices.
             </div>
           )
@@ -746,7 +746,7 @@ export default function Devices() {
               </div>
             </div>
 
-            <ul className="divide-y divide-border rounded-lg border border-border overflow-hidden">
+            <ul className="divide-y divide-border rounded-lg bg-card shadow-surface overflow-hidden">
               {pageItems.map((d) => {
                 const used = lastUsedMs(d);
                 const live = d.connected ?? (used > 0 && Date.now() - used < ACTIVE_WINDOW_MS);

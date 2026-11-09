@@ -18,7 +18,11 @@ import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
  * then render `activeIndex` / `overIndex` however the list wants.
  */
 
-/** Marks a reorderable row. The hook hit-tests these to find the drop target. */
+/** Marks a reorderable row for debugging/CSS; the drop target itself is found
+ *  from each row's registered element (see `itemProps`' `ref`), not this
+ *  attribute -- a point-based hit test went dead between rows and inside the
+ *  lifted, pointer-events-none dragged row, which is what made the target
+ *  hard to land on. */
 const ITEM_ATTR = "data-reorder-item";
 
 /** Pointer travel before a press counts as a drag, so a tap on the grip (or a
@@ -45,14 +49,36 @@ function scrollParentOf(el: Element | null): HTMLElement | null {
   return null;
 }
 
-/** Row index under a viewport point, or null if the point is off the list. */
-function indexAtPoint(x: number, y: number): number | null {
-  const hit = document.elementFromPoint(x, y);
-  const row = hit instanceof Element ? hit.closest(`[${ITEM_ATTR}]`) : null;
-  if (!(row instanceof HTMLElement)) return null;
-  const raw = row.getAttribute(ITEM_ATTR);
-  const index = raw === null ? Number.NaN : Number(raw);
-  return Number.isInteger(index) ? index : null;
+/** Nearest row to a viewport Y, among this hook's OWN registered items --
+ *  never null while any are registered, so the gap between two provider
+ *  groups or the sliver of a divider is still a valid, easy drop target
+ *  instead of a dead zone the old point-based hit test (elementFromPoint,
+ *  which finds nothing between rows) dropped the target in. X is ignored
+ *  on purpose: this is a vertical list, and a touch drifting a few px
+ *  sideways should not lose the row it is over. */
+function nearestItem(
+  items: Map<number, HTMLElement>,
+  y: number,
+  active: { index: number; rect: DOMRect } | null,
+): number | null {
+  let best: number | null = null;
+  let bestDistance = Infinity;
+  for (const [index, el] of items) {
+    // The dragged row's own LIVE rect follows the pointer (it is translated
+    // to), so at its live position it would always win at distance 0 --
+    // against itself, forever, which is the "drag that will not drop" bug
+    // this whole rect-based lookup exists to fix. Its rect from BEFORE the
+    // drag started stands in instead, so landing back where it started
+    // still correctly resolves to itself (a no-op drop), rather than being
+    // excluded outright and forced onto a neighbour it was never over.
+    const rect = index === active?.index ? active.rect : el.getBoundingClientRect();
+    const distance = y < rect.top ? rect.top - y : y > rect.bottom ? y - rect.bottom : 0;
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = index;
+    }
+  }
+  return best;
 }
 
 export type ReorderDrag = {
@@ -60,8 +86,12 @@ export type ReorderDrag = {
   activeIndex: number | null;
   /** Row currently under the pointer as a drop target, or null. */
   overIndex: number | null;
+  /** How far the pointer has moved vertically since the drag started, in px.
+   *  Apply as `translateY(dragOffsetY)` on the active row so it visibly
+   *  follows the pointer instead of just dimming in place. 0 while idle. */
+  dragOffsetY: number;
   /** Spread onto row `index`. */
-  itemProps: (index: number) => { [ITEM_ATTR]: number };
+  itemProps: (index: number) => { [ITEM_ATTR]: number; ref: (el: HTMLElement | null) => void };
   /** Spread onto the drag handle inside row `index`. */
   handleProps: (index: number) => {
     onPointerDown: (event: ReactPointerEvent<HTMLElement>) => void;
@@ -81,9 +111,15 @@ export function useReorderDrag(
   const pointerYRef = useRef(0);
   const scrollerRef = useRef<HTMLElement | null>(null);
   const rafRef = useRef<number | null>(null);
+  const itemsRef = useRef<Map<number, HTMLElement>>(new Map());
+  // The dragged row's rect from the instant before its drag transform was
+  // first applied, so nearestItem can still recognise "back where it
+  // started" as that row, not as whatever is nearest once it is excluded.
+  const activeRectRef = useRef<DOMRect | null>(null);
 
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
   const [overIndex, setOverIndex] = useState<number | null>(null);
+  const [dragOffsetY, setDragOffsetY] = useState(0);
 
   const stopAutoScroll = useCallback(() => {
     if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
@@ -94,9 +130,11 @@ export function useReorderDrag(
     fromRef.current = null;
     movedRef.current = false;
     scrollerRef.current = null;
+    activeRectRef.current = null;
     stopAutoScroll();
     setActiveIndex(null);
     setOverIndex(null);
+    setDragOffsetY(0);
   }, [stopAutoScroll]);
 
   // A drag can outlive the component (route change mid-gesture), so make sure
@@ -117,7 +155,15 @@ export function useReorderDrag(
     if (delta !== 0) {
       scroller.scrollTop += delta;
       // The list moved under a stationary finger, so re-resolve the target.
-      setOverIndex(indexAtPoint(rect.left + rect.width / 2, y));
+      setOverIndex(
+        nearestItem(
+          itemsRef.current,
+          y,
+          activeRectRef.current && fromRef.current !== null
+            ? { index: fromRef.current, rect: activeRectRef.current }
+            : null,
+        ),
+      );
     }
     rafRef.current = requestAnimationFrame(runAutoScroll);
   }, []);
@@ -142,15 +188,34 @@ export function useReorderDrag(
         if (!movedRef.current) {
           if (Math.abs(event.clientY - startYRef.current) < DRAG_THRESHOLD_PX) return;
           movedRef.current = true;
+          // Captured now, one tick before the drag transform this index
+          // triggers can land -- any later and this would snapshot the row
+          // already following the pointer instead of where it actually was.
+          activeRectRef.current = itemsRef.current.get(fromRef.current)?.getBoundingClientRect() ?? null;
           setActiveIndex(fromRef.current);
           if (rafRef.current === null) rafRef.current = requestAnimationFrame(runAutoScroll);
         }
-        setOverIndex(indexAtPoint(event.clientX, event.clientY));
+        setDragOffsetY(event.clientY - startYRef.current);
+        setOverIndex(
+          nearestItem(
+            itemsRef.current,
+            event.clientY,
+            activeRectRef.current && fromRef.current !== null
+              ? { index: fromRef.current, rect: activeRectRef.current }
+              : null,
+          ),
+        );
       },
 
       onPointerUp: (event: ReactPointerEvent<HTMLElement>) => {
         const from = fromRef.current;
-        const to = movedRef.current ? indexAtPoint(event.clientX, event.clientY) : null;
+        const to = movedRef.current
+          ? nearestItem(
+              itemsRef.current,
+              event.clientY,
+              activeRectRef.current && from !== null ? { index: from, rect: activeRectRef.current } : null,
+            )
+          : null;
         if (event.currentTarget.hasPointerCapture(event.pointerId)) {
           event.currentTarget.releasePointerCapture(event.pointerId);
         }
@@ -173,9 +238,15 @@ export function useReorderDrag(
   );
 
   const itemProps = useCallback(
-    (index: number) => ({ [ITEM_ATTR]: index }) as { [ITEM_ATTR]: number },
+    (index: number) => ({
+      [ITEM_ATTR]: index,
+      ref: (el: HTMLElement | null) => {
+        if (el) itemsRef.current.set(index, el);
+        else itemsRef.current.delete(index);
+      },
+    }) as { [ITEM_ATTR]: number; ref: (el: HTMLElement | null) => void },
     [],
   );
 
-  return { activeIndex, overIndex, itemProps, handleProps };
+  return { activeIndex, overIndex, dragOffsetY, itemProps, handleProps };
 }

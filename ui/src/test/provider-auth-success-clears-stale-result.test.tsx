@@ -194,6 +194,7 @@ describe("ProvidersSection credential changes", () => {
     );
 
     await screen.findByText("ChatGPT");
+    fireEvent.click(screen.getByRole("button", { name: /account actions$/ }));
     fireEvent.click(screen.getByRole("button", { name: "Test" }));
     expect(await screen.findByText("ChatGPT sign-in expired")).toBeInTheDocument();
 
@@ -214,6 +215,7 @@ describe("ProvidersSection credential changes", () => {
     render(<ProvidersSection />);
 
     expect(await screen.findByText("Signed out")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /account actions$/ }));
     fireEvent.click(screen.getByRole("button", { name: "Test" }));
 
     await waitFor(() => {
@@ -238,7 +240,8 @@ describe("ProvidersSection credential changes", () => {
     render(<ProvidersSection />);
 
     expect(await screen.findByText("Signed out")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Sign in to ChatGPT again" }));
+    fireEvent.click(screen.getByRole("button", { name: /account actions$/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign in again" }));
 
     const signIn = await screen.findByRole("button", { name: "Complete provider sign-in" });
     expect(signIn).toHaveAttribute("data-setup", "codex");
@@ -250,7 +253,8 @@ describe("ProvidersSection credential changes", () => {
     render(<ProvidersSection />);
 
     await screen.findByText("ChatGPT");
-    expect(screen.queryByRole("button", { name: "Sign in to ChatGPT again" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /account actions$/ }));
+    expect(screen.queryByRole("button", { name: "Sign in again" })).not.toBeInTheDocument();
   });
 
   it("returns focus to Add provider when the provider picker closes", async () => {
@@ -305,6 +309,7 @@ describe("ProvidersSection credential changes", () => {
 
     render(<ProvidersSection />);
 
+    fireEvent.click(await screen.findByRole("button", { name: /account actions$/ }));
     await screen.findByRole("button", { name: "Test" });
     expect(screen.queryByText("Signed out")).not.toBeInTheDocument();
   });

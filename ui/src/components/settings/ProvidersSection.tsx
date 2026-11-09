@@ -1,8 +1,9 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { GripVertical, Info, Link2, Loader2, Plus, Shield, Trash2, Key, Globe, Zap, Check, X, RefreshCw, ChevronRight, Snowflake, Image as ImageIcon, Scale, UserX, Ban, Power, LogIn } from "lucide-react";
+import { GripVertical, Info, Link2, Loader2, Plus, Shield, Trash2, Key, Globe, Zap, Check, X, RefreshCw, ChevronRight, ChevronLeft, Snowflake, Image as ImageIcon, Scale, UserX, Ban, Power, PowerOff, LogIn, MoreVertical, type LucideIcon } from "lucide-react";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
+import { cn } from "@/lib/utils";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useRoutingApi } from "@/gateway/routing";
 import {
@@ -16,6 +17,7 @@ import { useProviderCooldowns, useProviderHealth, useProviderUsage } from "@/gat
 import { ProviderDetailModal } from "@/components/ProviderDetailModal";
 import { ProviderSetupScreen } from "@/components/setup/ProviderSetupScreen";
 import { ProviderLogo } from "@/components/ProviderLogo";
+import { usageBarColor } from "@/components/UsageBar";
 import { AccountKindLabel } from "@/components/AccountKindLabel";
 import {
   Dialog,
@@ -31,6 +33,10 @@ import { MigrateConsentDialog } from "@/components/settings/MigrateConsentDialog
 import { useReorderDrag } from "@/hooks/useReorderDrag";
 import { Notice, NoticeText } from "@/components/ui/notice";
 import { useRegisterProviderAddTrigger } from "@/components/settings/provider-add-trigger";
+import {
+  MODEL_ROW_DRAGGING_FILL,
+  MODEL_ROW_DRAG_OVER_FILL,
+} from "@/components/model-row-surface";
 // The choosing surfaces' shared presentation module owns availability copy and
 // tones (ruling 23). This row states an ACCOUNT-scoped sentence the module's
 // model-scoped one cannot, but the deadline FORMAT is the same fact on every
@@ -457,6 +463,55 @@ type ProvidersSectionProps = {
 };
 
 /**
+ * One tile in an account's actions panel: a big icon over a short label, in a
+ * grid -- the "modern style popup" the account row's single "..." trigger
+ * opens, replacing what used to be 4-5 bare icon buttons on the row itself.
+ * The longer explanation rides the native title tooltip rather than taking
+ * grid space. A loading state swaps the icon for a spinner rather than
+ * adding a second control.
+ */
+function ProviderAccountActionItem({
+  icon: Icon,
+  title,
+  description,
+  onClick,
+  tone = "default",
+  disabled,
+}: {
+  icon: LucideIcon;
+  title: string;
+  description: string;
+  onClick: () => void;
+  tone?: "default" | "primary" | "destructive";
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={title}
+      title={description}
+      className="flex flex-col items-center gap-1.5 rounded-xl px-1.5 py-3 text-center transition-colors hover:bg-accent disabled:pointer-events-none disabled:opacity-50"
+    >
+      <span
+        className={cn(
+          "flex h-10 w-10 shrink-0 items-center justify-center rounded-full",
+          tone === "primary" &&
+            "bg-[color-mix(in_srgb,hsl(var(--primary))_12%,hsl(var(--card)))] text-primary",
+          tone === "destructive" &&
+            "bg-[color-mix(in_srgb,hsl(var(--destructive))_10%,hsl(var(--card)))] text-destructive",
+          tone === "default" && "bg-muted text-muted-foreground",
+        )}
+      >
+        {disabled ? <Loader2 className="h-[18px] w-[18px] animate-spin" /> : <Icon className="h-[18px] w-[18px]" />}
+      </span>
+      <span className="block text-[11px] font-medium leading-tight text-foreground">{title}</span>
+    </button>
+  );
+}
+
+/**
  * The Providers page's header actions: routing.
  *
  * Routing is the question this page raises and cannot answer -- which of these
@@ -527,6 +582,11 @@ export function ProvidersSection({
   const [disablingAccount, setDisablingAccount] = useState<string | null>(null);
   const [switchingProvider, setSwitchingProvider] = useState<string | null>(null);
   const [disableMenuFor, setDisableMenuFor] = useState<string | null>(null);
+  // The single per-row actions menu (ruling: one "..." trigger replaces the
+  // 4-5 icon buttons that used to repeat on every grouped account row).
+  // `disableMenuFor` doubles as this menu's "Turn off" drill-down step while
+  // it is open for the same row.
+  const [actionsMenuFor, setActionsMenuFor] = useState<string | null>(null);
   // A refresh-time auth issue means the stored sign-in can no longer refresh
   // itself. Router health is the provider-agnostic authority; usage remains a
   // compatibility source for providers whose usage reader already surfaced it.
@@ -1321,8 +1381,8 @@ export function ProvidersSection({
       {loading ? (
         <div className="space-y-1.5">
           {[0, 1, 2].map((i) => (
-            <div key={i} className="flex min-h-[4.5rem] items-center gap-3 pr-3 rounded-lg border border-border animate-pulse overflow-hidden">
-              <div className="shrink-0 h-[4.5rem] w-[4.5rem] border-r border-border bg-muted" />
+            <div key={i} className="flex min-h-[4.5rem] items-center gap-3 pr-3 rounded-lg bg-card shadow-surface animate-pulse overflow-hidden">
+              <div className="shrink-0 h-[4.5rem] w-[4.5rem] bg-muted" />
               <div className="flex-1 min-w-0 space-y-2">
                 <div className="h-4 w-24 rounded bg-muted" />
                 <div className="h-3 w-16 rounded bg-muted" />
@@ -1337,8 +1397,8 @@ export function ProvidersSection({
           </div>
           <h3 className="text-sm font-semibold text-foreground">Connect your first provider</h3>
           <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-muted-foreground">
-            Agents need a model provider to think. Subscriptions cost 5–10× less than
-            API keys — start with one of these:
+            Agents need a model provider to think. Subscriptions cost 5-10x less than
+            API keys, so start with one of these:
           </p>
           <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
             {QUICK_ADD_PROVIDERS.map((q) => (
@@ -1372,9 +1432,10 @@ export function ProvidersSection({
             // serving, not whatever the failure bookkeeping also noticed.
             const operatorDisabled = standingOperatorDisable(p);
             // Accounts of one provider move as ONE unit on cross-provider drags
-            // (provider priority), so render them as one segmented card: merged
-            // borders, no gap, each segment's bottom border doubling as the
-            // internal divider. Within the group a drag still reorders accounts.
+            // (provider priority), so render them as one segmented surface:
+            // no gap, matching rounded corners only at the group's own ends,
+            // the chain-link divider marking the seam between segments.
+            // Within the group a drag still reorders accounts.
             const groupedWithPrev = orderedProviders[i - 1]?.provider === p.provider;
             const groupedWithNext = orderedProviders[i + 1]?.provider === p.provider;
             // The provider-level switch belongs to the GROUP, and the group has
@@ -1415,6 +1476,24 @@ export function ProvidersSection({
             const accountsInGroup = orderedProviders.filter(
               (entry) => entry.provider === p.provider,
             ).length;
+            // Most groups are one kind straight through (every Claude account
+            // here is a Subscription), so the badge says it ONCE, at the
+            // header, instead of on every row. It drops back to the row only
+            // where it is actually informative: two accounts of one provider
+            // CAN differ (an API key beside a sign-in), and stating one kind
+            // for the whole group there would just be wrong.
+            const kindVariesInGroup =
+              new Set(
+                orderedProviders.filter((entry) => entry.provider === p.provider).map((entry) => entry.accountKind),
+              ).size > 1;
+            // Short weekly-quota bar, for whichever providers report one
+            // (Anthropic's Max/Pro plans; a plain API key reports none). The
+            // label area it follows is a fixed width precisely so this bar
+            // lands in the same spot on every row, "Claude Pro" or "Claude
+            // Max 20x" alike.
+            const weekWindow = providerUsage?.providers
+              ?.find((snap) => snap.profileId === p.id)
+              ?.windows?.find((w) => w.label === "Week");
             // Shown when the provider/account distinction is real (more than
             // one account) OR when it is already off -- the second half is a
             // RECOVERY guarantee, not a nicety: a provider switched off by RPC
@@ -1439,15 +1518,52 @@ export function ProvidersSection({
                    level. Per-account labels stay only where independently
                    true, so turning the provider back on cannot reveal an
                    account state that was quietly suppressed. */
-                <div className="flex items-center justify-between gap-3 px-3 pb-1.5 pt-1">
-                  <div className="flex min-w-0 items-baseline gap-2">
-                    <span
-                      className={`truncate text-sm font-semibold ${
-                        providerSwitchedOff ? "text-muted-foreground" : "text-foreground"
-                      }`}
-                    >
-                      {providerName}
-                    </span>
+                <div
+                  className={`flex items-center justify-between gap-3 rounded-t-xl bg-card px-3 pb-2 pt-2.5 ${
+                    providerSwitchedOff ? GROUP_SWITCHED_OFF_ROW_CLASSES : ""
+                  }`}
+                >
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    {/* The ONE big logo for the group -- every row below gets
+                        the small version instead. Default model: identical
+                        for every account in this group (a provider-level
+                        fact), so it lives here ONCE instead of repeating down
+                        4-6 account rows. The kind badge stays on each row
+                        below -- two accounts of one provider CAN differ (an
+                        API key beside a sign-in), so it is never safe to
+                        state once at the group. A single-account provider has
+                        no repetition problem, so it keeps showing its own
+                        name and default model on its own row instead. */}
+                    {accountsInGroup > 1 && (
+                      <ProviderLogo
+                        providerId={p.provider}
+                        name={providerName}
+                        className={`h-11 w-11 shrink-0 rounded-xl ${
+                          providerSwitchedOff ? SWITCHED_OFF_LOGO_CLASSES : ""
+                        }`}
+                        fallbackClassName={providerColor(p.provider)}
+                      />
+                    )}
+                    <div className="min-w-0">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <span
+                          className={`truncate text-sm font-semibold ${
+                            providerSwitchedOff ? "text-muted-foreground" : "text-foreground"
+                          }`}
+                        >
+                          {providerName}
+                        </span>
+                        {accountsInGroup > 1 && !kindVariesInGroup && <AccountKindLabel kind={p.accountKind} />}
+                      </div>
+                      {accountsInGroup > 1 && flagships[p.provider] && (
+                        <div
+                          className="mt-0.5 truncate text-[11px] text-muted-foreground"
+                          title="Default model: what routing picks from this provider when nothing is specified"
+                        >
+                          Default: <span className="font-mono">{flagships[p.provider]}</span>
+                        </div>
+                      )}
+                    </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
                     {providerSwitchedOff && (
@@ -1482,7 +1598,24 @@ export function ProvidersSection({
               )}
               <div
                 {...reorder.itemProps(i)}
-                className={`relative overflow-hidden border transition-all hover:shadow-sm ${
+                style={
+                  reorder.activeIndex === i
+                    ? { transform: `translateY(${reorder.dragOffsetY}px)`, transition: "none" }
+                    : undefined
+                }
+                className={`relative bg-card ${
+                  // pointer-events-none so this floating row stops winning its
+                  // OWN hit-test: elementFromPoint (indexAtPoint) would
+                  // otherwise always find the row under the pointer to BE the
+                  // dragged row itself, since it is now rendered right there,
+                  // and overIndex could never resolve to anything else. The
+                  // handle still gets pointermove/pointerup -- those ride the
+                  // pointer CAPTURE it took on pointerdown, which bypasses
+                  // hit-testing entirely and is unaffected by this.
+                  reorder.activeIndex === i
+                    ? "z-10 scale-[1.02] rounded-xl shadow-raised pointer-events-none"
+                    : "overflow-hidden transition-all"
+                } ${
                   // A provider row directly above owns the spacing.
                   showProviderSwitch ? "!mt-0" : ""
                 } ${
@@ -1490,39 +1623,47 @@ export function ProvidersSection({
                   // muted tokens, never opacity, so the red state labels inside
                   // stay legible (the cascade lesson: a child cannot be more
                   // opaque than its parent). Grey informs here and blocks
-                  // nothing: every control below stays clickable.
-                  // Red border across the group while it is switched off, so
-                  // the state reads from the container's edge and not only
-                  // from the chip. The border colour is set here and the
-                  // neutral one below is skipped, or the two would fight.
-                  providerSwitchedOff
-                    ? `border-destructive/60 ${GROUP_SWITCHED_OFF_ROW_CLASSES}`
-                    : ""
+                  // nothing: every control below stays clickable. An opaque
+                  // fill carries the state at the group's own edge; the chain
+                  // divider below already marks the account boundary, so no
+                  // border is needed to read the group as one unit.
+                  providerSwitchedOff ? GROUP_SWITCHED_OFF_ROW_CLASSES : ""
                 } ${
-                  groupedWithPrev ? "!mt-0 rounded-t-none border-t-0" : "rounded-t-xl"
-                } ${groupedWithNext ? "rounded-b-none border-b-0" : "rounded-b-xl"} ${
+                  // The group header, not this row, owns the top rounding
+                  // once it is shown -- it is the same bg-card container now.
+                  // A lifted, dragged row floats free of the group shape
+                  // (rounded-xl above), so this is skipped for it.
+                  reorder.activeIndex === i
+                    ? ""
+                    : showProviderSwitch || groupedWithPrev
+                      ? "!mt-0 rounded-t-none"
+                      : "rounded-t-xl"
+                } ${
+                  reorder.activeIndex === i ? "" : groupedWithNext ? "rounded-b-none" : "rounded-b-xl"
+                } ${
                   reorder.overIndex === i && reorder.activeIndex !== null && reorder.activeIndex !== i
-                    ? "border-primary/40 bg-primary/5"
-                    : providerSwitchedOff
-                      ? // Skipped on purpose: the switched-off border is set
-                        // above. Emitting `border-border` as well would leave
-                        // two same-specificity colours racing on stylesheet
-                        // order instead of on intent.
-                        ""
-                      : "border-border"
-                } ${reorder.activeIndex === i ? "opacity-40" : ""} ${p.migratable ? "opacity-70" : ""}`}
+                    ? MODEL_ROW_DRAG_OVER_FILL
+                    : ""
+                } ${p.migratable ? "opacity-70" : ""}`}
               >
                   {/* Internal divider between linked accounts of one provider:
                       a hairline with a chain link, so the group visibly reads
-                      as accounts chained to the same provider. */}
-                  {groupedWithPrev && (
+                      as accounts chained to the same provider. Hidden while
+                      THIS row is the one lifted and floating -- it is a child
+                      of the row, so it would otherwise float away with it
+                      instead of marking the seam it actually belongs to. */}
+                  {groupedWithPrev && reorder.activeIndex !== i && (
                     <div aria-hidden className="flex items-center px-3 pt-0.5 text-muted-foreground/50">
                       <div className="h-px flex-1 bg-border" />
                       <Link2 className="mx-2 h-3 w-3 shrink-0" />
                       <div className="h-px flex-1 bg-border" />
                     </div>
                   )}
-                  <div className="flex min-h-[4rem] items-center gap-2 sm:gap-3 pl-1 pr-2 sm:pr-3 py-2.5">
+                  <div
+                    className={`flex items-center gap-2 sm:gap-3 pl-1 pr-2 sm:pr-3 ${
+                      accountsInGroup > 1 ? "min-h-[2.75rem] py-1.5" : "min-h-[4rem] py-2.5"
+                    }`}
+                  >
                     {/* The GRIP is the drag source, not the whole card. A
                         `draggable` card covers the entire list, and on iOS
                         Safari touching one starts a drag lift instead of
@@ -1544,42 +1685,56 @@ export function ProvidersSection({
                       type="button"
                       onClick={() => setDetailProvider(p)}
                       title="View provider details"
-                      className="flex flex-1 min-w-0 items-center gap-3 self-stretch rounded-lg px-1.5 text-left transition-colors hover:bg-accent/40 group"
+                      className="flex flex-1 min-w-0 items-center gap-3 self-stretch rounded-lg px-1.5 text-left group"
                     >
-                    <ProviderLogo
-                      providerId={p.provider}
-                      name={providerName}
-                      className={`h-10 w-10 sm:h-11 sm:w-11 shrink-0 rounded-xl border border-border ${
-                        providerSwitchedOff ? SWITCHED_OFF_LOGO_CLASSES : ""
-                      }`}
-                      fallbackClassName={providerColor(p.provider)}
-                      fallback={p.source === "env" ? (
-                        <Globe className="w-5 h-5 sm:w-6 sm:h-6" />
-                      ) : p.type === "oauth" ? (
-                        <Shield className="w-5 h-5 sm:w-6 sm:h-6" />
-                      ) : (
-                        undefined
-                      )}
-                    />
+                    {/* No per-row logo once grouped -- the header's one big
+                        logo already says which provider this is. */}
+                    {accountsInGroup === 1 && (
+                      <ProviderLogo
+                        providerId={p.provider}
+                        name={providerName}
+                        className={`h-12 w-12 sm:h-14 sm:w-14 shrink-0 rounded-xl ${
+                          providerSwitchedOff ? SWITCHED_OFF_LOGO_CLASSES : ""
+                        }`}
+                        fallbackClassName={providerColor(p.provider)}
+                        fallback={p.source === "env" ? (
+                          <Globe className="w-6 h-6 sm:w-7 sm:h-7" />
+                        ) : p.type === "oauth" ? (
+                          <Shield className="w-6 h-6 sm:w-7 sm:h-7" />
+                        ) : (
+                          undefined
+                        )}
+                      />
+                    )}
 
                     <div className="flex-1 min-w-0">
-                      <div className="flex min-w-0 items-center gap-1.5">
-                        <span className="text-sm font-medium text-foreground truncate">{providerName}</span>
-                        <AccountKindLabel kind={p.accountKind} />
-                      </div>
-                      {/* The provider's default pick: what routing leads with
-                          when nothing is specified (recommended row, else the
-                          first agentic model). */}
-                      {flagships[p.provider] && (
-                        <div className="text-[11px] text-muted-foreground truncate mt-0.5" title="Default model — what routing picks from this provider when nothing is specified">
-                          Default: <span className="font-mono">{flagships[p.provider]}</span>
-                        </div>
+                      {/* A single-account provider has no repetition problem --
+                          it keeps showing its name, subscription kind and
+                          default model inline. A grouped account skips all
+                          three (the group header above says them once) and
+                          promotes its own identity to the primary line
+                          instead, below. */}
+                      {accountsInGroup === 1 && (
+                        <>
+                          <div className="flex min-w-0 items-center gap-1.5">
+                            <span className="text-sm font-medium text-foreground truncate">{providerName}</span>
+                            <AccountKindLabel kind={p.accountKind} />
+                          </div>
+                          {/* The provider's default pick: what routing leads with
+                              when nothing is specified (recommended row, else the
+                              first agentic model). */}
+                          {flagships[p.provider] && (
+                            <div className="text-[11px] text-muted-foreground truncate mt-0.5" title="Default model: what routing picks from this provider when nothing is specified">
+                              Default: <span className="font-mono">{flagships[p.provider]}</span>
+                            </div>
+                          )}
+                        </>
                       )}
                       {/* Credential-type line. Hidden for OAuth providers --
                           the signed-in account (email + plan) below says more
                           than a bare "OAuth" badge. */}
                       {p.type !== "oauth" && (
-                        <div className="flex items-center gap-2 mt-0.5">
+                        <div className={`flex items-center gap-2 ${accountsInGroup === 1 ? "mt-0.5" : ""}`}>
                           <span className="text-[11px] text-muted-foreground font-mono truncate">
                             {credTypeBadge(p)}{p.preview ? ` \u00b7 ${p.preview}` : ""}
                           </span>
@@ -1593,36 +1748,56 @@ export function ProvidersSection({
 
                       {/* Signed-in account (OAuth subscriptions: Claude / ChatGPT).
                           Email + plan badge, with org / rate tier underneath.
-                          Email is optional -- some tokens expose only the plan. */}
-                      {(p.customName || p.account?.email || p.account?.planLabel) && (
-                        <div className="mt-1 space-y-0.5">
-                          <div className="flex items-center gap-1.5">
-                            {p.customName && (
-                              <span className="truncate text-[11px] font-medium text-foreground" title={p.customName}>
-                                {p.customName}
-                              </span>
-                            )}
-                            {/* Only when there is no name to show instead. A
-                                name is what the operator called this account,
-                                so "alex**@gmail.com" beside it identifies
-                                nothing they did not already know and reads as
-                                clutter. Masked either way (hover too -- a
-                                title would leak the full address); the detail
-                                panel shows the real value. */}
-                            {!p.customName && p.account?.email && (
-                              <span
-                                className="truncate text-[11px] text-foreground"
-                                title={maskAccountIdentity(p.account.email)}
-                              >
-                                {maskAccountIdentity(p.account.email)}
-                              </span>
-                            )}
-                            {p.account?.planLabel && (
-                              <span className="shrink-0 rounded-full bg-primary/10 text-primary text-[10px] font-semibold px-1.5 py-0.5 leading-none">
-                                {p.account.planLabel}
-                              </span>
-                            )}
+                          Email is optional -- some tokens expose only the plan.
+                          Standalone, this is the secondary line it always was.
+                          Grouped, this line IS the row's identity -- it takes
+                          the primary (text-sm) weight the provider name had
+                          above, always renders (falling back to the provider
+                          name when the account carries no name, email or
+                          plan of its own, e.g. a bare API-key account in a
+                          mixed group), and always carries its own kind badge,
+                          because two accounts of one provider CAN differ (an
+                          API key beside a sign-in) -- stating it once at the
+                          group would be wrong as often as it was right. */}
+                      {accountsInGroup === 1 ? (
+                        (p.customName || p.account?.email || p.account?.planLabel) && (
+                          <div className="mt-1 space-y-0.5">
+                            <div className="flex items-center gap-1.5">
+                              {p.customName && (
+                                <span className="truncate text-[11px] font-medium text-foreground" title={p.customName}>
+                                  {p.customName}
+                                </span>
+                              )}
+                              {!p.customName && p.account?.email && (
+                                <span
+                                  className="truncate text-[11px] text-foreground"
+                                  title={maskAccountIdentity(p.account.email)}
+                                >
+                                  {maskAccountIdentity(p.account.email)}
+                                </span>
+                              )}
+                              {p.account?.planLabel && (
+                                <span className="shrink-0 rounded-full bg-[color-mix(in_srgb,hsl(var(--primary))_10%,hsl(var(--card)))] text-primary text-[10px] font-semibold px-1.5 py-0.5 leading-none">
+                                  {p.account.planLabel}
+                                </span>
+                              )}
+                            </div>
                           </div>
+                        )
+                      ) : (
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className="truncate text-sm font-medium text-foreground"
+                            title={p.customName || (p.account?.email ? maskAccountIdentity(p.account.email) : providerName)}
+                          >
+                            {p.customName || (p.account?.email ? maskAccountIdentity(p.account.email) : providerName)}
+                          </span>
+                          {kindVariesInGroup && <AccountKindLabel kind={p.accountKind} />}
+                          {p.account?.planLabel && (
+                            <span className="shrink-0 rounded-full bg-[color-mix(in_srgb,hsl(var(--primary))_10%,hsl(var(--card)))] text-primary text-[10px] font-semibold px-1.5 py-0.5 leading-none">
+                              {p.account.planLabel}
+                            </span>
+                          )}
                         </div>
                       )}
                       {accountIssue && !cooldownSaysIt && (
@@ -1646,51 +1821,24 @@ export function ProvidersSection({
                       )}
                     </div>
 
-                      <ChevronRight className="mr-1 h-4 w-4 shrink-0 text-muted-foreground/40 transition-colors group-hover:text-muted-foreground" />
                     </button>
 
-                    {/* Every control in this strip is pinned to h-7 rather than
-                        left to whatever its padding happens to produce. They
-                        used to fall into two heights -- 24px for the ones
-                        carrying text or a tag, 28px for the icon buttons --
-                        which nobody could see until a state tag gained a solid
-                        background and the ragged edge showed. Height is stated
-                        here; a control that needs to be wider (Remove, which
-                        swaps to a "Remove?" label) varies its width, never its
-                        height. */}
-                    <div className="flex items-center gap-0.5 shrink-0">
-                      {/* MIGRATE: move a legacy env-var credential onto the secure
-                          store (auth-profiles + providers.db) -- hot, no restart.
-                          Only shown for migratable env rows. */}
-                      {p.migratable && (
-                        <button
-                          onClick={() => setMigrateAsk(p)}
-                          disabled={migrating === p.id}
-                          className="flex h-7 items-center gap-1 px-2 rounded text-xs font-semibold text-primary bg-primary/10 hover:bg-primary/20 transition-colors disabled:opacity-50"
-                          title={
-                            p.envSource === "process"
-                              ? "This key comes from a container/system env var. Migrate copies it into the secure store (no restart); the env var stays as an inert fallback."
-                              : "This provider's key lives in an env var (legacy). Migrate moves it into the secure store so it's managed here -- no runtime restart."
-                          }
-                        >
-                          {migrating === p.id ? (
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                          ) : (
-                            <span>Migrate</span>
-                          )}
-                        </button>
-                      )}
-                      {/* An account you turned off reads as OFF, in your own
-                          words, in the strong operator-intent tone (solid
-                          `--destructive` with white text) -- the loudest state
-                          on the row, because it holds until you lift it, while
-                          a rate limit's amber is transient and heals itself.
-                          The colour comes from the shared map so a palette
-                          ruling lands here too; the geometry is this row's.
-                          The tag takes the state slot outright: showing
-                          "Cooling 20m" beside it would answer a question
-                          nobody asked, since nothing is routing here either
-                          way. */}
+                    {/* The row keeps only its STATUS chips visible -- Off,
+                        Signed out, Cooling -- each stated once, in the
+                        operator-intent weight it always had. Every action
+                        that used to sit beside them as its own icon button
+                        (migrate, turn back on, sign in again, turn off, test,
+                        refresh, remove) now lives behind the single "..."
+                        trigger's panel, so a grouped list of linked accounts
+                        doesn't repeat 4-5 icon buttons per row. */}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {/* Fixed width, empty or not: at most one of the three
+                          chips below ever shows, and without a reserved slot
+                          for "none of them" the week bar after it would sit
+                          hard against the menu on a quiet row and further out
+                          on a row with a chip -- the same drift the bar's own
+                          fixed label column already fixes on the other side. */}
+                      <span className="flex items-center sm:w-[7.5rem] sm:shrink-0">
                       {/* Operator ruling: while the WHOLE provider is off, the
                           per-account Off tags come down -- the group states it
                           once, at the level the operator acted on, instead of
@@ -1698,46 +1846,25 @@ export function ProvidersSection({
                           is untouched underneath and its tag returns the moment
                           the provider comes back on. */}
                       {operatorDisabled && !providerSwitchedOff && (
-                        <>
-                          <span
-                            className={`flex h-7 items-center gap-1 px-1.5 sm:px-2 rounded text-xs font-medium ${availabilityToneClasses("intent")}`}
-                            title={
-                              (operatorDisabled.until === null
-                                ? "You turned this account off. It stays off until you turn it back on."
-                                : `You turned this account off until ${formatAvailabilityUntil(
-                                    operatorDisabled.until,
-                                  )}. It comes back on by itself then.`) +
-                              " Nothing routes to it meanwhile. Reconnecting the account also turns it back on." +
-                              (operatorDisabled.note ? ` Note: ${operatorDisabled.note}` : "")
-                            }
-                          >
-                            <Ban className="w-3.5 h-3.5 shrink-0" />
-                            <span className="hidden sm:inline">
-                              {operatorDisabled.until === null
-                                ? "Off"
-                                : `Off until ${formatAvailabilityUntil(operatorDisabled.until)}`}
-                            </span>
+                        <span
+                          className={`flex h-7 items-center gap-1 px-1.5 sm:px-2 rounded text-xs font-medium ${availabilityToneClasses("intent")}`}
+                          title={
+                            (operatorDisabled.until === null
+                              ? "You turned this account off. It stays off until you turn it back on."
+                              : `You turned this account off until ${formatAvailabilityUntil(
+                                  operatorDisabled.until,
+                                )}. It comes back on by itself then.`) +
+                            " Nothing routes to it meanwhile. Reconnecting the account also turns it back on." +
+                            (operatorDisabled.note ? ` Note: ${operatorDisabled.note}` : "")
+                          }
+                        >
+                          <Ban className="w-3.5 h-3.5 shrink-0" />
+                          <span className="hidden sm:inline">
+                            {operatorDisabled.until === null
+                              ? "Off"
+                              : `Off until ${formatAvailabilityUntil(operatorDisabled.until)}`}
                           </span>
-                          {/* One click back on -- the ruled re-enable, and the
-                              operator asked for it BOLD: while an account is
-                              off, turning it back on is the one thing you came
-                              to this row to do, so it carries solid primary
-                              weight instead of sitting quiet among the muted
-                              icon actions beside it. */}
-                          <button
-                            onClick={() => void handleReEnableAccount(p)}
-                            disabled={disablingAccount === p.id}
-                            className="inline-flex h-7 w-7 items-center justify-center rounded bg-primary text-primary-foreground shadow-sm hover:bg-primary/90 transition-colors disabled:opacity-50"
-                            title={`Turn ${providerName} back on`}
-                            aria-label={`Turn ${providerName} back on`}
-                          >
-                            {disablingAccount === p.id ? (
-                              <Loader2 className="w-4 h-4 animate-spin" />
-                            ) : (
-                              <Power className="w-4 h-4" strokeWidth={2.75} />
-                            )}
-                          </button>
-                        </>
+                        </span>
                       )}
                       {/* Keep the signed-out state visible, but do not let a
                           cached usage snapshot veto the exact-account probe.
@@ -1745,199 +1872,274 @@ export function ProvidersSection({
                           rotate to a healthy sibling, so Test is now an honest
                           way to re-check a credential after reconnect. */}
                       {!operatorDisabled && signedOutAccounts[p.id] && (
-                        <>
-                          <span
-                            className="flex h-7 items-center gap-1 px-1.5 sm:px-2 rounded text-xs font-medium text-[hsl(var(--destructive))] bg-[hsl(var(--destructive)/0.12)]"
-                            title="This account's sign-in has expired and can no longer refresh itself. Sign in again to use it."
-                          >
-                            <UserX className="w-3.5 h-3.5 shrink-0" />
-                            <span className="hidden sm:inline">Signed out</span>
+                        <span
+                          className="flex h-7 items-center gap-1 px-1.5 sm:px-2 rounded text-xs font-medium text-destructive bg-[color-mix(in_srgb,hsl(var(--destructive))_12%,hsl(var(--card)))]"
+                          title="This account's sign-in has expired and can no longer refresh itself. Sign in again to use it."
+                        >
+                          <UserX className="w-3.5 h-3.5 shrink-0" />
+                          <span className="hidden sm:inline">Signed out</span>
+                        </span>
+                      )}
+                      {/* Solid red with white text, at the same scale as the
+                          "Off until" tag -- OPERATOR RULING: the tinted amber
+                          chip was too quiet to notice on a page you scan ("too
+                          small ... should be a decent red label with white
+                          writing"). Suppressed while the account is off or
+                          signed out, same precedence as the Test/Clear-cooldown
+                          choice below: one state wins the slot. */}
+                      {!operatorDisabled && !signedOutAccounts[p.id] && cooldowns[p.id] && (
+                        <span
+                          className={`flex h-7 items-center gap-1 px-1.5 sm:px-2 rounded text-xs font-medium ${availabilityToneClasses(
+                            "intent",
+                          )}`}
+                          title={`Rate-limited (${cooldowns[p.id].reason}); routing is skipping this account. Recovers ${formatLocalInstant(
+                            cooldowns[p.id].until,
+                          )}.`}
+                        >
+                          <Snowflake className="w-3.5 h-3.5 shrink-0" />
+                          <span className="hidden sm:inline">
+                            Cooling {formatCooldownRemaining(cooldowns[p.id].until, nowMs)}
                           </span>
-                          {/* One click to sign this account back in, the same
-                              shape as the Off tag's way back on. It opens the
-                              sign-in for THIS row, so the callback knows which
-                              account it is meant to reconnect and can say so
-                              when the browser signs in as a different one. The
-                              refresh button below would get there too, but
-                              only after spending a refresh the provider has
-                              already refused. */}
-                          <button
-                            onClick={() => openModal(setupIdForProvider(p), p.id)}
-                            className="inline-flex h-7 w-7 items-center justify-center rounded bg-primary text-primary-foreground shadow-sm hover:bg-primary/90 transition-colors"
-                            title={`Sign in to ${providerName} again`}
-                            aria-label={`Sign in to ${providerName} again`}
-                          >
-                            <LogIn className="w-4 h-4" strokeWidth={2.75} />
-                          </button>
-                        </>
+                        </span>
                       )}
-                      {/* Turn off: park this account without disconnecting it.
-                          Sits to the LEFT of Test (operator placement): the
-                          two controls you reach for on a working account come
-                          first, and Remove stays at the far end where the
-                          irreversible action belongs. Hidden while it IS off;
-                          the tag above owns that state and its own one-click
-                          way back -- and gone entirely while the whole
-                          PROVIDER is off, because parking one account inside a
-                          switched-off provider changes nothing. */}
-                      {!operatorDisabled && !providerSwitchedOff && p.source === "profile" && (
-                        <Popover
-                          open={disableMenuFor === p.id}
-                          onOpenChange={(open) => setDisableMenuFor(open ? p.id : null)}
+                      </span>
+
+                      {/* The week window, short: no label, no reset line,
+                          just the fill -- the full breakdown is one click
+                          away in the detail modal. To the left of the "..."
+                          trigger and the right of any status chip, so it
+                          lands in the same spot on a grouped row or a
+                          standalone one, "Claude Pro" or "Claude Max 20x"
+                          alike. Only for providers that report one. */}
+                      {weekWindow && (
+                        <span
+                          className="hidden h-1.5 w-14 shrink-0 overflow-hidden rounded-full bg-muted sm:block"
+                          role="meter"
+                          title={`Week: ${Math.round(weekWindow.usedPercent)}% used`}
+                          aria-label={`Week usage: ${Math.round(weekWindow.usedPercent)}% used`}
+                          aria-valuenow={Math.round(weekWindow.usedPercent)}
+                          aria-valuemin={0}
+                          aria-valuemax={100}
                         >
-                          <PopoverTrigger asChild>
-                            <button
-                              disabled={disablingAccount === p.id}
-                              className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:text-foreground hover:bg-accent transition-colors disabled:opacity-50"
-                              title={`Turn ${providerName} off for a while`}
-                              aria-label={`Turn ${providerName} off`}
-                            >
-                              {disablingAccount === p.id ? (
-                                <Loader2 className="w-4 h-4 animate-spin" />
-                              ) : (
-                                <Power className="w-4 h-4" strokeWidth={2.75} />
-                              )}
-                            </button>
-                          </PopoverTrigger>
-                          <PopoverContent align="end" arrow className="w-60 p-1.5">
-                            <p className="px-2 pb-1.5 pt-1 text-[11px] leading-relaxed text-muted-foreground">
-                              Stop using this account for a while. Your other accounts carry the
-                              work, and it stays connected — nothing is signed out or deleted.
-                            </p>
-                            {DISABLE_DURATIONS.map((option) => (
-                              <button
-                                key={option.label}
-                                onClick={() => void handleDisableAccount(p, option.durationMs)}
-                                className="flex w-full items-center rounded px-2 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-accent"
-                              >
-                                {option.label}
-                              </button>
-                            ))}
-                          </PopoverContent>
-                        </Popover>
-                      )}
-
-                      {/* Test STAYS while an account is off (operator ruling,
-                          superseding the earlier hide): the probe is pinned to
-                          this exact profile and still works, so re-checking a
-                          credential is a legitimate thing to do on an account
-                          you have deliberately parked.
-
-                          The COOLING tag is still suppressed while it is off,
-                          which is why the operator-disable test rides this
-                          condition too: one state wins the slot, and your own
-                          intent outranks a cooldown for what the row reports.
-                          Dropping the guard wholesale to free Test also freed
-                          the cooling tag and put two answers on one row. */}
-                      {(!operatorDisabled && !signedOutAccounts[p.id] && cooldowns[p.id] ? (
-                        <>
-                          {/* Solid red with white text, at the same scale as the
-                              "Off until" tag -- OPERATOR RULING: the tinted
-                              amber chip was too quiet to notice on a page you
-                              scan ("too small ... should be a decent red label
-                              with white writing").
-
-                              This deliberately overrides the tone rule that
-                              reserved red for the operator's own choices and
-                              gave automatic states amber. Do NOT quietly put
-                              it back to amber for consistency: the operator
-                              chose prominence over the colour split, knowing
-                              it, and the two states stay distinguishable by
-                              the snowflake icon and the "Cooling" wording
-                              rather than by hue. */}
                           <span
-                            className={`flex h-7 items-center gap-1 px-1.5 sm:px-2 rounded text-xs font-medium ${availabilityToneClasses(
-                              "intent",
-                            )}`}
-                            title={`Rate-limited (${cooldowns[p.id].reason}); routing is skipping this account. Recovers ${formatLocalInstant(
-                              cooldowns[p.id].until,
-                            )}.`}
-                          >
-                            <Snowflake className="w-3.5 h-3.5 shrink-0" />
-                            <span className="hidden sm:inline">
-                              Cooling {formatCooldownRemaining(cooldowns[p.id].until, nowMs)}
-                            </span>
-                          </span>
-                          <button
-                            onClick={() => void handleClearCooldown(p)}
-                            disabled={clearingCooldown === p.id}
-                            className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:text-foreground hover:bg-accent transition-colors disabled:opacity-50"
-                            title="Clear cooldown"
-                          >
-                            {clearingCooldown === p.id ? (
-                              <Loader2 className="w-4 h-4 animate-spin" />
-                            ) : (
-                              <X className="w-4 h-4" />
-                            )}
-                          </button>
-                        </>
-                      ) : (
-                        /* Test button — label hidden on mobile, icon only. */
-                        <button
-                          onClick={() => void handleTest(p)}
-                          disabled={test.status === "testing"}
-                          className="flex h-7 items-center gap-1 px-1.5 sm:px-2 rounded text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors disabled:opacity-50"
-                          title={test.status === "media"
-                            ? test.specialist === "judgement"
-                              ? "Decision-model-only provider -- there is no chat model to test. The key was checked with the provider when it was connected."
-                              : "Media-only provider -- the chat credential test doesn't apply. The API was not called; verify by generating media."
-                            : "Test credential"}
-                        >
-                          {test.status === "testing" ? (
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                          ) : test.status === "ok" ? (
-                            <Check className="w-4 h-4 text-green-500" />
-                          ) : test.status === "fail" ? (
-                            <X className="w-4 h-4 text-destructive" />
-                          ) : test.status === "media" ? (
-                            test.specialist === "judgement" ? (
-                              <Scale className="w-4 h-4 text-emerald-500" />
-                            ) : (
-                              <ImageIcon className="w-4 h-4 text-sky-500" />
-                            )
-                          ) : (
-                            <Zap className="w-4 h-4" />
-                          )}
-                          <span className="hidden sm:inline text-xs">Test</span>
-                        </button>
-                        ))}
-
-                      {/* Refresh / Re-auth button -- only for OAuth providers */}
-                      {p.type === "oauth" && (
-                        <button
-                          onClick={() => void handleRefresh(p)}
-                          disabled={refreshing === p.id}
-                          className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:text-foreground hover:bg-accent transition-colors disabled:opacity-50"
-                          title="Refresh token (re-authenticates if refresh fails)"
-                        >
-                          {refreshing === p.id ? (
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                          ) : (
-                            <RefreshCw className="w-4 h-4" />
-                          )}
-                        </button>
+                            className={`block h-full rounded-full ${usageBarColor(weekWindow.usedPercent)}`}
+                            style={{ width: `${Math.max(0, Math.min(100, weekWindow.usedPercent))}%` }}
+                          />
+                        </span>
                       )}
 
-
-                      {/* Remove button (two-step) */}
-                      <button
-                        onClick={() => handleRemoveClick(p.id)}
-                        disabled={removing === p.id}
-                        className={`inline-flex h-7 items-center justify-center rounded px-1.5 transition-colors disabled:opacity-50 ${
-                          confirmRemove === p.id
-                            ? "bg-destructive/10 text-destructive"
-                            : "text-muted-foreground hover:text-destructive hover:bg-destructive/10"
-                        }`}
-                        title={confirmRemove === p.id ? "Click again to confirm" : "Remove provider"}
+                      <Popover
+                        open={actionsMenuFor === p.id}
+                        onOpenChange={(open) => {
+                          setActionsMenuFor(open ? p.id : null);
+                          if (!open) setDisableMenuFor(null);
+                        }}
                       >
-                        {removing === p.id ? (
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                        ) : confirmRemove === p.id ? (
-                          <span className="text-xs font-medium px-0.5">Remove?</span>
-                        ) : (
-                          <Trash2 className="w-4 h-4" />
-                        )}
-                      </button>
+                        <PopoverTrigger asChild>
+                          <button
+                            className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground"
+                            aria-label={`${providerName} account actions`}
+                          >
+                            <MoreVertical className="w-4 h-4" />
+                          </button>
+                        </PopoverTrigger>
+                        <PopoverContent align="end" arrow className="w-60 max-w-[calc(100vw-2rem)] p-2">
+                          {disableMenuFor === p.id ? (
+                            /* Turn off: park this account without disconnecting
+                               it. A drill-down step in the same panel, not a
+                               nested popover -- Back returns to the action list. */
+                            <div className="space-y-0.5">
+                              <button
+                                type="button"
+                                onClick={() => setDisableMenuFor(null)}
+                                className="-ml-1 mb-1 flex items-center gap-1 rounded px-1.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                              >
+                                <ChevronLeft className="h-3.5 w-3.5" />
+                                Back
+                              </button>
+                              <p className="px-2.5 pb-1.5 pt-0.5 text-[11px] leading-relaxed text-muted-foreground">
+                                Stop using this account for a while. Your other accounts carry the
+                                work, and it stays connected: nothing is signed out or deleted.
+                              </p>
+                              {DISABLE_DURATIONS.map((option) => (
+                                <button
+                                  key={option.label}
+                                  onClick={() => {
+                                    void handleDisableAccount(p, option.durationMs);
+                                    setDisableMenuFor(null);
+                                    setActionsMenuFor(null);
+                                  }}
+                                  className="flex w-full items-center rounded-lg px-2.5 py-2 text-left text-sm text-foreground transition-colors hover:bg-accent"
+                                >
+                                  {option.label}
+                                </button>
+                              ))}
+                            </div>
+                          ) : (
+                            <div className="grid grid-cols-2 gap-0.5">
+                              {/* MIGRATE: move a legacy env-var credential onto
+                                  the secure store (auth-profiles + providers.db)
+                                  -- hot, no restart. Only shown for migratable
+                                  env rows. */}
+                              {p.migratable && (
+                                <ProviderAccountActionItem
+                                  icon={Key}
+                                  tone="primary"
+                                  title={migrating === p.id ? "Migrating…" : "Migrate"}
+                                  description={
+                                    p.envSource === "process"
+                                      ? "Comes from a container/system env var. Copies it into the secure store; the env var stays as a fallback."
+                                      : "Lives in an env var (legacy). Moves it into the secure store so it's managed here."
+                                  }
+                                  onClick={() => {
+                                    setMigrateAsk(p);
+                                    setActionsMenuFor(null);
+                                  }}
+                                  disabled={migrating === p.id}
+                                />
+                              )}
+                              {/* One click back on -- the ruled re-enable, and
+                                  the operator asked for it BOLD: while an
+                                  account is off, turning it back on is the one
+                                  thing you came here to do. */}
+                              {operatorDisabled && !providerSwitchedOff && (
+                                <ProviderAccountActionItem
+                                  icon={Power}
+                                  tone="primary"
+                                  title={disablingAccount === p.id ? "Turning back on…" : "Turn back on"}
+                                  description={`Start routing to ${providerName} on this account again.`}
+                                  onClick={() => {
+                                    void handleReEnableAccount(p);
+                                    setActionsMenuFor(null);
+                                  }}
+                                  disabled={disablingAccount === p.id}
+                                />
+                              )}
+                              {/* One click to sign this account back in, the
+                                  same weight as the Off tag's way back on. It
+                                  opens the sign-in for THIS row, so the
+                                  callback knows which account it is meant to
+                                  reconnect. */}
+                              {!operatorDisabled && signedOutAccounts[p.id] && (
+                                <ProviderAccountActionItem
+                                  icon={LogIn}
+                                  tone="primary"
+                                  title="Sign in again"
+                                  description="This account's sign-in has expired; reconnect it to use it again."
+                                  onClick={() => {
+                                    openModal(setupIdForProvider(p), p.id);
+                                    setActionsMenuFor(null);
+                                  }}
+                                />
+                              )}
+                              {/* Hidden while the account IS off (the tag above
+                                  owns that state) and while the whole PROVIDER
+                                  is off, because parking one account inside a
+                                  switched-off provider changes nothing. */}
+                              {!operatorDisabled && !providerSwitchedOff && p.source === "profile" && (
+                                <ProviderAccountActionItem
+                                  icon={PowerOff}
+                                  title="Turn off"
+                                  description="Park this account for a while without disconnecting it. Your other accounts carry the work."
+                                  onClick={() => setDisableMenuFor(p.id)}
+                                  disabled={disablingAccount === p.id}
+                                />
+                              )}
+                              {/* Test STAYS available while an account is off
+                                  (operator ruling): the probe is pinned to this
+                                  exact profile and still works, so re-checking
+                                  a credential is legitimate on a parked
+                                  account. It and Clear cooldown share one slot
+                                  -- one state wins, same precedence as the tag
+                                  above. */}
+                              {!operatorDisabled && !signedOutAccounts[p.id] && cooldowns[p.id] ? (
+                                <ProviderAccountActionItem
+                                  icon={Snowflake}
+                                  title={clearingCooldown === p.id ? "Clearing…" : "Clear cooldown"}
+                                  description={`Rate-limited (${cooldowns[p.id].reason}); recovers ${formatLocalInstant(
+                                    cooldowns[p.id].until,
+                                  )}.`}
+                                  onClick={() => {
+                                    void handleClearCooldown(p);
+                                    setActionsMenuFor(null);
+                                  }}
+                                  disabled={clearingCooldown === p.id}
+                                />
+                              ) : (
+                                <ProviderAccountActionItem
+                                  icon={
+                                    test.status === "ok"
+                                      ? Check
+                                      : test.status === "fail"
+                                        ? X
+                                        : test.status === "media"
+                                          ? test.specialist === "judgement"
+                                            ? Scale
+                                            : ImageIcon
+                                          : Zap
+                                  }
+                                  title={test.status === "testing" ? "Testing…" : "Test"}
+                                  description={
+                                    test.status === "media"
+                                      ? test.specialist === "judgement"
+                                        ? "Decision-model-only provider; checked when the key was connected."
+                                        : "Media-only provider; verify by generating media instead."
+                                      : test.status === "ok"
+                                        ? "Last check passed. Run it again any time."
+                                        : test.status === "fail"
+                                          ? "Last check failed. Try again."
+                                          : "Check the credential works right now."
+                                  }
+                                  onClick={() => {
+                                    void handleTest(p);
+                                    setActionsMenuFor(null);
+                                  }}
+                                  disabled={test.status === "testing"}
+                                />
+                              )}
+                              {/* Refresh / Re-auth -- only for OAuth providers */}
+                              {p.type === "oauth" && (
+                                <ProviderAccountActionItem
+                                  icon={RefreshCw}
+                                  title={refreshing === p.id ? "Refreshing…" : "Refresh"}
+                                  description="Re-authenticates if the refresh fails."
+                                  onClick={() => {
+                                    void handleRefresh(p);
+                                    setActionsMenuFor(null);
+                                  }}
+                                  disabled={refreshing === p.id}
+                                />
+                              )}
+                              {/* Remove (two-step): the first click sets the
+                                  confirm state and keeps the panel open so the
+                                  second click lands on the same row; it also
+                                  auto-reverts after 3s. */}
+                              <ProviderAccountActionItem
+                                icon={Trash2}
+                                tone="destructive"
+                                title={
+                                  removing === p.id
+                                    ? "Removing…"
+                                    : confirmRemove === p.id
+                                      ? "Confirm remove"
+                                      : "Remove"
+                                }
+                                description={
+                                  confirmRemove === p.id
+                                    ? "This disconnects the account for good."
+                                    : "Disconnect this account. You can reconnect it later."
+                                }
+                                onClick={() => {
+                                  const wasConfirming = confirmRemove === p.id;
+                                  handleRemoveClick(p.id);
+                                  if (wasConfirming) setActionsMenuFor(null);
+                                }}
+                                disabled={removing === p.id}
+                              />
+                            </div>
+                          )}
+                        </PopoverContent>
+                      </Popover>
                     </div>
                   </div>
 

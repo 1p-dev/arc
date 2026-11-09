@@ -330,7 +330,13 @@ export default function AdminSearch() {
             </div>
 
             {sessionReindexResult && (
-              <div className={`rounded-lg border px-3 py-2 text-sm ${sessionReindexResult.ok ? "border-border text-foreground" : "border-destructive/40 text-destructive"}`}>
+              <div
+                className={`rounded-lg px-3 py-2 text-sm ${
+                  sessionReindexResult.ok
+                    ? "bg-card shadow-surface text-foreground"
+                    : "bg-[color-mix(in_srgb,hsl(var(--destructive))_10%,hsl(var(--card)))] text-destructive"
+                }`}
+              >
                 {describeSessionReindexResult(sessionReindexResult)}
               </div>
             )}

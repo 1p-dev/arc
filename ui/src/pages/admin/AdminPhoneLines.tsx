@@ -145,7 +145,7 @@ function UrlWithCopy({ label, url }: { label: string; url: string }) {
 function TestResults({ line, result }: { line: PhoneLineSummary; result: PhoneLineTestResult }) {
   const failed = result.checks.filter((check) => !check.ok).length;
   return (
-    <div className="rounded-md border border-border/60 bg-muted/20 px-3 py-2" data-phone-line-test={line.lineId}>
+    <div className="rounded-md bg-[color-mix(in_srgb,hsl(var(--muted))_20%,hsl(var(--card)))] px-3 py-2" data-phone-line-test={line.lineId}>
       <p className="text-xs font-medium text-foreground">
         {result.ok ? "Everything on this instance checks out." : `${failed} of ${result.checks.length} checks failed.`}
       </p>
@@ -416,7 +416,7 @@ export default function AdminPhoneLines() {
             </div>
 
             {lines !== null && lines.length === 0 && (
-              <div className="rounded-lg border border-border bg-card shadow-sm">
+              <div className="rounded-lg bg-card shadow-surface">
                 <EmptyState icon={Phone} title={NO_PHONE_LINES_MESSAGE} description={NO_PHONE_LINES_HINT} />
               </div>
             )}
@@ -565,7 +565,7 @@ export default function AdminPhoneLines() {
                 <Loader2 className="animate-spin" size={16} aria-hidden="true" /> Loading calls…
               </div>
             ) : calls.length === 0 ? (
-              <div className="rounded-lg border border-border bg-card shadow-sm">
+              <div className="rounded-lg bg-card shadow-surface">
                 <EmptyState icon={Phone} title={NO_PHONE_CALLS_MESSAGE} description={NO_PHONE_CALLS_HINT} />
               </div>
             ) : (

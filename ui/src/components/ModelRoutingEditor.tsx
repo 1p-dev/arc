@@ -36,7 +36,6 @@ import {
   MODEL_ROW_DRAGGING_FILL,
   MODEL_ROW_DRAG_OVER_FILL,
   MODEL_ROW_HOVER_FILL,
-  MODEL_ROW_PRIMARY_FILL,
 } from "@/components/model-row-surface";
 import { cn } from "@/lib/utils";
 
@@ -290,9 +289,7 @@ export function ModelRoutingEditor({
                       ? MODEL_ROW_DRAGGING_FILL
                       : isOver
                         ? MODEL_ROW_DRAG_OVER_FILL
-                        : isPrimary
-                          ? MODEL_ROW_PRIMARY_FILL
-                          : MODEL_ROW_HOVER_FILL,
+                        : MODEL_ROW_HOVER_FILL,
                     // Greyed while it cannot serve, and still fully editable --
                     // this is a configuration surface, so the grey informs and
                     // never blocks. Not applied to a row mid-drag, whose own

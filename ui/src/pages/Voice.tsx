@@ -593,7 +593,7 @@ export default function VoicePage() {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-5">
-              <div className="rounded-lg border border-border bg-muted/30 p-4 text-sm text-muted-foreground">
+              <div className="rounded-lg bg-[color-mix(in_srgb,hsl(var(--muted))_30%,hsl(var(--card)))] p-4 text-sm text-muted-foreground">
                 <div className="font-semibold text-foreground">Saved voice defaults</div>
                 <p className="mt-1">
                   Edit the call profile below. The installation&apos;s voice models and voice health are in{" "}
@@ -617,7 +617,7 @@ export default function VoicePage() {
 
               <Separator />
 
-              <div className="rounded-lg border border-border bg-muted/30 p-3 text-xs text-muted-foreground space-y-0.5">
+              <div className="rounded-lg bg-[color-mix(in_srgb,hsl(var(--muted))_30%,hsl(var(--card)))] p-3 text-xs text-muted-foreground space-y-0.5">
                 <div>Runtime status: {gatewayStatus}</div>
                 <div>Voice transport: {voiceBotUrlRef.current ?? "not set"}</div>
                 <div>Stored credentials: {credentialsLoading ? "loading..." : credentials.length}</div>
@@ -664,7 +664,7 @@ export default function VoicePage() {
               <CardDescription>Current browser transport and backend call metadata.</CardDescription>
             </CardHeader>
             <CardContent className="grid gap-4 lg:grid-cols-2">
-              <div className="rounded-lg border border-border bg-muted/30 p-4">
+              <div className="rounded-lg bg-[color-mix(in_srgb,hsl(var(--muted))_30%,hsl(var(--card)))] p-4">
                 <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-foreground">
                   <Activity className="h-4 w-4 text-brand-icon" />
                   Browser transport
@@ -689,7 +689,7 @@ export default function VoicePage() {
                 </dl>
               </div>
 
-              <div className="rounded-lg border border-border bg-muted/30 p-4">
+              <div className="rounded-lg bg-[color-mix(in_srgb,hsl(var(--muted))_30%,hsl(var(--card)))] p-4">
                 <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-foreground">
                   <Headphones className="h-4 w-4 text-brand-icon" />
                   Voice session
@@ -722,7 +722,7 @@ export default function VoicePage() {
               <CardDescription>Remote audio activity from the voice server.</CardDescription>
             </CardHeader>
             <CardContent>
-              <div className="space-y-3 rounded-lg border border-border bg-muted/30 p-4">
+              <div className="space-y-3 rounded-lg bg-[color-mix(in_srgb,hsl(var(--muted))_30%,hsl(var(--card)))] p-4">
                 <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
                   <Volume2 className="h-4 w-4 text-brand-icon" />
                   Remote audio activity
@@ -751,13 +751,13 @@ export default function VoicePage() {
               <CardTitle>Transcript</CardTitle>
               <CardDescription>Best-effort transcript events from the voice pipeline.</CardDescription>
               {currentUtterance ? (
-                <div className="mt-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm text-foreground">
+                <div className="mt-2 rounded-lg bg-[color-mix(in_srgb,hsl(var(--primary))_7%,hsl(var(--card)))] px-3 py-2 text-sm text-foreground">
                   {currentUtterance}
                 </div>
               ) : null}
             </CardHeader>
             <CardContent>
-              <div className="max-h-[420px] space-y-3 overflow-y-auto rounded-lg border border-border bg-muted/30 p-4">
+              <div className="max-h-[420px] space-y-3 overflow-y-auto rounded-lg bg-[color-mix(in_srgb,hsl(var(--muted))_30%,hsl(var(--card)))] p-4">
                 {transcript.length === 0 ? (
                   <div className="flex flex-col items-center justify-center text-center py-10">
                     <div className="w-12 h-12 rounded-lg bg-sidebar-accent flex items-center justify-center mb-3">
@@ -771,10 +771,10 @@ export default function VoicePage() {
                 ) : transcript.map((entry, index) => (
                   <div
                     key={`${entry.source}-${index}-${entry.text}`}
-                    className={`rounded-lg border px-3 py-2 text-sm ${
+                    className={`rounded-lg px-3 py-2 text-sm ${
                       entry.source === "user"
-                        ? "border-border bg-muted/40"
-                        : "border-primary/20 bg-primary/5"
+                        ? "bg-[color-mix(in_srgb,hsl(var(--muted))_40%,hsl(var(--card)))]"
+                        : "bg-[color-mix(in_srgb,hsl(var(--primary))_7%,hsl(var(--card)))]"
                     }`}
                   >
                     <div className="mb-1 flex items-center gap-2 text-xs uppercase tracking-[0.12em] text-muted-foreground">
@@ -794,7 +794,7 @@ export default function VoicePage() {
               <CardDescription>Server-side phases and raw payloads for this call.</CardDescription>
             </CardHeader>
             <CardContent className="grid gap-4">
-              <div className="rounded-lg border border-border bg-muted/30 p-4">
+              <div className="rounded-lg bg-[color-mix(in_srgb,hsl(var(--muted))_30%,hsl(var(--card)))] p-4">
                 <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-foreground">
                   <Bug className="h-4 w-4 text-brand-icon" />
                   Call phases
@@ -805,7 +805,7 @@ export default function VoicePage() {
                   ) : callStatus?.events?.map((event, index) => (
                     <div
                       key={`${event.timestamp}-${event.phase}-${index}`}
-                      className="rounded-lg border border-border/70 bg-muted/20 px-3 py-2 text-sm"
+                      className="rounded-lg bg-[color-mix(in_srgb,hsl(var(--muted))_20%,hsl(var(--card)))] px-3 py-2 text-sm"
                     >
                       <div className="flex items-center justify-between gap-4">
                         <div className="font-medium text-foreground">{event.phase}</div>
@@ -819,10 +819,10 @@ export default function VoicePage() {
                 </div>
               </div>
               <div className="grid gap-4 lg:grid-cols-2">
-              <pre className="overflow-x-auto rounded-lg border border-border bg-muted/30 p-4 text-xs text-foreground">
+              <pre className="overflow-x-auto rounded-lg bg-[color-mix(in_srgb,hsl(var(--muted))_30%,hsl(var(--card)))] p-4 text-xs text-foreground">
                 {JSON.stringify(call, null, 2)}
               </pre>
-              <pre className="overflow-x-auto rounded-lg border border-border bg-muted/30 p-4 text-xs text-foreground">
+              <pre className="overflow-x-auto rounded-lg bg-[color-mix(in_srgb,hsl(var(--muted))_30%,hsl(var(--card)))] p-4 text-xs text-foreground">
                 {JSON.stringify(callStatus, null, 2)}
               </pre>
               </div>

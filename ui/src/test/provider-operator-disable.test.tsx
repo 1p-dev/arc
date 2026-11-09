@@ -138,11 +138,12 @@ describe("providers: the operator disable on an account row", () => {
     render(<ProvidersSection />);
 
     expect(await screen.findByText(/^Off until \d/)).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: /account actions$/ }));
     expect(
-      screen.getByRole("button", { name: "Turn ChatGPT back on" }),
+      screen.getByRole("button", { name: "Turn back on" }),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Turn ChatGPT off" }),
+      screen.queryByRole("button", { name: "Turn off" }),
     ).not.toBeInTheDocument();
   });
 
@@ -163,16 +164,19 @@ describe("providers: the operator disable on an account row", () => {
 
     render(<ProvidersSection />);
 
-    expect(await screen.findByRole("button", { name: "Test" })).toBeInTheDocument();
     expect(screen.queryByText(/^Off/)).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: /account actions$/ }));
+    expect(await screen.findByRole("button", { name: "Test" })).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Turn ChatGPT off" }),
+      screen.getByRole("button", { name: "Turn off" }),
     ).toBeInTheDocument();
   });
 
   it("sends the chosen duration in milliseconds", async () => {
     render(<ProvidersSection />);
 
+    fireEvent.click(await screen.findByRole("button", { name: /account actions$/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Turn off" }));
     fireEvent.click(await screen.findByRole("button", { name: "For 2 hours" }));
 
     await waitFor(() => {
@@ -189,6 +193,8 @@ describe("providers: the operator disable on an account row", () => {
   it("omits the duration entirely for a permanent disable", async () => {
     render(<ProvidersSection />);
 
+    fireEvent.click(await screen.findByRole("button", { name: /account actions$/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Turn off" }));
     fireEvent.click(await screen.findByRole("button", { name: "Until I turn it back on" }));
 
     await waitFor(() => {
@@ -203,8 +209,9 @@ describe("providers: the operator disable on an account row", () => {
 
     render(<ProvidersSection />);
 
+    fireEvent.click(await screen.findByRole("button", { name: /account actions$/ }));
     fireEvent.click(
-      await screen.findByRole("button", { name: "Turn ChatGPT back on" }),
+      await screen.findByRole("button", { name: "Turn back on" }),
     );
 
     await waitFor(() => {

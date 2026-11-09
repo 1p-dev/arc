@@ -15,9 +15,11 @@ class TestPointerEvent extends MouseEvent {
   }
 }
 
-// JSDOM implements neither pointer capture nor hit testing, and both are load-
-// bearing here: capture keeps the gesture on the handle after the finger leaves
-// it, and elementFromPoint is how the hook resolves the drop target.
+// JSDOM implements neither pointer capture nor layout, and both are load-
+// bearing here: capture keeps the gesture on the handle after the finger
+// leaves it, and each row's rect (below) is how the hook resolves the drop
+// target -- nearestItem reads getBoundingClientRect off the elements it
+// registered via itemProps' ref, not a point-based hit test.
 function installPointerStubs() {
   window.PointerEvent = TestPointerEvent as unknown as typeof PointerEvent;
   Element.prototype.setPointerCapture = vi.fn();
@@ -28,11 +30,26 @@ function installPointerStubs() {
 /** Rows are 40px tall starting at y=0, so y=50 lands on row 1. */
 const ROW_HEIGHT = 40;
 
+/** Each reorderable row reports a rect from its own data-reorder-item index,
+ *  the same attribute itemProps sets -- JSDOM never lays anything out, so
+ *  nothing here is real geometry, just this test's stand-in for it. */
 function installHitTesting() {
-  document.elementFromPoint = ((_x: number, y: number) => {
-    const index = Math.floor(y / ROW_HEIGHT);
-    return document.querySelector(`[data-testid="row-${index}"]`);
-  }) as typeof document.elementFromPoint;
+  Element.prototype.getBoundingClientRect = function (this: Element) {
+    const raw = this.getAttribute("data-reorder-item");
+    const index = raw === null ? 0 : Number(raw);
+    const top = index * ROW_HEIGHT;
+    return {
+      top,
+      bottom: top + ROW_HEIGHT,
+      left: 0,
+      right: 100,
+      width: 100,
+      height: ROW_HEIGHT,
+      x: 0,
+      y: top,
+      toJSON() {},
+    } as DOMRect;
+  };
 }
 
 function List({ onReorder }: { onReorder: (from: number, to: number) => void }) {

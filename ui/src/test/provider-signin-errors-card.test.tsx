@@ -80,7 +80,8 @@ vi.mock("@/components/setup/ProviderSetupScreen", () => ({
 import { ProvidersSection } from "@/components/settings/ProvidersSection";
 import { ProviderAddButton, ProviderAddTriggerProvider } from "@/components/settings/provider-add-trigger";
 
-const REFRESH = "Refresh token (re-authenticates if refresh fails)";
+const REFRESH = "Refresh";
+const ACCOUNT_ACTIONS = /account actions$/;
 
 beforeEach(() => {
   state.request.mockReset();
@@ -112,6 +113,7 @@ describe("the refresh button's fallback to a sign-in", () => {
     }));
     render(<ProvidersSection />);
 
+    fireEvent.click(await screen.findByRole("button", { name: ACCOUNT_ACTIONS }));
     fireEvent.click(await screen.findByRole("button", { name: REFRESH }));
 
     const signIn = await screen.findByTestId("sign-in");
@@ -135,6 +137,7 @@ describe("the refresh button's fallback to a sign-in", () => {
     });
     render(<ProvidersSection />);
 
+    fireEvent.click(await screen.findByRole("button", { name: ACCOUNT_ACTIONS }));
     fireEvent.click(await screen.findByRole("button", { name: REFRESH }));
 
     expect(
@@ -190,6 +193,7 @@ describe("a sign-in that failed after its dialog had gone", () => {
     // Dismissed stays dismissed on the next visit; a newer failure shows again.
     unmount();
     render(<ProvidersSection />);
+    fireEvent.click(await screen.findByRole("button", { name: ACCOUNT_ACTIONS }));
     await screen.findByRole("button", { name: REFRESH });
     expect(screen.queryByText(/^Last sign-in attempt failed/)).not.toBeInTheDocument();
   });

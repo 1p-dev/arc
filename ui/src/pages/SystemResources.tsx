@@ -136,12 +136,12 @@ function Metric({
     <Link
       to={href}
       aria-label={ariaLabel}
-      className="rounded-lg border border-border bg-card px-3 py-2.5 transition-colors hover:border-brand-icon/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="rounded-lg bg-card shadow-surface px-3 py-2.5 transition-shadow hover:shadow-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       {content}
     </Link>
   ) : (
-    <div className="rounded-lg border border-border bg-card px-3 py-2.5">
+    <div className="rounded-lg bg-card shadow-surface px-3 py-2.5">
       {content}
     </div>
   );
@@ -203,8 +203,9 @@ function chartBodyClassName(loading: boolean): string {
 
 const TOOLTIP_STYLE = {
   backgroundColor: "hsl(var(--card))",
-  border: "1px solid hsl(var(--border))",
-  borderRadius: "8px",
+  border: "none",
+  borderRadius: "14px",
+  boxShadow: "var(--shadow-floating)",
   fontSize: "12px",
 } as const;
 
@@ -721,13 +722,13 @@ function StorageCleanupPanel() {
   }, [assist, gw, mainAgentId]);
 
   return (
-    <div className="mt-5 rounded-xl border border-border bg-muted/30 p-4">
+    <div className="mt-5 rounded-xl bg-[color-mix(in_srgb,hsl(var(--muted))_30%,hsl(var(--card)))] p-4">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <div className="min-w-[15rem] flex-1">
           <p className="text-sm font-medium text-foreground">Free up space</p>
           <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
             Your assistant reclaims package and browser caches and expired backups. It shows you
-            the plan first and asks before touching anything else — your chats, workspaces, memory
+            the plan first and asks before touching anything else: your chats, workspaces, memory
             and databases are never removed without you saying so.
           </p>
         </div>
@@ -1116,7 +1117,7 @@ export default function SystemResources() {
             titleAction={explainAction}
             description="CPU, memory, and pressure for this installation."
           />
-          <div className="rounded-lg border border-border bg-card px-4 py-6 text-center">
+          <div className="rounded-lg bg-card shadow-surface px-4 py-6 text-center">
             <p className="text-sm font-medium text-foreground">
               Resource monitoring isn't available on this runtime.
             </p>
@@ -1144,7 +1145,7 @@ export default function SystemResources() {
             titleAction={explainAction}
             description="CPU, memory, and pressure for this installation."
           />
-          <div className="rounded-lg border border-border bg-card px-4 py-6 text-center">
+          <div className="rounded-lg bg-card shadow-surface px-4 py-6 text-center">
             <p className="text-sm font-medium text-foreground">
               Resource monitoring is turned off on this runtime.
             </p>
@@ -1241,7 +1242,7 @@ export default function SystemResources() {
             />
           </div>
         ) : (
-          <div className="rounded-lg border border-border bg-card px-4 py-3 text-xs text-muted-foreground">
+          <div className="rounded-lg bg-card shadow-surface px-4 py-3 text-xs text-muted-foreground">
             {connected
               ? "Waiting for the first resource sample…"
               : "Connecting to the runtime…"}
@@ -1756,7 +1757,7 @@ export default function SystemResources() {
                   release log is the normal state and says nothing useful. */}
               {recentBrowserReleases.length > 0 ? (
                 <SubSection title="Recent automatic releases">
-                  <ul className="divide-y divide-border rounded-lg border border-border">
+                  <ul className="divide-y divide-border overflow-hidden rounded-lg bg-card shadow-surface">
                     {recentBrowserReleases.map((release) => (
                       <li
                         key={`${release.atMs}:${release.profile}`}

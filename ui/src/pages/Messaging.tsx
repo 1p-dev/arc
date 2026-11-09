@@ -636,8 +636,8 @@ export default function Messaging() {
                 return (
                   <div
                     key={id}
-                    className={`rounded-lg border transition-colors ${
-                      enabled ? "border-border bg-card" : "border-border/60 bg-muted/20"
+                    className={`rounded-lg shadow-surface transition-colors ${
+                      enabled ? "bg-card" : "bg-[color-mix(in_srgb,hsl(var(--muted))_20%,hsl(var(--card)))]"
                     }`}
                   >
                     <div className="flex items-center">
@@ -704,7 +704,7 @@ export default function Messaging() {
                           disabled={!!pending}
                           aria-busy={pending ? true : undefined}
                           title={enablePatch ? `Switch ${label} on and set it up with the site assistant` : `Set up ${label} with the site assistant`}
-                          className="mr-4 inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-primary/20 bg-primary/10 px-3 text-xs font-medium text-primary transition-colors hover:bg-primary/20 disabled:opacity-70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          className="mr-4 inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl bg-[color-mix(in_srgb,hsl(var(--primary))_12%,hsl(var(--card)))] px-3 text-xs font-medium text-primary transition-colors hover:bg-[color-mix(in_srgb,hsl(var(--primary))_20%,hsl(var(--card)))] disabled:opacity-70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           {pending
                             ? <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" aria-hidden="true" />
@@ -720,7 +720,7 @@ export default function Messaging() {
                           disabled={!!pending}
                           aria-busy={pending ? true : undefined}
                           title={`Repair ${label} with the site assistant`}
-                          className="mr-4 inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-destructive/20 bg-destructive/10 px-3 text-xs font-medium text-destructive transition-colors hover:bg-destructive/20 disabled:opacity-70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          className="mr-4 inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl bg-[color-mix(in_srgb,hsl(var(--destructive))_12%,hsl(var(--card)))] px-3 text-xs font-medium text-destructive transition-colors hover:bg-[color-mix(in_srgb,hsl(var(--destructive))_20%,hsl(var(--card)))] disabled:opacity-70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           {pending
                             ? <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" aria-hidden="true" />
@@ -881,7 +881,7 @@ export default function Messaging() {
         )}
       </div>
 
-      {/* Disconnect confirmation -- minimal inline dialog, same shadow/border vocabulary */}
+      {/* Disconnect confirmation -- minimal inline dialog, the floating-tier shadow vocabulary */}
       {confirm && (
         <DisconnectDialog
           channelLabel={status?.channelLabels?.[confirm.channel] ?? confirm.channel}
@@ -925,7 +925,7 @@ function DisconnectDialog({
       onClick={onCancel}
     >
       <div
-        className="w-full max-w-sm rounded-lg border border-border bg-card shadow-lg p-5"
+        className="w-full max-w-sm rounded-2xl bg-card shadow-floating p-5"
         onClick={(e) => e.stopPropagation()}
       >
         <h2 id="disconnect-dialog-title" className="text-sm font-semibold text-foreground mb-1">

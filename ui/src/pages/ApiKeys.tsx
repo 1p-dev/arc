@@ -549,7 +549,7 @@ export default function ApiKeys() {
               </div>
 
               {keys !== null && modelKeys.length === 0 && !loading && (
-                <div className="rounded-lg border border-border bg-card shadow-sm">
+                <div className="rounded-lg bg-card shadow-surface">
                   <EmptyState
                     icon={KeyRound}
                     title="No API keys yet"
@@ -707,7 +707,7 @@ export default function ApiKeys() {
             </div>
 
             {keys !== null && harnessKeys.length === 0 && !loading && (
-              <div className="rounded-lg border border-border bg-card shadow-sm">
+              <div className="rounded-lg bg-card shadow-surface">
                 <EmptyState
                   icon={TerminalSquare}
                   title="No harness keys yet"

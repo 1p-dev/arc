@@ -142,7 +142,7 @@ export function CandidateList({
           loadingMore={list.loadingMore}
           onLoadMore={list.loadMore}
           label={label}
-          className="rounded-lg border border-border"
+          className="rounded-lg bg-card shadow-surface overflow-hidden"
           renderRow={(item, index) => (
             <label
               className="flex h-full cursor-pointer items-center gap-2 border-b border-border/60 px-3 text-sm hover:bg-sidebar-accent/40"

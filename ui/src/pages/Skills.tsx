@@ -285,7 +285,7 @@ export default function Skills() {
         )}
 
         {filtered.length > 0 && (
-          <div className="bg-card rounded-lg border border-border divide-y divide-border shadow-sm overflow-hidden">
+          <div className="bg-card rounded-lg divide-y divide-border shadow-surface overflow-hidden">
             {pageItems.map((skill) => (
               <SkillRow key={skill.skillKey} skill={skill} onOpen={setPreview} />
             ))}

@@ -75,7 +75,7 @@ export default function AdminOverview() {
       }
     >
       <div className="space-y-6" data-assist-surface="Admin › Overview">
-        <div className="bg-card border border-border rounded-xl p-4 sm:p-6">
+        <div className="bg-card shadow-surface rounded-xl p-4 sm:p-6">
           <dl className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div className="space-y-1">
               <dt className="text-xs font-medium text-muted-foreground">Installation</dt>
@@ -102,7 +102,7 @@ export default function AdminOverview() {
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {groups.map((group) => (
-            <div key={group.key} className="bg-card border border-border rounded-xl p-4 sm:p-6">
+            <div key={group.key} className="bg-card shadow-surface rounded-xl p-4 sm:p-6">
               <div className="flex items-center gap-2 mb-3">
                 <group.icon className="h-4 w-4 shrink-0 text-brand-icon" strokeWidth={2} />
                 <h2 className="text-base font-semibold text-foreground">{group.label}</h2>

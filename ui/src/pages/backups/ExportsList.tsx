@@ -273,7 +273,7 @@ export function ExportsList({
           </p>
         </div>
       ) : (
-        <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border" aria-label={label}>
+        <ul className="divide-y divide-border overflow-hidden rounded-lg bg-card shadow-surface" aria-label={label}>
           {list.items.map((item) => (
             <li key={item.exportId} className="bg-card">
               <ExportRow item={item} onChange={list.reload} />

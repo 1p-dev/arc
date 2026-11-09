@@ -116,7 +116,8 @@ export const UNAVAILABLE_CONFIG_ROW_CLASSES = "bg-muted/40 text-muted-foreground
  * subtree, so dimming the container would wash out the label saying why and
  * the control for putting it back.
  */
-export const GROUP_SWITCHED_OFF_ROW_CLASSES = "bg-muted/70 text-muted-foreground";
+export const GROUP_SWITCHED_OFF_ROW_CLASSES =
+  "bg-[color-mix(in_srgb,hsl(var(--muted))_55%,hsl(var(--card)))] text-muted-foreground";
 
 /** Mute a brand logo inside a switched-off group. A filter on the `img` alone,
  * so the mark greys without the cascade reaching the chip beside it. */
