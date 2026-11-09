@@ -143,6 +143,23 @@ describe("probeProviderAccount (slim, #500)", () => {
     expect(options.apiKey).toBe("runtime-key");
   });
 
+  it("gives a reasoning-capable Google model its catalogue default effort, not pi-ai's broken disabled-thinking fallback", async () => {
+    // pi-ai's Google streamSimple defaults to thinking:{enabled:false} when no
+    // reasoning option is given, and its getDisabledThinkingConfig sends
+    // thinkingLevel "MINIMAL" for gemini-3.8-flash, which the live API rejects.
+    const GOOGLE_MODEL = { provider: "google", id: "gemini-3.8-flash", api: "google-generative-ai", reasoning: true };
+    resolveModelWithRegistry.mockReturnValue(GOOGLE_MODEL);
+    await probe({ provider: "google", model: "gemini-3.8-flash" });
+    const [, , options] = completeSimple.mock.calls[0];
+    expect(options.reasoning).toBe("high");
+  });
+
+  it("leaves non-Google and non-reasoning models without a reasoning option", async () => {
+    await probe();
+    const [, , options] = completeSimple.mock.calls[0];
+    expect(options.reasoning).toBeUndefined();
+  });
+
   it("forces the timeout reason when the probe deadline aborts the call", async () => {
     vi.useFakeTimers();
     try {
