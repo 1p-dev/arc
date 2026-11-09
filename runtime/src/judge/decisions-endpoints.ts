@@ -48,7 +48,9 @@ export function readDecisionsModels(raw: unknown): { ok: true; value: string[] }
     if (!id || id.length > MAX_MODEL_ID_LENGTH || /[\s\u0000-\u001f\u007f]/.test(id)) {
       return { ok: false, message: "each of `models` must be a model id: printable text without spaces" };
     }
-    if (!models.includes(id)) models.push(id);
+    if (!models.includes(id)) {
+      models.push(id);
+    }
   }
   if (models.length > MAX_DECISIONS_MODELS) {
     return { ok: false, message: `a decisions endpoint may name at most ${MAX_DECISIONS_MODELS} models` };
@@ -59,7 +61,9 @@ export function readDecisionsModels(raw: unknown): { ok: true; value: string[] }
 /** The switched-on decisions endpoints among `records`, in store order. */
 export function decisionsEndpointsFrom(records: readonly ProviderRecord[]): DecisionsEndpoint[] {
   return records.flatMap((record) => {
-    if (record.type !== DECISIONS_ENDPOINT_TYPE || !record.enabled || !record.baseUrl) return [];
+    if (record.type !== DECISIONS_ENDPOINT_TYPE || !record.enabled || !record.baseUrl) {
+      return [];
+    }
     const models = readDecisionsModels(record.meta?.[DECISIONS_MODELS_META_KEY]);
     return models.ok ? [{ provider: record.id, baseUrl: record.baseUrl, models: models.value }] : [];
   });

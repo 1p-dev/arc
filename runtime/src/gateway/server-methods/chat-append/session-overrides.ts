@@ -48,8 +48,12 @@ export function parseChatSessionOverrides(
     }
     if (key === "skills") {
       const skills = readStartSkills(value);
-      if (!skills.ok) return { ok: false, message: skills.message };
-      if (skills.value) parsed.skills = skills.value;
+      if (!skills.ok) {
+        return { ok: false, message: skills.message };
+      }
+      if (skills.value) {
+        parsed.skills = skills.value;
+      }
       continue;
     }
     if (key === "fastMode") {

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi, type Mock } from "vitest";
 import type { JudgementQuestions } from "../canon/judgement-contract.js";
 import { judge, type JudgeServiceDeps } from "./service.js";
 import { JudgementError, type JudgementAdapter } from "./types.js";
@@ -31,13 +31,16 @@ function deps(adapter: JudgementAdapter, overrides: Partial<JudgeServiceDeps> = 
   };
 }
 
+// judge as a property, not the interface's method, so asserting on the mock is not an unbound method.
+type MockAdapter = Omit<JudgementAdapter, "judge"> & { judge: Mock<JudgementAdapter["judge"]> };
+
 /** Answers each slice with its first option, surer the later the slice. */
-function slicing(failOn?: number): JudgementAdapter {
+function slicing(failOn?: number): MockAdapter {
   let call = 0;
   return {
     provider: "typesafe",
     supports: ["choice", "score", "noul"],
-    judge: vi.fn(async ({ questions: asked }) => {
+    judge: vi.fn<JudgementAdapter["judge"]>(async ({ questions: asked }) => {
       call += 1;
       if (call === failOn) {
         // Not a retryable kind, so the part fails rather than being asked again.

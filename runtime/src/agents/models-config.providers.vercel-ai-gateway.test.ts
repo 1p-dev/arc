@@ -33,9 +33,17 @@ describe("vercel-ai-gateway provider resolution", () => {
       // judge's, not the chat provider's: they never appear among its chat models.
       const rows = realCatalogue
         .all()
-        .filter((model) => model.provider === "vercel-ai-gateway" && !isCuratedChatUnsupported(model.provider, model.id));
+        .filter(
+          (model) => model.provider === "vercel-ai-gateway" && !isCuratedChatUnsupported(model.provider, model.id),
+        );
       expect(rows.length).toBeGreaterThan(0);
-      expect(realCatalogue.all().some((model) => model.provider === "vercel-ai-gateway" && isCuratedChatUnsupported(model.provider, model.id))).toBe(true);
+      expect(
+        realCatalogue
+          .all()
+          .some(
+            (model) => model.provider === "vercel-ai-gateway" && isCuratedChatUnsupported(model.provider, model.id),
+          ),
+      ).toBe(true);
       expect(provider?.models?.map((model) => model.id)).toEqual(rows.map((model) => model.id));
     } finally {
       envSnapshot.restore();

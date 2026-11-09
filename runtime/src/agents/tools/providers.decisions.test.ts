@@ -13,8 +13,12 @@ vi.mock("../../gateway/loopback/client.js", () => ({
     await fn({
       request: async (method: string, params: Record<string, unknown>) => {
         requests.push({ method, params });
-        if (method === "providers.list") return { providers: listed };
-        if (method === "providers.connect") return { profileId: "acme-decide:default" };
+        if (method === "providers.list") {
+          return { providers: listed };
+        }
+        if (method === "providers.connect") {
+          return { profileId: "acme-decide:default" };
+        }
         return {};
       },
     }),
