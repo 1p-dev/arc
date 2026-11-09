@@ -35,10 +35,19 @@ export const AUTO_DEADLINE_MS = 5_000;
 const MODEL_QUESTION = "model";
 const EFFORT_QUESTION = "effort";
 
+/**
+ * The model question. Routing is context, not the answer: on mai on
+ * 2026-11-09, "follow the operator's preferences in routing" made Jev pick
+ * the default chain's head (Opus 5.5 on a subscription) for every chat, a
+ * greeting included, so Auto was the default chain again.
+ */
 const MODEL_INSTRUCTIONS =
-  "Choose the model that should run this chat, starting with the request in `request`. " +
-  "Pick the one best suited to what the request needs (reasoning, coding, writing, speed, a long context, reading images) at a sensible cost. " +
-  "Follow the operator's preferences in `routing` where they apply, and when two models suit the request equally, prefer the one an account in `accounts` serves at no extra cost.";
+  "Choose the model that should run this chat, from the request in `request`. Match the model to the work: " +
+  "a quick or simple request (a greeting, a short answer, a lookup, a translation, a small edit) is best served by a fast, light model; " +
+  "ordinary work by a capable mid-range model; hard work (deep reasoning, complex code, long careful writing) by the strongest. " +
+  "Weigh what the request needs (reasoning, coding, writing, speed, a long context, reading images). " +
+  "`routing` shows the models the operator uses and trusts, as context for this choice, not as the answer to it. " +
+  "`accounts` shows cost: a model on a subscription costs nothing extra per token, but a strong one still spends the plan's limits and is slower, so it is no reason to use the strongest model for light work.";
 
 const EFFORT_INSTRUCTIONS = "How much thinking does the request in `request` need from the model that runs it?";
 

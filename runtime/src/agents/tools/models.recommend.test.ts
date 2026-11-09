@@ -31,6 +31,8 @@ describe("models action=recommend", () => {
     expect(recommend).toHaveBeenCalledWith(
       expect.objectContaining({
         work: "Plan the database migration",
+        // The agent's own accounts, where the decision model's key is found.
+        agentDir: expect.any(String),
         chatFallback: expect.objectContaining({ job: expect.objectContaining({ scope: "model-recommend" }) }),
       }),
       expect.anything(),

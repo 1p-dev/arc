@@ -66,7 +66,7 @@ import {
 import { loadConfig } from "../../config/config.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import { getSessionContextUsage } from "../../sessions/context-usage.js";
-import { resolveSessionAgentIds } from "../agent-scope.js";
+import { resolveAgentDir, resolveSessionAgentIds } from "../agent-scope.js";
 import { checkOnboardStatus } from "../auth-profiles/onboard-status.js";
 import { accountKindOfProfile, accountKindServed, isSubscriptionServed } from "../model-billing.js";
 import { configuredModelPick } from "../model-picks.js";
@@ -1208,12 +1208,17 @@ async function executeRecommend(sessionKey: string, params: Record<string, unkno
   ]);
   const cfg = loadConfig();
   const { sessionAgentId } = resolveSessionAgentIds({ config: cfg, sessionKey: sessionKey || undefined });
+  // The agent's own directory holds the accounts the decision service reads:
+  // without it a connected decision model is not found and the chat fallback
+  // answers instead (mai, 2026-11-09).
+  const agentDir = resolveAgentDir(cfg, sessionAgentId);
   const result = await recommendModel(
     {
       cfg,
+      agentDir,
       work,
       chatFallback: {
-        context: { agentId: sessionAgentId, ...(sessionKey ? { sessionKey } : {}), config: cfg },
+        context: { agentId: sessionAgentId, ...(sessionKey ? { sessionKey } : {}), config: cfg, agentDir },
         job: { scope: MODEL_RECOMMEND_ROUTING_SCOPE, label: "model recommendations" },
       },
     },
