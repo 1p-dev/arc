@@ -11,11 +11,19 @@
  * `readToolsLoadCall` is the one verdict on whether a load's `call` runs: the
  * live attach replays only what it returns, and `tools_load` reads it to say in
  * its result that a call beside several names or a toolset did not run (that
- * load still attaches everything it names).
+ * load still attaches everything it names). `readCarriedToolCall` asks the
+ * same of a transcript's tool call by name, for every reader that must see the
+ * call as it ran: the card rebuild (`ui-cards/rebuild.ts`), which dropped every
+ * card shown this way until it asked (2026-11-09), and the chat UI, which draws
+ * the carried tool (`ui/src/lib/tools-loaded.ts`, imported by path).
  *
- * Kept free of other imports: the stream guard, the live attach, `tools_load`
- * and transcript repair all read it, and none of them may drag the others in.
+ * Imports nothing: the stream guard, the live attach, `tools_load`, transcript
+ * repair and the UI image all read it, and none of them may drag the others in
+ * (`Dockerfile.ui` copies this one file).
  */
+
+/** The loader's tool name: the outer name a carried call is recorded under. */
+export const TOOLS_LOAD_NAME = "tools_load";
 
 /** A name list from a string or an array, trimmed, with blanks dropped. */
 export function readToolsLoadNameList(value: unknown): string[] {
@@ -56,4 +64,15 @@ export function readToolsLoadCall(params: unknown): { name: string; args: Record
     return undefined;
   }
   return { name: names[0], args: params.call };
+}
+
+/**
+ * The call a recorded tool call carried, when it is a `tools_load` whose call ran: that tool's name and arguments.
+ * Undefined for any other tool and for a load whose call did not run, which a reader takes as the call it is.
+ */
+export function readCarriedToolCall(
+  toolName: unknown,
+  params: unknown,
+): { name: string; args: Record<string, unknown> } | undefined {
+  return toolName === TOOLS_LOAD_NAME ? readToolsLoadCall(params) : undefined;
 }

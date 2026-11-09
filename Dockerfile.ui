@@ -66,6 +66,11 @@ COPY runtime/src/canon/a2ui-chat-catalogue.mjs runtime/src/canon/a2ui-chat-catal
 # enough; if it ever gains an import, its imports must be copied beside it.
 COPY runtime/src/canon/legacy-names.ts /build/runtime/src/canon/
 
+# And the rule for a tools_load that carries a call, which ui/src/lib/tools-loaded.ts
+# imports by a relative path out of ui/ so the chat draws the tool the runtime ran.
+# It imports nothing, so the one file is enough.
+COPY runtime/src/canon/tools-load-call.ts /build/runtime/src/canon/
+
 ARG VITE_API_URL=""
 ARG VITE_AUTH_MODE=""
 ARG VITE_SITE_URL=""

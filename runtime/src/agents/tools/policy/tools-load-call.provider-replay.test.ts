@@ -10,8 +10,8 @@ import { stream as openaiCompletionsStream } from "@earendil-works/pi-ai/api/ope
 import { convertResponsesMessages, convertResponsesTools } from "@earendil-works/pi-ai/api/openai-responses-shared";
 import { Type } from "typebox";
 import { describe, expect, it } from "vitest";
+import { buildToolsLoadCallArgs, readToolsLoadCall } from "../../../canon/tools-load-call.js";
 import { cleanToolSchemaForGemini } from "../../pi-tools.schema.js";
-import { buildToolsLoadCallArgs, readToolsLoadCall } from "./tools-load-call.js";
 import { createToolsLoadTool } from "./tools-load.js";
 
 // #807: a call rewritten into tools_load keeps the model's arguments as `call`.

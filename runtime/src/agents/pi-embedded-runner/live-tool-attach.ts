@@ -1,7 +1,7 @@
 import { validateToolArguments } from "@earendil-works/pi-ai";
 import type { TSchema } from "typebox";
+import { readToolsLoadCall } from "../../canon/tools-load-call.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { readToolsLoadCall } from "../tools/policy/tools-load-call.js";
 import { resolveOcToolAlias } from "../tools/registry/tool-name-alias.js";
 import { prepareCheckedToolArguments } from "../tools/tool-arguments.js";
 import { isToolAbortError, toolErrorResultFromThrown } from "../tools/tool-error-result.js";

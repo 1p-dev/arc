@@ -25,6 +25,7 @@
 
 import { promises as fsp, readFileSync, statSync } from "node:fs";
 import { resolvePlayerOneConfigPath } from "../../../canon/paths.js";
+import { TOOLS_LOAD_NAME } from "../../../canon/tools-load-call.js";
 import { composeAgentsIntoConfig } from "../../../config/mutate.js";
 import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
 import { agentHasLocalResourcePrincipal } from "../../policy/local-resource-principal.js";
@@ -33,7 +34,6 @@ import { isActiveSandboxMode } from "../../sandbox/sandboxed-agents.js";
 import { operatorToolsGrantedTo } from "./operator-tool-grant.js";
 import type { AgentToolPolicy } from "./visibility.js";
 
-const TOOLS_LOAD_NAME = "tools_load";
 const TEAMMATE_TOOL_NAME = "teammate";
 const OPERATOR_NOTIFY_TOOL_NAME = "operator_notify";
 

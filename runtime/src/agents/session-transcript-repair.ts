@@ -1,6 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { readToolsLoadNameList } from "../canon/tools-load-call.js";
 import { extractToolCallsFromAssistant, extractToolResultId } from "./tool-call-id.js";
-import { readToolsLoadNameList } from "./tools/policy/tools-load-call.js";
 
 const TOOL_CALL_NAME_MAX_CHARS = 64;
 const TOOL_CALL_NAME_RE = /^[A-Za-z0-9_-]+$/;

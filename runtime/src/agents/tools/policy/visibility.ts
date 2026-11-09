@@ -15,10 +15,10 @@
  * without those tests in front of you.
  */
 
+import { TOOLS_LOAD_NAME } from "../../../canon/tools-load-call.js";
 import { isOwnerOnlyToolName } from "./owner-only.js";
 import { isToolHardExcluded } from "./tool-hard-exclusions.js";
 
-const TOOLS_LOAD_NAME = "tools_load";
 const TEAMMATE_TOOL_NAME = "teammate";
 const OPERATOR_NOTIFY_TOOL_NAME = "operator_notify";
 

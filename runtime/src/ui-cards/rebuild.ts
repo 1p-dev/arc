@@ -1,3 +1,4 @@
+import { readCarriedToolCall } from "../canon/tools-load-call.js";
 import { normalizeInputProvenance } from "../sessions/input-provenance.js";
 import { isMidTurnMessageCustomType } from "../sessions/transcript-records.js";
 import {
@@ -117,6 +118,12 @@ function operatorWroteIt(message: Record<string, unknown>): boolean {
 
 type ToolCallBlock = { id: string; name: string; args: Record<string, unknown> };
 
+/**
+ * The assistant's tool calls as they ran. A `tools_load` that carried a call ran that tool with those arguments
+ * (`readCarriedToolCall`, the canon's one verdict), and is read as that call under the same id: since agents start without the
+ * card tools, the progressive guard writes most `ui_show` and `ui_update` calls in that shape, and a rebuild that
+ * read only the outer name dropped every such card from the store.
+ */
 function toolCalls(message: Record<string, unknown>): ToolCallBlock[] {
   if (!Array.isArray(message.content)) {
     return [];
@@ -132,6 +139,11 @@ function toolCalls(message: Record<string, unknown>): ToolCallBlock[] {
       continue;
     }
     const raw = block.arguments ?? block.args ?? block.input;
+    const carried = readCarriedToolCall(block.name, raw);
+    if (carried) {
+      calls.push({ id: block.id, name: carried.name, args: carried.args });
+      continue;
+    }
     calls.push({ id: block.id, name: block.name, args: isPlainObject(raw) ? raw : {} });
   }
   return calls;

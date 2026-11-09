@@ -1,9 +1,8 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { AssistantMessageEventStream } from "@earendil-works/pi-ai";
-import { buildToolsLoadCallArgs } from "../../tools/policy/tools-load-call.js";
+import { buildToolsLoadCallArgs, TOOLS_LOAD_NAME } from "../../../canon/tools-load-call.js";
 
 const TOOL_CALL_BLOCK_TYPES = new Set(["toolCall", "toolUse", "functionCall"]);
-const TOOLS_LOAD_NAME = "tools_load";
 
 type ToolCallBlock = {
   type?: unknown;

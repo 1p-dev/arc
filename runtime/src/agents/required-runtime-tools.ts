@@ -1,3 +1,4 @@
+import { TOOLS_LOAD_NAME } from "../canon/tools-load-call.js";
 import type { PlayerOneConfig } from "../config/types.js";
 import { resolveAgentConfig } from "./agent-scope.js";
 import { isActiveSandboxMode } from "./sandbox/sandboxed-agents.js";
@@ -25,7 +26,8 @@ import {
  * extension graph with it).
  */
 
-export const TOOLS_LOAD_NAME = "tools_load";
+// The loader's name is the canon's (`canon/tools-load-call.ts`), re-exported under the name its readers here use.
+export { TOOLS_LOAD_NAME };
 export const TEAMMATE_TOOL_NAME = "teammate";
 export const OPERATOR_NOTIFY_TOOL_NAME = "operator_notify";
 

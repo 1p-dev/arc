@@ -1,3 +1,4 @@
+import { TOOLS_LOAD_NAME } from "../../canon/tools-load-call.js";
 import { getTaggedLogger } from "../../logging/tagged-log.js";
 /**
  * Tool policy for provisioning: which group an agent's role defaults to, what
@@ -23,7 +24,6 @@ import { resolveSandboxAgentTools } from "../tools/policy/sandbox-agent-tools.js
 import { getAgentToolConfig } from "../tools/registry/agent-tool-config.js";
 import { type AgentRole } from "./agent-workspace-bootstrap.js";
 
-const TOOLS_LOAD_NAME = "tools_load";
 const TEAMMATE_TOOL_NAME = "teammate";
 
 /**

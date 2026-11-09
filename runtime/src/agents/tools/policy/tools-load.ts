@@ -39,6 +39,7 @@
  * `source: "plugin"` -- is unchanged by the move.
  */
 
+import { readToolsLoadCall, readToolsLoadNameList } from "../../../canon/tools-load-call.js";
 import { truncateForModel } from "../../../infra/truncate-for-model.js";
 import { createSubsystemLogger } from "../../../logging/subsystem.js";
 import type { SessionOwnerAuthoritySource } from "../../session-owner-authority.js";
@@ -48,7 +49,6 @@ import { getToolset, listToolsets } from "../registry/toolsets.js";
 import { agentToolDescription, agentToolExists, agentToolIsOwnerOnly, readAgentToolLoadCeiling } from "./mcp-tools.js";
 import { policyDeniedRemedy } from "./not-found.js";
 import { loadTools } from "./session-loaded-tools.js";
-import { readToolsLoadCall, readToolsLoadNameList } from "./tools-load-call.js";
 import { gateToolLoad, resolveToolNames } from "./tools-load-gate.js";
 
 function ok(data: Record<string, unknown>) {
