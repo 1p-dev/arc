@@ -40,7 +40,7 @@ If the customer finds TypeSafe's sign-up closed (a waitlist, or a notice that si
 4. Collect the key in the chat, never in a message: a `form` card with a `secret` field with `persist`, then `providers` `connect` with the returned vault reference. Load `models-providers` first for the data-terms confirmation every connect needs. A rejected key is TypeSafe's or OpenAI's answer, so read it to them in plain words (a billing message means billing).
 5. Done when `providers_info` lists the provider and a small `decide` call answers (`judge-router` has one to copy). Tick the last step, tell them it works, and close the tabs. The notice on the new-chat page goes by itself.
 
-**Tell them early that this costs very little.** Decision models are very cheap, so they only need a small amount of credits: a few dollars at most, and on OpenAI the smallest top-up the billing page offers. For example, $5 of credits on TypeSafe would last for thousands of searches at November 2026 prices, and far more of the small everyday decisions. A few cents of credits covers hundreds. There is no reason to buy a large balance or a paid plan. Say it when you start, and again at the billing step.
+**Tell them early that this costs very little.** Decision models are very cheap, so they only need a small amount of credits: a few dollars at most, and on OpenAI the smallest top-up the billing page offers. TypeSafe is the most cost-effective and the fastest decision model as of November 2026, which is why it is the one to start with: $5 of credits there should cover a couple of thousand ranked searches at November 2026 prices, and far more of the small everyday decisions (OpenAI costs a little more, so $5 there goes about half as far). A few cents of credits covers a handful of searches. There is no reason to buy a large balance or a paid plan. Say it when you start, and again at the billing step.
 
 `judge-typesafe` and `judge-openai` hold the price, the limits and what leaves their Player One; load the one for their route before you connect.
 
@@ -55,7 +55,7 @@ A decision model makes Player One's quick decisions many times faster and cheape
 
 ## TypeSafe (recommended)
 
-If TypeSafe asks you to add credits, a small amount is enough: $5 would last for thousands of searches at November 2026 prices.
+If TypeSafe asks you to add credits, a small amount is enough. TypeSafe is the most cost-effective and the fastest decision model as of November 2026, and $5 should cover a couple of thousand searches at November 2026 prices.
 
 - [ ] **Create your account.** Open [console.typesafe.ai](https://console.typesafe.ai) and choose **Continue with Google**, or type your email, choose **Continue** and enter the code TypeSafe emails you.
 - [ ] **Create an API key.** Open [API keys](https://console.typesafe.ai/keys) (TypeSafe's quickstart links it; if it does not load, find **API Keys** in the console menu), create a key, and name it "Player One".
