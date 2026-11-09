@@ -160,6 +160,7 @@ class MockGatewayClient {
       },
       providerOverride: this.historyPayload.providerOverride ?? null,
       modelOverride: this.historyPayload.modelOverride ?? null,
+      modelInitiatedBy: this.historyPayload.modelInitiatedBy ?? null,
       thinkingLevel: this.historyPayload.thinkingLevel ?? null,
       thinkingLevelIsOverride: this.historyPayload.thinkingLevelIsOverride ?? null,
       thinkingLevelSource: this.historyPayload.thinkingLevelSource ?? null,
@@ -7867,6 +7868,26 @@ describe("useChatSync keeps the chat's model settings live", () => {
     await waitFor(() => expect(hook.result.current.isLoadingHistory).toBe(false));
     return hook;
   }
+
+  it("reads back the pin Auto writes before the first turn runs (sessions.changed auto-model)", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:started-on-auto";
+    const { result } = await openChat(sessionKey, gateway);
+    expect(result.current.modelOverride).toBeNull();
+
+    // Auto pins the model in the run path; the runtime announces it at once.
+    gateway.historyPayload = {
+      ...gateway.historyPayload,
+      providerOverride: "player-one-fixture-api",
+      modelOverride: "api-flagship",
+      modelInitiatedBy: "auto",
+    };
+    act(() => {
+      gateway.emit("sessions.changed", { sessionKey, reason: "auto-model" });
+    });
+    await waitFor(() => expect(result.current.modelOverride).toBe("player-one-fixture-api/api-flagship"));
+    expect(result.current.modelInitiatedBy).toBe("auto");
+  });
 
   it("reads back the pin when another tab or the agent switches the model (sessions.changed patch)", async () => {
     const gateway = new MockGatewayClient();

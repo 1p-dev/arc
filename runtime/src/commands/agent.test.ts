@@ -77,6 +77,7 @@ import { resetPluginRuntimeStateForTest, setActivePluginRegistry } from "../plug
 import { resolveProjectSkillLibraryRoot } from "../projects/skills-store.js";
 import { createProject, setSessionProjectId } from "../projects/store.js";
 import { defaultRuntime, type RuntimeEnv } from "../runtime.js";
+import { onSessionLifecycleEvent } from "../sessions/session-lifecycle-events.js";
 import { onSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { createOutboundTestPlugin, createTestRegistry } from "../test-utils/channel-plugins.js";
 import { agentCommand, agentCommandFromIngress } from "./agent.js";
@@ -1979,8 +1980,13 @@ describe("agentCommand", () => {
         });
         auto = spy;
 
+        const announced: string[] = [];
+        const stopListening = onSessionLifecycleEvent((event) => announced.push(`${event.sessionKey}:${event.reason}`));
         await agentCommand({ message: "Refactor the billing module", sessionKey: "agent:main:main" }, runtime);
+        stopListening();
 
+        // An open chat is told at once, so its picker shows the model the turn runs on.
+        expect(announced).toContain("agent:main:main:auto-model");
         expect(spy).toHaveBeenCalledTimes(1);
         expect(spy.mock.calls[0][0]).toMatchObject({ prompt: expect.stringContaining("Refactor the billing module") });
         expectLastRunProviderModel("openai", "gpt-5.2");

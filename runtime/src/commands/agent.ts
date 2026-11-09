@@ -178,9 +178,11 @@ import { isToolsLoadContinuationInputProvenance } from "../sessions/input-proven
 import { upgradeLegacySessionVersion } from "../sessions/legacy-session-version.js";
 import { applyVerboseOverride } from "../sessions/level-overrides.js";
 import { assertSessionFitsCandidateModel } from "../sessions/model-fit-check.js";
+import { AUTO_MODEL_PINNED_REASON } from "../sessions/model-initiated-by.js";
 import { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js";
 import { reconcileSessionModelPin } from "../sessions/reconcile-model-pin.js";
 import { resolveSendPolicy } from "../sessions/send-policy.js";
+import { emitSessionLifecycleEvent } from "../sessions/session-lifecycle-events.js";
 import type { InboundSystemEntry } from "../sessions/system-entry.js";
 import { buildTeamChatModelText } from "../sessions/team-chat.js";
 import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
@@ -1700,6 +1702,11 @@ async function agentCommandInternalAdmitted(
         entry,
         generationGuard: sessionGenerationWriteGuard,
       });
+      // An open chat learns Auto's pin now: its picker otherwise reads the pin
+      // only on a full read, so it showed the routing default for the turn.
+      if (entry.modelInitiatedBy === "auto" && entry.modelOverride) {
+        emitSessionLifecycleEvent({ sessionKey, reason: AUTO_MODEL_PINNED_REASON });
+      }
     }
     // A chat pinned to a superseded model moves to its successor before the pin
     // is read (this entry in memory now, the stored entry off the turn's path).

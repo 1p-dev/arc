@@ -21,6 +21,13 @@ export const MODEL_SWITCH_ACTOR_WORDS: Readonly<Record<ModelInitiatedBy, string>
   auto: "chosen by Auto",
 };
 
+/**
+ * The `sessions.changed` reason the run path sends when Auto pins a chat's
+ * model, so an open chat re-reads its pin at once rather than at its next full
+ * read (the UI reads it in hooks/useChatSync.ts, pinned by a parity test).
+ */
+export const AUTO_MODEL_PINNED_REASON = "auto-model";
+
 /** What the switch divider adds after the model and effort for each actor. */
 export function modelSwitchActorSuffix(initiatedBy: ModelInitiatedBy | undefined): string {
   return initiatedBy ? ` · ${MODEL_SWITCH_ACTOR_WORDS[initiatedBy]}` : "";

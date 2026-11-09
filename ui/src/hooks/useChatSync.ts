@@ -20,7 +20,7 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { readModelInitiatedBy, type ModelInitiatedBy } from "@/lib/modelInitiatedBy";
+import { AUTO_MODEL_PINNED_REASON, readModelInitiatedBy, type ModelInitiatedBy } from "@/lib/modelInitiatedBy";
 import { toast } from "sonner";
 import { REVEAL_DEFAULT_FRAME_MS, nextRevealLength } from "@/lib/stream-reveal";
 import { useGateway } from "@/gateway/hooks";
@@ -5535,6 +5535,12 @@ export function useChatSync(
       };
       if (evt.sessionKey !== sessionKey) return;
       const activity = normalizeSessionActivity(evt.sessionActivity ?? evt.activity);
+
+      // Auto just pinned this chat's model, before its turn runs: read the pin
+      // back now, so the picker shows the model the turn runs on.
+      if (evt.reason === AUTO_MODEL_PINNED_REASON) {
+        void refreshSessionSettings(sessionKey);
+      }
 
       // Keep the composer's effort/fast chip in sync with server-side setting
       // changes (a patch from another tab, a typed /think, an agent switch).

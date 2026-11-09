@@ -18,6 +18,9 @@ export const MODEL_PIN_CHIP_WORDS: Readonly<Record<ModelInitiatedBy, string>> = 
   auto: "chosen by Auto",
 };
 
+/** The `sessions.changed` reason the runtime sends when Auto pins a chat's model: re-read the pin. */
+export const AUTO_MODEL_PINNED_REASON = "auto-model";
+
 /** The actor a model-change record carries, or undefined for the operator and anything unknown. */
 export function readModelInitiatedBy(value: unknown): ModelInitiatedBy | undefined {
   return value === "agent" || value === "auto" ? value : undefined;
