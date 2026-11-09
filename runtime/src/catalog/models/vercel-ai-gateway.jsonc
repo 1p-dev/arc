@@ -116,6 +116,49 @@
       // (platform.claude.com/docs/en/models/overview)
       "knowledgeCutoff": "2026-06",
     },
+    // Claude. https://ai-gateway.vercel.sh/v1/models (read 2026-11-09): anthropic/claude-fable-5.2, context_window
+    // 1000000, max_tokens 128000, $8/$40, cache read $0.20, cache write $10, effort low, medium, high, xhigh and max (so
+    // max is offered here, unlike on the Fable 5.1 row, written when Vercel stopped at xhigh). Anthropic says it always
+    // thinks, so there is no off, and it refuses a forced tool choice (anthropic.jsonc). It sits beside Fable 5.1 until
+    // the Anthropic rows move; no live call has been made.
+    {
+      "id": "anthropic/claude-fable-5.2",
+      "name": "Claude Fable 5.2",
+      "family": "claude-fable-5.2",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      // $8/$40; cache reads $0.20; five-minute cache writes $10.
+      "cost": { "input": 8, "output": 40, "cacheRead": 0.2, "cacheWrite": 10 },
+      // Grades: the model's own, an estimate until an Artificial Analysis read (anthropic.jsonc gives the evidence):
+      // power 10, Fable 5.1's 9 plus one point for the system card's results; speed 3 at low, at least Fable 5.1's 3.
+      "grades": { "power": 10, "speed": 3, "speedBasis": "estimate" },
+      "tokenizerFamily": "vercel-anthropic-4.7+",
+      "capabilities": { "agentic": "native", "coding": "native", "reasoning": "native" },
+      "effort": {
+        "levels": ["low", "medium", "high", "xhigh", "max", "adaptive"],
+        "native": "adaptive",
+        "default": "high",
+        "adaptive": true,
+        "note": "Always thinks; reasoning cannot be switched off.",
+      },
+      "compat": { "anthropicAdaptiveThinking": true },
+      // Anthropic's adaptive generation refuses non-default sampling parameters
+      // (platform.claude.com/docs/en/models/sonnet-5-5/migration-guide, read 2026-09-28), and our requests have always
+      // dropped temperature, top_p and top_k for this row.
+      "refusedParams": ["temperature", "top_p", "top_k"],
+      "forcedToolChoice": false,
+      // Claude Fable 5.2's public release, as anthropic.jsonc records it.
+      "releasedAt": "2026-11-09",
+      "tagline": "Mythos-class Claude, at twice Opus 5.5's price, through Vercel",
+      "description": "Claude Fable 5.2 through Vercel AI Gateway: the Mythos-class tier above Opus, which Anthropic reports is a step above Opus 5.5 in almost all the capabilities it evaluated, built for demanding reasoning and long-horizon agentic work, with a 1M-token context, 128K output and vision, at Anthropic's own price. At twice Opus 5.5's price, route it at work that earns it. $8/$40 per 1M tokens, $0.20 cache reads, $10 cache writes.",
+      "docs": "https://vercel.com/ai-gateway/models/claude-fable-5.2",
+      // Anthropic's models overview, "Reliable knowledge cutoff": Jun 2026
+      // (platform.claude.com/docs/en/models/overview)
+      "knowledgeCutoff": "2026-06",
+    },
     // Claude. Anthropic says it always thinks ({type:"disabled"} returns a 400, anthropic.jsonc), so there is no off.
     // Vercel lists its effort up to xhigh and no max, so max is not offered here. It refuses a forced tool choice.
     {

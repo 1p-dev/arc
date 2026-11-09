@@ -137,6 +137,47 @@
       // (platform.claude.com/docs/en/models/overview)
       "knowledgeCutoff": "2026-06",
     },
+    // Anonymized: proxied to Anthropic, at Anthropic's own price. https://api.venice.ai/api/v1/models and
+    // https://docs.venice.ai/overview/pricing (read 2026-11-09): claude-fable-5-2, $8 in, $40 out, $0.20 cache read, $10
+    // cache write, availableContextTokens 1000000, maxCompletionTokens 128000. No live call has been made.
+    {
+      "id": "claude-fable-5-2",
+      "name": "Claude Fable 5.2",
+      "family": "claude-fable-5.2",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      // https://api.venice.ai/api/v1/models: availableContextTokens 1000000, maxCompletionTokens 128000.
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      "cost": { "input": 8, "output": 40, "cacheRead": 0.2, "cacheWrite": 10 },
+      // Grades: the model's own, an estimate until an Artificial Analysis read (anthropic.jsonc gives the evidence):
+      // power 10, Fable 5.1's 9 plus one point for the system card's results; speed 3 at low, at least Fable 5.1's 3.
+      "grades": { "power": 10, "speed": 3, "speedBasis": "estimate" },
+      "tokenizerFamily": "venice-anthropic-4.7+",
+      "capabilities": { "agentic": "native", "coding": "native", "reasoning": "native" },
+      // https://api.venice.ai/api/v1/models: reasoningEffortOptions low to max; defaultReasoningEffort high.
+      "effort": {
+        "levels": ["low", "medium", "high"],
+        "native": "high",
+        "default": "high",
+        "note": "Always thinks; effort is reasoning_effort low, medium or high.",
+      },
+      // Anthropic refuses a FORCED tool choice on Fable 5.2 (anthropic.jsonc), and Venice's list names this row Claude
+      // Fable 5.2, with Anthropic's description, 1M context and 128K output, "privacy": "anonymized" (a proxy), and
+      // function calling (https://api.venice.ai/api/v1/models, read 2026-11-09). Venice says nothing of tool_choice, so
+      // this rests on the row being Anthropic's model, as the Opus 5.5 row above does; a forced choice is sent as auto,
+      // which is safe if Venice would have passed it. A live probe is pending.
+      "forcedToolChoice": false,
+      // Claude Fable 5.2's public release, as anthropic.jsonc records it.
+      "releasedAt": "2026-11-09",
+      "tagline": "Mythos-class Claude, at twice Opus 5.5's price, through Venice",
+      "description": "Claude Fable 5.2 on Venice: the Mythos-class tier above Opus, which Anthropic reports is a step above Opus 5.5 in almost all the capabilities it evaluated, built for demanding reasoning and long-horizon agentic work, with a 1M-token context, 128K output and vision. Anonymized: Venice proxies it to Anthropic with identifying metadata stripped. At twice Opus 5.5's price, route it at work that earns it. $8/$40 per 1M tokens, $0.20 cache reads, $10 cache writes.",
+      "docs": "https://venice.ai/models/claude-fable-5-2",
+      // Anthropic's models overview, "Reliable knowledge cutoff": Jun 2026
+      // (platform.claude.com/docs/en/models/overview)
+      "knowledgeCutoff": "2026-06",
+    },
     // Anonymized: proxied to Anthropic. Venice charged 1.25x Anthropic's own list until its list of 2026-10-27 (read at
     // https://api.venice.ai/api/v1/models), which prices Sonnet 5 and 5.5 alike at Anthropic's own $2 / $10 with
     // Sonnet 5.5's cache read at half Sonnet 5's ($0.10 against $0.20) and the same $2.50 write. So 5.5 costs the same

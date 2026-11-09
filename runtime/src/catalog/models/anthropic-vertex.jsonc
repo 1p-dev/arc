@@ -101,6 +101,66 @@
       // (platform.claude.com/docs/en/models/overview)
       "knowledgeCutoff": "2026-06",
     },
+    // https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/claude/fable-5-2 (read
+    // 2026-11-09): Claude Fable 5.2, "Model ID claude-fable-5-2", launch stage GA, released 9 Nov 2026; 1,000,000 /
+    // 128,000 tokens; the global endpoint and the us and eu multi-regions. Price, the Global tab of
+    // https://cloud.google.com/model-garden/partner-models/pricing: $8 / $40, one-hour cache write $16 (five-minute
+    // $10), cache hit $0.20; the multi-regions are 1.1x. It sits beside Fable 5.1 until the Anthropic rows move
+    // (anthropic.jsonc); no live call has been made. Google sells its fast mode at its own price; no `fast` here.
+    {
+      "id": "claude-fable-5-2",
+      "name": "Claude Fable 5.2",
+      "family": "claude-fable-5.2",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": ["text", "image", "document"],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      "cost": { "input": 8, "output": 40, "cacheRead": 0.2, "cacheWrite": 16 },
+      // Grades: the model's own, an estimate until an Artificial Analysis read (anthropic.jsonc gives the evidence):
+      // power 10, Fable 5.1's 9 plus one point for the system card's results; speed 3 at low, at least Fable 5.1's 3.
+      "grades": { "power": 10, "speed": 3, "speedBasis": "estimate" },
+      "tokenizerFamily": "anthropic-4.7+",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "reasoning": "native",
+      },
+      "effort": {
+        "levels": ["low", "medium", "high", "xhigh", "max", "adaptive"],
+        "native": "adaptive",
+        "default": "high",
+        "adaptive": true,
+        "note": "Always thinks; reasoning cannot be switched off.",
+      },
+      "compat": {
+        "anthropicAdaptiveThinking": true,
+      },
+      // Anthropic's adaptive generation refuses non-default sampling parameters
+      // (platform.claude.com/docs/en/models/sonnet-5-5/migration-guide, read 2026-09-28), and our requests have always
+      // dropped temperature, top_p and top_k for this row.
+      "refusedParams": ["temperature", "top_p", "top_k"],
+      // Anthropic: computer_20251124 is a 400 on every platform except Amazon Bedrock, and the prefix check on replayed
+      // thinking blocks is enforced for every account (whats-new-fable-5-2, read 2026-11-09).
+      "refusedToolTypes": ["computer_20251124"],
+      "thinkingBinding": "prefix",
+      "params": {
+        "cache_control": {
+          "type": "ephemeral",
+          "ttl": "1h",
+        },
+      },
+      "systemRoleMessages": true,
+      "forcedToolChoice": false,
+      // Claude Fable 5.2's public release, as anthropic.jsonc records it.
+      "releasedAt": "2026-11-09",
+      "tagline": "Mythos-class Claude, at twice Opus 5.5's price",
+      "description": "Claude Fable 5.2 (9 Nov 2026): the Mythos-class tier above Opus, which Anthropic reports is a step above Opus 5.5 in almost all the capabilities it evaluated, built for demanding reasoning and long-horizon agentic work. 1M-token context, 128K output, adaptive thinking always on. Global price $8/$40 per 1M tokens with $0.20 cache reads, below Fable 5.1's $10/$50. Twice Opus 5.5's input/output price, so route it at work that earns it.",
+      "docs": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/claude/fable-5-2",
+      // Anthropic's models overview, "Reliable knowledge cutoff": Jun 2026
+      // (platform.claude.com/docs/en/models/overview)
+      "knowledgeCutoff": "2026-06",
+    },
     // https://cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/claude/fable-5-1: Claude Fable 5.1
     // (1 Sep 2026): 1,000,000 / 128,000 tokens; retirement not sooner than 1 Mar 2027. Global $10 / $50, one-hour
     // cache write $20, cache hit $0.25.

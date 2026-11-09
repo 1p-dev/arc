@@ -91,6 +91,43 @@
       // (platform.claude.com/docs/en/models/overview)
       "knowledgeCutoff": "2026-06",
     },
+    // Closed: the Anthropic endpoint at Anthropic's price. https://openrouter.ai/api/v1/models (read 2026-11-09):
+    // anthropic/claude-fable-5.2, context_length 1000000, max_completion_tokens 128000, $8/$40, cache read $0.20, cache
+    // write $10 (the five-minute writes the extension's cache markers request; one-hour $16), reasoning mandatory, so
+    // there is no off. Like on Anthropic's own API, it refuses a forced tool choice (anthropic.jsonc). OpenRouter also
+    // lists an anthropic/fast endpoint for it at $16/$80; nobody has checked that a request cannot be routed to it.
+    // No live call has been made.
+    {
+      "id": "anthropic/claude-fable-5.2",
+      "name": "Claude Fable 5.2",
+      "family": "claude-fable-5.2",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      "cost": { "input": 8, "output": 40, "cacheRead": 0.2, "cacheWrite": 10 },
+      // Grades: the model's own, an estimate until an Artificial Analysis read (anthropic.jsonc gives the evidence):
+      // power 10, Fable 5.1's 9 plus one point for the system card's results; speed 3 at low, at least Fable 5.1's 3.
+      "grades": { "power": 10, "speed": 3, "speedBasis": "estimate" },
+      "tokenizerFamily": "openrouter-anthropic-4.7+",
+      "capabilities": { "agentic": "native", "coding": "native", "reasoning": "native" },
+      "effort": {
+        "levels": ["low", "medium", "high"],
+        "native": "high",
+        "default": "high",
+        "note": "Always thinks; effort is low, medium or high on OpenRouter.",
+      },
+      "forcedToolChoice": false,
+      // Claude Fable 5.2's public release, as anthropic.jsonc records it.
+      "releasedAt": "2026-11-09",
+      "tagline": "Mythos-class Claude, at twice Opus 5.5's price, through OpenRouter",
+      "description": "Claude Fable 5.2 through OpenRouter: the Mythos-class tier above Opus, which Anthropic reports is a step above Opus 5.5 in almost all the capabilities it evaluated, built for demanding reasoning and long-horizon agentic work, with a 1M-token context, 128K output and vision, at Anthropic's own price. At twice Opus 5.5's price, route it at work that earns it. $8/$40 per 1M tokens, $0.20 cache reads, $10 cache writes.",
+      "docs": "https://openrouter.ai/anthropic/claude-fable-5.2",
+      // Anthropic's models overview, "Reliable knowledge cutoff": Jun 2026
+      // (platform.claude.com/docs/en/models/overview)
+      "knowledgeCutoff": "2026-06",
+    },
     // Closed: the Anthropic, Google, Amazon Bedrock and Azure endpoints, all at Anthropic's price
     // (https://openrouter.ai/api/v1/models/anthropic/claude-sonnet-5.5/endpoints, read 2026-09-28). OpenRouter marks
     // its reasoning mandatory, with efforts low to max and default high, so there is no off. Like on Anthropic's own

@@ -94,6 +94,46 @@
       // (platform.claude.com/docs/en/models/overview)
       "knowledgeCutoff": "2026-06",
     },
+    // Claude on the Messages API. https://opencode.ai/zen/v1/models (read 2026-11-09): id claude-fable-5-2, released
+    // 2026-11-09, context 1000000, output 128000, $8/$40, cache reads $0.20, cache writes $10, effort low to max. Zen's
+    // docs pricing table does not list it yet. Always thinks (anthropic.jsonc). It sits beside Fable 5.1 until the
+    // Anthropic rows move; no live call has been made.
+    {
+      "id": "claude-fable-5-2",
+      "name": "Claude Fable 5.2",
+      "family": "claude-fable-5.2",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": ["text", "image", "document"],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      "cost": { "input": 8, "output": 40, "cacheRead": 0.2, "cacheWrite": 10 },
+      // Grades: the model's own, an estimate until an Artificial Analysis read (anthropic.jsonc gives the evidence):
+      // power 10, Fable 5.1's 9 plus one point for the system card's results; speed 3 at low, at least Fable 5.1's 3.
+      "grades": { "power": 10, "speed": 3, "speedBasis": "estimate" },
+      "tokenizerFamily": "opencode-anthropic-4.7+",
+      "capabilities": { "agentic": "native", "coding": "native", "reasoning": "native" },
+      "effort": {
+        "levels": ["low", "medium", "high", "xhigh", "max", "adaptive"],
+        "native": "adaptive",
+        "default": "high",
+        "adaptive": true,
+        "note": "Always thinks; reasoning cannot be switched off.",
+      },
+      "compat": { "anthropicAdaptiveThinking": true },
+      // Anthropic's adaptive generation refuses non-default sampling parameters
+      // (platform.claude.com/docs/en/models/sonnet-5-5/migration-guide, read 2026-09-28), and our requests have always
+      // dropped temperature, top_p and top_k for this row.
+      "refusedParams": ["temperature", "top_p", "top_k"],
+      "forcedToolChoice": false,
+      // Claude Fable 5.2's public release, as anthropic.jsonc records it.
+      "releasedAt": "2026-11-09",
+      "tagline": "Mythos-class Claude, at twice Opus 5.5's price, through Zen",
+      "description": "Claude Fable 5.2 through OpenCode Zen: the Mythos-class tier above Opus, which Anthropic reports is a step above Opus 5.5 in almost all the capabilities it evaluated, built for demanding reasoning and long-horizon agentic work, with a 1M-token context, 128K output, vision and PDF input, at Anthropic's own price. At twice Opus 5.5's price, route it at work that earns it. $8/$40 per 1M tokens, $0.20 cache reads, $10 cache writes.",
+      // Anthropic's models overview, "Reliable knowledge cutoff": Jun 2026
+      // (platform.claude.com/docs/en/models/overview)
+      "knowledgeCutoff": "2026-06",
+    },
     // Claude on the Messages API. $10/$50, cache reads $0.25, cache writes $12.50. Always thinks (anthropic.jsonc).
     {
       "id": "claude-fable-5-1",
