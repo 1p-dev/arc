@@ -1165,6 +1165,7 @@ export function startResourceMonitor(opts: {
         // the ceiling reported beside the old fraction. It is this one line.
         limitBytes: memory.limitBytes,
         psi: reader.readMemoryPressure(),
+        chargedBytes: memory.currentBytes,
         // The sampler's own cadence and the gap it actually observed (#575):
         // a starved sampler is treated as one level of pressure by the tracker.
         sampleIntervalMs: resolved.sampleSeconds * 1000,

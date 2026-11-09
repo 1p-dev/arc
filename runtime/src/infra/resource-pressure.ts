@@ -93,6 +93,20 @@ const SLOPE_MIN_FRACTION = 0.7;
 const PSI_SOME_AVG10_MIN = 10;
 const PSI_FULL_AVG10_MIN = 5;
 
+/**
+ * The PSI guard only counts a stall as this container's own when the
+ * cgroup's whole charge (anon plus file cache, `memory.current`) is near the
+ * limit. The case the guard exists for, a file working set larger than the
+ * envelope, needs the charge to fill the envelope; a cgroup far below its
+ * limit cannot be reclaiming against it. Its stalls then come from the host:
+ * global reclaim and swap-in on a shared box that is short of memory. On mai
+ * (2026-11-09) the host was swapping for builds and every "elevated" episode
+ * that week was a PSI bump at 9-21% of the limit, which shedding the
+ * container's own work could not relieve. Same floor as the slope escalator,
+ * for the same operator preference: notifications belong close to 75%+.
+ */
+const PSI_MIN_CHARGED_FRACTION = SLOPE_MIN_FRACTION;
+
 export interface MemoryPsiInput {
   someAvg10: number;
   fullAvg10: number;
@@ -109,6 +123,12 @@ export interface PressureInput {
   limitBytes: number | null;
   /** PSI stall averages; null/absent when unavailable (fail-open, no effect). */
   psi?: MemoryPsiInput | null;
+  /**
+   * The cgroup's whole charge including file cache (`memory.current`), which
+   * decides whether a PSI stall is the container's own. Null or absent when
+   * unknown: the stall then counts, as it did before this was read.
+   */
+  chargedBytes?: number | null;
   /**
    * The sampler's own cadence and the gap it actually observed since the last
    * tick (#575). Absent on the first tick or from callers with no cadence; the
@@ -277,8 +297,10 @@ export class PressureTracker {
       slopeEscalated = true;
     }
     // A kernel-reported reclaim stall is real pressure whatever the byte
-    // fraction says: one level beyond the byte-derived target, no floor.
-    const psiElevated = isPsiElevated(input.psi);
+    // fraction says: one level beyond the byte-derived target. It is only
+    // this container's pressure while the charge fills the envelope; below
+    // that the stall is the host's (see PSI_MIN_CHARGED_FRACTION).
+    const psiElevated = isPsiElevated(input.psi) && this.stallIsOwn(input);
     let psiEscalated = false;
     if (psiElevated && levelIndex(target) < PRESSURE_LEVELS.length - 1) {
       target = PRESSURE_LEVELS[levelIndex(target) + 1];
@@ -314,6 +336,13 @@ export class PressureTracker {
       psiEscalated,
       starvation,
     };
+  }
+
+  private stallIsOwn(input: PressureInput): boolean {
+    if (typeof input.chargedBytes !== "number" || !input.limitBytes || input.limitBytes <= 0) {
+      return true;
+    }
+    return input.chargedBytes / input.limitBytes >= PSI_MIN_CHARGED_FRACTION;
   }
 
   /**
