@@ -15,6 +15,7 @@ import {
 } from "@/components/settings/model-lists/purposes";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
+import { Notice, NoticeText } from "@/components/ui/notice";
 
 // Agent Models > Web Search: which search provider the web_search tool uses,
 // shown as the model each search provider runs on (one row per provider: the
@@ -111,16 +112,20 @@ export function WebSearchSection() {
         </p>
       </div>
       {configuredWithoutModel ? (
-        <p className="rounded-md border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
-          Web search uses {providerLabel(configuredWithoutModel)}, a search service that runs no model of its own.
-          Pick a model below to search with it instead, or choose Automatic.
-        </p>
+        <Notice>
+          <NoticeText>
+            Web search uses {providerLabel(configuredWithoutModel)}, a search service that runs no model of its own.
+            Pick a model below to search with it instead, or choose Automatic.
+          </NoticeText>
+        </Notice>
       ) : null}
       {saved?.current?.status === "not-offered" ? (
-        <p className="rounded-md border border-[hsl(var(--status-warn)/0.3)] p-3 text-xs text-[hsl(var(--status-warn))]">
-          {providerLabel(saved)} searches with {saved.current.saved}, set by hand in the config, which the catalogue
-          does not list for web search.
-        </p>
+        <Notice tone="warning" accent>
+          <NoticeText>
+            {providerLabel(saved)} searches with {saved.current.saved}, set by hand in the config, which the
+            catalogue does not list for web search.
+          </NoticeText>
+        </Notice>
       ) : null}
       {loading && !purposes ? (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">

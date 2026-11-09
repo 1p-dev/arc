@@ -14,6 +14,7 @@ import {
 } from "@/components/settings/model-lists/purposes";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
+import { Notice, NoticeText } from "@/components/ui/notice";
 
 // Admin > Decision Models: the model the decide tool answers with when a
 // call names none. Rows, defaults and the saved choice are the runtime's
@@ -114,21 +115,26 @@ export function DecisionModelsSection() {
         </p>
       </div>
       {groups.length > 0 && !automaticRuns ? (
-        <p className="rounded-md border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
-          {anyUsable ? AUTOMATIC_HAS_NONE : NEEDS_PROVIDER}
-        </p>
+        <Notice>
+          <NoticeText>{anyUsable ? AUTOMATIC_HAS_NONE : NEEDS_PROVIDER}</NoticeText>
+        </Notice>
       ) : null}
       {saved?.current?.status === "replaced" ? (
-        <p className="rounded-md border border-[hsl(var(--status-warn)/0.3)] p-3 text-xs text-[hsl(var(--status-warn))]">
-          The saved model {saved.current.saved} was replaced by{" "}
-          {saved.rows.find((row) => row.id === saved.current?.row)?.name ?? saved.current.row}, which is used instead.
-        </p>
+        <Notice tone="warning" accent>
+          <NoticeText>
+            The saved model {saved.current.saved} was replaced by{" "}
+            {saved.rows.find((row) => row.id === saved.current?.row)?.name ?? saved.current.row}, which is used
+            instead.
+          </NoticeText>
+        </Notice>
       ) : null}
       {saved?.current?.status === "not-offered" ? (
-        <p className="rounded-md border border-[hsl(var(--status-warn)/0.3)] p-3 text-xs text-[hsl(var(--status-warn))]">
-          The saved model {saved.current.saved} is not one the catalogue lists, so the judge may not use it. Pick one
-          here, or choose Automatic.
-        </p>
+        <Notice tone="warning" accent>
+          <NoticeText>
+            The saved model {saved.current.saved} is not one the catalogue lists, so the judge may not use it. Pick
+            one here, or choose Automatic.
+          </NoticeText>
+        </Notice>
       ) : null}
       <ModelChoiceList
         label="Decision models"

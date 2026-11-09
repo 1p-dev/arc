@@ -765,7 +765,7 @@ function AgentDetailContent({
           )}
 
           {displayAdvancedSubTab === "models" && (
-            <div className="bg-card border border-border rounded-xl p-5 space-y-3">
+            <div className="bg-card shadow-surface rounded-xl p-5 space-y-3">
               <AutoPickToggle on={agentAuto} onChange={setAgentAuto} disabled={modelSaving} />
               <ModelRoutingEditor
                 modelList={agentModelList}

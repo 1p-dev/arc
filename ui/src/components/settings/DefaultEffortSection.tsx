@@ -24,6 +24,11 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { EFFORT_LABELS, hasAdjustableEffort } from "@/lib/effort";
+import {
+  MODEL_LIST_CONTAINER,
+  MODEL_ROW_DIVIDER,
+  MODEL_ROW_PRIMARY_FILL,
+} from "@/components/model-row-surface";
 
 /**
  * Default effort editor for Settings → Agent Models → Effort. Two config
@@ -387,7 +392,7 @@ export function DefaultEffortCard({
   );
 
   return (
-    <div className="rounded-xl border border-border p-4 space-y-5 sm:p-5">
+    <div className="rounded-xl bg-card shadow-surface p-4 space-y-5 sm:p-5">
       <div className="flex items-start gap-2.5">
         <Brain className="w-4 h-4 shrink-0 mt-0.5 text-brand-icon" />
         <div className="flex-1 min-w-0">
@@ -433,12 +438,16 @@ export function DefaultEffortCard({
       {(perModel.length > 0 || addingRef !== null) && (
         <div className="space-y-2">
           <div className="text-xs font-medium text-muted-foreground">Model defaults</div>
+          <div className={MODEL_LIST_CONTAINER}>
           {perModel.map((entry) => {
             const model = connectedModels.find((item) => `${item.provider}/${item.id}` === entry.ref);
             return (
               <div
                 key={entry.ref}
-                className="flex flex-col gap-2 rounded-lg bg-muted/30 px-3 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
+                className={cn(
+                  "flex flex-col gap-2 px-3 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3",
+                  MODEL_ROW_DIVIDER,
+                )}
               >
                 <span className="min-w-0">
                   <span className="block truncate text-sm font-medium">
@@ -485,7 +494,13 @@ export function DefaultEffortCard({
             );
           })}
           {addingRef !== null && (
-            <div className="flex flex-col gap-2 rounded-lg border border-dashed border-border px-3 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+            <div
+              className={cn(
+                "flex flex-col gap-2 px-3 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3",
+                MODEL_ROW_DIVIDER,
+                MODEL_ROW_PRIMARY_FILL,
+              )}
+            >
               <EffortModelPicker
                 models={addableModels}
                 value={addingRef}
@@ -529,6 +544,7 @@ export function DefaultEffortCard({
               </span>
             </div>
           )}
+          </div>
         </div>
       )}
 

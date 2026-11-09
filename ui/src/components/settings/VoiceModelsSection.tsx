@@ -30,6 +30,7 @@ import {
 import { voiceProviderLabel } from "@/lib/voice-providers";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
+import { Notice, NoticeText } from "@/components/ui/notice";
 
 // Admin > Voice Models > Models. Every list reads `models.purposes` and writes the
 // setting the runtime reads:
@@ -137,11 +138,15 @@ function SavedPickNotes({ answer }: { answer: PurposeAnswer | undefined }) {
   });
   if (notes.length === 0) return null;
   return (
-    <ul className="rounded-md border border-[hsl(var(--status-warn)/0.3)] p-3 text-xs text-[hsl(var(--status-warn))] space-y-1">
-      {notes.map((note) => (
-        <li key={note}>{note}</li>
-      ))}
-    </ul>
+    <Notice tone="warning" accent>
+      <NoticeText>
+        <ul className="space-y-1">
+          {notes.map((note) => (
+            <li key={note}>{note}</li>
+          ))}
+        </ul>
+      </NoticeText>
+    </Notice>
   );
 }
 
@@ -348,10 +353,12 @@ export function VoiceModelsSection() {
         }
       >
         {files?.custom ? (
-          <p className="rounded-md border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
-            This installation lists its own audio models in its config (tools.media.audio). Picking here replaces that
-            list, and asks first.
-          </p>
+          <Notice>
+            <NoticeText>
+              This installation lists its own audio models in its config (tools.media.audio). Picking here replaces
+              that list, and asks first.
+            </NoticeText>
+          </Notice>
         ) : null}
         <ModelChoiceList
           label="File transcription models"

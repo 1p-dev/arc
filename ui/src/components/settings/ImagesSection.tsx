@@ -23,6 +23,7 @@ import { imagesTabPath, IMAGES_PAGE_LABEL, type ImagesTab } from "@/components/s
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
+import { Notice, NoticeText } from "@/components/ui/notice";
 
 // Image Models has two tabs, one list each, and each list writes the setting
 // the runtime reads:
@@ -303,15 +304,19 @@ function ImageUnderstandingList() {
   return (
     <section className="space-y-4" aria-label="Vision">
       {answer?.custom ? (
-        <p className="rounded-md border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
-          This installation lists its own image models in its config (tools.media.image). Those describe images
-          sent in chat first; the choice here still sets the image tool's model.
-        </p>
+        <Notice>
+          <NoticeText>
+            This installation lists its own image models in its config (tools.media.image). Those describe images
+            sent in chat first; the choice here still sets the image tool's model.
+          </NoticeText>
+        </Notice>
       ) : null}
       {saved?.current?.status === "not-offered" ? (
-        <p className="rounded-md border border-[hsl(var(--status-warn)/0.3)] p-3 text-xs text-[hsl(var(--status-warn))]">
-          The saved model {saved.current.saved} is no longer offered for this. Pick another, or choose Automatic.
-        </p>
+        <Notice tone="warning" accent>
+          <NoticeText>
+            The saved model {saved.current.saved} is no longer offered for this. Pick another, or choose Automatic.
+          </NoticeText>
+        </Notice>
       ) : null}
       {loading && !purposes ? (
         <Loading />

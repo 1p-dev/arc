@@ -15,6 +15,7 @@ import {
 } from "@/components/settings/model-lists/purposes";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
+import { Notice, NoticeText } from "@/components/ui/notice";
 
 // Embedding Models: this installation's default embedding model, the one that
 // turns text into embeddings so it can be compared by meaning. The code keeps
@@ -191,21 +192,27 @@ export function MemoryModelsSection() {
         again after a change. Agents with their own embedding setting keep theirs.
       </p>
       {health && !health.embedding.ok ? (
-        <p className="rounded-md border border-destructive/30 p-3 text-xs text-destructive">
-          {currentName} can't embed right now: {health.embedding.error ?? "no embedding provider is available"}.
-        </p>
+        <Notice tone="danger" accent>
+          <NoticeText>
+            {currentName} can't embed right now: {health.embedding.error ?? "no embedding provider is available"}.
+          </NoticeText>
+        </Notice>
       ) : null}
       {answer?.custom ? (
-        <p className="rounded-md border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
-          The config names a model by hand ({configured?.provider}
-          {configured?.model ? `, ${configured.model}` : ""}). Pick a model below to use it instead.
-        </p>
+        <Notice>
+          <NoticeText>
+            The config names a model by hand ({configured?.provider}
+            {configured?.model ? `, ${configured.model}` : ""}). Pick a model below to use it instead.
+          </NoticeText>
+        </Notice>
       ) : null}
       {saved?.current?.status === "not-offered" ? (
-        <p className="rounded-md border border-[hsl(var(--status-warn)/0.3)] p-3 text-xs text-[hsl(var(--status-warn))]">
-          The saved model {saved.current.saved} is not one the catalogue lists for {providerLabel(saved)}. It is sent
-          as written.
-        </p>
+        <Notice tone="warning" accent>
+          <NoticeText>
+            The saved model {saved.current.saved} is not one the catalogue lists for {providerLabel(saved)}. It is
+            sent as written.
+          </NoticeText>
+        </Notice>
       ) : null}
       {loading && !purposes ? (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">

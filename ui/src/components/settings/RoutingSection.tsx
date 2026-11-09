@@ -24,6 +24,14 @@ import { DefaultEffortCard } from "@/components/settings/DefaultEffortSection";
 import { RoutingDiagnostics } from "@/components/settings/RoutingDiagnostics";
 import { AutoPickToggle } from "@/components/settings/AutoPickToggle";
 import {
+  MODEL_LIST_CONTAINER,
+  MODEL_ROW_DIVIDER,
+  MODEL_ROW_DRAGGING_FILL,
+  MODEL_ROW_DRAG_OVER_FILL,
+  MODEL_ROW_HOVER_FILL,
+} from "@/components/model-row-surface";
+import { cn } from "@/lib/utils";
+import {
   MODELS_SUB_TABS,
   modelsSubTabDescription,
   modelsSubTabFromPath,
@@ -185,7 +193,7 @@ export function DefaultRulesList({
           rule for the same job always wins.
         </p>
       </div>
-      <div className="space-y-1.5">
+      <div className={MODEL_LIST_CONTAINER}>
         {defaultRules.map((rule) => {
           const condition =
             rule.surface !== undefined
@@ -195,7 +203,7 @@ export function DefaultRulesList({
             <div
               key={rule.id}
               data-testid={`default-rule-${rule.id}`}
-              className="flex items-center gap-3 px-3 py-2.5 rounded-lg border border-dashed border-border bg-muted/20"
+              className={cn("flex items-center gap-3 px-3 py-2.5", MODEL_ROW_DIVIDER)}
             >
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2">
@@ -758,7 +766,7 @@ function SimulateBox(props: {
 
       {error && <p className="text-sm text-destructive">{error}</p>}
       {result && (
-        <div className="rounded-xl border border-brand-icon/25 bg-brand-icon/5 px-4 py-3.5 space-y-2">
+        <div className="rounded-xl bg-[color-mix(in_srgb,hsl(var(--brand-icon))_6%,hsl(var(--card)))] px-4 py-3.5 space-y-2 shadow-surface">
           <div className="flex items-baseline gap-2">
             <span className="text-xs text-muted-foreground w-20 shrink-0">Model</span>
             <span className="text-sm font-semibold text-foreground font-mono">
@@ -1260,7 +1268,7 @@ export function RoutingSection() {
 
   if (loading) {
     return (
-      <div className="bg-card border border-border rounded-xl p-6">
+      <div className="bg-card shadow-surface rounded-xl p-6">
         <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
       </div>
     );
@@ -1395,7 +1403,7 @@ export function RoutingSection() {
                 </p>
               </div>
             ) : (
-              <div className="space-y-1.5">
+              <div className={MODEL_LIST_CONTAINER}>
                 {rules.map((rule, i) => {
                   const chain = listRefModels(draft, rule.use);
                   // A pick by need or a role names no model but still routes.
@@ -1428,15 +1436,17 @@ export function RoutingSection() {
                         setDragging(null);
                         setOverIdx(null);
                       }}
-                      className={`flex flex-wrap items-center gap-2 px-3 py-2.5 rounded-lg border transition-all ${
+                      className={cn(
+                        "flex flex-wrap items-center gap-2 px-3 py-2.5 transition-colors",
+                        MODEL_ROW_DIVIDER,
                         isDraggingThis
-                          ? "opacity-40 border-border bg-muted/30"
+                          ? MODEL_ROW_DRAGGING_FILL
                           : isOver
-                            ? "border-primary/40 bg-primary/5"
-                            : "border-border bg-muted/30"
-                      } ${!isDraggingThis ? "cursor-grab active:cursor-grabbing" : ""} ${
-                        enabled ? "" : "opacity-60"
-                      }`}
+                            ? MODEL_ROW_DRAG_OVER_FILL
+                            : MODEL_ROW_HOVER_FILL,
+                        !isDraggingThis && "cursor-grab active:cursor-grabbing",
+                        !enabled && "opacity-60",
+                      )}
                     >
                       <div className="shrink-0 text-muted-foreground/40 hover:text-muted-foreground transition-colors">
                         <GripVertical className="w-4 h-4" />
@@ -1582,7 +1592,7 @@ export function RoutingSection() {
           {SHOW_NAMED_LISTS && Object.keys(draft.lists ?? {}).filter(
             (id) => !(draft.default && "list" in draft.default && draft.default.list === id),
           ).length > 0 && (
-            <div className="bg-card border border-border rounded-xl p-6 space-y-5">
+            <div className="bg-card shadow-surface rounded-xl p-6 space-y-5">
               <div>
                 <h2 className="text-base font-semibold text-foreground mb-0.5">Named Lists</h2>
                 <p className="text-xs text-muted-foreground">

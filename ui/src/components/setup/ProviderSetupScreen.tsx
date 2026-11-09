@@ -16,7 +16,6 @@ import {
 } from "lucide-react";
 import { ProviderAccountNotesBox } from "@/components/ProviderAccountNotes";
 import { ProviderLogo } from "@/components/ProviderLogo";
-import { ProviderHelpVideo } from "@/components/setup/ProviderHelpVideo";
 import { GateScreen } from "@/components/setup/GateScreen";
 import {
   Dialog,
@@ -1132,10 +1131,6 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                 >
                   More providers (API key)&hellip;
                 </button>
-              </div>
-              {/* First-run help: not sure which to pick / how to connect one? */}
-              <div className="pt-2 border-t border-border mt-2">
-                <ProviderHelpVideo className="mt-3" />
               </div>
             </div>
           )}

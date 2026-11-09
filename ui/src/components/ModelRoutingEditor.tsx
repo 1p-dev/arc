@@ -30,6 +30,15 @@ import {
   UNAVAILABLE_CONFIG_ROW_CLASSES,
 } from "@/lib/modelAvailability";
 import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
+import {
+  MODEL_LIST_CONTAINER,
+  MODEL_ROW_DIVIDER,
+  MODEL_ROW_DRAGGING_FILL,
+  MODEL_ROW_DRAG_OVER_FILL,
+  MODEL_ROW_HOVER_FILL,
+  MODEL_ROW_PRIMARY_FILL,
+} from "@/components/model-row-surface";
+import { cn } from "@/lib/utils";
 
 // ---------------------------------------------------------------------------
 // Component
@@ -210,11 +219,23 @@ export function ModelRoutingEditor({
     <>
       <div className="space-y-4">
         {label && (
-          <div>
-            <h2 className={`${compact ? "text-sm" : "text-base"} font-semibold text-foreground mb-0.5`}>{label}</h2>
-            {subtitle && (
-              <p className="text-xs text-muted-foreground">{subtitle}</p>
-            )}
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className={`${compact ? "text-sm" : "text-base"} font-semibold text-foreground mb-0.5`}>{label}</h2>
+              {subtitle && (
+                <p className="text-xs text-muted-foreground">{subtitle}</p>
+              )}
+            </div>
+            {/* The list's own title row, so "Add model" sits beside what it
+                adds to rather than below a page-length list of rows. */}
+            <button
+              onClick={() => setShowPicker(true)}
+              disabled={saving}
+              className="flex shrink-0 items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-50 whitespace-nowrap"
+            >
+              <Plus className="w-3.5 h-3.5 shrink-0" />
+              Add model
+            </button>
           </div>
         )}
 
@@ -229,7 +250,7 @@ export function ModelRoutingEditor({
             </button>
           </div>
         ) : (
-          <div className="space-y-1.5">
+          <div className={MODEL_LIST_CONTAINER}>
             {modelList.map((modelId, i) => {
               const isPrimary = i === 0;
               const isDraggingThis = reorder.activeIndex === i;
@@ -261,21 +282,23 @@ export function ModelRoutingEditor({
                 <div
                   key={entry.ref}
                   {...reorder.itemProps(i)}
-                  className={`group flex items-center gap-2 px-3 ${py} rounded-xl border transition-all ${
+                  className={cn(
+                    "group relative flex items-center gap-2 px-3 transition-colors",
+                    py,
+                    MODEL_ROW_DIVIDER,
                     isDraggingThis
-                      ? "opacity-40 border-border bg-muted/30"
+                      ? MODEL_ROW_DRAGGING_FILL
                       : isOver
-                        ? "border-primary/40 bg-primary/5"
+                        ? MODEL_ROW_DRAG_OVER_FILL
                         : isPrimary
-                          ? "border-primary/30 bg-primary/[0.06] hover:shadow-sm"
-                          : "border-border bg-muted/30 hover:shadow-sm"
-                  } ${
+                          ? MODEL_ROW_PRIMARY_FILL
+                          : MODEL_ROW_HOVER_FILL,
                     // Greyed while it cannot serve, and still fully editable --
                     // this is a configuration surface, so the grey informs and
                     // never blocks. Not applied to a row mid-drag, whose own
                     // dimming is feedback about the drag rather than state.
-                    entryState.unavailable && !isDraggingThis ? UNAVAILABLE_CONFIG_ROW_CLASSES : ""
-                  }`}
+                    entryState.unavailable && !isDraggingThis ? UNAVAILABLE_CONFIG_ROW_CLASSES : "",
+                  )}
                 >
                   {/* Grip is the drag source; the rest of the row stays
                       scrollable on touch. Sized as a real touch target. */}
@@ -509,15 +532,20 @@ export function ModelRoutingEditor({
           </Notice>
         )}
 
+        {/* The title row above already carries "Add model" once this list has
+            one; only an untitled, compact list needs it down here. */}
+        {(!label || (showActions && isDirty)) && (
         <div className="flex items-center gap-2">
-          <button
-            onClick={() => setShowPicker(true)}
-            disabled={saving}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-50 whitespace-nowrap"
-          >
-            <Plus className="w-3.5 h-3.5 shrink-0" />
-            Add model
-          </button>
+          {!label && (
+            <button
+              onClick={() => setShowPicker(true)}
+              disabled={saving}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-50 whitespace-nowrap"
+            >
+              <Plus className="w-3.5 h-3.5 shrink-0" />
+              Add model
+            </button>
+          )}
           {showActions && isDirty && (
             <>
               <div className="flex-1" />
@@ -540,6 +568,7 @@ export function ModelRoutingEditor({
             </>
           )}
         </div>
+        )}
       </div>
 
       {showPicker && (
