@@ -48,7 +48,7 @@ describe("model switch seam", () => {
     pending = TARGET;
     let thrown: unknown;
     try {
-      wrapped(...args);
+      void wrapped(...args);
     } catch (error) {
       thrown = error;
     }

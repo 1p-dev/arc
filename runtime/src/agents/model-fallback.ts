@@ -1771,7 +1771,7 @@ export async function runWithModelFallback<T>(params: {
       log.info(
         `model switch mid-turn: ${sanitizeForLog(candidate.provider)}/${sanitizeForLog(candidate.model)} -> ` +
           `${sanitizeForLog(target.provider)}/${sanitizeForLog(target.model)}; resuming the turn on it` +
-          `${params.runId ? ` runId=${params.runId}` : ""}`,
+          (params.runId ? ` runId=${params.runId}` : ""),
       );
       continue;
     }

@@ -101,7 +101,10 @@ export function judgementOfferedModelIds(provider: string, sources: JudgementPro
 }
 
 /** The model a provider judges with when nothing is chosen, or undefined when it offers none. */
-export function judgementDefaultFor(provider: string, sources: JudgementProviderSources = PRODUCTION): string | undefined {
+export function judgementDefaultFor(
+  provider: string,
+  sources: JudgementProviderSources = PRODUCTION,
+): string | undefined {
   const lead = judgementChain(sources).find((ref) => ref.slice(0, ref.indexOf("/")) === provider);
   return lead?.slice(lead.indexOf("/") + 1);
 }

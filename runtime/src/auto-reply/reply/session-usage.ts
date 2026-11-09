@@ -1,5 +1,5 @@
 import { setCliSessionId } from "../../agents/cli-session.js";
-import { deriveSessionTokenUsageSnapshot, hasNonzeroUsage, type NormalizedUsage } from "../../agents/usage.js";
+import { deriveSessionTokenUsageSnapshot, type NormalizedUsage } from "../../agents/usage.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { loadConfig } from "../../config/config.js";
 import { type SessionSystemPromptReport, type SessionEntry, updateSessionStoreEntry } from "../../config/sessions.js";

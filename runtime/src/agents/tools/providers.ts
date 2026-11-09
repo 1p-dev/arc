@@ -9,9 +9,13 @@ import { ACCOUNT_KIND_LABELS, accountKindOf } from "../../canon/account-kind.js"
 import { API_KEY_CREDENTIAL_TYPE, isSignInCredentialType } from "../../canon/account-plan.js";
 import { curatedProviderBillingFacts } from "../../catalog/curated-models.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
+import {
+  DECISIONS_ENDPOINT_TYPE,
+  DECISIONS_MODELS_META_KEY,
+  readDecisionsModels,
+} from "../../judge/decisions-endpoints.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { VaultRef } from "../../vault/types.js";
-import { DECISIONS_ENDPOINT_TYPE, DECISIONS_MODELS_META_KEY, readDecisionsModels } from "../../judge/decisions-endpoints.js";
 import { getKnownProvider, resolveKnownProviderRegion } from "../providers/known-providers.js";
 import { modelRoutingKey, type RoutingUnavailableModel } from "./model-routing-status.js";
 
@@ -176,10 +180,7 @@ async function connectDecisionsEndpoint(
     return err("invalid_params", models.message);
   }
   if (getKnownProvider(conn.id)) {
-    return err(
-      "invalid_params",
-      `"${conn.id}" is a built-in provider. Give the decisions endpoint a name of its own.`,
-    );
+    return err("invalid_params", `"${conn.id}" is a built-in provider. Give the decisions endpoint a name of its own.`);
   }
   try {
     new URL(conn.baseUrl);

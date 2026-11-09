@@ -64,6 +64,7 @@ import { loadSessionMetaPoint } from "../../sessions/session-files.js";
 import { readLeadEntryFromStore } from "../../sessions/session-lineage-stamp.js";
 import { lineageFromEntry } from "../../sessions/session-lineage.js";
 import { announceSessionSettingsChange, type SessionSettingsDelta } from "../../sessions/settings-change.js";
+import { pinStartSkills, readStartSkills } from "../../sessions/start-skills.js";
 import type { InputSystemEntry } from "../../sessions/system-entry.js";
 import { normalizeTeamChatRunContext, type TeamChatRunContext } from "../../sessions/team-chat.js";
 import { acceptUiResponseAtDoor, type UiResponseAcceptance, uiResponseRefusalError } from "../../ui-cards/index.js";
@@ -110,7 +111,6 @@ import {
   resolveGatewaySessionStoreTarget,
 } from "../session-utils.js";
 import { applySessionsPatchToStore } from "../sessions-patch.js";
-import { pinStartSkills, readStartSkills } from "../../sessions/start-skills.js";
 import { appendModelFitRefusalSystemEntry } from "../system-entry.js";
 import { formatForLog } from "../ws-log.js";
 import { transcribeAudioAttachments, webchatTranscribableAttachments } from "./agent-audio-transcription.js";

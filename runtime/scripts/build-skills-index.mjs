@@ -35,8 +35,8 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import { fileURLToPath } from "url";
 import { resolveSkillEmoji } from "../src/agents/skills/frontmatter.js";
-import { digestSkillDirectory } from "../src/agents/skills/skill-digest.js";
 import { linkErrors, readSkillLinks } from "../src/agents/skills/pairings/links.js";
+import { digestSkillDirectory } from "../src/agents/skills/skill-digest.js";
 import { bundledSkillFrontMatterErrors, skillFileBytes } from "../src/agents/skills/skill-search-facts.js";
 import { isDiscoveryTool } from "../src/agents/tools/registry/discovery-tools.js";
 import { TOOL_SUMMARIES } from "../src/agents/tools/registry/tool-summaries.js";
@@ -227,7 +227,9 @@ for (const role of ROLES) {
 
 for (const [tool, skillFiles] of guidesOfTool) {
   if (skillFiles.length > 1) {
-    frontMatterErrors.push(`${tool} has ${skillFiles.length} shipped guides, and may have one: ${skillFiles.join(", ")}`);
+    frontMatterErrors.push(
+      `${tool} has ${skillFiles.length} shipped guides, and may have one: ${skillFiles.join(", ")}`,
+    );
   }
 }
 

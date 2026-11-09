@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { JudgementQuestions } from "../canon/judgement-contract.js";
 import { curatedJudgementChain, curatedJudgementOptInRefs } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
-import { judge, judgementAdapterProviders, resolveJudgementTarget, type JudgeServiceDeps } from "./service.js";
 import { judgementChain } from "./judgement-providers.js";
+import { judge, judgementAdapterProviders, resolveJudgementTarget, type JudgeServiceDeps } from "./service.js";
 import type { JudgementAdapter } from "./types.js";
 
 // A chat model that can also judge (OpenAI's gpt-6-luna) is an opt-in: graded

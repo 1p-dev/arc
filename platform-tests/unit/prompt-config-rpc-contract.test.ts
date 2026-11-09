@@ -289,58 +289,31 @@ describe("prompt-config.inspect", () => {
     expect(agents.tokens).toBe(Math.ceil(9 / 4));
   });
 
-  it("attaches the most recent capture for the agent, across sessions", async () => {
-    setLlmInputCapture(captureCacheKey(AGENT, "old"), {
-      systemPrompt: "older", userPrompt: "", historyCount: 0, provider: "p", model: "m",
-      imagesCount: 0, tools: [], capturedAt: 100, sessionKey: "old",
-      inputTokens: null, outputTokens: null,
-    });
+  it("carries no last-turn capture: the Prompt tab assembles the real prompt instead", async () => {
+    // A last turn's prompt is not the agent's prompt (operator, 2026-11-08);
+    // prompt-config.assemble builds the real one, so a cached capture stays out.
     setLlmInputCapture(captureCacheKey(AGENT, "new"), {
       systemPrompt: "newer", userPrompt: "", historyCount: 0, provider: "p", model: "m",
       imagesCount: 0, tools: [], capturedAt: 200, sessionKey: "new",
       inputTokens: 11, outputTokens: 22,
     });
-    // A different agent's capture must not leak into this answer.
-    setLlmInputCapture(captureCacheKey("bob", "x"), {
-      systemPrompt: "bob's", userPrompt: "", historyCount: 0, provider: "p", model: "m",
-      imagesCount: 0, tools: [], capturedAt: 999, sessionKey: "x",
-      inputTokens: null, outputTokens: null,
-    });
 
     const res = await call("prompt-config.inspect", { agentId: AGENT });
-    expect(res.body.baseSystemPrompt).toMatchObject({
-      content: "newer",
-      inputTokens: 11,
-      outputTokens: 22,
-    });
+    expect(res.ok).toBe(true);
+    expect(res.body).not.toHaveProperty("baseSystemPrompt");
+    expect(res.body).not.toHaveProperty("promptCapture");
   });
 
-  it("reports a null base prompt when nothing has been captured", async () => {
-    const res = await call("prompt-config.inspect", { agentId: AGENT });
-    expect(res.body.baseSystemPrompt).toBeNull();
-    expect(res.body.promptCapture).toEqual({ enabled: true });
-  });
-
-  it("keeps the prompt-config half and drops only the capture half when the switch is off", async () => {
+  it("answers the prompt-config half whether or not capture is on", async () => {
     // The Prompt tab edits bootstrap files and plugin toggles whether or not
     // anything is being captured, so this answer must not become a refusal.
     fs.writeFileSync(path.join(workspaceOf(AGENT), "AGENTS.md"), "body text", "utf-8");
-    setLlmInputCapture(captureCacheKey(AGENT, "s1"), {
-      systemPrompt: "cached prompt", userPrompt: "", historyCount: 0, provider: "p", model: "m",
-      imagesCount: 0, tools: [], capturedAt: 5, sessionKey: "s1",
-      inputTokens: null, outputTokens: null,
-    });
     setRuntimeConfigSnapshot({ diagnostics: { promptCapture: false } } as never);
 
     const res = await call("prompt-config.inspect", { agentId: AGENT });
     expect(res.ok).toBe(true);
     expect(res.body.sections.find((s: { name: string }) => s.name === "AGENTS.md")).toMatchObject({
       content: "body text",
-    });
-    expect(res.body.baseSystemPrompt).toBeNull();
-    expect(res.body.promptCapture).toEqual({
-      enabled: false,
-      reason: "prompt capture is off (diagnostics.promptCapture)",
     });
   });
 });

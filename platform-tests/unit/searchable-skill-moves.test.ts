@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { readSkillLinks } from "../../runtime/src/agents/skills/pairings/links.js";
 
 const root = join(__dirname, "../..");
 const read = (path: string) => readFileSync(join(root, path), "utf8");
@@ -34,7 +35,8 @@ describe("former hidden children in the searchable library", () => {
   });
 
   it("keeps the tools panels and vault-use declare, so the search attaches them", () => {
-    expect(read("runtime/assets/skills/panels/SKILL.md")).toContain('"tools": ["panels"]');
-    expect(read("runtime/assets/skills/vault-use/SKILL.md")).toContain("tools: [oc_vault]");
+    // panels is the guide for the panels tool, and a guide's tools are its tools too (pairings/links.ts).
+    expect(readSkillLinks(read("runtime/assets/skills/panels/SKILL.md")).tools).toContain("panels");
+    expect(readSkillLinks(read("runtime/assets/skills/vault-use/SKILL.md")).tools).toContain("oc_vault");
   });
 });

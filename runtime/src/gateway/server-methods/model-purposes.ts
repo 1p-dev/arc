@@ -24,7 +24,11 @@ import {
 import { type PlayerOneConfig, loadConfig } from "../../config/config.js";
 import { resolveAgentModelPrimaryValue } from "../../config/model-input.js";
 import type { VoiceModelsConfig } from "../../config/types.agent-defaults.js";
-import { decisionsEndpointFor, judgementDefaultFor, judgementOfferedModelIds } from "../../judge/judgement-providers.js";
+import {
+  decisionsEndpointFor,
+  judgementDefaultFor,
+  judgementOfferedModelIds,
+} from "../../judge/judgement-providers.js";
 import { type JudgementAccount, judgementAccountFor, judgementAdapterProviders } from "../../judge/service.js";
 import { defaultAudioModelFor, defaultImageModelFor } from "../../media-understanding/defaults.js";
 import { buildMediaUnderstandingRegistry } from "../../media-understanding/provider-registry.js";

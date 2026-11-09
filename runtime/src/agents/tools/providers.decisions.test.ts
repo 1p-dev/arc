@@ -67,7 +67,12 @@ describe("providers tool: a decisions endpoint", () => {
     ["a built-in provider's id", { name: "OpenAI", models: ["decider-1"] }],
     ["an address that is not a URL", { baseUrl: "not a url", models: ["decider-1"] }],
   ])("refuses %s before anything is connected", async (_label, over) => {
-    const result = await run({ action: "connect", name: "Acme Decide", baseUrl: "https://decide.acme.example", ...over });
+    const result = await run({
+      action: "connect",
+      name: "Acme Decide",
+      baseUrl: "https://decide.acme.example",
+      ...over,
+    });
     expect(result.status).toBe("error");
     expect(connected()).toBeUndefined();
   });
