@@ -111,6 +111,9 @@ interface ChatModelContextValue {
    *  tie-breaker when a bare model id matches more than one catalogue row
    *  (#573): it is the session's own routing verdict, not a guess. */
   routedModel: string | null;
+  /** This chat's route is an Auto pick: a new chat on it is chosen by the
+   *  decision model from its first message, so its chip reads "Auto". */
+  routeIsAutoPick: boolean;
   /** True once the authoritative route for this context has responded, so
    *  `effectiveModel` is the final value rather than a transient fallback. The
    *  picker keeps its trigger label hidden until this flips, so a fresh chat
@@ -263,7 +266,7 @@ const ChatStartedRefCtx = createContext<React.MutableRefObject<boolean>>({ curre
 const SessionKeyRefCtx = createContext<React.MutableRefObject<string | null>>({ current: null });
 
 interface RoutingTestPayload {
-  route?: { primary?: { provider?: string; model?: string } };
+  route?: { autoPick?: { models?: string[] }; primary?: { provider?: string; model?: string } };
   /** Per chain entry, primary first: the level the ladder resolves for it
    *  and the tier that set it. */
   effort?: Array<{ model?: string; level?: string | null; source?: string | null }>;
@@ -272,6 +275,11 @@ interface RoutingTestPayload {
 function routePrimary(payload: unknown): string | null {
   const primary = (payload as RoutingTestPayload | undefined)?.route?.primary;
   return primary?.provider && primary?.model ? `${primary.provider}/${primary.model}` : null;
+}
+
+/** Whether the route is an Auto pick: a new chat on it is chosen by the decision model (runtime agents/auto-model). */
+function routeIsAutoPick(payload: unknown): boolean {
+  return Boolean((payload as RoutingTestPayload | undefined)?.route?.autoPick);
 }
 
 /** The resolved level of the route's primary entry, when the payload has one. */
@@ -372,6 +380,8 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   const gw = useGateway();
   const [defaultModel, setDefaultModel] = useState<string | null>(null);
   const [routedModel, setRoutedModel] = useState<string | null>(null);
+  const [defaultAutoPick, setDefaultAutoPick] = useState(false);
+  const [routedAutoPick, setRoutedAutoPick] = useState<boolean | null>(null);
   const [defaultEffort, setDefaultEffort] = useState<string | null>(null);
   const [routedAgentEffort, setRoutedAgentEffort] = useState<string | null>(null);
   const [defaultEntryEfforts, setDefaultEntryEfforts] = useState<Record<string, RouteEntryEffort> | null>(null);
@@ -402,6 +412,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
         if (mySeq !== defaultSeq) return;
         if (res.ok) {
           setDefaultModel(routePrimary(res.payload));
+          setDefaultAutoPick(routeIsAutoPick(res.payload));
           setDefaultEffort(routePrimaryEffort(res.payload));
           setDefaultEntryEfforts(routeEntryEfforts(res.payload));
         }
@@ -413,6 +424,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
           if (myAgentSeq !== agentSeq) return;
           if (res.ok) {
             setRoutedModel(routePrimary(res.payload));
+            setRoutedAutoPick(routeIsAutoPick(res.payload));
             setRoutedAgentEffort(routePrimaryEffort(res.payload));
             setAgentEntryEfforts(routeEntryEfforts(res.payload));
           }
@@ -420,6 +432,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
         });
       } else {
         setRoutedModel(null);
+        setRoutedAutoPick(null);
         setRoutedAgentEffort(null);
         setAgentEntryEfforts(null);
       }
@@ -444,6 +457,8 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   // Resolution chain: session override > routed (agent rules) > legacy agent
   // field > global default.
   const routingModel = routedModel ?? agentModel ?? defaultModel;
+  // The same precedence: the agent's own route when it answered, else the default's.
+  const routeIsAutoPickNow = routedModel !== null ? routedAutoPick === true : defaultAutoPick;
   const effectiveModel = activeModel ?? routingModel;
   // The same order for the level the route lands on, agent route first.
   const routedEffort = (agentId ? routedAgentEffort : null) ?? defaultEffort;
@@ -952,6 +967,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
                 routingModel,
                 defaultModel,
                 routedModel,
+                routeIsAutoPick: routeIsAutoPickNow,
                 modelReady,
                 activeEffort,
                 activeEffortIsOverride,

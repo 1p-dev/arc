@@ -92,6 +92,8 @@ export interface ModelEffortState {
   autoModel: boolean;
   /** The chat has not started, so it can be set to Auto. */
   canStartOnAuto: boolean;
+  /** This chat's route is an Auto pick and the chat has not started: Follow routing means Auto. */
+  routeIsAutoPick: boolean;
   /** Set this new chat to Auto. */
   pickAuto: () => void;
   /** Who pinned the model the chat shows, when it was not the operator: only
@@ -166,7 +168,11 @@ function labelFor(row: ModelChoice | null, ref: string | null): string {
 
 export function useModelEffortState(): ModelEffortState | null {
   const ctx = useChatModelOptional();
-  const autoModel = ctx?.autoModel === true;
+  // Auto chooses this chat's model: set on the new chat, or its route is an
+  // Auto pick and the new chat has no model of its own yet.
+  const autoModel =
+    ctx?.autoModel === true ||
+    (ctx?.routeIsAutoPick === true && ctx.activeModel === null && ctx.isChatStarted?.() === false);
   const effectiveModel = ctx?.effectiveModel ?? null;
   const [provider, modelId] = splitModelRef(effectiveModel);
   const lookup = useSingleModelLookup(provider, modelId);
@@ -317,6 +323,7 @@ export function useModelEffortState(): ModelEffortState | null {
     setFast: (on) => selectFast?.(on),
     autoModel,
     canStartOnAuto: ctx.isChatStarted?.() === false,
+    routeIsAutoPick: ctx.routeIsAutoPick === true && ctx.isChatStarted?.() === false,
     pickAuto: () => ctx.selectAuto?.(),
     pinnedBy:
       !autoModel && activeModel !== null && ctx.pinActor?.pin === activeModel && !ctx.pendingApply

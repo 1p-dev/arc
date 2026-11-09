@@ -204,12 +204,15 @@ export function ModelPickerPanel({
       : routingModel
         ? displayModelName({ id: splitModelRef(routingModel)[1] ?? routingModel, provider: splitModelRef(routingModel)[0] ?? undefined })
         : null;
-  const following = activeModel === null && !state.autoModel;
+  // A new chat whose route is an Auto pick follows routing into Auto.
+  const routeIsAutoPick = state.routeIsAutoPick;
+  const following = activeModel === null && (!state.autoModel || routeIsAutoPick);
   // Auto is a new chat's choice, and only while a decision model can answer
   // (the new-chat notice reads the same readiness).
   const { purposes } = useModelPurposes();
   const decisionReady = decisionModelReadiness(purposes?.purposes?.judgement) === "ready";
-  const offerAuto = state.canStartOnAuto && (decisionReady || state.autoModel);
+  // Follow routing already means Auto when the route is an Auto pick.
+  const offerAuto = state.canStartOnAuto && !routeIsAutoPick && (decisionReady || state.autoModel);
 
   const now = Date.now();
   const factsFor = (m: ModelChoice) =>
@@ -461,7 +464,11 @@ export function ModelPickerPanel({
       <span className="min-w-0 flex-1">
         <span className="block">Follow routing</span>
         <span className={cn("block truncate text-muted-foreground", TEXT_11)}>
-          {routingLabel ? `Currently ${routingLabel}, chosen by your routing` : "Routing has not answered yet"}
+          {routeIsAutoPick
+            ? "Your routing is an Auto pick: chosen from your first message"
+            : routingLabel
+              ? `Currently ${routingLabel}, chosen by your routing`
+              : "Routing has not answered yet"}
         </span>
       </span>
       {following && <Check className={cn("h-4 w-4 shrink-0", OK_TEXT)} strokeWidth={2} aria-label="following routing" />}

@@ -55,6 +55,8 @@ const state = vi.hoisted(() => {
     agentRoute: { primary: "", efforts: {} as Record<string, string | { level: string; source: string }> },
     /** Whether models.purposes reports a usable decision model. */
     decisionReady: false,
+    /** Whether routing.test reports the route as an Auto pick. */
+    routeAutoPick: false,
   };
 });
 
@@ -126,13 +128,18 @@ beforeEach(() => {
   state.defaultRoute = { primary: ref(FLAGSHIP), efforts: { [ref(FLAGSHIP)]: "high" } };
   state.agentRoute = { primary: ref(FLAGSHIP), efforts: { [ref(FLAGSHIP)]: "high" } };
   state.decisionReady = false;
+  state.routeAutoPick = false;
   state.gateway.request.mockReset();
   state.gateway.request.mockImplementation(async (method: string, params: Record<string, unknown> = {}) => {
     const rows = state.list as ModelChoice[];
     switch (method) {
       case "routing.test": {
         const agent = (params.context as { agentId?: string } | undefined)?.agentId;
-        return { ok: true, payload: routePayload(agent ? state.agentRoute : state.defaultRoute) };
+        const payload = routePayload(agent ? state.agentRoute : state.defaultRoute);
+        return {
+          ok: true,
+          payload: state.routeAutoPick ? { ...payload, route: { ...payload.route, autoPick: { models: [] } } } : payload,
+        };
       }
       case "models.list":
         return { ok: true, payload: { models: rows } };
@@ -537,6 +544,34 @@ describe("the picker against the chat's own session", () => {
       draft = context!.consumePendingSessionSettings();
     });
     expect(draft).toStrictEqual({});
+  });
+
+  it("reads Auto on a new chat whose route is an Auto pick, and Follow routing says so", async () => {
+    state.decisionReady = true;
+    state.routeAutoPick = true;
+    render(
+      <MemoryRouter>
+        <ChatModelProvider agentId="main">
+          <Probe />
+          <ModelEffortPicker />
+        </ChatModelProvider>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(modelLabel()).toBe("Auto"));
+    fireEvent.click(trigger());
+    await waitFor(() => expect(row(FLAGSHIP)).toBeTruthy());
+    expect(document.querySelector("[data-follow-routing]")?.textContent).toContain("Auto pick");
+    // Follow routing already means Auto, so the separate Auto row is not offered.
+    expect(autoRow()).toBeNull();
+    // Picking a model still takes the chat off Auto.
+    fireEvent.click(row(THINKER)!.querySelector<HTMLElement>("[data-picker-item]")!);
+    await waitFor(() => expect(modelLabel()).toBe(THINKER.name));
+  });
+
+  it("reads the routed model, not Auto, once the chat has started", async () => {
+    state.routeAutoPick = true;
+    await renderChat({ live: true });
+    expect(modelLabel()).toBe(FLAGSHIP.name);
   });
 
   it("does not offer Auto with no decision model, nor on a chat that has started", async () => {
