@@ -97,6 +97,12 @@ function answers(overrides: Record<string, unknown> = {}) {
   );
 }
 
+/** A messaging app's card in the section, found by the panel its header controls. */
+const channelCard = async (id: string) => {
+  await waitFor(() => expect(document.querySelector(`[aria-controls="channel-panel-${id}"]`)).not.toBeNull());
+  return document.querySelector(`[aria-controls="channel-panel-${id}"]`)!.closest("div.rounded-lg") as HTMLElement;
+};
+
 const Where = () => <div data-testid="where">{useLocation().pathname}</div>;
 
 const page = (path = "/admin/connections") =>
@@ -112,15 +118,13 @@ describe("the Connections page", () => {
     answers();
   });
 
-  it("draws each row from the catalogue, and a messaging app with its state and a way to Messaging", async () => {
+  it("draws each row from the catalogue, the messaging apps in their own section, and phone lines", async () => {
     page();
     expect(await screen.findByText("Dropbox")).toBeInTheDocument();
     expect(screen.getByText(/Files/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Terms" })).toHaveAttribute("href", "https://dropbox.test/terms");
-    expect(screen.getByText("Telegram")).toBeInTheDocument();
+    expect(await channelCard("telegram")).toBeInTheDocument();
     expect(screen.getByText("Connected")).toBeInTheDocument();
-    const telegram = screen.getByText("Telegram").closest("li") as HTMLElement;
-    expect(within(telegram).getByRole("link", { name: "Manage" })).toHaveAttribute("href", "/admin/channels");
     const phones = screen.getByText("Phone lines").closest("li") as HTMLElement;
     expect(within(phones).getByRole("link", { name: "Manage" })).toHaveAttribute("href", "/admin/phone-lines");
   });
@@ -272,7 +276,7 @@ describe("the Connections page", () => {
   it("still shows messaging apps when the connection service is down, with the reason", async () => {
     answers({ "connections.catalogue": new Error("The connection service is not running.") });
     page();
-    expect(await screen.findByText("Telegram")).toBeInTheDocument();
+    expect(await channelCard("telegram")).toBeInTheDocument();
     expect(screen.getByText("The connection service is not running.")).toBeInTheDocument();
   });
 
@@ -358,8 +362,8 @@ describe("the Connections page", () => {
       "config.patch": { ok: true },
     });
     page();
-    const row = (await screen.findByText("Telegram")).closest("li") as HTMLElement;
-    fireEvent.click(within(row).getByRole("button", { name: "Connect" }));
+    const row = await channelCard("telegram");
+    fireEvent.click(within(row).getByRole("button", { name: /^Connect/ }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("Message @BotFather.")).toBeInTheDocument();
     fireEvent.change(within(dialog).getByLabelText("Telegram bot token"), { target: { value: "123:abc" } });
@@ -382,7 +386,7 @@ describe("the Connections page", () => {
       "channel.pair.list": { requests: [{ id: "4242", code: "AB12CD", label: "@branko", createdAt: "2026-11-09" }] },
     });
     page();
-    const row = (await screen.findByText("Telegram")).closest("li") as HTMLElement;
+    const row = await channelCard("telegram");
     expect(await within(row).findByText("@branko")).toBeInTheDocument();
     fireEvent.click(within(row).getByRole("button", { name: /Approve/ }));
     await waitFor(() =>
@@ -393,7 +397,7 @@ describe("the Connections page", () => {
   it("shows who may message a connected app, by name or by id, and removes one with one press", async () => {
     answers({ "channel.allow.list": { entries: [{ id: "111", label: "@branko" }, { id: "222" }] } });
     page();
-    const row = (await screen.findByText("Telegram")).closest("li") as HTMLElement;
+    const row = await channelCard("telegram");
     expect(await within(row).findByText("@branko")).toBeInTheDocument();
     expect(within(row).getByText("222")).toBeInTheDocument();
     fireEvent.click(within(row).getByRole("button", { name: "Remove @branko" }));

@@ -38,7 +38,7 @@ vi.mock("sonner", () => ({
   },
 }));
 
-import Messaging from "@/pages/Messaging";
+import { MessagingChannels as Messaging } from "@/components/connections/MessagingChannels";
 
 /** One connected Telegram account and one connected Email account. */
 function connectedStatus() {

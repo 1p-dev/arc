@@ -157,7 +157,7 @@ The Done screen shows the counts restored against the counts in the backup, then
 |---|---|---|
 | `goLive` | Channels and schedules are paused | **Go live** on the Done screen, after the old instance is stopped |
 | `reconnectAccount` | A provider or connected account needs signing in again | Admin > Providers (`/admin/providers`), or the account's own page |
-| `reconnectChannel` | A messaging channel needs its token or pairing again | Admin > Messaging (`/admin/channels`) |
+| `reconnectChannel` | A messaging channel needs its token or pairing again | Admin > Connections (`/admin/connections`) |
 | `webhookUrl` | The instance's address changed, so this webhook's URL did (the detail gives the new one); or "Webhooks were not included; create them again." (a backup without secrets); or "Hooks stay off until they have a token" | Paste the new URL into the service that calls it, or create the webhooks again, on Admin > Webhooks (`/admin/webhooks`). Phone lines' provider URLs change the same way, on Admin > Phone lines (`/admin/phone-lines`). Hooks need a token set before they can be turned on |
 | `reenterVaultItem` | A vault item came across by name only ("Re-enter ... in the vault"): the backup was made without secrets | Enter it again by hand on Admin > Vault (`/admin/vault`). It is a new item with a new id, so whatever used the old one stays switched off and reported until it is pointed at the new one, usually by reconnecting that account or channel. With secrets included, vault items come across with their ids and nothing needs re-entering |
 | `signInDevices` | Paired browsers and Sidekick computers stay with the old instance | Pair them again; Admin > Devices (`/admin/devices`). The operator doing the restore stays signed in |

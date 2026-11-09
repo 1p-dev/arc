@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
  * padding. The three now open with the bare shell, so the header spacing is
  * the shell's one default rather than three copies of it.
  */
-const PAGES = ["src/pages/Messaging.tsx", "src/pages/Webhooks.tsx", "src/pages/admin/AdminPhoneLines.tsx"];
+const PAGES = ["src/pages/Webhooks.tsx", "src/pages/admin/AdminPhoneLines.tsx"];
 
 describe("admin page shell spacing", () => {
   for (const page of PAGES) {

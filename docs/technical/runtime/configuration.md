@@ -47,7 +47,7 @@ The document type is `PlayerOneConfig` in `runtime/src/config/types.player-one.t
 | `agents` | The agent roster: `agents.default`, `agents.defaults`, `agents.list[]`, identity, workspace, sandbox, runtime mode | `config-agents`; see [Agents and Forge](../subsystems/agents.md) |
 | `bindings` | Routing rules mapping an inbound channel, peer or account to one agent | `config-bindings` |
 | `tools` | Global and per-agent tool policy: `deny`, `allow`, `alsoAllow`, profiles, exec policy, subagents | `config-tools`; see [Tools and tool policy](tools.md) |
-| `channels` | Per-provider messaging and email connections | `config-channels`; Admin > Communications (`/admin/channels`) |
+| `channels` | Per-provider messaging and email connections | `config-channels`; Admin > Communications (`/admin/connections`) |
 | `models` | The provider catalogue and model definitions still expressed in config | `config-models`; see [Models, providers and routing](../subsystems/models.md) |
 | `gateway` | The runtime's own listener: bind, port, TLS, auth mode, Control UI origins, HTTP endpoints, nodes, push, reload mode | `config-gateway`; the most dangerous section to edit |
 | `secrets` | External secret providers and the `SecretRef` contract | `config-secrets`; see [Vault](../subsystems/vault.md) |

@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 # Connect Slack
 
-Player One's standard Slack connection uses Socket Mode and a workspace app created from Player One's generated manifest. Use the guided Slack connection on [Messaging](/admin/channels); do not ask the operator to paste tokens into chat or hand-build the app.
+Player One's standard Slack connection uses Socket Mode and a workspace app created from Player One's generated manifest. Use the guided Slack connection on [Messaging](/admin/connections); do not ask the operator to paste tokens into chat or hand-build the app.
 
 ## Link every Slack step
 
@@ -213,7 +213,7 @@ Two things the operator sees in Slack depend on the app and on one Player One se
 
 A press on an operator question or an approval answers only that one, and only from the operator's own direct message with the app (the `user_id` in their alert settings).
 
-**Agent names.** Messages show under the agent's name only when the app has the `chat:write.customize` bot scope; without it every message shows as the app. The agent's avatar also needs the instance's public https address (`PLAYER_ONE_PUBLIC_URL`), from which Slack fetches it; without one Slack shows the app's icon. Operator questions and approvals are posted as the app by design. Adding a scope needs a reinstall from the app-specific **OAuth & Permissions** link. Until it is fixed, the Slack account on [Messaging](/admin/channels) carries a notice saying so, which clears after the next message Slack posts under an agent's name.
+**Agent names.** Messages show under the agent's name only when the app has the `chat:write.customize` bot scope; without it every message shows as the app. The agent's avatar also needs the instance's public https address (`PLAYER_ONE_PUBLIC_URL`), from which Slack fetches it; without one Slack shows the app's icon. Operator questions and approvals are posted as the app by design. Adding a scope needs a reinstall from the app-specific **OAuth & Permissions** link. Until it is fixed, the Slack account on [Messaging](/admin/connections) carries a notice saying so, which clears after the next message Slack posts under an agent's name.
 
 ## Access policy
 

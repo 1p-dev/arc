@@ -1,10 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import { toast } from "sonner";
-import { defineAssist } from "@/site-assist/schema";
-import { useAssistDefinition, useSiteAssist } from "@/site-assist/SiteAssistContext";
-import PageShell from "@/components/PageShell";
-import PageHeader from "@/components/PageHeader";
+import { useSiteAssist } from "@/site-assist/SiteAssistContext";
 import EmptyState from "@/components/EmptyState";
 import { useGateway } from "@/gateway/hooks";
 import { bucketFor, isSetupStateMessage, type Bucket, type ChannelAccount } from "@/lib/channel-status";
@@ -173,52 +170,30 @@ function relTime(ts: number | null | undefined): string | null {
 
 type ConfirmState = { channel: string; accountId: string } | null;
 
-const MESSAGING_ASSIST_DEF = defineAssist({
-  id: "manage-messaging",
-  title: "Messaging",
-  coverage: {
-    level: "partial",
-    notes:
-      "The assistant can read channel status and walk the operator through setup, but the final connect " +
-      "step (scanning a QR, completing a sign-in or supplying a secret) happens in the operator's browser " +
-      "or on their phone.",
-  },
-  summary:
-    "The Messaging page shows every registered messaging and email connection, each one's status, and " +
-    "secure assistant-led setup, refresh and disconnect controls. The assistant can report status and guide setup; the final " +
-    "credential or sign-in step is the operator's.",
-  skills: ["ui-messaging"],
-  panel: {
-    autoOpen: true,
-    title: "Messaging",
-    placeholder: "Ask about your messaging channels…",
-    greeting: "I can tell you which apps you're connected on and help you set up a new one.",
-  },
-  prompts: [
-    {
-      id: "channel-status",
-      label: "Which channels are connected?",
-      prompt:
-        "Tell me which messaging channels are connected and working, and whether any need attention or " +
-        "reconnecting.",
-    },
-    {
-      id: "connect-channel",
-      label: "Connect a new channel",
-      mode: "draft",
-      prompt:
-        "Help me connect a new messaging channel. Tell me which apps I can use and walk me through " +
-        "setting one up.",
-    },
-  ],
-});
-
 /** A Set up or Repair click on its way to the assistant: switching the
  *  channel on first, or waiting for the panel to take the prompt. */
 type Handover = { phase: "enabling" | "handing"; prompt: string };
 
-export default function Messaging() {
-  useAssistDefinition(MESSAGING_ASSIST_DEF, "page");
+export type MessagingChannelsProps = {
+  /** Token apps the Connections page connects itself, by channel id. */
+  tokenForms?: readonly string[];
+  onTokenConnect?: (channel: string, label: string, enablePatch?: Record<string, unknown>) => void;
+  /** What the page shows under a set-up channel, such as who is waiting and who may message it. */
+  renderChannelExtras?: (channel: string) => ReactNode;
+  /** The page's search, applied to the channels' names. */
+  query?: string;
+};
+
+/**
+ * Every messaging and email app the assistant can use, with live status, set up, repair, test,
+ * inbound routing and disconnect: the Messaging page's list, as a section of the Connections page.
+ */
+export function MessagingChannels({
+  tokenForms = [],
+  onTokenConnect,
+  renderChannelExtras,
+  query = "",
+}: MessagingChannelsProps = {}) {
   const gw = useGateway();
   const { openWithPrompt, pendingPrompt } = useSiteAssist();
   const [handover, setHandover] = useState<Record<string, Handover>>({});
@@ -456,9 +431,10 @@ export default function Messaging() {
       if ((status.channels ?? {})[id] === undefined) return false;
       const norm = id.toLowerCase();
       if (norm === "imessage") return false;
-      return true;
+      const wanted = query.trim().toLowerCase();
+      return !wanted || (status.channelLabels?.[id] ?? id).toLowerCase().includes(wanted);
     });
-  }, [status]);
+  }, [query, status]);
 
   const totals = useMemo(() => {
     if (!status) return { connected: 0, accounts: 0, channels: 0 };
@@ -473,19 +449,17 @@ export default function Messaging() {
   }, [status, visibleChannels]);
 
   return (
-    <PageShell>
-      <div className="space-y-6">
-        <PageHeader
-          icon={MessageCircle}
-          title="Messaging"
-          titleAction={(
-            <AssistExplainButton
+    <section className="space-y-3" aria-labelledby="messaging-apps-heading">
+      <div className="space-y-4">
+        <div className="flex items-center gap-2">
+          <h2 id="messaging-apps-heading" className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+            Messaging apps
+          </h2>
+          <AssistExplainButton
               prompt="Explain Messaging: what connecting a channel lets my agents do, and what happens to messages that arrive on one."
               title="Help with messaging"
             />
-          )}
-          description="Connections to messaging platforms your agents can use. Choose any available channel to start secure setup with the site assistant."
-          actions={(
+          <div className="ml-auto">
             <button
               onClick={() => void fetchStatus({ probe: true })}
               disabled={refreshing || loading}
@@ -497,8 +471,8 @@ export default function Messaging() {
                 : <RefreshCcw className="w-3.5 h-3.5" aria-hidden="true" />}
               {refreshing ? "Checking…" : "Refresh"}
             </button>
-          )}
-        />
+          </div>
+        </div>
 
         {/* Top-level error */}
         {error && (
@@ -641,6 +615,15 @@ export default function Messaging() {
                           className={`w-3.5 h-3.5 text-muted-foreground transition-transform ${isOpen ? "" : "-rotate-90"}`}
                         />
                       </button>
+                      {canSetUp && onTokenConnect && tokenForms.includes(id) && (
+                        <button
+                          type="button"
+                          onClick={() => onTokenConnect(id, label, enablePatch)}
+                          className="mr-2 inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90"
+                        >
+                          Connect<span className="sr-only"> {label}</span>
+                        </button>
+                      )}
                       {canSetUp && (
                         <button
                           type="button"
@@ -688,6 +671,10 @@ export default function Messaging() {
                         </button>
                       )}
                     </div>
+
+                    {enabled && renderChannelExtras && (
+                      <div className="space-y-2 px-4 pb-3 empty:hidden">{renderChannelExtras(id)}</div>
+                    )}
 
                     {isOpen && accounts.length > 0 && (
                       <div id={`channel-panel-${id}`} className="border-t border-border/50 divide-y divide-border/50">
@@ -844,7 +831,7 @@ export default function Messaging() {
           onConfirm={() => void disconnect(confirm.channel, confirm.accountId)}
         />
       )}
-    </PageShell>
+    </section>
   );
 }
 

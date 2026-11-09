@@ -74,7 +74,7 @@ Admin owns everything you configure or supervise about the installation. It is a
 |-------|-------|------------------------|
 | **Sharing** | `/admin/agent-sharing` | Everything this installation shares: files shared from a chat, public links to a sandboxed agent, chat invites, join requests to answer, shares joined, agents paired with other installations, and who has talked to your agents. The `ui-sharing` skill has it tab by tab. |
 | **MCP** | `/admin/mcp` | Connect a coding harness (Claude Code, Codex, Cursor, VS Code) to Player One in three steps: a key (create, paste or reissue), the harness with one prompt that has it set itself up or the lines by hand, and the watch line. What a harness can do sits in a closed panel. |
-| **Messaging** | `/admin/channels` | Messaging channels (Telegram, Slack, WhatsApp, email, Discord, Signal, iMessage, LINE, in-app). Connect or disconnect channels, test, route urgency tiers, see inbound / outbound activity. |
+| **Connections** (messaging apps) | `/admin/connections` | Messaging channels (Telegram, Slack, WhatsApp, email, Discord, Signal, iMessage, LINE, in-app). Connect or disconnect channels, test, route urgency tiers, see inbound / outbound activity. |
 | **Phone lines** | `/admin/phone-lines` | The telephone lines agents answer and call from: numbers, the model and webhook URLs to copy into the provider, Test, Edit and Remove, and the recent calls with Open chat and Hang up on a live one. A new line is registered by asking the assistant. |
 | **Webhooks** | `/admin/webhooks` | Inbound webhook endpoints that trigger flows / agents. |
 | **Alerts** | `/admin/alerts` | Operator alert rules — how the platform reaches the operator. Its tabs are routes: `/admin/alerts/channels`, `/admin/alerts/history`. |
@@ -185,7 +185,7 @@ Knowing the UI lets you give the user useful next-step pointers:
 
 - "I'll kick off that long-running piece as a **job** — you can watch it at `/jobs/:id` and approve the plan before anything destructive runs."
 - "I've started a flow — you can see it running live at `/manage/flows` and click through to watch the logs, result, and visualiser."
-- "Connect Slack at `/admin/channels` and I can ping you there when this finishes."
+- "Connect Slack at `/admin/connections` and I can ping you there when this finishes."
 - "Your **scheduled tasks** live at `/cron` — jump there to see what's set to run and when; you can run any of them now from the row actions."
 - "Enable Advanced in `Admin → Runtime` to get the Chat Index / System Logs surfaces; I can then point you at the exact session where that happened."
 - "Attach Fold to your workspace from `/workspaces/:id` and I'll start finding matches by meaning instead of keyword."

@@ -1,6 +1,6 @@
 ---
 name: ui-messaging
-description: "The Messaging page (/admin/channels): every messaging and email connection with its live status, setup, test and disconnect. Load when the operator wants to connect, check or remove Telegram, Slack, Discord, WhatsApp, email or another channel, or asks why one is off."
+description: "The messaging apps on the Connections page (/admin/connections), which was the Messaging page: every messaging and email connection with its live status, setup, test and disconnect. Load when the operator wants to connect, check or remove Telegram, Slack, Discord, WhatsApp, email or another channel, or asks why one is off."
 tags: [messaging, channels, channel, registered, secure, telegram, whatsapp, email, signal, connect, disconnect, refresh, test, status, controls, shared, assistant-led, specific, off, switched-off, plugin-settings, set-up, repair]
 parent: ui-admin
 metadata:
@@ -9,9 +9,9 @@ metadata:
 disable-model-invocation: true
 ---
 
-# Messaging (/admin/channels)
+# Messaging apps, on Connections (/admin/connections)
 
-In the sidebar: Admin → Communications → Messaging. A card for every registered messaging or email connection the assistant can use, with live status, secure assistant-led setup, refresh, test and disconnect controls. The list comes from the installed channel catalogue, so extension channels appear without this skill needing a fixed list. Talk to the operator about "which apps your assistant is reachable on", not channels and accounts, unless they go technical.
+In the sidebar: Admin → Communications → Connections, under Messaging apps; `/admin/channels`, its old address, still leads there. A card for every registered messaging or email connection the assistant can use, with live status, secure assistant-led setup, refresh, test and disconnect controls. The list comes from the installed channel catalogue, so extension channels appear without this skill needing a fixed list. Talk to the operator about "which apps your assistant is reachable on", not channels and accounts, unless they go technical.
 
 ## Acting on this page
 

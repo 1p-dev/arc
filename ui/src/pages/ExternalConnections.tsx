@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { Loader2, MessageCircle, Phone, PlugZap, RefreshCcw, Search } from "lucide-react";
+import { Loader2, Phone, PlugZap, RefreshCcw, Search } from "lucide-react";
 import { toast } from "sonner";
 import EmptyState from "@/components/EmptyState";
 import PageHeader from "@/components/PageHeader";
 import PageShell from "@/components/PageShell";
 import { ChannelConnectDialog } from "@/components/connections/ChannelConnectDialog";
+import { MessagingChannels } from "@/components/connections/MessagingChannels";
 import { ConnectDialog } from "@/components/connections/ConnectDialog";
 import { AllowedSenders } from "@/components/connections/AllowedSenders";
 import { PairingRequests } from "@/components/connections/PairingRequests";
@@ -23,7 +24,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
 import { useGateway } from "@/gateway/hooks";
-import { bucketFor, type Bucket, type ChannelAccount } from "@/lib/channel-status";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition, useSiteAssist } from "@/site-assist/SiteAssistContext";
 
@@ -38,8 +38,9 @@ const CONNECTIONS_ASSIST_DEF = defineAssist({
   },
   summary:
     "The Connections page lists the accounts and apps this installation's agents can reach, each with its " +
-    "state, and connects, reconnects and disconnects them.",
-  skills: ["ui-connections"],
+    "state, and connects, reconnects and disconnects them. Its messaging apps section is what was the Messaging page: " +
+    "set up, repair, test, inbound routing and disconnect for every messaging and email app.",
+  skills: ["ui-connections", "ui-messaging"],
   panel: {
     autoOpen: false,
     title: "Connections",
@@ -48,25 +49,16 @@ const CONNECTIONS_ASSIST_DEF = defineAssist({
   },
   prompts: [
     { id: "connected-now", label: "What is connected?", prompt: "What is connected on this installation, and is anything in need of attention?" },
+    {
+      id: "connect-channel",
+      label: "Connect a messaging app",
+      mode: "draft",
+      prompt: "Help me connect a new messaging app. Tell me which apps I can use and walk me through setting one up.",
+    },
   ],
 });
 
-type ChannelsStatus = {
-  channelOrder?: string[];
-  channelLabels?: Record<string, string>;
-  channels?: Record<string, { enablePatch?: Record<string, unknown> } | undefined>;
-  channelAccounts?: Record<string, ChannelAccount[]>;
-};
-
 type DialogState = { manifest: ConnectionManifest; reconnect?: { itemId: string } } | null;
-
-const STATE_WORDS: Record<Bucket, string> = {
-  connected: "Connected",
-  configured: "Set up, not running",
-  error: "Needs attention",
-  unconfigured: "Not connected",
-  off: "Off",
-};
 
 function setupPrompt(label: string): string {
   return `Help me connect ${label}. Keep any secret out of the chat by asking for it through a secure field.`;
@@ -84,7 +76,6 @@ export default function ExternalConnections() {
   const [adapters, setAdapters] = useState<ConnectionManifest[]>([]);
   const [signIn, setSignIn] = useState<SignInReadiness>({ ready: true });
   const [accounts, setAccounts] = useState<ConnectedAccount[]>([]);
-  const [channels, setChannels] = useState<ChannelsStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -100,11 +91,10 @@ export default function ExternalConnections() {
   const [removing, setRemoving] = useState(false);
 
   const load = useCallback(async () => {
-    // Each owner answers for itself: messaging apps still show when the connection service is down.
-    const [catalogue, list, status] = await Promise.all([
+    // Messaging apps read their own status, so they still show when the connection service is down.
+    const [catalogue, list] = await Promise.all([
       gw.request("connections.catalogue", {}),
       gw.request("connections.list", {}),
-      gw.request("channels.status", { probe: false }),
     ]);
     if (catalogue.ok) {
       const payload = catalogue.payload as Catalogue;
@@ -114,7 +104,6 @@ export default function ExternalConnections() {
       if (payload.ownerAgentId) setOwnerAgentId(payload.ownerAgentId);
     }
     if (list.ok) setAccounts((list.payload as { connections: ConnectedAccount[] }).connections);
-    if (status.ok) setChannels(status.payload as ChannelsStatus);
     const failed = !catalogue.ok ? catalogue : !list.ok ? list : null;
     setError(failed ? failed.error?.message ?? "Could not read what is connected." : null);
   }, [gw]);
@@ -185,21 +174,6 @@ export default function ExternalConnections() {
   const inGroup = (group: "accounts" | "storage") =>
     visibleAdapters.filter((adapter) => (adapter.presentation?.group ?? "accounts") === group);
 
-  const channelRows = useMemo(() => {
-    if (!channels) return [];
-    const order = channels.channelOrder ?? Object.keys(channels.channels ?? {});
-    return order
-      .filter((id) => channels.channels?.[id] !== undefined)
-      .map((id) => {
-        const list = channels.channelAccounts?.[id] ?? [];
-        const buckets = list.map(bucketFor);
-        const state: Bucket =
-          (["connected", "error", "configured"] as const).find((bucket) => buckets.includes(bucket)) ?? "unconfigured";
-        return { id, label: channels.channelLabels?.[id] ?? id, state };
-      })
-      .filter((row) => matches(query, row.label));
-  }, [channels, query]);
-
   const groups: Array<[string, ConnectionManifest[]]> = [
     ["Accounts", inGroup("accounts")],
     ["Storage", inGroup("storage")],
@@ -211,7 +185,7 @@ export default function ExternalConnections() {
         <PageHeader
           icon={PlugZap}
           title="Connections"
-          description="Accounts and apps your agents can reach. Your AI models are on Providers."
+          description="Accounts, storage and messaging apps your agents can reach. Your AI models are on Providers."
           actions={(
             <Button size="sm" variant="outline" className="h-8 text-xs" disabled={refreshing || loading} onClick={() => void refresh()}>
               {refreshing
@@ -273,8 +247,22 @@ export default function ExternalConnections() {
                 </Group>
               ),
             )}
-            {channelRows.length > 0 && (
-              <Group title="Messaging apps">
+            <MessagingChannels
+              query={query}
+              tokenForms={channelForms.map((form) => form.channel)}
+              onTokenConnect={(channel, label, enablePatch) => {
+                const form = channelForms.find((entry) => entry.channel === channel);
+                if (form) setChannelDialog({ form, label, enablePatch });
+              }}
+              renderChannelExtras={(channel) => (
+                <>
+                  <PairingRequests channel={channel} onApproved={() => setApprovals((count) => count + 1)} />
+                  <AllowedSenders channel={channel} refreshKey={approvals} />
+                </>
+              )}
+            />
+            {matches(query, "Phone lines") && (
+              <Group title="Phone">
                 <li className="flex items-center gap-3 px-4 py-3">
                   <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-muted">
                     <Phone className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
@@ -287,44 +275,9 @@ export default function ExternalConnections() {
                     <Link to="/admin/phone-lines">Manage</Link>
                   </Button>
                 </li>
-                {channelRows.map((row) => (
-                  <li key={row.id} className="flex items-start gap-3 px-4 py-3">
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-muted">
-                      <MessageCircle className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-                    </span>
-                    <div className="min-w-0 flex-1 space-y-2">
-                      <div>
-                        <div className="text-sm font-medium">{row.label}</div>
-                        <div className="text-xs text-muted-foreground">{STATE_WORDS[row.state]}</div>
-                      </div>
-                      {row.state !== "unconfigured" && (
-                        <>
-                          <PairingRequests channel={row.id} onApproved={() => setApprovals((count) => count + 1)} />
-                          <AllowedSenders channel={row.id} refreshKey={approvals} />
-                        </>
-                      )}
-                    </div>
-                    {(() => {
-                      const form = row.state === "unconfigured" ? channelForms.find((entry) => entry.channel === row.id) : undefined;
-                      return form ? (
-                        <Button
-                          size="sm"
-                          className="h-8 shrink-0 text-xs"
-                          onClick={() => setChannelDialog({ form, label: row.label, enablePatch: channels?.channels?.[row.id]?.enablePatch })}
-                        >
-                          Connect
-                        </Button>
-                      ) : (
-                        <Button asChild size="sm" variant="outline" className="h-8 shrink-0 text-xs">
-                          <Link to="/admin/channels">{row.state === "unconfigured" ? "Set up" : "Manage"}</Link>
-                        </Button>
-                      );
-                    })()}
-                  </li>
-                ))}
               </Group>
             )}
-            {groups.every(([, rows]) => rows.length === 0) && channelRows.length === 0 && (
+            {groups.every(([, rows]) => rows.length === 0) && !query && (
               <EmptyState icon={PlugZap} title={query ? "Nothing matches that search" : "Nothing to connect here yet"} />
             )}
           </>

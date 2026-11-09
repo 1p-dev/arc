@@ -93,7 +93,6 @@ const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/admin/api-keys/mcp": { title: "API keys", subtitle: "Keys external apps authenticate with" },
   "/admin/mcp": { title: "MCP", subtitle: "Connect a coding harness" },
   "/admin/connections": { title: "Connections", subtitle: "Accounts and apps your agents can reach" },
-  "/admin/channels": { title: "Messaging", subtitle: "Connected platforms and accounts" },
   "/admin/phone-lines": { title: "Phone lines", subtitle: "Telephone lines and the calls they carried" },
   "/admin/observe": { title: "Observe", subtitle: "Trace viewer over captured LLM calls" },
   "/admin/resources": { title: "Resources", subtitle: "CPU, memory, and runtime resource usage" },

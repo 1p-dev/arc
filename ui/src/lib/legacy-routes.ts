@@ -44,7 +44,10 @@ export const LEGACY_ROUTE_MAP: ReadonlyArray<readonly [from: string, to: string]
   ["/settings/site", "/admin/branding"],
   ["/settings", "/admin/branding"],
   // Pages that lived under Manage > System or Manage > Advanced.
-  ["/manage/messaging", "/admin/channels"],
+  ["/manage/messaging", "/admin/connections"],
+  // Messaging folded into Connections (2026-11-09): every messaging app is a row on the one page
+  // that connects everything. Its old address is in shipped skills and links agents have written.
+  ["/admin/channels", "/admin/connections"],
   ["/manage/endpoints", "/admin/endpoints"],
   ["/manage/webhooks", "/admin/webhooks"],
   ["/manage/observe", "/admin/observe"],

@@ -19,7 +19,7 @@ In the sidebar: Admin → Communications → Connections. One row per thing this
 - **Connect one.** The operator can do it here, with **Connect**, or you can take them through it. The steps are the same either way, and the secret goes into their browser field, never the chat. Only the main agent runs the setup through the `connections` tool; any other agent sends the operator to this page.
 - **Reconnect** signs in again with the app already stored, for a sign-in that expired or a wider set of permissions.
 - **Disconnect** removes the connection, and anything using it stops working until it is connected again. Say so before you do it.
-- **Messaging apps** show here for one view of everything; setting them up stays on [Messaging](/admin/channels).
+- **Messaging apps** are a section of this page, what was the Messaging page: Telegram, Discord and Slack connect here with a token form, the rest with the assistant, and each card has test, inbound routing and disconnect; load `ui-messaging` for them. Under a set-up app, the operator approves who is waiting to message its bot and removes who may.
 
 ## The boundary (partial coverage)
 
@@ -31,7 +31,7 @@ The page says "Signing in needs a public https address" when this installation h
 
 ## Related places
 
-- Messaging -- `/admin/channels`
+- Phone lines -- `/admin/phone-lines`
 - Providers, for AI models -- `/admin/providers`
 - Vault, where the secrets live -- reach it through the `web-ui-pages` skill
 

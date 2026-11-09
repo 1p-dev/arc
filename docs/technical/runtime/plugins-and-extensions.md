@@ -83,7 +83,7 @@ Eighty-two directories, of which eighty are extensions and two hold shared helpe
 
 | Kind | Count | Notes |
 |---|---|---|
-| Channel extensions | 20 | Each declares `channels` in its manifest and surfaces on Admin > Communications (`/admin/channels`). |
+| Channel extensions | 20 | Each declares `channels` in its manifest and surfaces on Admin > Communications (`/admin/connections`). |
 | Provider extensions | 36 | One per supported provider id, forty-six ids in all. See [Models, providers and routing](../subsystems/models.md). |
 | Web search providers | 6 | Two also register a tool. |
 | Speech and media understanding providers | 4 | Text to speech, and transcription. |
