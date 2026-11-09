@@ -59,11 +59,30 @@ export type AutoModelOutcome =
       /** Clamped to the chosen row's levels; absent when the model has no level to set. */
       thinking?: EffortLevel;
       probability: number;
+      /** The top options with their probabilities, the winner first (at most RANKED_SHOWN). */
+      ranked: RankedOption[];
       /** The decision model that answered, `provider/model`. */
       decidedBy: string;
       latencyMs: number;
     }
-  | { kind: "kept"; reason: "no-models" | "unsure" | "failed"; detail?: string };
+  | { kind: "kept"; reason: "unsure"; detail: string; ranked: RankedOption[]; decidedBy: string }
+  | { kind: "kept"; reason: "no-models" | "failed"; detail?: string };
+
+/** One option the decision model weighed, by its option id. */
+export interface RankedOption {
+  key: string;
+  probability: number;
+}
+
+/** How many of the decision model's top options an outcome carries. */
+const RANKED_SHOWN = 3;
+
+function rankedOf(answer: ChoiceAnswer): RankedOption[] {
+  return Object.entries(answer.probabilities)
+    .map(([key, probability]) => ({ key, probability }))
+    .toSorted((a, b) => b.probability - a.probability)
+    .slice(0, RANKED_SHOWN);
+}
 
 export interface AutoChooseParams {
   prompt: string;
@@ -129,13 +148,16 @@ export async function chooseAutoModel(
   const effort = effortAnswer?.type === "choice" ? effortAnswer : undefined;
   let chosen: AutoModelChoice | undefined;
   let probability = 1;
+  let ranked: RankedOption[];
   if (choices.length === 1) {
     chosen = choices[0];
+    ranked = [{ key: chosen.key, probability: 1 }];
   } else {
     if (modelAnswer?.type !== "choice") {
       return { kind: "kept", reason: "failed", detail: "the decision model gave no model choice" };
     }
     probability = winnerProbability(modelAnswer);
+    ranked = rankedOf(modelAnswer);
     chosen = choices.find((choice) => choice.key === modelAnswer.choice);
     if (!chosen) {
       return {
@@ -145,7 +167,13 @@ export async function chooseAutoModel(
       };
     }
     if (probability < AUTO_MIN_PROBABILITY) {
-      return { kind: "kept", reason: "unsure", detail: `${chosen.key} at ${probability.toFixed(2)}` };
+      return {
+        kind: "kept",
+        reason: "unsure",
+        detail: `${chosen.key} at ${probability.toFixed(2)}`,
+        ranked,
+        decidedBy: `${result.provider}/${result.model}`,
+      };
     }
   }
   const row = chosen.rows[0];
@@ -157,6 +185,7 @@ export async function chooseAutoModel(
     model: row.id,
     ...(thinking ? { thinking } : {}),
     probability,
+    ranked,
     decidedBy: `${result.provider}/${result.model}`,
     latencyMs: result.latencyMs,
   };

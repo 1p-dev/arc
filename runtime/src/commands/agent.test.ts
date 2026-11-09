@@ -1973,6 +1973,7 @@ describe("agentCommand", () => {
           model: "gpt-5.2",
           thinking: "high",
           probability: 0.82,
+          ranked: [{ key: "gpt-5.2", probability: 0.82 }],
           decidedBy: "typesafe/jev-1.13.0",
           latencyMs: 300,
         });
@@ -2029,9 +2030,13 @@ describe("agentCommand", () => {
         seedRoutingDefaultChain(["openai/gpt-4.1-mini"]);
         writeRoutingTable({ default: { auto: true, models: ["openai/gpt-4.1-mini", "openai/gpt-5.2"] } });
         mockConfig(home, store, { models: { "openai/gpt-4.1-mini": {}, "openai/gpt-5.2": {} } });
-        const spy = vi
-          .spyOn(autoModelRunModule, "runAutoModel")
-          .mockResolvedValue({ kind: "kept", reason: "unsure", detail: "gpt-5.2 at 0.21" });
+        const spy = vi.spyOn(autoModelRunModule, "runAutoModel").mockResolvedValue({
+          kind: "kept",
+          reason: "unsure",
+          detail: "gpt-5.2 at 0.21",
+          ranked: [{ key: "gpt-5.2", probability: 0.21 }],
+          decidedBy: "typesafe/jev-1.13.0",
+        });
         auto = spy;
 
         await agentCommand({ message: "hi", sessionKey: "agent:main:main" }, runtime);

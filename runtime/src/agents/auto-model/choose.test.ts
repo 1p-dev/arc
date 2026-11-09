@@ -66,6 +66,10 @@ describe("chooseAutoModel", () => {
       model: "claude-opus-5-5",
       thinking: "high",
       probability: 0.8,
+      ranked: [
+        { key: "opus", probability: 0.8 },
+        { key: "flash", probability: 0.2 },
+      ],
       decidedBy: "typesafe/jev-1.13.0",
       latencyMs: 310,
     });
