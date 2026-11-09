@@ -131,6 +131,10 @@ describe("skills_load change routing", () => {
       expect(output).toContain("Usage history stays in the task or session record");
       expect(output).toContain("Only the owner may clean these agent-workspace notes");
       expect(output).not.toContain("Clean only these agent-workspace notes with `save_memory");
+      // The body is the one the search and a guide send: no frontmatter for a
+      // caller that cannot edit the file.
+      expect(output).toContain("# Example");
+      expect(output).not.toContain("name: example");
     } finally {
       rmSync(workspace, { recursive: true, force: true });
     }

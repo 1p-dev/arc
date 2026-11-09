@@ -62,6 +62,28 @@ describe("formatSkillBody", () => {
     expect(formatSkillBody({ limitSkillNoteForLoad: noLimit, name: "demo", hit, notes: null })).toBe(body);
   });
 
+  it("puts the caller's lines after the source, and keeps the file whole for a caller that edits it", () => {
+    // skills_load's shape: the same body as the search and a guide, with how
+    // this caller saves a change, and the frontmatter only when it edits the file.
+    const body = formatSkillBody({
+      limitSkillNoteForLoad: noLimit,
+      name: "demo",
+      hit,
+      notes: null,
+      afterSource: "\nSaving changes: edit it.",
+      keepFrontmatter: true,
+    });
+    expect(body).toBe(
+      "Source: workspace (`/work/skills/demo/SKILL.md`)\nSaving changes: edit it.\n\n---\nname: demo\ndescription: A demo.\n---\n\n# Demo\n\nDo the thing.\n",
+    );
+  });
+
+  it("hands notes upkeep to the owner for a sandboxed caller", () => {
+    const body = formatSkillBody({ limitSkillNoteForLoad: noLimit, name: "demo", hit, notes, ownerOnly: true });
+    expect(body).toContain("Only the owner may clean these shared notes");
+    expect(body).not.toContain('save_memory({ skill: "demo", scope: "shared"');
+  });
+
   it("applies the load limit to each note and warns that it was cut", () => {
     const body = formatSkillBody({ limitSkillNoteForLoad: cutAtFive, name: "demo", hit, notes });
     expect(body).toContain("Skill notes truncated for this load [skill=demo; scope=shared; sourceBytes=13;");

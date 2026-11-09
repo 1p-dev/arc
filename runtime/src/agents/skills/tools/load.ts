@@ -61,8 +61,7 @@ import {
   type SearchableSkill,
 } from "../sync.js";
 import {
-  appendNoteSections,
-  formatAttachedNotes,
+  formatSkillBody,
   readAttachedNotes,
   type LimitNote,
   type LimitedSkillNote,
@@ -311,16 +310,24 @@ function formatHit(
   limitSkillNoteForLoad: LimitNote,
   name: string,
   hit: ResolvedSkill,
-  content: string,
   notes: SkillNoteSources | null,
   changeRoute: SkillChangeRoute,
   workspaceDir: string | undefined,
 ): string {
-  const head = `# Skill: ${name}\n${formatResolvedSkillSource(hit)}${formatStrayWorkspaceNote(hit, workspaceDir)}\n${formatChangeGuidance(name, changeRoute, notes, false, hit.projectId)}\n\n${content}`;
-  // Attachment order (shared, agent, project) is skill-body.ts's, which the
-  // hydrated context_search attaches through as well.
-  const sections = formatAttachedNotes(limitSkillNoteForLoad, name, notes, changeRoute.mode === "owner");
-  return appendNoteSections(head, content, sections);
+  // The body is the one the search and a guide send (skill-body.ts), under this
+  // tool's heading and how this caller may save a change. The frontmatter stays
+  // only for a caller that edits the file itself, so its edit round-trips.
+  const afterSource = `${formatStrayWorkspaceNote(hit, workspaceDir)}\n${formatChangeGuidance(name, changeRoute, notes, false, hit.projectId)}`;
+  const body = formatSkillBody({
+    limitSkillNoteForLoad,
+    name,
+    hit,
+    notes,
+    afterSource,
+    keepFrontmatter: changeRoute.mode === "direct",
+    ownerOnly: changeRoute.mode === "owner",
+  });
+  return `# Skill: ${name}\n${body}`;
 }
 
 function formatPreview(
@@ -723,15 +730,7 @@ export function createSkillsLoadTool(
                 only.changeRoute,
                 workspaceDir,
               )
-            : formatHit(
-                limitSkillNoteForLoad,
-                only.name,
-                only.hit,
-                only.hit.content,
-                only.notes ?? null,
-                only.changeRoute,
-                workspaceDir,
-              );
+            : formatHit(limitSkillNoteForLoad, only.name, only.hit, only.notes ?? null, only.changeRoute, workspaceDir);
           // A single skill can itself exceed the runtime tool-result limit. Warn
           // at the top (survives the runtime's tail-truncation) so the agent
           // knows the content below is cut rather than acting on a partial skill.
@@ -776,15 +775,7 @@ export function createSkillsLoadTool(
                 h.changeRoute,
                 workspaceDir,
               )
-            : formatHit(
-                limitSkillNoteForLoad,
-                h.name,
-                h.hit,
-                h.hit.content,
-                h.notes ?? null,
-                h.changeRoute,
-                workspaceDir,
-              );
+            : formatHit(limitSkillNoteForLoad, h.name, h.hit, h.notes ?? null, h.changeRoute, workspaceDir);
           // Always deliver at least one skill; omit any further skill that would bust the budget.
           if (delivered.length > 0 && used + body.length > MAX_OUTPUT_CHARS) {
             omitted.push(h.name);

@@ -162,20 +162,32 @@ export function appendNoteSections(head: string, content: string, sections: read
 }
 
 /**
- * The skill as a search inlines it: its source line, the body without its
- * frontmatter, then the attached notes under their sections with the same
- * load limit. Not the change guidance `skills_load` adds (how this caller may
- * save a change): that is for the agent that is about to edit the skill, and
- * the agent can load the skill for it.
+ * A skill's text as every route sends it: the search's inline, a tool's guide
+ * and `skills_load`. Its source line, the body without its frontmatter, then
+ * the attached notes under their sections with the same load limit.
+ *
+ * `skills_load` adds its heading and, through `afterSource`, how this caller
+ * may save a change; the search and a guide leave that out, since it is for an
+ * agent about to edit the skill, which loads it for that. A caller that may
+ * edit the file itself (`keepFrontmatter`) gets the file whole, frontmatter
+ * included, so the edit round-trips. `ownerOnly` is a sandboxed caller, whose
+ * notes upkeep goes to the owner.
  */
 export function formatSkillBody(params: {
   limitSkillNoteForLoad: LimitNote;
   name: string;
   hit: ResolvedSkill;
   notes: SkillNoteSources | null;
+  afterSource?: string;
+  keepFrontmatter?: boolean;
+  ownerOnly?: boolean;
 }): string {
   const { limitSkillNoteForLoad, name, hit, notes } = params;
-  const body = stripFrontmatter(hit.content);
-  const head = `${formatResolvedSkillSource(hit)}\n\n${body}`;
-  return appendNoteSections(head, body, formatAttachedNotes(limitSkillNoteForLoad, name, notes, false));
+  const body = params.keepFrontmatter ? hit.content : stripFrontmatter(hit.content);
+  const head = `${formatResolvedSkillSource(hit)}${params.afterSource ?? ""}\n\n${body}`;
+  return appendNoteSections(
+    head,
+    body,
+    formatAttachedNotes(limitSkillNoteForLoad, name, notes, params.ownerOnly ?? false),
+  );
 }
