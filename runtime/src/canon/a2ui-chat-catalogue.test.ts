@@ -554,6 +554,9 @@ describe("rule: enums enforced", () => {
     for (const fit of ["contain", "cover", "fill", "none", "scaleDown"]) {
       accepted(card({ id: "root", component: "Image", url: "https://x/y.png", fit }));
     }
+    for (const aspect of ["square", "wide", "tall"]) {
+      accepted(card({ id: "root", component: "Image", url: "https://x/y.png", aspect }));
+    }
   });
 });
 

@@ -832,6 +832,9 @@ export const COMPONENTS = Object.freeze({
       description: p("string", { bindable: true, max: LIMITS.maxLabelChars }),
       fit: p("enum", { enum: ["contain", "cover", "fill", "none", "scaleDown"] }),
       variant: p("enum", { enum: ["icon", "avatar", "smallFeature", "mediumFeature", "largeFeature", "header"] }),
+      // The picture's box: square (a tile's own default), wide (16:9) or tall (3:4). Frank, 2026-11-09: the
+      // shape is the card's to choose; left out, the variant and its place decide.
+      aspect: p("enum", { enum: ["square", "wide", "tall"] }),
     }),
     children: "none",
   }),

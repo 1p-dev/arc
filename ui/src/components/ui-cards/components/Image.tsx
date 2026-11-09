@@ -22,6 +22,8 @@ export function PicturesOpen({ value, children }: { value: PictureOpen; children
 
 export type ImageFit = "contain" | "cover" | "fill" | "none" | "scaleDown";
 export type ImageVariant = "icon" | "avatar" | "smallFeature" | "mediumFeature" | "largeFeature" | "header";
+export type ImageAspect = "square" | "wide" | "tall";
+const ASPECTS: ReadonlySet<string> = new Set<ImageAspect>(["square", "wide", "tall"]);
 
 export type ImageProps = {
   /** The resolved URL (the host turns a `{ src | workspace | avatar }` handle into one, seam S10). Only `https:` or a same-origin path is drawn; never an SVG. */
@@ -31,6 +33,8 @@ export type ImageProps = {
   fit?: ImageFit;
   /** The standard A2UI variants: a 24 px icon, a round 40 px avatar, and feature pictures at three widths plus a full-width header. */
   variant?: ImageVariant;
+  /** The box's shape when the card names one: square, wide (16:9) or tall (3:4); left out, the variant and its place decide. */
+  aspect?: ImageAspect;
 };
 
 const FIT: Record<ImageFit, string> = { contain: "contain", cover: "cover", fill: "fill", none: "none", scaleDown: "scale-down" };
@@ -47,7 +51,7 @@ const FIT: Record<ImageFit, string> = { contain: "contain", cover: "cover", fill
  * width. A picture opens the lightbox on a click or a tap (DECISIONS 56,
  * Lightbox.tsx), with the pictures of the item it belongs to.
  */
-export default function Image({ url, description, fit, variant = "largeFeature" }: ComponentProps<ImageProps>) {
+export default function Image({ url, description, fit, variant = "largeFeature", aspect }: ComponentProps<ImageProps>) {
   const [failed, setFailed] = useState(false);
   const open = useContext(PictureOpenContext);
   const [viewing, setViewing] = useState<{ pictures: LightboxPicture[]; index: number; opener: HTMLElement } | null>(null);
@@ -68,7 +72,7 @@ export default function Image({ url, description, fit, variant = "largeFeature" 
   const picture = <img className="uc-img" style={{ objectFit: objectFit as React.CSSProperties["objectFit"] }} src={url} alt={text} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(true)} />;
   const openable = open !== "off" && v !== "icon";
   return (
-    <figure className="uc-figure" data-variant={v} data-fit={asked}>
+    <figure className="uc-figure" data-variant={v} data-fit={asked} data-aspect={typeof aspect === "string" && ASPECTS.has(aspect) ? aspect : undefined}>
       <div className="uc-img-box">
         {openable ? (
           <button

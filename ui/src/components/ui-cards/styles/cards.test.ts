@@ -106,7 +106,8 @@ const GAINED = [
 /** The page and the surface map to the app's own tokens in both themes, so the dark block does not restate them (tones.test.ts). */
 const DARK = ["--uc-hair", "--uc-hair-strong", "--uc-scrim", "--uc-sh-inner", "--uc-sh-chip", "--uc-sh-input", "--uc-brand-soft", ...["success", "warning", "info", "danger"].flatMap((tone) => [`--uc-${tone}-fg`, `--uc-${tone}-soft`])];
 /** Custom properties a rule may set on its own element: the backing's colour and inset, the thumb colour on the scrim, a grid's narrowest cell, a card body's gap. */
-const LOCAL = ["--uc-backing", "--uc-backing-inset", "--uc-thumb", "--uc-grid-floor", "--uc-col-gap"];
+// --uc-aspect: the shape a card names on a picture (Image.aspect), set on its figure and read by the box.
+const LOCAL = ["--uc-backing", "--uc-backing-inset", "--uc-thumb", "--uc-grid-floor", "--uc-col-gap", "--uc-aspect"];
 
 describe("the stylesheet family", () => {
   it("gives a feature picture a definite width beside text in a row and in a horizontal list, so the box never draws 0 by 0", () => {
@@ -731,9 +732,10 @@ describe("a card composed from components, as finished as the demo's (lane cards
   });
 
   it("draws a header picture at 16:9, 3:2 on a phone, at the inner radius", () => {
-    expect(rule('.ui-card .uc-figure[data-variant="header"] .uc-img-box')).toMatch(/aspect-ratio:\s*16 \/ 9/);
+    // The variant's shape, unless the card names one (Image.aspect sets --uc-aspect on the figure).
+    expect(rule('.ui-card .uc-figure[data-variant="header"] .uc-img-box')).toMatch(/aspect-ratio:\s*var\(--uc-aspect,\s*16 \/ 9\)/);
     const phone = rules().find((r) => r.context.includes("max-width: 440px") && r.selector === '.ui-card .uc-figure[data-variant="header"] .uc-img-box');
-    expect(phone?.body).toMatch(/aspect-ratio:\s*3 \/ 2/);
+    expect(phone?.body).toMatch(/aspect-ratio:\s*var\(--uc-aspect,\s*3 \/ 2\)/);
     expect(rule(".ui-card .uc-img-box")).toMatch(/border-radius:\s*var\(--uc-radius-sm\)/);
   });
 
@@ -822,7 +824,7 @@ describe("the recipes lane's batch 3 against the demo (lane cards-polish)", () =
   it("draws a stay drawn through a template child as the demo's stay tile: its picture flush and square (Frank, 2026-11-09), 12 px in, 16 px corners, lines 4 px apart (4, 5)", () => {
     const pic = '.ui-card .uc-choice:not([data-layout="row"]) > .uc-choice-slot > .uc-column > .uc-figure[data-variant="header"]:first-child';
     expect(find(pic)).toMatch(/margin:\s*calc\(-1 \* var\(--uc-pad-tile\)\)/);
-    expect(find(`${pic} .uc-img-box`)).toMatch(/aspect-ratio:\s*1;/);
+    expect(find(`${pic} .uc-img-box`)).toMatch(/aspect-ratio:\s*var\(--uc-aspect,\s*1\);/);
     expect(find('.ui-card .uc-choice:not([data-layout="row"]):has(> .uc-choice-slot > .uc-column > .uc-figure[data-variant="header"]:first-child)')).toMatch(/padding:\s*var\(--uc-pad-tile\);\s*border-radius:\s*var\(--uc-radius-tile-picture\)/);
     expect(find('.ui-card .uc-choice:not([data-layout="row"]) > .uc-choice-slot > .uc-column')).toMatch(/--uc-col-gap:\s*var\(--uc-gap-line\);\s*gap:\s*var\(--uc-col-gap\)/);
   });

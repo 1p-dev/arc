@@ -46,8 +46,8 @@ const RULES = (() => {
 const matching = (element: Element, declaration: RegExp) => RULES.filter((rule) => declaration.test(rule.body) && rule.parts.some((part) => element.matches(part)));
 /** The stay band: a tile's opening picture drawn 132 px tall. */
 const band = (box: Element) => matching(box, /height:\s*132px/);
-/** A square box. */
-const square = (box: Element) => matching(box, /aspect-ratio:\s*1;/);
+/** A square box: the tile's own, which a shape the card names (Image.aspect, --uc-aspect) replaces. */
+const square = (box: Element) => matching(box, /aspect-ratio:\s*var\(--uc-aspect,\s*1\);/);
 
 function card(components: Array<Record<string, unknown>>, data: Record<string, unknown>, uiId: string): CardRecord {
   return {
@@ -129,6 +129,28 @@ describe("a product's picture is square and filled (DECISIONS 70)", () => {
       expect(squares[0].body).toMatch(/border-radius:\s*var\(--uc-radius-tile-picture\) var\(--uc-radius-tile-picture\) 0 0/);
       // Flush with the tile's top and sides: the tile's full width.
       expect(matching(figure, /margin:\s*calc\(-1 \* var\(--uc-pad-tile\)\)/)).toHaveLength(1);
+    }
+  });
+
+  it("draws the shape a card names on its picture, wide or tall, over the tile's square", async () => {
+    const shapes: Array<[string, RegExp]> = [
+      ["wide", /--uc-aspect:\s*16 \/ 9;/],
+      ["tall", /--uc-aspect:\s*3 \/ 4;/],
+      ["square", /--uc-aspect:\s*1;/],
+    ];
+    for (const [serial, [aspect, shape]] of shapes.entries()) {
+      const { container, unmount } = render(<UiSurface card={card(tiles({ aspect }), ITEMS, `ui_settle70aspect000000${serial}`)} onAction={() => {}} live />);
+      await screen.findByText("Rosselli");
+      expect(container.querySelector('[data-ui-cards="diagnostics"]')).toBeNull();
+      const figures = container.querySelectorAll('.uc-card[data-tier="tile"] > .uc-column > .uc-figure:first-child');
+      expect(figures.length).toBeGreaterThan(0);
+      for (const figure of figures) {
+        expect(figure).toHaveAttribute("data-aspect", aspect);
+        // The figure sets the shape, and the tile's box reads it before its own square.
+        expect(matching(figure, shape)).toHaveLength(1);
+        expect(square(figure.querySelector(".uc-img-box") as Element)).toHaveLength(1);
+      }
+      unmount();
     }
   });
 

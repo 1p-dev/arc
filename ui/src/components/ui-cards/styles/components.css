@@ -61,7 +61,7 @@
 }
 .ui-card .uc-card[data-tier="tile"] > .uc-column > .uc-figure:first-child:is([data-variant="mediumFeature"], [data-variant="largeFeature"], [data-variant="header"]) .uc-img-box,
 .ui-card .uc-choice:not([data-layout="row"]) > .uc-choice-slot > .uc-column > .uc-figure[data-variant="header"]:first-child .uc-img-box {
-  aspect-ratio: 1;
+  aspect-ratio: var(--uc-aspect, 1);
   border-radius: var(--uc-radius-tile-picture) var(--uc-radius-tile-picture) 0 0;
 }
 /* A Card's body, its Column, at every tier but a list's row (whose rows keep the lists' tight lines): blocks apart and
@@ -2783,7 +2783,7 @@
 .ui-card .uc-img-box {
   position: relative;
   width: 100%;
-  aspect-ratio: 16 / 9;
+  aspect-ratio: var(--uc-aspect, 16 / 9);
   background: var(--uc-muted);
   border-radius: var(--uc-radius-sm);
   overflow: hidden;
@@ -2813,7 +2813,7 @@
   flex: none;
 }
 .ui-card .uc-figure[data-variant="smallFeature"] .uc-img-box {
-  aspect-ratio: 1;
+  aspect-ratio: var(--uc-aspect, 1);
   border-radius: var(--uc-radius-sm);
 }
 .ui-card .uc-figure[data-variant="avatar"] {
@@ -2915,12 +2915,23 @@
 /* A header picture: the full width at 16:9, 3:2 on a phone (the demo's opened card), always covering its box
    (Image.tsx), at the inner radius */
 .ui-card .uc-figure[data-variant="header"] .uc-img-box {
-  aspect-ratio: 16 / 9;
+  aspect-ratio: var(--uc-aspect, 16 / 9);
 }
 @container uic (max-width: 440px) {
   .ui-card .uc-figure[data-variant="header"] .uc-img-box {
-    aspect-ratio: 3 / 2;
+    aspect-ratio: var(--uc-aspect, 3 / 2);
   }
+}
+/* A shape the card names (Image.aspect): square, wide 16:9 or tall 3:4, over the variant's and the tile's own. The
+   rules that size a box read --uc-aspect first; an icon and an avatar keep their own. */
+.ui-card .uc-figure[data-aspect="square"] {
+  --uc-aspect: 1;
+}
+.ui-card .uc-figure[data-aspect="wide"] {
+  --uc-aspect: 16 / 9;
+}
+.ui-card .uc-figure[data-aspect="tall"] {
+  --uc-aspect: 3 / 4;
 }
 /* ── AudioPlayer: a compact 44 px row, play, seek, time; never autoplay ── */
 .ui-card .uc-audio {
