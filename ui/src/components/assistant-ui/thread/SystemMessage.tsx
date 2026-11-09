@@ -7,6 +7,7 @@
 // dedicated card. Model-only and unknown system entries render nothing.
 
 import { memo, useContext, useRef, useState } from "react";
+import type { ModelInitiatedBy } from "@/lib/modelInitiatedBy";
 import { useMessage } from "@assistant-ui/react";
 import { useAuiState } from "@assistant-ui/store";
 import { avatarPopClass } from "@/lib/avatarPop";
@@ -82,7 +83,7 @@ const SystemEntryRenderer = memo(function SystemEntryRenderer({
         provider?: string;
         modelId?: string;
         credentialType?: string;
-        initiatedBy?: "agent";
+        initiatedBy?: ModelInitiatedBy;
         thinkingLevel?: string;
       }
     | undefined;

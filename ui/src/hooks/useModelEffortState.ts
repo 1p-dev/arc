@@ -86,6 +86,13 @@ export interface ModelEffortState {
   ) => "retracted" | "unpinned" | "pinned" | "unchanged";
   pickEffort: (level: string) => void;
   setFast: (on: boolean) => void;
+  /** A new chat set to Auto: its first message asks the decision model for
+   *  the model and effort, so the trigger reads "Auto" until then. */
+  autoModel: boolean;
+  /** The chat has not started, so it can be set to Auto. */
+  canStartOnAuto: boolean;
+  /** Set this new chat to Auto. */
+  pickAuto: () => void;
 }
 
 /** The model-choice revision as React state, for a reader that keys a
@@ -155,6 +162,7 @@ function labelFor(row: ModelChoice | null, ref: string | null): string {
 
 export function useModelEffortState(): ModelEffortState | null {
   const ctx = useChatModelOptional();
+  const autoModel = ctx?.autoModel === true;
   const effectiveModel = ctx?.effectiveModel ?? null;
   const [provider, modelId] = splitModelRef(effectiveModel);
   const lookup = useSingleModelLookup(provider, modelId);
@@ -243,7 +251,8 @@ export function useModelEffortState(): ModelEffortState | null {
         selectModel(next, effortOnSwitch(activeEffort, activeEffortIsOverride, nextRow?.effort));
       };
       const follow = (): "unpinned" | "unchanged" => {
-        if (activeModel === null) return "unchanged";
+        // A new chat on Auto has no pin, but following routing still takes Auto off.
+        if (activeModel === null && !autoModel) return "unchanged";
         switchTo(null, routingModel);
         return "unpinned";
       };
@@ -262,6 +271,7 @@ export function useModelEffortState(): ModelEffortState | null {
       activeEffort,
       activeEffortIsOverride,
       activeModel,
+      autoModel,
       cancelQueuedModelChange,
       effectiveModel,
       routingModel,
@@ -287,11 +297,11 @@ export function useModelEffortState(): ModelEffortState | null {
     routingModel,
     current,
     ready: ctx.modelReady && (!modelId || lookup.settled || interim !== null),
-    label,
+    label: autoModel ? "Auto" : label,
     spec,
     shape,
     level,
-    effortText: triggerEffortText(spec, level),
+    effortText: autoModel ? null : triggerEffortText(spec, level),
     routeLevel: effectiveModel ? routeLevelFor(effectiveModel) : null,
     fast: ctx.activeFast === true && spec?.toggles?.fast === true,
     pendingApply: ctx.pendingApply,
@@ -301,5 +311,8 @@ export function useModelEffortState(): ModelEffortState | null {
     pickModel,
     pickEffort: (next) => selectEffort?.(next),
     setFast: (on) => selectFast?.(on),
+    autoModel,
+    canStartOnAuto: ctx.isChatStarted?.() === false,
+    pickAuto: () => ctx.selectAuto?.(),
   };
 }

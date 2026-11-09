@@ -454,6 +454,7 @@ export const agentHandlers: GatewayRequestHandlers = {
         responseUsage?: string | null;
         elevatedLevel?: string | null;
         skills?: string[];
+        autoModel?: true;
       };
       to?: string;
       replyTo?: string;
@@ -622,14 +623,36 @@ export const agentHandlers: GatewayRequestHandlers = {
     // Skills the new chat starts with ride the same bag but are not a
     // sessions.patch key: they are pinned into `loadedSkills` beside the patch.
     let startSkills: string[] | undefined;
+    // Auto rides the bag too and is not a sessions.patch key either: it marks
+    // the new chat so its first turn asks the decision model for its model.
+    let startOnAuto = false;
     {
-      const { skills: rawSkills, ...raw } = request.sessionOverrides ?? {};
+      const { skills: rawSkills, autoModel, ...raw } = request.sessionOverrides ?? {};
       const skills = readStartSkills(rawSkills);
       if (!skills.ok) {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, skills.message));
         return;
       }
       startSkills = skills.value;
+      if (autoModel === true) {
+        if (!allowModelOverride) {
+          respond(
+            false,
+            undefined,
+            errorShape(ErrorCodes.INVALID_REQUEST, "provider/model overrides are not authorized for this caller."),
+          );
+          return;
+        }
+        if (raw.model !== undefined && raw.model !== null) {
+          respond(
+            false,
+            undefined,
+            errorShape(ErrorCodes.INVALID_REQUEST, "sessionOverrides takes a model or Auto, not both."),
+          );
+          return;
+        }
+        startOnAuto = true;
+      }
       if (request.sessionOverrides && typeof request.sessionOverrides === "object") {
         if (Object.prototype.hasOwnProperty.call(raw, "model") && raw.model !== undefined && !allowModelOverride) {
           respond(
@@ -1278,10 +1301,15 @@ export const agentHandlers: GatewayRequestHandlers = {
               store,
             });
             const patched = mergeSessionEntry(store[primaryKey], nextEntryPatch);
-            const merged =
+            const withSkills =
               startSkills && !inlineUserTurnRejection
                 ? { ...patched, loadedSkills: pinStartSkills(patched.loadedSkills, startSkills) }
                 : patched;
+            // Auto chooses only for a chat with no pin: a chat already pinned keeps it.
+            const merged =
+              startOnAuto && !inlineUserTurnRejection && !withSkills.modelOverride
+                ? { ...withSkills, autoModelPending: true as const }
+                : withSkills;
             store[primaryKey] = merged;
             // Bake start-time session overrides into the (possibly brand-new)
             // entry via the same validated applier sessions.patch uses, so the

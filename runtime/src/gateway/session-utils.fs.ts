@@ -16,6 +16,7 @@ import { jsonUtf8Bytes } from "../infra/json-utf8-bytes.js";
 import { readClientMessageId } from "../sessions/client-message-id.js";
 import { hasInterSessionUserProvenance, normalizeInputProvenance } from "../sessions/input-provenance.js";
 import { isAssistantMessageHidden } from "../sessions/message-display.js";
+import { type ModelInitiatedBy, modelSwitchActorSuffix, readModelInitiatedBy } from "../sessions/model-initiated-by.js";
 import { readReplyToMessageFlag } from "../sessions/reply-to-message.js";
 import { normalizeSystemEntryMeta } from "../sessions/system-entry.js";
 import { invalidateSessionTranscriptMutation } from "../sessions/transcript-mutations.js";
@@ -124,7 +125,7 @@ function readModelMarker(parsed: Record<string, unknown>): {
   provider?: string;
   modelId?: string;
   credentialType?: string;
-  initiatedBy?: "agent";
+  initiatedBy?: ModelInitiatedBy;
 } | null {
   if (parsed?.type === "model_change") {
     return {
@@ -145,7 +146,7 @@ function readModelMarker(parsed: Record<string, unknown>): {
         credentialType: typeof data.credentialType === "string" ? data.credentialType : undefined,
         // Only the runner's snapshot carries an actor; pi-native records never
         // do, and neither do snapshots written before #331.
-        initiatedBy: data.initiatedBy === "agent" ? "agent" : undefined,
+        initiatedBy: readModelInitiatedBy(data.initiatedBy),
       };
     }
   }
@@ -181,10 +182,14 @@ function readThinkingMarker(parsed: Record<string, unknown>): string | null {
  * high") — the runtime's indexed reader emits the exact same text; keep them
  * in lockstep.
  */
-function modelSwitchText(label: string | undefined, thinkingLevel?: string | null, initiatedBy?: "agent"): string {
+function modelSwitchText(
+  label: string | undefined,
+  thinkingLevel?: string | null,
+  initiatedBy?: ModelInitiatedBy,
+): string {
   const base = `Switched to ${label}`;
   const withEffort = thinkingLevel ? `${base} · effort ${thinkingLevel}` : base;
-  return initiatedBy === "agent" ? `${withEffort} · by the agent` : withEffort;
+  return `${withEffort}${modelSwitchActorSuffix(initiatedBy)}`;
 }
 
 // Yield to the event loop every N parsed lines in the async reader, so a large

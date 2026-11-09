@@ -39,6 +39,9 @@ export interface SessionOverridesDraft {
   thinkingLevel?: string;
   /** Fast-mode toggle (model-specific; ignored by models that don't use it). */
   fastMode?: boolean;
+  /** Start on Auto: the decision model picks the model and effort before the
+   *  first turn. Never beside `model`; start-time only, so never patched. */
+  autoModel?: true;
   [key: string]: unknown;
 }
 
@@ -161,6 +164,14 @@ interface ChatModelContextValue {
    *  a level this tab drafted or queued and has not sent, since the request
    *  must match what the picker shows. Left out, a waiting level is kept. */
   selectModel: (modelId: string | null, effort?: string | null) => void;
+  /** A new chat set to Auto: its first message asks the decision model for
+   *  the model and effort. False once the chat has started. */
+  autoModel: boolean;
+  /** Set a new chat to Auto. Does nothing on a started chat, which keeps its
+   *  model; picking a model or following routing takes Auto off. */
+  selectAuto: () => void;
+  /** Whether the chat has a live session yet, read when the picker opens. */
+  isChatStarted: () => boolean;
   /** Set the effort level. Patches live; defers on a new chat. */
   selectEffort: (level: string) => void;
   /** Toggle fast mode. Patches live; defers on a new chat. */
@@ -311,6 +322,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   // retraction, or the first message carrying the draft settles them.
   const unansweredPickRef = useRef({ effort: false, fast: false });
   const [activeFast, setActiveFast] = useState<boolean | null>(null);
+  const [autoModel, setAutoModel] = useState(false);
   const [pendingApply, setPendingApply] = useState(false);
   /** The displayed model before a change was queued; `undefined` when nothing
    *  is queued. Restored if the operator retracts the queued change. */
@@ -688,6 +700,9 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
       }
       // New chat with no session yet: record it; the first message carries it
       // in the agent call's sessionOverrides so no command turn fires up front.
+      // Any pick, following routing included, takes Auto off.
+      delete pendingRef.current.autoModel;
+      setAutoModel(false);
       if (modelId) pendingRef.current.model = modelId;
       else delete pendingRef.current.model;
       if (typeof effort === "string") pendingRef.current.thinkingLevel = effort;
@@ -695,6 +710,19 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
     },
     [queueOrApplyLivePatch, revertUnansweredEffort],
   );
+
+  const isChatStarted = useCallback(() => Boolean(chatStartedRef.current && sessionKeyRef.current), []);
+
+  const selectAuto = useCallback(() => {
+    if (chatStartedRef.current && sessionKeyRef.current) return;
+    // Auto picks the model and its effort, so a drafted model or level goes.
+    delete pendingRef.current.model;
+    delete pendingRef.current.thinkingLevel;
+    pendingRef.current.autoModel = true;
+    setActiveModel(null);
+    setModelFallback(null);
+    setAutoModel(true);
+  }, []);
 
   const selectEffort = useCallback(
     (level: string) => {
@@ -735,6 +763,9 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
     // picker (lib/sessionPinSync.ts), and the read-back's level must show.
     preQueuedModelRef.current = undefined;
     unansweredPickRef.current = { effort: false, fast: false };
+    // The first message carries Auto; the session's read-back then shows the
+    // model it chose.
+    setAutoModel(false);
     return drained;
   }, []);
 
@@ -748,6 +779,9 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
         const pending = { ...pendingRef.current };
         if (previous && sameSessionOverrides(previous, pending)) return pending;
         const patch: Record<string, unknown> = { ...pending };
+        // Auto is start-time only and not a sessions.patch key: a voice call
+        // runs on its own route, so the draft's Auto is simply not sent.
+        delete patch.autoModel;
         // The only removable pre-session setting today is the model. If the
         // user returns to the routed default while an earlier patch is in
         // flight, explicitly clear the model already written to the prepared
@@ -921,6 +955,9 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
                 applyError,
                 modelFallback,
                 selectModel,
+                autoModel,
+                selectAuto,
+                isChatStarted,
                 selectEffort,
                 selectFast,
                 awaitPendingSessionSettings,

@@ -1,8 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useState, type KeyboardEvent, type RefObject } from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, Check, Plus, Route as RouteIcon, Search } from "lucide-react";
+import { AlertTriangle, Check, Plus, Route as RouteIcon, Search, Sparkles } from "lucide-react";
 import { useConnectedModels, type ModelChoice } from "@/monitors/hooks";
 import { useOperatorProviderOrder } from "@/hooks/useOperatorProviderOrder";
+import { useModelPurposes } from "@/gateway/modelPurposesApi";
+import { decisionModelReadiness } from "@/components/chat-home/notices/decision-model-readiness";
 import {
   matchesModelRef,
   useModelCatalogRevision,
@@ -202,7 +204,12 @@ export function ModelPickerPanel({
       : routingModel
         ? displayModelName({ id: splitModelRef(routingModel)[1] ?? routingModel, provider: splitModelRef(routingModel)[0] ?? undefined })
         : null;
-  const following = activeModel === null;
+  const following = activeModel === null && !state.autoModel;
+  // Auto is a new chat's choice, and only while a decision model can answer
+  // (the new-chat notice reads the same readiness).
+  const { purposes } = useModelPurposes();
+  const decisionReady = decisionModelReadiness(purposes?.purposes?.judgement) === "ready";
+  const offerAuto = state.canStartOnAuto && (decisionReady || state.autoModel);
 
   const now = Date.now();
   const factsFor = (m: ModelChoice) =>
@@ -461,6 +468,28 @@ export function ModelPickerPanel({
     </button>
   );
 
+  const autoRow = offerAuto ? (
+    <button
+      type="button"
+      data-auto-model
+      aria-current={state.autoModel ? "true" : undefined}
+      onClick={() => {
+        state.pickAuto();
+      }}
+      title="Your decision model reads your first message and picks the model and effort for this chat."
+      className={cn(ROW_BASE, "shrink-0", state.autoModel ? ROW_CURRENT : ROW_HOVER)}
+    >
+      <Sparkles className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+      <span className="min-w-0 flex-1">
+        <span className="block">Auto</span>
+        <span className={cn("block truncate text-muted-foreground", TEXT_11)}>
+          Picks the model and effort from your first message
+        </span>
+      </span>
+      {state.autoModel && <Check className={cn("h-4 w-4 shrink-0", OK_TEXT)} strokeWidth={2} aria-label="Auto" />}
+    </button>
+  ) : null;
+
   const effort = (
     <EffortControl
       modelName={state.label}
@@ -502,6 +531,7 @@ export function ModelPickerPanel({
         {warn}
         <div className="flex items-center gap-2 px-1 pb-1.5 pt-1">{search}</div>
         {followRow}
+        {autoRow}
         <div aria-hidden className="mx-1.5 mt-1 h-px shrink-0 bg-input" />
         <div className="grid h-[344px] min-h-[124px] shrink grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] gap-1.5">
           <div
@@ -524,7 +554,7 @@ export function ModelPickerPanel({
             {modelsBody}
           </div>
         </div>
-        {effort}
+        {state.autoModel ? null : effort}
       </div>
     );
   }
@@ -534,6 +564,7 @@ export function ModelPickerPanel({
       {warn}
       <div className="flex items-center gap-2 px-1 pb-1.5 pt-1">{search}</div>
       {followRow}
+      {autoRow}
       <div aria-hidden className="mx-1.5 my-1 h-px shrink-0 bg-input" />
       <div className="grid h-[300px] min-h-[120px] shrink grid-cols-[196px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] gap-1.5">
         <div
@@ -557,7 +588,7 @@ export function ModelPickerPanel({
           {modelsBody}
         </div>
       </div>
-      {effort}
+      {state.autoModel ? null : effort}
     </div>
   );
 }

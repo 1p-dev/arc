@@ -165,6 +165,9 @@ export type SessionParticipant = {
   isAgent?: boolean;
 };
 
+/** Who chose a chat's pinned model when it was not the operator: an agent through its `models` tool, or Auto. */
+export type ModelInitiatedBy = "agent" | "auto";
+
 export type SessionEntry = {
   /**
    * Last delivered heartbeat payload (used to suppress duplicate heartbeat notifications).
@@ -280,9 +283,16 @@ export type SessionEntry = {
    * `models` tool, and cleared by any other writer, so the run that first
    * executes on the new model can stamp the actor onto its model snapshot and
    * the divider can say who moved the session (old tracker #331).
-   * Absent means the operator did it, which is the ordinary case.
+   * Absent means the operator did it, which is the ordinary case. `auto` is
+   * Auto's choice for a chat started on Auto (agents/auto-model).
    */
-  modelInitiatedBy?: "agent";
+  modelInitiatedBy?: ModelInitiatedBy;
+  /**
+   * The chat was started on Auto and has not chosen yet: its next turn asks
+   * the decision model for its model and effort before it runs, pins the
+   * answer, and clears this either way (agents/auto-model, commands/agent.ts).
+   */
+  autoModelPending?: true;
   authProfileOverride?: string;
   authProfileOverrideSource?: "auto" | "user";
   authProfileOverrideCompactionCount?: number;

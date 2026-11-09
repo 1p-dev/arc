@@ -43,6 +43,7 @@ import {
 } from "../agents/agent-scope.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
 import { resolveProviderScopedAuthProfile } from "../agents/auth-profiles/provider-scope.js";
+import { runAutoModel } from "../agents/auto-model/run.js";
 import { resolveBootstrapWarningSignaturesSeen } from "../agents/bootstrap-budget.js";
 import { runCliAgent } from "../agents/cli-runner.js";
 import { getCliSessionId, setCliSessionId } from "../agents/cli-session.js";
@@ -236,7 +237,9 @@ type OverrideFieldClearedByDelete =
   | "fallbackNoticeSelectedModel"
   | "fallbackNoticeActiveModel"
   | "fallbackNoticeReason"
-  | "claudeCliSessionId";
+  | "claudeCliSessionId"
+  | "modelInitiatedBy"
+  | "autoModelPending";
 
 const OVERRIDE_FIELDS_CLEARED_BY_DELETE: OverrideFieldClearedByDelete[] = [
   "providerOverride",
@@ -248,6 +251,10 @@ const OVERRIDE_FIELDS_CLEARED_BY_DELETE: OverrideFieldClearedByDelete[] = [
   "fallbackNoticeActiveModel",
   "fallbackNoticeReason",
   "claudeCliSessionId",
+  // Cleared with the pin it describes, so an operator's /model never inherits an agent's or Auto's attribution.
+  "modelInitiatedBy",
+  // Cleared once Auto has asked, whatever it answered, so a chat is asked once.
+  "autoModelPending",
 ];
 
 const OVERRIDE_VALUE_MAX_LENGTH = 256;
@@ -1633,6 +1640,50 @@ async function agentCommandInternalAdmitted(
     let model: string | undefined = defaultModel;
     let preDispatchFallbackTransition: ModelFallbackTransition | undefined;
     const hasAllowlist = agentCfg?.models && Object.keys(agentCfg.models).length > 0;
+    // A chat started on Auto chooses its model and effort before its first
+    // turn: the decision model answers from the first prompt, the routing
+    // table and the eligible models, and the answer is pinned as Auto's, then
+    // read below like any other pin, refusals and all. Auto never holds a turn
+    // up: a failure or an unsure answer leaves routing's own model, and the
+    // chat is not asked again (agents/auto-model).
+    if (sessionEntry?.autoModelPending && sessionStore && sessionKey) {
+      const entry = sessionEntry;
+      delete entry.autoModelPending;
+      const callerNamedModel = typeof opts.model === "string" || typeof opts.provider === "string";
+      if (!entry.modelOverride && !callerNamedModel && !voiceRouteOverridesSessionModel) {
+        const outcome = await runAutoModel({
+          cfg,
+          agentDir,
+          prompt: body,
+          ...(route.matchedRuleId ? { matchedRuleId: route.matchedRuleId } : {}),
+          ...(opts.abortSignal ? { signal: opts.abortSignal } : {}),
+        });
+        if (outcome.kind === "chosen") {
+          applyModelOverrideToSessionEntry({
+            entry,
+            selection: { provider: outcome.provider, model: outcome.model },
+            initiatedBy: "auto",
+          });
+          if (outcome.thinking) {
+            entry.thinkingLevel = outcome.thinking;
+          }
+          log.info(
+            `auto-model: chose ${outcome.provider}/${outcome.model}${outcome.thinking ? ` at ${outcome.thinking}` : ""} for session ${sessionKey} (p=${outcome.probability.toFixed(2)}, by ${outcome.decidedBy} in ${outcome.latencyMs} ms)`,
+          );
+        } else {
+          log.info(
+            `auto-model: kept routing's model for session ${sessionKey}: ${outcome.reason}${outcome.detail ? ` (${outcome.detail})` : ""}`,
+          );
+        }
+      }
+      await persistSessionEntry({
+        sessionStore,
+        sessionKey,
+        storePath,
+        entry,
+        generationGuard: sessionGenerationWriteGuard,
+      });
+    }
     // A chat pinned to a superseded model moves to its successor before the pin
     // is read (this entry in memory now, the stored entry off the turn's path).
     // A pin on a per-token key then moves to a subscription serving the same

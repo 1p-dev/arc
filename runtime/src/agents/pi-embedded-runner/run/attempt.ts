@@ -17,6 +17,7 @@ import { recordEngramSessionContextChat } from "../../../chat-catalog/store.js";
 import { resolveChannelCapabilities } from "../../../config/channel-capabilities.js";
 import type { PlayerOneConfig } from "../../../config/config.js";
 import { getSessionEntry, resolveStorePath } from "../../../config/sessions.js";
+import type { ModelInitiatedBy } from "../../../config/sessions/types.js";
 import type { ModelCompatConfig } from "../../../config/types.models.js";
 import { resolveEngramPromptBuildResult } from "../../../engram/prompt-boundary.js";
 import {
@@ -3301,7 +3302,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
                 getSessionEntry(
                   resolveStorePath(params.config?.session?.store, { agentId: sessionAgentId }),
                   params.sessionKey,
-                ) as { modelInitiatedBy?: "agent" } | undefined
+                ) as { modelInitiatedBy?: ModelInitiatedBy } | undefined
               )?.modelInitiatedBy
             : undefined,
           // Session-level vocabulary (not the mapped pi level): the transcript

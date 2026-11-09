@@ -1,0 +1,93 @@
+import { describe, expect, it } from "vitest";
+import { accountsText, choiceText, modelNamer, routingText } from "./blocks.js";
+import type { AutoModelChoice } from "./candidates.js";
+
+/**
+ * The text Auto sends is compact and names each model once, by the same short
+ * name in the options, the accounts and the routing, so the decision model can
+ * tie a routing rule to the model it names.
+ */
+
+const opus: AutoModelChoice = {
+  key: "opus",
+  name: "Claude Opus 5.5",
+  tagline: "The strongest model.",
+  grades: { family: "opus", name: "Claude Opus 5.5", overall: 9, coding: 9, speed: 4, evidence: {} },
+  contextWindow: 1_000_000,
+  vision: true,
+  effort: { levels: ["low", "medium", "high", "max"], native: "high", default: "high" },
+  rows: [
+    { provider: "anthropic", id: "claude-opus-5-5", kind: "subscription" },
+    { provider: "vercel-ai-gateway", id: "anthropic/claude-opus-5.5", kind: "api" },
+  ],
+};
+const glm: AutoModelChoice = {
+  key: "glm",
+  name: "GLM-5.3",
+  grades: null,
+  contextWindow: 200_000,
+  vision: false,
+  effort: { levels: ["off"], native: "off", default: "off" },
+  rows: [{ provider: "vercel-ai-gateway", id: "zai/glm-5.3", kind: "api" }],
+};
+
+describe("choiceText", () => {
+  it("says what the model is, its grades, its context, what it reads and its effort range", () => {
+    expect(choiceText(opus)).toBe(
+      "Claude Opus 5.5: The strongest model. Grades out of 10: overall 9, coding 9, speed 4. Context 1M tokens. Reads images. Effort low to max.",
+    );
+  });
+
+  it("leaves out what the catalogue does not have", () => {
+    expect(choiceText(glm)).toBe("GLM-5.3. Context 200k tokens. Text only.");
+  });
+});
+
+describe("accountsText", () => {
+  it("names each account once, with its kind and the models it serves", () => {
+    const text = accountsText([opus, glm]);
+    expect(text).toContain("- anthropic, Subscription: Claude Opus 5.5");
+    expect(text).toContain("- vercel-ai-gateway, API: Claude Opus 5.5, GLM-5.3");
+  });
+});
+
+describe("routingText", () => {
+  const nameOf = modelNamer([opus, glm]);
+  const table = {
+    rules: [
+      {
+        id: "coder",
+        when: [{ provider: "agent", value: "coder" }],
+        use: { models: ["anthropic/claude-opus-5-5[high]", "vercel-ai-gateway/zai/glm-5.3"] },
+      },
+      { id: "off", enabled: false, when: [{ provider: "surface", value: "voice" }], use: { need: "fast" as const } },
+      { id: "titles", when: [{ provider: "scope", value: "auto-title" }], use: { need: "cheap" as const } },
+    ],
+    default: { models: ["anthropic/claude-opus-5-5@work"] },
+    providerOrder: ["anthropic", "vercel-ai-gateway"],
+  };
+
+  it("lists the rules in order by model name, with the default and the provider order", () => {
+    const text = routingText({ table, ignored: new Set(), nameOf });
+    expect(text).toContain("- agent=coder → Claude Opus 5.5 [high], then GLM-5.3");
+    expect(text).toContain("- scope=auto-title → the cheap pick");
+    expect(text).toContain("- default → Claude Opus 5.5");
+    expect(text).toContain("Provider order: anthropic, vercel-ai-gateway");
+    expect(text).toContain("this chat matches the default");
+  });
+
+  it("leaves out a disabled rule, since it never matches", () => {
+    expect(routingText({ table, ignored: new Set(), nameOf })).not.toContain("surface=voice");
+  });
+
+  it("says which rule this chat matched, and which models the operator ignored", () => {
+    const text = routingText({
+      table,
+      ignored: new Set(["vercel-ai-gateway/zai/glm-5.3"]),
+      nameOf,
+      matchedRuleId: "coder",
+    });
+    expect(text).toContain('this chat matches the rule "agent=coder"');
+    expect(text).toContain("Ignored by the operator: GLM-5.3");
+  });
+});

@@ -41,6 +41,7 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
 import { readClientMessageId } from "../sessions/client-message-id.js";
 import { readStampedTurnNo } from "../sessions/external-user-input.js";
+import { modelSwitchActorSuffix, readModelInitiatedBy } from "../sessions/model-initiated-by.js";
 import { readReplyToMessageFlag } from "../sessions/reply-to-message.js";
 import { isTypedSystemEntry, readSystemEntryType } from "../sessions/system-entry-reader.js";
 import type { SystemEntryType } from "../sessions/system-entry.js";
@@ -2439,7 +2440,7 @@ function reconstruct(text: string, seq: number, kind: OffsetItemKind, opts?: { t
     const credentialType = typeof data.credentialType === "string" ? data.credentialType : undefined;
     // Only the runner's `model-snapshot` carries an actor; pi-native records
     // and pre-#331 snapshots do not.
-    const initiatedBy = data.initiatedBy === "agent" ? ("agent" as const) : undefined;
+    const initiatedBy = readModelInitiatedBy(data.initiatedBy);
     if (!provider && !modelId) {
       return null;
     }
@@ -2453,7 +2454,7 @@ function reconstruct(text: string, seq: number, kind: OffsetItemKind, opts?: { t
       content: [
         {
           type: "text",
-          text: initiatedBy ? `${withEffort} · by the agent` : withEffort,
+          text: `${withEffort}${modelSwitchActorSuffix(initiatedBy)}`,
         },
       ],
       timestamp: ts ?? Date.now(),

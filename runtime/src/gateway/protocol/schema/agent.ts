@@ -107,6 +107,13 @@ export const SessionOverridesSchema = Type.Object(
      * has no such key, so a running chat's skills are the agent's to load.
      */
     skills: Type.Optional(Type.Array(NonEmptyString, { minItems: 1, maxItems: 8 })),
+    /**
+     * Start the chat on Auto: before its first turn the decision model picks
+     * its model and effort, and the pin is marked as Auto's choice
+     * (agents/auto-model). Gated as `model` is, refused beside `model`, and
+     * start-time only, like `skills`.
+     */
+    autoModel: Type.Optional(Type.Literal(true)),
   },
   { additionalProperties: false },
 );

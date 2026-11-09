@@ -53,6 +53,8 @@ const state = vi.hoisted(() => {
      *  with the ladder tier that set it. */
     defaultRoute: { primary: "", efforts: {} as Record<string, string | { level: string; source: string }> },
     agentRoute: { primary: "", efforts: {} as Record<string, string | { level: string; source: string }> },
+    /** Whether models.purposes reports a usable decision model. */
+    decisionReady: false,
   };
 });
 
@@ -123,6 +125,7 @@ beforeEach(() => {
   state.list = [FLAGSHIP, THINKER, PLAN];
   state.defaultRoute = { primary: ref(FLAGSHIP), efforts: { [ref(FLAGSHIP)]: "high" } };
   state.agentRoute = { primary: ref(FLAGSHIP), efforts: { [ref(FLAGSHIP)]: "high" } };
+  state.decisionReady = false;
   state.gateway.request.mockReset();
   state.gateway.request.mockImplementation(async (method: string, params: Record<string, unknown> = {}) => {
     const rows = state.list as ModelChoice[];
@@ -135,6 +138,18 @@ beforeEach(() => {
         return { ok: true, payload: { models: rows } };
       case "onboard.status":
         return { ok: true, payload: { providers: [] } };
+      case "models.purposes":
+        return {
+          ok: true,
+          payload: {
+            revision: 1,
+            purposes: {
+              judgement: {
+                providers: state.decisionReady ? [{ provider: "typesafe", usable: true, default: { id: "jev-1.13.0" } }] : [],
+              },
+            },
+          },
+        };
       case "models.get":
         return {
           ok: true,
@@ -460,6 +475,58 @@ describe("the picker against the chat's own session", () => {
       draft = context!.consumePendingSessionSettings();
     });
     expect(draft).toStrictEqual({ model: ref(NARROW) });
+  });
+
+  const autoRow = () => document.querySelector<HTMLButtonElement>("[data-auto-model]");
+
+  it("offers Auto on a new chat while a decision model is ready, and the first message carries Auto alone", async () => {
+    state.decisionReady = true;
+    await renderChat();
+    await openPanel();
+    await waitFor(() => expect(autoRow()).toBeTruthy());
+    fireEvent.click(screen.getByRole("radio", { name: "Extra" }));
+    fireEvent.click(autoRow()!);
+    await waitFor(() => expect(modelLabel()).toBe("Auto"));
+    expect(effortLabel()).toBeNull();
+    let draft: Record<string, unknown> = {};
+    act(() => {
+      draft = context!.consumePendingSessionSettings();
+    });
+    // Auto picks the effort too, so a level drafted before it is not sent.
+    expect(draft).toStrictEqual({ autoModel: true });
+    expect(context!.autoModel).toBe(false);
+  });
+
+  it("takes Auto off when a model is picked, or routing followed", async () => {
+    state.decisionReady = true;
+    await renderChat();
+    await openPanel();
+    await waitFor(() => expect(autoRow()).toBeTruthy());
+    fireEvent.click(autoRow()!);
+    pick(OTHER);
+    await waitFor(() => expect(modelLabel()).toBe(OTHER.name));
+    fireEvent.click(autoRow()!);
+    await waitFor(() => expect(modelLabel()).toBe("Auto"));
+    fireEvent.click(document.querySelector<HTMLElement>("[data-follow-routing]")!);
+    await waitFor(() => expect(modelLabel()).toBe(FLAGSHIP.name));
+    let draft: Record<string, unknown> = {};
+    act(() => {
+      draft = context!.consumePendingSessionSettings();
+    });
+    expect(draft).toStrictEqual({});
+  });
+
+  it("does not offer Auto with no decision model, nor on a chat that has started", async () => {
+    await renderChat();
+    await openPanel();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(autoRow()).toBeNull();
+    cleanup();
+    state.decisionReady = true;
+    await renderChat({ live: true });
+    await openPanel();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(autoRow()).toBeNull();
   });
 
   it("takes a queued level off a live chat's waiting change when the new model lacks it", async () => {

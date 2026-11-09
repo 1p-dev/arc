@@ -7,6 +7,7 @@ import "../cron/isolated-agent.mocks.js";
 import { __testing as acpManagerTesting } from "../acp/control-plane/manager.js";
 import { resolveAgentDir, resolveSessionAgentId } from "../agents/agent-scope.js";
 import * as authProfilesModule from "../agents/auth-profiles.js";
+import * as autoModelRunModule from "../agents/auto-model/run.js";
 import * as cliRunnerModule from "../agents/cli-runner.js";
 import { updateSessionStoreAfterAgentRun } from "../agents/command/session-store.js";
 import { resolveSession } from "../agents/command/session.js";
@@ -1943,6 +1944,94 @@ describe("agentCommand", () => {
       await agentCommand({ message: "hi", to: "+1555" }, runtime);
 
       expectLastRunProviderModel("openai", "gpt-4.1-mini");
+    });
+  });
+
+  describe("a chat started on Auto", () => {
+    let auto: MockInstance<typeof autoModelRunModule.runAutoModel> | undefined;
+    afterEach(() => {
+      auto?.mockRestore();
+      auto = undefined;
+    });
+
+    it("pins Auto's choice and effort before the first turn, marked as Auto's, and asks only once", async () => {
+      await withTempHome(async (home) => {
+        const store = path.join(home, "sessions.json");
+        writeSessionStoreSeed(store, {
+          "agent:main:main": { sessionId: "session-auto", updatedAt: Date.now(), autoModelPending: true },
+        });
+        seedRoutingDefaultChain(["anthropic/claude-test-opus-d"]);
+        mockConfig(home, store, { models: { "anthropic/claude-test-opus-d": {}, "openai/gpt-5.2": {} } });
+        vi.mocked(loadModelCatalog).mockResolvedValueOnce([
+          { id: "claude-test-opus-d", name: "Opus", provider: "anthropic" },
+          { id: "gpt-5.2", name: "GPT-5.2", provider: "openai" },
+        ]);
+        const spy = vi.spyOn(autoModelRunModule, "runAutoModel").mockResolvedValue({
+          kind: "chosen",
+          key: "gpt-5.2",
+          provider: "openai",
+          model: "gpt-5.2",
+          thinking: "high",
+          probability: 0.82,
+          decidedBy: "typesafe/jev-1.13.0",
+          latencyMs: 300,
+        });
+        auto = spy;
+
+        await agentCommand({ message: "Refactor the billing module", sessionKey: "agent:main:main" }, runtime);
+
+        expect(spy).toHaveBeenCalledTimes(1);
+        expect(spy.mock.calls[0][0]).toMatchObject({ prompt: expect.stringContaining("Refactor the billing module") });
+        expectLastRunProviderModel("openai", "gpt-5.2");
+        const saved = readSessionStore<Record<string, unknown>>(store)["agent:main:main"];
+        expect(saved).toMatchObject({
+          providerOverride: "openai",
+          modelOverride: "gpt-5.2",
+          modelInitiatedBy: "auto",
+          thinkingLevel: "high",
+        });
+        expect(saved).not.toHaveProperty("autoModelPending");
+
+        await agentCommand({ message: "And the tests", sessionKey: "agent:main:main" }, runtime);
+        expect(spy).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it("runs on routing's model, and asks no more, when Auto keeps it", async () => {
+      await withTempHome(async (home) => {
+        const store = path.join(home, "sessions.json");
+        writeSessionStoreSeed(store, {
+          "agent:main:main": { sessionId: "session-auto", updatedAt: Date.now(), autoModelPending: true },
+        });
+        seedRoutingDefaultChain(["openai/gpt-4.1-mini"]);
+        mockConfig(home, store, { models: { "openai/gpt-4.1-mini": {} } });
+        const spy = vi
+          .spyOn(autoModelRunModule, "runAutoModel")
+          .mockResolvedValue({ kind: "kept", reason: "failed", detail: "no decision model provider is connected" });
+        auto = spy;
+
+        await agentCommand({ message: "hi", sessionKey: "agent:main:main" }, runtime);
+
+        expect(spy).toHaveBeenCalledTimes(1);
+        expectLastRunProviderModel("openai", "gpt-4.1-mini");
+        const saved = readSessionStore<Record<string, unknown>>(store)["agent:main:main"];
+        expect(saved).not.toHaveProperty("autoModelPending");
+        expect(saved).not.toHaveProperty("modelOverride");
+      });
+    });
+
+    it("never asks for a chat that was not started on Auto", async () => {
+      await withTempHome(async (home) => {
+        const store = path.join(home, "sessions.json");
+        seedRoutingDefaultChain(["openai/gpt-4.1-mini"]);
+        mockConfig(home, store, { models: { "openai/gpt-4.1-mini": {} } });
+        const spy = vi.spyOn(autoModelRunModule, "runAutoModel");
+        auto = spy;
+
+        await agentCommand({ message: "hi", to: "+1555" }, runtime);
+
+        expect(spy).not.toHaveBeenCalled();
+      });
     });
   });
 

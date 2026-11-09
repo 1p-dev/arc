@@ -711,7 +711,7 @@ describe("readSessionMessages switch-marker dividers", () => {
     modelId,
   });
   const piThinking = (thinkingLevel: string) => ({ type: "thinking_level_change", thinkingLevel });
-  const snapModel = (provider: string, modelId: string, credentialType?: string, initiatedBy?: "agent") => ({
+  const snapModel = (provider: string, modelId: string, credentialType?: string, initiatedBy?: "agent" | "auto") => ({
     type: "custom",
     customType: "model-snapshot",
     data: {
@@ -822,6 +822,20 @@ describe("readSessionMessages switch-marker dividers", () => {
     };
     expect(divider.__playerOne?.initiatedBy).toBe("agent");
     expect(divider.content?.[0]?.text).toBe("Switched to deepseek-v4-flash · effort medium · by the agent");
+  });
+
+  test("a switch Auto chose says so", () => {
+    const out = readLines("markers-model-by-auto", [
+      snapModel("anthropic", "claude-opus-4-8"),
+      snapThinking("medium"),
+      userMsg("one"),
+      assistantMsg("two"),
+      snapModel("openai", "gpt-5.5", undefined, "auto"),
+      userMsg("three"),
+    ]);
+    const divider = out[2] as { content?: Array<{ text?: string }>; __playerOne?: { initiatedBy?: string } };
+    expect(divider.__playerOne?.initiatedBy).toBe("auto");
+    expect(divider.content?.[0]?.text).toBe("Switched to gpt-5.5 · effort medium · chosen by Auto");
   });
 
   test("an operator switch stays unattributed", () => {

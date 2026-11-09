@@ -1109,6 +1109,54 @@ export function curatedModelsForRole(role: ModelRole): string[] {
 }
 
 /**
+ * One row Auto may choose (agents/auto-model): what the decision model is
+ * shown of it, and the effort levels its answer is clamped to.
+ */
+export interface AutoModelRow {
+  provider: string;
+  id: string;
+  name: string;
+  /** The model across providers (index.jsonc `families`); rows of one family are one choice. */
+  family?: string;
+  tagline?: string;
+  contextWindow?: number;
+  vision: boolean;
+  effort: EffortSpec;
+  grades: ProjectedGrades;
+}
+
+/**
+ * A provider's rows Auto may choose, in file order: dispatchable, taking text,
+ * able to chat and graded `native` for agentic work, since a chat's model
+ * drives its tool loop. A disabled row is left out, as the media chain leaves
+ * it out.
+ */
+export function curatedAutoModelRows(provider: string): AutoModelRow[] {
+  return curatedRowsForProvider(provider).flatMap((row): AutoModelRow[] => {
+    const caps = effectiveCapabilities(row);
+    if (!row.api || !row.input.includes("text") || caps.chat === "unsupported" || caps.agentic !== "native") {
+      return [];
+    }
+    if (isDisabledModel(`${row.provider}/${row.id}`)) {
+      return [];
+    }
+    return [
+      {
+        provider: row.provider,
+        id: row.id,
+        name: row.name,
+        ...(row.family ? { family: row.family } : {}),
+        ...(row.tagline ? { tagline: row.tagline } : {}),
+        ...(row.contextWindow ? { contextWindow: row.contextWindow } : {}),
+        vision: caps.vision !== "unsupported" && row.input.includes("image"),
+        effort: effectiveEffortSpec(row),
+        grades: gradesOf(row),
+      },
+    ];
+  });
+}
+
+/**
  * FIRST-CLASS FALLBACK CHAIN for the media tools (image / pdf): the first
  * dispatchable row per provider group that accepts `kind` input (rows are
  * flagship-first, so that is the provider's current flagship), excluding

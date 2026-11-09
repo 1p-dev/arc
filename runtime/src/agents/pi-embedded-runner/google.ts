@@ -4,6 +4,7 @@ import type { TSchema } from "@earendil-works/pi-ai";
 import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { LEGACY_TRANSCRIPT_KEYS } from "../../canon/legacy-names.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import type { ModelInitiatedBy } from "../../config/sessions/types.js";
 import { registerUnhandledRejectionHandler } from "../../infra/unhandled-rejections.js";
 import { inheritPluginToolMeta } from "../../plugins/tool-provenance.js";
 import { stripMessageDisplayMetadata } from "../../sessions/message-display.js";
@@ -374,7 +375,7 @@ type ModelSnapshotEntry = {
    * actor and the effective model are known together (#331). Absent on every
    * operator switch and on all records written before this field existed.
    */
-  initiatedBy?: "agent";
+  initiatedBy?: ModelInitiatedBy;
 };
 
 const MODEL_SNAPSHOT_CUSTOM_TYPE = "model-snapshot";
@@ -526,7 +527,7 @@ export async function sanitizeSessionHistory(params: {
   provider?: string;
   credentialType?: ResolvedProviderAuth["mode"];
   /** Actor that selected the model this run executes with, when not the operator (#331). */
-  modelInitiatedBy?: "agent";
+  modelInitiatedBy?: ModelInitiatedBy;
   /** Session-level ThinkLevel this run executes with (user vocabulary, e.g. "adaptive"). */
   thinkingLevel?: string;
   config?: PlayerOneConfig;

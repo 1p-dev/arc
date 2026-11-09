@@ -1049,6 +1049,87 @@ describe("gateway agent handler", () => {
     expect(persisted["agent:main:main"]?.loadedSkills).toEqual(["already-loaded", "decision-provider-setup"]);
   });
 
+  it("marks a chat started on Auto so its first turn asks the decision model", async () => {
+    mockMainSessionEntry({ sessionId: "existing-session-id" });
+    let persisted: Record<string, { autoModelPending?: true }> = {};
+    mocks.updateSessionStoreKeys.mockImplementation(async ({ mutate: updater }) => {
+      const store: Record<string, Record<string, unknown>> = { "agent:main:main": buildExistingMainStoreEntry() };
+      const result = await updater(store);
+      persisted = store as Record<string, { autoModelPending?: true }>;
+      return result;
+    });
+    mocks.agentCommand.mockResolvedValue({ payloads: [{ text: "ok" }], meta: { durationMs: 100 } });
+
+    await invokeAgent(
+      {
+        message: "Plan the migration",
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        sessionOverrides: { autoModel: true },
+        idempotencyKey: "test-start-on-auto",
+      },
+      { client: { connect: { scopes: ["operator.admin"] } } as AgentHandlerArgs["client"] },
+    );
+
+    expect(persisted["agent:main:main"]?.autoModelPending).toBe(true);
+  });
+
+  it("leaves a pinned chat's model alone when it is started on Auto", async () => {
+    mockMainSessionEntry({ sessionId: "existing-session-id", providerOverride: "openai", modelOverride: "gpt-5.2" });
+    let persisted: Record<string, { autoModelPending?: true; modelOverride?: string }> = {};
+    mocks.updateSessionStoreKeys.mockImplementation(async ({ mutate: updater }) => {
+      const store: Record<string, Record<string, unknown>> = {
+        "agent:main:main": buildExistingMainStoreEntry({ providerOverride: "openai", modelOverride: "gpt-5.2" }),
+      };
+      const result = await updater(store);
+      persisted = store as typeof persisted;
+      return result;
+    });
+    mocks.agentCommand.mockResolvedValue({ payloads: [{ text: "ok" }], meta: { durationMs: 100 } });
+
+    await invokeAgent(
+      {
+        message: "Carry on",
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        sessionOverrides: { autoModel: true },
+        idempotencyKey: "test-start-on-auto-pinned",
+      },
+      { client: { connect: { scopes: ["operator.admin"] } } as AgentHandlerArgs["client"] },
+    );
+
+    expect(persisted["agent:main:main"]?.modelOverride).toBe("gpt-5.2");
+    expect(persisted["agent:main:main"]?.autoModelPending).toBeUndefined();
+  });
+
+  it.each([
+    ["a caller without model-override authority", { autoModel: true }, ["operator.write"], /not authorized/],
+    ["a model beside it", { autoModel: true, model: "openai/gpt-5.2" }, ["operator.admin"], /a model or Auto/],
+  ])("refuses a chat started on Auto with %s, before anything runs", async (_label, overrides, scopes, message) => {
+    const respond = vi.fn();
+    const callsBefore = mocks.agentCommand.mock.calls.length;
+    const writesBefore = mocks.updateSessionStoreKeys.mock.calls.length;
+
+    await invokeAgent(
+      {
+        message: "test start on auto",
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        sessionOverrides: overrides as never,
+        idempotencyKey: `test-start-on-auto-refused-${_label}`,
+      },
+      { client: { connect: { scopes } } as AgentHandlerArgs["client"], respond },
+    );
+
+    expect(mocks.agentCommand).toHaveBeenCalledTimes(callsBefore);
+    expect(mocks.updateSessionStoreKeys).toHaveBeenCalledTimes(writesBefore);
+    expect(respond).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({ message: expect.stringMatching(message) }),
+    );
+  });
+
   it.each([
     ["a parent path", ["../secrets"]],
     ["a nested path", ["skills/judge"]],
