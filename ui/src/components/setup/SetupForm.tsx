@@ -581,7 +581,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
       <div className="min-h-screen flex items-center justify-center bg-background px-6" data-sign-in="required">
         <div className="w-full max-w-sm space-y-6">
           <div className="flex justify-center">
-            <LoginLogo className="h-7" tenantLogo={tenantLogo} onTenantLogoError={dropTenantLogo} />
+            <LoginLogo className="h-12" tenantLogo={tenantLogo} onTenantLogoError={dropTenantLogo} onPage />
           </div>
           {/* No credentials are typed here; the auth server takes them, and
               the gateway exchanges what comes back for the same session a

@@ -66,6 +66,21 @@ describe("LoginLogo", () => {
     expect(screen.getAllByRole("img")).toHaveLength(1);
   });
 
+  it("on the plain themed page shows the navy and cream wordmarks, never the light one that vanishes on a light page", async () => {
+    stubSettings({ hasSiteLogo: false, siteName: "Acme" });
+    function PageHarness() {
+      const [tenantLogo, dropTenantLogo] = useTenantLogo();
+      return <LoginLogo onPage className="h-12" tenantLogo={tenantLogo} onTenantLogoError={dropTenantLogo} />;
+    }
+    const { container } = render(<PageHarness />);
+
+    const navy = await screen.findByRole("img", { name: "Player One" });
+    expect(navy).toHaveAttribute("src", "/1p-wordmark-navy.svg");
+    expect(navy).toHaveClass("dark:hidden");
+    const srcs = Array.from(container.querySelectorAll("img")).map((i) => i.getAttribute("src"));
+    expect(srcs).toEqual(["/1p-wordmark-navy.svg", "/1p-wordmark-cream.svg"]);
+  });
+
   it("falls back to the Player One wordmark when the branding echo is unreachable", async () => {
     stubSettings(null, false);
     render(<Harness />);

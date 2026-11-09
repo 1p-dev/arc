@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { LOGOMARK_LIGHT, WORDMARK_LIGHT } from "@/lib/brand-assets";
+import { LOGOMARK_LIGHT, WORDMARK_CREAM, WORDMARK_LIGHT, WORDMARK_NAVY } from "@/lib/brand-assets";
 
 /** The brand navy, the surface the sign-in screen and the device consent page sit on. */
 export const PLAYER_ONE_SURFACE = "#121A2D";
@@ -82,14 +82,25 @@ export interface LoginLogoProps {
   tenantLogo: TenantLogo | null | undefined;
   /** Called when the tenant logo fails to load, so the caller falls back. */
   onTenantLogoError?: () => void;
+  /**
+   * The mark sits on the plain themed page, not the navy surface: the
+   * fallback wordmark follows the theme (navy on light, cream on dark).
+   */
+  onPage?: boolean;
 }
 
-export function LoginLogo({ className = "", tenantLogo, onTenantLogoError }: LoginLogoProps) {
+export function LoginLogo({ className = "", tenantLogo, onTenantLogoError, onPage = false }: LoginLogoProps) {
   // Loading: hold the slot's height so the panel doesn't jump when the mark
   // arrives.
   if (tenantLogo === undefined) return <div className={`self-start ${className}`} aria-hidden />;
 
-  if (tenantLogo === null) return <PlayerOneLoginWordmark className={className} />;
+  if (tenantLogo === null) {
+    return onPage ? (
+      <PlayerOnePageWordmark className={className} />
+    ) : (
+      <PlayerOneLoginWordmark className={className} />
+    );
+  }
 
   return (
     <img
@@ -113,6 +124,17 @@ export function PlayerOneLoginWordmark({ className = "" }: { className?: string 
       className={`block self-start w-auto max-w-full select-none ${className}`}
       draggable={false}
     />
+  );
+}
+
+/** The Player One wordmark for the plain themed page: navy on light, cream on dark. */
+export function PlayerOnePageWordmark({ className = "" }: { className?: string }) {
+  const base = `self-start w-auto max-w-full select-none ${className}`;
+  return (
+    <>
+      <img src={WORDMARK_NAVY} alt="Player One" className={`block dark:hidden ${base}`} draggable={false} />
+      <img src={WORDMARK_CREAM} alt="" aria-hidden className={`hidden dark:block ${base}`} draggable={false} />
+    </>
   );
 }
 
