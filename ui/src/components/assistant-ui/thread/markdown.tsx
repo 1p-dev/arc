@@ -1,7 +1,7 @@
 // Markdown rendering: link/media transforms, code blocks, inline images and
 // workspace media, plus the memoised MarkdownText component.
 
-import { Children, isValidElement, memo, useContext, useEffect, useMemo, useState, type ComponentPropsWithoutRef, type HTMLAttributes, type ReactNode } from "react";
+import { Children, isValidElement, memo, useContext, useEffect, useMemo, useState, type ComponentPropsWithoutRef, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import type { Element as HastElement } from "hast";
 import { Check, Copy, ImageIcon, ImageOff, MapPin, PanelRightOpen, type LucideIcon } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -22,6 +22,7 @@ import {
 } from "@/components/chat/AudioMessagePart";
 import { bumpRender } from "@/lib/render-debug";
 import { MessageCallbacksContext } from "./contexts";
+import { useCopiedPopup } from "./copied-popup";
 import {
   AGENT_AUDIO_AUTOPLAY_GROUP,
   ChatAudioPlaybackEventsContext,
@@ -113,19 +114,17 @@ const InlineCode = ({ children }: { children: ReactNode }) => {
 
 /** Click-to-copy code block with a hover tooltip. */
 const CodeBlock = ({ children, className, ...rest }: HTMLAttributes<HTMLPreElement>) => {
-  const [copied, setCopied] = useState(false);
+  // "Copied!" appears where the person clicked, not above a block that may be scrolled away (copied-popup.tsx).
+  const { copied, show: showCopied, popup: copiedPopup } = useCopiedPopup();
 
-  const handleCopy = () => {
+  const handleCopy = (event: MouseEvent<HTMLDivElement> | KeyboardEvent<HTMLDivElement>) => {
     // Respect an active text selection inside the block so users can still
     // copy a sub-string by dragging without triggering a full-block copy.
     const selection = typeof window !== "undefined" ? window.getSelection() : null;
     if (selection && selection.toString().length > 0) return;
     navigator.clipboard.writeText(textFromNode(children));
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+    showCopied(event);
   };
-
-  const tooltip = copied ? "Copied!" : "Click to copy";
 
   return (
     <div
@@ -136,7 +135,7 @@ const CodeBlock = ({ children, className, ...rest }: HTMLAttributes<HTMLPreEleme
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          handleCopy();
+          handleCopy(e);
         }
       }}
       className="relative group/code cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xl"
@@ -159,13 +158,16 @@ const CodeBlock = ({ children, className, ...rest }: HTMLAttributes<HTMLPreEleme
       >
         {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
       </span>
-      {/* select-none: exclude the label from a normal drag-select + copy. */}
-      <span
-        role="tooltip"
-        className="select-none pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-xl border border-border bg-popover px-2 py-0.5 text-xs text-popover-foreground shadow-sm opacity-0 group-hover/code:opacity-100 group-focus-visible/code:opacity-100 transition-opacity"
-      >
-        {tooltip}
-      </span>
+      {/* select-none: exclude the label from a normal drag-select + copy. Hidden while the pointer popup says Copied. */}
+      {!copied && (
+        <span
+          role="tooltip"
+          className="select-none pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-xl border border-border bg-popover px-2 py-0.5 text-xs text-popover-foreground shadow-sm opacity-0 group-hover/code:opacity-100 group-focus-visible/code:opacity-100 transition-opacity"
+        >
+          Click to copy
+        </span>
+      )}
+      {copiedPopup}
     </div>
   );
 };
