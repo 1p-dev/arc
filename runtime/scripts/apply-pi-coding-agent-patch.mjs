@@ -59,7 +59,7 @@ export const PI_AI_PATCH_PATH = "patches/@earendil-works__pi-ai@0.82.0.patch"; /
 // PINNED (1 of 3), exactly as the pi-coding-agent hash above: the same value is
 // in pnpm-lock.yaml under patchedDependencies and is the hash of the patch file
 // itself. `pnpm check:pi-patch-pins` verifies all three.
-export const PI_AI_PATCH_SHA256 = "c30c6351025d3012440f99800a9acb8c62588915ae53672e3d54d1163991aa59";
+export const PI_AI_PATCH_SHA256 = "70818d830ba0e3c49755f70f92a5085431abda66481cf636445de8ee8e752b4f";
 
 // npm nests duplicate pi-ai copies under the other pi packages, and module
 // resolution picks the NEAREST one, so a patch applied only to the top-level
@@ -82,7 +82,7 @@ export const PI_AI_PATCH_TARGETS = [
   {
     relativePath: "dist/api/anthropic-messages.js",
     pristineSha256: "72749db7f9e56f3206a002033a692bfc73de73b8ba3735632260f46ff48e555d",
-    patchedSha256: "d38d388304b10a34c3fbefc74bc4b11e86947b955823b81b9728e377f06a4a4e",
+    patchedSha256: "3a1dfb98d299af20c0458f14b27ab7d3f27a7a325f2e8afec0ee23b11fbc0b1d",
   },
 ];
 
