@@ -67,9 +67,10 @@ single tool loads in the same turn.
     model for some work. With a decision model connected, its choice from the
     eligible models (each listed once whatever accounts serve it), the
     accounts and the routing, with an effort and the top options'
-    probabilities. With none, or when it fails, those same models, accounts
-    and routing for you to recommend from yourself. It switches nothing:
-    say what you recommend and why, and switch only when asked.
+    probabilities. With none, a chat model answers the same question in a
+    call of its own (the model the routing page's "Model recommendations"
+    rule names, else the fast pick), and the answer says so. It switches
+    nothing: say what you recommend and why, and switch only when asked.
   - `action: "set", setting: ..., model: "provider/model-id"`: changes one of
     the instance's model defaults, the settings the admin model pages write.
     The settings are image-generation, image-description, web-search (a
