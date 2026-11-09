@@ -1,0 +1,156 @@
+import type { VaultHttpUsePolicy } from "../vault/types.js";
+import { ConnectionFailure } from "./failures.js";
+import type { ConnectionRequestInput, ConnectionRequestResult } from "./types.js";
+
+/**
+ * The gateway's own call to a provider's API under a connection: the common authenticated request.
+ * It holds to what a Vault use binding for the same capability allows, the capability's one host,
+ * its paths and methods, no redirects and no private network, and adds the token itself, so the
+ * agent never holds it. It needs no command runtime, so it works where `exec` cannot carry Vault
+ * authority, such as a gateway on a Mac.
+ */
+
+const MAX_REQUEST_BYTES = 1024 * 1024;
+const MAX_RESPONSE_BYTES = 512 * 1024;
+const MAX_HEADERS = 16;
+const REQUEST_TIMEOUT_MS = 30_000;
+
+/** Headers the gateway sets or that would let a caller act as something else. */
+const REFUSED_HEADERS = new Set([
+  "authorization",
+  "proxy-authorization",
+  "cookie",
+  "host",
+  "content-length",
+  "connection",
+  "transfer-encoding",
+]);
+
+const TEXT_TYPE = /^(text\/|application\/(json|xml|[a-z.+-]*\+json|[a-z.+-]*\+xml|x-www-form-urlencoded))/iu;
+
+function refuse(message: string, adapter: string): never {
+  throw new ConnectionFailure("missing_capability", message, adapter);
+}
+
+function requestUrl(policy: VaultHttpUsePolicy, input: ConnectionRequestInput): URL {
+  const adapter = input.connectionRef.adapter;
+  const path = input.path.trim();
+  if (!path.startsWith("/") || path.startsWith("//") || /[\s\\#?]/u.test(path) || path.split("/").includes("..")) {
+    refuse("The path must be a plain path on the provider's API, such as /2/files/list_folder.", adapter);
+  }
+  if (!policy.pathPrefixes.some((prefix) => path.startsWith(prefix))) {
+    refuse(`That capability reaches only ${policy.pathPrefixes.join(", ")} on ${policy.host}.`, adapter);
+  }
+  const url = new URL(`https://${policy.host}${path}`);
+  if (url.hostname !== policy.host || url.pathname !== path) {
+    refuse("The path must stay on the provider's API.", adapter);
+  }
+  for (const [key, value] of Object.entries(input.query ?? {})) {
+    url.searchParams.set(key, String(value));
+  }
+  return url;
+}
+
+function requestHeaders(input: ConnectionRequestInput): Headers {
+  const headers = new Headers();
+  const entries = Object.entries(input.headers ?? {});
+  if (entries.length > MAX_HEADERS) {
+    refuse(`At most ${MAX_HEADERS} headers.`, input.connectionRef.adapter);
+  }
+  for (const [name, value] of entries) {
+    const key = name.trim().toLowerCase();
+    if (!/^[a-z0-9-]{1,64}$/u.test(key) || REFUSED_HEADERS.has(key) || key.startsWith("proxy-")) {
+      refuse(`The ${name} header is the gateway's to set, or not a header.`, input.connectionRef.adapter);
+    }
+    if (typeof value !== "string" || value.length > 4_096 || /[\r\n]/u.test(value)) {
+      refuse(`The ${name} header's value is not allowed.`, input.connectionRef.adapter);
+    }
+    headers.set(key, value);
+  }
+  return headers;
+}
+
+async function readBounded(response: Response): Promise<{ bytes: Uint8Array; truncated: boolean }> {
+  if (!response.body) {
+    return { bytes: new Uint8Array(), truncated: false };
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  let truncated = false;
+  for (;;) {
+    const read = await reader.read();
+    if (read.done) {
+      break;
+    }
+    const room = MAX_RESPONSE_BYTES - total;
+    if (read.value.byteLength > room) {
+      chunks.push(read.value.subarray(0, room));
+      total += room;
+      truncated = true;
+      await reader.cancel().catch(() => undefined);
+      break;
+    }
+    chunks.push(read.value);
+    total += read.value.byteLength;
+  }
+  const bytes = new Uint8Array(total);
+  let at = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return { bytes, truncated };
+}
+
+export async function providerRequest(input: {
+  policy: VaultHttpUsePolicy;
+  input: ConnectionRequestInput;
+  token: () => Promise<string>;
+  fetch: typeof globalThis.fetch;
+}): Promise<ConnectionRequestResult> {
+  const { policy } = input;
+  const adapter = input.input.connectionRef.adapter;
+  const method = input.input.method.trim().toUpperCase();
+  if (!policy.methods.includes(method)) {
+    refuse(`That capability takes ${policy.methods.join(", ")}.`, adapter);
+  }
+  const url = requestUrl(policy, input.input);
+  const headers = requestHeaders(input.input);
+  const body = input.input.body;
+  if (body !== undefined && Buffer.byteLength(body) > Math.min(MAX_REQUEST_BYTES, policy.maxRequestBytes)) {
+    refuse("The request body is too large for a direct request; use exec with connections use.", adapter);
+  }
+  if (body !== undefined && (method === "GET" || method === "HEAD")) {
+    refuse(`A ${method} request takes no body.`, adapter);
+  }
+  const token = await input.token();
+  headers.set("authorization", `Bearer ${token}`);
+  let response: Response;
+  try {
+    response = await input.fetch(url, {
+      method,
+      headers,
+      ...(body === undefined ? {} : { body }),
+      redirect: "error",
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+  } catch {
+    throw new Error(`${policy.host} could not be reached, or tried to redirect.`);
+  }
+  const { bytes, truncated } = await readBounded(response);
+  const contentType = response.headers.get("content-type") ?? undefined;
+  const textual = !contentType || TEXT_TYPE.test(contentType);
+  let text = textual ? new TextDecoder().decode(bytes) : undefined;
+  // A provider that echoes the request back must not hand the agent the token.
+  if (text?.includes(token)) {
+    text = text.replaceAll(token, "[token]");
+  }
+  return {
+    status: response.status,
+    ...(contentType ? { contentType } : {}),
+    ...(text === undefined ? {} : { body: text }),
+    bytes: bytes.byteLength,
+    truncated,
+  };
+}

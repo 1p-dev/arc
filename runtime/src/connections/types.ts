@@ -135,6 +135,29 @@ export type ConnectionUseSpec = {
   limits?: Partial<VaultUseLimits>;
 };
 
+/** One call to a provider's API that the gateway makes itself, adding the token on the way out. */
+export type ConnectionRequestInput = {
+  connectionRef: ConnectionRef;
+  capability: string;
+  access?: ConnectionAccess;
+  method: string;
+  /** The path on the capability's own host, such as `/2/files/list_folder`. */
+  path: string;
+  query?: Record<string, string>;
+  headers?: Record<string, string>;
+  body?: string;
+  caller: ConnectionCallerContext;
+};
+
+export type ConnectionRequestResult = {
+  status: number;
+  contentType?: string;
+  /** The answer as text; absent for one that is not text, which `bytes` then sizes. */
+  body?: string;
+  bytes: number;
+  truncated: boolean;
+};
+
 export type ConnectionPrepareUseResult = {
   status: "ready";
   connectionRef: ConnectionRef;
@@ -264,6 +287,8 @@ export type ConnectionRuntime = {
     credentialRef: VaultRef;
     caller: ConnectionCallerContext;
   }): Promise<Record<string, unknown>>;
+  /** Calls the provider's API for an agent Vault has given the account, on the capability's own host. */
+  request(params: ConnectionRequestInput): Promise<ConnectionRequestResult>;
   prepareUse(params: {
     connectionRef: ConnectionRef;
     capability: string;
@@ -318,6 +343,8 @@ export type ConnectionAdapter = {
   acceptsConnectionItem(item: ConnectionItemView): boolean;
   /** Throws a `needs_reconnect` failure when this connection's sign-in no longer works. */
   checkUsable?(input: { item: ConnectionItemView }): Promise<void>;
+  /** A short-lived token for the gateway's own call to the provider. Absent, no direct request. */
+  requestToken?(input: { item: ConnectionItemView }): Promise<string>;
   use(input: { capability: string; access?: ConnectionAccess; transport?: "structured" | "proxy" }): ConnectionUseSpec;
   authorizeUse?(input: {
     item: ConnectionItemView;

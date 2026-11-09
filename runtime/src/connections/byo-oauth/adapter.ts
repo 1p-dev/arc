@@ -275,6 +275,14 @@ export function createByoOAuthConnectionAdapter(
     disconnect: async (input) => await disconnect(context, input),
     acceptsConnectionItem: (item) => isConnectedItem(descriptor, item),
     use: (input) => byoUseSpec(descriptor, input),
+    requestToken: async ({ item }) => {
+      const service = await context.vault();
+      const projected = await context.projector.project({
+        itemId: item.id,
+        load: async () => await service.resolveForIntegration(runtimeContext(descriptor, item.projectId), item.id),
+      });
+      return projected.accessToken;
+    },
     checkUsable: async ({ item }) => {
       try {
         const service = await context.vault();

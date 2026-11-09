@@ -312,6 +312,7 @@ export function createPluginRuntimeMock(overrides: DeepPartial<PluginRuntime> = 
     connections: {
       catalogue: vi.fn(),
       list: vi.fn(),
+      request: vi.fn(),
       requirements: vi.fn(),
       start: vi.fn(),
       status: vi.fn(),

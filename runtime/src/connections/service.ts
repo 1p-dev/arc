@@ -19,6 +19,7 @@ import { createPlayerOneTestServiceConnectionAdapter } from "./player-one-test-s
 import type { PlayerOneTestServiceConnectionAdapterDependencies } from "./player-one-test-service.js";
 import { connectionVisibleToProject } from "./project-visibility.js";
 import { withProviderPack } from "./provider-packs.js";
+import { providerRequest } from "./provider-request.js";
 import type {
   ConnectionAccount,
   ConnectionAdapter,
@@ -208,6 +209,62 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
     return adapter;
   };
 
+  /**
+   * Everything a use of a connection checks before Vault is asked: the capability exists, the item
+   * is this adapter's live connection the caller may find, its sign-in still works, and the adapter
+   * agrees to the access asked.
+   */
+  const authorizeUse = async (params: {
+    connectionRef: ConnectionRef;
+    capability: string;
+    access?: string;
+    transport?: "structured" | "proxy";
+    caller: ConnectionCallerContext;
+  }) => {
+    const ref = connectionRef(params.connectionRef);
+    const adapter = get(ref.adapter);
+    let spec: ConnectionUseSpec;
+    try {
+      spec = adapter.use({
+        capability: params.capability,
+        access: params.access,
+        transport: params.transport,
+      });
+    } catch (error) {
+      throw error instanceof ConnectionFailure
+        ? error
+        : new ConnectionFailure(
+            "missing_capability",
+            error instanceof Error ? error.message : "That is not something this connection gives.",
+            ref.adapter,
+          );
+    }
+    const discovery = agentContext(params.caller, "connections", "resolve a connected account for approved use");
+    const vault = dependencies.service ?? (await getVaultService());
+    const access = await discoverConnectionItem({
+      vault,
+      adapter,
+      ref,
+      caller: params.caller,
+      context: discovery,
+    });
+    if (!adapter.acceptsConnectionItem(access.item)) {
+      throw new ConnectionFailure(
+        "not_connected",
+        `connection '${ref.id}' is not an active ${adapter.manifest.label} account`,
+        ref.adapter,
+      );
+    }
+    await adapter.checkUsable?.({ item: access.item });
+    await adapter.authorizeUse?.({
+      item: access.item,
+      capability: params.capability,
+      access: params.access,
+      caller: params.caller,
+    });
+    return { adapter, spec, item: access.item, vault, ref };
+  };
+
   const runtime: ConnectionRuntime = {
     catalogue: async (params = {}) => {
       const selected = params.adapter ? [get(params.adapter)] : [...adapters.values()];
@@ -278,51 +335,37 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
         credentialRef: params.credentialRef,
         caller: params.caller,
       }),
-    prepareUse: async (params) => {
-      const ref = connectionRef(params.connectionRef);
-      const adapter = get(ref.adapter);
-      let spec: ConnectionUseSpec;
-      try {
-        spec = adapter.use({
-          capability: params.capability,
-          access: params.access,
-          transport: params.transport,
-        });
-      } catch (error) {
-        throw error instanceof ConnectionFailure
-          ? error
-          : new ConnectionFailure(
-              "missing_capability",
-              error instanceof Error ? error.message : "That is not something this connection gives.",
-              ref.adapter,
-            );
+    request: async (params) => {
+      const { adapter, spec, item, vault } = await authorizeUse(params);
+      if (spec.policy.protocol !== "http") {
+        throw new ConnectionFailure("missing_capability", "That capability is not an HTTP API.", adapter.id);
       }
-      const discovery = agentContext(params.caller, "connections", "resolve a connected account for approved use");
-      const vault = dependencies.service ?? (await getVaultService());
-      const access = await discoverConnectionItem({
-        vault,
-        adapter,
-        ref,
-        caller: params.caller,
-        context: discovery,
+      const access = await vault.checkItemAccess(agentContext(params.caller, spec.consumer, spec.purpose), {
+        itemId: item.id,
+        mode: "use",
       });
-      if (!adapter.acceptsConnectionItem(access.item)) {
+      if (!access.allowed) {
+        throw new VaultAccessDeniedError();
+      }
+      if (!adapter.requestToken) {
         throw new ConnectionFailure(
-          "not_connected",
-          `connection '${ref.id}' is not an active ${adapter.manifest.label} account`,
-          ref.adapter,
+          "missing_capability",
+          `${adapter.manifest.label} takes no direct request; use exec with connections use instead.`,
+          adapter.id,
         );
       }
-      await adapter.checkUsable?.({ item: access.item });
-      await adapter.authorizeUse?.({
-        item: access.item,
-        capability: params.capability,
-        access: params.access,
-        caller: params.caller,
+      return await providerRequest({
+        policy: spec.policy,
+        input: params,
+        token: async () => await adapter.requestToken!({ item }),
+        fetch: dependencies.fetch ?? globalThis.fetch,
       });
+    },
+    prepareUse: async (params) => {
+      const { spec, item, vault, ref } = await authorizeUse(params);
       const authorization = agentContext(params.caller, spec.consumer, spec.purpose);
       const requested = await vault.requestUse(authorization, {
-        itemId: access.item.id,
+        itemId: item.id,
         policy: spec.policy,
         limits: spec.limits,
       });

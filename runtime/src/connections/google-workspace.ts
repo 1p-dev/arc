@@ -858,6 +858,24 @@ export function createGoogleWorkspaceConnectionAdapter(
     disconnect: async (input) => await disconnect(input, deps),
     acceptsConnectionItem: (item: ConnectionItemView) => isConnectedGoogleWorkspaceItem(item),
     use: googleWorkspaceUse,
+    requestToken: async ({ item }) => {
+      const service = deps.service ?? (await getVaultService());
+      const stored = await service.getManagedItem(connectionOperatorContext(item.projectId), item.id);
+      let material: Buffer | undefined;
+      let projected: Awaited<ReturnType<GoogleWorkspaceAccessTokenProjector["projectBundle"]>> | undefined;
+      try {
+        material = await service.resolveForIntegration(googleWorkspaceRuntimeContext(item.projectId), item.id);
+        projected = await deps.accessTokenProjector.projectBundle({
+          material,
+          itemId: item.id,
+          itemVersion: stored.currentVersion,
+        });
+        return projected.token.toString("utf8"); // secret-scan-ok: short-lived token for the gateway's own call
+      } finally {
+        projected?.token.fill(0);
+        material?.fill(0);
+      }
+    },
     authorizeUse: async (input) => await authorizeGoogleWorkspaceUse(input, deps),
     driveReadiness: async (input) => await driveReadiness(input, deps),
     driveAccessToken: async (input) => await driveAccessToken(input, deps),

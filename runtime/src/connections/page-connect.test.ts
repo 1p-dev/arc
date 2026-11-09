@@ -237,6 +237,68 @@ describe("connecting from the Connections page, against a real Vault", () => {
       });
     });
 
+    it("makes the provider call itself, on the capability's host with the token, for an agent Vault allows", async () => {
+      const connectionRef = await connected();
+      const calls: Array<{ url: string; init: RequestInit }> = [];
+      const fetch = vi.fn(async (url: string | URL, init?: RequestInit) => {
+        const href = String(url);
+        if (href.includes("oauth2/token")) {
+          return new Response(JSON.stringify({ access_token: "short-lived-token", expires_in: 3600 }), { status: 200 }); // secret-scan-ok: fixture
+        }
+        calls.push({ url: href, init: init ?? {} });
+        return new Response(JSON.stringify({ entries: [{ name: "Photos" }] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }) as unknown as typeof globalThis.fetch;
+      const answered = await connections(fetch).request({
+        connectionRef,
+        capability: "api",
+        method: "post",
+        path: "/2/files/list_folder",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: "" }),
+        caller: PAGE_CALLER,
+      });
+      expect(answered).toMatchObject({ status: 200, truncated: false });
+      expect(JSON.parse(answered.body ?? "{}")).toEqual({ entries: [{ name: "Photos" }] });
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.url).toBe("https://api.dropboxapi.com/2/files/list_folder");
+      expect(new Headers(calls[0]?.init.headers).get("authorization")).toBe("Bearer short-lived-token");
+      expect(calls[0]?.init.redirect).toBe("error");
+    });
+
+    it("keeps a request to the capability's paths, methods and headers", async () => {
+      const connectionRef = await connected();
+      const base = { connectionRef, capability: "api", method: "POST", caller: PAGE_CALLER };
+      const runtime = connections(FRESH);
+      await expect(runtime.request({ ...base, path: "/oauth2/token" })).rejects.toMatchObject({
+        code: "missing_capability",
+      });
+      await expect(runtime.request({ ...base, path: "/2/../../oauth2/token" })).rejects.toMatchObject({
+        code: "missing_capability",
+      });
+      await expect(
+        runtime.request({ ...base, path: "/2/files/list_folder", headers: { Authorization: "Bearer mine" } }),
+      ).rejects.toMatchObject({ code: "missing_capability" });
+      await expect(runtime.request({ ...base, method: "TRACE", path: "/2/files/list_folder" })).rejects.toMatchObject({
+        code: "missing_capability",
+      });
+    });
+
+    it("refuses the call to an agent Vault has not given the account", async () => {
+      const connectionRef = await connected();
+      await expect(
+        connections(FRESH).request({
+          connectionRef,
+          capability: "api",
+          method: "POST",
+          path: "/2/files/list_folder",
+          caller: { sessionKey: "agent:worker:main", agentId: "worker" },
+        }),
+      ).rejects.toThrow(VaultAccessDeniedError);
+    });
+
     it("gives the broker a short-lived token, never the bundle", async () => {
       const connectionRef = await connected();
       connections(FRESH);

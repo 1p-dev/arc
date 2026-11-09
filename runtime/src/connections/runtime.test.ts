@@ -19,6 +19,7 @@ function runtime() {
   return {
     catalogue: vi.fn(async () => []),
     list: vi.fn(async () => []),
+    request: vi.fn(async () => ({ status: 200, bytes: 0, truncated: false })),
     requirements: vi.fn(async () => ({})),
     start: vi.fn(async () => ({})),
     status: vi.fn(async () => ({})),

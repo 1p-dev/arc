@@ -43,7 +43,16 @@ function withSetupCards<T>(adapters: T): T {
   }) as T;
 }
 
-const CONNECTION_ACTIONS = ["list", "use", "catalogue", "requirements", "start", "status", "disconnect"] as const;
+const CONNECTION_ACTIONS = [
+  "list",
+  "request",
+  "use",
+  "catalogue",
+  "requirements",
+  "start",
+  "status",
+  "disconnect",
+] as const;
 
 const VaultRefSchema = Type.Object(
   {
@@ -75,7 +84,7 @@ const ConnectionsInput = Type.Object(
   {
     action: stringEnum(CONNECTION_ACTIONS, {
       description:
-        "list says what is connected and what each connection gives, and any agent may ask. use opens the provider's API under a connection, for any agent Vault has given it. catalogue lists connection adapters and their setup steps, each with its form as a ready card: show it with ui_show, passing the step's card as it is. requirements resolves tenant-specific setup facts such as callbacks and scopes. start consumes a securely captured client reference. status checks an intent or stored connection. disconnect revokes active use while retaining reusable client setup where the adapter supports it.",
+        "list says what is connected and what each connection gives, and any agent may ask. request calls the provider's API for you, adding the token; use opens it to exec for large or streamed work. Both are for any agent Vault has given the account. catalogue lists connection adapters and their setup steps, each with its form as a ready card: show it with ui_show, passing the step's card as it is. requirements resolves tenant-specific setup facts such as callbacks and scopes. start consumes a securely captured client reference. status checks an intent or stored connection. disconnect revokes active use while retaining reusable client setup where the adapter supports it.",
     }),
     adapter: Type.Optional(
       Type.String({
@@ -121,6 +130,32 @@ const ConnectionsInput = Type.Object(
         maxLength: 64,
         description: "use: which part of the provider's API, from the capabilities catalogue lists for the adapter.",
       }),
+    ),
+    method: Type.Optional(
+      Type.String({ minLength: 3, maxLength: 7, description: "request: the HTTP method, such as GET or POST." }),
+    ),
+    path: Type.Optional(
+      Type.String({
+        minLength: 1,
+        maxLength: 2_048,
+        description: "request: the path on the capability's host, such as /2/files/list_folder for Dropbox's api.",
+      }),
+    ),
+    query: Type.Optional(
+      Type.Record(Type.String({ minLength: 1, maxLength: 128 }), Type.String({ maxLength: 2_048 }), {
+        maxProperties: 32,
+        description: "request: query string parameters.",
+      }),
+    ),
+    headers: Type.Optional(
+      Type.Record(Type.String({ minLength: 1, maxLength: 64 }), Type.String({ maxLength: 4_096 }), {
+        maxProperties: 16,
+        description:
+          "request: headers such as Content-Type or Dropbox-API-Arg. Never Authorization: the gateway adds the token.",
+      }),
+    ),
+    body: Type.Optional(
+      Type.String({ maxLength: 1_048_576, description: "request: the body, such as a JSON string." }),
     ),
     connectionId: Type.Optional(
       Type.String({
@@ -256,7 +291,7 @@ export function createConnectionsTool(
         typeof (args as Record<string, unknown>).action === "string" ? (args as Record<string, unknown>).action : "";
       // Any agent the owner is talking to may see what is connected, and use what Vault has given
       // it, which Vault decides; setting one up stays with the main agent.
-      const anyAgent = requestedAction === "list" || requestedAction === "use";
+      const anyAgent = requestedAction === "list" || requestedAction === "use" || requestedAction === "request";
       if (caller.senderIsOwner !== true || (!isOwnerAgent(caller.agentId) && !anyAgent)) {
         return failure(
           "access_denied",
@@ -371,6 +406,32 @@ export function createConnectionsTool(
           },
         };
 
+        if (action === "request") {
+          const capability = typeof params.capability === "string" ? params.capability : "";
+          const method = typeof params.method === "string" ? params.method : "";
+          const path = typeof params.path === "string" ? params.path : "";
+          if (!semanticRef || !capability || !method || !path) {
+            return failure(
+              "request_fields_required",
+              "request needs the connectionRef from list, a capability, a method and a path.",
+              "Call list for the connectionRef and catalogue for the adapter's capabilities.",
+              "config",
+            );
+          }
+          const answered = await runtime.request({
+            connectionRef: semanticRef,
+            capability,
+            access: typeof params.access === "string" ? params.access : undefined,
+            method,
+            path,
+            query: params.query as Record<string, string> | undefined,
+            headers: params.headers as Record<string, string> | undefined,
+            body: typeof params.body === "string" ? params.body : undefined,
+            caller: context,
+          });
+          return jsonResult({ status: "ok", response: answered });
+        }
+
         if (action === "use") {
           const capability = typeof params.capability === "string" ? params.capability : "";
           if (!semanticRef || !capability) {
@@ -454,7 +515,7 @@ export function createConnectionsTool(
         return failure(
           "invalid_action",
           "The requested connection action is invalid.",
-          "Use list, use, catalogue, requirements, start, status or disconnect.",
+          "Use list, request, use, catalogue, requirements, start, status or disconnect.",
           "config",
         );
       } catch (error) {

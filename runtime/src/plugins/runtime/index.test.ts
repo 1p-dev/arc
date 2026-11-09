@@ -223,6 +223,7 @@ describe("plugin runtime command execution", () => {
     const requirements = vi.fn().mockResolvedValue({ callbackUrl: "https://tenant.test/callback" });
     const connections = {
       list: vi.fn(),
+      request: vi.fn(),
       catalogue: vi.fn(),
       requirements,
       start: vi.fn(),
