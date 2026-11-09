@@ -291,8 +291,8 @@ const CORE_TOOL_DEFINITIONS: CoreToolDefinition[] = [
     includeInPlayerOneGroup: true,
   },
   {
-    id: "judge",
-    label: "judge",
+    id: "decide",
+    label: "decide",
     description: "Typed judgments with probabilities from a judgment model",
     sectionId: "automation",
     profiles: ["coding", "messaging"],

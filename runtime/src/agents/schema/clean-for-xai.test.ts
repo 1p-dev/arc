@@ -111,7 +111,7 @@ describe("stripXaiUnsupportedKeywords", () => {
     expect(stripXaiUnsupportedKeywords(42)).toBe(42);
   });
   it("strips a constraint under patternProperties, which is how a record type is rendered", () => {
-    // The judge tool's `questions` (2026-09-17): a Type.Record whose values carry a
+    // The decide tool's `questions` (2026-09-17): a Type.Record whose values carry a
     // minLength. Until then nothing built in put a constraint there, the cleaner never
     // looked, and xAI refuses a whole request for one such keyword.
     const schema = {

@@ -17,7 +17,7 @@ import { judgementAdapters, judgementChain, judgementOptInRefs, judgementProvide
 import { JudgementError, type JudgementAdapter } from "./types.js";
 
 /**
- * The judge service: one owner for "ask a judgement model", read by the `judge`
+ * The judge service: one owner for "ask a decision model", read by the `judge`
  * agent tool and (next) the Flowdown judge verb.
  *
  * It names no provider and no model. The catalogue's judgement chain says which
@@ -26,15 +26,15 @@ import { JudgementError, type JudgementAdapter } from "./types.js";
  * (the account rule chat dispatch uses: an account the operator switched off,
  * or one cooling down, never serves) and has an adapter wins, unless
  * a call pins a model or the operator chose one (`agents.defaults.
- * judgementModel`, Admin > Judgement Models). Which providers and adapters
+ * judgementModel`, Admin > Decision Models). Which providers and adapters
  * exist is judge/judgement-providers.ts: the catalogue's, then the decisions
  * endpoints connected here.
  *
  * A model graded `judgement: "limited"` (OpenAI's gpt-6-luna through its
  * Decisions API, a gateway's decision models) is a FALLBACK: the chain takes it
  * after the `native` rows and the decisions endpoints, so the system judges
- * whenever it has access to any judgement model (operator, 2026-11-08). Search
- * ranking takes the connected judgement model before the chat pick, so an
+ * whenever it has access to any decision model (operator, 2026-11-08). Search
+ * ranking takes the connected decision model before the chat pick, so an
  * OpenAI key alone now ranks search through the Decisions API.
  *
  * FALLBACK ON FAILURE, like routing: a call that pins no model and fails on its
@@ -78,7 +78,7 @@ export type JudgementAccount =
  * dispatch uses: `selectAuthProfile` over the canon availability verdict, so
  * an account the operator switched off (for a while or for good) is never
  * chosen and its key is never read. Used by the judge and by models.purposes,
- * so the Judgement Models page and the judge agree.
+ * so the Decision Models page and the judge agree.
  */
 export function judgementAccountFor(
   provider: string,
@@ -225,8 +225,8 @@ function notUsableMessage(params: { cfg?: PlayerOneConfig }, deps: JudgeServiceD
   const chosen = params.cfg?.agents?.defaults?.judgementModel?.trim();
   const setting = chosen ? ` (agents.defaults.judgementModel names ${chosen})` : "";
   return reasons.length > 0
-    ? `no judgement provider can be used: ${reasons.join("; ")}${setting}`
-    : `no judgement provider is connected${setting}`;
+    ? `no decision model provider can be used: ${reasons.join("; ")}${setting}`
+    : `no decision model provider is connected${setting}`;
 }
 
 function keepModel(_provider: string, model: string): string {
@@ -239,7 +239,7 @@ function splitRef(ref: string): JudgementTarget {
 }
 
 /**
- * The judgement models that would answer right now, in the order the judge
+ * The decision models that would answer right now, in the order the judge
  * tries them; empty when none can. Cheap (no network), so callers may ask it
  * to decide what to say.
  *
@@ -304,7 +304,7 @@ export function judgementCandidates(
   return exact ? [exact] : [];
 }
 
-/** Which judgement model would answer first right now, or null when none can (judgementCandidates). */
+/** Which decision model would answer first right now, or null when none can (judgementCandidates). */
 export function resolveJudgementTarget(
   params: { cfg?: PlayerOneConfig; agentDir?: string; model?: string },
   deps: JudgeServiceDeps = productionDeps(params),
@@ -361,7 +361,7 @@ export async function judge(
   }
   throw new JudgementError(
     "transient",
-    `the judgement call did not finish in time${lastError instanceof Error ? `: ${lastError.message}` : ""}`,
+    `the judge call did not finish in time${lastError instanceof Error ? `: ${lastError.message}` : ""}`,
   );
 }
 
@@ -374,7 +374,7 @@ async function judgeOn(
 ): Promise<JudgementResult> {
   const adapter = deps.adapters.find((candidate) => candidate.provider === target.provider);
   if (!adapter) {
-    throw new JudgementError("not_connected", `no adapter for judgement provider ${target.provider}`);
+    throw new JudgementError("not_connected", `no adapter for decision model provider ${target.provider}`);
   }
   const unsupported = Object.entries(params.questions).filter(([, q]) => !adapter.supports.includes(q.type));
   if (unsupported.length > 0) {
@@ -432,6 +432,6 @@ async function judgeOn(
   }
   throw new JudgementError(
     "transient",
-    `the judgement call did not finish in time${lastError instanceof Error ? `: ${lastError.message}` : ""}`,
+    `the judge call did not finish in time${lastError instanceof Error ? `: ${lastError.message}` : ""}`,
   );
 }

@@ -7,7 +7,7 @@ import type { ModelPurposes, PurposeProvider } from "@/gateway/modelPurposesApi"
 import { fixtureModelPurposes } from "@/test/helpers/model-purposes";
 
 /**
- * Admin > Decision Models: the model the judge tool answers with when a
+ * Admin > Decision Models: the model the decide tool answers with when a
  * call names none. Its rows are models.purposes' `judgement` answer on the
  * fixture catalogue, and a pick writes agents.defaults.judgementModel.
  */

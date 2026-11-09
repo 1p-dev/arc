@@ -15,7 +15,7 @@ import {
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
-// Admin > Decision Models: the model the judge tool answers with when a
+// Admin > Decision Models: the model the decide tool answers with when a
 // call names none. Rows, defaults and the saved choice are the runtime's
 // (`models.purposes`, `judgement`: the catalogue's decision model rows of the
 // providers the judge can call). A pick writes `agents.defaults.judgementModel`
@@ -34,11 +34,11 @@ const DECISION_ASSIST_DEF = defineAssist({
   coverage: {
     level: "partial",
     notes:
-      "The assistant calls decision models with the judge tool and can explain them; choosing the installation's " +
+      "The assistant calls decision models with the decide tool and can explain them; choosing the installation's " +
       "decision model on this page is the operator's pick (one config setting).",
   },
   summary:
-    "Admin → Decision Models: the model the judge tool answers typed questions with when a call names " +
+    "Admin → Decision Models: the model the decide tool answers typed questions with when a call names " +
     "none, a group per decision model provider, or Automatic (the catalogue's lead). Providers not connected are " +
     "greyed out with the reason. A call that pins a model still wins.",
   skills: ["ui-decision-models"],
@@ -53,7 +53,7 @@ const DECISION_ASSIST_DEF = defineAssist({
       id: "explain-decision-models",
       label: "What is a decision model?",
       prompt:
-        "Explain decision models: what the judge tool asks them, when an agent or a flow would use one instead of " +
+        "Explain decision models: what the decide tool asks them, when an agent or a flow would use one instead of " +
         "reasoning itself, and which model my installation uses.",
     },
   ],

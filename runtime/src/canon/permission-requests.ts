@@ -104,7 +104,7 @@ export const MODEL_DEFAULT_SETTING_PHRASES: Readonly<Record<ModelDefaultSetting,
   narration: "the narration model",
   "realtime-transcription": "the live-call transcription model",
   "realtime-voice": "the model for Fast voice calls",
-  judgement: "the judgement model",
+  judgement: "the decision model",
   cheap: "the cheap model for background jobs",
   fast: "the fast model for background jobs",
 };

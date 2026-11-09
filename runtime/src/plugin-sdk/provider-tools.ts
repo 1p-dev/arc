@@ -14,7 +14,7 @@ export const XAI_UNSUPPORTED_SCHEMA_KEYWORDS = new Set([
  * them, because a constraint a provider refuses is refused wherever it sits.
  * It used to walk only `properties`, `items` and the three combinators, which
  * held for every built-in tool until the first `Type.Record` with a constrained
- * value (the `judge` tool's `questions`, 2026-09-17): TypeBox renders a record
+ * value (the `decide` tool's `questions`, 2026-09-17): TypeBox renders a record
  * as `patternProperties`, the `minLength` under it went to xAI untouched, and
  * xAI refuses the whole request for one such keyword.
  *

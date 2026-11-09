@@ -32,7 +32,7 @@ A thin map for "connect / hook up / authenticate / store a key / add my secret."
 | Connect any other named business service | Call `connections` `catalogue` first. If an adapter exists, render its returned setup steps and load its walkthrough skill when named. If no adapter exists, load the service skill when available; otherwise use the bare-secret route and an exact Vault use policy. Do not invent a new tool. |
 | Connect or authenticate an MCP server | `mcporter` |
 | A model-provider key | `models-providers` |
-| A TypeSafe key (a judgement provider: it answers the `judge` tool and has no chat models) | `judge-typesafe` for what it is and its preview status, then `models-providers`: it connects through `providers` like any provider key |
+| A TypeSafe key (a decision model provider: it answers the `decide` tool and has no chat models) | `judge-typesafe` for what it is and its beta status, then `models-providers`: it connects through `providers` like any provider key |
 | Read a secret from the operator's external 1Password vault | `1password` |
 | Bind an existing vault item or an operator-managed external secret source into config | `config-secrets` / `config-auth` (via `config-safety`) |
 

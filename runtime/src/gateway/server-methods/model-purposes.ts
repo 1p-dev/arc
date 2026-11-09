@@ -53,7 +53,7 @@ import type { GatewayRequestHandlers } from "./types.js";
  * here, by the readers the runtime itself uses.
  *
  * The purposes are the catalogue's own names (`defaultFor` values and kind
- * purposes), plus `judgement`, the catalogue's role id for judgement models
+ * purposes), plus `judgement`, the catalogue's role id for decision models
  * (British spelling by operator ruling). Everything is read when asked, from
  * the catalogue in hand and the live config.
  */
@@ -392,7 +392,7 @@ function kindField(kind: AccountKind | undefined): { accountKind?: AccountKind }
   return kind ? { accountKind: kind } : {};
 }
 
-/** A judgement provider's accounts as the page says it: every one switched off reads as switched off. */
+/** A decision model provider's accounts as the page says it: every one switched off reads as switched off. */
 function judgementAccountState(account: JudgementAccount | undefined): {
   usable: boolean;
   reason?: PurposeUnusableReason;

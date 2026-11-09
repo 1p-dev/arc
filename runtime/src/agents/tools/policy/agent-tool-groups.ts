@@ -403,7 +403,7 @@ export const TOOLS_ANY_ACTIVE = [
   // outside service on the owner's credential, which fails that list's bar
   // ("cannot reach anything outside the jail no matter what arguments it is
   // given"). Granting it to a jailed agent is a deliberate, per-agent decision.
-  "judge",
+  "decide",
   "web_search",
   "web_fetch",
   "serve_file",

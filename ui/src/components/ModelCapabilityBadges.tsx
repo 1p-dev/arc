@@ -74,7 +74,7 @@ const ROLE_TAGS: Record<string, { label: string; className: string; info: string
   judgement: {
     label: "Decision",
     className: "bg-emerald-600/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-600/20",
-    info: "A decision model. It answers narrow typed questions about a piece of text with probabilities, for the judge tool and for flows; it writes no text, does not chat and cannot drive agent loops.",
+    info: "A decision model. It answers narrow typed questions about a piece of text with probabilities, for the decide tool and for flows; it writes no text, does not chat and cannot drive agent loops.",
   },
 };
 

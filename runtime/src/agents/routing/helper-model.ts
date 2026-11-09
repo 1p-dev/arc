@@ -3,11 +3,11 @@
  * agent's behalf (ranking context_search results, picking the browser element
  * an agent named), so its input never reaches the agent's own conversation.
  *
- * Two routes answer the same question. A judgement model (Jev) answers typed
+ * Two routes answer the same question. A decision model (Jev) answers typed
  * questions with probabilities through the judge service; a chat model answers
  * one plain prompt with JSON. The order is the operator's (2026-09-25, first
  * for search ranking, then for browser locate on 2026-11-02): an Advanced
- * Routing rule for the job's scope, otherwise the connected judgement model,
+ * Routing rule for the job's scope, otherwise the connected decision model,
  * otherwise the router's fast pick, otherwise the model the turn runs on.
  *
  * Pure: the facts come in as functions, read only when the step before them
@@ -46,7 +46,7 @@ export type HelperModelFacts = {
   ruleModel: () => (RoutedChain & { ruleId: string }) | null;
   /** Whether the catalogue grades a model for judgement. */
   isJudgementModel: (provider: string, model: string) => boolean;
-  /** A usable judgement model (the judge service's own cheap check, which
+  /** A usable decision model (the judge service's own cheap check, which
    *  honours `agents.defaults.judgementModel`), or null. */
   judgementTarget: () => ModelRef | null;
   /** The router's `need: "fast"` chain, led by `agents.defaults.modelPicks`. */
@@ -68,8 +68,8 @@ function chatChoice(chain: RoutedChain, step: HelperStep, ruleId?: string): Help
 
 /**
  * The helper's model, and with it the route: a rule for the job's scope (a
- * judgement model there runs the judgement route with it, any other model the
- * chat route); otherwise the connected judgement model; otherwise the router's
+ * decision model there runs the judgement route with it, any other model the
+ * chat route); otherwise the connected decision model; otherwise the router's
  * fast pick; otherwise the model the turn runs on. The one place the choice is
  * made, and it says which step made it.
  */

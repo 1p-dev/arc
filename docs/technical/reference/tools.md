@@ -94,7 +94,7 @@ Descriptions are the tool's own first sentence, trimmed. A parenthesised list of
 | `job_run` | Start a NEW run on a job and return a coordinator prompt, with the chat's title and description (the job's own), to pass to teammate(action=start), use for a fresh, separate batch of work. | deferred | `job-admin` | coordinator, main, worker | - |
 | `job_status` | Summary of a job: identity and workspace, task and run counts, the attention state with its recommended actions, any run awaiting completion, and a one-line board of every task. | deferred | `coordinator-control`, `job-admin` | coordinator, main, worker | - |
 | `job_workspace_repair` | Check and repair broken workspace links on a job. | deferred | `job-admin` | coordinator, main | - |
-| `judge` | Ask a connected judgment model (TypeSafe Jev) typed questions about a piece of text and get probabilities back. | core | - | coordinator, main, worker | - |
+| `decide` | Ask a connected judgment model (TypeSafe Jev) typed questions about a piece of text and get probabilities back. | core | - | coordinator, main, worker | - |
 | `list_flows` | Enumerate Flowdown source files across workspaces. | deferred | `flowdown-coordinator` | coordinator, main | - |
 | `logs_query` | Query current or historical ranges from the same bounded Player One runtime and plugin log source shown on the System Logs page. | deferred | `job-debug` | coordinator, main, worker | - |
 | `memory_get` | Read memory files | core | - | main, worker | - |
@@ -320,9 +320,9 @@ A profile grants core tools only, so a policy that names a profile and nothing e
 | Profile | Core tools granted |
 |---|---|
 | `minimal` | `oc_session_status`, `summarise_file`, `timer` |
-| `coding` | `agent_chat`, `apply_patch`, `oc_cron`, `edit`, `exec`, `oc_image`, `image_generate`, `judge`, `memory_get`, `memory_search`, `process`, `read`, `session_reports`, `oc_session_status`, `oc_sessions_history`, `oc_sessions_list`, `sessions_send`, `oc_sessions_spawn`, `sessions_yield`, `oc_subagents`, `summarise_file`, `timer`, `web_fetch`, `web_search`, `webhook`, `write` |
-| `messaging` | `agent_chat`, `judge`, `oc_message`, `session_reports`, `oc_session_status`, `oc_sessions_history`, `oc_sessions_list`, `sessions_send`, `summarise_file`, `timer` |
-| `full` | all 34: `agent_chat`, `oc_agents_list`, `apply_patch`, `oc_browser`, `chat_folders`, `oc_cron`, `edit`, `exec`, `gateway`, `oc_image`, `image_generate`, `judge`, `memory_get`, `memory_search`, `oc_message`, `oc_nodes`, `phone_line`, `process`, `read`, `session_reports`, `oc_session_status`, `oc_sessions_history`, `oc_sessions_list`, `sessions_send`, `oc_sessions_spawn`, `sessions_yield`, `oc_subagents`, `summarise_file`, `timer`, `oc_tts`, `web_fetch`, `web_search`, `webhook`, `write` |
+| `coding` | `agent_chat`, `apply_patch`, `oc_cron`, `edit`, `exec`, `oc_image`, `image_generate`, `decide`, `memory_get`, `memory_search`, `process`, `read`, `session_reports`, `oc_session_status`, `oc_sessions_history`, `oc_sessions_list`, `sessions_send`, `oc_sessions_spawn`, `sessions_yield`, `oc_subagents`, `summarise_file`, `timer`, `web_fetch`, `web_search`, `webhook`, `write` |
+| `messaging` | `agent_chat`, `decide`, `oc_message`, `session_reports`, `oc_session_status`, `oc_sessions_history`, `oc_sessions_list`, `sessions_send`, `summarise_file`, `timer` |
+| `full` | all 34: `agent_chat`, `oc_agents_list`, `apply_patch`, `oc_browser`, `chat_folders`, `oc_cron`, `edit`, `exec`, `gateway`, `oc_image`, `image_generate`, `decide`, `memory_get`, `memory_search`, `oc_message`, `oc_nodes`, `phone_line`, `process`, `read`, `session_reports`, `oc_session_status`, `oc_sessions_history`, `oc_sessions_list`, `sessions_send`, `oc_sessions_spawn`, `sessions_yield`, `oc_subagents`, `summarise_file`, `timer`, `oc_tts`, `web_fetch`, `web_search`, `webhook`, `write` |
 
 ## What each group gets on every turn
 
@@ -352,7 +352,7 @@ The `agent.tools.catalogue` RPC groups core tools into sections, which is the or
 | Sessions (`sessions`) | `oc_sessions_list`, `oc_sessions_history`, `session_reports`, `sessions_send`, `agent_chat`, `oc_sessions_spawn`, `sessions_yield`, `oc_subagents`, `oc_session_status` |
 | UI (`ui`) | `oc_browser`, `chat_folders` |
 | Messaging (`messaging`) | `phone_line`, `oc_message` |
-| Automation (`automation`) | `oc_cron`, `timer`, `webhook`, `gateway`, `judge` |
+| Automation (`automation`) | `oc_cron`, `timer`, `webhook`, `gateway`, `decide` |
 | Nodes (`nodes`) | `oc_nodes` |
 | Agents (`agents`) | `oc_agents_list` |
 | Media (`media`) | `oc_image`, `image_generate`, `oc_tts` |

@@ -329,9 +329,9 @@ const API_KEY_PROVIDERS: ProviderDef[] = [
     apiKeyWarning:
       "TypeSafe is a new service: anyone can sign up for a key, and its API may still change. Player One treats it as a beta feature.",
     apiKeyHelp: {
-      url: "https://console.typesafe.ai/settings/keys",
+      url: "https://console.typesafe.ai/keys",
       linkText: "Open your TypeSafe API keys",
-      hint: "create a key in the TypeSafe console, then paste it here. Player One checks it with TypeSafe before saving. Once connected, your agents gain a judge tool and your flows can ask for a decision by name.",
+      hint: "create a key in the TypeSafe console, then paste it here. Player One checks it with TypeSafe before saving. Once connected, your agents gain a decide tool and your flows can ask for a decision by name.",
     },
   },
 ];

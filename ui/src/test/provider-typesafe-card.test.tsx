@@ -55,7 +55,7 @@ describe("the TypeSafe provider card", () => {
     expect(screen.queryByText(/invitation|private preview/)).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open your TypeSafe API keys" })).toHaveAttribute(
       "href",
-      "https://console.typesafe.ai/settings/keys",
+      "https://console.typesafe.ai/keys",
     );
   });
 

@@ -158,7 +158,7 @@ describe("the judge with an account switched off", () => {
     await expect(refusal).rejects.toMatchObject({
       kind: "not_connected",
       message:
-        `no judgement provider can be used: ${LEAD} has every account switched off; ` +
+        `no decision model provider can be used: ${LEAD} has every account switched off; ` +
         `${OTHER} has no account that can serve now (agents.defaults.judgementModel names ${LEAD}/judge-a-other)`,
     });
   });

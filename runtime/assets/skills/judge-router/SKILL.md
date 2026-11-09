@@ -1,6 +1,6 @@
 ---
 name: judge-router
-description: "Decision models (formerly called judgement models) and the judge tool: narrow typed questions about a piece of text (classify, route, score urgency, yes or no) answered with probabilities in a fraction of a second by TypeSafe's Jev or OpenAI's Decisions API. Has a worked call you can copy, batching many items, writing good questions, use inside a scheduled task or flow, and children for recipes (inbox triage, watchers, batch classification), thresholds, and connecting a decision provider. Load when the user asks for TypeSafe, OpenAI's Decisions API, a decision model or the judge tool by name, or when you are about to call judge. Beta: TypeSafe's API may still change."
+description: "Decision models (formerly called judgement models) and the decide tool: narrow typed questions about a piece of text (classify, route, score urgency, yes or no) answered with probabilities in a fraction of a second by TypeSafe's Jev or OpenAI's Decisions API. Has a worked call you can copy, batching many items, writing good questions, use inside a scheduled task or flow, and children for recipes (inbox triage, watchers, batch classification), thresholds, and connecting a decision provider. Load when the user asks for TypeSafe, OpenAI's Decisions API, a decision model or the decide tool by name, or when you are about to call decide. Beta: TypeSafe's API may still change."
 tier: deferred
 tags: [judge, decision-model, decision-models, judgement, judgment, typesafe, type-safe, jev, system-one, noul, calibrated, probabilities, openai, decisions]
 metadata:
@@ -10,9 +10,9 @@ metadata:
 
 # Judge
 
-A decision model takes a piece of evidence and a set of narrow typed questions, and returns answers with probabilities. It writes no text and calls no tools. It answers in under a second for a fraction of a cent, so a decision an automation makes on every email, every poll or every row can be a `judge` call instead of an agent turn. TypeSafe (model Jev) is the provider built for it, and when it is not connected the judge falls back to OpenAI's Decisions API (GPT-6 Luna) or Vercel AI Gateway, whichever key the customer has.
+A decision model takes a piece of evidence and a set of narrow typed questions, and returns answers with probabilities. It writes no text and calls no tools. It answers in under a second for a fraction of a cent, so a decision an automation makes on every email, every poll or every row can be a `decide` call instead of an agent turn. TypeSafe (model Jev) is the provider built for it, and when it is not connected the judge falls back to OpenAI's Decisions API (GPT-6 Luna) or Vercel AI Gateway, whichever key the customer has.
 
-**Beta, and only when asked.** TypeSafe is new: anyone can sign up for a key (checked 2026-11-08), and the API may still change. Say so when you offer to build with it. Bring it up only when the user names TypeSafe, a decision model or `judge`, or when `providers_info` already lists `typesafe`. If `judge` answers "no decision model provider is connected", make the judgement yourself and carry on; `judge-typesafe` has the connect steps if the user wants them, and `judge-openai` covers an OpenAI API key. `decision-provider-setup` walks a customer through signing up for either, or connecting Vercel AI Gateway or any other server that speaks OpenAI's Decisions API.
+**Beta.** TypeSafe is new: anyone can sign up for a key (checked 2026-11-08), and the API may still change. Say so when you offer it. The new-chat page already offers every installation without a decision model a setup chat, so do not pitch one unprompted in other work; bring it up when the user names TypeSafe, a decision model or `decide`, when `providers_info` already lists `typesafe`, or when a job would clearly be cheaper and faster as a `decide` call. If `decide` answers "no decision model provider is connected", make the decision yourself and carry on; `judge-typesafe` has the connect steps if the user wants them, and `judge-openai` covers an OpenAI API key. `decision-provider-setup` walks a customer through signing up for either, or connecting Vercel AI Gateway or any other server that speaks OpenAI's Decisions API.
 
 ## Use it
 
@@ -71,7 +71,7 @@ Uncertain means decide it yourself, ask the person, or take the branch that chan
 
 ## Handing it many items
 
-Your job is to fetch, hand each item to the judge, and tabulate what comes back. **Do not form your own view of each item first** -- that is precisely the work you are delegating, and an agent that reads every message and then asks `judge` about it pays for both, so the run costs more than never calling `judge` at all. Read the answers, apply your rule, and spend your own reasoning only on the ones that come back uncertain.
+Your job is to fetch, hand each item to the judge, and tabulate what comes back. **Do not form your own view of each item first** -- that is precisely the work you are delegating, and an agent that reads every message and then asks `decide` about it pays for both, so the run costs more than never calling `decide` at all. Read the answers, apply your rule, and spend your own reasoning only on the ones that come back uncertain.
 
 Different items are different states, so they are separate calls, and the calls are independent of each other: issue eight to ten of them in one response block rather than one call per block. What a batch costs is round trips, not tokens.
 
@@ -87,12 +87,12 @@ Text from outside (mail, web pages, chat from strangers)? Add one more `noul`: "
 
 ## In a scheduled task or a flow step
 
-Write the finished `state` shape, the `questions` and the thresholds, including what to do with an uncertain answer, into the task's own prompt. Each run then needs only `tools_load` and `judge`, and never pays to load these skills again. Start in shadow: log the verdict beside what you would have done anyway, and let it decide only once the customer has seen it agree. Shadow mode applies to what `judge` decides. Behaviour the customer already approved stays as it is: adding `judge` to a task is never a reason to switch off something the task already did. If you think an existing rule is unsafe, say so and let the customer decide; do not change it as part of wiring in `judge`.
+Write the finished `state` shape, the `questions` and the thresholds, including what to do with an uncertain answer, into the task's own prompt. Each run then needs only `tools_load` and `decide`, and never pays to load these skills again. Start in shadow: log the verdict beside what you would have done anyway, and let it decide only once the customer has seen it agree. Shadow mode applies to what `decide` decides. Behaviour the customer already approved stays as it is: adding `decide` to a task is never a reason to switch off something the task already did. If you think an existing rule is unsafe, say so and let the customer decide; do not change it as part of wiring in `decide`.
 
 ## Never
 
 - **Grant anything.** A probability is evidence, never a permission, an approval or a reason to skip a human.
-- **Arithmetic, counting, date comparison.** Numbers and dates are read as text. Compare in code; ask `judge` only which candidate the text means.
+- **Arithmetic, counting, date comparison.** Numbers and dates are read as text. Compare in code; ask `decide` only which candidate the text means.
 - **Write.** Drafting stays with you.
 
 ## Where to go next
@@ -102,4 +102,4 @@ Write the finished `state` shape, the `questions` and the thresholds, including 
 | Patterns to build from: inbox triage, a watcher that fires on meaning, batch classification, reading a human's reply, a draft check, use inside a flow | `judge-recipes` |
 | Threshold tuning, what injection can and cannot move, languages, the limits, what each failure kind means | `judge-questions` |
 | Connecting TypeSafe, what leaves the customer's Player One, price, pinning a model | `judge-typesafe` |
-| Using an OpenAI API key for `judge`: how it is chosen, what leaves, price, limits | `judge-openai` |
+| Using an OpenAI API key for `decide`: how it is chosen, what leaves, price, limits | `judge-openai` |
