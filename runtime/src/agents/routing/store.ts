@@ -523,6 +523,7 @@ export function readRoutingTable(): ModelRoutingConfig {
     rules,
     default: readSetting<RoutingListRef>(s, "default"),
     providerOrder: readSetting<string[]>(s, "providerOrder"),
+    autoNote: readSetting<string>(s, "autoNote"),
     migratedFrom: readSetting<string>(s, "migratedFrom"),
   };
 }
@@ -570,6 +571,7 @@ export function writeRoutingTable(table: ModelRoutingConfig): void {
     }
     writeSetting(s, "default", table.default);
     writeSetting(s, "providerOrder", table.providerOrder);
+    writeSetting(s, "autoNote", table.autoNote);
     writeSetting(s, "migratedFrom", table.migratedFrom);
     tx.exec("COMMIT");
   } catch (err) {

@@ -22,6 +22,7 @@ import { ModelCapabilityBadges } from "@/components/ModelCapabilityBadges";
 import { ModelRoutingEditor } from "@/components/ModelRoutingEditor";
 import { DefaultEffortCard } from "@/components/settings/DefaultEffortSection";
 import { RoutingDiagnostics } from "@/components/settings/RoutingDiagnostics";
+import { AutoNoteField } from "@/components/settings/AutoNoteField";
 import { AutoPickToggle } from "@/components/settings/AutoPickToggle";
 import {
   MODEL_LIST_CONTAINER,
@@ -54,6 +55,7 @@ import {
   RoutingSetError,
   useRoutingApi,
   withAutoPick,
+  withAutoNote,
   withDefaultAutoPick,
   withDefaultChain,
   type DefaultRoutingRule,
@@ -1372,7 +1374,13 @@ export function RoutingSection() {
             on={isAutoPick(draft.default)}
             onChange={(on) => setDraft((prev) => withDefaultAutoPick(prev, on))}
             disabled={saving}
-          />
+          >
+            {/* Never disabled while saving: the autosave lands mid-typing. */}
+            <AutoNoteField
+              note={draft.autoNote ?? ""}
+              onChange={(note) => setDraft((prev) => withAutoNote(prev, note))}
+            />
+          </AutoPickToggle>
           <ModelRoutingEditor
             label=""
             subtitle=""

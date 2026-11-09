@@ -44,7 +44,7 @@ import {
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
 import { resolveProviderScopedAuthProfile } from "../agents/auth-profiles/provider-scope.js";
 import { shouldAskAuto } from "../agents/auto-model/due.js";
-import { runAutoModel } from "../agents/auto-model/run.js";
+import { autoWorkChoices, runAutoModel } from "../agents/auto-model/run.js";
 import { resolveBootstrapWarningSignaturesSeen } from "../agents/bootstrap-budget.js";
 import { runCliAgent } from "../agents/cli-runner.js";
 import { getCliSessionId, setCliSessionId } from "../agents/cli-session.js";
@@ -1675,6 +1675,15 @@ async function agentCommandInternalAdmitted(
             ? { matchedRuleId: route.autoPick?.ruleId ?? route.matchedRuleId }
             : {}),
           ...(route.autoPick && route.autoPick.models.length > 0 ? { narrowTo: route.autoPick.models } : {}),
+          // The operator's routes for kinds of work (an advanced rule on
+          // scope coding, say): a request that clearly is that work is served
+          // by that route, resolved in this chat's own context.
+          workRoutes: autoWorkChoices({
+            cfg,
+            ...(route.matchedRuleId ? { ownRuleId: route.matchedRuleId } : {}),
+            ...(routingContext.scope ? { ownScope: routingContext.scope } : {}),
+            routeFor: (scope) => resolveRoute({ cfg, context: { ...routingContext, scope } }),
+          }),
           ...(opts.abortSignal ? { signal: opts.abortSignal } : {}),
         });
         if (outcome.kind === "chosen") {
@@ -1687,7 +1696,7 @@ async function agentCommandInternalAdmitted(
             entry.thinkingLevel = outcome.thinking;
           }
           log.info(
-            `auto-model: chose ${outcome.provider}/${outcome.model}${outcome.thinking ? ` at ${outcome.thinking}` : ""} for session ${sessionKey} (p=${outcome.probability.toFixed(2)}, by ${outcome.decidedBy} in ${outcome.latencyMs} ms)`,
+            `auto-model: chose ${outcome.provider}/${outcome.model}${outcome.thinking ? ` at ${outcome.thinking}` : ""} for session ${sessionKey}${outcome.route ? ` by the ${outcome.route.scope} route (rule ${outcome.route.ruleId})` : ""} (p=${outcome.probability.toFixed(2)}, by ${outcome.decidedBy} in ${outcome.latencyMs} ms)`,
           );
         } else {
           log.info(

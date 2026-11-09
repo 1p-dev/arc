@@ -94,3 +94,25 @@ describe("an Auto pick", () => {
     expect(loopbackRequest).not.toHaveBeenCalledWith("routing.session.set", expect.anything());
   });
 });
+
+describe("the operator's note for Auto", () => {
+  it("saves the note trimmed, keeping the rest of the table, and clears it when empty", async () => {
+    store.table = { default: { auto: true } };
+    expect(await run({ action: "set_auto_note", note: "  Prefer Claude  " })).toMatchObject({
+      status: "ok",
+      autoNote: "Prefer Claude",
+    });
+    expect(store.table).toEqual({ default: { auto: true }, autoNote: "Prefer Claude" });
+    expect(await run({ action: "set_auto_note", note: "" })).toMatchObject({ status: "ok", autoNote: null });
+    expect(store.table).toEqual({ default: { auto: true } });
+  });
+
+  it("refuses a note that is too long, or none at all, writing nothing", async () => {
+    expect(await run({ action: "set_auto_note", note: "x".repeat(501) })).toMatchObject({
+      status: "error",
+      error: "invalid_params",
+    });
+    expect(await run({ action: "set_auto_note" })).toMatchObject({ status: "error", error: "invalid_params" });
+    expect(store.writes).toEqual([]);
+  });
+});

@@ -47,6 +47,8 @@ export type RoutingTable = {
   default?: RoutingListRef;
   /** Provider priority for the implicit default (no chains configured). */
   providerOrder?: string[];
+  /** The operator's own guidance for Auto, read with every Auto pick. */
+  autoNote?: string;
   migratedFrom?: string;
 };
 
@@ -351,6 +353,13 @@ export function autoPickRef(models: string[]): RoutingListRef {
 /** Turn a route of models into an Auto pick, or back, keeping its models. */
 export function withAutoPick(models: string[], on: boolean): RoutingListRef {
   return on ? autoPickRef(models) : { models };
+}
+
+/** Set the operator's note for Auto; an empty note clears it. */
+export function withAutoNote(table: RoutingTable, note: string): RoutingTable {
+  if (note.length > 0) return { ...table, autoNote: note };
+  const { autoNote: _drop, ...rest } = table;
+  return rest;
 }
 
 /** Make the default an Auto pick, keeping its models, or turn it back into a plain chain (none clears it). */

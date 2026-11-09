@@ -3,7 +3,7 @@ import type { JudgementResult } from "../../canon/judgement-contract.js";
 import type { judge as judgeFn } from "../../judge/service.js";
 import { JudgementError } from "../../judge/types.js";
 import type { AutoModelChoice } from "./candidates.js";
-import { AUTO_MIN_PROBABILITY, AUTO_PROMPT_MAX_CHARS, chooseAutoModel } from "./choose.js";
+import { AUTO_MIN_PROBABILITY, AUTO_PROMPT_MAX_CHARS, type AutoWorkChoice, chooseAutoModel } from "./choose.js";
 
 /**
  * Auto asks the decision model once, for a model and an effort, and pins the
@@ -162,5 +162,116 @@ describe("chooseAutoModel", () => {
     const judge = vi.fn(async (_request: JudgeRequest): Promise<JudgementResult> => reply(undefined, { low: 1 }));
     expect(await chooseAutoModel({ ...base, choices: [] }, { judge })).toEqual({ kind: "kept", reason: "no-models" });
     expect(judge).not.toHaveBeenCalled();
+  });
+});
+
+/** A reply with a work answer beside the model and effort ones. */
+function replyWithWork(
+  model: Record<string, number> | undefined,
+  effort: Record<string, number>,
+  work: Record<string, number>,
+): JudgementResult {
+  const base = reply(model, effort);
+  const top = Object.entries(work).toSorted((a, b) => b[1] - a[1])[0][0];
+  return {
+    ...base,
+    answers: { ...base.answers, work: { type: "choice", choice: top, probabilities: work, confidence: 0.8 } },
+  };
+}
+
+const sonnet = choice(
+  "sonnet",
+  [{ provider: "anthropic", id: "claude-sonnet-5-5", kind: "subscription" }],
+  ["low", "medium", "high"],
+);
+const codingPin: AutoWorkChoice = {
+  scope: "coding",
+  ruleId: "code",
+  serve: {
+    pin: {
+      provider: "openai-codex",
+      model: "gpt-6-sol",
+      effort: { levels: ["low", "medium", "high"], native: "medium", default: "medium" },
+    },
+  },
+};
+
+describe("chooseAutoModel, with the operator's note and routes for kinds of work", () => {
+  it("says the operator's note in every question", async () => {
+    const judge = vi.fn(async (_request: JudgeRequest) =>
+      replyWithWork({ opus: 0.9, flash: 0.1 }, { high: 1 }, { coding: 0.2, none: 0.8 }),
+    );
+    await chooseAutoModel(
+      { ...base, choices: [opus, flash], note: "Prefer Claude", workRoutes: [codingPin] },
+      { judge },
+    );
+    const questions = (judge.mock.calls[0][0] as unknown as { questions: Record<string, { instructions: string }> })
+      .questions;
+    for (const id of ["model", "effort", "work"]) {
+      expect(questions[id].instructions).toContain('"Prefer Claude"');
+    }
+  });
+
+  it("asks which routed kind of work the request is, with none as an option", async () => {
+    const judge = vi.fn(async (_request: JudgeRequest) =>
+      replyWithWork({ opus: 0.9, flash: 0.1 }, { high: 1 }, { coding: 0.1, none: 0.9 }),
+    );
+    const outcome = await chooseAutoModel({ ...base, choices: [opus, flash], workRoutes: [codingPin] }, { judge });
+    const questions = (judge.mock.calls[0][0] as unknown as { questions: Record<string, { criteria: object }> })
+      .questions;
+    expect(Object.keys(questions.work.criteria)).toEqual(["coding", "none"]);
+    // None: chosen among the chat's own models, as before.
+    expect(outcome).toMatchObject({ kind: "chosen", key: "opus" });
+    expect(outcome).not.toHaveProperty("route");
+  });
+
+  it("pins the route's own model when the request clearly is that work, at the effort clamped to it", async () => {
+    const judge = vi.fn(async (_request: JudgeRequest) =>
+      replyWithWork({ opus: 0.9, flash: 0.1 }, { max: 1 }, { coding: 0.85, none: 0.15 }),
+    );
+    const outcome = await chooseAutoModel({ ...base, choices: [opus, flash], workRoutes: [codingPin] }, { judge });
+    expect(outcome).toMatchObject({
+      kind: "chosen",
+      provider: "openai-codex",
+      model: "gpt-6-sol",
+      thinking: "high",
+      probability: 0.85,
+      route: { scope: "coding", ruleId: "code" },
+    });
+  });
+
+  it("keeps the level the route's entry carries over the decision model's effort", async () => {
+    const judge = vi.fn(async (_request: JudgeRequest) =>
+      replyWithWork({ opus: 0.9, flash: 0.1 }, { low: 1 }, { coding: 0.9, none: 0.1 }),
+    );
+    const withLevel: AutoWorkChoice = {
+      ...codingPin,
+      serve: { pin: { provider: "openai-codex", model: "gpt-6-sol", thinking: "medium" } },
+    };
+    const outcome = await chooseAutoModel({ ...base, choices: [opus, flash], workRoutes: [withLevel] }, { judge });
+    expect(outcome).toMatchObject({ kind: "chosen", model: "gpt-6-sol", thinking: "medium" });
+  });
+
+  it("treats a kind below as-likely-as-not as no match", async () => {
+    const judge = vi.fn(async (_request: JudgeRequest) =>
+      replyWithWork({ opus: 0.2, flash: 0.8 }, { low: 1 }, { coding: 0.45, none: 0.4, reasoning: 0.15 }),
+    );
+    const outcome = await chooseAutoModel({ ...base, choices: [opus, flash], workRoutes: [codingPin] }, { judge });
+    expect(outcome).toMatchObject({ kind: "chosen", key: "flash" });
+    expect(outcome).not.toHaveProperty("route");
+  });
+
+  it("chooses among an Auto pick route's own models, asking about them beside the chat's", async () => {
+    const judge = vi.fn(async (_request: JudgeRequest) =>
+      replyWithWork({ flash: 0.5, opus: 0.2, sonnet: 0.3 }, { high: 1 }, { coding: 0.9, none: 0.1 }),
+    );
+    const autoCoding: AutoWorkChoice = { scope: "coding", ruleId: "code", serve: { among: [opus, sonnet] } };
+    const outcome = await chooseAutoModel({ ...base, choices: [opus, flash], workRoutes: [autoCoding] }, { judge });
+    const questions = (judge.mock.calls[0][0] as unknown as { questions: Record<string, { criteria: object }> })
+      .questions;
+    expect(Object.keys(questions.model.criteria)).toEqual(["opus", "flash", "sonnet"]);
+    // Flash led overall but is not the route's: within the route, Sonnet leads (0.3 of 0.5).
+    expect(outcome).toMatchObject({ kind: "chosen", key: "sonnet", route: { scope: "coding", ruleId: "code" } });
+    expect((outcome as { probability: number }).probability).toBeCloseTo(0.6);
   });
 });

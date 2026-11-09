@@ -1,3 +1,4 @@
+import { useCallback, type ReactNode } from "react";
 import { Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useModelPurposes } from "@/gateway/modelPurposesApi";
@@ -13,49 +14,82 @@ import { decisionModelReadiness } from "@/components/chat-home/notices/decision-
  * The control is a native checkbox (`role="checkbox"`, `data-auto-pick-toggle`)
  * drawn as a switch: the input itself is visually hidden and a sibling track
  * and thumb, driven straight off `props.on`, carry the look.
+ *
+ * `children` (the Default tab's Guidance for Auto) belong to the switch: they
+ * open beneath it, inside the same panel, while it is on, and close with it.
+ * Closed, they are inert, so focus and the accessibility tree skip them.
  */
-export function AutoPickToggle(props: { on: boolean; onChange: (on: boolean) => void; disabled?: boolean }) {
+export function AutoPickToggle(props: {
+  on: boolean;
+  onChange: (on: boolean) => void;
+  disabled?: boolean;
+  children?: ReactNode;
+}) {
   const { purposes } = useModelPurposes();
   const ready = decisionModelReadiness(purposes?.purposes?.judgement) === "ready";
+  // React 18 has no `inert` prop, so the attribute is set on the node, by a
+  // callback ref: it runs when the panel mounts (readiness can arrive after
+  // the first render) as well as whenever the switch moves.
+  const more = useCallback((node: HTMLDivElement | null) => node?.toggleAttribute("inert", !props.on), [props.on]);
   if (!ready && !props.on) return null;
   return (
-    <label
-      className={cn(
-        "flex items-center gap-3 rounded-xl bg-card px-4 py-3 shadow-surface",
-        props.disabled && "opacity-60",
-      )}
-      data-auto-pick-toggle
-    >
-      <input
-        type="checkbox"
-        className="sr-only"
-        checked={props.on}
-        disabled={props.disabled}
-        onChange={(e) => props.onChange(e.target.checked)}
-      />
-      <Sparkles className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-      <span className="min-w-0 flex-1">
-        <span className="block text-sm font-semibold text-foreground">Auto pick</span>
-        <span className="block text-xs text-muted-foreground">
-          {ready
-            ? "Your decision model reads the chat's first message and picks its model and effort."
-            : "No decision model is ready, so chats run on routing's own answer for now."}
-        </span>
-      </span>
-      <span
-        aria-hidden="true"
-        className={cn(
-          "inline-flex h-6 w-11 shrink-0 items-center rounded-full border-2 border-transparent transition-colors",
-          props.on ? "bg-primary" : "bg-input",
-        )}
+    <div className="rounded-xl bg-card shadow-surface" data-auto-pick-panel>
+      {/* Only the switch row dims while saving: the guidance below autosaves mid-typing. */}
+      <label
+        className={cn("flex cursor-pointer items-center gap-3 px-4 py-3", props.disabled && "opacity-60")}
+        data-auto-pick-toggle
       >
-        <span
-          className={cn(
-            "block h-5 w-5 rounded-full bg-background shadow-lg transition-transform",
-            props.on ? "translate-x-5" : "translate-x-0",
-          )}
+        <input
+          type="checkbox"
+          className="sr-only"
+          checked={props.on}
+          disabled={props.disabled}
+          onChange={(e) => props.onChange(e.target.checked)}
         />
-      </span>
-    </label>
+        <span
+          aria-hidden="true"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"
+        >
+          <Sparkles className="h-5 w-5" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-semibold text-foreground">Auto pick</span>
+          <span className="block text-xs text-muted-foreground">
+            {ready
+              ? "Your decision model reads the chat's first message and picks its model and effort."
+              : "No decision model is ready, so chats run on routing's own answer for now."}
+          </span>
+        </span>
+        <span
+          aria-hidden="true"
+          className={cn(
+            "inline-flex h-6 w-11 shrink-0 items-center rounded-full border-2 border-transparent transition-colors",
+            props.on ? "bg-primary" : "bg-input",
+          )}
+        >
+          <span
+            className={cn(
+              "block h-5 w-5 rounded-full bg-background shadow-lg transition-transform",
+              props.on ? "translate-x-5" : "translate-x-0",
+            )}
+          />
+        </span>
+      </label>
+      {props.children ? (
+        <div
+          ref={more}
+          data-auto-pick-more
+          aria-hidden={!props.on || undefined}
+          className={cn(
+            "grid transition-[grid-template-rows,opacity] duration-200 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+            props.on ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
+          )}
+        >
+          <div className="min-h-0 overflow-hidden">
+            <div className="px-4 pb-4">{props.children}</div>
+          </div>
+        </div>
+      ) : null}
+    </div>
   );
 }

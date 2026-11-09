@@ -26,6 +26,7 @@
 import { reconcileThinkLevel } from "../../auto-reply/thinking.js";
 import { formatChainEntry, splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import { isModelNeed, type RankedModelNeed } from "../../catalog/curated-models.js";
+import { AUTO_NOTE_MAX_CHARS } from "../../config/types.model-routing.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import { isSubscriptionServed } from "../model-billing.js";
 import { parseModelRef } from "../model-selection.js";
@@ -71,6 +72,8 @@ interface RoutingTable {
   default?: ListRef;
   /** Operator provider priority -- leads the implicit default. */
   providerOrder?: string[];
+  /** The operator's guidance for Auto, read with every Auto choice. */
+  autoNote?: string;
   migratedFrom?: string;
 }
 
@@ -337,7 +340,7 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
     name: "routing",
     label: "Model routing (rules / chains / simulate)",
     description:
-      "The Model Router: which models serve which work on this instance (rules match on agent, surface, voice, task, job, flow, channel, and scope; first match wins; each route is a complete ordered chain of primary + fallbacks; the default chain is not inherited, so one model means no automatic failover). action=get (default): the full routing table plus semantic diagnostics. action=simulate: which models a context would get -- pass any of agentId, surface (ui/fold/cli/voice/extension/messaging/api), taskKind (job/flow/run), jobId, flowId, channel, or scope (reasoning/coding/etc). action=set_default: replace the catch-all chain with models (instance-wide). action=set_agent: give agentId its own chain (models; empty list clears the agent rule; instance-wide). action=set_rule: upsert a full rule by ruleId -- conditions in `when` (AND-chained {provider, op?, value}), chain in models, optional role and position (instance-wide). action=remove_rule: delete rules by ruleId or ruleIds (use ruleIds to remove several in one call -- never issue parallel single removes). action=set_provider_order: set the operator provider priority (providers; leads the implicit 'first provider, first model' default; empty list clears to unordered). action=set_chat: route THIS chat through models (empty list clears it). To REORDER models in a chain, re-set it with the new order (chains are ordered arrays); to reorder a rule, set_rule with position. Changes apply from the next message; chains are 'provider/model-id' strings in priority order, each optionally carrying its own thinking level in brackets ('<provider>/<model-id>[high]'): the level belongs to that entry and follows it when the fallback answers; no brackets means the instance defaults; 'off' is a level. A chat that sets its own level wins over every entry. Read a model's levels with the models tool (action=levels) before writing one. Instead of models, set_default, set_agent, set_rule and set_chat take need ('fast' or 'cheap'): the route then gets the catalogue's pick for that need on the job's own account (the operator's modelPicks first, which may name another), each at the effort a pick runs it at; a pick never moves a job to another account on its own. simulate takes need too, to see what a job asking for it gets; models(action=pick) explains the same answer.",
+      "The Model Router: which models serve which work on this instance (rules match on agent, surface, voice, task, job, flow, channel, and scope; first match wins; each route is a complete ordered chain of primary + fallbacks; the default chain is not inherited, so one model means no automatic failover). action=get (default): the full routing table plus semantic diagnostics. action=simulate: which models a context would get -- pass any of agentId, surface (ui/fold/cli/voice/extension/messaging/api), taskKind (job/flow/run), jobId, flowId, channel, or scope (reasoning/coding/etc). action=set_default: replace the catch-all chain with models (instance-wide). action=set_agent: give agentId its own chain (models; empty list clears the agent rule; instance-wide). action=set_rule: upsert a full rule by ruleId -- conditions in `when` (AND-chained {provider, op?, value}), chain in models, optional role and position (instance-wide). action=remove_rule: delete rules by ruleId or ruleIds (use ruleIds to remove several in one call -- never issue parallel single removes). action=set_provider_order: set the operator provider priority (providers; leads the implicit 'first provider, first model' default; empty list clears to unordered). action=set_chat: route THIS chat through models (empty list clears it). action=set_auto_note: the operator's own guidance for Auto, in their words (note, e.g. 'Prefer Claude'; empty clears it), which the decision model reads above everything else with every Auto choice and models(action=recommend); set it only when the operator asks. To REORDER models in a chain, re-set it with the new order (chains are ordered arrays); to reorder a rule, set_rule with position. Changes apply from the next message; chains are 'provider/model-id' strings in priority order, each optionally carrying its own thinking level in brackets ('<provider>/<model-id>[high]'): the level belongs to that entry and follows it when the fallback answers; no brackets means the instance defaults; 'off' is a level. A chat that sets its own level wins over every entry. Read a model's levels with the models tool (action=levels) before writing one. Instead of models, set_default, set_agent, set_rule and set_chat take need ('fast' or 'cheap'): the route then gets the catalogue's pick for that need on the job's own account (the operator's modelPicks first, which may name another), each at the effort a pick runs it at; a pick never moves a job to another account on its own. simulate takes need too, to see what a job asking for it gets; models(action=pick) explains the same answer.",
     parameters: {
       type: "object",
       properties: {
@@ -351,6 +354,7 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
             "set_rule",
             "remove_rule",
             "set_provider_order",
+            "set_auto_note",
             "set_chat",
           ],
           description: "What to do. Defaults to 'get'.",
@@ -386,6 +390,10 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
           items: { type: "string" },
           description:
             "remove_rule only: remove several rules in ONE write. Always prefer this over parallel single-id calls.",
+        },
+        note: {
+          type: "string",
+          description: `set_auto_note only: the operator's guidance for Auto in their own words, up to ${AUTO_NOTE_MAX_CHARS} characters (e.g. 'Prefer Claude; keep code on Opus'). Empty clears it.`,
         },
         providers: {
           type: "array",
@@ -691,6 +699,37 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
               providerOrder: order,
               diagnostics,
               note: "Provider priority saved. It leads the implicit default (first provider, first model) and the Providers page order; unlisted connected providers follow after the listed ones.",
+            });
+          }
+          case "set_auto_note": {
+            if (typeof params.note !== "string") {
+              return err(
+                "invalid_params",
+                "set_auto_note needs note: the operator's guidance for Auto (empty clears it).",
+              );
+            }
+            const note = params.note.trim();
+            if (note.length > AUTO_NOTE_MAX_CHARS) {
+              return err(
+                "invalid_params",
+                `The note is ${note.length} characters; Auto keeps at most ${AUTO_NOTE_MAX_CHARS}. Say it more briefly.`,
+              );
+            }
+            const diagnostics = await withTableLock(async () => {
+              const table = await getTable();
+              if (note) {
+                table.autoNote = note;
+              } else {
+                delete table.autoNote;
+              }
+              return setTable(table);
+            });
+            return ok({
+              autoNote: note || null,
+              diagnostics,
+              note: note
+                ? "Saved. The decision model reads it above everything else whenever Auto chooses a chat's model, and for models(action=recommend). The operator sees and edits it beside Auto pick on the Routing page."
+                : "Cleared. Auto chooses from the request, the models and the routing alone.",
             });
           }
           case "set_chat": {

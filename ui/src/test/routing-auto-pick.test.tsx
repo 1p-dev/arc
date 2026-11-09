@@ -8,7 +8,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { catalogueRouteLabel, listRefModels } from "@/gateway/routingDisplay";
-import { withAgentRule, withDefaultAutoPick, withDefaultChain, withAutoPick } from "@/gateway/routing";
+import { withAgentRule, withAutoNote, withDefaultAutoPick, withDefaultChain, withAutoPick } from "@/gateway/routing";
 
 const purposes = vi.hoisted(() => ({ ready: true }));
 vi.mock("@/gateway/modelPurposesApi", () => ({
@@ -25,6 +25,7 @@ vi.mock("@/gateway/modelPurposesApi", () => ({
   }),
 }));
 
+import { AutoNoteField } from "@/components/settings/AutoNoteField";
 import { AutoPickToggle } from "@/components/settings/AutoPickToggle";
 
 afterEach(() => {
@@ -83,5 +84,43 @@ describe("AutoPickToggle", () => {
     rerender(<AutoPickToggle on onChange={() => {}} />);
     await waitFor(() => expect(container.querySelector("[data-auto-pick-toggle]")).not.toBeNull());
     expect(container.textContent).toContain("No decision model is ready");
+  });
+});
+
+describe("the operator's note for Auto", () => {
+  it("sets the note on the table, and an empty one clears it", () => {
+    const table = { default: { auto: true as const } };
+    expect(withAutoNote(table, "Prefer Claude")).toEqual({ default: { auto: true }, autoNote: "Prefer Claude" });
+    expect(withAutoNote({ ...table, autoNote: "Prefer Claude" }, "")).toEqual(table);
+  });
+
+  it("reports what is typed", () => {
+    const onChange = vi.fn();
+    render(<AutoNoteField note="" onChange={onChange} />);
+    fireEvent.change(screen.getByLabelText("Guidance for Auto"), { target: { value: "Prefer Claude" } });
+    expect(onChange).toHaveBeenCalledWith("Prefer Claude");
+  });
+
+  it("opens inside the Auto pick panel while the switch is on, and is inert while it is off", async () => {
+    const { container, rerender } = render(
+      <AutoPickToggle on={false} onChange={() => {}}>
+        <AutoNoteField note="Prefer Claude" onChange={() => {}} />
+      </AutoPickToggle>,
+    );
+    const more = await waitFor(() => {
+      const node = container.querySelector("[data-auto-pick-panel] [data-auto-pick-more]");
+      expect(node).not.toBeNull();
+      return node as HTMLElement;
+    });
+    expect(more.hasAttribute("inert")).toBe(true);
+    expect(more.getAttribute("aria-hidden")).toBe("true");
+    rerender(
+      <AutoPickToggle on onChange={() => {}}>
+        <AutoNoteField note="Prefer Claude" onChange={() => {}} />
+      </AutoPickToggle>,
+    );
+    await waitFor(() => expect(more.hasAttribute("inert")).toBe(false));
+    expect(more.hasAttribute("aria-hidden")).toBe(false);
+    expect(screen.getByLabelText("Guidance for Auto")).toHaveValue("Prefer Claude");
   });
 });

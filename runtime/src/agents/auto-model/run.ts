@@ -10,17 +10,20 @@
 import type { PlayerOneConfig } from "../../config/config.js";
 import { judge } from "../../judge/service.js";
 import { accountKindServed } from "../model-billing.js";
-import { connectedProvidersInRoutingOrder } from "../routing/router.js";
+import { modelKey } from "../model-key.js";
+import { connectedProvidersInRoutingOrder, type ResolvedRoute } from "../routing/router.js";
 import { readOperatorIgnoredModelKeys, readRoutingTable } from "../routing/store.js";
 import { accountsText, modelNamer, routingText } from "./blocks.js";
 import { type AutoModelChoice, autoModelChoices } from "./candidates.js";
-import { type AutoModelOutcome, chooseAutoModel } from "./choose.js";
+import { type AutoModelOutcome, type AutoWorkChoice, chooseAutoModel } from "./choose.js";
+import { autoWorkRoutes } from "./work-routes.js";
 
-/** What Auto shows the decision model: the eligible models once each, and the accounts and routing as text. */
+/** What Auto shows the decision model: the eligible models once each, the accounts and routing as text, and the operator's note. */
 export interface AutoModelInputs {
   choices: AutoModelChoice[];
   accounts: string;
   routing: string;
+  note?: string;
 }
 
 export function autoModelInputs(params: {
@@ -38,6 +41,7 @@ export function autoModelInputs(params: {
     ...(params.narrowTo && params.narrowTo.length > 0 ? { only: new Set(params.narrowTo) } : {}),
     kindOf: accountKindServed,
   });
+  const note = table.autoNote?.trim();
   return {
     choices,
     accounts: accountsText(choices),
@@ -47,7 +51,55 @@ export function autoModelInputs(params: {
       nameOf: modelNamer(choices),
       ...(params.matchedRuleId ? { matchedRuleId: params.matchedRuleId } : {}),
     }),
+    ...(note ? { note } : {}),
   };
+}
+
+/**
+ * What each kind of work the operator routes would serve this chat: the
+ * route's first model at its entry's level, or, for a route that is an Auto
+ * pick, the models it chooses among (work-routes.ts).
+ */
+export function autoWorkChoices(params: {
+  cfg: PlayerOneConfig;
+  ownRuleId?: string;
+  ownScope?: string;
+  routeFor: (scope: string) => ResolvedRoute;
+}): AutoWorkChoice[] {
+  const table = readRoutingTable();
+  const routes = autoWorkRoutes({
+    table,
+    ...(params.ownRuleId ? { ownRuleId: params.ownRuleId } : {}),
+    ...(params.ownScope ? { ownScope: params.ownScope } : {}),
+    routeFor: params.routeFor,
+  });
+  if (routes.length === 0) {
+    return [];
+  }
+  const ignored = readOperatorIgnoredModelKeys();
+  const providers = connectedProvidersInRoutingOrder(params.cfg);
+  const every = autoModelChoices({ providers, ignored, kindOf: accountKindServed });
+  return routes.flatMap(({ scope, ruleId, route }): AutoWorkChoice[] => {
+    if (route.autoPick) {
+      const among =
+        route.autoPick.models.length > 0
+          ? autoModelChoices({ providers, ignored, kindOf: accountKindServed, only: new Set(route.autoPick.models) })
+          : every;
+      return among.length > 0 ? [{ scope, ruleId, serve: { among } }] : [];
+    }
+    const { provider, model } = route.primary;
+    const thinking = route.thinking?.[modelKey(provider, model)];
+    const effort = every.find((choice) =>
+      choice.rows.some((row) => row.provider === provider && row.id === model),
+    )?.effort;
+    return [
+      {
+        scope,
+        ruleId,
+        serve: { pin: { provider, model, ...(thinking ? { thinking } : {}), ...(effort ? { effort } : {}) } },
+      },
+    ];
+  });
 }
 
 export async function runAutoModel(params: {
@@ -58,6 +110,8 @@ export async function runAutoModel(params: {
   matchedRuleId?: string;
   /** An Auto pick's listed models (`provider/model` keys): the choice is narrowed to them. */
   narrowTo?: readonly string[];
+  /** The operator's routes for kinds of work the request may be (autoWorkChoices). */
+  workRoutes?: readonly AutoWorkChoice[];
   signal?: AbortSignal;
 }): Promise<AutoModelOutcome> {
   const inputs = autoModelInputs({
@@ -69,6 +123,7 @@ export async function runAutoModel(params: {
     {
       prompt: params.prompt,
       ...inputs,
+      ...(params.workRoutes && params.workRoutes.length > 0 ? { workRoutes: params.workRoutes } : {}),
       cfg: params.cfg,
       ...(params.agentDir ? { agentDir: params.agentDir } : {}),
       ...(params.signal ? { signal: params.signal } : {}),

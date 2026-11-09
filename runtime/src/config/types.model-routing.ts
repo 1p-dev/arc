@@ -98,6 +98,9 @@ export type RoutingRule = {
   use: RoutingListRef;
 };
 
+/** The longest operator note for Auto the routing table keeps. */
+export const AUTO_NOTE_MAX_CHARS = 500;
+
 export type ModelRoutingConfig = {
   /** Reusable ordered chains, keyed by list id. */
   lists?: Record<string, RoutingList>;
@@ -112,6 +115,13 @@ export type ModelRoutingConfig = {
    * first). Operator-draggable in Settings -> Providers.
    */
   providerOrder?: string[];
+  /**
+   * The operator's own guidance for Auto, in their words ("Prefer Claude",
+   * "keep code on Opus"): read by the decision model with every Auto choice
+   * and recommendation, above the rest of what it is shown (agents/auto-model).
+   * At most AUTO_NOTE_MAX_CHARS.
+   */
+  autoNote?: string;
   /** Set by the boot migration for debuggability (e.g. "agents.defaults.model@<date>"). */
   migratedFrom?: string;
 };

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { CHAIN_ENTRY_THINKING_LEVELS, splitTrailingThinkingLevel } from "../canon/chain-entry.js";
 import { isVoiceOnlyProvider, providerOfModelRef, voiceOnlyProviderRefusal } from "../canon/player-one-voice.js";
+import { AUTO_NOTE_MAX_CHARS } from "./types.model-routing.js";
 
 // Write-boundary validators for the Model Router. Routing data lives in the
 // runtime-owned SQLite store (src/agents/routing/store.ts), NOT in config --
@@ -93,6 +94,7 @@ export const ModelRoutingSchema = z
     rules: z.array(RoutingRuleSchema).optional(),
     default: RoutingListRefSchema.optional(),
     providerOrder: z.array(ProviderOrderEntrySchema).optional(),
+    autoNote: z.string().max(AUTO_NOTE_MAX_CHARS).optional(),
     migratedFrom: z.string().optional(),
   })
   .strict();
