@@ -19,6 +19,7 @@ import {
   formatRankedRow,
   joinRankerScores,
   KIND_GUIDE,
+  SITUATION_NOTE,
   LIMIT_ZERO_LINE,
   parseRankingScores,
   RANKED_SOURCE_CAPS,
@@ -164,8 +165,9 @@ describe("the per-kind directions", () => {
 
   it("gives each kind its own direction", () => {
     expect(criteria("memory").true).toBe(
-      "It covers the task's subject, or it is the very item the brief asks to find. A settled note is usually the answer, so do not hold out for an exact match.",
+      "It covers the task's subject, or it is the very item the brief asks to find. A settled note is usually the answer, so do not hold out for an exact match. Also yes when it says what is going on around the subject (its state, what is decided or open, who holds what), even without the exact fact asked for.",
     );
+    expect(KIND_GUIDE.memory.line).toContain(SITUATION_NOTE);
     expect(one("memory").instructions).toContain("Search found this memory note:");
     expect(criteria("chat").true).toBe(
       "The chat holds something the agent needs that a stored note is unlikely to hold, such as the exact exchange or something recent, or it is the very item the brief asks to find.",

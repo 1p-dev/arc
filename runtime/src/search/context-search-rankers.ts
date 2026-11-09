@@ -181,6 +181,17 @@ export const PASSING_MENTION =
 export const PREFER_NOTES_LINE =
   "Prefer memory notes over chats and files that cover the same thing; score history (chats, jobs, commits) only as high as its specific value to this task.";
 
+/**
+ * A note on what is going on around the subject is needed even when it lacks
+ * the exact fact asked for. On mai (2026-11-09) a brief for the Team IDs and
+ * bundle IDs of two Apple developer accounts found "no useful information"
+ * (best 0.49): the notes on the accounts' state (one struck off, one unpaid,
+ * the move under way) did not hold the IDs, so they scored as merely related.
+ * The agent was left to rediscover the situation from Drive.
+ */
+export const SITUATION_NOTE =
+  "Also yes when it says what is going on around the subject (its state, what is decided or open, who holds what), even without the exact fact asked for.";
+
 /** A knowledge kind is also needed when it is what a lookup asks for (#855:
  *  "find the file containing this phrase" scored the file itself 0.37). */
 const LOOKUP_YES = "it is the very item the brief asks to find";
@@ -268,9 +279,9 @@ export const KIND_GUIDE: Record<CandidateKind, KindGuide> = {
   memory: {
     noun: "memory note",
     whatItIs: "A memory note is knowledge stored and settled in a Memory Space.",
-    yes: `It covers the task's subject, or ${LOOKUP_YES}. A settled note is usually the answer, so do not hold out for an exact match.`,
+    yes: `It covers the task's subject, or ${LOOKUP_YES}. A settled note is usually the answer, so do not hold out for an exact match. ${SITUATION_NOTE}`,
     no: "It is about a different subject.",
-    line: `a settled stored note. Yes when it covers the task's subject, or ${LOOKUP_YES}; a settled note is usually the answer, so don't hold out for an exact match.`,
+    line: `a settled stored note. Yes when it covers the task's subject, or ${LOOKUP_YES}; a settled note is usually the answer, so don't hold out for an exact match. ${SITUATION_NOTE}`,
   },
   chat: {
     noun: "past chat",

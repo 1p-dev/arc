@@ -53,7 +53,7 @@ export const JUDGE_MAX_PARTS = 8;
 // the note listing the files.
 export const HYDRATE_READER =
   "An AI agent is about to do the work in `brief`, or is preparing itself to do it, or is answering the question in it. " +
-  "It needs what does that: the facts, files and notes that answer it, and the skills and tools that act on it. " +
+  "It needs what does that: the facts, files and notes that answer it, the notes on what is going on around it (state, decisions, open issues) even where they lack the exact fact asked for, and the skills and tools that act on it. " +
   "This search is already finding things for it, so a skill or tool for searching, indexing or loading helps only when the task itself is about searching or indexing.";
 
 /** Related is not enough: the bar is in hand. */
