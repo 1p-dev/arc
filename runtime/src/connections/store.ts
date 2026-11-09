@@ -20,6 +20,7 @@ function parseJsonObject(value: unknown): Record<string, unknown> {
   return parsed as Record<string, unknown>;
 }
 
+/** The scopes asked for. Empty is a real answer: Dropbox's grant takes the app's own permissions. */
 function parseStringArray(value: unknown): string[] {
   if (typeof value !== "string") {
     throw new Error("connection OAuth intent is corrupt");
@@ -27,7 +28,6 @@ function parseStringArray(value: unknown): string[] {
   const parsed = JSON.parse(value) as unknown;
   if (
     !Array.isArray(parsed) ||
-    parsed.length === 0 ||
     parsed.length > 128 ||
     parsed.some((entry) => typeof entry !== "string" || !entry.trim())
   ) {

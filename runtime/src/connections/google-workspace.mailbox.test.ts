@@ -76,5 +76,8 @@ describe("Gmail as an email inbox", () => {
     expect(EmailAuthConfigSchema.safeParse(auth("google-workspace")).success).toBe(true);
     expect(EmailAuthConfigSchema.safeParse(auth("microsoft-365")).success).toBe(true);
     expect(EmailAuthConfigSchema.safeParse(auth("dropbox")).success).toBe(false);
+    expect(EmailAuthConfigSchema.safeParse({ ...auth("google-workspace"), provider: "microsoft-365" }).success).toBe(
+      false,
+    );
   });
 });

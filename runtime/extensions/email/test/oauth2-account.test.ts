@@ -62,9 +62,21 @@ describe("account auth mode (config)", () => {
     expect(parsed.auth.mode).toBe("oauth2");
   });
 
-  it("only knows the Microsoft 365 connection adapter and the native connection reference shape", () => {
+  it("knows the Microsoft 365 and Google connections, takes a matching pair, and only the native reference shape", () => {
+    expect(
+      EmailAccountConfigSchema.safeParse(
+        account({
+          auth: {
+            mode: "oauth2",
+            provider: "google-workspace",
+            connectionRef: { ...connectionRef, adapter: "google-workspace" },
+          },
+        }),
+      ).success,
+    ).toBe(true);
     for (const auth of [
       { mode: "oauth2", provider: "google-workspace", connectionRef },
+      { mode: "oauth2", provider: "dropbox", connectionRef: { ...connectionRef, adapter: "dropbox" } },
       { mode: "oauth2", provider: "microsoft-365", connectionRef: { ...connectionRef, adapter: "google-workspace" } },
       {
         mode: "oauth2",
