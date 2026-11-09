@@ -1039,6 +1039,16 @@ function orderConnectedProviders(connectedIds: string[], providerOrder?: string[
   ];
 }
 
+/**
+ * The connected providers in routing's own order (orderConnectedProviders):
+ * the order the implicit default and the need tier try them, for a reader
+ * that ranks providers the way routing does (Auto's serving row,
+ * agents/auto-model).
+ */
+export function connectedProvidersInRoutingOrder(cfg: PlayerOneConfig): string[] {
+  return orderConnectedProviders(resolveProviderConnectivity(cfg).ids, compileRoutes(cfg).providerOrder);
+}
+
 function implicitDefaultChain(
   cfg: PlayerOneConfig,
   connectedIds: string[],

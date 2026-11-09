@@ -94,6 +94,13 @@ export interface JudgementResult {
   answers: Record<string, JudgementAnswer>;
   usage?: { inputTokens: number; outputTokens: number };
   latencyMs: number;
+  /**
+   * A chat model answered, through the decision service's opt-in chat
+   * fallback (judge/chat-fallback.runtime.ts), because no decision model
+   * could. It names one answer per question, so the probabilities are all on
+   * that answer and not calibrated.
+   */
+  chat?: true;
 }
 
 /**

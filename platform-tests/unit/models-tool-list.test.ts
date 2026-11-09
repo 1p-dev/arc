@@ -117,7 +117,7 @@ vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
 vi.mock("../../runtime/src/agents/providers/provider-display.js", () => ({
   resolveProviderDisplay: (provider: string) => ({ name: provider, vendor: null }),
 }));
-vi.mock("../../runtime/src/agents/tools/model-billing.js", () => ({
+vi.mock("../../runtime/src/agents/model-billing.js", () => ({
   isSubscriptionServed: (pid: string) => pid === "anthropic",
   // The kind every surface shows beside the provider, the same answer.
   accountKindServed: (pid: string) => (pid === "anthropic" ? "subscription" : "api"),

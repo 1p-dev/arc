@@ -27,9 +27,10 @@ import { reconcileThinkLevel } from "../../auto-reply/thinking.js";
 import { formatChainEntry, splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import { isModelNeed, type RankedModelNeed } from "../../catalog/curated-models.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
+import { isSubscriptionServed } from "../model-billing.js";
 import { parseModelRef } from "../model-selection.js";
+import { listRefModels } from "../routing/list-ref.js";
 import type { DefaultRule } from "../routing/needs.js";
-import { isSubscriptionServed } from "./model-billing.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -77,19 +78,6 @@ type RoutingUnavailableModel = {
   modelKey: string;
   reason: "not_in_catalog" | "model_not_found" | "operator_ignored";
 };
-
-function listRefModels(table: RoutingTable, use: ListRef | undefined): string[] {
-  if (!use) {
-    return [];
-  }
-  if ("models" in use) {
-    return use.models ?? [];
-  }
-  if ("list" in use) {
-    return table.lists?.[use.list]?.models ?? [];
-  }
-  return [];
-}
 
 function routingDiagnostics(value: unknown): RoutingDiagnostic[] {
   if (!value || typeof value !== "object") {

@@ -9,9 +9,9 @@
 
 import type { PlayerOneConfig } from "../../config/config.js";
 import { judge } from "../../judge/service.js";
-import { resolveProviderConnectivity } from "../routing/router.js";
+import { accountKindServed } from "../model-billing.js";
+import { connectedProvidersInRoutingOrder } from "../routing/router.js";
 import { readOperatorIgnoredModelKeys, readRoutingTable } from "../routing/store.js";
-import { accountKindServed } from "../tools/model-billing.js";
 import { accountsText, modelNamer, routingText } from "./blocks.js";
 import { type AutoModelChoice, autoModelChoices } from "./candidates.js";
 import { type AutoModelOutcome, chooseAutoModel } from "./choose.js";
@@ -33,8 +33,7 @@ export function autoModelInputs(params: {
   const table = readRoutingTable();
   const ignored = readOperatorIgnoredModelKeys();
   const choices = autoModelChoices({
-    providers: resolveProviderConnectivity(params.cfg).ids,
-    ...(table.providerOrder ? { providerOrder: table.providerOrder } : {}),
+    providers: connectedProvidersInRoutingOrder(params.cfg),
     ignored,
     ...(params.narrowTo && params.narrowTo.length > 0 ? { only: new Set(params.narrowTo) } : {}),
     kindOf: accountKindServed,

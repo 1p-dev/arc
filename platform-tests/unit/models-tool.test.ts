@@ -122,7 +122,7 @@ vi.mock("../../runtime/src/sessions/context-usage.js", async (importOriginal) =>
 vi.mock("../../runtime/src/agents/providers/provider-display.js", () => ({
   resolveProviderDisplay: (provider: string) => ({ name: provider }),
 }));
-vi.mock("../../runtime/src/agents/tools/model-billing.js", () => ({
+vi.mock("../../runtime/src/agents/model-billing.js", () => ({
   isSubscriptionServed: () => false,
   accountKindServed: () => "api",
 }));

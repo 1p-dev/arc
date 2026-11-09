@@ -27,8 +27,8 @@ vi.mock("../../config/config.js", async (importOriginal) => ({
   }),
 }));
 
-vi.mock("./model-billing.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./model-billing.js")>()),
+vi.mock("../model-billing.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../model-billing.js")>()),
   isSubscriptionServed: (provider: string) => plan.providers.has(provider),
 }));
 

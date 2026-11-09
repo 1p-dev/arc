@@ -1,7 +1,7 @@
 // A provider whose OAuth sign-in is a plan and whose API key is per token (lane {L5}, C6c, 2026-09-24):
 // `account.plan: "oauth"` and priced rows, so a turn an OAuth account serves costs nothing per token while an API key,
 // a static token or an environment key pays the listed price (agents/account-plan-cost.ts), and the provider is
-// subscription-served only while an OAuth credential is stored (agents/tools/model-billing.ts).
+// subscription-served only while an OAuth credential is stored (agents/model-billing.ts).
 //
 // Every id here is fake, like the rest of the fixture.
 {

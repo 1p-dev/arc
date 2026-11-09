@@ -100,7 +100,7 @@
 // provider file's `account` block says which (`plan: "always"`, `plan:
 // "oauth"`, or the per-account `accountPlan` switch), and the answer is
 // DERIVED at read time from it and the credential -- see
-// agents/tools/model-billing.ts (tools), agents/account-plan-cost.ts (a turn a
+// agents/model-billing.ts (tools and gateway), agents/account-plan-cost.ts (a turn a
 // plan serves costs $0) and ui modelProviders isSubscriptionServed (display),
 // which all read the same fields. Routing and suggestions must STRONGLY prefer
 // subscription-served models: a per-token route costs real dollars per message

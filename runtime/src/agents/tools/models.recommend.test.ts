@@ -29,7 +29,10 @@ describe("models action=recommend", () => {
   it("hands the work to the recommender and returns its answer", async () => {
     const result = await run({ action: "recommend", work: "  Plan the database migration  " });
     expect(recommend).toHaveBeenCalledWith(
-      expect.objectContaining({ work: "Plan the database migration" }),
+      expect.objectContaining({
+        work: "Plan the database migration",
+        chatFallback: expect.objectContaining({ job: expect.objectContaining({ scope: "model-recommend" }) }),
+      }),
       expect.anything(),
     );
     expect(result).toMatchObject({ status: "ok", recommendation: { model: "p/m" } });

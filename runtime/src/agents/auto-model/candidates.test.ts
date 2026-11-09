@@ -5,9 +5,8 @@ import { autoModelChoices } from "./candidates.js";
 
 /**
  * Auto lists each model once, by its catalogue family, whichever accounts serve
- * it, and keeps the rows in the order the chat would take them: the operator's
- * provider order, then an account that costs nothing per token, then the order
- * the providers were connected in. The first row is the one a win pins.
+ * it, and keeps the rows in routing's own provider order (the caller passes
+ * the providers in it), so the first row is the one a win pins.
  */
 
 function row(
@@ -30,7 +29,8 @@ function row(
             name: family.toUpperCase(),
             overall: 8,
             evidence: { overall: "independent" },
-            reference: `${provider}/${id}`,
+            // One family, one reference: the maker's own row, as index.jsonc names it.
+            reference: family === "opus" ? "anthropic/opus-5.5" : `${provider}/${id}`,
           }
         : null,
       provider: null,
@@ -53,10 +53,9 @@ const catalogue: Record<string, AutoModelRow[]> = {
 
 const kinds: Record<string, AccountKind> = { anthropic: "subscription", gateway: "api", local: "api" };
 
-function choose(params: { providers: string[]; providerOrder?: string[]; ignored?: string[] }) {
+function choose(params: { providers: string[]; ignored?: string[] }) {
   return autoModelChoices({
     providers: params.providers,
-    ...(params.providerOrder ? { providerOrder: params.providerOrder } : {}),
     ignored: new Set(params.ignored ?? []),
     kindOf: (provider) => kinds[provider],
     rowsOf: (provider) => catalogue[provider] ?? [],
@@ -65,21 +64,19 @@ function choose(params: { providers: string[]; providerOrder?: string[]; ignored
 
 describe("autoModelChoices", () => {
   it("lists a model once however many providers serve it", () => {
-    const choices = choose({ providers: ["gateway", "anthropic"] });
+    const choices = choose({ providers: ["anthropic", "gateway"] });
     expect(choices.map((choice) => choice.key)).toEqual(["opus", "sonnet", "glm"]);
     expect(choices[0].rows.map((r) => r.provider)).toEqual(["anthropic", "gateway"]);
   });
 
-  it("puts a plan account ahead of a per-token one when the operator set no order", () => {
-    const opus = choose({ providers: ["gateway", "anthropic"] }).find((choice) => choice.key === "opus");
-    expect(opus?.rows[0]).toEqual({ provider: "anthropic", id: "opus-5.5", kind: "subscription" });
-  });
-
-  it("follows the operator's provider order before the account kind", () => {
-    const opus = choose({ providers: ["anthropic", "gateway"], providerOrder: ["gateway"] }).find(
-      (choice) => choice.key === "opus",
-    );
-    expect(opus?.rows[0].provider).toBe("gateway");
+  it("keeps a choice's rows in the providers' order, routing's own, so the first row is routing's", () => {
+    expect(choose({ providers: ["anthropic", "gateway"] }).find((choice) => choice.key === "opus")?.rows).toEqual([
+      { provider: "anthropic", id: "opus-5.5", kind: "subscription" },
+      { provider: "gateway", id: "anthropic/opus-5.5", kind: "api" },
+    ]);
+    expect(
+      choose({ providers: ["gateway", "anthropic"] }).find((choice) => choice.key === "opus")?.rows[0].provider,
+    ).toBe("gateway");
   });
 
   it("leaves out a model the operator ignored, on that provider only", () => {

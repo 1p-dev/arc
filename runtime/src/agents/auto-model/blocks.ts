@@ -10,6 +10,7 @@ import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import { curatedModelGrades } from "../../catalog/curated-models.js";
 import type { ModelRoutingConfig, RoutingListRef, RoutingPredicate } from "../../config/types.model-routing.js";
 import { modelKey } from "../model-key.js";
+import { listRefModels } from "../routing/list-ref.js";
 import type { AutoModelChoice } from "./candidates.js";
 
 function contextWords(tokens: number): string {
@@ -101,18 +102,14 @@ function predicateText(predicate: RoutingPredicate): string {
 }
 
 function useText(use: RoutingListRef, table: ModelRoutingConfig, nameOf: (entry: string) => string): string {
+  const models = listRefModels(table, use);
   if ("auto" in use) {
-    const models = use.models ?? [];
     return models.length > 0
       ? `Auto pick among ${models.map(nameOf).join(", ")}`
       : "Auto pick among every eligible model";
   }
-  if ("models" in use) {
-    return use.models.length > 0 ? use.models.map(nameOf).join(", then ") : "no models";
-  }
-  if ("list" in use) {
-    const list = table.lists?.[use.list]?.models ?? [];
-    return list.length > 0 ? list.map(nameOf).join(", then ") : `list ${use.list}`;
+  if ("models" in use || "list" in use) {
+    return models.length > 0 ? models.map(nameOf).join(", then ") : "no models";
   }
   if ("role" in use) {
     return `the models graded for ${use.role}${use.provider ? ` on ${use.provider}` : ""}`;

@@ -63,6 +63,8 @@ export type AutoModelOutcome =
       ranked: RankedOption[];
       /** The decision model that answered, `provider/model`. */
       decidedBy: string;
+      /** A chat model answered, through the decision service's opt-in chat fallback. */
+      chat?: true;
       latencyMs: number;
     }
   | { kind: "kept"; reason: "unsure"; detail: string; ranked: RankedOption[]; decidedBy: string }
@@ -187,6 +189,7 @@ export async function chooseAutoModel(
     probability,
     ranked,
     decidedBy: `${result.provider}/${result.model}`,
+    ...(result.chat ? { chat: true as const } : {}),
     latencyMs: result.latencyMs,
   };
 }

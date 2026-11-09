@@ -702,6 +702,8 @@ export const PLATFORM_FAULT_CODES: ReadonlySet<string> = new Set([
   "logs_unavailable",
   "manage_failed",
   "models_failed",
+  // `models` action=recommend: neither a decision model nor the chat fallback answered.
+  "recommend_failed",
   "mutate_failed",
   "no_agent_id",
   "no_session_key",

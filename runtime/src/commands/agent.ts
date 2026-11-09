@@ -43,6 +43,7 @@ import {
 } from "../agents/agent-scope.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
 import { resolveProviderScopedAuthProfile } from "../agents/auth-profiles/provider-scope.js";
+import { shouldAskAuto } from "../agents/auto-model/due.js";
 import { runAutoModel } from "../agents/auto-model/run.js";
 import { resolveBootstrapWarningSignaturesSeen } from "../agents/bootstrap-budget.js";
 import { runCliAgent } from "../agents/cli-runner.js";
@@ -1648,12 +1649,21 @@ async function agentCommandInternalAdmitted(
     // or an unsure answer leaves routing's own model, and the chat is not
     // asked again (agents/auto-model).
     const startedOnAuto = sessionEntry?.autoModelPending === true;
-    const routedToAuto = route.autoPick !== undefined && sessionEntry?.autoModelAsked !== true;
-    if (sessionEntry && (startedOnAuto || routedToAuto) && sessionStore && sessionKey) {
+    const askAuto =
+      sessionEntry !== undefined &&
+      shouldAskAuto({
+        startedOnAuto,
+        routeIsAutoPick: route.autoPick !== undefined,
+        askedBefore: sessionEntry.autoModelAsked === true,
+        pinned: Boolean(sessionEntry.modelOverride),
+        callerNamedModel: typeof opts.model === "string" || typeof opts.provider === "string",
+        liveVoiceRoute: voiceRouteOverridesSessionModel,
+      });
+    if (sessionEntry && (startedOnAuto || askAuto) && sessionStore && sessionKey) {
       const entry = sessionEntry;
+      // The start flag is spent on the first turn, whether or not Auto could ask.
       delete entry.autoModelPending;
-      const callerNamedModel = typeof opts.model === "string" || typeof opts.provider === "string";
-      if (!entry.modelOverride && !callerNamedModel && !voiceRouteOverridesSessionModel) {
+      if (askAuto) {
         entry.autoModelAsked = true;
         const outcome = await runAutoModel({
           cfg,

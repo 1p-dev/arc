@@ -3,6 +3,7 @@ import { ensureAuthProfileStore } from "../agents/auth-profiles/store.js";
 import { resolveApiKeyForProvider } from "../agents/model-auth.js";
 import { getKnownProvider } from "../agents/providers/known-providers.js";
 import { getProvider } from "../agents/providers/store.js";
+import type { HelperModelContext } from "../agents/routing/helper-model.runtime.js";
 import { hasAuthForProvider } from "../agents/tools/model-config.helpers.js";
 import { isOperatorDisableActive } from "../canon/availability.js";
 import {
@@ -315,19 +316,62 @@ export function resolveJudgementTarget(
 /** Failures the next model in the chain may not have: a key, an account, an outage, an unreadable answer. */
 const FALLS_BACK: ReadonlySet<string> = new Set(["auth", "account", "transient", "bad_response", "not_connected"]);
 
+/**
+ * Opt in to a chat model when no decision model can answer (chat-fallback.runtime.ts):
+ * the calling agent and turn, and the helper job the call is, by its routing
+ * scope, so an operator rule for that scope picks the chat model. Off unless a
+ * caller sets it: Auto, search ranking and browser locate never do.
+ */
+export interface JudgeChatFallback {
+  context: HelperModelContext;
+  job: { scope: string; label: string };
+}
+
+export type JudgeParams = {
+  state: JudgementState;
+  questions: JudgementQuestions;
+  /** `provider/model` or a bare model id. Omit to take the catalogue's lead. */
+  model?: string;
+  cfg?: PlayerOneConfig;
+  agentDir?: string;
+  deadlineMs?: number;
+  signal?: AbortSignal;
+  /** Ask a chat model when no decision model can (an unpinned call only). */
+  chatFallback?: JudgeChatFallback;
+};
+
 export async function judge(
-  params: {
-    state: JudgementState;
-    questions: JudgementQuestions;
-    /** `provider/model` or a bare model id. Omit to take the catalogue's lead. */
-    model?: string;
-    cfg?: PlayerOneConfig;
-    agentDir?: string;
-    deadlineMs?: number;
-    signal?: AbortSignal;
-  },
+  params: JudgeParams,
   deps: JudgeServiceDeps = productionDeps(params),
 ): Promise<JudgementResult> {
+  try {
+    return await judgeWithDecisionModels(params, deps);
+  } catch (error) {
+    // Only an unpinned call that opted in, and only when no decision model
+    // could answer: a request the caller got wrong is never sent elsewhere.
+    if (
+      !params.chatFallback ||
+      params.model?.trim() ||
+      params.signal?.aborted ||
+      !(error instanceof JudgementError) ||
+      !FALLS_BACK.has(error.kind)
+    ) {
+      throw error;
+    }
+    const { judgeWithChatModel } = await import("./chat-fallback.runtime.js");
+    return judgeWithChatModel(
+      {
+        state: params.state,
+        questions: params.questions,
+        chatFallback: params.chatFallback,
+        ...(params.deadlineMs !== undefined ? { deadlineMs: params.deadlineMs } : {}),
+      },
+      error,
+    );
+  }
+}
+
+async function judgeWithDecisionModels(params: JudgeParams, deps: JudgeServiceDeps): Promise<JudgementResult> {
   const problems = validateJudgementRequest(params.state, params.questions);
   if (problems.length > 0) {
     throw new JudgementError("invalid_request", problems.join("; "));

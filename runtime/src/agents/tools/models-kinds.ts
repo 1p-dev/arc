@@ -44,8 +44,8 @@ import type {
   PurposeRow,
   PurposeUnusableReason,
 } from "../../gateway/server-methods/model-purposes.js";
+import { accountKindServed } from "../model-billing.js";
 import { resolveProviderDisplay } from "../providers/provider-display.js";
-import { accountKindServed } from "./model-billing.js";
 import {
   compactGradeTokens,
   type GradeBounds,

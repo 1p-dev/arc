@@ -4,10 +4,9 @@
  *
  * The catalogue's families say which rows are the same model, so Claude Opus
  * 5.5 is one choice whether a subscription, Anthropic's API or a gateway
- * serves it. Each choice keeps its rows in the order the chat would take
- * them: the operator's provider order first, then a row whose account costs
- * nothing per token, then the order the providers are connected in. The first
- * row is the one Auto pins when the choice wins.
+ * serves it. Each choice keeps its rows in routing's own provider order, the
+ * order the implicit default tries providers, so the first row is the one
+ * routing would try first and the one Auto pins when the choice wins.
  */
 
 import type { AccountKind } from "../../canon/account-kind.js";
@@ -38,10 +37,12 @@ export interface AutoModelChoice {
 }
 
 export interface AutoCandidateParams {
-  /** The providers this instance can dispatch to, in the order they are connected. */
+  /**
+   * The connected providers in routing's own order (the router's
+   * connectedProvidersInRoutingOrder): a choice's rows keep this order, so
+   * the row a win pins is the one routing would try first.
+   */
   providers: readonly string[];
-  /** The operator's provider order from the routing table, when set. */
-  providerOrder?: readonly string[];
   /** Model keys the operator ignored; automatic choice never takes one. */
   ignored: ReadonlySet<string>;
   /** An Auto pick's listed model keys: only these rows are offered. Absent or empty: every eligible row. */
@@ -51,31 +52,10 @@ export interface AutoCandidateParams {
   rowsOf?: (provider: string) => readonly AutoModelRow[];
 }
 
-/** Where a provider stands: the operator's order first, then plan accounts, then connection order. */
-function providerRank(params: AutoCandidateParams): (provider: string) => [number, number, number] {
-  const ordered = params.providerOrder ?? [];
-  return (provider) => {
-    const listed = ordered.indexOf(provider);
-    const kind = params.kindOf(provider);
-    const costsPerToken = kind === undefined || kind === "api" ? 1 : 0;
-    return [listed === -1 ? ordered.length : listed, costsPerToken, params.providers.indexOf(provider)];
-  };
-}
-
-function compareRanks(a: readonly number[], b: readonly number[]): number {
-  for (let i = 0; i < a.length; i++) {
-    if (a[i] !== b[i]) {
-      return a[i] - b[i];
-    }
-  }
-  return 0;
-}
-
-/** The models Auto may choose, best-placed provider first. Empty when nothing is eligible. */
+/** The models Auto may choose, in the providers' order. Empty when nothing is eligible. */
 export function autoModelChoices(params: AutoCandidateParams): AutoModelChoice[] {
   const rowsOf = params.rowsOf ?? curatedAutoModelRows;
-  const rank = providerRank(params);
-  const providers = [...new Set(params.providers)].toSorted((a, b) => compareRanks(rank(a), rank(b)));
+  const providers = [...new Set(params.providers)];
   const byKey = new Map<string, AutoModelRow[]>();
   for (const provider of providers) {
     for (const row of rowsOf(provider)) {

@@ -30,10 +30,10 @@
 // account still proves the instance HAS the subscription.
 
 import * as fs from "node:fs";
-import { type AccountKind, accountKindOf, impliedBilling, providerAccountKind } from "../../canon/account-kind.js";
-import { credentialPlanFacts } from "../../canon/account-plan.js";
-import { curatedProviderBillingFacts } from "../../catalog/curated-models.js";
-import { resolveAuthStorePathForDisplay } from "../auth-profiles/paths.js";
+import { type AccountKind, accountKindOf, impliedBilling, providerAccountKind } from "../canon/account-kind.js";
+import { credentialPlanFacts } from "../canon/account-plan.js";
+import { curatedProviderBillingFacts } from "../catalog/curated-models.js";
+import { resolveAuthStorePathForDisplay } from "./auth-profiles/paths.js";
 
 type StoredCredentialShape = { type?: unknown; provider?: unknown; metadata?: Record<string, unknown> };
 

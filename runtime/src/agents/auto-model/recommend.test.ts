@@ -7,9 +7,9 @@ import { recommendModel } from "./recommend.js";
 import type { AutoModelInputs } from "./run.js";
 
 /**
- * An agent asked to find a model gets a recommendation, never a switch: the
- * decision model's choice with the top options, or, with none connected or
- * when it fails, the same compact list for the agent's own model to choose from.
+ * An agent asked to find a model gets a recommendation, never a switch, from
+ * the decision service with its chat fallback switched on: the decision
+ * model's choice with the top options, or a chat model's when none answered.
  */
 
 type JudgeRequest = Parameters<typeof judgeFn>[0];
@@ -29,7 +29,7 @@ const inputs: AutoModelInputs = {
   routing: "Routing.",
 };
 
-function reply(model: Record<string, number>): JudgementResult {
+function reply(model: Record<string, number>, extra: Partial<JudgementResult> = {}): JudgementResult {
   const top = Object.entries(model).toSorted((a, b) => b[1] - a[1])[0][0];
   return {
     provider: "typesafe",
@@ -39,21 +39,31 @@ function reply(model: Record<string, number>): JudgementResult {
       model: { type: "choice", choice: top, probabilities: model, confidence: 0.8 },
       effort: { type: "choice", choice: "high", probabilities: { high: 1 }, confidence: 1 },
     },
+    ...extra,
   };
 }
 
-const connected = () => ({ provider: "typesafe", model: "jev-1.13.0" });
 const cfg = {};
+const chatFallback = {
+  context: { agentId: "main" },
+  job: { scope: "model-recommend", label: "model recommendations" },
+};
 
 describe("recommendModel", () => {
+  it("asks the decision service with the chat fallback switched on", async () => {
+    const judge = vi.fn(async (_request: JudgeRequest) => reply({ opus: 0.7, flash: 0.3 }));
+    await recommendModel({ cfg, work: "Refactor billing", chatFallback }, { judge, inputs: () => inputs });
+    expect(judge.mock.calls[0][0]).toMatchObject({ chatFallback });
+  });
+
   it("recommends the decision model's choice, with its effort and the top options", async () => {
     const judge = vi.fn(async (_request: JudgeRequest) => reply({ opus: 0.7, flash: 0.3 }));
     const result = await recommendModel(
-      { cfg, work: "Refactor the billing module" },
-      { judge, target: connected, inputs: () => inputs },
+      { cfg, work: "Refactor billing", chatFallback },
+      { judge, inputs: () => inputs },
     );
     expect(result).toMatchObject({
-      decisionModel: "typesafe/jev-1.13.0",
+      answeredBy: "typesafe/jev-1.13.0",
       recommendation: { model: "anthropic/claude-opus-5-5", name: "OPUS", effort: "high", probability: 0.7 },
       ranked: [
         { model: "anthropic/claude-opus-5-5", name: "OPUS", probability: 0.7 },
@@ -63,42 +73,40 @@ describe("recommendModel", () => {
     expect(String(result.note)).toContain("recommendation only");
   });
 
+  it("says a chat model answered, and claims no probabilities for it", async () => {
+    const judge = vi.fn(async (_request: JudgeRequest) =>
+      reply({ opus: 0, flash: 1 }, { provider: "fast", model: "chat-1", chat: true }),
+    );
+    const result = await recommendModel({ cfg, work: "Help", chatFallback }, { judge, inputs: () => inputs });
+    expect(result.answeredBy).toContain("a chat model");
+    expect(result.recommendation).toEqual({ model: "zai/glm-5.3-flash", name: "FLASH", effort: "high" });
+    expect(result).not.toHaveProperty("ranked");
+  });
+
   it("says when the decision model is unsure, and still shows what it weighed", async () => {
     const judge = vi.fn(async (_request: JudgeRequest) => reply({ opus: 0.26, flash: 0.25, a: 0.25, b: 0.24 }));
     const many: AutoModelInputs = {
       ...inputs,
       choices: [...inputs.choices, choice("a", "p", "a"), choice("b", "p", "b")],
     };
-    const result = await recommendModel({ cfg, work: "Help" }, { judge, target: connected, inputs: () => many });
+    const result = await recommendModel({ cfg, work: "Help", chatFallback }, { judge, inputs: () => many });
     expect(result).toMatchObject({ recommendation: null, unsure: true });
     expect((result.ranked as unknown[]).length).toBe(3);
   });
 
-  it("hands the agent the list to choose from itself when no decision model is connected", async () => {
-    const judge = vi.fn(async (_request: JudgeRequest) => reply({ opus: 1 }));
-    const result = await recommendModel({ cfg, work: "Help" }, { judge, target: () => null, inputs: () => inputs });
-    expect(judge).not.toHaveBeenCalled();
-    expect(result).toMatchObject({ decisionModel: null, accounts: "Accounts.", routing: "Routing." });
-    expect(result.models).toEqual([
-      expect.objectContaining({ model: "anthropic/claude-opus-5-5", name: "OPUS" }),
-      expect.objectContaining({ model: "zai/glm-5.3-flash", name: "FLASH" }),
-    ]);
-    expect(String(result.note)).toContain("Recommend from these yourself");
-  });
-
-  it("falls back to the agent's own choice when the decision model fails", async () => {
+  it("fails by name when neither a decision model nor a chat model answered", async () => {
     const judge = vi.fn(async (_request: JudgeRequest): Promise<JudgementResult> => {
-      throw new JudgementError("transient", "overloaded");
+      throw new JudgementError("transient", "no chat model answered: timed out");
     });
-    const result = await recommendModel({ cfg, work: "Help" }, { judge, target: connected, inputs: () => inputs });
-    expect(result).toMatchObject({ decisionModel: null, reason: "overloaded" });
+    const result = await recommendModel({ cfg, work: "Help", chatFallback }, { judge, inputs: () => inputs });
+    expect(result).toMatchObject({ status: "error", error: "recommend_failed" });
   });
 
   it("says so when no connected provider has an eligible model", async () => {
     const judge = vi.fn(async (_request: JudgeRequest) => reply({ opus: 1 }));
     const result = await recommendModel(
-      { cfg, work: "Help" },
-      { judge, target: connected, inputs: () => ({ choices: [], accounts: "", routing: "" }) },
+      { cfg, work: "Help", chatFallback },
+      { judge, inputs: () => ({ choices: [], accounts: "", routing: "" }) },
     );
     expect(result).toMatchObject({ recommendation: null });
     expect(judge).not.toHaveBeenCalled();

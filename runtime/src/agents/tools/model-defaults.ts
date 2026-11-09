@@ -34,7 +34,7 @@ import type {
   PurposeProvider,
   PurposeUnusableReason,
 } from "../../gateway/server-methods/model-purposes.js";
-import { accountKindServed } from "./model-billing.js";
+import { accountKindServed } from "../model-billing.js";
 
 export type ModelDefaultChange = Extract<PermissionRequestChange, { kind: "model-default" }>;
 

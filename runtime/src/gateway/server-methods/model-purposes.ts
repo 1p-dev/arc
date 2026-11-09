@@ -1,8 +1,8 @@
 import { accountKindForCredential } from "../../agents/account-plan-predicate.js";
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { hasStaticProviderAuth } from "../../agents/model-auth.js";
+import { accountKindServed } from "../../agents/model-billing.js";
 import { getProvider } from "../../agents/providers/store.js";
-import { accountKindServed } from "../../agents/tools/model-billing.js";
 import { resolveProviderWebSearchPluginConfig } from "../../agents/tools/web-search-provider-config.js";
 import { accountKindOf, type AccountKind } from "../../canon/account-kind.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
@@ -182,7 +182,7 @@ export type ModelPurposesDeps = {
   judgementProviders: () => string[];
   /** The account the judge would use on a provider (judge/service.ts). Absent: nothing is known against any account. */
   judgementAccount?: (provider: string) => JudgementAccount;
-  /** The provider's account kind from its stored accounts (agents/tools/model-billing.ts). Absent: none is known. */
+  /** The provider's account kind from its stored accounts (agents/model-billing.ts). Absent: none is known. */
   accountKind?: (provider: string) => AccountKind | undefined;
   webSearchProviders: (cfg: PlayerOneConfig) => ReturnType<typeof listWebSearchProviders>;
   activeWebSearchProvider: (cfg: PlayerOneConfig) => string | undefined;

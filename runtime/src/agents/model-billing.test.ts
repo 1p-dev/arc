@@ -2,12 +2,12 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fixtureModel, useFixtureCatalogue } from "../../../test/helpers/models.js";
-import { accountField } from "../../canon/account-kind.js";
-import { accountPlanMetadata } from "../../canon/account-plan.js";
-import { resolveAuthStorePathForDisplay } from "../auth-profiles/paths.js";
-import { isSubscriptionServedByStore } from "../subscription-served.js";
+import { fixtureModel, useFixtureCatalogue } from "../../test/helpers/models.js";
+import { accountField } from "../canon/account-kind.js";
+import { accountPlanMetadata } from "../canon/account-plan.js";
+import { resolveAuthStorePathForDisplay } from "./auth-profiles/paths.js";
 import { accountKindOfProfile, accountKindServed, isSubscriptionServed } from "./model-billing.js";
+import { isSubscriptionServedByStore } from "./subscription-served.js";
 
 /**
  * The auth-store PATH is stubbed so each case can point at its own fixture.
@@ -20,7 +20,7 @@ import { accountKindOfProfile, accountKindServed, isSubscriptionServed } from ".
  * store. Only the path is stubbed; the reading and the classification are the
  * real ones.
  */
-vi.mock("../auth-profiles/paths.js", () => ({
+vi.mock("./auth-profiles/paths.js", () => ({
   resolveAuthStorePathForDisplay: vi.fn(),
 }));
 

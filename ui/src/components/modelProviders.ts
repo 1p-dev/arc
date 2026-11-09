@@ -204,7 +204,7 @@ export function groupModelsByFamily<T extends { provider: string }>(
 //   - `accountPlan: true`: an account the operator marked on a plan when
 //     connecting it (the row's own `accountPlan`) is one.
 // The runtime answers the same question from the same fields
-// (agents/tools/model-billing.ts), and prices such a turn at $0
+// (agents/model-billing.ts), and prices such a turn at $0
 // (agents/account-plan-cost.ts). No list of provider ids lives here.
 // Routing should STRONGLY prefer subscription-served models -- the same model
 // answer costs real dollars on an API key and nothing extra on a plan.
