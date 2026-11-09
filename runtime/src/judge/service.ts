@@ -346,7 +346,8 @@ export type JudgeParams = {
   chatFallback?: JudgeChatFallback;
   /**
    * How a request too large for one call comes back together (split.ts):
-   * merged with no further call (the default), or by a final round.
+   * by a final round between the slices' choices (the default), or merged
+   * with no further call.
    */
   split?: JudgeSplitMode;
 };
@@ -355,6 +356,7 @@ export async function judge(
   params: JudgeParams,
   deps: JudgeServiceDeps = productionDeps(params),
 ): Promise<JudgementResult> {
+  const started = deps.now();
   try {
     return await judgeWithDecisionModels(params, deps);
   } catch (error) {
@@ -376,6 +378,7 @@ export async function judge(
         questions: params.questions,
         chatFallback: params.chatFallback,
         ...(params.deadlineMs !== undefined ? { deadlineMs: params.deadlineMs } : {}),
+        spentMs: deps.now() - started,
       },
       error,
     );
@@ -394,12 +397,15 @@ async function judgeWithDecisionModels(params: JudgeParams, deps: JudgeServiceDe
   const started = deps.now();
   const deadline = started + (params.deadlineMs ?? DEFAULT_DEADLINE_MS);
   let lastError: unknown;
-  for (const target of candidates) {
-    if (deps.now() >= deadline) {
+  for (const [index, target] of candidates.entries()) {
+    const now = deps.now();
+    if (now >= deadline) {
       break;
     }
+    // An equal share of what is left, so a model that hangs leaves the next ones their time.
+    const share = Math.floor((deadline - now) / (candidates.length - index));
     try {
-      return await judgeOn(target, params, deps, { started, deadline });
+      return await judgeOn(target, params, deps, { started, deadline: now + share });
     } catch (error) {
       lastError = error;
       if (params.signal?.aborted) {
@@ -477,7 +483,7 @@ async function judgeOn(
       : new JudgementError("transient", "no part of the split request was answered");
   }
   const responses = settled.flatMap((outcome) => (outcome.status === "fulfilled" ? [outcome.value] : []));
-  if (params.split === "final-round") {
+  if (params.split !== "merge") {
     const final = finalRoundRequest(whole, plan, partAnswers);
     if (final) {
       try {

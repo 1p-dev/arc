@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { gateToolLoad, resolveToolNames, toolLoadRefusals } from "./tools-load-gate.js";
 
-const REGISTERED = new Set(["web_search", "oc_cron", "oc_vault", "oc_vault_manage", "site_admin"]);
+const REGISTERED = new Set(["web_search", "oc_cron", "oc_vault", "oc_vault_manage", "site_admin", "decide"]);
 const exists = (name: string) => REGISTERED.has(name);
 
 describe("resolveToolNames", () => {
@@ -10,6 +10,14 @@ describe("resolveToolNames", () => {
       accepted: ["web_search", "oc_cron"],
       unknown: ["nope"],
       aliases: { cron: "oc_cron" },
+    });
+  });
+
+  it("resolves a renamed tool's former name to the tool it became", () => {
+    expect(resolveToolNames(["judge"], exists)).toEqual({
+      accepted: ["decide"],
+      unknown: [],
+      aliases: { judge: "decide" },
     });
   });
 

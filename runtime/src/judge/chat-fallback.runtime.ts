@@ -22,10 +22,18 @@ import { JudgementError } from "./types.js";
 
 /** A chat model's whole answer, retries included: a chat model is slower than a decision model. */
 const CHAT_FALLBACK_DEADLINE_MS = 30_000;
+/** What the fallback always has, however long the decision models took before it. */
+const CHAT_FALLBACK_FLOOR_MS = 15_000;
 /** What an entry with a next one leaves of the deadline for its successor. */
 const CHAT_FALLBACK_NEXT_ENTRY_RESERVE_MS = 8_000;
 /** The answer is a small JSON object; a level that thinks gets twice the room. */
 const CHAT_FALLBACK_MAX_TOKENS = 1_200;
+
+/** The fallback's time: the call's clock less what the decision models spent, never under the floor. */
+export function chatFallbackDeadlineMs(deadlineMs: number | undefined, spentMs: number | undefined): number {
+  const whole = Math.max(deadlineMs ?? 0, CHAT_FALLBACK_DEADLINE_MS);
+  return Math.max(whole - Math.max(spentMs ?? 0, 0), CHAT_FALLBACK_FLOOR_MS);
+}
 
 export async function judgeWithChatModel(
   params: {
@@ -33,6 +41,8 @@ export async function judgeWithChatModel(
     questions: JudgementQuestions;
     chatFallback: JudgeChatFallback;
     deadlineMs?: number;
+    /** What the decision models already spent of the call. */
+    spentMs?: number;
   },
   cause: JudgementError,
 ): Promise<JudgementResult> {
@@ -49,7 +59,7 @@ export async function judgeWithChatModel(
   const run = await runHelperChatChain(context, choice, {
     message: chatQuestionsPrompt(params.state, params.questions),
     read: (reply) => readChatAnswers(reply, params.questions),
-    deadlineMs: Math.max(params.deadlineMs ?? 0, CHAT_FALLBACK_DEADLINE_MS),
+    deadlineMs: chatFallbackDeadlineMs(params.deadlineMs, params.spentMs),
     nextEntryReserveMs: CHAT_FALLBACK_NEXT_ENTRY_RESERVE_MS,
     maxTokens: (level) => chatBudgetForLevel(CHAT_FALLBACK_MAX_TOKENS, level),
     noun: job.label,

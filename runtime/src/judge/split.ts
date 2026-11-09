@@ -8,13 +8,16 @@
  * units are packed in order into as few calls as fit. The parts come back
  * together one of two ways, the caller's choice:
  *
- *   - merge (the default): no further call. A question asked whole keeps its
- *     answer. A sliced choice question's answer is the choice of the slice
- *     surest of its own, and its probabilities are each slice's, scaled so they
- *     sum to one.
- *   - final round: each slice's choice, with its runner-up when that is close,
- *     goes to one more call between them, and that call's answer stands, as
- *     browser locate's rounds do.
+ *   - final round (the default): each slice's choice, with its runner-up when
+ *     that is close, goes to one more call between them, and that call's answer
+ *     stands, as browser locate's rounds do. A slice's probabilities are among
+ *     its own options only, so two slices' winners are compared by asking, not
+ *     by their numbers.
+ *   - merge: no further call. A question asked whole keeps its answer. A sliced
+ *     choice question's answer is the choice of the slice surest of its own,
+ *     and its probabilities are each slice's, scaled so they sum to one. The
+ *     slices are near-equal in size, so no slice is surer for being smaller,
+ *     but the comparison is still across separate calls.
  *
  * Pure: the service (service.ts) makes the calls.
  */
@@ -48,13 +51,18 @@ export interface SplitPlan {
   sliced: Record<string, number>;
 }
 
+/** The options in `slices` runs whose sizes differ by at most one. */
 function sliceOptions(question: ChoiceQuestion, slices: number): ChoiceQuestion[] {
   const entries = Object.entries(question.criteria);
-  const size = Math.ceil(entries.length / slices);
-  return Array.from({ length: slices }, (_, index) => ({
-    ...question,
-    criteria: Object.fromEntries(entries.slice(index * size, (index + 1) * size)),
-  })).filter((slice) => Object.keys(slice.criteria).length > 0);
+  const base = Math.floor(entries.length / slices);
+  const larger = entries.length % slices;
+  let from = 0;
+  return Array.from({ length: slices }, (_, index) => {
+    const size = base + (index < larger ? 1 : 0);
+    const slice = { ...question, criteria: Object.fromEntries(entries.slice(from, from + size)) };
+    from += size;
+    return slice;
+  });
 }
 
 /**
@@ -76,7 +84,9 @@ export function planSplit(request: Request, fits: (request: Request) => boolean)
       continue;
     }
     let slices: ChoiceQuestion[] = [question];
-    for (let count = 2; count <= MAX_SLICES; count++) {
+    // A choice needs two options, so never more slices than leave each one two.
+    const most = Math.min(MAX_SLICES, Math.floor(Object.keys(question.criteria).length / 2));
+    for (let count = 2; count <= most; count++) {
       slices = sliceOptions(question, count);
       if (slices.every((slice) => fits({ state: request.state, questions: { [id]: slice } }))) {
         break;

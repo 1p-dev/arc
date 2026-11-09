@@ -69,3 +69,13 @@ describe("judgeWithChatModel", () => {
     });
   });
 });
+
+describe("chatFallbackDeadlineMs", () => {
+  it("is one clock with the decision models before it, never under its floor", async () => {
+    const { chatFallbackDeadlineMs } = await import("./chat-fallback.runtime.js");
+    expect(chatFallbackDeadlineMs(undefined, 0)).toBe(30_000);
+    expect(chatFallbackDeadlineMs(undefined, 5_000)).toBe(25_000);
+    expect(chatFallbackDeadlineMs(undefined, 20_000)).toBe(15_000);
+    expect(chatFallbackDeadlineMs(60_000, 20_000)).toBe(40_000);
+  });
+});

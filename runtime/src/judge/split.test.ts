@@ -47,6 +47,29 @@ describe("planSplit", () => {
     ]);
   });
 
+  it("cuts slices whose sizes differ by at most one", () => {
+    const plan = planSplit({ state: "s", questions: { model } }, fits)!;
+    const sizes = plan.parts.map(
+      (part) => Object.keys((Object.values(part.request.questions)[0] as typeof model).criteria).length,
+    );
+    expect(sizes).toEqual([4, 3, 3]);
+  });
+
+  it("never cuts a slice down to one option: a choice needs two", () => {
+    const pairs = (request: { questions: JudgementQuestions }) =>
+      Object.values(request.questions).every(
+        (question) => question.type !== "choice" || Object.keys(question.criteria).length <= 2,
+      );
+    for (const count of [3, 5, 7]) {
+      const plan = planSplit({ state: "s", questions: { model: { ...model, criteria: options(count) } } }, pairs)!;
+      for (const part of plan.parts) {
+        for (const question of Object.values(part.request.questions)) {
+          expect(Object.keys((question as typeof model).criteria).length).toBeGreaterThanOrEqual(2);
+        }
+      }
+    }
+  });
+
   it("packs whole questions into as few calls as fit", () => {
     const yesNo = (id: string) => ({ type: "noul" as const, instructions: id });
     const plan = planSplit({ state: "s", questions: { a: yesNo("a"), b: yesNo("b"), c: yesNo("c") } }, fits)!;

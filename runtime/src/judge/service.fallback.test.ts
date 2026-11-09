@@ -73,6 +73,31 @@ describe("judge falls back along the chain", () => {
     expect(result.provider).toBe("openai");
   });
 
+  it("leaves the next model its share of the deadline when one hangs", async () => {
+    let clock = 0;
+    const hung: MockAdapter = {
+      provider: "typesafe",
+      supports: ["choice", "score", "noul"],
+      // Cut off at its share: a third of the 20 seconds, with two models after it.
+      judge: vi.fn<JudgementAdapter["judge"]>(async () => {
+        clock += 7_000;
+        throw new JudgementError("transient", "timed out");
+      }),
+    };
+    const next = answering("openai");
+    const result = await judge(
+      { state, questions },
+      deps([hung, next, answering("vercel-ai-gateway")], {
+        now: () => clock,
+        sleep: async (ms) => {
+          clock += ms;
+        },
+      }),
+    );
+    expect(result.provider).toBe("openai");
+    expect(hung.judge).toHaveBeenCalledOnce();
+  });
+
   it("never moves a pinned call: its caller tuned a threshold against that model", async () => {
     const pinned = failing("typesafe", new JudgementError("auth", "bad key", 401));
     const other = answering("openai");

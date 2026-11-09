@@ -8,8 +8,8 @@
  * gate's, and each stage hands the next what is left:
  *
  *   1. alias resolution (`resolveToolNames`): a name without the `oc_` prefix of
- *      a tool registered with it means that tool (#869); a name that is neither
- *      is unknown;
+ *      a tool registered with it means that tool (#869), and a renamed tool's
+ *      former name means the tool it became; a name that is neither is unknown;
  *   2. the hard exclusions no policy can lift (`toolHardExclusion`), before the
  *      allowlist, because a tool excluded there is stripped from the agent's
  *      dispatch registry whatever its policy says (#513, #515);
@@ -25,6 +25,7 @@
 import { resolveOcToolAlias } from "../registry/tool-name-alias.js";
 import { policyDeniedRemedy } from "./not-found.js";
 import { isOwnerOnlyToolName } from "./owner-only.js";
+import { RENAMED_TOOL_ALIASES } from "./stale-tool-name.js";
 import { toolHardExclusion, type ToolHardExclusion } from "./tool-hard-exclusions.js";
 
 export type ResolvedToolNames = {
@@ -42,7 +43,8 @@ export function resolveToolNames(requested: readonly string[], exists: (name: st
   const unknown: string[] = [];
   const aliases: Record<string, string> = {};
   for (const name of requested) {
-    const canonical = resolveOcToolAlias(name, exists);
+    const renamed = RENAMED_TOOL_ALIASES[name.trim().toLowerCase()];
+    const canonical = resolveOcToolAlias(name, exists) ?? (renamed && exists(renamed) ? renamed : undefined);
     if (canonical) {
       accepted.push(canonical);
       if (canonical !== name) {

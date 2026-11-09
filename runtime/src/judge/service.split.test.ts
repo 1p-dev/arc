@@ -69,9 +69,9 @@ function slicing(failOn?: number): MockAdapter {
 }
 
 describe("judge splits a request too large for one call", () => {
-  it("asks the parts side by side and merges them into one answer", async () => {
+  it("asks the parts side by side and merges them into one answer when asked to merge", async () => {
     const adapter = slicing();
-    const result = await judge({ state: "work", questions }, deps(adapter));
+    const result = await judge({ state: "work", questions, split: "merge" }, deps(adapter));
     const calls = vi.mocked(adapter.judge).mock.calls.length;
     expect(calls).toBeGreaterThan(1);
     expect(result.parts).toEqual({ total: calls, failed: 0 });
@@ -85,9 +85,9 @@ describe("judge splits a request too large for one call", () => {
     expect(result.answers.model?.type).toBe("choice");
   });
 
-  it("holds a final round between the parts' choices when asked to", async () => {
+  it("holds a final round between the parts' choices unless told to merge: slices' numbers do not compare", async () => {
     const adapter = slicing();
-    const result = await judge({ state: "work", questions, split: "final-round" }, deps(adapter));
+    const result = await judge({ state: "work", questions }, deps(adapter));
     const asked = vi
       .mocked(adapter.judge)
       .mock.calls.map(
