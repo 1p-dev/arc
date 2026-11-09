@@ -38,16 +38,19 @@ const EFFORT_QUESTION = "effort";
 /**
  * The model question. Routing is context, not the answer: on mai on
  * 2026-11-09, "follow the operator's preferences in routing" made Jev pick
- * the default chain's head (Opus 5.5 on a subscription) for every chat, a
- * greeting included, so Auto was the default chain again.
+ * the default chain's head for every chat, a greeting included. Matching the
+ * model to the work then leaned too light (GPT-6 Sol for planning a coding
+ * strategy, Sonnet for a schema design), so hard work is named and given the
+ * strongest model, and light models are kept for clearly quick requests.
+ * Measured against mai's Jev through decide, offline, before shipping.
  */
 const MODEL_INSTRUCTIONS =
-  "Choose the model that should run this chat, from the request in `request`. Match the model to the work: " +
-  "a quick or simple request (a greeting, a short answer, a lookup, a translation, a small edit) is best served by a fast, light model; " +
-  "ordinary work by a capable mid-range model; hard work (deep reasoning, complex code, long careful writing) by the strongest. " +
-  "Weigh what the request needs (reasoning, coding, writing, speed, a long context, reading images). " +
+  "Choose the model that should run this chat, from the request in `request`. When in doubt, choose the stronger model: a model too weak for the work costs more in a poor answer than a stronger one costs in time. " +
+  "Use a fast, light model only for a clearly quick, simple request: a greeting, a one-line answer, a lookup, a translation, a short message or email, a small edit. " +
+  "Planning, design, strategy, architecture, debugging, writing or changing code, research and anything open-ended or with several steps is hard work: give it the strongest model, the one with the highest overall and reasoning grades, or the highest coding grade for code. " +
+  "Weigh what the request needs (reasoning, coding, writing, a long context, reading images). " +
   "`routing` shows the models the operator uses and trusts, as context for this choice, not as the answer to it. " +
-  "`accounts` shows cost: a model on a subscription costs nothing extra per token, but a strong one still spends the plan's limits and is slower, so it is no reason to use the strongest model for light work.";
+  "`accounts` shows cost: a model on a subscription costs nothing extra per token.";
 
 const EFFORT_INSTRUCTIONS = "How much thinking does the request in `request` need from the model that runs it?";
 
