@@ -102,12 +102,17 @@ export function ConnectDialog({
     const check = async () => {
       const res = await gw.request("connections.status", { adapter: manifest.id, connectionId: phase.connectionId });
       if (stopped || !res.ok) return;
-      const status = res.payload as { status?: string; accountEmail?: string };
+      const status = res.payload as { status?: string; accountEmail?: string; errorCode?: string };
       if (status.status === "complete") {
         setPhase({ kind: "done", accountEmail: status.accountEmail });
         onConnected();
       } else if (status.status && STATUS_WORDS[status.status]) {
-        setError(STATUS_WORDS[status.status]);
+        const asked = textList(requirements?.permissions);
+        setError(
+          status.errorCode === "missing_scopes"
+            ? `The app did not grant every permission it needs${asked.length ? `: ${asked.join(", ")}` : ""}. Turn them on in the provider's console and save them, then connect again.`
+            : STATUS_WORDS[status.status],
+        );
         setPhase({ kind: "form", index: 0 });
       }
     };
@@ -116,7 +121,7 @@ export function ConnectDialog({
       stopped = true;
       window.clearInterval(timer);
     };
-  }, [gw, manifest.id, onConnected, phase]);
+  }, [gw, manifest.id, onConnected, phase, requirements]);
 
   const step = phase.kind === "form" ? steps[phase.index] : undefined;
 

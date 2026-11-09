@@ -168,6 +168,21 @@ describe("the Connections page", () => {
     expect(JSON.stringify(request.mock.calls)).not.toContain("s3cret");
   });
 
+  it("says which permissions the app did not grant, when a sign-in comes back short", async () => {
+    answers({ "connections.status": { status: "failed", errorCode: "missing_scopes" } });
+    captureVaultMaterial.mockResolvedValue({ persisted: { ref: { id: "item-1" } } });
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: "Connect" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("App key"), { target: { value: "k" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Continue" }));
+    fireEvent.change(await within(dialog).findByLabelText("App secret"), { target: { value: "s" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save and connect" }));
+    expect(
+      await within(dialog).findByText(/did not grant every permission it needs: files\.content\.read/, {}, { timeout: 6000 }),
+    ).toBeInTheDocument();
+  }, 15000);
+
   it("saves a secret under the name the catalogue gives", async () => {
     const named: ConnectionManifest = {
       ...dropbox,

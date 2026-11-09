@@ -250,8 +250,11 @@ describe("cloud drive adapter specifics", () => {
     const h = harness(test, (url) =>
       url === test.tokenUrl ? jsonResponse({ ...test.tokenBody, scope: "files.metadata.read" }) : undefined,
     );
-    await connect(test, h);
+    const result = await connect(test, h);
     expect(h.store.intents.get(STATE)).toMatchObject({ status: "failed", errorCode: "missing_scopes" });
+    // The page says what to fix in the app's settings, naming the permissions.
+    expect(result.html).toContain("Permissions missing");
+    expect(result.html).toContain("files.content.write");
   });
 
   it("keeps a single-tenant OneDrive registration on its tenant when re-consent and reconnect pass no tenant", async () => {

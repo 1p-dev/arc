@@ -286,6 +286,14 @@ export async function handleOAuthCallback(
     const errorCode = safeErrorCode(error);
     deps.logger?.warn(`[connections:${descriptor.id}] OAuth callback failed: ${errorCode}`);
     await finishIntent(context, intent, service, "failed", { errorCode });
+    if (errorCode === "missing_scopes") {
+      // The one failure the person fixes in the provider's console, so the page says what to do there.
+      return page(
+        200,
+        "Permissions missing",
+        `Your ${label} app did not grant every permission Player One needs: ${descriptor.requiredScopes.join(", ")}. Turn them on in the app's settings and save them, then connect ${label} again.`,
+      );
+    }
     return notCompletedPage;
   }
 }
