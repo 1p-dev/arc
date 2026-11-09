@@ -327,8 +327,10 @@ describe("cloud drive adapter specifics", () => {
     await expect(service.runtime.cloudDriveReadiness({ provider: "box", caller: CALLER })).resolves.toEqual({
       status: "missing_connection",
     });
-    await expect(
-      service.runtime.cloudDriveAccessToken({ provider: "gdrive", connectionId: "x", caller: CALLER }),
-    ).rejects.toThrow(/unsupported cloud drive/u);
+    // Google Drive takes the same token path now, through the Google Workspace adapter, which
+    // looks the connection up in Vault rather than calling the drive unsupported.
+    const drive = service.runtime.cloudDriveAccessToken({ provider: "gdrive", connectionId: "x", caller: CALLER });
+    await expect(drive).rejects.toThrow();
+    await expect(drive).rejects.not.toThrow(/unsupported cloud drive/u);
   });
 });

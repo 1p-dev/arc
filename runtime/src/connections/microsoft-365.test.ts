@@ -473,7 +473,9 @@ describe("Microsoft 365 connection adapter", () => {
 
     await expect(
       service.runtime.mailboxAccessToken({ connectionRef: { ...connectionRef, adapter: "google-workspace" } }),
-    ).rejects.toThrow("Google Workspace connections do not provide mailbox access tokens");
+    ).rejects.toThrow("Google Workspace connection needs to be reconnected");
+    // Google gives mailbox tokens too now, for its inbox option: a Microsoft item named as a Google
+    // connection is refused as no Google connection, never handed over.
   });
 
   it("refuses a mailbox token for an item that is not a connected mailbox", async () => {
