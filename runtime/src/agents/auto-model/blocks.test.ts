@@ -76,6 +76,25 @@ describe("routingText", () => {
     expect(text).toContain("this chat matches the default");
   });
 
+  it("says which routes are an Auto pick", () => {
+    const text = routingText({
+      table: {
+        rules: [
+          {
+            id: "coder",
+            when: [{ provider: "agent", value: "coder" }],
+            use: { auto: true, models: ["vercel-ai-gateway/zai/glm-5.3"] },
+          },
+        ],
+        default: { auto: true },
+      },
+      ignored: new Set(),
+      nameOf,
+    });
+    expect(text).toContain("- agent=coder → Auto pick among GLM-5.3");
+    expect(text).toContain("- default → Auto pick among every eligible model");
+  });
+
   it("leaves out a disabled rule, since it never matches", () => {
     expect(routingText({ table, ignored: new Set(), nameOf })).not.toContain("surface=voice");
   });

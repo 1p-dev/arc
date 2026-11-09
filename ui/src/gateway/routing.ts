@@ -28,7 +28,10 @@ export type RoutingListRef =
   | { list: string }
   | { models: string[] }
   | { role: string; provider?: string }
-  | { need: "fast" | "cheap" };
+  | { need: "fast" | "cheap" }
+  /** Auto pick: a chat this route serves asks the decision model for its model
+   *  once (runtime agents/auto-model); listed models narrow the choice. */
+  | { auto: true; models?: string[] };
 
 export type RoutingRule = {
   id: string;
@@ -91,6 +94,8 @@ export type ResolvedRoute = {
    * input. A chat's own level would win over every row.
    */
   effort?: RouteEffortEntry[];
+  /** The rule or default serving this context is an Auto pick (runtime RoutedRoute.autoPick). */
+  autoPick?: { models: string[]; ruleId?: string };
 };
 
 /** One chain entry's effective thinking level, as the simulator reports it. */
@@ -310,11 +315,13 @@ export function withAgentRule(
   table: RoutingTable,
   agentId: string,
   models: string[],
+  options: { auto?: boolean } = {},
 ): RoutingTable {
   const rules = [...(table.rules ?? [])];
   const existing = findAgentRule(table, agentId);
   const idx = existing ? rules.indexOf(existing) : -1;
-  if (models.length === 0) {
+  // An Auto pick with no models still routes; a plain empty chain clears the rule.
+  if (models.length === 0 && !options.auto) {
     if (idx >= 0) rules.splice(idx, 1);
     return { ...table, rules };
   }
@@ -323,7 +330,7 @@ export function withAgentRule(
     enabled: existing?.enabled,
     when: [{ provider: "agent", value: agentId }],
     role: existing?.role,
-    use: { models },
+    use: options.auto ? autoPickRef(models) : { models },
   };
   if (idx >= 0) rules[idx] = rule;
   else rules.push(rule);
@@ -331,7 +338,45 @@ export function withAgentRule(
 }
 
 /** Replace the default chain (empty list clears it). */
+/** Whether a route is an Auto pick. */
+export function isAutoPick(use: RoutingListRef | undefined): use is { auto: true; models?: string[] } {
+  return use !== undefined && "auto" in use;
+}
+
+/** An Auto pick narrowed to `models`, or among every eligible model when there are none. */
+export function autoPickRef(models: string[]): RoutingListRef {
+  return models.length > 0 ? { auto: true, models } : { auto: true };
+}
+
+/** Turn a route of models into an Auto pick, or back, keeping its models. */
+export function withAutoPick(models: string[], on: boolean): RoutingListRef {
+  return on ? autoPickRef(models) : { models };
+}
+
+/** Make the default an Auto pick, keeping its models, or turn it back into a plain chain (none clears it). */
+export function withDefaultAutoPick(table: RoutingTable, on: boolean): RoutingTable {
+  const models = table.default && "auto" in table.default ? (table.default.models ?? []) : listDefaultModels(table);
+  if (on) return { ...table, default: autoPickRef(models) };
+  if (models.length === 0) {
+    const { default: _drop, ...rest } = table;
+    return rest;
+  }
+  return { ...table, default: { models } };
+}
+
+function listDefaultModels(table: RoutingTable): string[] {
+  const use = table.default;
+  if (!use) return [];
+  if ("models" in use) return use.models;
+  if ("list" in use) return table.lists?.[use.list]?.models ?? [];
+  return [];
+}
+
 export function withDefaultChain(table: RoutingTable, models: string[]): RoutingTable {
+  // An Auto pick default keeps being one: its models only narrow it.
+  if (isAutoPick(table.default)) {
+    return { ...table, default: autoPickRef(models) };
+  }
   if (models.length === 0) {
     const { default: _drop, ...rest } = table;
     return rest;

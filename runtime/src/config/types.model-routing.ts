@@ -50,12 +50,21 @@ export type RoutingPredicate = {
  * model, so "telephony gets the fast model" follows the catalogue and the
  * accounts as they change. It is resolved for every call, because it depends
  * on which providers are connected, which the compiled table does not track.
+ *
+ * `{ auto: true }` is Auto pick: a chat this route serves has its model and
+ * effort chosen by the decision model from its first prompt, once, and pinned
+ * as Auto's choice (agents/auto-model). Listed `models` narrow the choice to
+ * them and are routing's own answer until then, and whenever Auto keeps it;
+ * with none, routing's own answer is what the context gets without this ref.
+ * It applies to chats, never to a job by need, an activation or a per-chat
+ * route, and only while a decision model is connected.
  */
 export type RoutingListRef =
   | { list: string }
   | { models: string[] }
   | { role: string; provider?: string }
-  | { need: RoutingNeed };
+  | { need: RoutingNeed }
+  | { auto: true; models?: string[] };
 
 /** The needs a `{ need }` ref can name: the catalogue ranks these two (`default` is the route's own answer). */
 export type RoutingNeed = "fast" | "cheap";

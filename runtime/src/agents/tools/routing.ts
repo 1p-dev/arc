@@ -42,7 +42,8 @@ type ListRef =
   | { list: string }
   | { models: string[] }
   | { role: string; provider?: string }
-  | { need: RankedModelNeed };
+  | { need: RankedModelNeed }
+  | { auto: true; models?: string[] };
 
 type RoutingDiagnostic = {
   severity: "error" | "warning";
@@ -82,7 +83,7 @@ function listRefModels(table: RoutingTable, use: ListRef | undefined): string[] 
     return [];
   }
   if ("models" in use) {
-    return use.models;
+    return use.models ?? [];
   }
   if ("list" in use) {
     return table.lists?.[use.list]?.models ?? [];
@@ -201,14 +202,27 @@ function parseModels(params: Record<string, unknown>): string[] | null {
   return normalizeChainEntries(params.models);
 }
 
-/** What a set_* action routes to: an ordered chain of models, or a need the router answers on every call. */
-type RouteTarget = { models: string[] } | { need: RankedModelNeed };
+/**
+ * What a set_* action routes to: an ordered chain of models, a need the router
+ * answers on every call, or an Auto pick, whose models (when given) narrow it.
+ */
+type RouteTarget = { models: string[] } | { need: RankedModelNeed } | { auto: true; models?: string[] };
 
 /**
  * The target a set_* action was given: `need` ("fast" or "cheap") or `models`,
  * never both. An empty `models` list is kept, since it clears the route.
  */
 function parseRouteTarget(params: Record<string, unknown>, action: string): RouteTarget | { error: string } {
+  if (params.auto === true) {
+    if (params.need !== undefined && params.need !== null && params.need !== "") {
+      return { error: `${action} takes auto or need, not both.` };
+    }
+    const models = Array.isArray(params.models) ? parseModels(params) : [];
+    if (!models) {
+      return { error: `${action}: models must be "provider/model" strings.` };
+    }
+    return models.length > 0 ? { auto: true, models } : { auto: true };
+  }
   const rawNeed = typeof params.need === "string" ? params.need.trim().toLowerCase() : "";
   if (params.need !== undefined && params.need !== null && params.need !== "") {
     if (!isModelNeed(rawNeed) || rawNeed === "default") {
@@ -221,6 +235,11 @@ function parseRouteTarget(params: Record<string, unknown>, action: string): Rout
   }
   const models = parseModels(params);
   return models ? { models } : { error: `${action} needs models: string[], or need ("fast" or "cheap").` };
+}
+
+/** What a set_* result says about an Auto pick. */
+function autoRouteNote(models: readonly string[] | undefined): string {
+  return `This route is an Auto pick: a chat it serves with no pinned model asks the decision model once, from its first message, for its model and effort, ${models && models.length > 0 ? "among the listed models, which serve it until then" : "among every eligible model, while the routing below it serves it until then"}, and pins the answer as Auto's choice. It needs a decision model connected; without one the chat runs on routing's own answer.`;
 }
 
 /** What a set_* result says about a need route. */
@@ -354,6 +373,11 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
           description:
             "set_* only: complete ordered chain, primary first (e.g. ['<provider>/<model-id>[high]', '<provider>/<other-model-id>']). An entry may end in its own thinking level in brackets; omit the brackets for the defaults. One model means no automatic failover; the default chain is not inherited. Empty list clears the route.",
         },
+        auto: {
+          type: "boolean",
+          description:
+            "set_default / set_agent / set_rule: make the route an Auto pick (only when the operator asks for it): a chat it serves with no pinned model asks the decision model once, from its first message, for its model and effort, and pins the answer. models, when given, narrow the choice and serve until then. Needs a decision model connected.",
+        },
         need: {
           type: "string",
           enum: ["fast", "cheap"],
@@ -482,6 +506,19 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
               });
               return ok({ defaultNeed: target.need, diagnostics, note: needRouteNote(target.need) });
             }
+            if ("auto" in target) {
+              const diagnostics = await withTableLock(async () => {
+                const table = await getTable();
+                table.default = target.models ? { auto: true, models: target.models } : { auto: true };
+                return setTable(table);
+              });
+              return ok({
+                defaultAuto: true,
+                models: target.models ?? [],
+                diagnostics,
+                note: autoRouteNote(target.models),
+              });
+            }
             const models = target.models;
             const diagnostics = await withTableLock(async () => {
               const table = await getTable();
@@ -507,8 +544,8 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
             if (!agentId || "error" in target) {
               return err("invalid_params", "error" in target ? target.error : "set_agent needs agentId.");
             }
-            const models = "models" in target ? target.models : [];
-            const use: ListRef = "need" in target ? { need: target.need } : { models };
+            const models = "models" in target ? (target.models ?? []) : [];
+            const use: ListRef = "auto" in target ? target : "need" in target ? { need: target.need } : { models };
             const diagnostics = await withTableLock(async () => {
               const table = await getTable();
               const rules = [...(table.rules ?? [])];
@@ -540,6 +577,9 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
             if ("need" in target) {
               return ok({ agentId, need: target.need, diagnostics, note: needRouteNote(target.need) });
             }
+            if ("auto" in target) {
+              return ok({ agentId, auto: true, models, diagnostics, note: autoRouteNote(target.models) });
+            }
             return ok({
               agentId,
               chain: models,
@@ -553,7 +593,7 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
             if ("error" in target) {
               return err("invalid_params", target.error);
             }
-            const models = "models" in target ? target.models : [];
+            const models = "models" in target ? (target.models ?? []) : [];
             const when = Array.isArray(params.when)
               ? (params.when as RoutingRule["when"]).filter(
                   (c) => c && typeof c.provider === "string" && c.value !== undefined,
@@ -562,7 +602,7 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
             if (!ruleId || ("models" in target && models.length === 0) || when.length === 0) {
               return err(
                 "invalid_params",
-                "set_rule needs ruleId, when: [{provider, value, op?}] (at least one condition), and a non-empty models chain or a need.",
+                "set_rule needs ruleId, when: [{provider, value, op?}] (at least one condition), and a non-empty models chain, a need or auto.",
               );
             }
             const { diagnostics, finalPosition } = await withTableLock(async () => {
@@ -573,7 +613,7 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
                 id: ruleId,
                 when,
                 role: typeof params.role === "string" && params.role ? params.role : undefined,
-                use: "need" in target ? { need: target.need } : { models },
+                use: "auto" in target ? target : "need" in target ? { need: target.need } : { models },
               };
               if (idx >= 0) {
                 rules[idx] = rule;
@@ -592,10 +632,17 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
               ruleId,
               position: finalPosition,
               diagnostics,
-              ...("need" in target ? { need: target.need } : { warning: await chainWarnings(models) }),
+              ...("need" in target
+                ? { need: target.need }
+                : "auto" in target
+                  ? { auto: true }
+                  : { warning: await chainWarnings(models) }),
               note:
-                ("need" in target ? `${needRouteNote(target.need)} ` : "") +
-                "Rules are first-match-wins; simulate the contexts you care about to confirm.",
+                ("need" in target
+                  ? `${needRouteNote(target.need)} `
+                  : "auto" in target
+                    ? `${autoRouteNote(target.models)} `
+                    : "") + "Rules are first-match-wins; simulate the contexts you care about to confirm.",
             });
           }
           case "remove_rule": {
@@ -665,6 +712,12 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
             const target = parseRouteTarget(params, "set_chat");
             if ("error" in target) {
               return err("invalid_params", target.error);
+            }
+            if ("auto" in target) {
+              return err(
+                "invalid_params",
+                "Auto pick belongs to the routing table, not to one chat: use set_default, set_agent or set_rule, or start a new chat on Auto from the model picker.",
+              );
             }
             if ("need" in target) {
               await withLoopbackGateway(async (client) => {

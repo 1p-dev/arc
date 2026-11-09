@@ -158,6 +158,14 @@ export type RoutedRoute = {
   /** The auth profile a pick by need runs on, so the job uses the chat's own credential. */
   authProfile?: string;
   refused?: undefined;
+  /**
+   * The rule or default that serves this context is an Auto pick: a chat with
+   * no pin has its model chosen by the decision model (agents/auto-model).
+   * `models` (normalised `provider/model` keys) narrow the choice; empty means
+   * every eligible model. Set only on a route from the rules, the default or
+   * the implicit default (resolveRoute).
+   */
+  autoPick?: { models: string[]; ruleId?: string };
 };
 
 /**
@@ -181,6 +189,7 @@ export type NoRoute = {
   restoredQuarantined?: undefined;
   needPick?: undefined;
   authProfile?: undefined;
+  autoPick?: undefined;
   /**
    * A job by need that must not run: one no person watches, on an account
    * whose terms rule out background use (agents/model-picks.ts). The caller
@@ -222,6 +231,11 @@ type CompiledChain = {
    * tracks.
    */
   need?: RoutingNeed;
+  /**
+   * The chain came from an Auto pick (`{ auto: true }`): its models, when it
+   * lists any, narrow Auto's choice and are routing's own answer meanwhile.
+   */
+  auto?: true;
 };
 
 type CompiledRule = {
@@ -616,6 +630,27 @@ function resolveListRef(params: {
   compiled: CompiledRoutes;
   where: string;
 }): CompiledChain | null {
+  // Auto pick: its listed models compile as an ordinary chain, which is
+  // routing's answer until Auto chooses; with none, the tiers below answer.
+  if ("auto" in params.use) {
+    const models = params.use.models ?? [];
+    if (models.length === 0) {
+      return { refs: [], raw: [], dropped: [], auto: true };
+    }
+    return {
+      ...compileChain({
+        models,
+        cacheKey: params.compiled.cacheKey,
+        where: params.where,
+        aliasIndex: params.compiled.aliasIndex,
+        unavailable: params.compiled.unavailable,
+        operatorIgnored: params.compiled.operatorIgnored,
+        connectedProviders: params.compiled.connectedProviders,
+        disabledProviders: params.compiled.disabledProviders,
+      }),
+      auto: true,
+    };
+  }
   // A need names no model: the chain is resolved for each call (liveChain).
   if ("need" in params.use) {
     return { refs: [], raw: [], dropped: [], need: params.use.need };
@@ -769,7 +804,9 @@ function compileRoutes(cfg: PlayerOneConfig): CompiledRoutes {
       continue;
     }
     const chain = resolveListRef({ use: rule.use, compiled, where: `rule "${rule.id}"` });
-    if (chain?.need) {
+    // An Auto pick that lists no models still routes: it marks the chats it
+    // matches for Auto, and the tiers below give routing's own answer.
+    if (chain?.need || (chain?.auto && chain.raw.length === 0 && chain.dropped.length === 0)) {
       compiled.rules.push({
         id: rule.id,
         role: inferRuleRole(rule, predicates),
@@ -1298,12 +1335,43 @@ export function resolveRoute(params: { cfg: PlayerOneConfig | undefined; context
   const cfg = params.cfg ?? {};
   const compiled = compileRoutes(cfg);
   const route = resolveRouteTier(params);
-  return appendLastResortQuarantined({
+  const resolved = appendLastResortQuarantined({
     route,
     retryable: compiled.retryableUnavailable,
     cacheKey: compiled.cacheKey,
     cfg,
   });
+  if (!resolved.primary) {
+    return resolved;
+  }
+  const autoPick = autoPickFor(compiled, params.context, resolved.source);
+  return autoPick ? { ...resolved, autoPick } : resolved;
+}
+
+/**
+ * Whether the routing that serves this context is an Auto pick: the first
+ * rule it matches, else the default. Only a route from the rules, the default
+ * or the implicit default can be one: an activation, a per-chat route, a pick
+ * by need and a capability route are their own answers.
+ */
+function autoPickFor(
+  compiled: CompiledRoutes,
+  ctx: RoutingContext,
+  source: RoutedRoute["source"],
+): RoutedRoute["autoPick"] {
+  if (source !== "rule" && source !== "default" && source !== "platform") {
+    return undefined;
+  }
+  for (const rule of compiled.rules) {
+    if (!rule.predicates.every((pred) => matchesPredicate(pred, ctx))) {
+      continue;
+    }
+    if (explicitlyTargetsVoice(rule.predicates, ctx) && !liveVoiceRouteHasPriority(ctx)) {
+      continue;
+    }
+    return rule.chain.auto ? { models: rule.chain.raw, ruleId: rule.id } : undefined;
+  }
+  return compiled.defaultChain?.auto ? { models: compiled.defaultChain.raw } : undefined;
 }
 
 /**

@@ -20,6 +20,8 @@ export async function runAutoModel(params: {
   prompt: string;
   /** The routing rule this chat matched, when one did. */
   matchedRuleId?: string;
+  /** An Auto pick's listed models (`provider/model` keys): the choice is narrowed to them. */
+  narrowTo?: readonly string[];
   signal?: AbortSignal;
 }): Promise<AutoModelOutcome> {
   const table = readRoutingTable();
@@ -28,6 +30,7 @@ export async function runAutoModel(params: {
     providers: resolveProviderConnectivity(params.cfg).ids,
     ...(table.providerOrder ? { providerOrder: table.providerOrder } : {}),
     ignored,
+    ...(params.narrowTo && params.narrowTo.length > 0 ? { only: new Set(params.narrowTo) } : {}),
     kindOf: accountKindServed,
   });
   const nameOf = modelNamer(choices);

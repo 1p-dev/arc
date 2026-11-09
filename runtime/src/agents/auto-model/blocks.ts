@@ -101,6 +101,12 @@ function predicateText(predicate: RoutingPredicate): string {
 }
 
 function useText(use: RoutingListRef, table: ModelRoutingConfig, nameOf: (entry: string) => string): string {
+  if ("auto" in use) {
+    const models = use.models ?? [];
+    return models.length > 0
+      ? `Auto pick among ${models.map(nameOf).join(", ")}`
+      : "Auto pick among every eligible model";
+  }
   if ("models" in use) {
     return use.models.length > 0 ? use.models.map(nameOf).join(", then ") : "no models";
   }

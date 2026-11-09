@@ -89,6 +89,18 @@ describe("autoModelChoices", () => {
     expect(opus?.rows.map((r) => r.provider)).toEqual(["gateway"]);
   });
 
+  it("offers only an Auto pick's listed rows when it lists any", () => {
+    const choices = autoModelChoices({
+      providers: ["anthropic", "gateway"],
+      ignored: new Set(),
+      only: new Set(["gateway/glm-5.3", "anthropic/opus-5.5"]),
+      kindOf: (provider) => kinds[provider],
+      rowsOf: (provider) => catalogue[provider] ?? [],
+    });
+    expect(choices.map((choice) => choice.key)).toEqual(["opus", "glm"]);
+    expect(choices[0].rows.map((r) => r.provider)).toEqual(["anthropic"]);
+  });
+
   it("takes the family's name and the maker's own tagline", () => {
     const opus = choose({ providers: ["gateway", "anthropic"] }).find((choice) => choice.key === "opus");
     expect(opus?.name).toBe("OPUS");

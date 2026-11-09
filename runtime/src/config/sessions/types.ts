@@ -293,6 +293,12 @@ export type SessionEntry = {
    * answer, and clears this either way (agents/auto-model, commands/agent.ts).
    */
   autoModelPending?: true;
+  /**
+   * Auto has been asked for this chat, because it started on Auto or its
+   * route is an Auto pick, so an Auto pick does not ask again whatever the
+   * answer was (agents/auto-model, commands/agent.ts).
+   */
+  autoModelAsked?: true;
   authProfileOverride?: string;
   authProfileOverrideSource?: "auto" | "user";
   authProfileOverrideCompactionCount?: number;

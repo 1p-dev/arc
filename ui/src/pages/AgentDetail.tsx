@@ -14,7 +14,8 @@ import { AvatarUpload } from "@/components/AvatarUpload";
 import { AvatarCropDialog } from "@/components/AvatarCropDialog";
 import { ModelRoutingEditor } from "@/components/ModelRoutingEditor";
 import { modelListsEqual } from "@/components/model-routing";
-import { findAgentRule, listRefModels, useRoutingApi, withAgentRule } from "@/gateway/routing";
+import { findAgentRule, isAutoPick, listRefModels, useRoutingApi, withAgentRule } from "@/gateway/routing";
+import { AutoPickToggle } from "@/components/settings/AutoPickToggle";
 import { useAgentsMonitor, useAgentFiles, useConnectedModels, updateAgent, deleteAgent, getSkillDefaults, saveSkillsConfig, useAgentTags, useAllTags, setAgentTagsRpc, useScopedAgentSkillList, useSkillList } from "@/monitors/hooks";
 import type { SkillsConfig } from "@/monitors/hooks";
 import type { SkillEntry } from "@/monitors/skills";
@@ -341,6 +342,9 @@ function AgentDetailContent({
   const [modelListLoading, setModelListLoading] = useState(true);
   const serverModelList = useRef<string[]>([]);
   const [agentModelList, setAgentModelList] = useState<string[]>([]);
+  // Whether this agent's route is an Auto pick, as saved and as edited.
+  const serverAgentAuto = useRef(false);
+  const [agentAuto, setAgentAuto] = useState(false);
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
   const [nameSaving, setNameSaving] = useState(false);
@@ -447,12 +451,15 @@ function AgentDetailContent({
       const list = listRefModels(table, rule?.use);
       serverModelList.current = list;
       setAgentModelList(list);
+      serverAgentAuto.current = isAutoPick(rule?.use);
+      setAgentAuto(serverAgentAuto.current);
       setModelListLoading(false);
     }).catch(() => { if (!cancelled) setModelListLoading(false); });
     return () => { cancelled = true; };
   }, [agentId, gwStatus, routingApi]);
 
-  const agentModelDirty = !modelListsEqual(agentModelList, serverModelList.current);
+  const agentModelDirty =
+    !modelListsEqual(agentModelList, serverModelList.current) || agentAuto !== serverAgentAuto.current;
 
   const handleAgentModelApply = async () => {
     if (!agentId) return;
@@ -461,12 +468,14 @@ function AgentDetailContent({
       // Read-modify-write the routing table: upsert (or drop, when emptied)
       // the agent-scoped rule. Applies on the next message -- no restart.
       const table = await routingApi.getTable();
-      await routingApi.setTable(withAgentRule(table, agentId, agentModelList));
+      await routingApi.setTable(withAgentRule(table, agentId, agentModelList, { auto: agentAuto }));
       serverModelList.current = [...agentModelList];
+      serverAgentAuto.current = agentAuto;
       await agentsMonitor.refresh();
-      toast.success(agentModelList.length > 0 ? `Model routing updated` : "Model cleared (using default)");
+      toast.success(agentModelList.length > 0 || agentAuto ? `Model routing updated` : "Model cleared (using default)");
     } catch (err) {
       setAgentModelList(serverModelList.current);
+      setAgentAuto(serverAgentAuto.current);
       toast.error(`Failed to update model: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setModelSaving(false);
@@ -475,6 +484,7 @@ function AgentDetailContent({
 
   const handleAgentModelDiscard = () => {
     setAgentModelList(serverModelList.current);
+    setAgentAuto(serverAgentAuto.current);
   };
 
   const emoji = agent?.identity?.emoji;
@@ -755,7 +765,8 @@ function AgentDetailContent({
           )}
 
           {displayAdvancedSubTab === "models" && (
-            <div className="bg-card border border-border rounded-xl p-5">
+            <div className="bg-card border border-border rounded-xl p-5 space-y-3">
+              <AutoPickToggle on={agentAuto} onChange={setAgentAuto} disabled={modelSaving} />
               <ModelRoutingEditor
                 modelList={agentModelList}
                 onChange={setAgentModelList}

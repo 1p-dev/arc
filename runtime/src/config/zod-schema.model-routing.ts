@@ -67,6 +67,7 @@ const RoutingListRefSchema = z.union([
   z.object({ models: z.array(ChainEntrySchema) }).strict(),
   z.object({ role: z.string().min(1), provider: z.string().min(1).optional() }).strict(),
   z.object({ need: z.enum(ROUTING_NEEDS) }).strict(),
+  z.object({ auto: z.literal(true), models: z.array(ChainEntrySchema).optional() }).strict(),
 ]);
 
 const RoutingListSchema = z

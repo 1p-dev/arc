@@ -44,6 +44,8 @@ export interface AutoCandidateParams {
   providerOrder?: readonly string[];
   /** Model keys the operator ignored; automatic choice never takes one. */
   ignored: ReadonlySet<string>;
+  /** An Auto pick's listed model keys: only these rows are offered. Absent or empty: every eligible row. */
+  only?: ReadonlySet<string>;
   kindOf: (provider: string) => AccountKind | undefined;
   /** The catalogue's rows for a provider; tests hand in their own. */
   rowsOf?: (provider: string) => readonly AutoModelRow[];
@@ -77,15 +79,16 @@ export function autoModelChoices(params: AutoCandidateParams): AutoModelChoice[]
   const byKey = new Map<string, AutoModelRow[]>();
   for (const provider of providers) {
     for (const row of rowsOf(provider)) {
-      if (params.ignored.has(modelKey(row.provider, row.id))) {
+      const key = modelKey(row.provider, row.id);
+      if (params.ignored.has(key) || (params.only && params.only.size > 0 && !params.only.has(key))) {
         continue;
       }
-      const key = row.family ?? modelKey(row.provider, row.id);
-      const rows = byKey.get(key);
+      const choiceKey = row.family ?? key;
+      const rows = byKey.get(choiceKey);
       if (rows) {
         rows.push(row);
       } else {
-        byKey.set(key, [row]);
+        byKey.set(choiceKey, [row]);
       }
     }
   }

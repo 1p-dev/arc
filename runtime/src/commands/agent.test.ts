@@ -2020,6 +2020,32 @@ describe("agentCommand", () => {
       });
     });
 
+    it("asks once for a chat its route makes an Auto pick, narrowed to the pick's models", async () => {
+      await withTempHome(async (home) => {
+        const store = path.join(home, "sessions.json");
+        writeSessionStoreSeed(store, {
+          "agent:main:main": { sessionId: "session-routed-auto", updatedAt: Date.now() },
+        });
+        seedRoutingDefaultChain(["openai/gpt-4.1-mini"]);
+        writeRoutingTable({ default: { auto: true, models: ["openai/gpt-4.1-mini", "openai/gpt-5.2"] } });
+        mockConfig(home, store, { models: { "openai/gpt-4.1-mini": {}, "openai/gpt-5.2": {} } });
+        const spy = vi
+          .spyOn(autoModelRunModule, "runAutoModel")
+          .mockResolvedValue({ kind: "kept", reason: "unsure", detail: "gpt-5.2 at 0.21" });
+        auto = spy;
+
+        await agentCommand({ message: "hi", sessionKey: "agent:main:main" }, runtime);
+        await agentCommand({ message: "again", sessionKey: "agent:main:main" }, runtime);
+
+        expect(spy).toHaveBeenCalledTimes(1);
+        expect(spy.mock.calls[0][0]).toMatchObject({ narrowTo: ["openai/gpt-4.1-mini", "openai/gpt-5.2"] });
+        expectLastRunProviderModel("openai", "gpt-4.1-mini");
+        const saved = readSessionStore<Record<string, unknown>>(store)["agent:main:main"];
+        expect(saved).toMatchObject({ autoModelAsked: true });
+        expect(saved).not.toHaveProperty("modelOverride");
+      });
+    });
+
     it("never asks for a chat that was not started on Auto", async () => {
       await withTempHome(async (home) => {
         const store = path.join(home, "sessions.json");

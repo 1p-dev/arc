@@ -22,6 +22,7 @@ import { ModelCapabilityBadges } from "@/components/ModelCapabilityBadges";
 import { ModelRoutingEditor } from "@/components/ModelRoutingEditor";
 import { DefaultEffortCard } from "@/components/settings/DefaultEffortSection";
 import { RoutingDiagnostics } from "@/components/settings/RoutingDiagnostics";
+import { AutoPickToggle } from "@/components/settings/AutoPickToggle";
 import {
   MODELS_SUB_TABS,
   modelsSubTabDescription,
@@ -40,9 +41,12 @@ import { chainEntryAccountKind } from "@/lib/providerAccountKind";
 import { useAssistDefinitions, useSiteAssist } from "@/site-assist/SiteAssistContext";
 import {
   catalogueRouteLabel,
+  isAutoPick,
   listRefModels,
   RoutingSetError,
   useRoutingApi,
+  withAutoPick,
+  withDefaultAutoPick,
   withDefaultChain,
   type DefaultRoutingRule,
   type ResolvedRoute,
@@ -550,17 +554,27 @@ function RuleEditModal(props: {
               to edit the models here.
             </p>
           ) : (
+            <>
+            <AutoPickToggle
+              on={isAutoPick(draft.use)}
+              onChange={(on) => setDraft({ ...draft, use: withAutoPick(chain, on) })}
+            />
             <ModelRoutingEditor
               compact
               label="Models"
-              subtitle="Primary first, then fallbacks in order."
+              subtitle={
+                isAutoPick(draft.use)
+                  ? "Optional: Auto chooses among these, and they serve until it picks."
+                  : "Primary first, then fallbacks in order."
+              }
               modelList={chain}
-              onChange={(models) => setDraft({ ...draft, use: { models } })}
+              onChange={(models) => setDraft({ ...draft, use: withAutoPick(models, isAutoPick(draft.use)) })}
               connectedModels={connectedModels}
               connectedProviders={connectedProviders}
               role={draft.role}
               unavailableModels={props.unavailableModels}
             />
+            </>
           )}
         </div>
 
@@ -812,6 +826,25 @@ function SimulateBox(props: {
               {result.role ? ` · role: ${result.role}` : ""}
             </span>
           </div>
+          {result.autoPick && (
+            <div className="flex items-baseline gap-2" data-simulate-auto-pick>
+              <span className="text-xs text-muted-foreground w-20 shrink-0">Auto pick</span>
+              <span className="text-sm text-foreground">
+                {result.autoPick.ruleId ? (
+                  <>
+                    rule <span className="font-mono">{result.autoPick.ruleId}</span>:{" "}
+                  </>
+                ) : (
+                  "the default: "
+                )}
+                a new chat here asks your decision model for its model and effort
+                {result.autoPick.models.length > 0
+                  ? `, among ${result.autoPick.models.join(", ")}`
+                  : ", among every eligible model"}
+                . Until it picks, and whenever it keeps routing's answer, it runs on the models above.
+              </span>
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -1327,6 +1360,11 @@ export function RoutingSection() {
               </NoticeText>
             </Notice>
           )}
+          <AutoPickToggle
+            on={isAutoPick(draft.default)}
+            onChange={(on) => setDraft((prev) => withDefaultAutoPick(prev, on))}
+            disabled={saving}
+          />
           <ModelRoutingEditor
             label=""
             subtitle=""

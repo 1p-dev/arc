@@ -1640,22 +1640,29 @@ async function agentCommandInternalAdmitted(
     let model: string | undefined = defaultModel;
     let preDispatchFallbackTransition: ModelFallbackTransition | undefined;
     const hasAllowlist = agentCfg?.models && Object.keys(agentCfg.models).length > 0;
-    // A chat started on Auto chooses its model and effort before its first
-    // turn: the decision model answers from the first prompt, the routing
-    // table and the eligible models, and the answer is pinned as Auto's, then
-    // read below like any other pin, refusals and all. Auto never holds a turn
-    // up: a failure or an unsure answer leaves routing's own model, and the
-    // chat is not asked again (agents/auto-model).
-    if (sessionEntry?.autoModelPending && sessionStore && sessionKey) {
+    // A chat started on Auto, or one whose route is an Auto pick, chooses its
+    // model and effort before its turn: the decision model answers from the
+    // prompt, the routing table and the eligible models (an Auto pick's listed
+    // models only), and the answer is pinned as Auto's, then read below like
+    // any other pin, refusals and all. Auto never holds a turn up: a failure
+    // or an unsure answer leaves routing's own model, and the chat is not
+    // asked again (agents/auto-model).
+    const startedOnAuto = sessionEntry?.autoModelPending === true;
+    const routedToAuto = route.autoPick !== undefined && sessionEntry?.autoModelAsked !== true;
+    if (sessionEntry && (startedOnAuto || routedToAuto) && sessionStore && sessionKey) {
       const entry = sessionEntry;
       delete entry.autoModelPending;
       const callerNamedModel = typeof opts.model === "string" || typeof opts.provider === "string";
       if (!entry.modelOverride && !callerNamedModel && !voiceRouteOverridesSessionModel) {
+        entry.autoModelAsked = true;
         const outcome = await runAutoModel({
           cfg,
           agentDir,
           prompt: body,
-          ...(route.matchedRuleId ? { matchedRuleId: route.matchedRuleId } : {}),
+          ...((route.autoPick?.ruleId ?? route.matchedRuleId)
+            ? { matchedRuleId: route.autoPick?.ruleId ?? route.matchedRuleId }
+            : {}),
+          ...(route.autoPick && route.autoPick.models.length > 0 ? { narrowTo: route.autoPick.models } : {}),
           ...(opts.abortSignal ? { signal: opts.abortSignal } : {}),
         });
         if (outcome.kind === "chosen") {
