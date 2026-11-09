@@ -43,7 +43,7 @@ import { PAIRING_SETUP_BOOTSTRAP_PROFILE } from "../shared/device-bootstrap-prof
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { registerMaintenanceJob } from "./maintenance-scheduler.js";
 import { ADMIN_SCOPE, APPROVALS_SCOPE, PAIRING_SCOPE, READ_SCOPE, WRITE_SCOPE } from "./method-scopes.js";
-import { readConfiguredPublicUrl } from "./public-url.js";
+import { PUBLIC_GATEWAY_URL_ENV_NAMES, PUBLIC_URL_ENV_NAMES, readConfiguredPublicUrl } from "./public-url.js";
 import type { GatewayRole } from "./role-policy.js";
 
 export const PLAYER_ONE_AUTH_TOKEN_LIFETIME_MS = 24 * 60 * 60 * 1000;
@@ -526,35 +526,9 @@ const GATEWAY_URL_ENV_NAMES = [
   "SIDECAR_GATEWAYURL",
 ] as const;
 
-// The PUBLIC origin. The list above it, GATEWAY_URL_ENV_NAMES, is the
-// INTERNAL URL and shares no name with this one on purpose.
-/**
- * Where this instance says it can be reached from outside, in the order the
- * runtime already looks. Exported because the A2A ingress has to answer the
- * same question -- a peer signs `@authority`, so the origin it addressed has to
- * be compared against the one the operator configured -- and a second list
- * would be a second answer.
- */
-export const PUBLIC_GATEWAY_URL_ENV_NAMES = [
-  "PLAYER_ONE_GATEWAY_PUBLIC_URL",
-  "PLAYER_ONE_GATEWAY_LISTEN_URL",
-  "PLAYER_ONE_PUBLIC_URL",
-] as const;
-
-/**
- * The public names a browser can actually be sent to: the list above minus
- * the listen URL. That one is where the process binds, which behind an
- * ingress is no address a browser can use and on a default install is
- * `http://0.0.0.0:18789`. This is the A2A ingress rule
- * (`resolveA2aExpectedOrigin`, `runtime/src/a2a/http/request-url.ts`), which
- * drops the same entry from the same list and refuses a bind address that
- * arrives under a public name; the sign-in callback is built by it too, so a
- * stray default never counts as configured and locks the password form off
- * behind a callback nobody can reach.
- */
-export const ROUTABLE_PUBLIC_URL_ENV_NAMES = PUBLIC_GATEWAY_URL_ENV_NAMES.filter(
-  (name: string) => name !== "PLAYER_ONE_GATEWAY_LISTEN_URL",
-);
+// The PUBLIC address names are `public-url.ts`'s (PUBLIC_GATEWAY_URL_ENV_NAMES,
+// PUBLIC_URL_ENV_NAMES). GATEWAY_URL_ENV_NAMES above is the INTERNAL URL and
+// shares no name with them on purpose.
 
 /** Hosts a process binds to and no browser can dial, as `URL.hostname` spells them (`[::]` covers every long form). */
 const UNROUTABLE_BIND_HOSTS = new Set(["0.0.0.0", "[::]"]);
@@ -594,12 +568,12 @@ function parseRoutableHttpUrl(value: string | undefined): URL | null {
 
 /**
  * The public origin the sign-in callback is built under, by the A2A rule: the
- * first of `ROUTABLE_PUBLIC_URL_ENV_NAMES` that parses and is not a bind
+ * first of `PUBLIC_URL_ENV_NAMES` that parses and is not a bind
  * address, else `gateway.publicUrl` from the config. A name holding something
  * unusable is skipped, not taken, so the next name can still answer.
  */
 function resolvePublicOriginForSignIn(env: NodeJS.ProcessEnv): URL | null {
-  for (const name of ROUTABLE_PUBLIC_URL_ENV_NAMES) {
+  for (const name of PUBLIC_URL_ENV_NAMES) {
     const origin = parseRoutableHttpUrl(env[name]?.trim());
     if (origin) {
       return origin;

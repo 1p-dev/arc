@@ -21,8 +21,29 @@ import { loadConfig, type PlayerOneConfig } from "../config/config.js";
 /** Where the address is kept in `1p.json`. */
 export const PUBLIC_URL_CONFIG_PATH = "gateway.publicUrl";
 
-/** The environment names that set the address and take precedence over the config entry. */
-export const PUBLIC_URL_ENV_NAMES = ["PLAYER_ONE_GATEWAY_PUBLIC_URL", "PLAYER_ONE_PUBLIC_URL"] as const;
+/**
+ * Every environment name that says where this instance is reached from
+ * outside, in the order the runtime looks. This module owns the list: the
+ * sign-in service reads all of it, and a second list would be a second answer.
+ */
+export const PUBLIC_GATEWAY_URL_ENV_NAMES = [
+  "PLAYER_ONE_GATEWAY_PUBLIC_URL",
+  "PLAYER_ONE_GATEWAY_LISTEN_URL",
+  "PLAYER_ONE_PUBLIC_URL",
+] as const;
+
+/**
+ * The environment names that set an address a browser or a peer can be sent
+ * to, and take precedence over the config entry: the list above minus the
+ * listen URL. That one is where the process binds, which behind an ingress is
+ * no address anybody can use and on a default install is
+ * `http://0.0.0.0:18789`. The sign-in callback (`resolvePublicOriginForSignIn`)
+ * and the A2A expected origin (`resolveA2aExpectedOrigin`) read this list, so
+ * a stray default never counts as configured.
+ */
+export const PUBLIC_URL_ENV_NAMES = PUBLIC_GATEWAY_URL_ENV_NAMES.filter(
+  (name: string) => name !== "PLAYER_ONE_GATEWAY_LISTEN_URL",
+);
 
 const MAX_PUBLIC_URL_LENGTH = 2048;
 
