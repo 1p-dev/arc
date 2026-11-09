@@ -637,7 +637,7 @@ export function createSkillsLoadTool(
       const skipNote = [
         baseLoaded.length > 0 ? `skipped, base prompt loaded: ${baseLoaded.join(", ")}` : "",
         searchLoaded.length > 0
-          ? `skipped, already in this chat in full (use that text): ${searchLoaded.join(", ")}`
+          ? `skipped, already in this chat in full (use that text; \`persistent: true\` loads it again and keeps it): ${searchLoaded.join(", ")}`
           : "",
       ]
         .filter(Boolean)

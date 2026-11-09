@@ -38,6 +38,16 @@ export function contentDigest(...parts: ReadonlyArray<string | null | undefined>
   return hash.digest("hex").slice(0, 16);
 }
 
+/**
+ * The tools whose results carry the text this record counts as in the chat:
+ * `context_search` inlines skill bodies and note spans, `skills_load` loads
+ * skills, and `tools_load` delivers a tool's guide skill. The record holds
+ * until a compaction, so nothing before that may cut these results down:
+ * context pruning leaves them whole (context-pruning/tools.ts), or the search
+ * and the loader would skip a skill whose text the model no longer has.
+ */
+export const RECORDED_RESULT_TOOLS: readonly string[] = ["context_search", "skills_load", "tools_load"];
+
 /** The shape persisted on the session entry. */
 export type SessionHydratedRecord = {
   /** The session's compaction count when this record was written. */
