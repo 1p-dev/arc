@@ -3,7 +3,13 @@
  * forms. Nothing here knows a provider: everything a row or a step shows comes
  * from `connections.catalogue`, so an adapter from an extension draws itself.
  */
-export type ConnectionFieldOption = { value: string; label: string; description?: string };
+export type ConnectionFieldOption = {
+  value: string;
+  label: string;
+  description?: string;
+  /** Behind "More options": offered, but most people never need it. */
+  advanced?: boolean;
+};
 
 export type ConnectionField = {
   type: string;
@@ -18,6 +24,12 @@ export type ConnectionField = {
   confirmLabel?: string;
   denyLabel?: string;
   placeholder?: string;
+  /** Behind "More options" on this page. */
+  advanced?: boolean;
+  /** Asked by the agent in the chat only: the runtime ignores the answer, so this page does not ask. */
+  chatOnly?: boolean;
+  /** Shown only while another field's answer includes this value. */
+  showWhen?: { field: string; includes: string };
   variant?: "shortText" | "longText";
   persist?: {
     name: string;
@@ -51,6 +63,12 @@ export type ConnectionManifest = {
     iconUrl?: string;
     termsUrl?: string;
     privacyUrl?: string;
+    /** The provider's own name, for "Continue with Google" where the label names a product. */
+    brand?: string;
+    /** The provider's colour, `#rrggbb`. */
+    accent?: string;
+    /** A mark per option value, so a choice of products shows the products. */
+    optionIcons?: Record<string, string>;
   };
 };
 
@@ -106,9 +124,18 @@ export function initialValues(steps: ConnectionStep[]): FieldValues {
   return values;
 }
 
+/** Whether this page shows a field now: never one the chat alone asks, and one tied to another answer only with it. */
+export function fieldShown(field: ConnectionField, values: FieldValues): boolean {
+  if (field.chatOnly) return false;
+  if (!field.showWhen) return true;
+  const answer = values[field.showWhen.field];
+  return Array.isArray(answer) ? answer.includes(field.showWhen.includes) : answer === field.showWhen.includes;
+}
+
 /** The first thing stopping this step going on, in words for the person, or nothing. */
 export function firstProblem(step: ConnectionStep, values: FieldValues): string | null {
   for (const field of step.form.fields) {
+    if (!fieldShown(field, values)) continue;
     const value = values[field.id];
     if (field.type === "multi-choice") {
       const picked = Array.isArray(value) ? value.length : 0;
@@ -127,7 +154,8 @@ export function optionsFrom(steps: ConnectionStep[], values: FieldValues): Recor
   const options: Record<string, unknown> = {};
   for (const step of steps) {
     for (const field of step.form.fields) {
-      if (field.type === "secret") continue;
+      // A hidden answer is not sent: Gmail's options turned on, then Gmail unticked, would be refused.
+      if (field.type === "secret" || !fieldShown(field, values)) continue;
       const value = values[field.id];
       if (typeof value === "string") {
         if (value.trim()) options[field.id] = value.trim();
@@ -170,6 +198,68 @@ export function safeIcon(value: unknown): string | null {
   return value.startsWith("data:image/") || safeLink(value) ? value : null;
 }
 
+/** A provider's colour, only when it is a plain `#rrggbb`: it goes into a style. */
+export function safeAccent(value: unknown): string | null {
+  return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value) ? value : null;
+}
+
+/** One step to do at the provider, from `requirements.guide`. */
+export type GuideStep = {
+  title: string;
+  body?: string;
+  links: Array<{ label: string; url: string }>;
+  copy?: { label: string; value: string };
+  tip?: string;
+};
+
+function plainText(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value : undefined;
+}
+
+/** The provider's steps, keeping only what this page can show safely: https links, plain text. */
+export function guideSteps(value: unknown): GuideStep[] {
+  if (!Array.isArray(value)) return [];
+  const steps: GuideStep[] = [];
+  for (const entry of value) {
+    if (!entry || typeof entry !== "object") continue;
+    const raw = entry as Record<string, unknown>;
+    const title = plainText(raw.title);
+    if (!title) continue;
+    const links = (Array.isArray(raw.links) ? raw.links : []).flatMap((link) => {
+      const record = (link ?? {}) as Record<string, unknown>;
+      const url = safeLink(record.url);
+      const label = plainText(record.label);
+      return url && label ? [{ label, url }] : [];
+    });
+    const copyRaw = (raw.copy ?? {}) as Record<string, unknown>;
+    const copyLabel = plainText(copyRaw.label);
+    const copyValue = plainText(copyRaw.value);
+    steps.push({
+      title,
+      body: plainText(raw.body),
+      links,
+      copy: copyLabel && copyValue ? { label: copyLabel, value: copyValue } : undefined,
+      tip: plainText(raw.tip),
+    });
+  }
+  return steps;
+}
+
+/** The steps as plain text, for the person to send to whoever does the provider's part. */
+export function guideAsText(providerLabel: string, steps: GuideStep[]): string {
+  const lines = [`Setting up ${providerLabel} for Player One:`, ""];
+  steps.forEach((step, index) => {
+    lines.push(`${index + 1}. ${step.title}`);
+    if (step.body) lines.push(`   ${step.body}`);
+    for (const link of step.links) lines.push(`   ${link.label}: ${link.url}`);
+    if (step.copy) lines.push(`   ${step.copy.label}: ${step.copy.value}`);
+    if (step.tip) lines.push(`   (${step.tip})`);
+    lines.push("");
+  });
+  lines.push("Then add the downloaded JSON file on Player One's Connections page, or hand it back privately: it holds a secret.");
+  return lines.join("\n");
+}
+
 export type Requirements = {
   callbackUrl?: unknown;
   consoleUrl?: unknown;
@@ -177,6 +267,7 @@ export type Requirements = {
   scopes?: unknown;
   permissions?: unknown;
   apis?: unknown;
+  guide?: unknown;
 };
 
 export function textList(value: unknown): string[] {

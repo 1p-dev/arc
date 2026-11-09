@@ -14,6 +14,8 @@ export type ConnectionFormOption = {
   value: string;
   label: string;
   description?: string;
+  /** Drawn behind "More options" on the Connections page: offered, but most people never need it. */
+  advanced?: boolean;
 };
 
 /** A field of a setup step's form, shown as a form card (`ui-cards/form-card.ts`). Secret values go straight to Vault in the browser. */
@@ -33,6 +35,15 @@ export type ConnectionFormField = {
   keys?: string[];
   allowCustomKeys?: boolean;
   placeholder?: string;
+  /** Drawn behind "More options" on the Connections page; the agent's card shows it as usual. */
+  advanced?: boolean;
+  /**
+   * Asked only in the chat, where the agent uses the answer to guide the person; the runtime
+   * ignores it, so the Connections page leaves it out rather than ask a question with no effect.
+   */
+  chatOnly?: boolean;
+  /** Shown on the page only while another field's answer includes this value, as Gmail's options need Gmail. */
+  showWhen?: { field: string; includes: string };
   /** A secret's shape: `longText` for one of several lines (a key, a certificate, a downloaded credential file), taken by paste or from a chosen file. */
   variant?: "shortText" | "longText";
   disablePasswordManager?: boolean;
@@ -88,6 +99,27 @@ export type ConnectionPresentation = {
   iconUrl?: string;
   termsUrl?: string;
   privacyUrl?: string;
+  /** The provider's own name for its sign-in button, "Continue with Google", where the label names a product. */
+  brand?: string;
+  /** The provider's colour as `#rrggbb`, for the connect dialog's accents. */
+  accent?: string;
+  /** A mark for each setup option, by the option's value, so a choice of products shows the products. */
+  optionIcons?: Record<string, string>;
+};
+
+/**
+ * One thing to do at the provider before a connection can start, in the order
+ * to do it: what `requirements` returns as `guide`, so the page and the agent
+ * walk the person through the same steps with the same links.
+ */
+export type ConnectionSetupGuideStep = {
+  title: string;
+  body?: string;
+  links?: Array<{ label: string; url: string }>;
+  /** A value to paste at the provider, with a Copy button. */
+  copy?: { label: string; value: string };
+  /** What to do when the step does not look like this. */
+  tip?: string;
 };
 
 /** Public, non-secret adapter contract used by tools, forms and flow compilation. */

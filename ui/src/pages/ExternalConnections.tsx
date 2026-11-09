@@ -262,11 +262,9 @@ export default function ExternalConnections() {
                 if (form) setChannelDialog({ form, label, enablePatch });
               }}
               renderChannelExtras={(channel) => (
-                <>
-                  <PairingRequests channel={channel} onApproved={() => setApprovals((count) => count + 1)} />
-                  <AllowedSenders channel={channel} refreshKey={approvals} />
-                </>
+                <PairingRequests channel={channel} onApproved={() => setApprovals((count) => count + 1)} />
               )}
+              renderChannelDetails={(channel) => <AllowedSenders channel={channel} refreshKey={approvals} />}
             />
             {matches(query, "Phone lines") && (
               <Group title="Phone">

@@ -245,6 +245,22 @@ function failure(
   });
 }
 
+/**
+ * The catalogue as the agent reads it: the brand marks are pictures for the
+ * Connections page, kilobytes of SVG each, and tell the agent nothing.
+ */
+function withoutMarks<T extends { presentation?: { iconUrl?: string; optionIcons?: Record<string, string> } }>(
+  manifests: T[],
+): T[] {
+  return manifests.map((manifest) => {
+    if (!manifest.presentation) {
+      return manifest;
+    }
+    const { iconUrl: _icon, optionIcons: _options, ...presentation } = manifest.presentation;
+    return { ...manifest, presentation };
+  });
+}
+
 /** A free secret name is a nicety on the catalogue, so failing to list must not stop it. */
 async function accountsOrNone(runtime: ConnectionRuntime) {
   try {
@@ -365,7 +381,7 @@ export function createConnectionsTool(
             status: "ok",
             adapters: withSetupCards(
               withFreeSecretNames(
-                await runtime.catalogue(requestedAdapter ? { adapter } : {}),
+                withoutMarks(await runtime.catalogue(requestedAdapter ? { adapter } : {})),
                 await accountsOrNone(runtime),
               ),
             ),

@@ -33,6 +33,7 @@ import {
   validateOAuthState,
 } from "./google-workspace-config.js";
 import { revokeGoogleRefreshToken, serializeGoogleWebClient } from "./google-workspace-exchange.js";
+import { googleWorkspaceSetupGuide } from "./google-workspace-guide.js";
 import {
   GOOGLE_WORKSPACE_BROKER_CONSUMER,
   GOOGLE_WORKSPACE_TOKEN_ENV,
@@ -72,7 +73,7 @@ export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
         stage: "options",
         form: {
           title: "Connect Google Workspace",
-          description: "Choose the APIs and access Player One needs.",
+          description: "Sign in once, and your agents can use the Google apps you choose.",
           fields: [
             {
               type: "choice",
@@ -80,6 +81,7 @@ export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
               label: "Google Cloud setup",
               description: "Who can create the Google Cloud project and Web OAuth client?",
               required: true,
+              chatOnly: true,
               options: [
                 { value: "self", label: "I can do this" },
                 { value: "another", label: "Another administrator" },
@@ -92,6 +94,7 @@ export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
               label: "Player One instances",
               description: "Is this Google setup for this Player One instance only or several instances?",
               required: true,
+              chatOnly: true,
               default: "current",
               options: [
                 { value: "current", label: "This instance only" },
@@ -101,15 +104,15 @@ export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
             {
               type: "multi-choice",
               id: "services",
-              label: "Google Workspace services",
-              description:
-                "Select only the services this Player One instance needs. You can expand the connection later.",
+              label: "What should your agents use?",
+              description: "Pick only what you need. You can add more later.",
               required: true,
               min: 1,
               max: GOOGLE_WORKSPACE_SERVICES.length,
               options: GOOGLE_WORKSPACE_SERVICES.map((value) => ({
                 value,
                 label: GOOGLE_WORKSPACE_API_TARGETS[value].label,
+                ...(value === "admin" ? { advanced: true } : {}),
               })),
             },
             {
@@ -117,7 +120,7 @@ export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
               id: "access",
               label: "Access level",
               description:
-                "Read/write lets Player One carry out requested changes. Read-only limits the connection to viewing and searching.",
+                "Read and write lets agents do what you ask, like send mail or add an event. Read only lets them look, never change.",
               required: true,
               default: "readwrite",
               options: [
@@ -131,6 +134,8 @@ export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
               label: GMAIL_SETTINGS.label,
               description: GMAIL_SETTINGS.description,
               required: false,
+              advanced: true,
+              showWhen: { field: "services", includes: GMAIL_SETTINGS.service },
               confirmLabel: "Turn on",
               denyLabel: "Leave off",
             },
@@ -140,6 +145,7 @@ export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
               label: GMAIL_MAILBOX.label,
               description: GMAIL_MAILBOX.description,
               required: false,
+              showWhen: { field: "services", includes: GMAIL_MAILBOX.service },
               confirmLabel: "Turn on",
               denyLabel: "Leave off",
             },
@@ -152,9 +158,9 @@ export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
         id: "credentials",
         stage: "credentials",
         form: {
-          title: "Add the Google OAuth client",
+          title: "Make your Google key",
           description:
-            "First use the tenant-specific requirements to create a Google Web OAuth client with the exact callback URL. Then add its downloaded JSON here.",
+            "Make a key for Player One in Google Cloud with the steps below, then add the file Google gives you. It goes straight to the encrypted vault.",
           fields: [
             {
               type: "secret",
@@ -850,9 +856,10 @@ export function createGoogleWorkspaceConnectionAdapter(
   return {
     id: GOOGLE_WORKSPACE_ADAPTER_ID,
     manifest: GOOGLE_WORKSPACE_CONNECTION_MANIFEST,
-    requirements: async (options) => ({
-      ...getGoogleWorkspaceConnectionRequirements(options, { callbackUrl: callbackUrl(deps) }),
-    }),
+    requirements: async (options) => {
+      const requirements = getGoogleWorkspaceConnectionRequirements(options, { callbackUrl: callbackUrl(deps) });
+      return { ...requirements, guide: googleWorkspaceSetupGuide(requirements) };
+    },
     start: async (input) => await startConnection(input, deps),
     status: async (input) => await status(input, deps),
     disconnect: async (input) => await disconnect(input, deps),

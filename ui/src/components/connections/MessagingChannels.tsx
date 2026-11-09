@@ -179,6 +179,8 @@ export type MessagingChannelsProps = {
   onTokenConnect?: (channel: string, label: string, enablePatch?: Record<string, unknown>) => void;
   /** What the page shows under a set-up channel, such as who is waiting and who may message it. */
   renderChannelExtras?: (channel: string) => ReactNode;
+  /** Drawn inside a channel's card once it is opened, after its accounts: details, not calls to act. */
+  renderChannelDetails?: (channel: string) => ReactNode;
   /** The page's search, applied to the channels' names. */
   query?: string;
 };
@@ -204,6 +206,7 @@ export function MessagingChannels({
   tokenForms = [],
   onTokenConnect,
   renderChannelExtras,
+  renderChannelDetails,
   query = "",
 }: MessagingChannelsProps = {}) {
   const gw = useGateway();
@@ -848,6 +851,9 @@ export function MessagingChannels({
                             </div>
                           );
                         })}
+                        {enabled && renderChannelDetails && (
+                          <div className="px-4 py-3 empty:hidden">{renderChannelDetails(id)}</div>
+                        )}
                       </div>
                     )}
 

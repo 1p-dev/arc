@@ -36,6 +36,8 @@ describe("Google Workspace options form", () => {
       label: "Gmail settings: filters and vacation reply",
       description: GMAIL_SETTINGS.description,
       required: false,
+      advanced: true,
+      showWhen: { field: "services", includes: "gmail" },
       confirmLabel: "Turn on",
       denyLabel: "Leave off",
     });
@@ -60,6 +62,21 @@ describe("Google Workspace options form", () => {
     );
     expect(services?.max).toBe(8);
     expect(services && "default" in services ? services.default : undefined).toBeUndefined();
+  });
+
+  it("leaves the chat's handoff questions to the chat, and keeps admin and Gmail settings behind More options", () => {
+    const fields = optionsForm().fields;
+    // The agent asks these to guide the person; the runtime ignores them, so the page does not ask.
+    expect(fields.filter((field) => field.chatOnly).map((field) => field.id)).toEqual([
+      "administrator",
+      "instanceScope",
+    ]);
+    const services = fields.find((field) => field.id === "services");
+    expect(services?.options?.filter((option) => option.advanced).map((option) => option.value)).toEqual(["admin"]);
+    expect(fields.find((field) => field.id === GMAIL_MAILBOX.option)?.showWhen).toEqual({
+      field: "services",
+      includes: "gmail",
+    });
   });
 
   it("lists Gmail settings as a read/write capability of the connection", () => {

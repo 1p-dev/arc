@@ -153,7 +153,7 @@ describe("the Connections page", () => {
     fireEvent.change(within(dialog).getByLabelText("App secret"), { target: { value: "s3cret" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save and connect" }));
 
-    const link = await within(dialog).findByRole("link", { name: /Continue to Dropbox/ });
+    const link = await within(dialog).findByRole("link", { name: /Continue with Dropbox/ });
     expect(link).toHaveAttribute("href", "https://dropbox.test/authorize?x=1");
     expect(link).toHaveAttribute("rel", expect.stringContaining("noopener"));
 
@@ -230,7 +230,7 @@ describe("the Connections page", () => {
     page();
     fireEvent.click(await screen.findByRole("button", { name: "Reconnect" }));
     const dialog = await screen.findByRole("dialog");
-    expect(await within(dialog).findByRole("link", { name: /Continue to Dropbox/ })).toBeInTheDocument();
+    expect(await within(dialog).findByRole("link", { name: /Continue with Dropbox/ })).toBeInTheDocument();
     expect(request).toHaveBeenCalledWith("connections.start", { adapter: "dropbox", credentialItemId: "c1", options: {} });
     expect(captureVaultMaterial).not.toHaveBeenCalled();
   });
@@ -394,10 +394,13 @@ describe("the Connections page", () => {
     );
   });
 
-  it("shows who may message a connected app, by name or by id, and removes one with one press", async () => {
+  it("shows who may message a connected app once its card is opened, by name or by id, and removes one with one press", async () => {
     answers({ "channel.allow.list": { entries: [{ id: "111", label: "@branko" }, { id: "222" }] } });
     page();
     const row = await channelCard("telegram");
+    // A detail, not a call to act: closed, the card does not show it.
+    expect(within(row).queryByText("Who can message it")).toBeNull();
+    fireEvent.click(document.querySelector('[aria-controls="channel-panel-telegram"]') as HTMLElement);
     expect(await within(row).findByText("@branko")).toBeInTheDocument();
     expect(within(row).getByText("222")).toBeInTheDocument();
     fireEvent.click(within(row).getByRole("button", { name: "Remove @branko" }));
