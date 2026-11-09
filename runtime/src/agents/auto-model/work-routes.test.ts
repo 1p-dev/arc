@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ModelRoutingConfig } from "../../config/types.model-routing.js";
-import type { ResolvedRoute } from "../routing/router.js";
+import type { ResolvedRoute, RoutedRoute } from "../routing/router.js";
 import { autoWorkRoutes, routedWorkKinds } from "./work-routes.js";
 
 /**
@@ -23,7 +23,7 @@ const table: ModelRoutingConfig = {
   ],
 };
 
-function ruleRoute(ruleId: string): ResolvedRoute {
+function ruleRoute(ruleId: string): RoutedRoute {
   return {
     primary: { provider: "openai-codex", model: "gpt-6-sol" },
     fallbacks: [],
