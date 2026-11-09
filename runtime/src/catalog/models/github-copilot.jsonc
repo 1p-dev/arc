@@ -218,7 +218,7 @@
       "forcedToolChoice": false,
       "releasedAt": "2026-09-01",
       "tagline": "Anthropic's top tier, at 2.5x Opus 5.5's rate",
-      "description": "Claude Fable 5.1 on GitHub Copilot: Anthropic's most capable model, for substantial long-running coding and research. Anthropic retains its prompts and outputs by default, unlike the other Claude models on Copilot. Draws your plan's AI credits at $10/$50 per 1M tokens in/out, so route it at work that earns it.",
+      "description": "Claude Fable 5.1 on GitHub Copilot: Anthropic's previous Fable model, for substantial long-running coding and research. Anthropic retains its prompts and outputs by default, unlike the other Claude models on Copilot. Draws your plan's AI credits at $10/$50 per 1M tokens in/out, so route it at work that earns it.",
       // Anthropic's models overview, "Reliable knowledge cutoff": Jun 2026
       // (platform.claude.com/docs/en/models/overview)
       "knowledgeCutoff": "2026-06",

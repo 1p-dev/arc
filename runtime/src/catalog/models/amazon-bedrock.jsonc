@@ -214,7 +214,7 @@
       "forcedToolChoice": false,
       "releasedAt": "2026-09-01",
       "tagline": "Mythos-class Claude, at 2.5x Opus 5.5's price",
-      "description": "Claude Fable 5.1 (1 Sep 2026) on Amazon Bedrock, through the Global cross-Region inference profile: Anthropic's most capable model, the Mythos-class tier above Opus. 1M-token context, 128K output, adaptive thinking always on. Bedrock requires the account to opt in to AWS review (data retention mode aws_review) before it serves this model. $10/$50 per 1M tokens with $0.25 cache reads.",
+      "description": "Claude Fable 5.1 (1 Sep 2026) on Amazon Bedrock, through the Global cross-Region inference profile: Anthropic's previous Fable model, in the Mythos-class tier above Opus. 1M-token context, 128K output, adaptive thinking always on. Bedrock requires the account to opt in to AWS review (data retention mode aws_review) before it serves this model. $10/$50 per 1M tokens with $0.25 cache reads.",
       "docs": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-fable-5-1.html",
       "knowledgeCutoff": "2026-06",
     },

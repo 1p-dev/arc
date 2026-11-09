@@ -108,13 +108,13 @@ describe("anthropic effort wrapper", () => {
     expect(payload.output_config).toBeUndefined();
   });
 
-  it("clamps off to the lowest thinking tier on always-on Fable 5.1", () => {
+  it("clamps off to the lowest thinking tier on always-on Fable 5.2", () => {
     const payload = patchPayload({
-      modelId: "claude-fable-5-1",
+      modelId: "claude-fable-5-2",
       thinkingLevel: "off",
       payload: legacyBudgetPayload(),
     });
-    expect(payload.thinking).toEqual(adaptiveThinking("claude-fable-5-1"));
+    expect(payload.thinking).toEqual(adaptiveThinking("claude-fable-5-2"));
     expect(payload.output_config).toEqual({ effort: "low" });
   });
 
@@ -135,15 +135,15 @@ describe("anthropic effort wrapper", () => {
 
   // Defensive re-clamp: a level the spec does not offer resolves to the
   // nearest offered tier. The original case (xhigh on the max-topped 4.6
-  // line) left the catalogue in 269404a3e; Fable 5.1 offers no "minimal", so
+  // line) left the catalogue in 269404a3e; Fable 5.2 offers no "minimal", so
   // requesting it clamps to "low".
-  it("clamps a level the model does not offer to the nearest tier (Fable 5.1 has low, not minimal)", () => {
+  it("clamps a level the model does not offer to the nearest tier (Fable 5.2 has low, not minimal)", () => {
     const payload = patchPayload({
-      modelId: "claude-fable-5-1",
+      modelId: "claude-fable-5-2",
       thinkingLevel: "minimal",
       payload: legacyBudgetPayload(),
     });
-    expect(payload.thinking).toEqual(adaptiveThinking("claude-fable-5-1"));
+    expect(payload.thinking).toEqual(adaptiveThinking("claude-fable-5-2"));
     expect(payload.output_config).toEqual({ effort: "low" });
   });
 

@@ -9,10 +9,10 @@ import { getBuiltInApiProvider } from "../agents/pi-api-registry.js";
 // Wire-payload pins for old tracker #665: forced tool_choice on the
 // Anthropic proxy path.
 //
-// Claude Fable 5.1 returns 400 invalid_request_error for both forced
+// Claude Fable 5.2 returns 400 invalid_request_error for both forced
 // tool_choice shapes ({"type":"any"} and {"type":"tool","name":...}), while
 // Opus 5 accepts them. The catalogue declares the refusal
-// (forcedToolChoice: false on the claude-fable-5-1 row, read through
+// (forcedToolChoice: false on the claude-fable-5-2 row, read through
 // curatedSupportsForcedToolChoice), and resolveToolChoiceForApi must consult
 // it and degrade a forced or pinned choice to "auto" -- the
 // moonshot-stream-wrappers precedent.
@@ -214,10 +214,10 @@ beforeEach(() => {
 });
 
 describe("forced tool_choice on the Anthropic wire (#665)", () => {
-  it('degrades tool_choice "required" to auto on the wire for claude-fable-5-1', async () => {
+  it('degrades tool_choice "required" to auto on the wire for claude-fable-5-2', async () => {
     const capture: WireCapture = {};
-    resolveWireCapturedModel("claude-fable-5-1", capture);
-    const res = await runChat(chatBody("claude-fable-5-1", "required"));
+    resolveWireCapturedModel("claude-fable-5-2", capture);
+    const res = await runChat(chatBody("claude-fable-5-2", "required"));
 
     expect(res.statusCode).toBe(200);
     // The refused shape {"type":"any"} must not reach the wire; the degrade
@@ -225,10 +225,10 @@ describe("forced tool_choice on the Anthropic wire (#665)", () => {
     expect(capture.body?.tool_choice).toEqual({ type: "auto" });
   });
 
-  it("degrades a pinned tool_choice to auto on the wire for claude-fable-5-1", async () => {
+  it("degrades a pinned tool_choice to auto on the wire for claude-fable-5-2", async () => {
     const capture: WireCapture = {};
-    resolveWireCapturedModel("claude-fable-5-1", capture);
-    const res = await runChat(chatBody("claude-fable-5-1", { type: "function", function: { name: "lookup" } }));
+    resolveWireCapturedModel("claude-fable-5-2", capture);
+    const res = await runChat(chatBody("claude-fable-5-2", { type: "function", function: { name: "lookup" } }));
 
     expect(res.statusCode).toBe(200);
     // The refused shape {"type":"tool","name":...} must not reach the wire.
@@ -240,11 +240,11 @@ describe("forced tool_choice on the Anthropic wire (#665)", () => {
     // adapter-built payload (model + converted tools), and degrading the
     // choice does not drop the tools the caller sent.
     const capture: WireCapture = {};
-    resolveWireCapturedModel("claude-fable-5-1", capture);
-    const res = await runChat(chatBody("claude-fable-5-1", "required"));
+    resolveWireCapturedModel("claude-fable-5-2", capture);
+    const res = await runChat(chatBody("claude-fable-5-2", "required"));
 
     expect(res.statusCode).toBe(200);
-    expect(capture.body?.model).toBe("claude-fable-5-1");
+    expect(capture.body?.model).toBe("claude-fable-5-2");
     const tools = capture.body?.tools as Array<{ name?: string }>;
     expect(tools?.map((tool) => tool.name)).toEqual(["lookup"]);
     const reply = JSON.parse(res.bodyText()) as {
@@ -253,14 +253,14 @@ describe("forced tool_choice on the Anthropic wire (#665)", () => {
     expect(reply.choices[0]?.message.content).toBe("ok");
   });
 
-  it('passes tool_choice "auto" and "none" through unchanged for claude-fable-5-1', async () => {
+  it('passes tool_choice "auto" and "none" through unchanged for claude-fable-5-2', async () => {
     for (const [choice, wire] of [
       ["auto", '{"type":"auto"}'],
       ["none", '{"type":"none"}'],
     ] as const) {
       const capture: WireCapture = {};
-      resolveWireCapturedModel("claude-fable-5-1", capture);
-      const res = await runChat(chatBody("claude-fable-5-1", choice));
+      resolveWireCapturedModel("claude-fable-5-2", capture);
+      const res = await runChat(chatBody("claude-fable-5-2", choice));
       expect(res.statusCode).toBe(200);
       expect(JSON.stringify(capture.body?.tool_choice)).toBe(wire);
     }
