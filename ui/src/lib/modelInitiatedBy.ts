@@ -12,6 +12,12 @@ export const MODEL_SWITCH_ACTOR_WORDS: Readonly<Record<ModelInitiatedBy, string>
   auto: "chosen by Auto",
 };
 
+/** The composer chip's words for who pinned the chat's model, when it was not the operator. */
+export const MODEL_PIN_CHIP_WORDS: Readonly<Record<ModelInitiatedBy, string>> = {
+  agent: "pinned by the agent",
+  auto: "chosen by Auto",
+};
+
 /** The actor a model-change record carries, or undefined for the operator and anything unknown. */
 export function readModelInitiatedBy(value: unknown): ModelInitiatedBy | undefined {
   return value === "agent" || value === "auto" ? value : undefined;

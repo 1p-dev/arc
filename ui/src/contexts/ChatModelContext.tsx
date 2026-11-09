@@ -1,5 +1,6 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useContext, useState, useCallback, useEffect, useRef, useMemo, type ReactNode } from "react";
+import type { ModelInitiatedBy } from "@/lib/modelInitiatedBy";
 import { toast } from "sonner";
 import { useAgentList } from "@/monitors/hooks";
 import { useGateway } from "@/gateway/hooks";
@@ -185,6 +186,12 @@ interface ChatModelContextValue {
   ) => Promise<boolean>;
   /** Restore a model override from the server (sets activeModel without applying). */
   restoreModel: (modelId: string | null) => void;
+  /** Who pinned the server's pin (`pin`) when it was not the operator, read
+   *  from chat.activity. Kept with the pin it describes, so a pick of this tab
+   *  never inherits it. */
+  restorePinActor: (pin: string | null, actor: ModelInitiatedBy | null) => void;
+  /** The server's pin and who made it, as last restored. */
+  pinActor: { pin: string; actor: ModelInitiatedBy } | null;
   /** Whether a model pick of this tab is drafted or queued and the server has
    *  not answered for it, read when the server reports a pin
    *  (lib/sessionPinSync.ts). */
@@ -323,6 +330,10 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   const unansweredPickRef = useRef({ effort: false, fast: false });
   const [activeFast, setActiveFast] = useState<boolean | null>(null);
   const [autoModel, setAutoModel] = useState(false);
+  const [pinActor, setPinActor] = useState<{ pin: string; actor: ModelInitiatedBy } | null>(null);
+  const restorePinActor = useCallback((pin: string | null, actor: ModelInitiatedBy | null) => {
+    setPinActor(pin && actor ? { pin, actor } : null);
+  }, []);
   const [pendingApply, setPendingApply] = useState(false);
   /** The displayed model before a change was queued; `undefined` when nothing
    *  is queued. Restored if the operator retracts the queued change. */
@@ -963,6 +974,8 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
                 awaitPendingSessionSettings,
                 applyQueuedSessionSettings,
                 restoreModel,
+                restorePinActor,
+                pinActor,
                 isModelPickPending,
                 restoreSettings,
                 restoreFallback,

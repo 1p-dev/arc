@@ -20,6 +20,7 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { readModelInitiatedBy, type ModelInitiatedBy } from "@/lib/modelInitiatedBy";
 import { toast } from "sonner";
 import { REVEAL_DEFAULT_FRAME_MS, nextRevealLength } from "@/lib/stream-reveal";
 import { useGateway } from "@/gateway/hooks";
@@ -412,6 +413,8 @@ export interface UseChatSyncResult {
   isQueuePaused: boolean;
   /** Session-level model override (provider/model) from the server, if any. */
   modelOverride: string | null;
+  /** Who pinned it when it was not the operator: an agent, or Auto. */
+  modelInitiatedBy: ModelInitiatedBy | null;
   /** EFFECTIVE session thinking level from the server (override or resolved default). */
   sessionThinkingLevel: string | null;
   /** Whether the effective thinking level is an explicit session override. */
@@ -576,6 +579,8 @@ interface FetchHistoryResult {
   queuedRunPending: boolean;
   /** Session-level model override (provider/model) set via /model directive, if any. */
   modelOverride: string | null;
+  /** Who pinned it when it was not the operator: an agent, or Auto. */
+  modelInitiatedBy: ModelInitiatedBy | null;
   /** EFFECTIVE session thinking level (override or resolved default); null on old runtimes. */
   thinkingLevel: string | null;
   /** Whether thinkingLevel came from an explicit session override. */
@@ -1096,6 +1101,7 @@ type ChatActivityPayload = {
   queuedRunPending?: boolean;
   providerOverride?: string;
   modelOverride?: string;
+  modelInitiatedBy?: unknown;
   thinkingLevel?: string;
   thinkingLevelIsOverride?: boolean;
   thinkingLevelSource?: string;
@@ -1114,6 +1120,8 @@ type ChatActivityPayload = {
  *  and for the settings-only refresh, so the two cannot drift. */
 export interface SessionSettingsSnapshot {
   modelOverride: string | null;
+  /** Who pinned it when it was not the operator; null for the operator or no pin. */
+  modelInitiatedBy: ModelInitiatedBy | null;
   thinkingLevel: string | null;
   thinkingLevelIsOverride: boolean | null;
   thinkingLevelSource: string | null;
@@ -1130,6 +1138,7 @@ export function sessionSettingsFromActivity(payload: unknown): SessionSettingsSn
   const model = typeof act?.modelOverride === "string" ? act.modelOverride : null;
   return {
     modelOverride: prov && model ? `${prov}/${model}` : null,
+    modelInitiatedBy: prov && model ? (readModelInitiatedBy(act?.modelInitiatedBy) ?? null) : null,
     thinkingLevel: typeof act?.thinkingLevel === "string" ? act.thinkingLevel : null,
     thinkingLevelIsOverride:
       typeof act?.thinkingLevelIsOverride === "boolean" ? act.thinkingLevelIsOverride : null,
@@ -1177,6 +1186,7 @@ function historyResultFromPage(
   const queuedRunPending = act?.queuedRunPending === true;
   const {
     modelOverride,
+    modelInitiatedBy,
     thinkingLevel,
     thinkingLevelIsOverride,
     thinkingLevelSource,
@@ -1195,6 +1205,7 @@ function historyResultFromPage(
     activeRunId,
     queuedRunPending,
     modelOverride,
+    modelInitiatedBy,
     thinkingLevel,
     thinkingLevelIsOverride,
     thinkingLevelSource,
@@ -1275,6 +1286,7 @@ async function fetchOpenedHistory(
       activeRunId: null,
       queuedRunPending: false,
       modelOverride: null,
+      modelInitiatedBy: null,
       thinkingLevel: null,
       thinkingLevelIsOverride: null,
       thinkingLevelSource: null,
@@ -1346,6 +1358,7 @@ async function fetchHistoryLegacy(
       activeRunId: null,
       queuedRunPending: false,
       modelOverride: null,
+      modelInitiatedBy: null,
       thinkingLevel: null,
       thinkingLevelIsOverride: null,
       thinkingLevelSource: null,
@@ -1364,6 +1377,7 @@ async function fetchHistoryLegacy(
     queuedRunPending?: boolean;
     providerOverride?: string;
     modelOverride?: string;
+    modelInitiatedBy?: unknown;
     thinkingLevel?: string;
     thinkingLevelIsOverride?: boolean;
     thinkingLevelSource?: string;
@@ -1389,6 +1403,7 @@ async function fetchHistoryLegacy(
   const prov = typeof payload.providerOverride === "string" ? payload.providerOverride : null;
   const model = typeof payload.modelOverride === "string" ? payload.modelOverride : null;
   const modelOverride = prov && model ? `${prov}/${model}` : null;
+  const modelInitiatedBy = modelOverride ? (readModelInitiatedBy(payload.modelInitiatedBy) ?? null) : null;
   const thinkingLevel = typeof payload.thinkingLevel === "string" ? payload.thinkingLevel : null;
   const thinkingLevelIsOverride =
     typeof payload.thinkingLevelIsOverride === "boolean"
@@ -1409,6 +1424,7 @@ async function fetchHistoryLegacy(
     activeRunId,
     queuedRunPending,
     modelOverride,
+    modelInitiatedBy,
     thinkingLevel,
     thinkingLevelIsOverride,
     thinkingLevelSource,
@@ -2882,6 +2898,7 @@ export function useChatSync(
   const olderPageFlightIdRef = useRef(0);
   // Session-level model override from runtime (provider/model)
   const [modelOverride, setModelOverride] = useState<string | null>(null);
+  const [modelInitiatedBy, setModelInitiatedBy] = useState<ModelInitiatedBy | null>(null);
   const [sessionThinkingLevel, setSessionThinkingLevel] = useState<string | null>(null);
   const [sessionThinkingLevelIsOverride, setSessionThinkingLevelIsOverride] = useState<
     boolean | null
@@ -3766,6 +3783,7 @@ export function useChatSync(
 
       // Update session-level model override from server
       setModelOverride(result.modelOverride);
+      setModelInitiatedBy(result.modelInitiatedBy);
       setSessionThinkingLevel(result.thinkingLevel);
       setSessionThinkingLevelIsOverride(result.thinkingLevelIsOverride);
       setSessionThinkingLevelSource(result.thinkingLevelSource);
@@ -5034,6 +5052,8 @@ export function useChatSync(
             if (prov && model) {
               chatDebug.log("state", "fallback-promoted", { sessionKey, runId: p.runId }, `${prov}/${model}`);
               setModelOverride(`${prov}/${model}`);
+              // A promoted fallback is routing's move, not the agent's or Auto's.
+              setModelInitiatedBy(null);
             }
             setSessionModelFallback(null);
           } else if (prov && model) {
@@ -5456,6 +5476,7 @@ export function useChatSync(
       ) return;
       const settings = sessionSettingsFromActivity(res.payload);
       setModelOverride(settings.modelOverride);
+      setModelInitiatedBy(settings.modelInitiatedBy);
       setSessionThinkingLevel(settings.thinkingLevel);
       setSessionThinkingLevelIsOverride(settings.thinkingLevelIsOverride);
       setSessionThinkingLevelSource(settings.thinkingLevelSource);
@@ -7829,6 +7850,7 @@ export function useChatSync(
     seededFromRevisitCache,
     isQueuePaused,
     modelOverride,
+    modelInitiatedBy,
     sessionThinkingLevel,
     sessionThinkingLevelIsOverride,
     sessionThinkingLevelSource,

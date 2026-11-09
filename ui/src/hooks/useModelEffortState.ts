@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { getModelCatalogRevision, subscribeModelCatalogRevision } from "@/gateway/modelCatalogRevision";
 import { useChatModelOptional, type ModelFallbackNotice } from "@/contexts/ChatModelContext";
+import type { ModelInitiatedBy } from "@/lib/modelInitiatedBy";
 import {
   splitModelRef,
   useSingleModelLookup,
@@ -93,6 +94,9 @@ export interface ModelEffortState {
   canStartOnAuto: boolean;
   /** Set this new chat to Auto. */
   pickAuto: () => void;
+  /** Who pinned the model the chat shows, when it was not the operator: only
+   *  while the picker shows the server's own pin, never a pick of this tab. */
+  pinnedBy: ModelInitiatedBy | null;
 }
 
 /** The model-choice revision as React state, for a reader that keys a
@@ -314,5 +318,9 @@ export function useModelEffortState(): ModelEffortState | null {
     autoModel,
     canStartOnAuto: ctx.isChatStarted?.() === false,
     pickAuto: () => ctx.selectAuto?.(),
+    pinnedBy:
+      !autoModel && activeModel !== null && ctx.pinActor?.pin === activeModel && !ctx.pendingApply
+        ? ctx.pinActor.actor
+        : null,
   };
 }

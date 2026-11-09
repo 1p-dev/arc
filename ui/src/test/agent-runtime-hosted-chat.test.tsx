@@ -102,6 +102,7 @@ vi.mock("@/contexts/ChatModelContext", () => ({
   useChatModelSessionSettingsCancelRef: () => ({ current: null }),
   useChatModel: () => ({
     restoreModel: vi.fn(),
+    restorePinActor: vi.fn(),
     restoreSettings: vi.fn(),
     restoreFallback: vi.fn(),
     notifyRunState: vi.fn(),

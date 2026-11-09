@@ -835,6 +835,8 @@ export async function resolveChatActivitySnapshot(sessionKey: string, context: G
     // chat.history.page and run-state + overrides from here).
     providerOverride: entry?.providerOverride ?? null,
     modelOverride: entry?.modelOverride ?? null,
+    // Who pinned it when it was not the operator, for the composer's chip.
+    modelInitiatedBy: entry?.modelInitiatedBy ?? null,
     thinkingLevel: activityThinking.level,
     thinkingLevelIsOverride: activityThinking.isOverride,
     // Which tier of the ladder answered, and the route's per-entry levels, so
@@ -1008,6 +1010,7 @@ export const chatHandlers: GatewayRequestHandlers = {
       sessionActivity,
       providerOverride: entry?.providerOverride ?? null,
       modelOverride: entry?.modelOverride ?? null,
+      modelInitiatedBy: entry?.modelInitiatedBy ?? null,
     });
   },
   "chat.abort": ({ params, respond, context, client }) => {

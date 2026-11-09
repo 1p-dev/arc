@@ -532,6 +532,7 @@ export function AgentRuntimeProvider({
   const chatSessionKeyRef = useChatModelSessionKeyRef();
   const {
     restoreModel,
+    restorePinActor,
     isModelPickPending,
     restoreSettings,
     restoreFallback,
@@ -585,6 +586,7 @@ export function AgentRuntimeProvider({
     seededFromRevisitCache,
     isQueuePaused,
     modelOverride,
+    modelInitiatedBy,
     sessionThinkingLevel,
     sessionThinkingLevelIsOverride,
     sessionThinkingLevelSource,
@@ -840,6 +842,11 @@ export function AgentRuntimeProvider({
     restoreModel,
     isPickPending: isModelPickPending,
   });
+  // Who pinned the server's pin, for the chip: it describes that pin only, and
+  // the chip shows it only while the picker shows that same pin.
+  useEffect(() => {
+    restorePinActor(modelOverride, modelInitiatedBy);
+  }, [modelOverride, modelInitiatedBy, restorePinActor]);
 
   // Sync the session's effective effort/fast state from the server into the
   // picker (chat.activity now returns them). Server value is authoritative;

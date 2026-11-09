@@ -478,6 +478,29 @@ describe("the picker against the chat's own session", () => {
   });
 
   const autoRow = () => document.querySelector<HTMLButtonElement>("[data-auto-model]");
+  const actorLabel = () => trigger().querySelector("[data-composer-model-actor]")?.textContent ?? null;
+
+  it("says on the chip who pinned the chat's model, while it shows that pin", async () => {
+    const { setServerPin } = await renderChat({ live: true });
+    setServerPin(ref(OTHER));
+    act(() => context!.restorePinActor(ref(OTHER), "auto"));
+    await waitFor(() => expect(actorLabel()).toBe("chosen by Auto"));
+    act(() => context!.restorePinActor(ref(OTHER), "agent"));
+    await waitFor(() => expect(actorLabel()).toBe("pinned by the agent"));
+    // A pick of this tab is the operator's: the server's actor no longer describes it.
+    act(() => context!.selectModel(ref(NARROW)));
+    await waitFor(() => expect(modelLabel()).toBe(NARROW.name));
+    expect(actorLabel()).toBeNull();
+  });
+
+  it("says nothing for the operator's own pin", async () => {
+    const { setServerPin } = await renderChat({ live: true });
+    setServerPin(ref(OTHER));
+    act(() => context!.restorePinActor(ref(OTHER), null));
+    await waitFor(() => expect(modelLabel()).toBe(OTHER.name));
+    expect(actorLabel()).toBeNull();
+  });
+
 
   it("offers Auto on a new chat while a decision model is ready, and the first message carries Auto alone", async () => {
     state.decisionReady = true;

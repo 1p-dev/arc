@@ -1,5 +1,6 @@
 import { forwardRef, memo, useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactElement } from "react";
 import { AlertTriangle, ChevronDown, Cpu, Hourglass, Zap } from "lucide-react";
+import { MODEL_PIN_CHIP_WORDS } from "@/lib/modelInitiatedBy";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ComposerActionTooltip, EXPANDING_CONTROL_TOOLTIP_DELAY_MS } from "@/components/chat/ComposerActionTooltip";
 import { ModelInfoModal } from "@/components/ModelInfoModal";
@@ -237,6 +238,18 @@ const PickerTrigger = forwardRef<
           <span className="sr-only">, </span>
           <span data-composer-effort-label className={cn("shrink-0 font-normal text-muted-foreground", NARROW_ROOM_SR_ONLY)}>
             {effortText}
+          </span>
+        </>
+      )}
+      {state.pinnedBy && (
+        <>
+          <span
+            aria-hidden
+            className={cn("h-[3px] w-[3px] shrink-0 rounded-full bg-muted-foreground [corner-shape:round]", NARROW_ROOM_HIDDEN)}
+          />
+          <span className="sr-only">, </span>
+          <span data-composer-model-actor className={cn("shrink-0 font-normal text-muted-foreground", NARROW_ROOM_SR_ONLY)}>
+            {MODEL_PIN_CHIP_WORDS[state.pinnedBy]}
           </span>
         </>
       )}
