@@ -18,7 +18,10 @@
 # landing, rather than a hook on every commit).
 #
 # WHAT IT RUNS, every step even after one fails:
-#   lint               oxlint --type-aware on the changed runtime files
+#   lint               oxlint --type-aware --type-check on the changed runtime
+#                      files: the lint rules and the compiler's own errors.
+#                      Without --type-check a type error passed here and stopped
+#                      the mai deploy of ac3f6c3ad4 at the host's tsgo (2026-11-09)
 #   boundaries         pnpm --dir runtime check:boundaries, when runtime/ changed
 #   whole-tree tests   the tests scripts/lane-scope.py says name, walk or build a
 #                      path to a changed file: the battery's own rules, so this
@@ -31,7 +34,7 @@
 #
 # WHAT IT LEAVES OUT. `vitest related`, which stays its own step (AGENTS.md): on a
 # widely imported module it selects most of the runtime, and in this script it held
-# the shared lock for 48 minutes on one file. The whole-package type-check (not on
+# the shared lock for 48 minutes on one file. The whole-package type-check (the lint step type-checks only the changed files; not on
 # this box), whole lanes, and e2e. A change that makes a battery lane run whole (a
 # manifest, a config, a file the runtime reads from disk) cannot be narrowed by the
 # rules, so this says so and adds FALLBACK_TESTS below. UI changes keep their own
@@ -259,7 +262,7 @@ step() {
   FAILED+=("$name")
 }
 
-[ "${#LINT[@]}" -eq 0 ] || step lint runtime npx oxlint --type-aware "${LINT[@]}"
+[ "${#LINT[@]}" -eq 0 ] || step lint runtime npx oxlint --type-aware --type-check "${LINT[@]}"
 [ "$BOUNDARIES" = 0 ] || step boundaries . pnpm --dir runtime -s check:boundaries
 [ "${#RUNTIME_WHOLE[@]}" -eq 0 ] \
   || step runtime-whole-tree runtime pnpm vitest run --config vitest.config.ts --passWithNoTests "${RUNTIME_WHOLE[@]}"
