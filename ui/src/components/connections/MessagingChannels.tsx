@@ -1,5 +1,4 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import { toast } from "sonner";
 import { useSiteAssist } from "@/site-assist/SiteAssistContext";
 import EmptyState from "@/components/EmptyState";
@@ -455,10 +454,6 @@ export function MessagingChannels({
           <h2 id="messaging-apps-heading" className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
             Messaging apps
           </h2>
-          <AssistExplainButton
-              prompt="Explain Messaging: what connecting a channel lets my agents do, and what happens to messages that arrive on one."
-              title="Help with messaging"
-            />
           <div className="ml-auto">
             <button
               onClick={() => void fetchStatus({ probe: true })}

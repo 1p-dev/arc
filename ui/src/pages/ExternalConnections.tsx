@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
 import { useGateway } from "@/gateway/hooks";
+import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition, useSiteAssist } from "@/site-assist/SiteAssistContext";
 
@@ -185,6 +186,12 @@ export default function ExternalConnections() {
         <PageHeader
           icon={PlugZap}
           title="Connections"
+          titleAction={(
+            <AssistExplainButton
+              prompt="Explain Connections: what connecting an account, a storage service or a messaging app lets my agents do, which agent can use each one, how a new sender on a messaging app gets approved, and where the passwords and tokens are kept."
+              title="Help with connections"
+            />
+          )}
           description="Accounts, storage and messaging apps your agents can reach. Your AI models are on Providers."
           actions={(
             <Button size="sm" variant="outline" className="h-8 text-xs" disabled={refreshing || loading} onClick={() => void refresh()}>
