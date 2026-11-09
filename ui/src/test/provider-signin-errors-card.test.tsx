@@ -78,6 +78,7 @@ vi.mock("@/components/setup/ProviderSetupScreen", () => ({
 }));
 
 import { ProvidersSection } from "@/components/settings/ProvidersSection";
+import { ProviderAddButton, ProviderAddTriggerProvider } from "@/components/settings/provider-add-trigger";
 
 const REFRESH = "Refresh token (re-authenticates if refresh fails)";
 
@@ -147,7 +148,12 @@ describe("the refresh button's fallback to a sign-in", () => {
 
 describe("the sign-in dialog while its answer is on the way", () => {
   it("cannot be dismissed until the answer arrives", async () => {
-    render(<ProvidersSection />);
+    render(
+      <ProviderAddTriggerProvider>
+        <ProviderAddButton />
+        <ProvidersSection />
+      </ProviderAddTriggerProvider>,
+    );
     fireEvent.click(await screen.findByRole("button", { name: "Add provider" }));
     await screen.findByTestId("sign-in");
 

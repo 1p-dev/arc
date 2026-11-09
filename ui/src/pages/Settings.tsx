@@ -13,6 +13,7 @@ import { useJobsApi, type SearchIndexerStatus, type SearchIndexerReindexResult, 
 import { useAgentList } from "@/monitors/hooks";
 import { ConnectionStatus } from "@/components/setup/ConnectionStatus";
 import { ProvidersHeaderActions, ProvidersSection } from "@/components/settings/ProvidersSection";
+import { ProviderAddButton, ProviderAddTriggerProvider } from "@/components/settings/provider-add-trigger";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import { ModelsMovedShortcut } from "@/components/settings/ModelsSection";
 import { RoutingSection } from "@/components/settings/RoutingSection";
@@ -384,6 +385,7 @@ export default function Settings({ tab: activeTab }: SettingsSurfaceProps) {
   const header = PAGE_HEADERS[activeTab];
 
   return (
+    <ProviderAddTriggerProvider>
     <PageShell
       pageHeader={(
         <PageHeader
@@ -400,6 +402,7 @@ export default function Settings({ tab: activeTab }: SettingsSurfaceProps) {
             />
           ) : undefined}
           underDescription={activeTab === "Providers" ? <ProvidersHeaderActions /> : undefined}
+          actions={activeTab === "Providers" ? <ProviderAddButton /> : undefined}
         />
       )}
     >
@@ -498,6 +501,7 @@ export default function Settings({ tab: activeTab }: SettingsSurfaceProps) {
 
       </div>
     </PageShell>
+    </ProviderAddTriggerProvider>
   );
 }
 

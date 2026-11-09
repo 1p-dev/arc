@@ -109,6 +109,7 @@ vi.mock("@/components/ui/popover", () => ({
 }));
 
 import { ProvidersSection } from "@/components/settings/ProvidersSection";
+import { ProviderAddButton, ProviderAddTriggerProvider } from "@/components/settings/provider-add-trigger";
 
 describe("ProvidersSection credential changes", () => {
   beforeEach(() => {
@@ -185,7 +186,12 @@ describe("ProvidersSection credential changes", () => {
   });
 
   it("removes the old failed probe as soon as a provider sign-in succeeds", async () => {
-    render(<ProvidersSection />);
+    render(
+      <ProviderAddTriggerProvider>
+        <ProviderAddButton />
+        <ProvidersSection />
+      </ProviderAddTriggerProvider>,
+    );
 
     await screen.findByText("ChatGPT");
     fireEvent.click(screen.getByRole("button", { name: "Test" }));

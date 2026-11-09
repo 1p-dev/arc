@@ -17,7 +17,6 @@ import { ProviderDetailModal } from "@/components/ProviderDetailModal";
 import { ProviderSetupScreen } from "@/components/setup/ProviderSetupScreen";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { AccountKindLabel } from "@/components/AccountKindLabel";
-import { ProviderHelpVideo } from "@/components/setup/ProviderHelpVideo";
 import {
   Dialog,
   DialogContent,
@@ -30,6 +29,8 @@ import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { UpdateRoutingButton } from "@/components/settings/UpdateRoutingButton";
 import { MigrateConsentDialog } from "@/components/settings/MigrateConsentDialog";
 import { useReorderDrag } from "@/hooks/useReorderDrag";
+import { Notice, NoticeText } from "@/components/ui/notice";
+import { useRegisterProviderAddTrigger } from "@/components/settings/provider-add-trigger";
 // The choosing surfaces' shared presentation module owns availability copy and
 // tones (ruling 23). This row states an ACCOUNT-scoped sentence the module's
 // model-scoped one cannot, but the deadline FORMAT is the same fact on every
@@ -456,17 +457,16 @@ type ProvidersSectionProps = {
 };
 
 /**
- * The Providers page's header actions: the walkthrough video, then routing.
+ * The Providers page's header actions: routing.
  *
  * Routing is the question this page raises and cannot answer -- which of these
  * providers actually gets used, and when -- so rather than sending the
  * operator elsewhere to work it out, it hands the question to the assistant
- * already asked. Both controls are h-8 so the row reads as one bar.
+ * already asked.
  */
 export function ProvidersHeaderActions() {
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <ProviderHelpVideo className="shrink-0" />
       <UpdateRoutingButton />
     </div>
   );
@@ -1016,6 +1016,18 @@ export function ProvidersSection({
     setShowModal(true);
   }, []);
 
+  // The page title's own "Add provider" button (Settings.tsx's PageHeader
+  // actions) opens this same dialog; hidden while the list is empty, since
+  // the empty state carries its own quick-add CTA. Memoized: the registered
+  // function's identity must stay stable across renders, or re-registering
+  // it on every render loops with the provider's own state update.
+  const providersPresent = providers.length > 0;
+  const addProviderTrigger = useMemo(
+    () => (providersPresent ? () => openModal() : null),
+    [providersPresent, openModal],
+  );
+  useRegisterProviderAddTrigger(addProviderTrigger);
+
   const closeModal = useCallback(() => {
     setShowModal(false);
     setModalProviderId(undefined);
@@ -1288,22 +1300,21 @@ export function ProvidersSection({
           guidance takes the full width on its own. */}
       <div className={`grid gap-3 ${hasAccountGroups ? "lg:grid-cols-2" : "grid-cols-1"}`}>
         {hasAccountGroups && (
-          <div className="flex items-start gap-2.5 rounded-lg border border-primary/25 bg-primary/5 px-3 py-2.5 text-xs text-muted-foreground">
-            <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-            <span>
-              Linked accounts back each other up, top to bottom: when one hits its limit, the next
-              takes over — so your chosen model keeps working as long as any of its accounts has
-              capacity left.
-            </span>
-          </div>
+          <Notice tone="info" accent>
+            <Info aria-hidden="true" />
+            <NoticeText>
+              Linked accounts back each other up, top to bottom. When one hits its limit, the next
+              takes over, so your model keeps working as long as any account has capacity.
+            </NoticeText>
+          </Notice>
         )}
-        <div className="flex items-start gap-2.5 rounded-lg border border-border bg-muted/40 px-3 py-2.5 text-xs text-muted-foreground">
-          <Info className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-          <span>
-            Providers may expire; use the refresh button if you have problems. Drag to reorder —
-            when no model selections are made, providers are chosen in this order.
-          </span>
-        </div>
+        <Notice>
+          <Info aria-hidden="true" />
+          <NoticeText>
+            Providers may expire; use refresh if one gives trouble. Drag to reorder: with no model
+            selected, this order decides.
+          </NoticeText>
+        </Notice>
       </div>
 
       {/* Current providers list */}
@@ -2100,9 +2111,10 @@ export function ProvidersSection({
         </div>
       )}
 
-      {/* Add provider button at the bottom -- hidden when empty, since the
-          empty state carries its own quick-add chips + CTA. */}
-      {providers.length > 0 && (
+      {/* Embedded (the first-run and update gates) has no page header to carry
+          the top-right "Add provider" action, so it keeps its own button here;
+          the real Settings page gets it from the title row instead. */}
+      {embedded && providers.length > 0 && (
         <button
           onClick={() => openModal()}
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors whitespace-nowrap"
