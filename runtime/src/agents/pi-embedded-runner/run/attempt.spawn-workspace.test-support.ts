@@ -196,9 +196,15 @@ vi.mock("../tool-result-context-guard.js", () => ({
   rememberedTrimPosition: () => undefined,
 }));
 
-vi.mock("../wait-for-idle-before-flush.js", () => ({
-  flushPendingToolResultsAfterIdle: async () => {},
-}));
+// The teardown's wait is a pure decision, so the real one runs; only the
+// flush, which waits on a live agent, is stood in for.
+vi.mock("../wait-for-idle-before-flush.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../wait-for-idle-before-flush.js")>();
+  return {
+    resolveTeardownIdleWaitMs: actual.resolveTeardownIdleWaitMs,
+    flushPendingToolResultsAfterIdle: async () => {},
+  };
+});
 
 vi.mock("../runs.js", () => ({
   setActiveEmbeddedRun: () => {},
