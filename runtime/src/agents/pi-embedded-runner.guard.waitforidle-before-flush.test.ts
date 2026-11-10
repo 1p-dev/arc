@@ -1,7 +1,10 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { flushPendingToolResultsAfterIdle } from "./pi-embedded-runner/wait-for-idle-before-flush.js";
+import {
+  flushPendingToolResultsAfterIdle,
+  resolveTeardownIdleWaitMs,
+} from "./pi-embedded-runner/wait-for-idle-before-flush.js";
 import { guardSessionManager } from "./session-tool-result-guard-wrapper.js";
 
 function assistantToolCall(id: string): AgentMessage {
@@ -133,5 +136,51 @@ describe("flushPendingToolResultsAfterIdle", () => {
       timeoutMs: 30_000,
     });
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+// A stopped run's teardown waited the full 30 s for a `process` poll that
+// ignored the stop, and held its session's lane, and its chat's "running", all
+// that time (arc live test on mai, 2026-11-10).
+describe("how long a run's teardown waits for a tool still running", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("a stopped run waits only the settle bound, then clears the call a tool never answered", async () => {
+    const waitMs = resolveTeardownIdleWaitMs({ yieldDetected: false, stopped: true });
+    expect(waitMs).toBeGreaterThan(0);
+    expect(waitMs).toBeLessThanOrEqual(2_000);
+
+    const sm = guardSessionManager(SessionManager.inMemory());
+    const appendMessage = sm.appendMessage.bind(sm) as unknown as (message: AgentMessage) => void;
+    vi.useFakeTimers();
+    const agent = { waitForIdle: () => new Promise<void>(() => {}) };
+    appendMessage(assistantToolCall("call_ignores_stop"));
+
+    let released = false;
+    const flushPromise = flushPendingToolResultsAfterIdle({
+      agent,
+      sessionManager: sm,
+      timeoutMs: waitMs,
+      clearPendingOnTimeout: true,
+    }).then(() => {
+      released = true;
+    });
+    await vi.advanceTimersByTimeAsync(waitMs ?? 0);
+    await flushPromise;
+
+    expect(released).toBe(true);
+    expect(getMessages(sm).map((m) => m.role)).toEqual(["assistant"]);
+  });
+
+  it("a run that ended on its own, or timed out, keeps the full idle bound", () => {
+    // Undefined is the full bound, DEFAULT_WAIT_FOR_IDLE_TIMEOUT_MS.
+    expect(resolveTeardownIdleWaitMs({ yieldDetected: false, stopped: false })).toBeUndefined();
+  });
+
+  it("a yield keeps the settle budget it was given", () => {
+    expect(resolveTeardownIdleWaitMs({ yieldDetected: true, yieldSettleTimeoutMs: 700, stopped: false })).toBe(700);
+    expect(resolveTeardownIdleWaitMs({ yieldDetected: true, yieldSettleTimeoutMs: 700, stopped: true })).toBe(700);
   });
 });

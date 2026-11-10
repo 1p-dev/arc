@@ -204,7 +204,7 @@ import {
 } from "../trailing-model-context.js";
 import { recordSessionLoad, wrapStreamFnTurnTiming } from "../turn-timing.js";
 import { describeUnknownError, mapThinkingLevel } from "../utils.js";
-import { flushPendingToolResultsAfterIdle } from "../wait-for-idle-before-flush.js";
+import { flushPendingToolResultsAfterIdle, resolveTeardownIdleWaitMs } from "../wait-for-idle-before-flush.js";
 import { createXaiResponsesFallbackWrapper } from "../xai-responses-fallback.js";
 import {
   captureTurnInputBoundary,
@@ -280,10 +280,7 @@ import {
   stopEmbeddedRun,
 } from "./queue-handle.js";
 import { guardStreamAfterRunAbort } from "./run-abort-stream-guard.js";
-import {
-  resolveSessionsYieldAbortSettleTimeoutMs,
-  waitForSessionsYieldAbortSettle,
-} from "./sessions-yield-abort-settle.js";
+import { waitForSessionsYieldAbortSettle } from "./sessions-yield-abort-settle.js";
 import { installIncomingTeamChatRunInputRecord } from "./team-chat-run-input.js";
 import { observeTurnPersistence } from "./turn-persistence.js";
 import { applyTurnToolsFilter, resolveTurnToolsFailClosed, resolveTurnToolsFilter } from "./turn-tools-filter.js";
@@ -2386,6 +2383,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     let removeTrailingModelContext: (() => void) | undefined;
     let removeToolResultContextGuard: (() => void) | undefined;
     let removeTeamChatRunInputRecord: (() => void) | undefined;
+    /** Stopped rather than timed out; the teardown below waits less for it. */
+    let stoppedRun = false;
     try {
       await params.beforeSessionAccess?.();
       await repairSessionFileIfNeeded({
@@ -4439,6 +4438,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             `run cleanup: runId=${params.runId} sessionId=${params.sessionId} aborted=${aborted} timedOut=${timedOut}`,
           );
         }
+        stoppedRun = aborted && !timedOut;
         try {
           turnPersistenceObserver.unsubscribe();
           unsubscribe();
@@ -4601,9 +4601,11 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       // call into this attempt's (now disposed) abort controller.
       yieldTriggerCleanup?.();
       modelSwitchCleanup?.();
-      const toolFlushTimeoutMs = yieldDetected
-        ? resolveSessionsYieldAbortSettleTimeoutMs(yieldSettleTimeoutMs)
-        : undefined;
+      const toolFlushTimeoutMs = resolveTeardownIdleWaitMs({
+        yieldDetected,
+        yieldSettleTimeoutMs,
+        stopped: stoppedRun,
+      });
       await flushPendingToolResultsAfterIdle({
         agent: session?.agent,
         sessionManager,
