@@ -3,7 +3,7 @@ import { registerMaintenanceJob } from "../../gateway/maintenance-scheduler.js";
 import { formatValidationErrors, validateSessionOverrides } from "../../gateway/protocol/index.js";
 import { withTimeout } from "../../infra/timeout.js";
 import { isHostedOwnerInputProvenance } from "../../sessions/input-provenance.js";
-import { SYSTEM_ENTRY_TYPE_VALUES, SYSTEM_SEVERITY_VALUES } from "../../sessions/system-entry.js";
+import { INBOUND_SYSTEM_ENTRY_TYPE_VALUES, SYSTEM_SEVERITY_VALUES } from "../../sessions/system-entry.js";
 import { normalizeTeamChatRunContext } from "../../sessions/team-chat.js";
 import { isSessionWriteLockTimeoutError } from "../session-write-lock.js";
 import type { SessionInputQueueStore } from "./store.js";
@@ -169,7 +169,7 @@ function assertInput(input: unknown): asserts input is SessionInput {
     throw new Error("session input kind must be user or system");
   }
   cleanRequiredString(input.text, "session input text");
-  if (typeof input.type !== "string" || !(SYSTEM_ENTRY_TYPE_VALUES as readonly string[]).includes(input.type)) {
+  if (typeof input.type !== "string" || !(INBOUND_SYSTEM_ENTRY_TYPE_VALUES as readonly string[]).includes(input.type)) {
     throw new Error("session system input type is invalid");
   }
   if (

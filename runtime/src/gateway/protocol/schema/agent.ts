@@ -1,5 +1,5 @@
 import { Type, type Static } from "@sinclair/typebox";
-import { SYSTEM_ENTRY_TYPE_VALUES, SYSTEM_SEVERITY_VALUES } from "../../../sessions/system-entry.js";
+import { INBOUND_SYSTEM_ENTRY_TYPE_VALUES, SYSTEM_SEVERITY_VALUES } from "../../../sessions/system-entry.js";
 import {
   InputProvenanceSchema,
   NonEmptyString,
@@ -122,7 +122,7 @@ export type SessionOverrides = Static<typeof SessionOverridesSchema>;
 
 export const InputSystemEntrySchema = Type.Object(
   {
-    type: Type.Union(SYSTEM_ENTRY_TYPE_VALUES.map((value) => Type.Literal(value))),
+    type: Type.Union(INBOUND_SYSTEM_ENTRY_TYPE_VALUES.map((value) => Type.Literal(value))),
     text: NonEmptyString,
     severity: Type.Optional(Type.Union(SYSTEM_SEVERITY_VALUES.map((value) => Type.Literal(value)))),
     rollupKey: Type.Optional(NonEmptyString),

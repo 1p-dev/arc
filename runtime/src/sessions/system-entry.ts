@@ -278,6 +278,23 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
 
 export type SystemEntryType = (typeof SYSTEM_ENTRY_TYPE_VALUES)[number];
 
+/**
+ * Entries only the runtime writes, from state it holds, and that speak for a
+ * session's manager: never accepted from a caller as an inbound system entry
+ * (the agent RPC's `inputSystemEntry`, a queued session input). Accepted, a
+ * caller could forge a manager's directive or its stop (arc lane F review,
+ * finding 5).
+ */
+export const RUNTIME_WRITTEN_SYSTEM_ENTRY_TYPES = [
+  "pinned-files",
+  "manager-stop",
+] as const satisfies readonly SystemEntryType[];
+
+/** The types a caller may send in. */
+export const INBOUND_SYSTEM_ENTRY_TYPE_VALUES: readonly SystemEntryType[] = SYSTEM_ENTRY_TYPE_VALUES.filter(
+  (type) => !(RUNTIME_WRITTEN_SYSTEM_ENTRY_TYPES as readonly string[]).includes(type),
+);
+
 export const SYSTEM_SEVERITY_VALUES = ["info", "warn", "error"] as const;
 export type SystemSeverity = (typeof SYSTEM_SEVERITY_VALUES)[number];
 
