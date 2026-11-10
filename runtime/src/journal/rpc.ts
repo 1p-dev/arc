@@ -55,9 +55,15 @@ function paramsOf(raw: unknown, allowed: ReadonlySet<string>, method: string): C
   if (typeof raw !== "object" || Array.isArray(raw)) {
     return { ok: false, message: `${method} params must be an object.` };
   }
-  const unknown = Object.keys(raw).filter((key) => !allowed.has(key));
-  return unknown.length > 0
-    ? { ok: false, message: `${method} does not take ${unknown.join(", ")}.` }
+  // Counted, never named: a name the caller made up is the caller's text, and
+  // the gateway logs an error frame's message when verbose (review of lane C,
+  // finding 12). The names it does take are ours to list.
+  const unknown = Object.keys(raw).filter((key) => !allowed.has(key)).length;
+  return unknown > 0
+    ? {
+        ok: false,
+        message: `${method} does not take ${unknown === 1 ? "one of the parameters" : `${unknown} of the parameters`} it was sent; it takes ${[...allowed].join(", ")}.`,
+      }
     : { ok: true, value: raw as Record<string, unknown> };
 }
 

@@ -69,12 +69,12 @@ describe("journal.append and journal.query", () => {
     [
       "a forged manager",
       { sessionKey: ARC.worker1.sessionKey, status: "active", note: "x", managerKey: ARC.stranger.sessionKey },
-      /does not take managerKey/,
+      /does not take one of the parameters/,
     ],
     [
       "a forged writer",
       { sessionKey: ARC.worker1.sessionKey, status: "active", note: "x", who: "main" },
-      /does not take who/,
+      /does not take one of the parameters/,
     ],
     ["a malformed session", { sessionKey: "agent::x", status: "active", note: "x" }, /sessionKey must name a session/],
     [
@@ -110,7 +110,7 @@ describe("journal.append and journal.query", () => {
   });
 
   it.each<[string, unknown, RegExp]>([
-    ["an unknown param", { sessionKeys: ["a"] }, /does not take sessionKeys/],
+    ["an unknown param", { sessionKeys: ["a"] }, /does not take one of the parameters/],
     ["a byte budget past the ceiling", { maxBytes: JOURNAL_RPC_MAX_BYTES + 1 }, /maxBytes/],
     ["a forged cursor", { cursor: "../../etc" }, /^cursor is not one/],
     ["a branch with no session", { scope: "branch" }, /^scope branch needs/],
