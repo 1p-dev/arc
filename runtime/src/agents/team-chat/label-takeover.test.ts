@@ -126,6 +126,15 @@ describe("holderHasEnded: stopped, failed or timed out, and no live run", () => 
     ["a session that never ran", {}, false, false],
     ["a stopped status with a live run", { status: "killed" }, true, false],
     ["a coding-harness session", { status: "done", acp: { state: "idle" } }, false, false],
+    // Arc lane F: a halt is recorded beside the status, which stays `done` for
+    // a session that was idle when its branch was halted.
+    [
+      "an idle session its manager's stop halted",
+      { status: "done", haltedAt: 1, haltedBy: "agent:main:main" },
+      false,
+      true,
+    ],
+    ["a halted session that is running again", { status: "done", haltedAt: 1 }, true, false],
   ])("%s", (_case, entry, runActive, ended) => {
     expect(holderHasEnded({ sessionId: "s", updatedAt: 1, ...entry } as SessionEntry, runActive)).toBe(ended);
   });

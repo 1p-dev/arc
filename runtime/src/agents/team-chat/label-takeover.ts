@@ -103,17 +103,19 @@ const STOPPED_STATUSES: ReadonlySet<SessionEntry["status"]> = new Set(["killed",
 
 /**
  * Has the session holding a label ended? No live run, and the store says its
- * last run was stopped, failed or timed out, or a stop was recorded on a run
- * the gateway never saw end. NOT a finished turn: every normal turn end writes
- * `done`, and an idle session still holds its position and wakes on the next
- * message (review of lane D, must-fix 1). A coding-harness session keeps its
- * own state outside this store, so it is never taken from.
+ * last run was stopped, failed or timed out, a stop was recorded on a run the
+ * gateway never saw end, or a manager's stop halted it, idle or not (arc lane
+ * F: a halt is recorded beside the status, which stays `done` for a session
+ * that was idle). NOT a finished turn: every normal turn end writes `done`,
+ * and an idle session still holds its position and wakes on the next message
+ * (review of lane D, must-fix 1). A coding-harness session keeps its own state
+ * outside this store, so it is never taken from.
  */
 export function holderHasEnded(entry: SessionEntry, runActive: boolean): boolean {
   if (runActive || entry.acp) {
     return false;
   }
-  return entry.abortedLastRun === true || STOPPED_STATUSES.has(entry.status);
+  return entry.abortedLastRun === true || STOPPED_STATUSES.has(entry.status) || typeof entry.haltedAt === "number";
 }
 
 /** `<label><suffix>`, cut from the label's end when it would pass the label limit. */
