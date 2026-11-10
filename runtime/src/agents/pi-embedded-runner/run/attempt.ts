@@ -90,9 +90,9 @@ import {
 } from "../../compaction-warning.js";
 import { resolveCompactionCharsPerToken } from "../../compaction.js";
 import {
-  buildContextNoticeEntry,
   type ContextNoticeActions,
   createContextNoticeMonitor,
+  emitContextNotice,
   turnMayPin,
 } from "../../context-notices.js";
 import { ensureCustomApiRegistered } from "../../custom-api-registry.js";
@@ -223,7 +223,6 @@ import {
   registerRunAgentCompaction,
   requestAgentCompaction,
 } from "./agent-compaction-seam.js";
-import { appendBeforeCall } from "./append-before-call.js";
 import { attachPinnedFiles } from "./attach-pinned-files.js";
 import { attachTrailingModelContext } from "./attach-trailing-model-context.js";
 import {
@@ -2400,7 +2399,6 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     let session: Awaited<ReturnType<typeof createHeadlessAgentSession>>["session"] | undefined;
     let removeReplyTimeContext: (() => void) | undefined;
     let removePinnedFiles: (() => void) | undefined;
-    let removeContextNotices: (() => void) | undefined;
     let removeTrailingModelContext: (() => void) | undefined;
     let removeToolResultContextGuard: (() => void) | undefined;
     let removeTeamChatRunInputRecord: (() => void) | undefined;
@@ -2534,10 +2532,10 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       let modelSwitchPausePropagated = false;
       let modelSwitchSnapshot: PlayerOneCompactionSafeSeamSnapshot | undefined;
       let compactionWarningMonitor: ReturnType<typeof createCompactionWarningMonitor> | undefined;
-      // The context notices at 60/80/90% (context-notices.ts), measured and
-      // decided at the poll before a model call (append-before-call.ts).
+      // The context notices at 60/80/90% (context-notices.ts): fed the warning
+      // monitor's projection, delivered through the central helper.
       let contextNoticeMonitor: ReturnType<typeof createContextNoticeMonitor> | undefined;
-      let takeContextNotice: ((inView: readonly AgentMessage[]) => AgentMessage[]) | undefined;
+      let observeContextNotice: ((projectedTokens: number) => void) | undefined;
       let refreshCompactionBoundaryInputs: (() => void) | undefined;
       const configuredExtraParams = resolveExtraParams({
         cfg: params.config,
@@ -2825,16 +2823,6 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           sessionKey: params.sessionKey,
         });
       }
-      // Also before the trailing context, which must stay the last message of
-      // the call that sends it. The monitor is made with the boundaries below;
-      // the first poll comes after that.
-      if (!engramCompactionSession && warningSessionKey) {
-        removeContextNotices = appendBeforeCall(activeSession.agent, (inView) =>
-          // Nothing while a compaction is pending: it would describe a context
-          // about to be replaced.
-          playerOneCompactionScheduler?.getPendingRequest() ? [] : (takeContextNotice?.(inView) ?? []),
-        );
-      }
       abortSessionForYield = () => {
         yieldAbortSettled = Promise.resolve(activeSession.abort());
       };
@@ -2900,6 +2888,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
                     preflightImpossibleFitReason !== undefined,
                   );
                 playerOneCompactionScheduler?.observeProjectedInputTokens(projectedTokens, compactionBoundaries);
+                observeContextNotice?.(projectedTokens);
                 // transformContext runs after the preceding tool batch is
                 // durable and before the next provider subcall. Pause here so
                 // Player One can compact outside the active Pi session, then resume.
@@ -3533,6 +3522,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
                 const projectedTokens =
                   /* secret-scan-ok -- token count */ warningMonitor.observeAssistantPromptTokens(promptTokens);
                 playerOneCompactionScheduler?.observeProjectedInputTokens(projectedTokens, compactionBoundaries);
+                observeContextNotice?.(projectedTokens);
                 params.onProviderPromptTokens?.(projectedTokens);
               },
             }
@@ -3874,36 +3864,44 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
               `[compaction-warning] suppressed session=${warningSessionKey} mechanism=${boundaries.suppression} generation=${generation}`,
             );
           }
-          if (warningRuntime && generation && !preflightImpossibleFitReason) {
-            const noticeModel = `${params.provider.trim()}/${params.modelId.trim()}`;
+          if (warningRuntime && warningSessionKey && generation && !preflightImpossibleFitReason) {
             const noticeMonitor = createContextNoticeMonitor({
               getBoundaries: () => compactionBoundaries,
-              model: noticeModel,
               generation,
               scan: warningRuntime.scan,
               warningGiven: warningRuntime.initialState.emitted,
             });
             contextNoticeMonitor = noticeMonitor;
-            // Name only what this turn can reach, now or through `tools_load`
+            // Name only what this session can do, now or through `tools_load`
             // (review finding 3): a jailed agent or a public link hears the
             // figures alone.
             const reachable = (name: string) =>
               allowedToolNames.has(name) || (allowedToolNames.has("tools_load") && loadableToolNames.has(name));
-            takeContextNotice = (inView) => {
-              const notice = noticeMonitor.take(inView);
+            observeContextNotice = (projectedTokens) => {
+              // Nothing while a compaction is pending: it would describe a
+              // context about to be replaced.
+              const notice = playerOneCompactionScheduler?.getPendingRequest()
+                ? undefined
+                : noticeMonitor.observe(projectedTokens);
               if (!notice) {
-                return [];
+                return;
               }
               const actions: ContextNoticeActions = {
                 compact: playerOneCompactionScheduler !== undefined && reachable("oc_subagents"),
-                save: reachable("save_memory") || reachable("write"),
+                save: reachable("save_memory"),
                 pin: reachable("pins") && turnMayPin(params),
               };
               log.info(
                 `context notice: mark=${notice.mark} pct=${notice.pct} used=${notice.usedTokens} ` +
                   `limit=${notice.compactionTriggerTokens} compact=${actions.compact} runId=${params.runId}`,
               );
-              return [buildContextNoticeEntry(notice, { generation, model: noticeModel, actions })];
+              emitContextNotice({
+                sessionKey: warningSessionKey,
+                generation,
+                model: `${params.provider.trim()}/${params.modelId.trim()}`,
+                notice,
+                actions,
+              });
             };
           }
           compactionWarningMonitor = preflightImpossibleFitReason
@@ -4670,7 +4668,6 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       removeReplyTimeContext?.();
       removeTrailingModelContext?.();
       removePinnedFiles?.();
-      removeContextNotices?.();
       removeToolResultContextGuard?.();
       removeTeamChatRunInputRecord?.();
       // G1 patch (auto-yield-after-tools-load): drop the per-session yield

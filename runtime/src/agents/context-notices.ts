@@ -1,20 +1,20 @@
-import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { estimateTokens } from "@earendil-works/pi-coding-agent/core/compaction/compaction";
 import { type InputProvenance, readHttpApiSourceChannel } from "../sessions/input-provenance.js";
-import { buildSystemEntryMessage } from "../sessions/system-entry.js";
 import type { CompactionBoundaries } from "./compaction-boundaries.js";
-import { type CompactionGenerationScan, readAssistantPromptObservation } from "./compaction-generation.js";
+import type { CompactionGenerationScan } from "./compaction-generation.js";
+import { compactionPoint, deliverInBackground, describeContextFill, formatTokens } from "./compaction-warning.js";
+import type { DeliverSessionInputParams, DeliverSessionInputResult } from "./session-input/types.js";
 
 /**
  * Context notices: the session is told, as a hidden typed system entry, when
  * its context first passes 60%, 80% and 90% of the point where automatic
- * compaction starts, with the figures and what it can do about it
- * (private-repo/1p/plans/compaction/sections/03-the-warning.md#context-notices,
- * operator 2026-11-10). The pre-compaction warning (`compaction-warning.ts`) is
- * the last rung of the same ladder; where a mark would say what it says, only
- * the warning speaks. Decided from runtime state alone, never from anything
- * the model wrote; placed before a model call the turn makes anyway
- * (`run/append-before-call.ts`), so a notice never starts a turn or adds a call.
+ * compaction starts (private-repo/1p/plans/compaction/sections/03-the-warning.md#context-notices,
+ * operator 2026-11-10). Each says something different: 60% asks for the
+ * housekeeping, 80% to prepare for compaction, 90% that it is due. The
+ * pre-compaction warning (`compaction-warning.ts`) is the last rung; where a
+ * mark would say what it says, only the warning speaks. Decided from runtime
+ * state alone, never from anything the model wrote, and delivered when the
+ * mark is passed through the central helper for system-type entries, which
+ * interrupts like any other (operator, 2026-11-10).
  */
 
 export const CONTEXT_NOTICE_MARKS = [60, 80, 90] as const;
@@ -28,32 +28,6 @@ type NoticeBoundaries = Pick<
   CompactionBoundaries,
   "contextWindowTokens" | "warningBoundaryTokens" | "compactionTriggerTokens" | "suppression" | "impossibleFitReason"
 >;
-
-type FillBoundaries = Pick<CompactionBoundaries, "contextWindowTokens" | "compactionTriggerTokens">;
-
-/**
- * Where automatic compaction starts: the model's window, unless an early
- * trigger or an agent's context cap sets it lower. The marks and the
- * percentage are of this, so a capped session still has a ladder (review
- * finding 8); on a default session it is the window `oc_context_usage` uses.
- */
-function compactionPoint(boundaries: FillBoundaries): number {
-  const trigger = boundaries.compactionTriggerTokens;
-  return trigger > 0 ? Math.min(trigger, boundaries.contextWindowTokens) : boundaries.contextWindowTokens;
-}
-
-export const formatTokens = (value: number): string => Math.round(value).toLocaleString("en-US");
-
-/** "context is 61% full, about 122,400 of 200,000 tokens": the figure every rung shows. */
-export function describeContextFill(usedTokens: number, boundaries: FillBoundaries): string {
-  const limit = compactionPoint(boundaries);
-  const pct = limit > 0 ? Math.min(100, Math.floor((usedTokens * 100) / limit)) : 100;
-  const lower =
-    limit < boundaries.contextWindowTokens
-      ? `, the point set for automatic compaction (the model's window is ${formatTokens(boundaries.contextWindowTokens)})`
-      : "";
-  return `context is ${pct}% full, about ${formatTokens(usedTokens)} of ${formatTokens(limit)} tokens${lower}`;
-}
 
 /** The marks this session uses, each as the token count that passes it. */
 export function resolveContextNoticeMarks(
@@ -121,37 +95,6 @@ export function decideContextNotice(params: {
   };
 }
 
-/**
- * The context's size when a notice is delivered, not when its mark was
- * passed (operator, 2026-11-10: a notice that waits for a manager's next
- * message must not report the size from hours before): the provider's own
- * count for the newest reply on this model, plus an estimate of everything
- * after it, the reply included. Undefined until this generation has such a
- * reply: one kept from before the latest compaction measured another context.
- */
-export function measureContextNow(messages: readonly AgentMessage[], model: string): number | undefined {
-  let compactedAt: number | undefined;
-  for (const message of messages) {
-    const at = (message as { timestamp?: unknown }).timestamp;
-    if ((message as { role?: unknown }).role === "compactionSummary" && typeof at === "number") {
-      compactedAt = Math.max(compactedAt ?? at, at);
-    }
-  }
-  for (let index = messages.length - 1; index >= 0; index--) {
-    const reply = readAssistantPromptObservation(messages[index]);
-    if (reply?.model !== model || reply.promptTokens === undefined) {
-      continue;
-    }
-    const at = (messages[index] as { timestamp?: unknown }).timestamp;
-    if (compactedAt !== undefined && !(typeof at === "number" && at > compactedAt)) {
-      return undefined;
-    }
-    const after = messages.slice(index).reduce((sum, message) => sum + Math.max(0, estimateTokens(message)), 0);
-    return reply.promptTokens + after;
-  }
-  return undefined;
-}
-
 /** What the notice may tell this session to do: only what its turn can reach (review finding 3). */
 export type ContextNoticeActions = { compact: boolean; save: boolean; pin: boolean };
 
@@ -179,49 +122,82 @@ export function turnMayPin(turn: {
   );
 }
 
+/**
+ * Each mark says one thing (operator, 2026-11-10): 60% the housekeeping and
+ * nothing about compaction, 80% prepare for compaction, 90% it is due. Only
+ * the steps this session can take are named.
+ */
 export function buildContextNoticeText(notice: ContextNotice, actions: ContextNoticeActions): string {
-  const what = [
-    "Compaction replaces your older turns with a summary.",
-    actions.compact
-      ? "Compacting yourself at a good place, such as a finished step or the end of a turn before a long wait, puts that cut where you choose rather than wherever the context runs out: call `oc_subagents` with action `compact`."
-      : "",
-    actions.save ? "Before it happens, save to memory or a file whatever the summary must not lose." : "",
+  const fill = `Your ${describeContextFill(notice.usedTokens, notice)}.`;
+  const remaining = formatTokens(notice.remainingTokens);
+  const housekeeping = [
+    actions.save ? "save to memory what you would want later" : "",
     actions.pin
-      ? "A short note of where you are and what comes next can be pinned with `pins`, as a file or a short text: pins are given again in full after every compaction."
+      ? "pin what you must keep in front of you, such as a skill you are using or information you need, and look over your pins to remove what you no longer need"
       : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
-  return `[Context notice]
-Your ${describeContextFill(notice.usedTokens, notice)}. Automatic compaction starts in about ${formatTokens(notice.remainingTokens)} more.
-
-${what}
-
-This needs no reply and is not work: carry on with what you were doing, and leave it out of what you tell the user, since it is routine.`;
+  ].filter(Boolean);
+  let next = "";
+  if (notice.mark === 60) {
+    const steps = housekeeping.join("; ");
+    next = steps ? `${steps.charAt(0).toUpperCase()}${steps.slice(1)}.` : "";
+  } else if (notice.mark === 80) {
+    const steps = [
+      ...housekeeping,
+      actions.compact
+        ? "at a good pause, such as a finished step, compact yourself with `oc_subagents` action `compact`"
+        : "",
+    ].filter(Boolean);
+    next = `Prepare for compaction, which starts in about ${remaining} more${steps.length > 0 ? `: ${steps.join("; ")}` : ""}.`;
+  } else {
+    next = `Compaction is due: it starts in about ${remaining} more.`;
+  }
+  return `[Context notice]\n${fill}${next ? `\n\n${next}` : ""}`;
 }
 
-export function buildContextNoticeEntry(
-  notice: ContextNotice,
-  params: { generation: string; model: string; actions: ContextNoticeActions },
-): AgentMessage {
-  return buildSystemEntryMessage({
-    type: "context-notice",
-    text: buildContextNoticeText(notice, params.actions),
-    data: { ...notice, model: params.model, generation: params.generation },
-  });
+/**
+ * Deliver a notice through the central helper (`deliverSystemSessionInput`),
+ * interrupting like any system-type message: into the running turn at its next
+ * steering boundary, or as a turn of its own when the session is idle, whose
+ * reply nobody sees (operator, 2026-11-10: "it shouldnt be visible to users").
+ * The key makes a repeat of the same mark in the same generation harmless.
+ */
+export function emitContextNotice(params: {
+  sessionKey: string;
+  generation: string;
+  /** `provider/model` the figures are for. */
+  model: string;
+  notice: ContextNotice;
+  actions: ContextNoticeActions;
+  deliver?: (params: DeliverSessionInputParams) => Promise<DeliverSessionInputResult>;
+  logWarn?: (message: string) => void;
+}): void {
+  deliverInBackground(
+    {
+      sessionKey: params.sessionKey,
+      idempotencyKey: `context-notice:${params.sessionKey}:${params.generation}:${params.notice.mark}`,
+      steerMode: "interrupt",
+      input: {
+        kind: "system",
+        type: "context-notice",
+        text: buildContextNoticeText(params.notice, params.actions),
+        severity: "info",
+        suppressAssistantDisplay: true,
+        data: { ...params.notice, model: params.model, generation: params.generation },
+      },
+    },
+    { what: "context notice", deliver: params.deliver, logWarn: params.logWarn },
+  );
 }
 
 export type ContextNoticeMonitor = {
   /** The pre-compaction warning was given: no notice follows it in this generation. */
   noteWarningGiven: () => void;
-  /** The notice due now, measured from the messages in view, recorded as given. */
-  take: (messages: readonly AgentMessage[]) => ContextNotice | undefined;
+  /** A projected prompt size, from either seam the warning monitor reads; returns the notice now due, recorded as given. */
+  observe: (projectedTokens: number) => ContextNotice | undefined;
 };
 
 export function createContextNoticeMonitor(params: {
   getBoundaries: () => NoticeBoundaries | undefined;
-  /** `provider/model` the attempt runs on. */
-  model: string;
   generation: string;
   scan: CompactionGenerationScan;
   warningGiven: boolean;
@@ -242,21 +218,20 @@ export function createContextNoticeMonitor(params: {
     noteWarningGiven() {
       warningGiven = true;
     },
-    take(messages) {
+    observe(projectedTokens) {
       const boundaries = params.getBoundaries();
-      const used = measureContextNow(messages, params.model);
-      if (!boundaries || used === undefined) {
+      if (!boundaries || !Number.isFinite(projectedTokens)) {
         return undefined;
       }
+      const used = Math.max(0, Math.floor(projectedTokens));
       firstMeasured ??= used;
       const startedPast = resolveContextNoticeMarks(boundaries)
         .filter((entry) => (firstMeasured ?? 0) >= entry.tokens)
         .at(-1)?.mark;
-      const floor = Math.min(carried, startedPast ?? 0);
       const notice = decideContextNotice({
         usedTokens: used,
         boundaries,
-        highestGiven: Math.max(highestGiven, floor),
+        highestGiven: Math.max(highestGiven, Math.min(carried, startedPast ?? 0)),
         warningGiven,
       });
       if (notice) {

@@ -79,8 +79,10 @@ const NANO_BASELINE = [
   "nano-misc",
   "nano-todo",
   // Joined 2026-11-10 (Frank), last so no earlier position in the cached prefix
-  // moves: what pins are and which tool manages them.
+  // moves: what pins are and which tool manages them, then context notices,
+  // which come from the system and are to be followed.
   "nano-pins",
+  "nano-context-notices",
 ];
 
 /**

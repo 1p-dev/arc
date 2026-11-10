@@ -83,10 +83,10 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "compaction", // history compacted
   "compaction-warning", // context is approaching the platform-managed compaction trigger
   // The context first passed 60%, 80% or 90% of where compaction starts in this
-  // generation (`agents/context-notices.ts`): the figures, and that the agent
-  // may save and compact at a good place. Placed right before a model call the
-  // turn makes anyway (`run/append-before-call.ts`), so it never starts a
-  // turn and needs no tool classification. Hidden; runtime-written only.
+  // generation (`agents/context-notices.ts`): the figures and the steps for that
+  // mark. Delivered through `deliverSystemSessionInput`, interrupting like the
+  // warning; an idle session takes it as a turn with its ordinary tools
+  // (`engram/runtime-policy.ts`) and a reply nobody sees. Never shown in chat.
   "context-notice",
   "abort", // run interrupted
   "gateway-restart", // runtime went down / came back
@@ -294,9 +294,6 @@ export type SystemEntryType = (typeof SYSTEM_ENTRY_TYPE_VALUES)[number];
 export const RUNTIME_WRITTEN_SYSTEM_ENTRY_TYPES = [
   "pinned-files",
   "manager-stop",
-  // A forged one would tell the agent its context is full, and the monitor
-  // reads the given marks back from the transcript.
-  "context-notice",
 ] as const satisfies readonly SystemEntryType[];
 
 /** The types a caller may send in. */

@@ -348,6 +348,7 @@ const NANO_BASELINE = [
   "nano-misc", // tiny pointers for interrupt-driven skills (load-on-trigger, e.g. PENDING_FLOW_ASKS -> flow-ask-mediator)
   "nano-todo", // maintain a conversation TODO list for multi-step or changing work
   "nano-pins", // what pins are, why to use them, and which tool manages them (Frank, 2026-11-10)
+  "nano-context-notices", // context notices come from the system, unseen by the user: follow them (Frank, 2026-11-10)
 ];
 
 /** Nano-skills added for agents that touch platform configuration. */

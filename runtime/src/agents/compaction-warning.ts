@@ -3,7 +3,6 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { WARNING_REARM_WINDOW_RATIO, type CompactionBoundaries } from "./compaction-boundaries.js";
 import { type CompactionGenerationScan, scanCompactionGeneration } from "./compaction-generation.js";
 import { readLatestCompletedCompactionMarker } from "./compaction-status.js";
-import { describeContextFill, formatTokens } from "./context-notices.js";
 import { CHARS_PER_TOKEN_ESTIMATE } from "./pi-embedded-runner/tool-result-char-estimator.js";
 import type { DeliverSessionInputParams, DeliverSessionInputResult } from "./session-input/types.js";
 
@@ -97,6 +96,33 @@ export function resolveCompactionWarningRuntimeState(params: {
   return result({ armed: true, emitted: false, authoritativeRearmPending: false });
 }
 
+type FillBoundaries = Pick<CompactionBoundaries, "contextWindowTokens" | "compactionTriggerTokens">;
+
+/**
+ * Where automatic compaction starts: the model's window, unless an early
+ * trigger or an agent's context cap sets it lower. Every rung of the ladder
+ * (the context notices, then this warning) gives its figures as a share of it,
+ * so a capped session still has a ladder; on an ordinary session it is the
+ * window `oc_context_usage` divides by.
+ */
+export function compactionPoint(boundaries: FillBoundaries): number {
+  const trigger = boundaries.compactionTriggerTokens;
+  return trigger > 0 ? Math.min(trigger, boundaries.contextWindowTokens) : boundaries.contextWindowTokens;
+}
+
+export const formatTokens = (value: number): string => Math.round(value).toLocaleString("en-US");
+
+/** "context is 61% full, about 122,400 of 200,000 tokens": the figure every rung shows. */
+export function describeContextFill(usedTokens: number, boundaries: FillBoundaries): string {
+  const limit = compactionPoint(boundaries);
+  const pct = limit > 0 ? Math.min(100, Math.floor((usedTokens * 100) / limit)) : 100;
+  const lower =
+    limit < boundaries.contextWindowTokens
+      ? `, the point set for automatic compaction (the model's window is ${formatTokens(boundaries.contextWindowTokens)})`
+      : "";
+  return `context is ${pct}% full, about ${formatTokens(usedTokens)} of ${formatTokens(limit)} tokens${lower}`;
+}
+
 /**
  * The last rung of the ladder the context notices start (`context-notices.ts`),
  * so it shows the same figures. It names no tool: when the last reply of a turn
@@ -106,7 +132,7 @@ export function resolveCompactionWarningRuntimeState(params: {
  */
 export function buildCompactionWarningText(params: {
   projectedTokens: number;
-  boundaries: Pick<CompactionBoundaries, "contextWindowTokens" | "compactionTriggerTokens">;
+  boundaries: FillBoundaries;
   remainingTokens: number;
 }): string {
   return `[Pre-compaction notice]
@@ -122,6 +148,24 @@ async function defaultDeliver(params: DeliverSessionInputParams): Promise<Delive
   return await deliverSystemSessionInput(params);
 }
 
+/**
+ * Deliver a rung of the ladder through the central helper for system-type
+ * entries (`deliverSystemSessionInput`), fire and forget: it throws outside
+ * the gateway process, so a failure is logged, never thrown into the run.
+ */
+export function deliverInBackground(
+  params: DeliverSessionInputParams,
+  deps: { what: string; deliver?: DeliverCompactionWarning; logWarn?: CompactionWarningLogger },
+): void {
+  const deliver = deps.deliver ?? defaultDeliver;
+  const logWarn = deps.logWarn ?? ((message: string) => log.warn(message));
+  void Promise.resolve()
+    .then(async () => await deliver(params))
+    .catch((error) => {
+      logWarn(`${deps.what} delivery failed: ${error instanceof Error ? error.message : String(error)}`);
+    });
+}
+
 export function emitCompactionWarning(params: {
   sessionKey: string;
   generation: string;
@@ -134,45 +178,37 @@ export function emitCompactionWarning(params: {
 }): void {
   const projectedTokens = Math.max(0, Math.floor(params.projectedTokens));
   const remainingTokens = Math.max(0, Math.floor(params.boundaries.compactionTriggerTokens - projectedTokens));
-  const idempotencyKey = `compaction-warning:${params.sessionKey}:${params.generation}`;
-  const deliver = params.deliver ?? defaultDeliver;
-  const logWarn = params.logWarn ?? ((message: string) => log.warn(message));
-
-  void Promise.resolve()
-    .then(
-      async () =>
-        await deliver({
-          sessionKey: params.sessionKey,
-          idempotencyKey,
-          steerMode: "interrupt",
-          input: {
-            kind: "system",
-            type: "compaction-warning",
-            text: buildCompactionWarningText({ projectedTokens, boundaries: params.boundaries, remainingTokens }),
-            severity: "warn",
-            rollupKey: COMPACTION_WARNING_ROLLUP_KEY,
-            modelContextLimit: 1,
-            data: {
-              projectedTokens,
-              contextWindowTokens: params.boundaries.contextWindowTokens, // secret-scan-ok
-              warningBoundaryTokens: params.boundaries.warningBoundaryTokens, // secret-scan-ok
-              compactionTriggerTokens: params.boundaries.compactionTriggerTokens, // secret-scan-ok
-              ...(params.boundaries.diagnostics
-                ? {
-                    estimatedImmutablePromptTokens: params.boundaries.diagnostics.estimatedImmutablePromptTokens, // secret-scan-ok
-                  }
-                : {}),
-              remainingTokens,
-              model: `${params.provider}/${params.model}`,
-              mechanism: COMPACTION_WARNING_MECHANISM,
-              generation: params.generation,
-            },
-          },
-        }),
-    )
-    .catch((error) => {
-      logWarn(`compaction warning delivery failed: ${error instanceof Error ? error.message : String(error)}`);
-    });
+  deliverInBackground(
+    {
+      sessionKey: params.sessionKey,
+      idempotencyKey: `compaction-warning:${params.sessionKey}:${params.generation}`,
+      steerMode: "interrupt",
+      input: {
+        kind: "system",
+        type: "compaction-warning",
+        text: buildCompactionWarningText({ projectedTokens, boundaries: params.boundaries, remainingTokens }),
+        severity: "warn",
+        rollupKey: COMPACTION_WARNING_ROLLUP_KEY,
+        modelContextLimit: 1,
+        data: {
+          projectedTokens,
+          contextWindowTokens: params.boundaries.contextWindowTokens, // secret-scan-ok
+          warningBoundaryTokens: params.boundaries.warningBoundaryTokens, // secret-scan-ok
+          compactionTriggerTokens: params.boundaries.compactionTriggerTokens, // secret-scan-ok
+          ...(params.boundaries.diagnostics
+            ? {
+                estimatedImmutablePromptTokens: params.boundaries.diagnostics.estimatedImmutablePromptTokens, // secret-scan-ok
+              }
+            : {}),
+          remainingTokens,
+          model: `${params.provider}/${params.model}`,
+          mechanism: COMPACTION_WARNING_MECHANISM,
+          generation: params.generation,
+        },
+      },
+    },
+    { what: "compaction warning", deliver: params.deliver, logWarn: params.logWarn },
+  );
 }
 
 export type CompactionWarningMonitorSnapshot = {
