@@ -9,8 +9,8 @@ import type { JournalCursor } from "./fields.js";
  * by the LIMIT in rows read as well as in rows deleted, with no probe per row.
  * Their file rows go with them (`ON DELETE CASCADE`).
  *
- * One statement, so it takes the write lock as its first act and a busy
- * failure has deleted nothing, as the write slot requires.
+ * One autocommit statement: it reads before it takes the write lock, but a
+ * busy failure has deleted nothing, so the write slot may retry it.
  */
 
 export type JournalPruneBatchParams = {

@@ -797,8 +797,8 @@ export function installPlayerOneRegistrations({ cfg, log, bootJobs }: PlayerOneR
       );
     }
   });
-  // Only a timer: the arc journal's daily prune, its first pass 15 minutes after
-  // the scheduler starts (journal/prune.ts).
+  // Only a timer: the arc journal's prune, every 10 minutes on the maintenance
+  // scheduler, its first pass 10 minutes after the scheduler starts (journal/prune.ts).
   void bootRun("journal:prune", async () => {
     try {
       startJournalPrune();

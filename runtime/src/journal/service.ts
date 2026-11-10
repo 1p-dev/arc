@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { readJournalBranch, type JournalBranchReader } from "./branch.js";
 import { parseJournalWrite, type JournalWriteFields } from "./fields.js";
 import { identifyJournalSession, type JournalIdentity } from "./identity.js";
-import { journalCapCheck } from "./prune.js";
 import type { JournalScopeResolved } from "./query-plan.js";
 import { parseJournalRead } from "./read-filters.js";
 import { createJournalStore, type JournalPage, type JournalStore } from "./store.js";
@@ -20,8 +19,6 @@ export type JournalServiceDeps = {
   now: () => number;
   identify: (sessionKey: string) => JournalIdentity | null;
   branch: JournalBranchReader;
-  /** Told of each new entry (not of a repeat): the cap check (`prune.ts`). */
-  onWritten?: () => void;
 };
 
 let defaultStore: JournalStore | null = null;
@@ -33,7 +30,6 @@ function defaultDeps(): JournalServiceDeps {
     now: Date.now,
     identify: identifyJournalSession,
     branch: readJournalBranch,
-    onWritten: () => journalCapCheck().noteWrite(),
   };
 }
 
@@ -102,9 +98,6 @@ export async function appendJournalEntry(
     files: fields.value.files,
     idemKey: duplicateKey(params.idemKey, fields.value),
   });
-  if (!written.duplicate) {
-    deps.onWritten?.();
-  }
   return { ok: true, ...written, identity };
 }
 
