@@ -28,6 +28,7 @@ export const BRANCH_STOP_EVENTS = {
   unproven: "branch-stop-unproven",
   listingFailed: "branch-stop-listing-failed",
   truncated: "branch-stop-truncated",
+  nodeFailed: "branch-stop-node-failed",
 } as const;
 
 /** The most sessions one branch stop reads below a session. */
@@ -39,6 +40,8 @@ export type BranchStopResult = {
   skippedAcp: string[];
   /** The branch held more than one read: sessions past it were not stopped. */
   truncated: boolean;
+  /** Sessions the sweep tried to stop and could not; each was logged. */
+  failed: string[];
 };
 
 export type BranchStopDeps = {
@@ -87,7 +90,7 @@ export async function stopSessionBranch(params: {
   const { sessionKey, seen, deps } = params;
   const stoppedKeys = params.stopped ?? new Set<string>();
   const log = deps.log ?? branchLog();
-  const result: BranchStopResult = { killed: 0, labels: [], skippedAcp: [], truncated: false };
+  const result: BranchStopResult = { killed: 0, labels: [], skippedAcp: [], truncated: false, failed: [] };
   const add = (stopped: { killed: number; labels: string[]; keys: string[] }) => {
     result.killed += stopped.killed;
     result.labels.push(...stopped.labels);
@@ -96,7 +99,16 @@ export async function stopSessionBranch(params: {
     }
   };
 
-  add(await deps.stopRegistryBelow(sessionKey, seen));
+  try {
+    add(await deps.stopRegistryBelow(sessionKey, seen));
+  } catch (error) {
+    // The registry's own walk failing still leaves the sweep below to run.
+    log.warn(
+      { evt: BRANCH_STOP_EVENTS.nodeFailed, session: sessionKey, root: sessionKey, error: String(error) },
+      "the subagent registry's runs below could not all be stopped; the sweep goes on",
+    );
+    result.failed.push(sessionKey);
+  }
 
   let listing: { nodes: SessionTreeNode[]; truncated: boolean };
   try {
@@ -141,13 +153,24 @@ export async function stopSessionBranch(params: {
       result.skippedAcp.push(node.key);
       continue;
     }
-    const stopped = await deps.stopSession(node);
     stoppedKeys.add(node.key);
-    if (stopped.killed) {
-      result.killed += 1;
-      result.labels.push(stopped.label);
+    // One session that cannot be stopped (a locked store, a run that throws on
+    // abort) must not leave the rest of the branch running (adversarial
+    // review, finding 4): it is logged once, reported, and the sweep goes on.
+    try {
+      const stopped = await deps.stopSession(node);
+      if (stopped.killed) {
+        result.killed += 1;
+        result.labels.push(stopped.label);
+      }
+      add(await deps.stopRegistryBelow(node.key, seen));
+    } catch (error) {
+      log.warn(
+        { evt: BRANCH_STOP_EVENTS.nodeFailed, session: node.key, root: sessionKey, error: String(error) },
+        "could not stop this session; the rest of the branch goes on",
+      );
+      result.failed.push(node.key);
     }
-    add(await deps.stopRegistryBelow(node.key, seen));
   }
   return result;
 }

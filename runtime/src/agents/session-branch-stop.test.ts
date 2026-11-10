@@ -81,6 +81,7 @@ describe("stopSessionBranch", () => {
       labels: [worker.key, "a2a-helper", helperChild.key],
       skippedAcp: [],
       truncated: false,
+      failed: [],
     });
   });
 
@@ -120,6 +121,35 @@ describe("stopSessionBranch", () => {
       {
         level: "info",
         fields: { evt: BRANCH_STOP_EVENTS.acpSkipped, session: harness.key, root: ROOT, state: "running" },
+      },
+    ]);
+  });
+
+  it("one session that fails to stop does not end the sweep: it is logged, reported, and the rest are stopped", async () => {
+    const broken = node("agent:main:subagent:broken", 1, ROOT);
+    const after = node("agent:main:subagent:after", 1, ROOT);
+    const setup = deps({ nodes: [broken, after] });
+    const stopSession = setup.deps.stopSession;
+    setup.deps.stopSession = async (target) => {
+      if (target.key === broken.key) {
+        throw new Error("database is locked");
+      }
+      return stopSession(target);
+    };
+
+    const result = await stopSessionBranch({ sessionKey: ROOT, seen: new Set(), deps: setup.deps });
+
+    expect(setup.stopped).toEqual([after.key]);
+    expect(result.failed).toEqual([broken.key]);
+    expect(setup.log.lines.filter((line) => line.fields.evt === BRANCH_STOP_EVENTS.nodeFailed)).toEqual([
+      {
+        level: "warn",
+        fields: {
+          evt: BRANCH_STOP_EVENTS.nodeFailed,
+          session: broken.key,
+          root: ROOT,
+          error: "Error: database is locked",
+        },
       },
     ]);
   });
