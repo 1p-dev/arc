@@ -48,9 +48,24 @@ export async function waitUntil(condition: () => boolean, timeoutMs: number): Pr
   return true;
 }
 
+/**
+ * Is the pid still there, for a stop? A zombie is gone. EPERM is a process we
+ * may not signal but that is still running, such as a command that exec'd into
+ * `sudo`, so it is not reported as ended (re-check 3 of the
+ * background-command halt).
+ */
+function isStillThere(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+  return isPidAlive(pid);
+}
+
 /** Kill a pid's tree and wait for the pid to go. One already gone is not signalled. */
 export async function endPid(pid: number, deps: ProcessEndDeps = {}): Promise<boolean> {
-  const alive = deps.isProcessAlive ?? isPidAlive;
+  const alive = deps.isProcessAlive ?? isStillThere;
   if (!alive(pid)) {
     return true;
   }
