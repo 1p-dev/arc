@@ -33,6 +33,7 @@ const { getToolset } = await import("./registry/toolsets.js");
 const { recordPluginTool } = await import("./registry/catalog.js");
 const { preparePinnedFiles } = await import("../pi-embedded-runner/pinned-files-context.js");
 const { applySessionHandOver } = await import("../session-hand-over-apply.js");
+const { renderForceLoadedSkill } = await import("../prompt/skills-sections.js");
 
 const MAIN = "agent:main:main";
 const MANAGER = "agent:main:subagent:manager";
@@ -43,6 +44,7 @@ const QUIET_ROOT = "agent:main:aa:never-typed-in";
 
 let tempRoot = "";
 let workspace = "";
+let delegateSkill = "";
 let previousStateDir: string | undefined;
 let cfg: PlayerOneConfig;
 const runs: string[] = [];
@@ -63,11 +65,9 @@ beforeEach(async () => {
   fs.writeFileSync(path.join(workspace, "arc", "KEEP.md"), "Kept from before.\n");
   // The worker agent's own workspace skill, found by the lookup skills_load makes.
   const skill = path.join(stateDir, "workspace-worker", "skills", "delegate");
+  delegateSkill = path.join(skill, "SKILL.md");
   fs.mkdirSync(skill, { recursive: true });
-  fs.writeFileSync(
-    path.join(skill, "SKILL.md"),
-    "---\nname: delegate\ndescription: Hand work down.\n---\n\nHand it down.\n",
-  );
+  fs.writeFileSync(delegateSkill, "---\nname: delegate\ndescription: Hand work down.\n---\n\nHand it down.\n");
   process.env.PLAYER_ONE_STATE_DIR = stateDir;
   setSessionsDbPathForTests(path.join(stateDir, "sessions.db"));
   cfg = {
@@ -214,7 +214,7 @@ describe("add and remove leave other pins alone", () => {
 
     expect(removed.details.note).toContain("It is no longer pinned and is not given again");
     expect(removed.details.pins.map((pin: { value: string }) => pin.value)).toEqual(["arc/DIRECTIVE.md"]);
-    expect(removed.details.fileAndTextBytes).toBe("Write the release notes.\n".length);
+    expect(removed.details.totalBytes).toBe("Write the release notes.\n".length);
   });
 
   it("add answers with the pins as they stand after it", async () => {
@@ -239,13 +239,19 @@ describe("add and remove leave other pins alone", () => {
     expect(row(WORKER)?.pins).toEqual(before);
   });
 
-  it(`files and texts stop at 20: the 21st is refused with the way out`, async () => {
-    for (let index = 0; index < 20; index += 1) {
+  // Operator, 2026-11-10: files, texts and skills count towards the 20; tools towards neither limit.
+  it(`files, texts and skills stop at 20 together, and tools never count`, async () => {
+    await call(WORKER, { action: "add", kind: "skill", value: "delegate" }, TIMER);
+    for (let index = 0; index < 19; index += 1) {
       await call(WORKER, { action: "add", kind: "text", value: `note ${index}` }, TIMER);
     }
     const over = await call(WORKER, { action: "add", kind: "text", value: "one more" }, TIMER);
     expect(over.details).toMatchObject({ status: "error", error: expect.stringContaining("Remove one first") });
+    expect(over.details.error).toContain("at most 20 pinned files, texts and skills together");
     expect(row(WORKER)?.pins).toHaveLength(20);
+
+    const tool = await call(WORKER, { action: "add", kind: "tool", value: "journal" }, TIMER);
+    expect(tool.details).toMatchObject({ status: "ok", attached: ["journal"] });
   });
 });
 
@@ -313,12 +319,12 @@ describe("the size check, only when a pin is added", () => {
     await call(WORKER, { action: "add", kind: "file", value: "arc/PLAN.md" }, TIMER);
     const second = await call(WORKER, { action: "add", kind: "text", value: "n".repeat(30 * 1024) }, TIMER);
 
-    expect(second.details).toMatchObject({ status: "ok", fileAndTextBytes: 70 * 1024 });
+    expect(second.details).toMatchObject({ status: "ok", totalBytes: 70 * 1024 });
     expect(second.details.warning).toContain("come to 70 KB, past 64 KB");
     expect(second.details.warning).toContain("arc/PLAN.md (40 KB), the new text (30 KB)");
     expect(second.details.warning).toContain("Reorganize");
     const listed = (await call(WORKER, { action: "list" }, TIMER)).details;
-    expect(listed).toMatchObject({ fileAndTextBytes: 70 * 1024 });
+    expect(listed).toMatchObject({ totalBytes: 70 * 1024 });
     expect(listed.warning).toBeUndefined();
     expect(row(WORKER)?.pins).toHaveLength(2);
   });
@@ -335,6 +341,34 @@ describe("the size check, only when a pin is added", () => {
       error: expect.stringContaining("past the 150 KB a session may hold"),
     });
     expect(row(WORKER)?.pins).toHaveLength(1);
+  });
+
+  // Operator, 2026-11-10: a skill counts by the text the session is given for it.
+  it("a skill counts by its text as the prompt gives it: list shows its size, and an add past 150 KB is refused", async () => {
+    await call(WORKER, { action: "add", kind: "skill", value: "delegate" }, TIMER);
+    const listed = (await call(WORKER, { action: "list" }, TIMER)).details;
+    const given = Buffer.byteLength(
+      renderForceLoadedSkill({
+        name: "delegate",
+        content: fs.readFileSync(delegateSkill, "utf8"),
+        path: delegateSkill,
+      }),
+    );
+    expect(listed.pins).toEqual([expect.objectContaining({ id: "skill:delegate", bytes: given })]);
+    expect(listed.totalBytes).toBe(given);
+
+    fs.writeFileSync(path.join(workspace, "arc", "BIG.md"), "b".repeat(100 * 1024));
+    await call(WORKER, { action: "add", kind: "file", value: "arc/BIG.md" }, TIMER);
+    const handbook = path.join(path.dirname(path.dirname(delegateSkill)), "handbook");
+    fs.mkdirSync(handbook, { recursive: true });
+    fs.writeFileSync(
+      path.join(handbook, "SKILL.md"),
+      `---\nname: handbook\ndescription: Everything.\n---\n\n${"h".repeat(60 * 1024)}\n`,
+    );
+    const over = await call(WORKER, { action: "add", kind: "skill", value: "handbook" }, TIMER);
+    expect(over.details).toMatchObject({ status: "error", error: expect.stringContaining("past the 150 KB") });
+    expect(over.details.error).toContain("skill handbook (60 KB)");
+    expect(row(WORKER)?.loadedSkills).toEqual(["delegate"]);
   });
 
   it("a pin already in place is never judged again: a file that grows on disk is still delivered", async () => {

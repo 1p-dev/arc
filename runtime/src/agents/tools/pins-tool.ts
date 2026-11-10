@@ -36,8 +36,8 @@ const log = createSubsystemLogger("agents/pins");
 const DESCRIPTION =
   "Pin files, texts, skills and tools to your own session, so they stay with it through every compaction. " +
   "action=add with kind and value: file (a path in your workspace) and text (the text itself) are given in full at the start of your next run and again after every compaction; skill (a skill name) is kept in the prompt, as skills_load with persistent keeps it; tool (a tool name or toolset id) is loaded, as tools_load loads it. " +
-  "action=list shows every pin with its id, who pinned it and when, and the size of each file and text. action=remove takes an id from list. add and remove answer with the pins as they stand after. " +
-  `Up to ${MAX_PINS} files and texts, at most 150 KB together; past 64 KB you are warned, because every pin is given again after each compaction. To change a pinned file, edit it. ` +
+  "action=list shows every pin with its id, who pinned it and when, and the size of each file, text and skill. action=remove takes an id from list. add and remove answer with the pins as they stand after. " +
+  `Up to ${MAX_PINS} files, texts and skills, at most 150 KB together; past 64 KB you are warned, because every pin is given again after each compaction. Tools count towards neither. To change a pinned file, edit it. ` +
   "To pin for a session you start, hand it the pins in teammate start.";
 
 const PinsInput = Type.Object(

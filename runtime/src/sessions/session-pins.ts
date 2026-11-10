@@ -7,6 +7,7 @@
  */
 import { randomUUID } from "node:crypto";
 import type { SessionEntry, SessionPin } from "../config/sessions/types.js";
+import { MAX_PINS } from "./pinned-files.js";
 
 export type { SessionPin };
 export type PinKind = SessionPin["kind"];
@@ -22,7 +23,10 @@ export function samePinner(a: PinnedBy, b: PinnedBy): boolean {
 
 export const PIN_KINDS: readonly PinKind[] = ["file", "text", "skill", "tool"];
 
-/** Files and texts together: an add past this is warned, an add past the refusal limit refused (operator, 2026-11-10). */
+/**
+ * Files, texts and skills together, never tools: an add past this is warned,
+ * an add past the refusal limit refused (operator, 2026-11-10).
+ */
 export const PINS_WARNING_BYTES = 64 * 1024;
 /** "a limit of say 150k - that covers 99% of models. Anything bigger than that is mad anyway" (operator, 2026-11-10). */
 export const PINS_REFUSE_BYTES = 150 * 1024;
@@ -146,23 +150,31 @@ function largestThree(sizes: ReadonlyArray<{ label: string; bytes: number }>): s
 }
 
 /**
- * What an add of files and texts may do, judged on the sizes the session's
- * files and texts would have together: refused past `PINS_REFUSE_BYTES`,
- * warned past `PINS_WARNING_BYTES`. Judged only when a pin is added: a pin
- * already in place is always delivered (operator, 2026-11-10).
+ * What an add may do, judged on the session's files, texts and skills as
+ * they would stand after it, one size each: refused past `MAX_PINS` of them
+ * or past `PINS_REFUSE_BYTES`, warned past `PINS_WARNING_BYTES`. Judged only
+ * when a pin is added: a pin already in place is always delivered (operator,
+ * 2026-11-10).
  */
 export function pinsSizeVerdict(
   sizes: ReadonlyArray<{ label: string; bytes: number }>,
   /** At `teammate` start there is no session yet to remove a pin from. */
   atStart = false,
 ): { ok: true; total: number; warning?: string } | { ok: false; message: string } {
+  if (sizes.length > MAX_PINS) {
+    const advice = atStart ? "Pin fewer." : "Remove one first (pins action=remove with its id from action=list).";
+    return {
+      ok: false,
+      message: `A session holds at most ${MAX_PINS} pinned files, texts and skills together. ${advice}`,
+    };
+  }
   const total = sizes.reduce((sum, size) => sum + size.bytes, 0);
   if (total > PINS_REFUSE_BYTES) {
-    const advice = atStart ? "Pin fewer or shorter files and texts" : "Shorten or remove one first";
+    const advice = atStart ? "Pin fewer or shorter files, texts and skills" : "Shorten or remove one first";
     return {
       ok: false,
       message:
-        `This would take the pinned files and texts to ${kilobytes(total, true)}, past the ${kilobytes(PINS_REFUSE_BYTES)} a session may hold. ` +
+        `This would take the pinned files, texts and skills to ${kilobytes(total, true)}, past the ${kilobytes(PINS_REFUSE_BYTES)} a session may hold. ` +
         `The largest: ${largestThree(sizes)}. ${advice}, or pin one short index file that names the others to read when needed.`,
     };
   }
@@ -173,7 +185,7 @@ export function pinsSizeVerdict(
     ok: true,
     total,
     warning:
-      `The pinned files and texts come to ${kilobytes(total)}, past ${kilobytes(PINS_WARNING_BYTES)}. ` +
+      `The pinned files, texts and skills come to ${kilobytes(total)}, past ${kilobytes(PINS_WARNING_BYTES)}. ` +
       "Every pin is given again in full after each compaction, so this much is taken from every context window. " +
       `The largest: ${largestThree(sizes)}. ` +
       `Reorganize them if you can: shorten or merge them, or pin one short index file that names the others to read when needed. A session holds at most ${kilobytes(PINS_REFUSE_BYTES)}.`,

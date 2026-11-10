@@ -7,7 +7,6 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { resolveSessionModelRef } from "../../gateway/session-utils.js";
 import { isAcpSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
-import { MAX_PINS } from "../../sessions/pinned-files.js";
 import {
   isDeliveredPin,
   newPinId,
@@ -56,14 +55,13 @@ export async function deliveredSizes(
   }));
 }
 
-/** Write files and texts, in order, in one write, holding files and texts together to `MAX_PINS`. */
+/** Write files and texts, in order, in one write. The count and the size were judged before (`pinsSizeVerdict`). */
 export async function writeDeliveredPins(
   ctx: PinContext,
   items: readonly DeliveredItem[],
 ): Promise<{ ok: true; added: SessionPin[]; existing: SessionPin[] } | PinsRefusal> {
   const added: SessionPin[] = [];
   const existing: SessionPin[] = [];
-  let overCount = false;
   const written = await writeSessionPins({
     cfg: ctx.cfg,
     sessionKey: ctx.sessionKey,
@@ -83,20 +81,10 @@ export async function writeDeliveredPins(
         next = result.pins;
         (result.existing ? existing : added).push(result.existing ?? pin);
       }
-      overCount = next.filter(isDeliveredPin).length > MAX_PINS;
-      return overCount || added.length === 0 ? null : next;
+      return added.length === 0 ? null : next;
     },
   });
-  if (!written.ok) {
-    return written;
-  }
-  if (overCount) {
-    return {
-      ok: false,
-      message: `A session holds at most ${MAX_PINS} pinned files and texts together. Remove one first (pins action=remove with its id from action=list).`,
-    };
-  }
-  return { ok: true, added, existing };
+  return written.ok ? { ok: true, added, existing } : written;
 }
 
 /** Take the file or text `id` names out of the session's pins. */

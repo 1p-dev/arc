@@ -169,9 +169,25 @@ describe("teammate start's hand-over", () => {
       pinnedText: ["t".repeat(60 * 1024), "u".repeat(30 * 1024)],
     });
     expect(!applied.ok && applied.message).toContain("past the 150 KB a session may hold");
-    expect(!applied.ok && applied.message).toContain("Pin fewer or shorter files and texts");
+    expect(!applied.ok && applied.message).toContain("Pin fewer or shorter files, texts and skills");
     expect(!applied.ok && applied.message).toMatch(/No session was created\.$/);
     expect(loadSessionEntry(NEW).entry?.pins).toBeUndefined();
+  });
+
+  // Operator, 2026-11-10: skills count towards the 150 KB with the files and texts.
+  it("a skill counts with the files and texts: past 150 KB together fails the start, and nothing is loaded", async () => {
+    await setUp();
+    const handbook = path.join(tempRoot, "state", "workspace-worker", "skills", "handbook");
+    fs.mkdirSync(handbook, { recursive: true });
+    fs.writeFileSync(
+      path.join(handbook, "SKILL.md"),
+      `---\nname: handbook\ndescription: Everything.\n---\n\n${"h".repeat(85 * 1024)}\n`,
+    );
+    const applied = await handOver({ pinnedFiles: ["arc/PLAN.md"], skills: ["handbook"] });
+    expect(!applied.ok && applied.message).toContain("past the 150 KB a session may hold");
+    expect(!applied.ok && applied.message).toContain("skill handbook");
+    expect(loadSessionEntry(NEW).entry?.pins).toBeUndefined();
+    expect(loadSessionEntry(NEW).entry?.loadedSkills).toBeUndefined();
   });
 
   // Review of pins, should-fix 6: the creator is warned as a pins add would warn it.

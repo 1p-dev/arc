@@ -8,7 +8,9 @@
  *
  * Files and texts are written to the session's `pins` (`pins-files.ts`).
  * Skills and tools go through their own loaders (`pins-loaded.ts`), so each
- * keeps one store, and a pin records only who and when beside it.
+ * keeps one store, and a pin records only who and when beside it. Files,
+ * texts and skills count towards the limits; tools count towards neither
+ * (operator, 2026-11-10).
  *
  * It stays one file past code-shape's 300 lines because the operator asked
  * for one owner of these operations; the parts that are not operations are
@@ -39,7 +41,7 @@ import {
   removeDeliveredPin,
   writeDeliveredPins,
 } from "./pins-files.js";
-import { addSkillPin, addToolPins, removeLoadedPin } from "./pins-loaded.js";
+import { addToolPins, loadSkillPin, removeLoadedPin, resolveSkillPin, skillSizes } from "./pins-loaded.js";
 import { readPinTargetEntry } from "./pins-store.js";
 
 const log = createSubsystemLogger("agents/pins");
@@ -74,8 +76,8 @@ export type PinRow = {
   pinnedAt: string | null;
 };
 
-/** The session's pins as they stand: the rows `list` gives, and the files' and texts' total. */
-export type PinsState = { pins: PinRow[]; fileAndTextBytes: number };
+/** The session's pins as they stand: the rows `list` gives, and the files', texts' and skills' total. */
+export type PinsState = { pins: PinRow[]; totalBytes: number };
 
 /** A pin, or a skill or tool a loader holds with no pin record: the session loaded it itself. */
 type Listed = Pick<SessionPin, "id" | "kind" | "value"> & Partial<Pick<SessionPin, "by" | "at">>;
@@ -113,40 +115,42 @@ function listed(entry: SessionEntry): Listed[] {
   ];
 }
 
+/** Every file's, text's and skill's size now: what counts towards the limits, tools never (operator, 2026-11-10). */
+async function heldSizes(ctx: PinContext, entry: SessionEntry): Promise<PinSize[]> {
+  return [...(await deliveredSizes(ctx.cfg, ctx.sessionKey, entry)), ...(await skillSizes(ctx, entry))];
+}
+
 async function stateOf(ctx: PinContext, entry: SessionEntry): Promise<PinsState> {
-  const sizes = new Map((await deliveredSizes(ctx.cfg, ctx.sessionKey, entry)).map((size) => [size.id, size]));
-  const pins = listed(entry).map((pin) => rowOf(pin, ctx.pinnedBy, sizes.get(pin.id)));
-  return { pins, fileAndTextBytes: [...sizes.values()].reduce((sum, size) => sum + size.bytes, 0) };
+  const sizes = await heldSizes(ctx, entry);
+  const byId = new Map(sizes.map((size) => [size.id, size]));
+  const pins = listed(entry).map((pin) => rowOf(pin, ctx.pinnedBy, byId.get(pin.id)));
+  return { pins, totalBytes: sizes.reduce((sum, size) => sum + size.bytes, 0) };
 }
 
 const NO_RECORD: PinsRefusal = { ok: false, message: "The session has no stored record yet." };
 
 async function stateNow(ctx: PinContext): Promise<PinsState> {
   const entry = readPinTargetEntry(ctx.sessionKey);
-  return entry ? await stateOf(ctx, entry) : { pins: [], fileAndTextBytes: 0 };
+  return entry ? await stateOf(ctx, entry) : { pins: [], totalBytes: 0 };
 }
 
-/** The session's pins and the files' and texts' total. Enforces nothing. */
+/** The session's pins and the files', texts' and skills' total. Enforces nothing. */
 export async function listPins(ctx: PinContext): Promise<({ ok: true } & PinsState) | PinsRefusal> {
   const entry = readPinTargetEntry(ctx.sessionKey);
   return entry ? { ok: true, ...(await stateOf(ctx, entry)) } : NO_RECORD;
 }
 
+type Weighed = { label: string; bytes: number };
+
 /**
- * Pin files and texts. Every file must read from the session's workspace,
- * and the size check runs here, only here (operator, 2026-11-10): the files
- * and texts together after the add are refused past 150 KB and warned past
- * 64 KB. A pin already in place is never judged again.
+ * Files and texts to add: each must be able to reach the session, and each
+ * file must read from its workspace. Those not pinned yet, weighed.
  */
-async function addDelivered(
+async function weighDelivered(
   ctx: PinContext,
+  entry: SessionEntry,
   items: readonly DeliveredItem[],
-  atStart = false,
-): Promise<{ ok: true; added: SessionPin[]; existing: SessionPin[]; warning?: string } | PinsRefusal> {
-  const entry = readPinTargetEntry(ctx.sessionKey);
-  if (!entry) {
-    return NO_RECORD;
-  }
+): Promise<{ ok: true; fresh: Weighed[] } | PinsRefusal> {
   const refused = deliveryRefusal(ctx.cfg, ctx.sessionKey, entry);
   if (refused) {
     return { ok: false, message: refused };
@@ -169,26 +173,62 @@ async function addDelivered(
     return checked;
   }
   const held = readSessionPins(entry);
-  const fresh = items.filter((item) => !held.some((pin) => samePin(pin, item)));
-  let warning: string | undefined;
-  if (fresh.length > 0) {
-    const verdict = pinsSizeVerdict(
-      [
-        ...(await deliveredSizes(ctx.cfg, ctx.sessionKey, entry)),
-        ...fresh.map((item) => ({
-          label: item.kind === "file" ? item.value : "the new text",
-          bytes: item.kind === "file" ? (checked.bytes.get(item.value) ?? 0) : Buffer.byteLength(item.value, "utf8"),
-        })),
-      ],
-      atStart,
-    );
-    if (!verdict.ok) {
-      return verdict;
-    }
-    warning = verdict.warning;
+  return {
+    ok: true,
+    fresh: items
+      .filter((item) => !held.some((pin) => samePin(pin, item)))
+      .map((item) => ({
+        label: item.kind === "file" ? item.value : "the new text",
+        bytes: item.kind === "file" ? (checked.bytes.get(item.value) ?? 0) : Buffer.byteLength(item.value, "utf8"),
+      })),
+  };
+}
+
+/**
+ * Add files, texts and skills as one add: what `pins add` and `teammate`
+ * start share. Those not pinned yet are judged together with every file,
+ * text and skill the session holds, by count and by size, here and only on
+ * add (operator, 2026-11-10); a pin already in place is never judged again.
+ */
+async function addCounted(
+  ctx: PinContext,
+  entry: SessionEntry,
+  items: readonly DeliveredItem[],
+  skillNames: readonly string[],
+  atStart = false,
+): Promise<{ ok: true; pins: SessionPin[]; fresh: number; warning?: string } | PinsRefusal> {
+  const weighed = items.length > 0 ? await weighDelivered(ctx, entry, items) : { ok: true as const, fresh: [] };
+  if (!weighed.ok) {
+    return weighed;
   }
-  const written = await writeDeliveredPins(ctx, items);
-  return written.ok ? { ...written, ...(warning ? { warning } : {}) } : written;
+  const skills: Array<{ name: string; size: PinSize }> = [];
+  for (const requested of skillNames) {
+    const skill = await resolveSkillPin(ctx, entry, requested);
+    if (!skill.ok) {
+      return skill;
+    }
+    skills.push(skill);
+  }
+  const held = entry.loadedSkills ?? [];
+  const fresh = [...weighed.fresh, ...skills.filter((skill) => !held.includes(skill.name)).map((skill) => skill.size)];
+  const verdict = fresh.length > 0 ? pinsSizeVerdict([...(await heldSizes(ctx, entry)), ...fresh], atStart) : undefined;
+  if (verdict && !verdict.ok) {
+    return verdict;
+  }
+  const written =
+    items.length > 0 ? await writeDeliveredPins(ctx, items) : { ok: true as const, added: [], existing: [] };
+  if (!written.ok) {
+    return written;
+  }
+  const pins = [...written.added, ...written.existing];
+  for (const skill of skills) {
+    const loaded = await loadSkillPin(ctx, skill.name);
+    if (!loaded.ok) {
+      return loaded;
+    }
+    pins.push(loaded.pin);
+  }
+  return { ok: true, pins, fresh: fresh.length, ...(verdict?.warning ? { warning: verdict.warning } : {}) };
 }
 
 export type PinInput = { kind: PinKind; value: string };
@@ -208,8 +248,8 @@ export type PinAdded = {
 
 /** Add one pin: a file, a text, a skill or a tool. */
 export async function addPin(ctx: PinContext, input: PinInput): Promise<PinAdded | PinsRefusal> {
-  const whose = ctx.self ? "your" : "its";
-  if (input.kind === "tool") {
+  const { kind } = input;
+  if (kind === "tool") {
     const result = await addToolPins(ctx, [input.value]);
     const refused = [...result.refused, ...result.dropped];
     if (result.attached.length === 0) {
@@ -224,66 +264,59 @@ export async function addPin(ctx: PinContext, input: PinInput): Promise<PinAdded
       ...(await stateNow(ctx)),
     };
   }
-  if (input.kind === "skill") {
-    const result = await addSkillPin(ctx, input.value);
-    if (!result.ok) {
-      return result;
-    }
-    return {
-      ok: true,
-      pin: rowOf(result.pin, ctx.pinnedBy),
-      ...(result.alreadyPinned ? { alreadyPinned: true as const } : {}),
-      note: ctx.self
-        ? "In your prompt from your next turn; to read it now, use skills_load."
-        : "In its prompt from its next turn.",
-      ...(await stateNow(ctx)),
-    };
+  const entry = readPinTargetEntry(ctx.sessionKey);
+  const read = kind === "text" ? readTextPin(input.value) : undefined;
+  if (!entry || (read && !read.ok)) {
+    return read && !read.ok ? read : NO_RECORD;
   }
-  const read = input.kind === "text" ? readTextPin(input.value) : undefined;
-  if (read && !read.ok) {
-    return read;
+  const added =
+    kind === "skill"
+      ? await addCounted(ctx, entry, [], [input.value])
+      : await addCounted(ctx, entry, [{ kind, value: read?.value ?? input.value }], []);
+  if (!added.ok) {
+    return added;
   }
-  const item: DeliveredItem = read?.ok ? { kind: "text", value: read.value } : { kind: "file", value: input.value };
-  const result = await addDelivered(ctx, [item]);
-  if (!result.ok) {
-    return result;
-  }
-  const pin = result.added[0] ?? result.existing[0];
+  const pin = added.pins[0];
   const state = await stateNow(ctx);
+  const whose = ctx.self ? "your" : "its";
   return {
     ok: true,
     ...(pin ? { pin: state.pins.find((row) => row.id === pin.id) ?? rowOf(pin, ctx.pinnedBy) } : {}),
-    ...(result.added.length === 0 ? { alreadyPinned: true as const } : {}),
-    ...(result.warning ? { warning: result.warning } : {}),
-    note: `Given in full at the start of ${whose} next run, and again after every compaction.`,
+    ...(added.fresh === 0 ? { alreadyPinned: true as const } : {}),
+    ...(added.warning ? { warning: added.warning } : {}),
+    note:
+      kind !== "skill"
+        ? `Given in full at the start of ${whose} next run, and again after every compaction.`
+        : ctx.self
+          ? "In your prompt from your next turn; to read it now, use skills_load."
+          : "In its prompt from its next turn.",
     ...state,
   };
 }
 
 /**
  * What `teammate` start hands a session it creates, all pinned before its
- * first model call. A file that cannot be read, a skill that does not
- * resolve, a tool named on its own that cannot be loaded, or files and texts
- * past the size limit fail the start; a toolset's tools outside the agent's
- * policy are left out and named, as `tools_load` leaves them out.
+ * first model call, its files, texts and skills judged as one add. A file
+ * that cannot be read, a skill that does not resolve, a tool named on its
+ * own that cannot be loaded, or more files, texts and skills than the limits
+ * allow fail the start; a toolset's tools outside the agent's policy are left
+ * out and named, as `tools_load` leaves them out.
  */
 export async function pinHandOver(
   ctx: PinContext,
   handOver: SessionHandOver,
 ): Promise<{ ok: true; warning?: string; toolsNotLoaded?: Array<{ name: string; reason: string }> } | PinsRefusal> {
+  const entry = readPinTargetEntry(ctx.sessionKey);
+  if (!entry) {
+    return NO_RECORD;
+  }
   const items: DeliveredItem[] = [
     ...(handOver.pinnedFiles ?? []).map((value) => ({ kind: "file" as const, value })),
     ...(handOver.pinnedText ?? []).map((value) => ({ kind: "text" as const, value })),
   ];
-  const delivered = items.length > 0 ? await addDelivered(ctx, items, true) : undefined;
-  if (delivered && !delivered.ok) {
-    return delivered;
-  }
-  for (const name of handOver.skills ?? []) {
-    const pinned = await addSkillPin(ctx, name);
-    if (!pinned.ok) {
-      return { ok: false, message: `skills: ${pinned.message}` };
-    }
+  const added = await addCounted(ctx, entry, items, handOver.skills ?? [], true);
+  if (!added.ok) {
+    return added;
   }
   const tools = handOver.tools ? await addToolPins(ctx, handOver.tools) : undefined;
   if (tools && tools.refused.length > 0) {
@@ -294,7 +327,7 @@ export async function pinHandOver(
   }
   return {
     ok: true,
-    ...(delivered?.warning ? { warning: delivered.warning } : {}),
+    ...(added.warning ? { warning: added.warning } : {}),
     ...(tools && tools.dropped.length > 0 ? { toolsNotLoaded: tools.dropped } : {}),
   };
 }

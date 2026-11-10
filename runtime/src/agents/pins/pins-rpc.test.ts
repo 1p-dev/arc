@@ -94,7 +94,7 @@ describe("pins.add, pins.list and pins.remove", () => {
     expect(loadSessionEntry(WORKER).entry?.pins?.[0]?.by).toEqual({ operator: true });
 
     const listed = await call(M.list, { sessionKey: WORKER });
-    expect(listed.result).toMatchObject({ ok: true, fileAndTextBytes: "Write the release notes.\n".length });
+    expect(listed.result).toMatchObject({ ok: true, totalBytes: "Write the release notes.\n".length });
     expect(listed.result?.pins).toHaveLength(1);
 
     const removed = await call(M.remove, { sessionKey: WORKER, id: added.result?.pin.id });

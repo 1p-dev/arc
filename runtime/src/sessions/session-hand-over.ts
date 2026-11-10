@@ -74,12 +74,13 @@ export function readSessionHandOver(raw: {
   if (!texts.ok) {
     return texts;
   }
-  if ((pins.value?.length ?? 0) + (texts.value?.length ?? 0) > MAX_PINS) {
-    return { ok: false, message: `pinnedFiles and pinnedText may name at most ${MAX_PINS} pins together` };
-  }
   const skills = readStartSkills(raw.skills, "skills");
   if (!skills.ok) {
     return skills;
+  }
+  // Files, texts and skills count towards the limit; tools never (operator, 2026-11-10).
+  if ((pins.value?.length ?? 0) + (texts.value?.length ?? 0) + (skills.value?.length ?? 0) > MAX_PINS) {
+    return { ok: false, message: `pinnedFiles, pinnedText and skills may name at most ${MAX_PINS} pins together` };
   }
   const tools = readStartTools(raw.tools);
   if (!tools.ok) {

@@ -76,10 +76,12 @@ describe("readSessionHandOver", () => {
     });
   });
 
-  it(`files and texts together stay within ${MAX_PINS}`, () => {
-    const pinnedFiles = Array.from({ length: MAX_PINS }, (_, index) => `d/${index}.md`);
-    expect(readSessionHandOver({ pinnedFiles, pinnedText: ["one more"] })).toMatchObject({ ok: false });
-    expect(readSessionHandOver({ pinnedFiles }).ok).toBe(true);
+  it(`files, texts and skills together stay within ${MAX_PINS}; tools do not count`, () => {
+    const pinnedFiles = Array.from({ length: MAX_PINS - 1 }, (_, index) => `d/${index}.md`);
+    expect(readSessionHandOver({ pinnedFiles, pinnedText: ["one more"], skills: ["delegate"] })).toMatchObject({
+      ok: false,
+    });
+    expect(readSessionHandOver({ pinnedFiles, skills: ["delegate"], tools: ["journal", "timer"] }).ok).toBe(true);
   });
 });
 

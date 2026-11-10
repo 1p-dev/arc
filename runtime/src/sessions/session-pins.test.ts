@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MAX_PINS } from "./pinned-files.js";
 import {
   MAX_PIN_TEXT_BYTES,
   newPinId,
@@ -65,6 +66,21 @@ describe("add and remove leave other pins alone", () => {
 });
 
 describe("the size check when a pin is added", () => {
+  // Operator, 2026-11-10: files, texts and skills count towards the 20 pins and the 150 KB.
+  it(`refuses more than ${MAX_PINS} files, texts and skills together, whatever their size`, () => {
+    const one = { label: "skill tiny", bytes: 1 };
+    expect(pinsSizeVerdict(Array.from({ length: MAX_PINS }, () => one)).ok).toBe(true);
+    const refused = pinsSizeVerdict(Array.from({ length: MAX_PINS + 1 }, () => one));
+    expect(!refused.ok && refused.message).toBe(
+      `A session holds at most ${MAX_PINS} pinned files, texts and skills together. Remove one first (pins action=remove with its id from action=list).`,
+    );
+    const atStart = pinsSizeVerdict(
+      Array.from({ length: MAX_PINS + 1 }, () => one),
+      true,
+    );
+    expect(!atStart.ok && atStart.message).toContain("Pin fewer.");
+  });
+
   it("is quiet at 64 KB and below", () => {
     expect(pinsSizeVerdict([{ label: "a.md", bytes: 64 * 1024 }])).toEqual({ ok: true, total: 64 * 1024 });
   });
@@ -78,7 +94,7 @@ describe("the size check when a pin is added", () => {
     ]);
     expect(verdict).toMatchObject({ ok: true });
     expect(verdict.ok && verdict.warning).toBe(
-      "The pinned files and texts come to 81.4 KB, past 64 KB. Every pin is given again in full after each compaction, so this much is taken from every context window. " +
+      "The pinned files, texts and skills come to 81.4 KB, past 64 KB. Every pin is given again in full after each compaction, so this much is taken from every context window. " +
         'The largest: arc/notes/plan.md (40.1 KB), text "My scope" (20.3 KB), arc/README.md (12 KB). ' +
         "Reorganize them if you can: shorten or merge them, or pin one short index file that names the others to read when needed. A session holds at most 150 KB.",
     );
@@ -94,7 +110,7 @@ describe("the size check when a pin is added", () => {
     expect(refused).toEqual({
       ok: false,
       message:
-        "This would take the pinned files and texts to 151 KB, past the 150 KB a session may hold. The largest: a.md (100 KB), b.md (51 KB). Shorten or remove one first, or pin one short index file that names the others to read when needed.",
+        "This would take the pinned files, texts and skills to 151 KB, past the 150 KB a session may hold. The largest: a.md (100 KB), b.md (51 KB). Shorten or remove one first, or pin one short index file that names the others to read when needed.",
     });
   });
 
@@ -107,7 +123,7 @@ describe("the size check when a pin is added", () => {
   it("at a start, where there is no session yet, it says to pin fewer or shorter files", () => {
     const refused = pinsSizeVerdict([{ label: "a.md", bytes: 151 * 1024 }], true);
     expect(!refused.ok && refused.message).toContain(
-      "Pin fewer or shorter files and texts, or pin one short index file",
+      "Pin fewer or shorter files, texts and skills, or pin one short index file",
     );
     expect(!refused.ok && refused.message).not.toContain("remove one");
   });
