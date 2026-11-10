@@ -471,16 +471,12 @@ export function buildTeamChatInboundSystemContext(teamChat?: TeamChatRecord): st
     return undefined;
   }
   if (teamChat.jobId && teamChat.taskId) {
-    const correlation = [
-      teamChat.replyId ? `replyId=${JSON.stringify(teamChat.replyId)}` : undefined,
-      teamChat.replyTo?.length ? `replyTo=${JSON.stringify(teamChat.replyTo)}` : undefined,
-    ]
-      .filter(Boolean)
-      .join(" ");
+    // No correlation here: task_complete, task_fail and task_drop take neither
+    // replyId nor replyTo, and an agent copies a `name=` it is offered into
+    // its call, which the argument check then refuses.
     return (
       "Report the terminal outcome with task_complete, task_fail, or task_drop. " +
-      "Do not send a separate teammate completion because normal final text stays local. " +
-      (correlation ? `Optional correlation: ${correlation}.` : "")
+      "Do not send a separate teammate completion because normal final text stays local."
     );
   }
   // Every `name=` here is a parameter of `teammate`, because the agent copies

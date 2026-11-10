@@ -187,4 +187,25 @@ describe("the reply route a teammate message carries", () => {
       expect(named.filter((name) => !declared.includes(name))).toEqual([]);
     }
   });
+
+  // A job's task reports through task_complete, task_fail or task_drop, which
+  // take neither replyId nor replyTo; offering them got the same refusal (arc
+  // lane E review). The job branch names no parameter at all, so none can be
+  // one those tools lack.
+  it("names no parameter on a job's task, whose tools take no correlation", () => {
+    const route = buildTeamChatInboundSystemContext({
+      threadId: "thread-1",
+      fromAgentId: "main",
+      fromSessionKey: "agent:main:main",
+      toAgentId: "researcher",
+      deliveryMode: "wake",
+      direction: "incoming",
+      replyId: "reply-1",
+      replyTo: ["reply-0"],
+      jobId: "job-1",
+      taskId: "task-1",
+    });
+    expect(route).toContain("task_complete, task_fail, or task_drop");
+    expect([...(route ?? "").matchAll(/\b([A-Za-z_]+)=/g)].map((match) => match[1])).toEqual([]);
+  });
 });
