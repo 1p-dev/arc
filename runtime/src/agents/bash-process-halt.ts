@@ -1,3 +1,4 @@
+import { withTimeout } from "../infra/timeout.js";
 import { logWarn } from "../logger.js";
 import { killProcessTree } from "../process/kill-tree.js";
 import { getProcessSupervisor } from "../process/supervisor/index.js";
@@ -166,15 +167,17 @@ function reportLocal(session: ProcessSession, gone: boolean): CommandOutcome {
 
 async function endRemote(session: ProcessSession, confirmMs: number): Promise<CommandOutcome> {
   const remoteKill = session.remoteKill;
-  let failure: string | undefined;
+  let failure = "the computer refused";
   try {
-    const outcome = remoteKill ? await withTimeout(remoteKill(), confirmMs) : undefined;
+    const outcome = remoteKill
+      ? await withTimeout(() => remoteKill(), { timeoutMs: confirmMs, label: "the paired computer's kill" })
+      : undefined;
     if (outcome?.ok) {
       forgetExecExitWakeOf(session);
       markExited(session, session.exitCode ?? null, null, "killed");
       return { processId: session.id, ended: true };
     }
-    failure = outcome ? (outcome.message ?? "the computer refused") : "the computer did not answer in time";
+    failure = outcome?.message ?? failure;
   } catch (error) {
     failure = String(error);
   }
@@ -193,22 +196,6 @@ async function waitFor(condition: () => boolean, timeoutMs: number): Promise<boo
     await new Promise((resolve) => setTimeout(resolve, HALT_COMMAND_POLL_MS));
   }
   return true;
-}
-
-async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T | undefined> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      promise,
-      new Promise<undefined>((resolve) => {
-        timer = setTimeout(() => resolve(undefined), timeoutMs);
-      }),
-    ]);
-  } finally {
-    if (timer) {
-      clearTimeout(timer);
-    }
-  }
 }
 
 /**
