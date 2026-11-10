@@ -666,8 +666,8 @@ async function haltStoppedBranch(params: {
   includeSelf: boolean;
   /** The session that stopped it; absent for the operator's own kill. */
   stopperKey?: string;
-  /** Halt only these sessions and what is below them (kill all). */
-  onlyUnder?: ReadonlySet<string>;
+  /** Halt only the top-level children whose subtree holds one of these (kill all). */
+  subtreesHolding?: ReadonlySet<string>;
 }): Promise<BranchHaltResult> {
   const nameOf = (key: string) =>
     resolveSessionEntryForKey({ cfg: params.cfg, key, cache: params.cache }).entry?.label?.trim() || undefined;
@@ -677,7 +677,7 @@ async function haltStoppedBranch(params: {
     stopperKey: params.stopperKey,
     targetManagerKey: resolveManagerKey(params),
     stoppedAtMs: Date.now(),
-    onlyUnder: params.onlyUnder,
+    subtreesHolding: params.subtreesHolding,
     deps: {
       markHalted: async (key, halt) => {
         const { storePath, entry } = resolveSessionEntryForKey({ cfg: params.cfg, key, cache: params.cache });
@@ -790,15 +790,15 @@ export async function killAllControlledSubagentRuns(params: {
     stopped,
     onStopped: (key) => stoppedRuns.add(key),
   });
-  // One read of the tree below, as the stop above makes: only the subtrees of
-  // the runs it stopped are halted.
+  // One read of the tree below, as the stop above makes: each top-level child
+  // whose subtree held a run this stopped is halted, with all below it.
   const { wakesRemoved } = await haltStoppedBranch({
     cfg: params.cfg,
     cache,
     sessionKey: controllerKey,
     includeSelf: false,
     stopperKey: controllerKey,
-    onlyUnder: stoppedRuns,
+    subtreesHolding: stoppedRuns,
   });
   return {
     status: "ok" as const,

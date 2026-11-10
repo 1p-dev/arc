@@ -22,6 +22,7 @@ import {
 import {
   addSubagentRunForTests,
   getSubagentRunByChildSessionKey,
+  markSubagentRunTerminated,
   resetSubagentRegistryForTests,
 } from "./subagent-registry.js";
 import type { SubagentRunRecord } from "./subagent-registry.types.js";
@@ -617,6 +618,35 @@ describe("a manager's stop keeps its branch stopped", () => {
     // Each session once, though the stopped runs' subtrees overlap.
     expect(notices).toHaveLength(4);
     expect(result).toMatchObject({ wakesRemoved: 2 });
+  });
+
+  // Re-check of the lane F review, finding 1(b): an idle manager above a
+  // worker kill-all stopped was left awake, and its timer woke it, as arc
+  // run 1's notes-lead would have been had the operator typed "/kill all".
+  it("kill all halts the idle manager above a worker it stopped", async () => {
+    // The manager's own run ended long ago; its worker is still running.
+    markSubagentRunTerminated({ runId: `run-${MANAGER}`, reason: "ended earlier" });
+    runsTesting.resetActiveEmbeddedRuns();
+    for (const key of Object.keys(STORE).filter((key) => key !== MANAGER)) {
+      setActiveEmbeddedRun(`sid-${key}`, handleFor(key), key, "main");
+    }
+
+    const { stopper, cancelled, notices } = recordingStopper();
+    const release = registerSessionStopper(stopper);
+    try {
+      await killAllControlledSubagentRuns({
+        cfg,
+        controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+        runs: listControlledSubagentRunsAndSessions({ cfg, controllerSessionKey: MAIN }),
+      });
+    } finally {
+      release();
+    }
+
+    expect(aborts.get(MANAGER)).toBeUndefined();
+    expect(aborts.get(WORKER)).toBe(1);
+    expect(cancelled).toContain(MANAGER);
+    expect(notices.map((notice) => notice.sessionKey)).toContain(MANAGER);
   });
 
   // Hostile: the stop keeps only its own branch stopped.

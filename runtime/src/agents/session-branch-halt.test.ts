@@ -142,22 +142,53 @@ describe("a manager's stop halts its branch", () => {
     }
   });
 
-  // Arc lane F review, finding 1: a kill-all halts the subtrees of the runs
-  // it stopped, out of one read of the branch, not every session below it.
-  it("halts only the given sessions and what is below them", async () => {
-    const { deps, quieted } = harness();
+  // Arc lane F review, finding 1, and its re-check, finding 1(b): a kill-all
+  // halts each top-level child whose subtree held a run it stopped, the idle
+  // manager above a stopped worker included, and leaves a helper with nothing
+  // stopped below it. One read of the branch.
+  it("halts each top-level child holding a stopped session, with all below it", async () => {
+    const IDLE_MANAGER = "agent:main:subagent:a2a-idle-manager";
+    const STOPPED_WORKER = "agent:main:subagent:a2a-stopped-worker";
+    const OTHER = "agent:main:subagent:a2a-other-helper";
+    const OTHER_CHILD = "agent:main:subagent:a2a-other-child";
+    let reads = 0;
+    const { deps, quieted } = harness({
+      listBelow: () => {
+        reads += 1;
+        return [
+          [node(IDLE_MANAGER, MAIN), node(OTHER, MAIN), node(HARNESS, MAIN, "acp")],
+          [node(STOPPED_WORKER, IDLE_MANAGER), node(OTHER_CHILD, OTHER), node(UNDER_HARNESS, HARNESS)],
+        ];
+      },
+      belowCheck: () => () => true,
+    });
     const result = await haltSessionBranch({
+      sessionKey: MAIN,
+      includeSelf: false,
+      stopperKey: MAIN,
+      stoppedAtMs: STOPPED_AT,
+      subtreesHolding: new Set([STOPPED_WORKER, UNDER_HARNESS]),
+      deps,
+    });
+
+    expect(reads).toBe(1);
+    // The harness is left itself; what is below it is halted.
+    expect(result.halted).toEqual([IDLE_MANAGER, STOPPED_WORKER, UNDER_HARNESS]);
+    expect(quieted.map((entry) => entry.sessionKey)).not.toContain(OTHER);
+    expect(quieted.map((entry) => entry.sessionKey)).not.toContain(OTHER_CHILD);
+  });
+
+  it("halts nothing for a stopped session the listing does not put below", async () => {
+    const { deps, quieted } = harness();
+    await haltSessionBranch({
       sessionKey: LEAD,
       includeSelf: false,
       stopperKey: MAIN,
       stoppedAtMs: STOPPED_AT,
-      onlyUnder: new Set([WORKER, HARNESS]),
+      subtreesHolding: new Set([STALE, "agent:main:subagent:a2a-not-listed"]),
       deps,
     });
-    // The harness is covered but left; what is below it is halted.
-    expect(result.halted).toEqual([WORKER, UNDER_HARNESS]);
-    expect(quieted.map((entry) => entry.sessionKey)).not.toContain(DONE);
-    expect(quieted.map((entry) => entry.sessionKey)).not.toContain(LEAD);
+    expect(quieted).toEqual([]);
   });
 
   it("leaves a stopped harness itself when told to, and halts what is below it", async () => {

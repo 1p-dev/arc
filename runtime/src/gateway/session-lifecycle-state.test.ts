@@ -169,6 +169,19 @@ describe("session lifecycle state", () => {
       expect(Object.hasOwn(patch, "haltedAt")).toBe(true);
     });
 
+    // A manager that halted its own branch is its direct children's own
+    // manager too: its later message to them is their resume.
+    it("is lifted when the stopper is the session's own manager and its message starts the turn", () => {
+      const patch = derivePersistedSessionLifecyclePatch({
+        entry: { ...halted, haltedBy: MANAGER },
+        event: start,
+        turnFrom: MANAGER,
+      });
+      expect(Object.hasOwn(patch, "haltedAt")).toBe(true);
+      expect(patch.haltedAt).toBeUndefined();
+      expect(patch.haltedBy).toBeUndefined();
+    });
+
     it.each([
       ["a timer or callback, with no sender", undefined],
       ["the stopper above, not its own manager", "agent:main:main"],
