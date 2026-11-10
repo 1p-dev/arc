@@ -741,6 +741,8 @@ export function createAgentEventHandler({
      * reads it and resumes the run, unless it is more than a day old (#813).
      */
     keepMarker?: boolean;
+    /** The session whose message started this run; a halted session's own manager lifts its halt. */
+    turnFrom?: string;
   }) => {
     // Clearing the active-run marker is SYNCHRONOUS. A stop or restart exits
     // before a deferred callback runs, so a marker cleared there survives into
@@ -761,6 +763,7 @@ export function createAgentEventHandler({
         void persistGatewaySessionLifecycleEvent({
           sessionKey: params.sessionKey,
           event: params.event,
+          ...(params.turnFrom ? { turnFrom: params.turnFrom } : {}),
         }).catch(() => undefined);
       }
     });
@@ -1346,12 +1349,16 @@ export function createAgentEventHandler({
     const lifecycleSnapshot =
       sessionKey && shouldPersistLifecycle ? buildSessionEventSnapshot(sessionKey, evt) : undefined;
     if (shouldPersistLifecycle) {
+      const teamChatRecord = runContext?.teamChat?.record;
       deferLifecycleDurability({
         event: evt,
         runId: clientRunId,
         sessionKey,
         terminal: lifecyclePhase === "end" || lifecyclePhase === "error",
         keepMarker: runWasAborted && Boolean(getGatewayDrainCause()),
+        ...(lifecyclePhase === "start" && teamChatRecord?.direction === "incoming"
+          ? { turnFrom: teamChatRecord.fromSessionKey }
+          : {}),
       });
     }
 

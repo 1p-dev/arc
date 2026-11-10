@@ -145,4 +145,47 @@ describe("session lifecycle state", () => {
       }),
     ).toMatchObject({ status: "timeout", abortedLastRun: false });
   });
+
+  // Arc lane F: a halt is recorded beside the status, and only its own
+  // manager's message lifts it, by starting the session's next turn.
+  describe("a halt on the row", () => {
+    const MANAGER = "agent:main:subagent:a2a-lead";
+    const halted = {
+      updatedAt: 1_000,
+      status: "done" as const,
+      haltedAt: 900,
+      haltedBy: "agent:main:main",
+      spawnedBy: MANAGER,
+    };
+    const start = { ts: 2_000, data: { phase: "start", startedAt: 2_000 } };
+
+    it("is lifted when a message from the session's own manager starts its turn", () => {
+      expect(derivePersistedSessionLifecyclePatch({ entry: halted, event: start, turnFrom: MANAGER })).toMatchObject({
+        status: "running",
+        haltedAt: undefined,
+        haltedBy: undefined,
+      });
+      const patch = derivePersistedSessionLifecyclePatch({ entry: halted, event: start, turnFrom: MANAGER });
+      expect(Object.hasOwn(patch, "haltedAt")).toBe(true);
+    });
+
+    it.each([
+      ["a timer or callback, with no sender", undefined],
+      ["the stopper above, not its own manager", "agent:main:main"],
+      ["another session", "agent:main:subagent:a2a-sibling"],
+    ])("stays when %s starts its turn", (_who, turnFrom) => {
+      const patch = derivePersistedSessionLifecyclePatch({ entry: halted, event: start, turnFrom });
+      expect(Object.hasOwn(patch, "haltedAt")).toBe(false);
+      expect(Object.hasOwn(patch, "haltedBy")).toBe(false);
+    });
+
+    it("is never written by a run's end, the operator's Stop included", () => {
+      const patch = derivePersistedSessionLifecyclePatch({
+        entry: { updatedAt: 1_000, startedAt: 1_050 },
+        event: { ts: 2_000, data: { phase: "end", endedAt: 1_550, aborted: true, abortReason: "user_stop" } },
+      });
+      expect(Object.hasOwn(patch, "haltedAt")).toBe(false);
+      expect(Object.hasOwn(patch, "haltedBy")).toBe(false);
+    });
+  });
 });

@@ -361,6 +361,29 @@ describe("agent event handler", () => {
     expect(onTeamChatTerminalFailure).not.toHaveBeenCalled();
   });
 
+  // Arc lane F: a halted session's halt is lifted only by a turn its own
+  // manager's message starts, so the run's start is persisted with the sender.
+  it("persists a run's start with the session whose message started it", async () => {
+    const { handler } = createHarness();
+    registerTeamChatRun("run-resume");
+    handler({ runId: "run-resume", seq: 1, stream: "lifecycle", ts: Date.now(), data: { phase: "start" } });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    expect(persistGatewaySessionLifecycleEventMock).toHaveBeenCalledWith(
+      expect.objectContaining({ turnFrom: "agent:main:main" }),
+    );
+  });
+
+  it("persists a start with no sender when no message started it", async () => {
+    const { handler } = createHarness();
+    registerAgentRunContext("run-timer", { sessionKey: "agent:researcher:a2a:main" });
+    handler({ runId: "run-timer", seq: 1, stream: "lifecycle", ts: Date.now(), data: { phase: "start" } });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    expect(persistGatewaySessionLifecycleEventMock).toHaveBeenCalledOnce();
+    expect(persistGatewaySessionLifecycleEventMock.mock.calls[0]?.[0]).not.toHaveProperty("turnFrom");
+  });
+
   it("does not clear a pending tools-load continuation for an uncorrelated run", () => {
     const clear = autoContinuation.clear;
     const { handler } = createHarness();

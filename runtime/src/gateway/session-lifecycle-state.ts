@@ -24,7 +24,7 @@ type LifecycleSessionShape = Pick<
 
 type PersistedLifecycleSessionShape = Pick<
   SessionEntry,
-  "updatedAt" | "status" | "startedAt" | "endedAt" | "runtimeMs" | "abortedLastRun"
+  "updatedAt" | "status" | "startedAt" | "endedAt" | "runtimeMs" | "abortedLastRun" | "haltedAt" | "haltedBy"
 >;
 
 export type GatewaySessionLifecycleSnapshot = Partial<LifecycleSessionShape>;
@@ -135,8 +135,12 @@ export function deriveGatewaySessionLifecycleSnapshot(params: {
 }
 
 export function derivePersistedSessionLifecyclePatch(params: {
-  entry?: Partial<PersistedLifecycleSessionShape> | null;
+  entry?:
+    | (Partial<PersistedLifecycleSessionShape> & Partial<Pick<SessionEntry, "spawnedBy" | "parentSessionKey">>)
+    | null;
   event: LifecycleEventLike;
+  /** The session whose message started this run, when one did (a teammate send). */
+  turnFrom?: string;
 }): Partial<PersistedLifecycleSessionShape> {
   const snapshot = deriveGatewaySessionLifecycleSnapshot({
     session: params.entry ?? undefined,
@@ -145,12 +149,33 @@ export function derivePersistedSessionLifecyclePatch(params: {
   return {
     ...snapshot,
     updatedAt: typeof snapshot.updatedAt === "number" ? snapshot.updatedAt : undefined,
+    ...(isResumeOfHaltedSession(params) ? { haltedAt: undefined, haltedBy: undefined } : {}),
   };
+}
+
+/**
+ * Does this run lift the session's halt? Only a turn a message from the
+ * session's own manager starts (arc lane F). A timer, a callback, the stopper
+ * above or anyone else waking it leaves the halt in place, as its stop notice
+ * says.
+ */
+function isResumeOfHaltedSession(params: {
+  entry?: Partial<Pick<SessionEntry, "haltedAt" | "spawnedBy" | "parentSessionKey">> | null;
+  event: LifecycleEventLike;
+  turnFrom?: string;
+}): boolean {
+  const entry = params.entry;
+  if (resolveLifecyclePhase(params.event) !== "start" || typeof entry?.haltedAt !== "number" || !params.turnFrom) {
+    return false;
+  }
+  const manager = entry.spawnedBy?.trim() || entry.parentSessionKey?.trim();
+  return manager !== undefined && manager === params.turnFrom;
 }
 
 export async function persistGatewaySessionLifecycleEvent(params: {
   sessionKey: string;
   event: LifecycleEventLike;
+  turnFrom?: string;
 }): Promise<void> {
   const phase = resolveLifecyclePhase(params.event);
   if (!phase) {
@@ -169,6 +194,7 @@ export async function persistGatewaySessionLifecycleEvent(params: {
       derivePersistedSessionLifecyclePatch({
         entry,
         event: params.event,
+        ...(params.turnFrom ? { turnFrom: params.turnFrom } : {}),
       }),
   });
 }
