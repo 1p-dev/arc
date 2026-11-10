@@ -275,6 +275,8 @@ const RETIRED_UNIVERSAL_SKILLS = [
   "agent-sharing", // -> sharing, which also covers shares of files (private-repo/1p/plans/shared-documents/, 2026-10-26)
   "execution-shape-gate", // -> work-router, which carries the gate now that it is searchable (2026-11-08)
   "healthcheck", // -> host-hardening: a security audit and hardening of the host, not a health check (2026-11-08)
+  "arc-org", // -> arc-manager, the router every arc manager keeps (2026-11-10)
+  "arc-management", // -> split into arc-manager's children (2026-11-10)
 ];
 
 /**

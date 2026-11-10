@@ -8,7 +8,7 @@ import { appendJournalEntry, queryJournal } from "./service.js";
  * Under the cap every session's entries are counted, its last one included,
  * so a session that has been quiet for long enough can have none left. Every
  * reader then sees an empty page, which a manager reads as quiet (the
- * arc-management skill's Recovery), never an error.
+ * arc-recovery skill), never an error.
  */
 
 describe("a session whose entries have all been pruned", () => {

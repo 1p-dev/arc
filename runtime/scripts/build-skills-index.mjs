@@ -94,6 +94,8 @@ const RETIRED_UNIVERSAL = [
   "claw-code", // -> removed 2026-10-16 with the `claw` CLI and its submodule (unmaintained upstream); coding-router covers coding work
   "execution-shape-gate", // -> work-router, which carries the gate now that it is searchable (2026-11-08)
   "healthcheck", // -> host-hardening: a security audit and hardening of the host, not a health check (2026-11-08)
+  "arc-org", // -> arc-manager, the router every arc manager keeps (arc skills split into roles, 2026-11-10)
+  "arc-management", // -> split into arc-manager's children: arc-new-manager, arc-hand-down, arc-repository, arc-oversight, arc-recovery, arc-stopping (2026-11-10)
 ];
 
 // Retired ROLE skills -- names the bundle USED to carry under
