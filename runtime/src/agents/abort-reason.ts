@@ -37,7 +37,8 @@ export type AbortReason =
   | "voice_call_ended" // a live call ended while its prime turn still ran
   | "unknown"; // anything we did not tag
 
-const ALL_REASONS: readonly AbortReason[] = [
+/** Every reason, for the UI's copy of the descriptions to be pinned against. */
+export const ABORT_REASONS: readonly AbortReason[] = [
   "user_stop",
   "stop_command",
   "manager_stop",
@@ -53,7 +54,7 @@ const ALL_REASONS: readonly AbortReason[] = [
   "unknown",
 ];
 
-const KNOWN_REASONS: ReadonlySet<string> = new Set(ALL_REASONS);
+const KNOWN_REASONS: ReadonlySet<string> = new Set(ABORT_REASONS);
 
 /** Reasons that should be treated as a timeout by the SDK/failover heuristics. */
 const TIMEOUT_REASONS: ReadonlySet<AbortReason> = new Set<AbortReason>([
