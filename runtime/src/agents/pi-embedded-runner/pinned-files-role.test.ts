@@ -89,7 +89,12 @@ describe("a pinned-files copy speaks for the manager, never with the operator's 
 // the operator's authority and never as a platform label.
 describe("a manager's stop notice speaks for the manager, never with the operator's authority", () => {
   it("is not promoted to the system role and carries no platform label", () => {
-    const notice = buildManagerStopNotice({ stoppedBy: "notes-lead", stoppedAtMs: Date.UTC(2026, 10, 10, 4, 9, 31) });
+    const notice = buildManagerStopNotice({
+      stopper: '"notes-lead"',
+      manager: '"notes-lead"',
+      managerIsStopper: true,
+      stoppedAtMs: Date.UTC(2026, 10, 10, 4, 9, 31),
+    });
     const sent = send([
       { role: "user", content: [{ type: "text", text: "Start." }], timestamp: 1 } as AgentMessage,
       buildSystemEntryMessage({ type: "manager-stop", text: notice }),

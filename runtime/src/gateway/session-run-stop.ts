@@ -1,4 +1,5 @@
 import type { AbortReason } from "../agents/abort-reason.js";
+import type { SessionQuieted } from "../agents/session-branch-halt.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
 /**
@@ -17,8 +18,9 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
  * This is that same stop, minus the operator's own transcript notice.
  *
  * Keeping it stopped (`agents/session-branch-halt.ts`): removing the wakes the
- * session set from the scheduler, and queueing the manager's stop notice into
- * its transcript behind its stopped run.
+ * session set from the scheduler and dropping the inputs queued for it before
+ * the halt, and queueing the manager's stop notice into its transcript behind
+ * its stopped run, unless one it has not read is already there.
  *
  * Only the gateway holds that state, so it registers the stopper when it
  * starts (`server.impl.ts`). Without a gateway (the CLI, most tests) nothing is
@@ -28,8 +30,8 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 export type SessionStopper = {
   /** Abort the session's gateway runs; the run ids stopped. */
   stopRuns: (params: { sessionKey: string; stopReason: string; abortReason: AbortReason }) => string[];
-  /** Remove the wakes the session set (`agents/session-wakes.ts`); the job ids removed. */
-  cancelWakes: (sessionKey: string) => Promise<string[]>;
+  /** Remove the wakes the session set (`agents/session-wakes.ts`) and drop its inputs queued before the halt. */
+  quiet: (sessionKey: string, haltedAtMs: number) => Promise<SessionQuieted>;
   /** Queue a manager-stop entry into the session's transcript, behind its stopped run; returns once queued. */
   recordStop: (params: { sessionKey: string; text: string; idempotencyKey: string }) => Promise<void>;
 };
@@ -60,9 +62,9 @@ export function stopGatewaySessionRuns(params: {
   return state.stopper?.stopRuns(params) ?? [];
 }
 
-/** Remove the wakes this session set; the job ids removed, none when no gateway is up. */
-export async function cancelGatewaySessionWakes(sessionKey: string): Promise<string[]> {
-  return (await state.stopper?.cancelWakes(sessionKey)) ?? [];
+/** Quiet this halted session; nothing removed when no gateway is up. */
+export async function quietGatewaySession(sessionKey: string, haltedAtMs: number): Promise<SessionQuieted> {
+  return (await state.stopper?.quiet(sessionKey, haltedAtMs)) ?? { wakes: [], queuedInputs: 0 };
 }
 
 /** Queue the manager's stop notice for this session; nothing when no gateway is up. */

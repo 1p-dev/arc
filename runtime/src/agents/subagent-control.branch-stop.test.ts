@@ -459,7 +459,7 @@ describe("a session its manager stops is stopped the way the operator's Stop sto
           stop,
         ).runIds;
       },
-      cancelWakes: async () => [],
+      quiet: async () => ({ wakes: [], queuedInputs: 0 }),
       recordStop: async () => {},
     });
     try {
@@ -511,11 +511,11 @@ describe("a manager's stop keeps its branch stopped", () => {
     const notices: Array<{ sessionKey: string; text: string; idempotencyKey: string }> = [];
     const stopper: SessionStopper = {
       stopRuns: () => [],
-      cancelWakes: async (sessionKey) => {
+      quiet: async (sessionKey) => {
         cancelled.push(sessionKey);
-        const ids = wakesOf.get(sessionKey) ?? [];
+        const wakes = wakesOf.get(sessionKey) ?? [];
         wakesOf.delete(sessionKey);
-        return ids;
+        return { wakes, queuedInputs: 0 };
       },
       recordStop: async (notice) => {
         notices.push(notice);
@@ -524,12 +524,16 @@ describe("a manager's stop keeps its branch stopped", () => {
     return { stopper, wakesOf, cancelled, notices };
   }
 
-  it("removes the wakes of every session in it and tells each who stopped it, the idle manager included", async () => {
+  const noticeTo = (notices: Array<{ sessionKey: string; text: string }>, key: string) =>
+    notices.find((notice) => notice.sessionKey === key)?.text ?? "";
+
+  it("quiets every session in it and tells each who stopped it, the idle manager included", async () => {
     const { stopper, wakesOf, cancelled, notices } = recordingStopper();
     const release = registerSessionStopper(stopper);
+    let result: Awaited<ReturnType<typeof killControlledSubagentRun>>;
     try {
       // The manager is idle: its own run has ended, so there is no run to stop.
-      await killControlledSubagentRun({
+      result = await killControlledSubagentRun({
         cfg,
         controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
         entry: { ...managerRun(), endedAt: 1 },
@@ -543,9 +547,69 @@ describe("a manager's stop keeps its branch stopped", () => {
     expect(wakesOf.has(WORKER)).toBe(false);
     expect(new Set(notices.map((notice) => notice.sessionKey))).toEqual(new Set([MANAGER, WORKER, HELPER, HELPER_RUN]));
     for (const notice of notices) {
-      expect(notice.text).toContain(`Your manager, ${MAIN}, stopped this session`);
       expect(notice.idempotencyKey.startsWith(`manager-stop:${notice.sessionKey}:`)).toBe(true);
     }
+    // The kill says what the halt removed (arc lane F review, finding 1).
+    expect(result).toMatchObject({ wakesRemoved: 2 });
+    expect("text" in result ? result.text : "").toContain("Removed 2 pending wakes");
+  });
+
+  // Arc lane F review, finding 2: below the first level, the stopper is not
+  // the session's manager, and its own manager is the one who resumes it.
+  it("names the stopper, and each session's own manager as the one who resumes it", async () => {
+    const { stopper, notices } = recordingStopper();
+    const release = registerSessionStopper(stopper);
+    try {
+      await killControlledSubagentRun({
+        cfg,
+        controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+        entry: managerRun(),
+      });
+    } finally {
+      release();
+    }
+
+    expect(noticeTo(notices, MANAGER)).toContain(`"${MAIN}", your manager, stopped this session`);
+    expect(noticeTo(notices, WORKER)).toContain(`"${MAIN}", above you, stopped the branch`);
+    expect(noticeTo(notices, WORKER)).toContain(`your own manager, "${MANAGER}", tells you to resume`);
+    expect(noticeTo(notices, HELPER)).toContain(`your own manager, "${WORKER}", tells you to resume`);
+    expect(noticeTo(notices, HELPER_RUN)).toContain(`a message from "${HELPER}" resumes you`);
+  });
+
+  // Arc lane F review, finding 1: kill all halts the subtrees of the runs it
+  // stopped, not every helper the session ever started.
+  it("kill all halts only the subtrees of the runs it stopped", async () => {
+    const idle = "agent:writer:subagent:a2a-finished-long-ago";
+    getChatCatalogDb()
+      .prepare(
+        `INSERT INTO session_index (sessionKey, sessionId, agentId, leadKey, rootKey, depth, messageCount, createdAt, updatedAt)
+         VALUES (?, ?, 'writer', ?, ?, 1, 0, '2026-11-10', '2026-11-10')`,
+      )
+      .run(idle, `sid-${idle}`, MAIN, MAIN);
+    const storePath = String(cfg.session?.store);
+    const rows = JSON.parse(fs.readFileSync(storePath, "utf-8")) as Record<string, object>;
+    rows[idle] = { sessionId: `sid-${idle}`, updatedAt: 1, spawnedBy: MAIN };
+    fs.writeFileSync(storePath, JSON.stringify(rows), "utf-8");
+
+    const { stopper, cancelled, notices } = recordingStopper();
+    const release = registerSessionStopper(stopper);
+    let result: Awaited<ReturnType<typeof killAllControlledSubagentRuns>>;
+    try {
+      result = await killAllControlledSubagentRuns({
+        cfg,
+        controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+        runs: listControlledSubagentRunsAndSessions({ cfg, controllerSessionKey: MAIN }),
+      });
+    } finally {
+      release();
+    }
+
+    expect(new Set(cancelled)).toEqual(new Set([MANAGER, WORKER, HELPER, HELPER_RUN]));
+    expect(cancelled).not.toContain(idle);
+    expect(notices.map((notice) => notice.sessionKey)).not.toContain(idle);
+    // Each session once, though the stopped runs' subtrees overlap.
+    expect(notices).toHaveLength(4);
+    expect(result).toMatchObject({ wakesRemoved: 2 });
   });
 
   // Hostile: the stop keeps only its own branch stopped.

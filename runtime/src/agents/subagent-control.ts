@@ -10,11 +10,7 @@ import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
 import { getSessionEntry, resolveStorePath, SessionStore } from "../config/sessions.js";
 import { callGateway } from "../gateway/call.js";
-import {
-  cancelGatewaySessionWakes,
-  recordGatewaySessionStop,
-  stopGatewaySessionRuns,
-} from "../gateway/session-run-stop.js";
+import { quietGatewaySession, recordGatewaySessionStop, stopGatewaySessionRuns } from "../gateway/session-run-stop.js";
 import { logVerbose } from "../globals.js";
 import {
   isAcpSessionKey,
@@ -32,7 +28,7 @@ import {
 import { INTERNAL_MESSAGE_CHANNEL } from "../utils/message-channel.js";
 import { AGENT_LANE_SUBAGENT } from "./lanes.js";
 import { abortEmbeddedPiRun, isEmbeddedPiRunActive } from "./pi-embedded.js";
-import { haltSessionBranch } from "./session-branch-halt.js";
+import { haltSessionBranch, type BranchHaltResult } from "./session-branch-halt.js";
 import { logHarnessSkipped, stopSessionBranch, type BranchStopResult } from "./session-branch-stop.js";
 import { resolveStoredSubagentCapabilities } from "./subagent-capabilities.js";
 import type { SubagentReach } from "./subagent-reach.js";
@@ -559,6 +555,8 @@ async function cascadeKillChildren(params: {
   parentChildSessionKey: string;
   cache: Map<string, Record<string, SessionEntry>>;
   seenChildSessionKeys?: Set<string>;
+  /** Told each session whose live run this actually stopped. */
+  onStopped?: (sessionKey: string) => void;
 }): Promise<{ killed: number; labels: string[]; keys: string[] }> {
   const childRuns = listSubagentRunsForController(params.parentChildSessionKey);
   const seenChildSessionKeys = params.seenChildSessionKeys ?? new Set<string>();
@@ -585,6 +583,7 @@ async function cascadeKillChildren(params: {
       if (stopResult.killed) {
         killed += 1;
         labels.push(resolveSubagentLabel(run));
+        params.onStopped?.(childKey);
       }
     }
 
@@ -593,6 +592,7 @@ async function cascadeKillChildren(params: {
       parentChildSessionKey: childKey,
       cache: params.cache,
       seenChildSessionKeys,
+      onStopped: params.onStopped,
     });
     killed += cascade.killed;
     labels.push(...cascade.labels);
@@ -613,15 +613,17 @@ function stopBranchBelow(params: {
   cache: Map<string, Record<string, SessionEntry>>;
   seen: Set<string>;
   stopped: Set<string>;
+  /** Told each session whose live run this actually stopped. */
+  onStopped?: (sessionKey: string) => void;
 }): Promise<BranchStopResult> {
-  const { cfg, cache } = params;
+  const { cfg, cache, onStopped } = params;
   return stopSessionBranch({
     sessionKey: params.sessionKey,
     seen: params.seen,
     stopped: params.stopped,
     deps: {
       stopRegistryBelow: (sessionKey, seen) =>
-        cascadeKillChildren({ cfg, parentChildSessionKey: sessionKey, cache, seenChildSessionKeys: seen }),
+        cascadeKillChildren({ cfg, parentChildSessionKey: sessionKey, cache, seenChildSessionKeys: seen, onStopped }),
       stopSession: async (node) => {
         // The registry's run while it is live; otherwise the session itself,
         // whose own live run (a teammate turn, a later message) is what stops.
@@ -641,6 +643,9 @@ function stopBranchBelow(params: {
           return { killed: false, label: node.label ?? node.key };
         }
         const stopped = await killSubagentRun({ cfg, entry: run, cache });
+        if (stopped.killed) {
+          onStopped?.(node.key);
+        }
         return { killed: stopped.killed, label: resolveSubagentLabel(run) };
       },
     },
@@ -649,9 +654,10 @@ function stopBranchBelow(params: {
 
 /**
  * After a manager's stop, keep the branch stopped (session-branch-halt.ts):
- * every session in it, idle ones included, loses the wakes it set and is told
- * who stopped it. Runs whether or not a run was live: the halted manager in
- * arc run 1 was idle, and its timer undid the stop.
+ * every session in it, idle ones included, is quieted (its own wakes removed,
+ * its inputs queued before the halt dropped) and told who stopped it and who
+ * resumes it. Runs whether or not a run was live: the halted manager in arc
+ * run 1 was idle, and its timer undid the stop.
  */
 async function haltStoppedBranch(params: {
   cfg: PlayerOneConfig;
@@ -659,22 +665,43 @@ async function haltStoppedBranch(params: {
   sessionKey: string;
   includeSelf: boolean;
   /** The session that stopped it; absent for the operator's own kill. */
-  stoppedByKey?: string;
-}) {
-  const stoppedBy = params.stoppedByKey
-    ? resolveSessionEntryForKey({
-        cfg: params.cfg,
-        key: params.stoppedByKey,
-        cache: params.cache,
-      }).entry?.label?.trim() || params.stoppedByKey
-    : "the operator";
+  stopperKey?: string;
+  /** Halt only these sessions and what is below them (kill all). */
+  onlyUnder?: ReadonlySet<string>;
+}): Promise<BranchHaltResult> {
+  const nameOf = (key: string) =>
+    resolveSessionEntryForKey({ cfg: params.cfg, key, cache: params.cache }).entry?.label?.trim() || undefined;
   return await haltSessionBranch({
     sessionKey: params.sessionKey,
     includeSelf: params.includeSelf,
-    stoppedBy,
+    stopperKey: params.stopperKey,
+    targetManagerKey: resolveManagerKey(params),
     stoppedAtMs: Date.now(),
-    deps: { cancelWakes: cancelGatewaySessionWakes, recordStop: recordGatewaySessionStop },
+    onlyUnder: params.onlyUnder,
+    deps: { quiet: quietGatewaySession, recordStop: recordGatewaySessionStop, nameOf },
   });
+}
+
+/** The session that manages `sessionKey`: its run's controller, else the session that spawned it. */
+function resolveManagerKey(params: {
+  cfg: PlayerOneConfig;
+  cache: Map<string, Record<string, SessionEntry>>;
+  sessionKey: string;
+}): string | undefined {
+  const run = getSubagentRunByChildSessionKey(params.sessionKey);
+  const fromRun = run?.controllerSessionKey?.trim() || run?.requesterSessionKey?.trim();
+  if (fromRun) {
+    return fromRun;
+  }
+  const entry = resolveSessionEntryForKey({ cfg: params.cfg, key: params.sessionKey, cache: params.cache }).entry;
+  return entry?.spawnedBy?.trim() || entry?.parentSessionKey?.trim() || undefined;
+}
+
+/** What a stop says about the wakes its halt removed; empty when none. */
+function describeWakesRemoved(count: number): string {
+  return count > 0
+    ? ` Removed ${count} pending wake${count === 1 ? "" : "s"} (one-shot timers and tasks) the stopped sessions had set.`
+    : "";
 }
 
 /** What a stop says about what it left running below; empty when nothing. */
@@ -708,6 +735,10 @@ export async function killAllControlledSubagentRuns(params: {
   const cache = new Map<string, Record<string, SessionEntry>>();
   const handled = new Set<string>();
   const stopped = new Set<string>();
+  // The sessions whose live run this actually stopped: only their subtrees are
+  // halted, not every helper this session ever started (arc lane F review,
+  // finding 1).
+  const stoppedRuns = new Set<string>();
   const killedLabels: string[] = [];
   let killed = 0;
   // This session's own live runs first, as before.
@@ -727,6 +758,7 @@ export async function killAllControlledSubagentRuns(params: {
       if (stopResult.killed) {
         killed += 1;
         killedLabels.push(resolveSubagentLabel(entry));
+        stoppedRuns.add(childKey);
       }
     }
   }
@@ -741,13 +773,17 @@ export async function killAllControlledSubagentRuns(params: {
     cache,
     seen: new Set([controllerKey]),
     stopped,
+    onStopped: (key) => stoppedRuns.add(key),
   });
-  await haltStoppedBranch({
+  // One read of the tree below, as the stop above makes: only the subtrees of
+  // the runs it stopped are halted.
+  const { wakesRemoved } = await haltStoppedBranch({
     cfg: params.cfg,
     cache,
     sessionKey: controllerKey,
     includeSelf: false,
-    stoppedByKey: controllerKey,
+    stopperKey: controllerKey,
+    onlyUnder: stoppedRuns,
   });
   return {
     status: "ok" as const,
@@ -755,6 +791,7 @@ export async function killAllControlledSubagentRuns(params: {
     labels: [...killedLabels, ...cascade.labels],
     skippedAcp: cascade.skippedAcp.length > 0 ? cascade.skippedAcp : undefined,
     failed: cascade.failed.length > 0 ? cascade.failed : undefined,
+    ...(wakesRemoved > 0 ? { wakesRemoved } : {}),
   };
 }
 
@@ -803,12 +840,12 @@ export async function killControlledSubagentRun(params: {
       seen: new Set([params.entry.childSessionKey]),
       stopped: new Set(),
     });
-    await haltStoppedBranch({
+    const halted = await haltStoppedBranch({
       cfg: params.cfg,
       cache: killCache,
       sessionKey: params.entry.childSessionKey,
       includeSelf: false,
-      stoppedByKey: params.controller.controllerSessionKey,
+      stopperKey: params.controller.controllerSessionKey,
     });
     const label = resolveSubagentLabel(params.entry);
     return {
@@ -820,10 +857,12 @@ export async function killControlledSubagentRun(params: {
       cascadeLabels: below.killed > 0 ? below.labels : undefined,
       cascadeSkippedAcp: below.skippedAcp.length > 0 ? below.skippedAcp : undefined,
       cascadeFailed: below.failed.length > 0 ? below.failed : undefined,
+      ...(halted.wakesRemoved > 0 ? { wakesRemoved: halted.wakesRemoved } : {}),
       text:
         `${label} is a coding-harness session and was left running: stopping a harness turn is not done from here.` +
         (below.killed > 0 ? ` Stopped ${below.killed} session${below.killed === 1 ? "" : "s"} below it.` : "") +
-        describeBranchStopGaps(below),
+        describeBranchStopGaps(below) +
+        describeWakesRemoved(halted.wakesRemoved),
     };
   }
   const stopResult = await killSubagentRun({
@@ -843,16 +882,17 @@ export async function killControlledSubagentRun(params: {
     seen: seenChildSessionKeys,
     stopped: new Set([params.entry.childSessionKey]),
   });
-  await haltStoppedBranch({
+  const halted = await haltStoppedBranch({
     cfg: params.cfg,
     cache: killCache,
     sessionKey: params.entry.childSessionKey,
     includeSelf: true,
-    stoppedByKey: params.controller.controllerSessionKey,
+    stopperKey: params.controller.controllerSessionKey,
   });
   const cascadeSkippedAcp = cascade.skippedAcp.length > 0 ? cascade.skippedAcp : undefined;
   const cascadeFailed = cascade.failed.length > 0 ? cascade.failed : undefined;
-  const skippedText = describeBranchStopGaps(cascade);
+  const wakesRemoved = halted.wakesRemoved > 0 ? { wakesRemoved: halted.wakesRemoved } : {};
+  const skippedText = describeBranchStopGaps(cascade) + describeWakesRemoved(halted.wakesRemoved);
   if (!stopResult.killed && cascade.killed === 0) {
     return {
       status: "done" as const,
@@ -861,6 +901,7 @@ export async function killControlledSubagentRun(params: {
       label: resolveSubagentLabel(params.entry),
       cascadeSkippedAcp,
       cascadeFailed,
+      ...wakesRemoved,
       text: `${resolveSubagentLabel(params.entry)} is already finished.${skippedText}`,
     };
   }
@@ -874,6 +915,7 @@ export async function killControlledSubagentRun(params: {
     cascadeLabels: cascade.killed > 0 ? cascade.labels : undefined,
     cascadeSkippedAcp,
     cascadeFailed,
+    ...wakesRemoved,
     text: stopResult.killed
       ? `killed ${resolveSubagentLabel(params.entry)}${cascadeText}.${skippedText}`
       : `killed ${cascade.killed} descendant${cascade.killed === 1 ? "" : "s"} of ${resolveSubagentLabel(params.entry)}.${skippedText}`,
@@ -904,7 +946,12 @@ export async function killSubagentRunAdmin(params: { cfg: PlayerOneConfig; sessi
     seen: seenChildSessionKeys,
     stopped: new Set([targetSessionKey]),
   });
-  await haltStoppedBranch({ cfg: params.cfg, cache: killCache, sessionKey: targetSessionKey, includeSelf: true });
+  const halted = await haltStoppedBranch({
+    cfg: params.cfg,
+    cache: killCache,
+    sessionKey: targetSessionKey,
+    includeSelf: true,
+  });
 
   return {
     found: true as const,
@@ -915,6 +962,7 @@ export async function killSubagentRunAdmin(params: { cfg: PlayerOneConfig; sessi
     cascadeLabels: cascade.killed > 0 ? cascade.labels : undefined,
     cascadeSkippedAcp: cascade.skippedAcp.length > 0 ? cascade.skippedAcp : undefined,
     cascadeFailed: cascade.failed.length > 0 ? cascade.failed : undefined,
+    ...(halted.wakesRemoved > 0 ? { wakesRemoved: halted.wakesRemoved } : {}),
   };
 }
 

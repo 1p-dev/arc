@@ -11,6 +11,7 @@ import { setCatalogChangedSink } from "../agents/providers/events.js";
 import { migrateProvidersStore } from "../agents/providers/migrate.js";
 import { setRouteEventSink } from "../agents/routing/events.js";
 import { createGatewaySessionInputDeliveryService } from "../agents/session-input/gateway.js";
+import { dropQueuedSessionInputsForSession } from "../agents/session-input/store.js";
 import { deliverSystemSessionInput } from "../agents/session-input/system-delivery.js";
 import { sessionWakeIds } from "../agents/session-wakes.js";
 import { registerSkillsChangeListener } from "../agents/skills/refresh.js";
@@ -94,6 +95,7 @@ import { preparePlayerOneMigrations, runPlayerOneMigrations } from "../migration
 import { createPermissionRequestHost } from "../permission-requests/host.js";
 import { configurePermissionRequests } from "../permission-requests/registry.js";
 import { startPlatformLink } from "../platform/platform-link.js";
+import { getPlayerOneDb } from "../player-one-db/database.js";
 import { resolveConfiguredDeferredChannelPluginIds } from "../plugins/channel-plugin-ids.js";
 import { getGlobalHookRunner, runGlobalGatewayStopSafely } from "../plugins/hook-runner-global.js";
 import {
@@ -164,6 +166,7 @@ import { ExecApprovalManager } from "./exec-approval-manager.js";
 import { FALLBACK_AGENT_ID } from "./http-utils.js";
 import { clearInProcessGatewayCredential, publishInProcessGatewayCredential } from "./in-process-credential.js";
 import type { MaintenanceScheduler } from "./maintenance-scheduler.js";
+import { writeManagerStopNotice } from "./manager-stop-notice.js";
 import { startGatewayModelPricingRefresh } from "./model-pricing-cache.js";
 import { NodeRegistry } from "./node-registry.js";
 import { bringModelRoutingCurrent, runPlayerOneBootSequence } from "./player-one-boot.js";
@@ -1917,26 +1920,30 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         },
         { sessionKey, stopReason, abortReason },
       ).runIds,
-    cancelWakes: async (sessionKey) => {
+    quiet: async (sessionKey, haltedAtMs) => {
       // `cron` is replaced on a config reload; read it when the stop happens.
-      const ids = sessionWakeIds(await cron.list({ includeDisabled: true }), sessionKey);
-      for (const id of ids) {
+      const wakes = sessionWakeIds(await cron.list({ includeDisabled: true }), sessionKey);
+      for (const id of wakes) {
         await cron.remove(id);
       }
-      return ids;
+      const queued = dropQueuedSessionInputsForSession(getPlayerOneDb(), sessionKey, { queuedBefore: haltedAtMs });
+      return { wakes, queuedInputs: queued.dropped };
     },
-    recordStop: async ({ sessionKey, text, idempotencyKey }) => {
+    recordStop: async (notice) => {
       // Queued on the session's lane, behind its stopped run, so it is in the
-      // transcript before the session's next model call. Not awaited: the
-      // manager's stop does not wait on a run that is still letting go.
-      void appendSystemEntryInSessionLane({ sessionKey, type: "manager-stop", text, idempotencyKey })
+      // transcript before the session's next model call; written only when no
+      // unread one is there. Not awaited: the manager's stop does not wait on a
+      // run that is still letting go.
+      void writeManagerStopNotice(notice)
         .then((written) => {
-          if (!written.ok) {
-            log.warn(`manager stop notice not written: session=${sessionKey} error=${written.error ?? "unknown"}`);
+          if (!written.written && written.reason !== "unread-notice") {
+            log.warn(
+              `manager stop notice not written: session=${notice.sessionKey} error=${written.reason ?? "unknown"}`,
+            );
           }
         })
         .catch((error: unknown) => {
-          log.warn(`manager stop notice not written: session=${sessionKey} error=${String(error)}`);
+          log.warn(`manager stop notice not written: session=${notice.sessionKey} error=${String(error)}`);
         });
     },
   });
