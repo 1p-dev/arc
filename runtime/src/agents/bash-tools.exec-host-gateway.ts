@@ -1,6 +1,6 @@
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { describeProgram, PERMISSION_APPROVAL_WINDOW_MS, programNameOf } from "../canon/exec-permission-modes.js";
-import { expectExecApprovalFollowupTurn } from "../infra/exec-approval-chat-typing.js";
+import { expectExecApprovalFollowupTurn, stopExecApprovalChatTyping } from "../infra/exec-approval-chat-typing.js";
 import { renderExecApprovalCommandText } from "../infra/exec-approval-command-display.js";
 import { execApprovalDeleteTargets } from "../infra/exec-approval-reply.js";
 import {
@@ -1245,6 +1245,14 @@ export async function processGatewayAllowlist(
       markBackgrounded(run.session);
 
       const processOutcome = await run.promise;
+      // A halt ended it (bash-process-halt.ts): the follow-up would start a
+      // turn in the halted session and report the killed command as finished
+      // (review of the background-command halt, finding 3). The halt's notice
+      // tells the session; the registry records that the halt ended it.
+      if (run.session.endedByHalt) {
+        stopExecApprovalChatTyping(approvalId);
+        return;
+      }
       // From the session, not the outcome: the outcome's copy is trimmed, and
       // the line offset in the marker has to land in the text `process log`
       // pages, which is this one.
@@ -1254,12 +1262,20 @@ export async function processGatewayAllowlist(
         startDropped: run.session.truncated,
       });
       const exitCode = processOutcome.exitCode ?? undefined;
+      // A run exec classed as failed is reported failed, whatever its code: a
+      // killed run has none, and reading that as 0 told the chat it succeeded.
       await sendExecApprovalFollowupResult(
         followupTarget,
-        processOutcome.timedOut || (exitCode !== undefined && exitCode !== 0)
+        processOutcome.status === "failed" || processOutcome.timedOut || (exitCode !== undefined && exitCode !== 0)
           ? {
               status: "failed",
-              reason: processOutcome.timedOut ? "timeout" : "non-zero-exit",
+              reason: processOutcome.timedOut
+                ? "timeout"
+                : exitCode !== undefined && exitCode !== 0
+                  ? "non-zero-exit"
+                  : processOutcome.status === "failed"
+                    ? processOutcome.failureKind
+                    : "non-zero-exit",
               output: output || undefined,
               exitCode,
               timedOut: processOutcome.timedOut,
