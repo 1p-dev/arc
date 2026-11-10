@@ -337,6 +337,8 @@ type RegistrationTarget = {
    */
   add: (job: MaintenanceJob, dueAt: number) => Omit<Attachment, "target"> | Refusal;
   log: MaintenanceSchedulerLog;
+  /** The operator's Run now (`tasks.runNow`), for `requestMaintenanceJobRun`. */
+  runNow: (name: string) => MaintenanceTaskControlResult;
 };
 
 /** A registered job on the scheduler it joined. */
@@ -557,6 +559,19 @@ export function registerMaintenanceJob(job: MaintenanceJob): () => void {
     registration.attachment = null;
     attachment?.remove();
   };
+}
+
+/**
+ * Asks the gateway's scheduler to run a job soon: the operator's Run now on
+ * Background Tasks, for the job's own owner when it knows work is waiting (the
+ * journal, once enough entries have been written since its last prune). The
+ * run keeps every rule a run keeps: it starts from a fresh timer, never while
+ * another run holds the queue and never over a run of its own, so the code
+ * that asks never does the work itself. Answers what Run now answers, or null
+ * while no scheduler takes registrations (a CLI command, a shutdown).
+ */
+export function requestMaintenanceJobRun(name: string): MaintenanceTaskControlResult | null {
+  return registrationState().target?.runNow(name) ?? null;
 }
 
 /** Forgets every registration, which scheduler takes them, and the runs carried between schedulers. Tests only. */
@@ -1197,7 +1212,7 @@ export function startMaintenanceScheduler(opts: {
   };
 
   if (opts.acceptRegistrations) {
-    registrationTarget = { add, log };
+    registrationTarget = { add, log, runNow: tasks.runNow };
     // Before any job can be armed: a boot job or a registration of a name with
     // a carried run in flight waits for that run.
     adoptCarriedRuns();
