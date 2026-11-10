@@ -1233,6 +1233,7 @@ describe("1p.db schema", () => {
       "idx_session_index_pinned_recency",
       "idx_session_index_project_recency",
       "idx_session_index_root_depth_recency",
+      "idx_session_index_root_lead",
       "idx_session_index_unread_recency",
       "idx_session_index_updated_recency",
       "idx_trash_index_type_date_key",

@@ -405,21 +405,26 @@ function readRowsUnderAfter(
   afterKey: string | null,
   limit: number,
 ): CatalogueRow[] {
-  const after = afterKey === null ? "" : "AND sessionKey > ?";
   return (
     getDb()
-      .prepare(
-        `SELECT ${TEAM_COLUMNS} FROM session_index
-          WHERE rootKey = ? AND deletedAt IS NULL AND leadKey IN (${leads.map(() => "?").join(", ")}) ${after}
-          ORDER BY sessionKey
-          LIMIT ?`,
-      )
+      .prepare(rowsUnderSql(leads.length, afterKey !== null))
       .all(...sqlParams(rootKey, ...leads, ...(afterKey === null ? [] : [afterKey]), limit)) as Record<
       string,
       unknown
     >[]
   ).map(toCatalogueRow);
 }
+
+/** The level read's statement: rootKey, then the leads, then the cursor key when there is one, then the limit. */
+function rowsUnderSql(leadCount: number, afterKey: boolean): string {
+  return `SELECT ${TEAM_COLUMNS} FROM session_index
+    WHERE rootKey = ? AND deletedAt IS NULL AND leadKey IN (${Array.from({ length: leadCount }, () => "?").join(", ")})
+      ${afterKey ? "AND sessionKey > ?" : ""}
+    ORDER BY sessionKey
+    LIMIT ?`;
+}
+
+export const __testing = { rowsUnderSql };
 
 /** Rows per page of a whole-branch read. */
 export const BRANCH_PAGE_ROWS = 500;

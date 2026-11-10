@@ -286,6 +286,11 @@ function ensureSessionIndexMetadataColumns(db: DatabaseSync): void {
       ON session_index(lastTextAt DESC, sessionKey) WHERE depth > 0;
     CREATE INDEX IF NOT EXISTS idx_session_index_root_depth_recency
       ON session_index(rootKey, depth, lastTextAt DESC);
+    -- A branch read goes level by level by lead inside its team
+    -- (chat-catalog/session-team.ts): without this, each level scanned the
+    -- whole team and sorted it.
+    CREATE INDEX IF NOT EXISTS idx_session_index_root_lead
+      ON session_index(rootKey, leadKey, sessionKey);
     CREATE INDEX IF NOT EXISTS idx_session_index_kind_recency
       ON session_index(chatKind, lastTextAt DESC, sessionKey);
   `);

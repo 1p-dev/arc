@@ -3,7 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionEntry } from "../config/sessions/types.js";
-import { DEFAULT_TEAM_ACTIVE_WINDOW_MS, readSessionTeam, readSessionTeamTree } from "./session-team.js";
+import {
+  __testing as sessionTeamTesting,
+  DEFAULT_TEAM_ACTIVE_WINDOW_MS,
+  readSessionTeam,
+  readSessionTeamTree,
+} from "./session-team.js";
 import { closeChatCatalogDbForTests, getChatCatalogDb, setChatCatalogDbPathForTests } from "./store.js";
 
 /**
@@ -346,5 +351,17 @@ describe("the spawner's title and description on a team row", () => {
   it("leaves the description off a chat nobody described", () => {
     seed({ key: LEAD, rootKey: LEAD, depth: 0 });
     expect(readSessionTeam({ sessionKey: LEAD, now: NOW }).current?.description).toBeUndefined();
+  });
+});
+
+describe("a branch read, one level at a time", () => {
+  it("finds a level's rows through an index on the lead, not a scan of the whole team", () => {
+    const plan = getChatCatalogDb()
+      .prepare(`EXPLAIN QUERY PLAN ${sessionTeamTesting.rowsUnderSql(2, true)}`)
+      .all(LEAD, HELPER_A, HELPER_B, HELPER_A, 50) as Array<{ detail: string }>;
+    const details = plan.map((step) => step.detail).join("\n");
+    // Printed so a failure shows the plan it got.
+    expect({ details }).toMatchObject({ details: expect.stringContaining("idx_session_index_root_lead") });
+    expect(details).toMatch(/rootKey=\? AND leadKey=\?/);
   });
 });
