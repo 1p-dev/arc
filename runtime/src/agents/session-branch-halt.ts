@@ -82,9 +82,27 @@ export type BranchHaltDeps = {
   log?: TaggedLogger;
 };
 
+/** Why a halt marked a session halted. */
+export type HaltReason = "running" | "run below" | "timer" | "command" | "queued input";
+
+/**
+ * A session the halt marked, as its kill result names it: arc run 4's main
+ * chat could not tell from the result that the idle manager was halted, nor
+ * whose timer had been removed.
+ */
+export type HaltedSession = {
+  sessionKey: string;
+  /** Its label, when it has one. */
+  label?: string;
+  why: HaltReason[];
+  wakesRemoved: number;
+};
+
 export type BranchHaltResult = {
   /** The sessions halted, the stopped one first. */
   halted: string[];
+  /** The same sessions, each with why it was halted. */
+  haltedSessions: HaltedSession[];
   /** Sessions in the branch the stop did not reach: no run stopped at or below them, nothing pending. */
   left: string[];
   wakesRemoved: number;
@@ -256,6 +274,7 @@ export async function haltSessionBranch(params: {
   const log = deps.log ?? haltLog();
   const result: BranchHaltResult = {
     halted: [],
+    haltedSessions: [],
     left: [],
     wakesRemoved: 0,
     queuedInputsDropped: 0,
@@ -310,7 +329,8 @@ export async function haltSessionBranch(params: {
       commandsFailed(key, error);
     }
   }
-  const toNotify: Array<[string, string | undefined]> = [];
+  const toNotify: Array<{ key: string; managerKey: string | undefined; marked: Omit<HaltedSession, "sessionKey"> }> =
+    [];
   for (const [key, managerKey] of managers) {
     // A turn of the event loop per session: a quiet with nothing to remove
     // settles without yielding, and a kill-all walks every session below
@@ -322,8 +342,13 @@ export async function haltSessionBranch(params: {
       result.wakesRemoved += quieted.wakes.length;
       result.queuedInputsDropped += quieted.queuedInputs;
       // A command still running is pending work too: its exit would have woken the session.
-      const hadCommands = (commandsOf.get(key)?.marked ?? 0) > 0;
-      if (!reached.has(key) && quieted.wakes.length === 0 && quieted.queuedInputs === 0 && !hadCommands) {
+      const why = [
+        params.stopped.has(key) ? "running" : reached.has(key) ? "run below" : undefined,
+        quieted.wakes.length > 0 ? "timer" : undefined,
+        (commandsOf.get(key)?.marked ?? 0) > 0 ? "command" : undefined,
+        quieted.queuedInputs > 0 ? "queued input" : undefined,
+      ].filter((reason): reason is HaltReason => reason !== undefined);
+      if (why.length === 0) {
         // Finished before the stop, with nothing pending: it keeps its status.
         result.left.push(key);
         continue;
@@ -332,7 +357,12 @@ export async function haltSessionBranch(params: {
       // Exits it is still owed go only now that it is halted; a session the
       // halt leaves keeps them (re-check 2).
       commandsOf.get(key)?.dropOwedExits();
-      toNotify.push([key, managerKey]);
+      const label = deps.nameOf(key);
+      toNotify.push({
+        key,
+        managerKey,
+        marked: { ...(label ? { label } : {}), why, wakesRemoved: quieted.wakes.length },
+      });
     } catch (error) {
       log.warn(
         { evt: BRANCH_HALT_EVENTS.sessionFailed, session: key, root: params.sessionKey, error: String(error) },
@@ -353,7 +383,7 @@ export async function haltSessionBranch(params: {
     result.commandsEnded += report.ended.length;
     result.commandsNotEnded.push(...report.notEnded);
   }
-  for (const [key, managerKey] of toNotify) {
+  for (const { key, managerKey, marked } of toNotify) {
     try {
       const text = buildManagerStopNotice({
         stopper,
@@ -364,6 +394,7 @@ export async function haltSessionBranch(params: {
       });
       await deps.recordStop({ sessionKey: key, text, idempotencyKey: `manager-stop:${key}:${params.stoppedAtMs}` });
       result.halted.push(key);
+      result.haltedSessions.push({ sessionKey: key, ...marked });
     } catch (error) {
       log.warn(
         { evt: BRANCH_HALT_EVENTS.sessionFailed, session: key, root: params.sessionKey, error: String(error) },

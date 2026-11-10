@@ -301,6 +301,14 @@ describe("a manager's stop halts its branch", () => {
     expect(reads).toBe(1);
     // The harness is left itself; what is below it is halted.
     expect(result.halted).toEqual([IDLE_MANAGER, WAITING_MANAGER, STOPPED_WORKER, UNDER_HARNESS]);
+    // Arc run 4: the result names each, with why, so an idle manager halted for
+    // its timer is not mistaken for one left running.
+    expect(result.haltedSessions).toEqual([
+      { sessionKey: IDLE_MANAGER, why: ["run below"], wakesRemoved: 0 },
+      { sessionKey: WAITING_MANAGER, why: ["timer"], wakesRemoved: 1 },
+      { sessionKey: STOPPED_WORKER, why: ["running"], wakesRemoved: 0 },
+      { sessionKey: UNDER_HARNESS, why: ["running"], wakesRemoved: 0 },
+    ]);
     expect(result.wakesRemoved).toBe(1);
     expect(result.left).toEqual([ENDED_HELPER]);
     expect(marked.map((entry) => entry.sessionKey)).not.toContain(ENDED_HELPER);

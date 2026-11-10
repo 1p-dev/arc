@@ -780,6 +780,16 @@ describe("a manager's stop keeps its branch stopped", () => {
       "Removed 2 pending wakes (timers and scheduled tasks) the stopped sessions had set.",
     );
     expect(details.text).toContain("Ended 1 background command the stopped sessions had started.");
+    // Arc run 4: each halted session by label, with why and its own wakes.
+    expect(details.halted).toEqual([
+      { label: MANAGER, why: ["running", "timer"], wakesRemoved: 1 },
+      { label: WORKER, why: ["running", "timer", "command"], wakesRemoved: 1 },
+      { label: HELPER, why: ["running"], wakesRemoved: 0 },
+      { label: HELPER_RUN, why: ["running"], wakesRemoved: 0 },
+    ]);
+    expect(details.text).toContain(
+      `Halted "${MANAGER}" (running, 1 wake removed); "${WORKER}" (running, 1 wake removed, command); "${HELPER}" (running); "${HELPER_RUN}" (running).`,
+    );
   });
 
   // Arc lane F review, finding 1: kill all does not mark or tell every helper
@@ -851,6 +861,12 @@ describe("a manager's stop keeps its branch stopped", () => {
 
     expect(wakesOf.has(waiting)).toBe(false);
     expect(rowOf(waiting)).toMatchObject({ status: "done", haltedAt: expect.any(Number), haltedBy: MAIN });
+    // The result names it, and says the removed wake was its own (arc run 4).
+    expect("halted" in result ? result.halted : undefined).toContainEqual({
+      label: waiting,
+      why: ["timer"],
+      wakesRemoved: 1,
+    });
     expect(notices.map((notice) => notice.sessionKey)).toContain(waiting);
     expect(result).toMatchObject({ wakesRemoved: 3 });
     // Outside the branch, nothing is touched.

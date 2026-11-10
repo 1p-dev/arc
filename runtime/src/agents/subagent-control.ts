@@ -30,7 +30,7 @@ import { INTERNAL_MESSAGE_CHANNEL } from "../utils/message-channel.js";
 import { markerForOneHalt } from "./bash-process-halt.js";
 import { AGENT_LANE_SUBAGENT } from "./lanes.js";
 import { abortEmbeddedPiRun, isEmbeddedPiRunActive } from "./pi-embedded.js";
-import { haltSessionBranch, type BranchHaltResult } from "./session-branch-halt.js";
+import { haltSessionBranch, quoteSessionName, type BranchHaltResult } from "./session-branch-halt.js";
 import { logHarnessSkipped, stopSessionBranch, type BranchStopResult } from "./session-branch-stop.js";
 import { resolveStoredSubagentCapabilities } from "./subagent-capabilities.js";
 import type { SubagentReach } from "./subagent-reach.js";
@@ -745,13 +745,47 @@ function describeCommandsNotEnded(processIds: readonly string[]): string {
     : "";
 }
 
+/** A halted session as the kill result names it: its label, why, and the wakes removed. */
+type HaltedSessionReport = { label: string; why: string[]; wakesRemoved: number };
+
+const MAX_HALTED_NAMED = 8;
+
+/**
+ * Each session the halt marked, by label and why (arc run 4: the main chat
+ * could not tell the idle manager was halted, and named the wrong session as
+ * the one whose timer was removed).
+ */
+function describeHalted(sessions: readonly HaltedSessionReport[]): string {
+  if (sessions.length === 0) {
+    return "";
+  }
+  const named = sessions.slice(0, MAX_HALTED_NAMED).map((session) => {
+    const why = session.why.map((reason) =>
+      reason === "timer" ? `${session.wakesRemoved} wake${session.wakesRemoved === 1 ? "" : "s"} removed` : reason,
+    );
+    return `${quoteSessionName(session.label)} (${why.join(", ")})`;
+  });
+  const more = sessions.length > MAX_HALTED_NAMED ? `; and ${sessions.length - MAX_HALTED_NAMED} more` : "";
+  return ` Halted ${named.join("; ")}${more}.`;
+}
+
 /** The halt's own report, as fields: absent when it removed and ended nothing. */
 function haltReport(halted: BranchHaltResult): {
+  halted?: HaltedSessionReport[];
   wakesRemoved?: number;
   commandsEnded?: number;
   commandsNotEnded?: string[];
 } {
   return {
+    ...(halted.haltedSessions.length > 0
+      ? {
+          halted: halted.haltedSessions.map((session) => ({
+            label: session.label ?? session.sessionKey,
+            why: session.why,
+            wakesRemoved: session.wakesRemoved,
+          })),
+        }
+      : {}),
     ...(halted.wakesRemoved > 0 ? { wakesRemoved: halted.wakesRemoved } : {}),
     ...(halted.commandsEnded > 0 ? { commandsEnded: halted.commandsEnded } : {}),
     ...(halted.commandsNotEnded.length > 0 ? { commandsNotEnded: halted.commandsNotEnded } : {}),
@@ -761,6 +795,7 @@ function haltReport(halted: BranchHaltResult): {
 /** The halt's own report, as words: a kill's text and a kill-all's say the same. */
 export function describeHalt(halted: ReturnType<typeof haltReport>): string {
   return (
+    describeHalted(halted.halted ?? []) +
     describeWakesRemoved(halted.wakesRemoved ?? 0) +
     describeCommandsEnded(halted.commandsEnded ?? 0) +
     describeCommandsNotEnded(halted.commandsNotEnded ?? [])
@@ -879,6 +914,8 @@ type ControlledKillFields = {
   cascadeFailed?: string[];
   /** The pending wakes the halt removed; absent when none. */
   wakesRemoved?: number;
+  /** The sessions the halt marked, each with why; absent when none. */
+  halted?: HaltedSessionReport[];
   /** The background commands the halt ended; absent when none. */
   commandsEnded?: number;
   /** The process ids of those it could not end; absent when none. */
@@ -961,7 +998,7 @@ export async function killControlledSubagentRun(params: {
         `${label} is a coding-harness session and was left running: stopping a harness turn is not done from here.` +
         (below.killed > 0 ? ` Stopped ${below.killed} session${below.killed === 1 ? "" : "s"} below it.` : "") +
         describeBranchStopGaps(below) +
-        describeHalt(halted),
+        describeHalt(haltReport(halted)),
     };
   }
   const stopResult = await killSubagentRun({
@@ -996,7 +1033,7 @@ export async function killControlledSubagentRun(params: {
   const cascadeSkippedAcp = cascade.skippedAcp.length > 0 ? cascade.skippedAcp : undefined;
   const cascadeFailed = cascade.failed.length > 0 ? cascade.failed : undefined;
   const report = haltReport(halted);
-  const skippedText = describeBranchStopGaps(cascade) + describeHalt(halted);
+  const skippedText = describeBranchStopGaps(cascade) + describeHalt(report);
   if (!stopResult.killed && cascade.killed === 0) {
     return {
       status: "done" as const,
