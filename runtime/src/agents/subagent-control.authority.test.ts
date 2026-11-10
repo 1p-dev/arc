@@ -45,6 +45,8 @@ const OTHER_CHILD = "agent:main:subagent:other-child";
 const FORGED_STAMPS = "agent:main:subagent:forged-stamps";
 /** Keyed as if nested under MANAGER; its link says SIBLING. */
 const FORGED_KEY = `${MANAGER}:subagent:forged-key`;
+/** What an embedded run says about itself: not sandboxed, and which run it is. */
+const OWN_RUN = { sandboxed: false, runId: "run-own" } as const;
 
 const STORE: Record<string, Partial<SessionEntry>> = {
   [MAIN]: {},
@@ -211,7 +213,7 @@ describe("authority by position: who may stop a session", () => {
 
 describe("authority by position through the tree tool", () => {
   it("an ancestor stops a grandchild named by its session key", async () => {
-    const result = await createSubagentsTool({ agentSessionKey: MAIN }).execute("call-kill", {
+    const result = await createSubagentsTool({ agentSessionKey: MAIN, ...OWN_RUN }).execute("call-kill", {
       action: "kill",
       target: WORKER,
     });
@@ -219,7 +221,7 @@ describe("authority by position through the tree tool", () => {
   });
 
   it("a descendant naming its ancestor is refused", async () => {
-    const result = await createSubagentsTool({ agentSessionKey: WORKER }).execute("call-up", {
+    const result = await createSubagentsTool({ agentSessionKey: WORKER, ...OWN_RUN }).execute("call-up", {
       action: "kill",
       target: MANAGER,
     });
@@ -227,10 +229,13 @@ describe("authority by position through the tree tool", () => {
   });
 
   it("a sandboxed session still reaches only its own children", async () => {
-    const result = await createSubagentsTool({ agentSessionKey: MAIN, sandboxed: true }).execute("call-sandboxed", {
-      action: "kill",
-      target: WORKER,
-    });
+    const result = await createSubagentsTool({ agentSessionKey: MAIN, sandboxed: true, runId: OWN_RUN.runId }).execute(
+      "call-sandboxed",
+      {
+        action: "kill",
+        target: WORKER,
+      },
+    );
     expect(result.details).toMatchObject({ status: "error", action: "kill" });
     expect(getSubagentRunByChildSessionKey(WORKER)?.endedAt).toBeUndefined();
   });
@@ -253,14 +258,14 @@ describe("authority by position through the tree tool", () => {
       }
     }
 
-    const ambiguous = await createSubagentsTool({ agentSessionKey: MAIN }).execute("call-ambiguous", {
+    const ambiguous = await createSubagentsTool({ agentSessionKey: MAIN, ...OWN_RUN }).execute("call-ambiguous", {
       action: "kill",
       target: "tester",
     });
     expect(ambiguous.details).toMatchObject({ status: "error", action: "kill" });
     expect(String((ambiguous.details as { error?: string }).error)).toContain(WORKER);
 
-    const named = await createSubagentsTool({ agentSessionKey: MAIN }).execute("call-named", {
+    const named = await createSubagentsTool({ agentSessionKey: MAIN, ...OWN_RUN }).execute("call-named", {
       action: "kill",
       target: "helper-label",
     });
@@ -268,7 +273,7 @@ describe("authority by position through the tree tool", () => {
   });
 
   it("a name no session below has is unknown, not a session key", async () => {
-    const result = await createSubagentsTool({ agentSessionKey: MANAGER }).execute("call-unknown", {
+    const result = await createSubagentsTool({ agentSessionKey: MANAGER, ...OWN_RUN }).execute("call-unknown", {
       action: "steer",
       target: "missing-label",
       message: "status?",

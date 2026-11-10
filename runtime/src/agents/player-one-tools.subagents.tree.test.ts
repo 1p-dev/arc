@@ -44,6 +44,8 @@ const MAIN = "agent:main:main";
 const MANAGER = "agent:main:subagent:manager";
 const WORKER = "agent:main:subagent:worker";
 const HOSTED = "agent:main:a2a:0123456789abcdef";
+/** What an embedded run says about itself: not sandboxed, and which run it is. */
+const OWN_RUN = { sandboxed: false, runId: "run-own" } as const;
 
 let directory = "";
 
@@ -116,7 +118,7 @@ describe("subagents list without below or above", () => {
 
 describe("subagents list below and above", () => {
   it("below shows the tree under this session with kind, state, what each is for and what it says it is doing", async () => {
-    const result = await createSubagentsTool({ agentSessionKey: MAIN }).execute("call-below", {
+    const result = await createSubagentsTool({ agentSessionKey: MAIN, ...OWN_RUN }).execute("call-below", {
       action: "list",
       below: 2,
     });
@@ -136,7 +138,7 @@ describe("subagents list below and above", () => {
   });
 
   it("above shows the sessions over this one, nearest first", async () => {
-    const result = await createSubagentsTool({ agentSessionKey: WORKER }).execute("call-above", {
+    const result = await createSubagentsTool({ agentSessionKey: WORKER, ...OWN_RUN }).execute("call-above", {
       action: "list",
       above: 2,
     });
@@ -155,32 +157,42 @@ describe("a session that keeps the narrow view", () => {
     ["more than one level below", { below: 2 }],
     ["anything above", { above: 1 }],
   ])("a sandboxed session may not look %s", async (_name, extra) => {
-    const result = await createSubagentsTool({ agentSessionKey: MAIN, sandboxed: true }).execute("call-sandboxed", {
-      action: "list",
-      ...extra,
-    });
+    const result = await createSubagentsTool({ agentSessionKey: MAIN, sandboxed: true, runId: OWN_RUN.runId }).execute(
+      "call-sandboxed",
+      {
+        action: "list",
+        ...extra,
+      },
+    );
     expect(result.details).toMatchObject({ status: "forbidden", action: "list", maxBelow: 1 });
   });
 
   it("a sandboxed session still sees its own children with below=1", async () => {
-    const result = await createSubagentsTool({ agentSessionKey: MAIN, sandboxed: true }).execute("call-one", {
-      action: "list",
-      below: 1,
-    });
+    const result = await createSubagentsTool({ agentSessionKey: MAIN, sandboxed: true, runId: OWN_RUN.runId }).execute(
+      "call-one",
+      {
+        action: "list",
+        below: 1,
+      },
+    );
     expect(result.details).toMatchObject({ status: "ok", below: { levels: 1 } });
   });
 
   it("a turn a remote peer started may not look deeper, unless it is the operator's own harness", async () => {
     registerAgentRunContext("run-peer", { sessionKey: MAIN, inputProvenance: { kind: "remote_peer" } });
     try {
-      const peer = await createSubagentsTool({ agentSessionKey: MAIN, runId: "run-peer" }).execute("call-peer", {
-        action: "list",
-        below: 2,
-      });
+      const peer = await createSubagentsTool({ agentSessionKey: MAIN, sandboxed: false, runId: "run-peer" }).execute(
+        "call-peer",
+        {
+          action: "list",
+          below: 2,
+        },
+      );
       expect(peer.details).toMatchObject({ status: "forbidden" });
 
       const owner = await createSubagentsTool({
         agentSessionKey: MAIN,
+        sandboxed: false,
         runId: "run-peer",
         senderIsOwner: true,
       }).execute("call-owner", { action: "list", below: 2 });
@@ -191,7 +203,7 @@ describe("a session that keeps the narrow view", () => {
   });
 
   it("a chat another instance opened may not look deeper", async () => {
-    const result = await createSubagentsTool({ agentSessionKey: HOSTED }).execute("call-hosted", {
+    const result = await createSubagentsTool({ agentSessionKey: HOSTED, ...OWN_RUN }).execute("call-hosted", {
       action: "list",
       below: 2,
     });
