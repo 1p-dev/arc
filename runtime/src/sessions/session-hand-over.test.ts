@@ -99,3 +99,20 @@ describe("checkPinnedFilesAtCreation: a pin that cannot be read fails the start 
     });
   });
 });
+
+// Arc lane D: `teammate` pin replaces a live session's list through the same
+// check, in the workspace delivery reads, and says what it left undone.
+describe("checkPinnedFilesAtCreation for a pin on a live session", () => {
+  it("resolves the root with the entry's inherited workspace", async () => {
+    await checkPinnedFilesAtCreation({ cfg, sessionKey, pins: ["DIRECTIVE.md"], spawnedWorkspaceDir: "/inherited" });
+    expect(rootMock).toHaveBeenCalledWith(expect.objectContaining({ sessionKey, spawnedWorkspaceDir: "/inherited" }));
+  });
+
+  it("a refusal says nothing was pinned, not that no session was created", async () => {
+    const checked = await checkPinnedFilesAtCreation({ cfg, sessionKey, pins: ["NOPE.md"], act: "pin" });
+    expect(checked).toEqual({
+      ok: false,
+      message: `pinnedFiles: "NOPE.md" is not in the session's workspace. Nothing was pinned: the session keeps the files it had.`,
+    });
+  });
+});

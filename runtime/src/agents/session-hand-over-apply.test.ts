@@ -39,11 +39,12 @@ beforeEach(() => {
   updateStoreMock.mockReset();
   checkMock.mockReset();
   checkMock.mockResolvedValue({ ok: true });
-  written = {};
+  // The row exists before its hand-over: start creates it first, pin needs it.
+  written = { [sessionKey]: { sessionId: "s", updatedAt: 1 } };
   updateStoreMock.mockImplementation(
-    async ({ mutate }: { mutate: (store: Record<string, Record<string, unknown>>) => unknown }) => {
-      await mutate(written);
-    },
+    // Returns what the mutation returns, as the store's own update does.
+    async ({ mutate }: { mutate: (store: Record<string, Record<string, unknown>>) => unknown }) =>
+      await mutate(written),
   );
 });
 
@@ -88,5 +89,90 @@ describe("applySessionHandOver", () => {
 
     expect(applied).toEqual({ ok: true });
     expect(written[sessionKey]).toMatchObject({ loadedSkills: ["delegate"] });
+  });
+});
+
+// Arc lane D: `teammate` pin replaces a live session's list through the same
+// checks, reading from where delivery reads.
+describe("applySessionHandOver for a pin on a live session", () => {
+  it("replaces the stored list rather than adding to it", async () => {
+    onModel("anthropic", "claude-opus-5-5");
+    written[sessionKey] = { ...written[sessionKey], pinnedFiles: ["arc/OLD.md", "arc/SHARED.md"] };
+    const applied = await applySessionHandOver({
+      cfg,
+      sessionKey,
+      handOver: { pinnedFiles: ["arc/NEW.md"] },
+      caller: "teammate:pin",
+      act: "pin",
+    });
+
+    expect(applied).toEqual({ ok: true });
+    expect(written[sessionKey]?.pinnedFiles).toEqual(["arc/NEW.md"]);
+  });
+
+  it("checks the files in the entry's inherited workspace, the one delivery reads", async () => {
+    loadEntryMock.mockReturnValue({
+      entry: {
+        sessionId: "s",
+        updatedAt: 1,
+        modelProvider: "anthropic",
+        model: "m",
+        spawnedWorkspaceDir: "/inherited",
+      },
+    });
+    await applySessionHandOver({ cfg, sessionKey, handOver: { pinnedFiles: ["a.md"] }, caller: "t", act: "pin" });
+
+    expect(checkMock).toHaveBeenCalledWith(expect.objectContaining({ spawnedWorkspaceDir: "/inherited", act: "pin" }));
+  });
+
+  it("a CLI-backed session is refused with what was left undone, not a start's advice", async () => {
+    onModel("claude-cli", "some-model");
+    const applied = await applySessionHandOver({
+      cfg,
+      sessionKey,
+      handOver: { pinnedFiles: ["a.md"] },
+      caller: "t",
+      act: "pin",
+    });
+
+    expect(!applied.ok && applied.message).toContain("Nothing was pinned: the session keeps the files it had.");
+    expect(!applied.ok && applied.message).not.toContain("No session was created");
+    expect(!applied.ok && applied.message).not.toContain("Start it on");
+  });
+
+  it.each([
+    ["by its key", "agent:codex:acp:harness-1", {}],
+    ["by its stored harness state", sessionKey, { acp: { state: "idle" } }],
+  ])(
+    "a coding-harness session is refused, %s: its turns never pass through what delivers pins",
+    async (_case, key, extra) => {
+      loadEntryMock.mockReturnValue({ entry: { sessionId: "s", updatedAt: 1, modelProvider: "anthropic", ...extra } });
+      const applied = await applySessionHandOver({
+        cfg,
+        sessionKey: key,
+        handOver: { pinnedFiles: ["a.md"] },
+        caller: "t",
+        act: "pin",
+      });
+
+      expect(!applied.ok && applied.message).toContain("cannot be used for a coding-harness session");
+      expect(checkMock).not.toHaveBeenCalled();
+      expect(updateStoreMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it("a row deleted since the checks is not written again as a stub", async () => {
+    onModel("anthropic", "claude-opus-5-5");
+    delete written[sessionKey];
+    const applied = await applySessionHandOver({
+      cfg,
+      sessionKey,
+      handOver: { pinnedFiles: ["a.md"] },
+      caller: "t",
+      act: "pin",
+    });
+
+    expect(applied).toMatchObject({ ok: false });
+    expect(written[sessionKey]).toBeUndefined();
   });
 });
