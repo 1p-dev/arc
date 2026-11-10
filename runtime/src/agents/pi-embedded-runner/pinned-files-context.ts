@@ -85,7 +85,7 @@ function openTag(pin: SessionPin, sessionKey: string): string {
   // made by a session above it.
   const by = "operator" in pin.by ? "the operator" : pin.by.sessionKey === sessionKey ? "you" : "your manager";
   return pin.kind === "text"
-    ? `<pinned-note id=${JSON.stringify(pin.id)}${pin.title ? ` title=${JSON.stringify(fencePinnedFileText(pin.title))}` : ""} by="${by}"`
+    ? `<pinned-note id=${JSON.stringify(pin.id)} by="${by}"`
     : `<pinned-file path=${JSON.stringify(pin.value)} by="${by}"`;
 }
 

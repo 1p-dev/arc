@@ -12,9 +12,7 @@ import { loadSkill, unloadSkill } from "../../sessions/session-skill-state.js";
 import { resolveSkillWithContext } from "../skills/resolution.js";
 import { isSkillName } from "../skills/skill-name.js";
 import { discoverWorkspaceSkills } from "../skills/sync.js";
-import { agentToolExists, agentToolIsOwnerOnly } from "../tools/policy/mcp-tools.js";
 import { unloadTools } from "../tools/policy/session-loaded-tools.js";
-import { getToolset } from "../tools/registry/toolsets.js";
 import { resolveRunWorkspaceDir } from "../workspace-run.js";
 import type { PinContext, PinsRefusal } from "./pins-service.js";
 import { readPinTargetEntry, writeSessionPins } from "./pins-store.js";
@@ -99,28 +97,20 @@ export type ToolPinResult = {
 export async function addToolPins(ctx: PinContext, names: readonly string[]): Promise<ToolPinResult> {
   const { attachTools } = await import("../../search/hydrate/attach.runtime.js");
   const agentId = resolveAgentIdFromSessionKey(ctx.sessionKey);
-  const result = await attachTools({ agentId, sessionKey: ctx.sessionKey, senderIsOwner: ctx.ownerRuns }, names);
+  const result = await attachTools(
+    { agentId, sessionKey: ctx.sessionKey, senderIsOwner: ctx.ownerRuns, forAnotherSession: !ctx.self },
+    names,
+  );
   const attached = result.attached.map((line) => line.name);
   if (attached.length > 0) {
     await stampLoaded(ctx, "tool", attached);
   }
-  const exists = agentToolExists(agentId);
-  const fromToolsets = new Set(names.filter((name) => !exists(name)).flatMap((name) => getToolset(name)?.tools ?? []));
-  const isOwnerOnly = agentToolIsOwnerOnly(agentId);
-  const refusals = result.refused.map(({ name, reason }) => ({
-    name,
-    // `tools_load`'s words speak of the calling run; here it is the target's runs that lack the authority.
-    reason:
-      !ctx.self && !ctx.ownerRuns && isOwnerOnly(name)
-        ? "it is an owner-only tool, and that session's runs do not carry the operator's authority, so it would answer not found there."
-        : reason,
-  }));
-  const dropped = (refusal: { name: string }) => fromToolsets.has(refusal.name) && !names.includes(refusal.name);
+  const line = ({ name, reason }: { name: string; reason: string }) => ({ name, reason });
   return {
     attached,
     added: attached.filter((name) => !result.alreadyPresent.includes(name)),
-    refused: refusals.filter((refusal) => !dropped(refusal)),
-    dropped: refusals.filter(dropped),
+    refused: result.refused.filter((refusal) => !refusal.fromToolset).map(line),
+    dropped: result.refused.filter((refusal) => refusal.fromToolset).map(line),
   };
 }
 

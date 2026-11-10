@@ -22,7 +22,7 @@ import { preparePinnedFiles } from "../pi-embedded-runner/pinned-files-context.j
 import type { PinContext, PinsRefusal } from "./pins-service.js";
 import { writeSessionPins } from "./pins-store.js";
 
-export type DeliveredItem = { kind: "file" | "text"; value: string; title?: string };
+export type DeliveredItem = { kind: "file" | "text"; value: string };
 export type PinSize = { id: string; label: string; bytes: number; unreadable?: string };
 
 /**
@@ -56,16 +56,6 @@ export async function deliveredSizes(
   }));
 }
 
-/** Whether `item` is already pinned, as `withPin` judges a repeat. */
-export function isPinnedAlready(pins: readonly SessionPin[], item: DeliveredItem): boolean {
-  return pins.some(
-    (pin) =>
-      pin.kind === item.kind &&
-      pin.value === item.value &&
-      (item.kind !== "text" || (pin.title ?? "") === (item.title ?? "")),
-  );
-}
-
 /** Write files and texts, in order, in one write, holding files and texts together to `MAX_PINS`. */
 export async function writeDeliveredPins(
   ctx: PinContext,
@@ -86,7 +76,6 @@ export async function writeDeliveredPins(
           id: newPinId(item.kind),
           kind: item.kind,
           value: item.value,
-          ...(item.title ? { title: item.title } : {}),
           by: ctx.pinnedBy,
           at: ctx.now,
         };

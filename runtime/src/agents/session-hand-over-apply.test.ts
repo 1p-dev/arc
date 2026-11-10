@@ -99,7 +99,7 @@ describe("teammate start's hand-over", () => {
     await setUp();
     const applied = await handOver({
       pinnedFiles: ["arc/DIRECTIVE.md"],
-      pinnedText: [{ text: "Keep notes in arc/work/writer.", title: "Notes" }],
+      pinnedText: ["Keep notes in arc/work/writer."],
       skills: ["delegate"],
       tools: ["arc"],
     });
@@ -124,7 +124,9 @@ describe("teammate start's hand-over", () => {
     // The first model call's entry carries both, as the manager's.
     const prepared = await preparePinnedFiles({ cfg, sessionKey: NEW, entry });
     expect(prepared?.text).toContain("Write the release notes.");
-    expect(prepared?.text).toContain('title="Notes" by="your manager"');
+    expect(prepared?.text).toMatch(
+      /<pinned-note id="text:[0-9a-f]{8}" by="your manager">\nKeep notes in arc\/work\/writer\./,
+    );
   });
 
   it("a tool named on its own that cannot be loaded fails the start, naming why in the new session's terms", async () => {
@@ -164,9 +166,10 @@ describe("teammate start's hand-over", () => {
     await setUp();
     const applied = await handOver({
       pinnedFiles: ["arc/PLAN.md"],
-      pinnedText: [{ text: "t".repeat(60 * 1024), title: "Spec" }, { text: "u".repeat(30 * 1024) }],
+      pinnedText: ["t".repeat(60 * 1024), "u".repeat(30 * 1024)],
     });
     expect(!applied.ok && applied.message).toContain("past the 150 KB a session may hold");
+    expect(!applied.ok && applied.message).toContain("Pin fewer or shorter files and texts");
     expect(!applied.ok && applied.message).toMatch(/No session was created\.$/);
     expect(loadSessionEntry(NEW).entry?.pins).toBeUndefined();
   });
@@ -195,7 +198,7 @@ describe("teammate start's hand-over", () => {
     "refuses files and texts for a session on a CLI-backed model (%s)",
     async (provider) => {
       await setUp({ modelProvider: provider, model: "some-model" });
-      const applied = await handOver({ pinnedText: [{ text: "x" }] });
+      const applied = await handOver({ pinnedText: ["x"] });
 
       expect(!applied.ok && applied.message).toContain(`CLI-backed model (${provider})`);
       expect(loadSessionEntry(NEW).entry?.pins).toBeUndefined();

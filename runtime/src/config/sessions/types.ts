@@ -178,8 +178,6 @@ export type SessionPin = {
   kind: "file" | "text" | "skill" | "tool";
   /** A workspace path, the text, a skill name or a tool name. */
   value: string;
-  /** A text's short title. */
-  title?: string;
   /** The session that pinned it, by key and its label then, or the operator (the gateway's `pins.*`). */
   by: { sessionKey: string; label?: string } | { operator: true };
   /** When, epoch milliseconds. */
@@ -475,8 +473,7 @@ export type SessionEntry = {
    * one store. A file's or a text's full text reaches the model as a
    * `pinned-files` transcript entry before the first model call and again
    * after each compaction; never in the system prompt. Absent on every session
-   * nobody pinned anything to. Kept as an empty list once the last pin goes,
-   * so one last copy can say the files and notes are no longer pinned.
+   * nobody pinned anything to.
    */
   pins?: SessionPin[];
   /**

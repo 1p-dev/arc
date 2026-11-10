@@ -117,9 +117,15 @@ export type ToolLoadRefusal = {
 /**
  * Every name the gates turned away, with a reason an agent can act on. The
  * order is the stages': unknown, excluded, unavailable, owner-only. All four
- * are terminal for this call and none is persisted.
+ * are terminal for this call and none is persisted. `forAnotherSession` is a
+ * load into a session other than the caller's (`pins`), whose own runs lack
+ * the authority, so the owner-only reason speaks of them.
  */
-export function toolLoadRefusals(unknown: readonly string[], gate: ToolLoadGate): ToolLoadRefusal[] {
+export function toolLoadRefusals(
+  unknown: readonly string[],
+  gate: ToolLoadGate,
+  options: { forAnotherSession?: boolean } = {},
+): ToolLoadRefusal[] {
   return [
     ...unknown.map((name) => ({
       name,
@@ -140,8 +146,9 @@ export function toolLoadRefusals(unknown: readonly string[], gate: ToolLoadGate)
     ...gate.ownerOnly.map((name) => ({
       name,
       code: "owner_only" as const,
-      reason:
-        "it is an owner-only tool, dispatchable only with owner authority, which this run does not have, so loading it would attach a name that answers not found. Do not retry; hand the work to the owner or operator agent.",
+      reason: options.forAnotherSession
+        ? "it is an owner-only tool, and that session's runs do not carry the operator's authority, so it would answer not found there."
+        : "it is an owner-only tool, dispatchable only with owner authority, which this run does not have, so loading it would attach a name that answers not found. Do not retry; hand the work to the owner or operator agent.",
     })),
   ];
 }

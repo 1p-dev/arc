@@ -43,7 +43,7 @@ describe("readSessionHandOver", () => {
     expect(
       readSessionHandOver({
         pinnedFiles: ["DIRECTIVE.md"],
-        pinnedText: [{ text: "My scope.", title: " Scope " }, { text: "No title." }],
+        pinnedText: ["My scope.", "Another note."],
         skills: ["delegate", "delegate"],
         tools: ["arc", " journal ", "arc"],
       }),
@@ -51,7 +51,7 @@ describe("readSessionHandOver", () => {
       ok: true,
       value: {
         pinnedFiles: ["DIRECTIVE.md"],
-        pinnedText: [{ text: "My scope.", title: "Scope" }, { text: "No title." }],
+        pinnedText: ["My scope.", "Another note."],
         skills: ["delegate"],
         tools: ["arc", "journal"],
       },
@@ -67,16 +67,18 @@ describe("readSessionHandOver", () => {
       ok: false,
       message: expect.stringContaining("tools"),
     });
-    expect(readSessionHandOver({ pinnedText: [{ text: "" }] })).toMatchObject({
+    expect(readSessionHandOver({ pinnedText: [""] })).toMatchObject({
       ok: false,
       message: expect.stringContaining("pinnedText"),
     });
-    expect(readSessionHandOver({ pinnedText: [{ text: "x", title: "two\nlines" }] })).toMatchObject({ ok: false });
+    expect(readSessionHandOver({ pinnedText: [{ text: "an object, as an older draft sent it" }] })).toMatchObject({
+      ok: false,
+    });
   });
 
   it(`files and texts together stay within ${MAX_PINS}`, () => {
     const pinnedFiles = Array.from({ length: MAX_PINS }, (_, index) => `d/${index}.md`);
-    expect(readSessionHandOver({ pinnedFiles, pinnedText: [{ text: "one more" }] })).toMatchObject({ ok: false });
+    expect(readSessionHandOver({ pinnedFiles, pinnedText: ["one more"] })).toMatchObject({ ok: false });
     expect(readSessionHandOver({ pinnedFiles }).ok).toBe(true);
   });
 });

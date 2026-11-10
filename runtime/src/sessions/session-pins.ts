@@ -32,7 +32,6 @@ export const PINS_REFUSE_BYTES = 150 * 1024;
  * (operator, 2026-11-10). Anything longer is a file.
  */
 export const MAX_PIN_TEXT_BYTES = 64 * 1024;
-export const MAX_PIN_TITLE_LENGTH = 80;
 
 /** A file's or a text's own id, stored with it. */
 export function newPinId(kind: "file" | "text", random: () => string = randomUUID): string {
@@ -64,7 +63,6 @@ function isStoredPin(value: unknown): value is SessionPin {
     typeof pin.id === "string" &&
     PIN_KINDS.includes(pin.kind as PinKind) &&
     typeof pin.value === "string" &&
-    (pin.title === undefined || typeof pin.title === "string") &&
     pinner &&
     typeof pin.at === "number" &&
     Number.isFinite(pin.at)
@@ -76,14 +74,15 @@ export function readSessionPins(entry: Pick<SessionEntry, "pins"> | undefined): 
   return Array.isArray(entry?.pins) ? entry.pins.filter(isStoredPin) : [];
 }
 
-function samePin(a: SessionPin, b: Pick<SessionPin, "kind" | "value" | "title">): boolean {
-  return a.kind === b.kind && a.value === b.value && (a.kind !== "text" || (a.title ?? "") === (b.title ?? ""));
+/** Whether two pins are the same file, the same text, or the same skill or tool. */
+export function samePin(a: Pick<SessionPin, "kind" | "value">, b: Pick<SessionPin, "kind" | "value">): boolean {
+  return a.kind === b.kind && a.value === b.value;
 }
 
 /**
- * The pins with `pin` added. The same file, the same text and title, or the
- * same skill or tool already there is `existing`, and nothing changes, so a
- * repeated call is harmless and the first pinner is kept.
+ * The pins with `pin` added. The same file, the same text, or the same skill
+ * or tool already there is `existing`, and nothing changes, so a repeated
+ * call is harmless and the first pinner is kept.
  */
 export function withPin(pins: readonly SessionPin[], pin: SessionPin): { pins: SessionPin[]; existing?: SessionPin } {
   const existing = pins.find((held) => samePin(held, pin));
@@ -108,10 +107,10 @@ export function withoutStaleLoaded(
   );
 }
 
-export type TextPinRead = { ok: true; value: string; title?: string } | { ok: false; message: string };
+export type TextPinRead = { ok: true; value: string } | { ok: false; message: string };
 
-/** A text pin at the boundary: some text, within `MAX_PIN_TEXT_BYTES`, and an optional one-line title. */
-export function readTextPin(text: unknown, title: unknown): TextPinRead {
+/** A text pin at the boundary: some text, within `MAX_PIN_TEXT_BYTES`. */
+export function readTextPin(text: unknown): TextPinRead {
   if (typeof text !== "string" || !text.trim()) {
     return { ok: false, message: "A text pin needs the text itself, not empty." };
   }
@@ -124,30 +123,18 @@ export function readTextPin(text: unknown, title: unknown): TextPinRead {
       message: `A text pin is at most ${MAX_PIN_TEXT_BYTES / 1024} KB: pin a file for anything longer.`,
     };
   }
-  if (title === undefined || title === null || title === "") {
-    return { ok: true, value: text };
-  }
-  // oxlint-disable-next-line no-control-regex -- a title is one line; a control character is what this refuses.
-  if (typeof title !== "string" || /[\u0000-\u001f\u007f]/.test(title)) {
-    return { ok: false, message: "A text pin's title is one line of plain text." };
-  }
-  const trimmed = title.trim();
-  if (trimmed.length > MAX_PIN_TITLE_LENGTH) {
-    return { ok: false, message: `A text pin's title is at most ${MAX_PIN_TITLE_LENGTH} characters.` };
-  }
-  return trimmed ? { ok: true, value: text, title: trimmed } : { ok: true, value: text };
+  return { ok: true, value: text };
 }
 
-/** How a pin is named in the size warning: a file by its path, a text by its title. */
+/** How a pin is named in the size warning: a file by its path, a text by its id. */
 export function pinSizeLabel(pin: SessionPin): string {
-  if (pin.kind !== "text") {
-    return pin.value;
-  }
-  return pin.title ? `text ${JSON.stringify(pin.title)}` : `text ${pin.id}`;
+  return pin.kind === "text" ? `text ${pin.id}` : pin.value;
 }
 
-export function kilobytes(bytes: number): string {
-  return `${Number((bytes / 1024).toFixed(1))} KB`;
+/** Bytes as KB to a tenth, rounded up when `up`, so a total just past a limit never reads as the limit. */
+export function kilobytes(bytes: number, up = false): string {
+  const tenths = (up ? Math.ceil : Math.round)((bytes / 1024) * 10);
+  return `${tenths / 10} KB`;
 }
 
 function largestThree(sizes: ReadonlyArray<{ label: string; bytes: number }>): string {
@@ -166,14 +153,17 @@ function largestThree(sizes: ReadonlyArray<{ label: string; bytes: number }>): s
  */
 export function pinsSizeVerdict(
   sizes: ReadonlyArray<{ label: string; bytes: number }>,
+  /** At `teammate` start there is no session yet to remove a pin from. */
+  atStart = false,
 ): { ok: true; total: number; warning?: string } | { ok: false; message: string } {
   const total = sizes.reduce((sum, size) => sum + size.bytes, 0);
   if (total > PINS_REFUSE_BYTES) {
+    const advice = atStart ? "Pin fewer or shorter files and texts" : "Shorten or remove one first";
     return {
       ok: false,
       message:
-        `This would take the pinned files and texts to ${kilobytes(total)}, past the ${kilobytes(PINS_REFUSE_BYTES)} a session may hold. ` +
-        `The largest: ${largestThree(sizes)}. Shorten or remove one first, or pin one short index file that names the others to read when needed.`,
+        `This would take the pinned files and texts to ${kilobytes(total, true)}, past the ${kilobytes(PINS_REFUSE_BYTES)} a session may hold. ` +
+        `The largest: ${largestThree(sizes)}. ${advice}, or pin one short index file that names the others to read when needed.`,
     };
   }
   if (total <= PINS_WARNING_BYTES) {

@@ -27,6 +27,7 @@ import {
   pinsSizeVerdict,
   readSessionPins,
   readTextPin,
+  samePin,
   samePinner,
   type SessionPin,
 } from "../../sessions/session-pins.js";
@@ -34,7 +35,6 @@ import {
   deliveredSizes,
   deliveryRefusal,
   type DeliveredItem,
-  isPinnedAlready,
   type PinSize,
   removeDeliveredPin,
   writeDeliveredPins,
@@ -67,7 +67,6 @@ export type PinsRefusal = { ok: false; message: string };
 export type PinRow = {
   id: string;
   kind: PinKind;
-  title?: string;
   value: string;
   bytes?: number;
   unreadable?: string;
@@ -79,15 +78,14 @@ export type PinRow = {
 export type PinsState = { pins: PinRow[]; fileAndTextBytes: number };
 
 /** A pin, or a skill or tool a loader holds with no pin record: the session loaded it itself. */
-type Listed = Pick<SessionPin, "id" | "kind" | "value" | "title"> & Partial<Pick<SessionPin, "by" | "at">>;
+type Listed = Pick<SessionPin, "id" | "kind" | "value"> & Partial<Pick<SessionPin, "by" | "at">>;
 
-function rowOf(pin: Listed, actor: PinnedBy, size?: PinSize, whole = false): PinRow {
-  const value = pin.kind === "text" && !whole && pin.value.length > 200 ? `${pin.value.slice(0, 200)}...` : pin.value;
+function rowOf(pin: Listed, actor: PinnedBy, size?: PinSize): PinRow {
+  const value = pin.kind === "text" && pin.value.length > 200 ? `${pin.value.slice(0, 200)}...` : pin.value;
   const by = pin.by;
   return {
     id: pin.id,
     kind: pin.kind,
-    ...(pin.title ? { title: pin.title } : {}),
     value,
     ...(size ? { bytes: size.bytes } : {}),
     ...(size?.unreadable ? { unreadable: size.unreadable } : {}),
@@ -115,43 +113,23 @@ function listed(entry: SessionEntry): Listed[] {
   ];
 }
 
-async function stateOf(ctx: PinContext, entry: SessionEntry): Promise<{ state: PinsState; rows: Map<string, PinRow> }> {
+async function stateOf(ctx: PinContext, entry: SessionEntry): Promise<PinsState> {
   const sizes = new Map((await deliveredSizes(ctx.cfg, ctx.sessionKey, entry)).map((size) => [size.id, size]));
   const pins = listed(entry).map((pin) => rowOf(pin, ctx.pinnedBy, sizes.get(pin.id)));
-  const fileAndTextBytes = [...sizes.values()].reduce((sum, size) => sum + size.bytes, 0);
-  return { state: { pins, fileAndTextBytes }, rows: new Map(pins.map((row) => [row.id, row])) };
+  return { pins, fileAndTextBytes: [...sizes.values()].reduce((sum, size) => sum + size.bytes, 0) };
 }
 
 const NO_RECORD: PinsRefusal = { ok: false, message: "The session has no stored record yet." };
 
 async function stateNow(ctx: PinContext): Promise<PinsState> {
   const entry = readPinTargetEntry(ctx.sessionKey);
-  return entry ? (await stateOf(ctx, entry)).state : { pins: [], fileAndTextBytes: 0 };
+  return entry ? await stateOf(ctx, entry) : { pins: [], fileAndTextBytes: 0 };
 }
 
-/** The session's pins, or the one `id` names with a text in full. Enforces nothing. */
-export async function listPins(
-  ctx: PinContext,
-  id?: string,
-): Promise<({ ok: true; pin?: PinRow } & PinsState) | PinsRefusal> {
+/** The session's pins and the files' and texts' total. Enforces nothing. */
+export async function listPins(ctx: PinContext): Promise<({ ok: true } & PinsState) | PinsRefusal> {
   const entry = readPinTargetEntry(ctx.sessionKey);
-  if (!entry) {
-    return NO_RECORD;
-  }
-  const { state } = await stateOf(ctx, entry);
-  if (id === undefined) {
-    return { ok: true, ...state };
-  }
-  const pin = listed(entry).find((held) => held.id === id);
-  if (!pin) {
-    return { ok: false, message: `No pin on this session has the id ${JSON.stringify(id)}.` };
-  }
-  const size = state.pins.find((row) => row.id === id);
-  return {
-    ok: true,
-    ...state,
-    pin: { ...rowOf(pin, ctx.pinnedBy, undefined, true), ...(size?.bytes !== undefined ? { bytes: size.bytes } : {}) },
-  };
+  return entry ? { ok: true, ...(await stateOf(ctx, entry)) } : NO_RECORD;
 }
 
 /**
@@ -163,6 +141,7 @@ export async function listPins(
 async function addDelivered(
   ctx: PinContext,
   items: readonly DeliveredItem[],
+  atStart = false,
 ): Promise<{ ok: true; added: SessionPin[]; existing: SessionPin[]; warning?: string } | PinsRefusal> {
   const entry = readPinTargetEntry(ctx.sessionKey);
   if (!entry) {
@@ -189,16 +168,20 @@ async function addDelivered(
   if (!checked.ok) {
     return checked;
   }
-  const fresh = items.filter((item) => !isPinnedAlready(readSessionPins(entry), item));
+  const held = readSessionPins(entry);
+  const fresh = items.filter((item) => !held.some((pin) => samePin(pin, item)));
   let warning: string | undefined;
   if (fresh.length > 0) {
-    const verdict = pinsSizeVerdict([
-      ...(await deliveredSizes(ctx.cfg, ctx.sessionKey, entry)),
-      ...fresh.map((item) => ({
-        label: item.kind === "file" ? item.value : item.title ? `text ${JSON.stringify(item.title)}` : "the new text",
-        bytes: item.kind === "file" ? (checked.bytes.get(item.value) ?? 0) : Buffer.byteLength(item.value, "utf8"),
-      })),
-    ]);
+    const verdict = pinsSizeVerdict(
+      [
+        ...(await deliveredSizes(ctx.cfg, ctx.sessionKey, entry)),
+        ...fresh.map((item) => ({
+          label: item.kind === "file" ? item.value : "the new text",
+          bytes: item.kind === "file" ? (checked.bytes.get(item.value) ?? 0) : Buffer.byteLength(item.value, "utf8"),
+        })),
+      ],
+      atStart,
+    );
     if (!verdict.ok) {
       return verdict;
     }
@@ -208,7 +191,7 @@ async function addDelivered(
   return written.ok ? { ...written, ...(warning ? { warning } : {}) } : written;
 }
 
-export type PinInput = { kind: PinKind; value: string; title?: string };
+export type PinInput = { kind: PinKind; value: string };
 
 export type PinAdded = {
   ok: true;
@@ -256,13 +239,11 @@ export async function addPin(ctx: PinContext, input: PinInput): Promise<PinAdded
       ...(await stateNow(ctx)),
     };
   }
-  const read = input.kind === "text" ? readTextPin(input.value, input.title) : undefined;
+  const read = input.kind === "text" ? readTextPin(input.value) : undefined;
   if (read && !read.ok) {
     return read;
   }
-  const item: DeliveredItem = read?.ok
-    ? { kind: "text", value: read.value, ...(read.title ? { title: read.title } : {}) }
-    : { kind: "file", value: input.value };
+  const item: DeliveredItem = read?.ok ? { kind: "text", value: read.value } : { kind: "file", value: input.value };
   const result = await addDelivered(ctx, [item]);
   if (!result.ok) {
     return result;
@@ -292,13 +273,9 @@ export async function pinHandOver(
 ): Promise<{ ok: true; warning?: string; toolsNotLoaded?: Array<{ name: string; reason: string }> } | PinsRefusal> {
   const items: DeliveredItem[] = [
     ...(handOver.pinnedFiles ?? []).map((value) => ({ kind: "file" as const, value })),
-    ...(handOver.pinnedText ?? []).map(({ text, title }) => ({
-      kind: "text" as const,
-      value: text,
-      ...(title ? { title } : {}),
-    })),
+    ...(handOver.pinnedText ?? []).map((value) => ({ kind: "text" as const, value })),
   ];
-  const delivered = items.length > 0 ? await addDelivered(ctx, items) : undefined;
+  const delivered = items.length > 0 ? await addDelivered(ctx, items, true) : undefined;
   if (delivered && !delivered.ok) {
     return delivered;
   }

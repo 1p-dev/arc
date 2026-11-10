@@ -23,30 +23,27 @@ import { readStartSkills } from "./start-skills.js";
 
 export type SessionHandOver = {
   pinnedFiles?: string[];
-  pinnedText?: Array<{ text: string; title?: string }>;
+  pinnedText?: string[];
   skills?: string[];
   tools?: string[];
 };
 
 export type SessionHandOverRead = { ok: true; value: SessionHandOver } | { ok: false; message: string };
 
-function readPinnedText(
-  raw: unknown,
-): { ok: true; value?: SessionHandOver["pinnedText"] } | { ok: false; message: string } {
+function readPinnedText(raw: unknown): { ok: true; value?: string[] } | { ok: false; message: string } {
   if (raw === undefined || raw === null) {
     return { ok: true };
   }
   if (!Array.isArray(raw)) {
-    return { ok: false, message: "pinnedText must be an array of { text, title? }" };
+    return { ok: false, message: "pinnedText must be an array of texts" };
   }
-  const texts: NonNullable<SessionHandOver["pinnedText"]> = [];
+  const texts: string[] = [];
   for (const item of raw) {
-    const fields = item && typeof item === "object" ? (item as Record<string, unknown>) : {};
-    const read = readTextPin(fields.text, fields.title);
+    const read = readTextPin(item);
     if (!read.ok) {
       return { ok: false, message: `pinnedText: ${read.message}` };
     }
-    texts.push(read.title ? { text: read.value, title: read.title } : { text: read.value });
+    texts.push(read.value);
   }
   return texts.length > 0 ? { ok: true, value: texts } : { ok: true };
 }

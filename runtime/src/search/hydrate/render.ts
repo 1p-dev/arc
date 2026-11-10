@@ -20,7 +20,7 @@ import { formatRankedRow, RANKER_THRESHOLDS, type RankedRow } from "../context-s
 import type { HydrateAccount } from "./plan.js";
 
 export type AttachedToolLine = { name: string; description: string };
-export type RefusedToolLine = { name: string; reason: string };
+export type RefusedToolLine = { name: string; reason: string; fromToolset?: true };
 
 export type InlinedSkill = {
   name: string;

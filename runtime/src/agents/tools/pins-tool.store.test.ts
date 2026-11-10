@@ -144,7 +144,7 @@ describe("who and when are recorded", () => {
   it("each pin names the session that made it, by key and label, and the time", async () => {
     const before = Date.now();
     await call(MANAGER, { action: "add", kind: "file", value: "arc/DIRECTIVE.md", label: "release-writer" }, TIMER);
-    await call(WORKER, { action: "add", kind: "text", value: "Keep notes in arc/work/writer.", title: "Notes" }, TIMER);
+    await call(WORKER, { action: "add", kind: "text", value: "Keep notes in arc/work/writer." }, TIMER);
 
     const pins = row(WORKER)?.pins ?? [];
     expect(pins.map((pin) => [pin.kind, pin.by])).toEqual([
@@ -236,26 +236,18 @@ describe("add and remove leave other pins alone", () => {
     expect(over.details).toMatchObject({ status: "error", error: expect.stringContaining("Remove one first") });
     expect(row(WORKER)?.pins).toHaveLength(20);
   });
-
-  it("list with an id gives that one pin, a text in full", async () => {
-    const long = `${"n".repeat(300)} the end`;
-    const note = (await call(WORKER, { action: "add", kind: "text", value: long }, TIMER)).details.pin;
-    expect(note.value).not.toContain("the end");
-    const one = await call(WORKER, { action: "list", id: note.id }, TIMER);
-    expect(one.details.pin).toMatchObject({ id: note.id, value: long, bytes: long.length });
-  });
 });
 
 describe("a manager's and a session's own pins coexist", () => {
   it("both are kept, both are delivered, each saying whose it is", async () => {
     await call(MANAGER, { action: "add", kind: "file", value: "arc/DIRECTIVE.md", sessionKey: WORKER }, TIMER);
-    await call(WORKER, { action: "add", kind: "text", value: "My scope: the appendix.", title: "Scope" }, TIMER);
+    await call(WORKER, { action: "add", kind: "text", value: "My scope: the appendix." }, TIMER);
     // The manager adds again later: the session's own pin is not touched.
     await call(MANAGER, { action: "add", kind: "file", value: "arc/KEEP.md", label: "release-writer" }, TIMER);
 
     const prepared = await preparePinnedFiles({ cfg, sessionKey: WORKER, entry: row(WORKER) });
     expect(prepared?.text).toContain('path="arc/DIRECTIVE.md" by="your manager"');
-    expect(prepared?.text).toContain('title="Scope" by="you"');
+    expect(prepared?.text).toMatch(/<pinned-note id="text:[0-9a-f]{8}" by="you">\nMy scope: the appendix\./);
     expect(prepared?.text).toContain('path="arc/KEEP.md" by="your manager"');
   });
 });
@@ -325,15 +317,11 @@ describe("the size check, only when a pin is added", () => {
   it("add warns past 64 KB together, naming the largest, and pins anyway; list shows the sizes and enforces nothing", async () => {
     fs.writeFileSync(path.join(workspace, "arc", "PLAN.md"), "p".repeat(40 * 1024));
     await call(WORKER, { action: "add", kind: "file", value: "arc/PLAN.md" }, TIMER);
-    const second = await call(
-      WORKER,
-      { action: "add", kind: "text", value: "n".repeat(30 * 1024), title: "Long notes" },
-      TIMER,
-    );
+    const second = await call(WORKER, { action: "add", kind: "text", value: "n".repeat(30 * 1024) }, TIMER);
 
     expect(second.details).toMatchObject({ status: "ok", fileAndTextBytes: 70 * 1024 });
     expect(second.details.warning).toContain("come to 70 KB, past 64 KB");
-    expect(second.details.warning).toContain('arc/PLAN.md (40 KB), text "Long notes" (30 KB)');
+    expect(second.details.warning).toContain("arc/PLAN.md (40 KB), the new text (30 KB)");
     expect(second.details.warning).toContain("Reorganize");
     const listed = (await call(WORKER, { action: "list" }, TIMER)).details;
     expect(listed).toMatchObject({ fileAndTextBytes: 70 * 1024 });

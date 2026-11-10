@@ -60,16 +60,9 @@ const TeammateToolSchema = Type.Object({
     }),
   ),
   pinnedText: Type.Optional(
-    Type.Array(
-      Type.Object({
-        text: Type.String({ minLength: 1 }),
-        title: Type.Optional(Type.String({ maxLength: 80 })),
-      }),
-      {
-        description:
-          "action=start only. Optional. Texts pinned to the new session, each with an optional short title, given like pinnedFiles.",
-      },
-    ),
+    Type.Array(Type.String({ minLength: 1 }), {
+      description: "action=start only. Optional. Texts pinned to the new session, given like pinnedFiles.",
+    }),
   ),
   skills: Type.Optional(
     Type.Array(Type.String({ minLength: 1 }), {

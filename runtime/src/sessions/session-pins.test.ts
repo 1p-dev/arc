@@ -13,14 +13,7 @@ import {
 } from "./session-pins.js";
 
 const by = { sessionKey: "agent:main:main" };
-const text = (id: string, value: string, title?: string): SessionPin => ({
-  id,
-  kind: "text",
-  value,
-  ...(title ? { title } : {}),
-  by,
-  at: 1,
-});
+const text = (id: string, value: string): SessionPin => ({ id, kind: "text", value, by, at: 1 });
 
 describe("stored pins", () => {
   it("a stored row is held to the pin's shape: a malformed entry, or one with no pinner or time, is dropped", () => {
@@ -45,10 +38,10 @@ describe("stored pins", () => {
 });
 
 describe("add and remove leave other pins alone", () => {
-  it("a repeat of the same text and title is the pin already there, and changes nothing", () => {
-    const pins = [text("text:1", "a", "T")];
-    expect(withPin(pins, text("text:2", "a", "T"))).toEqual({ pins, existing: pins[0] });
-    expect(withPin(pins, text("text:3", "a", "Other")).pins).toHaveLength(2);
+  it("a repeat of the same text is the pin already there, and changes nothing", () => {
+    const pins = [text("text:1", "a")];
+    expect(withPin(pins, text("text:2", "a"))).toEqual({ pins, existing: pins[0] });
+    expect(withPin(pins, text("text:3", "b")).pins).toHaveLength(2);
   });
 
   it("removing one by id keeps every other in order", () => {
@@ -104,28 +97,41 @@ describe("the size check when a pin is added", () => {
         "This would take the pinned files and texts to 151 KB, past the 150 KB a session may hold. The largest: a.md (100 KB), b.md (51 KB). Shorten or remove one first, or pin one short index file that names the others to read when needed.",
     });
   });
+
+  // Review of pins, re-check should-fix 2.
+  it("a total just past the limit never reads as the limit itself", () => {
+    const refused = pinsSizeVerdict([{ label: "a.md", bytes: PINS_REFUSE_BYTES + 1 }]);
+    expect(!refused.ok && refused.message).toContain("to 150.1 KB, past the 150 KB");
+  });
+
+  it("at a start, where there is no session yet, it says to pin fewer or shorter files", () => {
+    const refused = pinsSizeVerdict([{ label: "a.md", bytes: 151 * 1024 }], true);
+    expect(!refused.ok && refused.message).toContain(
+      "Pin fewer or shorter files and texts, or pin one short index file",
+    );
+    expect(!refused.ok && refused.message).not.toContain("remove one");
+  });
 });
 
 describe("a text pin at the boundary", () => {
-  it("keeps the text as written and a trimmed one-line title", () => {
-    expect(readTextPin("  Keep notes.\n", " Notes ")).toEqual({ ok: true, value: "  Keep notes.\n", title: "Notes" });
+  it("keeps the text as written", () => {
+    expect(readTextPin("  Keep notes.\n")).toEqual({ ok: true, value: "  Keep notes.\n" });
   });
 
   // Review of pins, should-fix 3: a text is stored on the session's row.
   it(`takes ${MAX_PIN_TEXT_BYTES / 1024} KB and refuses a byte more, pointing at a file`, () => {
-    expect(readTextPin("x".repeat(MAX_PIN_TEXT_BYTES), undefined).ok).toBe(true);
-    expect(readTextPin("x".repeat(MAX_PIN_TEXT_BYTES + 1), undefined)).toEqual({
+    expect(readTextPin("x".repeat(MAX_PIN_TEXT_BYTES)).ok).toBe(true);
+    expect(readTextPin("x".repeat(MAX_PIN_TEXT_BYTES + 1))).toEqual({
       ok: false,
       message: "A text pin is at most 64 KB: pin a file for anything longer.",
     });
   });
 
   it.each([
-    ["empty", "   ", undefined],
-    ["a NUL", "a\u0000b", undefined],
-    ["a title of two lines", "x", "one\ntwo"],
-    ["a title past 80 characters", "x", "t".repeat(81)],
-  ])("refuses %s", (_case, value, title) => {
-    expect(readTextPin(value, title).ok).toBe(false);
+    ["empty", "   "],
+    ["a NUL", "a\u0000b"],
+    ["not text", 42],
+  ])("refuses %s", (_case, value) => {
+    expect(readTextPin(value).ok).toBe(false);
   });
 });

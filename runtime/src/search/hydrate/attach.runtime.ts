@@ -44,6 +44,8 @@ export type AttachContext = {
    * (`ctx.senderIsOwner` at the registration site). Absent is not owner.
    */
   senderIsOwner?: boolean;
+  /** A load into a session other than the caller's (`pins`): refusals speak of that session's runs. */
+  forAnotherSession?: boolean;
 };
 
 export type AttachResult = {
@@ -83,8 +85,15 @@ export async function attachTools(ctx: AttachContext, names: readonly string[]):
     isOwnerOnly: agentToolIsOwnerOnly(agentId),
   });
 
-  const refusals = toolLoadRefusals(unknown, gate);
-  const refused: RefusedToolLine[] = refusals.map(({ name, reason }) => ({ name, reason }));
+  const refusals = toolLoadRefusals(unknown, gate, { forAnotherSession: ctx.forAnotherSession });
+  // A toolset's member the agent may not have is left out, as tools_load
+  // leaves it out; a name asked for on its own is not.
+  const asked = new Set(resolved.accepted);
+  const refused: RefusedToolLine[] = refusals.map(({ name, reason }) => ({
+    name,
+    reason,
+    ...(fromToolsets.includes(name) && !asked.has(name) ? { fromToolset: true as const } : {}),
+  }));
   if (refusals.length > 0) {
     log.info(
       `context_search attach refused: ${refusals.map(({ name, code }) => `${name}=${code}`).join(", ")} ` +

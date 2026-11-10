@@ -85,7 +85,7 @@ describe("teammate action=start hands over pinned files, texts, skills and tools
     const result = await execute(
       start({
         pinnedFiles: ["arc/DIRECTIVE.md", "arc/WORKERS.md"],
-        pinnedText: [{ text: "Keep notes in arc/work/writer.", title: "Notes" }],
+        pinnedText: ["Keep notes in arc/work/writer."],
         skills: ["delegate"],
         tools: ["arc"],
       }),
@@ -98,7 +98,7 @@ describe("teammate action=start hands over pinned files, texts, skills and tools
       sessionKey: (result.details as { sessionKey: string }).sessionKey,
       handOver: {
         pinnedFiles: ["arc/DIRECTIVE.md", "arc/WORKERS.md"],
-        pinnedText: [{ text: "Keep notes in arc/work/writer.", title: "Notes" }],
+        pinnedText: ["Keep notes in arc/work/writer."],
         skills: ["delegate"],
         tools: ["arc"],
       },
@@ -157,7 +157,7 @@ describe("teammate action=start hands over pinned files, texts, skills and tools
 
   it.each([
     ["pinnedFiles", ["arc/DIRECTIVE.md"]],
-    ["pinnedText", [{ text: "note" }]],
+    ["pinnedText", ["note"]],
     ["skills", ["delegate"]],
     ["tools", ["arc"]],
   ])("send refuses %s, naming start and the pins tool", async (field, value) => {
