@@ -1,10 +1,12 @@
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { type InputProvenance, readHttpApiSourceChannel } from "../sessions/input-provenance.js";
+import type { InputProvenance } from "../sessions/input-provenance.js";
 import type { CompactionBoundaries } from "./compaction-boundaries.js";
 import type { CompactionGenerationScan } from "./compaction-generation.js";
 import { readLatestCompletedCompactionMarker } from "./compaction-status.js";
 import { compactionPoint, describeContextFill, formatTokens } from "./compaction-warning.js";
+import { isTurnFromInside, readTurnProvenance } from "./pins/turn-from-inside.js";
 import type { PassiveEntryDeps } from "./session-input/passive-entry.js";
+import type { SessionOwnerAuthoritySource } from "./session-owner-authority.js";
 
 /**
  * Context notices: the session is told, as a hidden typed system entry, when
@@ -102,30 +104,18 @@ export function decideContextNotice(params: {
 export type ContextNoticeActions = { compact: boolean; save: boolean; pin: boolean; skill: boolean };
 
 /**
- * Whether `pins` acts on this turn, so the notice may suggest it: a turn from
- * inside this installation (a teammate, the system, the operator's own), never
- * a channel contact's, a cron or hook run's or an HTTP API app's. The rule is
- * the pins change's (`agents/pins/pin-target.ts`, `isTurnFromInside`, and its
- * provenance read: a turn started by a system entry with no provenance, a
- * timer's, is internal); this copy goes, for an import of that one, when the
- * two land together.
+ * Whether `pins` acts on this turn, so the notice may suggest it: the pins
+ * rule itself (`agents/pins/turn-from-inside.ts`), with the run's
+ * `inputProvenance` read as pins reads it, so a timer's turn, started by a
+ * system entry with no provenance, counts as from inside.
  */
 export function turnMayPin(turn: {
   senderIsOwner?: boolean;
-  ownerAuthoritySource?: string;
+  ownerAuthoritySource?: SessionOwnerAuthoritySource;
   inputProvenance?: InputProvenance;
   inputSystemEntry?: unknown;
 }): boolean {
-  const kind = turn.inputProvenance?.kind ?? (turn.inputSystemEntry ? "internal_system" : undefined);
-  if (kind === "inter_session" || kind === "internal_system") {
-    return true;
-  }
-  return (
-    turn.senderIsOwner === true &&
-    turn.ownerAuthoritySource !== undefined &&
-    turn.ownerAuthoritySource !== "none" &&
-    !readHttpApiSourceChannel(turn.inputProvenance)
-  );
+  return isTurnFromInside({ ...turn, provenance: readTurnProvenance(turn) });
 }
 
 /**
