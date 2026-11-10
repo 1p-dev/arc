@@ -17,6 +17,7 @@ import {
   resolveSubagentController,
   steerControlledSubagentRun,
   createPendingDescendantCounter,
+  describeSkippedHarnesses,
 } from "../subagent-control.js";
 import { resolveDescendantSubagentTarget } from "../subagent-descendant-target.js";
 import { resolveSubagentReach } from "../subagent-reach.js";
@@ -142,12 +143,12 @@ export function createSubagentsTool(opts?: {
         if (own.entry || reach !== "descendants") {
           return own;
         }
-        const below = resolveDescendantSubagentTarget({
+        const deeper = resolveDescendantSubagentTarget({
           cfg,
           controllerSessionKey: controller.controllerSessionKey,
           token: target,
         });
-        return below.entry || below.error ? below : own;
+        return deeper.entry || deeper.error ? deeper : own;
       };
 
       if (action === "list") {
@@ -185,16 +186,18 @@ export function createSubagentsTool(opts?: {
               error: result.error,
             });
           }
+          const skippedAcp = "skippedAcp" in result ? result.skippedAcp : undefined;
           return jsonResult({
             status: "ok",
             action: "kill",
             target: "all",
             killed: result.killed,
             labels: result.labels,
+            ...(skippedAcp ? { skippedAcp } : {}),
             text:
-              result.killed > 0
+              (result.killed > 0
                 ? `killed ${result.killed} subagent${result.killed === 1 ? "" : "s"}.`
-                : "no running subagents to kill.",
+                : "no running subagents to kill.") + describeSkippedHarnesses(skippedAcp ?? []),
           });
         }
         const resolved = resolveTarget(target);
@@ -220,6 +223,7 @@ export function createSubagentsTool(opts?: {
           label: result.label,
           cascadeKilled: "cascadeKilled" in result ? result.cascadeKilled : undefined,
           cascadeLabels: "cascadeLabels" in result ? result.cascadeLabels : undefined,
+          cascadeSkippedAcp: "cascadeSkippedAcp" in result ? result.cascadeSkippedAcp : undefined,
           error: "error" in result ? result.error : undefined,
           text: result.text,
         });

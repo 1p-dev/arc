@@ -1,0 +1,200 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { closeChatCatalogDbForTests, getChatCatalogDb, setChatCatalogDbPathForTests } from "../chat-catalog/store.js";
+import type { PlayerOneConfig } from "../config/config.js";
+import type { SessionEntry } from "../config/sessions/types.js";
+import { __testing as runsTesting, setActiveEmbeddedRun } from "./pi-embedded-runner/runs.js";
+import { setSubagentsConfigOverride } from "./player-one-tools.subagents.test-harness.js";
+import { killControlledSubagentRun, killSubagentRunAdmin, resolveSubagentController } from "./subagent-control.js";
+import {
+  addSubagentRunForTests,
+  getSubagentRunByChildSessionKey,
+  resetSubagentRegistryForTests,
+} from "./subagent-registry.js";
+import type { SubagentRunRecord } from "./subagent-registry.types.js";
+
+/**
+ * Stopping a session stops everything below it, of every kind (arc). Before,
+ * the cascade walked the subagent registry only, so a helper started through
+ * the teammate tool, and a run that helper started, kept working after its
+ * manager was stopped. A real session store and catalogue on disk; only the
+ * runs are stand-ins, so an abort can be counted.
+ *
+ *   MAIN > MANAGER (registry) > WORKER (registry) > HELPER (teammate, no registry run)
+ *                                                    > HELPER_RUN (registry, started by HELPER)
+ *          MANAGER > HARNESS (ACP)
+ *   OTHER_ROOT > OUTSIDER, which a stale catalogue row files under MANAGER
+ */
+
+const MAIN = "agent:main:main";
+const MANAGER = "agent:main:subagent:manager";
+const WORKER = "agent:main:subagent:worker";
+const HELPER = "agent:writer:subagent:a2a-helper";
+const HELPER_RUN = "agent:main:subagent:helper-run";
+const HARNESS = "agent:codex:acp:harness";
+const OTHER_ROOT = "agent:main:dashboard:other";
+const OUTSIDER = "agent:main:subagent:outsider";
+
+const STORE: Record<string, Partial<SessionEntry>> = {
+  [MAIN]: {},
+  [MANAGER]: { spawnedBy: MAIN },
+  [WORKER]: { spawnedBy: MANAGER },
+  [HELPER]: { spawnedBy: WORKER, parentSessionKey: WORKER },
+  [HELPER_RUN]: { spawnedBy: HELPER },
+  [HARNESS]: {
+    spawnedBy: MANAGER,
+    acp: { agent: "codex", mode: "persistent", state: "running" } as SessionEntry["acp"],
+  },
+  [OTHER_ROOT]: {},
+  [OUTSIDER]: { spawnedBy: OTHER_ROOT },
+};
+
+const REGISTRY: Record<string, string> = {
+  [MANAGER]: MAIN,
+  [WORKER]: MANAGER,
+  [HELPER_RUN]: HELPER,
+  [OUTSIDER]: OTHER_ROOT,
+};
+
+/** Catalogue rows: key, lead, depth. OUTSIDER's is stale: it names MANAGER. */
+const CATALOGUE: Array<[string, string | null, number]> = [
+  [MAIN, null, 0],
+  [MANAGER, MAIN, 1],
+  [WORKER, MANAGER, 2],
+  [HARNESS, MANAGER, 2],
+  [OUTSIDER, MANAGER, 2],
+  [HELPER, WORKER, 3],
+  [HELPER_RUN, HELPER, 4],
+];
+
+let directory = "";
+let cfg: PlayerOneConfig;
+const aborts = new Map<string, number>();
+
+function handleFor(key: string) {
+  return {
+    queueMessage: async () => {},
+    steerCustom: (message: unknown) => message as object,
+    steerMessage: (message: unknown) => message as object,
+    isStreaming: () => true,
+    isCompacting: () => false,
+    abort: () => {
+      aborts.set(key, (aborts.get(key) ?? 0) + 1);
+    },
+  } as Parameters<typeof setActiveEmbeddedRun>[1];
+}
+
+beforeEach(() => {
+  aborts.clear();
+  resetSubagentRegistryForTests({ persist: false });
+  runsTesting.resetActiveEmbeddedRuns();
+  directory = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-branch-stop-"));
+  const storePath = path.join(directory, "sessions.json");
+  const rows = Object.fromEntries(
+    Object.entries(STORE).map(([key, fields]) => [key, { sessionId: `sid-${key}`, updatedAt: 1, ...fields }]),
+  );
+  fs.writeFileSync(storePath, JSON.stringify(rows, null, 2), "utf-8");
+  cfg = { session: { mainKey: "main", scope: "per-sender", store: storePath } } as PlayerOneConfig;
+  setSubagentsConfigOverride(cfg);
+  setChatCatalogDbPathForTests(path.join(directory, "1p.db"));
+  const insert = getChatCatalogDb().prepare(
+    `INSERT INTO session_index (sessionKey, sessionId, agentId, leadKey, rootKey, depth, messageCount, createdAt, updatedAt)
+     VALUES (?, ?, 'main', ?, ?, ?, 0, '2026-11-10', '2026-11-10')`,
+  );
+  for (const [key, lead, depth] of CATALOGUE) {
+    insert.run(key, `sid-${key}`, lead, MAIN, depth);
+  }
+  for (const [child, controller] of Object.entries(REGISTRY)) {
+    addSubagentRunForTests({
+      runId: `run-${child}`,
+      childSessionKey: child,
+      controllerSessionKey: controller,
+      requesterSessionKey: controller,
+      requesterDisplayKey: controller,
+      task: `work for ${child}`,
+      cleanup: "keep",
+      createdAt: 1,
+      startedAt: 1,
+    } as SubagentRunRecord);
+  }
+  for (const key of Object.keys(STORE)) {
+    setActiveEmbeddedRun(`sid-${key}`, handleFor(key), key, "main");
+  }
+});
+
+afterEach(() => {
+  runsTesting.resetActiveEmbeddedRuns();
+  resetSubagentRegistryForTests({ persist: false });
+  closeChatCatalogDbForTests();
+  setChatCatalogDbPathForTests(null);
+  fs.rmSync(directory, { recursive: true, force: true });
+});
+
+function managerRun(): SubagentRunRecord {
+  const run = getSubagentRunByChildSessionKey(MANAGER);
+  if (!run) {
+    throw new Error("the manager's run is seeded in beforeEach");
+  }
+  return run;
+}
+
+describe("stopping a manager stops its whole branch", () => {
+  it("reaches the teammate helper and the run it started, which the registry walk missed", async () => {
+    const result = await killControlledSubagentRun({
+      cfg,
+      controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+      entry: managerRun(),
+    });
+
+    expect(result.status).toBe("ok");
+    for (const key of [MANAGER, WORKER, HELPER, HELPER_RUN]) {
+      expect(aborts.get(key), key).toBe(1);
+    }
+    expect(getSubagentRunByChildSessionKey(HELPER_RUN)?.endedAt).toBeTypeOf("number");
+    expect(result).toMatchObject({ cascadeKilled: 3 });
+  });
+
+  it("skips the coding-harness session, says so, and stops the rest", async () => {
+    const result = await killControlledSubagentRun({
+      cfg,
+      controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+      entry: managerRun(),
+    });
+
+    expect(aborts.get(HARNESS)).toBeUndefined();
+    expect(result).toMatchObject({ status: "ok", cascadeSkippedAcp: [HARNESS] });
+    expect("text" in result ? result.text : "").toContain("coding-harness session");
+  });
+
+  it("never stops a session a stale catalogue row files under the branch", async () => {
+    await killControlledSubagentRun({
+      cfg,
+      controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+      entry: managerRun(),
+    });
+    expect(aborts.get(OUTSIDER)).toBeUndefined();
+    expect(getSubagentRunByChildSessionKey(OUTSIDER)?.endedAt).toBeUndefined();
+  });
+
+  it("the spawner's own kill, with the rule before arc, stops the whole branch too", async () => {
+    const result = await killControlledSubagentRun({
+      cfg,
+      controller: resolveSubagentController({ cfg, agentSessionKey: MAIN }),
+      entry: managerRun(),
+    });
+    expect(result.status).toBe("ok");
+    expect(aborts.get(HELPER)).toBe(1);
+    expect(aborts.get(HELPER_RUN)).toBe(1);
+  });
+
+  it("the operator's admin kill stops the whole branch", async () => {
+    const result = await killSubagentRunAdmin({ cfg, sessionKey: MANAGER });
+    expect(result).toMatchObject({ found: true, killed: true, cascadeSkippedAcp: [HARNESS] });
+    expect(aborts.get(HELPER)).toBe(1);
+    expect(aborts.get(HELPER_RUN)).toBe(1);
+    expect(aborts.get(OUTSIDER)).toBeUndefined();
+    expect(aborts.get(MAIN)).toBeUndefined();
+  });
+});

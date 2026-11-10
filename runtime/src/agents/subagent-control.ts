@@ -22,6 +22,7 @@ import {
 import { INTERNAL_MESSAGE_CHANNEL } from "../utils/message-channel.js";
 import { AGENT_LANE_SUBAGENT } from "./lanes.js";
 import { abortEmbeddedPiRun, isEmbeddedPiRunActive } from "./pi-embedded.js";
+import { stopSessionBranch, type BranchStopResult } from "./session-branch-stop.js";
 import { resolveStoredSubagentCapabilities } from "./subagent-capabilities.js";
 import type { SubagentReach } from "./subagent-reach.js";
 import {
@@ -571,6 +572,56 @@ async function cascadeKillChildren(params: {
   return { killed, labels };
 }
 
+/**
+ * Everything below one session, of every kind (session-branch-stop.ts): the
+ * registry's cascade above, then what it never reached, such as a helper
+ * started through the teammate tool and anything below one.
+ */
+function stopBranchBelow(params: {
+  cfg: PlayerOneConfig;
+  sessionKey: string;
+  cache: Map<string, Record<string, SessionEntry>>;
+  seen: Set<string>;
+}): Promise<BranchStopResult> {
+  const { cfg, cache } = params;
+  return stopSessionBranch({
+    sessionKey: params.sessionKey,
+    seen: params.seen,
+    deps: {
+      stopRegistryBelow: (sessionKey, seen) =>
+        cascadeKillChildren({ cfg, parentChildSessionKey: sessionKey, cache, seenChildSessionKeys: seen }),
+      stopSession: async (node) => {
+        // The registry's run while it is live; otherwise the session itself,
+        // whose own live run (a teammate turn, a later message) is what stops.
+        const registryRun = getSubagentRunByChildSessionKey(node.key);
+        const entry = resolveSessionEntryForKey({ cfg, key: node.key, cache }).entry;
+        const run =
+          registryRun && !registryRun.endedAt
+            ? registryRun
+            : entry?.sessionId
+              ? buildSpawnedSessionRunView({
+                  childSessionKey: node.key,
+                  controllerSessionKey: node.parentKey ?? params.sessionKey,
+                  entry: { ...entry, sessionId: entry.sessionId },
+                })
+              : undefined;
+        if (!run) {
+          return { killed: false, label: node.label ?? node.key };
+        }
+        const stopped = await killSubagentRun({ cfg, entry: run, cache });
+        return { killed: stopped.killed, label: resolveSubagentLabel(run) };
+      },
+    },
+  });
+}
+
+/** What a stop says about the harness sessions it left running; empty when none. */
+export function describeSkippedHarnesses(skipped: readonly string[]): string {
+  return skipped.length > 0
+    ? ` Left ${skipped.length} coding-harness session${skipped.length === 1 ? "" : "s"} running; stopping a harness turn is not done from here.`
+    : "";
+}
+
 export async function killAllControlledSubagentRuns(params: {
   cfg: PlayerOneConfig;
   controller: ResolvedSubagentController;
@@ -587,6 +638,7 @@ export async function killAllControlledSubagentRuns(params: {
   const cache = new Map<string, Record<string, SessionEntry>>();
   const seenChildSessionKeys = new Set<string>();
   const killedLabels: string[] = [];
+  const skippedAcp: string[] = [];
   let killed = 0;
   for (const entry of params.runs) {
     const childKey = entry.childSessionKey?.trim();
@@ -607,16 +659,22 @@ export async function killAllControlledSubagentRuns(params: {
       }
     }
 
-    const cascade = await cascadeKillChildren({
+    const cascade = await stopBranchBelow({
       cfg: params.cfg,
-      parentChildSessionKey: childKey,
+      sessionKey: childKey,
       cache,
-      seenChildSessionKeys,
+      seen: seenChildSessionKeys,
     });
     killed += cascade.killed;
     killedLabels.push(...cascade.labels);
+    skippedAcp.push(...cascade.skippedAcp);
   }
-  return { status: "ok" as const, killed, labels: killedLabels };
+  return {
+    status: "ok" as const,
+    killed,
+    labels: killedLabels,
+    skippedAcp: skippedAcp.length > 0 ? skippedAcp : undefined,
+  };
 }
 
 export async function killControlledSubagentRun(params: {
@@ -655,19 +713,22 @@ export async function killControlledSubagentRun(params: {
   if (targetChildKey) {
     seenChildSessionKeys.add(targetChildKey);
   }
-  const cascade = await cascadeKillChildren({
+  const cascade = await stopBranchBelow({
     cfg: params.cfg,
-    parentChildSessionKey: params.entry.childSessionKey,
+    sessionKey: params.entry.childSessionKey,
     cache: killCache,
-    seenChildSessionKeys,
+    seen: seenChildSessionKeys,
   });
+  const cascadeSkippedAcp = cascade.skippedAcp.length > 0 ? cascade.skippedAcp : undefined;
+  const skippedText = describeSkippedHarnesses(cascade.skippedAcp);
   if (!stopResult.killed && cascade.killed === 0) {
     return {
       status: "done" as const,
       runId: params.entry.runId,
       sessionKey: params.entry.childSessionKey,
       label: resolveSubagentLabel(params.entry),
-      text: `${resolveSubagentLabel(params.entry)} is already finished.`,
+      cascadeSkippedAcp,
+      text: `${resolveSubagentLabel(params.entry)} is already finished.${skippedText}`,
     };
   }
   const cascadeText = cascade.killed > 0 ? ` (+ ${cascade.killed} descendant${cascade.killed === 1 ? "" : "s"})` : "";
@@ -678,9 +739,10 @@ export async function killControlledSubagentRun(params: {
     label: resolveSubagentLabel(params.entry),
     cascadeKilled: cascade.killed,
     cascadeLabels: cascade.killed > 0 ? cascade.labels : undefined,
+    cascadeSkippedAcp,
     text: stopResult.killed
-      ? `killed ${resolveSubagentLabel(params.entry)}${cascadeText}.`
-      : `killed ${cascade.killed} descendant${cascade.killed === 1 ? "" : "s"} of ${resolveSubagentLabel(params.entry)}.`,
+      ? `killed ${resolveSubagentLabel(params.entry)}${cascadeText}.${skippedText}`
+      : `killed ${cascade.killed} descendant${cascade.killed === 1 ? "" : "s"} of ${resolveSubagentLabel(params.entry)}.${skippedText}`,
   };
 }
 
@@ -701,11 +763,11 @@ export async function killSubagentRunAdmin(params: { cfg: PlayerOneConfig; sessi
     cache: killCache,
   });
   const seenChildSessionKeys = new Set<string>([targetSessionKey]);
-  const cascade = await cascadeKillChildren({
+  const cascade = await stopBranchBelow({
     cfg: params.cfg,
-    parentChildSessionKey: targetSessionKey,
+    sessionKey: targetSessionKey,
     cache: killCache,
-    seenChildSessionKeys,
+    seen: seenChildSessionKeys,
   });
 
   return {
@@ -715,6 +777,7 @@ export async function killSubagentRunAdmin(params: { cfg: PlayerOneConfig; sessi
     sessionKey: entry.childSessionKey,
     cascadeKilled: cascade.killed,
     cascadeLabels: cascade.killed > 0 ? cascade.labels : undefined,
+    cascadeSkippedAcp: cascade.skippedAcp.length > 0 ? cascade.skippedAcp : undefined,
   };
 }
 

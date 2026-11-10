@@ -1,0 +1,151 @@
+import { describe, expect, it, vi } from "vitest";
+import type { LogFields, TaggedLogger } from "../logging/tagged-log.js";
+import type { SessionTreeNode } from "../sessions/session-subtree.js";
+import { BRANCH_STOP_EVENTS, stopSessionBranch, type BranchStopDeps } from "./session-branch-stop.js";
+
+/**
+ * The order and the guards of a branch stop, with every effect handed in:
+ * the registry's cascade first, then each session the listing names, proved
+ * below before it is stopped, a harness skipped and logged.
+ */
+
+const ROOT = "agent:main:subagent:manager";
+
+function node(
+  key: string,
+  depth: number,
+  parentKey: string,
+  kind: SessionTreeNode["kind"] = "subagent",
+): SessionTreeNode {
+  return { key, parentKey, depth, agentId: "main", kind, state: "running", label: key.split(":").at(-1) };
+}
+
+function capturingLog(): TaggedLogger & { lines: Array<{ level: string; fields: LogFields }> } {
+  const lines: Array<{ level: string; fields: LogFields }> = [];
+  return {
+    lines,
+    info: (fields) => lines.push({ level: "info", fields }),
+    warn: (fields) => lines.push({ level: "warn", fields }),
+    error: (fields) => lines.push({ level: "error", fields }),
+    infoDedup: (fields) => lines.push({ level: "info", fields }),
+  } as TaggedLogger & { lines: Array<{ level: string; fields: LogFields }> };
+}
+
+function deps(params: {
+  nodes: SessionTreeNode[];
+  registry?: Record<string, string[]>;
+  notBelow?: string[];
+  listing?: () => { nodes: SessionTreeNode[]; truncated: boolean };
+}) {
+  const stopped: string[] = [];
+  const registryCalls: string[] = [];
+  const log = capturingLog();
+  const built: BranchStopDeps = {
+    stopRegistryBelow: async (sessionKey, seen) => {
+      registryCalls.push(sessionKey);
+      const children = (params.registry?.[sessionKey] ?? []).filter((key) => !seen.has(key));
+      for (const key of children) {
+        seen.add(key);
+      }
+      return { killed: children.length, labels: children };
+    },
+    stopSession: vi.fn(async (target: SessionTreeNode) => {
+      stopped.push(target.key);
+      return { killed: true, label: target.label ?? target.key };
+    }),
+    listBelow: params.listing ?? (() => ({ nodes: params.nodes, truncated: false })),
+    belowCheck: () => (key) => !params.notBelow?.includes(key),
+    log,
+  };
+  return { deps: built, stopped, registryCalls, log };
+}
+
+describe("stopSessionBranch", () => {
+  it("stops what the registry's cascade never reached, a teammate helper and what is below it", async () => {
+    const worker = node("agent:main:subagent:worker", 1, ROOT);
+    const helper = node("agent:writer:subagent:a2a-helper", 2, worker.key);
+    const helperChild = node("agent:main:subagent:helper-child", 3, helper.key);
+    const setup = deps({
+      nodes: [worker, helper, helperChild],
+      registry: { [ROOT]: [worker.key], [helper.key]: [helperChild.key] },
+    });
+
+    const result = await stopSessionBranch({ sessionKey: ROOT, seen: new Set([ROOT]), deps: setup.deps });
+
+    // The registry stopped the worker; the sweep stopped the helper, and the
+    // registry's cascade below the helper stopped the run it started.
+    expect(setup.stopped).toEqual([helper.key]);
+    expect(setup.registryCalls).toEqual([ROOT, helper.key]);
+    expect(result).toEqual({ killed: 3, labels: [worker.key, "a2a-helper", helperChild.key], skippedAcp: [] });
+  });
+
+  it("stops each level before the one below it", async () => {
+    const a = node("agent:main:subagent:a", 1, ROOT);
+    const b = node("agent:main:subagent:b", 2, a.key);
+    const c = node("agent:main:subagent:c", 3, b.key);
+    const setup = deps({ nodes: [a, b, c] });
+    await stopSessionBranch({ sessionKey: ROOT, seen: new Set(), deps: setup.deps });
+    expect(setup.stopped).toEqual([a.key, b.key, c.key]);
+  });
+
+  it("leaves running a session the stored links do not put below, and logs it", async () => {
+    const outsider = node("agent:main:subagent:outsider", 1, ROOT);
+    const inside = node("agent:main:subagent:inside", 1, ROOT);
+    const setup = deps({ nodes: [outsider, inside], notBelow: [outsider.key] });
+
+    await stopSessionBranch({ sessionKey: ROOT, seen: new Set(), deps: setup.deps });
+
+    expect(setup.stopped).toEqual([inside.key]);
+    expect(setup.log.lines).toContainEqual({
+      level: "warn",
+      fields: { evt: BRANCH_STOP_EVENTS.unproven, session: outsider.key, root: ROOT },
+    });
+  });
+
+  it("skips a coding-harness session without failing, logs it, and goes on", async () => {
+    const harness = node("agent:codex:acp:harness", 1, ROOT, "acp");
+    const after = node("agent:main:subagent:after", 1, ROOT);
+    const setup = deps({ nodes: [harness, after] });
+
+    const result = await stopSessionBranch({ sessionKey: ROOT, seen: new Set(), deps: setup.deps });
+
+    expect(setup.stopped).toEqual([after.key]);
+    expect(result.skippedAcp).toEqual([harness.key]);
+    expect(setup.log.lines.filter((line) => line.fields.evt === BRANCH_STOP_EVENTS.acpSkipped)).toEqual([
+      {
+        level: "info",
+        fields: { evt: BRANCH_STOP_EVENTS.acpSkipped, session: harness.key, root: ROOT, state: "running" },
+      },
+    ]);
+  });
+
+  it("never stops a session twice across branches", async () => {
+    const shared = node("agent:main:subagent:shared", 1, ROOT);
+    const setup = deps({ nodes: [shared] });
+    const seen = new Set<string>();
+    await stopSessionBranch({ sessionKey: ROOT, seen, deps: setup.deps });
+    await stopSessionBranch({ sessionKey: ROOT, seen, deps: setup.deps });
+    expect(setup.stopped).toEqual([shared.key]);
+  });
+
+  it("a listing that fails still leaves the registry's cascade done, and says so", async () => {
+    const setup = deps({
+      nodes: [],
+      registry: { [ROOT]: ["agent:main:subagent:worker"] },
+      listing: () => {
+        throw new Error("catalogue unavailable");
+      },
+    });
+
+    const result = await stopSessionBranch({ sessionKey: ROOT, seen: new Set(), deps: setup.deps });
+
+    expect(result.killed).toBe(1);
+    expect(setup.log.lines.map((line) => line.fields.evt)).toEqual([BRANCH_STOP_EVENTS.listingFailed]);
+  });
+
+  it("says when the branch was larger than one read", async () => {
+    const setup = deps({ nodes: [], listing: () => ({ nodes: [], truncated: true }) });
+    await stopSessionBranch({ sessionKey: ROOT, seen: new Set(), deps: setup.deps });
+    expect(setup.log.lines.map((line) => line.fields.evt)).toEqual([BRANCH_STOP_EVENTS.truncated]);
+  });
+});

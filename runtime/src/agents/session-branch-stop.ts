@@ -1,0 +1,129 @@
+import { createSubsystemLogger } from "../logging/subsystem.js";
+import { createTaggedLogger, type TaggedLogger } from "../logging/tagged-log.js";
+import {
+  createSessionAncestryCheck,
+  listSessionsBelow,
+  MAX_SUBTREE_DEPTH,
+  type SessionTreeNode,
+} from "../sessions/session-subtree.js";
+
+/**
+ * Stopping a session stops everything below it (arc), of every kind the
+ * session store knows.
+ *
+ * The subagent registry's own cascade (`cascadeKillChildren`) walks registry
+ * runs only, so a helper started through the teammate tool, and anything below
+ * one, was never reached. This runs that cascade first, unchanged, then sweeps
+ * the branch the subtree helper lists, which holds every kind, nearest level
+ * first so a manager stops before the sessions it could start again.
+ *
+ * The listing is the catalogue's, a projection, so each session it names is
+ * proved below by the stored links before anything is stopped: a stale row
+ * never stops a session outside the branch. A coding-harness (ACP) session is
+ * skipped and logged: cancelling a harness turn is not this path's to do.
+ */
+
+export const BRANCH_STOP_EVENTS = {
+  acpSkipped: "branch-stop-acp-skipped",
+  unproven: "branch-stop-unproven",
+  listingFailed: "branch-stop-listing-failed",
+  truncated: "branch-stop-truncated",
+} as const;
+
+/** The most sessions one branch stop reads below a session. */
+const MAX_BRANCH_SESSIONS = 1000;
+
+export type BranchStopResult = { killed: number; labels: string[]; skippedAcp: string[] };
+
+export type BranchStopDeps = {
+  /** The registry's cascade below one session, sharing `seen` (today's walk). */
+  stopRegistryBelow: (sessionKey: string, seen: Set<string>) => Promise<{ killed: number; labels: string[] }>;
+  /** Stop one session the sweep found; says whether anything was running. */
+  stopSession: (node: SessionTreeNode) => Promise<{ killed: boolean; label: string }>;
+  listBelow?: (sessionKey: string) => { nodes: SessionTreeNode[]; truncated: boolean };
+  /** Proves sessions below one ancestor by the stored links. */
+  belowCheck?: (ancestorKey: string) => (sessionKey: string) => boolean;
+  log?: TaggedLogger;
+};
+
+const defaultListBelow = (sessionKey: string) =>
+  listSessionsBelow({ sessionKey, maxDepth: MAX_SUBTREE_DEPTH, limit: MAX_BRANCH_SESSIONS });
+
+const defaultBelowCheck = (ancestorKey: string) => createSessionAncestryCheck({ ancestorKey });
+
+let defaultLog: TaggedLogger | undefined;
+
+function branchLog(): TaggedLogger {
+  defaultLog ??= createTaggedLogger(createSubsystemLogger("agents/branch-stop"), "branch-stop");
+  return defaultLog;
+}
+
+/**
+ * Stop everything below `sessionKey`, not the session itself. `seen` holds the
+ * keys already stopped or skipped by the caller and gains every key this one
+ * reaches, so stopping several branches in turn never stops one session twice.
+ */
+export async function stopSessionBranch(params: {
+  sessionKey: string;
+  seen: Set<string>;
+  deps: BranchStopDeps;
+}): Promise<BranchStopResult> {
+  const { sessionKey, seen, deps } = params;
+  const log = deps.log ?? branchLog();
+  const result: BranchStopResult = { killed: 0, labels: [], skippedAcp: [] };
+  const add = (stopped: { killed: number; labels: string[] }) => {
+    result.killed += stopped.killed;
+    result.labels.push(...stopped.labels);
+  };
+
+  add(await deps.stopRegistryBelow(sessionKey, seen));
+
+  let listing: { nodes: SessionTreeNode[]; truncated: boolean };
+  try {
+    listing = (deps.listBelow ?? defaultListBelow)(sessionKey);
+  } catch (error) {
+    // The registry's cascade above has already run; what the catalogue would
+    // have added is lost, and said so.
+    log.warn(
+      { evt: BRANCH_STOP_EVENTS.listingFailed, session: sessionKey, error: String(error) },
+      "only the subagent registry's runs below were stopped",
+    );
+    return result;
+  }
+  if (listing.truncated) {
+    log.warn(
+      { evt: BRANCH_STOP_EVENTS.truncated, session: sessionKey, read: listing.nodes.length },
+      "the branch is larger than one read; sessions past it were not stopped",
+    );
+  }
+
+  const isBelow = (deps.belowCheck ?? defaultBelowCheck)(sessionKey);
+  for (const node of listing.nodes) {
+    if (seen.has(node.key)) {
+      continue;
+    }
+    if (!isBelow(node.key)) {
+      log.warn(
+        { evt: BRANCH_STOP_EVENTS.unproven, session: node.key, root: sessionKey },
+        "listed below, but the stored links do not put it there; left running",
+      );
+      continue;
+    }
+    seen.add(node.key);
+    if (node.kind === "acp") {
+      log.info(
+        { evt: BRANCH_STOP_EVENTS.acpSkipped, session: node.key, root: sessionKey, state: node.state },
+        "coding-harness session left running",
+      );
+      result.skippedAcp.push(node.key);
+      continue;
+    }
+    const stopped = await deps.stopSession(node);
+    if (stopped.killed) {
+      result.killed += 1;
+      result.labels.push(stopped.label);
+    }
+    add(await deps.stopRegistryBelow(node.key, seen));
+  }
+  return result;
+}
