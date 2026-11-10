@@ -389,17 +389,89 @@ function readRowsUnder(rootKey: string, leads: readonly string[], budget: number
   const rows: CatalogueRow[] = [];
   for (let start = 0; start < leads.length && rows.length < budget; start += BRANCH_LEADS_PER_READ) {
     const chunk = leads.slice(start, start + BRANCH_LEADS_PER_READ);
-    const page = getDb()
-      .prepare(
-        `SELECT ${TEAM_COLUMNS} FROM session_index
-          WHERE rootKey = ? AND deletedAt IS NULL AND leadKey IN (${chunk.map(() => "?").join(", ")})
-          ORDER BY depth, sessionKey
-          LIMIT ?`,
-      )
-      .all(...sqlParams(rootKey, ...chunk, budget - rows.length)) as Record<string, unknown>[];
-    rows.push(...page.map(toCatalogueRow));
+    rows.push(...readRowsUnderAfter(rootKey, chunk, null, budget - rows.length));
   }
   return rows;
+}
+
+/**
+ * One page of the rows under these leads (at most BRANCH_LEADS_PER_READ of
+ * them), by key, after the last key of the page before: the cursor a branch
+ * stop pages through a level with.
+ */
+function readRowsUnderAfter(
+  rootKey: string,
+  leads: readonly string[],
+  afterKey: string | null,
+  limit: number,
+): CatalogueRow[] {
+  const after = afterKey === null ? "" : "AND sessionKey > ?";
+  return (
+    getDb()
+      .prepare(
+        `SELECT ${TEAM_COLUMNS} FROM session_index
+          WHERE rootKey = ? AND deletedAt IS NULL AND leadKey IN (${leads.map(() => "?").join(", ")}) ${after}
+          ORDER BY sessionKey
+          LIMIT ?`,
+      )
+      .all(...sqlParams(rootKey, ...leads, ...(afterKey === null ? [] : [afterKey]), limit)) as Record<
+      string,
+      unknown
+    >[]
+  ).map(toCatalogueRow);
+}
+
+/** Rows per page of a whole-branch read. */
+export const BRANCH_PAGE_ROWS = 500;
+
+/**
+ * EVERY chat below one chat, a page at a time, nearest level first, each
+ * after the chat it hangs from: for a branch stop, which must reach every
+ * session below however many finished ones come first. A capped read could
+ * never reach a live helper two levels down behind a thousand finished ones
+ * (adversarial review of lane A, re-check probe F). Each page is one keyset
+ * read by lead and key; the walk holds the keys of one level at a time.
+ */
+export function* readSessionTeamBranchPages(params: {
+  sessionKey: string;
+  /** Levels below the chat; 1 is its own helpers. */
+  maxDepth?: number;
+  pageRows?: number;
+}): Generator<SessionTeamRow[], void, void> {
+  const sessionKey = params.sessionKey.trim();
+  const self = sessionKey ? readCatalogueRow(sessionKey) : undefined;
+  if (!self) {
+    return;
+  }
+  const rootKey = self.rootKey ?? self.key;
+  const levels = Math.max(1, Math.min(Math.floor(params.maxDepth ?? 1), MAX_LINEAGE_DEPTH));
+  const pageRows = Math.max(1, Math.floor(params.pageRows ?? BRANCH_PAGE_ROWS));
+  const placed = new Set<string>([self.key]);
+  let level = [self.key];
+  for (let hop = 0; hop < levels && level.length > 0; hop += 1) {
+    const next: string[] = [];
+    for (let start = 0; start < level.length; start += BRANCH_LEADS_PER_READ) {
+      const leads = level.slice(start, start + BRANCH_LEADS_PER_READ);
+      let afterKey: string | null = null;
+      for (;;) {
+        const page = readRowsUnderAfter(rootKey, leads, afterKey, pageRows);
+        const fresh = page.filter((row) => !placed.has(row.key));
+        for (const row of fresh) {
+          placed.add(row.key);
+          next.push(row.key);
+        }
+        if (fresh.length > 0) {
+          yield buildTeamRows(fresh);
+        }
+        const last = page.at(-1);
+        if (page.length < pageRows || !last) {
+          break;
+        }
+        afterKey = last.key;
+      }
+    }
+    level = next;
+  }
 }
 
 /**

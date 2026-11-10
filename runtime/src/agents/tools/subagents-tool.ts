@@ -187,7 +187,6 @@ export function createSubagentsTool(opts?: {
             });
           }
           const skippedAcp = "skippedAcp" in result ? result.skippedAcp : undefined;
-          const truncated = "truncated" in result ? result.truncated : undefined;
           const failed = "failed" in result ? result.failed : undefined;
           return jsonResult({
             status: "ok",
@@ -196,12 +195,11 @@ export function createSubagentsTool(opts?: {
             killed: result.killed,
             labels: result.labels,
             ...(skippedAcp ? { skippedAcp } : {}),
-            ...(truncated ? { truncated } : {}),
             ...(failed ? { failed } : {}),
             text:
               (result.killed > 0
                 ? `killed ${result.killed} subagent${result.killed === 1 ? "" : "s"}.`
-                : "no running subagents to kill.") + describeBranchStopGaps({ skippedAcp, truncated, failed }),
+                : "no running subagents to kill.") + describeBranchStopGaps({ skippedAcp, failed }),
           });
         }
         const resolved = resolveTarget(target);
@@ -228,7 +226,6 @@ export function createSubagentsTool(opts?: {
           cascadeKilled: "cascadeKilled" in result ? result.cascadeKilled : undefined,
           cascadeLabels: "cascadeLabels" in result ? result.cascadeLabels : undefined,
           cascadeSkippedAcp: "cascadeSkippedAcp" in result ? result.cascadeSkippedAcp : undefined,
-          cascadeTruncated: "cascadeTruncated" in result ? result.cascadeTruncated : undefined,
           cascadeFailed: "cascadeFailed" in result ? result.cascadeFailed : undefined,
           error: "error" in result ? result.error : undefined,
           text: result.text,

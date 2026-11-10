@@ -251,7 +251,7 @@ describe("kill all", () => {
     // Imported here, not at the top: a static import would load the config
     // module ahead of the harness that stands in for it.
     const sessionTeam = await import("../chat-catalog/session-team.js");
-    const reads = vi.spyOn(sessionTeam, "readSessionTeamBranch");
+    const reads = vi.spyOn(sessionTeam, "readSessionTeamBranchPages");
     try {
       const controller = resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" });
       const result = await killAllControlledSubagentRuns({
@@ -365,14 +365,50 @@ describe("stopping a branch in a big team", () => {
     expect(aborts.get(HELPER_RUN)).toBe(1);
   });
 
-  it("says in the kill's result when its own branch is larger than one read", async () => {
-    seedCatalogue(MANAGER, 2, 1001, "bbb");
-    const result = await killControlledSubagentRun({
+  /**
+   * More finished helpers than one read holds, nearest level first, and a live
+   * teammate helper one level below the first of them: the case a capped read
+   * never reaches, however often the stop is repeated (re-check probe F).
+   */
+  function seedLiveHelperBehindFinishedOnes(lead: string, depth: number, prefix: string): string {
+    seedCatalogue(lead, depth, 1001, prefix);
+    const finished = `agent:main:subagent:${prefix}-0000`;
+    const live = `agent:writer:subagent:a2a-live-${prefix}`;
+    getChatCatalogDb()
+      .prepare(
+        `INSERT INTO session_index (sessionKey, sessionId, agentId, leadKey, rootKey, depth, messageCount, createdAt, updatedAt)
+         VALUES (?, ?, 'writer', ?, ?, ?, 0, '2026-11-10', '2026-11-10')`,
+      )
+      .run(live, `sid-${live}`, finished, MAIN, depth + 1);
+    // The stored links that prove the live helper below; nothing has read
+    // the store yet in this test, so the file can still be added to.
+    const storePath = String(cfg.session?.store);
+    const rows = JSON.parse(fs.readFileSync(storePath, "utf-8")) as Record<string, object>;
+    rows[finished] = { sessionId: `sid-${finished}`, updatedAt: 1, spawnedBy: lead };
+    rows[live] = { sessionId: `sid-${live}`, updatedAt: 1, spawnedBy: finished };
+    fs.writeFileSync(storePath, JSON.stringify(rows), "utf-8");
+    setActiveEmbeddedRun(`sid-${live}`, handleFor(live), live, "writer");
+    return live;
+  }
+
+  it("a kill reaches a live helper behind more finished ones than one read holds", async () => {
+    const live = seedLiveHelperBehindFinishedOnes(MANAGER, 2, "bbb");
+    await killControlledSubagentRun({
       cfg,
       controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
       entry: managerRun(),
     });
-    expect(result).toMatchObject({ status: "ok", cascadeTruncated: true });
-    expect("text" in result ? result.text : "").toContain("More sessions below");
+    expect(aborts.get(live)).toBe(1);
+  });
+
+  it("kill all reaches a live helper behind more finished ones than one read holds", async () => {
+    const live = seedLiveHelperBehindFinishedOnes(MAIN, 1, "aaa");
+    const result = await killAllControlledSubagentRuns({
+      cfg,
+      controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+      runs: listControlledSubagentRunsAndSessions({ cfg, controllerSessionKey: MAIN }),
+    });
+    expect(result.status).toBe("ok");
+    expect(aborts.get(live)).toBe(1);
   });
 });

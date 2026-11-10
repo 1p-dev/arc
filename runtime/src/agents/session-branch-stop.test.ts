@@ -35,7 +35,7 @@ function deps(params: {
   nodes: SessionTreeNode[];
   registry?: Record<string, string[]>;
   notBelow?: string[];
-  listing?: () => { nodes: SessionTreeNode[]; truncated: boolean };
+  listing?: () => Iterable<SessionTreeNode[]>;
 }) {
   const stopped: string[] = [];
   const registryCalls: string[] = [];
@@ -53,7 +53,7 @@ function deps(params: {
       stopped.push(target.key);
       return { killed: true, label: target.label ?? target.key };
     }),
-    listBelow: params.listing ?? (() => ({ nodes: params.nodes, truncated: false })),
+    listBelow: params.listing ?? (() => [params.nodes]),
     belowCheck: () => (key) => !params.notBelow?.includes(key),
     log,
   };
@@ -80,7 +80,6 @@ describe("stopSessionBranch", () => {
       killed: 3,
       labels: [worker.key, "a2a-helper", helperChild.key],
       skippedAcp: [],
-      truncated: false,
       failed: [],
     });
   });
@@ -164,7 +163,7 @@ describe("stopSessionBranch", () => {
       // had started `late`.
       listing: () => {
         reads += 1;
-        return { nodes: reads === 1 ? [early] : [early, late], truncated: false };
+        return [reads === 1 ? [early] : [early, late]];
       },
     });
 
@@ -199,10 +198,11 @@ describe("stopSessionBranch", () => {
     expect(setup.log.lines.map((line) => line.fields.evt)).toEqual([BRANCH_STOP_EVENTS.listingFailed]);
   });
 
-  it("says when the branch was larger than one read, in the log and in the result", async () => {
-    const setup = deps({ nodes: [], listing: () => ({ nodes: [], truncated: true }) });
-    const result = await stopSessionBranch({ sessionKey: ROOT, seen: new Set(), deps: setup.deps });
-    expect(setup.log.lines.map((line) => line.fields.evt)).toContain(BRANCH_STOP_EVENTS.truncated);
-    expect(result.truncated).toBe(true);
+  it("sweeps every page of the listing, not only the first", async () => {
+    const first = node("agent:main:subagent:first", 1, ROOT);
+    const second = node("agent:main:subagent:second", 2, first.key);
+    const setup = deps({ nodes: [], listing: () => [[first], [second]] });
+    await stopSessionBranch({ sessionKey: ROOT, seen: new Set(), deps: setup.deps });
+    expect(setup.stopped).toEqual([first.key, second.key]);
   });
 });

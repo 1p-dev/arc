@@ -628,11 +628,7 @@ function stopBranchBelow(params: {
 }
 
 /** What a stop says about what it left running below; empty when nothing. */
-export function describeBranchStopGaps(gaps: {
-  skippedAcp?: readonly string[];
-  truncated?: boolean;
-  failed?: readonly string[];
-}): string {
+export function describeBranchStopGaps(gaps: { skippedAcp?: readonly string[]; failed?: readonly string[] }): string {
   const failed = gaps.failed ?? [];
   const failures =
     failed.length > 0
@@ -643,10 +639,7 @@ export function describeBranchStopGaps(gaps: {
     skipped.length > 0
       ? ` Left ${skipped.length} coding-harness session${skipped.length === 1 ? "" : "s"} running; stopping a harness turn is not done from here.`
       : "";
-  const more = gaps.truncated
-    ? " More sessions below than one stop reads: stop again, or stop lower down, to reach the rest."
-    : "";
-  return `${failures}${harnesses}${more}`;
+  return `${failures}${harnesses}`;
 }
 
 export async function killAllControlledSubagentRuns(params: {
@@ -704,7 +697,6 @@ export async function killAllControlledSubagentRuns(params: {
     killed: killed + cascade.killed,
     labels: [...killedLabels, ...cascade.labels],
     skippedAcp: cascade.skippedAcp.length > 0 ? cascade.skippedAcp : undefined,
-    truncated: cascade.truncated || undefined,
     failed: cascade.failed.length > 0 ? cascade.failed : undefined,
   };
 }
@@ -788,7 +780,6 @@ export async function killControlledSubagentRun(params: {
     stopped: new Set([params.entry.childSessionKey]),
   });
   const cascadeSkippedAcp = cascade.skippedAcp.length > 0 ? cascade.skippedAcp : undefined;
-  const cascadeTruncated = cascade.truncated || undefined;
   const cascadeFailed = cascade.failed.length > 0 ? cascade.failed : undefined;
   const skippedText = describeBranchStopGaps(cascade);
   if (!stopResult.killed && cascade.killed === 0) {
@@ -798,7 +789,6 @@ export async function killControlledSubagentRun(params: {
       sessionKey: params.entry.childSessionKey,
       label: resolveSubagentLabel(params.entry),
       cascadeSkippedAcp,
-      cascadeTruncated,
       cascadeFailed,
       text: `${resolveSubagentLabel(params.entry)} is already finished.${skippedText}`,
     };
@@ -812,7 +802,6 @@ export async function killControlledSubagentRun(params: {
     cascadeKilled: cascade.killed,
     cascadeLabels: cascade.killed > 0 ? cascade.labels : undefined,
     cascadeSkippedAcp,
-    cascadeTruncated,
     cascadeFailed,
     text: stopResult.killed
       ? `killed ${resolveSubagentLabel(params.entry)}${cascadeText}.${skippedText}`
@@ -853,7 +842,6 @@ export async function killSubagentRunAdmin(params: { cfg: PlayerOneConfig; sessi
     cascadeKilled: cascade.killed,
     cascadeLabels: cascade.killed > 0 ? cascade.labels : undefined,
     cascadeSkippedAcp: cascade.skippedAcp.length > 0 ? cascade.skippedAcp : undefined,
-    cascadeTruncated: cascade.truncated || undefined,
     cascadeFailed: cascade.failed.length > 0 ? cascade.failed : undefined,
   };
 }

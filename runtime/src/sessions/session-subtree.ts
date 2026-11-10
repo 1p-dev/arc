@@ -1,5 +1,10 @@
 import { isEmbeddedPiRunActive } from "../agents/pi-embedded-runner/runs.js";
-import { readSessionTeamBranch, readSessionTeamLeads, type SessionTeamRow } from "../chat-catalog/session-team.js";
+import {
+  readSessionTeamBranch,
+  readSessionTeamBranchPages,
+  readSessionTeamLeads,
+  type SessionTeamRow,
+} from "../chat-catalog/session-team.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { isAcpSessionKey, isSubagentSessionKey } from "./session-key-utils.js";
 import { readLeadEntryFromStore } from "./session-lineage-stamp.js";
@@ -139,6 +144,27 @@ export function listSessionsBelow(params: { sessionKey: string; maxDepth?: numbe
     return toNode(row, parentKey, depth);
   });
   return { sessionKey: branch.sessionKey, nodes, truncated: branch.truncated };
+}
+
+/**
+ * EVERY session below a session, a page at a time, nearest level first, each
+ * after its parent: for a branch stop, which must not stop at a read's cap.
+ * Listing, like listSessionsBelow; the stop proves each one below itself.
+ */
+export function* listEverySessionBelow(params: {
+  sessionKey: string;
+  maxDepth?: number;
+}): Generator<SessionTreeNode[], void, void> {
+  const sessionKey = params.sessionKey.trim();
+  const levelOf = new Map<string, number>([[sessionKey, 0]]);
+  for (const page of readSessionTeamBranchPages({ sessionKey, maxDepth: clampLevels(params.maxDepth) })) {
+    yield page.map((row) => {
+      const parentKey = row.parentKey ?? sessionKey;
+      const depth = (levelOf.get(parentKey) ?? 0) + 1;
+      levelOf.set(row.key, depth);
+      return toNode(row, parentKey, depth);
+    });
+  }
 }
 
 /** The sessions above a session, nearest first, `maxDepth` levels up (default 1, its own creator). */

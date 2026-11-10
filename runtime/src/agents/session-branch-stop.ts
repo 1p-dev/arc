@@ -2,7 +2,7 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { createTaggedLogger, type TaggedLogger } from "../logging/tagged-log.js";
 import {
   createSessionAncestryCheck,
-  listSessionsBelow,
+  listEverySessionBelow,
   MAX_SUBTREE_DEPTH,
   type SessionTreeNode,
 } from "../sessions/session-subtree.js";
@@ -21,25 +21,23 @@ import {
  * proved below by the stored links before anything is stopped: a stale row
  * never stops a session outside the branch. A coding-harness (ACP) session is
  * skipped and logged: cancelling a harness turn is not this path's to do.
+ *
+ * The listing is the WHOLE branch, read a page at a time and swept as it
+ * comes, never cut at a cap: a stop must reach a live session however many
+ * finished ones are listed ahead of it (re-check probe F).
  */
 
 export const BRANCH_STOP_EVENTS = {
   acpSkipped: "branch-stop-acp-skipped",
   unproven: "branch-stop-unproven",
   listingFailed: "branch-stop-listing-failed",
-  truncated: "branch-stop-truncated",
   nodeFailed: "branch-stop-node-failed",
 } as const;
-
-/** The most sessions one branch stop reads below a session. */
-const MAX_BRANCH_SESSIONS = 1000;
 
 export type BranchStopResult = {
   killed: number;
   labels: string[];
   skippedAcp: string[];
-  /** The branch held more than one read: sessions past it were not stopped. */
-  truncated: boolean;
   /** Sessions the sweep tried to stop and could not; each was logged. */
   failed: string[];
 };
@@ -56,14 +54,14 @@ export type BranchStopDeps = {
   ) => Promise<{ killed: number; labels: string[]; keys: string[] }>;
   /** Stop one session the sweep found; says whether anything was running. */
   stopSession: (node: SessionTreeNode) => Promise<{ killed: boolean; label: string }>;
-  listBelow?: (sessionKey: string) => { nodes: SessionTreeNode[]; truncated: boolean };
+  /** Every session below, a page at a time, nearest level first. */
+  listBelow?: (sessionKey: string) => Iterable<SessionTreeNode[]>;
   /** Proves sessions below one ancestor by the stored links. */
   belowCheck?: (ancestorKey: string) => (sessionKey: string) => boolean;
   log?: TaggedLogger;
 };
 
-const defaultListBelow = (sessionKey: string) =>
-  listSessionsBelow({ sessionKey, maxDepth: MAX_SUBTREE_DEPTH, limit: MAX_BRANCH_SESSIONS });
+const defaultListBelow = (sessionKey: string) => listEverySessionBelow({ sessionKey, maxDepth: MAX_SUBTREE_DEPTH });
 
 const defaultBelowCheck = (ancestorKey: string) => createSessionAncestryCheck({ ancestorKey });
 
@@ -98,7 +96,7 @@ export async function stopSessionBranch(params: {
   const { sessionKey, seen, deps } = params;
   const stoppedKeys = params.stopped ?? new Set<string>();
   const log = deps.log ?? branchLog();
-  const result: BranchStopResult = { killed: 0, labels: [], skippedAcp: [], truncated: false, failed: [] };
+  const result: BranchStopResult = { killed: 0, labels: [], skippedAcp: [], failed: [] };
   const add = (stopped: { killed: number; labels: string[]; keys: string[] }) => {
     result.killed += stopped.killed;
     result.labels.push(...stopped.labels);
@@ -126,26 +124,21 @@ export async function stopSessionBranch(params: {
   // stopped would be missed, so the branch is read again once after a pass
   // that acted (adversarial review of lane A, finding 11).
   for (let pass = 0; pass < 2; pass += 1) {
-    let listing: { nodes: SessionTreeNode[]; truncated: boolean };
+    let acted = false;
     try {
-      listing = (deps.listBelow ?? defaultListBelow)(sessionKey);
+      for (const page of (deps.listBelow ?? defaultListBelow)(sessionKey)) {
+        const pageActed = await sweepPass(page);
+        acted = acted || pageActed;
+      }
     } catch (error) {
-      // The registry's cascade above has already run; what the catalogue would
-      // have added is lost, and said so.
+      // What was swept stays stopped; the rest of the listing is lost, and
+      // said so. The registry's cascade above has run either way.
       log.warn(
         { evt: BRANCH_STOP_EVENTS.listingFailed, session: sessionKey, error: String(error) },
-        "only the subagent registry's runs below were stopped",
+        "the branch could not be read to its end; what was read was stopped",
       );
       return result;
     }
-    if (listing.truncated && !result.truncated) {
-      result.truncated = true;
-      log.warn(
-        { evt: BRANCH_STOP_EVENTS.truncated, session: sessionKey, read: listing.nodes.length },
-        "the branch is larger than one read; sessions past it were not stopped",
-      );
-    }
-    const acted = await sweepPass(listing.nodes);
     if (!acted) {
       break;
     }
