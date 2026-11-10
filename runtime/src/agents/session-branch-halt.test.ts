@@ -40,9 +40,9 @@ function harness(overrides: Partial<BranchHaltDeps> = {}) {
     recordStop: async (params) => {
       recorded.push(params);
     },
-    endBackgroundCommands: (sessionKey, halt) => {
+    endBackgroundCommands: async (sessionKey, halt) => {
       commandsEndedFor.push({ sessionKey, ...halt });
-      return 0;
+      return { ended: [], notEnded: [] };
     },
     nameOf: (key) => LABELS[key],
     // The listing names a stale row the stored links do not put below LEAD.
@@ -160,10 +160,12 @@ describe("a manager's stop halts its branch", () => {
   // ones included, stamped with the halt so their exits wake no one.
   it("ends the background commands of every session in the branch, idle ones included", async () => {
     const calls: Array<{ sessionKey: string; haltedAt: number; haltedBy: string }> = [];
-    const { deps } = harness({
-      endBackgroundCommands: (sessionKey, halt) => {
+    const { deps, recorded } = harness({
+      endBackgroundCommands: async (sessionKey, halt) => {
         calls.push({ sessionKey, ...halt });
-        return 2;
+        return sessionKey === WORKER
+          ? { ended: ["brisk-otter", "calm-fjord"], notEnded: ["setsid-daemon"] }
+          : { ended: [], notEnded: [] };
       },
     });
     const result = await haltSessionBranch({
@@ -178,7 +180,60 @@ describe("a manager's stop halts its branch", () => {
     expect(calls).toEqual(
       [LEAD, WORKER, DONE, UNDER_HARNESS].map((sessionKey) => ({ sessionKey, haltedAt: STOPPED_AT, haltedBy: MAIN })),
     );
-    expect(result.commandsEnded).toBe(8);
+    // Only what really ended is counted; the rest is reported by id.
+    expect(result.commandsEnded).toBe(2);
+    expect(result.commandsNotEnded).toEqual(["setsid-daemon"]);
+    // The session is told, in one clause, which of its commands were ended.
+    expect(noticeFor(recorded, WORKER)).toContain("The halt ended your background commands (brisk-otter, calm-fjord).");
+    expect(noticeFor(recorded, LEAD)).not.toContain("background commands");
+  });
+
+  // Review of the background-command halt, finding 4: a command that ended
+  // while the halt was quieting another session queued its exit after the
+  // halt's time, where nothing dropped it. Every command in the branch is
+  // marked before the first session is quieted.
+  it("marks every session's commands before it quiets any session", async () => {
+    const events: string[] = [];
+    const { deps } = harness({
+      endBackgroundCommands: async (sessionKey) => {
+        events.push(`commands:${sessionKey}`);
+        return { ended: [], notEnded: [] };
+      },
+      quiet: async (sessionKey) => {
+        events.push(`quiet:${sessionKey}`);
+        return { wakes: [], queuedInputs: 0 };
+      },
+    });
+    await haltSessionBranch({
+      sessionKey: LEAD,
+      includeSelf: true,
+      stopperKey: MAIN,
+      stoppedAtMs: STOPPED_AT,
+      stopped: new Set([LEAD]),
+      deps,
+    });
+    const firstQuiet = events.findIndex((event) => event.startsWith("quiet:"));
+    expect(events.slice(0, firstQuiet)).toEqual([LEAD, WORKER, DONE, UNDER_HARNESS].map((key) => `commands:${key}`));
+  });
+
+  it("goes on when a session's commands cannot be ended", async () => {
+    const { deps } = harness({
+      endBackgroundCommands: async (sessionKey) => {
+        if (sessionKey === WORKER) {
+          throw new Error("registry unavailable");
+        }
+        return { ended: [], notEnded: [] };
+      },
+    });
+    const result = await haltSessionBranch({
+      sessionKey: LEAD,
+      includeSelf: true,
+      stopperKey: MAIN,
+      stoppedAtMs: STOPPED_AT,
+      stopped: new Set([LEAD]),
+      deps,
+    });
+    expect(result.halted).toEqual([LEAD, WORKER, DONE, UNDER_HARNESS]);
   });
 
   // Arc lane F review, finding 1, and its re-check, finding 1(b): a kill-all
@@ -282,7 +337,10 @@ describe("a manager's stop halts its branch", () => {
     });
 
     it("halts a finished session whose background command it ended", async () => {
-      const { deps, marked } = reached({ endBackgroundCommands: (key) => (key === DONE ? 1 : 0) });
+      const { deps, marked } = reached({
+        endBackgroundCommands: async (key) =>
+          key === DONE ? { ended: ["crawl"], notEnded: [] } : { ended: [], notEnded: [] },
+      });
       const result = await haltSessionBranch({
         sessionKey: LEAD,
         includeSelf: true,
@@ -294,6 +352,24 @@ describe("a manager's stop halts its branch", () => {
       expect(result.halted).toEqual([DONE]);
       expect(result.commandsEnded).toBe(1);
       expect(marked.map((entry) => entry.sessionKey)).toEqual([DONE]);
+    });
+
+    it("halts a finished session whose command it could not end, and does not count the command", async () => {
+      const { deps, marked } = reached({
+        endBackgroundCommands: async (key) =>
+          key === DONE ? { ended: [], notEnded: ["setsid-daemon"] } : { ended: [], notEnded: [] },
+      });
+      const result = await haltSessionBranch({
+        sessionKey: LEAD,
+        includeSelf: true,
+        stopperKey: MAIN,
+        stoppedAtMs: STOPPED_AT,
+        stopped: new Set(),
+        deps,
+      });
+      expect(marked.map((entry) => entry.sessionKey)).toEqual([DONE]);
+      expect(result.commandsEnded).toBe(0);
+      expect(result.commandsNotEnded).toEqual(["setsid-daemon"]);
     });
 
     it("halts nothing when the stop reached nothing and nothing was pending", async () => {

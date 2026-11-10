@@ -30,10 +30,12 @@ import {
   EXEC_WAKE_KIND,
   execWakeIdempotencyKey,
   flushExecWakeSummaryForTests,
+  forgetExecExitWakeOf,
+  isExecWakeIdTaken,
   registerExecExitWake,
   resetExecWakeBudgetsForTests,
 } from "./bash-tools.exec-wake.js";
-import { deliverDurableWake, forgetDurableWake } from "./durable-wake-ledger.js";
+import { deliverDurableWake } from "./durable-wake-ledger.js";
 // Pacing and durability moved to `bash-tools.exec-wake.ts` (the ledger's exec
 // producer); these names stay exported from here because that is where every
 // caller and suite already reaches for them.
@@ -383,7 +385,7 @@ export function registerExecCompletionCallback(opts: {
       // the halt ended it. The durable record goes too, or a restart would
       // replay the exit.
       if (session.endedByHalt) {
-        forgetDurableWake(execWakeIdempotencyKey(session.id));
+        forgetExecExitWakeOf(session);
         return;
       }
       // A run that timed out has no exit code, and printing it as "code 0" told
@@ -738,7 +740,7 @@ export async function runExecProcess(opts: {
   // command instead of losing its output.
   const outputSink: ExecOutputFileSink | null = opts.outputFile ? openExecOutputFile(opts.outputFile) : null;
   const startedAt = Date.now();
-  const sessionId = createSessionSlug();
+  const sessionId = createSessionSlug(isExecWakeIdTaken);
   const execCommand = opts.execCommand ?? opts.command;
   const supervisor = getProcessSupervisor();
   const runtimeEnv: Record<string, string> = {

@@ -27,7 +27,7 @@ import {
   truncateLine,
 } from "../shared/subagents-format.js";
 import { INTERNAL_MESSAGE_CHANNEL } from "../utils/message-channel.js";
-import { endBackgroundCommandsOfSession } from "./bash-process-halt.js";
+import { endBackgroundCommandsOfSession, sessionsWithRunningCommands } from "./bash-process-halt.js";
 import { AGENT_LANE_SUBAGENT } from "./lanes.js";
 import { abortEmbeddedPiRun, isEmbeddedPiRunActive } from "./pi-embedded.js";
 import { haltSessionBranch, type BranchHaltResult } from "./session-branch-halt.js";
@@ -696,7 +696,7 @@ async function haltStoppedBranch(params: {
         });
       },
       quiet: quietGatewaySession,
-      endBackgroundCommands: (key, halt) => endBackgroundCommandsOfSession(key, halt).length,
+      endBackgroundCommands: (key, halt) => endBackgroundCommandsOfSession(key, halt),
       recordStop: recordGatewaySessionStop,
       nameOf,
     },
@@ -737,17 +737,37 @@ function describeCommandsEnded(count: number): string {
     : "";
 }
 
+/**
+ * What a stop says about the background commands its halt could not end;
+ * empty when none. They are still running, or a process left its group.
+ */
+function describeCommandsNotEnded(processIds: readonly string[]): string {
+  const count = processIds.length;
+  return count > 0
+    ? ` Could not end ${count} background command${count === 1 ? "" : "s"} (${processIds.join(", ")}); ${count === 1 ? "it" : "they"} may still be running.`
+    : "";
+}
+
 /** The halt's own report, as fields: absent when it removed and ended nothing. */
-function haltReport(halted: BranchHaltResult): { wakesRemoved?: number; commandsEnded?: number } {
+function haltReport(halted: BranchHaltResult): {
+  wakesRemoved?: number;
+  commandsEnded?: number;
+  commandsNotEnded?: string[];
+} {
   return {
     ...(halted.wakesRemoved > 0 ? { wakesRemoved: halted.wakesRemoved } : {}),
     ...(halted.commandsEnded > 0 ? { commandsEnded: halted.commandsEnded } : {}),
+    ...(halted.commandsNotEnded.length > 0 ? { commandsNotEnded: halted.commandsNotEnded } : {}),
   };
 }
 
 /** The halt's own report, as words. */
 function describeHalt(halted: BranchHaltResult): string {
-  return describeWakesRemoved(halted.wakesRemoved) + describeCommandsEnded(halted.commandsEnded);
+  return (
+    describeWakesRemoved(halted.wakesRemoved) +
+    describeCommandsEnded(halted.commandsEnded) +
+    describeCommandsNotEnded(halted.commandsNotEnded)
+  );
 }
 
 /** What a stop says about what it left running below; empty when nothing. */
@@ -822,14 +842,18 @@ export async function killAllControlledSubagentRuns(params: {
     onStopped: (key) => stoppedRuns.add(key),
   });
   // One read of the tree below, as the stop above makes: each top-level child
-  // whose subtree held a run this stopped is halted, with all below it.
+  // whose subtree held a run this stopped, or a running background command, is
+  // halted, with all below it.
   const halted = await haltStoppedBranch({
     cfg: params.cfg,
     cache,
     sessionKey: controllerKey,
     includeSelf: false,
     stopperKey: controllerKey,
-    subtreesHolding: stoppedRuns,
+    // A session below with a background command running is unfinished work
+    // too, the same rule as a targeted kill: its subtree is halted with the
+    // rest (review of the background-command halt, finding 5).
+    subtreesHolding: new Set([...stoppedRuns, ...sessionsWithRunningCommands()]),
     stopped: stoppedRuns,
   });
   return {
@@ -862,6 +886,8 @@ type ControlledKillFields = {
   wakesRemoved?: number;
   /** The background commands the halt ended; absent when none. */
   commandsEnded?: number;
+  /** The process ids of those it could not end; absent when none. */
+  commandsNotEnded?: string[];
   error?: string;
   text?: string;
 };

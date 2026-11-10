@@ -58,11 +58,15 @@ export type BranchHaltDeps = {
   /** Remove the session's own wakes and drop its inputs queued before `haltedAtMs`. */
   quiet: (sessionKey: string, haltedAtMs: number) => Promise<SessionQuieted>;
   /**
-   * End the running background commands the session started, their exit
-   * notices suppressed; returns how many it ended. The operator's Stop never
-   * comes here.
+   * End the running background commands the session started
+   * (`bash-process-halt.ts`). It marks them and sends their kills before it
+   * returns, so no exit during the rest of the halt wakes the session; the
+   * promise says which really ended. The operator's Stop never comes here.
    */
-  endBackgroundCommands: (sessionKey: string, halt: { haltedAt: number; haltedBy: string }) => number;
+  endBackgroundCommands: (
+    sessionKey: string,
+    halt: { haltedAt: number; haltedBy: string },
+  ) => Promise<{ ended: string[]; notEnded: string[] }>;
   /** Queue the stop notice into a session's transcript, behind its stopped run. */
   recordStop: (params: { sessionKey: string; text: string; idempotencyKey: string }) => Promise<void>;
   /** A session as the halted sessions should read it: its label, if it has one. */
@@ -83,6 +87,8 @@ export type BranchHaltResult = {
   queuedInputsDropped: number;
   /** The background commands the halted sessions had started that it ended. */
   commandsEnded: number;
+  /** The process ids of those it could not end, or could not confirm ended. */
+  commandsNotEnded: string[];
   /** Sessions the halt could not finish; each was logged. */
   failed: string[];
 };
@@ -117,9 +123,11 @@ export function buildManagerStopNotice(params: {
   manager?: string;
   managerIsStopper: boolean;
   stoppedAtMs: number;
+  /** The process ids of the background commands the halt ended for this session. */
+  commandsEnded?: readonly string[];
 }): string {
   const at = Number.isFinite(params.stoppedAtMs) ? new Date(params.stoppedAtMs).toISOString() : "an unknown time";
-  const wakes = "A timer or callback that wakes you does not resume you.";
+  const wakes = `A timer or callback that wakes you does not resume you.${describeCommandsEnded(params.commandsEnded)}`;
   if (params.managerIsStopper) {
     return (
       `${params.stopper}, your manager, stopped this session and everything below it at ${at}. ` +
@@ -134,6 +142,23 @@ export function buildManagerStopNotice(params: {
     `Do nothing more on the work that was stopped until ${resumer} tells you to resume; ` +
     `a message from ${from} resumes you. ${wakes}`
   );
+}
+
+const MAX_NAMED_COMMANDS = 5;
+
+/**
+ * The notice's one clause on the commands the halt ended, so a session told
+ * its completion would arrive does not wait for it (review of the
+ * background-command halt, finding 6). Process ids are the registry's own
+ * slugs, not a model's words.
+ */
+function describeCommandsEnded(processIds: readonly string[] | undefined): string {
+  if (!processIds || processIds.length === 0) {
+    return "";
+  }
+  const named = processIds.slice(0, MAX_NAMED_COMMANDS).join(", ");
+  const more = processIds.length > MAX_NAMED_COMMANDS ? ` and ${processIds.length - MAX_NAMED_COMMANDS} more` : "";
+  return ` The halt ended your background commands (${named}${more}).`;
 }
 
 let defaultLog: TaggedLogger | undefined;
@@ -277,6 +302,7 @@ export async function haltSessionBranch(params: {
     wakesRemoved: 0,
     queuedInputsDropped: 0,
     commandsEnded: 0,
+    commandsNotEnded: [],
     failed: [],
   };
   let managers: Map<string, string | undefined>;
@@ -304,17 +330,41 @@ export async function haltSessionBranch(params: {
   }
   const nameOf = (key: string) => quoteSessionName(deps.nameOf(key) ?? key);
   const stopper = params.stopperKey ? nameOf(params.stopperKey) : "The operator";
+  const halt = { haltedAt: params.stoppedAtMs, haltedBy: params.stopperKey ?? "operator" };
+  // Every session's commands first, in one pass with no await, before any
+  // session is quieted: a command that ended while the halt went on used to
+  // queue its exit after the halt's time, where nothing dropped it (review of
+  // the background-command halt, finding 4).
+  const commandsOf = new Map<string, Promise<{ ended: string[]; notEnded: string[] }>>();
+  const commandsFailed = (key: string, error: unknown) => {
+    log.warn(
+      { evt: BRANCH_HALT_EVENTS.sessionFailed, session: key, root: params.sessionKey, error: String(error) },
+      "could not end this session's background commands; the rest of the halt goes on",
+    );
+    return { ended: [], notEnded: [] };
+  };
+  for (const key of managers.keys()) {
+    try {
+      commandsOf.set(
+        key,
+        deps.endBackgroundCommands(key, halt).catch((error: unknown) => commandsFailed(key, error)),
+      );
+    } catch (error) {
+      commandsOf.set(key, Promise.resolve(commandsFailed(key, error)));
+    }
+  }
   for (const [key, managerKey] of managers) {
     // One session that cannot be halted must not leave the rest awake.
     try {
-      const halt = { haltedAt: params.stoppedAtMs, haltedBy: params.stopperKey ?? "operator" };
       const quieted = await deps.quiet(key, params.stoppedAtMs);
       result.wakesRemoved += quieted.wakes.length;
       result.queuedInputsDropped += quieted.queuedInputs;
       // A command still running is pending work too: its exit would have woken the session.
-      const commandsEnded = deps.endBackgroundCommands(key, halt);
-      result.commandsEnded += commandsEnded;
-      if (!reached.has(key) && quieted.wakes.length === 0 && quieted.queuedInputs === 0 && commandsEnded === 0) {
+      const commands = (await commandsOf.get(key)) ?? { ended: [], notEnded: [] };
+      result.commandsEnded += commands.ended.length;
+      result.commandsNotEnded.push(...commands.notEnded);
+      const hadCommands = commands.ended.length + commands.notEnded.length > 0;
+      if (!reached.has(key) && quieted.wakes.length === 0 && quieted.queuedInputs === 0 && !hadCommands) {
         // Finished before the stop, with nothing pending: it keeps its status.
         result.left.push(key);
         continue;
@@ -325,6 +375,7 @@ export async function haltSessionBranch(params: {
         manager: managerKey ? nameOf(managerKey) : undefined,
         managerIsStopper: managerKey !== undefined && managerKey === params.stopperKey,
         stoppedAtMs: params.stoppedAtMs,
+        commandsEnded: commands.ended,
       });
       await deps.recordStop({ sessionKey: key, text, idempotencyKey: `manager-stop:${key}:${params.stoppedAtMs}` });
       result.halted.push(key);
@@ -345,6 +396,7 @@ export async function haltSessionBranch(params: {
       wakes: result.wakesRemoved,
       queued: result.queuedInputsDropped,
       commands: result.commandsEnded,
+      commandsNotEnded: result.commandsNotEnded.length,
       failed: result.failed.length,
     },
     "a manager's stop halted its branch",

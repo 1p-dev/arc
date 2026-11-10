@@ -66,9 +66,10 @@ export interface ProcessSession {
   command: string;
   scopeKey?: string;
   /**
-   * The chat whose exec started this run, as exec knew its caller. Every exec
-   * host records it, whether or not the run reports its exit, so a halt can
-   * find the background commands of the sessions it halts.
+   * The chat whose exec started this run, as exec knew its caller. Every run
+   * the registry holds records it, whether or not the run reports its exit, so
+   * a halt can find the background commands of the sessions it halts. An
+   * approved `system.run` on a node host is never registered, so it has none.
    */
   sessionKey?: string;
   notifyOnExit?: boolean;
@@ -111,7 +112,11 @@ export interface ProcessSession {
   remoteKill?: RemoteSessionKill;
   /** Where exec's `outputFile` saved this run's stdout, once the file is closed. */
   outputFile?: { path: string; bytes: number };
-  /** Set before a halt ends the run; its exit then wakes no one and is recorded as the halt's. */
+  /**
+   * Set before a halt ends the run: its exit then wakes no one, and an exit
+   * the kill caused is recorded as the halt's. Cleared again when a paired
+   * computer's kill fails, so the command's real exit still reaches the chat.
+   */
   endedByHalt?: ProcessHaltEnd;
 }
 
@@ -165,8 +170,14 @@ function isSessionIdTaken(id: string) {
   return runningSessions.has(id) || finishedSessions.has(id) || prunedSessions.has(id);
 }
 
-export function createSessionSlug(): string {
-  return createSessionSlugId(isSessionIdTaken);
+/**
+ * A fresh process id. `isAlsoTaken` adds ids held outside this process's
+ * memory: exec passes the exit records a restart kept, so a new command never
+ * takes the id, and with it the wake record, of a command from before the
+ * restart (review of the background-command halt, finding 11).
+ */
+export function createSessionSlug(isAlsoTaken?: (id: string) => boolean): string {
+  return createSessionSlugId((id) => isSessionIdTaken(id) || (isAlsoTaken?.(id) ?? false));
 }
 
 export function addSession(session: ProcessSession) {
@@ -252,6 +263,17 @@ export function drainSession(session: ProcessSession) {
   return { stdout, stderr };
 }
 
+/** Did a kill end this run: a cancel, a signal, or a caller that says killed? */
+function isEndedByKill(
+  status: ProcessStatus,
+  exitSignal: NodeJS.Signals | number | null,
+  exitFailure: ProcessExitFailure | undefined,
+): boolean {
+  return (
+    status === "killed" || (exitSignal !== null && exitSignal !== undefined) || exitFailure?.kind === "manual-cancel"
+  );
+}
+
 /** What a run a halt ended is recorded as, whatever its exit looked like. */
 export function describeHaltEnd(halt: ProcessHaltEnd): ProcessExitFailure {
   const by = halt.haltedBy === "operator" ? "the operator" : halt.haltedBy;
@@ -269,8 +291,9 @@ export function markExited(
   exitFailure?: ProcessExitFailure,
 ) {
   // A run a halt ended is recorded as ended by the halt, not as the cancel or
-  // the signal the kill looked like from inside (bash-process-halt.ts).
-  if (session.endedByHalt) {
+  // the signal the kill looked like from inside (bash-process-halt.ts). A run
+  // that finished by itself as the halt landed keeps its own exit.
+  if (session.endedByHalt && isEndedByKill(status, exitSignal, exitFailure)) {
     status = "killed";
     exitFailure = describeHaltEnd(session.endedByHalt);
   }

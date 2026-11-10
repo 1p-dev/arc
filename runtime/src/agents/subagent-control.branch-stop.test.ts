@@ -8,8 +8,17 @@ import { getSessionEntry } from "../config/sessions/store.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { abortChatRunsForSessionKey, type ChatAbortControllerEntry } from "../gateway/chat-abort.js";
 import { registerSessionStopper, type SessionStopper } from "../gateway/session-run-stop.js";
+import { getProcessSupervisor } from "../process/supervisor/index.js";
+import { isPidAlive } from "../shared/pid-alive.js";
 import { readAbortReason } from "./abort-reason.js";
-import { addSession, getFinishedSession, resetProcessRegistryForTests } from "./bash-process-registry.js";
+import {
+  addSession,
+  getFinishedSession,
+  getSession,
+  markExited,
+  resetProcessRegistryForTests,
+  type ProcessSession,
+} from "./bash-process-registry.js";
 import { __testing as runsTesting, setActiveEmbeddedRun } from "./pi-embedded-runner/runs.js";
 import { setSubagentsConfigOverride } from "./player-one-tools.subagents.test-harness.js";
 import {
@@ -538,8 +547,10 @@ describe("a manager's stop keeps its branch stopped", () => {
     notices.find((notice) => notice.sessionKey === key)?.text ?? "";
 
   /** A running background command `sessionKey` started, ended through its owner's kill. */
-  function backgroundCommand(sessionKey: string) {
-    const remoteKill = vi.fn(async () => ({ ok: true }));
+  function backgroundCommand(
+    sessionKey: string,
+    remoteKill: ProcessSession["remoteKill"] & ReturnType<typeof vi.fn> = vi.fn(async () => ({ ok: true })),
+  ) {
     addSession({
       id: `cmd-${sessionKey}`,
       command: "npm run dev",
@@ -650,6 +661,134 @@ describe("a manager's stop keeps its branch stopped", () => {
 
   // Arc lane F review, finding 1: kill all halts the subtrees of the runs it
   // stopped, not every helper the session ever started.
+  // Review of the background-command halt, finding 1: a command whose kill
+  // failed (the paired computer is offline) is not counted, and the kill says so.
+  it("says which background commands it could not end", async () => {
+    backgroundCommand(
+      WORKER,
+      vi.fn(async () => {
+        throw new Error("node not connected");
+      }),
+    );
+    const { stopper } = recordingStopper();
+    const release = registerSessionStopper(stopper);
+    let result: Awaited<ReturnType<typeof killControlledSubagentRun>>;
+    try {
+      result = await killControlledSubagentRun({
+        cfg,
+        controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+        entry: managerRun(),
+      });
+    } finally {
+      release();
+    }
+    expect(result).toMatchObject({ commandsNotEnded: [`cmd-${WORKER}`] });
+    expect(result).not.toHaveProperty("commandsEnded");
+    expect(result.text).toContain(`Could not end 1 background command (cmd-${WORKER}); it may still be running.`);
+  });
+
+  // End to end with a real process: the worker's command is ended by its
+  // manager's stop, its whole process group gone.
+  it("ends a real background command of a session in the branch", async () => {
+    // Spawned the way exec spawns one (its own process group, under the
+    // supervisor) and settled the way exec settles one; exec itself is not
+    // loaded here, since its imports change the stops these tests count.
+    const id = "real-sleep";
+    const managed = await getProcessSupervisor().spawn({
+      runId: id,
+      sessionId: WORKER,
+      backendId: "exec-host",
+      mode: "child",
+      argv: ["sleep", "30"],
+      cwd: directory,
+      stdinMode: "pipe-closed",
+      captureOutput: false,
+    });
+    const session: ProcessSession = {
+      id,
+      command: "sleep 30",
+      sessionKey: WORKER,
+      pid: managed.pid,
+      startedAt: Date.now(),
+      maxOutputChars: 1_000,
+      totalOutputChars: 0,
+      pendingStdout: [],
+      pendingStderr: [],
+      pendingStdoutChars: 0,
+      pendingStderrChars: 0,
+      aggregated: "",
+      tail: "",
+      exited: false,
+      truncated: false,
+      backgrounded: true,
+    };
+    addSession(session);
+    void managed.wait().then((exit) => {
+      markExited(
+        session,
+        exit.exitCode,
+        exit.exitSignal,
+        "failed",
+        exit.reason === "manual-cancel" ? { kind: "manual-cancel", reason: "Command cancelled" } : undefined,
+      );
+    });
+    const pid = getSession(id)?.pid ?? 0;
+    expect(pid).toBeGreaterThan(0);
+    const { stopper } = recordingStopper();
+    const release = registerSessionStopper(stopper);
+    let result: Awaited<ReturnType<typeof killControlledSubagentRun>>;
+    try {
+      result = await killControlledSubagentRun({
+        cfg,
+        controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+        entry: managerRun(),
+      });
+    } finally {
+      release();
+    }
+    expect(result).toMatchObject({ commandsEnded: 1 });
+    expect(getFinishedSession(id)).toMatchObject({ status: "killed", exitFailure: { kind: "branch-halt" } });
+    expect(isPidAlive(pid)).toBe(false);
+  });
+
+  // Review of the background-command halt, finding 5: kill all reaches a
+  // helper with no live run whose command is still running, the same rule as
+  // a targeted kill, and still leaves a finished helper with nothing running.
+  it("kill all ends an idle helper's running command and halts the helper", async () => {
+    const helper = "agent:writer:subagent:a2a-idle-crawler";
+    const finished = "agent:writer:subagent:a2a-finished-long-ago";
+    const insert = getChatCatalogDb().prepare(
+      `INSERT INTO session_index (sessionKey, sessionId, agentId, leadKey, rootKey, depth, messageCount, createdAt, updatedAt)
+       VALUES (?, ?, 'writer', ?, ?, 1, 0, '2026-11-10', '2026-11-10')`,
+    );
+    const storePath = String(cfg.session?.store);
+    const rows = JSON.parse(fs.readFileSync(storePath, "utf-8")) as Record<string, object>;
+    for (const key of [helper, finished]) {
+      insert.run(key, `sid-${key}`, MAIN, MAIN);
+      rows[key] = { sessionId: `sid-${key}`, updatedAt: 1, spawnedBy: MAIN, status: "done" };
+    }
+    fs.writeFileSync(storePath, JSON.stringify(rows), "utf-8");
+    const crawl = backgroundCommand(helper);
+
+    const { stopper, notices } = recordingStopper();
+    const release = registerSessionStopper(stopper);
+    try {
+      await killAllControlledSubagentRuns({
+        cfg,
+        controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+        runs: listControlledSubagentRunsAndSessions({ cfg, controllerSessionKey: MAIN }),
+      });
+    } finally {
+      release();
+    }
+
+    expect(crawl).toHaveBeenCalledOnce();
+    expect(rowOf(helper)?.haltedAt).toEqual(expect.any(Number));
+    expect(noticeTo(notices, helper)).toContain(`The halt ended your background commands (cmd-${helper}).`);
+    expect(notices.map((notice) => notice.sessionKey)).not.toContain(finished);
+    expect(rowOf(finished)?.haltedAt).toBeUndefined();
+  });
+
   it("kill all halts only the subtrees of the runs it stopped", async () => {
     const idle = "agent:writer:subagent:a2a-finished-long-ago";
     getChatCatalogDb()

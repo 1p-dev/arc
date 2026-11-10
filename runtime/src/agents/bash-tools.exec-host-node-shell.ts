@@ -37,6 +37,7 @@ import { buildNodeShellResultText, buildNodeShellStartedText } from "./bash-tool
 import { prepareNodeShellSecrets, type NodeShellSecrets } from "./bash-tools.exec-node-shell-vault.js";
 import { registerExecCompletionCallback, type ExecProcessOutcome } from "./bash-tools.exec-runtime.js";
 import type { ExecToolDetails } from "./bash-tools.exec-types.js";
+import { isExecWakeIdTaken } from "./bash-tools.exec-wake.js";
 import { callGatewayTool } from "./tools/gateway.js";
 
 /**
@@ -285,7 +286,7 @@ export async function executeNodeShellCommand(
   // result shows `shownChars` of that (bash-tools.exec-node-output.ts).
   const wireClampBytes = resolveNodeWireClampBytes(params.requestedOutputChars);
   const shownChars = Math.min(params.requestedOutputChars ?? limits.shownChars, wireClampBytes);
-  const runId = createSessionSlug();
+  const runId = createSessionSlug(isExecWakeIdTaken);
   // Whole milliseconds: the node.invoke schema takes an integer, and a
   // fractional timeout would be refused at the gateway rather than on the wire.
   const timeoutMs = Math.max(
