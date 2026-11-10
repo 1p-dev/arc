@@ -470,8 +470,8 @@ function describeSubagentOutcome(outcome?: SubagentRunOutcome): string {
   if (outcome.status === "ok") {
     return "ok";
   }
-  if (outcome.status === "timeout") {
-    return "timeout";
+  if (outcome.status === "timeout" || outcome.status === "stopped") {
+    return outcome.status;
   }
   if (outcome.status === "error") {
     return outcome.error?.trim() ? `error: ${outcome.error.trim()}` : "error";
@@ -1125,7 +1125,8 @@ export function buildSubagentSystemPrompt(params: {
 }
 
 export type SubagentRunOutcome = {
-  status: "ok" | "error" | "timeout" | "unknown";
+  /** `stopped`: the operator stopped it (arc run 5); a manager's stop ends it as killed. */
+  status: "ok" | "error" | "timeout" | "stopped" | "unknown";
   error?: string;
 };
 
@@ -1467,9 +1468,11 @@ export async function runSubagentAnnounceFlow(params: {
         ? "completed successfully"
         : outcome.status === "timeout"
           ? "timed out"
-          : outcome.status === "error"
-            ? `failed: ${outcome.error || "unknown error"}`
-            : "finished with unknown status";
+          : outcome.status === "stopped"
+            ? "stopped by the operator"
+            : outcome.status === "error"
+              ? `failed: ${outcome.error || "unknown error"}`
+              : "finished with unknown status";
 
     const taskLabel = params.label || params.task || "task";
     const announceSessionId = childSessionId || "unknown";

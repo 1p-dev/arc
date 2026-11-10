@@ -135,14 +135,28 @@ describe("session lifecycle state", () => {
     },
   );
 
-  // The operator's Stop is not changed here.
-  it("leaves an operator's stop in the middle of a tool as it was", () => {
+  // Arc run 5 on mai: the operator's Stop in a worker's own chat read
+  // "timeout", and its manager and the main chat took the worker for one that
+  // had timed out. A stop is recorded as one, the operator's as a manager's.
+  it.each(["user_stop", "stop_command"])("maps the operator's stop (%s) to killed, not timeout", (abortReason) => {
     expect(
       derivePersistedSessionLifecyclePatch({
         entry: { updatedAt: 1_000, startedAt: 1_050 },
         event: {
           ts: 2_000,
-          data: { phase: "end", endedAt: 1_550, aborted: true, abortReason: "user_stop", stopReason: "toolUse" },
+          data: { phase: "end", endedAt: 1_550, aborted: true, abortReason, stopReason: "toolUse" },
+        },
+      }),
+    ).toMatchObject({ status: "killed", abortedLastRun: true });
+  });
+
+  it("still maps any other abort to timeout", () => {
+    expect(
+      derivePersistedSessionLifecyclePatch({
+        entry: { updatedAt: 1_000, startedAt: 1_050 },
+        event: {
+          ts: 2_000,
+          data: { phase: "end", endedAt: 1_550, aborted: true, abortReason: "request_timeout", stopReason: "toolUse" },
         },
       }),
     ).toMatchObject({ status: "timeout", abortedLastRun: false });

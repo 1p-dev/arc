@@ -69,6 +69,20 @@ export interface AbortReasonError extends Error {
   abortDetail?: string;
 }
 
+/**
+ * Was the run stopped by someone, not timed out: the operator's Stop or /stop,
+ * or a manager above it. Such an end is recorded as a stop on the session's row
+ * and its run, never as a timeout (arc runs 1 and 5).
+ */
+export function isStopAbortReason(reason: AbortReason): boolean {
+  return reason === "user_stop" || reason === "stop_command" || reason === "manager_stop";
+}
+
+/** The operator's own stop: the Stop button or a /stop command in the chat. */
+export function isOperatorStopAbortReason(reason: AbortReason): boolean {
+  return reason === "user_stop" || reason === "stop_command";
+}
+
 export function isAbortReason(value: unknown): value is AbortReason {
   return typeof value === "string" && KNOWN_REASONS.has(value);
 }

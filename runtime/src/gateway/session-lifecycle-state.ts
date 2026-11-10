@@ -1,4 +1,4 @@
-import { readAbortReason } from "../agents/abort-reason.js";
+import { isStopAbortReason, readAbortReason } from "../agents/abort-reason.js";
 import { updateSessionStoreEntry, type SessionEntry } from "../config/sessions.js";
 import type { AgentEventPayload } from "../infra/agent-events.js";
 import type { InputProvenance } from "../sessions/input-provenance.js";
@@ -46,11 +46,13 @@ function resolveTerminalStatus(event: LifecycleEventLike): SessionRunStatus {
     return "failed";
   }
 
-  // A manager's stop is a stop whatever the model was doing: stopped in the
-  // middle of a tool, its own stop reason is `toolUse`, and the row read
-  // "timeout", which a manager reads as a stalled worker to replace (arc run 1
-  // on mai, 2026-11-10). The operator's Stop keeps the mapping it had.
-  if (event.data?.aborted === true && readAbortReason(event.data.abortReason) === "manager_stop") {
+  // A stop is a stop whatever the model was doing: stopped in the middle of a
+  // tool, its own stop reason is `toolUse`, and the row read "timeout", which a
+  // manager reads as a stalled worker to replace. Run 1 on mai found it for a
+  // manager's stop, run 5 for the operator's Stop in a worker's chat
+  // (2026-11-10). The Stop itself is unchanged: this is only how its end is
+  // recorded.
+  if (event.data?.aborted === true && isStopAbortReason(readAbortReason(event.data.abortReason))) {
     return "killed";
   }
   const stopReason = typeof event.data?.stopReason === "string" ? event.data.stopReason : "";

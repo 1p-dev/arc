@@ -1031,6 +1031,16 @@ describe("subagent announce formatting", () => {
         expectedStatus: "timed out",
         spawnMode: undefined,
       },
+      // Arc run 5: the operator's Stop in the worker's own chat read "timed out".
+      {
+        childSessionId: "child-session-direct-stopped",
+        requesterSessionId: "requester-session-stopped",
+        childRunId: "run-direct-completion-stopped",
+        replyText: "partial output",
+        outcome: { status: "stopped" } as const,
+        expectedStatus: "stopped by the operator",
+        spawnMode: undefined,
+      },
     ] as const;
 
     for (const testCase of cases) {

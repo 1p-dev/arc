@@ -10,6 +10,7 @@ let lifecycleHandler:
         startedAt?: number;
         endedAt?: number;
         aborted?: boolean;
+        abortReason?: string;
         error?: string;
       };
     }) => void)
@@ -186,6 +187,7 @@ describe("subagent registry steer restarts", () => {
       startedAt?: number;
       endedAt?: number;
       aborted?: boolean;
+      abortReason?: string;
       error?: string;
     } = {},
   ) => {
@@ -511,6 +513,30 @@ describe("subagent registry steer restarts", () => {
     expect(announceSpy).toHaveBeenCalledTimes(1);
     const announce = (announceSpy.mock.calls[0]?.[0] ?? {}) as { childRunId?: string };
     expect(announce.childRunId).toBe("run-failed-restart");
+  });
+
+  // Arc run 5 on mai: the operator's Stop in a worker's own chat ended its run
+  // aborted, and the registry recorded a timeout, so the row read "timeout"
+  // and the relay to its manager said "timed out".
+  it.each([
+    ["user_stop", "stopped", "killed"],
+    ["stop_command", "stopped", "killed"],
+    ["request_timeout", "timeout", "timeout"],
+  ])("records a run aborted by %s as %s, its session as %s", async (abortReason, outcome, sessionStatus) => {
+    await withPendingAgentWait(async () => {
+      const runId = `run-aborted-${abortReason}`;
+      registerRun({ runId, childSessionKey: `agent:main:subagent:${abortReason}`, task: "stop me" });
+      emitLifecycleEnd(runId, { aborted: true, abortReason });
+      await flushAnnounce();
+
+      const run = listMainRuns().find((entry) => entry.runId === runId);
+      expect(run?.outcome).toEqual({ status: outcome });
+      expect(mod.resolveSubagentSessionStatus(run)).toBe(sessionStatus);
+      const announce = announceSpy.mock.calls.find(
+        (call) => (call[0] as { childRunId?: string }).childRunId === runId,
+      )?.[0] as { outcome?: unknown } | undefined;
+      expect(announce?.outcome).toEqual({ status: outcome });
+    });
   });
 
   it("marks killed runs terminated and inactive", async () => {

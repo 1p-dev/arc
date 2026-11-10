@@ -54,7 +54,10 @@ export function buildSubagentTreeView(params: {
 function sessionLine(node: SessionTreeNode): string {
   const name = node.title ?? node.label;
   const halted = node.halted ? ", halted" : "";
-  const head = `${name ? `${name} ` : ""}[${node.kind}, ${node.state}${halted}] ${node.key}`;
+  // A stopped session reads as stopped, the word the dashboard uses, whoever
+  // stopped it: the operator, or a manager's halt beside it (arc run 5).
+  const state = node.state === "killed" ? "stopped" : node.state;
+  const head = `${name ? `${name} ` : ""}[${node.kind}, ${state}${halted}] ${node.key}`;
   const description = node.description ? ` - ${node.description}` : "";
   const statusLine = node.statusLine ? ` (now: ${node.statusLine})` : "";
   return `${head}${description}${statusLine}`;

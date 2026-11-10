@@ -2,6 +2,7 @@ import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import type { SubagentRunOutcome } from "./subagent-announce.js";
 import {
   SUBAGENT_ENDED_OUTCOME_ERROR,
+  SUBAGENT_ENDED_OUTCOME_KILLED,
   SUBAGENT_ENDED_OUTCOME_OK,
   SUBAGENT_ENDED_OUTCOME_TIMEOUT,
   SUBAGENT_TARGET_KIND_SUBAGENT,
@@ -34,6 +35,9 @@ export function resolveLifecycleOutcomeFromRunOutcome(
   }
   if (outcome?.status === "timeout") {
     return SUBAGENT_ENDED_OUTCOME_TIMEOUT;
+  }
+  if (outcome?.status === "stopped") {
+    return SUBAGENT_ENDED_OUTCOME_KILLED;
   }
   return SUBAGENT_ENDED_OUTCOME_OK;
 }

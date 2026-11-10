@@ -13,6 +13,7 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { defaultRuntime } from "../runtime.js";
 import { emitSessionLifecycleEvent } from "../sessions/session-lifecycle-events.js";
 import { type DeliveryContext, normalizeDeliveryContext } from "../utils/delivery-context.js";
+import { isOperatorStopAbortReason, readAbortReason } from "./abort-reason.js";
 import { ensureRuntimePluginsLoaded } from "./runtime-plugins.js";
 import { resetAnnounceQueuesForTests } from "./subagent-announce-queue.js";
 import {
@@ -166,6 +167,10 @@ export function resolveSubagentSessionStatus(
   }
   if (status === "timeout") {
     return "timeout";
+  }
+  // The operator's Stop: recorded as a stop, as a manager's is (arc run 5).
+  if (status === "stopped") {
+    return "killed";
   }
   return "done";
 }
@@ -966,7 +971,13 @@ function ensureListener() {
       if (evt.data?.aborted === true && isKilledRunsOwnEnd(entry)) {
         return;
       }
-      const outcome: SubagentRunOutcome = evt.data?.aborted ? { status: "timeout" } : { status: "ok" };
+      // An operator's Stop is a stop, not a timeout: the row and the relay to
+      // its manager say so (arc run 5). Other aborts keep reading as timeouts.
+      const outcome: SubagentRunOutcome = !evt.data?.aborted
+        ? { status: "ok" }
+        : isOperatorStopAbortReason(readAbortReason(evt.data.abortReason))
+          ? { status: "stopped" }
+          : { status: "timeout" };
       await completeSubagentRun({
         runId: evt.runId,
         endedAt,
@@ -1450,8 +1461,9 @@ async function waitForSubagentCompletion(runId: string, waitTimeoutMs: number) {
     if (!entry) {
       return;
     }
-    // agent.wait reads a stopped run's end as "timeout" (agent-job.ts).
-    if (wait.status !== "ok" && isKilledRunsOwnEnd(entry)) {
+    // agent.wait reads a stopped run's end as "timeout" (agent-job.ts): a kill,
+    // or an operator's Stop the run's own end already recorded (arc run 5).
+    if (wait.status !== "ok" && (isKilledRunsOwnEnd(entry) || entry.outcome?.status === "stopped")) {
       return;
     }
     let mutated = false;
