@@ -2581,10 +2581,15 @@ function foldApprovalLifecycles(messages: RawChatMessage[]): RawChatMessage[] {
  * `pinned-files` is the full text of the files pinned to a session (arc), written
  * before its first model call and again after each compaction, which can be in
  * the middle of a reply that resumes after one, where a row would split it.
+ *
+ * `context-notice` tells the agent how full its context is (60, 80, 90%). The
+ * runtime places it between two calls of one reply, after a tool batch, as it
+ * places the pinned files.
  */
 const MODEL_ONLY_SYSTEM_ENTRY_TYPES: ReadonlySet<string> = new Set([
   "agent-turn-context",
   "pinned-files",
+  "context-notice",
   "panel-event",
   "card-edit",
   "share-announcement",
