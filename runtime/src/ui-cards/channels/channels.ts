@@ -8,6 +8,7 @@ import type { UiInstancesStore } from "../store.js";
 import type { CardRecord } from "../types.js";
 import { type CardDelivery, normaliseDeliveryAccount, type UiCardDeliveriesStore } from "./deliveries.js";
 import { type CardChannelPress, type CardPressOutcome, installCardPressAnswerer } from "./press-entry.js";
+import { CARD_PROJECTION_CHANNELS } from "./projection-channels.js";
 import {
   CARD_MARKS,
   cardAnswerLabel,
@@ -46,9 +47,6 @@ import {
  * (`gateway/server/ui-cards-channels.ts`): sends, edits, who the operator is,
  * and the door. Nothing is projected without it.
  */
-
-/** Where cards are projected. Telegram first (DECISIONS 40); WhatsApp and email get nothing yet. */
-export const CARD_PROJECTION_CHANNELS: ReadonlySet<string> = new Set(["telegram"]);
 
 /** The allowed-sender entry for the operator's identity on the pressed channel. */
 export const OPERATOR_SENDER = "operator";

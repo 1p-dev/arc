@@ -1876,6 +1876,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       ...(params.spawnedBy ? { spawnedBy: params.spawnedBy } : {}),
       ...(params.telephonyTurn ? { telephonyTurn: true } : {}),
       ...(params.teamChat?.record.chain ? { teamChatChain: params.teamChat.record.chain } : {}),
+      ...(params.inputProvenance?.kind ? { inputProvenanceKind: params.inputProvenance.kind } : {}),
     };
     // A turn that may not reach the operator's paired devices does not read
     // the entries about them its chat already holds either (#810): the same

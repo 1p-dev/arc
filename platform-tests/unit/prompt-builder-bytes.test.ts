@@ -1450,6 +1450,71 @@ describe("channels and voice", () => {
     );
   });
 
+  it("a Telegram chat continued in the web: its web turn reads the web chat's skill, its Telegram turn Telegram's", async () => {
+    fullFixture();
+    state.skillFiles["channel-telegram"] = "# Telegram Guidance";
+    forgeActiveSessions.clear();
+    flowEditorSessions.clear();
+    const session = "agent:assistant:telegram:42";
+    const web = await installHandler().handler(LATER_TURN, {
+      agentId: "assistant",
+      sessionKey: session,
+      config: CONFIG,
+      channelId: "webchat",
+      inputProvenanceKind: "external_user",
+    });
+    expect(state.skillResolveCalls.map(([name]) => name)).toContain("channel-webchat");
+    expect(state.skillResolveCalls.map(([name]) => name)).not.toContain("channel-telegram");
+    expect(web.appendFinalSystemContext).toContain("| source=`webchat` | channel=`webchat`\n");
+
+    state.skillResolveCalls.length = 0;
+    const telegram = await installHandler().handler(LATER_TURN, {
+      agentId: "assistant",
+      sessionKey: session,
+      config: CONFIG,
+      channelId: "telegram",
+      inputProvenanceKind: "external_user",
+    });
+    expect(state.skillResolveCalls.map(([name]) => name)).toContain("channel-telegram");
+    expect(state.skillResolveCalls.map(([name]) => name)).not.toContain("channel-webchat");
+    expect(telegram.appendFinalSystemContext).toContain("| source=`channel` | channel=`telegram`\n");
+  });
+
+  // Measured on mai, 2026-11-10: a relay hands a helper the sender's web chat
+  // channel, so every teammate- and job-started session read the web chat's
+  // skill, the narration rules among them, on every call nobody read.
+  it("a helper's relayed turn reads no channel skill and no narration; a person typing into the same chat from the web reads the web chat's", async () => {
+    fullFixture();
+    forgeActiveSessions.clear();
+    flowEditorSessions.clear();
+    const helper = "agent:assistant:subagent:a2a-0f2b6c1d";
+    const relayed = await installHandler().handler(LATER_TURN, {
+      agentId: "assistant",
+      sessionKey: helper,
+      config: CONFIG,
+      channelId: "webchat",
+      messageProvider: "webchat",
+      inputProvenanceKind: "inter_session",
+    });
+    expect(state.skillResolveCalls.map(([name]) => name).filter((name) => name.startsWith("channel-"))).toEqual([]);
+    expect(relayed.appendFinalSystemContext).toContain("| source=`subagent` | channel=`subagent`\n");
+    // The narration rules ride the web chat's skill and nothing else, so the
+    // relayed turn's prompt holds none of them.
+    expect(JSON.stringify(relayed)).not.toContain("# Webchat Guidance");
+
+    state.skillResolveCalls.length = 0;
+    const typed = await installHandler().handler(LATER_TURN, {
+      agentId: "assistant",
+      sessionKey: helper,
+      config: CONFIG,
+      channelId: "webchat",
+      inputProvenanceKind: "external_user",
+    });
+    expect(state.skillResolveCalls.map(([name]) => name)).toContain("channel-webchat");
+    expect(typed.appendFinalSystemContext).toContain("| source=`webchat` | channel=`webchat`\n");
+    expect(JSON.stringify(typed)).toContain("# Webchat Guidance");
+  });
+
   it("the live channel context wins over the session key", async () => {
     fullFixture();
     forgeActiveSessions.clear();
@@ -2356,6 +2421,34 @@ describe("cards: the nano layer and the recipe names", () => {
     );
     // Nothing is pinned on the session: the names are the release's.
     expect(entryOf("assistant", ASSISTANT_SESSION)).not.toHaveProperty("uiQuickList");
+  });
+
+  it("carries it only on a turn a card can be seen on: a helper's or a job's relayed turn, an email turn and a Slack turn have none, a Telegram turn and a hosted chat's turn have it", async () => {
+    fullFixture();
+    holdUiShow();
+    const turn = (sessionKey: string, extra: Record<string, unknown>) =>
+      installHandler().handler(LATER_TURN, { agentId: "assistant", sessionKey, config: CONFIG, ...extra });
+
+    const relayed = await turn("agent:assistant:subagent:a2a-cards", {
+      channelId: "webchat",
+      inputProvenanceKind: "inter_session",
+    });
+    expect(relayed.appendFinalSystemContext).not.toContain("## Cards");
+    const job = await turn("agent:assistant:subagent:job-9d6100cf", {
+      channelId: "webchat",
+      inputProvenanceKind: "inter_session",
+    });
+    expect(job.appendFinalSystemContext).not.toContain("## Cards");
+    const email = await turn("agent:assistant:email:default:direct:someone", { channelId: "email" });
+    expect(email.appendFinalSystemContext).not.toContain("## Cards");
+    const slack = await turn("agent:assistant:slack:channel:c0123", { channelId: "slack" });
+    expect(slack.appendFinalSystemContext).not.toContain("## Cards");
+    const telegram = await turn("agent:assistant:telegram:42", { channelId: "telegram" });
+    expect(telegram.appendFinalSystemContext).toContain(CARDS);
+    // A chat another instance opened (or a public link), which still holds
+    // ui_show, keeps the section as it had it.
+    const hosted = await turn("agent:assistant:a2a:3f9c0d1e2b", {});
+    expect(hosted.appendFinalSystemContext).toContain(CARDS);
   });
 
   it("an agent without ui_show carries none of it", async () => {

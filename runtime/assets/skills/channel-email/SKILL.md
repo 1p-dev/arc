@@ -63,7 +63,7 @@ oc_message({ action: "send", channel: "email",
 
 - The reply threads automatically into the sender's conversation; you do not set In-Reply-To yourself.
 - Write email as plain text prose: greeting, short paragraphs, sign-off. No markdown syntax, no headings, no tables, no code fences; email clients show them as raw characters. A bare URL on its own line is fine.
-- Narrate only in `[*]` progress notes, as in the web chat. Player One removes every `[*]` line before an email is sent, and the web chat shows them on its progress line. Any other line is part of the email body.
+- Narrate only in `[*]` progress notes, each a few words on its own line before the call it describes. Player One removes every `[*]` line before an email is sent, and the web chat shows them on its progress line. Any other line is part of the email body.
 - One reply per inbound mail. Do not cc or bcc anyone the sender did not include unless the operator asked.
 - Attach a file by giving the tool its workspace path; the body stays in `message`.
 - After sending, one short line in the chat saying what went out is enough.

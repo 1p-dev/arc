@@ -2,7 +2,7 @@
  * A progress note never leaves through a channel.
  *
  * A line an agent starts with `[*]` is a progress note
- * (`shared/text/progress-notes.ts` owns the grammar, `nano-narration` teaches
+ * (`shared/text/progress-notes.ts` owns the grammar, the channel skills teach
  * it). The web chat draws it on its progress line, under the reply. No other
  * surface has one, so on Slack, Telegram, WhatsApp, email or any other channel
  * the note would arrive as a stray line in the middle of the message. The agent

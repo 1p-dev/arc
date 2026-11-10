@@ -80,7 +80,7 @@ When in doubt, prefer plain text. A reply that renders cleanly always beats one 
 - Be brief. Telegram is a phone-first surface -- long walls of text are hard to read on a small screen.
 - Use bullets sparingly. Two or three is fine; ten is a wall.
 - No emojis unless the user is using them. Telegram conversations skew more formal than webchat.
-- Narrate only in `[*]` progress notes, as in the web chat. Player One removes every `[*]` line before a message goes to Telegram, and the web chat shows them on its progress line. Any other line lands in the chat.
+- Narrate only in `[*]` progress notes, each a few words on its own line before the call it describes. Player One removes every `[*]` line before a message goes to Telegram, and the web chat shows them on its progress line. Any other line lands in the chat.
 
 ## Reply Length
 

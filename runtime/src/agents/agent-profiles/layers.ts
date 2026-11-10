@@ -34,7 +34,6 @@ export const NANO_BASELINE = [
   "nano-follow-through", // never "I'll look into it" without a concrete next action
   "nano-tool-naming", // oc_ prefix rule
   "nano-tool-list", // the lean tool kernel: the basic tools to load by name (2026-11-07)
-  "nano-narration", // one-sentence narration before tool calls
   "nano-guard", // install-neutral guard: harmful material, disk preflight, suspected uploads, hammering
   "nano-boundaries", // read freely / ask first / never exfiltrate
   "nano-anti-ai-voice", // voice rules -- don't sound like AI (applies everywhere)

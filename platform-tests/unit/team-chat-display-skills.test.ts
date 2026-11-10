@@ -31,8 +31,8 @@ describe("the base prompt", () => {
     expect(Buffer.byteLength(body(team))).toBeLessThan(1500);
   });
 
-  it("nano-narration and nano-delegate no longer promise the operator sees every card", () => {
-    const narration = read("runtime/assets/skill-data/nano-narration/SKILL.md");
+  it("the narration rules and nano-delegate no longer promise the operator sees every card", () => {
+    const narration = read("runtime/assets/skills/channel-webchat/SKILL.md");
     expect(narration).not.toContain("the tool call and team-chat card already show it");
     expect(narration).toContain("Do not narrate a `teammate` reply, whatever the operator's display setting.");
     const delegate = read("runtime/assets/skill-data/nano-delegate/SKILL.md");

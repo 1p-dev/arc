@@ -30,6 +30,7 @@ import {
   renderRecipeList,
   renderUiCardsSection,
   SAVED_LEAD,
+  turnShowsCards,
   UI_CARDS_LAYOUT_LINE,
   UI_CARDS_NANO,
   UI_CARDS_NANO_SANDBOXED,
@@ -62,12 +63,14 @@ const namesIn = (line: string) => [...line.matchAll(/([a-z][a-z-]*) \(([^)]*)\)/
 
 const NO_TOOLS = { forceLoaded: [], hinted: [], discoverable: [] };
 const HOLDS = { forceLoaded: [{ name: "read" }], hinted: [{ name: "ui_show" }], discoverable: [] };
+const WEB_TURN = { promptSource: "webchat", gatewayChannel: "webchat" } as const;
 const build = (overrides: Partial<Parameters<typeof buildUiCardsSection>[0]> = {}) =>
   buildUiCardsSection({
     agentId: "assistant",
     sessionKey: "agent:assistant:aa:cards",
     sandboxed: false,
     tools: HOLDS,
+    surface: WEB_TURN,
     ...overrides,
   });
 
@@ -291,6 +294,44 @@ describe("who holds ui_show", () => {
       expect(holdsUiShow({ ...NO_TOOLS, [tier]: [{ name: "ui_show" }] }), tier).toBe(true);
     }
     expect(holdsUiShow({ ...NO_TOOLS, hinted: [{ name: "ui_update" }] })).toBe(false);
+  });
+});
+
+describe("which turns carry the Cards section: those a card can be seen on", () => {
+  const HELPER = "agent:coder:subagent:a2a-0f2b6c1d-8e4a-4f7b-9c3d-5a6e7b8c9d0e";
+  const JOB = "agent:general:subagent:job-9d6100cf-a1b2-c3d4";
+
+  it("shows on a web chat turn, including a live call or a timer in a web chat", () => {
+    expect(turnShowsCards("agent:main:aa:cards", WEB_TURN)).toBe(true);
+    expect(turnShowsCards("agent:main:aa:cards", { promptSource: "voice", gatewayChannel: "voice-call" })).toBe(true);
+    expect(turnShowsCards("agent:main:aa:cards", { promptSource: "webchat" })).toBe(true);
+  });
+
+  it("shows on a Telegram turn, where cards are projected, and on a Telegram chat's web turn", () => {
+    const telegram = "agent:main:telegram:direct:123456789";
+    expect(turnShowsCards(telegram, { promptSource: "channel", gatewayChannel: "telegram" })).toBe(true);
+    expect(turnShowsCards(telegram, WEB_TURN)).toBe(true);
+  });
+
+  it("is absent from a helper's or a job's relayed turn, and from a channel that cannot draw a card", () => {
+    expect(turnShowsCards(HELPER, { promptSource: "subagent" })).toBe(false);
+    expect(turnShowsCards(JOB, { promptSource: "subagent" })).toBe(false);
+    for (const channel of ["email", "slack", "whatsapp", "discord"]) {
+      expect(
+        turnShowsCards(`agent:main:${channel}:direct:x`, { promptSource: "channel", gatewayChannel: channel }),
+        channel,
+      ).toBe(false);
+    }
+  });
+
+  it("keeps it on a chat another instance opened, as before", () => {
+    expect(turnShowsCards("agent:support:a2a:3f9c0d1e2b", { promptSource: "channel" })).toBe(true);
+  });
+
+  it("leaves a helper's relayed turn with no section and a person's web turn in the same chat with it", async () => {
+    const HELPER_KEY = "agent:assistant:subagent:a2a-cards";
+    expect(await build({ sessionKey: HELPER_KEY, surface: { promptSource: "subagent" } })).toBe("");
+    expect(await build({ sessionKey: HELPER_KEY, surface: WEB_TURN })).not.toBe("");
   });
 });
 

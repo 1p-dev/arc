@@ -71,7 +71,9 @@ const NANO_BASELINE = [
   // (`nano-platform-reference` is not here: it left this list in the base-prompt
   // split earlier the same day, and the skill is deleted.)
   "nano-tool-list",
-  "nano-narration",
+  // `nano-narration` left on 2026-11-10 (Frank): the `[*]` progress-note rules
+  // are in the channel skills, which load by the surface a turn is read on, so
+  // a helper's chat that nobody reads carries none of them.
   "nano-guard",
   "nano-boundaries",
   "nano-anti-ai-voice",

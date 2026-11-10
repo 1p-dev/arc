@@ -1488,6 +1488,12 @@ export type PluginHookAgentContext = {
   spawnedBy?: string;
   telephonyTurn?: boolean;
   teamChatChain?: { id: string; hop: number; deviceDenial?: string };
+  /**
+   * The kind of the input this run answers (`sessions/input-provenance.ts`):
+   * `external_user` when a person sent it. The prompt build reads which
+   * surface a helper's turn is on from it (`routing/turn-surface.ts`).
+   */
+  inputProvenanceKind?: string;
 };
 
 // before_model_resolve hook

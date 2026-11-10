@@ -10,7 +10,9 @@
  * with no skill (`ui-cards/recipes`); building a card from components when
  * no recipe is close is the `ui-cards` skill's.
  * An agent that does not hold the tool is told nothing and pays nothing: the
- * section is empty and nothing is read.
+ * section is empty and nothing is read. Nor is a turn no card can be seen on
+ * (`turnShowsCards`): a helper's, a job's or an Arc worker's relayed turn, or
+ * one from a channel cards are not projected to (Frank, 2026-11-10).
  *
  * A SANDBOXED AGENT gets its own two lines and the recipes that ask
  * (`SANDBOX_RECIPES`): it holds no `ui_update` and cannot load the
@@ -35,6 +37,10 @@
  * save result gives the agent its size and asks for under 6,000.
  */
 
+import { detectPromptSource } from "../../routing/prompt-source.js";
+import type { TurnSurface } from "../../routing/turn-surface.js";
+import { isA2aSessionKeyShape } from "../../sessions/session-key-utils.js";
+import { CARD_PROJECTION_CHANNELS } from "../../ui-cards/channels/projection-channels.js";
 import { RECIPE_SHAPE_GROUPS, recipeHints, SANDBOX_RECIPES } from "../../ui-cards/recipes/index.js";
 import { savedRecipeHints } from "../../ui-cards/recipes/saved.js";
 
@@ -227,19 +233,38 @@ export function renderUiCardsSection(params: { sandboxed: boolean; projectId?: s
 }
 
 /**
+ * Whether a card shown on this turn can be seen by anyone, so whether the turn
+ * carries the Cards section: a turn read in the web chat; any turn of a web
+ * chat, since a live call or a timer there is still on the page; a turn from a
+ * channel cards are projected to; and a chat another instance opened, whose
+ * visitors' surface is drawn there. A helper's relayed turn and a channel that
+ * cannot draw a card carry none. Decided per turn from the surface the prompt
+ * build resolved (`routing/turn-surface.ts`), the one the channel skill follows.
+ */
+export function turnShowsCards(sessionKey: string, surface: TurnSurface): boolean {
+  return (
+    surface.promptSource === "webchat" ||
+    detectPromptSource(sessionKey) === "webchat" ||
+    (surface.gatewayChannel !== undefined && CARD_PROJECTION_CHANNELS.has(surface.gatewayChannel)) ||
+    isA2aSessionKeyShape(sessionKey)
+  );
+}
+
+/**
  * The cards section for one turn: the nano layer and the recipe names, or the
- * empty string for an agent that does not hold `ui_show`. `projectId` is the
- * chat's project, which the prompt build resolves once; without it no saved
- * recipe is listed.
+ * empty string for an agent that does not hold `ui_show` or a turn no card can
+ * be seen on. `projectId` is the chat's project, which the prompt build
+ * resolves once; without it no saved recipe is listed.
  */
 export async function buildUiCardsSection(params: {
   agentId: string;
   sessionKey: string;
   sandboxed: boolean;
   tools: ToolTiers;
+  surface: TurnSurface;
   projectId?: string;
 }): Promise<string> {
-  if (!holdsUiShow(params.tools)) {
+  if (!holdsUiShow(params.tools) || !turnShowsCards(params.sessionKey, params.surface)) {
     return "";
   }
   return renderUiCardsSection({ sandboxed: params.sandboxed, projectId: params.projectId });

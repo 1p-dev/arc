@@ -49,5 +49,5 @@ Every message shows under the Teams app's name and picture, whichever agent sent
 
 ## Style
 
-- Narrate only in `[*]` progress notes, as in the web chat. Player One removes every `[*]` line before a message goes to Teams, and the web chat shows them on its progress line. Any other line lands in the chat.
+- Narrate only in `[*]` progress notes, each a few words on its own line before the call it describes. Player One removes every `[*]` line before a message goes to Teams, and the web chat shows them on its progress line. Any other line lands in the chat.
 - Be brief, and keep long detail in a thread rather than several top-level posts.

@@ -19,8 +19,7 @@ import { renderHostRuleBlocks } from "../../plugins/operator-extensions/host-rul
 import { getOperatorExtensions } from "../../plugins/operator-extensions/state.js";
 import type { PlayerOnePluginApi } from "../../plugins/types.js";
 import { getSessionProjectId } from "../../projects/store.js";
-import { detectPromptSource } from "../../routing/prompt-source.js";
-import { resolveGatewayChannelForPrompt } from "../../routing/session-key-channel.js";
+import { resolveTurnSurface } from "../../routing/turn-surface.js";
 import { buildSurfaceContext } from "../../sessions/surface-presence.js";
 import { buildShareContext } from "../../sharing/context.js";
 import { buildMainUpdateDirective } from "../../update-gate/gate.js";
@@ -80,7 +79,7 @@ import { buildForceLoadedSection } from "./skills-sections.js";
 import { buildSystemPathPromptSections } from "./system-paths.js";
 import { buildToolsPhaseResult } from "./tools-phase.js";
 import { buildHintedToolsSection, buildToolsetsSection } from "./tools-sections.js";
-import { buildUiCardsSection, holdsUiShow } from "./ui-cards-section.js";
+import { buildUiCardsSection, holdsUiShow, turnShowsCards } from "./ui-cards-section.js";
 
 // The seam names the plugin bound, kept as local aliases so the body below reads verbatim.
 const getConfigPath = resolvePlayerOneConfigPath;
@@ -171,20 +170,12 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     const agentId = ctx.agentId ?? "unknown";
     const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
     const runtimeConfig = ctx.config ?? api.config;
-    const gatewayChannel = resolveGatewayChannelForPrompt({
+    const { promptSource, gatewayChannel } = resolveTurnSurface({
       sessionKey,
       channelId: ctx.channelId,
       messageProvider: ctx.messageProvider,
+      inputProvenanceKind: ctx.inputProvenanceKind,
     });
-    const detectedPromptSource = detectPromptSource(sessionKey);
-    const promptSource =
-      gatewayChannel === "webchat"
-        ? "webchat"
-        : gatewayChannel === "voice-call"
-          ? "voice"
-          : gatewayChannel
-            ? "channel"
-            : detectedPromptSource;
     const event = _event as {
       prompt?: unknown;
       messages?: unknown[];
@@ -482,14 +473,21 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
 
     // Cards: the nano layer and the a2ui recipes' names, for an agent that
     // holds `ui_show` (a sandboxed one gets its own lines and the recipes that
-    // ask); empty for every other agent. The same bytes on every turn, so it is
-    // standing context (ui-cards-section.ts). It rides every return path below
-    // except the custom base text, which carries no tools or skills either.
+    // ask), on a turn a card can be seen on (`turnShowsCards`); empty for every
+    // other agent and turn. The same bytes on every turn a chat is read on one
+    // surface, so it is standing context (ui-cards-section.ts). It rides every
+    // return path below except the custom base text, which carries no tools or
+    // skills either.
     // The chat's project, for the recipes it saved (DECISIONS 100): looked up
     // here once, by its primary key, and only for an agent that holds the tool
-    // and could see them; a lookup that fails lists none.
+    // on a turn a card can be seen on; a lookup that fails lists none.
+    const turnSurface = { promptSource, gatewayChannel };
     const uiCardsProjectId =
-      promptBlocks.cards && !sandboxed && sessionKey && holdsUiShow(toolsVisibility)
+      promptBlocks.cards &&
+      !sandboxed &&
+      sessionKey &&
+      holdsUiShow(toolsVisibility) &&
+      turnShowsCards(sessionKey, turnSurface)
         ? cardsProjectOf(sessionKey)
         : undefined;
     const uiCardsSection = promptBlocks.cards
@@ -498,6 +496,7 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
           sessionKey,
           sandboxed,
           tools: toolsVisibility,
+          surface: turnSurface,
           projectId: uiCardsProjectId,
         })
       : "";
