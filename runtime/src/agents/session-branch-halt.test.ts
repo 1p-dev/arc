@@ -28,6 +28,7 @@ function harness(overrides: Partial<BranchHaltDeps> = {}) {
   const quieted: Array<{ sessionKey: string; haltedAtMs: number }> = [];
   const recorded: Array<{ sessionKey: string; text: string; idempotencyKey: string }> = [];
   const marked: Array<{ sessionKey: string; haltedAt: number; haltedBy: string }> = [];
+  const commandsEndedFor: Array<{ sessionKey: string; haltedAt: number; haltedBy: string }> = [];
   const deps: BranchHaltDeps = {
     markHalted: async (sessionKey, halt) => {
       marked.push({ sessionKey, ...halt });
@@ -39,6 +40,10 @@ function harness(overrides: Partial<BranchHaltDeps> = {}) {
     recordStop: async (params) => {
       recorded.push(params);
     },
+    endBackgroundCommands: (sessionKey, halt) => {
+      commandsEndedFor.push({ sessionKey, ...halt });
+      return 0;
+    },
     nameOf: (key) => LABELS[key],
     // The listing names a stale row the stored links do not put below LEAD.
     listBelow: () => [
@@ -49,7 +54,7 @@ function harness(overrides: Partial<BranchHaltDeps> = {}) {
     log: quietLog(),
     ...overrides,
   };
-  return { deps, quieted, recorded, marked };
+  return { deps, quieted, recorded, marked, commandsEndedFor };
 }
 
 const noticeFor = (recorded: Array<{ sessionKey: string; text: string }>, key: string) =>
@@ -124,7 +129,7 @@ describe("a manager's stop halts its branch", () => {
   // Hostile: a row claiming a place in the branch, a harness whose turn a stop
   // leaves, and anything outside the branch keep their wakes and hear nothing.
   it("leaves a stale row, a coding harness and everything outside the branch untouched", async () => {
-    const { deps, quieted, recorded } = harness();
+    const { deps, quieted, recorded, commandsEndedFor } = harness();
     await haltSessionBranch({
       sessionKey: LEAD,
       includeSelf: true,
@@ -143,7 +148,37 @@ describe("a manager's stop halts its branch", () => {
         recorded.map((entry) => entry.sessionKey),
         key,
       ).not.toContain(key);
+      expect(
+        commandsEndedFor.map((entry) => entry.sessionKey),
+        key,
+      ).not.toContain(key);
     }
+  });
+
+  // Frank, 2026-11-10: "manager's halt should end background commands yes".
+  // Every session the halt reaches has its background commands ended, the idle
+  // ones included, stamped with the halt so their exits wake no one.
+  it("ends the background commands of every session in the branch, idle ones included", async () => {
+    const calls: Array<{ sessionKey: string; haltedAt: number; haltedBy: string }> = [];
+    const { deps } = harness({
+      endBackgroundCommands: (sessionKey, halt) => {
+        calls.push({ sessionKey, ...halt });
+        return 2;
+      },
+    });
+    const result = await haltSessionBranch({
+      sessionKey: LEAD,
+      includeSelf: true,
+      stopperKey: MAIN,
+      stoppedAtMs: STOPPED_AT,
+      // Only the lead's run was live; the rest of the branch was idle.
+      stopped: new Set([LEAD]),
+      deps,
+    });
+    expect(calls).toEqual(
+      [LEAD, WORKER, DONE, UNDER_HARNESS].map((sessionKey) => ({ sessionKey, haltedAt: STOPPED_AT, haltedBy: MAIN })),
+    );
+    expect(result.commandsEnded).toBe(8);
   });
 
   // Arc lane F review, finding 1, and its re-check, finding 1(b): a kill-all
@@ -244,6 +279,21 @@ describe("a manager's stop halts its branch", () => {
         pending[DONE] = { wakes: [], queuedInputs: 0 };
         pending[FINISHED_UNDER_WORKER] = { wakes: [], queuedInputs: 0 };
       }
+    });
+
+    it("halts a finished session whose background command it ended", async () => {
+      const { deps, marked } = reached({ endBackgroundCommands: (key) => (key === DONE ? 1 : 0) });
+      const result = await haltSessionBranch({
+        sessionKey: LEAD,
+        includeSelf: true,
+        stopperKey: MAIN,
+        stoppedAtMs: STOPPED_AT,
+        stopped: new Set(),
+        deps,
+      });
+      expect(result.halted).toEqual([DONE]);
+      expect(result.commandsEnded).toBe(1);
+      expect(marked.map((entry) => entry.sessionKey)).toEqual([DONE]);
     });
 
     it("halts nothing when the stop reached nothing and nothing was pending", async () => {

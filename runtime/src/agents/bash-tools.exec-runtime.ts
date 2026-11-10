@@ -33,7 +33,7 @@ import {
   registerExecExitWake,
   resetExecWakeBudgetsForTests,
 } from "./bash-tools.exec-wake.js";
-import { deliverDurableWake } from "./durable-wake-ledger.js";
+import { deliverDurableWake, forgetDurableWake } from "./durable-wake-ledger.js";
 // Pacing and durability moved to `bash-tools.exec-wake.ts` (the ledger's exec
 // producer); these names stay exported from here because that is where every
 // caller and suite already reaches for them.
@@ -378,6 +378,14 @@ export function registerExecCompletionCallback(opts: {
   const deliver = opts.deliver ?? deliverSystemSessionInput;
   void opts.completion
     .then(async (outcome) => {
+      // A halt ended it (bash-process-halt.ts): its exit neither wakes the
+      // halted session nor reads as a failure, and the registry records that
+      // the halt ended it. The durable record goes too, or a restart would
+      // replay the exit.
+      if (session.endedByHalt) {
+        forgetDurableWake(execWakeIdempotencyKey(session.id));
+        return;
+      }
       // A run that timed out has no exit code, and printing it as "code 0" told
       // the model the command had succeeded and the platform had lost its
       // output (2026-09-11, a two-minute disk scan on a companion: "Exec failed

@@ -9,6 +9,7 @@ import type { SessionEntry } from "../config/sessions/types.js";
 import { abortChatRunsForSessionKey, type ChatAbortControllerEntry } from "../gateway/chat-abort.js";
 import { registerSessionStopper, type SessionStopper } from "../gateway/session-run-stop.js";
 import { readAbortReason } from "./abort-reason.js";
+import { addSession, getFinishedSession, resetProcessRegistryForTests } from "./bash-process-registry.js";
 import { __testing as runsTesting, setActiveEmbeddedRun } from "./pi-embedded-runner/runs.js";
 import { setSubagentsConfigOverride } from "./player-one-tools.subagents.test-harness.js";
 import {
@@ -138,6 +139,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  resetProcessRegistryForTests();
   runsTesting.resetActiveEmbeddedRuns();
   resetSubagentRegistryForTests({ persist: false });
   closeChatCatalogDbForTests();
@@ -535,6 +537,64 @@ describe("a manager's stop keeps its branch stopped", () => {
   const noticeTo = (notices: Array<{ sessionKey: string; text: string }>, key: string) =>
     notices.find((notice) => notice.sessionKey === key)?.text ?? "";
 
+  /** A running background command `sessionKey` started, ended through its owner's kill. */
+  function backgroundCommand(sessionKey: string) {
+    const remoteKill = vi.fn(async () => ({ ok: true }));
+    addSession({
+      id: `cmd-${sessionKey}`,
+      command: "npm run dev",
+      sessionKey,
+      startedAt: 1,
+      maxOutputChars: 1_000,
+      totalOutputChars: 0,
+      pendingStdout: [],
+      pendingStderr: [],
+      pendingStdoutChars: 0,
+      pendingStderrChars: 0,
+      aggregated: "",
+      tail: "",
+      exited: false,
+      truncated: false,
+      backgrounded: true,
+      remoteKill,
+    });
+    return remoteKill;
+  }
+
+  // Frank, 2026-11-10: "manager's halt should end background commands yes".
+  it("ends the background commands of every session it halts, the idle manager's included", async () => {
+    const managerCommand = backgroundCommand(MANAGER);
+    const workerCommand = backgroundCommand(WORKER);
+    const outsiderCommand = backgroundCommand(OUTSIDER);
+    const mainCommand = backgroundCommand(MAIN);
+    const { stopper } = recordingStopper();
+    const release = registerSessionStopper(stopper);
+    let result: Awaited<ReturnType<typeof killControlledSubagentRun>>;
+    try {
+      // The manager is idle: its own run has ended, so there is no run to stop.
+      result = await killControlledSubagentRun({
+        cfg,
+        controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+        entry: { ...managerRun(), endedAt: 1 },
+      });
+    } finally {
+      release();
+    }
+
+    expect(managerCommand).toHaveBeenCalledOnce();
+    expect(workerCommand).toHaveBeenCalledOnce();
+    expect(outsiderCommand).not.toHaveBeenCalled();
+    expect(mainCommand).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ commandsEnded: 2 });
+    expect(result.text).toContain("Ended 2 background commands the stopped sessions had started.");
+    await vi.waitFor(() => {
+      expect(getFinishedSession(`cmd-${MANAGER}`)).toMatchObject({
+        status: "killed",
+        exitFailure: { kind: "branch-halt" },
+      });
+    });
+  });
+
   it("quiets every session in it and tells each who stopped it, the idle manager included", async () => {
     const { stopper, wakesOf, cancelled, notices } = recordingStopper();
     const release = registerSessionStopper(stopper);
@@ -700,6 +760,7 @@ describe("a manager's stop keeps its branch stopped", () => {
   // The operator's own Stop (chat.abort) is unchanged: it stops the run and
   // nothing more, no wakes removed and no notice.
   it("is not what the operator's Stop does", () => {
+    const helperCommand = backgroundCommand(HELPER);
     const { stopper, cancelled, notices } = recordingStopper();
     const release = registerSessionStopper(stopper);
     const turn = new AbortController();
@@ -736,6 +797,8 @@ describe("a manager's stop keeps its branch stopped", () => {
     expect(readAbortReason(turn.signal.reason)).toBe("user_stop");
     expect(cancelled).toEqual([]);
     expect(notices).toEqual([]);
+    // A dev server left running on purpose survives the operator's Stop.
+    expect(helperCommand).not.toHaveBeenCalled();
     expect(rowOf(HELPER)?.haltedAt).toBeUndefined();
   });
 });

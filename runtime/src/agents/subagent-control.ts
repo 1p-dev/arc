@@ -27,6 +27,7 @@ import {
   truncateLine,
 } from "../shared/subagents-format.js";
 import { INTERNAL_MESSAGE_CHANNEL } from "../utils/message-channel.js";
+import { endBackgroundCommandsOfSession } from "./bash-process-halt.js";
 import { AGENT_LANE_SUBAGENT } from "./lanes.js";
 import { abortEmbeddedPiRun, isEmbeddedPiRunActive } from "./pi-embedded.js";
 import { haltSessionBranch, type BranchHaltResult } from "./session-branch-halt.js";
@@ -695,6 +696,7 @@ async function haltStoppedBranch(params: {
         });
       },
       quiet: quietGatewaySession,
+      endBackgroundCommands: (key, halt) => endBackgroundCommandsOfSession(key, halt).length,
       recordStop: recordGatewaySessionStop,
       nameOf,
     },
@@ -726,6 +728,26 @@ function describeWakesRemoved(count: number): string {
   return count > 0
     ? ` Removed ${count} pending wake${count === 1 ? "" : "s"} (timers and scheduled tasks) the stopped sessions had set.`
     : "";
+}
+
+/** What a stop says about the background commands its halt ended; empty when none. */
+function describeCommandsEnded(count: number): string {
+  return count > 0
+    ? ` Ended ${count} background command${count === 1 ? "" : "s"} the stopped sessions had started.`
+    : "";
+}
+
+/** The halt's own report, as fields: absent when it removed and ended nothing. */
+function haltReport(halted: BranchHaltResult): { wakesRemoved?: number; commandsEnded?: number } {
+  return {
+    ...(halted.wakesRemoved > 0 ? { wakesRemoved: halted.wakesRemoved } : {}),
+    ...(halted.commandsEnded > 0 ? { commandsEnded: halted.commandsEnded } : {}),
+  };
+}
+
+/** The halt's own report, as words. */
+function describeHalt(halted: BranchHaltResult): string {
+  return describeWakesRemoved(halted.wakesRemoved) + describeCommandsEnded(halted.commandsEnded);
 }
 
 /** What a stop says about what it left running below; empty when nothing. */
@@ -801,7 +823,7 @@ export async function killAllControlledSubagentRuns(params: {
   });
   // One read of the tree below, as the stop above makes: each top-level child
   // whose subtree held a run this stopped is halted, with all below it.
-  const { wakesRemoved } = await haltStoppedBranch({
+  const halted = await haltStoppedBranch({
     cfg: params.cfg,
     cache,
     sessionKey: controllerKey,
@@ -816,7 +838,7 @@ export async function killAllControlledSubagentRuns(params: {
     labels: [...killedLabels, ...cascade.labels],
     skippedAcp: cascade.skippedAcp.length > 0 ? cascade.skippedAcp : undefined,
     failed: cascade.failed.length > 0 ? cascade.failed : undefined,
-    ...(wakesRemoved > 0 ? { wakesRemoved } : {}),
+    ...haltReport(halted),
   };
 }
 
@@ -838,6 +860,8 @@ type ControlledKillFields = {
   cascadeFailed?: string[];
   /** The pending wakes the halt removed; absent when none. */
   wakesRemoved?: number;
+  /** The background commands the halt ended; absent when none. */
+  commandsEnded?: number;
   error?: string;
   text?: string;
 };
@@ -911,12 +935,12 @@ export async function killControlledSubagentRun(params: {
       cascadeLabels: below.killed > 0 ? below.labels : undefined,
       cascadeSkippedAcp: below.skippedAcp.length > 0 ? below.skippedAcp : undefined,
       cascadeFailed: below.failed.length > 0 ? below.failed : undefined,
-      ...(halted.wakesRemoved > 0 ? { wakesRemoved: halted.wakesRemoved } : {}),
+      ...haltReport(halted),
       text:
         `${label} is a coding-harness session and was left running: stopping a harness turn is not done from here.` +
         (below.killed > 0 ? ` Stopped ${below.killed} session${below.killed === 1 ? "" : "s"} below it.` : "") +
         describeBranchStopGaps(below) +
-        describeWakesRemoved(halted.wakesRemoved),
+        describeHalt(halted),
     };
   }
   const stopResult = await killSubagentRun({
@@ -950,8 +974,8 @@ export async function killControlledSubagentRun(params: {
   });
   const cascadeSkippedAcp = cascade.skippedAcp.length > 0 ? cascade.skippedAcp : undefined;
   const cascadeFailed = cascade.failed.length > 0 ? cascade.failed : undefined;
-  const wakesRemoved = halted.wakesRemoved > 0 ? { wakesRemoved: halted.wakesRemoved } : {};
-  const skippedText = describeBranchStopGaps(cascade) + describeWakesRemoved(halted.wakesRemoved);
+  const report = haltReport(halted);
+  const skippedText = describeBranchStopGaps(cascade) + describeHalt(halted);
   if (!stopResult.killed && cascade.killed === 0) {
     return {
       status: "done" as const,
@@ -960,7 +984,7 @@ export async function killControlledSubagentRun(params: {
       label: resolveSubagentLabel(params.entry),
       cascadeSkippedAcp,
       cascadeFailed,
-      ...wakesRemoved,
+      ...report,
       text: `${resolveSubagentLabel(params.entry)} is already finished.${skippedText}`,
     };
   }
@@ -974,7 +998,7 @@ export async function killControlledSubagentRun(params: {
     cascadeLabels: cascade.killed > 0 ? cascade.labels : undefined,
     cascadeSkippedAcp,
     cascadeFailed,
-    ...wakesRemoved,
+    ...report,
     text: stopResult.killed
       ? `killed ${resolveSubagentLabel(params.entry)}${cascadeText}.${skippedText}`
       : `killed ${cascade.killed} descendant${cascade.killed === 1 ? "" : "s"} of ${resolveSubagentLabel(params.entry)}.${skippedText}`,
@@ -1024,7 +1048,7 @@ export async function killSubagentRunAdmin(params: { cfg: PlayerOneConfig; sessi
     cascadeLabels: cascade.killed > 0 ? cascade.labels : undefined,
     cascadeSkippedAcp: cascade.skippedAcp.length > 0 ? cascade.skippedAcp : undefined,
     cascadeFailed: cascade.failed.length > 0 ? cascade.failed : undefined,
-    ...(halted.wakesRemoved > 0 ? { wakesRemoved: halted.wakesRemoved } : {}),
+    ...haltReport(halted),
   };
 }
 

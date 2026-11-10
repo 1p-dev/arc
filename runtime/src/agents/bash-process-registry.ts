@@ -51,10 +51,25 @@ export type ProcessExitFailure = {
   reason: string;
 };
 
+/**
+ * A manager's halt ended this run (`bash-process-halt.ts`): when, and the key
+ * of the session that halted the branch ("operator" for the operator's own
+ * kill).
+ */
+export type ProcessHaltEnd = {
+  haltedAt: number;
+  haltedBy: string;
+};
+
 export interface ProcessSession {
   id: string;
   command: string;
   scopeKey?: string;
+  /**
+   * The chat whose exec started this run, as exec knew its caller. Every exec
+   * host records it, whether or not the run reports its exit, so a halt can
+   * find the background commands of the sessions it halts.
+   */
   sessionKey?: string;
   notifyOnExit?: boolean;
   notifyOnExitEmptySuccess?: boolean;
@@ -96,6 +111,8 @@ export interface ProcessSession {
   remoteKill?: RemoteSessionKill;
   /** Where exec's `outputFile` saved this run's stdout, once the file is closed. */
   outputFile?: { path: string; bytes: number };
+  /** Set before a halt ends the run; its exit then wakes no one and is recorded as the halt's. */
+  endedByHalt?: ProcessHaltEnd;
 }
 
 export interface FinishedSession {
@@ -235,6 +252,15 @@ export function drainSession(session: ProcessSession) {
   return { stdout, stderr };
 }
 
+/** What a run a halt ended is recorded as, whatever its exit looked like. */
+export function describeHaltEnd(halt: ProcessHaltEnd): ProcessExitFailure {
+  const by = halt.haltedBy === "operator" ? "the operator" : halt.haltedBy;
+  return {
+    kind: "branch-halt",
+    reason: `Ended when its session was halted by ${by} at ${new Date(halt.haltedAt).toISOString()}.`,
+  };
+}
+
 export function markExited(
   session: ProcessSession,
   exitCode: number | null,
@@ -242,6 +268,12 @@ export function markExited(
   status: ProcessStatus,
   exitFailure?: ProcessExitFailure,
 ) {
+  // A run a halt ended is recorded as ended by the halt, not as the cancel or
+  // the signal the kill looked like from inside (bash-process-halt.ts).
+  if (session.endedByHalt) {
+    status = "killed";
+    exitFailure = describeHaltEnd(session.endedByHalt);
+  }
   session.exited = true;
   session.exitCode = exitCode;
   session.exitSignal = exitSignal;
