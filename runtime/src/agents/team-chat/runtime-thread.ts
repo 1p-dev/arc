@@ -12,8 +12,10 @@ import { writeSpawnChatTitle } from "../../sessions/spawn-chat-identity.js";
 import type { TeamChatCausalChain, TeamChatRecord, TeamChatRunContext } from "../../sessions/team-chat.js";
 import { resolveAgentProjectScope } from "../agent-project-scope.js";
 import type { ApplySessionHandOver } from "../session-hand-over-apply.js";
+import { resolveSubagentReach, type SubagentReach } from "../subagent-reach.js";
 import { jsonResult } from "../tools/common.js";
 import { isOperatorDeviceDenial } from "../tools/policy/operator-device-denials.js";
+import type { LabelTakeover, takeOverEndedLabel } from "./label-takeover.js";
 import { decideTeamChatReplyGuidance } from "./reply-guidance.js";
 import { resolveAgentChatTarget, type AgentChatRuntimeOptions, type AgentChatToolContext } from "./target.js";
 import {
@@ -35,6 +37,8 @@ export type TeamChatRuntimeDeps = {
   resolveAgentProjectScope: typeof resolveAgentProjectScope;
   /** Pins and kept skills `start` hands the session it creates (`session-hand-over-apply.ts`). */
   applySessionHandOver: ApplySessionHandOver;
+  /** A label `start` names, taken from an ended session below the starter (`label-takeover.ts`). */
+  takeOverLabel: typeof takeOverEndedLabel;
 };
 
 type OrientedThread = {
@@ -79,6 +83,8 @@ export type StartedTeamChatExchange = {
   deliveryId: string;
   outgoing: TeamChatRecord;
   incoming: TeamChatRecord;
+  /** The ended session whose label (position) the new one took, and the label it keeps now. */
+  replaced?: { sessionKey: string; label: string };
 };
 
 export function teamChatThreadStatus(thread: TeamChatThread) {
@@ -330,24 +336,42 @@ async function createTeamChatSession(params: {
   /** The pins and kept skills `start` named, already validated; checked against the new workspace below. */
   handOver?: SessionHandOver;
   cfg: AgentChatToolContext["cfg"];
-}): Promise<void> {
+  /** How far the starter reaches below it: whether it may take a label from an ended session there. */
+  reach: SubagentReach;
+}): Promise<{ replaced?: { sessionKey: string; label: string } }> {
   // The starter's label is the session's position (arc), unique like every
-  // label: one another session holds refuses the start before a row exists.
+  // label: one another session holds refuses the start before a row exists,
+  // unless that session has ended below the starter, when the position passes
+  // to the new session and the old one keeps `<label>~<id>` (`label-takeover.ts`).
   const label =
     params.identity?.label ??
     `team-chat-${params.oriented.senderAgentId}-${params.oriented.thread.threadId.slice(0, 8)}`;
-  await params.deps.callGateway({
-    method: "sessions.create",
-    params: {
-      key: params.oriented.recipientSessionKey,
-      agentId: params.oriented.recipientAgentId,
-      parentSessionKey: params.oriented.senderSessionKey,
-      label,
-      failIfExists: true,
-    },
-    timeoutMs: 10_000,
-  });
+  const takeover: LabelTakeover = params.identity?.label
+    ? await params.deps.takeOverLabel({
+        cfg: params.cfg,
+        label,
+        newSessionKey: params.oriented.recipientSessionKey,
+        callerSessionKey: params.oriented.senderSessionKey,
+        reach: params.reach,
+      })
+    : { kind: "none" };
+  if (takeover.kind === "refused") {
+    throw new Error(takeover.message);
+  }
+  let created = false;
   try {
+    await params.deps.callGateway({
+      method: "sessions.create",
+      params: {
+        key: params.oriented.recipientSessionKey,
+        agentId: params.oriented.recipientAgentId,
+        parentSessionKey: params.oriented.senderSessionKey,
+        label,
+        failIfExists: true,
+      },
+      timeoutMs: 10_000,
+    });
+    created = true;
     const patched = await params.deps.callGateway<
       { modelRefused?: { message?: string; candidate?: string } } | undefined
     >({
@@ -413,19 +437,25 @@ async function createTeamChatSession(params: {
         log.warn(`team chat: title not written for ${params.oriented.recipientSessionKey}: ${message}`),
     });
   } catch (error) {
-    try {
-      await params.deps.callGateway({
-        method: "sessions.delete",
-        params: {
-          key: params.oriented.recipientSessionKey,
-          internalDeleteKind: "ephemeral",
-          deleteTranscript: true,
-          emitLifecycleHooks: false,
-        },
-        timeoutMs: 10_000,
-      });
-    } catch {
-      // Best-effort rollback of a session that never received its first input.
+    if (created) {
+      try {
+        await params.deps.callGateway({
+          method: "sessions.delete",
+          params: {
+            key: params.oriented.recipientSessionKey,
+            internalDeleteKind: "ephemeral",
+            deleteTranscript: true,
+            emitLifecycleHooks: false,
+          },
+          timeoutMs: 10_000,
+        });
+      } catch {
+        // Best-effort rollback of a session that never received its first input.
+      }
+    }
+    // After the half-made session is gone, so the label is free to return.
+    if (takeover.kind === "taken") {
+      await takeover.restore();
     }
     throw error;
   }
@@ -441,6 +471,7 @@ async function createTeamChatSession(params: {
   } catch {
     // parentSessionKey + spawnedBy remain authoritative if the forward index fails.
   }
+  return takeover.kind === "taken" ? { replaced: { sessionKey: takeover.holderKey, label: takeover.movedTo } } : {};
 }
 
 /** What `teammate action=start` may pin on the session it creates. */
@@ -530,17 +561,23 @@ export async function startTeamChatExchange(params: {
     };
 
     try {
-      if (shouldCreateSession) {
-        await createTeamChatSession({
-          oriented,
-          deps: params.deps,
-          pin: params.pin,
-          identity: params.identity,
-          handOver: params.handOver,
-          cfg: params.context.cfg,
-          deviceDenial: params.chain.deviceDenial,
-        });
-      }
+      const created = shouldCreateSession
+        ? await createTeamChatSession({
+            oriented,
+            deps: params.deps,
+            pin: params.pin,
+            identity: params.identity,
+            handOver: params.handOver,
+            cfg: params.context.cfg,
+            deviceDenial: params.chain.deviceDenial,
+            reach: resolveSubagentReach({
+              sessionKey: oriented.senderSessionKey,
+              sandboxed: params.options.sandboxed,
+              runId: params.options.runId,
+              senderIsOwner: params.options.senderIsOwner,
+            }),
+          })
+        : {};
       const delivery = await params.deps.deliverSessionInput({
         sessionKey: oriented.recipientSessionKey,
         idempotencyKey,
@@ -575,6 +612,7 @@ export async function startTeamChatExchange(params: {
           deliveryId: delivery.deliveryId,
           incoming,
           outgoing: { ...incoming, direction: "outgoing" },
+          ...(created.replaced ? { replaced: created.replaced } : {}),
         },
       };
     } catch (error) {

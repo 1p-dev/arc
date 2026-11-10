@@ -36,7 +36,7 @@ const TeammateToolSchema = Type.Object({
       minLength: 1,
       maxLength: 512,
       description:
-        "action=send or action=pin: targets an EXISTING session by its unique label (e.g. an ACP coding-harness session spawned with a label) when the exact sessionKey is not at hand. action=start: optional, the unique label the new session takes, its position in a team; refused if another session holds it.",
+        "action=send or action=pin: targets an EXISTING session by its unique label (e.g. an ACP coding-harness session spawned with a label) when the exact sessionKey is not at hand. action=start: optional, the unique label the new session takes, its position in a team; refused while another session holds it, unless that one is below you and has ended, when its label moves to <label>~<id>.",
     }),
   ),
   title: Type.Optional(
@@ -229,6 +229,9 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         ...(details.delivery !== undefined ? { delivery: details.delivery } : {}),
         // action=wait for a remote agent: when the wait ends, or null once closed.
         ...(details.repliesAllowedUntil !== undefined ? { repliesAllowedUntil: details.repliesAllowedUntil } : {}),
+        // action=start that took its label from an ended session below: which,
+        // and the label that session keeps now.
+        ...(details.replaced !== undefined ? { replaced: details.replaced } : {}),
         // action=pin: the list the session now has, and whether it already had it.
         ...(details.pinnedFiles !== undefined ? { pinnedFiles: details.pinnedFiles } : {}),
         ...(details.unchanged === true ? { unchanged: true } : {}),

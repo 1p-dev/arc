@@ -18,6 +18,7 @@ import { resolveNamedEffortChoice } from "../session-model-authority.js";
 import { jsonResult, textResult } from "../tools/common.js";
 import { resolveOperatorDeviceDenial } from "../tools/policy/operator-devices.js";
 import { answerHostedPeerSend } from "./hosted-peer-send.js";
+import { takeOverEndedLabel } from "./label-takeover.js";
 import { answerRemoteTeammateAction } from "./remote-teammate.js";
 import {
   queueTeamChatPost,
@@ -159,6 +160,7 @@ export function createAgentChatRuntime(
     inheritSessionProjectId: overrides?.inheritSessionProjectId ?? inheritSessionProjectId,
     resolveAgentProjectScope: overrides?.resolveAgentProjectScope ?? agentProjectScopeResolver,
     applySessionHandOver: overrides?.applySessionHandOver ?? applySessionHandOver,
+    takeOverLabel: overrides?.takeOverLabel ?? takeOverEndedLabel,
   };
   return async (args: Record<string, unknown>, _onUpdate?: AgentToolUpdateCallback<unknown>) => {
     // Tool instances live for the whole embedded attempt, but site_admin can
@@ -480,6 +482,8 @@ export function createAgentChatRuntime(
         hopsRemaining: hopsRemaining(chain),
         thread: teamChatThreadStatus(exchange.thread),
         sessionKey: exchange.incoming.toSessionKey,
+        // The ended session whose position the new one took, under its new label.
+        ...(exchange.replaced ? { replaced: exchange.replaced } : {}),
       },
       [outgoingDescriptor],
     );
