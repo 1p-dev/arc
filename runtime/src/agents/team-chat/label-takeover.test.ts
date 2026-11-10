@@ -42,6 +42,8 @@ let stateDir = "";
 let previousStateDir: string | undefined;
 let cfg: PlayerOneConfig;
 let liveRuns: Set<string>;
+/** Whether a session below the holder has a live run. */
+let branchLive: boolean;
 
 function seedWorkerStore(rows: Record<string, Partial<SessionEntry>>): void {
   const dir = path.join(stateDir, "agents", "worker", "sessions");
@@ -57,7 +59,8 @@ function labelOf(key: string): string | undefined {
   return getSessionEntry(storePath(), key)?.label;
 }
 
-const ENDED: Partial<SessionEntry> = { sessionId: "s-old", updatedAt: 1, label: LABEL, status: "done" };
+/** A holder its manager stopped: the stored meaning of ended. */
+const ENDED: Partial<SessionEntry> = { sessionId: "s-old", updatedAt: 1, label: LABEL, status: "killed" };
 
 beforeEach(() => {
   previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
@@ -71,6 +74,7 @@ beforeEach(() => {
     agents: { list: [{ id: "main", default: true }, { id: "worker" }] },
   } as PlayerOneConfig;
   liveRuns = new Set();
+  branchLive = false;
 });
 
 afterEach(() => {
@@ -88,6 +92,7 @@ function deps(extra: Partial<LabelTakeoverDeps> = {}): Partial<LabelTakeoverDeps
   return {
     isBelow: (ancestorKey, sessionKey) => isSessionAncestor({ ancestorKey, sessionKey, read: (key) => links.get(key) }),
     isRunActive: (sessionId) => liveRuns.has(sessionId),
+    branchHasLiveRun: () => branchLive,
     ...extra,
   };
 }
@@ -95,16 +100,19 @@ function deps(extra: Partial<LabelTakeoverDeps> = {}): Partial<LabelTakeoverDeps
 const takeOver = (callerSessionKey: string, extra: Partial<LabelTakeoverDeps> = {}, reach = "descendants" as const) =>
   takeOverEndedLabel({ cfg, label: LABEL, newSessionKey: NEW_WORKER, callerSessionKey, reach, deps: deps(extra) });
 
-describe("holderHasEnded: the store's own meaning, and no live run", () => {
+// Review of lane D, must-fix 1: every normal turn end writes `done`, so an idle
+// session that still holds its position is not ended. Only a stop, a failure
+// or a timeout ends one.
+describe("holderHasEnded: stopped, failed or timed out, and no live run", () => {
   it.each([
-    ["a finished last run", { status: "done" }, false, true],
+    ["an idle session whose last turn finished", { status: "done" }, false, false],
     ["a failed last run", { status: "failed" }, false, true],
     ["a stopped last run", { status: "killed" }, false, true],
     ["a timed-out last run", { status: "timeout" }, false, true],
     ["a run marked running that a stop was recorded on", { status: "running", abortedLastRun: true }, false, true],
     ["a run marked running, never stopped", { status: "running" }, false, false],
     ["a session that never ran", {}, false, false],
-    ["a finished status with a live run", { status: "done" }, true, false],
+    ["a stopped status with a live run", { status: "killed" }, true, false],
     ["a coding-harness session", { status: "done", acp: { state: "idle" } }, false, false],
   ])("%s", (_case, entry, runActive, ended) => {
     expect(holderHasEnded({ sessionId: "s", updatedAt: 1, ...entry } as SessionEntry, runActive)).toBe(ended);
@@ -198,9 +206,30 @@ describe("takeOverEndedLabel on a real store", () => {
 
   describe("a holder below that has not ended refuses the start, naming what to do", () => {
     it.each([
+      ["an idle holder (its last turn finished)", { ...ENDED, status: "done" as const }],
+      ["a holder that never ran", { sessionId: "s-old", updatedAt: 1, label: LABEL }],
+    ])("%s keeps its position, and the starter is told to message it", async (_case, entry) => {
+      seedWorkerStore({ [OLD_WORKER]: entry });
+      const result = await takeOver(MANAGER);
+
+      expect(result).toMatchObject({ kind: "refused" });
+      expect((result as { message: string }).message).toContain("is idle, not stopped");
+      expect(labelOf(OLD_WORKER)).toBe(LABEL);
+    });
+
+    it("a stopped holder with a session still running below it keeps its position", async () => {
+      seedWorkerStore({ [OLD_WORKER]: ENDED });
+      branchLive = true;
+      const result = await takeOver(MANAGER);
+
+      expect(result).toMatchObject({ kind: "refused" });
+      expect((result as { message: string }).message).toContain("a session below it is still running");
+      expect(labelOf(OLD_WORKER)).toBe(LABEL);
+    });
+
+    it.each([
       ["a live run", { ...ENDED }, true],
       ["a run still marked running", { ...ENDED, status: "running" as const }, false],
-      ["a session that never ran", { sessionId: "s-old", updatedAt: 1, label: LABEL }, false],
     ])("%s", async (_case, entry, live) => {
       seedWorkerStore({ [OLD_WORKER]: entry });
       if (live) {

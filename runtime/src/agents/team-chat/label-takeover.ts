@@ -7,7 +7,8 @@
  * be filled only once.
  *
  * `teammate` start with `label` now takes the label over from its holder when
- * the holder has ended and the stored links put it below the caller: the old
+ * the holder has ended (stopped, failed or timed out, with no live run in it
+ * or below it) and the stored links put it below the caller: the old
  * session's label moves to `<label>~<short id>`, and the new session is
  * created under the label. A holder that has not ended, one not below the
  * caller, or a caller whose reach is narrowed (`agents/subagent-reach.ts`)
@@ -30,7 +31,7 @@ import { resolveGatewaySessionStoreTarget } from "../../gateway/session-utils.js
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { SESSION_LABEL_MAX_LENGTH } from "../../sessions/session-label.js";
-import { isSessionAncestor } from "../../sessions/session-subtree.js";
+import { isSessionAncestor, listEverySessionBelow, MAX_SUBTREE_DEPTH } from "../../sessions/session-subtree.js";
 import { isEmbeddedPiRunActive } from "../pi-embedded-runner/runs.js";
 import type { SubagentReach } from "../subagent-reach.js";
 
@@ -52,6 +53,8 @@ export type LabelTakeoverDeps = {
   }>;
   isBelow: (ancestorKey: string, sessionKey: string) => boolean;
   isRunActive: (sessionId: string) => boolean;
+  /** Whether any session below the holder is running, so its position is still at work. */
+  branchHasLiveRun: (holderKey: string) => boolean;
   updateEntry: typeof updateSessionStoreEntry;
   isLabelTaken: typeof isSessionLabelTaken;
 };
@@ -60,21 +63,48 @@ const defaultDeps: LabelTakeoverDeps = {
   findHolders: (target, label) => findSessionEntriesByLabel([target], label),
   isBelow: (ancestorKey, sessionKey) => isSessionAncestor({ ancestorKey, sessionKey }),
   isRunActive: isEmbeddedPiRunActive,
+  branchHasLiveRun: (holderKey) => {
+    for (const page of listEverySessionBelow({ sessionKey: holderKey, maxDepth: MAX_SUBTREE_DEPTH })) {
+      if (page.some((node) => node.state === "running")) {
+        return true;
+      }
+    }
+    return false;
+  },
   updateEntry: updateSessionStoreEntry,
   isLabelTaken: isSessionLabelTaken,
 };
 
+/** The stored outcomes that end a session's hold on its position. */
+const STOPPED_STATUSES: ReadonlySet<SessionEntry["status"]> = new Set(["killed", "failed", "timeout"]);
+
 /**
  * Has the session holding a label ended? No live run, and the store says its
- * last run is over: a finished, failed, stopped or timed-out status, or a stop
- * recorded on a run the gateway never saw end. A coding-harness session keeps
- * its own state outside this store, so it is never taken from.
+ * last run was stopped, failed or timed out, or a stop was recorded on a run
+ * the gateway never saw end. NOT a finished turn: every normal turn end writes
+ * `done`, and an idle session still holds its position and wakes on the next
+ * message (review of lane D, must-fix 1). A coding-harness session keeps its
+ * own state outside this store, so it is never taken from.
  */
 export function holderHasEnded(entry: SessionEntry, runActive: boolean): boolean {
   if (runActive || entry.acp) {
     return false;
   }
-  return entry.abortedLastRun === true || (entry.status !== undefined && entry.status !== "running");
+  return entry.abortedLastRun === true || STOPPED_STATUSES.has(entry.status);
+}
+
+/** Why a holder below keeps its position, in words that name what to do, or undefined when it has ended. */
+function holderRefusal(label: string, entry: SessionEntry, runActive: boolean): string | undefined {
+  if (holderHasEnded(entry, runActive)) {
+    return undefined;
+  }
+  if (entry.acp) {
+    return `label already in use: ${label}. A coding-harness session below you holds it; choose another label.`;
+  }
+  if (runActive || entry.status === "running") {
+    return stillHolding(label);
+  }
+  return `label already in use: ${label}. The session holding it is below you and is idle, not stopped: it still holds its position and wakes when messaged (teammate action=send). Message it, or choose another label.`;
 }
 
 /** `<label>~<short id>`, cut from the label's end when it would pass the label limit. */
@@ -111,16 +141,23 @@ export async function takeOverEndedLabel(params: {
     return { kind: "none" };
   }
   const { sessionKey: holderKey, storePath } = holder;
-  const ended = (entry: SessionEntry) =>
-    holderHasEnded(entry, Boolean(entry.sessionId && deps.isRunActive(entry.sessionId)));
-  if (!ended(holder.entry)) {
+  const runActive = (entry: SessionEntry) => Boolean(entry.sessionId && deps.isRunActive(entry.sessionId));
+  const ended = (entry: SessionEntry) => holderHasEnded(entry, runActive(entry));
+  const refused = holderRefusal(label, holder.entry, runActive(holder.entry));
+  const branchLive = !refused && deps.branchHasLiveRun(holderKey);
+  if (refused || branchLive) {
     log.info("label takeover refused: the holder has not ended", {
       evt: "label-takeover-refused",
       caller: callerSessionKey,
       holder: holderKey,
-      reason: "live",
+      reason: refused ? "live" : "branch-live",
     });
-    return { kind: "refused", message: stillHolding(label) };
+    return {
+      kind: "refused",
+      message:
+        refused ??
+        `label already in use: ${label}. The session holding it was stopped, but a session below it is still running: stop its branch first (oc_subagents action=kill on ${label}), or choose another label.`,
+    };
   }
   const movedTo = movedLabel(label, holderKey, holder.entry.sessionId);
   // Set inside the update below; asserted wide so the checker does not narrow
