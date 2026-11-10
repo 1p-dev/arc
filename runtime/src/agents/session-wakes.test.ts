@@ -11,23 +11,27 @@ const timer = (sessionKey: unknown, id = "t"): ScheduledJobLike => ({
 });
 
 describe("the wakes a stopped session set", () => {
-  it("are its timers, repeating ones included, and its one-shot tasks", () => {
+  it("are its one-shot timers and the one-shot tasks it created", () => {
     expect(isSessionWake(timer(HALTED), HALTED)).toBe(true);
-    expect(
-      isSessionWake(
-        { id: "r", sessionKey: HALTED, schedule: { kind: "every" }, payload: { kind: "sessionInput" } },
-        HALTED,
-      ),
-    ).toBe(true);
     expect(
       isSessionWake({ id: "o", sessionKey: HALTED, schedule: { kind: "at" }, payload: { kind: "agentTurn" } }, HALTED),
     ).toBe(true);
   });
 
-  it("leave a recurring task bound to it, a standing schedule", () => {
-    for (const kind of ["every", "cron"]) {
+  // Arc lane F review, finding 1: an operator's reminder bound to a helper's
+  // chat, a job made from the UI, and every recurring job are not the
+  // session's own follow-ups, and a halt leaves them.
+  it.each([
+    ["a one-shot an operator asked for in the helper's chat", { provider: "telegram", senderId: "42" }],
+    ["a one-shot made from the dashboard", { provider: "webchat", senderId: "control-ui" }],
+  ])("leave %s", (_what, createdBy) => {
+    expect(isSessionWake({ ...timer(HALTED), createdBy }, HALTED)).toBe(false);
+  });
+
+  it.each(["every", "cron", "times"])("leave a recurring %s job, a timer or a task", (kind) => {
+    for (const payloadKind of ["sessionInput", "agentTurn"]) {
       expect(
-        isSessionWake({ id: "s", sessionKey: HALTED, schedule: { kind }, payload: { kind: "agentTurn" } }, HALTED),
+        isSessionWake({ id: "r", sessionKey: HALTED, schedule: { kind }, payload: { kind: payloadKind } }, HALTED),
       ).toBe(false);
     }
   });
