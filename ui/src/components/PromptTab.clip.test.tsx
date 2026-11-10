@@ -49,7 +49,14 @@ const ASSEMBLY = {
     { name: "web_fetch", description: "Fetch a page", parameters: { type: "object" } },
   ],
   deferredToolNames: ["web_fetch"],
-  counts: { systemBytes: 2048, systemTokens: 512, toolCount: 2, toolsBytes: 1024, toolsTokens: 256 },
+  counts: {
+    systemBytes: 2048,
+    systemTokens: 512,
+    eagerTools: { count: 1, bytes: 512, tokens: 128 },
+    deferredTools: { count: 1, bytes: 512, tokens: 128 },
+    callBytes: 2560,
+    callTokens: 640,
+  },
 };
 
 const gateway = {

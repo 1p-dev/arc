@@ -329,7 +329,7 @@ function PromptSummaryCard({
   onRebuild: () => void;
 }) {
   const counts = assembly?.counts;
-  const deferredCount = assembly?.deferredToolNames.length ?? 0;
+  const deferred = counts?.deferredTools;
 
   return (
     <div className="border border-border rounded-xl overflow-hidden bg-muted/30">
@@ -338,18 +338,21 @@ function PromptSummaryCard({
         <div className="flex-1 flex flex-wrap items-center gap-4 sm:gap-6 min-w-0">
           {assembly && counts ? (
             <>
+              {/* What one call carries: the system prompt and the tools sent
+                  in full. Deferred tools stay out of the model's context
+                  until loaded, so they are named below and never added in. */}
               <div>
-                <div className="text-2xl font-semibold tabular-nums">{formatBytes(counts.systemBytes + counts.toolsBytes)}</div>
-                <div className="text-[10px] uppercase tracking-wide text-muted-foreground">size</div>
+                <div className="text-2xl font-semibold tabular-nums">{formatBytes(counts.callBytes)}</div>
+                <div className="text-[10px] uppercase tracking-wide text-muted-foreground">size per call</div>
                 <div className="text-[10px] font-mono text-muted-foreground tabular-nums mt-0.5">
-                  {formatBytes(counts.systemBytes)} + {formatBytes(counts.toolsBytes)}
+                  {formatBytes(counts.systemBytes)} + {formatBytes(counts.eagerTools.bytes)}
                 </div>
               </div>
               <div>
-                <div className="text-2xl font-semibold tabular-nums">~{formatCount(counts.systemTokens + counts.toolsTokens)}</div>
-                <div className="text-[10px] uppercase tracking-wide text-muted-foreground">tokens</div>
+                <div className="text-2xl font-semibold tabular-nums">~{formatCount(counts.callTokens)}</div>
+                <div className="text-[10px] uppercase tracking-wide text-muted-foreground">tokens per call</div>
                 <div className="text-[10px] font-mono text-muted-foreground tabular-nums mt-0.5">
-                  ~{formatCount(counts.systemTokens)} + ~{formatCount(counts.toolsTokens)}
+                  ~{formatCount(counts.systemTokens)} + ~{formatCount(counts.eagerTools.tokens)}
                 </div>
               </div>
               <div className="min-w-0">
@@ -357,9 +360,15 @@ function PromptSummaryCard({
                   {assembly.provider}/{assembly.model}
                 </div>
                 <div className="text-[10px] text-muted-foreground px-2 mt-1">
-                  assembled {formatTimeAgo(assembly.assembledAt)} · new web chat · {counts.toolCount} tools
-                  {deferredCount > 0 ? ` (${deferredCount} deferred)` : ""}
+                  assembled {formatTimeAgo(assembly.assembledAt)} · new web chat · {assembly.tools.length} tools
+                  {deferred && deferred.count > 0 ? `, ${counts.eagerTools.count} sent in full` : ""}
                 </div>
+                {deferred && deferred.count > 0 && (
+                  <div className="text-[10px] text-muted-foreground px-2 mt-0.5">
+                    Not counted: {deferred.count} deferred {deferred.count === 1 ? "tool" : "tools"}{" "}
+                    (~{formatCount(deferred.tokens)} tok), declared but loaded only when the agent needs one
+                  </div>
+                )}
               </div>
             </>
           ) : (
@@ -475,6 +484,7 @@ function AssembledToolsSection({
   const [open, setOpen] = useState(false);
   const [expandedTool, setExpandedTool] = useState<string | null>(null);
   const { tools, counts } = assembly;
+  const { eagerTools, deferredTools } = counts;
   const deferred = useMemo(() => new Set(assembly.deferredToolNames), [assembly.deferredToolNames]);
 
   const sorted = useMemo(
@@ -494,11 +504,19 @@ function AssembledToolsSection({
           <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
         )}
         <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Tool prompt</span>
-        <span className="text-[10px] px-2 py-0.5 rounded bg-muted text-muted-foreground">
-          {tools.length} tools{deferred.size > 0 ? ` · ${deferred.size} deferred` : ""}
-        </span>
-        <span className="text-[10px] px-2 py-0.5 rounded bg-muted text-muted-foreground tabular-nums">
-          {formatBytes(counts.toolsBytes)} · ~{formatCount(counts.toolsTokens)} tok
+        <span className="flex flex-wrap items-center gap-2 min-w-0">
+          <span className="text-[10px] px-2 py-0.5 rounded bg-muted text-muted-foreground tabular-nums">
+            {deferredTools.count > 0 ? `${eagerTools.count} sent in full` : `${eagerTools.count} tools`} ·{" "}
+            {formatBytes(eagerTools.bytes)} · ~{formatCount(eagerTools.tokens)} tok
+          </span>
+          {deferredTools.count > 0 && (
+            <span
+              className="text-[10px] px-2 py-0.5 rounded bg-muted text-muted-foreground tabular-nums"
+              title="Declared to the model and loaded only when the agent needs one, so not counted per call"
+            >
+              {deferredTools.count} deferred · {formatBytes(deferredTools.bytes)} · ~{formatCount(deferredTools.tokens)} tok
+            </span>
+          )}
         </span>
         <div className="flex-1" />
         <span
@@ -537,7 +555,7 @@ function AssembledToolsSection({
                   {deferred.has(tool.name) && (
                     <span
                       className="text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground shrink-0"
-                      title="Sent as a deferred definition: declared to the model, loaded when it asks"
+                      title="Declared to the model and loaded only when the agent needs one, so not counted per call"
                     >
                       deferred
                     </span>

@@ -20,6 +20,13 @@ export interface AssembledTool {
   parameters: unknown;
 }
 
+/** A group of the request's tools and their size as the request serializes them. */
+export interface AssembledToolsSize {
+  count: number;
+  bytes: number;
+  tokens: number;
+}
+
 export interface PromptAssembly {
   agentId: string;
   surface: string;
@@ -27,14 +34,20 @@ export interface PromptAssembly {
   provider: string;
   model: string;
   systemPrompt: string;
+  /** Every tool on the request, deferred ones included. */
   tools: AssembledTool[];
   deferredToolNames: string[];
+  /** The runtime's sizes (`runtime/src/agents/prompt-config/assemble.ts`). */
   counts: {
     systemBytes: number;
     systemTokens: number;
-    toolCount: number;
-    toolsBytes: number;
-    toolsTokens: number;
+    /** Tools sent in full: in the model's context on every call. */
+    eagerTools: AssembledToolsSize;
+    /** Tools declared but loaded only when the agent needs one: not in a call's size. */
+    deferredTools: AssembledToolsSize;
+    /** What one call carries: the system prompt plus the eager tools. */
+    callBytes: number;
+    callTokens: number;
   };
 }
 

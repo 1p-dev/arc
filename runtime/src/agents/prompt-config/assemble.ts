@@ -10,6 +10,13 @@
  * builds one that never runs. The Prompt tab's system prompt and tools card
  * reads it.
  *
+ * The sizes count what one call carries: the system prompt and the tools sent
+ * in full. Deferred tools ride on the request too, but the model does not hold
+ * them in its context until the agent loads one (measured on 2026-11-10: main's
+ * first calls on Opus used about 34.4k prompt tokens, against 35.2k system
+ * tokens and 153.9k for its 202 deferred tools), so they are sized apart and
+ * left out of the per-call total.
+ *
  * The runner is loaded lazily (`assemble.runtime.ts`), so `rpc.ts` and
  * everything importing it stay light.
  */
@@ -37,12 +44,38 @@ export type PromptAssembleReport = {
   counts: {
     systemBytes: number;
     systemTokens: number;
-    toolCount: number;
-    /** The tools as the request serializes them: name, description and schema. */
-    toolsBytes: number;
-    toolsTokens: number;
+    /**
+     * The tools sent in full: on the request and not deferred, so in the
+     * model's context on every call. On a model with no deferred loading the
+     * dry run defers nothing, and this is every tool.
+     */
+    eagerTools: PromptToolsSize;
+    /**
+     * The tools in `deferredToolNames`: declared on the request, but loaded
+     * into the model's context only when the agent needs one.
+     */
+    deferredTools: PromptToolsSize;
+    /** What one call carries: the system prompt plus the eager tools, never the deferred ones. */
+    callBytes: number;
+    callTokens: number;
   };
 };
+
+/** A group of the request's tools, sized as the request serializes them: name, description and schema. */
+export type PromptToolsSize = {
+  count: number;
+  bytes: number;
+  tokens: number;
+};
+
+function sizeTools(tools: AssembledPromptTool[], tokenizerFamily: string): PromptToolsSize {
+  const json = tools.length > 0 ? JSON.stringify(tools) : "";
+  return {
+    count: tools.length,
+    bytes: Buffer.byteLength(json, "utf8"),
+    tokens: estimateTokensFromText(json, tokenizerFamily), // secret-scan-ok: a token count
+  };
+}
 
 /** Sizes are UTF-8 bytes; tokens are estimates in the model's tokenizer family. */
 export function buildPromptAssembleReport(params: {
@@ -53,7 +86,19 @@ export function buildPromptAssembleReport(params: {
   assembledAt: number;
 }): PromptAssembleReport {
   const { input, tokenizerFamily } = params;
-  const toolsJson = input.tools.length > 0 ? JSON.stringify(input.tools) : "";
+  // The split is the dry run's own answer for the model the chat would use,
+  // read off the request's tools so the two groups always add up to the list.
+  const deferredNames = new Set(input.deferredToolNames);
+  const eagerTools = sizeTools(
+    input.tools.filter((tool) => !deferredNames.has(tool.name)),
+    tokenizerFamily,
+  );
+  const deferredTools = sizeTools(
+    input.tools.filter((tool) => deferredNames.has(tool.name)),
+    tokenizerFamily,
+  );
+  const systemBytes = Buffer.byteLength(input.systemPrompt, "utf8");
+  const systemTokens = estimateTokensFromText(input.systemPrompt, tokenizerFamily); // secret-scan-ok: a token count
   return {
     agentId: params.agentId,
     surface: params.surface,
@@ -65,11 +110,12 @@ export function buildPromptAssembleReport(params: {
     tools: input.tools,
     deferredToolNames: input.deferredToolNames,
     counts: {
-      systemBytes: Buffer.byteLength(input.systemPrompt, "utf8"),
-      systemTokens: estimateTokensFromText(input.systemPrompt, tokenizerFamily), // secret-scan-ok: a token count
-      toolCount: input.tools.length,
-      toolsBytes: Buffer.byteLength(toolsJson, "utf8"),
-      toolsTokens: estimateTokensFromText(toolsJson, tokenizerFamily), // secret-scan-ok: a token count
+      systemBytes,
+      systemTokens,
+      eagerTools,
+      deferredTools,
+      callBytes: systemBytes + eagerTools.bytes,
+      callTokens: systemTokens + eagerTools.tokens, // secret-scan-ok: a token count
     },
   };
 }
