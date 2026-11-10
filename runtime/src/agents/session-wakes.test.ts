@@ -28,12 +28,34 @@ describe("the wakes a stopped session set", () => {
     expect(isSessionWake({ ...timer(HALTED), createdBy }, HALTED)).toBe(false);
   });
 
-  it.each(["every", "cron", "times"])("leave a recurring %s job, a timer or a task", (kind) => {
-    for (const payloadKind of ["sessionInput", "agentTurn"]) {
-      expect(
-        isSessionWake({ id: "r", sessionKey: HALTED, schedule: { kind }, payload: { kind: payloadKind } }, HALTED),
-      ).toBe(false);
-    }
+  // Re-check of the lane F review, finding 1(a): a halted manager's own
+  // repeating timer woke it. A timer the session set is its own, whatever
+  // its schedule.
+  it.each(["every", "cron", "times"])("are its own timers that repeat on a %s schedule", (kind) => {
+    expect(
+      isSessionWake({ id: "r", sessionKey: HALTED, schedule: { kind }, payload: { kind: "sessionInput" } }, HALTED),
+    ).toBe(true);
+  });
+
+  it.each(["every", "cron", "times"])("leave a recurring %s task, a standing schedule", (kind) => {
+    expect(
+      isSessionWake({ id: "r", sessionKey: HALTED, schedule: { kind }, payload: { kind: "agentTurn" } }, HALTED),
+    ).toBe(false);
+  });
+
+  it("leave a repeating timer a person asked for", () => {
+    expect(
+      isSessionWake(
+        {
+          id: "r",
+          sessionKey: HALTED,
+          createdBy: { provider: "telegram", senderId: "42" },
+          schedule: { kind: "every" },
+          payload: { kind: "sessionInput" },
+        },
+        HALTED,
+      ),
+    ).toBe(false);
   });
 
   // Hostile: a stop reaches only the sessions in the branch, matched exactly.
