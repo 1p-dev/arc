@@ -198,6 +198,23 @@ describe("stopSessionBranch", () => {
     expect(setup.log.lines.map((line) => line.fields.evt)).toEqual([BRANCH_STOP_EVENTS.listingFailed]);
   });
 
+  it("reads the branch once when its sweep stopped nothing", async () => {
+    const idle = node("agent:main:subagent:idle", 1, ROOT);
+    let reads = 0;
+    const setup = deps({
+      nodes: [],
+      listing: () => {
+        reads += 1;
+        return [[idle]];
+      },
+    });
+    setup.deps.stopSession = async (target) => ({ killed: false, label: target.key });
+
+    await stopSessionBranch({ sessionKey: ROOT, seen: new Set(), deps: setup.deps });
+
+    expect(reads).toBe(1);
+  });
+
   it("sweeps every page of the listing, not only the first", async () => {
     const first = node("agent:main:subagent:first", 1, ROOT);
     const second = node("agent:main:subagent:second", 2, first.key);

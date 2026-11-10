@@ -164,7 +164,11 @@ export async function stopSessionBranch(params: {
     return acted;
   }
 
-  /** Decide on one listed session; true when it was stopped or tried. */
+  /**
+   * Decide on one listed session; true when something was stopped, its own
+   * run or a run below it. Only then can a session have been started while
+   * the sweep ran, so only then is the branch read a second time.
+   */
   async function sweepNode(node: SessionTreeNode): Promise<boolean> {
     if (!isBelow(node.key)) {
       log.warn(
@@ -191,15 +195,18 @@ export async function stopSessionBranch(params: {
         result.killed += 1;
         result.labels.push(stopped.label);
       }
-      add(await deps.stopRegistryBelow(node.key, seen));
+      const below = await deps.stopRegistryBelow(node.key, seen);
+      add(below);
+      return stopped.killed || below.keys.length > 0;
     } catch (error) {
       log.warn(
         { evt: BRANCH_STOP_EVENTS.nodeFailed, session: node.key, root: sessionKey, error: String(error) },
         "could not stop this session; the rest of the branch goes on",
       );
       result.failed.push(node.key);
+      // It may still be running and starting others: read again.
+      return true;
     }
-    return true;
   }
 
   /** The registry's runs below one session, inside the same guard; true when it stopped any. */
