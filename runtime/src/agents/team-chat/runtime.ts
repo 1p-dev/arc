@@ -4,6 +4,8 @@ import { callGateway } from "../../gateway/call.js";
 import { createPluginRuntime } from "../../plugins/runtime/index.js";
 import { inheritSessionProjectId } from "../../projects/store.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
+import { readArcTeamEntryFromStore, recordArcTeamLed, writeArcTeam } from "../../sessions/arc-team-store.js";
+import { parseArcStart } from "../../sessions/arc-team.js";
 import { isEmptyHandOver, readSessionHandOver, type SessionHandOver } from "../../sessions/session-hand-over.js";
 import { spawnChatDescription, spawnChatTitle } from "../../sessions/spawn-chat-identity.js";
 import type { TeamChatCausalChain, TeamChatMessageDescriptor } from "../../sessions/team-chat.js";
@@ -164,6 +166,11 @@ export function createAgentChatRuntime(
     resolveAgentProjectScope: overrides?.resolveAgentProjectScope ?? agentProjectScopeResolver,
     applySessionHandOver: overrides?.applySessionHandOver ?? applySessionHandOver,
     labelTakeover: overrides?.labelTakeover ?? { plan: planLabelTakeover, claim: claimLabelFromHolder },
+    arcTeams: overrides?.arcTeams ?? {
+      read: readArcTeamEntryFromStore,
+      write: writeArcTeam,
+      recordLed: recordArcTeamLed,
+    },
   };
   return async (args: Record<string, unknown>, _onUpdate?: AgentToolUpdateCallback<unknown>) => {
     // Tool instances live for the whole embedded attempt, but site_admin can
@@ -438,6 +445,12 @@ export function createAgentChatRuntime(
       }
       handOver = isEmptyHandOver(readHandOver.value) ? undefined : readHandOver.value;
     }
+    // The team the new session joins and its role (arc), refused by shape
+    // before anything is created, as the hand-over above.
+    const arcStart = parseArcStart(action, args);
+    if (!arcStart.ok) {
+      return jsonResult({ status: "error", error: arcStart.message });
+    }
     const chain = nextWakeChain(parentChain, senderDeviceDenial);
     const started = await startTeamChatExchange({
       // What the new chat is called and what it is for, in the starter's own
@@ -452,6 +465,7 @@ export function createAgentChatRuntime(
               }),
               description: spawnChatDescription(typeof args.description === "string" ? args.description : undefined),
               ...(typeof args.label === "string" && args.label.trim() ? { label: args.label.trim() } : {}),
+              ...arcStart.value,
             }
           : undefined,
       handOver,
@@ -499,6 +513,8 @@ export function createAgentChatRuntime(
         ...(exchange.replaced ? { replaced: exchange.replaced } : {}),
         // The start's pins: the 64 KB warning, and a toolset's tools left out.
         ...(exchange.pins ? { pins: exchange.pins } : {}),
+        ...(exchange.team ? { team: exchange.team } : {}),
+        ...(exchange.role ? { role: exchange.role } : {}),
       },
       [outgoingDescriptor],
     );

@@ -47,6 +47,8 @@ describe("the journal tool", () => {
           at: "2026-11-10T09:00:00.000Z",
           who: "worker-one",
           session: ARC.worker1.sessionKey,
+          role: "worker",
+          teams: ["team-build"],
           manager: ARC.manager.sessionKey,
           status: "active",
           note: "Building the store",
@@ -72,6 +74,19 @@ describe("the journal tool", () => {
     await expect(
       tool(ARC.worker1.sessionKey).execute("call-1", { action: "read", note: "x", files: ["a.ts"] }),
     ).rejects.toThrow(/^read does not take note, files/);
+  });
+
+  it("a write that names its team or role is refused: the journal stamps them from the session rows", async () => {
+    const { tool } = setup();
+    await expect(
+      tool(ARC.worker1.sessionKey).execute("call-1", {
+        action: "write",
+        status: "active",
+        note: "x",
+        team: "team-other",
+        role: "manager",
+      }),
+    ).rejects.toThrow(/^write does not take team, role/);
   });
 
   it("a forged identity that got past the check still writes as the run's session", async () => {

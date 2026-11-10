@@ -4,6 +4,7 @@ import { JournalUnavailableError } from "../../journal/database.js";
 import { JOURNAL_LIMITS, JOURNAL_SCOPES, JOURNAL_STATUSES } from "../../journal/fields.js";
 import { appendJournalEntry, queryJournal, type JournalServiceDeps } from "../../journal/service.js";
 import type { JournalEntryView } from "../../journal/store.js";
+import { ARC_ROLES } from "../../sessions/arc-team.js";
 import { optionalStringEnum, stringEnum } from "../schema/typebox.js";
 import { jsonResult, ToolInputError } from "./common.js";
 import { toolErrorResult } from "./registry/tool-result.js";
@@ -30,7 +31,8 @@ const DESCRIPTION =
   "Arc's journal: the shared record of what each session in a tree is doing and has done. " +
   "action=write records one entry for THIS session: status (active, waiting, blocked, completed or failed) and a short note are required; taskId and files (paths you touched, as data) are optional. " +
   "Put the detail of your work here rather than in messages up the tree. " +
-  "action=read returns entries newest first, from your own branch (you and every session below you) unless scope says tree or all; filter by since, until or withinMinutes, status, file (a file name or the tail of a path), taskId, who (a label or session key) and text. " +
+  "action=read returns entries newest first, from your own branch (you and every session below you) unless scope says tree or all; filter by since, until or withinMinutes, status, file (a file name or the tail of a path), taskId, who (a label or session key), team, role and text. " +
+  "Every entry is stamped with its writer's role and the team ids it belongs to (its team and every team above it); team reads a team and every team below it, across your whole tree unless scope says otherwise. " +
   "A result with next has more: pass it back as cursor.";
 
 const JournalInput = Type.Object(
@@ -80,6 +82,13 @@ const JournalInput = Type.Object(
     who: Type.Optional(
       Type.String({ maxLength: JOURNAL_LIMITS.whoChars, description: "read: entries by this label or session key." }),
     ),
+    team: Type.Optional(
+      Type.String({
+        maxLength: JOURNAL_LIMITS.teamChars,
+        description: "read: entries of this team and every team below it, by team id (scope defaults to tree).",
+      }),
+    ),
+    role: optionalStringEnum(ARC_ROLES, { description: "read: entries by managers, or by workers." }),
     text: Type.Optional(
       Type.String({ maxLength: JOURNAL_LIMITS.textChars, description: "read: entries whose note contains this text." }),
     ),
@@ -103,6 +112,8 @@ const READ_ONLY: readonly string[] = [
   "withinMinutes",
   "file",
   "who",
+  "team",
+  "role",
   "text",
   "limit",
   "cursor",
@@ -130,6 +141,8 @@ function entryForModel(entry: JournalEntryView, withRoot: boolean): Record<strin
     at: new Date(entry.at).toISOString(),
     who: entry.who,
     session: entry.sessionKey,
+    ...(entry.role ? { role: entry.role } : {}),
+    ...(entry.teams.length > 0 ? { teams: entry.teams } : {}),
     ...(entry.managerKey ? { manager: entry.managerKey } : {}),
     ...(withRoot ? { root: entry.rootKey } : {}),
     status: entry.status,

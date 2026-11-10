@@ -49,6 +49,8 @@ const LIVE_ROW_OWNS = [
   // The `pins` tool writes this mid-run too: a session pins for itself in its
   // own turn, and a run-start snapshot would put the old list back.
   "pins",
+  // `teammate` start appends to it during the starter's own turn.
+  "arcTeamsLed",
 ] as const satisfies readonly (keyof SessionEntry)[];
 
 export function mergeSessionEntryPreservingLoadState(

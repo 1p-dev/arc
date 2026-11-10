@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import type { Skill } from "@earendil-works/pi-coding-agent/core/skills";
 import type { ChatType } from "../../channels/chat-type.js";
 import type { ChannelId } from "../../channels/plugins/types.js";
+import type { ArcRole } from "../../sessions/arc-team.js";
 import type { DeliveryContext } from "../../utils/delivery-context.js";
 import type { TtsAutoMode } from "../types.tts.js";
 
@@ -435,6 +436,20 @@ export type SessionEntry = {
    */
   haltedAt?: number;
   haltedBy?: string;
+  /**
+   * Arc's team: the id of the team this session belongs to, a short slug its
+   * manager's manager made, and its role in it (`sessions/arc-team.ts`).
+   * Written once, by `teammate` start; absent on a session started without
+   * one. Not arc's lineage "team" above, which is derived from who spawned whom.
+   */
+  arcTeam?: string;
+  arcRole?: ArcRole;
+  /**
+   * The teams this session leads: each team it started a session into that
+   * was not its own. Appended mid-run by `teammate` start, so the live row
+   * owns it (`merge-load-state.ts`).
+   */
+  arcTeamsLed?: string[];
   channel?: string;
   groupId?: string;
   subject?: string;

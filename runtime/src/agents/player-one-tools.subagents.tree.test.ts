@@ -208,10 +208,65 @@ describe("subagents list below and above", () => {
   });
 });
 
+describe("subagents list beside", () => {
+  it("the beside view shows siblings and not others: not itself, not its own sessions, not a stale row", async () => {
+    seed(SIBLING, MAIN, 1);
+    seed(NEPHEW, SIBLING, 2);
+    seed(OUTSIDER, MAIN, 1);
+    entries.set(SIBLING, {
+      sessionId: "sid-sibling",
+      updatedAt: 1,
+      label: "docs-lead",
+      description: "Write the docs.",
+      statusLine: "drafting the guide",
+      arcTeam: "team-docs",
+      arcRole: "manager",
+    } as SessionEntry);
+    entries.set(OUTSIDER, { sessionId: "sid-outsider", updatedAt: 1, label: "outsider" } as SessionEntry);
+
+    const result = await createSubagentsTool({ agentSessionKey: MANAGER, ...OWN_RUN }).execute("call-beside", {
+      action: "list",
+      beside: true,
+    });
+
+    expect(textOf(result).split("\n")).toEqual([
+      `beside (under ${MAIN}):`,
+      `- docs-lead [subagent, idle, manager of team-docs] ${SIBLING} - Write the docs. (now: drafting the guide)`,
+    ]);
+    expect(result.details).toMatchObject({
+      status: "ok",
+      beside: {
+        managerKey: MAIN,
+        truncated: false,
+        sessions: [{ key: SIBLING, label: "docs-lead", team: "team-docs" }],
+      },
+    });
+  });
+
+  it("each row and the caller's own line show role and team", async () => {
+    entries.set(WORKER, {
+      sessionId: "sid-worker",
+      updatedAt: 1,
+      label: "worker",
+      status: "done",
+      arcTeam: "team-auth",
+      arcRole: "worker",
+    } as SessionEntry);
+    const result = await createSubagentsTool({ agentSessionKey: MANAGER, ...OWN_RUN }).execute("call-self", {
+      action: "list",
+      below: 1,
+    });
+
+    expect(textOf(result)).toContain(`- worker [subagent, done, worker in team-auth] ${WORKER}`);
+    expect(result.details).toMatchObject({ self: { sessionKey: MANAGER, teamsLed: [] } });
+  });
+});
+
 describe("a session that keeps the narrow view", () => {
   it.each([
     ["more than one level below", { below: 2 }],
     ["anything above", { above: 1 }],
+    ["beside it", { beside: true }],
   ])("a sandboxed session may not look %s", async (_name, extra) => {
     const result = await createSubagentsTool({ agentSessionKey: MAIN, sandboxed: true, runId: OWN_RUN.runId }).execute(
       "call-sandboxed",

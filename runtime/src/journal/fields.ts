@@ -19,6 +19,7 @@
  */
 
 import { redactSensitiveText } from "../logging/redact.js";
+import type { ArcRole } from "../sessions/arc-team.js";
 
 export const JOURNAL_STATUSES = ["active", "waiting", "blocked", "completed", "failed"] as const;
 export type JournalStatus = (typeof JOURNAL_STATUSES)[number];
@@ -32,6 +33,8 @@ export const JOURNAL_LIMITS = {
   pathChars: 512,
   taskIdChars: 128,
   whoChars: 256,
+  /** A team id (`sessions/arc-team.ts`). */
+  teamChars: 64,
   textChars: 200,
   /** 30 days: a reader asks for minutes or hours; `since` reaches further back. */
   withinMinutesMax: 30 * 24 * 60,
@@ -56,6 +59,9 @@ export type JournalReadFilters = {
   file: string | null;
   taskId: string | null;
   who: string | null;
+  /** Only entries whose set of team ids holds this one: the team and every team below it. */
+  team: string | null;
+  role: ArcRole | null;
   text: string | null;
   limit: number;
   cursor: JournalCursor | null;

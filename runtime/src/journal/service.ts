@@ -97,6 +97,8 @@ export async function appendJournalEntry(
     note: fields.value.note,
     files: fields.value.files,
     idemKey: duplicateKey(params.idemKey, fields.value),
+    role: identity.role,
+    teams: identity.teams,
   });
   return { ok: true, ...written, identity };
 }

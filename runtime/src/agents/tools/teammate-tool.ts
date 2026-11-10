@@ -128,6 +128,20 @@ const TeammateToolSchema = Type.Object({
       },
     ),
   ),
+  team: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 64,
+      description:
+        "action=start only. Optional. The id of the team the new session joins, a short slug you made, such as \"team-a1b2\". Left out, it joins your own team. Naming a team that is not yours founds it under you: you lead it. A replacement under an ended session's label keeps that session's team. The journal stamps every entry with it.",
+    }),
+  ),
+  role: Type.Optional(
+    Type.Union([Type.Literal("manager"), Type.Literal("worker")], {
+      description:
+        "action=start only. Optional. The new session's role in its team: manager or worker (a specialist is a worker). Default worker; a replacement keeps its position's.",
+    }),
+  ),
 });
 
 export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentTool {
@@ -226,6 +240,9 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         replyId: details.replyId,
         sessionKey: details.sessionKey,
         hopsRemaining: details.hopsRemaining,
+        // action=start: the new session's team and role (arc).
+        ...(details.team !== undefined ? { team: details.team } : {}),
+        ...(details.role !== undefined ? { role: details.role } : {}),
         error: details.error,
         // WHICH SHAPE THIS ANSWER IS. A remote teammate's accepted send carries
         // no `sessionKey` and no `threadId`, so without this the model reads an

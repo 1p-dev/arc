@@ -1,3 +1,4 @@
+import { ARC_ROLES } from "../sessions/arc-team.js";
 import { decodeJournalCursor } from "./cursor.js";
 import {
   hasJournalControlCharacter,
@@ -14,7 +15,8 @@ import {
 /**
  * A journal read's filters, parsed once where the read arrives (the tool or
  * `journal.query`). Every filter is optional; the scope defaults to the
- * caller's own branch when there is a caller, and the limit to twenty.
+ * caller's own branch when there is a caller (its tree when it names a team),
+ * and the limit to twenty.
  */
 
 const refuse = (field: string, message: string): JournalFieldRefusal => ({ ok: false, field, message });
@@ -121,6 +123,14 @@ export function parseJournalRead(
   if (!who.ok) {
     return who;
   }
+  const team = text(raw.team, "team", JOURNAL_LIMITS.teamChars);
+  if (!team.ok) {
+    return team;
+  }
+  const role = oneOf(raw.role, "role", ARC_ROLES);
+  if (!role.ok) {
+    return role;
+  }
   const needle = text(raw.text, "text", JOURNAL_LIMITS.textChars);
   if (!needle.ok) {
     return needle;
@@ -144,13 +154,17 @@ export function parseJournalRead(
   return {
     ok: true,
     value: {
-      scope: scope.value ?? opts.defaultScope,
+      // A team's read is the whole team wherever the reader sits: past its
+      // own branch, still inside its tree.
+      scope: scope.value ?? (team.value !== null && opts.defaultScope === "branch" ? "tree" : opts.defaultScope),
       sinceMs: span.value.sinceMs,
       untilMs: span.value.untilMs,
       status: status.value,
       file: file.value,
       taskId: taskId.value,
       who: who.value,
+      team: team.value,
+      role: role.value,
       text: needle.value,
       limit: limit.value ?? JOURNAL_LIMITS.defaultLimit,
       cursor,

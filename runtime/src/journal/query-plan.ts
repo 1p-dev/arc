@@ -7,10 +7,12 @@ import type { JournalReadFilters } from "./fields.js";
  * Every read walks ONE index newest first, named with `INDEXED BY` so the plan
  * cannot drift with the data, and stops after `scanRows` rows whatever the
  * other filters are. The most selective filter present drives the walk (a
- * file name, a task, a writer, the caller's branch or tree, a status, else
- * time); everything else is checked on the rows the walk yields, here, in
- * `keep`. So no read reads the whole table: one that finds too little in its
- * window says so with a cursor, and the next read resumes where it stopped.
+ * file name, a task, a writer, a team, the caller's branch or tree, a status,
+ * else time; a team walks `journal_teams` as a file name walks
+ * `journal_files`); everything else is checked on the rows the walk yields,
+ * here, in `keep`. So no read reads the whole table: one that finds too little
+ * in its window says so with a cursor, and the next read resumes where it
+ * stopped.
  */
 
 export type JournalScopeResolved =
@@ -28,6 +30,9 @@ export type JournalRow = {
   status: string;
   task_id: string | null;
   note: string;
+  role: string | null;
+  /** The entry's set of team ids as stored, a JSON array; null before teams. */
+  teams: string | null;
   /** The file-name walk only: the path of the file row that matched. */
   matched_path?: string;
 };
@@ -41,11 +46,30 @@ export type JournalScanPlan = {
   keep: (row: JournalRow) => boolean;
 };
 
-const COLUMNS = "id, at, who, session_key, manager_key, root_key, status, task_id, note";
+const COLUMNS = "id, at, who, session_key, manager_key, root_key, status, task_id, note, role, teams";
 const E_COLUMNS =
-  "e.id, e.at, e.who, e.session_key, e.manager_key, e.root_key, e.status, e.task_id, e.note, f.path AS matched_path";
+  "e.id, e.at, e.who, e.session_key, e.manager_key, e.root_key, e.status, e.task_id, e.note, e.role, e.teams";
 
-type Driver = { index: string; column?: string; equals: Array<[string, string]> };
+/** The walks that go through a side table, joined back to the entry: a file name, or a team. */
+const SIDE_WALKS = {
+  f: { from: "journal_files f", select: `${E_COLUMNS}, f.path AS matched_path` },
+  t: { from: "journal_teams t", select: E_COLUMNS },
+} as const;
+
+type Driver = { index: string; side?: keyof typeof SIDE_WALKS; equals: Array<[string, string]> };
+
+/** An entry's set of team ids, from the stored JSON; empty for an entry written before teams. */
+export function parseJournalTeams(raw: string | null): string[] {
+  if (!raw) {
+    return [];
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((team): team is string => typeof team === "string") : [];
+  } catch {
+    return [];
+  }
+}
 
 function hasSeparator(path: string): boolean {
   return path.includes("/") || path.includes("\\");
@@ -73,7 +97,7 @@ function sessionKeyNamed(who: string | null): string | null {
 
 function chooseDriver(filters: JournalReadFilters, scope: JournalScopeResolved): Driver {
   if (filters.file !== null) {
-    return { index: "idx_journal_files_name", equals: [["f.name", journalFileName(filters.file)]] };
+    return { index: "idx_journal_files_name", side: "f", equals: [["f.name", journalFileName(filters.file)]] };
   }
   if (filters.taskId !== null) {
     return { index: "idx_journal_entries_task", equals: [["task_id", filters.taskId]] };
@@ -84,6 +108,10 @@ function chooseDriver(filters: JournalReadFilters, scope: JournalScopeResolved):
   }
   if (filters.who !== null) {
     return { index: "idx_journal_entries_who", equals: [["who", filters.who]] };
+  }
+  if (filters.team !== null) {
+    // The WITHOUT ROWID table's own key (team, at, entry_id), by the name SQLite gives it.
+    return { index: "sqlite_autoindex_journal_teams_1", side: "t", equals: [["t.team", filters.team]] };
   }
   if (scope.kind === "branch" && scope.sessionKeys.length === 1) {
     return { index: "idx_journal_entries_session", equals: [["session_key", scope.sessionKeys[0]]] };
@@ -115,6 +143,8 @@ function keepFor(filters: JournalReadFilters, scope: JournalScopeResolved): (row
     (filters.status === null || row.status === filters.status) &&
     (filters.taskId === null || row.task_id === filters.taskId) &&
     (filters.who === null || (whoKey !== null ? row.session_key === whoKey : row.who === filters.who)) &&
+    (filters.team === null || parseJournalTeams(row.teams).includes(filters.team)) &&
+    (filters.role === null || row.role === filters.role) &&
     (scope.kind === "all" || row.root_key === scope.rootKey) &&
     (members === null || members.has(row.session_key)) &&
     (fileSuffix === null || endsWithPath(row.matched_path, fileSuffix)) &&
@@ -128,9 +158,9 @@ export function planJournalScan(
   scanRows: number,
 ): JournalScanPlan {
   const driver = chooseDriver(filters, scope);
-  const files = driver.index === "idx_journal_files_name";
-  const at = files ? "f.at" : "at";
-  const id = files ? "f.entry_id" : "id";
+  const side = driver.side ? SIDE_WALKS[driver.side] : null;
+  const at = driver.side ? `${driver.side}.at` : "at";
+  const id = driver.side ? `${driver.side}.entry_id` : "id";
   const where: string[] = driver.equals.map(([column]) => `${column} = ?`);
   const params: Array<string | number> = driver.equals.map(([, value]) => value);
   if (filters.sinceMs !== null) {
@@ -147,10 +177,10 @@ export function planJournalScan(
   }
   params.push(scanRows);
   const whereSql = where.length > 0 ? `WHERE ${where.join(" AND ")}` : "";
-  const sql = files
-    ? `SELECT ${E_COLUMNS} FROM journal_files f INDEXED BY ${driver.index}
-         JOIN journal_entries e ON e.id = f.entry_id
-         ${whereSql} ORDER BY f.at DESC, f.entry_id DESC LIMIT ?`
+  const sql = side
+    ? `SELECT ${side.select} FROM ${side.from} INDEXED BY ${driver.index}
+         JOIN journal_entries e ON e.id = ${id}
+         ${whereSql} ORDER BY ${at} DESC, ${id} DESC LIMIT ?`
     : `SELECT ${COLUMNS} FROM journal_entries INDEXED BY ${driver.index}
          ${whereSql} ORDER BY at DESC, id DESC LIMIT ?`;
   return { index: driver.index, sql, params, keep: keepFor(filters, scope) };

@@ -2,11 +2,14 @@ import crypto from "node:crypto";
 import { isAuthorizedAcpSession } from "../../acp/runtime/session-authority.js";
 import type { callGateway } from "../../gateway/call.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
+import { formatErrorMessage } from "../../infra/errors.js";
 import { redactSensitiveText } from "../../logging/redact.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { PluginRuntime } from "../../plugins/runtime/types.js";
 import { inheritSessionProjectId } from "../../projects/store.js";
 import { isAcpSessionKey, isSubagentSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import type { recordArcTeamLed, writeArcTeam } from "../../sessions/arc-team-store.js";
+import { decideArcStartTeam, type ArcRole, type ArcTeamEntryReader } from "../../sessions/arc-team.js";
 import type { SessionHandOver } from "../../sessions/session-hand-over.js";
 import { writeSpawnChatTitle } from "../../sessions/spawn-chat-identity.js";
 import type { TeamChatCausalChain, TeamChatRecord, TeamChatRunContext } from "../../sessions/team-chat.js";
@@ -39,6 +42,8 @@ export type TeamChatRuntimeDeps = {
   applySessionHandOver: ApplySessionHandOver;
   /** A label `start` names, taken from an ended session below the starter (`label-takeover.ts`). */
   labelTakeover: { plan: typeof planLabelTakeover; claim: typeof claimLabelFromHolder };
+  /** The new session's team and role, and the team its manager now leads (`sessions/arc-team-store.ts`). */
+  arcTeams: { read: ArcTeamEntryReader; write: typeof writeArcTeam; recordLed: typeof recordArcTeamLed };
 };
 
 type OrientedThread = {
@@ -87,6 +92,9 @@ export type StartedTeamChatExchange = {
   replaced?: { sessionKey: string; label: string };
   /** What the start's hand-over says: the 64 KB warning, and a toolset's tools left out. */
   pins?: HandOverNotes;
+  /** The new session's team, when it has one, and its role (arc). */
+  team?: string;
+  role?: ArcRole;
 };
 
 export function teamChatThreadStatus(thread: TeamChatThread) {
@@ -340,7 +348,12 @@ async function createTeamChatSession(params: {
   cfg: AgentChatToolContext["cfg"];
   /** How far the starter reaches below it: whether it may take a label from an ended session there. */
   reach: SubagentReach;
-}): Promise<{ replaced?: { sessionKey: string; label: string }; pins?: HandOverNotes }> {
+}): Promise<{
+  replaced?: { sessionKey: string; label: string };
+  pins?: HandOverNotes;
+  team?: string;
+  role: ArcRole;
+}> {
   // The starter's label is the session's position (arc), unique like every
   // label: one another session holds refuses the start before a row exists,
   // unless that session has ended below the starter, when the new session is
@@ -364,6 +377,14 @@ async function createTeamChatSession(params: {
   // A replacement goes where its position is, under the holder's own manager;
   // any other new session goes under its starter.
   const parentKey = takeover.kind === "planned" ? takeover.parentKey : params.oriented.senderSessionKey;
+  // Its team and role (arc): named, else its position's, else its manager's team.
+  const managerTeam = params.deps.arcTeams.read(parentKey)?.arcTeam;
+  const placed = decideArcStartTeam({
+    team: params.identity?.team,
+    role: params.identity?.role,
+    position: takeover.kind === "planned" ? takeover.position : undefined,
+    managerTeam,
+  });
   let created = false;
   let pins: HandOverNotes | undefined;
   try {
@@ -379,6 +400,8 @@ async function createTeamChatSession(params: {
       timeoutMs: 10_000,
     });
     created = true;
+    // Its team and role on its own row, inside the rollback like everything after it.
+    await params.deps.arcTeams.write({ sessionKey: params.oriented.recipientSessionKey, ...placed });
     const patched = await params.deps.callGateway<
       { modelRefused?: { message?: string; candidate?: string } } | undefined
     >({
@@ -492,9 +515,23 @@ async function createTeamChatSession(params: {
   } catch {
     // parentSessionKey + spawnedBy remain authoritative if the forward index fails.
   }
+  // A session placed in a team not its manager's founds that team under it:
+  // the manager now leads it. Best effort, as the forward index above.
+  if (placed.team && placed.team !== managerTeam) {
+    try {
+      await params.deps.arcTeams.recordLed({ sessionKey: parentKey, team: placed.team });
+    } catch (error) {
+      log.warn("team chat: the team a manager leads was not recorded", {
+        evt: "arc-team-led-not-recorded",
+        manager: parentKey,
+        error: formatErrorMessage(error),
+      });
+    }
+  }
   return {
     ...(takeover.kind === "planned" ? { replaced: { sessionKey: takeover.holderKey, label: takeover.movedTo } } : {}),
     ...(pins ? { pins } : {}),
+    ...placed,
   };
 }
 
@@ -518,6 +555,9 @@ export type TeamChatSessionIdentity = {
   description?: string;
   /** The unique label the starter gave the new session, trimmed; absent gets the generated one. */
   label?: string;
+  /** The team it joins and its role in it (arc), already parsed; see `decideArcStartTeam`. */
+  team?: string;
+  role?: ArcRole;
 };
 
 export async function startTeamChatExchange(params: {
@@ -601,7 +641,7 @@ export async function startTeamChatExchange(params: {
               senderIsOwner: params.options.senderIsOwner,
             }),
           })
-        : {};
+        : undefined;
       const delivery = await params.deps.deliverSessionInput({
         sessionKey: oriented.recipientSessionKey,
         idempotencyKey,
@@ -636,8 +676,9 @@ export async function startTeamChatExchange(params: {
           deliveryId: delivery.deliveryId,
           incoming,
           outgoing: { ...incoming, direction: "outgoing" },
-          ...(created.replaced ? { replaced: created.replaced } : {}),
-          ...(created.pins ? { pins: created.pins } : {}),
+          ...(created?.replaced ? { replaced: created.replaced } : {}),
+          ...(created?.pins ? { pins: created.pins } : {}),
+          ...(created ? { ...(created.team ? { team: created.team } : {}), role: created.role } : {}),
         },
       };
     } catch (error) {

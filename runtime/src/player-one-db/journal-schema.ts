@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 
 /** The journal database's schema version, kept in `PRAGMA user_version`. */
-export const JOURNAL_DB_SCHEMA_VERSION = 1;
+export const JOURNAL_DB_SCHEMA_VERSION = 2;
 
 /**
  * The schema of the arc journal's own database, journal.db
@@ -31,6 +31,16 @@ export const JOURNAL_DB_SCHEMA_VERSION = 1;
  * `(at, id)` so the walk is already in the order the reader wants and a cursor
  * resumes it with a range rather than an offset (`journal/query-plan.ts`
  * names the index each read uses).
+ *
+ * Version 2 (arc teams): `role` is the writer's role and `teams` the set of
+ * team ids the entry belongs to, a JSON array, both stamped from the writer's
+ * row (`sessions/arc-team.ts`); null on an entry written before. A read by
+ * team walks `journal_teams`, one row per (team, entry), kept by two triggers
+ * from `teams`: the smallest storage that reads by team through an index,
+ * one b-tree keyed in reading order (a WITHOUT ROWID table needs no second
+ * index), with the entry's own `teams` naming the rows its delete removes, so
+ * the prune's one DELETE takes them with it. An older build writing to this
+ * file leaves `teams` null, which the triggers skip.
  */
 export function ensureJournalSchema(db: DatabaseSync): void {
   const stored = Number((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version);
@@ -86,5 +96,37 @@ export function ensureJournalSchema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_journal_files_name
       ON journal_files(name, at, entry_id);
   `);
+  addColumnIfMissing(db, "role", "TEXT CHECK (role IN ('manager', 'worker'))");
+  addColumnIfMissing(db, "teams", "TEXT");
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS journal_teams (
+      team     TEXT NOT NULL,
+      at       INTEGER NOT NULL,
+      entry_id INTEGER NOT NULL,
+      PRIMARY KEY (team, at, entry_id)
+    ) WITHOUT ROWID;
+
+    CREATE TRIGGER IF NOT EXISTS journal_entries_teams_insert
+      AFTER INSERT ON journal_entries WHEN NEW.teams IS NOT NULL
+    BEGIN
+      INSERT OR IGNORE INTO journal_teams (team, at, entry_id)
+        SELECT value, NEW.at, NEW.id FROM json_each(NEW.teams) WHERE type = 'text';
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS journal_entries_teams_delete
+      AFTER DELETE ON journal_entries WHEN json_valid(OLD.teams)
+    BEGIN
+      DELETE FROM journal_teams
+       WHERE team IN (SELECT value FROM json_each(OLD.teams)) AND at = OLD.at AND entry_id = OLD.id;
+    END;
+  `);
   db.exec(`PRAGMA user_version = ${JOURNAL_DB_SCHEMA_VERSION};`);
+}
+
+/** One step of the upgrade, safe to repeat: an open that died after it runs it again. */
+function addColumnIfMissing(db: DatabaseSync, column: string, definition: string): void {
+  const columns = db.prepare("PRAGMA table_info(journal_entries)").all() as Array<{ name: string }>;
+  if (!columns.some((row) => row.name === column)) {
+    db.exec(`ALTER TABLE journal_entries ADD COLUMN ${column} ${definition}`);
+  }
 }

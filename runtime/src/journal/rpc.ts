@@ -39,6 +39,8 @@ const QUERY_PARAMS = new Set([
   "file",
   "taskId",
   "who",
+  "team",
+  "role",
   "text",
   "limit",
   "cursor",
@@ -108,6 +110,8 @@ export function createJournalHandlers(deps?: () => JournalServiceDeps): GatewayR
         sessionKey: identity.sessionKey,
         managerKey: identity.managerKey,
         rootKey: identity.rootKey,
+        role: identity.role,
+        teams: identity.teams,
       });
     }),
 

@@ -8,12 +8,16 @@ import { identifyJournalSession, type JournalIdentityDeps } from "./identity.js"
  * row says, through the one lineage owner. The store here is a map.
  */
 
-type Row = Pick<SessionEntry, "label" | "spawnedBy" | "parentSessionKey" | "rootSessionKey" | "spawnDepth">;
+type Row = Pick<
+  SessionEntry,
+  "label" | "spawnedBy" | "parentSessionKey" | "rootSessionKey" | "spawnDepth" | "arcTeam" | "arcRole" | "arcTeamsLed"
+>;
 
 function deps(rows: Record<string, Row>): JournalIdentityDeps {
   return {
     load: (sessionKey) => ({ canonicalKey: sessionKey.toLowerCase(), entry: rows[sessionKey.toLowerCase()] }),
     readLead: (sessionKey) => rows[sessionKey],
+    readTeamRow: (sessionKey) => rows[sessionKey],
   };
 }
 
@@ -33,6 +37,8 @@ describe("a journal writer's identity", () => {
       who: "worker-one",
       managerKey: MANAGER,
       rootKey: MAIN,
+      role: null,
+      teams: [],
     });
   });
 
@@ -42,6 +48,8 @@ describe("a journal writer's identity", () => {
       who: MAIN,
       managerKey: null,
       rootKey: MAIN,
+      role: null,
+      teams: [],
     });
   });
 

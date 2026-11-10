@@ -111,6 +111,7 @@ describe("teammate action=start replacing a session in its position", () => {
     movedTo: "release-notes-writer~s-old",
     claimLabel: "release-notes-writer~new-1234abcd",
     parentKey: "agent:main:subagent:manager",
+    position: {},
   } as const;
 
   function takeoverHarness(params: {

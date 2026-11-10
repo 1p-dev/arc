@@ -50,7 +50,7 @@ describe("journal.db", () => {
   it("a new file gets its tables, its indexes, WAL, incremental auto-vacuum and its schema version", () => {
     const db = openJournalDb(path.join(directory, JOURNAL_DB_FILENAME));
     try {
-      expect(names(db, "table")).toEqual(["journal_entries", "journal_files"]);
+      expect(names(db, "table")).toEqual(["journal_entries", "journal_files", "journal_teams"]);
       expect(names(db, "index")).toEqual(JOURNAL_INDEXES);
       expect(db.prepare("PRAGMA journal_mode").get()).toEqual({ journal_mode: "wal" });
       // 2 is INCREMENTAL: the prune can hand freed pages back without a VACUUM.

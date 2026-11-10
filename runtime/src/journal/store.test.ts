@@ -23,6 +23,8 @@ describe("the journal store", () => {
         taskId: "t-1",
         files: ["b/z.ts", "a/y.ts"],
         note: "working",
+        role: null,
+        teams: [],
       },
     ]);
     expect(page.next).toBeNull();

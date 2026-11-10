@@ -54,6 +54,12 @@ const SubagentsToolSchema = Type.Object({
       description: "list: show the sessions above this one, this many levels up, nearest first.",
     }),
   ),
+  beside: Type.Optional(
+    Type.Boolean({
+      description:
+        "list: show the sessions beside this one, under the same manager, each with what it is for, its state, its status line, and the label and session key to message it by.",
+    }),
+  ),
 });
 
 export function createSubagentsTool(opts?: {
@@ -112,17 +118,18 @@ export function createSubagentsTool(opts?: {
 
       const below = readNumberParam(params, "below");
       const above = readNumberParam(params, "above");
-      if (action === "list" && (below !== undefined || above !== undefined)) {
-        if (reach === "children" && ((below ?? 1) > 1 || above !== undefined)) {
+      const beside = params.beside === true;
+      if (action === "list" && (below !== undefined || above !== undefined || beside)) {
+        if (reach === "children" && ((below ?? 1) > 1 || above !== undefined || beside)) {
           return jsonResult({
             status: "forbidden",
             action: "list",
             maxBelow: 1,
             error:
-              "This session sees only the sessions it spawned itself (sandboxed, or a turn another instance started): list with below=1 or without below, and without above.",
+              "This session sees only the sessions it spawned itself (sandboxed, or a turn another instance started): list with below=1 or without below, and without above or beside.",
           });
         }
-        const view = buildSubagentTreeView({ sessionKey: controller.controllerSessionKey, below, above });
+        const view = buildSubagentTreeView({ sessionKey: controller.controllerSessionKey, below, above, beside });
         return textResult(renderSubagentTreeView(view), view);
       }
 

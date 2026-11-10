@@ -1,8 +1,15 @@
 import type { DatabaseSync } from "node:sqlite";
+import type { ArcRole } from "../sessions/arc-team.js";
 import { getJournalDb, runJournalDbWrite } from "./database.js";
 import type { JournalCursor, JournalReadFilters, JournalStatus } from "./fields.js";
 import { deleteJournalBatch, type JournalPruneBatchParams, type JournalPruneBatchResult } from "./prune-batch.js";
-import { journalFileName, planJournalScan, type JournalRow, type JournalScopeResolved } from "./query-plan.js";
+import {
+  journalFileName,
+  parseJournalTeams,
+  planJournalScan,
+  type JournalRow,
+  type JournalScopeResolved,
+} from "./query-plan.js";
 
 /**
  * The arc journal's rows in journal.db (`./database.ts`, schema in
@@ -40,6 +47,9 @@ export type NewJournalEntry = {
   files: readonly string[];
   /** Makes a repeated write land once per session; null when the writer has none. */
   idemKey: string | null;
+  /** The writer's role and the set of team ids the entry belongs to (`identity.ts`). */
+  role: ArcRole | null;
+  teams: readonly string[];
 };
 
 export type JournalEntryView = {
@@ -53,6 +63,9 @@ export type JournalEntryView = {
   taskId: string | null;
   files: string[];
   note: string;
+  role: ArcRole | null;
+  /** Empty for an entry written before teams. */
+  teams: string[];
 };
 
 export type JournalPage = {
@@ -87,6 +100,9 @@ function view(row: JournalRow, files: string[]): JournalEntryView {
     taskId: row.task_id,
     files,
     note: row.note,
+    // The table's CHECK holds this to the two roles.
+    role: row.role as ArcRole | null,
+    teams: parseJournalTeams(row.teams),
   };
 }
 
@@ -160,8 +176,8 @@ export function createJournalStore(deps: JournalStoreDeps = defaultDeps): Journa
           const inserted = db
             .prepare(
               `INSERT INTO journal_entries
-                 (at, who, session_key, manager_key, root_key, status, task_id, note, idem_key)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                 (at, who, session_key, manager_key, root_key, status, task_id, note, idem_key, role, teams)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             )
             .run(
               entry.at,
@@ -173,6 +189,9 @@ export function createJournalStore(deps: JournalStoreDeps = defaultDeps): Journa
               entry.taskId,
               entry.note,
               entry.idemKey,
+              entry.role,
+              // Its team rows follow from this, by trigger (journal-schema.ts).
+              entry.teams.length > 0 ? JSON.stringify(entry.teams) : null,
             );
           const id = Number(inserted.lastInsertRowid);
           const file = db.prepare("INSERT INTO journal_files (entry_id, at, path, name) VALUES (?, ?, ?, ?)");

@@ -89,6 +89,8 @@ describe("a journal read", () => {
         file: null,
         taskId: null,
         who: null,
+        team: null,
+        role: null,
         text: null,
         limit: JOURNAL_LIMITS.defaultLimit,
         cursor: null,
