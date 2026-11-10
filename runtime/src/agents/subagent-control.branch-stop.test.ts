@@ -5,6 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeChatCatalogDbForTests, getChatCatalogDb, setChatCatalogDbPathForTests } from "../chat-catalog/store.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions/types.js";
+import { abortChatRunsForSessionKey, type ChatAbortControllerEntry } from "../gateway/chat-abort.js";
+import { registerSessionRunStop } from "../gateway/session-run-stop.js";
+import { readAbortReason } from "./abort-reason.js";
 import { __testing as runsTesting, setActiveEmbeddedRun } from "./pi-embedded-runner/runs.js";
 import { setSubagentsConfigOverride } from "./player-one-tools.subagents.test-harness.js";
 import {
@@ -410,5 +413,71 @@ describe("stopping a branch in a big team", () => {
     });
     expect(result.status).toBe("ok");
     expect(aborts.get(live)).toBe(1);
+  });
+});
+
+// A stopped helper was written up as "LLM request failed" and its chat read as
+// running for 30 s more, because the stop aborted its run with no reason and
+// left the gateway's record of the run alone (arc live test on mai,
+// 2026-11-10). The operator's Stop showed neither: it goes through the
+// gateway's own stop. The gateway's run state is stood in for by real maps.
+describe("a session its manager stops is stopped the way the operator's Stop stops one", () => {
+  it("ends the gateway run with the manager's reason, marks it stopped and takes it off running at once", async () => {
+    const entry = (sessionKey: string, controller: AbortController): ChatAbortControllerEntry => ({
+      controller,
+      sessionId: `sid-${sessionKey}`,
+      sessionKey,
+      startedAtMs: 1,
+      expiresAtMs: Number.MAX_SAFE_INTEGER,
+      origin: "agent",
+    });
+    const helperTurn = new AbortController();
+    const outsiderTurn = new AbortController();
+    const controllers = new Map([
+      ["run-helper-turn", entry(HELPER, helperTurn)],
+      ["run-outsider-turn", entry(OUTSIDER, outsiderTurn)],
+    ]);
+    const stoppedRuns = new Map<string, number>();
+    const frames: unknown[] = [];
+    const release = registerSessionRunStop(
+      (stop) =>
+        abortChatRunsForSessionKey(
+          {
+            chatAbortControllers: controllers,
+            chatRunBuffers: new Map(),
+            chatDeltaSentAt: new Map(),
+            chatDeltaLastBroadcastLen: new Map(),
+            chatAbortedRuns: stoppedRuns,
+            removeChatRun: () => undefined,
+            agentRunSeq: new Map(),
+            broadcast: (_event, payload) => frames.push(payload),
+            nodeSendToSession: () => {},
+          },
+          stop,
+        ).runIds,
+    );
+    try {
+      const result = await killControlledSubagentRun({
+        cfg,
+        controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+        entry: managerRun(),
+      });
+
+      expect(result.status).toBe("ok");
+      expect(helperTurn.signal.aborted).toBe(true);
+      expect(readAbortReason(helperTurn.signal.reason)).toBe("manager_stop");
+      // server-chat reads this mark to record the run's end as a stop, not a failure.
+      expect(stoppedRuns.has("run-helper-turn")).toBe(true);
+      // chat.activity reads this map for "running".
+      expect(controllers.has("run-helper-turn")).toBe(false);
+      expect(frames).toContainEqual(
+        expect.objectContaining({ sessionKey: HELPER, state: "aborted", abortReason: "manager_stop" }),
+      );
+      expect(aborts.get(HELPER)).toBe(1);
+      expect(outsiderTurn.signal.aborted).toBe(false);
+      expect(controllers.has("run-outsider-turn")).toBe(true);
+    } finally {
+      release();
+    }
   });
 });

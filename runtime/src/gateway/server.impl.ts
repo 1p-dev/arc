@@ -150,7 +150,7 @@ import { listActiveSessionRuns } from "./active-session-runs.js";
 import { createAuthRateLimiter, type AuthRateLimiter } from "./auth-rate-limit.js";
 import { type BootJobs, createBootJobs } from "./boot-jobs.js";
 import { startChannelHealthMonitor } from "./channel-health-monitor.js";
-import { abortChatRunById } from "./chat-abort.js";
+import { abortChatRunById, abortChatRunsForSessionKey } from "./chat-abort.js";
 import { stripEnvelopeFromMessage } from "./chat-sanitize.js";
 import { resolveCliGatewayCredentialPath, syncCliGatewayCredential } from "./cli-credential-file.js";
 import { startGatewayConfigReloader, type GatewayConfigReloader } from "./config-reload.js";
@@ -215,6 +215,7 @@ import { startGatewaySidecars } from "./server-startup.js";
 import { startGatewayTailscaleExposure } from "./server-tailscale.js";
 import { createWizardSessionTracker } from "./server-wizard-sessions.js";
 import { attachGatewayWsHandlers } from "./server-ws-runtime.js";
+import { wireContactsChangedEvents } from "./server/contacts-events.js";
 // Side-effect import: registers the core /trace command (chunk 23, ruling R1).
 import "../agents/registry/trace-command-install.js";
 // Side-effect import: registers Player One's HTTP surface as core routes (chunk 23, R1).
@@ -224,7 +225,6 @@ import "../agents/tools/core-tools-install.js";
 // Side-effect import: registers the loopback runtime as the healing pass's
 // last-resort subagent backend (chunk 17, the loopback tighten).
 import "./loopback/healing-fallback-install.js";
-import { wireContactsChangedEvents } from "./server/contacts-events.js";
 import {
   getHealthCache,
   getHealthVersion,
@@ -243,6 +243,7 @@ import { wireUiCardsChangedEvents } from "./server/ui-cards-events.js";
 import { createGatewayBoundSessionInputRuntime } from "./session-input-runtime.js";
 import { LiveSessionUsageTracker } from "./session-live-usage.js";
 import { startSessionLocatorRuntime, stopSessionLocatorRuntime } from "./session-locator-runtime.js";
+import { registerSessionRunStop } from "./session-run-stop.js";
 import { resolveSessionKeyForTranscriptFile } from "./session-transcript-key.js";
 import { attachPlayerOneTranscriptMeta, loadGatewaySessionRow } from "./session-utils.js";
 import { loadSessionEntry } from "./session-utils.lookup.js";
@@ -1895,6 +1896,26 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         },
       });
 
+  // A session above a stopped one stops its runs the way the operator's Stop
+  // does, so the run is recorded as stopped and leaves "running" at once
+  // (session-run-stop.ts).
+  const releaseSessionRunStop = registerSessionRunStop(({ sessionKey, stopReason, abortReason }) => {
+    return abortChatRunsForSessionKey(
+      {
+        chatAbortControllers,
+        chatRunBuffers,
+        chatDeltaSentAt,
+        chatDeltaLastBroadcastLen,
+        chatAbortedRuns: chatRunState.abortedRuns,
+        removeChatRun,
+        agentRunSeq,
+        broadcast,
+        nodeSendToSession,
+      },
+      { sessionKey, stopReason, abortReason },
+    ).runIds;
+  });
+
   const resourceMonitor: ResourceMonitor = minimalTestGateway
     ? {
         stop: () => {},
@@ -2707,6 +2728,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       // First: no boot job starts from here and the running ones are
       // signalled, while the stop hooks run. The close handler waits for them.
       void bootJobs.stop();
+      releaseSessionRunStop();
       if (!minimalTestGateway) {
         stopSessionLocatorRuntime();
       }

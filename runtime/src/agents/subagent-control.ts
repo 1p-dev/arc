@@ -10,6 +10,7 @@ import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
 import { getSessionEntry, resolveStorePath, SessionStore } from "../config/sessions.js";
 import { callGateway } from "../gateway/call.js";
+import { stopGatewaySessionRuns } from "../gateway/session-run-stop.js";
 import { logVerbose } from "../globals.js";
 import {
   isAcpSessionKey,
@@ -511,6 +512,16 @@ async function killSubagentRun(params: {
     cache: params.cache,
   });
   const sessionId = resolved.entry?.sessionId;
+  // The gateway's stop first, the one the operator's Stop makes: the run ends
+  // with a reason, is recorded as stopped rather than "LLM request failed", and
+  // its chat leaves "running" at once (gateway/session-run-stop.ts). The
+  // embedded abort after it reaches a run the gateway does not hold; on one it
+  // did, the run's signal has already aborted and the reason stays.
+  const gatewayStopped = stopGatewaySessionRuns({
+    sessionKey: childSessionKey,
+    stopReason: "stopped by its manager",
+    abortReason: "manager_stop",
+  });
   const aborted = sessionId ? abortEmbeddedPiRun(sessionId) : false;
   const cleared = clearSessionQueues([childSessionKey, sessionId]);
   if (cleared.followupCleared > 0 || cleared.laneCleared > 0) {
@@ -530,7 +541,8 @@ async function killSubagentRun(params: {
     childSessionKey,
     reason: "killed",
   });
-  const killed = marked > 0 || aborted || cleared.followupCleared > 0 || cleared.laneCleared > 0;
+  const killed =
+    marked > 0 || aborted || gatewayStopped.length > 0 || cleared.followupCleared > 0 || cleared.laneCleared > 0;
   return { killed, sessionId };
 }
 

@@ -25,6 +25,7 @@
 export type AbortReason =
   | "user_stop" // user clicked Stop (chat.abort RPC)
   | "stop_command" // user sent a /stop style text command
+  | "manager_stop" // a session above it stopped it (subagent kill, branch stop)
   | "superseded" // a newer message/run replaced this one
   | "request_timeout" // the per-run wall-clock timeout fired
   | "candidate_timeout" // a non-primary fallback model was bounded (#43)
@@ -39,6 +40,7 @@ export type AbortReason =
 const ALL_REASONS: readonly AbortReason[] = [
   "user_stop",
   "stop_command",
+  "manager_stop",
   "superseded",
   "request_timeout",
   "candidate_timeout",
@@ -162,6 +164,8 @@ export function describeAbortReason(reason: AbortReason): string {
       return "You stopped this response.";
     case "stop_command":
       return "Stopped by command.";
+    case "manager_stop":
+      return "Stopped by the session that manages it.";
     case "superseded":
       return "Replaced by a newer message.";
     case "request_timeout":
