@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
 import { migratePlayerOneDb } from "../../player-one-db/schema.js";
-import { createSessionInputQueueStore, dropQueuedSessionInputsForJob, hasQueuedSessionInput } from "./store.js";
+import {
+  createSessionInputQueueStore,
+  dropQueuedSessionInputsForJob,
+  dropQueuedSessionInputsForSession,
+  hasQueuedSessionInput,
+} from "./store.js";
 
 function createStore() {
   const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
@@ -484,5 +489,55 @@ describe("dropping a job's queued deliveries", () => {
 
     expect(dropQueuedSessionInputsForJob(db, "job-e", { now: 2 })).toEqual({ dropped: 0, leased: 0 });
     expect(store.countQueued()).toBe(1);
+  });
+});
+
+// Arc lane F review, finding 3: what was queued for a halted session before
+// its manager stopped it would arrive after the stop notice and read as fresh
+// work. It is dropped; what its manager sends after the halt is kept.
+describe("dropping a halted session's queued inputs", () => {
+  const HALTED = "agent:main:subagent:a2a-halted";
+  const input = (text: string) => ({ kind: "user" as const, text });
+
+  it("drops what was queued before the halt, and keeps what came after and every other session's", () => {
+    const { db, store } = createStore();
+    openDatabases.push(db);
+    store.enqueue(
+      { sessionKey: HALTED, idempotencyKey: "fired-timer", input: input("Check on the worker") },
+      { now: 1 },
+    );
+    store.enqueue({ sessionKey: HALTED, idempotencyKey: "exec-exit", input: input("Exec completed") }, { now: 2 });
+    store.enqueue(
+      { sessionKey: "agent:main:subagent:a2a-other", idempotencyKey: "other", input: input("Hi") },
+      { now: 1 },
+    );
+    store.enqueue({ sessionKey: HALTED, idempotencyKey: "resume", input: input("Carry on") }, { now: 10 });
+
+    expect(dropQueuedSessionInputsForSession(db, HALTED, { queuedBefore: 5, now: 6 })).toEqual({
+      dropped: 2,
+      leased: 0,
+    });
+
+    expect(
+      (
+        db.prepare("SELECT idempotency_key FROM session_input_queue ORDER BY rowid").all() as Array<{
+          idempotency_key: string;
+        }>
+      ).map((row) => row.idempotency_key),
+    ).toEqual(["other", "resume"]);
+    expect(store.deliveryStatus({ sessionKey: HALTED, idempotencyKey: "fired-timer" }, { now: 7 })).toMatchObject({
+      status: "dropped",
+    });
+  });
+
+  it("leaves a delivery a drainer holds a live lease on", () => {
+    const { db, store } = createStore();
+    openDatabases.push(db);
+    store.enqueue({ sessionKey: HALTED, idempotencyKey: "held", input: input("In hand") }, { now: 1 });
+    store.claimReadyHeads({ owner: "worker", now: 2, leaseMs: 100, limit: 1 });
+    expect(dropQueuedSessionInputsForSession(db, HALTED, { queuedBefore: 5, now: 6 })).toEqual({
+      dropped: 0,
+      leased: 1,
+    });
   });
 });

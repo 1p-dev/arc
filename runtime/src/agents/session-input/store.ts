@@ -124,21 +124,59 @@ export function dropQueuedSessionInputsForJob(
   jobId: string,
   options: { now?: number } = {},
 ): DropQueuedSessionInputsForJobResult {
-  const now = options.now ?? Date.now();
+  // `json_valid` first so a row this module did not write cannot make
+  // `json_extract` raise "malformed JSON" and fail the whole delete. Every
+  // payload here is `JSON.stringify` output from `enqueue`, so the guard is
+  // belt and braces rather than a known case.
+  return dropUnleasedRows(
+    db,
+    `SELECT delivery_id, session_key, idempotency_key, lease_expires_at
+       FROM session_input_queue
+      WHERE json_valid(payload_json)
+        AND json_extract(payload_json, '$.input.data.jobId') = ?`,
+    [jobId],
+    options.now ?? Date.now(),
+  );
+}
+
+/**
+ * Drop what was queued for a session before it was halted (arc lane F review,
+ * finding 3).
+ *
+ * A manager's stop tells the session, in one entry, to do nothing more until
+ * its manager resumes it (`agents/session-branch-halt.ts`). Inputs queued for
+ * it before the stop would arrive after that notice and read as fresh work: a
+ * timer that had already fired, a command's exit, a message from before the
+ * halt. They are dropped with the same receipts the by-job drop writes, so a
+ * producer retrying a key is told `dropped`. Anything queued at or after
+ * `queuedBefore` is kept: what the session's manager sends after the halt is
+ * what resumes it. A leased row is left, as above.
+ */
+export function dropQueuedSessionInputsForSession(
+  db: DatabaseSync,
+  sessionKey: string,
+  options: { queuedBefore: number; now?: number },
+): DropQueuedSessionInputsForJobResult {
+  return dropUnleasedRows(
+    db,
+    `SELECT delivery_id, session_key, idempotency_key, lease_expires_at
+       FROM session_input_queue
+      WHERE session_key = ? AND created_at < ?`,
+    [sessionKey, options.queuedBefore],
+    options.now ?? Date.now(),
+  );
+}
+
+/** Delete the rows `select` names, in one transaction, each with a `dropped` receipt; a live lease is left. */
+function dropUnleasedRows(
+  db: DatabaseSync,
+  select: string,
+  args: Array<string | number>,
+  now: number,
+): DropQueuedSessionInputsForJobResult {
   db.exec("BEGIN IMMEDIATE");
   try {
-    // `json_valid` first so a row this module did not write cannot make
-    // `json_extract` raise "malformed JSON" and fail the whole delete. Every
-    // payload here is `JSON.stringify` output from `enqueue`, so the guard is
-    // belt and braces rather than a known case.
-    const rows = db
-      .prepare(
-        `SELECT delivery_id, session_key, idempotency_key, lease_expires_at
-           FROM session_input_queue
-          WHERE json_valid(payload_json)
-            AND json_extract(payload_json, '$.input.data.jobId') = ?`,
-      )
-      .all(jobId) as Array<{
+    const rows = db.prepare(select).all(...args) as Array<{
       delivery_id: string;
       session_key: string;
       idempotency_key: string;
