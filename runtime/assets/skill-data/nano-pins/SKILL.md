@@ -11,4 +11,4 @@ disable-model-invocation: true
 
 # Pins
 
-**Pins** keep reference material with this chat: a file, a short note, a skill or a tool you pin comes back after every compaction. Use them for what you must not lose on a long job, such as your instructions or a note of where you stand, so it survives compaction; load the `pins` tool to add, list or remove one.
+**Pins** keep reference material with this chat: a file, a short note, a skill or a tool you pin comes back after every compaction. Use them for what you must not lose on a long job, such as your instructions or a note of where you stand; load the `pins` tool to add, list or remove one.
