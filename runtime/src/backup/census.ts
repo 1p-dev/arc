@@ -646,6 +646,11 @@ export const CENSUS: readonly CensusEntry[] = [
   table("1p.db", "connection_oauth_intents", { owner: "leave" }, "OAuth connection attempts, in flight."),
   table("1p.db", "session_input_queue", { owner: "leave" }, "The session input queue, in flight."),
   table("1p.db", "session_input_receipts", { owner: "leave" }, "Session input receipts, in flight."),
+  // The arc journal (private-repo/1p/plans/arc/PLAN.md, "The journal"): a
+  // 30-day rolling account of live work for overview and recovery on this
+  // instance. The work itself travels with the sessions and their transcripts.
+  table("1p.db", "journal_entries", { owner: "leave" }, "The arc journal, a 30-day rolling record of live work."),
+  table("1p.db", "journal_files", { owner: "leave" }, "The files the arc journal's entries name."),
   table("1p.db", "chat_history_index", { owner: "rebuild" }, "The chat search index."),
   table("1p.db", "chat_history_offsets", { owner: "rebuild" }, "Chat history offsets."),
   table("1p.db", "compaction_reports", { owner: "rebuild" }, "Compaction reports."),

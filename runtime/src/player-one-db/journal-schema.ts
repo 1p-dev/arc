@@ -1,0 +1,79 @@
+import type { DatabaseSync } from "node:sqlite";
+
+/**
+ * The arc journal in 1p.db (private-repo/1p/plans/arc/PLAN.md, "The
+ * journal"). Called once from `migratePlayerOneDb`, the one migration owner,
+ * after `ensureProjectParentsSchema`; a sibling module only because
+ * `schema.ts` is past any size a reader holds. New tables only: no existing
+ * row is touched, and every statement is `IF NOT EXISTS`, so a boot that dies
+ * between two of them repeats only what is missing.
+ *
+ * `journal_entries` is one short status note a session wrote about its own
+ * work. `who`, `manager_key` and `root_key` are what the writer's session row
+ * said at the moment of writing (its label, its lead, the top of its chain),
+ * never what the caller claimed. `at` is milliseconds since the epoch.
+ * `idem_key` makes a repeated write (a reconnect, a model repeating a tool
+ * call) land once per session.
+ *
+ * `journal_files` holds the paths an entry names, one row each, with the
+ * entry's `at` copied so a search by file walks a time-ordered index. A path
+ * is data here: it is stored and matched, never opened or resolved. `name` is
+ * its last segment, so a search for `store.ts` finds every entry that named a
+ * file of that name wherever it lives.
+ *
+ * Every read walks one of these indexes newest first, and every index ends in
+ * `(at, id)` so the walk is already in the order the reader wants and a cursor
+ * resumes it with a range rather than an offset (`journal/query-plan.ts`
+ * names the index each read uses).
+ */
+export function ensureJournalSchema(db: DatabaseSync): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS journal_entries (
+      id          INTEGER PRIMARY KEY,
+      at          INTEGER NOT NULL,
+      who         TEXT NOT NULL,
+      session_key TEXT NOT NULL,
+      manager_key TEXT,
+      root_key    TEXT NOT NULL,
+      status      TEXT NOT NULL CHECK (status IN ('active', 'waiting', 'blocked', 'completed', 'failed')),
+      task_id     TEXT,
+      note        TEXT NOT NULL,
+      idem_key    TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_journal_entries_at
+      ON journal_entries(at, id);
+
+    CREATE INDEX IF NOT EXISTS idx_journal_entries_session
+      ON journal_entries(session_key, at, id);
+
+    CREATE INDEX IF NOT EXISTS idx_journal_entries_root
+      ON journal_entries(root_key, at, id);
+
+    CREATE INDEX IF NOT EXISTS idx_journal_entries_root_status
+      ON journal_entries(root_key, status, at, id);
+
+    CREATE INDEX IF NOT EXISTS idx_journal_entries_status
+      ON journal_entries(status, at, id);
+
+    CREATE INDEX IF NOT EXISTS idx_journal_entries_task
+      ON journal_entries(task_id, at, id) WHERE task_id IS NOT NULL;
+
+    CREATE INDEX IF NOT EXISTS idx_journal_entries_who
+      ON journal_entries(who, at, id);
+
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_journal_entries_idem
+      ON journal_entries(session_key, idem_key) WHERE idem_key IS NOT NULL;
+
+    CREATE TABLE IF NOT EXISTS journal_files (
+      entry_id INTEGER NOT NULL REFERENCES journal_entries(id) ON DELETE CASCADE,
+      at       INTEGER NOT NULL,
+      path     TEXT NOT NULL,
+      name     TEXT NOT NULL,
+      PRIMARY KEY (entry_id, path)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_journal_files_name
+      ON journal_files(name, at, entry_id);
+  `);
+}

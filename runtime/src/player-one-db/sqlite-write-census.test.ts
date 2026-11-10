@@ -507,6 +507,11 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
     route: "sync",
     note: "schema step for project parents: adds projects.parent_id with its index and creates project_knowledge_settings, once from migratePlayerOneDb when 1p.db opens, before any handler or run exists.",
   },
+  "player-one-db/journal-schema.ts": {
+    store: "1p.db",
+    route: "sync",
+    note: "schema step for the arc journal: creates journal_entries, journal_files and their indexes, once from migratePlayerOneDb when 1p.db opens, before any handler or run exists.",
+  },
   "engram/store.ts": { store: "1p.db", route: "sync" },
   "engram/state-revision.ts": {
     store: "1p.db",
