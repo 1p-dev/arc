@@ -78,6 +78,9 @@ const NANO_BASELINE = [
   "nano-common-router",
   "nano-misc",
   "nano-todo",
+  // Joined 2026-11-10 (Frank), last so no earlier position in the cached prefix
+  // moves: what pins are and which tool manages them.
+  "nano-pins",
 ];
 
 /**

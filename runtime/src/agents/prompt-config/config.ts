@@ -347,6 +347,7 @@ const NANO_BASELINE = [
   "nano-common-router", // agent boundaries: only main does that; a remote teammate result -> remote-agent-writing (the router map moved to the searchable common-router, 2026-11-07)
   "nano-misc", // tiny pointers for interrupt-driven skills (load-on-trigger, e.g. PENDING_FLOW_ASKS -> flow-ask-mediator)
   "nano-todo", // maintain a conversation TODO list for multi-step or changing work
+  "nano-pins", // what pins are, why to use them, and which tool manages them (Frank, 2026-11-10)
 ];
 
 /** Nano-skills added for agents that touch platform configuration. */
