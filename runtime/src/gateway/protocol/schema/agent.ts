@@ -16,7 +16,9 @@ export const AgentInternalEventSchema = Type.Object(
     childSessionId: Type.Optional(Type.String()),
     announceType: Type.String(),
     taskLabel: Type.String(),
-    status: Type.String({ enum: ["ok", "timeout", "error", "unknown"] }),
+    // `stopped`: the operator stopped the child (arc run 5). The relay that
+    // says so was refused here when this list lacked it.
+    status: Type.String({ enum: ["ok", "timeout", "stopped", "error", "unknown"] }),
     statusLabel: Type.String(),
     result: Type.String(),
     statsLine: Type.Optional(Type.String()),
