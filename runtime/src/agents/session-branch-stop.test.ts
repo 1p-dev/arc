@@ -154,6 +154,26 @@ describe("stopSessionBranch", () => {
     ]);
   });
 
+  it("lists again once after the sweep, so a session started while it ran is stopped too", async () => {
+    const early = node("agent:main:subagent:early", 1, ROOT);
+    const late = node("agent:main:subagent:late", 2, early.key);
+    let reads = 0;
+    const setup = deps({
+      nodes: [],
+      // The first read is taken before `early` is stopped; by the second it
+      // had started `late`.
+      listing: () => {
+        reads += 1;
+        return { nodes: reads === 1 ? [early] : [early, late], truncated: false };
+      },
+    });
+
+    await stopSessionBranch({ sessionKey: ROOT, seen: new Set(), deps: setup.deps });
+
+    expect(setup.stopped).toEqual([early.key, late.key]);
+    expect(reads).toBe(2);
+  });
+
   it("never stops a session twice across branches", async () => {
     const shared = node("agent:main:subagent:shared", 1, ROOT);
     const setup = deps({ nodes: [shared] });

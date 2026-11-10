@@ -118,45 +118,73 @@ export async function stopSessionBranch(params: {
     result.failed.push(sessionKey);
   }
 
-  let listing: { nodes: SessionTreeNode[]; truncated: boolean };
-  try {
-    listing = (deps.listBelow ?? defaultListBelow)(sessionKey);
-  } catch (error) {
-    // The registry's cascade above has already run; what the catalogue would
-    // have added is lost, and said so.
-    log.warn(
-      { evt: BRANCH_STOP_EVENTS.listingFailed, session: sessionKey, error: String(error) },
-      "only the subagent registry's runs below were stopped",
-    );
-    return result;
+  const isBelow = (deps.belowCheck ?? defaultBelowCheck)(sessionKey);
+  // Keys this call has already decided on (stopped, skipped, unproven), so
+  // the second read adds only what is new.
+  const decided = new Set<string>();
+  // Two reads: the sweep is a snapshot, and a session started by one not yet
+  // stopped would be missed, so the branch is read again once after a pass
+  // that acted (adversarial review of lane A, finding 11).
+  for (let pass = 0; pass < 2; pass += 1) {
+    let listing: { nodes: SessionTreeNode[]; truncated: boolean };
+    try {
+      listing = (deps.listBelow ?? defaultListBelow)(sessionKey);
+    } catch (error) {
+      // The registry's cascade above has already run; what the catalogue would
+      // have added is lost, and said so.
+      log.warn(
+        { evt: BRANCH_STOP_EVENTS.listingFailed, session: sessionKey, error: String(error) },
+        "only the subagent registry's runs below were stopped",
+      );
+      return result;
+    }
+    if (listing.truncated && !result.truncated) {
+      result.truncated = true;
+      log.warn(
+        { evt: BRANCH_STOP_EVENTS.truncated, session: sessionKey, read: listing.nodes.length },
+        "the branch is larger than one read; sessions past it were not stopped",
+      );
+    }
+    const acted = await sweepPass(listing.nodes);
+    if (!acted) {
+      break;
+    }
   }
-  if (listing.truncated) {
-    result.truncated = true;
-    log.warn(
-      { evt: BRANCH_STOP_EVENTS.truncated, session: sessionKey, read: listing.nodes.length },
-      "the branch is larger than one read; sessions past it were not stopped",
-    );
+  return result;
+
+  async function sweepPass(nodes: SessionTreeNode[]): Promise<boolean> {
+    let acted = false;
+    for (const node of nodes) {
+      if (decided.has(node.key)) {
+        continue;
+      }
+      // Passed over is not stopped: a session the registry's walk reached with
+      // its run ended may be on a later turn (adversarial review, finding 3).
+      if (stoppedKeys.has(node.key) || (seen.has(node.key) && node.state !== "running")) {
+        continue;
+      }
+      decided.add(node.key);
+      // Every node is swept; `||=` would skip the rest once one acted.
+      const didAct = await sweepNode(node);
+      acted = acted || didAct;
+    }
+    return acted;
   }
 
-  const isBelow = (deps.belowCheck ?? defaultBelowCheck)(sessionKey);
-  for (const node of listing.nodes) {
-    // Passed over is not stopped: a session the registry's walk reached with
-    // its run ended may be on a later turn (adversarial review, finding 3).
-    if (stoppedKeys.has(node.key) || (seen.has(node.key) && node.state !== "running")) {
-      continue;
-    }
+  /** Decide on one listed session; true when it was stopped or tried. */
+  async function sweepNode(node: SessionTreeNode): Promise<boolean> {
     if (!isBelow(node.key)) {
       log.warn(
         { evt: BRANCH_STOP_EVENTS.unproven, session: node.key, root: sessionKey },
         "listed below, but the stored links do not put it there; left running",
       );
-      continue;
+      return false;
     }
     seen.add(node.key);
     if (node.kind === "acp") {
       logHarnessSkipped({ session: node.key, root: sessionKey, state: node.state }, log);
       result.skippedAcp.push(node.key);
-      continue;
+      return false;
     }
     stoppedKeys.add(node.key);
     // One session that cannot be stopped (a locked store, a run that throws on
@@ -176,6 +204,6 @@ export async function stopSessionBranch(params: {
       );
       result.failed.push(node.key);
     }
+    return true;
   }
-  return result;
 }
