@@ -8,19 +8,17 @@ import { getSessionEntry } from "../config/sessions/store.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { abortChatRunsForSessionKey, type ChatAbortControllerEntry } from "../gateway/chat-abort.js";
 import { registerSessionStopper, type SessionStopper } from "../gateway/session-run-stop.js";
-import { getProcessSupervisor } from "../process/supervisor/index.js";
 import { isPidAlive } from "../shared/pid-alive.js";
 import { readAbortReason } from "./abort-reason.js";
 import {
   addSession,
   getFinishedSession,
   getSession,
-  markExited,
   resetProcessRegistryForTests,
   type ProcessSession,
 } from "./bash-process-registry.js";
+import { createExecTool } from "./bash-tools.exec.js";
 import { __testing as runsTesting, setActiveEmbeddedRun } from "./pi-embedded-runner/runs.js";
-import { setSubagentsConfigOverride } from "./player-one-tools.subagents.test-harness.js";
 import {
   buildSpawnedSessionRunView,
   killAllControlledSubagentRuns,
@@ -50,6 +48,18 @@ import { buildSubagentTreeView, renderSubagentTreeView } from "./tools/subagents
  *          MANAGER > HARNESS (ACP)
  *   OTHER_ROOT > OUTSIDER, which a stale catalogue row files under MANAGER
  */
+
+// The config this file's store is read through. Mocked here, where it is
+// hoisted above every import: a mock in a shared helper reaches only modules
+// evaluated after the helper, and exec's imports load the session-lineage
+// stamp first, which then kept the real config (re-check of the
+// background-command halt).
+const configState = vi.hoisted(() => ({ cfg: undefined as unknown }));
+
+vi.mock("../config/config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../config/config.js")>()),
+  loadConfig: () => configState.cfg ?? { session: { mainKey: "main", scope: "per-sender" } },
+}));
 
 const MAIN = "agent:main:main";
 const MANAGER = "agent:main:subagent:manager";
@@ -120,7 +130,7 @@ beforeEach(() => {
   );
   fs.writeFileSync(storePath, JSON.stringify(rows, null, 2), "utf-8");
   cfg = { session: { mainKey: "main", scope: "per-sender", store: storePath } } as PlayerOneConfig;
-  setSubagentsConfigOverride(cfg);
+  configState.cfg = cfg;
   setChatCatalogDbPathForTests(path.join(directory, "1p.db"));
   const insert = getChatCatalogDb().prepare(
     `INSERT INTO session_index (sessionKey, sessionId, agentId, leadKey, rootKey, depth, messageCount, createdAt, updatedAt)
@@ -659,8 +669,6 @@ describe("a manager's stop keeps its branch stopped", () => {
     expect(noticeTo(notices, HELPER_RUN)).toContain(`a message from "${HELPER}" resumes you`);
   });
 
-  // Arc lane F review, finding 1: kill all halts the subtrees of the runs it
-  // stopped, not every helper the session ever started.
   // Review of the background-command halt, finding 1: a command whose kill
   // failed (the paired computer is offline) is not counted, and the kill says so.
   it("says which background commands it could not end", async () => {
@@ -690,48 +698,9 @@ describe("a manager's stop keeps its branch stopped", () => {
   // End to end with a real process: the worker's command is ended by its
   // manager's stop, its whole process group gone.
   it("ends a real background command of a session in the branch", async () => {
-    // Spawned the way exec spawns one (its own process group, under the
-    // supervisor) and settled the way exec settles one; exec itself is not
-    // loaded here, since its imports change the stops these tests count.
-    const id = "real-sleep";
-    const managed = await getProcessSupervisor().spawn({
-      runId: id,
-      sessionId: WORKER,
-      backendId: "exec-host",
-      mode: "child",
-      argv: ["sleep", "30"],
-      cwd: directory,
-      stdinMode: "pipe-closed",
-      captureOutput: false,
-    });
-    const session: ProcessSession = {
-      id,
-      command: "sleep 30",
-      sessionKey: WORKER,
-      pid: managed.pid,
-      startedAt: Date.now(),
-      maxOutputChars: 1_000,
-      totalOutputChars: 0,
-      pendingStdout: [],
-      pendingStderr: [],
-      pendingStdoutChars: 0,
-      pendingStderrChars: 0,
-      aggregated: "",
-      tail: "",
-      exited: false,
-      truncated: false,
-      backgrounded: true,
-    };
-    addSession(session);
-    void managed.wait().then((exit) => {
-      markExited(
-        session,
-        exit.exitCode,
-        exit.exitSignal,
-        "failed",
-        exit.reason === "manual-cancel" ? { kind: "manual-cancel", reason: "Command cancelled" } : undefined,
-      );
-    });
+    const tool = createExecTool({ security: "full", ask: "off", sessionKey: WORKER });
+    const started = await tool.execute("call", { command: "sleep 30", background: true });
+    const id = (started.details as { sessionId: string }).sessionId;
     const pid = getSession(id)?.pid ?? 0;
     expect(pid).toBeGreaterThan(0);
     const { stopper } = recordingStopper();
@@ -789,6 +758,8 @@ describe("a manager's stop keeps its branch stopped", () => {
     expect(rowOf(finished)?.haltedAt).toBeUndefined();
   });
 
+  // Arc lane F review, finding 1: kill all halts the subtrees of the runs it
+  // stopped, not every helper the session ever started.
   it("kill all halts only the subtrees of the runs it stopped", async () => {
     const idle = "agent:writer:subagent:a2a-finished-long-ago";
     getChatCatalogDb()

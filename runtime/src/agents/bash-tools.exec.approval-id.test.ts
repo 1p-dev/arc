@@ -665,12 +665,12 @@ describe("exec approvals", () => {
 
     it("by a halt sends no follow-up into the halted session", async () => {
       const { session, registry } = await startApprovedSleep();
-      const { endBackgroundCommandsOfSession } = await import("./bash-process-halt.js");
+      const { markBackgroundCommandsOfSession } = await import("./bash-process-halt.js");
 
-      const report = await endBackgroundCommandsOfSession(WORKER, {
+      const report = await markBackgroundCommandsOfSession(WORKER, {
         haltedAt: Date.now(),
         haltedBy: "agent:main:main",
-      });
+      }).end();
 
       expect(report.ended).toEqual([session.id]);
       expect(registry.getFinishedSession(session.id)).toMatchObject({ status: "killed" });

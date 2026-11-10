@@ -194,6 +194,8 @@ export type PreRestartExecCommand = {
   processId: string;
   /** Proven to be the same process by its /proc start time; only then may it be signalled. */
   provenPid?: number;
+  /** Its pid is alive, but its start time was never read, so nothing proves it is this command's. */
+  unproven?: true;
 };
 
 /**
@@ -219,7 +221,11 @@ export function findPreRestartExecCommands(
     found.push({
       idempotencyKey: record.idempotencyKey,
       processId: payload.processId,
-      ...(isSameProcess(payload) && payload.pid !== undefined ? { provenPid: payload.pid } : {}),
+      ...(isSameProcess(payload) && payload.pid !== undefined
+        ? { provenPid: payload.pid }
+        : payload.pidStartTimeSource !== "proc" && payload.pid !== undefined && isPidAlive(payload.pid)
+          ? { unproven: true as const }
+          : {}),
     });
   }
   return found;
@@ -370,6 +376,18 @@ function wakeBudget(sessionKey: string): ExecWakeBudget {
   const created: ExecWakeBudget = { wakes: [], deferred: [] };
   execWakeBudgets.set(sessionKey, created);
   return created;
+}
+
+/**
+ * Drop the exits a chat's budget is holding back for its summary: a halt does
+ * not let them wake the halted chat within the hour (re-check of the
+ * background-command halt, N7). Their ledger records go with the halt's.
+ */
+export function dropDeferredExecWakes(sessionKey: string): void {
+  const budget = execWakeBudgets.get(sessionKey);
+  if (budget) {
+    budget.deferred = [];
+  }
 }
 
 /** Take a slot if the rolling window has one. Records the delivery when it does. */

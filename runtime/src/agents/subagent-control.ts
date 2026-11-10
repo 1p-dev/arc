@@ -27,7 +27,7 @@ import {
   truncateLine,
 } from "../shared/subagents-format.js";
 import { INTERNAL_MESSAGE_CHANNEL } from "../utils/message-channel.js";
-import { endBackgroundCommandsOfSession, sessionsWithRunningCommands } from "./bash-process-halt.js";
+import { markBackgroundCommandsOfSession, sessionsWithRunningCommands } from "./bash-process-halt.js";
 import { AGENT_LANE_SUBAGENT } from "./lanes.js";
 import { abortEmbeddedPiRun, isEmbeddedPiRunActive } from "./pi-embedded.js";
 import { haltSessionBranch, type BranchHaltResult } from "./session-branch-halt.js";
@@ -696,7 +696,7 @@ async function haltStoppedBranch(params: {
         });
       },
       quiet: quietGatewaySession,
-      endBackgroundCommands: (key, halt) => endBackgroundCommandsOfSession(key, halt),
+      markBackgroundCommands: (key, halt) => markBackgroundCommandsOfSession(key, halt),
       recordStop: recordGatewaySessionStop,
       nameOf,
     },

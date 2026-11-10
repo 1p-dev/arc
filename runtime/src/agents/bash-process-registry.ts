@@ -290,6 +290,12 @@ export function markExited(
   status: ProcessStatus,
   exitFailure?: ProcessExitFailure,
 ) {
+  // A run the halt already recorded keeps that record: a paired computer
+  // reports the end its kill caused after the kill answered (re-check of the
+  // background-command halt, N6).
+  if (session.exited && session.exitFailure?.kind === "branch-halt") {
+    return;
+  }
   // A run a halt ended is recorded as ended by the halt, not as the cancel or
   // the signal the kill looked like from inside (bash-process-halt.ts). A run
   // that finished by itself as the halt landed keeps its own exit.

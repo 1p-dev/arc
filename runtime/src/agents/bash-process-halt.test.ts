@@ -5,7 +5,11 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getProcessSupervisor } from "../process/supervisor/index.js";
 import { getProcessStartTime } from "../shared/pid-alive.js";
-import { endBackgroundCommandsOfSession, sessionsWithRunningCommands } from "./bash-process-halt.js";
+import {
+  markBackgroundCommandsOfSession,
+  sessionsWithRunningCommands,
+  type EndBackgroundCommandsDeps,
+} from "./bash-process-halt.js";
 import {
   addSession,
   getFinishedSession,
@@ -17,8 +21,10 @@ import {
 } from "./bash-process-registry.js";
 import { resetExecWakeBudgetsForTests } from "./bash-tools.exec-runtime.js";
 import {
+  deferExecWake,
   EXEC_WAKE_KIND,
   execWakeIdempotencyKey,
+  flushExecWakeSummaryForTests,
   forgetExecExitWakeOf,
   isExecWakeIdTaken,
   registerExecExitWake,
@@ -119,6 +125,10 @@ async function readPid(file: string): Promise<number> {
   return pid;
 }
 
+/** Mark a session's commands and end them, as a halt does. */
+const endCommands = (sessionKey: string, halt = HALT, deps?: EndBackgroundCommandsDeps) =>
+  markBackgroundCommandsOfSession(sessionKey, halt, deps).end();
+
 async function finished(id: string) {
   await expect.poll(() => Boolean(getFinishedSession(id)), { timeout: 5_000, interval: 20 }).toBe(true);
   return getFinishedSession(id);
@@ -165,7 +175,7 @@ describe("a halt and the background commands of the sessions it halts", () => {
     const child = await readPid(childFile);
     expect(isAlive(child)).toBe(true);
 
-    const report = await endBackgroundCommandsOfSession(HALTED, HALT);
+    const report = await endCommands(HALTED);
 
     expect(report).toEqual({ ended: [halted.id], notEnded: [] });
     const record = await finished(halted.id);
@@ -181,9 +191,9 @@ describe("a halt and the background commands of the sessions it halts", () => {
     const session = await startInBackground(HALTED, HOLD);
     expect(getDurableWake(execWakeIdempotencyKey(session.id))).toBeDefined();
 
-    const ending = endBackgroundCommandsOfSession(HALTED, HALT);
+    const marked = markBackgroundCommandsOfSession(HALTED, HALT);
     expect(getDurableWake(execWakeIdempotencyKey(session.id))).toBeUndefined();
-    await ending;
+    await marked.end();
     await finished(session.id);
     await new Promise((resolve) => setTimeout(resolve, 50));
 
@@ -211,12 +221,12 @@ describe("a halt and the background commands of the sessions it halts", () => {
     const cancel = vi.fn((runId: string) => supervisor.cancel(runId, "manual-cancel"));
     const deps = { supervisor: { cancel, getRecord: (runId: string) => supervisor.getRecord(runId) }, confirmMs: 600 };
 
-    const first = await endBackgroundCommandsOfSession(HALTED, HALT, deps);
+    const first = await endCommands(HALTED, HALT, deps);
     expect(first).toEqual({ ended: [], notEnded: [session.id] });
     expect(isAlive(daemon)).toBe(true);
     expect(getDurableWake(execWakeIdempotencyKey(session.id))).toBeUndefined();
 
-    const second = await endBackgroundCommandsOfSession(HALTED, { ...HALT, haltedBy: "agent:main:main" }, deps);
+    const second = await endCommands(HALTED, { ...HALT, haltedBy: "agent:main:main" }, deps);
     expect(second).toEqual({ ended: [], notEnded: [session.id] });
     expect(cancel).toHaveBeenCalledOnce();
     // Who halted it is not rewritten.
@@ -234,7 +244,7 @@ describe("a halt and the background commands of the sessions it halts", () => {
       }),
     );
 
-    expect(await endBackgroundCommandsOfSession(HALTED, HALT)).toEqual({ ended: [], notEnded: ["remote-offline"] });
+    expect(await endCommands(HALTED)).toEqual({ ended: [], notEnded: ["remote-offline"] });
     expect(session.endedByHalt).toBeUndefined();
     expect(getDurableWake(execWakeIdempotencyKey(session.id))).toBeDefined();
     markExited(session, 0, null, "completed");
@@ -247,7 +257,7 @@ describe("a halt and the background commands of the sessions it halts", () => {
       vi.fn(async () => ({ ok: true })),
     );
 
-    expect(await endBackgroundCommandsOfSession(HALTED, HALT)).toEqual({ ended: ["remote-online"], notEnded: [] });
+    expect(await endCommands(HALTED)).toEqual({ ended: ["remote-online"], notEnded: [] });
     expect(getFinishedSession(session.id)).toMatchObject({ status: "killed", exitFailure: { kind: "branch-halt" } });
     expect(getDurableWake(execWakeIdempotencyKey(session.id))).toBeUndefined();
   });
@@ -305,9 +315,10 @@ describe("a halt and the background commands of the sessions it halts", () => {
     record("before-restart", proven.pid ?? 0, "proc");
     record("unprovable", unproven.pid ?? 0, "registration");
 
-    const report = await endBackgroundCommandsOfSession(HALTED, HALT);
+    const report = await endCommands(HALTED);
 
-    expect(report).toEqual({ ended: ["before-restart"], notEnded: [] });
+    // One it cannot prove is still running, and the halt says so (re-check, N4).
+    expect(report).toEqual({ ended: ["before-restart"], notEnded: ["unprovable"] });
     // Our own child here, so it lingers as a zombie until reaped: read its end.
     await expect.poll(() => proven.signalCode !== null, { timeout: 5_000, interval: 20 }).toBe(true);
     // A pid it cannot prove is never signalled.
@@ -332,9 +343,77 @@ describe("a halt and the background commands of the sessions it halts", () => {
     expect(getDurableWake(execWakeIdempotencyKey("shared-slug"))).toBeDefined();
   });
 
+  // Re-check, N3: a kill that answers after the halt's bound still ends the
+  // command. Until it answers the mark stays, so the end it causes wakes no
+  // one, and the record is settled from the real answer.
+  it("keeps the mark on a paired-computer kill slower than the bound, and settles it from the answer", async () => {
+    let answer: (outcome: { ok: boolean }) => void = () => {};
+    const session = remoteRun(
+      "remote-slow",
+      vi.fn(() => new Promise<{ ok: boolean }>((resolve) => (answer = resolve))),
+    );
+
+    expect(await endCommands(HALTED, HALT, { confirmMs: 50 })).toEqual({ ended: [], notEnded: ["remote-slow"] });
+    expect(session.endedByHalt).toEqual(HALT);
+    answer({ ok: true });
+    await expect.poll(() => getFinishedSession("remote-slow")?.status).toBe("killed");
+    expect(getDurableWake(execWakeIdempotencyKey("remote-slow"))).toBeUndefined();
+    // Re-check, N6: the computer's own report of the end, after the kill
+    // answered, does not turn the halt's record into a failure.
+    markExited(session, 1, null, "failed");
+    expect(getFinishedSession("remote-slow")).toMatchObject({ status: "killed", exitFailure: { kind: "branch-halt" } });
+  });
+
+  // Re-check, N5: a command that finished by itself as the halt marked it is
+  // not reported as one the halt ended.
+  it("does not count a command that finished by itself as the halt marked it", async () => {
+    const session = remoteRun("finished-anyway", undefined);
+    const report = await endCommands(HALTED, HALT, {
+      supervisor: {
+        getRecord: () => ({ state: "running" }) as ReturnType<ReturnType<typeof getProcessSupervisor>["getRecord"]>,
+        cancel: () => markExited(session, 0, null, "completed"),
+      },
+    });
+    expect(report).toEqual({ ended: [], notEnded: [] });
+    expect(getFinishedSession("finished-anyway")).toMatchObject({ status: "completed" });
+  });
+
+  // Re-check, N1: each kill reads the whole process table, so a big halt
+  // sends them one per turn of the event loop, not all in one.
+  it("sends nothing while marking, and one kill per turn of the event loop", async () => {
+    for (const id of ["one", "two", "three"]) {
+      remoteRun(id, undefined);
+    }
+    const cancel = vi.fn();
+    const marked = markBackgroundCommandsOfSession(HALTED, HALT, {
+      supervisor: {
+        getRecord: () => ({ state: "running" }) as ReturnType<ReturnType<typeof getProcessSupervisor>["getRecord"]>,
+        cancel,
+      },
+      confirmMs: 50,
+    });
+    expect(marked.marked).toBe(3);
+    const ending = marked.end();
+    expect(cancel).not.toHaveBeenCalled();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(cancel).toHaveBeenCalledTimes(1);
+    await ending;
+    expect(cancel).toHaveBeenCalledTimes(3);
+  });
+
+  // Re-check, N7: exits the chat's wake budget held back for one summary are
+  // not delivered into it after the halt.
+  it("drops the exits held back for the halted chat's summary", async () => {
+    const deliver = vi.fn(async () => ({ deliveryId: "d", status: "queued" as const }));
+    deferExecWake(HALTED, { execSessionId: "held-back", line: "Exec completed (held-back, code 0)" }, deliver);
+    markBackgroundCommandsOfSession(HALTED, HALT);
+    await flushExecWakeSummaryForTests(HALTED, deliver);
+    expect(deliver).not.toHaveBeenCalled();
+  });
+
   it("ends nothing for a session with no command running", async () => {
-    expect(await endBackgroundCommandsOfSession(OTHER, HALT)).toEqual({ ended: [], notEnded: [] });
-    expect(await endBackgroundCommandsOfSession("  ", HALT)).toEqual({ ended: [], notEnded: [] });
+    expect(await endCommands(OTHER)).toEqual({ ended: [], notEnded: [] });
+    expect(await endCommands("  ")).toEqual({ ended: [], notEnded: [] });
   });
 
   it("names the sessions with a command running, for a kill-all", () => {

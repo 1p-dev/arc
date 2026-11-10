@@ -58,15 +58,15 @@ export type BranchHaltDeps = {
   /** Remove the session's own wakes and drop its inputs queued before `haltedAtMs`. */
   quiet: (sessionKey: string, haltedAtMs: number) => Promise<SessionQuieted>;
   /**
-   * End the running background commands the session started
-   * (`bash-process-halt.ts`). It marks them and sends their kills before it
-   * returns, so no exit during the rest of the halt wakes the session; the
-   * promise says which really ended. The operator's Stop never comes here.
+   * Mark the running background commands the session started
+   * (`bash-process-halt.ts`), so no exit during the rest of the halt wakes it;
+   * `end` sends their kills and says which really ended. The operator's Stop
+   * never comes here.
    */
-  endBackgroundCommands: (
+  markBackgroundCommands: (
     sessionKey: string,
     halt: { haltedAt: number; haltedBy: string },
-  ) => Promise<{ ended: string[]; notEnded: string[] }>;
+  ) => { marked: number; end: () => Promise<{ ended: string[]; notEnded: string[] }> };
   /** Queue the stop notice into a session's transcript, behind its stopped run. */
   recordStop: (params: { sessionKey: string; text: string; idempotencyKey: string }) => Promise<void>;
   /** A session as the halted sessions should read it: its label, if it has one. */
@@ -331,28 +331,29 @@ export async function haltSessionBranch(params: {
   const nameOf = (key: string) => quoteSessionName(deps.nameOf(key) ?? key);
   const stopper = params.stopperKey ? nameOf(params.stopperKey) : "The operator";
   const halt = { haltedAt: params.stoppedAtMs, haltedBy: params.stopperKey ?? "operator" };
-  // Every session's commands first, in one pass with no await, before any
-  // session is quieted: a command that ended while the halt went on used to
-  // queue its exit after the halt's time, where nothing dropped it (review of
-  // the background-command halt, finding 4).
-  const commandsOf = new Map<string, Promise<{ ended: string[]; notEnded: string[] }>>();
+  // Three passes. Every session's commands are marked first, in one pass with
+  // no await, so an exit during the halt wakes nothing (review of the
+  // background-command halt, finding 4). Then every session is quieted and
+  // marked halted before any command is waited on, so a timer due during that
+  // wait is already gone (re-check, N2). Then the commands are ended, and the
+  // notices, which name them, are written last.
+  const none = { ended: [] as string[], notEnded: [] as string[] };
   const commandsFailed = (key: string, error: unknown) => {
     log.warn(
       { evt: BRANCH_HALT_EVENTS.sessionFailed, session: key, root: params.sessionKey, error: String(error) },
       "could not end this session's background commands; the rest of the halt goes on",
     );
-    return { ended: [], notEnded: [] };
+    return none;
   };
+  const commandsOf = new Map<string, { marked: number; end: () => Promise<typeof none> }>();
   for (const key of managers.keys()) {
     try {
-      commandsOf.set(
-        key,
-        deps.endBackgroundCommands(key, halt).catch((error: unknown) => commandsFailed(key, error)),
-      );
+      commandsOf.set(key, deps.markBackgroundCommands(key, halt));
     } catch (error) {
-      commandsOf.set(key, Promise.resolve(commandsFailed(key, error)));
+      commandsFailed(key, error);
     }
   }
+  const toNotify: Array<[string, string | undefined]> = [];
   for (const [key, managerKey] of managers) {
     // One session that cannot be halted must not leave the rest awake.
     try {
@@ -360,29 +361,49 @@ export async function haltSessionBranch(params: {
       result.wakesRemoved += quieted.wakes.length;
       result.queuedInputsDropped += quieted.queuedInputs;
       // A command still running is pending work too: its exit would have woken the session.
-      const commands = (await commandsOf.get(key)) ?? { ended: [], notEnded: [] };
-      result.commandsEnded += commands.ended.length;
-      result.commandsNotEnded.push(...commands.notEnded);
-      const hadCommands = commands.ended.length + commands.notEnded.length > 0;
+      const hadCommands = (commandsOf.get(key)?.marked ?? 0) > 0;
       if (!reached.has(key) && quieted.wakes.length === 0 && quieted.queuedInputs === 0 && !hadCommands) {
         // Finished before the stop, with nothing pending: it keeps its status.
         result.left.push(key);
         continue;
       }
       await deps.markHalted(key, halt);
+      toNotify.push([key, managerKey]);
+    } catch (error) {
+      log.warn(
+        { evt: BRANCH_HALT_EVENTS.sessionFailed, session: key, root: params.sessionKey, error: String(error) },
+        "could not halt this session; the rest of the branch goes on",
+      );
+      result.failed.push(key);
+    }
+  }
+  const reports = new Map(
+    await Promise.all(
+      [...commandsOf].map(
+        async ([key, commands]) =>
+          [key, await commands.end().catch((error: unknown) => commandsFailed(key, error))] as const,
+      ),
+    ),
+  );
+  for (const report of reports.values()) {
+    result.commandsEnded += report.ended.length;
+    result.commandsNotEnded.push(...report.notEnded);
+  }
+  for (const [key, managerKey] of toNotify) {
+    try {
       const text = buildManagerStopNotice({
         stopper,
         manager: managerKey ? nameOf(managerKey) : undefined,
         managerIsStopper: managerKey !== undefined && managerKey === params.stopperKey,
         stoppedAtMs: params.stoppedAtMs,
-        commandsEnded: commands.ended,
+        commandsEnded: reports.get(key)?.ended,
       });
       await deps.recordStop({ sessionKey: key, text, idempotencyKey: `manager-stop:${key}:${params.stoppedAtMs}` });
       result.halted.push(key);
     } catch (error) {
       log.warn(
         { evt: BRANCH_HALT_EVENTS.sessionFailed, session: key, root: params.sessionKey, error: String(error) },
-        "could not halt this session; the rest of the branch goes on",
+        "could not tell this session it was halted; the rest of the branch goes on",
       );
       result.failed.push(key);
     }

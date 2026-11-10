@@ -4,13 +4,14 @@ import { killProcessTree } from "../process/kill-tree.js";
 import { getProcessSupervisor } from "../process/supervisor/index.js";
 import { isPidAlive } from "../shared/pid-alive.js";
 import {
+  getFinishedSession,
   getSession,
   listRunningSessions,
   markExited,
   type ProcessHaltEnd,
   type ProcessSession,
 } from "./bash-process-registry.js";
-import { findPreRestartExecCommands, forgetExecExitWakeOf } from "./bash-tools.exec-wake.js";
+import { dropDeferredExecWakes, findPreRestartExecCommands, forgetExecExitWakeOf } from "./bash-tools.exec-wake.js";
 import { forgetDurableWake } from "./durable-wake-ledger.js";
 
 /**
@@ -24,25 +25,28 @@ import { forgetDurableWake } from "./durable-wake-ledger.js";
  * leaves its background commands, because a dev server left running on purpose
  * is the case against.
  *
- * Two steps, so the halt can mark every command in the branch before it waits
- * on any (review of the background-command halt, finding 4). The first is
- * synchronous: each running command is marked, which keeps its exit from
- * waking the session, its saved exit record is dropped, and its kill is sent.
- * The second is the returned promise, which counts only what really ended
- * (finding 1):
+ * Two steps, so the halt can mark every command in the branch before it
+ * quiets any session, and quiet every session before it waits on any command
+ * (review of the background-command halt, finding 4, and its re-check, N2).
+ * Marking is synchronous: each running command is marked, which keeps its exit
+ * from waking the session, and its saved exit record is dropped. Ending sends
+ * the kills, one per turn of the event loop, because each reads the whole
+ * process table (re-check, N1), and counts only what really ended (finding 1):
  * - a local command when its run settles within the bound, after the
  *   supervisor killed its process group, as `process kill` does. A process
  *   that left the group (`setsid`, `nohup`) keeps the run open and is reported
  *   as not ended.
  * - a command on a paired computer when its kill answers that it worked. When
  *   it fails, the mark is cleared and the record kept, so the command's real
- *   exit still reaches the chat.
+ *   exit still reaches the chat. A kill still unanswered at the bound is
+ *   reported as not ended but keeps the mark until it answers (re-check, N3).
  * - a command from before a gateway restart, which only its saved exit record
  *   knows, when the record proves its pid and the process is gone after the
  *   kill. Its record is dropped either way, so its exit never reaches the
  *   halted chat.
  * A command the halt already marked is never signalled again, since its pid
- * may by now name another process.
+ * may by now name another process. One that finished by itself as the halt
+ * marked it is in neither list.
  */
 
 /** How long a halt waits for the commands it ended to be gone. */
@@ -65,26 +69,35 @@ export type EndBackgroundCommandsDeps = {
   confirmMs?: number;
 };
 
-type CommandOutcome = { processId: string; ended: boolean };
+/** `finished`: it ended by itself, not by the halt's kill. */
+type CommandOutcome = { processId: string; ended: boolean | "finished" };
+
+export type HaltCommands = {
+  /** The commands marked: each one the halt will end or report as not ended. */
+  marked: number;
+  /** Send their kills and settle with what really ended. */
+  end: () => Promise<HaltCommandsReport>;
+};
 
 /**
- * End every running background command `sessionKey` started. Marks each and
- * sends its kill before returning; the promise settles with what really ended.
+ * Mark every running background command `sessionKey` started, and every
+ * command from before a restart its saved exit records name. Synchronous;
+ * nothing is signalled until `end`.
  */
-export function endBackgroundCommandsOfSession(
+export function markBackgroundCommandsOfSession(
   sessionKey: string,
   halt: ProcessHaltEnd,
   deps: EndBackgroundCommandsDeps = {},
-): Promise<HaltCommandsReport> {
+): HaltCommands {
   const key = sessionKey.trim();
   if (!key) {
-    return Promise.resolve({ ended: [], notEnded: [] });
+    return { marked: 0, end: async () => ({ ended: [], notEnded: [] }) };
   }
   const supervisor = deps.supervisor ?? getProcessSupervisor();
   const terminate = deps.killProcessTree ?? killProcessTree;
   const alive = deps.isPidAlive ?? isPidAlive;
   const confirmMs = deps.confirmMs ?? HALT_COMMAND_CONFIRM_MS;
-  const outcomes: Array<Promise<CommandOutcome>> = [];
+  const kills: Array<() => Promise<CommandOutcome>> = [];
   for (const session of (deps.listRunning ?? listRunningSessions)()) {
     if (session.exited || session.sessionKey?.trim() !== key) {
       continue;
@@ -92,33 +105,54 @@ export function endBackgroundCommandsOfSession(
     if (session.endedByHalt) {
       // An earlier halt marked it and sent its kill. Signalling again could
       // reach a stranger under a reused pid; it is still running, so say so.
-      outcomes.push(Promise.resolve({ processId: session.id, ended: false }));
+      kills.push(async () => ({ processId: session.id, ended: false }));
       continue;
     }
     session.endedByHalt = { ...halt };
-    outcomes.push(endOne(session, { supervisor, terminate, alive, confirmMs }));
+    if (!session.remoteKill) {
+      // A local command's record goes now, so a run that never settles (a
+      // daemon holding its output open) is not replayed after a restart.
+      forgetExecExitWakeOf(session);
+    }
+    kills.push(() => endOne(session, { supervisor, terminate, alive, confirmMs }));
   }
+  dropDeferredExecWakes(key);
   for (const command of (deps.findPreRestart ?? findPreRestartExecCommands)(key, (id) => Boolean(getSession(id)))) {
     // Dropped now: its exit, whenever it comes, is not for the halted chat.
     forgetDurableWake(command.idempotencyKey);
-    if (command.provenPid === undefined) {
-      continue;
-    }
     const pid = command.provenPid;
-    terminate(pid, { graceMs: 0 });
-    outcomes.push(
-      waitFor(() => !alive(pid), confirmMs).then((gone) => {
-        if (!gone) {
-          logWarn(`halt could not end background command ${command.processId} (pid ${pid}) from before a restart`);
-        }
-        return { processId: command.processId, ended: gone };
-      }),
-    );
+    if (pid !== undefined) {
+      kills.push(() => {
+        terminate(pid, { graceMs: 0 });
+        return waitFor(() => !alive(pid), confirmMs).then((gone) => {
+          if (!gone) {
+            logWarn(`halt could not end background command ${command.processId} (pid ${pid}) from before a restart`);
+          }
+          return { processId: command.processId, ended: gone };
+        });
+      });
+    } else if (command.unproven) {
+      // Alive, but nothing proves the pid is still this command's: never
+      // signalled, and said (re-check, N4).
+      kills.push(async () => ({ processId: command.processId, ended: false }));
+    }
   }
-  return Promise.all(outcomes).then((settled) => ({
-    ended: settled.filter((outcome) => outcome.ended).map((outcome) => outcome.processId),
-    notEnded: settled.filter((outcome) => !outcome.ended).map((outcome) => outcome.processId),
-  }));
+  return {
+    marked: kills.length,
+    end: async () => {
+      const outcomes: Array<Promise<CommandOutcome>> = [];
+      for (const kill of kills) {
+        // One kill per turn: each reads the whole process table (re-check, N1).
+        await new Promise((resolve) => setImmediate(resolve));
+        outcomes.push(kill());
+      }
+      const settled = await Promise.all(outcomes);
+      return {
+        ended: settled.filter((outcome) => outcome.ended === true).map((outcome) => outcome.processId),
+        notEnded: settled.filter((outcome) => outcome.ended === false).map((outcome) => outcome.processId),
+      };
+    },
+  };
 }
 
 function endOne(
@@ -132,11 +166,8 @@ function endOne(
 ): Promise<CommandOutcome> {
   const processId = session.id;
   if (session.remoteKill) {
-    return endRemote(session, deps.confirmMs);
+    return endRemote(session, session.remoteKill, deps.confirmMs);
   }
-  // A local command: its record goes now, so a run that never settles (a
-  // daemon holding its output open) is not replayed after a restart.
-  forgetExecExitWakeOf(session);
   const record = deps.supervisor.getRecord(processId);
   if (record && (record.state === "starting" || record.state === "running")) {
     // The supervisor kills the run's own process group, and exec's completion
@@ -159,32 +190,45 @@ function endOne(
 }
 
 function reportLocal(session: ProcessSession, gone: boolean): CommandOutcome {
+  if (gone && getFinishedSession(session.id)?.exitFailure?.kind !== "branch-halt") {
+    // It finished by itself as the halt marked it, and keeps its own exit
+    // (re-check, N5): not one the halt ended.
+    return { processId: session.id, ended: "finished" };
+  }
   if (!gone) {
     logWarn(`halt could not confirm background command ${session.id} ended; a process may have left its process group`);
   }
   return { processId: session.id, ended: gone };
 }
 
-async function endRemote(session: ProcessSession, confirmMs: number): Promise<CommandOutcome> {
-  const remoteKill = session.remoteKill;
-  let failure = "the computer refused";
-  try {
-    const outcome = remoteKill
-      ? await withTimeout(() => remoteKill(), { timeoutMs: confirmMs, label: "the paired computer's kill" })
-      : undefined;
-    if (outcome?.ok) {
-      forgetExecExitWakeOf(session);
-      markExited(session, session.exitCode ?? null, null, "killed");
-      return { processId: session.id, ended: true };
-    }
-    failure = outcome?.message ?? failure;
-  } catch (error) {
-    failure = String(error);
-  }
-  // Not ended: its real exit, whenever it comes, still reaches the chat.
-  delete session.endedByHalt;
-  logWarn(`halt could not end background command ${session.id} on a paired computer: ${failure}`);
-  return { processId: session.id, ended: false };
+function endRemote(
+  session: ProcessSession,
+  remoteKill: NonNullable<ProcessSession["remoteKill"]>,
+  confirmMs: number,
+): Promise<CommandOutcome> {
+  // Settled by the kill's own answer, however late: until then the mark stays,
+  // so an exit the kill causes after the bound wakes no one (re-check, N3).
+  const killing = remoteKill()
+    .then((outcome) => (outcome.ok ? undefined : (outcome.message ?? "the computer refused")))
+    .catch((error: unknown) => String(error))
+    .then((failure) => {
+      if (failure === undefined) {
+        forgetExecExitWakeOf(session);
+        markExited(session, session.exitCode ?? null, null, "killed");
+        return true;
+      }
+      // Not ended: its real exit, whenever it comes, still reaches the chat.
+      delete session.endedByHalt;
+      logWarn(`halt could not end background command ${session.id} on a paired computer: ${failure}`);
+      return false;
+    });
+  return withTimeout(() => killing, { timeoutMs: confirmMs, label: "the paired computer's kill" }).then(
+    (ended) => ({ processId: session.id, ended }),
+    () => {
+      logWarn(`halt has not heard whether background command ${session.id} on a paired computer ended`);
+      return { processId: session.id, ended: false };
+    },
+  );
 }
 
 async function waitFor(condition: () => boolean, timeoutMs: number): Promise<boolean> {

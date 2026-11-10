@@ -40,9 +40,9 @@ function harness(overrides: Partial<BranchHaltDeps> = {}) {
     recordStop: async (params) => {
       recorded.push(params);
     },
-    endBackgroundCommands: async (sessionKey, halt) => {
+    markBackgroundCommands: (sessionKey, halt) => {
       commandsEndedFor.push({ sessionKey, ...halt });
-      return { ended: [], notEnded: [] };
+      return commands();
     },
     nameOf: (key) => LABELS[key],
     // The listing names a stale row the stored links do not put below LEAD.
@@ -56,6 +56,13 @@ function harness(overrides: Partial<BranchHaltDeps> = {}) {
   };
   return { deps, quieted, recorded, marked, commandsEndedFor };
 }
+
+/** What `markBackgroundCommands` returns for a session with these commands. */
+const commands = (report: { ended?: string[]; notEnded?: string[] } = {}) => {
+  const ended = report.ended ?? [];
+  const notEnded = report.notEnded ?? [];
+  return { marked: ended.length + notEnded.length, end: async () => ({ ended, notEnded }) };
+};
 
 const noticeFor = (recorded: Array<{ sessionKey: string; text: string }>, key: string) =>
   recorded.find((entry) => entry.sessionKey === key)?.text ?? "";
@@ -161,11 +168,11 @@ describe("a manager's stop halts its branch", () => {
   it("ends the background commands of every session in the branch, idle ones included", async () => {
     const calls: Array<{ sessionKey: string; haltedAt: number; haltedBy: string }> = [];
     const { deps, recorded } = harness({
-      endBackgroundCommands: async (sessionKey, halt) => {
+      markBackgroundCommands: (sessionKey, halt) => {
         calls.push({ sessionKey, ...halt });
         return sessionKey === WORKER
-          ? { ended: ["brisk-otter", "calm-fjord"], notEnded: ["setsid-daemon"] }
-          : { ended: [], notEnded: [] };
+          ? commands({ ended: ["brisk-otter", "calm-fjord"], notEnded: ["setsid-daemon"] })
+          : commands();
       },
     });
     const result = await haltSessionBranch({
@@ -188,20 +195,32 @@ describe("a manager's stop halts its branch", () => {
     expect(noticeFor(recorded, LEAD)).not.toContain("background commands");
   });
 
-  // Review of the background-command halt, finding 4: a command that ended
-  // while the halt was quieting another session queued its exit after the
-  // halt's time, where nothing dropped it. Every command in the branch is
-  // marked before the first session is quieted.
-  it("marks every session's commands before it quiets any session", async () => {
+  // Review of the background-command halt, finding 4, and its re-check, N2:
+  // every command in the branch is marked before the first session is quieted,
+  // every session is quieted and marked halted before any command is waited
+  // on (a timer due during a 3 s wait used to fire), and the notices come last.
+  it("marks every command, then quiets every session, then ends the commands, then writes the notices", async () => {
     const events: string[] = [];
     const { deps } = harness({
-      endBackgroundCommands: async (sessionKey) => {
-        events.push(`commands:${sessionKey}`);
-        return { ended: [], notEnded: [] };
+      markBackgroundCommands: (sessionKey) => {
+        events.push(`mark:${sessionKey}`);
+        return {
+          marked: 1,
+          end: async () => {
+            events.push(`end:${sessionKey}`);
+            return { ended: [], notEnded: [] };
+          },
+        };
       },
       quiet: async (sessionKey) => {
         events.push(`quiet:${sessionKey}`);
         return { wakes: [], queuedInputs: 0 };
+      },
+      markHalted: async (sessionKey) => {
+        events.push(`halted:${sessionKey}`);
+      },
+      recordStop: async ({ sessionKey }) => {
+        events.push(`notice:${sessionKey}`);
       },
     });
     await haltSessionBranch({
@@ -212,17 +231,24 @@ describe("a manager's stop halts its branch", () => {
       stopped: new Set([LEAD]),
       deps,
     });
-    const firstQuiet = events.findIndex((event) => event.startsWith("quiet:"));
-    expect(events.slice(0, firstQuiet)).toEqual([LEAD, WORKER, DONE, UNDER_HARNESS].map((key) => `commands:${key}`));
+    const keys = [LEAD, WORKER, DONE, UNDER_HARNESS];
+    expect(events).toEqual([
+      ...keys.map((key) => `mark:${key}`),
+      ...keys.flatMap((key) => [`quiet:${key}`, `halted:${key}`]),
+      ...keys.map((key) => `end:${key}`),
+      ...keys.map((key) => `notice:${key}`),
+    ]);
   });
 
   it("goes on when a session's commands cannot be ended", async () => {
     const { deps } = harness({
-      endBackgroundCommands: async (sessionKey) => {
+      markBackgroundCommands: (sessionKey) => {
         if (sessionKey === WORKER) {
           throw new Error("registry unavailable");
         }
-        return { ended: [], notEnded: [] };
+        return sessionKey === DONE
+          ? { marked: 1, end: async () => Promise.reject(new Error("supervisor gone")) }
+          : commands();
       },
     });
     const result = await haltSessionBranch({
@@ -338,8 +364,7 @@ describe("a manager's stop halts its branch", () => {
 
     it("halts a finished session whose background command it ended", async () => {
       const { deps, marked } = reached({
-        endBackgroundCommands: async (key) =>
-          key === DONE ? { ended: ["crawl"], notEnded: [] } : { ended: [], notEnded: [] },
+        markBackgroundCommands: (key) => (key === DONE ? commands({ ended: ["crawl"] }) : commands()),
       });
       const result = await haltSessionBranch({
         sessionKey: LEAD,
@@ -356,8 +381,7 @@ describe("a manager's stop halts its branch", () => {
 
     it("halts a finished session whose command it could not end, and does not count the command", async () => {
       const { deps, marked } = reached({
-        endBackgroundCommands: async (key) =>
-          key === DONE ? { ended: [], notEnded: ["setsid-daemon"] } : { ended: [], notEnded: [] },
+        markBackgroundCommands: (key) => (key === DONE ? commands({ notEnded: ["setsid-daemon"] }) : commands()),
       });
       const result = await haltSessionBranch({
         sessionKey: LEAD,
