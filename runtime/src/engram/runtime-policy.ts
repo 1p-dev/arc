@@ -71,11 +71,6 @@ const ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES = new Set<SystemEntryType>([
   // that was waiting for the answer, so it needs the chat's ordinary tools.
   "operator-request",
   "notification-event",
-  // A context notice (60/80/90% full) reaching an idle session starts a turn
-  // whose reply nobody sees. It asks for housekeeping (save to memory, pin,
-  // remove pins, compact at a good pause) and names only the steps the session
-  // can take, so a tool-free turn could only acknowledge it.
-  "context-notice",
   "cli-watchdog",
   "acp-progress",
   "tool-call-recovery",

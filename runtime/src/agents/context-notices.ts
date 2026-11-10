@@ -1,21 +1,24 @@
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { type InputProvenance, readHttpApiSourceChannel } from "../sessions/input-provenance.js";
 import type { CompactionBoundaries } from "./compaction-boundaries.js";
 import type { CompactionGenerationScan } from "./compaction-generation.js";
-import { compactionPoint, deliverInBackground, describeContextFill, formatTokens } from "./compaction-warning.js";
-import type { DeliverSessionInputParams, DeliverSessionInputResult } from "./session-input/types.js";
+import { readLatestCompletedCompactionMarker } from "./compaction-status.js";
+import { compactionPoint, describeContextFill, formatTokens } from "./compaction-warning.js";
+import type { PassiveEntryDeps } from "./session-input/passive-entry.js";
 
 /**
  * Context notices: the session is told, as a hidden typed system entry, when
  * its context first passes 60%, 80% and 90% of the point where automatic
  * compaction starts (private-repo/1p/plans/compaction/sections/03-the-warning.md#context-notices,
- * operator 2026-11-10). Each says something different: 60% asks for the
- * housekeeping, 80% to prepare for compaction, 90% that it is due. The
- * pre-compaction warning (`compaction-warning.ts`) is the last rung; where a
- * mark would say what it says, only the warning speaks. Decided from runtime
- * state alone, never from anything the model wrote, and delivered when the
- * mark is passed through the central helper for system-type entries, which
- * interrupts like any other (operator, 2026-11-10).
+ * operator 2026-11-10). Each is a jog, not a lesson: the base prompt holds the
+ * rules. 60% names the housekeeping, 80% prepare for compaction, 90% it is
+ * due. The pre-compaction warning (`compaction-warning.ts`) is the last rung;
+ * where a mark would say what it says, only the warning speaks. Decided from
+ * runtime state alone, never from anything the model wrote. A notice never
+ * starts a turn (`emitContextNotice`).
  */
+
+const log = createSubsystemLogger("context-notices");
 
 export const CONTEXT_NOTICE_MARKS = [60, 80, 90] as const;
 
@@ -96,21 +99,24 @@ export function decideContextNotice(params: {
 }
 
 /** What the notice may tell this session to do: only what its turn can reach (review finding 3). */
-export type ContextNoticeActions = { compact: boolean; save: boolean; pin: boolean };
+export type ContextNoticeActions = { compact: boolean; save: boolean; pin: boolean; skill: boolean };
 
 /**
  * Whether `pins` acts on this turn, so the notice may suggest it: a turn from
  * inside this installation (a teammate, the system, the operator's own), never
  * a channel contact's, a cron or hook run's or an HTTP API app's. The rule is
- * the pins change's (`agents/pins/pin-target.ts`, `isTurnFromInside`); this
- * copy goes, for an import of that one, when the two land together.
+ * the pins change's (`agents/pins/pin-target.ts`, `isTurnFromInside`, and its
+ * provenance read: a turn started by a system entry with no provenance, a
+ * timer's, is internal); this copy goes, for an import of that one, when the
+ * two land together.
  */
 export function turnMayPin(turn: {
   senderIsOwner?: boolean;
   ownerAuthoritySource?: string;
   inputProvenance?: InputProvenance;
+  inputSystemEntry?: unknown;
 }): boolean {
-  const kind = turn.inputProvenance?.kind;
+  const kind = turn.inputProvenance?.kind ?? (turn.inputSystemEntry ? "internal_system" : undefined);
   if (kind === "inter_session" || kind === "internal_system") {
     return true;
   }
@@ -124,30 +130,30 @@ export function turnMayPin(turn: {
 
 /**
  * Each mark says one thing (operator, 2026-11-10): 60% the housekeeping and
- * nothing about compaction, 80% prepare for compaction, 90% it is due. Only
- * the steps this session can take are named.
+ * nothing about compaction, 80% prepare for compaction, 90% it is due. A jog:
+ * the things to do are named, never explained. Only the steps this session
+ * can take are named. The skill step reads the same for every session: the
+ * runtime cannot tell an interactive operator from a background one.
  */
 export function buildContextNoticeText(notice: ContextNotice, actions: ContextNoticeActions): string {
   const fill = `Your ${describeContextFill(notice.usedTokens, notice)}.`;
   const remaining = formatTokens(notice.remainingTokens);
   const housekeeping = [
-    actions.save ? "save to memory what you would want later" : "",
-    actions.pin
-      ? "pin what you must keep in front of you, such as a skill you are using or information you need, and look over your pins to remove what you no longer need"
+    actions.save ? "Save to memory what you would want later." : "",
+    actions.pin ? "Pin what you must keep in front of you, and unpin what you no longer need." : "",
+    actions.skill
+      ? "If you have worked out a process worth keeping, make it a skill: if your operator is here to ask, ask them first; otherwise decide yourself."
       : "",
-  ].filter(Boolean);
-  let next = "";
+  ];
+  let next: string[];
   if (notice.mark === 60) {
-    const steps = housekeeping.join("; ");
-    next = steps ? `${steps.charAt(0).toUpperCase()}${steps.slice(1)}.` : "";
+    next = housekeeping;
   } else if (notice.mark === 80) {
-    const steps = [
+    next = [
+      `Prepare for compaction, which starts in about ${remaining} more.`,
       ...housekeeping,
-      actions.compact
-        ? "at a good pause, such as a finished step, compact yourself with `oc_subagents` action `compact`"
-        : "",
-    ].filter(Boolean);
-    next = `Prepare for compaction, which starts in about ${remaining} more${steps.length > 0 ? `: ${steps.join("; ")}` : ""}.`;
+      actions.compact ? "At a good pause, compact with `oc_subagents` action `compact`." : "",
+    ];
   } else {
     // Frank, 2026-11-10: the housekeeping again, short, for an agent that has
     // not done it; no offer to compact, which is coming anyway.
@@ -155,50 +161,99 @@ export function buildContextNoticeText(notice: ContextNotice, actions: ContextNo
       actions.save ? "save to memory what you would want later" : "",
       actions.pin ? "pin what you must keep in front of you" : "",
     ].filter(Boolean);
-    next = `Compaction is due: it starts in about ${remaining} more.${late.length > 0 ? ` If you have not yet, ${late.join(" and ")}.` : ""}`;
+    next = [
+      `Compaction is due: it starts in about ${remaining} more.`,
+      late.length > 0 ? `If you have not yet, ${late.join(" and ")}.` : "",
+    ];
   }
-  return `[Context notice]\n${fill}${next ? `\n\n${next}` : ""}`;
+  const body = next.filter(Boolean).join(" ");
+  return `[Context notice]\n${fill}${body ? `\n\n${body}` : ""}`;
 }
 
 /**
- * Deliver a notice through the central helper (`deliverSystemSessionInput`),
- * interrupting like any system-type message: into the running turn at its next
- * steering boundary, or as a turn of its own when the session is idle, whose
- * reply nobody sees (operator, 2026-11-10: "it shouldnt be visible to users").
- * The key makes a repeat of the same mark in the same generation harmless.
+ * Give a notice to the session without ever starting a turn, through the
+ * central non-waking helper (`session-input/passive-entry.ts`; Frank,
+ * 2026-11-10: "we have a method for that already, non-waking interrupt"):
+ *
+ * - The reply that passed the mark is followed by a tool batch: the notice
+ *   is steered into the running turn and read before the call the turn makes
+ *   anyway. No extra model call.
+ * - The reply ended the turn: a steer would make pi call the model again in
+ *   the user's visible turn (review R1), so the notice is recorded with no
+ *   turn, after the run, and the session's next run, whoever starts it, reads
+ *   it. A steer that is refused or lost (the run ended or was stopped) falls
+ *   back to the same record. Nothing wakes the session, halted or not.
+ *
+ * The record is written only while the session is still in the generation
+ * the figures were measured in: a compaction in between drops it (review R5).
  */
 export function emitContextNotice(params: {
   sessionKey: string;
+  /** The transcript the figures were measured on. */
+  sessionFile: string;
   generation: string;
+  /** The generation's latest completed compaction, or "none". */
+  compactionMarker: string;
   /** `provider/model` the figures are for. */
   model: string;
   notice: ContextNotice;
   actions: ContextNoticeActions;
-  deliver?: (params: DeliverSessionInputParams) => Promise<DeliverSessionInputResult>;
+  /** A tool batch and another model call follow the reply that passed the mark. */
+  callFollows: boolean;
+  deps?: PassiveEntryDeps & { readMarker?: (transcriptPath: string) => string };
   logWarn?: (message: string) => void;
 }): void {
-  deliverInBackground(
-    {
-      sessionKey: params.sessionKey,
-      idempotencyKey: `context-notice:${params.sessionKey}:${params.generation}:${params.notice.mark}`,
-      steerMode: "interrupt",
-      input: {
-        kind: "system",
+  const logWarn = params.logWarn ?? ((message: string) => log.warn(message));
+  const readMarker =
+    params.deps?.readMarker ?? ((transcriptPath: string) => readLatestCompletedCompactionMarker({ transcriptPath }));
+  const deliver = (passive: PassiveDelivery) => {
+    const append = params.deps?.append ?? passive.appendSystemEntryInSessionLane;
+    const steer = params.callFollows ? params.deps?.steer : () => false;
+    return passive.deliverPassiveSystemEntry(
+      {
+        sessionKey: params.sessionKey,
+        idempotencyKey: `context-notice:${params.sessionKey}:${params.generation}:${params.notice.mark}`,
         type: "context-notice",
         text: buildContextNoticeText(params.notice, params.actions),
         severity: "info",
-        suppressAssistantDisplay: true,
         data: { ...params.notice, model: params.model, generation: params.generation },
       },
+      {
+        ...(steer ? { steer } : {}),
+        ...(params.deps?.resolveSessionId ? { resolveSessionId: params.deps.resolveSessionId } : {}),
+        append: (entry) =>
+          append(entry, {
+            beforeTranscriptWrite: () => {
+              if (readMarker(params.sessionFile) !== params.compactionMarker) {
+                throw new Error("context notice superseded by a compaction");
+              }
+            },
+          }),
+      },
+    );
+  };
+  // Synchronous once loaded: the steer must reach pi's queue before the tool
+  // batch ends, or it would be read after the next call instead.
+  void (passiveDelivery ? deliver(passiveDelivery) : warmContextNoticeDelivery().then(deliver)).catch(
+    (error: unknown) => {
+      logWarn(`context notice delivery failed: ${error instanceof Error ? error.message : String(error)}`);
     },
-    { what: "context notice", deliver: params.deliver, logWarn: params.logWarn },
   );
+}
+
+type PassiveDelivery = typeof import("./session-input/passive-entry.runtime.js");
+let passiveDelivery: PassiveDelivery | undefined;
+
+/** Load the passive helper ahead of the first notice; a run calls this when it starts measuring. */
+export async function warmContextNoticeDelivery(): Promise<PassiveDelivery> {
+  passiveDelivery ??= await import("./session-input/passive-entry.runtime.js");
+  return passiveDelivery;
 }
 
 export type ContextNoticeMonitor = {
   /** The pre-compaction warning was given: no notice follows it in this generation. */
   noteWarningGiven: () => void;
-  /** A projected prompt size, from either seam the warning monitor reads; returns the notice now due, recorded as given. */
+  /** The provider's prompt size for a call, at its reply's end; returns the notice now due, recorded as given. */
   observe: (projectedTokens: number) => ContextNotice | undefined;
 };
 

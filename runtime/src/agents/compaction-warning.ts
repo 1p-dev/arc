@@ -148,24 +148,6 @@ async function defaultDeliver(params: DeliverSessionInputParams): Promise<Delive
   return await deliverSystemSessionInput(params);
 }
 
-/**
- * Deliver a rung of the ladder through the central helper for system-type
- * entries (`deliverSystemSessionInput`), fire and forget: it throws outside
- * the gateway process, so a failure is logged, never thrown into the run.
- */
-export function deliverInBackground(
-  params: DeliverSessionInputParams,
-  deps: { what: string; deliver?: DeliverCompactionWarning; logWarn?: CompactionWarningLogger },
-): void {
-  const deliver = deps.deliver ?? defaultDeliver;
-  const logWarn = deps.logWarn ?? ((message: string) => log.warn(message));
-  void Promise.resolve()
-    .then(async () => await deliver(params))
-    .catch((error) => {
-      logWarn(`${deps.what} delivery failed: ${error instanceof Error ? error.message : String(error)}`);
-    });
-}
-
 export function emitCompactionWarning(params: {
   sessionKey: string;
   generation: string;
@@ -178,37 +160,45 @@ export function emitCompactionWarning(params: {
 }): void {
   const projectedTokens = Math.max(0, Math.floor(params.projectedTokens));
   const remainingTokens = Math.max(0, Math.floor(params.boundaries.compactionTriggerTokens - projectedTokens));
-  deliverInBackground(
-    {
-      sessionKey: params.sessionKey,
-      idempotencyKey: `compaction-warning:${params.sessionKey}:${params.generation}`,
-      steerMode: "interrupt",
-      input: {
-        kind: "system",
-        type: "compaction-warning",
-        text: buildCompactionWarningText({ projectedTokens, boundaries: params.boundaries, remainingTokens }),
-        severity: "warn",
-        rollupKey: COMPACTION_WARNING_ROLLUP_KEY,
-        modelContextLimit: 1,
-        data: {
-          projectedTokens,
-          contextWindowTokens: params.boundaries.contextWindowTokens, // secret-scan-ok
-          warningBoundaryTokens: params.boundaries.warningBoundaryTokens, // secret-scan-ok
-          compactionTriggerTokens: params.boundaries.compactionTriggerTokens, // secret-scan-ok
-          ...(params.boundaries.diagnostics
-            ? {
-                estimatedImmutablePromptTokens: params.boundaries.diagnostics.estimatedImmutablePromptTokens, // secret-scan-ok
-              }
-            : {}),
-          remainingTokens,
-          model: `${params.provider}/${params.model}`,
-          mechanism: COMPACTION_WARNING_MECHANISM,
-          generation: params.generation,
-        },
-      },
-    },
-    { what: "compaction warning", deliver: params.deliver, logWarn: params.logWarn },
-  );
+  const idempotencyKey = `compaction-warning:${params.sessionKey}:${params.generation}`;
+  const deliver = params.deliver ?? defaultDeliver;
+  const logWarn = params.logWarn ?? ((message: string) => log.warn(message));
+
+  void Promise.resolve()
+    .then(
+      async () =>
+        await deliver({
+          sessionKey: params.sessionKey,
+          idempotencyKey,
+          steerMode: "interrupt",
+          input: {
+            kind: "system",
+            type: "compaction-warning",
+            text: buildCompactionWarningText({ projectedTokens, boundaries: params.boundaries, remainingTokens }),
+            severity: "warn",
+            rollupKey: COMPACTION_WARNING_ROLLUP_KEY,
+            modelContextLimit: 1,
+            data: {
+              projectedTokens,
+              contextWindowTokens: params.boundaries.contextWindowTokens, // secret-scan-ok
+              warningBoundaryTokens: params.boundaries.warningBoundaryTokens, // secret-scan-ok
+              compactionTriggerTokens: params.boundaries.compactionTriggerTokens, // secret-scan-ok
+              ...(params.boundaries.diagnostics
+                ? {
+                    estimatedImmutablePromptTokens: params.boundaries.diagnostics.estimatedImmutablePromptTokens, // secret-scan-ok
+                  }
+                : {}),
+              remainingTokens,
+              model: `${params.provider}/${params.model}`,
+              mechanism: COMPACTION_WARNING_MECHANISM,
+              generation: params.generation,
+            },
+          },
+        }),
+    )
+    .catch((error) => {
+      logWarn(`compaction warning delivery failed: ${error instanceof Error ? error.message : String(error)}`);
+    });
 }
 
 export type CompactionWarningMonitorSnapshot = {

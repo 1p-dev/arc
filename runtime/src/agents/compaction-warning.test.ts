@@ -532,7 +532,7 @@ describe("compaction warning monitor seams", () => {
     emit({ type: "message_end", message: assistantMessage });
 
     expect(onAssistantPromptTokens).toHaveBeenCalledOnce();
-    expect(onAssistantPromptTokens).toHaveBeenCalledWith(125);
+    expect(onAssistantPromptTokens).toHaveBeenCalledWith(125, { callFollows: false });
   });
 });
 

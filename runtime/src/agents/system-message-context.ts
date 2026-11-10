@@ -40,9 +40,10 @@ export const AGENT_TURN_CONTEXT_WIRE_STAMP = "playerOneAgentTurnContext";
 export const PINNED_FILES_WIRE_STAMP = "playerOnePinnedFiles";
 /**
  * Wire-only marker naming a converted `context-notice` entry
- * (`context-notices.ts`). A notice due at a run's first call sits right after
- * the operator's message, where the pinned files sit, so it is kept apart on
- * the same terms and on a replay too.
+ * (`context-notices.ts`). A notice recorded after a turn's last reply sits
+ * right before the next run's message, so it is kept apart from it on the same
+ * terms as the pinned files, live and on a replay: merged, the notice would
+ * read as part of that person's message.
  */
 export const CONTEXT_NOTICE_WIRE_STAMP = "playerOneContextNotice";
 

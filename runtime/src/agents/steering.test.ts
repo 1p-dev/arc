@@ -421,5 +421,8 @@ describe("mid-turn steering", () => {
     expect(section).toContain("reply instructions");
     expect(section).toContain("teammate context, not user speech");
     expect(section).toContain("[Mid-turn runtime event");
+    // A steered typed system entry (a context notice, say) reaches the model as
+    // "[System message]"; the section says so, as `nano-context-notices` does.
+    expect(section).toContain('"[System message]"');
   });
 });

@@ -94,6 +94,7 @@ import {
   createContextNoticeMonitor,
   emitContextNotice,
   turnMayPin,
+  warmContextNoticeDelivery,
 } from "../../context-notices.js";
 import { ensureCustomApiRegistered } from "../../custom-api-registry.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../../defaults.js";
@@ -2532,10 +2533,10 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       let modelSwitchPausePropagated = false;
       let modelSwitchSnapshot: PlayerOneCompactionSafeSeamSnapshot | undefined;
       let compactionWarningMonitor: ReturnType<typeof createCompactionWarningMonitor> | undefined;
-      // The context notices at 60/80/90% (context-notices.ts): fed the warning
-      // monitor's projection, delivered through the central helper.
+      // The context notices at 60/80/90% (context-notices.ts): decided at each
+      // reply's measurement, given to the session without starting a turn.
       let contextNoticeMonitor: ReturnType<typeof createContextNoticeMonitor> | undefined;
-      let observeContextNotice: ((projectedTokens: number) => void) | undefined;
+      let observeContextNotice: ((projectedTokens: number, callFollows: boolean) => void) | undefined;
       let refreshCompactionBoundaryInputs: (() => void) | undefined;
       const configuredExtraParams = resolveExtraParams({
         cfg: params.config,
@@ -2888,7 +2889,6 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
                     preflightImpossibleFitReason !== undefined,
                   );
                 playerOneCompactionScheduler?.observeProjectedInputTokens(projectedTokens, compactionBoundaries);
-                observeContextNotice?.(projectedTokens);
                 // transformContext runs after the preceding tool batch is
                 // durable and before the next provider subcall. Pause here so
                 // Player One can compact outside the active Pi session, then resume.
@@ -3514,7 +3514,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         onAssistantMessageStart: params.suppressAssistantDisplay ? undefined : params.onAssistantMessageStart,
         ...(!engramCompactionSession
           ? {
-              onAssistantPromptTokens: /* secret-scan-ok */ (promptTokens: number) => {
+              onAssistantPromptTokens: /* secret-scan-ok */ (promptTokens: number, reply: { callFollows: boolean }) => {
                 const warningMonitor = compactionWarningMonitor;
                 if (!warningMonitor) {
                   return;
@@ -3522,7 +3522,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
                 const projectedTokens =
                   /* secret-scan-ok -- token count */ warningMonitor.observeAssistantPromptTokens(promptTokens);
                 playerOneCompactionScheduler?.observeProjectedInputTokens(projectedTokens, compactionBoundaries);
-                observeContextNotice?.(projectedTokens);
+                // At a reply, where it is known whether the turn goes on.
+                observeContextNotice?.(projectedTokens, reply.callFollows);
                 params.onProviderPromptTokens?.(projectedTokens);
               },
             }
@@ -3872,12 +3873,13 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
               warningGiven: warningRuntime.initialState.emitted,
             });
             contextNoticeMonitor = noticeMonitor;
+            void warmContextNoticeDelivery().catch(() => undefined);
             // Name only what this session can do, now or through `tools_load`
             // (review finding 3): a jailed agent or a public link hears the
             // figures alone.
             const reachable = (name: string) =>
               allowedToolNames.has(name) || (allowedToolNames.has("tools_load") && loadableToolNames.has(name));
-            observeContextNotice = (projectedTokens) => {
+            observeContextNotice = (projectedTokens, callFollows) => {
               // Nothing while a compaction is pending: it would describe a
               // context about to be replaced.
               const notice = playerOneCompactionScheduler?.getPendingRequest()
@@ -3890,17 +3892,21 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
                 compact: playerOneCompactionScheduler !== undefined && reachable("oc_subagents"),
                 save: reachable("save_memory"),
                 pin: reachable("pins") && turnMayPin(params),
+                skill: reachable("write"),
               };
               log.info(
                 `context notice: mark=${notice.mark} pct=${notice.pct} used=${notice.usedTokens} ` +
-                  `limit=${notice.compactionTriggerTokens} compact=${actions.compact} runId=${params.runId}`,
+                  `limit=${notice.compactionTriggerTokens} callFollows=${callFollows} runId=${params.runId}`,
               );
               emitContextNotice({
                 sessionKey: warningSessionKey,
+                sessionFile: params.sessionFile,
                 generation,
+                compactionMarker: warningRuntime.compactionMarker,
                 model: `${params.provider.trim()}/${params.modelId.trim()}`,
                 notice,
                 actions,
+                callFollows,
               });
             };
           }

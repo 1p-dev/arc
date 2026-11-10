@@ -15,8 +15,8 @@ import {
 // below the pre-compaction warning.
 
 const MODEL = "anthropic/claude-test";
-const ALL: ContextNoticeActions = { compact: true, save: true, pin: true };
-const NONE: ContextNoticeActions = { compact: false, save: false, pin: false };
+const ALL: ContextNoticeActions = { compact: true, save: true, pin: true, skill: true };
+const NONE: ContextNoticeActions = { compact: false, save: false, pin: false, skill: false };
 
 /** A managed session's boundaries: the window, an agent's context cap, an early trigger. */
 function boundariesFor(window: number, opts: { cap?: number; trigger?: number } = {}): CompactionBoundaries {
@@ -140,11 +140,11 @@ describe("context notices", () => {
     expect(buildContextNoticeText(at(122_400), ALL)).toBe(`[Context notice]
 Your context is 61% full, about 122,400 of 200,000 tokens.
 
-Save to memory what you would want later; pin what you must keep in front of you, such as a skill you are using or information you need, and look over your pins to remove what you no longer need.`);
+Save to memory what you would want later. Pin what you must keep in front of you, and unpin what you no longer need. If you have worked out a process worth keeping, make it a skill: if your operator is here to ask, ask them first; otherwise decide yourself.`);
     expect(buildContextNoticeText(at(162_000), ALL)).toBe(`[Context notice]
 Your context is 81% full, about 162,000 of 200,000 tokens.
 
-Prepare for compaction, which starts in about 38,000 more: save to memory what you would want later; pin what you must keep in front of you, such as a skill you are using or information you need, and look over your pins to remove what you no longer need; at a good pause, such as a finished step, compact yourself with \`oc_subagents\` action \`compact\`.`);
+Prepare for compaction, which starts in about 38,000 more. Save to memory what you would want later. Pin what you must keep in front of you, and unpin what you no longer need. If you have worked out a process worth keeping, make it a skill: if your operator is here to ask, ask them first; otherwise decide yourself. At a good pause, compact with \`oc_subagents\` action \`compact\`.`);
     expect(buildContextNoticeText(at(182_000), ALL)).toBe(`[Context notice]
 Your context is 91% full, about 182,000 of 200,000 tokens.
 
@@ -158,9 +158,24 @@ Compaction is due: it starts in about 18,000 more. If you have not yet, save to 
     expect(buildContextNoticeText(at(122_400), ALL)).not.toContain("ompaction");
   });
 
+  it("a session that jumps straight past 60% and 80% to 90% gets one notice, with the housekeeping", () => {
+    // A large file read takes a session from 55% to 91% in one step: only the
+    // highest mark is given, so the 90% text must carry the saves itself.
+    const monitor = monitorFor(boundariesFor(200_000));
+    expect(monitor.observe(110_000)).toBeUndefined();
+    const notice = monitor.observe(182_000)!;
+    expect(notice.mark).toBe(90);
+    expect(monitor.observe(185_000)).toBeUndefined();
+    const text = buildContextNoticeText(notice, ALL);
+    expect(text).toContain("Compaction is due");
+    expect(text).toContain("If you have not yet, save to memory what you would want later and pin what you must keep");
+  });
+
   it("names only what the session can do: a jailed or public-link agent hears the truth for its mark alone", () => {
     const window = boundariesFor(200_000);
     const at = (tokens: number) => monitorFor(window).observe(tokens)!;
+    expect(buildContextNoticeText(at(122_400), NONE)).toBe(`[Context notice]
+Your context is 61% full, about 122,400 of 200,000 tokens.`);
     expect(buildContextNoticeText(at(162_000), NONE)).toBe(`[Context notice]
 Your context is 81% full, about 162,000 of 200,000 tokens.
 
@@ -169,17 +184,20 @@ Prepare for compaction, which starts in about 38,000 more.`);
 Your context is 91% full, about 182,000 of 200,000 tokens.
 
 Compaction is due: it starts in about 18,000 more.`);
-    expect(buildContextNoticeText(at(182_000), { compact: true, save: true, pin: false })).toContain(
+    expect(buildContextNoticeText(at(182_000), { ...NONE, compact: true, save: true })).toContain(
       "If you have not yet, save to memory what you would want later.",
     );
-    const saveOnly = buildContextNoticeText(at(162_000), { compact: false, save: true, pin: false });
-    expect(saveOnly).toContain("save to memory");
-    expect(saveOnly).not.toContain("pins");
-    expect(saveOnly).not.toContain("oc_subagents");
+    const saveOnly = buildContextNoticeText(at(162_000), { ...NONE, save: true });
+    expect(saveOnly).toContain("Save to memory");
+    for (const absent of ["Pin", "skill", "oc_subagents"]) {
+      expect(saveOnly).not.toContain(absent);
+    }
 
     // `pins` acts on a turn from inside: a teammate, the system, the operator.
     expect(turnMayPin({ inputProvenance: { kind: "inter_session" } })).toBe(true);
     expect(turnMayPin({ inputProvenance: { kind: "internal_system" } })).toBe(true);
+    // A timer's turn starts with a system entry and records no provenance.
+    expect(turnMayPin({ inputSystemEntry: { type: "timer" } })).toBe(true);
     expect(turnMayPin({ senderIsOwner: true, ownerAuthoritySource: "connection" })).toBe(true);
     expect(turnMayPin({ senderIsOwner: false })).toBe(false);
     expect(turnMayPin({ senderIsOwner: true, ownerAuthoritySource: "none" })).toBe(false);
