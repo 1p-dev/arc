@@ -810,11 +810,37 @@ export async function killAllControlledSubagentRuns(params: {
   };
 }
 
+/**
+ * What stopping one controlled session reports. Every outcome carries every
+ * field, so a caller can read one without narrowing (the subagents tool does)
+ * or narrow on `status` (the /subagents command does). Explicit because an
+ * inferred union of these object literals stops being normalised once one of
+ * them spreads an optional field (`wakesRemoved`), and the callers' reads then
+ * failed to compile (mai deploy of 5968d31964).
+ */
+type ControlledKillFields = {
+  runId: string;
+  sessionKey: string;
+  label?: string;
+  cascadeKilled?: number;
+  cascadeLabels?: string[];
+  cascadeSkippedAcp?: string[];
+  cascadeFailed?: string[];
+  /** The pending wakes the halt removed; absent when none. */
+  wakesRemoved?: number;
+  error?: string;
+  text?: string;
+};
+
+export type ControlledKillResult =
+  | (ControlledKillFields & { status: "forbidden"; error: string })
+  | (ControlledKillFields & { status: "skipped" | "done" | "ok"; label: string; text: string });
+
 export async function killControlledSubagentRun(params: {
   cfg: PlayerOneConfig;
   controller: ResolvedSubagentController;
   entry: SubagentRunRecord;
-}) {
+}): Promise<ControlledKillResult> {
   const ownershipError = ensureControllerOwnsRun({
     controller: params.controller,
     entry: params.entry,
