@@ -6,10 +6,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { __clearAllowlistCache, readAgentToolAllowlistSync } from "../../runtime/src/agents/tools/policy/allowlist.js";
 
 /**
- * Chunk 07 stage two characterisation: the sync allowlist reader's mtime
- * cache. The hook that classifies a failing tool call runs synchronously on
- * every tool result, so the reader parses the composed config at most once
- * per config change. Pinned before the reader moves to the runtime.
+ * The sync allowlist reader's config cache. The hook that classifies a failing
+ * tool call runs synchronously on every tool result, and every turn's tools
+ * phase reads it, so the reader parses the composed config at most once per
+ * config change. Its key is `configSourceCacheKey` (1p.json's mtime and size,
+ * the agents directory, the in-process write generation); an agent created on
+ * a running gateway is pinned in fresh-sandbox-agent-live.test.ts.
  */
 
 let directory: string;
@@ -39,8 +41,8 @@ afterEach(() => {
   fs.rmSync(directory, { recursive: true, force: true });
 });
 
-describe("readAgentToolAllowlistSync's mtime cache", () => {
-  it("serves the cached set while the file's mtime is unchanged", () => {
+describe("readAgentToolAllowlistSync's config cache", () => {
+  it("serves the cached set while the file's mtime and size are unchanged", () => {
     const stamp = new Date("2026-08-29T10:00:00Z");
     writePolicy(["web_search"], stamp);
     expect(readAgentToolAllowlistSync("scout")).toContain("web_search");

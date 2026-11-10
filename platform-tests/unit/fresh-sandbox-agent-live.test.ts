@@ -316,3 +316,64 @@ describe("a sandboxed agent forged on a running gateway", () => {
     expect(isAgentJailed("later")).toBe(true);
   });
 });
+
+/**
+ * The same flaw in a third cache: the tool allowlist the turn's tools phase
+ * reads (`readAgentToolAllowlistSync`). On mai (2026-11-10) an ordinary agent
+ * forged on a running gateway was missing from it, so it read as an empty
+ * allowlist, the turn decider answered nothing, and nothing means "no filter":
+ * every tool the agent's policy allows went out in full on every call, nothing
+ * deferred (91 schemas, about 156 kB), until a restart. The sandbox case
+ * above never caught it because it reads the allowlist only after the create,
+ * on a cold cache. Here the cache is warm first, as a running gateway's is.
+ */
+describe("an ordinary agent forged on a running gateway", () => {
+  async function warmAllowlistThenForge(agentId: string) {
+    const { readAgentToolAllowlistSync } = await import("../../runtime/src/agents/tools/policy/allowlist.js");
+    expect(readAgentToolAllowlistSync("main")?.size).toBeGreaterThan(0);
+    expect(readAgentToolAllowlistSync(agentId)).toEqual(new Set());
+    const rootBefore = fs.statSync(configPath());
+    expect(await forge(agentId, false)).toMatchObject({ created: true, agentId });
+    expect(fs.statSync(configPath()).mtimeMs).toBe(rootBefore.mtimeMs);
+    return readAgentToolAllowlistSync;
+  }
+
+  it("is in the allowlist its first turn is filtered by, so the turn defers its tools", async () => {
+    const readAgentToolAllowlistSync = await warmAllowlistThenForge("pip");
+    const { gatherToolVisibilityTurnInputs } = await import("../../runtime/src/agents/tools/policy/turn-visibility.js");
+    const { resolveTurnAllowList } = await import("../../runtime/src/agents/tools/policy/turn-allow-list.js");
+    const { getDefaultConfig } = await import("../../runtime/src/agents/prompt-config/config.js");
+
+    // Its own policy (this file stubs WORKER_PLUGIN_TOOLS to nothing, so it
+    // is agent_create's short list plus the runtime floor), not the empty set
+    // an agent missing from the cache reads as.
+    const allowlist = [...(readAgentToolAllowlistSync("pip") ?? [])];
+    expect(allowlist).toEqual(expect.arrayContaining(["web_search", "tools_load", "teammate"]));
+
+    // The decider's answer for the first turn. Empty would mean "no filter":
+    // every tool the policy allows, in full, nothing deferred.
+    const allow = resolveTurnAllowList(
+      gatherToolVisibilityTurnInputs(getDefaultConfig("worker"), "pip", "agent:pip:aa:first-turn"),
+    );
+    expect(allow.length).toBeGreaterThan(0);
+    expect(allow).toContain("tools_load");
+  });
+
+  it("loses a tool the operator denies on its agent.json, which moves neither the root nor the agents dir", async () => {
+    // The approval card's write: an in-place edit of the agent's own file,
+    // committed through the config write, whose one in-process signal is
+    // clearConfigSnapshotCache().
+    const readAgentToolAllowlistSync = await warmAllowlistThenForge("pip");
+    const { clearConfigSnapshotCache } = await import("../../runtime/src/config/io.js");
+    expect(readAgentToolAllowlistSync("pip")).toContain("web_search");
+
+    const entry = JSON.parse(fs.readFileSync(agentFilePath("pip"), "utf8")).agent;
+    const agentsDirBefore = fs.statSync(path.join(stateDir, "agents"));
+    const rootBefore = fs.statSync(configPath());
+    writeAgentFile({ ...entry, tools: { ...entry.tools, deny: [...(entry.tools.deny ?? []), "web_search"] } });
+    expect(fs.statSync(configPath()).mtimeMs).toBe(rootBefore.mtimeMs);
+    expect(fs.statSync(path.join(stateDir, "agents")).mtimeMs).toBe(agentsDirBefore.mtimeMs);
+    clearConfigSnapshotCache();
+    expect(readAgentToolAllowlistSync("pip")).not.toContain("web_search");
+  });
+});

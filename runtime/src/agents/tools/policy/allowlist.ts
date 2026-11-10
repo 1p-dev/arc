@@ -23,9 +23,10 @@
  * agent.
  */
 
-import { promises as fsp, readFileSync, statSync } from "node:fs";
+import { promises as fsp, readFileSync } from "node:fs";
 import { resolvePlayerOneConfigPath } from "../../../canon/paths.js";
 import { TOOLS_LOAD_NAME } from "../../../canon/tools-load-call.js";
+import { configSourceCacheKey } from "../../../config/config-source-key.js";
 import { composeAgentsIntoConfig } from "../../../config/mutate.js";
 import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
 import { agentHasLocalResourcePrincipal } from "../../policy/local-resource-principal.js";
@@ -189,12 +190,18 @@ export async function readAgentToolAllowlistDetailed(agentId: string): Promise<A
   }
 }
 
-// ── Synchronous reader (for the before_message_write hook) ──────────────────
+// ── Synchronous reader (the turn's tools phase and before_message_write) ────
 // runBeforeMessageWrite is SYNCHRONOUS: it ignores a Promise return (runtime
-// src/plugins/hooks.ts). So the classifier on the failing-tool path must read
-// synchronously. We cache the composed config by file mtime so a hot failing
-// loop reads + parses the config at most once per config change, not once per
-// iteration.
+// src/plugins/hooks.ts), and the tools phase of every turn reads the allowlist
+// here too (turn-visibility.ts). We cache the composed config so a hot loop
+// reads + parses it at most once per config change, not once per call.
+//
+// The key is `configSourceCacheKey`, not 1p.json's mtime: the composed roster
+// also comes from `<state>/agents/<id>/agent.json`, and creating an agent
+// leaves 1p.json untouched. Keyed on the mtime alone, an agent created on a
+// running gateway was missing from this cache, read as an empty allowlist, and
+// its turns went out with no tool filter at all: every tool its policy allows,
+// in full, nothing deferred, until a restart (mai, 2026-11-10).
 //
 // ONE cache per process: the plugin loader evaluates this module a second time
 // behind the seam, and a module-scoped `let` would let one graph serve a config
@@ -202,17 +209,22 @@ export async function readAgentToolAllowlistDetailed(agentId: string): Promise<A
 // proves the two share this).
 
 const cacheState = resolveGlobalSingleton<{
-  configCache: { mtimeMs: number; config: ConfigShape } | null;
+  configCache: { key: string; config: ConfigShape } | null;
 }>(Symbol.for("player-one.tool-policy.allowlist-config-cache"), () => ({ configCache: null }));
 
 function loadComposedConfigSync(): ConfigShape | null {
   try {
     const p = resolvePlayerOneConfigPath();
-    const mtimeMs = statSync(p).mtimeMs;
-    if (!cacheState.configCache || cacheState.configCache.mtimeMs !== mtimeMs) {
+    const key = configSourceCacheKey(p);
+    if (key === null) {
+      // The config cannot be statted: the policy authority is unavailable.
+      cacheState.configCache = null;
+      return null;
+    }
+    if (!cacheState.configCache || cacheState.configCache.key !== key) {
       const raw = readFileSync(p, "utf-8");
       cacheState.configCache = {
-        mtimeMs,
+        key,
         config: composeAgentsIntoConfig(JSON.parse(raw)) as ConfigShape,
       };
     }
@@ -223,7 +235,7 @@ function loadComposedConfigSync(): ConfigShape | null {
   }
 }
 
-/** Sync counterpart of readAgentToolAllowlist, mtime-cached and fail-closed. */
+/** Sync counterpart of readAgentToolAllowlist, cached on the config sources and fail-closed. */
 export function readAgentToolAllowlistSync(agentId: string): Set<string> | null {
   const config = loadComposedConfigSync();
   return config ? allowlistFromConfig(config, agentId) : new Set();
