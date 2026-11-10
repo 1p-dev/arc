@@ -26,11 +26,11 @@ function settledStore(trace: string[], ticks: () => number) {
   let batches = 0;
   let free = JOURNAL_RECLAIM_PAGES * 3;
   return {
-    pruneBatch: (_beforeMs: number, batch: number) => {
+    pruneBatch: ({ batch }: { batch: number }) => {
       work(3);
       trace.push(`batch@${ticks()}`);
       batches += 1;
-      return Promise.resolve(batches < BATCHES ? batch : 0);
+      return Promise.resolve({ deleted: batches < BATCHES ? batch : 0, last: { at: batches, id: batches } });
     },
     reclaim: (pages: number) => {
       work(3);

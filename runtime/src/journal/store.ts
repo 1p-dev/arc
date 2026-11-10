@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { getJournalDb, runJournalDbWrite } from "./database.js";
 import type { JournalCursor, JournalReadFilters, JournalStatus } from "./fields.js";
+import { deleteJournalBatch, type JournalPruneBatchParams, type JournalPruneBatchResult } from "./prune-batch.js";
 import { journalFileName, planJournalScan, type JournalRow, type JournalScopeResolved } from "./query-plan.js";
 
 /**
@@ -109,8 +110,8 @@ export type JournalReadParams = {
 export type JournalStore = {
   append(entry: NewJournalEntry): Promise<{ id: number; at: number; duplicate: boolean }>;
   readPage(params: JournalReadParams): JournalPage;
-  /** Delete up to `batch` entries older than `beforeMs`, oldest first; their file rows go with them. */
-  pruneBatch(beforeMs: number, batch: number): Promise<number>;
+  /** Delete up to `batch` old entries, oldest first, keeping last words (`prune-batch.ts`); their file rows go with them. */
+  pruneBatch(params: JournalPruneBatchParams): Promise<JournalPruneBatchResult>;
   /** Hand up to `pages` free pages back to the file system; returns how many were free before. */
   reclaim(pages: number): Promise<number>;
 };
@@ -206,18 +207,8 @@ export function createJournalStore(deps: JournalStoreDeps = defaultDeps): Journa
       return { entries, next, scanned, windowFull, index: plan.index };
     },
 
-    pruneBatch(beforeMs, batch) {
-      return deps.write(() => {
-        const result = deps
-          .db()
-          .prepare(
-            `DELETE FROM journal_entries WHERE id IN (
-               SELECT id FROM journal_entries INDEXED BY idx_journal_entries_at
-                WHERE at < ? ORDER BY at, id LIMIT ?)`,
-          )
-          .run(beforeMs, batch);
-        return Number(result.changes ?? 0);
-      });
+    pruneBatch(params) {
+      return deps.write(() => deleteJournalBatch(deps.db(), params));
     },
 
     reclaim(pages) {

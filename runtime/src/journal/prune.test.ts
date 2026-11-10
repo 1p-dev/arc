@@ -32,7 +32,8 @@ describe("the journal prune", () => {
 
   it("hands the pages it freed back to the file system", async () => {
     const { db, store } = memoryJournal();
-    seedRows(db, 3_000, (index) => ({ at: NOW - 40 * DAY + index, note: "x".repeat(800) }));
+    // Past the year's last-word horizon, so every one goes, the session's newest included.
+    seedRows(db, 3_000, (index) => ({ at: NOW - 400 * DAY + index, note: "x".repeat(800) }));
     const pages = () => (db.prepare("PRAGMA page_count").get() as { page_count: number }).page_count;
     const before = pages();
     const result = await pruneJournal({ store, now: () => NOW });

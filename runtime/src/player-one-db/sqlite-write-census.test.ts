@@ -702,11 +702,16 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   // ---- team-chat.db (1) ----
   "agents/team-chat/thread-store.ts": { store: "team-chat.db", route: "sync" },
 
-  // ---- journal.db (3) ----
+  // ---- journal.db (4) ----
   // The arc journal (private-repo/1p/plans/arc/): each entry and its file rows in one
-  // BEGIN IMMEDIATE on the slot; the daily prune one bounded DELETE, then one bounded
-  // incremental_vacuum step, per slot call.
+  // BEGIN IMMEDIATE on the slot; the daily prune one bounded batch (prune-batch.ts), then one
+  // bounded incremental_vacuum step, per slot call.
   "journal/database.ts": { store: "journal.db", route: "slot" },
+  "journal/prune-batch.ts": {
+    store: "journal.db",
+    route: "sync",
+    note: "the prune's batch statement (a BEGIN IMMEDIATE, one SELECT and one DELETE of at most 1,000 entries), called only from inside journal/store.ts's pruneBatch, which runs it through runJournalDbWrite.",
+  },
   "journal/store.ts": { store: "journal.db", route: "slot" },
   "player-one-db/journal-schema.ts": {
     store: "journal.db",

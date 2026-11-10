@@ -1,6 +1,7 @@
 import { registerMaintenanceJob } from "../gateway/maintenance-scheduler.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import type { JournalCursor } from "./fields.js";
 import { createJournalStore, type JournalStore } from "./store.js";
 
 /**
@@ -27,6 +28,12 @@ import { createJournalStore, type JournalStore } from "./store.js";
  */
 
 export const JOURNAL_RETENTION_MS = 30 * 24 * 60 * 60_000;
+/**
+ * Each session's newest entry outlives the thirty days, so an arc woken
+ * months later still shows where every position stood; past a year it goes
+ * too, so one row per session ever cannot pile up (`prune-batch.ts`).
+ */
+export const JOURNAL_LAST_ENTRY_RETENTION_MS = 365 * 24 * 60 * 60_000;
 export const JOURNAL_PRUNE_INTERVAL_MS = 24 * 60 * 60_000;
 /** Clear of boot, and short enough that an instance restarted daily still prunes. */
 export const JOURNAL_PRUNE_FIRST_DELAY_MS = 15 * 60_000;
@@ -87,14 +94,17 @@ export async function pruneJournal(deps: JournalPruneDeps): Promise<JournalPrune
     return { removed: 0, beforeMs: null, complete: false, reclaimedPages: 0 };
   }
   const beforeMs = now - retention;
+  const lastWordBeforeMs = now - Math.max(retention, JOURNAL_LAST_ENTRY_RETENTION_MS);
   const batch = deps.batch ?? JOURNAL_PRUNE_BATCH;
   let removed = 0;
   let complete = false;
+  let after: JournalCursor | null = null;
   for (let round = 0; round < (deps.maxBatches ?? JOURNAL_PRUNE_MAX_BATCHES) && !complete; round += 1) {
-    const deleted = await deps.store.pruneBatch(beforeMs, batch);
+    const result = await deps.store.pruneBatch({ beforeMs, lastWordBeforeMs, after, batch });
     await yieldToEventLoop();
-    removed += deleted;
-    complete = deleted < batch;
+    removed += result.deleted;
+    after = result.last ?? after;
+    complete = result.deleted < batch;
   }
   const reclaimedPages = removed > 0 ? await reclaimFreePages(deps.store) : 0;
   return { removed, beforeMs, complete, reclaimedPages };
@@ -113,7 +123,8 @@ export function startJournalPrune(deps?: Partial<JournalPruneDeps>): () => void 
     const unregister = registerMaintenanceJob({
       name: JOURNAL_PRUNE_JOB_NAME,
       label: "Journal pruning",
-      description: "Deletes arc journal entries older than 30 days, oldest first, a batch at a time.",
+      description:
+        "Deletes arc journal entries older than 30 days, oldest first, keeping each session's last entry for a year.",
       intervalMs: JOURNAL_PRUNE_INTERVAL_MS,
       initialDelayMs: JOURNAL_PRUNE_FIRST_DELAY_MS,
       run: async () => {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { JournalReadFilters } from "./fields.js";
 import { memoryJournal, readFilters, seedRows } from "./journal.test-helpers.js";
+import { JOURNAL_PRUNE_SELECT_SQL } from "./prune-batch.js";
 import { planJournalScan, type JournalScopeResolved } from "./query-plan.js";
 
 /**
@@ -88,15 +89,14 @@ describe("each read walks the index for its most selective filter", () => {
     expect(plan.some((detail) => detail.startsWith("SCAN journal_files"))).toBe(false);
   });
 
-  it("the prune walks the time index", () => {
-    const rows = db
-      .prepare(
-        `EXPLAIN QUERY PLAN DELETE FROM journal_entries WHERE id IN (
-           SELECT id FROM journal_entries INDEXED BY idx_journal_entries_at WHERE at < ? ORDER BY at, id LIMIT ?)`,
-      )
-      .all(2_000, 500) as Array<{ detail: string }>;
+  it("the prune walks the time index and asks the session index whether an entry is its session's newest", () => {
+    const rows = db.prepare(`EXPLAIN QUERY PLAN ${JOURNAL_PRUNE_SELECT_SQL}`).all(2_000, 0, 0, 1_500, 500) as Array<{
+      detail: string;
+    }>;
     const plan = rows.map((row) => row.detail).join("\n");
-    expect(plan).toMatch(/idx_journal_entries_at \(at<\?\)/);
+    // The run cursor narrows the walk on the index from below, the cut-off from above.
+    expect(plan).toMatch(/SEARCH e USING INDEX idx_journal_entries_at \(at>\? AND at<\?\)/);
+    expect(plan).toMatch(/SEARCH n USING (COVERING )?INDEX idx_journal_entries_session \(session_key=\?/);
     expect(plan).not.toMatch(/TEMP B-TREE/);
   });
 });
