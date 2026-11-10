@@ -1,6 +1,8 @@
 import type { AgentMessage, StreamFn } from "@earendil-works/pi-agent-core";
 import type { Context, Model } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
+import { buildSystemEntryMessage } from "../../sessions/system-entry.js";
+import { buildManagerStopNotice } from "../session-branch-halt.js";
 import { finalizeSystemMessagesForModel } from "../system-message-context.js";
 import { createAnthropicSystemRoleMessagesWrapper } from "./anthropic-stream-wrappers.js";
 import { buildPinnedFilesEntry, OWN_PINNED_FILES_HEADER, PINNED_FILES_HEADER } from "./pinned-files-context.js";
@@ -79,5 +81,26 @@ describe("a pinned-files copy speaks for the manager, never with the operator's 
     expect(text.startsWith("Directive from your manager:")).toBe(true);
     expect(text).not.toContain("[System message]");
     expect(text).not.toContain("System messages provide platform context");
+  });
+});
+
+// Arc lane F: a manager's stop notice is its manager's words too. It is read at
+// the stopped session's next model call, as context from above, never with
+// the operator's authority and never as a platform label.
+describe("a manager's stop notice speaks for the manager, never with the operator's authority", () => {
+  it("is not promoted to the system role and carries no platform label", () => {
+    const notice = buildManagerStopNotice({ stoppedBy: "notes-lead", stoppedAtMs: Date.UTC(2026, 10, 10, 4, 9, 31) });
+    const sent = send([
+      { role: "user", content: [{ type: "text", text: "Start." }], timestamp: 1 } as AgentMessage,
+      buildSystemEntryMessage({ type: "manager-stop", text: notice }),
+      buildAgentTurnContextEntry("[Active surfaces: web chat]"),
+    ]);
+
+    const stop = sent.find((message) => textOf(message).includes("stopped this session"));
+    expect(stop?.role).toBe("user");
+    expect(textOf(stop as PayloadMessage)).not.toContain("[System message]");
+    expect(textOf(stop as PayloadMessage)).toContain("notes-lead");
+    // The control: the wrapper is active, and promotes the ordinary entry.
+    expect(sent.find((message) => textOf(message).includes("[Active surfaces: web chat]"))?.role).toBe("system");
   });
 });

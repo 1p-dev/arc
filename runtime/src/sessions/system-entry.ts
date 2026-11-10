@@ -105,6 +105,13 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   // `agents/pi-embedded-runner/run/attach-pinned-files.ts`. Cannot start a
   // turn, so it needs no tool classification.
   "pinned-files",
+  // A manager stopped this session and the branch below it (arc): who, when,
+  // and to do nothing more on the stopped work until the manager resumes it.
+  // Queued behind the stopped run, so it is read at the session's next model
+  // call. Reaches the model as its manager's words, like the pinned files:
+  // no "[System message]" label and never the system role. Cannot start a
+  // turn. See `agents/session-branch-halt.ts`.
+  "manager-stop",
   "system-notice", // catch-all operator/system message
   "tool-guard", // a tool-failure guard stepped in (loop STOP / circuit-breaker abort / auto-load cap)
   "resource-pressure", // container memory pressure changed (resource monitor, #138)
@@ -495,6 +502,7 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   // Model-only context, rewritten as it changes.
   "agent-turn-context": "omit",
   "pinned-files": "omit", // the files are the record; a copy is written again after every compaction
+  "manager-stop": "omit", // about this session's work, not the world; the stop's record is the session row
   "team-chat-guidance": "omit",
   "inbound-media": "omit", // the files are in the message's own manifest
   "user-prompt-answer-unverified": "omit", // a warning about one message, true only for that turn
