@@ -11,7 +11,14 @@
  * Paths are data here. They are stored and matched, never opened, so nothing
  * resolves them; a control character is refused because no real path carries
  * one and a reader shown the entry should see what was written.
+ *
+ * A note is masked with `redactSensitiveText` as it is parsed, the masking
+ * `sessions_history` and teammate delivery use, so a pasted token is never
+ * stored and never served to any reader (PLAN.md, "Approvals and secrets";
+ * review of lane C, finding 3).
  */
+
+import { redactSensitiveText } from "../logging/redact.js";
 
 export const JOURNAL_STATUSES = ["active", "waiting", "blocked", "completed", "failed"] as const;
 export type JournalStatus = (typeof JOURNAL_STATUSES)[number];
@@ -154,6 +161,7 @@ export function parseJournalWrite(raw: Record<string, unknown>): Parsed<JournalW
   if (hasJournalControlCharacter(note, NOTE_KEEPS)) {
     return refuse("note", "note contains a control character.");
   }
+  const masked = redactSensitiveText(note);
   const taskId = optionalText(raw.taskId, "taskId", JOURNAL_LIMITS.taskIdChars);
   if (!taskId.ok) {
     return taskId;
@@ -162,5 +170,8 @@ export function parseJournalWrite(raw: Record<string, unknown>): Parsed<JournalW
   if (!parsedFiles.ok) {
     return parsedFiles;
   }
-  return { ok: true, value: { status: parsedStatus.value, note, taskId: taskId.value, files: parsedFiles.value } };
+  return {
+    ok: true,
+    value: { status: parsedStatus.value, note: masked, taskId: taskId.value, files: parsedFiles.value },
+  };
 }
