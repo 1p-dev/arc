@@ -6,9 +6,13 @@ export const JOURNAL_DB_SCHEMA_VERSION = 1;
 /**
  * The schema of the arc journal's own database, journal.db
  * (private-repo/1p/plans/arc/PLAN.md, "The journal"; why a file of its own:
- * `journal/database.ts`). Run each time the file opens. Every statement is
- * `IF NOT EXISTS`, so an open that dies part way repeats only what is missing,
- * and the version is stamped last.
+ * `journal/database.ts`). Run each time the file opens, it writes only when the
+ * stored version is lower than this build's: an open of a current file takes
+ * no write lock (stamping on every open waited out a writer for up to the 5 s
+ * busy timeout, on the event loop), and a file a newer build stamped is never
+ * lowered (review of lane C, finding 8). Every statement is `IF NOT EXISTS`,
+ * so an open that dies part way repeats only what is missing, and the version
+ * is stamped last.
  *
  * `journal_entries` is one short status note a session wrote about its own
  * work. `who`, `manager_key` and `root_key` are what the writer's session row
@@ -29,6 +33,10 @@ export const JOURNAL_DB_SCHEMA_VERSION = 1;
  * names the index each read uses).
  */
 export function ensureJournalSchema(db: DatabaseSync): void {
+  const stored = Number((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version);
+  if (stored >= JOURNAL_DB_SCHEMA_VERSION) {
+    return;
+  }
   db.exec(`
     CREATE TABLE IF NOT EXISTS journal_entries (
       id          INTEGER PRIMARY KEY,

@@ -49,8 +49,11 @@ export function resolveJournalDbPath(): string {
 export function openJournalDb(file: string): DatabaseSync {
   const sqlite = requireNodeSqlite();
   const db = new sqlite.DatabaseSync(file);
-  // Before the first table: on an existing file it changes nothing.
-  db.exec("PRAGMA auto_vacuum = INCREMENTAL;");
+  // A new file only, before WAL and the first table: it takes the write lock
+  // on a file that exists, and SQLite ignores it once a table is there.
+  if (Number((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version) === 0) {
+    db.exec("PRAGMA auto_vacuum = INCREMENTAL;");
+  }
   db.exec("PRAGMA journal_mode = WAL;");
   db.exec("PRAGMA foreign_keys = ON;");
   db.exec(`PRAGMA busy_timeout = ${JOURNAL_DB_BUSY_TIMEOUT_MS};`);
