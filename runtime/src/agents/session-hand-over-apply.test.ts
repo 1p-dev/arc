@@ -161,6 +161,25 @@ describe("applySessionHandOver for a pin on a live session", () => {
     },
   );
 
+  // Review of lane D, finding 8: a failed write said "The new session's ...
+  // not saved: <raw error>", wrong for a pin and able to name a store path.
+  it.each([
+    ["pin", "The pinned files could not be saved. Nothing was pinned: the session keeps the files it had."],
+    ["start", "The new session's pinned files and skills could not be saved. No session was created."],
+  ] as const)("a write that fails says so in the %s's own words, with no raw error or path", async (act, words) => {
+    onModel("anthropic", "claude-opus-5-5");
+    updateStoreMock.mockRejectedValueOnce(new Error("SQLITE_BUSY: database is locked at /data/state/sessions.db"));
+    const applied = await applySessionHandOver({
+      cfg,
+      sessionKey,
+      handOver: { pinnedFiles: ["a.md"] },
+      caller: "t",
+      act,
+    });
+
+    expect(applied).toEqual({ ok: false, message: words });
+  });
+
   it("a row deleted since the checks is not written again as a stub", async () => {
     onModel("anthropic", "claude-opus-5-5");
     delete written[sessionKey];

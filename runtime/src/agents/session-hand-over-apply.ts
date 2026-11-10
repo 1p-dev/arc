@@ -36,6 +36,11 @@ const log = createSubsystemLogger("agents/session-hand-over");
 
 export type ApplySessionHandOver = typeof applySessionHandOver;
 
+const HAND_OVER_NOT_SAVED: Record<HandOverAct, string> = {
+  start: `The new session's pinned files and skills could not be saved. ${HAND_OVER_LEFT_UNDONE.start}`,
+  pin: `The pinned files could not be saved. ${HAND_OVER_LEFT_UNDONE.pin}`,
+};
+
 /**
  * The CLI backend the new session's turns would run on, as its model resolves
  * now, or undefined for an API-backed model. A CLI-backed turn takes one prompt
@@ -138,13 +143,16 @@ export async function applySessionHandOver(params: {
       return { ok: false, message: `The session has no stored record any more. ${HAND_OVER_LEFT_UNDONE[act]}` };
     }
   } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
+    // The cause goes to the log, where it is handled; the caller is told in
+    // its act's own words, never the raw error, which can name a store path
+    // (review of lane D, finding 8).
     log.warn("hand-over not saved", {
       evt: "session-hand-over-failed",
       session: params.sessionKey,
       caller: params.caller,
+      error: error instanceof Error ? error.message : String(error),
     });
-    return { ok: false, message: `The new session's pinned files and skills were not saved: ${reason}` };
+    return { ok: false, message: HAND_OVER_NOT_SAVED[act] };
   }
   log.info("hand-over saved", {
     evt: "session-hand-over",
