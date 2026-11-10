@@ -27,7 +27,7 @@ import {
   truncateLine,
 } from "../shared/subagents-format.js";
 import { INTERNAL_MESSAGE_CHANNEL } from "../utils/message-channel.js";
-import { markBackgroundCommandsOfSession, sessionsWithRunningCommands } from "./bash-process-halt.js";
+import { markBackgroundCommandsOfSession } from "./bash-process-halt.js";
 import { AGENT_LANE_SUBAGENT } from "./lanes.js";
 import { abortEmbeddedPiRun, isEmbeddedPiRunActive } from "./pi-embedded.js";
 import { haltSessionBranch, type BranchHaltResult } from "./session-branch-halt.js";
@@ -668,8 +668,6 @@ async function haltStoppedBranch(params: {
   includeSelf: boolean;
   /** The session that stopped it; absent for the operator's own kill. */
   stopperKey?: string;
-  /** Halt only the top-level children whose subtree holds one of these (kill all). */
-  subtreesHolding?: ReadonlySet<string>;
   /** The sessions whose live run this stop ended; a finished session with nothing pending is left. */
   stopped: ReadonlySet<string>;
 }): Promise<BranchHaltResult> {
@@ -681,7 +679,6 @@ async function haltStoppedBranch(params: {
     stopperKey: params.stopperKey,
     targetManagerKey: resolveManagerKey(params),
     stoppedAtMs: Date.now(),
-    subtreesHolding: params.subtreesHolding,
     stopped: params.stopped,
     deps: {
       markHalted: async (key, halt) => {
@@ -761,12 +758,12 @@ function haltReport(halted: BranchHaltResult): {
   };
 }
 
-/** The halt's own report, as words. */
-function describeHalt(halted: BranchHaltResult): string {
+/** The halt's own report, as words: a kill's text and a kill-all's say the same. */
+export function describeHalt(halted: ReturnType<typeof haltReport>): string {
   return (
-    describeWakesRemoved(halted.wakesRemoved) +
-    describeCommandsEnded(halted.commandsEnded) +
-    describeCommandsNotEnded(halted.commandsNotEnded)
+    describeWakesRemoved(halted.wakesRemoved ?? 0) +
+    describeCommandsEnded(halted.commandsEnded ?? 0) +
+    describeCommandsNotEnded(halted.commandsNotEnded ?? [])
   );
 }
 
@@ -841,19 +838,17 @@ export async function killAllControlledSubagentRuns(params: {
     stopped,
     onStopped: (key) => stoppedRuns.add(key),
   });
-  // One read of the tree below, as the stop above makes: each top-level child
-  // whose subtree held a run this stopped, or a running background command, is
-  // halted, with all below it.
+  // The emergency brake halts everything below, as a targeted kill halts its
+  // branch: a session whose run this stopped and everything above it, and any
+  // session with a wake, a queued input or a background command of its own,
+  // an idle manager waiting on its own timer among them (arc skills review,
+  // must-fix 1). A helper that ended with nothing pending is left as it was.
   const halted = await haltStoppedBranch({
     cfg: params.cfg,
     cache,
     sessionKey: controllerKey,
     includeSelf: false,
     stopperKey: controllerKey,
-    // A session below with a background command running is unfinished work
-    // too, the same rule as a targeted kill: its subtree is halted with the
-    // rest (review of the background-command halt, finding 5).
-    subtreesHolding: new Set([...stoppedRuns, ...sessionsWithRunningCommands()]),
     stopped: stoppedRuns,
   });
   return {

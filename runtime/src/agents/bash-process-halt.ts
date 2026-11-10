@@ -241,19 +241,3 @@ async function waitFor(condition: () => boolean, timeoutMs: number): Promise<boo
   }
   return true;
 }
-
-/**
- * The sessions with a background command running, for a kill-all: a running
- * command is unfinished work, so the subtree it is in is halted with the rest
- * (review of the background-command halt, finding 5).
- */
-export function sessionsWithRunningCommands(listRunning: () => ProcessSession[] = listRunningSessions): Set<string> {
-  const keys = new Set<string>();
-  for (const session of listRunning()) {
-    const key = session.sessionKey?.trim();
-    if (key && !session.exited) {
-      keys.add(key);
-    }
-  }
-  return keys;
-}

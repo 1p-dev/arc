@@ -34,6 +34,10 @@ import {
  * with nothing pending keeps its plain status and hears nothing: arc run 3 on
  * mai halted seven such sessions of an earlier run, which then read "halted"
  * in the tree for good.
+ *
+ * A kill-all walks everything below its caller the same way, so an idle
+ * manager waiting on its own timer, with nothing running below it, is halted
+ * with the rest (the arc skills review, must-fix 1: run 1's failure again).
  */
 
 export const BRANCH_HALT_EVENTS = {
@@ -169,19 +173,15 @@ function haltLog(): TaggedLogger {
 }
 
 /**
- * The sessions a stop of `sessionKey` halts, each with its own manager, the
- * stopped one first. With `subtreesHolding`, only the top-level children of
- * `sessionKey` whose subtree holds one of those sessions are halted, each with
- * everything below it: a kill-all stops the runs that were live, and the idle
- * manager above a stopped worker is halted with it, while a helper with
- * nothing stopped below it is left (re-check of the lane F review, finding
- * 1(b)). One read of the branch either way.
+ * The sessions a stop of `sessionKey` walks, each with its own manager, the
+ * stopped one first: everything below it, in one read of the branch. Which of
+ * them are halted is decided per session, by what the stop reached and what
+ * each had pending.
  */
 function branchSessions(params: {
   sessionKey: string;
   includeSelf: boolean;
   targetManagerKey?: string;
-  subtreesHolding?: ReadonlySet<string>;
   listBelow: (sessionKey: string) => Iterable<SessionTreeNode[]>;
   isBelow: (sessionKey: string) => boolean;
 }): { managers: Map<string, string | undefined>; listed: SessionTreeNode[] } {
@@ -193,13 +193,12 @@ function branchSessions(params: {
       }
     }
   }
-  const covered = params.subtreesHolding ? coveredSubtrees(params.sessionKey, listed, params.subtreesHolding) : null;
   const managers = new Map<string, string | undefined>();
   if (params.includeSelf) {
     managers.set(params.sessionKey, params.targetManagerKey);
   }
   for (const node of listed) {
-    if (node.kind === "acp" || managers.has(node.key) || (covered && !covered.has(node.key))) {
+    if (node.kind === "acp" || managers.has(node.key)) {
       continue;
     }
     managers.set(node.key, node.parentKey ?? undefined);
@@ -234,40 +233,6 @@ function sessionsReached(
   return reached;
 }
 
-/**
- * The listed sessions in the subtree of each top-level child of `rootKey`
- * that holds one of `holding`. The listing comes nearest level first, so a
- * parent is decided before its children.
- */
-function coveredSubtrees(
-  rootKey: string,
-  listed: readonly SessionTreeNode[],
-  holding: ReadonlySet<string>,
-): Set<string> {
-  const parentOf = new Map(listed.map((node) => [node.key, node.parentKey ?? undefined]));
-  const tops = new Set<string>();
-  for (const key of holding) {
-    // Climb to the child of the root; a chain that leaves the listing is no one's.
-    let current: string | undefined = key;
-    for (let hops = 0; current !== undefined && parentOf.has(current) && hops <= listed.length; hops += 1) {
-      const parent = parentOf.get(current);
-      if (parent === rootKey) {
-        tops.add(current);
-        break;
-      }
-      current = parent;
-    }
-  }
-  const covered = new Set<string>();
-  for (const node of listed) {
-    const parent = node.parentKey ?? undefined;
-    if (tops.has(node.key) || (parent !== undefined && covered.has(parent))) {
-      covered.add(node.key);
-    }
-  }
-  return covered;
-}
-
 export async function haltSessionBranch(params: {
   /** The session the manager stopped. */
   sessionKey: string;
@@ -281,17 +246,10 @@ export async function haltSessionBranch(params: {
   /**
    * The sessions whose live run this stop ended. They, and every session above
    * one of them in the branch, are halted; any other session in the branch only
-   * if the halt removed a wake or a queued input of its own.
+   * if the halt removed a wake, a queued input or a background command of its
+   * own.
    */
   stopped: ReadonlySet<string>;
-  /**
-   * Halt only the top-level children whose subtree holds one of these, each
-   * with everything below it: a kill-all passes the sessions whose runs it
-   * stopped, so a helper with nothing stopped below it is left (arc lane F
-   * review, finding 1), and an idle manager above a stopped worker is halted
-   * (its re-check, finding 1(b)).
-   */
-  subtreesHolding?: ReadonlySet<string>;
   deps: BranchHaltDeps;
 }): Promise<BranchHaltResult> {
   const { deps } = params;
@@ -312,7 +270,6 @@ export async function haltSessionBranch(params: {
       sessionKey: params.sessionKey,
       includeSelf: params.includeSelf,
       targetManagerKey: params.targetManagerKey,
-      subtreesHolding: params.subtreesHolding,
       listBelow: deps.listBelow ?? ((key) => listEverySessionBelow({ sessionKey: key, maxDepth: MAX_SUBTREE_DEPTH })),
       isBelow: (deps.belowCheck ?? ((key) => createSessionAncestryCheck({ ancestorKey: key })))(params.sessionKey),
     });

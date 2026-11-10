@@ -34,6 +34,7 @@ import {
   resetSubagentRegistryForTests,
 } from "./subagent-registry.js";
 import type { SubagentRunRecord } from "./subagent-registry.types.js";
+import { createSubagentsTool } from "./tools/subagents-tool.js";
 import { buildSubagentTreeView, renderSubagentTreeView } from "./tools/subagents-tree-view.js";
 
 /**
@@ -758,9 +759,33 @@ describe("a manager's stop keeps its branch stopped", () => {
     expect(rowOf(finished)?.haltedAt).toBeUndefined();
   });
 
-  // Arc lane F review, finding 1: kill all halts the subtrees of the runs it
-  // stopped, not every helper the session ever started.
-  it("kill all halts only the subtrees of the runs it stopped", async () => {
+  // The deploy check: the subagents tool kept the halt's counts only in its
+  // text, and kill-all's text said nothing of the halt at all.
+  it.each([
+    ["kill all", "all"],
+    ["a targeted kill", MANAGER],
+  ])("%s reports the halt's counts as fields and names them in its text", async (_kind, target) => {
+    backgroundCommand(WORKER);
+    const { stopper } = recordingStopper();
+    const release = registerSessionStopper(stopper);
+    let details: Record<string, unknown>;
+    try {
+      const tool = createSubagentsTool({ agentSessionKey: MAIN });
+      details = (await tool.execute("call-kill", { action: "kill", target })).details as Record<string, unknown>;
+    } finally {
+      release();
+    }
+    expect(details).toMatchObject({ action: "kill", wakesRemoved: 2, commandsEnded: 1 });
+    expect(details.text).toContain(
+      "Removed 2 pending wakes (timers and scheduled tasks) the stopped sessions had set.",
+    );
+    expect(details.text).toContain("Ended 1 background command the stopped sessions had started.");
+  });
+
+  // Arc lane F review, finding 1: kill all does not mark or tell every helper
+  // the session ever started. One that ended with nothing pending is walked
+  // and left as it was.
+  it("kill all leaves a helper that ended with nothing pending", async () => {
     const idle = "agent:writer:subagent:a2a-finished-long-ago";
     getChatCatalogDb()
       .prepare(
@@ -786,12 +811,51 @@ describe("a manager's stop keeps its branch stopped", () => {
       release();
     }
 
-    expect(new Set(cancelled)).toEqual(new Set([MANAGER, WORKER, HELPER, HELPER_RUN]));
-    expect(cancelled).not.toContain(idle);
+    expect(new Set(cancelled)).toEqual(new Set([MANAGER, WORKER, HELPER, HELPER_RUN, idle]));
     expect(notices.map((notice) => notice.sessionKey)).not.toContain(idle);
+    expect(rowOf(idle)?.haltedAt).toBeUndefined();
     // Each session once, though the stopped runs' subtrees overlap.
     expect(notices).toHaveLength(4);
     expect(result).toMatchObject({ wakesRemoved: 2 });
+  });
+
+  // The arc skills review, must-fix 1: kill all is the emergency brake. An
+  // idle manager waiting on its own timer, with nothing running below it, was
+  // missed, and its timer woke it later: run 1's failure again.
+  it("kill all halts an idle manager waiting on its own timer", async () => {
+    const waiting = "agent:writer:subagent:a2a-waiting-on-its-timer";
+    getChatCatalogDb()
+      .prepare(
+        `INSERT INTO session_index (sessionKey, sessionId, agentId, leadKey, rootKey, depth, messageCount, createdAt, updatedAt)
+         VALUES (?, ?, 'writer', ?, ?, 1, 0, '2026-11-10', '2026-11-10')`,
+      )
+      .run(waiting, `sid-${waiting}`, MAIN, MAIN);
+    const storePath = String(cfg.session?.store);
+    const rows = JSON.parse(fs.readFileSync(storePath, "utf-8")) as Record<string, object>;
+    rows[waiting] = { sessionId: `sid-${waiting}`, updatedAt: 1, spawnedBy: MAIN, status: "done" };
+    fs.writeFileSync(storePath, JSON.stringify(rows), "utf-8");
+
+    const { stopper, wakesOf, notices } = recordingStopper();
+    wakesOf.set(waiting, ["timer-waiting"]);
+    const release = registerSessionStopper(stopper);
+    let result: Awaited<ReturnType<typeof killAllControlledSubagentRuns>>;
+    try {
+      result = await killAllControlledSubagentRuns({
+        cfg,
+        controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+        runs: listControlledSubagentRunsAndSessions({ cfg, controllerSessionKey: MAIN }),
+      });
+    } finally {
+      release();
+    }
+
+    expect(wakesOf.has(waiting)).toBe(false);
+    expect(rowOf(waiting)).toMatchObject({ status: "done", haltedAt: expect.any(Number), haltedBy: MAIN });
+    expect(notices.map((notice) => notice.sessionKey)).toContain(waiting);
+    expect(result).toMatchObject({ wakesRemoved: 3 });
+    // Outside the branch, nothing is touched.
+    expect(wakesOf.get(OUTSIDER)).toEqual(["timer-outsider"]);
+    expect(wakesOf.get(MAIN)).toEqual(["timer-main"]);
   });
 
   // Re-check of the lane F review, finding 1(b): an idle manager above a

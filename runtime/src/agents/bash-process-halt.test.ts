@@ -5,16 +5,11 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getProcessSupervisor } from "../process/supervisor/index.js";
 import { getProcessStartTime } from "../shared/pid-alive.js";
-import {
-  markBackgroundCommandsOfSession,
-  sessionsWithRunningCommands,
-  type EndBackgroundCommandsDeps,
-} from "./bash-process-halt.js";
+import { markBackgroundCommandsOfSession, type EndBackgroundCommandsDeps } from "./bash-process-halt.js";
 import {
   addSession,
   getFinishedSession,
   getSession,
-  markBackgrounded,
   markExited,
   resetProcessRegistryForTests,
   type ProcessSession,
@@ -414,14 +409,5 @@ describe("a halt and the background commands of the sessions it halts", () => {
   it("ends nothing for a session with no command running", async () => {
     expect(await endCommands(OTHER)).toEqual({ ended: [], notEnded: [] });
     expect(await endCommands("  ")).toEqual({ ended: [], notEnded: [] });
-  });
-
-  it("names the sessions with a command running, for a kill-all", () => {
-    const running = remoteRun(
-      "crawl",
-      vi.fn(async () => ({ ok: true })),
-    );
-    markBackgrounded(running);
-    expect(sessionsWithRunningCommands()).toEqual(new Set([HALTED]));
   });
 });
