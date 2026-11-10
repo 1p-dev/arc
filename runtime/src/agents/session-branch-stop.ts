@@ -33,7 +33,13 @@ export const BRANCH_STOP_EVENTS = {
 /** The most sessions one branch stop reads below a session. */
 const MAX_BRANCH_SESSIONS = 1000;
 
-export type BranchStopResult = { killed: number; labels: string[]; skippedAcp: string[] };
+export type BranchStopResult = {
+  killed: number;
+  labels: string[];
+  skippedAcp: string[];
+  /** The branch held more than one read: sessions past it were not stopped. */
+  truncated: boolean;
+};
 
 export type BranchStopDeps = {
   /** The registry's cascade below one session, sharing `seen` (today's walk). */
@@ -70,7 +76,7 @@ export async function stopSessionBranch(params: {
 }): Promise<BranchStopResult> {
   const { sessionKey, seen, deps } = params;
   const log = deps.log ?? branchLog();
-  const result: BranchStopResult = { killed: 0, labels: [], skippedAcp: [] };
+  const result: BranchStopResult = { killed: 0, labels: [], skippedAcp: [], truncated: false };
   const add = (stopped: { killed: number; labels: string[] }) => {
     result.killed += stopped.killed;
     result.labels.push(...stopped.labels);
@@ -91,6 +97,7 @@ export async function stopSessionBranch(params: {
     return result;
   }
   if (listing.truncated) {
+    result.truncated = true;
     log.warn(
       { evt: BRANCH_STOP_EVENTS.truncated, session: sessionKey, read: listing.nodes.length },
       "the branch is larger than one read; sessions past it were not stopped",

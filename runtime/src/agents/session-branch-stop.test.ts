@@ -76,7 +76,12 @@ describe("stopSessionBranch", () => {
     // registry's cascade below the helper stopped the run it started.
     expect(setup.stopped).toEqual([helper.key]);
     expect(setup.registryCalls).toEqual([ROOT, helper.key]);
-    expect(result).toEqual({ killed: 3, labels: [worker.key, "a2a-helper", helperChild.key], skippedAcp: [] });
+    expect(result).toEqual({
+      killed: 3,
+      labels: [worker.key, "a2a-helper", helperChild.key],
+      skippedAcp: [],
+      truncated: false,
+    });
   });
 
   it("stops each level before the one below it", async () => {
@@ -143,9 +148,10 @@ describe("stopSessionBranch", () => {
     expect(setup.log.lines.map((line) => line.fields.evt)).toEqual([BRANCH_STOP_EVENTS.listingFailed]);
   });
 
-  it("says when the branch was larger than one read", async () => {
+  it("says when the branch was larger than one read, in the log and in the result", async () => {
     const setup = deps({ nodes: [], listing: () => ({ nodes: [], truncated: true }) });
-    await stopSessionBranch({ sessionKey: ROOT, seen: new Set(), deps: setup.deps });
-    expect(setup.log.lines.map((line) => line.fields.evt)).toEqual([BRANCH_STOP_EVENTS.truncated]);
+    const result = await stopSessionBranch({ sessionKey: ROOT, seen: new Set(), deps: setup.deps });
+    expect(setup.log.lines.map((line) => line.fields.evt)).toContain(BRANCH_STOP_EVENTS.truncated);
+    expect(result.truncated).toBe(true);
   });
 });

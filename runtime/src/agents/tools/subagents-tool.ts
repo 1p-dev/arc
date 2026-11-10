@@ -17,7 +17,7 @@ import {
   resolveSubagentController,
   steerControlledSubagentRun,
   createPendingDescendantCounter,
-  describeSkippedHarnesses,
+  describeBranchStopGaps,
 } from "../subagent-control.js";
 import { resolveDescendantSubagentTarget } from "../subagent-descendant-target.js";
 import { resolveSubagentReach } from "../subagent-reach.js";
@@ -187,6 +187,7 @@ export function createSubagentsTool(opts?: {
             });
           }
           const skippedAcp = "skippedAcp" in result ? result.skippedAcp : undefined;
+          const truncated = "truncated" in result ? result.truncated : undefined;
           return jsonResult({
             status: "ok",
             action: "kill",
@@ -194,10 +195,11 @@ export function createSubagentsTool(opts?: {
             killed: result.killed,
             labels: result.labels,
             ...(skippedAcp ? { skippedAcp } : {}),
+            ...(truncated ? { truncated } : {}),
             text:
               (result.killed > 0
                 ? `killed ${result.killed} subagent${result.killed === 1 ? "" : "s"}.`
-                : "no running subagents to kill.") + describeSkippedHarnesses(skippedAcp ?? []),
+                : "no running subagents to kill.") + describeBranchStopGaps({ skippedAcp, truncated }),
           });
         }
         const resolved = resolveTarget(target);
@@ -224,6 +226,7 @@ export function createSubagentsTool(opts?: {
           cascadeKilled: "cascadeKilled" in result ? result.cascadeKilled : undefined,
           cascadeLabels: "cascadeLabels" in result ? result.cascadeLabels : undefined,
           cascadeSkippedAcp: "cascadeSkippedAcp" in result ? result.cascadeSkippedAcp : undefined,
+          cascadeTruncated: "cascadeTruncated" in result ? result.cascadeTruncated : undefined,
           error: "error" in result ? result.error : undefined,
           text: result.text,
         });

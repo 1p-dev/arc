@@ -202,6 +202,22 @@ describe("listSessionsBelow", () => {
       statusLine: "running the auth tests",
     });
   });
+
+  it("a branch is read by its own links, however many sessions the team holds elsewhere", () => {
+    seedTeams();
+    // More than one read's worth under the sibling, at the worker's depth and
+    // sorting ahead of it: a read of the team's levels would stop short.
+    const db = getChatCatalogDb();
+    db.exec("BEGIN");
+    for (let index = 0; index < 1001; index += 1) {
+      seed(`agent:main:subagent:aaa-${String(index).padStart(4, "0")}`, SIBLING, MAIN, 2);
+    }
+    db.exec("COMMIT");
+
+    const below = listSessionsBelow({ sessionKey: MANAGER, maxDepth: 2 });
+    expect(below.nodes.map((node) => node.key)).toEqual([WORKER, HELPER]);
+    expect(below.truncated).toBe(false);
+  });
 });
 
 describe("listSessionsAbove", () => {

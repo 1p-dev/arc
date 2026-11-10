@@ -198,3 +198,44 @@ describe("stopping a manager stops its whole branch", () => {
     expect(aborts.get(MAIN)).toBeUndefined();
   });
 });
+
+describe("stopping a branch in a big team", () => {
+  function seedCatalogue(lead: string, depth: number, count: number, prefix: string): void {
+    const db = getChatCatalogDb();
+    const insert = db.prepare(
+      `INSERT INTO session_index (sessionKey, sessionId, agentId, leadKey, rootKey, depth, messageCount, createdAt, updatedAt)
+       VALUES (?, ?, 'main', ?, ?, ?, 0, '2026-11-10', '2026-11-10')`,
+    );
+    db.exec("BEGIN");
+    for (let index = 0; index < count; index += 1) {
+      const key = `agent:main:subagent:${prefix}-${String(index).padStart(4, "0")}`;
+      insert.run(key, `sid-${key}`, lead, MAIN, depth);
+    }
+    db.exec("COMMIT");
+  }
+
+  it("reaches its own helpers however many sessions the team holds under another manager", async () => {
+    // A sibling manager with more than one read's worth at the worker's depth,
+    // sorting ahead of it.
+    seedCatalogue(OTHER_ROOT, 2, 1001, "aaa");
+    const result = await killControlledSubagentRun({
+      cfg,
+      controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+      entry: managerRun(),
+    });
+    expect(result.status).toBe("ok");
+    expect(aborts.get(HELPER)).toBe(1);
+    expect(aborts.get(HELPER_RUN)).toBe(1);
+  });
+
+  it("says in the kill's result when its own branch is larger than one read", async () => {
+    seedCatalogue(MANAGER, 2, 1001, "bbb");
+    const result = await killControlledSubagentRun({
+      cfg,
+      controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+      entry: managerRun(),
+    });
+    expect(result).toMatchObject({ status: "ok", cascadeTruncated: true });
+    expect("text" in result ? result.text : "").toContain("More sessions below");
+  });
+});
