@@ -9,7 +9,7 @@ import {
 
 /**
  * A manager's stop holds: after the runs are stopped, every session in the
- * stopped branch is halted, idle ones included.
+ * stopped branch that the stop reached is halted, idle ones included.
  *
  * In arc run 1 on mai (2026-11-10) the stop ended the running worker at once,
  * but the halted manager was idle, so the stop reached nothing of it. Its own
@@ -26,6 +26,12 @@ import {
  * coding-harness session whose turn a stop leaves, and every session the
  * listing puts below it that the stored links prove is there. A stale row
  * claiming a place in the branch is not halted; neither is anything above.
+ *
+ * Of that branch, only what the stop reached is halted: a session whose run it
+ * stopped, one with such a run below it, and one that had wakes or queued
+ * inputs to remove. A session that finished long ago with nothing pending
+ * keeps its plain status and hears nothing: arc run 3 on mai halted seven such
+ * sessions of an earlier run, which then read "halted" in the tree for good.
  */
 
 export const BRANCH_HALT_EVENTS = {
@@ -63,6 +69,8 @@ export type BranchHaltDeps = {
 export type BranchHaltResult = {
   /** The sessions halted, the stopped one first. */
   halted: string[];
+  /** Sessions in the branch the stop did not reach: no run stopped at or below them, nothing pending. */
+  left: string[];
   wakesRemoved: number;
   queuedInputsDropped: number;
   /** Sessions the halt could not finish; each was logged. */
@@ -141,7 +149,7 @@ function branchSessions(params: {
   subtreesHolding?: ReadonlySet<string>;
   listBelow: (sessionKey: string) => Iterable<SessionTreeNode[]>;
   isBelow: (sessionKey: string) => boolean;
-}): Map<string, string | undefined> {
+}): { managers: Map<string, string | undefined>; listed: SessionTreeNode[] } {
   const listed: SessionTreeNode[] = [];
   for (const page of params.listBelow(params.sessionKey)) {
     for (const node of page) {
@@ -161,7 +169,34 @@ function branchSessions(params: {
     }
     managers.set(node.key, node.parentKey ?? undefined);
   }
-  return managers;
+  return { managers, listed };
+}
+
+/**
+ * The sessions the stop reached: each in `stopped`, and every session above
+ * one of them up to `rootKey`, by the listing's links. The listing comes
+ * nearest level first, and a climb ends at the root, at a session already
+ * reached (everything above it was reached with it), or where the chain leaves
+ * the listing.
+ */
+function sessionsReached(
+  rootKey: string,
+  listed: readonly SessionTreeNode[],
+  stopped: ReadonlySet<string>,
+): Set<string> {
+  const parentOf = new Map(listed.map((node) => [node.key, node.parentKey ?? undefined]));
+  const reached = new Set<string>();
+  for (const key of stopped) {
+    let current: string | undefined = key;
+    for (let hops = 0; current !== undefined && !reached.has(current) && hops <= listed.length + 1; hops += 1) {
+      reached.add(current);
+      if (current === rootKey) {
+        break;
+      }
+      current = parentOf.get(current);
+    }
+  }
+  return reached;
 }
 
 /**
@@ -209,6 +244,12 @@ export async function haltSessionBranch(params: {
   targetManagerKey?: string;
   stoppedAtMs: number;
   /**
+   * The sessions whose live run this stop ended. They, and every session above
+   * one of them in the branch, are halted; any other session in the branch only
+   * if the halt removed a wake or a queued input of its own.
+   */
+  stopped: ReadonlySet<string>;
+  /**
    * Halt only the top-level children whose subtree holds one of these, each
    * with everything below it: a kill-all passes the sessions whose runs it
    * stopped, so a helper with nothing stopped below it is left (arc lane F
@@ -220,10 +261,11 @@ export async function haltSessionBranch(params: {
 }): Promise<BranchHaltResult> {
   const { deps } = params;
   const log = deps.log ?? haltLog();
-  const result: BranchHaltResult = { halted: [], wakesRemoved: 0, queuedInputsDropped: 0, failed: [] };
+  const result: BranchHaltResult = { halted: [], left: [], wakesRemoved: 0, queuedInputsDropped: 0, failed: [] };
   let managers: Map<string, string | undefined>;
+  let reached: Set<string>;
   try {
-    managers = branchSessions({
+    const branch = branchSessions({
       sessionKey: params.sessionKey,
       includeSelf: params.includeSelf,
       targetManagerKey: params.targetManagerKey,
@@ -231,6 +273,8 @@ export async function haltSessionBranch(params: {
       listBelow: deps.listBelow ?? ((key) => listEverySessionBelow({ sessionKey: key, maxDepth: MAX_SUBTREE_DEPTH })),
       isBelow: (deps.belowCheck ?? ((key) => createSessionAncestryCheck({ ancestorKey: key })))(params.sessionKey),
     });
+    managers = branch.managers;
+    reached = sessionsReached(params.sessionKey, branch.listed, params.stopped);
   } catch (error) {
     // The branch could not be read: the stopped session itself is still halted.
     log.warn(
@@ -238,6 +282,7 @@ export async function haltSessionBranch(params: {
       "the branch below could not be read; only the stopped session is halted",
     );
     managers = new Map(params.includeSelf ? [[params.sessionKey, params.targetManagerKey]] : []);
+    reached = new Set(params.stopped);
     result.failed.push(params.sessionKey);
   }
   const nameOf = (key: string) => quoteSessionName(deps.nameOf(key) ?? key);
@@ -245,10 +290,15 @@ export async function haltSessionBranch(params: {
   for (const [key, managerKey] of managers) {
     // One session that cannot be halted must not leave the rest awake.
     try {
-      await deps.markHalted(key, { haltedAt: params.stoppedAtMs, haltedBy: params.stopperKey ?? "operator" });
       const quieted = await deps.quiet(key, params.stoppedAtMs);
       result.wakesRemoved += quieted.wakes.length;
       result.queuedInputsDropped += quieted.queuedInputs;
+      if (!reached.has(key) && quieted.wakes.length === 0 && quieted.queuedInputs === 0) {
+        // Finished before the stop, with nothing pending: it keeps its status.
+        result.left.push(key);
+        continue;
+      }
+      await deps.markHalted(key, { haltedAt: params.stoppedAtMs, haltedBy: params.stopperKey ?? "operator" });
       const text = buildManagerStopNotice({
         stopper,
         manager: managerKey ? nameOf(managerKey) : undefined,
@@ -270,6 +320,7 @@ export async function haltSessionBranch(params: {
       evt: BRANCH_HALT_EVENTS.halted,
       root: params.sessionKey,
       sessions: result.halted.length,
+      left: result.left.length,
       wakes: result.wakesRemoved,
       queued: result.queuedInputsDropped,
       failed: result.failed.length,

@@ -756,10 +756,10 @@ describe("a halt is on the row and in the tree", () => {
     fs.writeFileSync(storePath, JSON.stringify(rows), "utf-8");
   }
 
-  async function haltManagerBranch() {
+  async function haltManagerBranch(wakesOf: Record<string, string[]> = {}) {
     const release = registerSessionStopper({
       stopRuns: () => [],
-      quiet: async () => ({ wakes: [], queuedInputs: 0 }),
+      quiet: async (sessionKey) => ({ wakes: wakesOf[sessionKey] ?? [], queuedInputs: 0 }),
       recordStop: async () => {},
     });
     try {
@@ -785,9 +785,19 @@ describe("a halt is on the row and in the tree", () => {
     expect(treeLine(MANAGER)).toMatch(/, halted\] /);
   });
 
-  it("a finished worker in the branch keeps `done` and is halted beside it", async () => {
+  // Arc run 3 on mai: a halt marked the sessions of an earlier run that had
+  // long finished, and they read "halted" in the tree for good. One the stop
+  // did not reach, with nothing pending, keeps its plain status.
+  it("a worker that had finished with nothing pending keeps `done` and is not halted", async () => {
     seedFinishedWorkerUnderManager();
     await haltManagerBranch();
+    expect(rowOf(FINISHED)?.haltedAt).toBeUndefined();
+    expect(treeLine(FINISHED)).toContain("[subagent, done]");
+  });
+
+  it("a finished worker whose own timer the halt removed keeps `done` and is halted beside it", async () => {
+    seedFinishedWorkerUnderManager();
+    await haltManagerBranch({ [FINISHED]: ["timer-finished"] });
     expect(rowOf(FINISHED)).toMatchObject({ status: "done", haltedAt: expect.any(Number), haltedBy: MAIN });
     expect(treeLine(FINISHED)).toContain("[subagent, done, halted]");
   });

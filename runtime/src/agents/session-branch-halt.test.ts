@@ -66,6 +66,7 @@ describe("a manager's stop halts its branch", () => {
       stopperKey: MAIN,
       targetManagerKey: MAIN,
       stoppedAtMs: STOPPED_AT,
+      stopped: new Set([LEAD]),
       deps,
     });
 
@@ -90,6 +91,7 @@ describe("a manager's stop halts its branch", () => {
       stopperKey: MAIN,
       targetManagerKey: MAIN,
       stoppedAtMs: STOPPED_AT,
+      stopped: new Set([LEAD]),
       deps,
     });
 
@@ -111,6 +113,7 @@ describe("a manager's stop halts its branch", () => {
       includeSelf: true,
       targetManagerKey: MAIN,
       stoppedAtMs: STOPPED_AT,
+      stopped: new Set([LEAD]),
       deps,
     });
     expect(noticeFor(recorded, LEAD)).toMatch(/^The operator, above you, stopped the branch/);
@@ -127,6 +130,7 @@ describe("a manager's stop halts its branch", () => {
       includeSelf: true,
       stopperKey: MAIN,
       stoppedAtMs: STOPPED_AT,
+      stopped: new Set([LEAD]),
       deps,
     });
 
@@ -168,6 +172,7 @@ describe("a manager's stop halts its branch", () => {
       stopperKey: MAIN,
       stoppedAtMs: STOPPED_AT,
       subtreesHolding: new Set([STOPPED_WORKER, UNDER_HARNESS]),
+      stopped: new Set([STOPPED_WORKER, UNDER_HARNESS]),
       deps,
     });
 
@@ -178,6 +183,111 @@ describe("a manager's stop halts its branch", () => {
     expect(quieted.map((entry) => entry.sessionKey)).not.toContain(OTHER_CHILD);
   });
 
+  // Arc run 3 on mai: a halt marked seven sessions of an earlier run that had
+  // long finished, and they read "halted" in the tree for good. Only what the
+  // stop reached is halted: a session whose run it stopped, one with such a run
+  // below it, and one with a wake or a queued input of its own to remove.
+  describe("only what the stop reached", () => {
+    const FINISHED_UNDER_WORKER = "agent:main:subagent:a2a-finished-under-worker";
+    const pending: Record<string, { wakes: string[]; queuedInputs: number }> = {
+      [DONE]: { wakes: [], queuedInputs: 0 },
+      [UNDER_HARNESS]: { wakes: [], queuedInputs: 0 },
+      [FINISHED_UNDER_WORKER]: { wakes: [], queuedInputs: 0 },
+    };
+    const reached = (extra: Partial<BranchHaltDeps> = {}) =>
+      harness({
+        quiet: async (key) => pending[key] ?? { wakes: [], queuedInputs: 0 },
+        listBelow: () => [
+          [node(WORKER, LEAD), node(DONE, LEAD), node(HARNESS, LEAD, "acp")],
+          [node(UNDER_HARNESS, HARNESS), node(FINISHED_UNDER_WORKER, WORKER)],
+        ],
+        belowCheck: () => () => true,
+        ...extra,
+      });
+
+    it("halts the stopped worker and the idle manager above it, and leaves finished sessions as they were", async () => {
+      const { deps, marked, recorded } = reached();
+      const result = await haltSessionBranch({
+        sessionKey: LEAD,
+        includeSelf: true,
+        stopperKey: MAIN,
+        targetManagerKey: MAIN,
+        stoppedAtMs: STOPPED_AT,
+        // The lead was idle, waiting; only its worker's run was live.
+        stopped: new Set([WORKER]),
+        deps,
+      });
+
+      expect(result.halted).toEqual([LEAD, WORKER]);
+      expect(result.left).toEqual([DONE, UNDER_HARNESS, FINISHED_UNDER_WORKER]);
+      expect(marked.map((entry) => entry.sessionKey)).toEqual([LEAD, WORKER]);
+      expect(recorded.map((entry) => entry.sessionKey)).toEqual([LEAD, WORKER]);
+    });
+
+    it("halts a finished session whose own wake or queued input the halt removed", async () => {
+      pending[DONE] = { wakes: ["repeating-timer"], queuedInputs: 0 };
+      pending[FINISHED_UNDER_WORKER] = { wakes: [], queuedInputs: 1 };
+      try {
+        const { deps, marked } = reached();
+        const result = await haltSessionBranch({
+          sessionKey: LEAD,
+          includeSelf: true,
+          stopperKey: MAIN,
+          stoppedAtMs: STOPPED_AT,
+          stopped: new Set(),
+          deps,
+        });
+        expect(result.halted).toEqual([DONE, FINISHED_UNDER_WORKER]);
+        expect(marked.map((entry) => entry.sessionKey)).toEqual([DONE, FINISHED_UNDER_WORKER]);
+        expect(result.left).toEqual([LEAD, WORKER, UNDER_HARNESS]);
+      } finally {
+        pending[DONE] = { wakes: [], queuedInputs: 0 };
+        pending[FINISHED_UNDER_WORKER] = { wakes: [], queuedInputs: 0 };
+      }
+    });
+
+    it("halts nothing when the stop reached nothing and nothing was pending", async () => {
+      const { deps, marked, recorded } = reached();
+      const result = await haltSessionBranch({
+        sessionKey: LEAD,
+        includeSelf: true,
+        stopperKey: MAIN,
+        stoppedAtMs: STOPPED_AT,
+        stopped: new Set(),
+        deps,
+      });
+      expect(result.halted).toEqual([]);
+      expect(marked).toEqual([]);
+      expect(recorded).toEqual([]);
+    });
+
+    // A kill-all: the idle manager above a stopped worker is halted; a finished
+    // sibling in the same subtree is not.
+    it("in a kill-all, halts the idle manager above a stopped worker and leaves its finished worker", async () => {
+      const IDLE_MANAGER = "agent:main:subagent:a2a-idle-manager";
+      const STOPPED_WORKER = "agent:main:subagent:a2a-stopped-worker";
+      const FINISHED_WORKER = "agent:main:subagent:a2a-finished-worker";
+      const { deps, marked } = reached({
+        listBelow: () => [
+          [node(IDLE_MANAGER, MAIN)],
+          [node(STOPPED_WORKER, IDLE_MANAGER), node(FINISHED_WORKER, IDLE_MANAGER)],
+        ],
+      });
+      const result = await haltSessionBranch({
+        sessionKey: MAIN,
+        includeSelf: false,
+        stopperKey: MAIN,
+        stoppedAtMs: STOPPED_AT,
+        subtreesHolding: new Set([STOPPED_WORKER]),
+        stopped: new Set([STOPPED_WORKER]),
+        deps,
+      });
+      expect(result.halted).toEqual([IDLE_MANAGER, STOPPED_WORKER]);
+      expect(result.left).toEqual([FINISHED_WORKER]);
+      expect(marked.map((entry) => entry.sessionKey)).not.toContain(MAIN);
+    });
+  });
+
   it("halts nothing for a stopped session the listing does not put below", async () => {
     const { deps, quieted } = harness();
     await haltSessionBranch({
@@ -186,6 +296,7 @@ describe("a manager's stop halts its branch", () => {
       stopperKey: MAIN,
       stoppedAtMs: STOPPED_AT,
       subtreesHolding: new Set([STALE, "agent:main:subagent:a2a-not-listed"]),
+      stopped: new Set([STALE, "agent:main:subagent:a2a-not-listed"]),
       deps,
     });
     expect(quieted).toEqual([]);
@@ -198,6 +309,7 @@ describe("a manager's stop halts its branch", () => {
       includeSelf: false,
       stopperKey: MAIN,
       stoppedAtMs: STOPPED_AT,
+      stopped: new Set([LEAD]),
       deps,
     });
     expect(quieted.map((entry) => entry.sessionKey)).not.toContain(HARNESS);
@@ -210,7 +322,7 @@ describe("a manager's stop halts its branch", () => {
         if (key === WORKER) {
           throw new Error("scheduler unavailable");
         }
-        return { wakes: [], queuedInputs: 0 };
+        return { wakes: [`timer-of-${key}`], queuedInputs: 0 };
       },
     });
     const result = await haltSessionBranch({
@@ -218,6 +330,7 @@ describe("a manager's stop halts its branch", () => {
       includeSelf: true,
       stopperKey: MAIN,
       stoppedAtMs: STOPPED_AT,
+      stopped: new Set([LEAD]),
       deps,
     });
     expect(result.failed).toEqual([WORKER]);
@@ -236,6 +349,7 @@ describe("a manager's stop halts its branch", () => {
       includeSelf: true,
       stopperKey: MAIN,
       stoppedAtMs: STOPPED_AT,
+      stopped: new Set([LEAD]),
       deps,
     });
     expect(quieted.map((entry) => entry.sessionKey)).toEqual([LEAD]);

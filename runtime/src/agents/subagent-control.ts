@@ -668,6 +668,8 @@ async function haltStoppedBranch(params: {
   stopperKey?: string;
   /** Halt only the top-level children whose subtree holds one of these (kill all). */
   subtreesHolding?: ReadonlySet<string>;
+  /** The sessions whose live run this stop ended; a finished session with nothing pending is left. */
+  stopped: ReadonlySet<string>;
 }): Promise<BranchHaltResult> {
   const nameOf = (key: string) =>
     resolveSessionEntryForKey({ cfg: params.cfg, key, cache: params.cache }).entry?.label?.trim() || undefined;
@@ -678,6 +680,7 @@ async function haltStoppedBranch(params: {
     targetManagerKey: resolveManagerKey(params),
     stoppedAtMs: Date.now(),
     subtreesHolding: params.subtreesHolding,
+    stopped: params.stopped,
     deps: {
       markHalted: async (key, halt) => {
         const { storePath, entry } = resolveSessionEntryForKey({ cfg: params.cfg, key, cache: params.cache });
@@ -799,6 +802,7 @@ export async function killAllControlledSubagentRuns(params: {
     includeSelf: false,
     stopperKey: controllerKey,
     subtreesHolding: stoppedRuns,
+    stopped: stoppedRuns,
   });
   return {
     status: "ok" as const,
@@ -874,12 +878,14 @@ export async function killControlledSubagentRun(params: {
     });
     // The harness's own turn is left; what runs below it is not a harness
     // turn and stops like any branch (adversarial review, probe E).
+    const stoppedBelow = new Set<string>();
     const below = await stopBranchBelow({
       cfg: params.cfg,
       sessionKey: params.entry.childSessionKey,
       cache: killCache,
       seen: new Set([params.entry.childSessionKey]),
       stopped: new Set(),
+      onStopped: (key) => stoppedBelow.add(key),
     });
     const halted = await haltStoppedBranch({
       cfg: params.cfg,
@@ -887,6 +893,7 @@ export async function killControlledSubagentRun(params: {
       sessionKey: params.entry.childSessionKey,
       includeSelf: false,
       stopperKey: params.controller.controllerSessionKey,
+      stopped: stoppedBelow,
     });
     const label = resolveSubagentLabel(params.entry);
     return {
@@ -916,12 +923,16 @@ export async function killControlledSubagentRun(params: {
   if (targetChildKey) {
     seenChildSessionKeys.add(targetChildKey);
   }
+  // The sessions whose live run this stop ended: they and what is above them
+  // are halted, and a finished session with nothing pending is left.
+  const stoppedRuns = new Set<string>(stopResult.killed ? [params.entry.childSessionKey] : []);
   const cascade = await stopBranchBelow({
     cfg: params.cfg,
     sessionKey: params.entry.childSessionKey,
     cache: killCache,
     seen: seenChildSessionKeys,
     stopped: new Set([params.entry.childSessionKey]),
+    onStopped: (key) => stoppedRuns.add(key),
   });
   const halted = await haltStoppedBranch({
     cfg: params.cfg,
@@ -929,6 +940,7 @@ export async function killControlledSubagentRun(params: {
     sessionKey: params.entry.childSessionKey,
     includeSelf: true,
     stopperKey: params.controller.controllerSessionKey,
+    stopped: stoppedRuns,
   });
   const cascadeSkippedAcp = cascade.skippedAcp.length > 0 ? cascade.skippedAcp : undefined;
   const cascadeFailed = cascade.failed.length > 0 ? cascade.failed : undefined;
@@ -980,18 +992,21 @@ export async function killSubagentRunAdmin(params: { cfg: PlayerOneConfig; sessi
     cache: killCache,
   });
   const seenChildSessionKeys = new Set<string>([targetSessionKey]);
+  const stoppedRuns = new Set<string>(stopResult.killed ? [targetSessionKey] : []);
   const cascade = await stopBranchBelow({
     cfg: params.cfg,
     sessionKey: targetSessionKey,
     cache: killCache,
     seen: seenChildSessionKeys,
     stopped: new Set([targetSessionKey]),
+    onStopped: (key) => stoppedRuns.add(key),
   });
   const halted = await haltStoppedBranch({
     cfg: params.cfg,
     cache: killCache,
     sessionKey: targetSessionKey,
     includeSelf: true,
+    stopped: stoppedRuns,
   });
 
   return {
