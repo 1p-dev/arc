@@ -22,11 +22,14 @@ exports[`toolset catalogue as data > advertises exactly the pinned toolsets: ids
     ],
   },
   {
-    "description": "Arc's shared record: write this session's journal entries (status, note, task, files) and read the journal of your branch, your tree or everything.",
+    "description": "Work in an arc tree: start and message the sessions below you (teammate), see the tree, set your status line, steer or stop a branch (oc_subagents), schedule a check-in (timer), and write and read the journal of your branch, your tree or everything.",
     "id": "arc",
     "label": "Arc",
     "tools": [
       "journal",
+      "teammate",
+      "oc_subagents",
+      "timer",
     ],
   },
   {

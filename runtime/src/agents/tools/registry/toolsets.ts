@@ -372,12 +372,17 @@ const TOOLSET_LIST: readonly Toolset[] = [
   // ── Arc ───────────────────────────────────────────────────────────────
   // Arc's tools (private-repo/1p/plans/arc/PLAN.md): an agent in an arc tree loads
   // them as one; nothing here is force-loaded, so no other agent's tools change.
+  // Besides the journal it holds the existing tools an arc session works with,
+  // so one load equips it: teammate starts and messages the sessions below
+  // (with their pinned files and label), oc_subagents shows the tree, steers
+  // or stops a branch and sets the session's own status line, and timer wakes
+  // the session to check on its branch.
   {
     id: "arc",
     label: "Arc",
     description:
-      "Arc's shared record: write this session's journal entries (status, note, task, files) and read the journal of your branch, your tree or everything.",
-    tools: ["journal"],
+      "Work in an arc tree: start and message the sessions below you (teammate), see the tree, set your status line, steer or stop a branch (oc_subagents), schedule a check-in (timer), and write and read the journal of your branch, your tree or everything.",
+    tools: ["journal", "teammate", "oc_subagents", "timer"],
   },
 ];
 
