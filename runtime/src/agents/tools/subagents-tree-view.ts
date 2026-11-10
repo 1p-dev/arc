@@ -1,6 +1,6 @@
 import {
-  listSessionsAbove,
-  listSessionsBelow,
+  listSessionsProvenAbove,
+  listSessionsProvenBelow,
   MAX_SUBTREE_DEPTH,
   type SessionTreeNode,
 } from "../../sessions/session-subtree.js";
@@ -37,11 +37,11 @@ export function buildSubagentTreeView(params: {
   const view: SubagentTreeView = { status: "ok", action: "list", sessionKey: params.sessionKey };
   if (params.above !== undefined) {
     const levels = clampLevels(params.above);
-    view.above = { levels, sessions: listSessionsAbove({ sessionKey: params.sessionKey, maxDepth: levels }) };
+    view.above = { levels, sessions: listSessionsProvenAbove({ sessionKey: params.sessionKey, maxDepth: levels }) };
   }
   if (params.below !== undefined) {
     const levels = clampLevels(params.below);
-    const subtree = listSessionsBelow({
+    const subtree = listSessionsProvenBelow({
       sessionKey: params.sessionKey,
       maxDepth: levels,
       limit: TREE_VIEW_MAX_SESSIONS,

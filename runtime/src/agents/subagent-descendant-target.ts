@@ -3,7 +3,7 @@ import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
 import { isWellFormedSessionKey, parseAgentSessionKey } from "../sessions/session-key-utils.js";
 import { leadKeyOf } from "../sessions/session-lineage.js";
-import { listSessionsBelow, MAX_SUBTREE_DEPTH, type SessionTreeNode } from "../sessions/session-subtree.js";
+import { listSessionsProvenBelow, MAX_SUBTREE_DEPTH, type SessionTreeNode } from "../sessions/session-subtree.js";
 import { buildSpawnedSessionRunView, resolveSessionEntryForKey } from "./subagent-control.js";
 import { getSubagentRunByChildSessionKey } from "./subagent-registry.js";
 
@@ -36,7 +36,7 @@ export function resolveDescendantSubagentTarget(params: {
   if (!token) {
     return {};
   }
-  const below = listSessionsBelow({
+  const below = listSessionsProvenBelow({
     sessionKey: params.controllerSessionKey,
     maxDepth: MAX_SUBTREE_DEPTH,
     limit: MAX_TARGET_CANDIDATES,

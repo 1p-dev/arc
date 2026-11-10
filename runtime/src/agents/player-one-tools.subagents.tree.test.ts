@@ -44,6 +44,8 @@ const MAIN = "agent:main:main";
 const MANAGER = "agent:main:subagent:manager";
 const WORKER = "agent:main:subagent:worker";
 const HOSTED = "agent:main:a2a:0123456789abcdef";
+const OTHER_ROOT = "agent:main:dashboard:other";
+const OUTSIDER = "agent:main:subagent:outsider";
 /** What an embedded run says about itself: not sandboxed, and which run it is. */
 const OWN_RUN = { sandboxed: false, runId: "run-own" } as const;
 
@@ -55,7 +57,19 @@ beforeEach(() => {
   resetSubagentRegistryForTests({ persist: false });
   directory = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-subagents-tree-"));
   const storePath = path.join(directory, "sessions.json");
-  fs.writeFileSync(storePath, "{}", "utf-8");
+  // The stored links the ancestry check reads; the catalogue rows below are
+  // what the listing reads. OUTSIDER's link puts it in another tree.
+  const links: Record<string, object> = {
+    [MAIN]: {},
+    [MANAGER]: { spawnedBy: MAIN },
+    [WORKER]: { spawnedBy: MANAGER },
+    [OTHER_ROOT]: {},
+    [OUTSIDER]: { spawnedBy: OTHER_ROOT },
+  };
+  const rows = Object.fromEntries(
+    Object.entries(links).map(([key, fields]) => [key, { sessionId: `sid-${key}`, updatedAt: 1, ...fields }]),
+  );
+  fs.writeFileSync(storePath, JSON.stringify(rows), "utf-8");
   setSubagentsConfigOverride({ session: { mainKey: "main", scope: "per-sender", store: storePath } });
   setChatCatalogDbPathForTests(path.join(directory, "1p.db"));
   seed(MAIN, null, 0);
@@ -135,6 +149,26 @@ describe("subagents list below and above", () => {
       sessionKey: MAIN,
       below: { levels: 2, truncated: false },
     });
+  });
+
+  it("below shows no session the stored links do not put below, whatever a stale catalogue row says", async () => {
+    seed(OUTSIDER, MANAGER, 2);
+    entries.set(OUTSIDER, {
+      sessionId: "sid-outsider",
+      updatedAt: 1,
+      label: "outsider",
+      description: "Another tree's work.",
+      statusLine: "reading the other tree's files",
+    } as SessionEntry);
+
+    const result = await createSubagentsTool({ agentSessionKey: MAIN, ...OWN_RUN }).execute("call-stale", {
+      action: "list",
+      below: 3,
+    });
+
+    expect(textOf(result)).not.toContain(OUTSIDER);
+    expect(textOf(result)).not.toContain("Another tree's work.");
+    expect(textOf(result)).toContain(WORKER);
   });
 
   it("above shows the sessions over this one, nearest first", async () => {

@@ -150,6 +150,36 @@ export function listSessionsAbove(params: { sessionKey: string; maxDepth?: numbe
 }
 
 /**
+ * The sessions below, as listSessionsBelow reads them from the catalogue, kept
+ * only where the stored links prove them below. What a session is SHOWN, or
+ * may NAME as a target, follows the same proof as what it may control: a
+ * stale catalogue row must not hand one tree's labels, lines and keys to
+ * another (adversarial review of lane A, finding 5). About one point read per
+ * row, since a row whose parent is proven stops there.
+ */
+export function listSessionsProvenBelow(params: {
+  sessionKey: string;
+  maxDepth?: number;
+  limit?: number;
+  read?: LineageEntryReader;
+}): SessionSubtree {
+  const listed = listSessionsBelow(params);
+  const isBelow = createSessionAncestryCheck({ ancestorKey: listed.sessionKey, read: params.read });
+  return { ...listed, nodes: listed.nodes.filter((node) => isBelow(node.key)) };
+}
+
+/** The sessions above, as listSessionsAbove reads them, kept only where the stored links prove them above. */
+export function listSessionsProvenAbove(params: {
+  sessionKey: string;
+  maxDepth?: number;
+  read?: LineageEntryReader;
+}): SessionTreeNode[] {
+  return listSessionsAbove(params).filter((node) =>
+    isSessionAncestor({ ancestorKey: node.key, sessionKey: params.sessionKey, read: params.read }),
+  );
+}
+
+/**
  * Every key the stored chain names above `sessionKey`, nearest first: rows the
  * store holds and the lead a missing row was last named by. Stops where the
  * one chain walk stops (a root, a missing row, a cycle, the depth cap), or at

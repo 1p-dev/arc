@@ -280,4 +280,28 @@ describe("authority by position through the tree tool", () => {
     });
     expect(result.details).toMatchObject({ status: "error", action: "steer" });
   });
+
+  it("a name a stale catalogue row puts below names nothing, and gives away no session", async () => {
+    // The projection files NEPHEW under MANAGER; its stored link says SIBLING.
+    const seed = getChatCatalogDb().prepare(
+      `INSERT INTO session_index (sessionKey, sessionId, agentId, leadKey, rootKey, depth, messageCount, createdAt, updatedAt)
+       VALUES (?, ?, 'main', ?, ?, ?, 0, '2026-11-10', '2026-11-10')`,
+    );
+    seed.run(MAIN, "sid-main", null, MAIN, 0);
+    seed.run(MANAGER, "sid-manager", MAIN, MAIN, 1);
+    seed.run(NEPHEW, "sid-nephew", MANAGER, MAIN, 2);
+    const nephew = getSubagentRunByChildSessionKey(NEPHEW);
+    if (nephew) {
+      nephew.label = "nephew-label";
+    }
+
+    const result = await createSubagentsTool({ agentSessionKey: MANAGER, ...OWN_RUN }).execute("call-stale-name", {
+      action: "kill",
+      target: "nephew-label",
+    });
+
+    expect(result.details).toMatchObject({ status: "error", action: "kill" });
+    expect(JSON.stringify(result.details)).not.toContain(NEPHEW);
+    expect(getSubagentRunByChildSessionKey(NEPHEW)?.endedAt).toBeUndefined();
+  });
 });
