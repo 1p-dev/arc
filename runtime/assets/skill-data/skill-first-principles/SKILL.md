@@ -72,6 +72,16 @@ Tell the model what's true about *this* thing. Let it bring the rest.
 
 ---
 
+## Guidelines, a few hard rules, and the reason for each
+
+Most of what a skill says is a guideline: the way we usually do it here. Models think on the fly, and that is useful, so a skill leaves them room to. A skill that reads as a wall of rules takes that room away, and the agent stops judging and starts complying.
+
+- **Keep hard rules few, and say which they are.** A hard rule is one where getting it wrong costs something real: lost work, a leaked secret, a record nobody can trust. Mark it as a rule. Everything else is a guideline, written so the agent knows it may adapt it when the situation calls for that.
+- **Give the reason with every guideline and every rule.** An agent that knows what the author was trying to achieve can serve that aim in a case the skill never imagined. An agent told only what to do often gets it wrong, simply because it did not know what the skill's author was after. A clause is enough: "so that ...".
+- **Before adding a rule because something went wrong once,** ask whether the agent lacked a rule or lacked the reason. Usually it lacked the reason. Rules added one failure at a time are how a skill turns into a rulebook.
+
+---
+
 ## Keep bookkeeping out of reasoning
 
 A model reasons well and keeps books badly, so an instruction that hands it clerical work gets clerical work done in natural language: identifiers compared one at a time, overlaps hunted by hand, the count re-derived because the last two attempts disagreed. It reads as one short line when you write it and it is the most expensive line in the prompt.
