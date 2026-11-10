@@ -12,6 +12,7 @@ import { getSessionEntry, resolveStorePath, SessionStore } from "../config/sessi
 import { callGateway } from "../gateway/call.js";
 import { logVerbose } from "../globals.js";
 import { isSubagentSessionKey, parseAgentSessionKey, type ParsedAgentSessionKey } from "../routing/session-key.js";
+import { isSessionAncestor } from "../sessions/session-subtree.js";
 import {
   formatDurationCompact,
   formatTokenUsageDisplay,
@@ -22,6 +23,7 @@ import { INTERNAL_MESSAGE_CHANNEL } from "../utils/message-channel.js";
 import { AGENT_LANE_SUBAGENT } from "./lanes.js";
 import { abortEmbeddedPiRun, isEmbeddedPiRunActive } from "./pi-embedded.js";
 import { resolveStoredSubagentCapabilities } from "./subagent-capabilities.js";
+import type { SubagentReach } from "./subagent-reach.js";
 import {
   clearSubagentRunSteerRestart,
   countPendingDescendantRuns,
@@ -51,13 +53,17 @@ const steerRateLimit = new Map<string, number>();
 
 type GatewayCaller = typeof callGateway;
 
-const defaultSubagentControlDeps = {
-  callGateway,
+type SubagentControlDeps = {
+  callGateway: GatewayCaller;
+  isSessionAncestor: typeof isSessionAncestor;
 };
 
-let subagentControlDeps: {
-  callGateway: GatewayCaller;
-} = defaultSubagentControlDeps;
+const defaultSubagentControlDeps: SubagentControlDeps = {
+  callGateway,
+  isSessionAncestor,
+};
+
+let subagentControlDeps: SubagentControlDeps = defaultSubagentControlDeps;
 
 export type SessionEntryResolution = {
   storePath: string;
@@ -69,6 +75,12 @@ export type ResolvedSubagentController = {
   callerSessionKey: string;
   callerIsSubagent: boolean;
   controlScope: "children" | "none";
+  /**
+   * How far control reaches (arc): `descendants` is any session below this
+   * one by the stored links; `children`, and absent, is only the sessions it
+   * spawned itself, the rule before arc (subagent-reach.ts says who keeps it).
+   */
+  reach?: SubagentReach;
 };
 
 export type SubagentListItem = {
@@ -134,6 +146,8 @@ export function resolveSessionEntryForKey(params: {
 export function resolveSubagentController(params: {
   cfg: PlayerOneConfig;
   agentSessionKey?: string;
+  /** Absent keeps the rule before arc: only the sessions this one spawned. */
+  reach?: SubagentReach;
 }): ResolvedSubagentController {
   const { mainKey, alias } = resolveMainSessionAlias(params.cfg);
   const callerRaw = params.agentSessionKey?.trim() || alias;
@@ -142,12 +156,14 @@ export function resolveSubagentController(params: {
     alias,
     mainKey,
   });
+  const reach = params.reach ? { reach: params.reach } : {};
   if (!isSubagentSessionKey(callerSessionKey)) {
     return {
       controllerSessionKey: callerSessionKey,
       callerSessionKey,
       callerIsSubagent: false,
       controlScope: "children",
+      ...reach,
     };
   }
   const capabilities = resolveStoredSubagentCapabilities(callerSessionKey, {
@@ -158,6 +174,7 @@ export function resolveSubagentController(params: {
     callerSessionKey,
     callerIsSubagent: true,
     controlScope: capabilities.controlScope,
+    ...reach,
   };
 }
 
@@ -219,31 +236,52 @@ export function listControlledSpawnedSessions(params: {
     if (!entry?.sessionId) {
       continue;
     }
-    const active = isEmbeddedPiRunActive(entry.sessionId);
-    const label = entry.label?.trim() || childSessionKey;
-    const startedAt = entry.startedAt ?? entry.updatedAt ?? Date.now();
-    views.push({
-      // The session key is the run identity here: there is no agent run id to
-      // borrow, and it is what an agent has in hand from the teammate result.
-      runId: childSessionKey,
-      childSessionKey,
-      controllerSessionKey: params.controllerSessionKey,
-      requesterSessionKey: params.controllerSessionKey,
-      requesterDisplayKey: params.controllerSessionKey,
-      task: label,
-      label,
-      cleanup: "keep",
-      spawnMode: "session",
-      createdAt: startedAt,
-      startedAt,
-      sessionStartedAt: startedAt,
-      accumulatedRuntimeMs: entry.runtimeMs ?? 0,
-      cleanupHandled: true,
-      ...(entry.model ? { model: entry.model } : {}),
-      ...(active ? {} : { endedAt: entry.endedAt ?? entry.updatedAt ?? Date.now() }),
-    } as SubagentRunRecord);
+    views.push(
+      buildSpawnedSessionRunView({
+        childSessionKey,
+        controllerSessionKey: params.controllerSessionKey,
+        entry: { ...entry, sessionId: entry.sessionId },
+      }),
+    );
   }
   return views;
+}
+
+/**
+ * A session the registry holds no run for, shaped like a run so the one
+ * resolve/kill/steer path serves both (see listControlledSpawnedSessions).
+ * `controllerSessionKey` is the session it hangs from: its spawner for a
+ * child, its own stored parent for a session further down.
+ */
+export function buildSpawnedSessionRunView(params: {
+  childSessionKey: string;
+  controllerSessionKey: string;
+  entry: SessionEntry & { sessionId: string };
+}): SubagentRunRecord {
+  const { childSessionKey, entry } = params;
+  const active = isEmbeddedPiRunActive(entry.sessionId);
+  const label = entry.label?.trim() || childSessionKey;
+  const startedAt = entry.startedAt ?? entry.updatedAt ?? Date.now();
+  return {
+    // The session key is the run identity here: there is no agent run id to
+    // borrow, and it is what an agent has in hand from the teammate result.
+    runId: childSessionKey,
+    childSessionKey,
+    controllerSessionKey: params.controllerSessionKey,
+    requesterSessionKey: params.controllerSessionKey,
+    requesterDisplayKey: params.controllerSessionKey,
+    task: label,
+    label,
+    cleanup: "keep",
+    spawnMode: "session",
+    createdAt: startedAt,
+    startedAt,
+    sessionStartedAt: startedAt,
+    accumulatedRuntimeMs: entry.runtimeMs ?? 0,
+    cleanupHandled: true,
+    ...(entry.model ? { model: entry.model } : {}),
+    ...(active ? {} : { endedAt: entry.endedAt ?? entry.updatedAt ?? Date.now() }),
+  } as SubagentRunRecord;
 }
 
 /** Every helper this controller owns: registry runs first, then spawned sessions the registry has no run for. */
@@ -426,12 +464,30 @@ export function buildSubagentList(params: {
   };
 }
 
+/**
+ * May this controller steer or stop this run? The session that spawned it
+ * always may. With `descendants` reach (arc, authority by position) so may any
+ * session above it, proved by the stored links and nothing else
+ * (sessions/session-subtree.ts): a sibling, a session below, a session in
+ * another tree, or a row whose claimed lineage is forged or stale is refused.
+ */
 function ensureControllerOwnsRun(params: { controller: ResolvedSubagentController; entry: SubagentRunRecord }) {
   const owner = params.entry.controllerSessionKey?.trim() || params.entry.requesterSessionKey;
   if (owner === params.controller.controllerSessionKey) {
     return undefined;
   }
-  return "Subagents can only control runs spawned from their own session.";
+  if (params.controller.reach !== "descendants") {
+    return "Subagents can only control runs spawned from their own session.";
+  }
+  if (
+    subagentControlDeps.isSessionAncestor({
+      ancestorKey: params.controller.controllerSessionKey,
+      sessionKey: params.entry.childSessionKey,
+    })
+  ) {
+    return undefined;
+  }
+  return "A session can only control the sessions below it: the ones it spawned, and the ones they spawned in turn.";
 }
 
 async function killSubagentRun(params: {
@@ -931,7 +987,7 @@ export function resolveControlledSubagentTarget(
 }
 
 export const __testing = {
-  setDepsForTest(overrides?: Partial<{ callGateway: GatewayCaller }>) {
+  setDepsForTest(overrides?: Partial<SubagentControlDeps>) {
     subagentControlDeps = overrides
       ? {
           ...defaultSubagentControlDeps,

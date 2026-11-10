@@ -1,4 +1,5 @@
 import { Type } from "@sinclair/typebox";
+import type { SubagentTargetResolution } from "../../auto-reply/reply/subagents-utils.js";
 import { loadConfig } from "../../config/config.js";
 import { MAX_SUBTREE_DEPTH } from "../../sessions/session-subtree.js";
 import { optionalStringEnum } from "../schema/typebox.js";
@@ -17,6 +18,7 @@ import {
   steerControlledSubagentRun,
   createPendingDescendantCounter,
 } from "../subagent-control.js";
+import { resolveDescendantSubagentTarget } from "../subagent-descendant-target.js";
 import { resolveSubagentReach } from "../subagent-reach.js";
 import type { AnyAgentTool } from "./common.js";
 import { jsonResult, readNumberParam, readStringParam, textResult } from "./common.js";
@@ -69,16 +71,17 @@ export function createSubagentsTool(opts?: {
       const params = args as Record<string, unknown>;
       const action = (readStringParam(params, "action") ?? "list") as SubagentAction;
       const cfg = loadConfig();
-      const controller = resolveSubagentController({
+      const resolvedController = resolveSubagentController({
         cfg,
         agentSessionKey: opts?.agentSessionKey,
       });
       const reach = resolveSubagentReach({
-        sessionKey: controller.controllerSessionKey,
+        sessionKey: resolvedController.controllerSessionKey,
         sandboxed: opts?.sandboxed,
         runId: opts?.runId,
         senderIsOwner: opts?.senderIsOwner,
       });
+      const controller = { ...resolvedController, reach };
 
       if (action === "status") {
         const parsed = parseStatusLine(params.message);
@@ -131,6 +134,21 @@ export function createSubagentsTool(opts?: {
         : DEFAULT_RECENT_MINUTES;
       const pendingDescendantCount = createPendingDescendantCounter();
       const isActive = (entry: (typeof runs)[number]) => isActiveSubagentRun(entry, pendingDescendantCount);
+      // This session's own runs first, as before arc; then, with positional
+      // authority, a session further down. Either way the kill and steer
+      // paths prove the controller is above what it names.
+      const resolveTarget = (target: string): SubagentTargetResolution => {
+        const own = resolveControlledSubagentTarget(runs, target, { recentMinutes, isActive });
+        if (own.entry || reach !== "descendants") {
+          return own;
+        }
+        const below = resolveDescendantSubagentTarget({
+          cfg,
+          controllerSessionKey: controller.controllerSessionKey,
+          token: target,
+        });
+        return below.entry || below.error ? below : own;
+      };
 
       if (action === "list") {
         const list = buildSubagentList({
@@ -179,10 +197,7 @@ export function createSubagentsTool(opts?: {
                 : "no running subagents to kill.",
           });
         }
-        const resolved = resolveControlledSubagentTarget(runs, target, {
-          recentMinutes,
-          isActive,
-        });
+        const resolved = resolveTarget(target);
         if (!resolved.entry) {
           return jsonResult({
             status: "error",
@@ -221,10 +236,7 @@ export function createSubagentsTool(opts?: {
             error: `Message too long (${message.length} chars, max ${MAX_STEER_MESSAGE_CHARS}).`,
           });
         }
-        const resolved = resolveControlledSubagentTarget(runs, target, {
-          recentMinutes,
-          isActive,
-        });
+        const resolved = resolveTarget(target);
         if (!resolved.entry) {
           return jsonResult({
             status: "error",
