@@ -18,6 +18,7 @@ import {
   steerControlledSubagentRun,
   createPendingDescendantCounter,
   describeBranchStopGaps,
+  describeHalt,
 } from "../subagent-control.js";
 import { resolveDescendantSubagentTarget } from "../subagent-descendant-target.js";
 import { resolveSubagentReach } from "../subagent-reach.js";
@@ -196,10 +197,15 @@ export function createSubagentsTool(opts?: {
             labels: result.labels,
             ...(skippedAcp ? { skippedAcp } : {}),
             ...(failed ? { failed } : {}),
+            wakesRemoved: result.wakesRemoved,
+            commandsEnded: result.commandsEnded,
+            commandsNotEnded: result.commandsNotEnded,
             text:
               (result.killed > 0
                 ? `killed ${result.killed} subagent${result.killed === 1 ? "" : "s"}.`
-                : "no running subagents to kill.") + describeBranchStopGaps({ skippedAcp, failed }),
+                : "no running subagents to kill.") +
+              describeBranchStopGaps({ skippedAcp, failed }) +
+              describeHalt(result),
           });
         }
         const resolved = resolveTarget(target);
@@ -227,6 +233,9 @@ export function createSubagentsTool(opts?: {
           cascadeLabels: "cascadeLabels" in result ? result.cascadeLabels : undefined,
           cascadeSkippedAcp: "cascadeSkippedAcp" in result ? result.cascadeSkippedAcp : undefined,
           cascadeFailed: "cascadeFailed" in result ? result.cascadeFailed : undefined,
+          wakesRemoved: result.wakesRemoved,
+          commandsEnded: result.commandsEnded,
+          commandsNotEnded: result.commandsNotEnded,
           error: "error" in result ? result.error : undefined,
           text: result.text,
         });
