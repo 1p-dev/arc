@@ -37,7 +37,7 @@ Finishing
 - [ ] "Done when" met, and checked the way the task says
 - [ ] Finished work where "Work in" says, and nothing of yours in `git/`
 - [ ] The journal says `completed`, and your status line is cleared
-- [ ] Your result to your manager in a few lines: what, where, how you checked it
+- [ ] Your result to your manager in a line or two with the link: what, where, how you checked it
 - [ ] What is worth keeping saved to memory
 
 Told to stop
