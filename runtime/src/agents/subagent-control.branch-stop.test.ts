@@ -6,7 +6,7 @@ import { closeChatCatalogDbForTests, getChatCatalogDb, setChatCatalogDbPathForTe
 import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { abortChatRunsForSessionKey, type ChatAbortControllerEntry } from "../gateway/chat-abort.js";
-import { registerSessionRunStop } from "../gateway/session-run-stop.js";
+import { registerSessionStopper, type SessionStopper } from "../gateway/session-run-stop.js";
 import { readAbortReason } from "./abort-reason.js";
 import { __testing as runsTesting, setActiveEmbeddedRun } from "./pi-embedded-runner/runs.js";
 import { setSubagentsConfigOverride } from "./player-one-tools.subagents.test-harness.js";
@@ -441,22 +441,26 @@ describe("a session its manager stops is stopped the way the operator's Stop sto
     const frames: unknown[] = [];
     // How each registry run read at the moment its session was stopped.
     const endedReasonWhenStopped = new Map<string, string | undefined>();
-    const release = registerSessionRunStop((stop) => {
-      endedReasonWhenStopped.set(stop.sessionKey, getSubagentRunByChildSessionKey(stop.sessionKey)?.endedReason);
-      return abortChatRunsForSessionKey(
-        {
-          chatAbortControllers: controllers,
-          chatRunBuffers: new Map(),
-          chatDeltaSentAt: new Map(),
-          chatDeltaLastBroadcastLen: new Map(),
-          chatAbortedRuns: stoppedRuns,
-          removeChatRun: () => undefined,
-          agentRunSeq: new Map(),
-          broadcast: (_event, payload) => frames.push(payload),
-          nodeSendToSession: () => {},
-        },
-        stop,
-      ).runIds;
+    const release = registerSessionStopper({
+      stopRuns: (stop) => {
+        endedReasonWhenStopped.set(stop.sessionKey, getSubagentRunByChildSessionKey(stop.sessionKey)?.endedReason);
+        return abortChatRunsForSessionKey(
+          {
+            chatAbortControllers: controllers,
+            chatRunBuffers: new Map(),
+            chatDeltaSentAt: new Map(),
+            chatDeltaLastBroadcastLen: new Map(),
+            chatAbortedRuns: stoppedRuns,
+            removeChatRun: () => undefined,
+            agentRunSeq: new Map(),
+            broadcast: (_event, payload) => frames.push(payload),
+            nodeSendToSession: () => {},
+          },
+          stop,
+        ).runIds;
+      },
+      cancelWakes: async () => [],
+      recordStop: async () => {},
     });
     try {
       const result = await killControlledSubagentRun({
@@ -486,5 +490,146 @@ describe("a session its manager stops is stopped the way the operator's Stop sto
     } finally {
       release();
     }
+  });
+});
+
+// Arc run 1 on mai: the stop ended the running worker, but the halted manager
+// was idle, so nothing of it was reached. Its own timer woke it ten minutes
+// later; nothing told it it had been halted, and it replaced the worker and
+// finished the cancelled work. The gateway's scheduler and transcripts are
+// stood in for by the stopper the gateway registers.
+describe("a manager's stop keeps its branch stopped", () => {
+  function recordingStopper() {
+    const wakesOf = new Map<string, string[]>([
+      [MANAGER, ["timer-manager"]],
+      [WORKER, ["timer-worker"]],
+      [OUTSIDER, ["timer-outsider"]],
+      [MAIN, ["timer-main"]],
+      [HARNESS, ["timer-harness"]],
+    ]);
+    const cancelled: string[] = [];
+    const notices: Array<{ sessionKey: string; text: string; idempotencyKey: string }> = [];
+    const stopper: SessionStopper = {
+      stopRuns: () => [],
+      cancelWakes: async (sessionKey) => {
+        cancelled.push(sessionKey);
+        const ids = wakesOf.get(sessionKey) ?? [];
+        wakesOf.delete(sessionKey);
+        return ids;
+      },
+      recordStop: async (notice) => {
+        notices.push(notice);
+      },
+    };
+    return { stopper, wakesOf, cancelled, notices };
+  }
+
+  it("removes the wakes of every session in it and tells each who stopped it, the idle manager included", async () => {
+    const { stopper, wakesOf, cancelled, notices } = recordingStopper();
+    const release = registerSessionStopper(stopper);
+    try {
+      // The manager is idle: its own run has ended, so there is no run to stop.
+      await killControlledSubagentRun({
+        cfg,
+        controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+        entry: { ...managerRun(), endedAt: 1 },
+      });
+    } finally {
+      release();
+    }
+
+    expect(new Set(cancelled)).toEqual(new Set([MANAGER, WORKER, HELPER, HELPER_RUN]));
+    expect(wakesOf.has(MANAGER)).toBe(false);
+    expect(wakesOf.has(WORKER)).toBe(false);
+    expect(new Set(notices.map((notice) => notice.sessionKey))).toEqual(new Set([MANAGER, WORKER, HELPER, HELPER_RUN]));
+    for (const notice of notices) {
+      expect(notice.text).toContain(`Your manager, ${MAIN}, stopped this session`);
+      expect(notice.idempotencyKey.startsWith(`manager-stop:${notice.sessionKey}:`)).toBe(true);
+    }
+  });
+
+  // Hostile: the stop keeps only its own branch stopped.
+  it("leaves the wakes of the manager above, a session outside the branch and a coding harness", async () => {
+    const { stopper, wakesOf, cancelled, notices } = recordingStopper();
+    const release = registerSessionStopper(stopper);
+    try {
+      await killControlledSubagentRun({
+        cfg,
+        controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+        entry: managerRun(),
+      });
+    } finally {
+      release();
+    }
+
+    for (const key of [MAIN, OUTSIDER, HARNESS, OTHER_ROOT]) {
+      expect(cancelled, key).not.toContain(key);
+      expect(
+        notices.map((notice) => notice.sessionKey),
+        key,
+      ).not.toContain(key);
+    }
+    expect(wakesOf.get(MAIN)).toEqual(["timer-main"]);
+    expect(wakesOf.get(OUTSIDER)).toEqual(["timer-outsider"]);
+    expect(wakesOf.get(HARNESS)).toEqual(["timer-harness"]);
+  });
+
+  it("refused, halts nothing", async () => {
+    const { stopper, cancelled, notices } = recordingStopper();
+    const release = registerSessionStopper(stopper);
+    try {
+      // A sibling tree's session is not below MAIN's helper.
+      const result = await killControlledSubagentRun({
+        cfg,
+        controller: resolveSubagentController({ cfg, agentSessionKey: HELPER, reach: "descendants" }),
+        entry: managerRun(),
+      });
+      expect(result.status).toBe("forbidden");
+    } finally {
+      release();
+    }
+    expect(cancelled).toEqual([]);
+    expect(notices).toEqual([]);
+  });
+
+  // The operator's own Stop (chat.abort) is unchanged: it stops the run and
+  // nothing more, no wakes removed and no notice.
+  it("is not what the operator's Stop does", () => {
+    const { stopper, cancelled, notices } = recordingStopper();
+    const release = registerSessionStopper(stopper);
+    const turn = new AbortController();
+    try {
+      const stopped = abortChatRunsForSessionKey(
+        {
+          chatAbortControllers: new Map([
+            [
+              "run-op",
+              {
+                controller: turn,
+                sessionId: `sid-${HELPER}`,
+                sessionKey: HELPER,
+                startedAtMs: 1,
+                expiresAtMs: Number.MAX_SAFE_INTEGER,
+              },
+            ],
+          ]),
+          chatRunBuffers: new Map(),
+          chatDeltaSentAt: new Map(),
+          chatDeltaLastBroadcastLen: new Map(),
+          chatAbortedRuns: new Map(),
+          removeChatRun: () => undefined,
+          agentRunSeq: new Map(),
+          broadcast: () => {},
+          nodeSendToSession: () => {},
+        },
+        { sessionKey: HELPER, stopReason: "rpc", abortReason: "user_stop" },
+      );
+      expect(stopped.runIds).toEqual(["run-op"]);
+    } finally {
+      release();
+    }
+    expect(readAbortReason(turn.signal.reason)).toBe("user_stop");
+    expect(cancelled).toEqual([]);
+    expect(notices).toEqual([]);
   });
 });

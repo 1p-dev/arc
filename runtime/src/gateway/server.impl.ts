@@ -12,6 +12,7 @@ import { migrateProvidersStore } from "../agents/providers/migrate.js";
 import { setRouteEventSink } from "../agents/routing/events.js";
 import { createGatewaySessionInputDeliveryService } from "../agents/session-input/gateway.js";
 import { deliverSystemSessionInput } from "../agents/session-input/system-delivery.js";
+import { sessionWakeIds } from "../agents/session-wakes.js";
 import { registerSkillsChangeListener } from "../agents/skills/refresh.js";
 import { initSubagentRegistry } from "../agents/subagent-registry.js";
 import { getTotalPendingReplies } from "../auto-reply/reply/dispatcher-registry.js";
@@ -215,7 +216,6 @@ import { startGatewaySidecars } from "./server-startup.js";
 import { startGatewayTailscaleExposure } from "./server-tailscale.js";
 import { createWizardSessionTracker } from "./server-wizard-sessions.js";
 import { attachGatewayWsHandlers } from "./server-ws-runtime.js";
-import { wireContactsChangedEvents } from "./server/contacts-events.js";
 // Side-effect import: registers the core /trace command (chunk 23, ruling R1).
 import "../agents/registry/trace-command-install.js";
 // Side-effect import: registers Player One's HTTP surface as core routes (chunk 23, R1).
@@ -225,6 +225,7 @@ import "../agents/tools/core-tools-install.js";
 // Side-effect import: registers the loopback runtime as the healing pass's
 // last-resort subagent backend (chunk 17, the loopback tighten).
 import "./loopback/healing-fallback-install.js";
+import { wireContactsChangedEvents } from "./server/contacts-events.js";
 import {
   getHealthCache,
   getHealthVersion,
@@ -243,7 +244,7 @@ import { wireUiCardsChangedEvents } from "./server/ui-cards-events.js";
 import { createGatewayBoundSessionInputRuntime } from "./session-input-runtime.js";
 import { LiveSessionUsageTracker } from "./session-live-usage.js";
 import { startSessionLocatorRuntime, stopSessionLocatorRuntime } from "./session-locator-runtime.js";
-import { registerSessionRunStop } from "./session-run-stop.js";
+import { registerSessionStopper } from "./session-run-stop.js";
 import { resolveSessionKeyForTranscriptFile } from "./session-transcript-key.js";
 import { attachPlayerOneTranscriptMeta, loadGatewaySessionRow } from "./session-utils.js";
 import { loadSessionEntry } from "./session-utils.lookup.js";
@@ -1897,23 +1898,47 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       });
 
   // A session above a stopped one stops its runs the way the operator's Stop
-  // does, so the run is recorded as stopped and leaves "running" at once
-  // (session-run-stop.ts).
-  const releaseSessionRunStop = registerSessionRunStop(({ sessionKey, stopReason, abortReason }) => {
-    return abortChatRunsForSessionKey(
-      {
-        chatAbortControllers,
-        chatRunBuffers,
-        chatDeltaSentAt,
-        chatDeltaLastBroadcastLen,
-        chatAbortedRuns: chatRunState.abortedRuns,
-        removeChatRun,
-        agentRunSeq,
-        broadcast,
-        nodeSendToSession,
-      },
-      { sessionKey, stopReason, abortReason },
-    ).runIds;
+  // does, so the run is recorded as stopped and leaves "running" at once, and
+  // keeps the branch stopped: the wakes each session set are removed and each
+  // is told who stopped it (session-run-stop.ts, agents/session-branch-halt.ts).
+  const releaseSessionRunStop = registerSessionStopper({
+    stopRuns: ({ sessionKey, stopReason, abortReason }) =>
+      abortChatRunsForSessionKey(
+        {
+          chatAbortControllers,
+          chatRunBuffers,
+          chatDeltaSentAt,
+          chatDeltaLastBroadcastLen,
+          chatAbortedRuns: chatRunState.abortedRuns,
+          removeChatRun,
+          agentRunSeq,
+          broadcast,
+          nodeSendToSession,
+        },
+        { sessionKey, stopReason, abortReason },
+      ).runIds,
+    cancelWakes: async (sessionKey) => {
+      // `cron` is replaced on a config reload; read it when the stop happens.
+      const ids = sessionWakeIds(await cron.list({ includeDisabled: true }), sessionKey);
+      for (const id of ids) {
+        await cron.remove(id);
+      }
+      return ids;
+    },
+    recordStop: async ({ sessionKey, text, idempotencyKey }) => {
+      // Queued on the session's lane, behind its stopped run, so it is in the
+      // transcript before the session's next model call. Not awaited: the
+      // manager's stop does not wait on a run that is still letting go.
+      void appendSystemEntryInSessionLane({ sessionKey, type: "manager-stop", text, idempotencyKey })
+        .then((written) => {
+          if (!written.ok) {
+            log.warn(`manager stop notice not written: session=${sessionKey} error=${written.error ?? "unknown"}`);
+          }
+        })
+        .catch((error: unknown) => {
+          log.warn(`manager stop notice not written: session=${sessionKey} error=${String(error)}`);
+        });
+    },
   });
 
   const resourceMonitor: ResourceMonitor = minimalTestGateway

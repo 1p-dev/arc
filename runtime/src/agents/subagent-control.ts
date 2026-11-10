@@ -10,7 +10,11 @@ import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
 import { getSessionEntry, resolveStorePath, SessionStore } from "../config/sessions.js";
 import { callGateway } from "../gateway/call.js";
-import { stopGatewaySessionRuns } from "../gateway/session-run-stop.js";
+import {
+  cancelGatewaySessionWakes,
+  recordGatewaySessionStop,
+  stopGatewaySessionRuns,
+} from "../gateway/session-run-stop.js";
 import { logVerbose } from "../globals.js";
 import {
   isAcpSessionKey,
@@ -28,6 +32,7 @@ import {
 import { INTERNAL_MESSAGE_CHANNEL } from "../utils/message-channel.js";
 import { AGENT_LANE_SUBAGENT } from "./lanes.js";
 import { abortEmbeddedPiRun, isEmbeddedPiRunActive } from "./pi-embedded.js";
+import { haltSessionBranch } from "./session-branch-halt.js";
 import { logHarnessSkipped, stopSessionBranch, type BranchStopResult } from "./session-branch-stop.js";
 import { resolveStoredSubagentCapabilities } from "./subagent-capabilities.js";
 import type { SubagentReach } from "./subagent-reach.js";
@@ -642,6 +647,36 @@ function stopBranchBelow(params: {
   });
 }
 
+/**
+ * After a manager's stop, keep the branch stopped (session-branch-halt.ts):
+ * every session in it, idle ones included, loses the wakes it set and is told
+ * who stopped it. Runs whether or not a run was live: the halted manager in
+ * arc run 1 was idle, and its timer undid the stop.
+ */
+async function haltStoppedBranch(params: {
+  cfg: PlayerOneConfig;
+  cache: Map<string, Record<string, SessionEntry>>;
+  sessionKey: string;
+  includeSelf: boolean;
+  /** The session that stopped it; absent for the operator's own kill. */
+  stoppedByKey?: string;
+}) {
+  const stoppedBy = params.stoppedByKey
+    ? resolveSessionEntryForKey({
+        cfg: params.cfg,
+        key: params.stoppedByKey,
+        cache: params.cache,
+      }).entry?.label?.trim() || params.stoppedByKey
+    : "the operator";
+  return await haltSessionBranch({
+    sessionKey: params.sessionKey,
+    includeSelf: params.includeSelf,
+    stoppedBy,
+    stoppedAtMs: Date.now(),
+    deps: { cancelWakes: cancelGatewaySessionWakes, recordStop: recordGatewaySessionStop },
+  });
+}
+
 /** What a stop says about what it left running below; empty when nothing. */
 export function describeBranchStopGaps(gaps: { skippedAcp?: readonly string[]; failed?: readonly string[] }): string {
   const failed = gaps.failed ?? [];
@@ -707,6 +742,13 @@ export async function killAllControlledSubagentRuns(params: {
     seen: new Set([controllerKey]),
     stopped,
   });
+  await haltStoppedBranch({
+    cfg: params.cfg,
+    cache,
+    sessionKey: controllerKey,
+    includeSelf: false,
+    stoppedByKey: controllerKey,
+  });
   return {
     status: "ok" as const,
     killed: killed + cascade.killed,
@@ -761,6 +803,13 @@ export async function killControlledSubagentRun(params: {
       seen: new Set([params.entry.childSessionKey]),
       stopped: new Set(),
     });
+    await haltStoppedBranch({
+      cfg: params.cfg,
+      cache: killCache,
+      sessionKey: params.entry.childSessionKey,
+      includeSelf: false,
+      stoppedByKey: params.controller.controllerSessionKey,
+    });
     const label = resolveSubagentLabel(params.entry);
     return {
       status: "skipped" as const,
@@ -793,6 +842,13 @@ export async function killControlledSubagentRun(params: {
     cache: killCache,
     seen: seenChildSessionKeys,
     stopped: new Set([params.entry.childSessionKey]),
+  });
+  await haltStoppedBranch({
+    cfg: params.cfg,
+    cache: killCache,
+    sessionKey: params.entry.childSessionKey,
+    includeSelf: true,
+    stoppedByKey: params.controller.controllerSessionKey,
   });
   const cascadeSkippedAcp = cascade.skippedAcp.length > 0 ? cascade.skippedAcp : undefined;
   const cascadeFailed = cascade.failed.length > 0 ? cascade.failed : undefined;
@@ -848,6 +904,7 @@ export async function killSubagentRunAdmin(params: { cfg: PlayerOneConfig; sessi
     seen: seenChildSessionKeys,
     stopped: new Set([targetSessionKey]),
   });
+  await haltStoppedBranch({ cfg: params.cfg, cache: killCache, sessionKey: targetSessionKey, includeSelf: true });
 
   return {
     found: true as const,

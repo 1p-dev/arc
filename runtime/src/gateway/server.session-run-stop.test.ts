@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { __testing as sessionRunStop } from "./session-run-stop.js";
+import { __testing as sessionRunStop, cancelGatewaySessionWakes } from "./session-run-stop.js";
 import { getFreePort, installGatewayTestHooks, startGatewayServer } from "./test-helpers.js";
 
 installGatewayTestHooks();
@@ -15,6 +15,8 @@ describe("the gateway's stop for a session's runs", () => {
     const server = await startGatewayServer(await getFreePort());
     try {
       expect(sessionRunStop.isRegistered()).toBe(true);
+      // The halt's wake removal reads the gateway's own scheduler (arc lane F).
+      await expect(cancelGatewaySessionWakes("agent:main:subagent:nothing-scheduled")).resolves.toEqual([]);
     } finally {
       await server.close({ reason: "session run stop test complete" });
     }

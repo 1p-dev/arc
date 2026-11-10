@@ -2,42 +2,53 @@ import type { AbortReason } from "../agents/abort-reason.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
 /**
- * Stop the runs the gateway is serving for one session, from code that is not
- * a gateway request: a session above it stopping it (`subagent-control.ts`).
+ * What a manager's stop does to a session that only the gateway can do, from
+ * code that is not a gateway request (`subagent-control.ts`).
  *
- * WHY THIS IS NOT `abortEmbeddedPiRun` ALONE. That aborts the run with no
- * reason and leaves the gateway's own record of the run untouched, so a
- * helper its manager stopped was written up as "LLM request failed", and its
- * chat read as running until the run's teardown let go, 30 s later (arc live
- * test on mai, 2026-11-10). The operator's Stop button never showed either,
- * because it goes through `abortChatRunById`: the run's signal aborts with a
- * structured reason, the run is marked aborted so its last frame is recorded
- * as a stop rather than a failure, it leaves the abort-controller map that
- * `chat.activity` reads for "running", and the chat hears `aborted`. This is
- * that same stop, minus the transcript notice, which belongs to the operator's
- * own Stop.
+ * Stopping its runs. WHY THIS IS NOT `abortEmbeddedPiRun` ALONE. That aborts
+ * the run with no reason and leaves the gateway's own record of the run
+ * untouched, so a helper its manager stopped was written up as "LLM request
+ * failed", and its chat read as running until the run's teardown let go, 30 s
+ * later (arc live test on mai, 2026-11-10). The operator's Stop button never
+ * showed either, because it goes through `abortChatRunById`: the run's signal
+ * aborts with a structured reason, the run is marked aborted so its last frame
+ * is recorded as a stop rather than a failure, it leaves the abort-controller
+ * map that `chat.activity` reads for "running", and the chat hears `aborted`.
+ * This is that same stop, minus the operator's own transcript notice.
  *
- * Only the gateway holds that state, so it registers the stop when it starts
- * (`server.impl.ts`). Without a gateway (the CLI, most tests) nothing is
- * registered and this stops nothing; the caller's embedded abort still runs.
+ * Keeping it stopped (`agents/session-branch-halt.ts`): removing the wakes the
+ * session set from the scheduler, and queueing the manager's stop notice into
+ * its transcript behind its stopped run.
+ *
+ * Only the gateway holds that state, so it registers the stopper when it
+ * starts (`server.impl.ts`). Without a gateway (the CLI, most tests) nothing is
+ * registered and none of this does anything; the caller's embedded abort still
+ * runs.
  */
-export type SessionRunStop = (params: { sessionKey: string; stopReason: string; abortReason: AbortReason }) => string[];
+export type SessionStopper = {
+  /** Abort the session's gateway runs; the run ids stopped. */
+  stopRuns: (params: { sessionKey: string; stopReason: string; abortReason: AbortReason }) => string[];
+  /** Remove the wakes the session set (`agents/session-wakes.ts`); the job ids removed. */
+  cancelWakes: (sessionKey: string) => Promise<string[]>;
+  /** Queue a manager-stop entry into the session's transcript, behind its stopped run; returns once queued. */
+  recordStop: (params: { sessionKey: string; text: string; idempotencyKey: string }) => Promise<void>;
+};
 
-const state = resolveGlobalSingleton<{ stop?: SessionRunStop }>(Symbol.for("player-one.sessionRunStop"), () => ({}));
+const state = resolveGlobalSingleton<{ stopper?: SessionStopper }>(Symbol.for("player-one.sessionRunStop"), () => ({}));
 
-/** The gateway's stop; returns the release, which clears it only while it is still the registered one. */
-export function registerSessionRunStop(stop: SessionRunStop): () => void {
-  state.stop = stop;
+/** The gateway's stopper; returns the release, which clears it only while it is still the registered one. */
+export function registerSessionStopper(stopper: SessionStopper): () => void {
+  state.stopper = stopper;
   return () => {
-    if (state.stop === stop) {
-      state.stop = undefined;
+    if (state.stopper === stopper) {
+      state.stopper = undefined;
     }
   };
 }
 
-/** Whether a gateway has registered its stop; for the test that pins the wiring. */
+/** Whether a gateway has registered its stopper; for the test that pins the wiring. */
 export const __testing = {
-  isRegistered: (): boolean => state.stop !== undefined,
+  isRegistered: (): boolean => state.stopper !== undefined,
 };
 
 /** Stop this session's gateway runs; the run ids stopped, none when no gateway is up. */
@@ -46,5 +57,19 @@ export function stopGatewaySessionRuns(params: {
   stopReason: string;
   abortReason: AbortReason;
 }): string[] {
-  return state.stop?.(params) ?? [];
+  return state.stopper?.stopRuns(params) ?? [];
+}
+
+/** Remove the wakes this session set; the job ids removed, none when no gateway is up. */
+export async function cancelGatewaySessionWakes(sessionKey: string): Promise<string[]> {
+  return (await state.stopper?.cancelWakes(sessionKey)) ?? [];
+}
+
+/** Queue the manager's stop notice for this session; nothing when no gateway is up. */
+export async function recordGatewaySessionStop(params: {
+  sessionKey: string;
+  text: string;
+  idempotencyKey: string;
+}): Promise<void> {
+  await state.stopper?.recordStop(params);
 }
