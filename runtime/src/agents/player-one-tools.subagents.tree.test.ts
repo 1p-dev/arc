@@ -46,6 +46,8 @@ const WORKER = "agent:main:subagent:worker";
 const HOSTED = "agent:main:a2a:0123456789abcdef";
 const OTHER_ROOT = "agent:main:dashboard:other";
 const OUTSIDER = "agent:main:subagent:outsider";
+const SIBLING = "agent:main:subagent:sibling";
+const NEPHEW = "agent:main:subagent:nephew";
 /** What an embedded run says about itself: not sandboxed, and which run it is. */
 const OWN_RUN = { sandboxed: false, runId: "run-own" } as const;
 
@@ -65,6 +67,8 @@ beforeEach(() => {
     [WORKER]: { spawnedBy: MANAGER },
     [OTHER_ROOT]: {},
     [OUTSIDER]: { spawnedBy: OTHER_ROOT },
+    [SIBLING]: { spawnedBy: MAIN },
+    [NEPHEW]: { spawnedBy: SIBLING },
   };
   const rows = Object.fromEntries(
     Object.entries(links).map(([key, fields]) => [key, { sessionId: `sid-${key}`, updatedAt: 1, ...fields }]),
@@ -149,6 +153,24 @@ describe("subagents list below and above", () => {
       sessionKey: MAIN,
       below: { levels: 2, truncated: false },
     });
+  });
+
+  it("below draws each session under its own parent, not under the last one of the level above", async () => {
+    seed(SIBLING, MAIN, 1);
+    seed(NEPHEW, SIBLING, 2);
+
+    const result = await createSubagentsTool({ agentSessionKey: MAIN, ...OWN_RUN }).execute("call-two-branches", {
+      action: "list",
+      below: 2,
+    });
+
+    expect(textOf(result).split("\n")).toEqual([
+      "below (2 levels):",
+      `- manager [subagent, idle] ${MANAGER} - Run the auth work. (now: waiting on the worker)`,
+      `  - worker [subagent, done] ${WORKER}`,
+      `- [subagent, idle] ${SIBLING}`,
+      `  - [subagent, idle] ${NEPHEW}`,
+    ]);
   });
 
   it("below shows no session the stored links do not put below, whatever a stale catalogue row says", async () => {

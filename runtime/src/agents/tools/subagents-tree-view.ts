@@ -59,6 +59,38 @@ function sessionLine(node: SessionTreeNode): string {
   return `${head}${description}${statusLine}`;
 }
 
+/**
+ * The listing (nearest level first) in drawing order: each session directly
+ * after its parent, its own children under it. Indenting the level order put
+ * one branch's children under the last session of the level above. A session
+ * whose listed parent is not in the view comes last, at its own depth.
+ */
+function depthFirst(nodes: readonly SessionTreeNode[], rootKey: string): SessionTreeNode[] {
+  const children = new Map<string, SessionTreeNode[]>();
+  for (const node of nodes) {
+    const parent = node.parentKey ?? rootKey;
+    const list = children.get(parent);
+    if (list) {
+      list.push(node);
+    } else {
+      children.set(parent, [node]);
+    }
+  }
+  const ordered: SessionTreeNode[] = [];
+  const placed = new Set<string>();
+  const visit = (key: string) => {
+    for (const child of children.get(key) ?? []) {
+      if (!placed.has(child.key)) {
+        placed.add(child.key);
+        ordered.push(child);
+        visit(child.key);
+      }
+    }
+  };
+  visit(rootKey);
+  return [...ordered, ...nodes.filter((node) => !placed.has(node.key))];
+}
+
 export function renderSubagentTreeView(view: SubagentTreeView): string {
   const lines: string[] = [];
   if (view.above) {
@@ -76,7 +108,9 @@ export function renderSubagentTreeView(view: SubagentTreeView): string {
     lines.push(`below (${view.below.levels} level${view.below.levels === 1 ? "" : "s"}):`);
     lines.push(
       ...(view.below.sessions.length > 0
-        ? view.below.sessions.map((node) => `${"  ".repeat(node.depth - 1)}- ${sessionLine(node)}`)
+        ? depthFirst(view.below.sessions, view.sessionKey).map(
+            (node) => `${"  ".repeat(node.depth - 1)}- ${sessionLine(node)}`,
+          )
         : ["(none)"]),
     );
     if (view.below.truncated) {
