@@ -1,3 +1,4 @@
+import { normalizeSessionKey, parseAgentSessionKey } from "../sessions/session-key-utils.js";
 import type { JournalReadFilters } from "./fields.js";
 
 /**
@@ -61,12 +62,25 @@ function endsWithPath(path: string | undefined, tail: string): boolean {
   return path !== undefined && (path === tail || path.endsWith(`/${tail}`) || path.endsWith(`\\${tail}`));
 }
 
+/**
+ * The session `who` names, when it is a session key rather than a label.
+ * Entries keep the label in `who` when a session has one, so a key matches by
+ * session or it matches nothing (review of lane C, finding 4).
+ */
+function sessionKeyNamed(who: string | null): string | null {
+  return who !== null && parseAgentSessionKey(who) ? normalizeSessionKey(who) : null;
+}
+
 function chooseDriver(filters: JournalReadFilters, scope: JournalScopeResolved): Driver {
   if (filters.file !== null) {
     return { index: "idx_journal_files_name", equals: [["f.name", journalFileName(filters.file)]] };
   }
   if (filters.taskId !== null) {
     return { index: "idx_journal_entries_task", equals: [["task_id", filters.taskId]] };
+  }
+  const whoKey = sessionKeyNamed(filters.who);
+  if (whoKey !== null) {
+    return { index: "idx_journal_entries_session", equals: [["session_key", whoKey]] };
   }
   if (filters.who !== null) {
     return { index: "idx_journal_entries_who", equals: [["who", filters.who]] };
@@ -94,12 +108,13 @@ function chooseDriver(filters: JournalReadFilters, scope: JournalScopeResolved):
 
 function keepFor(filters: JournalReadFilters, scope: JournalScopeResolved): (row: JournalRow) => boolean {
   const members = scope.kind === "branch" ? new Set(scope.sessionKeys) : null;
+  const whoKey = sessionKeyNamed(filters.who);
   const needle = filters.text?.toLowerCase() ?? null;
   const fileSuffix = filters.file !== null && hasSeparator(filters.file) ? filters.file : null;
   return (row) =>
     (filters.status === null || row.status === filters.status) &&
     (filters.taskId === null || row.task_id === filters.taskId) &&
-    (filters.who === null || row.who === filters.who) &&
+    (filters.who === null || (whoKey !== null ? row.session_key === whoKey : row.who === filters.who)) &&
     (scope.kind === "all" || row.root_key === scope.rootKey) &&
     (members === null || members.has(row.session_key)) &&
     (fileSuffix === null || endsWithPath(row.matched_path, fileSuffix)) &&
