@@ -441,6 +441,16 @@ export type SessionEntry = {
    */
   loadedSkills?: string[];
   /**
+   * Files pinned to this session by the session that created it (arc): its own
+   * directive and the shared one for its level, as plain paths relative to the
+   * session's workspace, validated by `sessions/pinned-files.ts`. Set once at
+   * creation and not changed on a live session. Their full text reaches the
+   * model as a `pinned-files` transcript entry before the first model call and
+   * again after each compaction, read fresh each time; never in the system
+   * prompt. Absent on every session nobody pinned anything to.
+   */
+  pinnedFiles?: string[];
+  /**
    * What a hydrated context_search has put in the model's window this side of
    * the last compaction: skill bodies and note spans, each with the digest it
    * had (search/hydrate/record.ts). Kept by the runtime, never reported by the
