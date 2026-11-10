@@ -163,6 +163,20 @@ describe("a session's place among the teams", () => {
     expect(readArcTeamPlace(helper, (key) => ({ [helper]: { spawnedBy: "agent:main:x" } })[key])?.team).toBeUndefined();
   });
 
+  it("a helper's own helper, two levels below the lead, is still in the team the lead leads", () => {
+    // Re-check of arc teams, N2: only the parent row was read, so a second
+    // unplaced level lost the team, and a read of team-ui-api missed its entries.
+    const [first, second] = ["agent:main:subagent:helper", "agent:main:subagent:helper-2"];
+    const chain: Record<string, ArcTeamFields> = {
+      ...ROWS,
+      [first]: { spawnedBy: UI },
+      [second]: { spawnedBy: first },
+    };
+    const place = readArcTeamPlace(second, (key) => chain[key]);
+    expect(place?.team).toBe("team-ui-api");
+    expect(place ? arcTeamSetOf(place) : null).toEqual(["team-ui-api", "team-ui", "team-arc"]);
+  });
+
   it("stops at a cycle in the stored links rather than looping", () => {
     const [a, b] = ["agent:main:subagent:a", "agent:main:subagent:b"];
     const looped: Record<string, ArcTeamFields> = {

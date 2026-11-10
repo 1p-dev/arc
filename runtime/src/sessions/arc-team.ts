@@ -110,8 +110,9 @@ export type ArcTeamPlace = {
  * up the stored links (stamps not trusted, bounded and cycle-safe like every
  * chain walk: `resolveLineageChain`). Null when the store has no such row. A
  * session with no team of its own (one a `sessions_spawn` helper or a harness
- * started, which `teammate` start never placed) is in the team its lead
- * leads, else its lead's own, the rule start applies, read as it stands now.
+ * started, which `teammate` start never placed) is in the team its nearest
+ * placed session above leads, else that session's own, the rule start applies,
+ * read as it stands now, however many unplaced helpers sit between.
  */
 export function readArcTeamPlace(sessionKey: string, read: ArcTeamEntryReader): ArcTeamPlace | null {
   const own = read(sessionKey);
@@ -133,7 +134,9 @@ export function readArcTeamPlace(sessionKey: string, read: ArcTeamEntryReader): 
       return row;
     },
   });
-  const team = own.arcTeam ?? above[0]?.arcTeamsLed?.[0] ?? above[0]?.arcTeam;
+  // The nearest session above with a team, so a helper's own helper keeps it.
+  const placedAbove = above.find((row) => row.arcTeamsLed?.length || row.arcTeam);
+  const team = own.arcTeam ?? placedAbove?.arcTeamsLed?.[0] ?? placedAbove?.arcTeam;
   const teamsAbove = above.flatMap((row) => (row.arcTeam ? [row.arcTeam] : []));
   const label = own.label?.trim();
   const parentTeam = teamsAbove.find((other) => other !== team);

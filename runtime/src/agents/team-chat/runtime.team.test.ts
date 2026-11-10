@@ -243,6 +243,20 @@ describe("teammate action=start puts the new session in a team", () => {
     expect(written[0]).toMatchObject({ team: "team-forms", role: "worker" });
   });
 
+  it("a replacement whose position led a team but had no team or role of its own still leads that team", async () => {
+    // Re-check of arc teams, N1: a placement carrying only the led team was
+    // never written, so the replacement led nothing.
+    const { execute, written, led } = harness({
+      rows: { [STARTER]: LEADS_ONE, [HOLDER_MANAGER]: {} },
+      plan: planned({ arcTeamsLed: ["team-arc"] }),
+    });
+    const result = await execute(start({ label: "ui-w1" }));
+
+    expect(result.details).toMatchObject({ status: "accepted" });
+    expect(written).toEqual([{ sessionKey: expect.any(String), teamsLed: ["team-arc"] }]);
+    expect(led).toEqual([]);
+  });
+
   it.each([
     ["a team that is not a short id", { team: "team ui" }],
     ["a role that is neither manager nor worker", { role: "specialist" }],

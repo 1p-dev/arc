@@ -133,7 +133,7 @@ const TeammateToolSchema = Type.Object({
       minLength: 1,
       maxLength: 64,
       description:
-        "action=start only. The team the new session joins. Left out: the team you lead, else your own. The first start naming a new id founds the team you lead.",
+        "action=start only. The team the new session joins. Left out: the team you lead, else your own. The first start naming a new id founds the team you lead; while you found it, name it on every start, since starts in one turn run together.",
     }),
   ),
   role: Type.Optional(

@@ -417,9 +417,10 @@ async function createTeamChatSession(params: {
       timeoutMs: 10_000,
     });
     created = true;
-    // Its team and role on its own row, inside the rollback like everything after it.
+    // Its team, role and the team its position led on its own row, inside the
+    // rollback like everything after it.
     if (
-      (placed.team || placed.role) &&
+      (placed.team || placed.role || placed.teamsLed?.length) &&
       !(await params.deps.arcTeams.write({ sessionKey: params.oriented.recipientSessionKey, ...placed }))
     ) {
       throw new Error(
