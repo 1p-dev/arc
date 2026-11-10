@@ -24,6 +24,7 @@
 // belongs to the turn-completion work, not here.
 
 import type { PlayerOnePluginApi } from "../../plugins/types.js";
+import { isTeamChatOutgoingMirror } from "../../sessions/team-chat.js";
 
 type MessageContentPart = {
   type?: string;
@@ -295,7 +296,12 @@ export function installUnattendedPromiseGuard(api: PlayerOnePluginApi): void {
     }
 
     if (message.role === "user") {
-      if (message.provenance?.kind !== "internal_system") {
+      // A new user turn clears the evidence. Two user-role rows are not turns:
+      // a system entry, and the copy of the agent's own teammate send that the
+      // tool-result guard writes straight after the send's result. That copy
+      // lands after the acceptance was recorded and before the reply, so
+      // clearing on it would strike every true "I've started the worker".
+      if (message.provenance?.kind !== "internal_system" && !isTeamChatOutgoingMirror(message)) {
         evidence().delete(sessionKey);
         detachedExecs().delete(sessionKey);
       }

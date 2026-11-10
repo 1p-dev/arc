@@ -11,6 +11,10 @@ import {
   TestHarnessState,
   type TestHarnessStep,
 } from "../../runtime/src/agents/test-harness/scenario.js";
+import {
+  buildTeamChatTranscriptMessage,
+  extractTeamChatMessageDescriptors,
+} from "../../runtime/src/sessions/team-chat.js";
 
 type Handler = (event: any, ctx: any) => any;
 
@@ -302,5 +306,123 @@ describe("detached background exec (issue #742)", () => {
     ]);
 
     expect(result).toBeUndefined();
+  });
+});
+
+// Three arc sessions on the dev host on 2026-11-10: an accepted `teammate`
+// start, then the transcript copy of the agent's own send (a user-role row,
+// provenance `inter_session`), then the reply saying the helper was started.
+// The guard read the copy as a new turn and cleared the acceptance, so the
+// true sentence was replaced with the correction.
+describe("a teammate start and the agent's own send row", () => {
+  const WORKER = "agent:writer:subagent:guide-writer";
+  const CLAIM = "I've started a worker on the guide, and it reports back when the draft is done.";
+  const SEND_PROVENANCE = { kind: "inter_session", sourceTool: "teammate" } as const;
+  const MAIN = { agentId: "main", sessionKey: SESSION };
+  const WRITER = { agentId: "writer", sessionKey: WORKER };
+
+  function teamChat(direction: "outgoing" | "incoming") {
+    const [from, to] = direction === "outgoing" ? [MAIN, WRITER] : [WRITER, MAIN];
+    return {
+      threadId: "thread-guide",
+      fromAgentId: from.agentId,
+      fromSessionKey: from.sessionKey,
+      toAgentId: to.agentId,
+      toSessionKey: to.sessionKey,
+      deliveryMode: "wake",
+      direction,
+    } as const;
+  }
+
+  // The result `teammate` returns on acceptance: the payload, plus the
+  // outgoing descriptor the tool-result guard turns into the mirror row
+  // (`agents/team-chat/runtime.ts`).
+  function acceptedStart() {
+    const payload = { status: "accepted", runId: "run-guide", sessionKey: WORKER };
+    return {
+      content: [{ type: "text", text: JSON.stringify(payload) }],
+      details: {
+        ...payload,
+        teamChatMessages: [
+          {
+            message: "Write the guide.",
+            teamChat: teamChat("outgoing"),
+            provenance: { ...SEND_PROVENANCE, sourceSessionKey: SESSION },
+          },
+        ],
+      },
+    };
+  }
+
+  // A refused start returns before any descriptor is built, so no row follows.
+  function failedStart() {
+    const payload = { status: "error", error: "unknown agent" };
+    return { content: [{ type: "text", text: JSON.stringify(payload) }], details: payload };
+  }
+
+  // One `teammate` call in the order the runner writes it: the
+  // `after_tool_call` hook, then the tool result, then each row the
+  // tool-result guard builds from the result's descriptors
+  // (`agents/session-tool-result-guard.ts`). Returns how many rows it wrote.
+  function replayStart(
+    hooks: ReturnType<typeof installHooks>,
+    result: { content: Array<{ type: string; text: string }>; details: Record<string, unknown> },
+  ) {
+    hooks.afterToolCall({
+      toolName: "teammate",
+      params: { action: "start", agentId: "writer", message: "Write the guide." },
+      result,
+    });
+    const { message, descriptors } = extractTeamChatMessageDescriptors({
+      role: "toolResult",
+      toolCallId: "call-guide",
+      toolName: "teammate",
+      content: result.content,
+      details: result.details,
+      isError: false,
+    } as never);
+    hooks.write(message);
+    for (const descriptor of descriptors) {
+      hooks.write(buildTeamChatTranscriptMessage(descriptor));
+    }
+    return descriptors.length;
+  }
+
+  it("the agent's own send row does not end the turn", () => {
+    const hooks = installHooks();
+    expect(replayStart(hooks, acceptedStart())).toBe(1);
+
+    expect(hooks.write({ role: "assistant", content: CLAIM })).toBeUndefined();
+    expect(hooks.warn).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "an incoming teammate message",
+      buildTeamChatTranscriptMessage({
+        message: "The outline is done.",
+        teamChat: teamChat("incoming"),
+        provenance: { ...SEND_PROVENANCE, sourceSessionKey: WORKER },
+      }),
+    ],
+    [
+      "an operator message",
+      { role: "user", content: "Anything else?", provenance: { kind: "external_user" } },
+    ],
+  ])("%s after the send still ends the turn", (_name, row) => {
+    const hooks = installHooks();
+    replayStart(hooks, acceptedStart());
+    hooks.write(row);
+
+    const result = hooks.write({ role: "assistant", content: CLAIM });
+    expect(result.message.content).toBe(UNBACKED_BACKGROUND_CORRECTION);
+  });
+
+  it("a failed start is still corrected", () => {
+    const hooks = installHooks();
+    expect(replayStart(hooks, failedStart())).toBe(0);
+
+    const result = hooks.write({ role: "assistant", content: CLAIM });
+    expect(result.message.content).toBe(UNBACKED_BACKGROUND_CORRECTION);
   });
 });
