@@ -1,4 +1,5 @@
 import { TimeoutError, withTimeout } from "../../infra/timeout.js";
+import { readAbortReason } from "../abort-reason.js";
 import { resolveSessionsYieldAbortSettleTimeoutMs } from "./run/sessions-yield-abort-settle.js";
 
 type IdleAwareAgent = {
@@ -16,24 +17,33 @@ export const DEFAULT_WAIT_FOR_IDLE_TIMEOUT_MS = 30_000;
  * How long an attempt's teardown waits for pi's loop to go idle before it
  * clears the tool calls still pending; undefined is the full idle bound.
  *
- * A run that ended on its own waits the full bound, so a tool still settling
- * behind an auto-retry lands its real result. A stopped run (Stop, a manager's
- * stop, a shutdown; not a timeout) waits only the settle bound a yield has:
- * its loop goes idle at once unless a tool ignores the stop, and waiting out
- * such a tool (a `process` poll sleeping to its timeout) held the session's
- * lane, and so its chat's "running", for 30 s after the stop (arc live test on
- * mai, 2026-11-10). The tool's late result is not written: the session is
- * disposed right after.
+ * Every run waits the full bound, so a tool still settling lands its real
+ * result, except two. A yield waits its own settle bound. A run its manager
+ * stopped (`manager_stop`) waits the same short bound: waiting out a tool
+ * that ignores the stop (a `process` poll sleeping to its timeout) held the
+ * stopped session's lane for 30 s (arc live test on mai, 2026-11-10), and a
+ * manager stopping a branch wants the branch quiet.
+ *
+ * The operator's Stop and every other abort keep the full wait. A tool that
+ * ignores the stop may still finish its work, a channel send landing 3 s
+ * later, and clearing its call would leave the next turn a missing result for
+ * a send that happened, inviting a second one (arc lane E review). The late
+ * result of a manager-stopped run is not written: the session is disposed
+ * right after.
  */
 export function resolveTeardownIdleWaitMs(params: {
   yieldDetected: boolean;
   yieldSettleTimeoutMs?: number;
-  stopped: boolean;
+  /** The run's own facts, as the attempt holds them when its prompt ends. */
+  run?: { aborted: boolean; timedOut: boolean; abortSignalReason: unknown };
 }): number | undefined {
   if (params.yieldDetected) {
     return resolveSessionsYieldAbortSettleTimeoutMs(params.yieldSettleTimeoutMs);
   }
-  return params.stopped ? resolveSessionsYieldAbortSettleTimeoutMs() : undefined;
+  const run = params.run;
+  const stoppedByManager =
+    run !== undefined && run.aborted && !run.timedOut && readAbortReason(run.abortSignalReason) === "manager_stop";
+  return stoppedByManager ? resolveSessionsYieldAbortSettleTimeoutMs() : undefined;
 }
 
 async function waitForAgentIdleBestEffort(

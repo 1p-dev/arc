@@ -2383,8 +2383,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     let removeTrailingModelContext: (() => void) | undefined;
     let removeToolResultContextGuard: (() => void) | undefined;
     let removeTeamChatRunInputRecord: (() => void) | undefined;
-    /** Stopped rather than timed out; the teardown below waits less for it. */
-    let stoppedRun = false;
+    /** How the run ended, for the teardown's wait (`resolveTeardownIdleWaitMs`). */
+    let teardownRun: { aborted: boolean; timedOut: boolean; abortSignalReason: unknown } | undefined;
     try {
       await params.beforeSessionAccess?.();
       await repairSessionFileIfNeeded({
@@ -4438,7 +4438,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             `run cleanup: runId=${params.runId} sessionId=${params.sessionId} aborted=${aborted} timedOut=${timedOut}`,
           );
         }
-        stoppedRun = aborted && !timedOut;
+        teardownRun = { aborted, timedOut, abortSignalReason: runAbortController.signal.reason };
         try {
           turnPersistenceObserver.unsubscribe();
           unsubscribe();
@@ -4604,7 +4604,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       const toolFlushTimeoutMs = resolveTeardownIdleWaitMs({
         yieldDetected,
         yieldSettleTimeoutMs,
-        stopped: stoppedRun,
+        run: teardownRun,
       });
       await flushPendingToolResultsAfterIdle({
         agent: session?.agent,
