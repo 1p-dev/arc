@@ -118,7 +118,8 @@ export type ToolLoadRefusal = {
  * Every name the gates turned away, with a reason an agent can act on. The
  * order is the stages': unknown, excluded, unavailable, owner-only. All four
  * are terminal for this call and none is persisted. `forAnotherSession` is a
- * load into a session other than the caller's (`pins`), whose own runs lack
+ * load into a session other than the caller's (pins at `teammate` start or
+ * from the gateway), whose own runs lack
  * the authority, so the owner-only reason speaks of them.
  */
 export function toolLoadRefusals(

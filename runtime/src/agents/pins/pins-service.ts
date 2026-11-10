@@ -299,7 +299,7 @@ export async function pinHandOver(
   };
 }
 
-/** What removing a pin did, said plainly (operator, 2026-11-10: pins are reference material, and whoever removes one tells the session). */
+/** What removing a pin did, said plainly (operator, 2026-11-10: pins are reference material). */
 function removedNote(ctx: PinContext, kind: string, by: PinnedBy | undefined): string {
   const said =
     kind === "tool"
@@ -313,10 +313,7 @@ function removedNote(ctx: PinContext, kind: string, by: PinnedBy | undefined): s
     by && !samePinner(by, ctx.pinnedBy)
       ? ` This was pinned by ${"operator" in by ? "the operator" : (by.label ?? by.sessionKey)}; it is gone until they pin it again.`
       : "";
-  const tell = ctx.self
-    ? ""
-    : ` Tell ${readPinTargetEntry(ctx.sessionKey)?.label ?? "that session"} it is no longer pinned.`;
-  return `${said}${someoneElse}${tell}`;
+  return `${said}${someoneElse}`;
 }
 
 /** Remove the pin `id` names, whoever pinned it, and give the pins as they stand after. */

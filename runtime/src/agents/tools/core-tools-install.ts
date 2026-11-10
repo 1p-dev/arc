@@ -302,7 +302,7 @@ export function installCoreAgentTools(): void {
   // active agent through the `arc` toolset, never force-loaded; the writer is this run's session.
   api.registerTool((ctx) => createJournalTool({ sessionKey: ctx.sessionKey, runId: ctx.runId }));
   // What stays with a session (operator, 2026-11-10): files, texts, skills and tools any
-  // active agent pins to itself or below it. The run's facts decide its reach (pins/pin-target.ts).
+  // active agent pins to itself. The run's facts decide whether this turn may (pins-tool.ts).
   api.registerTool((ctx) =>
     createPinsTool({
       sessionKey: ctx.sessionKey,

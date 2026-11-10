@@ -1,21 +1,32 @@
 import { Type } from "@sinclair/typebox";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { loadConfig } from "../../config/config.js";
-import { loadSessionEntry } from "../../gateway/session-utils.js";
+import { getAgentRunContext } from "../../infra/agent-events.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { MAX_PINS } from "../../sessions/pinned-files.js";
 import { PIN_KINDS, type PinKind } from "../../sessions/session-pins.js";
-import { defaultPinTargetDeps, type PinCaller, type PinTargetDeps, resolvePinTarget } from "../pins/pin-target.js";
 import { addPin, listPins, type PinContext, removePin } from "../pins/pins-service.js";
 import { readPinTargetEntry } from "../pins/pins-store.js";
+import { isTurnFromInside, readTurnProvenance } from "../pins/turn-from-inside.js";
 import { optionalStringEnum, stringEnum } from "../schema/typebox.js";
+import type { SessionOwnerAuthoritySource } from "../session-owner-authority.js";
+import { resolveSubagentReach } from "../subagent-reach.js";
 import { jsonResult } from "./common.js";
 
 /**
  * `pins`: what stays with a session (operator, 2026-11-10). Deferred: loadable
- * by every active agent and in the `arc` toolset, never force-loaded. A thin
- * caller: who may pin where is `pins/pin-target.ts`, and everything a pin
- * does is `pins/pins-service.ts`.
+ * by every active agent and in the `arc` toolset, never force-loaded. It acts
+ * on the calling session only: "who may pin is any agent, they do it
+ * themselves, or their managers can do it during creation" (operator,
+ * 2026-11-10), so a manager pins for a session through `teammate` start, and
+ * later tells it. Everything a pin does is `pins/pins-service.ts`.
+ *
+ * What stays faces outside: a sandboxed session, a turn a remote peer
+ * started, a chat another instance opened and a tool built without its run's
+ * facts (the HTTP `/tools/invoke` route) use no pins at all
+ * (`agents/subagent-reach.ts`), and only a turn from inside this installation
+ * pins (`pins/turn-from-inside.ts`), never one a channel contact, a hook or an
+ * app on the API sent.
  */
 
 export const PINS_TOOL_NAME = "pins";
@@ -23,11 +34,11 @@ export const PINS_TOOL_NAME = "pins";
 const log = createSubsystemLogger("agents/pins");
 
 const DESCRIPTION =
-  "Pin files, texts, skills and tools to your own session, or to a session below you, so they stay with it through every compaction. " +
-  "action=add with kind and value: file (a path in the session's workspace) and text (the text itself) are given in full at the start of its next run and again after every compaction; skill (a skill name) is kept in the prompt, as skills_load with persistent keeps it; tool (a tool name or toolset id) is loaded, as tools_load loads it. " +
+  "Pin files, texts, skills and tools to your own session, so they stay with it through every compaction. " +
+  "action=add with kind and value: file (a path in your workspace) and text (the text itself) are given in full at the start of your next run and again after every compaction; skill (a skill name) is kept in the prompt, as skills_load with persistent keeps it; tool (a tool name or toolset id) is loaded, as tools_load loads it. " +
   "action=list shows every pin with its id, who pinned it and when, and the size of each file and text. action=remove takes an id from list. add and remove answer with the pins as they stand after. " +
-  "Leave sessionKey and label out for your own session, or name a session below you. " +
-  `Up to ${MAX_PINS} files and texts, at most 150 KB together; past 64 KB you are warned, because every pin is given again after each compaction. To change a pinned file, edit it.`;
+  `Up to ${MAX_PINS} files and texts, at most 150 KB together; past 64 KB you are warned, because every pin is given again after each compaction. To change a pinned file, edit it. ` +
+  "To pin for a session you start, hand it the pins in teammate start.";
 
 const PinsInput = Type.Object(
   {
@@ -42,17 +53,36 @@ const PinsInput = Type.Object(
       }),
     ),
     id: Type.Optional(Type.String({ minLength: 1, description: "remove (required): the pin's id from list." })),
-    sessionKey: Type.Optional(
-      Type.String({ minLength: 1, description: "A session below you, by key. Leave out for your own session." }),
-    ),
-    label: Type.Optional(
-      Type.String({ minLength: 1, description: "A session below you, by label. Leave out for your own session." }),
-    ),
   },
   { additionalProperties: false },
 );
 
-export type PinsToolContext = PinCaller & { config?: PlayerOneConfig };
+export type PinsToolContext = {
+  sessionKey: string;
+  sandboxed?: boolean;
+  runId?: string;
+  senderIsOwner?: boolean;
+  ownerAuthoritySource?: SessionOwnerAuthoritySource;
+  config?: PlayerOneConfig;
+};
+
+const NOT_AVAILABLE =
+  "pins is not available to this session: a sandboxed session, a turn a remote peer started and a chat another instance opened cannot pin.";
+const FROM_OUTSIDE =
+  "This turn came from outside this installation (a channel contact, a hook or an app on the API), so it cannot pin. The operator, a timer or a teammate can.";
+
+/** Why this turn may not pin, or undefined when it may. */
+function turnRefusal(caller: PinsToolContext): { reason: string; error: string } | undefined {
+  const { sessionKey, sandboxed, runId, senderIsOwner } = caller;
+  if (resolveSubagentReach({ sessionKey, sandboxed, runId, senderIsOwner }) !== "descendants") {
+    return { reason: "reach", error: NOT_AVAILABLE };
+  }
+  const run = runId ? getAgentRunContext(runId) : undefined;
+  if (!isTurnFromInside({ ...caller, provenance: run ? readTurnProvenance(run) : undefined })) {
+    return { reason: "outside", error: FROM_OUTSIDE };
+  }
+  return undefined;
+}
 
 async function act(params: Record<string, unknown>, ctx: PinContext): Promise<Record<string, unknown>> {
   const id = typeof params.id === "string" ? params.id.trim() : undefined;
@@ -73,38 +103,29 @@ async function act(params: Record<string, unknown>, ctx: PinContext): Promise<Re
   };
 }
 
-export function createPinsTool(caller: Partial<PinsToolContext>, deps?: Partial<PinTargetDeps>) {
+export function createPinsTool(caller: Partial<PinsToolContext>) {
   return {
     name: PINS_TOOL_NAME,
     label: "Pins",
     description: DESCRIPTION,
     parameters: PinsInput,
     async execute(_toolCallId: string, params: Record<string, unknown>) {
-      const callerKey = caller.sessionKey?.trim();
-      if (!callerKey) {
+      const sessionKey = caller.sessionKey?.trim();
+      if (!sessionKey) {
         return jsonResult({ status: "error", error: "This run has no session to pin for." });
       }
-      const cfg = caller.config ?? loadConfig();
-      const target = resolvePinTarget({
-        cfg,
-        caller: { ...caller, sessionKey: callerKey },
-        sessionKey: typeof params.sessionKey === "string" ? params.sessionKey : undefined,
-        label: typeof params.label === "string" ? params.label : undefined,
-        deps: { ...defaultPinTargetDeps, canonicalKey: (key) => loadSessionEntry(key).canonicalKey, ...deps },
-      });
-      if (!target.ok) {
-        log.info("pins refused", { evt: "pins-refused", caller: callerKey, reason: target.reason });
-        return jsonResult({ status: target.status, error: target.error });
+      const refused = turnRefusal({ ...caller, sessionKey });
+      if (refused) {
+        log.info("pins refused", { evt: "pins-refused", caller: sessionKey, reason: refused.reason });
+        return jsonResult({ status: "forbidden", error: refused.error });
       }
-      const callerLabel = readPinTargetEntry(callerKey)?.label;
+      const label = readPinTargetEntry(sessionKey)?.label;
       const ctx: PinContext = {
-        cfg,
-        sessionKey: target.key,
-        self: target.self,
-        pinnedBy: { sessionKey: callerKey, ...(callerLabel ? { label: callerLabel } : {}) },
-        ownerRuns: target.self
-          ? caller.senderIsOwner === true
-          : readPinTargetEntry(target.key)?.ownerAuthority === true,
+        cfg: caller.config ?? loadConfig(),
+        sessionKey,
+        self: true,
+        pinnedBy: { sessionKey, ...(label ? { label } : {}) },
+        ownerRuns: caller.senderIsOwner === true,
         now: Date.now(),
       };
       const { ok, message, ...answer } = await act(params, ctx);
@@ -116,17 +137,15 @@ export function createPinsTool(caller: Partial<PinsToolContext>, deps?: Partial<
       if (params.action !== "list") {
         log.info("pins changed", {
           evt: "pins-changed",
-          caller: callerKey,
-          session: target.key,
-          self: target.self,
+          session: sessionKey,
           action: params.action,
           id: typeof params.id === "string" ? params.id : undefined,
           kind: typeof params.kind === "string" ? params.kind : undefined,
         });
       }
-      const result = jsonResult({ status: "ok", sessionKey: target.key, ...answer });
-      // A tool pinned to the caller's own session carries `tools_load`'s marker
-      // where the live attach and pi read it, so it is callable in this turn.
+      const result = jsonResult({ status: "ok", sessionKey, ...answer });
+      // A pinned tool carries `tools_load`'s marker where the live attach and
+      // pi read it, so it is callable in this turn.
       return Array.isArray(answer.addedToolNames) ? { ...result, addedToolNames: answer.addedToolNames } : result;
     },
   };

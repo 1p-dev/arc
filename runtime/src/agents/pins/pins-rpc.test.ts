@@ -99,7 +99,7 @@ describe("pins.add, pins.list and pins.remove", () => {
 
     const removed = await call(M.remove, { sessionKey: WORKER, id: added.result?.pin.id });
     expect(removed.result).toMatchObject({ ok: true, pins: [], removed: { kind: "file" } });
-    expect(removed.result?.note).toContain("Tell writer it is no longer pinned.");
+    expect(removed.result?.note).toContain("what that session has already read of it stays in its context");
   });
 
   it("a refusal is an answer with its message", async () => {

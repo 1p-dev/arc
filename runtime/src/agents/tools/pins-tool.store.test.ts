@@ -10,10 +10,11 @@ import { clearAgentRunContext, registerAgentRunContext } from "../../infra/agent
 import type { InputProvenance } from "../../sessions/input-provenance.js";
 
 /**
- * The `pins` tool end to end on a real (tiny) store: who may pin where, what
- * each kind does to the row, and the loaders it shares with `skills_load`
- * and `tools_load`. Only the workspace root and the agents' tool policy are
- * fixed; the files and the skill are real.
+ * The `pins` tool end to end on a real (tiny) store: who may pin, what each
+ * kind does to the row, and the loaders it shares with `skills_load` and
+ * `tools_load`. Only the workspace root and the agents' tool policy are
+ * fixed; the files and the skill are real. A manager's pins come from
+ * `teammate` start, the one way a manager pins for a session.
  */
 
 const rootMock = vi.hoisted(() => vi.fn());
@@ -31,6 +32,7 @@ const { SANDBOX_BUILTINS, SUPPORT_TOOLS } = await import("./policy/agent-groups-
 const { getToolset } = await import("./registry/toolsets.js");
 const { recordPluginTool } = await import("./registry/catalog.js");
 const { preparePinnedFiles } = await import("../pi-embedded-runner/pinned-files-context.js");
+const { applySessionHandOver } = await import("../session-hand-over-apply.js");
 
 const MAIN = "agent:main:main";
 const MANAGER = "agent:main:subagent:manager";
@@ -140,10 +142,22 @@ async function call(sessionKey: string, args: Record<string, unknown>, turn: Tur
 
 const row = (key: string) => loadSessionEntry(key).entry;
 
+/** What the manager hands the worker when `teammate` start creates it. */
+async function fromManager(pinnedFiles: string[]) {
+  const applied = await applySessionHandOver({
+    cfg,
+    sessionKey: WORKER,
+    handOver: { pinnedFiles },
+    pinnedBy: MANAGER,
+    caller: "test",
+  });
+  expect(applied.ok).toBe(true);
+}
+
 describe("who and when are recorded", () => {
   it("each pin names the session that made it, by key and label, and the time", async () => {
     const before = Date.now();
-    await call(MANAGER, { action: "add", kind: "file", value: "arc/DIRECTIVE.md", label: "release-writer" }, TIMER);
+    await fromManager(["arc/DIRECTIVE.md"]);
     await call(WORKER, { action: "add", kind: "text", value: "Keep notes in arc/work/writer." }, TIMER);
 
     const pins = row(WORKER)?.pins ?? [];
@@ -191,17 +205,14 @@ describe("add and remove leave other pins alone", () => {
     expect(entry?.loadedTools).toEqual(["journal"]);
   });
 
-  // Operator, 2026-11-10: pins are reference material; whoever removes one
-  // tells the session, so the result says what is true and reminds the caller.
-  it("remove on a session below says what is true, reminds the caller to tell it, and answers with the pins left", async () => {
-    await call(MANAGER, { action: "add", kind: "file", value: "arc/DIRECTIVE.md", sessionKey: WORKER }, TIMER);
-    const note = (
-      await call(MANAGER, { action: "add", kind: "text", value: "Your job: the appendix.", sessionKey: WORKER }, TIMER)
-    ).details.pin;
-    const removed = await call(MANAGER, { action: "remove", id: note.id, sessionKey: WORKER }, TIMER);
+  // Operator, 2026-11-10: pins are reference material, so the result says what is true.
+  it("remove says what is true and answers with the pins left", async () => {
+    await call(WORKER, { action: "add", kind: "file", value: "arc/DIRECTIVE.md" }, TIMER);
+    const note = (await call(WORKER, { action: "add", kind: "text", value: "My job: the appendix." }, TIMER)).details
+      .pin;
+    const removed = await call(WORKER, { action: "remove", id: note.id }, TIMER);
 
     expect(removed.details.note).toContain("It is no longer pinned and is not given again");
-    expect(removed.details.note).toContain("Tell release-writer it is no longer pinned.");
     expect(removed.details.pins.map((pin: { value: string }) => pin.value)).toEqual(["arc/DIRECTIVE.md"]);
     expect(removed.details.fileAndTextBytes).toBe("Write the release notes.\n".length);
   });
@@ -214,7 +225,7 @@ describe("add and remove leave other pins alone", () => {
 
   // Review of pins, should-fix 8.
   it("removing a pin someone else made says whose it was and that it is gone until they pin it again", async () => {
-    await call(MANAGER, { action: "add", kind: "file", value: "arc/DIRECTIVE.md", sessionKey: WORKER }, TIMER);
+    await fromManager(["arc/DIRECTIVE.md"]);
     const id = row(WORKER)?.pins?.[0]?.id;
     const removed = await call(WORKER, { action: "remove", id }, TIMER);
     expect(removed.details.note).toContain("This was pinned by lead; it is gone until they pin it again.");
@@ -238,17 +249,14 @@ describe("add and remove leave other pins alone", () => {
   });
 });
 
-describe("a manager's and a session's own pins coexist", () => {
+describe("a manager's pins from the start and a session's own coexist", () => {
   it("both are kept, both are delivered, each saying whose it is", async () => {
-    await call(MANAGER, { action: "add", kind: "file", value: "arc/DIRECTIVE.md", sessionKey: WORKER }, TIMER);
+    await fromManager(["arc/DIRECTIVE.md"]);
     await call(WORKER, { action: "add", kind: "text", value: "My scope: the appendix." }, TIMER);
-    // The manager adds again later: the session's own pin is not touched.
-    await call(MANAGER, { action: "add", kind: "file", value: "arc/KEEP.md", label: "release-writer" }, TIMER);
 
     const prepared = await preparePinnedFiles({ cfg, sessionKey: WORKER, entry: row(WORKER) });
     expect(prepared?.text).toContain('path="arc/DIRECTIVE.md" by="your manager"');
     expect(prepared?.text).toMatch(/<pinned-note id="text:[0-9a-f]{8}" by="you">\nMy scope: the appendix\./);
-    expect(prepared?.text).toContain('path="arc/KEEP.md" by="your manager"');
   });
 });
 
@@ -296,20 +304,6 @@ describe("skills and tools go through their own loaders", () => {
     const added = await call(WORKER, { action: "add", kind: "tool", value: "timer" }, TIMER);
     expect(added.details).toMatchObject({ status: "error", error: expect.stringContaining("timer was not loaded") });
     expect(row(WORKER)?.loadedTools).toBeUndefined();
-  });
-
-  // Review of pins, should-fix 7: the target's own stamp decides, not the caller.
-  it("an owner-only tool loads on a session below only when that session's runs carry the operator's authority", async () => {
-    const unstamped = await call(MANAGER, { action: "add", kind: "tool", value: "oc_cron", sessionKey: WORKER }, TIMER);
-    expect(unstamped.details).toMatchObject({ status: "error" });
-    expect(unstamped.details.error).toContain("oc_cron was not loaded");
-    expect(unstamped.details.error).toContain("that session's runs do not carry the operator's authority");
-
-    await SessionStore.update(resolveGatewaySessionStoreTarget({ cfg, key: WORKER }).storePath, WORKER, async () => ({
-      ownerAuthority: true,
-    }));
-    const stamped = await call(MANAGER, { action: "add", kind: "tool", value: "oc_cron", sessionKey: WORKER }, TIMER);
-    expect(stamped.details).toMatchObject({ status: "ok", attached: ["oc_cron"] });
   });
 });
 
@@ -380,7 +374,7 @@ describe("a file pin is held to the workspace", () => {
   });
 });
 
-describe("who may pin where", () => {
+describe("who may pin", () => {
   // Coordinator ruling, 2026-11-10: who sent the turn decides, not where the session sits.
   it("an arc main chat woken by a timer pins for itself", async () => {
     const result = await call(MAIN, { action: "add", kind: "text", value: "Check the leads." }, TIMER);
@@ -405,14 +399,15 @@ describe("who may pin where", () => {
     expect(result.details).toMatchObject({ status: "ok", sessionKey: MAIN });
   });
 
-  it("a session pins one below it at any depth, and not its sibling", async () => {
-    expect(
-      (await call(MAIN, { action: "add", kind: "text", value: "x", sessionKey: WORKER }, TIMER)).details,
-    ).toMatchObject({
-      status: "ok",
-    });
-    const sibling = await call(MANAGER, { action: "add", kind: "text", value: "x", sessionKey: SIBLING }, TIMER);
-    expect(sibling.details).toMatchObject({ status: "forbidden" });
+  // Operator, 2026-11-10: "who may pin is any agent, they do it themselves, or
+  // their managers can do it during creation".
+  it("acts on the calling session only: it takes no session to name", () => {
+    expect(Object.keys(createPinsTool({ sessionKey: MANAGER }).parameters.properties)).toEqual([
+      "action",
+      "kind",
+      "value",
+      "id",
+    ]);
   });
 
   // Kept because it faces outside: these turns are not the installation's own.

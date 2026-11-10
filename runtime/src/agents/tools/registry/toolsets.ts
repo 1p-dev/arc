@@ -382,7 +382,7 @@ const TOOLSET_LIST: readonly Toolset[] = [
     id: "arc",
     label: "Arc",
     description:
-      "Work in an arc tree: start and message the sessions below you (teammate), see the tree, set your status line, steer or stop a branch (oc_subagents), schedule a check-in (timer), write and read the journal of your branch, your tree or everything, and pin files, notes, skills and tools to yourself or a session below you (pins).",
+      "Work in an arc tree: start and message the sessions below you (teammate), see the tree, set your status line, steer or stop a branch (oc_subagents), schedule a check-in (timer), write and read the journal of your branch, your tree or everything, and pin files, notes, skills and tools to yourself (pins).",
     tools: ["journal", "teammate", "oc_subagents", "timer", "pins"],
   },
 ];

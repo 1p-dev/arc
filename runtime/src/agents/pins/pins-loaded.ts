@@ -91,8 +91,9 @@ export type ToolPinResult = {
 /**
  * Pin tools or toolsets through `tools_load`'s gates against the target's
  * agent and its policy (`search/hydrate/attach.runtime.ts`). The target's
- * runs decide the owner-only gate: a session below carries the operator's
- * authority only through its own stamp (review of pins, should-fix 7).
+ * runs decide the owner-only gate: a session `teammate` start creates, or one
+ * the gateway names, carries the operator's authority only through its own
+ * stamp (review of pins, should-fix 7).
  */
 export async function addToolPins(ctx: PinContext, names: readonly string[]): Promise<ToolPinResult> {
   const { attachTools } = await import("../../search/hydrate/attach.runtime.js");
