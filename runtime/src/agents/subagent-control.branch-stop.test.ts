@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeChatCatalogDbForTests, getChatCatalogDb, setChatCatalogDbPathForTests } from "../chat-catalog/store.js";
 import type { PlayerOneConfig } from "../config/config.js";
+import { getSessionEntry } from "../config/sessions/store.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { abortChatRunsForSessionKey, type ChatAbortControllerEntry } from "../gateway/chat-abort.js";
 import { registerSessionStopper, type SessionStopper } from "../gateway/session-run-stop.js";
@@ -24,6 +25,7 @@ import {
   resetSubagentRegistryForTests,
 } from "./subagent-registry.js";
 import type { SubagentRunRecord } from "./subagent-registry.types.js";
+import { buildSubagentTreeView, renderSubagentTreeView } from "./tools/subagents-tree-view.js";
 
 /**
  * Stopping a session stops everything below it, of every kind (arc). Before,
@@ -141,6 +143,11 @@ afterEach(() => {
   setChatCatalogDbPathForTests(null);
   fs.rmSync(directory, { recursive: true, force: true });
 });
+
+/** The session's row as the store holds it now. */
+function rowOf(key: string): SessionEntry | undefined {
+  return getSessionEntry(String(cfg.session?.store), key);
+}
 
 function managerRun(): SubagentRunRecord {
   const run = getSubagentRunByChildSessionKey(MANAGER);
@@ -695,5 +702,69 @@ describe("a manager's stop keeps its branch stopped", () => {
     expect(readAbortReason(turn.signal.reason)).toBe("user_stop");
     expect(cancelled).toEqual([]);
     expect(notices).toEqual([]);
+    expect(rowOf(HELPER)?.haltedAt).toBeUndefined();
+  });
+});
+
+// Arc run 2 on mai: an idle manager halted read `done` with abortedLastRun
+// false, and the tree showed it as done; only its notice said it was halted.
+// A halt is recorded beside the status, which still says how the last run
+// ended, so a worker that had finished cleanly is not called killed.
+describe("a halt is on the row and in the tree", () => {
+  const FINISHED = "agent:writer:subagent:a2a-finished-worker";
+
+  function seedFinishedWorkerUnderManager() {
+    getChatCatalogDb()
+      .prepare(
+        `INSERT INTO session_index (sessionKey, sessionId, agentId, leadKey, rootKey, depth, messageCount, createdAt, updatedAt)
+         VALUES (?, ?, 'writer', ?, ?, 2, 0, '2026-11-10', '2026-11-10')`,
+      )
+      .run(FINISHED, `sid-${FINISHED}`, MANAGER, MAIN);
+    const storePath = String(cfg.session?.store);
+    const rows = JSON.parse(fs.readFileSync(storePath, "utf-8")) as Record<string, object>;
+    rows[FINISHED] = { sessionId: `sid-${FINISHED}`, updatedAt: 1, spawnedBy: MANAGER, status: "done" };
+    fs.writeFileSync(storePath, JSON.stringify(rows), "utf-8");
+  }
+
+  async function haltManagerBranch() {
+    const release = registerSessionStopper({
+      stopRuns: () => [],
+      quiet: async () => ({ wakes: [], queuedInputs: 0 }),
+      recordStop: async () => {},
+    });
+    try {
+      // The manager is idle: its own run has ended, so there is no run to stop.
+      await killControlledSubagentRun({
+        cfg,
+        controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+        entry: { ...managerRun(), endedAt: 1 },
+      });
+    } finally {
+      release();
+    }
+  }
+
+  const treeLine = (key: string) =>
+    renderSubagentTreeView(buildSubagentTreeView({ sessionKey: MAIN, below: 3 }))
+      .split("\n")
+      .find((line) => line.includes(key)) ?? "";
+
+  it("an idle manager that was halted reads halted, by its stopper", async () => {
+    await haltManagerBranch();
+    expect(rowOf(MANAGER)).toMatchObject({ haltedAt: expect.any(Number), haltedBy: MAIN });
+    expect(treeLine(MANAGER)).toMatch(/, halted\] /);
+  });
+
+  it("a finished worker in the branch keeps `done` and is halted beside it", async () => {
+    seedFinishedWorkerUnderManager();
+    await haltManagerBranch();
+    expect(rowOf(FINISHED)).toMatchObject({ status: "done", haltedAt: expect.any(Number), haltedBy: MAIN });
+    expect(treeLine(FINISHED)).toContain("[subagent, done, halted]");
+  });
+
+  it("a session outside the branch is not halted, and its tree line is as it was", async () => {
+    await haltManagerBranch();
+    expect(rowOf(OUTSIDER)?.haltedAt).toBeUndefined();
+    expect(rowOf(MAIN)?.haltedAt).toBeUndefined();
   });
 });

@@ -56,6 +56,11 @@ export type SessionTreeNode = {
   description?: string;
   /** What the session says it is doing now, as it wrote it itself. */
   statusLine?: string;
+  /**
+   * A manager's stop halted it, idle or running (arc). Beside `state`, which
+   * still says how its last run ended. Absent when it is not halted.
+   */
+  halted?: true;
 };
 
 export type SessionSubtree = {
@@ -121,6 +126,7 @@ function toNode(row: SessionTeamRow, parentKey: string | null, depth: number): S
     }),
     ...(description ? { description } : {}),
     ...(statusLine ? { statusLine } : {}),
+    ...(typeof row.haltedAt === "number" ? { halted: true as const } : {}),
   };
 }
 

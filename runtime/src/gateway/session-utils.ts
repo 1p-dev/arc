@@ -994,6 +994,9 @@ export interface SessionGroupMember {
   description?: string;
   /** The chat's own line about what it is doing now (arc); absent until it sets one. */
   statusLine?: string;
+  /** A manager's stop halted this chat (arc): when, and who; absent otherwise. */
+  haltedAt?: number;
+  haltedBy?: string;
   task?: string;
   status?: string;
   startedAt?: number;
@@ -1215,6 +1218,7 @@ export function buildSessionGroupMember(params: {
     displayName: entry?.displayName,
     description: entry?.description,
     ...(entry?.statusLine ? { statusLine: entry.statusLine } : {}),
+    ...(typeof entry?.haltedAt === "number" ? { haltedAt: entry.haltedAt, haltedBy: entry.haltedBy } : {}),
     task: run?.task,
     status: run ? resolveSubagentSessionStatus(run) : entry?.status,
     startedAt: run ? getSubagentSessionStartedAt(run) : entry?.startedAt,

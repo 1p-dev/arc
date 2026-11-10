@@ -53,7 +53,8 @@ export function buildSubagentTreeView(params: {
 
 function sessionLine(node: SessionTreeNode): string {
   const name = node.title ?? node.label;
-  const head = `${name ? `${name} ` : ""}[${node.kind}, ${node.state}] ${node.key}`;
+  const halted = node.halted ? ", halted" : "";
+  const head = `${name ? `${name} ` : ""}[${node.kind}, ${node.state}${halted}] ${node.key}`;
   const description = node.description ? ` - ${node.description}` : "";
   const statusLine = node.statusLine ? ` (now: ${node.statusLine})` : "";
   return `${head}${description}${statusLine}`;
