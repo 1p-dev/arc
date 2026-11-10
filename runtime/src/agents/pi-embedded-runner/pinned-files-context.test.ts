@@ -252,13 +252,13 @@ describe("preparePinnedFiles", () => {
   // Arc lane D: a session nothing created pinned its own files, so its copy
   // does not tell it a manager did.
   it.each([
-    ["a session its creator pinned", { spawnedBy: "agent:main:main" }, "Directive from your manager:"],
-    ["a dashboard child its creator pinned", { parentSessionKey: "agent:main:main" }, "Directive from your manager:"],
+    ["a session its creator pinned", { spawnedBy: "agent:main:main" }, "Your directive from your manager:"],
     [
-      "a session nothing created, which pinned its own",
-      {},
-      "Your own directive: this session pinned these files to itself",
+      "a dashboard child its creator pinned",
+      { parentSessionKey: "agent:main:main" },
+      "Your directive from your manager:",
     ],
+    ["a session nothing created, which pinned its own", {}, "Your own directive: these files set your standing job."],
   ])("%s reads the matching header", async (_case, lineage, header) => {
     const prepared = await preparePinnedFiles({
       sessionKey: "agent:main:main",

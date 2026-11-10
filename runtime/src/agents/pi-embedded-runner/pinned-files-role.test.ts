@@ -78,7 +78,7 @@ describe("a pinned-files copy speaks for the manager, never with the operator's 
     ]);
 
     const text = textOf(sent.find((message) => textOf(message).includes("Keep the release notes")) as PayloadMessage);
-    expect(text.startsWith("Directive from your manager:")).toBe(true);
+    expect(text.startsWith("Your directive from your manager:")).toBe(true);
     expect(text).not.toContain("[System message]");
     expect(text).not.toContain("System messages provide platform context");
   });

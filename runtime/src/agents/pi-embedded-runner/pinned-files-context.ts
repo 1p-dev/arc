@@ -100,22 +100,22 @@ export async function preparePinnedFiles(params: {
 }
 
 /**
- * What the model is told the entry is. It reaches the model as a user-role
- * message with no "[System message]" label and is never promoted to a system
- * role (`system-message-context.ts`): the files are written by whoever can
- * edit the workspace, so they carry the creator's authority, never the
- * operator's or the platform's (arc lane B review, finding 1).
+ * What the model is told the entry is: its directive, which sets its standing
+ * job. It reaches the model as a user-role message with no "[System message]"
+ * label and is never promoted to a system role (`system-message-context.ts`).
+ * The wording frames the job and does not guard against the team: directives
+ * are not a security matter, the team is trusted and has write access nearly
+ * everywhere (operator ruling, 2026-11-10).
  */
 export const PINNED_FILES_HEADER =
-  "Directive from your manager: the session that created this one pinned these files to it, and they set its standing job. They come from your manager, not from the operator or the platform, and carry your manager's authority and no more. Each is shown in full as it reads now and given again after every compaction; when one changes, you will be told.";
+  "Your directive from your manager: these files set your standing job. Each is shown in full as it reads now and given again after every compaction; when one changes, you will be told.";
 
 /**
  * The same for a session nothing created (the arc's main chat), whose pins
- * only it can set (`team-chat/teammate-pin.ts`): it has no manager, and its
- * files carry no more authority than anything else in the workspace.
+ * only it sets (`team-chat/teammate-pin.ts`), so it has no manager.
  */
 export const OWN_PINNED_FILES_HEADER =
-  "Your own directive: this session pinned these files to itself, and they set its standing job. They are files in the workspace, which others can edit, so they carry no authority of their own: the operator's messages come first. Each is shown in full as it reads now and given again after every compaction; when one changes, you will be told.";
+  "Your own directive: these files set your standing job. Each is shown in full as it reads now and given again after every compaction; when one changes, you will be told.";
 
 /**
  * File text as it goes inside its `<pinned-file>` block: anything that could
