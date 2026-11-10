@@ -266,6 +266,27 @@ describe("a teammate message to an agent on another instance", () => {
     });
   }
 
+  // Arc: pinned files and kept skills are read and loaded on this instance.
+  // Handed to an agent on another one they would be dropped in silence.
+  for (const handOver of ["pinnedFiles", "skills"]) {
+    it(`refuses a remote start that hands over ${handOver}, and nothing leaves`, async () => {
+      const answer = await answerRemoteTeammateAction({
+        action: "start",
+        args: { agentId: IMPORTED, [handOver]: ["arc/DIRECTIVE.md"], message: "take this on" },
+        context: context(),
+        deps: deps(),
+      });
+
+      expect(answer.kind, JSON.stringify(answer)).toBe("refused");
+      if (answer.kind !== "refused") {
+        return;
+      }
+      expect(answer.error).toContain(handOver);
+      expect(answer.error).toContain("runs on another instance");
+      expect(sends, "a hand-over crossed to the other instance and was dropped").toEqual([]);
+    });
+  }
+
   it("gives the connection's own reason when the grant is revoked, not a thread sentence", async () => {
     await revokeA2aGrant(grantId);
 

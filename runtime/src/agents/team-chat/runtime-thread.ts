@@ -7,9 +7,11 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { PluginRuntime } from "../../plugins/runtime/types.js";
 import { inheritSessionProjectId } from "../../projects/store.js";
 import { isAcpSessionKey, isSubagentSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import type { SessionHandOver } from "../../sessions/session-hand-over.js";
 import { writeSpawnChatTitle } from "../../sessions/spawn-chat-identity.js";
 import type { TeamChatCausalChain, TeamChatRecord, TeamChatRunContext } from "../../sessions/team-chat.js";
 import { resolveAgentProjectScope } from "../agent-project-scope.js";
+import type { ApplySessionHandOver } from "../session-hand-over-apply.js";
 import { jsonResult } from "../tools/common.js";
 import { isOperatorDeviceDenial } from "../tools/policy/operator-device-denials.js";
 import { decideTeamChatReplyGuidance } from "./reply-guidance.js";
@@ -31,6 +33,8 @@ export type TeamChatRuntimeDeps = {
   deliverSessionInput: PluginRuntime["sessionInput"]["deliver"];
   inheritSessionProjectId: typeof inheritSessionProjectId;
   resolveAgentProjectScope: typeof resolveAgentProjectScope;
+  /** Pins and kept skills `start` hands the session it creates (`session-hand-over-apply.ts`). */
+  applySessionHandOver: ApplySessionHandOver;
 };
 
 type OrientedThread = {
@@ -321,6 +325,9 @@ async function createTeamChatSession(params: {
   pin?: TeamChatSessionPin;
   /** What the starter called this chat and what it said it is for, already trimmed. */
   identity?: TeamChatSessionIdentity;
+  /** The pins and kept skills `start` named, already validated; checked against the new workspace below. */
+  handOver?: SessionHandOver;
+  cfg: AgentChatToolContext["cfg"];
 }): Promise<void> {
   const label = `team-chat-${params.oriented.senderAgentId}-${params.oriented.thread.threadId.slice(0, 8)}`;
   await params.deps.callGateway({
@@ -335,7 +342,9 @@ async function createTeamChatSession(params: {
     timeoutMs: 10_000,
   });
   try {
-    const patched = (await params.deps.callGateway({
+    const patched = await params.deps.callGateway<
+      { modelRefused?: { message?: string; candidate?: string } } | undefined
+    >({
       method: "sessions.patch",
       params: {
         key: params.oriented.recipientSessionKey,
@@ -365,7 +374,7 @@ async function createTeamChatSession(params: {
         ...(params.identity?.description ? { description: params.identity.description } : {}),
       },
       timeoutMs: 10_000,
-    })) as { modelRefused?: { message?: string; candidate?: string } } | undefined;
+    });
     // A refused pin rides the RESULT rather than throwing, so without this the
     // teammate would start on a model nobody picked and the starter would be
     // told it worked. Throwing lands in the rollback below.
@@ -374,6 +383,20 @@ async function createTeamChatSession(params: {
       throw new Error(refused.message ?? `The gateway refused the model ${refused.candidate ?? ""}`.trim());
     }
     params.deps.inheritSessionProjectId(params.oriented.senderSessionKey, params.oriented.recipientSessionKey);
+    // The files pinned to it and the skills it keeps, once its row and project
+    // exist, so every pin is checked against the workspace it will be read
+    // from. A refusal rolls the session back below.
+    if (params.handOver) {
+      const applied = await params.deps.applySessionHandOver({
+        cfg: params.cfg,
+        sessionKey: params.oriented.recipientSessionKey,
+        handOver: params.handOver,
+        caller: "team-chat:start",
+      });
+      if (!applied.ok) {
+        throw new Error(applied.message);
+      }
+    }
     // The chat's name, once the row exists and best effort: a title that did
     // not land is a worse name, not a start to unwind (mirrors the spawns).
     await writeSpawnChatTitle({
@@ -449,6 +472,8 @@ export async function startTeamChatExchange(params: {
   pin?: TeamChatSessionPin;
   /** Only read on first contact, for the same reason as `pin`. */
   identity?: TeamChatSessionIdentity;
+  /** Only read on first contact, for the same reason as `pin`. */
+  handOver?: SessionHandOver;
 }): Promise<{ ok: true; exchange: StartedTeamChatExchange } | { ok: false; result: ReturnType<typeof jsonResult> }> {
   // `start` creates an explicit thread, so orienting the persisted thread
   // again inside the lock cannot infer first contact from `kind`. Preserve the
@@ -503,6 +528,8 @@ export async function startTeamChatExchange(params: {
           deps: params.deps,
           pin: params.pin,
           identity: params.identity,
+          handOver: params.handOver,
+          cfg: params.context.cfg,
           deviceDenial: params.chain.deviceDenial,
         });
       }

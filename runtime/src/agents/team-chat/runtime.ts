@@ -4,6 +4,7 @@ import { callGateway } from "../../gateway/call.js";
 import { createPluginRuntime } from "../../plugins/runtime/index.js";
 import { inheritSessionProjectId } from "../../projects/store.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
+import { isEmptyHandOver, readSessionHandOver, type SessionHandOver } from "../../sessions/session-hand-over.js";
 import { spawnChatDescription, spawnChatTitle } from "../../sessions/spawn-chat-identity.js";
 import type { TeamChatCausalChain, TeamChatMessageDescriptor } from "../../sessions/team-chat.js";
 import {
@@ -12,6 +13,7 @@ import {
   TEAM_CHAT_SYNC_WAIT_MAX_SECONDS,
 } from "../../sessions/team-chat.js";
 import { resolveAgentProjectScope } from "../agent-project-scope.js";
+import { applySessionHandOver } from "../session-hand-over-apply.js";
 import { resolveNamedEffortChoice } from "../session-model-authority.js";
 import { jsonResult, textResult } from "../tools/common.js";
 import { resolveOperatorDeviceDenial } from "../tools/policy/operator-devices.js";
@@ -42,9 +44,13 @@ const TEAM_CHAT_ACTIONS = new Set(["start", "send", "post", "wait", "open", "sta
  * ever.
  */
 const NON_START_FIELD_REFUSALS: Record<
-  "model" | "effort" | "auto" | "title" | "description",
+  "model" | "effort" | "auto" | "title" | "description" | "pinnedFiles" | "skills",
   (action: string) => string
 > = {
+  pinnedFiles: (action) =>
+    `${action} does not accept pinnedFiles. Files are pinned by action=start, on the session it creates; to change a running session's directive, edit the file and tell the session.`,
+  skills: (action) =>
+    `${action} does not accept skills. Skills are handed over by action=start, on the session it creates; a running session loads its own with skills_load.`,
   model: (action) =>
     `${action} does not accept model. A model is chosen by action=start, on the session it creates; a running session changes its own with models(action=switch).`,
   auto: (action) =>
@@ -151,6 +157,7 @@ export function createAgentChatRuntime(
     deliverSessionInput: overrides?.deliverSessionInput ?? ((params) => gatewaySessionInput().deliver(params)),
     inheritSessionProjectId: overrides?.inheritSessionProjectId ?? inheritSessionProjectId,
     resolveAgentProjectScope: overrides?.resolveAgentProjectScope ?? agentProjectScopeResolver,
+    applySessionHandOver: overrides?.applySessionHandOver ?? applySessionHandOver,
   };
   return async (args: Record<string, unknown>, _onUpdate?: AgentToolUpdateCallback<unknown>) => {
     // Tool instances live for the whole embedded attempt, but site_admin can
@@ -356,8 +363,9 @@ export function createAgentChatRuntime(
     // point of the strict pin is that nothing is silently substituted. Only
     // `start` creates a session, so only `start` can carry a pin.
     let pin: TeamChatSessionPin | undefined;
+    let handOver: SessionHandOver | undefined;
     if (action !== "start") {
-      for (const key of ["model", "effort", "auto", "title", "description"] as const) {
+      for (const key of ["model", "effort", "auto", "title", "description", "pinnedFiles", "skills"] as const) {
         if (args[key] !== undefined) {
           // Named where it cannot apply. Refuse with the alternative in the
           // sentence, the same shape as the `label` refusal on the tool: only
@@ -400,6 +408,14 @@ export function createAgentChatRuntime(
         // catalogues and two vocabularies -- the defect the inventory named.
         pin = { ...pin, model: namedModel };
       }
+      // The files pinned to the new session and the skills it keeps, refused
+      // here by shape before anything is created; the files themselves are
+      // checked once its row exists (`createTeamChatSession`).
+      const readHandOver = readSessionHandOver({ pinnedFiles: args.pinnedFiles, skills: args.skills });
+      if (!readHandOver.ok) {
+        return jsonResult({ status: "error", error: readHandOver.message });
+      }
+      handOver = isEmptyHandOver(readHandOver.value) ? undefined : readHandOver.value;
     }
     const chain = nextWakeChain(parentChain, senderDeviceDenial);
     const started = await startTeamChatExchange({
@@ -416,6 +432,7 @@ export function createAgentChatRuntime(
               description: spawnChatDescription(typeof args.description === "string" ? args.description : undefined),
             }
           : undefined,
+      handOver,
       oriented,
       message,
       context,

@@ -1,5 +1,7 @@
 /**
- * Skills a new chat starts with: `sessionOverrides.skills` on the first send.
+ * Skills a new chat starts with: `sessionOverrides.skills` on the first send,
+ * or the `skills` a creating agent hands the session it starts with `teammate`
+ * start (`session-hand-over.ts`).
  *
  * A surface that opens a chat for one job (the judgement-provider notice, for
  * example) names the skill that job needs, and the runtime pins it into the
@@ -19,18 +21,22 @@ export const MAX_START_SKILLS = 8;
 
 export type StartSkillsRead = { ok: true; value?: string[] } | { ok: false; message: string };
 
-/** Validate `sessionOverrides.skills` at the boundary: an array of skill names, de-duplicated, at most eight. */
-export function readStartSkills(raw: unknown): StartSkillsRead {
+/**
+ * Validate start skills at the boundary: an array of skill names,
+ * de-duplicated, at most eight. `field` names the parameter in a refusal: the
+ * chat send's `sessionOverrides.skills`, or a creating tool's own `skills`.
+ */
+export function readStartSkills(raw: unknown, field = "sessionOverrides.skills"): StartSkillsRead {
   if (raw === undefined || raw === null) {
     return { ok: true };
   }
   if (!Array.isArray(raw)) {
-    return { ok: false, message: "sessionOverrides.skills must be an array of skill names" };
+    return { ok: false, message: `${field} must be an array of skill names` };
   }
   const names: string[] = [];
   for (const item of raw) {
     if (typeof item !== "string" || !isSkillName(item.trim())) {
-      return { ok: false, message: "sessionOverrides.skills must contain only skill names" };
+      return { ok: false, message: `${field} must contain only skill names` };
     }
     const name = item.trim();
     if (!names.includes(name)) {
@@ -38,7 +44,7 @@ export function readStartSkills(raw: unknown): StartSkillsRead {
     }
   }
   if (names.length > MAX_START_SKILLS) {
-    return { ok: false, message: `sessionOverrides.skills may name at most ${MAX_START_SKILLS} skills` };
+    return { ok: false, message: `${field} may name at most ${MAX_START_SKILLS} skills` };
   }
   return names.length > 0 ? { ok: true, value: names } : { ok: true };
 }

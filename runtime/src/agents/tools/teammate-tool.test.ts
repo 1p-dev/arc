@@ -128,6 +128,12 @@ describe("teammate tool", () => {
       expect(props?.sessionKey?.description).toContain("action=start");
     });
 
+    it("names action=start in the pinnedFiles and skills descriptions", () => {
+      const props = schemaOf(createTeammateTool({ agentSessionKey: "agent:main:main", config })).properties;
+      expect(props?.pinnedFiles?.description).toContain("action=start only");
+      expect(props?.skills?.description).toContain("action=start only");
+    });
+
     it("states label is not a naming mechanism, so start is not the place to reach for it", () => {
       const props = schemaOf(createTeammateTool({ agentSessionKey: "agent:main:main", config })).properties;
       expect(props?.label?.description).toContain("set-label");

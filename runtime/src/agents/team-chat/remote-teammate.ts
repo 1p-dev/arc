@@ -95,6 +95,14 @@ const HOUR_MS = 60 * 60 * 1000;
 const LOCAL_ADDRESS_ARGS = ["sessionKey", "label", "threadId"] as const;
 
 /**
+ * What only a session on THIS instance can be handed (arc): files pinned to it
+ * and skills it keeps, read and loaded here. Sent to another instance they
+ * would be dropped in silence, and the starter would believe its directive
+ * went with the message.
+ */
+const LOCAL_HAND_OVER_ARGS = ["pinnedFiles", "skills"] as const;
+
+/**
  * Why an action that needs a thread cannot have one here.
  *
  * Each sentence says what is true and what to do instead, because "not
@@ -247,6 +255,13 @@ export async function answerRemoteTeammateAction(params: {
     return {
       kind: "refused",
       error: `"${agentId}" runs on another instance and is named by agentId alone; ${localAddress} addresses a session on this instance. Send again with agentId="${agentId}" and no ${localAddress}, or drop agentId to message the local session.`,
+    };
+  }
+  const localHandOver = LOCAL_HAND_OVER_ARGS.find((name) => params.args[name] !== undefined);
+  if (localHandOver) {
+    return {
+      kind: "refused",
+      error: `"${agentId}" runs on another instance; ${localHandOver} can be handed only to a session on this instance. Start it without ${localHandOver}, and put what it needs in the message.`,
     };
   }
   if (params.action === "wait") {

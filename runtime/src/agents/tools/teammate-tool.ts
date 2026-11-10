@@ -53,6 +53,17 @@ const TeammateToolSchema = Type.Object({
         "action=start only. Optional. One sentence saying what this chat is for, shown under the title. Under 200 characters.",
     }),
   ),
+  pinnedFiles: Type.Optional(
+    Type.Array(Type.String({ minLength: 1 }), {
+      description:
+        "action=start only. Optional. Up to 4 files pinned to the new session, as paths in its workspace: its directive, and the shared one for its level. It gets their full text at its start and again after each compaction. To change one later, edit the file and tell the session.",
+    }),
+  ),
+  skills: Type.Optional(
+    Type.Array(Type.String({ minLength: 1 }), {
+      description: "action=start only. Optional. Skills the new session keeps for its life, by name. Up to 8.",
+    }),
+  ),
   message: Type.Optional(
     Type.String({
       minLength: 1,
