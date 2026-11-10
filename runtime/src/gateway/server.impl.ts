@@ -1904,6 +1904,10 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // does, so the run is recorded as stopped and leaves "running" at once, and
   // keeps the branch stopped: the wakes each session set are removed and each
   // is told who stopped it (session-run-stop.ts, agents/session-branch-halt.ts).
+  // One cron list per halt, not per session it quiets: a kill-all walks every
+  // session below, and each list sorts every job (re-check 2 of the
+  // background-command halt). The sessions of one halt share its time.
+  let haltCronList: { haltedAtMs: number; jobs: ReturnType<typeof cron.list> } | undefined;
   const releaseSessionRunStop = registerSessionStopper({
     stopRuns: ({ sessionKey, stopReason, abortReason }) =>
       abortChatRunsForSessionKey(
@@ -1922,7 +1926,10 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       ).runIds,
     quiet: async (sessionKey, haltedAtMs) => {
       // `cron` is replaced on a config reload; read it when the stop happens.
-      const wakes = sessionWakeIds(await cron.list({ includeDisabled: true }), sessionKey);
+      if (haltCronList?.haltedAtMs !== haltedAtMs) {
+        haltCronList = { haltedAtMs, jobs: cron.list({ includeDisabled: true }) };
+      }
+      const wakes = sessionWakeIds(await haltCronList.jobs, sessionKey);
       for (const id of wakes) {
         await cron.remove(id);
       }
