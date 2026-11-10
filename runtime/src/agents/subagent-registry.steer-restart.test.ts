@@ -584,6 +584,30 @@ describe("subagent registry steer restarts", () => {
     expect(runSubagentEndedHookMock).toHaveBeenCalledTimes(1);
   });
 
+  // A stopped run's own end says `aborted: true`, which reads as "timed out".
+  // Taken as a late completion, it lifted the kill's suppression and handed a
+  // killed child's "timed out" to the manager that had just stopped it, which
+  // then started a turn (arc lane E review, 2026-11-10).
+  it("keeps a killed run's record and announces nothing when the stop's own aborted end arrives", async () => {
+    const childSessionKey = "agent:main:subagent:stopped-by-manager";
+    registerRun({
+      runId: "run-stopped",
+      childSessionKey,
+      task: "stopped from above",
+    });
+
+    expect(mod.markSubagentRunTerminated({ runId: "run-stopped", reason: "killed" })).toBe(1);
+    emitLifecycleEnd("run-stopped", { aborted: true });
+    await flushAnnounce();
+    await flushAnnounce();
+
+    expect(announceSpy).not.toHaveBeenCalled();
+    const run = listMainRuns()[0];
+    expect(run?.endedReason).toBe("subagent-killed");
+    expect(run?.outcome).toEqual({ status: "error", error: "killed" });
+    expect(run?.suppressAnnounceReason).toBe("killed");
+  });
+
   it("retries deferred parent cleanup after a descendant announces", async () => {
     let parentAttempts = 0;
     announceSpy.mockImplementation(async (params: unknown) => {

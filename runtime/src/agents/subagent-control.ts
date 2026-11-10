@@ -512,7 +512,15 @@ async function killSubagentRun(params: {
     cache: params.cache,
   });
   const sessionId = resolved.entry?.sessionId;
-  // The gateway's stop first, the one the operator's Stop makes: the run ends
+  // Marked killed before it is stopped: the stopped run's own end then always
+  // finds the mark, and the registry keeps the kill's record rather than
+  // announcing the run as "timed out" (subagent-registry.ts).
+  const marked = markSubagentRunTerminated({
+    runId: params.entry.runId,
+    childSessionKey,
+    reason: "killed",
+  });
+  // The gateway's stop next, the one the operator's Stop makes: the run ends
   // with a reason, is recorded as stopped rather than "LLM request failed", and
   // its chat leaves "running" at once (gateway/session-run-stop.ts). The
   // embedded abort after it reaches a run the gateway does not hold; on one it
@@ -536,11 +544,6 @@ async function killSubagentRun(params: {
       return current;
     });
   }
-  const marked = markSubagentRunTerminated({
-    runId: params.entry.runId,
-    childSessionKey,
-    reason: "killed",
-  });
   const killed =
     marked > 0 || aborted || gatewayStopped.length > 0 || cleared.followupCleared > 0 || cleared.laneCleared > 0;
   return { killed, sessionId };

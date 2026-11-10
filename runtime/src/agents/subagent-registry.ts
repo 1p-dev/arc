@@ -508,6 +508,19 @@ async function refreshFrozenResultFromSession(sessionKey: string): Promise<boole
   return changed;
 }
 
+/**
+ * A run killed from above ends as a stopped run does: its lifecycle end says
+ * `aborted: true` and agent.wait reads it as "timeout". The kill already
+ * recorded how it ended. Taken as a late completion, that end lifted the
+ * kill's announce suppression and announced the killed child as "timed out" to
+ * the manager that had just stopped it, which then started a turn (arc lane E
+ * review, 2026-11-10). A clean completion that raced the kill still recovers
+ * its announce.
+ */
+function isKilledRunsOwnEnd(entry: SubagentRunRecord): boolean {
+  return entry.suppressAnnounceReason === "killed";
+}
+
 async function completeSubagentRun(params: {
   runId: string;
   endedAt?: number;
@@ -526,8 +539,10 @@ async function completeSubagentRun(params: {
   let mutated = false;
   // If a late lifecycle completion arrives after an earlier kill marker, allow
   // completion cleanup/announce to run instead of staying permanently suppressed.
+  // Only a clean one: a killed run's own end reads "timeout" and keeps the kill.
   if (
     params.reason === SUBAGENT_ENDED_REASON_COMPLETE &&
+    params.outcome.status === "ok" &&
     entry.suppressAnnounceReason === "killed" &&
     (entry.cleanupHandled || typeof entry.cleanupCompletedAt === "number")
   ) {
@@ -948,6 +963,9 @@ function ensureListener() {
         return;
       }
       clearPendingLifecycleError(evt.runId);
+      if (evt.data?.aborted === true && isKilledRunsOwnEnd(entry)) {
+        return;
+      }
       const outcome: SubagentRunOutcome = evt.data?.aborted ? { status: "timeout" } : { status: "ok" };
       await completeSubagentRun({
         runId: evt.runId,
@@ -1430,6 +1448,10 @@ async function waitForSubagentCompletion(runId: string, waitTimeoutMs: number) {
     }
     const entry = subagentRuns.get(runId);
     if (!entry) {
+      return;
+    }
+    // agent.wait reads a stopped run's end as "timeout" (agent-job.ts).
+    if (wait.status !== "ok" && isKilledRunsOwnEnd(entry)) {
       return;
     }
     let mutated = false;

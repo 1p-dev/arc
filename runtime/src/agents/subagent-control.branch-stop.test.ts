@@ -439,23 +439,25 @@ describe("a session its manager stops is stopped the way the operator's Stop sto
     ]);
     const stoppedRuns = new Map<string, number>();
     const frames: unknown[] = [];
-    const release = registerSessionRunStop(
-      (stop) =>
-        abortChatRunsForSessionKey(
-          {
-            chatAbortControllers: controllers,
-            chatRunBuffers: new Map(),
-            chatDeltaSentAt: new Map(),
-            chatDeltaLastBroadcastLen: new Map(),
-            chatAbortedRuns: stoppedRuns,
-            removeChatRun: () => undefined,
-            agentRunSeq: new Map(),
-            broadcast: (_event, payload) => frames.push(payload),
-            nodeSendToSession: () => {},
-          },
-          stop,
-        ).runIds,
-    );
+    // How each registry run read at the moment its session was stopped.
+    const endedReasonWhenStopped = new Map<string, string | undefined>();
+    const release = registerSessionRunStop((stop) => {
+      endedReasonWhenStopped.set(stop.sessionKey, getSubagentRunByChildSessionKey(stop.sessionKey)?.endedReason);
+      return abortChatRunsForSessionKey(
+        {
+          chatAbortControllers: controllers,
+          chatRunBuffers: new Map(),
+          chatDeltaSentAt: new Map(),
+          chatDeltaLastBroadcastLen: new Map(),
+          chatAbortedRuns: stoppedRuns,
+          removeChatRun: () => undefined,
+          agentRunSeq: new Map(),
+          broadcast: (_event, payload) => frames.push(payload),
+          nodeSendToSession: () => {},
+        },
+        stop,
+      ).runIds;
+    });
     try {
       const result = await killControlledSubagentRun({
         cfg,
@@ -476,6 +478,11 @@ describe("a session its manager stops is stopped the way the operator's Stop sto
       expect(aborts.get(HELPER)).toBe(1);
       expect(outsiderTurn.signal.aborted).toBe(false);
       expect(controllers.has("run-outsider-turn")).toBe(true);
+      // Marked killed before it is stopped, so the stopped run's own end finds
+      // the mark and the registry keeps the kill's record (subagent-registry.ts).
+      for (const key of [MANAGER, WORKER, HELPER_RUN]) {
+        expect(endedReasonWhenStopped.get(key), key).toBe("subagent-killed");
+      }
     } finally {
       release();
     }
