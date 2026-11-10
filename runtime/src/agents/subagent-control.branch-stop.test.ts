@@ -559,7 +559,11 @@ describe("a manager's stop keeps its branch stopped", () => {
     }
     // The kill says what the halt removed (arc lane F review, finding 1).
     expect(result).toMatchObject({ wakesRemoved: 2 });
-    expect("text" in result ? result.text : "").toContain("Removed 2 pending wakes");
+    // Arc run 3: "one-shot timers" was printed when a repeating timer had gone
+    // too, and the main chat spent a turn checking whether it had.
+    const text = "text" in result ? result.text : "";
+    expect(text).toContain("Removed 2 pending wakes (timers and scheduled tasks) the stopped sessions had set.");
+    expect(text).not.toContain("one-shot");
   });
 
   // Arc lane F review, finding 2: below the first level, the stopper is not

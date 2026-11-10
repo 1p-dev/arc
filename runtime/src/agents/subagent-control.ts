@@ -715,10 +715,15 @@ function resolveManagerKey(params: {
   return entry?.spawnedBy?.trim() || entry?.parentSessionKey?.trim() || undefined;
 }
 
-/** What a stop says about the wakes its halt removed; empty when none. */
+/**
+ * What a stop says about the wakes its halt removed; empty when none. A
+ * session's own wakes are its timers, repeating ones included, and the one-shot
+ * tasks it scheduled (session-wakes.ts). Arc run 3 printed "one-shot timers"
+ * when a repeating timer had gone too, and the main chat spent a turn checking.
+ */
 function describeWakesRemoved(count: number): string {
   return count > 0
-    ? ` Removed ${count} pending wake${count === 1 ? "" : "s"} (one-shot timers and tasks) the stopped sessions had set.`
+    ? ` Removed ${count} pending wake${count === 1 ? "" : "s"} (timers and scheduled tasks) the stopped sessions had set.`
     : "";
 }
 
