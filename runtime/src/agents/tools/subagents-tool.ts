@@ -2,6 +2,7 @@ import { Type } from "@sinclair/typebox";
 import type { SubagentTargetResolution } from "../../auto-reply/reply/subagents-utils.js";
 import { loadConfig } from "../../config/config.js";
 import { MAX_SUBTREE_DEPTH } from "../../sessions/session-subtree.js";
+import { offerRunAgentCompaction } from "../pi-embedded-runner/run/agent-compaction-seam.js";
 import { optionalStringEnum } from "../schema/typebox.js";
 import { parseStatusLine, writeSessionStatusLine } from "../session-status-line.js";
 import {
@@ -26,7 +27,7 @@ import type { AnyAgentTool } from "./common.js";
 import { jsonResult, readNumberParam, readStringParam, textResult } from "./common.js";
 import { buildSubagentTreeView, renderSubagentTreeView } from "./subagents-tree-view.js";
 
-const SUBAGENT_ACTIONS = ["list", "kill", "steer", "status"] as const;
+const SUBAGENT_ACTIONS = ["list", "kill", "steer", "status", "compact"] as const;
 type SubagentAction = (typeof SUBAGENT_ACTIONS)[number];
 
 const SubagentsToolSchema = Type.Object({
@@ -62,6 +63,35 @@ const SubagentsToolSchema = Type.Object({
   ),
 });
 
+/**
+ * `action: "compact"`: the calling session asks its own running turn to compact
+ * at the next safe seam (pi-embedded-runner/run/agent-compaction-seam.ts). Only
+ * ever the caller's own session: the keys are the run's own, never a target.
+ */
+function compactOwnSession(sessionKeys: readonly string[], sessionKey: string): Record<string, unknown> {
+  const offer = offerRunAgentCompaction(sessionKeys);
+  if (offer.accepted) {
+    return {
+      status: "ok",
+      action: "compact",
+      sessionKey,
+      text:
+        "Compaction starts once this batch of tool calls finishes, before your next model call. Your turn then " +
+        "continues from the summary, with your pinned files and notes given again and your persistent skills and " +
+        "loaded tools in place.",
+    };
+  }
+  return {
+    status: "error",
+    action: "compact",
+    reason: offer.reason,
+    error:
+      offer.reason === "no_live_run"
+        ? "No running turn of this session can take a compaction request, so nothing was compacted. Automatic compaction still runs when the context is full."
+        : "This session's compaction is not Player One's to start (its compaction mode, or a provider that compacts on its own server), so nothing was compacted. Automatic compaction still applies.",
+  };
+}
+
 export function createSubagentsTool(opts?: {
   agentSessionKey?: string;
   /** The run's sandbox, and who started the turn: both narrow how far it reaches. */
@@ -73,7 +103,7 @@ export function createSubagentsTool(opts?: {
     label: "Subagents",
     name: "subagents",
     description:
-      "List, kill, or steer spawned sub-agents for this requester session. Use this for sub-agent orchestration.",
+      "List, kill, or steer spawned sub-agents for this requester session. Use this for sub-agent orchestration. Two actions act on this session itself: status sets its status line, and compact compacts its own context at the next safe point, after which the turn continues from the summary.",
     parameters: SubagentsToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
@@ -83,6 +113,10 @@ export function createSubagentsTool(opts?: {
         cfg,
         agentSessionKey: opts?.agentSessionKey,
       });
+      if (action === "compact") {
+        const self = resolvedController.callerSessionKey;
+        return jsonResult(compactOwnSession([opts?.agentSessionKey ?? "", self], self));
+      }
       const reach = resolveSubagentReach({
         sessionKey: resolvedController.controllerSessionKey,
         sandboxed: opts?.sandboxed,

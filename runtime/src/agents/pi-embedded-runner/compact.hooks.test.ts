@@ -925,6 +925,66 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
     expect(getAgentRunContext("session-canonical")?.sessionKey).toBe("agent:main:aa:canonical-chat-id");
   });
 
+  it.each([
+    ["the agent's own request is recorded as the agent's", "agent" as const, "agent"],
+    ["the runtime's own decision stays the runtime's", undefined, "auto"],
+  ])("on the in-run path, %s on the episode's requested entry", async (_rule, requestSource, recorded) => {
+    // oc_subagents action compact reaches this executor through run.ts with
+    // the same trigger as every in-run compaction; only who asked differs.
+    const status = await import("../compaction-status.js");
+    const writeLive = vi.mocked(status.appendCompactionStatusToLiveSession);
+    writeLive.mockClear();
+    const turn = (n: number, parentId: string | null) => [
+      {
+        type: "message",
+        id: `turn-${n}-user`,
+        parentId,
+        timestamp: n * 2 - 1,
+        message: { role: "user", content: `request ${n}`, timestamp: n * 2 - 1 },
+      },
+      {
+        type: "message",
+        id: `turn-${n}-assistant`,
+        parentId: `turn-${n}-user`,
+        timestamp: n * 2,
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: `answer ${n}` }],
+          stopReason: "stop",
+          timestamp: n * 2,
+        },
+      },
+    ];
+    const branch = [...turn(1, null), ...turn(2, "turn-1-assistant")];
+    sanitizeSessionHistoryMock.mockImplementation(async (params: { messages: unknown[] }) => {
+      Object.assign(sessionManagerRef.current ?? {}, { getBranch: vi.fn(() => branch) });
+      return params.messages;
+    });
+    sessionCompactImpl.mockResolvedValue({
+      summary: "summary",
+      firstKeptEntryId: "turn-2-user",
+      tokensBefore: 120,
+      details: { ok: true },
+    });
+
+    const result = await compactEmbeddedPiSessionDirect({
+      sessionId: "session-agent-request",
+      runId: "run-agent-request",
+      diagId: "agent-request",
+      sessionKey: "agent:main:aa:agent-request",
+      sessionFile: "/tmp/session.jsonl",
+      workspaceDir: "/tmp",
+      trigger: "local_player_one",
+      ...(requestSource ? { requestSource } : {}),
+      force: true,
+      tokenBudget: 32_000,
+    });
+
+    expect(result.ok, JSON.stringify(result)).toBe(true);
+    const requested = writeLive.mock.calls.map(([params]) => params).find((params) => params.state === "requested");
+    expect(requested).toMatchObject({ trigger: "local_player_one", request: { requestSource: recorded } });
+  });
+
   it("emits the live compaction activity from the manual direct path", async () => {
     // A manual /compact takes THIS path, not the in-run one. The 2026-08-08
     // liveness work missed it, so the durable notice appeared with no banner

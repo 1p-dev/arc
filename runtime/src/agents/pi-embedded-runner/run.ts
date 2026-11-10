@@ -2452,7 +2452,10 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                   (attempt.playerOneCompactionPaused || lastAssistant?.stopReason !== "error")
                 ) {
                   const request = attempt.playerOneCompactionRequest;
-                  const outputAllowanceExhausted = request.cause === "output_allowance_exhausted";
+                  const agentRequested = request.cause === "agent_requested";
+                  // The output floor and the agent's own request compact now,
+                  // below any threshold, as a manual /compact does.
+                  const forcedCompaction = request.cause === "output_allowance_exhausted" || agentRequested;
                   const localCompactionDiagId = createCompactionDiagId();
                   const localRuntimeContext = {
                     ...buildEmbeddedCompactionRuntimeContext({
@@ -2483,6 +2486,8 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                     diagId: localCompactionDiagId,
                     trigger: "local_player_one",
                     mechanism: request.mechanism,
+                    // Recorded on the episode's `requested` entry (compaction-status.ts).
+                    ...(agentRequested ? { requestSource: "agent" as const } : {}),
                     ...(request.projectedInputTokens !== undefined
                       ? { currentTokenCount: request.projectedInputTokens }
                       : {}),
@@ -2560,8 +2565,8 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                       ...(request.projectedInputTokens !== undefined
                         ? { currentTokenCount: request.projectedInputTokens }
                         : {}),
-                      force: outputAllowanceExhausted,
-                      compactionTarget: outputAllowanceExhausted ? "budget" : "threshold",
+                      force: forcedCompaction,
+                      compactionTarget: forcedCompaction ? "budget" : "threshold",
                       runtimeContext: localRuntimeContext,
                     });
                     if (compactResult.ok && compactResult.compacted) {

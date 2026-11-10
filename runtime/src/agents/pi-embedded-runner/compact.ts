@@ -75,6 +75,7 @@ import { hasMeaningfulConversationContent, isRealConversationMessage } from "../
 import { recordCompactionEdge } from "../compaction-service.js";
 import { resolveCompactorSourceTrust } from "../compaction-source-trust.js";
 import {
+  type CompactionRequestSource,
   type CompactionStatusCompletedDiagnostics,
   type CompactionStatusDetails,
   type CompactionStatusReductivenessDiagnostics,
@@ -316,6 +317,12 @@ export type CompactEmbeddedPiSessionParams = {
    * automatic path.
    */
   requestRecorded?: boolean;
+  /**
+   * Who asked, for the episode's `requested` entry when this executor writes
+   * it. Omitted, a manual trigger is the user's and every other the runtime's;
+   * the run passes `agent` for the agent's own request (`oc_subagents` compact).
+   */
+  requestSource?: CompactionRequestSource;
   triggerPolicy?: CompactionStatusTriggerPolicyDiagnostics;
   diagId?: string;
   attempt?: number;
@@ -1431,7 +1438,7 @@ export async function compactEmbeddedPiSessionDirect(
             state: "requested",
             trigger,
             request: {
-              requestSource: trigger === "manual" ? "user" : "auto",
+              requestSource: params.requestSource ?? (trigger === "manual" ? "user" : "auto"),
               requestedAt: new Date().toISOString(),
             },
           });
@@ -2020,7 +2027,7 @@ export async function compactEmbeddedPiSession(
             state: "requested",
             trigger: params.trigger ?? "manual",
             request: {
-              requestSource: (params.trigger ?? "manual") === "manual" ? "user" : "auto",
+              requestSource: params.requestSource ?? ((params.trigger ?? "manual") === "manual" ? "user" : "auto"),
               requestedAt: new Date().toISOString(),
             },
           });

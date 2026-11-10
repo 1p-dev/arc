@@ -8,6 +8,7 @@ import {
   renderCanonicalCompactionSystemInstruction,
   renderPlayerOneCompactionRequestEnvelope,
 } from "../../runtime/src/agents/compaction-prompt.js";
+import { buildCompactionWarningText } from "../../runtime/src/agents/compaction-warning.js";
 import { summarizeInStagesV2 } from "../../runtime/src/agents/compaction.js";
 import { finalizeSystemMessagesForModel } from "../../runtime/src/agents/system-message-context.js";
 import { buildSystemEntryMessage } from "../../runtime/src/sessions/system-entry.js";
@@ -48,14 +49,11 @@ const COMPACTION_ENTRY_A =
   '<player-one-entry entryId="entry-alpha" turnNo="7" timestamp="2026-08-02T10:00:00.000Z" nonce="operation-123"/>';
 const COMPACTION_ENTRY_B =
   '<player-one-entry entryId="entry-omega" timestamp="2026-08-02T10:05:00Z" nonce="operation-123"/>';
-const COMPACTION_WARNING_TEXT = `[Pre-compaction notice]
-Automatic context compaction is approaching. About 9000 input tokens remain before the platform-managed trigger.
-
-If work is active, continue it and leave it in a state that can be resumed from a checkpoint before the trigger is reached. If no work is active, do not start or repeat work solely because of this notice.
-
-Tell the user only if compaction may interrupt a sensitive operation, requires their choice, or risks losing content that must remain exact. Do not announce routine compaction.
-
-The platform controls compaction. Do not attempt to start, defer or cancel it.`;
+const COMPACTION_WARNING_TEXT = buildCompactionWarningText({
+  projectedTokens: 191_000,
+  contextWindowTokens: 200_000,
+  remainingTokens: 9_000,
+});
 
 function providerCompactionWarning(explain: boolean) {
   const warning = buildSystemEntryMessage({

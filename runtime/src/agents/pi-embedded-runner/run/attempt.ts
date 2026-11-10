@@ -89,6 +89,12 @@ import {
   resolveCompactionWarningRuntimeState,
 } from "../../compaction-warning.js";
 import { resolveCompactionCharsPerToken } from "../../compaction.js";
+import {
+  buildContextNoticeEntry,
+  type ContextNotice,
+  createContextNoticeMonitor,
+  readContextNoticeHistory,
+} from "../../context-notices.js";
 import { ensureCustomApiRegistered } from "../../custom-api-registry.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../../defaults.js";
 import { isTimeoutError } from "../../failover-error.js";
@@ -212,6 +218,8 @@ import {
   stripSilentAbortedTurn,
   type TurnInputBoundary,
 } from "./aborted-turn.js";
+import { registerRunAgentCompaction } from "./agent-compaction-seam.js";
+import { attachContextNotices } from "./attach-context-notices.js";
 import { attachPinnedFiles } from "./attach-pinned-files.js";
 import { attachTrailingModelContext } from "./attach-trailing-model-context.js";
 import {
@@ -1896,6 +1904,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     // plugin/patches/auto-yield-after-tools-load.md.
     let yieldTriggerCleanup: (() => void) | null = null;
     let modelSwitchCleanup: (() => void) | undefined;
+    let agentCompactionCleanup: (() => void) | undefined;
     // Check if the model supports native image input
     const modelHasVision = params.model.input?.includes("image") ?? false;
     const toolsRaw = params.disableTools
@@ -2380,6 +2389,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     let session: Awaited<ReturnType<typeof createHeadlessAgentSession>>["session"] | undefined;
     let removeReplyTimeContext: (() => void) | undefined;
     let removePinnedFiles: (() => void) | undefined;
+    let removeContextNotices: (() => void) | undefined;
     let removeTrailingModelContext: (() => void) | undefined;
     let removeToolResultContextGuard: (() => void) | undefined;
     let removeTeamChatRunInputRecord: (() => void) | undefined;
@@ -2513,6 +2523,10 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       let modelSwitchPausePropagated = false;
       let modelSwitchSnapshot: PlayerOneCompactionSafeSeamSnapshot | undefined;
       let compactionWarningMonitor: ReturnType<typeof createCompactionWarningMonitor> | undefined;
+      // The context notices at 60/80/90% (context-notices.ts): fed the same
+      // projection as the warning monitor, delivered by attach-context-notices.
+      let contextNoticeMonitor: ReturnType<typeof createContextNoticeMonitor> | undefined;
+      let takeContextNotice: (() => { notice: ContextNotice; entry: AgentMessage } | undefined) | undefined;
       let refreshCompactionBoundaryInputs: (() => void) | undefined;
       const configuredExtraParams = resolveExtraParams({
         cfg: params.config,
@@ -2735,6 +2749,20 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           return { accepted: true };
         });
       }
+      // The agent's own compaction (`oc_subagents` action `compact`,
+      // run/agent-compaction-seam.ts): a request on this attempt's scheduler,
+      // compacted at the next safe seam by the same path as every other.
+      if (!engramCompactionSession) {
+        agentCompactionCleanup = registerRunAgentCompaction([params.sessionKey ?? "", sandboxSessionKey ?? ""], () => {
+          const scheduler = playerOneCompactionScheduler;
+          const boundaries = compactionBoundaries;
+          if (!scheduler || !boundaries || !scheduler.requestImmediateCompaction("agent_requested", boundaries)) {
+            return { accepted: false, reason: "unavailable" };
+          }
+          log.info(`agent requested compaction: runId=${params.runId} sessionKey=${params.sessionKey ?? "?"}`);
+          return { accepted: true };
+        });
+      }
       let fallbackSystemEntry = params.resumeFailedTurn
         ? undefined
         : prepareFallbackTransitionContext({
@@ -2775,6 +2803,16 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       if (pinnedFiles) {
         removePinnedFiles = attachPinnedFiles(activeSession.agent, {
           prepared: pinnedFiles,
+          sessionKey: params.sessionKey,
+        });
+      }
+      // Also before the trailing context, which must stay the last message of
+      // the call that sends it. The monitor is made with the boundaries below;
+      // the first poll comes after that.
+      if (!engramCompactionSession && warningSessionKey) {
+        removeContextNotices = attachContextNotices(activeSession.agent, {
+          take: () => takeContextNotice?.(),
+          compactionPending: () => playerOneCompactionScheduler?.getPendingRequest() !== undefined,
           sessionKey: params.sessionKey,
         });
       }
@@ -2857,6 +2895,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
                     estimatedImmutablePromptTokens,
                     preflightImpossibleFitReason !== undefined,
                   );
+                contextNoticeMonitor?.observe(projectedTokens);
                 playerOneCompactionScheduler?.observeProjectedInputTokens(projectedTokens, compactionBoundaries);
                 // transformContext runs after the preceding tool batch is
                 // durable and before the next provider subcall. Pause here so
@@ -3490,6 +3529,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
                 }
                 const projectedTokens =
                   /* secret-scan-ok -- token count */ warningMonitor.observeAssistantPromptTokens(promptTokens);
+                contextNoticeMonitor?.observe(projectedTokens);
                 playerOneCompactionScheduler?.observeProjectedInputTokens(projectedTokens, compactionBoundaries);
                 params.onProviderPromptTokens?.(projectedTokens);
               },
@@ -3832,6 +3872,25 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
               `[compaction-warning] suppressed session=${warningSessionKey} mechanism=${boundaries.suppression} generation=${generation}`,
             );
           }
+          if (warningSessionKey && generation && !preflightImpossibleFitReason) {
+            const noticeModel = `${params.provider.trim()}/${params.modelId.trim()}`;
+            const noticeMonitor = createContextNoticeMonitor({
+              getBoundaries: () => compactionBoundaries,
+              history: readContextNoticeHistory({
+                entries: sessionManager.getEntries(),
+                generation,
+                model: noticeModel,
+              }),
+              warningGiven: warningRuntime?.initialState.emitted === true,
+            });
+            contextNoticeMonitor = noticeMonitor;
+            takeContextNotice = () => {
+              const notice = noticeMonitor.take();
+              return notice
+                ? { notice, entry: buildContextNoticeEntry(notice, { generation, model: noticeModel }) }
+                : undefined;
+            };
+          }
           compactionWarningMonitor = preflightImpossibleFitReason
             ? undefined
             : createCompactionWarningMonitor({
@@ -3839,6 +3898,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
                 estimatedImmutablePromptTokens,
                 ...(warningRuntime ? { initialState: warningRuntime.initialState } : {}),
                 onWarning: (projectedTokens) => {
+                  // The last rung: no context notice follows it in this generation.
+                  contextNoticeMonitor?.noteWarningGiven();
                   if (!warningSessionKey || !generation) {
                     return;
                   }
@@ -4594,6 +4655,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       removeReplyTimeContext?.();
       removeTrailingModelContext?.();
       removePinnedFiles?.();
+      removeContextNotices?.();
       removeToolResultContextGuard?.();
       removeTeamChatRunInputRecord?.();
       // G1 patch (auto-yield-after-tools-load): drop the per-session yield
@@ -4601,6 +4663,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       // call into this attempt's (now disposed) abort controller.
       yieldTriggerCleanup?.();
       modelSwitchCleanup?.();
+      agentCompactionCleanup?.();
       const toolFlushTimeoutMs = resolveTeardownIdleWaitMs({
         yieldDetected,
         yieldSettleTimeoutMs,

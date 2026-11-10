@@ -1,7 +1,18 @@
 import type { CompactionBoundaries } from "./compaction-boundaries.js";
 import { isCompactionImpossibleFitReason, type CompactionImpossibleFitReason } from "./compaction-policy.js";
 
-export type PlayerOneCompactionRequestCause = "estimated_threshold" | "output_allowance_exhausted";
+/**
+ * Why a compaction is pending. `agent_requested` is the session's own agent
+ * asking, through `oc_subagents` action `compact` (run/agent-compaction-seam.ts):
+ * held until the next safe seam like the output floor, and never a reason to
+ * end the turn, whatever the compaction's outcome.
+ */
+export type PlayerOneCompactionRequestCause = "estimated_threshold" | "output_allowance_exhausted" | "agent_requested";
+
+/** Causes that stay pending until the seam, whatever the next size observation says. */
+function isHeldCause(cause: PlayerOneCompactionRequestCause | undefined): boolean {
+  return cause === "output_allowance_exhausted" || cause === "agent_requested";
+}
 
 export type PlayerOneCompactionRequest = {
   mechanism: "local_player_one";
@@ -16,7 +27,7 @@ export type PlayerOneCompactionScheduler = {
     boundaries?: CompactionBoundaries,
   ) => PlayerOneCompactionRequest | undefined;
   requestImmediateCompaction: (
-    cause: Extract<PlayerOneCompactionRequestCause, "output_allowance_exhausted">,
+    cause: Exclude<PlayerOneCompactionRequestCause, "estimated_threshold">,
     boundaries?: CompactionBoundaries,
   ) => PlayerOneCompactionRequest | undefined;
   getPendingRequest: () => PlayerOneCompactionRequest | undefined;
@@ -46,7 +57,10 @@ export function createPlayerOneCompactionContinuationGate(): PlayerOneCompaction
 
   return {
     resolvePausedCompaction(result) {
-      if (result.ok && result.compacted) {
+      // An agent's own request is optional: whatever became of it (compacted,
+      // nothing to reduce, failed), the turn it paused goes on. The durable
+      // status entry tells the model the outcome.
+      if ((result.ok && result.compacted) || result.cause === "agent_requested") {
         return { action: "resume_after_compaction" };
       }
       if (result.ok && result.reason === "no_real_history" && result.cause !== "output_allowance_exhausted") {
@@ -118,7 +132,7 @@ export function createPlayerOneCompactionScheduler(params: {
         typeof projectedInputTokens === "number" && Number.isFinite(projectedInputTokens)
           ? Math.max(0, Math.floor(projectedInputTokens))
           : 0;
-      if (pendingRequest?.cause === "output_allowance_exhausted") {
+      if (pendingRequest && isHeldCause(pendingRequest.cause)) {
         if (pendingRequest.boundaries !== boundaries) {
           pendingRequest = { ...pendingRequest, boundaries };
         }
@@ -156,6 +170,12 @@ export function createPlayerOneCompactionScheduler(params: {
         return undefined;
       }
       if (pendingRequest?.cause === cause && pendingRequest.boundaries === boundaries) {
+        return pendingRequest;
+      }
+      // The agent asking while another compaction is already pending joins
+      // it: one is coming at the seam either way, and the pending cause keeps
+      // its own handling (the output floor still ends a turn it cannot save).
+      if (cause === "agent_requested" && pendingRequest) {
         return pendingRequest;
       }
       return setPendingRequest({

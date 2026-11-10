@@ -38,6 +38,13 @@ export const AGENT_TURN_CONTEXT_WIRE_STAMP = "playerOneAgentTurnContext";
  * deleted `playerOneSystem`.
  */
 export const PINNED_FILES_WIRE_STAMP = "playerOnePinnedFiles";
+/**
+ * Wire-only marker naming a converted `context-notice` entry
+ * (`pi-embedded-runner/run/attach-context-notices.ts`). A notice due at a run's
+ * first call sits right after the operator's message, where the pinned files
+ * sit, so it is kept apart on the same terms and on a replay too.
+ */
+export const CONTEXT_NOTICE_WIRE_STAMP = "playerOneContextNotice";
 
 /**
  * Marks the text block a converted typed entry carries, so the per-call
@@ -179,6 +186,9 @@ function convertSystemMessage(message: AgentMessage, meta: SystemEntryMeta): Age
   if (meta.type === "pinned-files") {
     next[PINNED_FILES_WIRE_STAMP] = true;
   }
+  if (meta.type === "context-notice") {
+    next[CONTEXT_NOTICE_WIRE_STAMP] = true;
+  }
   return next as unknown as AgentMessage;
 }
 
@@ -207,14 +217,20 @@ export function isPinnedFilesMessage(message: unknown): boolean {
 
 /**
  * An entry the runtime writes again after a compaction instead of having it
- * summarised: the trailing context and the pinned files. Each is the runtime's
- * own context rather than anything said, sits right after the operator's
- * message, and must keep its exact bytes on replay, so every such copy is
- * never merged with a neighbour, never counted as a turn, and never handed to
- * the summariser (where it would read as `[User]: ...`).
+ * summarised: the trailing context and the pinned files; and a context notice,
+ * which a compaction makes stale rather than worth summarising. Each is the
+ * runtime's own context rather than anything said, may sit right after the
+ * operator's message, and must keep its exact bytes on replay, so every such
+ * copy is never merged with a neighbour, never counted as a turn, and never
+ * handed to the summariser (where it would read as `[User]: ...`).
  */
 export function isRedeliveredContextMessage(message: unknown): boolean {
-  return isAgentTurnContextMessage(message) || isPinnedFilesMessage(message);
+  return isAgentTurnContextMessage(message) || isPinnedFilesMessage(message) || isContextNoticeMessage(message);
+}
+
+/** Is this message a context notice (`context-notice`), live, converted or replayed? */
+export function isContextNoticeMessage(message: unknown): boolean {
+  return isTypedEntryMessage(message, "context-notice", CONTEXT_NOTICE_WIRE_STAMP);
 }
 
 /**

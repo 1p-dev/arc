@@ -72,7 +72,7 @@ export const NATIVE_TOOL_SUMMARIES: Readonly<Record<string, string>> = {
   oc_agents_list:
     "The authoritative roster of Player One agents in the current Project, each with a description and whether it can be dispatched; detail, one agent or its tool policy on request. Call before concluding an agent does not exist.",
   oc_subagents:
-    "Lists, kills or steers the subagents this session spawned. For managing subagent work already started; job workers are listed with worker_list.",
+    "Lists, kills or steers the subagents this session spawned; also sets this session's status line and compacts its own context. For managing subagent work already started; job workers are listed with worker_list.",
   oc_sessions_spawn:
     "Starts an ACP coding-harness session (Claude Code, Codex, Gemini) with runtime acp. For a new Player One agent chat use teammate start; the subagent runtime is deprecated compatibility.",
   oc_sessions_list:

@@ -61,7 +61,8 @@ function readCompactionWarningHistory(message: unknown): CompactionWarningHistor
   return generation && model ? { generation, model } : undefined;
 }
 
-function readAssistantPromptObservation(message: unknown):
+/** A reply's `provider/model` and the provider's count of the prompt it answered. */
+export function readAssistantPromptObservation(message: unknown):
   | {
       model?: string;
       promptTokens?: number;
@@ -181,15 +182,28 @@ export function resolveCompactionWarningRuntimeState(params: {
   return result({ armed: true, emitted: false, authoritativeRearmPending: false });
 }
 
-function buildCompactionWarningText(remainingTokens: number): string {
+/**
+ * The last rung of the ladder the context notices start (`context-notices.ts`),
+ * so it shows the same figures they do. Since 2026-11-10 an agent may start its
+ * own compaction (`oc_subagents` action `compact`), so the text offers that
+ * instead of forbidding it; the automatic one still cannot be put off.
+ */
+export function buildCompactionWarningText(params: {
+  projectedTokens: number;
+  contextWindowTokens: number;
+  remainingTokens: number;
+}): string {
+  const format = (value: number) => Math.round(value).toLocaleString("en-US");
+  const pct =
+    params.contextWindowTokens > 0
+      ? Math.min(100, Math.floor((params.projectedTokens / params.contextWindowTokens) * 100))
+      : 100;
   return `[Pre-compaction notice]
-Automatic context compaction is approaching. About ${remainingTokens} input tokens remain before the platform-managed trigger.
+Automatic context compaction is near: your context is ${pct}% full, about ${format(params.projectedTokens)} of ${format(params.contextWindowTokens)} tokens, and about ${format(params.remainingTokens)} remain before the platform compacts it.
 
-If work is active, continue it and leave it in a state that can be resumed from a checkpoint before the trigger is reached. If no work is active, do not start or repeat work solely because of this notice.
+If work is active, continue it and leave it in a state that can be resumed from a checkpoint: save whatever must outlive the summary, and pin a short note of where you are if you need one. If this is a good place to pause, you can compact now with \`oc_subagents\` action \`compact\` instead of waiting. The automatic compaction cannot be deferred or cancelled. If no work is active, do not start or repeat work solely because of this notice.
 
-Tell the user only if compaction may interrupt a sensitive operation, requires their choice, or risks losing content that must remain exact. Do not announce routine compaction.
-
-The platform controls compaction. Do not attempt to start, defer or cancel it.`;
+Tell the user only if compaction may interrupt a sensitive operation, requires their choice, or risks losing content that must remain exact. Do not announce routine compaction.`;
 }
 
 async function defaultDeliver(params: DeliverSessionInputParams): Promise<DeliverSessionInputResult> {
@@ -223,7 +237,11 @@ export function emitCompactionWarning(params: {
           input: {
             kind: "system",
             type: "compaction-warning",
-            text: buildCompactionWarningText(remainingTokens),
+            text: buildCompactionWarningText({
+              projectedTokens,
+              contextWindowTokens: params.boundaries.contextWindowTokens, // secret-scan-ok -- token count
+              remainingTokens,
+            }),
             severity: "warn",
             rollupKey: COMPACTION_WARNING_ROLLUP_KEY,
             modelContextLimit: 1,

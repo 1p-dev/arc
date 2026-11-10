@@ -82,6 +82,12 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "model-refused", // requested model switch was rejected by the context-fit guard
   "compaction", // history compacted
   "compaction-warning", // context is approaching the platform-managed compaction trigger
+  // The context first passed 60%, 80% or 90% of the model's window in this
+  // generation (`agents/context-notices.ts`): the figures, and that the agent
+  // may save and compact at a good place. Placed right before a model call the
+  // turn makes anyway (`run/attach-context-notices.ts`), so it never starts a
+  // turn and needs no tool classification. Hidden; runtime-written only.
+  "context-notice",
   "abort", // run interrupted
   "gateway-restart", // runtime went down / came back
   "mode-change", // a conversation mode was enabled or disabled
@@ -288,6 +294,9 @@ export type SystemEntryType = (typeof SYSTEM_ENTRY_TYPE_VALUES)[number];
 export const RUNTIME_WRITTEN_SYSTEM_ENTRY_TYPES = [
   "pinned-files",
   "manager-stop",
+  // A forged one would tell the agent its context is full, and the monitor
+  // reads the given marks back from the transcript.
+  "context-notice",
 ] as const satisfies readonly SystemEntryType[];
 
 /** The types a caller may send in. */
@@ -542,6 +551,7 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   "gateway-restart": "omit",
   compaction: "omit",
   "compaction-warning": "omit",
+  "context-notice": "omit",
   "tool-guard": "omit",
   "tool-call-recovery": "omit",
   "cli-watchdog": "omit",

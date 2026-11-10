@@ -105,14 +105,14 @@ describe("emitCompactionWarning", () => {
       input: {
         kind: "system",
         type: "compaction-warning",
+        // Since 2026-11-10 the agent may compact itself: the text offers that
+        // and shows the same figures a context notice does.
         text: `[Pre-compaction notice]
-Automatic context compaction is approaching. About 8500 input tokens remain before the platform-managed trigger.
+Automatic context compaction is near: your context is 85% full, about 171,500 of 200,000 tokens, and about 8,500 remain before the platform compacts it.
 
-If work is active, continue it and leave it in a state that can be resumed from a checkpoint before the trigger is reached. If no work is active, do not start or repeat work solely because of this notice.
+If work is active, continue it and leave it in a state that can be resumed from a checkpoint: save whatever must outlive the summary, and pin a short note of where you are if you need one. If this is a good place to pause, you can compact now with \`oc_subagents\` action \`compact\` instead of waiting. The automatic compaction cannot be deferred or cancelled. If no work is active, do not start or repeat work solely because of this notice.
 
-Tell the user only if compaction may interrupt a sensitive operation, requires their choice, or risks losing content that must remain exact. Do not announce routine compaction.
-
-The platform controls compaction. Do not attempt to start, defer or cancel it.`,
+Tell the user only if compaction may interrupt a sensitive operation, requires their choice, or risks losing content that must remain exact. Do not announce routine compaction.`,
         severity: "warn",
         rollupKey: "compaction:warning",
         modelContextLimit: 1,

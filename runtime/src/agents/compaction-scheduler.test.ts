@@ -151,6 +151,32 @@ describe("createPlayerOneCompactionScheduler", () => {
     expect(onTrigger).toHaveBeenCalledOnce();
   });
 
+  it("holds an agent's own request until the next safe seam, whatever the size says, and never takes the floor's place", () => {
+    const onTrigger = vi.fn();
+    const scheduler = createPlayerOneCompactionScheduler({ boundaries, onTrigger });
+
+    expect(scheduler.requestImmediateCompaction("agent_requested")).toMatchObject({
+      mechanism: "local_player_one",
+      cause: "agent_requested",
+      boundaries,
+    });
+    // A small context still compacts: the agent chose the place, not a threshold.
+    expect(scheduler.observeProjectedInputTokens(1_000)).toMatchObject({ cause: "agent_requested" });
+    // Asking twice before the seam is one compaction.
+    expect(scheduler.requestImmediateCompaction("agent_requested")?.cause).toBe("agent_requested");
+    expect(onTrigger).toHaveBeenCalledOnce();
+    expect(() => pauseForPendingPlayerOneCompaction(scheduler)).toThrowError(PlayerOneCompactionSafeSeamPause);
+
+    // Joining a pending output-floor compaction keeps the floor's cause.
+    const floor = createPlayerOneCompactionScheduler({ boundaries });
+    floor.requestImmediateCompaction("output_allowance_exhausted");
+    expect(floor.requestImmediateCompaction("agent_requested")?.cause).toBe("output_allowance_exhausted");
+
+    // Where Player One does not own compaction, the request is refused.
+    const server = createPlayerOneCompactionScheduler({ boundaries: { ...boundaries, suppression: "openai_server" } });
+    expect(server.requestImmediateCompaction("agent_requested")).toBeUndefined();
+  });
+
   it("pauses before the next provider subcall after a post-call crossing", () => {
     const scheduler = createPlayerOneCompactionScheduler({ boundaries, thresholdEnabled: true });
 
@@ -377,6 +403,20 @@ describe("createPlayerOneCompactionScheduler", () => {
 });
 
 describe("createPlayerOneCompactionContinuationGate", () => {
+  it.each([
+    ["compacted", { ok: true, compacted: true }],
+    ["found nothing to reduce", { ok: true, compacted: false, reason: "keep_recent_consumed_history" }],
+    ["had no history", { ok: true, compacted: false, reason: "no_real_history" }],
+    ["failed", { ok: false, compacted: false, reason: "provider error" }],
+    ["could not fit", { ok: true, compacted: false, reason: "newest_turn_exceeds_model_window" }],
+  ] as const)("resumes the turn an agent's own compaction paused when it %s", (_outcome, result) => {
+    const gate = createPlayerOneCompactionContinuationGate();
+    expect(gate.resolvePausedCompaction({ ...result, cause: "agent_requested" })).toEqual({
+      action: "resume_after_compaction",
+    });
+    expect(gate.consumeThresholdSuppression()).toBe(false);
+  });
+
   it("consumes a no-history threshold bypass exactly once", () => {
     const gate = createPlayerOneCompactionContinuationGate();
 
