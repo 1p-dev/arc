@@ -35,7 +35,7 @@ Pins are read from the workspace of the session they are pinned to. Put the arc 
 Load your tools first: `tools_load` with `toolsets: ["arc"]` and `tools: ["exec"]`.
 
 1. **Agree the basics with the operator:** the arc's name and what it is for, and the repository's remote, or whether to create one.
-2. **Make the folder** and clone the remote into `git/`.
+2. **Make the folder,** then, from inside it, clone the remote into `git/`, or make `git/` and run `git init` in it when there is no remote. Before you call it done, check where it landed: `git -C <arc>/git rev-parse --show-toplevel` must end in `<arc>/git`.
 3. **Create the repository's top level,** which is the main chat's part: `PLAN.md`, `plans/`, `tasks/open/`, `tasks/active/`, `tasks/done/`, `requests/inbox/`, `requests/answered/` and `notes/`. Git keeps no empty folder, so put a `.gitkeep` in each. Commit and push. A project that shares a repository with others is a folder in it with the same shape.
 4. **Write `README.md`:** what the arc is for, where its repository lives, and the layout as you have shaped it.
 5. **Write the main chat's directive with the operator,** in `private/directives/main.md`, and have the operator agree it. It says what the project is, with a link to `PLAN.md`; that the main chat holds the big picture and hands the rest down; what the operator wants to hear about, how soon, and what not; what the main chat may decide alone; and the tone of the project. Keep it short: it is read in full after every compaction.
