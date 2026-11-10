@@ -120,6 +120,61 @@ function logPruned(result: JournalPruneResult): void {
   }
 }
 
+/**
+ * New entries between two checks of the cap. The daily prune alone would let
+ * a busy arc run far past the cap between runs; every this many new entries
+ * the same prune runs, so the journal runs at most about this far over.
+ */
+export const JOURNAL_CAP_CHECK_EVERY = 250;
+
+export type JournalCapCheck = {
+  /** Count one new entry; every `every`, start a prune unless one is running. Never waits. */
+  noteWrite: () => void;
+  /** The prune in flight, if any, for a test or a shutdown to await. */
+  settled: () => Promise<void>;
+};
+
+export function createJournalCapCheck(params: {
+  every?: number;
+  prune: () => Promise<JournalPruneResult>;
+}): JournalCapCheck {
+  const every = Math.max(1, Math.floor(params.every ?? JOURNAL_CAP_CHECK_EVERY));
+  let writes = 0;
+  let running: Promise<void> | null = null;
+  return {
+    noteWrite: () => {
+      writes += 1;
+      // Off the write's path: the write that tips the count has already
+      // returned by the time the first batch runs. A check that falls while
+      // one is running waits for the next write after it settles.
+      if (writes < every || running) {
+        return;
+      }
+      writes = 0;
+      running = params
+        .prune()
+        .then(logPruned, (error: unknown) =>
+          log.warn(`evt=journal-prune-failed: ${error instanceof Error ? error.message : String(error)}`),
+        )
+        .finally(() => {
+          running = null;
+        });
+    },
+    settled: () => running ?? Promise.resolve(),
+  };
+}
+
+// One check per process, whichever module graph writes. Nothing opens
+// journal.db until the first prune runs.
+const CAP_CHECK_SLOT = Symbol.for("player-one.journal.cap-check");
+
+export function journalCapCheck(): JournalCapCheck {
+  return resolveGlobalSingleton<JournalCapCheck>(CAP_CHECK_SLOT, () => {
+    const store = createJournalStore();
+    return createJournalCapCheck({ prune: () => pruneJournal({ store, now: Date.now }) });
+  });
+}
+
 type PruneSlot = { unregister: (() => void) | null };
 
 // One registration per process, whichever module graph starts it.
