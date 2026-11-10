@@ -498,6 +498,11 @@ export const TOOLS_ANY_ACTIVE = [
   // D28): widening waits for the operator's card, so it is safe for every
   // active agent; a jailed agent is refused a share by the service itself.
   "share",
+  // Arc's journal (private-repo/1p/plans/arc/PLAN.md, "The journal"): loadable by every
+  // active agent through the `arc` toolset, never force-loaded or hinted, so an
+  // agent that does not load it sees no change. The writer is always the run's
+  // own session. NOT in SUPPORT_TOOLS or SANDBOX_BUILTINS.
+  "journal",
   // Host file + shell built-ins -- loadable (not force-loaded) for every
   // active agent; exec-approvals gate execution at runtime.
   ...TOOLS_CODING,

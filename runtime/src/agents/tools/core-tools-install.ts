@@ -85,6 +85,7 @@ import {
   createWorkerListTool,
   createWorkerStatusTool,
 } from "../../agents/tools/jobs/workers.js";
+import { createJournalTool } from "../../agents/tools/journal-tool.js";
 import { createLogsQueryTool } from "../../agents/tools/logs-query.js";
 import { createModelsTool } from "../../agents/tools/models.js";
 import { createOcVaultManageTool } from "../../agents/tools/oc-vault-manage-tool.js";
@@ -296,6 +297,9 @@ export function installCoreAgentTools(): void {
   api.registerTool((ctx: any) => createA2aConnectionsTool({ sessionKey: ctx?.sessionKey, agentId: ctx?.agentId }));
   api.registerTool(() => createSignedRequestTool());
   api.registerTool((ctx: any) => createTodoTool({ sessionKey: ctx?.sessionKey, agentId: ctx?.agentId }));
+  // Arc's journal (private-repo/1p/plans/arc/PLAN.md, "The journal"): loadable by every
+  // active agent through the `arc` toolset, never force-loaded; the writer is this run's session.
+  api.registerTool((ctx) => createJournalTool({ sessionKey: ctx.sessionKey }));
   // The operator's notes and time zone, on their card: every non-sandboxed
   // agent's (TOOLS_ANY_ACTIVE), refused in-tool to a jailed agent and in a
   // chat another instance started.

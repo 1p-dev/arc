@@ -1,0 +1,196 @@
+import { Type } from "@sinclair/typebox";
+import { encodeJournalCursor } from "../../journal/cursor.js";
+import { JOURNAL_LIMITS, JOURNAL_SCOPES, JOURNAL_STATUSES } from "../../journal/fields.js";
+import { appendJournalEntry, queryJournal, type JournalServiceDeps } from "../../journal/service.js";
+import type { JournalEntryView } from "../../journal/store.js";
+import { optionalStringEnum, stringEnum } from "../schema/typebox.js";
+import { jsonResult, ToolInputError } from "./common.js";
+import { toolErrorResult } from "./registry/tool-result.js";
+
+/**
+ * `journal`: arc's shared record (private-repo/1p/plans/arc/PLAN.md, "The
+ * journal"). A session writes short entries about what it is doing and has
+ * done, and reads its branch's entries, so that detail stays in the journal
+ * instead of travelling up the tree in messages.
+ *
+ * In the on-demand `arc` toolset and loadable by every active agent, never
+ * force-loaded: no ordinary agent's tools array or prompt changes until it
+ * loads it. The writer is the session the run belongs to; no parameter names
+ * a session, a manager or a root, and the argument check refuses one that
+ * tries.
+ */
+
+export const JOURNAL_TOOL_NAME = "journal";
+
+/** Bytes of entries one read hands the model, at most. */
+export const JOURNAL_TOOL_MAX_BYTES = 24_000;
+
+const DESCRIPTION =
+  "Arc's journal: the shared record of what each session in a tree is doing and has done. " +
+  "action=write records one entry for THIS session: status (active, waiting, blocked, completed or failed) and a short note are required; taskId and files (paths you touched, as data) are optional. " +
+  "Put the detail of your work here rather than in messages up the tree. " +
+  "action=read returns entries newest first, from your own branch (you and every session below you) unless scope says tree or all; filter by since, until or withinMinutes, status, file (a file name or the tail of a path), taskId, who (a label or session key) and text. " +
+  "A result with next has more: pass it back as cursor.";
+
+const JournalInput = Type.Object(
+  {
+    action: stringEnum(["write", "read"] as const, {
+      description: "write: add an entry for this session. read: list entries.",
+    }),
+    status: optionalStringEnum(JOURNAL_STATUSES, {
+      description: "write (required): where this session's work stands. read: only entries with this status.",
+    }),
+    note: Type.Optional(
+      Type.String({
+        maxLength: JOURNAL_LIMITS.noteChars,
+        description: "write (required): what you are doing or have done, in a line or two.",
+      }),
+    ),
+    taskId: Type.Optional(
+      Type.String({
+        maxLength: JOURNAL_LIMITS.taskIdChars,
+        description: "write: the task this entry is about. read: only entries for this task.",
+      }),
+    ),
+    files: Type.Optional(
+      Type.Array(Type.String({ maxLength: JOURNAL_LIMITS.pathChars }), {
+        maxItems: JOURNAL_LIMITS.files,
+        description: "write: the files this entry is about, as paths relative to the workspace.",
+      }),
+    ),
+    scope: optionalStringEnum(JOURNAL_SCOPES, {
+      description: "read: branch (default: you and everything below you), tree (your whole tree) or all.",
+    }),
+    since: Type.Optional(Type.String({ description: "read: entries at or after this ISO 8601 time." })),
+    until: Type.Optional(Type.String({ description: "read: entries at or before this ISO 8601 time." })),
+    withinMinutes: Type.Optional(
+      Type.Integer({
+        minimum: 1,
+        maximum: JOURNAL_LIMITS.withinMinutesMax,
+        description: "read: entries from the last this many minutes (instead of since).",
+      }),
+    ),
+    file: Type.Optional(
+      Type.String({
+        maxLength: JOURNAL_LIMITS.pathChars,
+        description: "read: entries naming this file: a file name (store.ts) or the tail of a path (journal/store.ts).",
+      }),
+    ),
+    who: Type.Optional(
+      Type.String({ maxLength: JOURNAL_LIMITS.whoChars, description: "read: entries by this label or session key." }),
+    ),
+    text: Type.Optional(
+      Type.String({ maxLength: JOURNAL_LIMITS.textChars, description: "read: entries whose note contains this text." }),
+    ),
+    limit: Type.Optional(
+      Type.Integer({
+        minimum: 1,
+        maximum: JOURNAL_LIMITS.maxLimit,
+        description: `read: at most this many entries (default ${JOURNAL_LIMITS.defaultLimit}).`,
+      }),
+    ),
+    cursor: Type.Optional(Type.String({ maxLength: 32, description: "read: the next value of a previous read." })),
+  },
+  { additionalProperties: false },
+);
+
+const WRITE_ONLY: readonly string[] = ["note", "files"];
+const READ_ONLY: readonly string[] = [
+  "scope",
+  "since",
+  "until",
+  "withinMinutes",
+  "file",
+  "who",
+  "text",
+  "limit",
+  "cursor",
+];
+
+/**
+ * A parameter of the other action, named, or null. One schema serves both
+ * actions, so the argument check cannot see that `who` on a write would be
+ * dropped: a model that thinks it can say who wrote is told it cannot.
+ */
+function misplacedParameters(params: Record<string, unknown>): string | null {
+  const write = params.action === "write";
+  const present = (write ? READ_ONLY : WRITE_ONLY).filter((name) => params[name] !== undefined);
+  if (present.length === 0) {
+    return null;
+  }
+  return write
+    ? `write does not take ${present.join(", ")}: those filter a read, and the writer is always this session.`
+    : `read does not take ${present.join(", ")}: those are for a write.`;
+}
+
+/** One entry as the model reads it: the time as ISO, and empty fields left out. */
+function entryForModel(entry: JournalEntryView, withRoot: boolean): Record<string, unknown> {
+  return {
+    at: new Date(entry.at).toISOString(),
+    who: entry.who,
+    session: entry.sessionKey,
+    ...(entry.managerKey ? { manager: entry.managerKey } : {}),
+    ...(withRoot ? { root: entry.rootKey } : {}),
+    status: entry.status,
+    ...(entry.taskId ? { taskId: entry.taskId } : {}),
+    ...(entry.files.length > 0 ? { files: entry.files } : {}),
+    note: entry.note,
+  };
+}
+
+export function createJournalTool(ctx: { sessionKey?: string }, deps?: () => JournalServiceDeps) {
+  return {
+    name: JOURNAL_TOOL_NAME,
+    label: "Journal",
+    description: DESCRIPTION,
+    parameters: JournalInput,
+    async execute(toolCallId: string, params: Record<string, unknown>) {
+      const sessionKey = ctx.sessionKey?.trim();
+      if (!sessionKey) {
+        return toolErrorResult("no_session", "This run has no session to journal for.");
+      }
+      if (params.action !== "write" && params.action !== "read") {
+        throw new ToolInputError("action must be write or read.");
+      }
+      const misplaced = misplacedParameters(params);
+      if (misplaced) {
+        throw new ToolInputError(misplaced);
+      }
+      if (params.action === "write") {
+        const written = await appendJournalEntry(
+          { sessionKey, raw: params, idemKey: toolCallId ? `tool:${toolCallId}` : null },
+          deps?.(),
+        );
+        if (!written.ok) {
+          throw new ToolInputError(written.message);
+        }
+        return jsonResult({
+          written: true,
+          id: written.id,
+          at: new Date(written.at).toISOString(),
+          who: written.identity.who,
+          ...(written.duplicate ? { duplicate: true } : {}),
+        });
+      }
+      const result = queryJournal(
+        { readerSessionKey: sessionKey, raw: params, maxBytes: JOURNAL_TOOL_MAX_BYTES },
+        deps?.(),
+      );
+      if (!result.ok) {
+        throw new ToolInputError(result.message);
+      }
+      const { page } = result;
+      return jsonResult({
+        scope: result.scope,
+        entries: page.entries.map((entry) => entryForModel(entry, result.scope === "all")),
+        ...(page.next ? { next: encodeJournalCursor(page.next) } : {}),
+        ...(page.next && page.windowFull
+          ? {
+              searched: `Looked through ${page.scanned} entries without filling the page; pass next as cursor to look further back.`,
+            }
+          : {}),
+        ...(result.branchTruncated ? { branchTruncated: true } : {}),
+      });
+    },
+  };
+}

@@ -368,6 +368,17 @@ const TOOLSET_LIST: readonly Toolset[] = [
       "cleanup is NOT needed and not in this toolset. `killAll` is UI-only.",
     tools: ["flow_triggers_list", "flow_triggers_unregister_flow", "flow_triggers_set_state", "flow_triggers_fire"],
   },
+
+  // ── Arc ───────────────────────────────────────────────────────────────
+  // Arc's tools (private-repo/1p/plans/arc/PLAN.md): an agent in an arc tree loads
+  // them as one; nothing here is force-loaded, so no other agent's tools change.
+  {
+    id: "arc",
+    label: "Arc",
+    description:
+      "Arc's shared record: write this session's journal entries (status, note, task, files) and read the journal of your branch, your tree or everything.",
+    tools: ["journal"],
+  },
 ];
 
 const TOOLSET_INDEX: ReadonlyMap<string, Toolset> = new Map(TOOLSET_LIST.map((t) => [t.id, t]));

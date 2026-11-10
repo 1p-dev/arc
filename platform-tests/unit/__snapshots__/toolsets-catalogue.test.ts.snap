@@ -22,6 +22,14 @@ exports[`toolset catalogue as data > advertises exactly the pinned toolsets: ids
     ],
   },
   {
+    "description": "Arc's shared record: write this session's journal entries (status, note, task, files) and read the journal of your branch, your tree or everything.",
+    "id": "arc",
+    "label": "Arc",
+    "tools": [
+      "journal",
+    ],
+  },
+  {
     "description": "Render speech (a reply, a pronunciation, or a narration or voiceover file) and embed it as an inline audio player in the chat reply (different from oc_tts, which attaches audio for messaging channels and is unavailable on live voice calls).",
     "id": "audio",
     "label": "Inline audio reply",

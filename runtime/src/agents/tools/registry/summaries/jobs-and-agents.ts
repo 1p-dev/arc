@@ -119,6 +119,10 @@ export const JOB_AND_AGENT_SUMMARIES: Readonly<Record<string, string>> = {
   site_admin:
     "The main agent's admin switchboard: list and edit agents' identity and skills, read and update site config in validated batches, restart the gateway and run the post-update walkthrough. Tool policy is not editable here.",
 
+  // ── Arc ───────────────────────────────────────────────────────────────
+  journal:
+    "Arc's shared record: writes this session's status (active, waiting, blocked, completed, failed) with its task and files, and reads its branch's entries by time, status, file, task, writer or text.",
+
   // ── Sandboxed agents and their owner ──────────────────────────────────
   suggestion_record:
     "For a sandboxed agent: leaves a one-way note for its owner about a pattern, an unfulfilled request, a missing tool or knowledge, or odd tool behavior, ten per conversation. No customer personal data.",
