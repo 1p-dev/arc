@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { requireNodeSqlite } from "../memory/sqlite.js";
 import { ensureJournalSchema } from "../player-one-db/journal-schema.js";
 import { resolveJournalDbFilePath } from "../player-one-db/journal-store-path.js";
@@ -32,8 +33,12 @@ import { runSqliteWrite } from "../player-one-db/write-slot.js";
 /** The busy wait a synchronous statement may spend; the write slot's budget for an asynchronous one. */
 export const JOURNAL_DB_BUSY_TIMEOUT_MS = 5_000;
 
+const log = createSubsystemLogger("journal");
+
 let database: DatabaseSync | null = null;
 let pathOverride: string | null = null;
+/** One line per run of failed opens, not one per call: every session journals every few minutes. */
+let openFailureLogged = false;
 
 export function resolveJournalDbPath(): string {
   if (pathOverride) {
@@ -45,31 +50,63 @@ export function resolveJournalDbPath(): string {
   return resolveJournalDbFilePath();
 }
 
-/** Open a journal database at `file` and bring its schema up to date. */
+/**
+ * journal.db cannot be opened: corrupt, not a database, or out of reach. The
+ * journal is unavailable and nothing else is (review of lane C, finding 9):
+ * each journal call fails with this, the boot never opens the file, and the
+ * next call tries again.
+ */
+export class JournalUnavailableError extends Error {
+  constructor(cause: unknown) {
+    super(`The journal database could not be opened: ${cause instanceof Error ? cause.message : String(cause)}`, {
+      cause,
+    });
+    this.name = "JournalUnavailableError";
+  }
+}
+
+/** Open a journal database at `file` and bring its schema up to date. Closes the handle if it cannot. */
 export function openJournalDb(file: string): DatabaseSync {
   const sqlite = requireNodeSqlite();
   const db = new sqlite.DatabaseSync(file);
-  // A new file only, before WAL and the first table: it takes the write lock
-  // on a file that exists, and SQLite ignores it once a table is there.
-  if (Number((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version) === 0) {
-    db.exec("PRAGMA auto_vacuum = INCREMENTAL;");
+  try {
+    // A new file only, before WAL and the first table: it takes the write lock
+    // on a file that exists, and SQLite ignores it once a table is there.
+    if (Number((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version) === 0) {
+      db.exec("PRAGMA auto_vacuum = INCREMENTAL;");
+    }
+    db.exec("PRAGMA journal_mode = WAL;");
+    db.exec("PRAGMA foreign_keys = ON;");
+    db.exec(`PRAGMA busy_timeout = ${JOURNAL_DB_BUSY_TIMEOUT_MS};`);
+    ensureJournalSchema(db);
+    return db;
+  } catch (error) {
+    // The constructor opens lazily, so a file that is not a database fails on
+    // the first statement with a live handle: close it, never leave it to GC.
+    db.close();
+    throw error;
   }
-  db.exec("PRAGMA journal_mode = WAL;");
-  db.exec("PRAGMA foreign_keys = ON;");
-  db.exec(`PRAGMA busy_timeout = ${JOURNAL_DB_BUSY_TIMEOUT_MS};`);
-  ensureJournalSchema(db);
-  return db;
 }
 
+/** The process's journal connection, opened on first use. Throws `JournalUnavailableError` when it cannot be. */
 export function getJournalDb(): DatabaseSync {
   if (database) {
     return database;
   }
   const file = resolveJournalDbPath();
-  if (file !== ":memory:") {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
+  try {
+    if (file !== ":memory:") {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+    }
+    database = openJournalDb(file);
+  } catch (error) {
+    if (!openFailureLogged) {
+      openFailureLogged = true;
+      log.warn(`evt=journal-db-unavailable: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    throw new JournalUnavailableError(error);
   }
-  database = openJournalDb(file);
+  openFailureLogged = false;
   return database;
 }
 

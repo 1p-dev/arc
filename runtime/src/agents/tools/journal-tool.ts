@@ -1,5 +1,6 @@
 import { Type } from "@sinclair/typebox";
 import { encodeJournalCursor } from "../../journal/cursor.js";
+import { JournalUnavailableError } from "../../journal/database.js";
 import { JOURNAL_LIMITS, JOURNAL_SCOPES, JOURNAL_STATUSES } from "../../journal/fields.js";
 import { appendJournalEntry, queryJournal, type JournalServiceDeps } from "../../journal/service.js";
 import type { JournalEntryView } from "../../journal/store.js";
@@ -156,41 +157,60 @@ export function createJournalTool(ctx: { sessionKey?: string }, deps?: () => Jou
       if (misplaced) {
         throw new ToolInputError(misplaced);
       }
-      if (params.action === "write") {
-        const written = await appendJournalEntry(
-          { sessionKey, raw: params, idemKey: toolCallId ? `tool:${toolCallId}` : null },
-          deps?.(),
-        );
-        if (!written.ok) {
-          throw new ToolInputError(written.message);
+      try {
+        return await act(sessionKey, toolCallId, params, deps?.());
+      } catch (error) {
+        if (error instanceof JournalUnavailableError) {
+          // Logged once where the open failed (journal/database.ts); the agent
+          // is told plainly, and the next call tries the file again.
+          return toolErrorResult(
+            "journal_unavailable",
+            "The journal cannot be opened on this instance, so nothing was written or read. Carry on with your work and tell your manager.",
+          );
         }
-        return jsonResult({
-          written: true,
-          id: written.id,
-          at: new Date(written.at).toISOString(),
-          who: written.identity.who,
-          ...(written.duplicate ? { duplicate: true } : {}),
-        });
+        throw error;
       }
-      const result = queryJournal(
-        { readerSessionKey: sessionKey, raw: params, maxBytes: JOURNAL_TOOL_MAX_BYTES },
-        deps?.(),
-      );
-      if (!result.ok) {
-        throw new ToolInputError(result.message);
-      }
-      const { page } = result;
-      return jsonResult({
-        scope: result.scope,
-        entries: page.entries.map((entry) => entryForModel(entry, result.scope === "all")),
-        ...(page.next ? { next: encodeJournalCursor(page.next) } : {}),
-        ...(page.next && page.windowFull
-          ? {
-              searched: `Looked through ${page.scanned} entries without filling the page; pass next as cursor to look further back.`,
-            }
-          : {}),
-        ...(result.branchTruncated ? { branchTruncated: true } : {}),
-      });
     },
   };
+}
+
+/** One write or read for `sessionKey`, once the call has been checked. */
+async function act(
+  sessionKey: string,
+  toolCallId: string,
+  params: Record<string, unknown>,
+  deps: JournalServiceDeps | undefined,
+) {
+  if (params.action === "write") {
+    const written = await appendJournalEntry(
+      { sessionKey, raw: params, idemKey: toolCallId ? `tool:${toolCallId}` : null },
+      deps,
+    );
+    if (!written.ok) {
+      throw new ToolInputError(written.message);
+    }
+    return jsonResult({
+      written: true,
+      id: written.id,
+      at: new Date(written.at).toISOString(),
+      who: written.identity.who,
+      ...(written.duplicate ? { duplicate: true } : {}),
+    });
+  }
+  const result = queryJournal({ readerSessionKey: sessionKey, raw: params, maxBytes: JOURNAL_TOOL_MAX_BYTES }, deps);
+  if (!result.ok) {
+    throw new ToolInputError(result.message);
+  }
+  const { page } = result;
+  return jsonResult({
+    scope: result.scope,
+    entries: page.entries.map((entry) => entryForModel(entry, result.scope === "all")),
+    ...(page.next ? { next: encodeJournalCursor(page.next) } : {}),
+    ...(page.next && page.windowFull
+      ? {
+          searched: `Looked through ${page.scanned} entries without filling the page; pass next as cursor to look further back.`,
+        }
+      : {}),
+    ...(result.branchTruncated ? { branchTruncated: true } : {}),
+  });
 }
