@@ -302,9 +302,6 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // The arc journal: one status entry for a named session; its writer, manager
     // and root come from that session's own row, never from the params.
     "journal.append",
-    // A session's pins, added or removed by the operator, recorded as the operator's.
-    "pins.add",
-    "pins.remove",
     // The workspace surface, moved out of the plugin in chunk 08. WRITE is
     // what these resolved to before the move: plugin-registered methods are
     // absent from this table and authorizeOperatorScopesForMethod defaults
@@ -905,6 +902,11 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "backup.import.plan",
   ],
   [ADMIN_SCOPE]: [
+    // A session's pins, added or removed as the operator: text that reads as the
+    // operator's after every compaction, and tools loaded by the session's own
+    // stamp, so ADMIN like `sessions.patch` and `chat.inject` (review of pins).
+    "pins.add",
+    "pins.remove",
     // Which services this instance signs requests to (signed-requests/). The
     // operator's alone: person-only in the handler as well.
     "signedRequests.destination.set",

@@ -17,6 +17,7 @@ const rootMock = vi.hoisted(() => vi.fn());
 vi.mock("../../sessions/pinned-files-root.js", () => ({ resolvePinnedFilesRoot: rootMock }));
 
 const { createPinsHandlers, PINS_RPC_METHODS: M } = await import("./pins-rpc.js");
+const { resolveRequiredOperatorScopeForMethod } = await import("../../gateway/method-scopes.js");
 
 const WORKER = "agent:main:subagent:worker";
 let tempRoot = "";
@@ -29,7 +30,7 @@ async function call(method: string, params: unknown): Promise<Call> {
   await createPinsHandlers()[method]?.({
     params,
     respond,
-    client: { connect: { role: "operator", scopes: ["operator.write"] } },
+    client: { connect: { role: "operator", scopes: ["operator.admin"] } },
   } as never);
   const [ok, result, error] = respond.mock.calls[0] ?? [];
   return { ok: ok === true, result, error };
@@ -73,6 +74,17 @@ afterEach(() => {
     process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   }
   fs.rmSync(tempRoot, { recursive: true, force: true });
+});
+
+describe("the scopes", () => {
+  // Review of pins, re-check must-fix 2: a write-scoped client is every
+  // internal re-entry and backend caller, so changing a session's pins as the
+  // operator is ADMIN, like sessions.patch and chat.inject.
+  it("pins.list is READ; pins.add and pins.remove are ADMIN", () => {
+    expect(resolveRequiredOperatorScopeForMethod(M.list)).toBe("operator.read");
+    expect(resolveRequiredOperatorScopeForMethod(M.add)).toBe("operator.admin");
+    expect(resolveRequiredOperatorScopeForMethod(M.remove)).toBe("operator.admin");
+  });
 });
 
 describe("pins.add, pins.list and pins.remove", () => {

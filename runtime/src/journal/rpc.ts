@@ -11,8 +11,13 @@
  */
 
 import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
+import {
+  type Checked,
+  invalidRequest,
+  readRequestParams,
+  readSessionKeyParam,
+} from "../gateway/server-methods/request-params.js";
 import type { GatewayRequestHandlers } from "../gateway/server-methods/types.js";
-import { isWellFormedSessionKey, normalizeSessionKey } from "../sessions/session-key-utils.js";
 import { encodeJournalCursor } from "./cursor.js";
 import { hasJournalControlCharacter } from "./fields.js";
 import { appendJournalEntry, queryJournal, type JournalRefusal, type JournalServiceDeps } from "./service.js";
@@ -42,44 +47,13 @@ const QUERY_PARAMS = new Set([
 
 type Handler = GatewayRequestHandlers[string];
 type Respond = Parameters<Handler>[0]["respond"];
-type Checked<T> = { ok: true; value: T } | { ok: false; message: string };
 
-function invalid(respond: Respond, message: string): void {
-  respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, message));
-}
-
-function paramsOf(raw: unknown, allowed: ReadonlySet<string>, method: string): Checked<Record<string, unknown>> {
-  if (raw === undefined || raw === null) {
-    return { ok: true, value: {} };
-  }
-  if (typeof raw !== "object" || Array.isArray(raw)) {
-    return { ok: false, message: `${method} params must be an object.` };
-  }
-  // Counted, never named: a name the caller made up is the caller's text, and
-  // the gateway logs an error frame's message when verbose (review of lane C,
-  // finding 12). The names it does take are ours to list.
-  const unknown = Object.keys(raw).filter((key) => !allowed.has(key)).length;
-  return unknown > 0
-    ? {
-        ok: false,
-        message: `${method} does not take ${unknown === 1 ? "one of the parameters" : `${unknown} of the parameters`} it was sent; it takes ${[...allowed].join(", ")}.`,
-      }
-    : { ok: true, value: raw as Record<string, unknown> };
-}
-
-function sessionKeyOf(raw: unknown): Checked<string> {
-  if (raw === undefined) {
-    return { ok: false, message: "sessionKey is required: the session the entry is from." };
-  }
-  const folded = typeof raw === "string" && raw.length <= 512 ? normalizeSessionKey(raw) : "";
-  return isWellFormedSessionKey(folded)
-    ? { ok: true, value: folded }
-    : { ok: false, message: "sessionKey must name a session." };
-}
+const sessionKeyOf = (raw: unknown) =>
+  readSessionKeyParam(raw, "sessionKey is required: the session the entry is from.");
 
 function refusalAnswer(respond: Respond, refusal: JournalRefusal): void {
   if (refusal.code === "invalid_field") {
-    invalid(respond, refusal.message);
+    invalidRequest(respond, refusal.message);
     return;
   }
   respond(true, { ok: false, code: refusal.code, message: refusal.message });
@@ -102,20 +76,20 @@ function guarded(run: (raw: unknown, respond: Respond) => Promise<void> | void):
 export function createJournalHandlers(deps?: () => JournalServiceDeps): GatewayRequestHandlers {
   return {
     [JOURNAL_RPC_METHODS.append]: guarded(async (raw, respond) => {
-      const params = paramsOf(raw, APPEND_PARAMS, JOURNAL_RPC_METHODS.append);
+      const params = readRequestParams(raw, APPEND_PARAMS, JOURNAL_RPC_METHODS.append);
       if (!params.ok) {
-        return invalid(respond, params.message);
+        return invalidRequest(respond, params.message);
       }
       const sessionKey = sessionKeyOf(params.value.sessionKey);
       if (!sessionKey.ok) {
-        return invalid(respond, sessionKey.message);
+        return invalidRequest(respond, sessionKey.message);
       }
       const idem = params.value.idempotencyKey;
       if (
         idem !== undefined &&
         (typeof idem !== "string" || !idem || idem.length > 128 || hasJournalControlCharacter(idem))
       ) {
-        return invalid(respond, "idempotencyKey must be a short string.");
+        return invalidRequest(respond, "idempotencyKey must be a short string.");
       }
       const result = await appendJournalEntry(
         { sessionKey: sessionKey.value, raw: params.value, idemKey: idem ?? null },
@@ -138,15 +112,15 @@ export function createJournalHandlers(deps?: () => JournalServiceDeps): GatewayR
     }),
 
     [JOURNAL_RPC_METHODS.query]: guarded((raw, respond) => {
-      const params = paramsOf(raw, QUERY_PARAMS, JOURNAL_RPC_METHODS.query);
+      const params = readRequestParams(raw, QUERY_PARAMS, JOURNAL_RPC_METHODS.query);
       if (!params.ok) {
-        return invalid(respond, params.message);
+        return invalidRequest(respond, params.message);
       }
       // Optional here: a reader that names no session reads everything.
       const sessionKey: Checked<string | null> =
         params.value.sessionKey === undefined ? { ok: true, value: null } : sessionKeyOf(params.value.sessionKey);
       if (!sessionKey.ok) {
-        return invalid(respond, sessionKey.message);
+        return invalidRequest(respond, sessionKey.message);
       }
       const maxBytes = params.value.maxBytes ?? JOURNAL_RPC_DEFAULT_BYTES;
       if (
@@ -155,7 +129,7 @@ export function createJournalHandlers(deps?: () => JournalServiceDeps): GatewayR
         maxBytes < 1_000 ||
         maxBytes > JOURNAL_RPC_MAX_BYTES
       ) {
-        return invalid(respond, `maxBytes must be a whole number from 1000 to ${JOURNAL_RPC_MAX_BYTES}.`);
+        return invalidRequest(respond, `maxBytes must be a whole number from 1000 to ${JOURNAL_RPC_MAX_BYTES}.`);
       }
       const result = queryJournal({ readerSessionKey: sessionKey.value, raw: params.value, maxBytes }, deps?.());
       if (!result.ok) {
