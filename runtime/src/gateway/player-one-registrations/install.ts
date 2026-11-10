@@ -104,6 +104,7 @@ import { installWorkerLedgerHooks } from "../../jobs/orchestrator/worker-ledger-
 import { startResourcePressureWatcher } from "../../jobs/resource/pressure-watcher.js";
 // RPC groups (one module per `<namespace>.*`)
 import { registerJobRpcs } from "../../jobs/rpc-job.js";
+import { startJournalPrune } from "../../journal/prune.js";
 import { createMemorySpaceProviderService } from "../../knowledge/memory-space-provider.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 // Glue: each helper owns its block end-to-end. The slim register() below is
@@ -793,6 +794,17 @@ export function installPlayerOneRegistrations({ cfg, log, bootJobs }: PlayerOneR
     } catch (err) {
       api.logger?.error?.(
         `[vault] audit trim start failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`,
+      );
+    }
+  });
+  // Only a timer: the arc journal's daily prune, its first pass 15 minutes after
+  // the scheduler starts (journal/prune.ts).
+  void bootRun("journal:prune", async () => {
+    try {
+      startJournalPrune();
+    } catch (err) {
+      api.logger?.error?.(
+        `[journal] prune start failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`,
       );
     }
   });
