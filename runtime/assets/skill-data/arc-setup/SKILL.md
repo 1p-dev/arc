@@ -26,7 +26,7 @@ An arc is a folder in a Player One workspace. This layout is a good place to sta
       <label>/managers.md, <label>/workers.md   its two shared ones
 ```
 
-Agents work in `work/`, so nothing they leave lying about lands in the record. A worker's directive is its task file in `git/`. One workspace can hold several arcs side by side, each with the same layout: `arc1/`, `arc2/`.
+Agents work in `work/`, so nothing they leave lying about lands in the record. A worker's directive is its task file in `git/`. One workspace can hold several arcs side by side, each with the same layout: `arc1/`, `arc2/`. Each keeps to its own folder: its sessions, this chat included, read and write only inside it unless a directive says otherwise.
 
 Pins are read from the workspace of the session they are pinned to. Put the arc where every session in its tree reads the same workspace: the project's, when the chats are in a project, with every agent the arc will use a member of it. Write its files with `exec` or the `workspace_*` tools; plain `write` and `edit` put a relative path in your agent's own workspace, where a pin cannot find it.
 
