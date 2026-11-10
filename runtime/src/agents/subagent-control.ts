@@ -534,11 +534,14 @@ async function cascadeKillChildren(params: {
   parentChildSessionKey: string;
   cache: Map<string, Record<string, SessionEntry>>;
   seenChildSessionKeys?: Set<string>;
-}): Promise<{ killed: number; labels: string[] }> {
+}): Promise<{ killed: number; labels: string[]; keys: string[] }> {
   const childRuns = listSubagentRunsForController(params.parentChildSessionKey);
   const seenChildSessionKeys = params.seenChildSessionKeys ?? new Set<string>();
   let killed = 0;
   const labels: string[] = [];
+  // The sessions this stopped, as against those it only passed: a run that
+  // had ended is passed, and its session may be working again.
+  const keys: string[] = [];
 
   for (const run of childRuns) {
     const childKey = run.childSessionKey?.trim();
@@ -553,6 +556,7 @@ async function cascadeKillChildren(params: {
         entry: run,
         cache: params.cache,
       });
+      keys.push(childKey);
       if (stopResult.killed) {
         killed += 1;
         labels.push(resolveSubagentLabel(run));
@@ -567,9 +571,10 @@ async function cascadeKillChildren(params: {
     });
     killed += cascade.killed;
     labels.push(...cascade.labels);
+    keys.push(...cascade.keys);
   }
 
-  return { killed, labels };
+  return { killed, labels, keys };
 }
 
 /**
@@ -582,11 +587,13 @@ function stopBranchBelow(params: {
   sessionKey: string;
   cache: Map<string, Record<string, SessionEntry>>;
   seen: Set<string>;
+  stopped: Set<string>;
 }): Promise<BranchStopResult> {
   const { cfg, cache } = params;
   return stopSessionBranch({
     sessionKey: params.sessionKey,
     seen: params.seen,
+    stopped: params.stopped,
     deps: {
       stopRegistryBelow: (sessionKey, seen) =>
         cascadeKillChildren({ cfg, parentChildSessionKey: sessionKey, cache, seenChildSessionKeys: seen }),
@@ -643,6 +650,7 @@ export async function killAllControlledSubagentRuns(params: {
   }
   const cache = new Map<string, Record<string, SessionEntry>>();
   const seenChildSessionKeys = new Set<string>();
+  const stopped = new Set<string>();
   const killedLabels: string[] = [];
   const skippedAcp: string[] = [];
   let truncated = false;
@@ -660,6 +668,7 @@ export async function killAllControlledSubagentRuns(params: {
         entry,
         cache,
       });
+      stopped.add(childKey);
       if (stopResult.killed) {
         killed += 1;
         killedLabels.push(resolveSubagentLabel(entry));
@@ -671,6 +680,7 @@ export async function killAllControlledSubagentRuns(params: {
       sessionKey: childKey,
       cache,
       seen: seenChildSessionKeys,
+      stopped,
     });
     killed += cascade.killed;
     killedLabels.push(...cascade.labels);
@@ -727,6 +737,7 @@ export async function killControlledSubagentRun(params: {
     sessionKey: params.entry.childSessionKey,
     cache: killCache,
     seen: seenChildSessionKeys,
+    stopped: new Set([params.entry.childSessionKey]),
   });
   const cascadeSkippedAcp = cascade.skippedAcp.length > 0 ? cascade.skippedAcp : undefined;
   const cascadeTruncated = cascade.truncated || undefined;
@@ -780,6 +791,7 @@ export async function killSubagentRunAdmin(params: { cfg: PlayerOneConfig; sessi
     sessionKey: targetSessionKey,
     cache: killCache,
     seen: seenChildSessionKeys,
+    stopped: new Set([targetSessionKey]),
   });
 
   return {

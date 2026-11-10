@@ -42,8 +42,15 @@ export type BranchStopResult = {
 };
 
 export type BranchStopDeps = {
-  /** The registry's cascade below one session, sharing `seen` (today's walk). */
-  stopRegistryBelow: (sessionKey: string, seen: Set<string>) => Promise<{ killed: number; labels: string[] }>;
+  /**
+   * The registry's cascade below one session, sharing `seen` (today's walk).
+   * `keys` are the sessions it stopped, as against those it passed over
+   * because their run had ended.
+   */
+  stopRegistryBelow: (
+    sessionKey: string,
+    seen: Set<string>,
+  ) => Promise<{ killed: number; labels: string[]; keys: string[] }>;
   /** Stop one session the sweep found; says whether anything was running. */
   stopSession: (node: SessionTreeNode) => Promise<{ killed: boolean; label: string }>;
   listBelow?: (sessionKey: string) => { nodes: SessionTreeNode[]; truncated: boolean };
@@ -66,20 +73,27 @@ function branchLog(): TaggedLogger {
 
 /**
  * Stop everything below `sessionKey`, not the session itself. `seen` holds the
- * keys already stopped or skipped by the caller and gains every key this one
- * reaches, so stopping several branches in turn never stops one session twice.
+ * keys already reached by the caller and gains every key this one reaches;
+ * `stopped` holds the keys actually stopped. A session that was only passed
+ * over (its registry run had ended) and is running again is stopped all the
+ * same; one already stopped is never stopped twice, across several branches.
  */
 export async function stopSessionBranch(params: {
   sessionKey: string;
   seen: Set<string>;
+  stopped?: Set<string>;
   deps: BranchStopDeps;
 }): Promise<BranchStopResult> {
   const { sessionKey, seen, deps } = params;
+  const stoppedKeys = params.stopped ?? new Set<string>();
   const log = deps.log ?? branchLog();
   const result: BranchStopResult = { killed: 0, labels: [], skippedAcp: [], truncated: false };
-  const add = (stopped: { killed: number; labels: string[] }) => {
+  const add = (stopped: { killed: number; labels: string[]; keys: string[] }) => {
     result.killed += stopped.killed;
     result.labels.push(...stopped.labels);
+    for (const key of stopped.keys) {
+      stoppedKeys.add(key);
+    }
   };
 
   add(await deps.stopRegistryBelow(sessionKey, seen));
@@ -106,7 +120,9 @@ export async function stopSessionBranch(params: {
 
   const isBelow = (deps.belowCheck ?? defaultBelowCheck)(sessionKey);
   for (const node of listing.nodes) {
-    if (seen.has(node.key)) {
+    // Passed over is not stopped: a session the registry's walk reached with
+    // its run ended may be on a later turn (adversarial review, finding 3).
+    if (stoppedKeys.has(node.key) || (seen.has(node.key) && node.state !== "running")) {
       continue;
     }
     if (!isBelow(node.key)) {
@@ -126,6 +142,7 @@ export async function stopSessionBranch(params: {
       continue;
     }
     const stopped = await deps.stopSession(node);
+    stoppedKeys.add(node.key);
     if (stopped.killed) {
       result.killed += 1;
       result.labels.push(stopped.label);

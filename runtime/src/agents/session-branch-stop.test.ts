@@ -47,7 +47,7 @@ function deps(params: {
       for (const key of children) {
         seen.add(key);
       }
-      return { killed: children.length, labels: children };
+      return { killed: children.length, labels: children, keys: children };
     },
     stopSession: vi.fn(async (target: SessionTreeNode) => {
       stopped.push(target.key);
@@ -128,8 +128,9 @@ describe("stopSessionBranch", () => {
     const shared = node("agent:main:subagent:shared", 1, ROOT);
     const setup = deps({ nodes: [shared] });
     const seen = new Set<string>();
-    await stopSessionBranch({ sessionKey: ROOT, seen, deps: setup.deps });
-    await stopSessionBranch({ sessionKey: ROOT, seen, deps: setup.deps });
+    const stoppedKeys = new Set<string>();
+    await stopSessionBranch({ sessionKey: ROOT, seen, stopped: stoppedKeys, deps: setup.deps });
+    await stopSessionBranch({ sessionKey: ROOT, seen, stopped: stoppedKeys, deps: setup.deps });
     expect(setup.stopped).toEqual([shared.key]);
   });
 

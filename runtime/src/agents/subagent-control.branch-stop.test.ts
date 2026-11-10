@@ -189,6 +189,27 @@ describe("stopping a manager stops its whole branch", () => {
     expect(aborts.get(HELPER_RUN)).toBe(1);
   });
 
+  it("a registry child whose run ended but whose session runs again is stopped, once", async () => {
+    const worker = getSubagentRunByChildSessionKey(WORKER);
+    if (!worker) {
+      throw new Error("the worker's run is seeded in beforeEach");
+    }
+    // Its registry run finished; a later message woke the session, which is
+    // working again with no new run in the registry.
+    worker.endedAt = 2;
+    worker.outcome = { status: "ok" };
+
+    const result = await killControlledSubagentRun({
+      cfg,
+      controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+      entry: managerRun(),
+    });
+
+    expect(result.status).toBe("ok");
+    expect(aborts.get(WORKER)).toBe(1);
+    expect(aborts.get(HELPER)).toBe(1);
+  });
+
   it("the operator's admin kill stops the whole branch", async () => {
     const result = await killSubagentRunAdmin({ cfg, sessionKey: MANAGER });
     expect(result).toMatchObject({ found: true, killed: true, cascadeSkippedAcp: [HARNESS] });
