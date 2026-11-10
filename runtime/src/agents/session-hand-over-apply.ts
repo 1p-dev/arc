@@ -36,10 +36,11 @@ const log = createSubsystemLogger("agents/session-hand-over");
 
 export type ApplySessionHandOver = typeof applySessionHandOver;
 
-const HAND_OVER_NOT_SAVED: Record<HandOverAct, string> = {
-  start: `The new session's pinned files and skills could not be saved. ${HAND_OVER_LEFT_UNDONE.start}`,
-  pin: `The pinned files could not be saved. ${HAND_OVER_LEFT_UNDONE.pin}`,
-};
+/** Built when it is said, not at module load, so a mock of the hand-over module without the table still loads this one. */
+function handOverNotSaved(act: HandOverAct): string {
+  const done = act === "start" ? "The new session's pinned files and skills" : "The pinned files";
+  return `${done} could not be saved. ${HAND_OVER_LEFT_UNDONE[act]}`;
+}
 
 /**
  * The CLI backend the new session's turns would run on, as its model resolves
@@ -152,7 +153,7 @@ export async function applySessionHandOver(params: {
       caller: params.caller,
       error: error instanceof Error ? error.message : String(error),
     });
-    return { ok: false, message: HAND_OVER_NOT_SAVED[act] };
+    return { ok: false, message: handOverNotSaved(act) };
   }
   log.info("hand-over saved", {
     evt: "session-hand-over",

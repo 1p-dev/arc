@@ -80,10 +80,13 @@ export type LabelTakeoverDeps = {
   updateKeys: typeof updateSessionStoreKeys;
 };
 
+// Every default is read when it is called, never at module load: tests that
+// mock `config/sessions.js` or the run registry without these exports import
+// this module through the team-chat runtime, and a read at load fails them.
 const defaultDeps: LabelTakeoverDeps = {
   findHolders: (target, label) => findSessionEntriesByLabel([target], label),
   isBelow: (ancestorKey, sessionKey) => isSessionAncestor({ ancestorKey, sessionKey }),
-  isRunActive: isEmbeddedPiRunActive,
+  isRunActive: (sessionId) => isEmbeddedPiRunActive(sessionId),
   branchHasLiveRun: (holderKey) => {
     for (const page of listEverySessionBelow({ sessionKey: holderKey, maxDepth: MAX_SUBTREE_DEPTH })) {
       if (page.some((node) => node.state === "running")) {
@@ -92,7 +95,7 @@ const defaultDeps: LabelTakeoverDeps = {
     }
     return false;
   },
-  updateKeys: updateSessionStoreKeys,
+  updateKeys: (params) => updateSessionStoreKeys(params),
 };
 
 /** The stored outcomes that end a session's hold on its position. */
