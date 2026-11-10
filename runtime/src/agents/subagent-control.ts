@@ -678,7 +678,22 @@ async function haltStoppedBranch(params: {
     targetManagerKey: resolveManagerKey(params),
     stoppedAtMs: Date.now(),
     onlyUnder: params.onlyUnder,
-    deps: { quiet: quietGatewaySession, recordStop: recordGatewaySessionStop, nameOf },
+    deps: {
+      markHalted: async (key, halt) => {
+        const { storePath, entry } = resolveSessionEntryForKey({ cfg: params.cfg, key, cache: params.cache });
+        if (!entry) {
+          return;
+        }
+        await SessionStore.update(storePath, key, async (current) => {
+          current.haltedAt = halt.haltedAt;
+          current.haltedBy = halt.haltedBy;
+          return current;
+        });
+      },
+      quiet: quietGatewaySession,
+      recordStop: recordGatewaySessionStop,
+      nameOf,
+    },
   });
 }
 

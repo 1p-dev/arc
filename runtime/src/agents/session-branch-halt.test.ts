@@ -27,7 +27,11 @@ const quietLog = (): TaggedLogger => ({ info: vi.fn(), warn: vi.fn() }) as unkno
 function harness(overrides: Partial<BranchHaltDeps> = {}) {
   const quieted: Array<{ sessionKey: string; haltedAtMs: number }> = [];
   const recorded: Array<{ sessionKey: string; text: string; idempotencyKey: string }> = [];
+  const marked: Array<{ sessionKey: string; haltedAt: number; haltedBy: string }> = [];
   const deps: BranchHaltDeps = {
+    markHalted: async (sessionKey, halt) => {
+      marked.push({ sessionKey, ...halt });
+    },
     quiet: async (sessionKey, haltedAtMs) => {
       quieted.push({ sessionKey, haltedAtMs });
       return { wakes: [`timer-of-${sessionKey}`], queuedInputs: 1 };
@@ -45,7 +49,7 @@ function harness(overrides: Partial<BranchHaltDeps> = {}) {
     log: quietLog(),
     ...overrides,
   };
-  return { deps, quieted, recorded };
+  return { deps, quieted, recorded, marked };
 }
 
 const noticeFor = (recorded: Array<{ sessionKey: string; text: string }>, key: string) =>
@@ -55,7 +59,7 @@ describe("a manager's stop halts its branch", () => {
   // Arc run 1: the halted manager was idle, so the stop reached nothing of it,
   // and its own timer woke it to finish the cancelled work.
   it("quiets and tells the stopped session and every session proved below it, idle ones included", async () => {
-    const { deps, quieted, recorded } = harness();
+    const { deps, quieted, recorded, marked } = harness();
     const result = await haltSessionBranch({
       sessionKey: LEAD,
       includeSelf: true,
@@ -66,6 +70,8 @@ describe("a manager's stop halts its branch", () => {
     });
 
     expect(result.halted).toEqual([LEAD, WORKER, DONE, UNDER_HARNESS]);
+    // The halt is on every halted session's row, idle ones included.
+    expect(marked).toEqual(result.halted.map((sessionKey) => ({ sessionKey, haltedAt: STOPPED_AT, haltedBy: MAIN })));
     expect(quieted).toEqual(result.halted.map((sessionKey) => ({ sessionKey, haltedAtMs: STOPPED_AT })));
     expect(result.wakesRemoved).toBe(4);
     expect(result.queuedInputsDropped).toBe(4);
@@ -99,7 +105,7 @@ describe("a manager's stop halts its branch", () => {
   });
 
   it("says the operator stopped it when no session did", async () => {
-    const { deps, recorded } = harness();
+    const { deps, recorded, marked } = harness();
     await haltSessionBranch({
       sessionKey: LEAD,
       includeSelf: true,
@@ -108,6 +114,7 @@ describe("a manager's stop halts its branch", () => {
       deps,
     });
     expect(noticeFor(recorded, LEAD)).toMatch(/^The operator, above you, stopped the branch/);
+    expect(marked[0]).toMatchObject({ sessionKey: LEAD, haltedBy: "operator" });
     expect(noticeFor(recorded, LEAD)).toContain('until your own manager, "main", tells you to resume');
   });
 

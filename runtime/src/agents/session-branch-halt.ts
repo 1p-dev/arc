@@ -41,6 +41,12 @@ export type SessionQuieted = {
 };
 
 export type BranchHaltDeps = {
+  /**
+   * Record the halt on the session's row, beside its status: when, and the
+   * key of the stopper ("operator" for the operator's own kill). The tree,
+   * a manager's recovery check and the label takeover read it.
+   */
+  markHalted: (sessionKey: string, halt: { haltedAt: number; haltedBy: string }) => Promise<void>;
   /** Remove the session's own wakes and drop its inputs queued before `haltedAtMs`. */
   quiet: (sessionKey: string, haltedAtMs: number) => Promise<SessionQuieted>;
   /** Queue the stop notice into a session's transcript, behind its stopped run. */
@@ -204,6 +210,7 @@ export async function haltSessionBranch(params: {
   for (const [key, managerKey] of managers) {
     // One session that cannot be halted must not leave the rest awake.
     try {
+      await deps.markHalted(key, { haltedAt: params.stoppedAtMs, haltedBy: params.stopperKey ?? "operator" });
       const quieted = await deps.quiet(key, params.stoppedAtMs);
       result.wakesRemoved += quieted.wakes.length;
       result.queuedInputsDropped += quieted.queuedInputs;

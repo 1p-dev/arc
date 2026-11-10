@@ -409,6 +409,16 @@ export type SessionEntry = {
    * shows it beside `description`, which its creator wrote. Absent until set.
    */
   statusLine?: string;
+  /**
+   * A manager's stop halted this session (arc): when, and the key of the
+   * session that stopped its branch ("operator" for the operator's own kill).
+   * Written for every session in the halted branch, idle or running, beside
+   * `status`, which still says how its last run ended: a worker that finished
+   * cleanly stays `done`. Cleared when a message from its own manager starts
+   * its next turn, the resume (`gateway/session-lifecycle-state.ts`).
+   */
+  haltedAt?: number;
+  haltedBy?: string;
   channel?: string;
   groupId?: string;
   subject?: string;
