@@ -36,7 +36,7 @@ const TeammateToolSchema = Type.Object({
       minLength: 1,
       maxLength: 512,
       description:
-        "action=send only. Targets an EXISTING session by its unique label (e.g. an ACP coding-harness session spawned with a label) when the exact sessionKey is not at hand. It does not name a session: start returns the new sessionKey, and set-label names one.",
+        "action=send: targets an EXISTING session by its unique label (e.g. an ACP coding-harness session spawned with a label) when the exact sessionKey is not at hand. action=start: optional, the unique label the new session takes, its position in a team; refused if another session holds it.",
     }),
   ),
   title: Type.Optional(
@@ -149,17 +149,9 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
               'title is required for start: a few words naming the job, like "Working on UI", under 48 characters.',
           });
         }
-        if (input.label !== undefined) {
-          // A refusal that names the alternative: label looks like a plausible
-          // optional field on a flat schema, so agents reach for it to name a
-          // new chat. Without the next step they each pay this toll once and
-          // work around it.
-          return jsonResult({
-            status: "error",
-            error:
-              "start does not accept label. start returns the new sessionKey; name that session with action=set-label, or target an existing labelled session with action=send plus label.",
-          });
-        }
+        // `label` on start names the new session (arc: a position is a label,
+        // given in the call that creates it). It used to be refused here with a
+        // pointer to set-label; the title still names the chat in a list.
       } else if (action === "wait" && !namesARemoteTeammate(input.agentId)) {
         // ONLY FOR AN AGENT ON ANOTHER INSTANCE. The runtime also has a wait for
         // a local run, which blocks, and this tool has never offered it: a local

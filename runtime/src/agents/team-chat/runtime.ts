@@ -430,6 +430,7 @@ export function createAgentChatRuntime(
                 task: message,
               }),
               description: spawnChatDescription(typeof args.description === "string" ? args.description : undefined),
+              ...(typeof args.label === "string" && args.label.trim() ? { label: args.label.trim() } : {}),
             }
           : undefined,
       handOver,

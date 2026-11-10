@@ -127,12 +127,14 @@ export async function resolveTeamChatThread(params: {
   const threadId = typeof params.args.threadId === "string" ? params.args.threadId.trim() : "";
   const agentId = typeof params.args.agentId === "string" ? params.args.agentId.trim() : "";
   if (params.forceNew) {
-    if (!agentId || threadId || params.args.label) {
+    // A `label` here names the session start creates (its position), never a
+    // target: start always creates (`createTeamChatSession`).
+    if (!agentId || threadId) {
       return {
         ok: false,
         result: jsonResult({
           status: "error",
-          error: "start requires agentId and does not accept threadId or label.",
+          error: "start requires agentId and does not accept threadId.",
         }),
       };
     }
@@ -329,7 +331,11 @@ async function createTeamChatSession(params: {
   handOver?: SessionHandOver;
   cfg: AgentChatToolContext["cfg"];
 }): Promise<void> {
-  const label = `team-chat-${params.oriented.senderAgentId}-${params.oriented.thread.threadId.slice(0, 8)}`;
+  // The starter's label is the session's position (arc), unique like every
+  // label: one another session holds refuses the start before a row exists.
+  const label =
+    params.identity?.label ??
+    `team-chat-${params.oriented.senderAgentId}-${params.oriented.thread.threadId.slice(0, 8)}`;
   await params.deps.callGateway({
     method: "sessions.create",
     params: {
@@ -455,6 +461,8 @@ export type TeamChatSessionPin = {
 export type TeamChatSessionIdentity = {
   title?: string;
   description?: string;
+  /** The unique label the starter gave the new session, trimmed; absent gets the generated one. */
+  label?: string;
 };
 
 export async function startTeamChatExchange(params: {

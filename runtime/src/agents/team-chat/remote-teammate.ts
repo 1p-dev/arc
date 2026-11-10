@@ -91,7 +91,10 @@ const REMOTE_TEAMMATE_ACTIONS = new Set(["start", "send", "wait"]);
 
 const HOUR_MS = 60 * 60 * 1000;
 
-/** The arguments that address a session on THIS instance, which a remote agent never has. */
+/**
+ * The arguments that address a session on THIS instance, which a remote agent
+ * never has. `label` also names the session a local `start` creates.
+ */
 const LOCAL_ADDRESS_ARGS = ["sessionKey", "label", "threadId"] as const;
 
 /**
@@ -251,6 +254,14 @@ export async function answerRemoteTeammateAction(params: {
     const value = params.args[name];
     return typeof value === "string" && value.trim();
   });
+  if (localAddress === "label" && params.action === "start") {
+    // On start, label names the session start creates (its position); there
+    // is no session here to name, and the other instance keeps its own names.
+    return {
+      kind: "refused",
+      error: `"${agentId}" runs on another instance, and label names a session started on this one; there is no session here to give it. Start again with agentId="${agentId}" and no label.`,
+    };
+  }
   if (localAddress) {
     return {
       kind: "refused",

@@ -266,6 +266,26 @@ describe("a teammate message to an agent on another instance", () => {
     });
   }
 
+  // Arc: on start, label names the session start creates here. For an agent on
+  // another instance there is none, and the refusal says so rather than calling
+  // the label an address.
+  it("refuses a remote start that names a label, saying there is no session here to give it", async () => {
+    const answer = await answerRemoteTeammateAction({
+      action: "start",
+      args: { agentId: IMPORTED, label: "release-notes-writer", message: "take this on" },
+      context: context(),
+      deps: deps(),
+    });
+
+    expect(answer.kind, JSON.stringify(answer)).toBe("refused");
+    if (answer.kind !== "refused") {
+      return;
+    }
+    expect(answer.error).toContain("label names a session started on this one");
+    expect(answer.error).not.toContain("addresses a session");
+    expect(sends).toEqual([]);
+  });
+
   // Arc: pinned files and kept skills are read and loaded on this instance.
   // Handed to an agent on another one they would be dropped in silence.
   for (const handOver of ["pinnedFiles", "skills"]) {
