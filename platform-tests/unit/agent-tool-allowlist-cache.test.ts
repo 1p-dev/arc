@@ -3,7 +3,11 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { __clearAllowlistCache, readAgentToolAllowlistSync } from "../../runtime/src/agents/tools/policy/allowlist.js";
+import {
+  __clearAllowlistCache,
+  readAgentToolAllowlist,
+  readAgentToolAllowlistSync,
+} from "../../runtime/src/agents/tools/policy/allowlist.js";
 
 /**
  * The sync allowlist reader's config cache. The hook that classifies a failing
@@ -76,5 +80,42 @@ describe("readAgentToolAllowlistSync's config cache", () => {
     expect(readAgentToolAllowlistSync("scout")).toEqual(new Set());
     writePolicy(["web_fetch"], stamp);
     expect(readAgentToolAllowlistSync("scout")).toContain("web_fetch");
+  });
+});
+
+/**
+ * The reader parses 1p.json the way the runtime does. It used a strict
+ * `JSON.parse`, so a hand-edited file the runtime accepts (a comment, a
+ * trailing comma) read as unreadable, every agent got an empty allowlist, and
+ * every turn's decider answered with no tool.
+ */
+describe("the allowlist reader reads 1p.json as the runtime does", () => {
+  it("reads a file with a comment and a trailing comma, sync and async", async () => {
+    fs.writeFileSync(
+      configPath,
+      `{
+  // hand-edited by the operator
+  agents: { list: [{ id: "scout", tools: { profile: "minimal", alsoAllow: ["web_search",], } }] },
+}
+`,
+    );
+    expect(readAgentToolAllowlistSync("scout")).toContain("web_search");
+    expect(await readAgentToolAllowlist("scout")).toContain("web_search");
+  });
+
+  it("follows an $include, as the loader does", async () => {
+    fs.writeFileSync(
+      path.join(directory, "agents.json5"),
+      `{ list: [{ id: "scout", tools: { profile: "minimal", alsoAllow: ["web_fetch"] } }] }`,
+    );
+    fs.writeFileSync(configPath, `{ agents: { $include: "./agents.json5" } }`);
+    expect(readAgentToolAllowlistSync("scout")).toContain("web_fetch");
+    expect(await readAgentToolAllowlist("scout")).toContain("web_fetch");
+  });
+
+  it("still fails closed on a file nothing can parse", async () => {
+    fs.writeFileSync(configPath, `{ agents: { list: [ { id: "scout"`);
+    expect(readAgentToolAllowlistSync("scout")).toEqual(new Set());
+    expect(await readAgentToolAllowlist("scout")).toEqual(new Set());
   });
 });

@@ -23,11 +23,10 @@
  * agent.
  */
 
-import { promises as fsp, readFileSync } from "node:fs";
 import { resolvePlayerOneConfigPath } from "../../../canon/paths.js";
 import { TOOLS_LOAD_NAME } from "../../../canon/tools-load-call.js";
 import { configSourceCacheKey } from "../../../config/config-source-key.js";
-import { composeAgentsIntoConfig } from "../../../config/mutate.js";
+import { readConfigSourceForProjection } from "../../../config/io.js";
 import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
 import { agentHasLocalResourcePrincipal } from "../../policy/local-resource-principal.js";
 import { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } from "../../policy/system-agents.js";
@@ -180,14 +179,25 @@ export type AgentToolAllowlistRead = {
  */
 export async function readAgentToolAllowlistDetailed(agentId: string): Promise<AgentToolAllowlistRead> {
   try {
-    const raw = await fsp.readFile(resolvePlayerOneConfigPath(), "utf-8");
     return {
-      allowlist: allowlistFromConfig(composeAgentsIntoConfig(JSON.parse(raw)) as ConfigShape, agentId),
+      allowlist: allowlistFromConfig(readComposedConfig(resolvePlayerOneConfigPath()), agentId),
       policyAvailable: true,
     };
   } catch {
     return { allowlist: new Set(), policyAvailable: false };
   }
+}
+
+/**
+ * The config as the runtime reads it: JSON5 for a hand-edited file, `$include`s
+ * resolved, the per-agent files composed into `agents.list`
+ * (`readConfigSourceForProjection`, the agent registry's reader too). A strict
+ * `JSON.parse` here read a 1p.json the runtime accepts, one with a comment in
+ * it, as unreadable, and so gave every agent an empty allowlist. Throws when
+ * the file cannot be read or parsed.
+ */
+function readComposedConfig(configPath: string): ConfigShape {
+  return readConfigSourceForProjection(configPath) as ConfigShape;
 }
 
 // ── Synchronous reader (the turn's tools phase and before_message_write) ────
@@ -222,11 +232,7 @@ function loadComposedConfigSync(): ConfigShape | null {
       return null;
     }
     if (!cacheState.configCache || cacheState.configCache.key !== key) {
-      const raw = readFileSync(p, "utf-8");
-      cacheState.configCache = {
-        key,
-        config: composeAgentsIntoConfig(JSON.parse(raw)) as ConfigShape,
-      };
+      cacheState.configCache = { key, config: readComposedConfig(p) };
     }
     return cacheState.configCache.config;
   } catch {

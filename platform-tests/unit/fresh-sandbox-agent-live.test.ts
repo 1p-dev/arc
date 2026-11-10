@@ -377,3 +377,30 @@ describe("an ordinary agent forged on a running gateway", () => {
     expect(readAgentToolAllowlistSync("pip")).not.toContain("web_search");
   });
 });
+
+/**
+ * The same agent through a 1p.json the operator edited by hand. The runtime
+ * reads the file as JSON5; the allowlist reader used a strict `JSON.parse`, so
+ * one comment in the file gave every agent an empty allowlist and every turn
+ * an empty decision.
+ */
+describe("an agent forged on a running gateway, with a hand-edited 1p.json", () => {
+  it("keeps its allowlist and its first turn's kernel when the file carries a comment", async () => {
+    const { readAgentToolAllowlistSync } = await import("../../runtime/src/agents/tools/policy/allowlist.js");
+    const { gatherToolVisibilityTurnInputs } = await import("../../runtime/src/agents/tools/policy/turn-visibility.js");
+    const { resolveTurnAllowList } = await import("../../runtime/src/agents/tools/policy/turn-allow-list.js");
+    const { getDefaultConfig } = await import("../../runtime/src/agents/prompt-config/config.js");
+    expect(await forge("pip", false)).toMatchObject({ created: true, agentId: "pip" });
+
+    const root = fs.readFileSync(configPath(), "utf8").trim();
+    fs.writeFileSync(configPath(), `// the operator's note\n${root.replace(/\}$/, ",}")}\n`);
+    expect(() => JSON.parse(fs.readFileSync(configPath(), "utf8"))).toThrow();
+
+    expect(readAgentToolAllowlistSync("pip")).toContain("tools_load");
+    const allow = resolveTurnAllowList(
+      gatherToolVisibilityTurnInputs(getDefaultConfig("worker"), "pip", "agent:pip:aa:first-turn"),
+    );
+    expect(allow).toContain("tools_load");
+  });
+});
+

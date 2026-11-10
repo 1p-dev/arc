@@ -34,6 +34,7 @@ import {
 } from "../../../infra/net/undici-global-dispatcher.js";
 import { withoutOperatorDeviceEntries } from "../../../infra/sidekick-session-lines.js";
 import { noteDiagnosticSessionProgress } from "../../../logging/diagnostic.js";
+import { getTaggedLogger } from "../../../logging/tagged-log.js";
 import { MAX_IMAGE_BYTES } from "../../../media/constants.js";
 import { resolveSignalReactionLevel } from "../../../plugin-sdk/signal.js";
 import { getGlobalHookRunner } from "../../../plugins/hook-runner-global.js";
@@ -295,7 +296,12 @@ import { createRunHandlers } from "./run-handlers.js";
 import { waitForSessionsYieldAbortSettle } from "./sessions-yield-abort-settle.js";
 import { installIncomingTeamChatRunInputRecord } from "./team-chat-run-input.js";
 import { observeTurnPersistence } from "./turn-persistence.js";
-import { applyTurnToolsFilter, resolveTurnToolsFailClosed, resolveTurnToolsFilter } from "./turn-tools-filter.js";
+import {
+  applyTurnToolsFilter,
+  classifyEmptyToolDecision,
+  resolveTurnToolsFailClosed,
+  resolveTurnToolsFilter,
+} from "./turn-tools-filter.js";
 import type { EmbeddedRunAttemptParams, EmbeddedRunAttemptResult } from "./types.js";
 
 type PromptBuildHookRunner = {
@@ -2083,32 +2089,54 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     // caught, a runner that rejected, no hook at all), is "no filter" for the
     // operator's own turn and NO TOOL for a turn somebody else drives: a
     // visitor on a public link, a connected instance's chat, a remote peer.
-    // Asked only on that path, so every other turn pays nothing
-    // (run/turn-tools-filter.ts).
+    // Inputs with an empty decision are asked the same question, and answered
+    // by classifyEmptyToolDecision. Asked only on those two paths, so every
+    // other turn pays nothing (run/turn-tools-filter.ts).
+    const decisionIsEmpty = !turnToolDispatch || turnToolDispatch.kernel.length === 0;
     const toolsFailClosed =
-      toolVisibilityInputs || engramPromptBuild || !toolsEnabled
+      !decisionIsEmpty || engramPromptBuild || !toolsEnabled
         ? null
         : resolveTurnToolsFailClosed({
             sessionKey: params.sessionKey,
             inputProvenanceKind: params.inputProvenance?.kind,
             senderIsOwner: params.senderIsOwner,
           });
-    if (toolsFailClosed) {
+    if (toolsFailClosed && !toolVisibilityInputs) {
       log.warn(
         `tiered-tools-visibility: the tools phase handed over no visibility inputs on a ${toolsFailClosed} turn; ` +
           `failing closed with no tool. agent=${sessionAgentId} run=${params.runId}`,
       );
+    }
+    const emptyToolDecision =
+      toolVisibilityInputs && decisionIsEmpty && !engramPromptBuild && toolsEnabled
+        ? classifyEmptyToolDecision({ inputs: toolVisibilityInputs, failClosed: toolsFailClosed })
+        : undefined;
+    if (emptyToolDecision && emptyToolDecision !== "unfiltered") {
+      // A degraded turn, at info and once per agent and answer in five minutes:
+      // the decider found no tool for an agent that has a kernel, which means
+      // its policy read came back empty (turn-tools-filter.ts says when).
+      getTaggedLogger("tools-visibility").infoDedup({
+        evt: "empty-tool-decision",
+        run: params.runId,
+        session: params.sessionKey,
+        agent: sessionAgentId,
+        answer: emptyToolDecision,
+        whose: toolsFailClosed ?? (toolVisibilityInputs?.isSandbox ? "jailed" : "operator"),
+        sig: `${sessionAgentId}:${emptyToolDecision}`,
+      });
     }
     const toolsFilter = resolveTurnToolsFilter({
       toolsPhaseResult,
       decidedAllow: turnToolDispatch?.kernel,
       failClosed: toolsFailClosed,
     });
-    // A bundle's host-side tools never reach a turn that failed closed, nor a
+    // A bundle's host-side tools never reach a turn that failed closed (no
+    // inputs, or an empty decision for a jailed agent or a stranger), nor a
     // public link's turn: a jailed agent never built them, and one that left
     // the jail after the visitor's message was admitted is answered with no
     // tool, which a host process must not undo.
-    const withholdBundleTools = toolsFailClosed !== null || toolVisibilityInputs?.openTurn !== undefined;
+    const withholdBundleTools =
+      toolsFailClosed !== null || emptyToolDecision === "failed_closed" || toolVisibilityInputs?.openTurn !== undefined;
     // The run's tool universe: what the allow list filters, live attach and
     // the deferred block resolve from, and what a load may name. The loadable
     // MCP tools are in it, so they reach the turn exactly as a registry tool
@@ -2198,7 +2226,9 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     // unflagged model every dispatchable name is already in `effectiveTools`,
     // so this adds nothing and the run takes exactly the path it took before.
     const allToolNames = runTools.map((tool) => tool.name);
-    if (turnToolDispatch) {
+    // A turn whose empty decision failed closed dispatches nothing, the
+    // session's earlier loads included: the same answer as its tool list.
+    if (turnToolDispatch && emptyToolDecision !== "failed_closed") {
       const dispatchableHere = new Set(allToolNames);
       const deniedHere = new Set(toolsFilter?.deny ?? []);
       for (const name of turnToolDispatch.dispatchable) {

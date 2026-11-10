@@ -28,6 +28,7 @@ import { runTasksWithConcurrency } from "../../utils/run-with-concurrency.js";
 import { jailCeiling } from "../sandbox/jail-floor.js";
 import { listToolsForAgent } from "../tools/dynamic/catalogue.js";
 import { SANDBOX_BUILTINS } from "../tools/policy/agent-groups-access.js";
+import { LEAN_TOOL_KERNEL as LEAN_TOOL_KERNEL_NAMES } from "../tools/policy/lean-tool-kernel.js";
 import { installForceLoadAdds, isStaleForceLoadedSkill, withOperatorForceLoads } from "./operator-force-load.js";
 
 // ---------------------------------------------------------------------------
@@ -657,11 +658,11 @@ export const TOOLS_JAILED_KERNEL: string[] = [...SANDBOX_BUILTINS];
  */
 
 /**
- * Every active agent's whole default tool surface (Frank, 2026-11-07): find,
- * load a tool, load a skill. A loaded tool joins the running turn, so the rest
- * cost one call when needed, and nano-tool-list names the basics to load.
+ * Every active agent's whole default tool surface (Frank, 2026-11-07). The
+ * names are owned by tools/policy/lean-tool-kernel.ts, which the turn's tools
+ * filter also falls back to; this is the mutable copy the role tables share.
  */
-const LEAN_TOOL_KERNEL: string[] = ["context_search", "tools_load", "skills_load"];
+const LEAN_TOOL_KERNEL: string[] = [...LEAN_TOOL_KERNEL_NAMES];
 
 /** The discovery kernel as it stood before the lean kernel, for spotting stored copies. */
 const OLD_DISCOVERY_KERNEL = [

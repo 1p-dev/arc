@@ -30,6 +30,8 @@ import { createHookRunner } from "../../../plugins/hooks.js";
 import { createMockPluginRegistry } from "../../../plugins/hooks.test-helpers.js";
 import type { PluginHookBeforePromptBuildResult } from "../../../plugins/types.js";
 import type { InputProvenanceKind } from "../../../sessions/input-provenance.js";
+import { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } from "../../policy/system-agents.js";
+import { LEAN_TOOL_KERNEL } from "../../tools/policy/lean-tool-kernel.js";
 import {
   CONNECTION_CHAT_ONLY_TOOLS,
   OPEN_TURN_NOT_SANDBOXED_ALLOW,
@@ -39,6 +41,7 @@ import {
 import { resolvePromptBuildHookResult } from "./attempt.js";
 import {
   applyTurnToolsFilter,
+  EMPTY_DECISION_FAILED_CLOSED_ALLOW,
   resolveTurnToolsFailClosed,
   resolveTurnToolsFilter,
   TOOLS_PHASE_FAILED_CLOSED_ALLOW,
@@ -215,13 +218,144 @@ describe("a tools phase that hands over nothing", () => {
       tools: [{ name: "read" }],
       droppedFromAllow: ["missing_tool"],
     });
-    // An empty decider output is "no filter from the decider", the old `return {}`.
+  });
+});
+
+/**
+ * A tools phase that handed over inputs, and a decider that still answered with
+ * no tool. That answer meant "no filter": every tool the attempt built, in
+ * full, nothing deferred. On mai (2026-11-10) a freshly created agent's policy
+ * read came back empty and its every call carried 91 schemas; on a stranger's
+ * turn the same answer would skip the narrowing the decider applies for them.
+ * The chats below are real ones in the real store; the decision is the empty
+ * one, and the attempt asks `resolveTurnToolsFailClosed` on that path too.
+ */
+describe("a decider that answers with no tool", () => {
+  /** What the attempt builds for an ordinary agent: the kernel and the rest. */
+  const ORDINARY_BUILT = [...LEAN_TOOL_KERNEL, "read", "exec", "web_search", "oc_vault"].map((name) => ({ name }));
+
+  function toolsForEmptyDecision(params: {
+    sessionKey: string;
+    agentId: string;
+    isSandbox: boolean;
+    built: Array<{ name: string }>;
+    inputProvenanceKind?: InputProvenanceKind;
+    senderIsOwner?: boolean;
+  }): string[] {
+    const failClosed = resolveTurnToolsFailClosed({
+      sessionKey: params.sessionKey,
+      inputProvenanceKind: params.inputProvenanceKind,
+      senderIsOwner: params.senderIsOwner,
+    });
+    const filter = resolveTurnToolsFilter({
+      toolsPhaseResult: { toolVisibilityInputs: { agentId: params.agentId, isSandbox: params.isSandbox } as never },
+      decidedAllow: [],
+      failClosed,
+    });
+    return applyTurnToolsFilter(params.built, filter).tools.map((tool) => tool.name);
+  }
+
+  it("gives a visitor's turn on a public link no tool at all, jailed or not", async () => {
+    const chat = await hostedChat(link.grantId);
+    for (const isSandbox of [true, false]) {
+      expect(toolsForEmptyDecision({ sessionKey: chat, agentId: harness.agentId, isSandbox, built: BUILT })).toEqual(
+        [],
+      );
+    }
+  });
+
+  it("gives a connected instance's chat no tool at all, the owner typing in it included", async () => {
+    const grant = await createA2aGrant({
+      direction: A2A_INCOMING_GRANT_DIRECTION,
+      granteePeerId: harness.selfPeerId,
+      publicationId: harness.publicationId,
+      state: "active",
+    });
+    const chat = await hostedChat(grant.grantId);
+    for (const senderIsOwner of [false, true]) {
+      expect(
+        toolsForEmptyDecision({
+          sessionKey: chat,
+          agentId: harness.agentId,
+          isSandbox: false,
+          built: ORDINARY_BUILT,
+          senderIsOwner,
+        }),
+      ).toEqual([]);
+    }
+  });
+
+  it("gives a remote peer's turn no tool at all, even on an agent named like a system agent", () => {
+    for (const agentId of [harness.agentId, PASSTHROUGH_AGENT_ID, ENGRAM_AGENT_ID]) {
+      expect(
+        toolsForEmptyDecision({
+          sessionKey: `agent:${agentId}:main`,
+          agentId,
+          isSandbox: false,
+          built: ORDINARY_BUILT,
+          inputProvenanceKind: "remote_peer",
+        }),
+      ).toEqual([]);
+    }
+  });
+
+  it("gives a jailed agent no tool at all on the operator's own turn: its floor is its whole surface", () => {
     expect(
-      resolveTurnToolsFilter({
-        toolsPhaseResult: { toolVisibilityInputs: {} as never },
-        decidedAllow: [],
-        failClosed: null,
+      toolsForEmptyDecision({
+        sessionKey: `agent:${harness.agentId}:main`,
+        agentId: harness.agentId,
+        isSandbox: true,
+        built: BUILT,
       }),
-    ).toBeUndefined();
+    ).toEqual([]);
+    expect(EMPTY_DECISION_FAILED_CLOSED_ALLOW).toHaveLength(1);
+    expect(JAIL_FLOOR).not.toContain(EMPTY_DECISION_FAILED_CLOSED_ALLOW[0]);
+  });
+
+  it("gives an ordinary agent on the operator's own turn the lean kernel, not every tool it was built with", () => {
+    const tools = toolsForEmptyDecision({
+      sessionKey: "agent:pip:main",
+      agentId: "pip",
+      isSandbox: false,
+      built: ORDINARY_BUILT,
+    });
+    expect(tools).toEqual([...LEAN_TOOL_KERNEL]);
+    // A remote peer the operator's own harness speaks for is the operator.
+    expect(
+      toolsForEmptyDecision({
+        sessionKey: "agent:pip:main",
+        agentId: "pip",
+        isSandbox: false,
+        built: ORDINARY_BUILT,
+        inputProvenanceKind: "remote_peer",
+        senderIsOwner: true,
+      }),
+    ).toEqual([...LEAN_TOOL_KERNEL]);
+  });
+
+  it("leaves Engram and passthrough unfiltered on the operator's own turn: their surfaces are clamped where they are built", () => {
+    for (const agentId of [ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID]) {
+      expect(
+        resolveTurnToolsFilter({
+          toolsPhaseResult: { toolVisibilityInputs: { agentId, isSandbox: false } as never },
+          decidedAllow: [],
+          failClosed: null,
+        }),
+      ).toBeUndefined();
+    }
+  });
+
+  it("keeps a plain filter another plugin returned on top of the fallback", () => {
+    const filter = resolveTurnToolsFilter({
+      toolsPhaseResult: {
+        toolVisibilityInputs: { agentId: "pip", isSandbox: false } as never,
+        tools: { deny: ["skills_load"] },
+      },
+      decidedAllow: [],
+      failClosed: null,
+    });
+    expect(applyTurnToolsFilter(ORDINARY_BUILT, filter).tools.map((tool) => tool.name)).toEqual(
+      LEAN_TOOL_KERNEL.filter((name) => name !== "skills_load"),
+    );
   });
 });
