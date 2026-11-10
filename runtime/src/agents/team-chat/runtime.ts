@@ -4,7 +4,12 @@ import { callGateway } from "../../gateway/call.js";
 import { createPluginRuntime } from "../../plugins/runtime/index.js";
 import { inheritSessionProjectId } from "../../projects/store.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
-import { readArcTeamEntryFromStore, recordArcTeamLed, writeArcTeam } from "../../sessions/arc-team-store.js";
+import {
+  findArcTeamLeadInTree,
+  readArcTeamEntryFromStore,
+  recordArcTeamLed,
+  writeArcTeam,
+} from "../../sessions/arc-team-store.js";
 import { parseArcStart } from "../../sessions/arc-team.js";
 import { isEmptyHandOver, readSessionHandOver, type SessionHandOver } from "../../sessions/session-hand-over.js";
 import { spawnChatDescription, spawnChatTitle } from "../../sessions/spawn-chat-identity.js";
@@ -47,7 +52,17 @@ const TEAM_CHAT_ACTIONS = new Set(["start", "send", "post", "wait", "open", "sta
  * ever.
  */
 const NON_START_FIELD_REFUSALS: Record<
-  "model" | "effort" | "auto" | "title" | "description" | "pinnedFiles" | "pinnedText" | "skills" | "tools",
+  | "model"
+  | "effort"
+  | "auto"
+  | "title"
+  | "description"
+  | "pinnedFiles"
+  | "pinnedText"
+  | "skills"
+  | "tools"
+  | "team"
+  | "role",
   (action: string) => string
 > = {
   pinnedFiles: (action) =>
@@ -68,6 +83,8 @@ const NON_START_FIELD_REFUSALS: Record<
     `${action} does not accept title. A title names the chat action=start creates; rename an existing chat from the dashboard.`,
   description: (action) =>
     `${action} does not accept description. A description says what the chat action=start creates is for.`,
+  team: (action) => `${action} does not accept team. A team is named by action=start, for the session it creates.`,
+  role: (action) => `${action} does not accept role. A role is named by action=start, for the session it creates.`,
 };
 
 // Resolved on first use, never at module scope. `plugins/runtime/index.ts` reaches this
@@ -170,6 +187,7 @@ export function createAgentChatRuntime(
       read: readArcTeamEntryFromStore,
       write: writeArcTeam,
       recordLed: recordArcTeamLed,
+      findLead: findArcTeamLeadInTree,
     },
   };
   return async (args: Record<string, unknown>, _onUpdate?: AgentToolUpdateCallback<unknown>) => {
@@ -388,6 +406,8 @@ export function createAgentChatRuntime(
         "pinnedText",
         "skills",
         "tools",
+        "team",
+        "role",
       ] as const) {
         if (args[key] !== undefined) {
           // Named where it cannot apply. Refuse with the alternative in the
@@ -447,7 +467,7 @@ export function createAgentChatRuntime(
     }
     // The team the new session joins and its role (arc), refused by shape
     // before anything is created, as the hand-over above.
-    const arcStart = parseArcStart(action, args);
+    const arcStart = action === "start" ? parseArcStart(args) : { ok: true as const, value: {} };
     if (!arcStart.ok) {
       return jsonResult({ status: "error", error: arcStart.message });
     }

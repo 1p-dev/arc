@@ -8,7 +8,7 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { PluginRuntime } from "../../plugins/runtime/types.js";
 import { inheritSessionProjectId } from "../../projects/store.js";
 import { isAcpSessionKey, isSubagentSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
-import type { recordArcTeamLed, writeArcTeam } from "../../sessions/arc-team-store.js";
+import type { findArcTeamLeadInTree, recordArcTeamLed, writeArcTeam } from "../../sessions/arc-team-store.js";
 import { decideArcStartTeam, type ArcRole, type ArcTeamEntryReader } from "../../sessions/arc-team.js";
 import type { SessionHandOver } from "../../sessions/session-hand-over.js";
 import { writeSpawnChatTitle } from "../../sessions/spawn-chat-identity.js";
@@ -42,8 +42,13 @@ export type TeamChatRuntimeDeps = {
   applySessionHandOver: ApplySessionHandOver;
   /** A label `start` names, taken from an ended session below the starter (`label-takeover.ts`). */
   labelTakeover: { plan: typeof planLabelTakeover; claim: typeof claimLabelFromHolder };
-  /** The new session's team and role, and the team its manager now leads (`sessions/arc-team-store.ts`). */
-  arcTeams: { read: ArcTeamEntryReader; write: typeof writeArcTeam; recordLed: typeof recordArcTeamLed };
+  /** The new session's team and role, and the team its manager founds (`sessions/arc-team-store.ts`). */
+  arcTeams: {
+    read: ArcTeamEntryReader;
+    write: typeof writeArcTeam;
+    recordLed: typeof recordArcTeamLed;
+    findLead: typeof findArcTeamLeadInTree;
+  };
 };
 
 type OrientedThread = {
@@ -352,7 +357,7 @@ async function createTeamChatSession(params: {
   replaced?: { sessionKey: string; label: string };
   pins?: HandOverNotes;
   team?: string;
-  role: ArcRole;
+  role?: ArcRole;
 }> {
   // The starter's label is the session's position (arc), unique like every
   // label: one another session holds refuses the start before a row exists,
@@ -378,18 +383,25 @@ async function createTeamChatSession(params: {
   // any other new session goes under its starter.
   const parentKey = takeover.kind === "planned" ? takeover.parentKey : params.oriented.senderSessionKey;
   // Its team and role (arc): named, else its position's, else the team its
-  // manager leads or, leading none, belongs to. Refused before anything exists.
-  const manager = params.deps.arcTeams.read(parentKey);
+  // manager leads or, leading none, belongs to. Refused before anything exists,
+  // as is an id another team in this tree already has.
   const decided = decideArcStartTeam({
     team: params.identity?.team,
     role: params.identity?.role,
     position: takeover.kind === "planned" ? takeover.position : undefined,
-    manager: manager ?? undefined,
+    manager: params.deps.arcTeams.read(parentKey) ?? undefined,
   });
   if (!decided.ok) {
     throw new Error(decided.message);
   }
-  const placed = decided.value;
+  const { founds, ...placed } = decided.value;
+  const lead =
+    founds && placed.team ? params.deps.arcTeams.findLead({ sessionKey: parentKey, team: placed.team }) : null;
+  if (lead && lead !== parentKey) {
+    throw new Error(
+      `${placed.team} is already the id of a team in this tree, led by ${lead}. Mint another id for your team. No session was created.`,
+    );
+  }
   let created = false;
   let pins: HandOverNotes | undefined;
   try {
@@ -406,7 +418,14 @@ async function createTeamChatSession(params: {
     });
     created = true;
     // Its team and role on its own row, inside the rollback like everything after it.
-    await params.deps.arcTeams.write({ sessionKey: params.oriented.recipientSessionKey, ...placed });
+    if (
+      (placed.team || placed.role) &&
+      !(await params.deps.arcTeams.write({ sessionKey: params.oriented.recipientSessionKey, ...placed }))
+    ) {
+      throw new Error(
+        "The new session's team could not be recorded: the session store has no row for it. No session was created.",
+      );
+    }
     const patched = await params.deps.callGateway<
       { modelRefused?: { message?: string; candidate?: string } } | undefined
     >({
@@ -520,9 +539,9 @@ async function createTeamChatSession(params: {
   } catch {
     // parentSessionKey + spawnedBy remain authoritative if the forward index fails.
   }
-  // A session placed in a team not its manager's own makes the manager that
-  // team's lead. Best effort, as the forward index above.
-  if (placed.team && placed.team !== manager?.arcTeam && !manager?.arcTeamsLed?.includes(placed.team)) {
+  // The first start into a team not the manager's own founds the team it
+  // leads. Best effort, as the forward index above.
+  if (founds && placed.team) {
     try {
       await params.deps.arcTeams.recordLed({ sessionKey: parentKey, team: placed.team });
     } catch (error) {
@@ -537,7 +556,7 @@ async function createTeamChatSession(params: {
     ...(takeover.kind === "planned" ? { replaced: { sessionKey: takeover.holderKey, label: takeover.movedTo } } : {}),
     ...(pins ? { pins } : {}),
     ...(placed.team ? { team: placed.team } : {}),
-    role: placed.role,
+    ...(placed.role ? { role: placed.role } : {}),
   };
 }
 
@@ -684,7 +703,8 @@ export async function startTeamChatExchange(params: {
           outgoing: { ...incoming, direction: "outgoing" },
           ...(created?.replaced ? { replaced: created.replaced } : {}),
           ...(created?.pins ? { pins: created.pins } : {}),
-          ...(created ? { ...(created.team ? { team: created.team } : {}), role: created.role } : {}),
+          ...(created?.team ? { team: created.team } : {}),
+          ...(created?.role ? { role: created.role } : {}),
         },
       };
     } catch (error) {

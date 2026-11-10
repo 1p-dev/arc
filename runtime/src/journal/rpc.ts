@@ -126,6 +126,15 @@ export function createJournalHandlers(deps?: () => JournalServiceDeps): GatewayR
       if (!sessionKey.ok) {
         return invalidRequest(respond, sessionKey.message);
       }
+      // Team ids are kept apart within one arc, not across the installation:
+      // a team read with no session to place it would mix every arc's teams
+      // of that name, so it must say that is what it means.
+      if (params.value.team !== undefined && sessionKey.value === null && params.value.scope !== "all") {
+        return invalidRequest(
+          respond,
+          "team needs the session whose arc to read, as sessionKey; or say scope all to read that team id in every arc on the installation.",
+        );
+      }
       const maxBytes = params.value.maxBytes ?? JOURNAL_RPC_DEFAULT_BYTES;
       if (
         typeof maxBytes !== "number" ||

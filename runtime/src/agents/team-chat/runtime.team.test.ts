@@ -48,9 +48,19 @@ const LEADS_ONE: ArcTeamFields = { arcTeam: "team-arc", arcRole: "manager", arcT
 
 type Plan = Awaited<ReturnType<typeof import("./label-takeover.js").planLabelTakeover>>;
 
-function harness(params: { rows?: Record<string, ArcTeamFields>; plan?: Plan; recordLedFails?: boolean } = {}) {
+function harness(
+  params: {
+    rows?: Record<string, ArcTeamFields>;
+    plan?: Plan;
+    recordLedFails?: boolean;
+    /** The session in the tree that already leads the team a start founds. */
+    leadInTree?: string;
+    /** The team write finds no row. */
+    noRow?: boolean;
+  } = {},
+) {
   const rows = params.rows ?? { [STARTER]: LEADS_ONE };
-  const written: Array<{ sessionKey: string; team?: string; role: string; teamsLed?: string[] }> = [];
+  const written: Array<{ sessionKey: string; team?: string; role?: string; teamsLed?: string[] }> = [];
   const led: Array<{ sessionKey: string; team: string }> = [];
   const operations: string[] = [];
   const gateway = vi.fn(async (request: { method: string }) => {
@@ -78,8 +88,9 @@ function harness(params: { rows?: Record<string, ArcTeamFields>; plan?: Plan; re
         write: vi.fn(async (write) => {
           operations.push("arc-team");
           written.push(write);
-          return true;
+          return !params.noRow;
         }),
+        findLead: vi.fn(() => params.leadInTree ?? null),
         recordLed: vi.fn(async (record) => {
           operations.push("led");
           if (params.recordLedFails) {
@@ -156,30 +167,55 @@ describe("teammate action=start puts the new session in a team", () => {
     expect(operations.lastIndexOf("led")).toBeGreaterThan(operations.lastIndexOf("arc-team"));
   });
 
-  it("a manager that leads more than one team must name one, and nothing is created until it does", async () => {
-    const { execute, operations } = harness({
-      rows: { [STARTER]: { ...LEADS_ONE, arcTeamsLed: ["team-ui", "team-forms"] } },
-    });
-    const result = await execute(start({}));
+  it("a session leads one team: a start naming another is refused, with the id it leads, before anything is created", async () => {
+    const { execute, operations } = harness();
+    const result = await execute(start({ team: "team-uj" }));
 
     expect(result.details).toMatchObject({
       status: "error",
-      error: expect.stringContaining("team is required here"),
+      error: expect.stringContaining("leads team-ui, and a session leads one team"),
     });
     expect(operations).not.toContain("sessions.create");
   });
 
-  it("a session whose starter has no team has none, and is still a worker", async () => {
+  it("an id another team in the tree already has is refused when a team is founded", async () => {
+    const { execute, operations, led } = harness({
+      rows: { [STARTER]: { arcTeam: "team-arc", arcRole: "manager" } },
+      leadInTree: "agent:main:subagent:docs-lead",
+    });
+    const result = await execute(start({ team: "team-docs" }));
+
+    expect(result.details).toMatchObject({
+      status: "error",
+      error: expect.stringContaining("team-docs is already the id of a team in this tree"),
+    });
+    expect(operations).not.toContain("sessions.create");
+    expect(led).toEqual([]);
+  });
+
+  it("a helper outside any arc gets no team and no role", async () => {
     const { execute, written } = harness({ rows: {} });
     const result = await execute(start({}));
 
-    expect(result.details).toMatchObject({ status: "accepted", role: "worker" });
+    expect(result.details).toMatchObject({ status: "accepted" });
     expect(result.details).not.toHaveProperty("team");
-    expect(written[0]).toEqual({ sessionKey: expect.any(String), role: "worker" });
+    expect(result.details).not.toHaveProperty("role");
+    expect(written).toEqual([]);
+  });
+
+  it("a team write that finds no row fails the start and removes the half-made session", async () => {
+    const { execute, operations } = harness({ noRow: true });
+    const result = await execute(start({}));
+
+    expect(result.details).toMatchObject({ status: "error", error: expect.stringContaining("could not be recorded") });
+    expect(operations).toContain("sessions.delete");
   });
 
   it("a led team that cannot be recorded does not undo the start", async () => {
-    const { execute } = harness({ recordLedFails: true });
+    const { execute } = harness({
+      rows: { [STARTER]: { arcTeam: "team-arc", arcRole: "manager" } },
+      recordLedFails: true,
+    });
     const result = await execute(start({ team: "team-forms", role: "manager" }));
 
     expect(result.details).toMatchObject({ status: "accepted", team: "team-forms" });

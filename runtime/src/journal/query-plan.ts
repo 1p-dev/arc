@@ -134,7 +134,13 @@ function chooseDriver(filters: JournalReadFilters, scope: JournalScopeResolved):
   return { index: "idx_journal_entries_at", equals: [] };
 }
 
-function keepFor(filters: JournalReadFilters, scope: JournalScopeResolved): (row: JournalRow) => boolean {
+function keepFor(
+  filters: JournalReadFilters,
+  scope: JournalScopeResolved,
+  driver: Driver,
+): (row: JournalRow) => boolean {
+  // The team walk has matched the team already; any other walk checks it here.
+  const team = driver.side === "t" ? null : filters.team;
   const members = scope.kind === "branch" ? new Set(scope.sessionKeys) : null;
   const whoKey = sessionKeyNamed(filters.who);
   const needle = filters.text?.toLowerCase() ?? null;
@@ -143,7 +149,7 @@ function keepFor(filters: JournalReadFilters, scope: JournalScopeResolved): (row
     (filters.status === null || row.status === filters.status) &&
     (filters.taskId === null || row.task_id === filters.taskId) &&
     (filters.who === null || (whoKey !== null ? row.session_key === whoKey : row.who === filters.who)) &&
-    (filters.team === null || parseJournalTeams(row.teams).includes(filters.team)) &&
+    (team === null || parseJournalTeams(row.teams).includes(team)) &&
     (filters.role === null || row.role === filters.role) &&
     (scope.kind === "all" || row.root_key === scope.rootKey) &&
     (members === null || members.has(row.session_key)) &&
@@ -183,5 +189,5 @@ export function planJournalScan(
          ${whereSql} ORDER BY ${at} DESC, ${id} DESC LIMIT ?`
     : `SELECT ${COLUMNS} FROM journal_entries INDEXED BY ${driver.index}
          ${whereSql} ORDER BY at DESC, id DESC LIMIT ?`;
-  return { index: driver.index, sql, params, keep: keepFor(filters, scope) };
+  return { index: driver.index, sql, params, keep: keepFor(filters, scope, driver) };
 }

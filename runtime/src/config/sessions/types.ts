@@ -437,16 +437,17 @@ export type SessionEntry = {
   haltedAt?: number;
   haltedBy?: string;
   /**
-   * Arc's team: the id of the team this session belongs to, a short slug its
-   * manager's manager made, and its role in it (`sessions/arc-team.ts`).
-   * Written once, by `teammate` start; absent on a session started without
-   * one. Not arc's lineage "team" above, which is derived from who spawned whom.
+   * Arc's team: the id of the team this session is a member of, a short slug
+   * the manager that leads that team made, and its role in it
+   * (`sessions/arc-team.ts`). Written by `teammate` start and kept across a
+   * reset; absent outside an arc. Not the lineage "team" above, which is
+   * derived from who spawned whom.
    */
   arcTeam?: string;
   arcRole?: ArcRole;
   /**
-   * The teams this session leads: each team it started a session into that
-   * was not its own. Appended mid-run by `teammate` start, so the live row
+   * The team this session leads, founded by its first `teammate` start into a
+   * team not its own; never more than one. Written mid-run, so the live row
    * owns it (`merge-load-state.ts`).
    */
   arcTeamsLed?: string[];

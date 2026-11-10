@@ -1679,6 +1679,42 @@ describe("gateway server sessions", () => {
     resetModelFallbackFixture();
   });
 
+  // Review of arc teams, S5: `/new` mid-arc dropped the main chat's team, so
+  // its next start had none and its entries lost the top team. The team
+  // belongs to the position, like the label, not to the conversation.
+  test("sessions.reset keeps the chat's arc team, role and the team it leads", async () => {
+    await createSessionStoreDir();
+    await writeSessionStore({
+      entries: {
+        main: {
+          sessionId: "sess-arc-main",
+          updatedAt: Date.now(),
+          label: "arc1",
+          arcTeam: "team-top-3f9a1c2e",
+          arcRole: "manager",
+          arcTeamsLed: ["team-ui-7c41d09e"],
+        },
+      },
+    });
+
+    const { ws } = await openClient();
+    const reset = await rpcReq<{
+      ok: true;
+      entry: { sessionId: string; label?: string; arcTeam?: string; arcRole?: string; arcTeamsLed?: string[] };
+    }>(ws, "sessions.reset", { key: "main" });
+
+    expect(reset.ok).toBe(true);
+    expect(reset.payload?.entry).toMatchObject({
+      label: "arc1",
+      arcTeam: "team-top-3f9a1c2e",
+      arcRole: "manager",
+      arcTeamsLed: ["team-ui-7c41d09e"],
+    });
+    expect(reset.payload?.entry.sessionId).not.toBe("sess-arc-main");
+
+    ws.close();
+  });
+
   test("sessions.preview resolves legacy mixed-case main alias with custom mainKey", async () => {
     const { dir, storePath } = await createSessionStoreDir();
     testState.agentsConfig = { list: [{ id: "ops", default: true }] };

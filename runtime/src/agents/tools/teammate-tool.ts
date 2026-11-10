@@ -133,13 +133,12 @@ const TeammateToolSchema = Type.Object({
       minLength: 1,
       maxLength: 64,
       description:
-        "action=start only. Optional. The id of the team the new session joins, such as \"team-a1b2\". You lead the team you add sessions to: found it by minting its id and naming it on the first start, and you lead it from then on. Left out, the new session joins the team you lead, or your own team when you lead none; if you lead more than one, name it. A replacement under an ended session's label keeps that session's team. The journal stamps every entry with it.",
+        "action=start only. The team the new session joins. Left out: the team you lead, else your own. The first start naming a new id founds the team you lead.",
     }),
   ),
   role: Type.Optional(
     Type.Union([Type.Literal("manager"), Type.Literal("worker")], {
-      description:
-        "action=start only. Optional. The new session's role in its team: manager or worker (a specialist is a worker). Default worker; a replacement keeps its position's.",
+      description: "action=start only. manager or worker (a specialist is a worker); default worker in a team.",
     }),
   ),
 });

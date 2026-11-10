@@ -22,11 +22,14 @@ const UI_W = "agent:main:subagent:ui-w1";
 const API = "agent:main:subagent:api";
 const API_W = "agent:main:subagent:api-w1";
 const DOCS = "agent:main:subagent:docs";
+/** A helper the lead started with `sessions_spawn`, which names no team. */
+const HELPER = "agent:main:subagent:lead-helper";
 
 /**
  * An arc as Frank ruled it: the main chat leads team-arc, whose members are
  * its lead and a docs worker; the lead leads team-ui, whose members are a
- * worker and the UI manager; the UI manager leads team-ui-api.
+ * worker and the UI manager; the UI manager leads team-ui-api. The lead's
+ * `sessions_spawn` helper has no team of its own.
  */
 const ROWS: Record<string, ArcTeamFields> = {
   [MAIN]: { arcTeamsLed: ["team-arc"] },
@@ -36,6 +39,7 @@ const ROWS: Record<string, ArcTeamFields> = {
   [UI_W]: { spawnedBy: LEAD, arcTeam: "team-ui", arcRole: "worker" },
   [API]: { spawnedBy: UI, arcTeam: "team-ui-api", arcRole: "manager" },
   [API_W]: { spawnedBy: UI, arcTeam: "team-ui-api", arcRole: "worker" },
+  [HELPER]: { spawnedBy: LEAD },
 };
 
 function arcDeps(): { deps: JournalServiceDeps; db: DatabaseSync } {
@@ -50,7 +54,6 @@ function arcDeps(): { deps: JournalServiceDeps; db: DatabaseSync } {
         identifyJournalSession(sessionKey, {
           load: (key) => ({ canonicalKey: key, entry: read(key) }),
           readLead: read,
-          readTeamRow: read,
         }),
       branch: (sessionKey) => ({ sessionKeys: [sessionKey], truncated: false }),
     },
@@ -97,8 +100,8 @@ describe("a journal entry's teams and role", () => {
 
     const ui = queryJournal({ readerSessionKey: null, raw: { team: "team-ui" }, maxBytes: 64_000 }, deps);
     expect(ui).toMatchObject({ ok: true, page: { index: "sqlite_autoindex_journal_teams_1" } });
-    // team-ui's lead, its worker and its manager, and team-ui-api below it.
-    expect(writersOf(ui)).toEqual([API, API_W, LEAD, UI, UI_W].toSorted());
+    // team-ui's lead, its worker, its manager and the lead's helper, and team-ui-api below it.
+    expect(writersOf(ui)).toEqual([API, API_W, HELPER, LEAD, UI, UI_W].toSorted());
     expect(
       writersOf(queryJournal({ readerSessionKey: null, raw: { team: "team-ui-api" }, maxBytes: 64_000 }, deps)),
     ).toEqual([API, API_W, UI].toSorted());

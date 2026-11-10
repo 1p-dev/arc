@@ -1,8 +1,7 @@
 import { loadSessionEntry } from "../gateway/session-utils.lookup.js";
 import { readArcTeamEntryFromStore } from "../sessions/arc-team-store.js";
 import { arcTeamSetOf, readArcTeamPlace, type ArcRole, type ArcTeamEntryReader } from "../sessions/arc-team.js";
-import { readLeadEntryFromStore } from "../sessions/session-lineage-stamp.js";
-import { lineageFromEntry, type LineageEntryReader } from "../sessions/session-lineage.js";
+import { lineageFromEntry } from "../sessions/session-lineage.js";
 import { JOURNAL_LIMITS } from "./fields.js";
 
 /**
@@ -16,8 +15,9 @@ import { JOURNAL_LIMITS } from "./fields.js";
  * about who sits under whom.
  *
  * Its role and its set of team ids come from the same rows: its own team, the
- * teams it leads and the team of every session above it (`sessions/arc-team.ts`),
- * so no agent ever types a team id into an entry (Frank, 2026-11-10).
+ * team it leads and the team of every session above it (`sessions/arc-team.ts`),
+ * so no agent ever types a team id into an entry (Frank, 2026-11-10). Each
+ * row is read once for both.
  */
 
 export type JournalIdentity = {
@@ -35,16 +35,11 @@ export type JournalIdentityDeps = {
     canonicalKey: string;
     entry?: NonNullable<ReturnType<ArcTeamEntryReader>>;
   };
-  readLead: LineageEntryReader;
-  /** One row above the writer, for its team (`sessions/arc-team-store.ts`). */
-  readTeamRow: ArcTeamEntryReader;
+  /** A row above the writer, for its lineage and its team. */
+  readLead: ArcTeamEntryReader;
 };
 
-const defaultDeps: JournalIdentityDeps = {
-  load: loadSessionEntry,
-  readLead: readLeadEntryFromStore,
-  readTeamRow: readArcTeamEntryFromStore,
-};
+const defaultDeps: JournalIdentityDeps = { load: loadSessionEntry, readLead: readArcTeamEntryFromStore };
 
 /** The session's identity, or null when the session store holds no such session. */
 export function identifyJournalSession(
@@ -55,9 +50,16 @@ export function identifyJournalSession(
   if (!entry) {
     return null;
   }
-  const lineage = lineageFromEntry(canonicalKey, entry, deps.readLead);
+  const rows = new Map<string, ReturnType<ArcTeamEntryReader>>([[canonicalKey, entry]]);
+  const read: ArcTeamEntryReader = (key) => {
+    if (!rows.has(key)) {
+      rows.set(key, deps.readLead(key));
+    }
+    return rows.get(key);
+  };
+  const lineage = lineageFromEntry(canonicalKey, entry, read);
   const label = entry.label?.trim();
-  const place = readArcTeamPlace(canonicalKey, (key) => (key === canonicalKey ? entry : deps.readTeamRow(key)));
+  const place = readArcTeamPlace(canonicalKey, read);
   return {
     sessionKey: canonicalKey,
     who: (label || canonicalKey).slice(0, JOURNAL_LIMITS.whoChars),

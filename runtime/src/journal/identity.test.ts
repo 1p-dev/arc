@@ -17,7 +17,6 @@ function deps(rows: Record<string, Row>): JournalIdentityDeps {
   return {
     load: (sessionKey) => ({ canonicalKey: sessionKey.toLowerCase(), entry: rows[sessionKey.toLowerCase()] }),
     readLead: (sessionKey) => rows[sessionKey],
-    readTeamRow: (sessionKey) => rows[sessionKey],
   };
 }
 

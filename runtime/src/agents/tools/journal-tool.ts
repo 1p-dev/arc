@@ -32,7 +32,7 @@ const DESCRIPTION =
   "action=write records one entry for THIS session: status (active, waiting, blocked, completed or failed) and a short note are required; taskId and files (paths you touched, as data) are optional. " +
   "Put the detail of your work here rather than in messages up the tree. " +
   "action=read returns entries newest first, from your own branch (you and every session below you) unless scope says tree or all; filter by since, until or withinMinutes, status, file (a file name or the tail of a path), taskId, who (a label or session key), team, role and text. " +
-  "Every entry is stamped with its writer's role and the team ids it belongs to (its team and every team above it); team reads a team and every team below it, across your whole tree unless scope says otherwise. " +
+  "Every entry is stamped with its writer's role and the team ids it belongs to (its own team, the team it leads, and every team above it); team reads a team and every team below it, across your whole tree unless scope says otherwise. " +
   "A result with next has more: pass it back as cursor.";
 
 const JournalInput = Type.Object(
