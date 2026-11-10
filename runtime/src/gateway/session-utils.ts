@@ -992,6 +992,8 @@ export interface SessionGroupMember {
    * it. Shown under the name on every team surface; absent when nobody
    * described the chat. */
   description?: string;
+  /** The chat's own line about what it is doing now (arc); absent until it sets one. */
+  statusLine?: string;
   task?: string;
   status?: string;
   startedAt?: number;
@@ -1212,6 +1214,7 @@ export function buildSessionGroupMember(params: {
     label: entry?.label ?? run?.label,
     displayName: entry?.displayName,
     description: entry?.description,
+    ...(entry?.statusLine ? { statusLine: entry.statusLine } : {}),
     task: run?.task,
     status: run ? resolveSubagentSessionStatus(run) : entry?.status,
     startedAt: run ? getSubagentSessionStartedAt(run) : entry?.startedAt,

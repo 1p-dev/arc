@@ -187,6 +187,21 @@ describe("listSessionsBelow", () => {
     expect(byKey.get("agent:codex:acp:harness")).toMatchObject({ kind: "acp", state: "running", agentId: "codex" });
     expect(byKey.get(HELPER)).toMatchObject({ kind: "subagent", state: "done", agentId: "writer" });
   });
+
+  it("a node carries the line the session set about itself beside its creator's description", () => {
+    seed(MAIN, null, MAIN, 0);
+    seed(WORKER, MAIN, MAIN, 1);
+    entries.set(WORKER, {
+      sessionId: "sid-worker",
+      updatedAt: 1,
+      description: "Fix the login form.",
+      statusLine: "running the auth tests",
+    } as SessionEntry);
+    expect(listSessionsBelow({ sessionKey: MAIN }).nodes[0]).toMatchObject({
+      description: "Fix the login form.",
+      statusLine: "running the auth tests",
+    });
+  });
 });
 
 describe("listSessionsAbove", () => {

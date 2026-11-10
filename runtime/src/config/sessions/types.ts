@@ -403,6 +403,12 @@ export type SessionEntry = {
    * the team surfaces show under the name. Absent on chats nobody described.
    */
   description?: string;
+  /**
+   * One line the session writes about itself: what it is doing now (arc).
+   * Only the session itself sets it (`subagents action=status`), and the tree
+   * shows it beside `description`, which its creator wrote. Absent until set.
+   */
+  statusLine?: string;
   channel?: string;
   groupId?: string;
   subject?: string;

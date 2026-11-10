@@ -1,6 +1,8 @@
 import { Type } from "@sinclair/typebox";
 import { loadConfig } from "../../config/config.js";
+import { MAX_SUBTREE_DEPTH } from "../../sessions/session-subtree.js";
 import { optionalStringEnum } from "../schema/typebox.js";
+import { parseStatusLine, writeSessionStatusLine } from "../session-status-line.js";
 import {
   buildSubagentList,
   DEFAULT_RECENT_MINUTES,
@@ -15,20 +17,48 @@ import {
   steerControlledSubagentRun,
   createPendingDescendantCounter,
 } from "../subagent-control.js";
+import { resolveSubagentReach } from "../subagent-reach.js";
 import type { AnyAgentTool } from "./common.js";
-import { jsonResult, readNumberParam, readStringParam } from "./common.js";
+import { jsonResult, readNumberParam, readStringParam, textResult } from "./common.js";
+import { buildSubagentTreeView, renderSubagentTreeView } from "./subagents-tree-view.js";
 
-const SUBAGENT_ACTIONS = ["list", "kill", "steer"] as const;
+const SUBAGENT_ACTIONS = ["list", "kill", "steer", "status"] as const;
 type SubagentAction = (typeof SUBAGENT_ACTIONS)[number];
 
 const SubagentsToolSchema = Type.Object({
   action: optionalStringEnum(SUBAGENT_ACTIONS),
   target: Type.Optional(Type.String()),
-  message: Type.Optional(Type.String()),
+  message: Type.Optional(
+    Type.String({
+      description:
+        "steer: the message to send. status: this session's own one line on what it is doing now, shown to the sessions above it; an empty string clears it.",
+    }),
+  ),
   recentMinutes: Type.Optional(Type.Number({ minimum: 1 })),
+  below: Type.Optional(
+    Type.Integer({
+      minimum: 1,
+      maximum: MAX_SUBTREE_DEPTH,
+      description:
+        "list: show the sessions below this one as a tree, this many levels down, each with its kind, state, what it is for and what it says it is doing now. Leave out for the run list.",
+    }),
+  ),
+  above: Type.Optional(
+    Type.Integer({
+      minimum: 1,
+      maximum: MAX_SUBTREE_DEPTH,
+      description: "list: show the sessions above this one, this many levels up, nearest first.",
+    }),
+  ),
 });
 
-export function createSubagentsTool(opts?: { agentSessionKey?: string }): AnyAgentTool {
+export function createSubagentsTool(opts?: {
+  agentSessionKey?: string;
+  /** The run's sandbox, and who started the turn: both narrow how far it reaches. */
+  sandboxed?: boolean;
+  runId?: string;
+  senderIsOwner?: boolean;
+}): AnyAgentTool {
   return {
     label: "Subagents",
     name: "subagents",
@@ -43,6 +73,54 @@ export function createSubagentsTool(opts?: { agentSessionKey?: string }): AnyAge
         cfg,
         agentSessionKey: opts?.agentSessionKey,
       });
+      const reach = resolveSubagentReach({
+        sessionKey: controller.controllerSessionKey,
+        sandboxed: opts?.sandboxed,
+        runId: opts?.runId,
+        senderIsOwner: opts?.senderIsOwner,
+      });
+
+      if (action === "status") {
+        const parsed = parseStatusLine(params.message);
+        if (!parsed.ok) {
+          return jsonResult({ status: "error", action: "status", error: parsed.error });
+        }
+        const written = await writeSessionStatusLine({
+          cfg,
+          sessionKey: controller.callerSessionKey,
+          statusLine: parsed.statusLine,
+        });
+        if (!written) {
+          return jsonResult({
+            status: "error",
+            action: "status",
+            error: "This session has no stored record yet, so it has nowhere to keep a status line.",
+          });
+        }
+        return jsonResult({
+          status: "ok",
+          action: "status",
+          sessionKey: controller.callerSessionKey,
+          ...(parsed.statusLine ? { statusLine: parsed.statusLine } : { cleared: true }),
+        });
+      }
+
+      const below = readNumberParam(params, "below");
+      const above = readNumberParam(params, "above");
+      if (action === "list" && (below !== undefined || above !== undefined)) {
+        if (reach === "children" && ((below ?? 1) > 1 || above !== undefined)) {
+          return jsonResult({
+            status: "forbidden",
+            action: "list",
+            maxBelow: 1,
+            error:
+              "This session sees only the sessions it spawned itself (sandboxed, or a turn another instance started): list with below=1 or without below, and without above.",
+          });
+        }
+        const view = buildSubagentTreeView({ sessionKey: controller.controllerSessionKey, below, above });
+        return textResult(renderSubagentTreeView(view), view);
+      }
+
       const runs = listControlledSubagentRunsAndSessions({
         cfg,
         controllerSessionKey: controller.controllerSessionKey,

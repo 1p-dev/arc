@@ -1,0 +1,87 @@
+import {
+  listSessionsAbove,
+  listSessionsBelow,
+  MAX_SUBTREE_DEPTH,
+  type SessionTreeNode,
+} from "../../sessions/session-subtree.js";
+
+/**
+ * The tree view of `subagents action=list`: the sessions below this one, some
+ * levels down, and the sessions above it, some levels up. Only when the caller
+ * names `below` or `above`; without them the list is the run list it always
+ * was, byte for byte, so an agent that does not ask pays nothing.
+ *
+ * One line per session for the model, the structured rows in the details.
+ */
+
+/** The most sessions one tree view carries. */
+export const TREE_VIEW_MAX_SESSIONS = 100;
+
+export type SubagentTreeView = {
+  status: "ok";
+  action: "list";
+  sessionKey: string;
+  above?: { levels: number; sessions: SessionTreeNode[] };
+  below?: { levels: number; sessions: SessionTreeNode[]; truncated: boolean };
+};
+
+function clampLevels(levels: number): number {
+  return Math.max(1, Math.min(Math.floor(levels), MAX_SUBTREE_DEPTH));
+}
+
+export function buildSubagentTreeView(params: {
+  sessionKey: string;
+  below?: number;
+  above?: number;
+}): SubagentTreeView {
+  const view: SubagentTreeView = { status: "ok", action: "list", sessionKey: params.sessionKey };
+  if (params.above !== undefined) {
+    const levels = clampLevels(params.above);
+    view.above = { levels, sessions: listSessionsAbove({ sessionKey: params.sessionKey, maxDepth: levels }) };
+  }
+  if (params.below !== undefined) {
+    const levels = clampLevels(params.below);
+    const subtree = listSessionsBelow({
+      sessionKey: params.sessionKey,
+      maxDepth: levels,
+      limit: TREE_VIEW_MAX_SESSIONS,
+    });
+    view.below = { levels, sessions: subtree.nodes, truncated: subtree.truncated };
+  }
+  return view;
+}
+
+function sessionLine(node: SessionTreeNode): string {
+  const name = node.title ?? node.label;
+  const head = `${name ? `${name} ` : ""}[${node.kind}, ${node.state}] ${node.key}`;
+  const description = node.description ? ` - ${node.description}` : "";
+  const statusLine = node.statusLine ? ` (now: ${node.statusLine})` : "";
+  return `${head}${description}${statusLine}`;
+}
+
+export function renderSubagentTreeView(view: SubagentTreeView): string {
+  const lines: string[] = [];
+  if (view.above) {
+    lines.push(`above (${view.above.levels} level${view.above.levels === 1 ? "" : "s"}, nearest first):`);
+    lines.push(
+      ...(view.above.sessions.length > 0
+        ? view.above.sessions.map((node) => `${node.depth}. ${sessionLine(node)}`)
+        : ["(none)"]),
+    );
+  }
+  if (view.below) {
+    if (lines.length > 0) {
+      lines.push("");
+    }
+    lines.push(`below (${view.below.levels} level${view.below.levels === 1 ? "" : "s"}):`);
+    lines.push(
+      ...(view.below.sessions.length > 0
+        ? view.below.sessions.map((node) => `${"  ".repeat(node.depth - 1)}- ${sessionLine(node)}`)
+        : ["(none)"]),
+    );
+    if (view.below.truncated) {
+      lines.push("(more below: ask for fewer levels, or list from a session lower down)");
+    }
+  }
+  return lines.join("\n");
+}

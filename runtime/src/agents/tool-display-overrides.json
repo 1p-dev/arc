@@ -57,7 +57,7 @@
       "actions": {
         "list": {
           "label": "list",
-          "detailKeys": ["recentMinutes"]
+          "detailKeys": ["recentMinutes", "below", "above"]
         },
         "kill": {
           "label": "kill",
@@ -66,6 +66,9 @@
         "steer": {
           "label": "steer",
           "detailKeys": ["target"]
+        },
+        "status": {
+          "label": "status"
         }
       }
     },

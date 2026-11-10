@@ -49,6 +49,8 @@ export type SessionTreeNode = {
   state: SessionTreeState;
   /** What the session is for, as the session that created it wrote it. */
   description?: string;
+  /** What the session says it is doing now, as it wrote it itself. */
+  statusLine?: string;
 };
 
 export type SessionSubtree = {
@@ -66,13 +68,22 @@ export function sessionTreeKind(input: { key: string; hasAcp: boolean }): Sessio
   return isSubagentSessionKey(input.key) ? "subagent" : "chat";
 }
 
+/** The states a run record or a session entry can hold (SessionEntry["status"]). */
+const STORED_STATES: readonly NonNullable<SessionEntry["status"]>[] = [
+  "running",
+  "done",
+  "failed",
+  "killed",
+  "timeout",
+];
+
 /**
  * Where a session's work stands. A harness reports its own state; otherwise a
  * live run is running whatever the record says, and a session with no run and
- * no final status is idle.
+ * no stored status it recognises is idle.
  */
 export function sessionTreeState(input: {
-  status?: SessionEntry["status"];
+  status?: string;
   acpState?: "idle" | "running" | "error";
   runActive: boolean;
 }): SessionTreeState {
@@ -82,13 +93,14 @@ export function sessionTreeState(input: {
   if (input.runActive) {
     return "running";
   }
-  return input.status ?? "idle";
+  return STORED_STATES.find((state) => state === input.status) ?? "idle";
 }
 
 function toNode(row: SessionTeamRow, parentKey: string | null, depth: number): SessionTreeNode {
   const label = row.label?.trim() || undefined;
   const title = row.displayName?.trim() || undefined;
   const description = row.description?.trim() || undefined;
+  const statusLine = row.statusLine?.trim() || undefined;
   return {
     key: row.key,
     parentKey,
@@ -98,11 +110,12 @@ function toNode(row: SessionTeamRow, parentKey: string | null, depth: number): S
     agentId: row.agentId,
     kind: sessionTreeKind({ key: row.key, hasAcp: Boolean(row.acp) }),
     state: sessionTreeState({
-      status: row.status as SessionEntry["status"],
+      status: row.status,
       acpState: row.acp?.state,
       runActive: Boolean(row.sessionId && isEmbeddedPiRunActive(row.sessionId)),
     }),
     ...(description ? { description } : {}),
+    ...(statusLine ? { statusLine } : {}),
   };
 }
 

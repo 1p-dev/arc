@@ -488,6 +488,9 @@ export function createPlayerOneTools(
     }),
     createSubagentsTool({
       agentSessionKey: options?.agentSessionKey,
+      sandboxed: options?.sandboxed,
+      runId: options?.runId,
+      senderIsOwner: options?.senderIsOwner,
     }),
     createSessionStatusTool({
       agentSessionKey: options?.agentSessionKey,
