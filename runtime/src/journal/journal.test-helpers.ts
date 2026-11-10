@@ -1,7 +1,57 @@
 import { DatabaseSync } from "node:sqlite";
 import { ensureJournalSchema } from "../player-one-db/journal-schema.js";
 import { JOURNAL_LIMITS, type JournalReadFilters } from "./fields.js";
+import type { JournalIdentity } from "./identity.js";
+import type { JournalServiceDeps } from "./service.js";
 import { createJournalStore, type JournalStore, type NewJournalEntry } from "./store.js";
+
+/**
+ * A small arc for service, method and tool tests: main at the root, a manager
+ * under it with two workers, and a stranger in another tree. Identities come
+ * from this table, as they would from the session store; branches from it too.
+ */
+export const ARC = {
+  main: { sessionKey: "agent:main:main", who: "main", managerKey: null, rootKey: "agent:main:main" },
+  manager: {
+    sessionKey: "agent:main:subagent:mgr",
+    who: "build-manager",
+    managerKey: "agent:main:main",
+    rootKey: "agent:main:main",
+  },
+  worker1: {
+    sessionKey: "agent:main:subagent:w1",
+    who: "worker-one",
+    managerKey: "agent:main:subagent:mgr",
+    rootKey: "agent:main:main",
+  },
+  worker2: {
+    sessionKey: "agent:main:subagent:w2",
+    who: "worker-two",
+    managerKey: "agent:main:subagent:mgr",
+    rootKey: "agent:main:main",
+  },
+  stranger: {
+    sessionKey: "agent:other:subagent:x",
+    who: "stranger",
+    managerKey: "agent:other:main",
+    rootKey: "agent:other:main",
+  },
+} as const satisfies Record<string, JournalIdentity>;
+
+const BELOW: Record<string, string[]> = {
+  "agent:main:main": ["agent:main:subagent:mgr", "agent:main:subagent:w1", "agent:main:subagent:w2"],
+  "agent:main:subagent:mgr": ["agent:main:subagent:w1", "agent:main:subagent:w2"],
+};
+
+export function arcServiceDeps(store: JournalStore, now: () => number = () => 1_000): JournalServiceDeps {
+  const byKey = new Map<string, JournalIdentity>(Object.values(ARC).map((identity) => [identity.sessionKey, identity]));
+  return {
+    store,
+    now,
+    identify: (sessionKey) => byKey.get(sessionKey) ?? null,
+    branch: (sessionKey) => ({ sessionKeys: [sessionKey, ...(BELOW[sessionKey] ?? [])], truncated: false }),
+  };
+}
 
 /** A journal on its own in-memory database, writing synchronously in place of the write slot. */
 export function memoryJournal(): { db: DatabaseSync; store: JournalStore } {

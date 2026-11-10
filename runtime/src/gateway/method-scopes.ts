@@ -271,6 +271,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // `mcp.read` keys reach it through `inbox`; any other caller is refused by
     // the handler, which has no inbox to read for them.
     "inbox.read",
+    // The arc journal (private-repo/1p/plans/arc/PLAN.md, "The journal"): reads
+    // entries and writes nothing. `journal.append` is WRITE below.
+    "journal.query",
     // Operator diagnostics (plugin-registered). These only measure or read, so
     // they belong with the other reads rather than falling through to the
     // WRITE_SCOPE default, which had them demanding write to answer a question
@@ -294,6 +297,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "skills.notes",
   ],
   [WRITE_SCOPE]: [
+    // The arc journal: one status entry for a named session; its writer, manager
+    // and root come from that session's own row, never from the params.
+    "journal.append",
     // The workspace surface, moved out of the plugin in chunk 08. WRITE is
     // what these resolved to before the move: plugin-registered methods are
     // absent from this table and authorizeOperatorScopesForMethod defaults

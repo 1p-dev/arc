@@ -193,6 +193,9 @@ const ADVERTISED = [
   "instructions.get",
   "instructions.limits",
   "instructions.set",
+  // The arc journal (private-repo/1p/plans/arc/PLAN.md, "The journal").
+  "journal.append",
+  "journal.query",
   "last-sentry",
   "logs.tail",
   // Admin > Installation > Background Tasks (#69): the scheduler's tasks and

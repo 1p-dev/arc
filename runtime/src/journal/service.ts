@@ -1,0 +1,120 @@
+import { readJournalBranch, type JournalBranchReader } from "./branch.js";
+import { parseJournalWrite } from "./fields.js";
+import { identifyJournalSession, type JournalIdentity } from "./identity.js";
+import type { JournalScopeResolved } from "./query-plan.js";
+import { parseJournalRead } from "./read-filters.js";
+import { createJournalStore, type JournalPage, type JournalStore } from "./store.js";
+
+/**
+ * The arc journal's two operations, shared by the `journal` tool and the
+ * `journal.append` / `journal.query` gateway methods. Each boundary hands in
+ * what arrived, untouched, and the session it speaks for; this parses it once
+ * (`fields.ts`, `read-filters.ts`), takes the writer's identity from the
+ * session store, and calls the store.
+ */
+
+export type JournalServiceDeps = {
+  store: JournalStore;
+  now: () => number;
+  identify: (sessionKey: string) => JournalIdentity | null;
+  branch: JournalBranchReader;
+};
+
+let defaultStore: JournalStore | null = null;
+
+function defaultDeps(): JournalServiceDeps {
+  defaultStore ??= createJournalStore();
+  return { store: defaultStore, now: Date.now, identify: identifyJournalSession, branch: readJournalBranch };
+}
+
+export type JournalRefusal = {
+  ok: false;
+  code: "invalid_field" | "unknown_session";
+  /** The parameter at fault, when one is. */
+  field?: string;
+  message: string;
+};
+
+export type JournalAppendResult =
+  | { ok: true; id: number; at: number; duplicate: boolean; identity: JournalIdentity }
+  | JournalRefusal;
+
+export type JournalQueryResult =
+  | { ok: true; page: JournalPage; scope: JournalScopeResolved["kind"]; branchTruncated: boolean }
+  | JournalRefusal;
+
+const unknownSession = (sessionKey: string): JournalRefusal => ({
+  ok: false,
+  code: "unknown_session",
+  message: `No session ${sessionKey} is known here.`,
+});
+
+/** Write one entry as `sessionKey`. `raw` is the caller's fields; nothing in it can name the writer. */
+export async function appendJournalEntry(
+  params: { sessionKey: string; raw: Record<string, unknown>; idemKey: string | null },
+  deps: JournalServiceDeps = defaultDeps(),
+): Promise<JournalAppendResult> {
+  const fields = parseJournalWrite(params.raw);
+  if (!fields.ok) {
+    return { ok: false, code: "invalid_field", field: fields.field, message: fields.message };
+  }
+  const identity = deps.identify(params.sessionKey);
+  if (!identity) {
+    return unknownSession(params.sessionKey);
+  }
+  const written = await deps.store.append({
+    at: deps.now(),
+    who: identity.who,
+    sessionKey: identity.sessionKey,
+    managerKey: identity.managerKey,
+    rootKey: identity.rootKey,
+    status: fields.value.status,
+    taskId: fields.value.taskId,
+    note: fields.value.note,
+    files: fields.value.files,
+    idemKey: params.idemKey,
+  });
+  return { ok: true, ...written, identity };
+}
+
+/**
+ * Read the journal. `readerSessionKey` is the session reading, when there is
+ * one: its branch is the default scope, and a branch or tree scope needs it.
+ */
+export function queryJournal(
+  params: { readerSessionKey: string | null; raw: Record<string, unknown>; maxBytes: number },
+  deps: JournalServiceDeps = defaultDeps(),
+): JournalQueryResult {
+  const filters = parseJournalRead(params.raw, {
+    nowMs: deps.now(),
+    defaultScope: params.readerSessionKey ? "branch" : "all",
+  });
+  if (!filters.ok) {
+    return { ok: false, code: "invalid_field", field: filters.field, message: filters.message };
+  }
+  let scope: JournalScopeResolved = { kind: "all" };
+  let branchTruncated = false;
+  if (filters.value.scope !== "all") {
+    if (!params.readerSessionKey) {
+      return {
+        ok: false,
+        code: "invalid_field",
+        field: "scope",
+        message: `scope ${filters.value.scope} needs the session whose ${filters.value.scope} to read; name it, or read scope all.`,
+      };
+    }
+    const reader = deps.identify(params.readerSessionKey);
+    if (!reader) {
+      return unknownSession(params.readerSessionKey);
+    }
+    if (filters.value.scope === "tree") {
+      scope = { kind: "tree", rootKey: reader.rootKey };
+    } else {
+      const branch = deps.branch(reader.sessionKey);
+      branchTruncated = branch.truncated;
+      scope = { kind: "branch", rootKey: reader.rootKey, sessionKeys: branch.sessionKeys };
+    }
+  }
+  const page = deps.store.readPage({ filters: filters.value, scope, maxBytes: params.maxBytes });
+  return { ok: true, page, scope: scope.kind, branchTruncated };
+}

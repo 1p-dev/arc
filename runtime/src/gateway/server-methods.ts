@@ -3,6 +3,7 @@ import { agentManagementHandlers } from "../agents/registry/management-rpc.js";
 import { skillsRpcHandlers } from "../agents/skills/rpc.js";
 import { agentUsageHandlers } from "../agents/usage/rpc.js";
 import { loadConfig } from "../config/config.js";
+import { createJournalHandlers } from "../journal/rpc.js";
 import { createPanelsHandlers } from "../panels/rpc.js";
 import { getPanelsService } from "../panels/service.js";
 import { withPluginRuntimeGatewayRequestScope } from "../plugins/runtime/gateway-request-scope.js";
@@ -189,6 +190,8 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...createPanelsHandlers({ service: getPanelsService }),
   // Sharing (private-repo/1p/plans/shared-documents/ D12): shares, their requests and sends.
   ...createSharesHandlers(),
+  // The arc journal (private-repo/1p/plans/arc/PLAN.md, "The journal"): append and query.
+  ...createJournalHandlers(),
   ...chatHistoryPageHandlers,
   ...inboxHandlers,
   ...chatMutationHandlers,

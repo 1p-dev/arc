@@ -1,0 +1,69 @@
+import { describe, expect, it } from "vitest";
+import type { SessionEntry } from "../config/sessions/types.js";
+import { JOURNAL_LIMITS } from "./fields.js";
+import { identifyJournalSession, type JournalIdentityDeps } from "./identity.js";
+
+/**
+ * A journal entry's writer, manager and root are what the writer's own session
+ * row says, through the one lineage owner. The store here is a map.
+ */
+
+type Row = Pick<SessionEntry, "label" | "spawnedBy" | "parentSessionKey" | "rootSessionKey" | "spawnDepth">;
+
+function deps(rows: Record<string, Row>): JournalIdentityDeps {
+  return {
+    load: (sessionKey) => ({ canonicalKey: sessionKey.toLowerCase(), entry: rows[sessionKey.toLowerCase()] }),
+    readLead: (sessionKey) => rows[sessionKey],
+  };
+}
+
+const MAIN = "agent:main:main";
+const MANAGER = "agent:main:subagent:mgr";
+const WORKER = "agent:main:subagent:w1";
+
+describe("a journal writer's identity", () => {
+  it("is its label, its lead and its stamped root", () => {
+    const store = {
+      [MAIN]: {},
+      [MANAGER]: { label: "build-manager", spawnedBy: MAIN, rootSessionKey: MAIN, spawnDepth: 1 },
+      [WORKER]: { label: " worker-one ", spawnedBy: MANAGER, rootSessionKey: MAIN, spawnDepth: 2 },
+    };
+    expect(identifyJournalSession(WORKER, deps(store))).toEqual({
+      sessionKey: WORKER,
+      who: "worker-one",
+      managerKey: MANAGER,
+      rootKey: MAIN,
+    });
+  });
+
+  it("is its key when it has no label, and a session with no lead is its own root", () => {
+    expect(identifyJournalSession(MAIN, deps({ [MAIN]: {} }))).toEqual({
+      sessionKey: MAIN,
+      who: MAIN,
+      managerKey: null,
+      rootKey: MAIN,
+    });
+  });
+
+  it("an unstamped helper climbs its stored chain to the real root", () => {
+    const store = {
+      [MAIN]: {},
+      [MANAGER]: { parentSessionKey: MAIN },
+      [WORKER]: { spawnedBy: MANAGER },
+    };
+    expect(identifyJournalSession(WORKER, deps(store))).toMatchObject({ managerKey: MANAGER, rootKey: MAIN });
+  });
+
+  it("answers to the canonical key the store answers to", () => {
+    expect(identifyJournalSession("AGENT:MAIN:MAIN", deps({ [MAIN]: {} }))).toMatchObject({ sessionKey: MAIN });
+  });
+
+  it("a long label is cut to the writer field's limit", () => {
+    const identity = identifyJournalSession(MAIN, deps({ [MAIN]: { label: "x".repeat(1_000) } }));
+    expect(identity?.who).toHaveLength(JOURNAL_LIMITS.whoChars);
+  });
+
+  it("a session the store does not hold has no identity", () => {
+    expect(identifyJournalSession(WORKER, deps({}))).toBeNull();
+  });
+});
