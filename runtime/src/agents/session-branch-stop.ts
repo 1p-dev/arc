@@ -74,6 +74,14 @@ function branchLog(): TaggedLogger {
   return defaultLog;
 }
 
+/** The one line for a coding-harness session a stop left running, swept or named directly. */
+export function logHarnessSkipped(
+  fields: { session: string; root: string; state?: string },
+  log: TaggedLogger = branchLog(),
+): void {
+  log.info({ evt: BRANCH_STOP_EVENTS.acpSkipped, ...fields }, "coding-harness session left running");
+}
+
 /**
  * Stop everything below `sessionKey`, not the session itself. `seen` holds the
  * keys already reached by the caller and gains every key this one reaches;
@@ -146,10 +154,7 @@ export async function stopSessionBranch(params: {
     }
     seen.add(node.key);
     if (node.kind === "acp") {
-      log.info(
-        { evt: BRANCH_STOP_EVENTS.acpSkipped, session: node.key, root: sessionKey, state: node.state },
-        "coding-harness session left running",
-      );
+      logHarnessSkipped({ session: node.key, root: sessionKey, state: node.state }, log);
       result.skippedAcp.push(node.key);
       continue;
     }

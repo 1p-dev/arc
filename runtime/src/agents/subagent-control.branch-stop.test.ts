@@ -7,7 +7,12 @@ import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { __testing as runsTesting, setActiveEmbeddedRun } from "./pi-embedded-runner/runs.js";
 import { setSubagentsConfigOverride } from "./player-one-tools.subagents.test-harness.js";
-import { killControlledSubagentRun, killSubagentRunAdmin, resolveSubagentController } from "./subagent-control.js";
+import {
+  buildSpawnedSessionRunView,
+  killControlledSubagentRun,
+  killSubagentRunAdmin,
+  resolveSubagentController,
+} from "./subagent-control.js";
 import {
   addSubagentRunForTests,
   getSubagentRunByChildSessionKey,
@@ -217,6 +222,26 @@ describe("stopping a manager stops its whole branch", () => {
     expect(aborts.get(HELPER_RUN)).toBe(1);
     expect(aborts.get(OUTSIDER)).toBeUndefined();
     expect(aborts.get(MAIN)).toBeUndefined();
+  });
+});
+
+describe("stopping a coding-harness session itself", () => {
+  it("reports it skipped and leaves its turn running, not 'already finished'", async () => {
+    const harness = buildSpawnedSessionRunView({
+      childSessionKey: HARNESS,
+      controllerSessionKey: MANAGER,
+      entry: { sessionId: `sid-${HARNESS}`, updatedAt: 1 } as SessionEntry & { sessionId: string },
+    });
+
+    const result = await killControlledSubagentRun({
+      cfg,
+      controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+      entry: harness,
+    });
+
+    expect(result).toMatchObject({ status: "skipped", sessionKey: HARNESS });
+    expect("text" in result ? result.text : "").toContain("coding-harness session");
+    expect(aborts.get(HARNESS)).toBeUndefined();
   });
 });
 

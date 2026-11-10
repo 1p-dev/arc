@@ -11,7 +11,12 @@ import type { SessionEntry } from "../config/sessions.js";
 import { getSessionEntry, resolveStorePath, SessionStore } from "../config/sessions.js";
 import { callGateway } from "../gateway/call.js";
 import { logVerbose } from "../globals.js";
-import { isSubagentSessionKey, parseAgentSessionKey, type ParsedAgentSessionKey } from "../routing/session-key.js";
+import {
+  isAcpSessionKey,
+  isSubagentSessionKey,
+  parseAgentSessionKey,
+  type ParsedAgentSessionKey,
+} from "../routing/session-key.js";
 import { isSessionAncestor } from "../sessions/session-subtree.js";
 import {
   formatDurationCompact,
@@ -22,7 +27,7 @@ import {
 import { INTERNAL_MESSAGE_CHANNEL } from "../utils/message-channel.js";
 import { AGENT_LANE_SUBAGENT } from "./lanes.js";
 import { abortEmbeddedPiRun, isEmbeddedPiRunActive } from "./pi-embedded.js";
-import { stopSessionBranch, type BranchStopResult } from "./session-branch-stop.js";
+import { logHarnessSkipped, stopSessionBranch, type BranchStopResult } from "./session-branch-stop.js";
 import { resolveStoredSubagentCapabilities } from "./subagent-capabilities.js";
 import type { SubagentReach } from "./subagent-reach.js";
 import {
@@ -734,6 +739,24 @@ export async function killControlledSubagentRun(params: {
     };
   }
   const killCache = new Map<string, Record<string, SessionEntry>>();
+  // A coding-harness turn is not this path's to cancel, as a branch stop
+  // skips one: say so rather than "already finished" off a run view that
+  // only looked ended (adversarial review of lane A, finding 8).
+  const target = resolveSessionEntryForKey({ cfg: params.cfg, key: params.entry.childSessionKey, cache: killCache });
+  if (isAcpSessionKey(params.entry.childSessionKey) || target.entry?.acp) {
+    logHarnessSkipped({
+      session: params.entry.childSessionKey,
+      root: params.controller.controllerSessionKey,
+      state: target.entry?.acp?.state,
+    });
+    return {
+      status: "skipped" as const,
+      runId: params.entry.runId,
+      sessionKey: params.entry.childSessionKey,
+      label: resolveSubagentLabel(params.entry),
+      text: `${resolveSubagentLabel(params.entry)} is a coding-harness session and was left running: stopping a harness turn is not done from here.`,
+    };
+  }
   const stopResult = await killSubagentRun({
     cfg: params.cfg,
     entry: params.entry,
