@@ -617,6 +617,9 @@ export const PLATFORM_FAULT_CODES: ReadonlySet<string> = new Set([
   "connection_unavailable",
   "sync_unavailable",
   "temporarily_unavailable",
+  // `journal`: journal.db could not be opened (journal/database.ts). Nothing the
+  // agent passed was wrong; the store failed on the tool's behalf.
+  "journal_unavailable",
   // The Workspace file and cloud tools. Every one of these is a subsystem that
   // failed on the tool's behalf (a read, a write, a sync, a mount), which is
   // exactly the shape the save_memory nudge exists for.
