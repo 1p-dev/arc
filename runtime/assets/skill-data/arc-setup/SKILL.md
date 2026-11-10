@@ -23,7 +23,7 @@ An arc is a folder in a Player One workspace. This layout is a good place to sta
     directives/
       main.md            the main chat's own directive
       main/managers.md   the main chat's shared directive for the managers below it
-      main/workers.md    and for any workers directly below it
+      main/workers.md    only when workers sit directly below it
       <label>.md         each manager's own directive
       <label>/managers.md, <label>/workers.md   its two shared ones
 ```
