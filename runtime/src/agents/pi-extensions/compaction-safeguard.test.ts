@@ -10,6 +10,7 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import { parseProvisionalCompactionEntryMarkers, validateCheckpointStructure } from "../compaction-prompt.js";
 import * as compactionModule from "../compaction.js";
 import { buildEmbeddedExtensionFactories } from "../pi-embedded-runner/extensions.js";
+import { buildPinnedFilesEntry } from "../pi-embedded-runner/pinned-files-context.js";
 import { buildAgentTurnContextEntry } from "../pi-embedded-runner/trailing-model-context.js";
 import { castAgentMessage } from "../test-helpers/agent-message-fixtures.js";
 import { takeCompactionRefusal } from "./compaction-refusal.js";
@@ -1269,6 +1270,57 @@ describe("compaction-safeguard recent-turn preservation", () => {
     // And not in the retained trail the summariser is told about.
     expect(result.source.retainedTrailMessages).toEqual([keptUser]);
     expect(buildRetainedTrailContinuityHint(result.source.retainedTrailMessages)).not.toContain("kept-copy-sentinel");
+  });
+
+  // Arc: a pinned-files copy is the full text of a session's directive files.
+  // The first call after the compaction reads them again and writes them after
+  // the checkpoint, so the summariser must never read one: summarised, it
+  // would be a second, staler copy, and it would reach the summariser as the
+  // operator's words. Cited like any entry, so the covered range stays whole.
+  it("leaves pinned-files copies out of what the summariser reads", () => {
+    const firstUser = { role: "user" as const, content: "start on the notes", timestamp: 1 } as AgentMessage;
+    const firstCopy = buildPinnedFilesEntry('<pinned-file path="arc/D.md">\nfirst-pinned-sentinel\n</pinned-file>');
+    const firstReply = {
+      role: "assistant" as const,
+      content: [{ type: "text", text: "Started." }],
+      timestamp: 3,
+    } as AgentMessage;
+    const keptUser = { role: "user" as const, content: "and the appendix?", timestamp: 4 } as AgentMessage;
+    const keptCopy = buildPinnedFilesEntry('<pinned-file path="arc/D.md">\nkept-pinned-sentinel\n</pinned-file>');
+    const message = (id: string, parentId: string | null, value: AgentMessage, ts: string): SessionEntry =>
+      ({ type: "message", id, parentId, timestamp: ts, message: value }) as SessionEntry;
+    const branchEntries = [
+      message("e0", null, firstUser, "2026-11-10T10:00:00.000Z"),
+      message("e1", "e0", firstCopy, "2026-11-10T10:00:01.000Z"),
+      message("e2", "e1", firstReply, "2026-11-10T10:00:02.000Z"),
+      message("e3", "e2", keptUser, "2026-11-10T10:00:03.000Z"),
+      message("e4", "e3", keptCopy, "2026-11-10T10:00:04.000Z"),
+    ];
+
+    const result = buildMarkedCompactionSource({
+      preparation: {
+        firstKeptEntryId: "e3",
+        messagesToSummarize: [firstUser, firstCopy, firstReply],
+        turnPrefixMessages: [],
+        isSplitTurn: false,
+        tokensBefore: 100,
+        fileOps: { read: new Set(), edited: new Set(), written: new Set() },
+        settings: { enabled: true, reserveTokens: 4_000, keepRecentTokens: 1_000 },
+      },
+      branchEntries,
+      operationId: "operation-nonce",
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    const summarised = result.source.preparation.messagesToSummarize;
+    expect(summarised).toHaveLength(2);
+    expect(JSON.stringify(summarised)).not.toContain("first-pinned-sentinel");
+    expect(result.source.orderedEntryIds).toEqual(["e0", "e1", "e2"]);
+    expect(result.source.retainedTrailMessages).toEqual([keptUser]);
+    expect(buildRetainedTrailContinuityHint(result.source.retainedTrailMessages)).not.toContain("kept-pinned-sentinel");
   });
 
   it("provides a bounded newest-first retained trail as untrusted continuity data", () => {

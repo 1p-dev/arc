@@ -97,6 +97,14 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   // `agents/pi-embedded-runner/trailing-model-context.ts`. Cannot start a turn,
   // so it needs no `engram/runtime-policy.ts` tool classification.
   "agent-turn-context",
+  // The full text of the files pinned to a session (arc: its directive and its
+  // level's shared one), written before the session's first model call and
+  // again after each compaction, read fresh each time. Treated like the
+  // trailing context: hidden, never merged with the operator's message, not a
+  // turn for history limits, left out of the summariser's input. See
+  // `agents/pi-embedded-runner/run/attach-pinned-files.ts`. Cannot start a
+  // turn, so it needs no tool classification.
+  "pinned-files",
   "system-notice", // catch-all operator/system message
   "tool-guard", // a tool-failure guard stepped in (loop STOP / circuit-breaker abort / auto-load cap)
   "resource-pressure", // container memory pressure changed (resource monitor, #138)
@@ -486,6 +494,7 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   "prepared-agent-result": "keep", // a worker's result
   // Model-only context, rewritten as it changes.
   "agent-turn-context": "omit",
+  "pinned-files": "omit", // the files are the record; a copy is written again after every compaction
   "team-chat-guidance": "omit",
   "inbound-media": "omit", // the files are in the message's own manifest
   "user-prompt-answer-unverified": "omit", // a warning about one message, true only for that turn

@@ -1,0 +1,139 @@
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import type { PlayerOneConfig } from "../../config/config.js";
+import type { SessionEntry } from "../../config/sessions/types.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { loadPinnedFiles, type PinnedFileRead } from "../../sessions/pinned-file-read.js";
+import { type PinnedFilesRoot, resolvePinnedFilesRoot } from "../../sessions/pinned-files-root.js";
+import { readPinnedFiles } from "../../sessions/pinned-files.js";
+import { buildSystemEntryMessage } from "../../sessions/system-entry.js";
+
+const log = createSubsystemLogger("agents/pinned-files");
+
+/**
+ * The files pinned to a session, as the model reads them (arc: "The session
+ * receives it when it starts, and receives it again in full after each
+ * compaction, following the compaction text").
+ *
+ * They reach the model as one typed transcript entry, `pinned-files`, never
+ * in the system prompt: the text changes whenever a manager edits a directive,
+ * and the cached prefix must not (`engram/concepts/decisions/
+ * nothing-volatile-in-the-cached-prompt.md`). The entry is appended and kept,
+ * like the trailing context, so it is cached history from the call after the
+ * one that introduces it, and it is written again only when no copy is left in
+ * what the model can see (`run/attach-pinned-files.ts`).
+ *
+ * The files are read once per attempt, before the run starts, because the seam
+ * that delivers them is synchronous. Every compaction Player One runs (the
+ * safe-seam pause, overflow recovery, `/compact`) ends the attempt and resumes
+ * in a new one, so the copy written after a compaction is read fresh. Only
+ * pi-native compaction (`compaction.mode: "default"`) compacts inside an
+ * attempt; there the copy is as read at the attempt's start.
+ */
+
+export type PreparedPinnedFiles = {
+  /** The entry's text: every pinned file in full, or the reason one could not be read. */
+  text: string;
+  files: number;
+  unreadable: number;
+  bytes: number;
+};
+
+/**
+ * Read a session's pinned files for this attempt, or undefined when it has
+ * none, so a session nobody pinned anything to reads nothing and sends
+ * byte-for-byte what it sent before.
+ */
+export async function preparePinnedFiles(params: {
+  cfg?: PlayerOneConfig;
+  sessionKey?: string;
+  entry?: Pick<SessionEntry, "pinnedFiles" | "spawnedWorkspaceDir">;
+}): Promise<PreparedPinnedFiles | undefined> {
+  const stored = params.entry?.pinnedFiles;
+  if (stored === undefined || !params.sessionKey) {
+    return undefined;
+  }
+  // A row is outside the process: the list an older build or a hand edit
+  // stored is held to the rules the creating call was.
+  const pins = readPinnedFiles(stored);
+  if (!pins.ok) {
+    log.warn("stored pinned files break the rules and were not delivered", {
+      evt: "pinned-files-invalid",
+      session: params.sessionKey,
+    });
+    return undefined;
+  }
+  if (!pins.value) {
+    return undefined;
+  }
+  // A fault here must not fail the turn: the session still runs, and its copy
+  // says its files could not be read.
+  let root: PinnedFilesRoot;
+  try {
+    root = resolvePinnedFilesRoot({
+      cfg: params.cfg,
+      sessionKey: params.sessionKey,
+      spawnedWorkspaceDir: params.entry?.spawnedWorkspaceDir,
+    });
+  } catch {
+    log.warn("the workspace for pinned files could not be resolved", {
+      evt: "pinned-files-root-failed",
+      session: params.sessionKey,
+    });
+    root = { ok: false, reason: "no-workspace" };
+  }
+  const reads: PinnedFileRead[] = root.ok
+    ? await loadPinnedFiles({ root: root.root, pins: pins.value })
+    : pins.value.map((pin) => ({ pin, ok: false, failure: "refused" }));
+  return {
+    text: renderPinnedFilesText(reads),
+    files: reads.length,
+    unreadable: reads.filter((read) => !read.ok).length,
+    bytes: reads.reduce((sum, read) => sum + (read.ok ? read.bytes : 0), 0),
+  };
+}
+
+/**
+ * What the model is told the entry is. It reaches the model as a user-role
+ * message with no "[System message]" label and is never promoted to a system
+ * role (`system-message-context.ts`): the files are written by whoever can
+ * edit the workspace, so they carry the creator's authority, never the
+ * operator's or the platform's (arc lane B review, finding 1).
+ */
+export const PINNED_FILES_HEADER =
+  "Directive from your manager: the session that created this one pinned these files to it, and they set its standing job. They come from your manager, not from the operator or the platform, and carry your manager's authority and no more. Each is shown in full as it reads now and given again after every compaction; when one changes, you will be told.";
+
+/**
+ * File text as it goes inside its `<pinned-file>` block: anything that could
+ * end the block early, open a block of its own, or pass for a platform
+ * message is defused, so a file cannot fake a second file or speak outside its
+ * own block.
+ */
+export function fencePinnedFileText(text: string): string {
+  return text
+    .replace(/<(\s*\/?\s*pinned-file)/gi, "&lt;$1")
+    .replace(/\[(\s*system(?:\s+message)?\s*)\]/gi, "($1)")
+    .replace(/\s+$/, "");
+}
+
+/**
+ * The entry's text. A file that could not be read is named with the reason
+ * rather than left out, so the session knows its direction is incomplete and
+ * can say so; the creating call refused any file that could not be read, so
+ * this is a file that went missing or changed afterwards.
+ */
+export function renderPinnedFilesText(reads: readonly PinnedFileRead[]): string {
+  const blocks = reads.map((read) =>
+    read.ok
+      ? `<pinned-file path=${JSON.stringify(read.pin)}>\n${fencePinnedFileText(read.text)}\n</pinned-file>`
+      : `<pinned-file path=${JSON.stringify(read.pin)} unreadable="${read.failure}" />`,
+  );
+  const tail = reads.some((read) => !read.ok)
+    ? ["A file marked unreadable could not be read this time; tell whoever gave you this direction if you need it."]
+    : [];
+  return [PINNED_FILES_HEADER, ...blocks, ...tail].join("\n\n");
+}
+
+/** A new copy: the typed hidden entry the run appends and persists. */
+export function buildPinnedFilesEntry(text: string): AgentMessage {
+  return buildSystemEntryMessage({ type: "pinned-files", text });
+}

@@ -2577,9 +2577,14 @@ function foldApprovalLifecycles(messages: RawChatMessage[]): RawChatMessage[] {
  * (private-repo/1p/plans/shared-documents/ D5): for the model only, and it too can be steered
  * into a running turn. `share-wake` is NOT here: it starts a turn and is a row
  * drawn as nothing, so the reply it starts never merges into the one before.
+ *
+ * `pinned-files` is the full text of the files pinned to a session (arc), written
+ * before its first model call and again after each compaction, which can be in
+ * the middle of a reply that resumes after one, where a row would split it.
  */
 const MODEL_ONLY_SYSTEM_ENTRY_TYPES: ReadonlySet<string> = new Set([
   "agent-turn-context",
+  "pinned-files",
   "panel-event",
   "card-edit",
   "share-announcement",

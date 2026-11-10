@@ -44,7 +44,7 @@ import {
   repairToolUseResultPairing,
   stripToolResultDetails,
 } from "../session-transcript-repair.js";
-import { isAgentTurnContextMessage } from "../system-message-context.js";
+import { isRedeliveredContextMessage } from "../system-message-context.js";
 import { testHarnessContextHeaders } from "../test-harness/stream-wrapper.js";
 import { resolveCompactionInstructions } from "./compaction-instructions.js";
 import { recordCompactionRefusal } from "./compaction-refusal.js";
@@ -152,19 +152,22 @@ type MarkedCompactionSourceResult =
  * undefined for an entry that is only cited. A trailing-context copy is cited
  * and never summarised: it is the runtime's own context rather than anything
  * said, it would reach the summariser as `[User]: ...`, and the first call
- * after the compaction writes the current context afresh (#888).
+ * after the compaction writes the current context afresh (#888). A
+ * pinned-files copy is the same: the first call after the compaction reads the
+ * files again and writes them in full after the checkpoint, so a summary of
+ * them would only be a second, staler copy.
  */
 function messageFromDiscardedEntry(entry: SessionEntry): AgentMessage | undefined {
   if (entry.type === "compaction") {
     return undefined;
   }
   const message = sessionEntryToContextMessages(entry)[0];
-  return message && isAgentTurnContextMessage(message) ? undefined : message;
+  return message && isRedeliveredContextMessage(message) ? undefined : message;
 }
 
-/** The messages the summariser reads: everything but trailing-context copies. */
-function withoutAgentTurnContext(messages: readonly AgentMessage[]): AgentMessage[] {
-  return messages.filter((message) => !isAgentTurnContextMessage(message));
+/** The messages the summariser reads: everything but trailing-context and pinned-files copies. */
+function withoutRedeliveredContext(messages: readonly AgentMessage[]): AgentMessage[] {
+  return messages.filter((message) => !isRedeliveredContextMessage(message));
 }
 
 function buildMarkedCompactionSource(params: {
@@ -185,7 +188,7 @@ function buildMarkedCompactionSource(params: {
   }
   let retainedTrailMessages: AgentMessage[];
   try {
-    retainedTrailMessages = withoutAgentTurnContext(
+    retainedTrailMessages = withoutRedeliveredContext(
       params.branchEntries.slice(firstKeptEntryIndex).flatMap((entry) => sessionEntryToContextMessages(entry)),
     );
   } catch {
@@ -226,8 +229,8 @@ function buildMarkedCompactionSource(params: {
     sources.at(-1)?.markerEntries.push(...pendingMarkerEntries);
   }
 
-  const historyMessages = withoutAgentTurnContext(params.preparation.messagesToSummarize);
-  const expectedMessages = [...historyMessages, ...withoutAgentTurnContext(params.preparation.turnPrefixMessages)];
+  const historyMessages = withoutRedeliveredContext(params.preparation.messagesToSummarize);
+  const expectedMessages = [...historyMessages, ...withoutRedeliveredContext(params.preparation.turnPrefixMessages)];
   if (sources.length !== expectedMessages.length) {
     return { ok: false, reason: "preparation_entry_count_mismatch" };
   }
@@ -1187,7 +1190,7 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
       }
       // Trailing-context copies are not the conversation: the latest ask and
       // the identifiers are read from what was said.
-      const originalMessages = withoutAgentTurnContext([
+      const originalMessages = withoutRedeliveredContext([
         ...preparation.messagesToSummarize,
         ...preparation.turnPrefixMessages,
       ]);

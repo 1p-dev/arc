@@ -172,6 +172,7 @@ import { buildEmbeddedMessageActionDiscoveryInput } from "../message-action-disc
 import { buildModelAliasLines } from "../model.js";
 import { shouldEnableOpenAIResponsesServerCompaction } from "../openai-stream-wrappers.js";
 import { wrapStreamFnOutputAllowanceGuard } from "../output-allowance-guard.js";
+import { preparePinnedFiles } from "../pinned-files-context.js";
 import { resolveOrdinaryAgentPromptResources } from "../prompt-resource-policy.js";
 import {
   resolveProviderFirstContentTimeoutMs,
@@ -211,6 +212,7 @@ import {
   stripSilentAbortedTurn,
   type TurnInputBoundary,
 } from "./aborted-turn.js";
+import { attachPinnedFiles } from "./attach-pinned-files.js";
 import { attachTrailingModelContext } from "./attach-trailing-model-context.js";
 import {
   dispatchAttemptPluginObservation,
@@ -2380,6 +2382,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     let sessionManager: ReturnType<typeof guardSessionManager> | undefined;
     let session: Awaited<ReturnType<typeof createHeadlessAgentSession>>["session"] | undefined;
     let removeReplyTimeContext: (() => void) | undefined;
+    let removePinnedFiles: (() => void) | undefined;
     let removeTrailingModelContext: (() => void) | undefined;
     let removeToolResultContextGuard: (() => void) | undefined;
     let removeTeamChatRunInputRecord: (() => void) | undefined;
@@ -2755,11 +2758,27 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       // messages are queued, they all land at the first seam together rather
       // than trickling out across successive tool calls.
       activeSession.agent.steeringMode = "all";
+      // The files pinned to this session (arc), read now because the seam that
+      // delivers them is synchronous. A session with none reads nothing and
+      // installs nothing.
+      const pinnedFiles = await preparePinnedFiles({
+        cfg: params.config,
+        sessionKey: params.sessionKey,
+        entry: sessionStoreEntry,
+      });
       removeReplyTimeContext = installAttemptReplyTimeContext({
         agentId: sessionAgentId,
         sessionKey: params.sessionKey,
         agent: activeSession.agent,
       });
+      // After the reply-time context and before the trailing context, so a
+      // call that gets all three reads: time line, pinned files, trailing copy.
+      if (pinnedFiles) {
+        removePinnedFiles = attachPinnedFiles(activeSession.agent, {
+          prepared: pinnedFiles,
+          sessionKey: params.sessionKey,
+        });
+      }
       abortSessionForYield = () => {
         yieldAbortSettled = Promise.resolve(activeSession.abort());
       };
@@ -4574,6 +4593,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       // synthetic "missing tool result" errors and causing silent agent failures.
       removeReplyTimeContext?.();
       removeTrailingModelContext?.();
+      removePinnedFiles?.();
       removeToolResultContextGuard?.();
       removeTeamChatRunInputRecord?.();
       // G1 patch (auto-yield-after-tools-load): drop the per-session yield
