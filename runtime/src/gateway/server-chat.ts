@@ -32,6 +32,7 @@ import { resolveSessionActivity } from "./session-activity.js";
 import {
   deriveGatewaySessionLifecycleSnapshot,
   persistGatewaySessionLifecycleEvent,
+  resolveTurnSenderSession,
 } from "./session-lifecycle-state.js";
 import { loadSessionEntry } from "./session-utils.js";
 import { formatForLog } from "./ws-log.js";
@@ -1349,16 +1350,16 @@ export function createAgentEventHandler({
     const lifecycleSnapshot =
       sessionKey && shouldPersistLifecycle ? buildSessionEventSnapshot(sessionKey, evt) : undefined;
     if (shouldPersistLifecycle) {
-      const teamChatRecord = runContext?.teamChat?.record;
+      // The session whose message started this run: a teammate message, or an
+      // input provenance naming one (a manager's steer or send).
+      const turnFrom = lifecyclePhase === "start" ? resolveTurnSenderSession(runContext) : undefined;
       deferLifecycleDurability({
         event: evt,
         runId: clientRunId,
         sessionKey,
         terminal: lifecyclePhase === "end" || lifecyclePhase === "error",
         keepMarker: runWasAborted && Boolean(getGatewayDrainCause()),
-        ...(lifecyclePhase === "start" && teamChatRecord?.direction === "incoming"
-          ? { turnFrom: teamChatRecord.fromSessionKey }
-          : {}),
+        ...(turnFrom ? { turnFrom } : {}),
       });
     }
 

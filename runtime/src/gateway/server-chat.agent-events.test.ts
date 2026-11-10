@@ -374,6 +374,23 @@ describe("agent event handler", () => {
     );
   });
 
+  // Arc lane F review, re-check 2: a manager's steer starts its session's turn
+  // through the agent method, with no team-chat record; its provenance names
+  // the manager.
+  it("persists a run's start with the session its input provenance names", async () => {
+    const { handler } = createHarness();
+    registerAgentRunContext("run-steer", {
+      sessionKey: "agent:main:subagent:worker",
+      inputProvenance: { kind: "inter_session", sourceSessionKey: "agent:main:subagent:lead", sourceTool: "subagents" },
+    });
+    handler({ runId: "run-steer", seq: 1, stream: "lifecycle", ts: Date.now(), data: { phase: "start" } });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    expect(persistGatewaySessionLifecycleEventMock).toHaveBeenCalledWith(
+      expect.objectContaining({ turnFrom: "agent:main:subagent:lead" }),
+    );
+  });
+
   it("persists a start with no sender when no message started it", async () => {
     const { handler } = createHarness();
     registerAgentRunContext("run-timer", { sessionKey: "agent:researcher:a2a:main" });

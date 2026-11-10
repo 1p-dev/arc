@@ -18,6 +18,7 @@ import {
   parseAgentSessionKey,
   type ParsedAgentSessionKey,
 } from "../routing/session-key.js";
+import type { InputProvenance } from "../sessions/input-provenance.js";
 import { isSessionAncestor } from "../sessions/session-subtree.js";
 import {
   formatDurationCompact,
@@ -1027,6 +1028,21 @@ export async function killSubagentRunAdmin(params: { cfg: PlayerOneConfig; sessi
   };
 }
 
+/**
+ * Who a steer or a message from a controlling session is from. Without it the
+ * turn carried no sender, so a halted session's own manager could not resume
+ * it by steering (arc lane F review, re-check 2), and the gateway took the
+ * message for the operator's.
+ */
+function controllerInputProvenance(controller: ResolvedSubagentController): InputProvenance {
+  return {
+    kind: "inter_session",
+    sourceSessionKey: controller.callerSessionKey,
+    sourceChannel: INTERNAL_MESSAGE_CHANNEL,
+    sourceTool: "subagents",
+  };
+}
+
 export async function steerControlledSubagentRun(params: {
   cfg: PlayerOneConfig;
   controller: ResolvedSubagentController;
@@ -1152,6 +1168,7 @@ export async function steerControlledSubagentRun(params: {
         channel: INTERNAL_MESSAGE_CHANNEL,
         lane: AGENT_LANE_SUBAGENT,
         timeout: 0,
+        inputProvenance: controllerInputProvenance(params.controller),
       },
       timeoutMs: 10_000,
     });
@@ -1232,6 +1249,7 @@ export async function sendControlledSubagentMessage(params: {
       channel: INTERNAL_MESSAGE_CHANNEL,
       lane: AGENT_LANE_SUBAGENT,
       timeout: 0,
+      inputProvenance: controllerInputProvenance(params.controller),
     },
     timeoutMs: 10_000,
   });

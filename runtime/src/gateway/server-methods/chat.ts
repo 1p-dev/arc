@@ -104,6 +104,7 @@ import {
 } from "../protocol/index.js";
 import { CHAT_SEND_SESSION_KEY_MAX_LENGTH } from "../protocol/schema/primitives.js";
 import { resolveSessionActivity } from "../session-activity.js";
+import { liftSessionHalt } from "../session-lifecycle-state.js";
 import {
   loadSessionEntry,
   migrateAndPruneGatewaySessionStoreKey,
@@ -1815,6 +1816,16 @@ export const chatHandlers: GatewayRequestHandlers = {
         ...(declaredInputProvenance ? { senderProvenanceKind: declaredInputProvenance.kind } : {}),
       });
       const mintsSessionOwnerAuthority = shouldStampSessionOwnerAuthority(turnOwnerAuthority);
+      // The operator's own message lifts a halt on this session, whoever
+      // stopped it (arc lane F review, re-check 2). Taken at this door because
+      // only here is the sender known to be the operator: the connection arm
+      // of the owner-authority rule, which a write-scoped internal caller
+      // never reaches. A message steered into a running turn is covered too.
+      if (turnOwnerAuthority.source === "connection" && typeof entry?.haltedAt === "number") {
+        void liftSessionHalt({ sessionKey, from: { operator: true } }).catch((error: unknown) => {
+          context.logGateway.warn(`halt lift failed for ${sessionKey}: ${formatForLog(error)}`);
+        });
+      }
       // Stamped after the turn, which is where the agent RPC's own post-run
       // write puts it, and only for a turn that actually RAN: a command-only
       // send (`/model`, `/compact`) starts no agent run and the stamp records

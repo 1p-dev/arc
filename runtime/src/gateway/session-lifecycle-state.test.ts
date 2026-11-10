@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   deriveGatewaySessionLifecycleSnapshot,
   derivePersistedSessionLifecyclePatch,
+  liftsHalt,
+  resolveTurnSenderSession,
 } from "./session-lifecycle-state.js";
 
 describe("session lifecycle state", () => {
@@ -192,6 +194,32 @@ describe("session lifecycle state", () => {
       expect(Object.hasOwn(patch, "haltedBy")).toBe(false);
     });
 
+    // Arc lane F review, re-check 2: a halted manager woken by a callback is
+    // still halted, and its message does not resume the session below it.
+    it("stays when its own manager is itself halted", () => {
+      const patch = derivePersistedSessionLifecyclePatch({
+        entry: halted,
+        event: start,
+        turnFrom: MANAGER,
+        senderHalted: true,
+      });
+      expect(Object.hasOwn(patch, "haltedAt")).toBe(false);
+    });
+
+    it("is lifted by the operator's own message, whoever stopped it and whatever the row links", () => {
+      expect(liftsHalt({ entry: halted, from: { operator: true }, senderHalted: false })).toBe(true);
+      expect(liftsHalt({ entry: { haltedAt: 900 }, from: { operator: true }, senderHalted: false })).toBe(true);
+      // A session that is not halted has nothing to lift.
+      expect(liftsHalt({ entry: { spawnedBy: MANAGER }, from: { operator: true }, senderHalted: false })).toBe(false);
+    });
+
+    it("is lifted by a message from its own manager steered into a running turn, unless that manager is halted", () => {
+      expect(liftsHalt({ entry: halted, from: { sessionKey: MANAGER }, senderHalted: false })).toBe(true);
+      expect(liftsHalt({ entry: halted, from: { sessionKey: MANAGER }, senderHalted: true })).toBe(false);
+      expect(liftsHalt({ entry: halted, from: { sessionKey: "agent:main:main" }, senderHalted: false })).toBe(false);
+      expect(liftsHalt({ entry: halted, senderHalted: false })).toBe(false);
+    });
+
     it("is never written by a run's end, the operator's Stop included", () => {
       const patch = derivePersistedSessionLifecyclePatch({
         entry: { updatedAt: 1_000, startedAt: 1_050 },
@@ -200,5 +228,38 @@ describe("session lifecycle state", () => {
       expect(Object.hasOwn(patch, "haltedAt")).toBe(false);
       expect(Object.hasOwn(patch, "haltedBy")).toBe(false);
     });
+  });
+});
+
+// Who an input is from, as a halt reads it (arc lane F review, re-check 2).
+describe("the session an input is from", () => {
+  const record = (direction: "incoming" | "outgoing") => ({
+    record: { direction, fromSessionKey: "agent:main:subagent:lead" },
+  });
+
+  it("is the sender of a teammate message", () => {
+    expect(resolveTurnSenderSession({ teamChat: record("incoming") })).toBe("agent:main:subagent:lead");
+    expect(resolveTurnSenderSession({ teamChat: record("outgoing") })).toBeUndefined();
+  });
+
+  it("is the session an inter-session provenance names: a manager's steer or message", () => {
+    expect(
+      resolveTurnSenderSession({
+        inputProvenance: { kind: "inter_session", sourceSessionKey: "agent:main:subagent:lead" },
+      }),
+    ).toBe("agent:main:subagent:lead");
+  });
+
+  it.each([
+    ["the operator's chat", { kind: "external_user" as const, sourceChannel: "webchat" }],
+    ["a peer on another instance", { kind: "remote_peer" as const, sourceSessionKey: "agent:main:subagent:lead" }],
+    ["the platform", { kind: "internal_system" as const, sourceSessionKey: "agent:main:subagent:lead" }],
+  ])("is no session for %s", (_who, inputProvenance) => {
+    expect(resolveTurnSenderSession({ inputProvenance })).toBeUndefined();
+  });
+
+  it("is no session for a timer or a callback, which carry neither", () => {
+    expect(resolveTurnSenderSession({})).toBeUndefined();
+    expect(resolveTurnSenderSession(undefined)).toBeUndefined();
   });
 });

@@ -1,9 +1,15 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { PlayerOneConfig } from "../config/config.js";
-import { killSubagentRunAdmin, sendControlledSubagentMessage } from "./subagent-control.js";
+import { INTERNAL_MESSAGE_CHANNEL } from "../utils/message-channel.js";
+import {
+  __testing as subagentControlTesting,
+  killSubagentRunAdmin,
+  sendControlledSubagentMessage,
+  steerControlledSubagentRun,
+} from "./subagent-control.js";
 import {
   addSubagentRunForTests,
   getSubagentRunByChildSessionKey,
@@ -41,6 +47,72 @@ describe("sendControlledSubagentMessage", () => {
     expect(result).toEqual({
       status: "forbidden",
       error: "Subagents can only control runs spawned from their own session.",
+    });
+  });
+});
+
+// Arc lane F review, re-check 2: a manager's steer reached its session with no
+// sender, so it could not lift that session's halt, and the gateway took the
+// message for the operator's. A steer and a message say who sent them.
+describe("a controller's steer and message name it as their sender", () => {
+  const LEAD = "agent:main:subagent:lead";
+  const WORKER = "agent:main:subagent:worker";
+  const controller = {
+    controllerSessionKey: LEAD,
+    callerSessionKey: LEAD,
+    callerIsSubagent: true,
+    controlScope: "children" as const,
+  };
+  const entry = {
+    runId: "run-worker",
+    childSessionKey: WORKER,
+    requesterSessionKey: LEAD,
+    requesterDisplayKey: "lead",
+    controllerSessionKey: LEAD,
+    task: "write the page",
+    cleanup: "keep" as const,
+    createdAt: 1,
+    startedAt: 1,
+  };
+  let directory = "";
+  let cfg: PlayerOneConfig;
+  const calls: Array<{ method?: string; params?: Record<string, unknown> }> = [];
+
+  beforeEach(() => {
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-control-sender-"));
+    const storePath = path.join(directory, "sessions.json");
+    fs.writeFileSync(storePath, "{}", "utf-8");
+    cfg = { session: { mainKey: "main", store: storePath } } as PlayerOneConfig;
+    calls.length = 0;
+    subagentControlTesting.setDepsForTest({
+      callGateway: (async (opts: { method?: string; params?: Record<string, unknown> }) => {
+        calls.push(opts);
+        if (opts.method === "agent") {
+          return { runId: "run-next" };
+        }
+        return opts.method === "chat.history" ? { messages: [] } : { status: "ok" };
+      }) as never,
+    });
+  });
+
+  afterEach(() => {
+    subagentControlTesting.setDepsForTest();
+    resetSubagentRegistryForTests({ persist: false });
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+
+  it.each(["steer", "send"] as const)("a %s", async (action) => {
+    if (action === "steer") {
+      await steerControlledSubagentRun({ cfg, controller, entry, message: "go on" });
+    } else {
+      await sendControlledSubagentMessage({ cfg, controller, entry, message: "go on" });
+    }
+    const agentCall = calls.find((call) => call.method === "agent");
+    expect(agentCall?.params?.inputProvenance).toEqual({
+      kind: "inter_session",
+      sourceSessionKey: LEAD,
+      sourceChannel: INTERNAL_MESSAGE_CHANNEL,
+      sourceTool: "subagents",
     });
   });
 });

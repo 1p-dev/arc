@@ -17,6 +17,7 @@ import {
   InlineUserTurnRejectedError,
 } from "../../gateway/inline-user-turn-limit.js";
 import { ensureSessionInputTarget } from "../../gateway/session-input-target.js";
+import { liftSessionHalt, resolveTurnSenderSession } from "../../gateway/session-lifecycle-state.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
 import { appendSystemEntryInSessionLane } from "../../gateway/system-entry.js";
 import {
@@ -252,6 +253,20 @@ function engramHealthCheckQueueId(item: QueuedSessionInput): string | undefined 
   return parts[0] === "engram-health" ? parts[1] : undefined;
 }
 
+/**
+ * A manager's message steered into a turn already running resumes a halted
+ * session, as one that starts its turn does (arc lane F review, re-check 2):
+ * the session had been woken by something else, a callback say, and its
+ * manager's message joined that turn. Best effort: a lift that fails leaves the
+ * session marked halted, which its stop notice already says it is.
+ */
+function liftHaltForSteeredInput(sessionKey: string, input: Parameters<typeof resolveTurnSenderSession>[0]): void {
+  const from = resolveTurnSenderSession(input);
+  if (from) {
+    void liftSessionHalt({ sessionKey, from: { sessionKey: from } }).catch(() => undefined);
+  }
+}
+
 function steerQueuedSessionInputIntoActiveRun(params: {
   sessionId: string;
   sessionKey: string;
@@ -279,7 +294,7 @@ function steerQueuedSessionInputIntoActiveRun(params: {
       transcriptPath: () => resolveTranscriptPath(params.sessionKey),
       sessionKey: params.sessionKey,
     });
-    return steerIntoActiveRun(sessionId, input.text, {
+    const steered = steerIntoActiveRun(sessionId, input.text, {
       // Three sources, from the one vocabulary that already says where an input
       // came from. Mapping anything-but-inter_session to "user" is what made a
       // peer's words reach the model as the local operator's.
@@ -312,6 +327,10 @@ function steerQueuedSessionInputIntoActiveRun(params: {
       ...(nextRun ? { nextRun } : {}),
       ...(userPromptNote ? { notes: [userPromptNote] } : {}),
     });
+    if (steered) {
+      liftHaltForSteeredInput(params.sessionKey, input);
+    }
+    return steered;
   }
   return steerSystemEntryIntoActiveRun(sessionId, toInputSystemEntry(input, item.idempotencyKey), {
     steerId: item.deliveryId,
