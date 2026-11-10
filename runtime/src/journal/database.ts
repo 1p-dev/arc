@@ -33,6 +33,14 @@ import { runSqliteWrite } from "../player-one-db/write-slot.js";
 /** The busy wait a synchronous statement may spend; the write slot's budget for an asynchronous one. */
 export const JOURNAL_DB_BUSY_TIMEOUT_MS = 5_000;
 
+/**
+ * The size a checkpoint truncates journal.db's write-ahead log back to. A WAL
+ * keeps the largest size it ever reached unless told otherwise, so one busy
+ * day's prune would leave the -wal file at its peak for good (review of lane
+ * C, finding 10). 16 MiB covers a full prune run's batches between checkpoints.
+ */
+export const JOURNAL_DB_WAL_LIMIT_BYTES = 16 * 1024 * 1024;
+
 const log = createSubsystemLogger("journal");
 
 let database: DatabaseSync | null = null;
@@ -77,6 +85,7 @@ export function openJournalDb(file: string): DatabaseSync {
     }
     db.exec("PRAGMA journal_mode = WAL;");
     db.exec("PRAGMA foreign_keys = ON;");
+    db.exec(`PRAGMA journal_size_limit = ${JOURNAL_DB_WAL_LIMIT_BYTES};`);
     db.exec(`PRAGMA busy_timeout = ${JOURNAL_DB_BUSY_TIMEOUT_MS};`);
     ensureJournalSchema(db);
     return db;
