@@ -40,9 +40,9 @@ export const AGENT_TURN_CONTEXT_WIRE_STAMP = "playerOneAgentTurnContext";
 export const PINNED_FILES_WIRE_STAMP = "playerOnePinnedFiles";
 /**
  * Wire-only marker naming a converted `context-notice` entry
- * (`pi-embedded-runner/run/attach-context-notices.ts`). A notice due at a run's
- * first call sits right after the operator's message, where the pinned files
- * sit, so it is kept apart on the same terms and on a replay too.
+ * (`context-notices.ts`). A notice due at a run's first call sits right after
+ * the operator's message, where the pinned files sit, so it is kept apart on
+ * the same terms and on a replay too.
  */
 export const CONTEXT_NOTICE_WIRE_STAMP = "playerOneContextNotice";
 

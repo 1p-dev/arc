@@ -105,13 +105,12 @@ describe("an agent-started compaction", () => {
     expect(result.meta.error).toBeUndefined();
   });
 
-  it("pins and persistent skills return after it: the turn continues in a fresh attempt on the same session", async () => {
-    // A fresh attempt is where a session's pinned files are delivered again
-    // (attach-pinned-files.ts: no copy is in view after a compaction, see its
-    // test "is written again after a compaction left no copy in view") and
-    // where its persistent skills and loaded tools are rebuilt from the
-    // session row. An agent-started compaction ends the attempt it paused, as
-    // every compaction Player One runs does, so the next model call gets them.
+  it("the turn resumes in a fresh attempt on the same session, after the compaction", async () => {
+    // A fresh attempt is what gives the pins again (attach-pinned-files.ts:
+    // no copy is in view after a compaction; its own test "is written again
+    // after a compaction left no copy in view" pins that) and rebuilds the
+    // persistent skills and loaded tools from the session row. This pins only
+    // that an agent's own compaction ends its attempt and starts that fresh one.
     queuePausedThenFinished();
     mockedCompactDirect.mockResolvedValueOnce(
       makeCompactionSuccess({ summary: "Earlier work.", tokensBefore: 90_000 }),
@@ -125,5 +124,25 @@ describe("an agent-started compaction", () => {
     expect(mockedCompactDirect.mock.invocationCallOrder[0]).toBeLessThan(
       mockedRunEmbeddedAttempt.mock.invocationCallOrder[1] ?? 0,
     );
+  });
+
+  it("asked in a batch that ends the turn, it runs as the turn ends and the turn stays ended", async () => {
+    // A yield in the same batch ends the loop before the next model call, so
+    // the attempt never pauses: the request is still pending when it ends.
+    mockedRunEmbeddedAttempt.mockResolvedValueOnce(
+      makeAttemptResult({ assistantTexts: [], playerOneCompactionRequest: agentRequest }),
+    );
+    mockedCompactDirect.mockResolvedValueOnce(
+      makeCompactionSuccess({ summary: "Earlier work.", tokensBefore: 90_000 }),
+    );
+
+    const result = await runEmbeddedPiAgent(baseParams);
+
+    expect(mockedCompactDirect).toHaveBeenCalledTimes(1);
+    expect(mockedCompactDirect).toHaveBeenCalledWith(
+      expect.objectContaining({ runtimeContext: expect.objectContaining({ requestSource: "agent" }) }),
+    );
+    expect(mockedRunEmbeddedAttempt).toHaveBeenCalledTimes(1);
+    expect(result.meta.error).toBeUndefined();
   });
 });

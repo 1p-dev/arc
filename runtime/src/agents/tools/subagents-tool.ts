@@ -2,7 +2,7 @@ import { Type } from "@sinclair/typebox";
 import type { SubagentTargetResolution } from "../../auto-reply/reply/subagents-utils.js";
 import { loadConfig } from "../../config/config.js";
 import { MAX_SUBTREE_DEPTH } from "../../sessions/session-subtree.js";
-import { offerRunAgentCompaction } from "../pi-embedded-runner/run/agent-compaction-seam.js";
+import { type AgentCompactionOffer, offerRunAgentCompaction } from "../pi-embedded-runner/run/agent-compaction-seam.js";
 import { optionalStringEnum } from "../schema/typebox.js";
 import { parseStatusLine, writeSessionStatusLine } from "../session-status-line.js";
 import {
@@ -63,33 +63,37 @@ const SubagentsToolSchema = Type.Object({
   ),
 });
 
+const COMPACT_REFUSALS: Record<Exclude<AgentCompactionOffer, { accepted: true }>["reason"], string> = {
+  no_live_run:
+    "No running turn of this session can take a compaction request, so nothing was compacted. Automatic compaction still runs when the context is full.",
+  unavailable:
+    "This session's compaction is not Player One's to start (its compaction mode, or a provider that compacts on its own server), so nothing was compacted. Automatic compaction still applies.",
+  model_switch_pending:
+    "A model switch is already pending in this turn, so nothing was compacted: the turn moves to the new model at its next step. Ask again after the switch if you still want to compact.",
+};
+
 /**
  * `action: "compact"`: the calling session asks its own running turn to compact
  * at the next safe seam (pi-embedded-runner/run/agent-compaction-seam.ts). Only
- * ever the caller's own session: the keys are the run's own, never a target.
+ * ever the caller's own session, and only from inside its run: a tool built
+ * without the run's facts (the HTTP `/tools/invoke` route) names no turn of its
+ * own, and its request would be recorded as the agent's (review finding 9).
  */
-function compactOwnSession(sessionKeys: readonly string[], sessionKey: string): Record<string, unknown> {
-  const offer = offerRunAgentCompaction(sessionKeys);
-  if (offer.accepted) {
+function compactOwnSession(params: { runId?: string; sessionKeys: readonly string[]; sessionKey: string }) {
+  const offer = params.runId ? offerRunAgentCompaction(params.sessionKeys) : undefined;
+  if (offer?.accepted) {
     return {
       status: "ok",
       action: "compact",
-      sessionKey,
+      sessionKey: params.sessionKey,
       text:
-        "Compaction starts once this batch of tool calls finishes, before your next model call. Your turn then " +
-        "continues from the summary, with your pinned files and notes given again and your persistent skills and " +
-        "loaded tools in place.",
+        "Compaction runs once this batch of tool calls finishes: before your next model call, or as your turn ends " +
+        "if this batch ends it. You then continue from the summary, with anything pinned to this session given " +
+        "again and your persistent skills and loaded tools in place.",
     };
   }
-  return {
-    status: "error",
-    action: "compact",
-    reason: offer.reason,
-    error:
-      offer.reason === "no_live_run"
-        ? "No running turn of this session can take a compaction request, so nothing was compacted. Automatic compaction still runs when the context is full."
-        : "This session's compaction is not Player One's to start (its compaction mode, or a provider that compacts on its own server), so nothing was compacted. Automatic compaction still applies.",
-  };
+  const reason = offer?.reason ?? "no_live_run";
+  return { status: "error", action: "compact", reason, error: COMPACT_REFUSALS[reason] };
 }
 
 export function createSubagentsTool(opts?: {
@@ -115,7 +119,9 @@ export function createSubagentsTool(opts?: {
       });
       if (action === "compact") {
         const self = resolvedController.callerSessionKey;
-        return jsonResult(compactOwnSession([opts?.agentSessionKey ?? "", self], self));
+        return jsonResult(
+          compactOwnSession({ runId: opts?.runId, sessionKeys: [opts?.agentSessionKey ?? "", self], sessionKey: self }),
+        );
       }
       const reach = resolveSubagentReach({
         sessionKey: resolvedController.controllerSessionKey,

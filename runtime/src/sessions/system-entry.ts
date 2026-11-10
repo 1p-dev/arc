@@ -82,10 +82,10 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "model-refused", // requested model switch was rejected by the context-fit guard
   "compaction", // history compacted
   "compaction-warning", // context is approaching the platform-managed compaction trigger
-  // The context first passed 60%, 80% or 90% of the model's window in this
+  // The context first passed 60%, 80% or 90% of where compaction starts in this
   // generation (`agents/context-notices.ts`): the figures, and that the agent
   // may save and compact at a good place. Placed right before a model call the
-  // turn makes anyway (`run/attach-context-notices.ts`), so it never starts a
+  // turn makes anyway (`run/append-before-call.ts`), so it never starts a
   // turn and needs no tool classification. Hidden; runtime-written only.
   "context-notice",
   "abort", // run interrupted

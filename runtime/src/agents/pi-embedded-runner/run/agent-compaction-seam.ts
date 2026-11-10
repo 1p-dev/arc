@@ -1,63 +1,55 @@
+import type { CompactionBoundaries } from "../../compaction-boundaries.js";
+import type { PlayerOneCompactionScheduler } from "../../compaction-scheduler.js";
+import { createRunHandlers } from "./run-handlers.js";
+
 /**
- * An agent starting a compaction of its own session, from inside its running
+ * An agent starting a compaction of its own session from inside its running
  * turn (private-repo/1p/tasks/compaction-agent-triggered.md).
  *
- * `oc_subagents` action `compact` offers the request here. The live attempt of
- * that session registered a handler, which asks the attempt's own compaction
- * scheduler for an immediate compaction with the cause `agent_requested`. The
- * attempt then pauses at its next safe seam (before the next model call, with
- * the tool batch already durable), run.ts compacts through the one managed path
- * with request source `agent`, and the turn resumes from the persisted
- * transcript in a fresh attempt. That is the path every Player One compaction
- * takes; nothing here compacts.
- *
- * Built the way the mid-turn model switch is (model-switch-seam.ts): a tool
- * cannot reach the attempt any other way, and a handler registry keyed by
- * session is what that switch already proved.
+ * `oc_subagents` action `compact` offers the request here; the live attempt's
+ * handler asks the attempt's own scheduler for `agent_requested`. The attempt
+ * pauses at its next safe seam, run.ts compacts through the one managed path
+ * with request source `agent`, and the turn resumes in a fresh attempt. Built
+ * as the mid-turn model switch is (model-switch-seam.ts); nothing here compacts.
  */
+export type AgentCompactionOffer =
+  | { accepted: true }
+  | { accepted: false; reason: "no_live_run" | "unavailable" | "model_switch_pending" };
 
-/** What the compacting tool learns: whether this turn will compact. */
-export type AgentCompactionOffer = { accepted: true } | { accepted: false; reason: "no_live_run" | "unavailable" };
+const handlers = createRunHandlers<() => AgentCompactionOffer>("__g1_runAgentCompactionHandlers");
 
-type Handler = () => AgentCompactionOffer;
+export const registerRunAgentCompaction = handlers.register;
 
-// On globalThis, as the model switch's handlers are: a bundle split must not
-// leave the tool and the attempt holding two different maps.
-const handlers = ((globalThis as Record<string, unknown>).__g1_runAgentCompactionHandlers ??= new Map()) as Map<
-  string,
-  Handler
->;
+export function offerRunAgentCompaction(sessionKeys: readonly string[]): AgentCompactionOffer {
+  return handlers.find(sessionKeys)?.() ?? { accepted: false, reason: "no_live_run" };
+}
+
+export const resetRunAgentCompactionHandlersForTests = handlers.clear;
 
 /**
- * Register a live attempt's handler under its session keys. Returns the
- * cleanup, which removes only this handler (a later attempt may own the key).
+ * Pure. A turn meets one seam, and at it either compacts or switches model:
+ * run.ts takes the switch first and the next attempt has a fresh scheduler, so
+ * a compaction asked for beside a pending switch would be dropped while the
+ * agent was told it would run. So whichever was asked first holds the seam,
+ * and the other is refused, saying so (review of 2026-11-10, finding 5).
  */
-export function registerRunAgentCompaction(sessionKeys: readonly string[], handler: Handler): () => void {
-  const keys = [...new Set(sessionKeys.map((key) => key.trim()).filter((key) => key.length > 0))];
-  for (const key of keys) {
-    handlers.set(key, handler);
+export function requestAgentCompaction(params: {
+  switchPending: boolean;
+  scheduler: PlayerOneCompactionScheduler | undefined;
+  boundaries: CompactionBoundaries | undefined;
+}): AgentCompactionOffer {
+  if (params.switchPending) {
+    return { accepted: false, reason: "model_switch_pending" };
   }
-  return () => {
-    for (const key of keys) {
-      if (handlers.get(key) === handler) {
-        handlers.delete(key);
-      }
-    }
-  };
+  if (!params.scheduler || !params.boundaries) {
+    return { accepted: false, reason: "unavailable" };
+  }
+  return params.scheduler.requestImmediateCompaction("agent_requested", params.boundaries)
+    ? { accepted: true }
+    : { accepted: false, reason: "unavailable" };
 }
 
-/** Ask the session's running turn to compact at its next safe seam. The first key with a live turn answers. */
-export function offerRunAgentCompaction(sessionKeys: readonly string[]): AgentCompactionOffer {
-  for (const key of sessionKeys) {
-    const handler = handlers.get(key.trim());
-    if (handler) {
-      return handler();
-    }
-  }
-  return { accepted: false, reason: "no_live_run" };
-}
-
-/** For tests. */
-export function resetRunAgentCompactionHandlersForTests(): void {
-  handlers.clear();
+/** Pure. The other half: a switch offered while the agent's compaction is pending waits for the next run. */
+export function agentCompactionHoldsSeam(scheduler: PlayerOneCompactionScheduler | undefined): boolean {
+  return scheduler?.getPendingRequest()?.cause === "agent_requested";
 }

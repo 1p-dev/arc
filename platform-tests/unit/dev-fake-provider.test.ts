@@ -51,7 +51,7 @@ const COMPACTION_ENTRY_B =
   '<player-one-entry entryId="entry-omega" timestamp="2026-08-02T10:05:00Z" nonce="operation-123"/>';
 const COMPACTION_WARNING_TEXT = buildCompactionWarningText({
   projectedTokens: 191_000,
-  contextWindowTokens: 200_000,
+  boundaries: { contextWindowTokens: 200_000, compactionTriggerTokens: 200_000 },
   remainingTokens: 9_000,
 });
 
