@@ -20,6 +20,8 @@ An arc is a folder in the project's workspace, laid out as `arc-repository` show
 
 The main chat's own directive is short, since it is given in full after every compaction. It says what the project is, with a link to the plan; that this chat holds the big picture and is mainly for the operator's talk with the arc and for top-level decisions, from whatever level they come; what the operator wants to hear about, how soon, and what not; what the main chat may decide alone; that it brings the operator a result in a few lines with links, the detail left where they can open it, and batches its questions; that it accepts a result on its manager's report and the checker's verdict, without checking it again; that it answers how things stand from one level down; that it journals what it decides and hands down, and keeps no heartbeat; and the tone of the project. *Why: it is the one session that must not get lost, and a main chat without these lines re-checks results itself, answers from the sessions below its managers and writes the operator a page, all at the cost of the context it needs for the operator.* Pin it, and with it the file for your own note, once the operator agrees.
 
+**Bringing existing work in.** If the operator already tracks this work somewhere, another repository, an issue tracker, a board or a document, ask where, and bring it in rather than starting from an empty plan. Hand the reading to a helper (with `exec` for a repository, or the installation's connector for a tracker): it lists what is there, and you and the operator decide what becomes the plan, what becomes a team, what becomes tasks, decisions or `TODO.md` lines, and what is left behind. Keep a pointer to the source on what you import, and leave the source as it is unless the operator says to retire it. *Why: the operator's history is the best plan you will get, and a second copy nobody owns drifts.*
+
 ## Checklists
 
 Setting up the folder
@@ -32,6 +34,7 @@ Setting up the folder
 
 From design to the first manager
 - [ ] Your memory searched for what this operator and earlier projects have taught
+- [ ] Existing work the operator tracks elsewhere brought in, with a pointer to its source
 - [ ] The plan designed with the operator, with research handed to helpers that bring back a short answer, and what is worth keeping filed in `research/`
 - [ ] The planner added to the top team (`arc-new-team`), and the planning conversation written into its space as a file: what the operator asked for, what you decided together and why, what is still open
 - [ ] Compacted once the planner has it
