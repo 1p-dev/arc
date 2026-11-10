@@ -64,8 +64,8 @@ export type LabelTakeoverPlan =
        * It is the starter or below it, since the holder is.
        */
       parentKey: string;
-      /** The holder's team and role (arc): the position keeps them. */
-      position: Pick<SessionEntry, "arcTeam" | "arcRole">;
+      /** The holder's team, role and the teams it leads (arc): the position keeps them. */
+      position: Pick<SessionEntry, "arcTeam" | "arcRole" | "arcTeamsLed">;
     };
 
 export type PlannedLabelTakeover = Extract<LabelTakeoverPlan, { kind: "planned" }>;
@@ -197,7 +197,11 @@ export async function planLabelTakeover(params: {
     movedTo: movedLabel(label, holder.sessionKey, holder.entry.sessionId),
     claimLabel: withSuffix(label, `~new-${randomUUID().slice(0, 8)}`),
     parentKey: leadKeyOf(holder.entry) ?? callerSessionKey,
-    position: { arcTeam: holder.entry.arcTeam, arcRole: holder.entry.arcRole },
+    position: {
+      arcTeam: holder.entry.arcTeam,
+      arcRole: holder.entry.arcRole,
+      arcTeamsLed: holder.entry.arcTeamsLed,
+    },
   };
 }
 

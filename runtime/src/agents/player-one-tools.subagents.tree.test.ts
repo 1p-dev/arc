@@ -219,8 +219,9 @@ describe("subagents list beside", () => {
       label: "docs-lead",
       description: "Write the docs.",
       statusLine: "drafting the guide",
-      arcTeam: "team-docs",
+      arcTeam: "team-arc",
       arcRole: "manager",
+      arcTeamsLed: ["team-docs"],
     } as SessionEntry);
     entries.set(OUTSIDER, { sessionId: "sid-outsider", updatedAt: 1, label: "outsider" } as SessionEntry);
 
@@ -231,14 +232,14 @@ describe("subagents list beside", () => {
 
     expect(textOf(result).split("\n")).toEqual([
       `beside (under ${MAIN}):`,
-      `- docs-lead [subagent, idle, manager of team-docs] ${SIBLING} - Write the docs. (now: drafting the guide)`,
+      `- docs-lead [subagent, idle, manager in team-arc, leads team-docs] ${SIBLING} - Write the docs. (now: drafting the guide)`,
     ]);
     expect(result.details).toMatchObject({
       status: "ok",
       beside: {
         managerKey: MAIN,
         truncated: false,
-        sessions: [{ key: SIBLING, label: "docs-lead", team: "team-docs" }],
+        sessions: [{ key: SIBLING, label: "docs-lead", team: "team-arc", teamsLed: ["team-docs"] }],
       },
     });
   });

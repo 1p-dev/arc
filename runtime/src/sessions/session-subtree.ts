@@ -62,9 +62,10 @@ export type SessionTreeNode = {
    * still says how its last run ended. Absent when it is not halted.
    */
   halted?: true;
-  /** Its role and its team (arc, `sessions/arc-team.ts`); absent when it has none. */
+  /** Its role, the team it is a member of and the teams it leads (arc, `sessions/arc-team.ts`); absent when none. */
   role?: ArcRole;
   team?: string;
+  teamsLed?: string[];
 };
 
 export type SessionSubtree = {
@@ -133,6 +134,7 @@ function toNode(row: SessionTeamRow, parentKey: string | null, depth: number): S
     ...(typeof row.haltedAt === "number" ? { halted: true as const } : {}),
     ...(row.arcRole ? { role: row.arcRole } : {}),
     ...(row.arcTeam ? { team: row.arcTeam } : {}),
+    ...(row.arcTeamsLed?.length ? { teamsLed: row.arcTeamsLed } : {}),
   };
 }
 

@@ -2,7 +2,7 @@ import { loadConfig } from "../config/config.js";
 import { resolveStorePath, SessionStore } from "../config/sessions.js";
 import { loadSessionEntry } from "../gateway/session-utils.lookup.js";
 import { parseAgentSessionKey } from "../routing/session-key.js";
-import { readArcTeamPlace, type ArcRole, type ArcTeamEntryReader, type ArcTeamPlace } from "./arc-team.js";
+import { readArcTeamPlace, type ArcStartPlacement, type ArcTeamEntryReader, type ArcTeamPlace } from "./arc-team.js";
 
 /**
  * Where arc's teams are kept: on each session's own row in the session store
@@ -26,11 +26,12 @@ function storePathOf(sessionKey: string): string {
   return resolveStorePath(loadConfig().session?.store, { agentId: parseAgentSessionKey(sessionKey)?.agentId });
 }
 
-/** Give a new session its team and role. False when the store has no row for it. */
-export async function writeArcTeam(params: { sessionKey: string; team?: string; role: ArcRole }): Promise<boolean> {
+/** Give a new session its team, its role and, for a replacement, the teams its position leads. False when the store has no row for it. */
+export async function writeArcTeam(params: { sessionKey: string } & ArcStartPlacement): Promise<boolean> {
   const written = await SessionStore.update(storePathOf(params.sessionKey), params.sessionKey, async () => ({
     ...(params.team ? { arcTeam: params.team } : {}),
     arcRole: params.role,
+    ...(params.teamsLed ? { arcTeamsLed: params.teamsLed } : {}),
   }));
   return written !== null;
 }

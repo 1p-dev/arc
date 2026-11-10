@@ -377,14 +377,19 @@ async function createTeamChatSession(params: {
   // A replacement goes where its position is, under the holder's own manager;
   // any other new session goes under its starter.
   const parentKey = takeover.kind === "planned" ? takeover.parentKey : params.oriented.senderSessionKey;
-  // Its team and role (arc): named, else its position's, else its manager's team.
-  const managerTeam = params.deps.arcTeams.read(parentKey)?.arcTeam;
-  const placed = decideArcStartTeam({
+  // Its team and role (arc): named, else its position's, else the team its
+  // manager leads or, leading none, belongs to. Refused before anything exists.
+  const manager = params.deps.arcTeams.read(parentKey);
+  const decided = decideArcStartTeam({
     team: params.identity?.team,
     role: params.identity?.role,
     position: takeover.kind === "planned" ? takeover.position : undefined,
-    managerTeam,
+    manager: manager ?? undefined,
   });
+  if (!decided.ok) {
+    throw new Error(decided.message);
+  }
+  const placed = decided.value;
   let created = false;
   let pins: HandOverNotes | undefined;
   try {
@@ -515,9 +520,9 @@ async function createTeamChatSession(params: {
   } catch {
     // parentSessionKey + spawnedBy remain authoritative if the forward index fails.
   }
-  // A session placed in a team not its manager's founds that team under it:
-  // the manager now leads it. Best effort, as the forward index above.
-  if (placed.team && placed.team !== managerTeam) {
+  // A session placed in a team not its manager's own makes the manager that
+  // team's lead. Best effort, as the forward index above.
+  if (placed.team && placed.team !== manager?.arcTeam && !manager?.arcTeamsLed?.includes(placed.team)) {
     try {
       await params.deps.arcTeams.recordLed({ sessionKey: parentKey, team: placed.team });
     } catch (error) {
@@ -531,7 +536,8 @@ async function createTeamChatSession(params: {
   return {
     ...(takeover.kind === "planned" ? { replaced: { sessionKey: takeover.holderKey, label: takeover.movedTo } } : {}),
     ...(pins ? { pins } : {}),
-    ...placed,
+    ...(placed.team ? { team: placed.team } : {}),
+    role: placed.role,
   };
 }
 
@@ -555,7 +561,7 @@ export type TeamChatSessionIdentity = {
   description?: string;
   /** The unique label the starter gave the new session, trimmed; absent gets the generated one. */
   label?: string;
-  /** The team it joins and its role in it (arc), already parsed; see `decideArcStartTeam`. */
+  /** The team it joins and its role in it (arc), already parsed; the rest is `decideArcStartTeam`. */
   team?: string;
   role?: ArcRole;
 };

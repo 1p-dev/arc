@@ -3,13 +3,16 @@ import { resolveLineageChain } from "./session-lineage.js";
 
 /**
  * Arc's teams (private-repo/1p/plans/arc/sections/02-the-tree.md, "Teams").
- * A team is a manager and everything below it, and each management level
- * founds one. Its id is a short slug the manager that founds it makes; the
- * system only keeps it. A session's team and role are named once, by
- * `teammate` start, and kept on its own row (`arcTeam`, `arcRole`); a session
- * that starts another into a team not its own leads that team
- * (`arcTeamsLed`), so a manager's sub-teams are known without anyone typing
- * them (Frank, 2026-11-10).
+ * A team is the sessions a manager adds below it, led by that manager; the top
+ * team is led by the main chat. The manager that leads a team founds it: it
+ * mints the id, a short slug the system only keeps, and starts each member
+ * into it. A new manager is a member of its starter's team and founds its own
+ * when it needs sessions, so every manager is a member of one team and leads
+ * another, and the main chat only leads (Frank, 2026-11-10: "a manager creates
+ * the team it leads"). A session's team and role are named by `teammate`
+ * start and kept on its own row (`arcTeam`, `arcRole`); a session that has
+ * another placed under it in a team not its own leads that team
+ * (`arcTeamsLed`), so nobody types the list.
  *
  * Pure: the rules, and the walk up the stored parent chain with the row reader
  * handed in. The store reads and writes are `arc-team-store.ts`.
@@ -81,19 +84,42 @@ export function parseArcStart(
   };
 }
 
+export type ArcStartPlacement = { team?: string; role: ArcRole; teamsLed?: string[] };
+
 /**
  * The team and role a new session takes: what the start named; else, for a
- * replacement, its position's (the ended session whose label it takes); else
- * the team of the manager it is placed under, and worker.
+ * replacement, its position's (the ended session whose label it takes, and
+ * the teams it led go with the position); else the team the manager it is
+ * placed under leads, or that manager's own team when it leads none. So a
+ * manager's members join the team it leads without naming it, and a worker's
+ * helper joins the worker's team. A manager that leads more than one team is
+ * asked to name one: a guess would stamp the member's journal entries with
+ * the wrong team for good.
  */
 export function decideArcStartTeam(params: {
   team?: string;
   role?: ArcRole;
-  position?: Pick<ArcTeamFields, "arcTeam" | "arcRole">;
-  managerTeam?: string;
-}): { team?: string; role: ArcRole } {
-  const team = params.team ?? params.position?.arcTeam ?? params.managerTeam;
-  return { ...(team ? { team } : {}), role: params.role ?? params.position?.arcRole ?? "worker" };
+  position?: Pick<ArcTeamFields, "arcTeam" | "arcRole" | "arcTeamsLed">;
+  manager?: Pick<ArcTeamFields, "arcTeam" | "arcTeamsLed">;
+}): { ok: true; value: ArcStartPlacement } | { ok: false; message: string } {
+  const led = params.manager?.arcTeamsLed ?? [];
+  const named = params.team ?? params.position?.arcTeam;
+  if (named === undefined && led.length > 1) {
+    return {
+      ok: false,
+      message: `team is required here: the session it goes under leads ${led.length} teams (${led.join(", ")}). Name the one the new session joins. No session was created.`,
+    };
+  }
+  const team = named ?? led[0] ?? params.manager?.arcTeam;
+  const teamsLed = params.position?.arcTeamsLed;
+  return {
+    ok: true,
+    value: {
+      ...(team ? { team } : {}),
+      role: params.role ?? params.position?.arcRole ?? "worker",
+      ...(teamsLed && teamsLed.length > 0 ? { teamsLed } : {}),
+    },
+  };
 }
 
 /** A session's place among the teams, read from its own row and the rows above it. */

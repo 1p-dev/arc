@@ -49,9 +49,8 @@ describe("the tree with teams", () => {
         sessionKey: "agent:main:subagent:lead",
         label: "arc1-ui-lead",
         role: "manager",
-        team: "team-ui",
-        parentTeam: "team-arc1",
-        teamsLed: ["team-ui-api"],
+        team: "team-arc",
+        teamsLed: ["team-ui"],
       },
       below: {
         levels: 1,
@@ -59,22 +58,42 @@ describe("the tree with teams", () => {
         sessions: [
           { ...node("agent:main:subagent:w1", "running"), label: "arc1-ui-w1", role: "worker", team: "team-ui" },
           {
-            ...node("agent:main:subagent:api", "idle"),
-            label: "arc1-ui-api",
-            title: "API work",
+            ...node("agent:main:subagent:forms", "idle"),
+            label: "arc1-forms-lead",
+            title: "Forms",
             role: "manager",
-            team: "team-ui-api",
+            team: "team-ui",
+            teamsLed: ["team-forms"],
           },
         ],
       },
     });
+    // A manager is a member of its starter's team and leads its own: the line names both.
     expect(text.split("\n")).toEqual([
-      "you: arc1-ui-lead, manager of team-ui; parent team team-arc1; leads team-ui-api",
+      "you: arc1-ui-lead, manager in team-arc, leads team-ui",
       "",
       "below (1 level):",
       "- arc1-ui-w1 [subagent, running, worker in team-ui] agent:main:subagent:w1",
-      "- API work (arc1-ui-api) [subagent, idle, manager of team-ui-api] agent:main:subagent:api",
+      "- Forms (arc1-forms-lead) [subagent, idle, manager in team-ui, leads team-forms] agent:main:subagent:forms",
     ]);
+  });
+
+  it("names the team a worker's team sits in, and the main chat by the team it leads alone", () => {
+    const view = (self: Parameters<typeof renderSubagentTreeView>[0]["self"]) =>
+      renderSubagentTreeView({ status: "ok", action: "list", sessionKey: self.sessionKey, self });
+    expect(
+      view({
+        sessionKey: "w",
+        label: "arc1-ui-w1",
+        role: "worker",
+        team: "team-ui",
+        parentTeam: "team-arc",
+        teamsLed: [],
+      }),
+    ).toBe("you: arc1-ui-w1, worker in team-ui; parent team team-arc");
+    expect(view({ sessionKey: "agent:main:main", teamsLed: ["team-arc"] })).toBe(
+      "you: agent:main:main, leads team-arc",
+    );
   });
 
   it("says nothing about the caller when it is in no team, so a session outside arc reads what it did before", () => {

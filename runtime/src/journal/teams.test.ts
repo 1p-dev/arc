@@ -23,15 +23,19 @@ const API = "agent:main:subagent:api";
 const API_W = "agent:main:subagent:api-w1";
 const DOCS = "agent:main:subagent:docs";
 
-/** An arc: main over team-arc's lead, which founded team-ui and team-docs; team-ui founded team-ui-api. */
+/**
+ * An arc as Frank ruled it: the main chat leads team-arc, whose members are
+ * its lead and a docs worker; the lead leads team-ui, whose members are a
+ * worker and the UI manager; the UI manager leads team-ui-api.
+ */
 const ROWS: Record<string, ArcTeamFields> = {
   [MAIN]: { arcTeamsLed: ["team-arc"] },
-  [LEAD]: { spawnedBy: MAIN, arcTeam: "team-arc", arcRole: "manager", arcTeamsLed: ["team-ui", "team-docs"] },
+  [LEAD]: { spawnedBy: MAIN, arcTeam: "team-arc", arcRole: "manager", arcTeamsLed: ["team-ui"] },
+  [DOCS]: { spawnedBy: MAIN, arcTeam: "team-arc", arcRole: "worker" },
   [UI]: { spawnedBy: LEAD, arcTeam: "team-ui", arcRole: "manager", arcTeamsLed: ["team-ui-api"] },
-  [UI_W]: { spawnedBy: UI, arcTeam: "team-ui", arcRole: "worker" },
+  [UI_W]: { spawnedBy: LEAD, arcTeam: "team-ui", arcRole: "worker" },
   [API]: { spawnedBy: UI, arcTeam: "team-ui-api", arcRole: "manager" },
-  [API_W]: { spawnedBy: API, arcTeam: "team-ui-api", arcRole: "worker" },
-  [DOCS]: { spawnedBy: LEAD, arcTeam: "team-docs", arcRole: "worker" },
+  [API_W]: { spawnedBy: UI, arcTeam: "team-ui-api", arcRole: "worker" },
 };
 
 function arcDeps(): { deps: JournalServiceDeps; db: DatabaseSync } {
@@ -93,7 +97,7 @@ describe("a journal entry's teams and role", () => {
 
     const ui = queryJournal({ readerSessionKey: null, raw: { team: "team-ui" }, maxBytes: 64_000 }, deps);
     expect(ui).toMatchObject({ ok: true, page: { index: "sqlite_autoindex_journal_teams_1" } });
-    // team-ui's manager and worker, team-ui-api below it, and the lead, which leads team-ui.
+    // team-ui's lead, its worker and its manager, and team-ui-api below it.
     expect(writersOf(ui)).toEqual([API, API_W, LEAD, UI, UI_W].toSorted());
     expect(
       writersOf(queryJournal({ readerSessionKey: null, raw: { team: "team-ui-api" }, maxBytes: 64_000 }, deps)),

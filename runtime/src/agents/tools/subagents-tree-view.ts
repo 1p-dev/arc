@@ -95,24 +95,27 @@ export function buildSubagentTreeView(params: {
   return view;
 }
 
-/** `worker in team-ui`, `manager of team-ui`, or the one that is known. */
-function teamPhrase(role: string | undefined, team: string | undefined): string | undefined {
-  if (role && team) {
-    return `${role} ${role === "manager" ? "of" : "in"} ${team}`;
-  }
-  return role ?? (team ? `in ${team}` : undefined);
+/**
+ * Where a session sits among the teams: `worker in team-ui`, `manager in
+ * team-ui, leads team-forms`, or for the main chat `leads team-arc`. A manager
+ * is a member of its starter's team and leads its own, so both are named.
+ */
+function teamPhrase(node: { role?: string; team?: string; teamsLed?: readonly string[] }): string | undefined {
+  const member =
+    node.role && node.team ? `${node.role} in ${node.team}` : (node.role ?? (node.team && `in ${node.team}`));
+  const leads = node.teamsLed && node.teamsLed.length > 0 ? `leads ${node.teamsLed.join(", ")}` : undefined;
+  return [member, leads].filter(Boolean).join(", ") || undefined;
 }
 
 /** The caller's own line, when it has a role, a team or a team it leads: a chat nobody started has none. */
 function selfLine(self: SubagentTreeSelf): string | undefined {
-  const place = teamPhrase(self.role, self.team);
-  if (!place && self.teamsLed.length === 0) {
+  const place = teamPhrase(self);
+  if (!place) {
     return undefined;
   }
   return [
-    `you: ${self.label ?? self.sessionKey}${place ? `, ${place}` : ""}`,
+    `you: ${self.label ?? self.sessionKey}, ${place}`,
     ...(self.parentTeam ? [`parent team ${self.parentTeam}`] : []),
-    ...(self.teamsLed.length > 0 ? [`leads ${self.teamsLed.join(", ")}`] : []),
   ].join("; ");
 }
 
@@ -123,7 +126,7 @@ function sessionLine(node: SessionTreeNode): string {
   // A stopped session reads as stopped, the word the dashboard uses, whoever
   // stopped it: the operator, or a manager's halt beside it (arc run 5).
   const state = node.state === "killed" ? "stopped" : node.state;
-  const place = teamPhrase(node.role, node.team);
+  const place = teamPhrase(node);
   const head = `${name ? `${name} ` : ""}[${node.kind}, ${state}${halted}${place ? `, ${place}` : ""}] ${node.key}`;
   const description = node.description ? ` - ${node.description}` : "";
   const statusLine = node.statusLine ? ` (now: ${node.statusLine})` : "";

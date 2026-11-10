@@ -133,7 +133,7 @@ const TeammateToolSchema = Type.Object({
       minLength: 1,
       maxLength: 64,
       description:
-        "action=start only. Optional. The id of the team the new session joins, a short slug you made, such as \"team-a1b2\". Left out, it joins your own team. Naming a team that is not yours founds it under you: you lead it. A replacement under an ended session's label keeps that session's team. The journal stamps every entry with it.",
+        "action=start only. Optional. The id of the team the new session joins, such as \"team-a1b2\". You lead the team you add sessions to: found it by minting its id and naming it on the first start, and you lead it from then on. Left out, the new session joins the team you lead, or your own team when you lead none; if you lead more than one, name it. A replacement under an ended session's label keeps that session's team. The journal stamps every entry with it.",
     }),
   ),
   role: Type.Optional(
