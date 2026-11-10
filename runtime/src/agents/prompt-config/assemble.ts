@@ -10,12 +10,13 @@
  * builds one that never runs. The Prompt tab's system prompt and tools card
  * reads it.
  *
- * The sizes count what one call carries: the system prompt and the tools sent
- * in full. Deferred tools ride on the request too, but the model does not hold
- * them in its context until the agent loads one (measured on 2026-11-10: main's
- * first calls on Opus used about 34.4k prompt tokens, against 35.2k system
- * tokens and 153.9k for its 202 deferred tools), so they are sized apart and
- * left out of the per-call total.
+ * The per-call total is what the model holds in context on every call: the
+ * system prompt and the tools sent in full. Deferred tool definitions go out
+ * with every request too, but the model does not hold them in its context until
+ * the agent loads one (measured on 2026-11-10: main's first calls on Opus used
+ * about 34.4k prompt tokens, against 35.2k system tokens and 153.9k for its 202
+ * deferred tools), so they are sized apart and left out of that total. The
+ * total is an estimate and leaves out the conversation a real call adds.
  *
  * The runner is loaded lazily (`assemble.runtime.ts`), so `rpc.ts` and
  * everything importing it stay light.
@@ -51,11 +52,14 @@ export type PromptAssembleReport = {
      */
     eagerTools: PromptToolsSize;
     /**
-     * The tools in `deferredToolNames`: declared on the request, but loaded
+     * The tools in `deferredToolNames`: sent with every request, but loaded
      * into the model's context only when the agent needs one.
      */
     deferredTools: PromptToolsSize;
-    /** What one call carries: the system prompt plus the eager tools, never the deferred ones. */
+    /**
+     * What the model holds in context on every call: the system prompt plus the
+     * eager tools. The deferred definitions are sent too, but are not in context.
+     */
     callBytes: number;
     callTokens: number;
   };

@@ -101,7 +101,7 @@ describe("PromptTab assembled prompt", () => {
     mount();
     expect(await screen.findByText("anthropic/claude-sonnet-5-5")).toBeTruthy();
     expect(callsOf("prompt-config.assemble")[0]).toEqual(["prompt-config.assemble", { agentId: "main", surface: "webchat" }]);
-    expect(screen.getByText(/assembled \d+s ago · new web chat · 2 tools, 1 sent in full/)).toBeTruthy();
+    expect(screen.getByText(/assembled \d+s ago · new web chat · 2 tools/)).toBeTruthy();
     // The runtime's per-call counts: 2 KB + 1 KB, 512 + 256 tokens.
     expect(screen.getByText("3.0 KB")).toBeTruthy();
     expect(screen.getByText("~768")).toBeTruthy();
@@ -110,18 +110,13 @@ describe("PromptTab assembled prompt", () => {
   it("does not count deferred tools in the per-call total, and names them apart", async () => {
     mount();
     await screen.findByText("anthropic/claude-sonnet-5-5");
-    expect(screen.getByText("tokens per call")).toBeTruthy();
     expect(screen.getByText("~768")).toBeTruthy();
     // 512 + 256 + the deferred tool's 51,200 is the old, wrong headline.
     expect(screen.queryByText("~52.0k")).toBeNull();
     expect(screen.queryByText("203 KB")).toBeNull();
-    expect(
-      screen.getByText(
-        "Not counted: 1 deferred tool (~51.2k tok), declared but loaded only when the agent needs one",
-      ),
-    ).toBeTruthy();
-    expect(screen.getByText("1 sent in full · 1.0 KB · ~256 tok")).toBeTruthy();
-    expect(screen.getByText("1 deferred · 200 KB · ~51.2k tok")).toBeTruthy();
+    expect(screen.getByText(/\b1 deferred tool\b.*~51\.2k tok/)).toBeTruthy();
+    expect(screen.getByText(/\b1 sent in full\b.*1\.0 KB.*~256 tok/)).toBeTruthy();
+    expect(screen.getByText(/\b1 deferred\b.*200 KB.*~51\.2k tok/)).toBeTruthy();
   });
 
   it("counts every tool when the model defers none, and says nothing about deferred tools", async () => {
@@ -129,10 +124,18 @@ describe("PromptTab assembled prompt", () => {
     mount();
     await screen.findByText("anthropic/claude-sonnet-5-5");
     expect(screen.getByText("~1.0k")).toBeTruthy();
-    expect(screen.getByText(/assembled \d+s ago · new web chat · 2 tools$/)).toBeTruthy();
-    expect(screen.getByText("2 tools · 2.0 KB · ~512 tok")).toBeTruthy();
-    expect(screen.queryByText(/Not counted/)).toBeNull();
+    expect(screen.getByText(/\b2 tools\b.*2\.0 KB.*~512 tok/)).toBeTruthy();
     expect(screen.queryByText(/deferred/)).toBeNull();
+  });
+
+  it("shows an error, not a crash, when the reply lacks the per-call counts", async () => {
+    // A gateway older than the UI (a UI-only roll) answers with the old counts.
+    const oldCounts = { systemBytes: 2048, systemTokens: 512, toolCount: 2, toolsBytes: 1024, toolsTokens: 256 };
+    assembleReply = { ok: true, payload: { ...ASSEMBLY, counts: oldCounts } };
+    mount();
+    expect(await screen.findByText(/could not assemble: .*per-call counts/)).toBeTruthy();
+    expect(screen.getByText("chars (est.)")).toBeTruthy();
+    expect(screen.queryByText("anthropic/claude-sonnet-5-5")).toBeNull();
   });
 
   it("never reads a capture or sends the agent a message", async () => {

@@ -43,11 +43,42 @@ export interface PromptAssembly {
     systemTokens: number;
     /** Tools sent in full: in the model's context on every call. */
     eagerTools: AssembledToolsSize;
-    /** Tools declared but loaded only when the agent needs one: not in a call's size. */
+    /** Tools sent with every request but loaded into context only when the agent needs one. */
     deferredTools: AssembledToolsSize;
-    /** What one call carries: the system prompt plus the eager tools. */
+    /** What the model holds in context on every call: the system prompt plus the eager tools. */
     callBytes: number;
     callTokens: number;
+  };
+}
+
+function isToolsSize(value: unknown): value is AssembledToolsSize {
+  const size = value as Partial<AssembledToolsSize> | null | undefined;
+  return typeof size?.count === "number" && typeof size.bytes === "number" && typeof size.tokens === "number";
+}
+
+/**
+ * The reply is checked here, once, so the tab never renders a report it cannot
+ * read: a gateway older than the UI (a UI-only roll) answers without the tool
+ * split, and rendering that would throw past the tab to the app's error screen.
+ */
+function readAssembly(payload: unknown): PromptAssembly | null {
+  const report = payload as Partial<PromptAssembly> | null | undefined;
+  const counts = report?.counts;
+  if (
+    typeof report?.systemPrompt !== "string" ||
+    typeof counts?.systemBytes !== "number" ||
+    typeof counts.systemTokens !== "number" ||
+    typeof counts.callBytes !== "number" ||
+    typeof counts.callTokens !== "number" ||
+    !isToolsSize(counts.eagerTools) ||
+    !isToolsSize(counts.deferredTools)
+  ) {
+    return null;
+  }
+  return {
+    ...(report as PromptAssembly),
+    tools: Array.isArray(report.tools) ? report.tools : [],
+    deferredToolNames: Array.isArray(report.deferredToolNames) ? report.deferredToolNames : [],
   };
 }
 
@@ -80,13 +111,12 @@ export function usePromptAssembly(agentId: string | undefined): {
     gw.request("prompt-config.assemble", { agentId, surface: "webchat" }).then(
       (res) => {
         if (id !== requestRef.current) return;
-        const payload = res.payload as (PromptAssembly & { error?: string; message?: string }) | undefined;
-        if (res.ok && payload && typeof payload.systemPrompt === "string") {
-          setAssembly({
-            ...payload,
-            tools: Array.isArray(payload.tools) ? payload.tools : [],
-            deferredToolNames: Array.isArray(payload.deferredToolNames) ? payload.deferredToolNames : [],
-          });
+        const payload = res.payload as { error?: string; message?: string } | undefined;
+        const report = res.ok ? readAssembly(res.payload) : null;
+        if (report) {
+          setAssembly(report);
+        } else if (res.ok) {
+          setError("the gateway's report has no per-call counts; it may be older than this page");
         } else {
           setError(payload?.message ?? payload?.error ?? "The prompt could not be assembled.");
         }

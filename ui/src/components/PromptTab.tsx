@@ -306,6 +306,9 @@ function Section({
 
 import { RefreshCw } from "lucide-react";
 
+const CALL_TOKENS_HINT =
+  "Estimate of the system prompt and the tools sent in full. A real call adds the conversation, and this estimate runs high.";
+
 /** Kilobytes to one decimal place under 100 KB, whole above. */
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -338,19 +341,20 @@ function PromptSummaryCard({
         <div className="flex-1 flex flex-wrap items-center gap-4 sm:gap-6 min-w-0">
           {assembly && counts ? (
             <>
-              {/* What one call carries: the system prompt and the tools sent
-                  in full. Deferred tools stay out of the model's context
-                  until loaded, so they are named below and never added in. */}
+              {/* What the model holds in context on every call: the system
+                  prompt and the tools sent in full. Deferred tool definitions
+                  go out with every request but stay out of the context until
+                  loaded, so they are named below and never added in. */}
               <div>
                 <div className="text-2xl font-semibold tabular-nums">{formatBytes(counts.callBytes)}</div>
-                <div className="text-[10px] uppercase tracking-wide text-muted-foreground">size per call</div>
+                <div className="text-[10px] uppercase tracking-wide text-muted-foreground">size in context per call</div>
                 <div className="text-[10px] font-mono text-muted-foreground tabular-nums mt-0.5">
                   {formatBytes(counts.systemBytes)} + {formatBytes(counts.eagerTools.bytes)}
                 </div>
               </div>
-              <div>
+              <div title={CALL_TOKENS_HINT}>
                 <div className="text-2xl font-semibold tabular-nums">~{formatCount(counts.callTokens)}</div>
-                <div className="text-[10px] uppercase tracking-wide text-muted-foreground">tokens per call</div>
+                <div className="text-[10px] uppercase tracking-wide text-muted-foreground">tokens in context per call</div>
                 <div className="text-[10px] font-mono text-muted-foreground tabular-nums mt-0.5">
                   ~{formatCount(counts.systemTokens)} + ~{formatCount(counts.eagerTools.tokens)}
                 </div>
@@ -361,12 +365,11 @@ function PromptSummaryCard({
                 </div>
                 <div className="text-[10px] text-muted-foreground px-2 mt-1">
                   assembled {formatTimeAgo(assembly.assembledAt)} · new web chat · {assembly.tools.length} tools
-                  {deferred && deferred.count > 0 ? `, ${counts.eagerTools.count} sent in full` : ""}
                 </div>
                 {deferred && deferred.count > 0 && (
                   <div className="text-[10px] text-muted-foreground px-2 mt-0.5">
-                    Not counted: {deferred.count} deferred {deferred.count === 1 ? "tool" : "tools"}{" "}
-                    (~{formatCount(deferred.tokens)} tok), declared but loaded only when the agent needs one
+                    not counted: {deferred.count} deferred {deferred.count === 1 ? "tool" : "tools"}{" "}
+                    (~{formatCount(deferred.tokens)} tok), loaded only when the agent needs one
                   </div>
                 )}
               </div>
@@ -512,7 +515,7 @@ function AssembledToolsSection({
           {deferredTools.count > 0 && (
             <span
               className="text-[10px] px-2 py-0.5 rounded bg-muted text-muted-foreground tabular-nums"
-              title="Declared to the model and loaded only when the agent needs one, so not counted per call"
+              title="Loaded only when the agent needs one, so not counted in context per call"
             >
               {deferredTools.count} deferred · {formatBytes(deferredTools.bytes)} · ~{formatCount(deferredTools.tokens)} tok
             </span>
@@ -555,7 +558,7 @@ function AssembledToolsSection({
                   {deferred.has(tool.name) && (
                     <span
                       className="text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground shrink-0"
-                      title="Declared to the model and loaded only when the agent needs one, so not counted per call"
+                      title="Loaded only when the agent needs one, so not counted in context per call"
                     >
                       deferred
                     </span>
