@@ -249,6 +249,25 @@ describe("preparePinnedFiles", () => {
     expect(prepared?.text).toContain('unreadable="refused"');
   });
 
+  // Arc lane D: a session nothing created pinned its own files, so its copy
+  // does not tell it a manager did.
+  it.each([
+    ["a session its creator pinned", { spawnedBy: "agent:main:main" }, "Directive from your manager:"],
+    ["a dashboard child its creator pinned", { parentSessionKey: "agent:main:main" }, "Directive from your manager:"],
+    [
+      "a session nothing created, which pinned its own",
+      {},
+      "Your own directive: this session pinned these files to itself",
+    ],
+  ])("%s reads the matching header", async (_case, lineage, header) => {
+    const prepared = await preparePinnedFiles({
+      sessionKey: "agent:main:main",
+      entry: { pinnedFiles: ["arc/DIRECTIVE.md"], ...lineage },
+    });
+    expect(prepared?.text.startsWith(header)).toBe(true);
+    expect(prepared?.text).toContain("Keep the release notes current.");
+  });
+
   it("a fault resolving the workspace does not fail the turn: the copy says the files could not be read", async () => {
     rootMock.mockImplementation(() => {
       throw new Error("orchestration store unavailable");

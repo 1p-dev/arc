@@ -3,7 +3,7 @@ import type { Context, Model } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
 import { finalizeSystemMessagesForModel } from "../system-message-context.js";
 import { createAnthropicSystemRoleMessagesWrapper } from "./anthropic-stream-wrappers.js";
-import { buildPinnedFilesEntry, PINNED_FILES_HEADER } from "./pinned-files-context.js";
+import { buildPinnedFilesEntry, OWN_PINNED_FILES_HEADER, PINNED_FILES_HEADER } from "./pinned-files-context.js";
 import { buildAgentTurnContextEntry } from "./trailing-model-context.js";
 
 // Arc lane B review, finding 1: a pinned file is written by whoever can edit
@@ -51,10 +51,14 @@ function textOf(message: PayloadMessage): string {
 }
 
 describe("a pinned-files copy speaks for the manager, never with the operator's authority", () => {
-  it("is not promoted to the system role, while the trailing context beside it still is", () => {
+  // Arc lane D: a root's own pins (the main chat's) are no more the operator's.
+  it.each([
+    ["a manager's", DIRECTIVE],
+    ["a root's own", DIRECTIVE.replace(PINNED_FILES_HEADER, OWN_PINNED_FILES_HEADER)],
+  ])("%s copy is not promoted to the system role, while the trailing context beside it still is", (_case, text) => {
     const sent = send([
       { role: "user", content: [{ type: "text", text: "Start on the notes." }], timestamp: 1 } as AgentMessage,
-      buildPinnedFilesEntry(DIRECTIVE),
+      buildPinnedFilesEntry(text),
       buildAgentTurnContextEntry("[Active surfaces: web chat]"),
     ]);
 
