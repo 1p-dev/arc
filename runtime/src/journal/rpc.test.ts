@@ -38,10 +38,13 @@ describe("journal.append and journal.query", () => {
       managerKey: ARC.manager.sessionKey,
       rootKey: ARC.main.sessionKey,
     });
+    // A replay is the same entry under the same key (the key alone is not enough).
     const again = await call(M.append, {
       sessionKey: ARC.worker2.sessionKey,
       status: "waiting",
       note: "Waiting for the review",
+      taskId: "t-7",
+      files: ["runtime/src/journal/rpc.ts"],
       idempotencyKey: "k-1",
     });
     expect(again.result).toMatchObject({ ok: true, duplicate: true, id: written.result?.id });

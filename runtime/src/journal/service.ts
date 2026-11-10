@@ -1,5 +1,6 @@
+import { createHash } from "node:crypto";
 import { readJournalBranch, type JournalBranchReader } from "./branch.js";
-import { parseJournalWrite } from "./fields.js";
+import { parseJournalWrite, type JournalWriteFields } from "./fields.js";
 import { identifyJournalSession, type JournalIdentity } from "./identity.js";
 import type { JournalScopeResolved } from "./query-plan.js";
 import { parseJournalRead } from "./read-filters.js";
@@ -49,6 +50,24 @@ const unknownSession = (sessionKey: string): JournalRefusal => ({
   message: `No session ${sessionKey} is known here.`,
 });
 
+/**
+ * The duplicate key a write is stored under: the caller's key AND a digest of
+ * the entry. A caller's key alone is not unique: a provider may number tool
+ * calls per response (`call_0`), and a new status sent under a reused id was
+ * taken for a repeat and dropped (review of lane C, finding 2). With the
+ * digest a replay of one write still lands once, and anything new is new.
+ */
+function duplicateKey(callerKey: string | null, fields: JournalWriteFields): string | null {
+  if (!callerKey) {
+    return null;
+  }
+  const digest = createHash("sha256")
+    .update(JSON.stringify([fields.status, fields.note, fields.taskId, fields.files]))
+    .digest("base64url")
+    .slice(0, 22);
+  return `${callerKey}#${digest}`;
+}
+
 /** Write one entry as `sessionKey`. `raw` is the caller's fields; nothing in it can name the writer. */
 export async function appendJournalEntry(
   params: { sessionKey: string; raw: Record<string, unknown>; idemKey: string | null },
@@ -72,7 +91,7 @@ export async function appendJournalEntry(
     taskId: fields.value.taskId,
     note: fields.value.note,
     files: fields.value.files,
-    idemKey: params.idemKey,
+    idemKey: duplicateKey(params.idemKey, fields.value),
   });
   return { ok: true, ...written, identity };
 }
