@@ -470,20 +470,27 @@ export function buildTeamChatInboundSystemContext(teamChat?: TeamChatRecord): st
   if (teamChat?.direction !== "incoming") {
     return undefined;
   }
-  const correlation = [
-    teamChat.replyId ? `replyId=${JSON.stringify(teamChat.replyId)}` : undefined,
-    teamChat.replyTo?.length ? `replyTo=${JSON.stringify(teamChat.replyTo)}` : undefined,
-  ]
-    .filter(Boolean)
-    .join(" ");
-  const correlationNote = correlation ? ` Optional correlation: ${correlation}.` : "";
   if (teamChat.jobId && teamChat.taskId) {
+    const correlation = [
+      teamChat.replyId ? `replyId=${JSON.stringify(teamChat.replyId)}` : undefined,
+      teamChat.replyTo?.length ? `replyTo=${JSON.stringify(teamChat.replyTo)}` : undefined,
+    ]
+      .filter(Boolean)
+      .join(" ");
     return (
       "Report the terminal outcome with task_complete, task_fail, or task_drop. " +
       "Do not send a separate teammate completion because normal final text stays local. " +
-      correlationNote.trimStart()
+      (correlation ? `Optional correlation: ${correlation}.` : "")
     );
   }
+  // Every `name=` here is a parameter of `teammate`, because the agent copies
+  // the line into its call. It used to offer this message's own id as
+  // `replyId=`, which `teammate` does not take, so a helper's first reply was
+  // refused and only its retry went through (arc live test, 2026-11-10). The
+  // reply links back through `replyTo`, the one correlation the tool reads.
+  const correlationNote = teamChat.replyId
+    ? ` To link your reply to this message, add replyTo=${JSON.stringify([teamChat.replyId])}.`
+    : "";
   const route =
     `Use teammate(action="send", sessionKey=${JSON.stringify(teamChat.fromSessionKey)}, ` +
     'message="<reply>") to reply to me when I ask a question, request work, or you have important ' +

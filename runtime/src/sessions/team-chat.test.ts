@@ -243,7 +243,7 @@ describe("team chat transcript metadata", () => {
     );
     expect(context).toContain("answer normally here instead");
     expect(context).toContain('"Reply exactly" changes the message, not this delivery method');
-    expect(context).toContain('Optional correlation: replyId="reply-1"');
+    expect(context).toContain('To link your reply to this message, add replyTo=["reply-1"].');
     expect(context).not.toContain("[Team chat:");
     expect(context).not.toContain("This marker applies");
     expect(context).not.toContain("NO_REPLY");
@@ -280,7 +280,7 @@ describe("team chat transcript metadata", () => {
     const context = buildTeamChatInboundSystemContext({ ...incoming, replyGuidance: false });
     expect(context).toContain('teammate(action="send", sessionKey="agent:main:main", message="<reply>")');
     expect(context).toContain("when I ask a question, request work, or you have important new information");
-    expect(context).toContain('Optional correlation: replyId="reply-1"');
+    expect(context).toContain('To link your reply to this message, add replyTo=["reply-1"].');
     expect(context).not.toContain("Do not send acknowledgements");
     expect(context).not.toContain("These rules govern every team-chat message");
   });

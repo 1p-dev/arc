@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
-import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
+import { buildTeamChatInboundSystemContext, TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import { createTeammateTool } from "./teammate-tool.js";
 
@@ -159,5 +159,32 @@ describe("teammate tool", () => {
     expect(result.content).toContainEqual(
       expect.objectContaining({ text: expect.stringContaining('"hopsRemaining": 0') }),
     );
+  });
+});
+
+// The route a helper is given for its answer is a call it makes. It named a
+// `replyId` parameter `teammate` does not take, so every helper's first reply
+// was refused ("did you mean replyTo?") and only the retry got through (arc
+// live test on mai, 2026-11-10).
+describe("the reply route a teammate message carries", () => {
+  it("names only parameters the teammate tool takes", () => {
+    const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
+    const declared = Object.keys((tool.parameters as { properties: Record<string, unknown> }).properties);
+    for (const replyGuidance of [true, false]) {
+      const route = buildTeamChatInboundSystemContext({
+        threadId: "thread-1",
+        fromAgentId: "main",
+        fromSessionKey: "agent:main:main",
+        toAgentId: "researcher",
+        deliveryMode: "wake",
+        direction: "incoming",
+        replyId: "reply-1",
+        replyTo: ["reply-0"],
+        replyGuidance,
+      });
+      const named = [...(route ?? "").matchAll(/\b([A-Za-z_]+)=/g)].map((match) => match[1]);
+      expect(named).toEqual(expect.arrayContaining(["action", "sessionKey", "message", "replyTo"]));
+      expect(named.filter((name) => !declared.includes(name))).toEqual([]);
+    }
   });
 });
