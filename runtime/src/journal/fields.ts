@@ -33,7 +33,7 @@ export const JOURNAL_LIMITS = {
   taskIdChars: 128,
   whoChars: 256,
   textChars: 200,
-  /** 30 days: a reader asks for minutes or hours, and the journal keeps no more. */
+  /** 30 days: a reader asks for minutes or hours; `since` reaches further back. */
   withinMinutesMax: 30 * 24 * 60,
   defaultLimit: 20,
   maxLimit: 100,

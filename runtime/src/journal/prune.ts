@@ -5,8 +5,8 @@ import type { JournalCursor } from "./fields.js";
 import { createJournalStore, type JournalStore } from "./store.js";
 
 /**
- * The arc journal's daily prune: entries older than the retention go, oldest
- * first, in small batches through the write slot. Then the freed pages go back
+ * The arc journal's prune: entries beyond the cap go, oldest first, in small
+ * batches through the write slot. Then the freed pages go back
  * to the file system in bounded steps (journal.db is `auto_vacuum =
  * INCREMENTAL`), so the file shrinks with the journal.
  *
@@ -18,20 +18,19 @@ import { createJournalStore, type JournalStore } from "./store.js";
  * hands the loop back with `setImmediate` after every batch and every step,
  * letting timers, sockets and the readiness probe through.
  *
- * Thirty days. The journal is for watching live work and for recovery: a
- * manager checking on its branch reads minutes and hours, and a replacement
- * session reads how far its position had got. The work itself stays in the
- * sessions' transcripts and the arc repository, so nothing is lost with an old
- * status line. Arcs write a lot (a status every five minutes per session by
- * default), and thirty days of that is as much as a tenant's state disk should
- * carry for it.
+ * A cap, not an age (Frank, 2026-11-10: "make it 50k if possible"). The
+ * journal is for watching live work and for recovery, and the work itself
+ * stays in the sessions' transcripts and the arc repository, so its newest
+ * entries are what matter; a count bounds the file however hard the arcs
+ * write. A journal under the cap is not touched, however old its entries.
  */
 
-export const JOURNAL_RETENTION_MS = 30 * 24 * 60 * 60_000;
+/** The journal's cap: its newest entries kept. About 1.1 KB each with files and indexes, so about 55 MB. */
+export const JOURNAL_MAX_ENTRIES = 50_000;
 /**
- * Each session's newest entry outlives the thirty days, so an arc woken
- * months later still shows where every position stood; past a year it goes
- * too, so one row per session ever cannot pile up (`prune-batch.ts`).
+ * Beyond the cap each session's newest entry stays, so an arc woken months
+ * later still shows where every position stood; past a year it goes too, so
+ * one row per session ever cannot pile up (`prune-batch.ts`).
  */
 export const JOURNAL_LAST_ENTRY_RETENTION_MS = 365 * 24 * 60 * 60_000;
 export const JOURNAL_PRUNE_INTERVAL_MS = 24 * 60 * 60_000;
@@ -52,16 +51,18 @@ const log = createSubsystemLogger("journal");
 const yieldToEventLoop = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
 export type JournalPruneDeps = {
-  store: Pick<JournalStore, "pruneBatch" | "reclaim">;
+  store: Pick<JournalStore, "capBoundary" | "pruneBatch" | "reclaim">;
   now: () => number;
-  retentionMs?: number;
+  /** The cap, JOURNAL_MAX_ENTRIES unless a test names a smaller one. */
+  maxEntries?: number;
   batch?: number;
   maxBatches?: number;
 };
 
 export type JournalPruneResult = {
   removed: number;
-  beforeMs: number | null;
+  /** The oldest entry within the cap when the journal was over it; null when it was not, or the clock was unusable. */
+  boundary: JournalCursor | null;
   complete: boolean;
   /** Free pages handed back to the file system. */
   reclaimedPages: number;
@@ -82,32 +83,41 @@ async function reclaimFreePages(store: Pick<JournalStore, "reclaim">): Promise<n
 
 /**
  * One pass. Fails closed: a clock that is not a number removes nothing, and a
- * retention that is not a positive number is a mistake, so the default holds.
+ * cap that is not a positive number is a mistake, so the default holds rather
+ * than emptying the journal.
  */
 export async function pruneJournal(deps: JournalPruneDeps): Promise<JournalPruneResult> {
   const now = deps.now();
-  const retention =
-    typeof deps.retentionMs === "number" && Number.isFinite(deps.retentionMs) && deps.retentionMs > 0
-      ? deps.retentionMs
-      : JOURNAL_RETENTION_MS;
-  if (!Number.isFinite(now)) {
-    return { removed: 0, beforeMs: null, complete: false, reclaimedPages: 0 };
+  const maxEntries =
+    typeof deps.maxEntries === "number" && Number.isFinite(deps.maxEntries) && deps.maxEntries >= 1
+      ? Math.floor(deps.maxEntries)
+      : JOURNAL_MAX_ENTRIES;
+  const boundary = Number.isFinite(now) ? deps.store.capBoundary(maxEntries) : null;
+  if (boundary === null) {
+    return { removed: 0, boundary: null, complete: true, reclaimedPages: 0 };
   }
-  const beforeMs = now - retention;
-  const lastWordBeforeMs = now - Math.max(retention, JOURNAL_LAST_ENTRY_RETENTION_MS);
+  const lastWordBeforeMs = now - JOURNAL_LAST_ENTRY_RETENTION_MS;
   const batch = deps.batch ?? JOURNAL_PRUNE_BATCH;
   let removed = 0;
   let complete = false;
   let after: JournalCursor | null = null;
   for (let round = 0; round < (deps.maxBatches ?? JOURNAL_PRUNE_MAX_BATCHES) && !complete; round += 1) {
-    const result = await deps.store.pruneBatch({ beforeMs, lastWordBeforeMs, after, batch });
+    const result = await deps.store.pruneBatch({ boundary, lastWordBeforeMs, after, batch });
     await yieldToEventLoop();
     removed += result.deleted;
     after = result.last ?? after;
     complete = result.deleted < batch;
   }
   const reclaimedPages = removed > 0 ? await reclaimFreePages(deps.store) : 0;
-  return { removed, beforeMs, complete, reclaimedPages };
+  return { removed, boundary, complete, reclaimedPages };
+}
+
+function logPruned(result: JournalPruneResult): void {
+  if (result.removed > 0 && result.boundary !== null) {
+    log.info(
+      `evt=journal-pruned removed=${result.removed} below=${new Date(result.boundary.at).toISOString()} complete=${result.complete} pages=${result.reclaimedPages}`,
+    );
+  }
 }
 
 type PruneSlot = { unregister: (() => void) | null };
@@ -124,16 +134,12 @@ export function startJournalPrune(deps?: Partial<JournalPruneDeps>): () => void 
       name: JOURNAL_PRUNE_JOB_NAME,
       label: "Journal pruning",
       description:
-        "Deletes arc journal entries older than 30 days, oldest first, keeping each session's last entry for a year.",
+        "Keeps the arc journal to its newest 50,000 entries, deleting the oldest first and keeping each session's last entry for a year.",
       intervalMs: JOURNAL_PRUNE_INTERVAL_MS,
       initialDelayMs: JOURNAL_PRUNE_FIRST_DELAY_MS,
       run: async () => {
         const result = await pruneJournal({ ...deps, store, now: deps?.now ?? Date.now });
-        if (result.removed > 0 && result.beforeMs !== null) {
-          log.info(
-            `evt=journal-pruned removed=${result.removed} before=${new Date(result.beforeMs).toISOString()} complete=${result.complete} pages=${result.reclaimedPages}`,
-          );
-        }
+        logPruned(result);
       },
       onError: (error) =>
         log.warn(`evt=journal-prune-failed: ${error instanceof Error ? error.message : String(error)}`),

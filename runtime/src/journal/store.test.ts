@@ -182,9 +182,9 @@ describe("the journal store", () => {
   it("the prune deletes old entries in bounded batches, oldest first, with their files", async () => {
     const { db, store } = memoryJournal();
     seedRows(db, 25, (index) => ({ files: [`f${index}.ts`] }));
-    // Last words kept for no time at all: this pins the batching, prune.keep-newest.test.ts the keeping.
+    // Last words kept for no time at all: this pins the batching, prune.cap.test.ts the keeping.
     const prune = (after: { at: number; id: number } | null) =>
-      store.pruneBatch({ beforeMs: 1_020, lastWordBeforeMs: 1_020, after, batch: 8 });
+      store.pruneBatch({ boundary: { at: 1_020, id: 21 }, lastWordBeforeMs: 1_020, after, batch: 8 });
     const first = await prune(null);
     expect(first).toEqual({ deleted: 8, last: { at: 1_007, id: 8 } });
     const second = await prune(first.last);

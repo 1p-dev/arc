@@ -266,14 +266,14 @@ export const CENSUS: readonly CensusEntry[] = [
   // -------------------------------------------------------------------------
   pathOwner("leave", "state", "1p.db", PER_TABLE),
   pathOwner("leave", "state", "1p.db-*", LIVE_DB_FILE),
-  // The arc journal (private-repo/1p/plans/arc/PLAN.md, "The journal"): a 30-day
-  // rolling account of live work, for overview and recovery on this instance. The
+  // The arc journal (private-repo/1p/plans/arc/PLAN.md, "The journal"): its newest
+  // 50,000 entries of live work, for overview and recovery on this instance. The
   // work itself travels with the sessions and their transcripts.
   pathOwner(
     "leave",
     "state",
     JOURNAL_DB_FILENAME,
-    "The arc journal, a 30-day rolling record of live work on this instance.",
+    "The arc journal, a rolling record of the newest 50,000 entries of live work on this instance.",
   ),
   pathOwner("leave", "state", `${JOURNAL_DB_FILENAME}-*`, LIVE_DB_FILE),
   pathOwner(

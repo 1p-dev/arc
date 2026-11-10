@@ -121,6 +121,12 @@ export type JournalStore = {
   readPage(params: JournalReadParams): JournalPage;
   /** Delete up to `batch` old entries, oldest first, keeping last words (`prune-batch.ts`); their file rows go with them. */
   pruneBatch(params: JournalPruneBatchParams): Promise<JournalPruneBatchResult>;
+  /**
+   * The oldest of the newest `maxEntries` entries when the journal holds more
+   * than that, else null: one walk of the time index, `maxEntries` deep, with
+   * no write lock.
+   */
+  capBoundary(maxEntries: number): JournalCursor | null;
   /** Hand up to `pages` free pages back to the file system; returns how many were free before. */
   reclaim(pages: number): Promise<number>;
 };
@@ -222,6 +228,17 @@ export function createJournalStore(deps: JournalStoreDeps = defaultDeps): Journa
       const tail = entries.at(-1);
       const next = more && tail ? { at: tail.at, id: tail.id } : windowFull ? last : null;
       return { entries, next, scanned, windowFull, index: plan.index };
+    },
+
+    capBoundary(maxEntries) {
+      const rows = deps
+        .db()
+        .prepare(
+          `SELECT at, id FROM journal_entries INDEXED BY idx_journal_entries_at
+            ORDER BY at DESC, id DESC LIMIT 2 OFFSET ?`,
+        )
+        .all(Math.max(0, Math.floor(maxEntries) - 1)) as Array<{ at: number; id: number }>;
+      return rows.length === 2 ? { at: rows[0].at, id: rows[0].id } : null;
     },
 
     pruneBatch(params) {

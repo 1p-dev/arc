@@ -90,7 +90,9 @@ describe("each read walks the index for its most selective filter", () => {
   });
 
   it("the prune walks the time index and asks the session index whether an entry is its session's newest", () => {
-    const rows = db.prepare(`EXPLAIN QUERY PLAN ${JOURNAL_PRUNE_SELECT_SQL}`).all(2_000, 0, 0, 1_500, 500) as Array<{
+    const rows = db
+      .prepare(`EXPLAIN QUERY PLAN ${JOURNAL_PRUNE_SELECT_SQL}`)
+      .all(2_000, 999, 0, 0, 1_500, 500) as Array<{
       detail: string;
     }>;
     const plan = rows.map((row) => row.detail).join("\n");

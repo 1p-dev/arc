@@ -1,15 +1,16 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { __resetMaintenanceRegistrationsForTest, registerMaintenanceJob } from "../gateway/maintenance-scheduler.js";
 import { memoryJournal, seedRows } from "./journal.test-helpers.js";
-import { JOURNAL_PRUNE_JOB_NAME, JOURNAL_RETENTION_MS, pruneJournal, startJournalPrune } from "./prune.js";
+import { JOURNAL_PRUNE_JOB_NAME, pruneJournal, startJournalPrune } from "./prune.js";
 
 const DAY = 24 * 60 * 60_000;
 const NOW = Date.parse("2026-11-10T12:00:00Z");
 
-/** 10 entries a day for 40 days, the newest an hour old. */
-function fortyDays() {
+/** 400 entries a minute apart, the newest a minute old, one session: 100 over a cap of 300. */
+const CAP = 300;
+function overTheCap() {
   const journal = memoryJournal();
-  seedRows(journal.db, 400, (index) => ({ at: NOW - 3_600_000 - Math.floor(index / 10) * DAY - (index % 10) }));
+  seedRows(journal.db, 400, (index) => ({ at: NOW - (400 - index) * 60_000 }));
   return journal;
 }
 
@@ -21,52 +22,34 @@ afterEach(() => {
 });
 
 describe("the journal prune", () => {
-  it("removes what is older than thirty days, oldest first, and keeps the rest", async () => {
-    const { db, store } = fortyDays();
-    const result = await pruneJournal({ store, now: () => NOW, batch: 37 });
-    expect(result).toMatchObject({ removed: 100, beforeMs: NOW - JOURNAL_RETENTION_MS, complete: true });
-    const left = remaining(db);
-    expect(left.n).toBe(300);
-    expect(left.oldest).toBeGreaterThanOrEqual(NOW - JOURNAL_RETENTION_MS);
-  });
-
   it("hands the pages it freed back to the file system", async () => {
     const { db, store } = memoryJournal();
-    // Past the year's last-word horizon, so every one goes, the session's newest included.
-    seedRows(db, 3_000, (index) => ({ at: NOW - 400 * DAY + index, note: "x".repeat(800) }));
+    // One session: all but the newest go over a cap of one.
+    seedRows(db, 3_000, (index) => ({ at: NOW - 3_000 + index, note: "x".repeat(800) }));
     const pages = () => (db.prepare("PRAGMA page_count").get() as { page_count: number }).page_count;
     const before = pages();
-    const result = await pruneJournal({ store, now: () => NOW });
-    expect(result.removed).toBe(3_000);
+    const result = await pruneJournal({ store, now: () => NOW, maxEntries: 1 });
+    expect(result.removed).toBe(2_999);
     expect(result.reclaimedPages).toBeGreaterThan(0);
     expect(db.prepare("PRAGMA freelist_count").get()).toEqual({ freelist_count: 0 });
     expect(pages()).toBeLessThan(before / 4);
   });
 
   it("stops after its batch allowance and leaves the rest for the next run", async () => {
-    const { db, store } = fortyDays();
-    expect(await pruneJournal({ store, now: () => NOW, batch: 20, maxBatches: 2 })).toMatchObject({
+    const { db, store } = overTheCap();
+    expect(await pruneJournal({ store, now: () => NOW, maxEntries: CAP, batch: 20, maxBatches: 2 })).toMatchObject({
       removed: 40,
       complete: false,
     });
     expect(remaining(db).n).toBe(360);
   });
 
-  it.each([0, -DAY, Number.NaN, Number.POSITIVE_INFINITY])(
-    "a retention of %s keeps the thirty-day default",
-    async (retentionMs) => {
-      const { db, store } = fortyDays();
-      await pruneJournal({ store, now: () => NOW, retentionMs });
-      expect(remaining(db).n).toBe(300);
-    },
-  );
-
   it("a clock that is not a number removes nothing", async () => {
-    const { db, store } = fortyDays();
-    expect(await pruneJournal({ store, now: () => Number.NaN })).toEqual({
+    const { db, store } = overTheCap();
+    expect(await pruneJournal({ store, now: () => Number.NaN, maxEntries: CAP })).toEqual({
       removed: 0,
-      beforeMs: null,
-      complete: false,
+      boundary: null,
+      complete: true,
       reclaimedPages: 0,
     });
     expect(remaining(db).n).toBe(400);

@@ -26,6 +26,7 @@ function settledStore(trace: string[], ticks: () => number) {
   let batches = 0;
   let free = JOURNAL_RECLAIM_PAGES * 3;
   return {
+    capBoundary: () => ({ at: 1e12, id: 1e6 }),
     pruneBatch: ({ batch }: { batch: number }) => {
       work(3);
       trace.push(`batch@${ticks()}`);
