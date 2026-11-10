@@ -64,12 +64,7 @@ function block(key: string, body: string, kind: "file" | "note" = "file"): Pinne
 
 function prepared(...blocks: PinnedBlock[]): PreparedPinnedFiles {
   const shape = { header: PINNED_FILES_HEADER, blocks };
-  return {
-    ...shape,
-    text: renderPinnedFilesText(shape),
-    unreadable: 0,
-    bytes: blocks.reduce((sum, b) => sum + b.bytes, 0),
-  };
+  return { ...shape, text: renderPinnedFilesText(shape), unreadable: 0 };
 }
 
 const V1 = () => prepared(block("arc/DIRECTIVE.md", "Keep the release notes current."));
@@ -138,6 +133,9 @@ function replayedCopy(text: string): AgentMessage {
   expect((converted as unknown as Record<string, unknown>).playerOneSystem).toBeUndefined();
   return converted;
 }
+
+const BOTH_TEXT =
+  '<pinned-file path="arc/DIRECTIVE.md">\nKeep the release notes current.\n</pinned-file>\n\n<pinned-file path="arc/GONE.md">\nRemoved since.\n</pinned-file>';
 
 const operator = (text: string): AgentMessage => ({ role: "user", content: text, timestamp: 1 }) as AgentMessage;
 const reply = (text: string): AgentMessage => assistant([{ type: "text", text }], "stop") as AgentMessage;
@@ -375,6 +373,38 @@ describe("the pinned files reach the model (attach-pinned-files)", () => {
     const copies = copiesIn(after.agent.state.messages);
     expect(copies).toHaveLength(2);
     expect(JSON.stringify(copies.at(-1))).toContain("Keep notes in arc/work/lead.");
+  });
+
+  // Review of pins, should-fix 4: a copy kept in the retained trail is still in
+  // the context, so the fresh copy after a compaction must say it replaces it.
+  it("after a compaction that kept an older copy in its trail, the fresh copy says it replaces it", async () => {
+    const checkpoint = { role: "compactionSummary", summary: "Earlier work.", tokensBefore: 9_000, timestamp: 1_000 };
+    const kept = { ...buildPinnedFilesEntry(BOTH_TEXT), timestamp: 200 } as AgentMessage;
+    const { agent } = agentWith([
+      checkpoint as unknown as AgentMessage,
+      kept,
+      { ...reply("Started."), timestamp: 300 } as AgentMessage,
+    ]);
+    attachPinnedFiles(agent, { prepared: V1() });
+    await agent.prompt("Carry on.");
+
+    const latest = JSON.stringify(copiesIn(agent.state.messages).at(-1));
+    expect(latest).toContain("Keep the release notes current.");
+    expect(latest).toContain("replaces every earlier copy");
+  });
+
+  // Review of pins, should-fix 5: a copy that points at text given earlier is
+  // current only while that text is in view.
+  it("a copy whose given-earlier text has left the context is not current: the text is sent again", async () => {
+    const pointing = renderPinnedFilesText(
+      { header: PINNED_FILES_HEADER, blocks: [block("arc/DIRECTIVE.md", "Keep the release notes current.")] },
+      { given: new Set(["arc/DIRECTIVE.md"]), replaces: true },
+    );
+    const { agent, requests } = agentWith([operator("Start."), buildPinnedFilesEntry(pointing), reply("Started.")]);
+    attachPinnedFiles(agent, { prepared: V1() });
+    await agent.prompt("Carry on.");
+
+    expect(JSON.stringify(copiesIn(requests[0]).at(-1))).toContain("Keep the release notes current.");
   });
 
   it("goes before the trailing context, so a trailing copy is still the last message of the call that sends it", async () => {

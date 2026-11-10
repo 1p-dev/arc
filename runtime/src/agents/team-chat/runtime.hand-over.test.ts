@@ -39,7 +39,11 @@ const config = {
   session: { agentToAgent: { maxPingPongTurns: 7 } },
 } as PlayerOneConfig;
 
-function harness(applied: { ok: true } | { ok: false; message: string } = { ok: true }) {
+type Applied =
+  | { ok: true; warning?: string; toolsNotLoaded?: Array<{ name: string; reason: string }> }
+  | { ok: false; message: string };
+
+function harness(applied: Applied = { ok: true }) {
   const operations: string[] = [];
   const gateway = vi.fn(async (request: { method: string; params?: Record<string, unknown> }) => {
     operations.push(`gateway:${request.method}`);
@@ -103,6 +107,18 @@ describe("teammate action=start hands over pinned files, texts, skills and tools
     });
     expect(operations.indexOf("hand-over")).toBeGreaterThan(operations.indexOf("project:inherit"));
     expect(operations.indexOf("deliver")).toBeGreaterThan(operations.indexOf("hand-over"));
+  });
+
+  // Review of pins, should-fix 6: the creator is told what a pins add would tell it.
+  it("the start's result carries the hand-over's 64 KB warning and the toolset tools it left out", async () => {
+    const notes = {
+      warning: "Your pinned files and texts come to 70 KB, past 64 KB.",
+      toolsNotLoaded: [{ name: "teammate", reason: "not in policy" }],
+    };
+    const { execute } = harness({ ok: true, ...notes });
+    const result = await execute(start({ pinnedFiles: ["arc/PLAN.md"], tools: ["arc"] }));
+
+    expect(result.details).toMatchObject({ status: "accepted", pins: notes });
   });
 
   it("a refused hand-over rolls the new session back and delivers nothing", async () => {

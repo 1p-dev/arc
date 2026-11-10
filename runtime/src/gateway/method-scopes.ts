@@ -274,6 +274,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // The arc journal (private-repo/1p/plans/arc/PLAN.md, "The journal"): reads
     // entries and writes nothing. `journal.append` is WRITE below.
     "journal.query",
+    // A session's pins, listed for the operator; `pins.add` and `pins.remove` are WRITE below.
+    "pins.list",
     // Operator diagnostics (plugin-registered). These only measure or read, so
     // they belong with the other reads rather than falling through to the
     // WRITE_SCOPE default, which had them demanding write to answer a question
@@ -300,6 +302,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // The arc journal: one status entry for a named session; its writer, manager
     // and root come from that session's own row, never from the params.
     "journal.append",
+    // A session's pins, added or removed by the operator, recorded as the operator's.
+    "pins.add",
+    "pins.remove",
     // The workspace surface, moved out of the plugin in chunk 08. WRITE is
     // what these resolved to before the move: plugin-registered methods are
     // absent from this table and authorizeOperatorScopesForMethod defaults

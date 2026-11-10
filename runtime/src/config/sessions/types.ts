@@ -171,8 +171,7 @@ export type ModelInitiatedBy = "agent" | "auto";
 /**
  * One pin on a session (`sessions/session-pins.ts`). A file or a text is the
  * pin itself. A skill or a tool is loaded in `loadedSkills` or `loadedTools`,
- * and its entry here only says who pinned it and when. `by` and `at` are
- * absent when unknown: a pin stored before pins recorded them.
+ * and its entry here only says who pinned it and when.
  */
 export type SessionPin = {
   id: string;
@@ -181,10 +180,10 @@ export type SessionPin = {
   value: string;
   /** A text's short title. */
   title?: string;
-  /** The session that pinned it, by key and its label then. */
-  by?: { sessionKey: string; label?: string };
+  /** The session that pinned it, by key and its label then, or the operator (the gateway's `pins.*`). */
+  by: { sessionKey: string; label?: string } | { operator: true };
   /** When, epoch milliseconds. */
-  at?: number;
+  at: number;
 };
 
 export type SessionEntry = {
@@ -476,15 +475,10 @@ export type SessionEntry = {
    * one store. A file's or a text's full text reaches the model as a
    * `pinned-files` transcript entry before the first model call and again
    * after each compaction; never in the system prompt. Absent on every session
-   * nobody pinned anything to.
+   * nobody pinned anything to. Kept as an empty list once the last pin goes,
+   * so one last copy can say the files and notes are no longer pinned.
    */
   pins?: SessionPin[];
-  /**
-   * The list of pinned file paths an older build stored before `pins` (arc
-   * lane B). Read only, and only while `pins` is absent: the first write of
-   * `pins` migrates it, with the pinner unknown, and drops it.
-   */
-  pinnedFiles?: string[];
   /**
    * What a hydrated context_search has put in the model's window this side of
    * the last compaction: skill bodies and note spans, each with the digest it

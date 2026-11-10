@@ -19,12 +19,10 @@
 /** Files and texts pinned to one session together (operator, 2026-11-10: "make it 20"). */
 export const MAX_PINS = 20;
 /**
- * The one hard bound on size, and it protects the process, not the context:
- * a pinned file or text past it is never read into memory. The same bound
- * the Memory Space readers keep, for the same reason: a sparse file costs an
- * agent no disk and held the event loop for over a second
- * (`knowledge/memory-space-safe-read.ts`). How much the pins take of a
- * context window is a warning, never a refusal (`session-pins.ts`).
+ * A process bound, not a size ruling: a pinned file past it is never read
+ * into memory. The Memory Space readers keep the same bound for the same
+ * reason: a sparse file costs an agent no disk and held the event loop for
+ * over a second (`knowledge/memory-space-safe-read.ts`).
  */
 export const MAX_PIN_BYTES = 1024 * 1024;
 const MAX_PINNED_PATH_LENGTH = 512;

@@ -116,10 +116,11 @@ const FAILURE_WORDS: Record<PinnedFileFailure, string> = {
 };
 
 /**
- * Every file must be readable from the session's workspace now. Called once
- * the session's row exists and its project is set, with the same inputs every
- * later delivery uses (`pinned-files-root.ts`), so a file that passes here is
- * read from the same folder later.
+ * Every file must be readable from the session's workspace now, and each
+ * one's size is returned for the add's size check. Called once the session's
+ * row exists and its project is set, with the same inputs every later
+ * delivery uses (`pinned-files-root.ts`), so a file that passes here is read
+ * from the same folder later.
  */
 export async function checkPinnedFiles(params: {
   cfg: PlayerOneConfig;
@@ -127,7 +128,7 @@ export async function checkPinnedFiles(params: {
   pins: readonly string[];
   /** The entry's `spawnedWorkspaceDir`, as delivery passes it. */
   spawnedWorkspaceDir?: string;
-}): Promise<{ ok: true } | { ok: false; message: string }> {
+}): Promise<{ ok: true; bytes: Map<string, number> } | { ok: false; message: string }> {
   const root = resolvePinnedFilesRoot({
     cfg: params.cfg,
     sessionKey: params.sessionKey,
@@ -146,5 +147,8 @@ export async function checkPinnedFiles(params: {
   const failed = reads.flatMap((read) =>
     read.ok ? [] : [`${JSON.stringify(read.pin)} ${FAILURE_WORDS[read.failure]}`],
   );
-  return failed.length === 0 ? { ok: true } : { ok: false, message: `${failed.join("; ")}.` };
+  if (failed.length > 0) {
+    return { ok: false, message: `${failed.join("; ")}.` };
+  }
+  return { ok: true, bytes: new Map(reads.flatMap((read) => (read.ok ? [[read.pin, read.bytes] as const] : []))) };
 }

@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  MAX_PIN_TEXT_BYTES,
   newPinId,
-  pinsSizeWarning,
+  PINS_REFUSE_BYTES,
+  pinsSizeVerdict,
   readSessionPins,
   readTextPin,
   type SessionPin,
@@ -10,30 +12,35 @@ import {
   withPin,
 } from "./session-pins.js";
 
+const by = { sessionKey: "agent:main:main" };
 const text = (id: string, value: string, title?: string): SessionPin => ({
   id,
   kind: "text",
   value,
   ...(title ? { title } : {}),
+  by,
+  at: 1,
 });
 
-describe("migration: a list an older build stored", () => {
-  it("reads as file pins in its stored order, with the pinner unknown and ids its position gives", () => {
-    expect(readSessionPins({ pinnedFiles: ["arc/DIRECTIVE.md", "arc/WORKERS.md"] })).toEqual([
-      { id: "file:m1", kind: "file", value: "arc/DIRECTIVE.md" },
-      { id: "file:m2", kind: "file", value: "arc/WORKERS.md" },
-    ]);
-  });
-
-  it("is ignored once pins are stored", () => {
-    expect(readSessionPins({ pins: [text("text:1", "a")], pinnedFiles: ["arc/OLD.md"] })).toEqual([
+describe("stored pins", () => {
+  it("a stored row is held to the pin's shape: a malformed entry, or one with no pinner or time, is dropped", () => {
+    const stored = [
       text("text:1", "a"),
-    ]);
+      { id: 2, kind: "text", value: "b", by, at: 1 },
+      { id: "x:1", kind: "other", value: "c", by, at: 1 },
+      { id: "text:3", kind: "text", value: "d" },
+    ];
+    expect(readSessionPins({ pins: stored as SessionPin[] })).toEqual([text("text:1", "a")]);
   });
 
-  it("a stored row is held to the pin's shape: a malformed entry is dropped, the rest kept", () => {
-    const stored = [text("text:1", "a"), { id: 2, kind: "text", value: "b" }, { id: "x:1", kind: "other", value: "c" }];
-    expect(readSessionPins({ pins: stored as SessionPin[] })).toEqual([text("text:1", "a")]);
+  it("a pin the operator made through the gateway is kept as the operator's", () => {
+    const pin: SessionPin = { id: "text:1", kind: "text", value: "a", by: { operator: true }, at: 1 };
+    expect(readSessionPins({ pins: [pin] })).toEqual([pin]);
+  });
+
+  it("a row with no pins has none", () => {
+    expect(readSessionPins({})).toEqual([]);
+    expect(readSessionPins(undefined)).toEqual([]);
   });
 });
 
@@ -50,10 +57,10 @@ describe("add and remove leave other pins alone", () => {
     expect(withoutPin(pins, "text:9")).toEqual({ pins, removed: undefined });
   });
 
-  it("a skill or tool entry whose name has left its loader's store means nothing and is dropped", () => {
+  it("a skill or tool record whose name has left its loader's store means nothing and is dropped", () => {
     const pins: SessionPin[] = [
-      { id: "skill:a", kind: "skill", value: "a" },
-      { id: "tool:t", kind: "tool", value: "t" },
+      { id: "skill:a", kind: "skill", value: "a", by, at: 1 },
+      { id: "tool:t", kind: "tool", value: "t", by, at: 1 },
       text("text:1", "kept"),
     ];
     expect(withoutStaleLoaded(pins, { skills: [], tools: ["t"] }).map((pin) => pin.id)).toEqual(["tool:t", "text:1"]);
@@ -64,29 +71,53 @@ describe("add and remove leave other pins alone", () => {
   });
 });
 
-describe("the 64 KB warning", () => {
-  it("is absent at 64 KB and below", () => {
-    expect(pinsSizeWarning([{ label: "a.md", bytes: 64 * 1024 }])).toBeUndefined();
+describe("the size check when a pin is added", () => {
+  it("is quiet at 64 KB and below", () => {
+    expect(pinsSizeVerdict([{ label: "a.md", bytes: 64 * 1024 }])).toEqual({ ok: true, total: 64 * 1024 });
   });
 
-  it("past it, gives the total, names the largest three and advises reorganizing", () => {
-    const warning = pinsSizeWarning([
+  it("past 64 KB, warns with the total and the largest three, and advises reorganizing", () => {
+    const verdict = pinsSizeVerdict([
       { label: "arc/README.md", bytes: 12 * 1024 },
       { label: "arc/notes/plan.md", bytes: 40.1 * 1024 },
       { label: 'text "My scope"', bytes: 20.3 * 1024 },
       { label: "small.md", bytes: 9 * 1024 },
     ]);
-    expect(warning).toBe(
-      "Your pinned files and texts come to 81.4 KB, past 64 KB. Every pin is given again in full after each compaction, so this much is taken from every context window. " +
+    expect(verdict).toMatchObject({ ok: true });
+    expect(verdict.ok && verdict.warning).toBe(
+      "The pinned files and texts come to 81.4 KB, past 64 KB. Every pin is given again in full after each compaction, so this much is taken from every context window. " +
         'The largest: arc/notes/plan.md (40.1 KB), text "My scope" (20.3 KB), arc/README.md (12 KB). ' +
-        "Reorganize them if you can: shorten or merge them, or pin one short index file that names the others to read when needed.",
+        "Reorganize them if you can: shorten or merge them, or pin one short index file that names the others to read when needed. A session holds at most 150 KB.",
     );
+  });
+
+  // Operator, 2026-11-10: "a limit of say 150k".
+  it(`refuses past ${PINS_REFUSE_BYTES / 1024} KB, naming the total and the largest, and takes exactly ${PINS_REFUSE_BYTES / 1024} KB`, () => {
+    expect(pinsSizeVerdict([{ label: "a.md", bytes: PINS_REFUSE_BYTES }]).ok).toBe(true);
+    const refused = pinsSizeVerdict([
+      { label: "a.md", bytes: 100 * 1024 },
+      { label: "b.md", bytes: 51 * 1024 },
+    ]);
+    expect(refused).toEqual({
+      ok: false,
+      message:
+        "This would take the pinned files and texts to 151 KB, past the 150 KB a session may hold. The largest: a.md (100 KB), b.md (51 KB). Shorten or remove one first, or pin one short index file that names the others to read when needed.",
+    });
   });
 });
 
 describe("a text pin at the boundary", () => {
   it("keeps the text as written and a trimmed one-line title", () => {
     expect(readTextPin("  Keep notes.\n", " Notes ")).toEqual({ ok: true, value: "  Keep notes.\n", title: "Notes" });
+  });
+
+  // Review of pins, should-fix 3: a text is stored on the session's row.
+  it(`takes ${MAX_PIN_TEXT_BYTES / 1024} KB and refuses a byte more, pointing at a file`, () => {
+    expect(readTextPin("x".repeat(MAX_PIN_TEXT_BYTES), undefined).ok).toBe(true);
+    expect(readTextPin("x".repeat(MAX_PIN_TEXT_BYTES + 1), undefined)).toEqual({
+      ok: false,
+      message: "A text pin is at most 64 KB: pin a file for anything longer.",
+    });
   });
 
   it.each([

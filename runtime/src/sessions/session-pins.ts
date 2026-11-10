@@ -1,34 +1,37 @@
 /**
- * What is pinned to a session (operator, 2026-11-10): files, texts, skills
- * and tools, which any session may pin to itself or to a session below it,
- * each recorded with who pinned it and when. Arc uses pins; it does not own
- * them.
- *
- * Files and texts live in `SessionEntry.pins` and reach the model together as
- * the `pinned-files` entry (`agents/pi-embedded-runner/pinned-files-context.ts`).
- * A skill or a tool has one store, its loader's (`loadedSkills`,
- * `loadedTools`): its entry here only records who pinned it and when, and an
- * entry whose name has left that store means nothing and is dropped on the
- * next write.
- *
- * Pure: what the stored pins are, what a change makes them, and the size
- * warning. The store write and the loaders are `agents/pins/`'s.
+ * What is pinned to a session (operator, 2026-11-10), as pure rules: the
+ * stored pins, what a change makes them, and the size warning. Files and texts
+ * live in `SessionEntry.pins`. A skill or a tool lives in its loader's one
+ * store (`loadedSkills`, `loadedTools`), and its entry here only records who
+ * pinned it and when. The writes and the loaders are `agents/pins/`'s.
  */
 import { randomUUID } from "node:crypto";
 import type { SessionEntry, SessionPin } from "../config/sessions/types.js";
-import { MAX_PIN_BYTES } from "./pinned-files.js";
 
 export type { SessionPin };
 export type PinKind = SessionPin["kind"];
-export type PinnedBy = NonNullable<SessionPin["by"]>;
+export type PinnedBy = SessionPin["by"];
+
+/** The operator as a pinner: a pin made through the gateway's `pins.*` methods. */
+export const OPERATOR_PINNER: PinnedBy = { operator: true };
+
+/** Whether two pinners are the same session, or both the operator. */
+export function samePinner(a: PinnedBy, b: PinnedBy): boolean {
+  return "operator" in a || "operator" in b ? "operator" in a && "operator" in b : a.sessionKey === b.sessionKey;
+}
 
 export const PIN_KINDS: readonly PinKind[] = ["file", "text", "skill", "tool"];
 
-/**
- * Past this, files and texts together, `add` and `list` warn; nothing is
- * refused for size (operator, 2026-11-10).
- */
+/** Files and texts together: an add past this is warned, an add past the refusal limit refused (operator, 2026-11-10). */
 export const PINS_WARNING_BYTES = 64 * 1024;
+/** "a limit of say 150k - that covers 99% of models. Anything bigger than that is mad anyway" (operator, 2026-11-10). */
+export const PINS_REFUSE_BYTES = 150 * 1024;
+/**
+ * One text pin at most. A process bound, not a size ruling: a text is stored
+ * on the session's row, which every read and write of the row parses
+ * (operator, 2026-11-10). Anything longer is a file.
+ */
+export const MAX_PIN_TEXT_BYTES = 64 * 1024;
 export const MAX_PIN_TITLE_LENGTH = 80;
 
 /** A file's or a text's own id, stored with it. */
@@ -46,44 +49,31 @@ export function isDeliveredPin(pin: SessionPin): boolean {
   return pin.kind === "file" || pin.kind === "text";
 }
 
-function isPinner(value: unknown): value is PinnedBy {
-  if (!value || typeof value !== "object") {
-    return false;
-  }
-  const by = value as Record<string, unknown>;
-  return typeof by.sessionKey === "string" && (by.label === undefined || typeof by.label === "string");
-}
-
 /** A row is outside the process: a stored pin is held to its shape before anything reads it. */
 function isStoredPin(value: unknown): value is SessionPin {
   if (!value || typeof value !== "object") {
     return false;
   }
   const pin = value as Record<string, unknown>;
+  const by = pin.by as Record<string, unknown> | undefined;
+  const pinner =
+    !!by &&
+    (by.operator === true ||
+      (typeof by.sessionKey === "string" && (by.label === undefined || typeof by.label === "string")));
   return (
     typeof pin.id === "string" &&
     PIN_KINDS.includes(pin.kind as PinKind) &&
     typeof pin.value === "string" &&
     (pin.title === undefined || typeof pin.title === "string") &&
-    (pin.by === undefined || isPinner(pin.by)) &&
-    (pin.at === undefined || (typeof pin.at === "number" && Number.isFinite(pin.at)))
+    pinner &&
+    typeof pin.at === "number" &&
+    Number.isFinite(pin.at)
   );
 }
 
-/**
- * The session's pins. A row an older build wrote has only `pinnedFiles`: each
- * path is a file pin, in its stored order, with the pinner unknown, under an
- * id its position gives, so `list` and `remove` agree until the next write
- * stores real ones.
- */
-export function readSessionPins(entry: Pick<SessionEntry, "pins" | "pinnedFiles"> | undefined): SessionPin[] {
-  if (Array.isArray(entry?.pins)) {
-    return entry.pins.filter(isStoredPin);
-  }
-  const legacy = Array.isArray(entry?.pinnedFiles) ? entry.pinnedFiles : [];
-  return legacy
-    .filter((path): path is string => typeof path === "string")
-    .map((value, index) => ({ id: `file:m${index + 1}`, kind: "file", value }));
+/** The session's pins, each held to its shape. */
+export function readSessionPins(entry: Pick<SessionEntry, "pins"> | undefined): SessionPin[] {
+  return Array.isArray(entry?.pins) ? entry.pins.filter(isStoredPin) : [];
 }
 
 function samePin(a: SessionPin, b: Pick<SessionPin, "kind" | "value" | "title">): boolean {
@@ -106,7 +96,7 @@ export function withoutPin(pins: readonly SessionPin[], id: string): { pins: Ses
   return { pins: pins.filter((pin) => pin !== removed), removed };
 }
 
-/** The pins with every skill or tool entry whose name has left its loader's store dropped. */
+/** The pins with every skill or tool record whose name has left its loader's store dropped. */
 export function withoutStaleLoaded(
   pins: readonly SessionPin[],
   loaded: { skills: readonly string[]; tools: readonly string[] },
@@ -120,7 +110,7 @@ export function withoutStaleLoaded(
 
 export type TextPinRead = { ok: true; value: string; title?: string } | { ok: false; message: string };
 
-/** A text pin at the boundary: some text, within the process bound, and an optional one-line title. */
+/** A text pin at the boundary: some text, within `MAX_PIN_TEXT_BYTES`, and an optional one-line title. */
 export function readTextPin(text: unknown, title: unknown): TextPinRead {
   if (typeof text !== "string" || !text.trim()) {
     return { ok: false, message: "A text pin needs the text itself, not empty." };
@@ -128,8 +118,11 @@ export function readTextPin(text: unknown, title: unknown): TextPinRead {
   if (text.includes("\u0000")) {
     return { ok: false, message: "A text pin cannot contain a NUL character." };
   }
-  if (Buffer.byteLength(text, "utf8") > MAX_PIN_BYTES) {
-    return { ok: false, message: `A text pin is at most ${MAX_PIN_BYTES} bytes: pin a file for anything longer.` };
+  if (Buffer.byteLength(text, "utf8") > MAX_PIN_TEXT_BYTES) {
+    return {
+      ok: false,
+      message: `A text pin is at most ${MAX_PIN_TEXT_BYTES / 1024} KB: pin a file for anything longer.`,
+    };
   }
   if (title === undefined || title === null || title === "") {
     return { ok: true, value: text };
@@ -153,29 +146,46 @@ export function pinSizeLabel(pin: SessionPin): string {
   return pin.title ? `text ${JSON.stringify(pin.title)}` : `text ${pin.id}`;
 }
 
-function kilobytes(bytes: number): string {
+export function kilobytes(bytes: number): string {
   return `${Number((bytes / 1024).toFixed(1))} KB`;
 }
 
-/**
- * The warning `add` and `list` carry once the files and texts together pass
- * `PINS_WARNING_BYTES`, or undefined below it. It names the largest three and
- * says why the total matters: every pin is given again after each compaction.
- */
-export function pinsSizeWarning(sizes: ReadonlyArray<{ label: string; bytes: number }>): string | undefined {
-  const total = sizes.reduce((sum, size) => sum + size.bytes, 0);
-  if (total <= PINS_WARNING_BYTES) {
-    return undefined;
-  }
-  const largest = sizes
+function largestThree(sizes: ReadonlyArray<{ label: string; bytes: number }>): string {
+  return sizes
     .toSorted((a, b) => b.bytes - a.bytes)
     .slice(0, 3)
     .map((size) => `${size.label} (${kilobytes(size.bytes)})`)
     .join(", ");
-  return (
-    `Your pinned files and texts come to ${kilobytes(total)}, past ${kilobytes(PINS_WARNING_BYTES)}. ` +
-    "Every pin is given again in full after each compaction, so this much is taken from every context window. " +
-    `The largest: ${largest}. ` +
-    "Reorganize them if you can: shorten or merge them, or pin one short index file that names the others to read when needed."
-  );
+}
+
+/**
+ * What an add of files and texts may do, judged on the sizes the session's
+ * files and texts would have together: refused past `PINS_REFUSE_BYTES`,
+ * warned past `PINS_WARNING_BYTES`. Judged only when a pin is added: a pin
+ * already in place is always delivered (operator, 2026-11-10).
+ */
+export function pinsSizeVerdict(
+  sizes: ReadonlyArray<{ label: string; bytes: number }>,
+): { ok: true; total: number; warning?: string } | { ok: false; message: string } {
+  const total = sizes.reduce((sum, size) => sum + size.bytes, 0);
+  if (total > PINS_REFUSE_BYTES) {
+    return {
+      ok: false,
+      message:
+        `This would take the pinned files and texts to ${kilobytes(total)}, past the ${kilobytes(PINS_REFUSE_BYTES)} a session may hold. ` +
+        `The largest: ${largestThree(sizes)}. Shorten or remove one first, or pin one short index file that names the others to read when needed.`,
+    };
+  }
+  if (total <= PINS_WARNING_BYTES) {
+    return { ok: true, total };
+  }
+  return {
+    ok: true,
+    total,
+    warning:
+      `The pinned files and texts come to ${kilobytes(total)}, past ${kilobytes(PINS_WARNING_BYTES)}. ` +
+      "Every pin is given again in full after each compaction, so this much is taken from every context window. " +
+      `The largest: ${largestThree(sizes)}. ` +
+      `Reorganize them if you can: shorten or merge them, or pin one short index file that names the others to read when needed. A session holds at most ${kilobytes(PINS_REFUSE_BYTES)}.`,
+  };
 }

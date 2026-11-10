@@ -289,6 +289,10 @@ const ADVERTISED = [
   "panels.open",
   "panels.saveView",
   "panels.fileSaved",
+  // A session's pins, for the operator's own surfaces (agents/pins/pins-rpc.ts).
+  "pins.add",
+  "pins.list",
+  "pins.remove",
   // Sharing (private-repo/1p/plans/shared-documents/ D12): shares, their requests and sends.
   "shares.create",
   "shares.end",

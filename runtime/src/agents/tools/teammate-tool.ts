@@ -79,7 +79,7 @@ const TeammateToolSchema = Type.Object({
   tools: Type.Optional(
     Type.Array(Type.String({ minLength: 1 }), {
       description:
-        "action=start only. Optional. Tool names or toolset ids loaded for the new session before its first turn, within its agent's tool policy. One that cannot be loaded fails the start.",
+        "action=start only. Optional. Tool names or toolset ids loaded for the new session before its first turn, within its agent's tool policy. A tool named on its own that cannot be loaded fails the start; a toolset's tools the agent may not have are left out and named in the result.",
     }),
   ),
   message: Type.Optional(
@@ -250,6 +250,8 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         // action=start that took its label from an ended session below: which,
         // and the label that session keeps now.
         ...(details.replaced !== undefined ? { replaced: details.replaced } : {}),
+        // action=start: the 64 KB warning on what it pinned, and a toolset's tools left out.
+        ...(details.pins !== undefined ? { pins: details.pins } : {}),
       };
       const teamChatMessages = Array.isArray(details.teamChatMessages) ? details.teamChatMessages : [];
       return textResult(JSON.stringify(payload, null, 2), {

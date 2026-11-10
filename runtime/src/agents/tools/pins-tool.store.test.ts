@@ -6,12 +6,14 @@ import { clearConfigCache, writeConfigFile, type PlayerOneConfig } from "../../c
 import { SessionStore, type SessionEntry } from "../../config/sessions.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../../config/sessions/sessions-db.js";
 import { loadSessionEntry, resolveGatewaySessionStoreTarget } from "../../gateway/session-utils.js";
+import { clearAgentRunContext, registerAgentRunContext } from "../../infra/agent-events.js";
+import type { InputProvenance } from "../../sessions/input-provenance.js";
 
 /**
  * The `pins` tool end to end on a real (tiny) store: who may pin where, what
  * each kind does to the row, and the loaders it shares with `skills_load`
  * and `tools_load`. Only the workspace root and the agents' tool policy are
- * fixed; the files are real.
+ * fixed; the files and the skill are real.
  */
 
 const rootMock = vi.hoisted(() => vi.fn());
@@ -35,11 +37,13 @@ const MANAGER = "agent:main:subagent:manager";
 const WORKER = "agent:worker:subagent:a2a-worker";
 const SIBLING = "agent:main:subagent:sibling";
 const DM = "agent:main:telegram:default:direct:4242";
+const QUIET_ROOT = "agent:main:aa:never-typed-in";
 
 let tempRoot = "";
 let workspace = "";
 let previousStateDir: string | undefined;
 let cfg: PlayerOneConfig;
+const runs: string[] = [];
 
 function seed(stateDir: string, agentId: string, rows: Record<string, Partial<SessionEntry>>): void {
   const dir = path.join(stateDir, "agents", agentId, "sessions");
@@ -55,6 +59,13 @@ beforeEach(async () => {
   fs.mkdirSync(path.join(workspace, "arc"), { recursive: true });
   fs.writeFileSync(path.join(workspace, "arc", "DIRECTIVE.md"), "Write the release notes.\n");
   fs.writeFileSync(path.join(workspace, "arc", "KEEP.md"), "Kept from before.\n");
+  // The worker agent's own workspace skill, found by the lookup skills_load makes.
+  const skill = path.join(stateDir, "workspace-worker", "skills", "delegate");
+  fs.mkdirSync(skill, { recursive: true });
+  fs.writeFileSync(
+    path.join(skill, "SKILL.md"),
+    "---\nname: delegate\ndescription: Hand work down.\n---\n\nHand it down.\n",
+  );
   process.env.PLAYER_ONE_STATE_DIR = stateDir;
   setSessionsDbPathForTests(path.join(stateDir, "sessions.db"));
   cfg = {
@@ -63,10 +74,17 @@ beforeEach(async () => {
     tools: { sessions: { visibility: "all" } },
   } as PlayerOneConfig;
   seed(stateDir, "main", {
-    [MAIN]: { sessionId: "s-main", updatedAt: 1, label: "main-chat" },
+    [MAIN]: { sessionId: "s-main", updatedAt: 1, label: "main-chat", ownerAuthority: true },
     [MANAGER]: { sessionId: "s-manager", updatedAt: 1, spawnedBy: MAIN, label: "lead" },
-    [SIBLING]: { sessionId: "s-sibling", updatedAt: 1, spawnedBy: MAIN, pinnedFiles: ["arc/KEEP.md"] },
+    // A row from the build before this one, with the old list of pinned paths.
+    [SIBLING]: {
+      sessionId: "s-sibling",
+      updatedAt: 1,
+      spawnedBy: MAIN,
+      pinnedFiles: ["arc/KEEP.md"],
+    } as Partial<SessionEntry>,
     [DM]: { sessionId: "s-dm", updatedAt: 1 },
+    [QUIET_ROOT]: { sessionId: "s-quiet", updatedAt: 1 },
   });
   seed(stateDir, "worker", {
     [WORKER]: { sessionId: "s-worker", updatedAt: 1, spawnedBy: MANAGER, label: "release-writer" },
@@ -85,6 +103,9 @@ beforeEach(async () => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  for (const runId of runs.splice(0)) {
+    clearAgentRunContext(runId);
+  }
   closeSessionsDb();
   setSessionsDbPathForTests(null);
   clearConfigCache();
@@ -96,14 +117,24 @@ afterEach(() => {
   fs.rmSync(tempRoot, { recursive: true, force: true });
 });
 
-/** An embedded run of `sessionKey`'s own, the operator's unless a case says otherwise. */
-const pinsFor = (
-  sessionKey: string,
-  facts: { runId?: string; senderIsOwner?: boolean; sandboxed?: boolean } = { runId: "run-own", senderIsOwner: true },
-) => createPinsTool({ sessionKey, sandboxed: false, ...facts, config: cfg });
+type Turn = {
+  runId?: string;
+  senderIsOwner?: boolean;
+  ownerAuthoritySource?: "connection" | "session-stamp" | "owner-turn";
+  sandboxed?: boolean;
+  provenance?: InputProvenance;
+};
 
-async function call(sessionKey: string, args: Record<string, unknown>, facts?: Parameters<typeof pinsFor>[1]) {
-  const result = await pinsFor(sessionKey, facts).execute("call", args);
+/** The operator typing in the chat, unless a case says otherwise. */
+const OPERATOR: Turn = { senderIsOwner: true, ownerAuthoritySource: "connection" };
+const TIMER: Turn = { senderIsOwner: false, provenance: { kind: "internal_system" } };
+
+async function call(sessionKey: string, args: Record<string, unknown>, turn: Turn = OPERATOR) {
+  const runId = turn.runId ?? `run-${runs.length}-${Math.random().toString(16).slice(2)}`;
+  runs.push(runId);
+  registerAgentRunContext(runId, { sessionKey, ...(turn.provenance ? { inputProvenance: turn.provenance } : {}) });
+  const tool = createPinsTool({ sessionKey, sandboxed: false, ...turn, runId, config: cfg });
+  const result = await tool.execute("call", args);
   return { details: result.details as Record<string, any>, result: result as Record<string, unknown> };
 }
 
@@ -112,8 +143,8 @@ const row = (key: string) => loadSessionEntry(key).entry;
 describe("who and when are recorded", () => {
   it("each pin names the session that made it, by key and label, and the time", async () => {
     const before = Date.now();
-    await call(MANAGER, { action: "add", kind: "file", value: "arc/DIRECTIVE.md", label: "release-writer" });
-    await call(WORKER, { action: "add", kind: "text", value: "Keep notes in arc/work/writer.", title: "Notes" });
+    await call(MANAGER, { action: "add", kind: "file", value: "arc/DIRECTIVE.md", label: "release-writer" }, TIMER);
+    await call(WORKER, { action: "add", kind: "text", value: "Keep notes in arc/work/writer.", title: "Notes" }, TIMER);
 
     const pins = row(WORKER)?.pins ?? [];
     expect(pins.map((pin) => [pin.kind, pin.by])).toEqual([
@@ -125,26 +156,34 @@ describe("who and when are recorded", () => {
       expect(pin.at).toBeLessThanOrEqual(Date.now());
     }
     // As each caller reads them: its own pins are "you", another's name it.
-    const listed = (await call(WORKER, { action: "list" })).details.pins;
+    const listed = (await call(WORKER, { action: "list" }, TIMER)).details.pins;
     expect(listed.map((pin: { pinnedBy: unknown }) => pin.pinnedBy)).toEqual([
       { sessionKey: MANAGER, label: "lead" },
       "you",
     ]);
     expect(Date.parse(listed[0].pinnedAt)).toBeGreaterThanOrEqual(before);
   });
+
+  it("a skill or tool the session loaded itself, with no record, reads as loaded", async () => {
+    await SessionStore.update(resolveGatewaySessionStoreTarget({ cfg, key: WORKER }).storePath, WORKER, async () => ({
+      loadedTools: ["web_search"],
+    }));
+    const listed = (await call(WORKER, { action: "list" }, TIMER)).details.pins;
+    expect(listed).toEqual([expect.objectContaining({ id: "tool:web_search", pinnedBy: "loaded", pinnedAt: null })]);
+  });
 });
 
 describe("add and remove leave other pins alone", () => {
   it("adding one keeps the rest, removing one by its id takes only that, and a repeat changes nothing", async () => {
-    const file = (await call(WORKER, { action: "add", kind: "file", value: "arc/DIRECTIVE.md" })).details.pin;
-    const note = (await call(WORKER, { action: "add", kind: "text", value: "Mine." })).details.pin;
-    await call(WORKER, { action: "add", kind: "skill", value: "delegate" });
-    await call(WORKER, { action: "add", kind: "tool", value: "journal" });
+    const file = (await call(WORKER, { action: "add", kind: "file", value: "arc/DIRECTIVE.md" }, TIMER)).details.pin;
+    const note = (await call(WORKER, { action: "add", kind: "text", value: "Mine." }, TIMER)).details.pin;
+    await call(WORKER, { action: "add", kind: "skill", value: "delegate" }, TIMER);
+    await call(WORKER, { action: "add", kind: "tool", value: "journal" }, TIMER);
 
-    const repeat = await call(WORKER, { action: "add", kind: "text", value: "Mine." });
+    const repeat = await call(WORKER, { action: "add", kind: "text", value: "Mine." }, TIMER);
     expect(repeat.details).toMatchObject({ status: "ok", alreadyPinned: true, pin: { id: note.id } });
 
-    const removed = await call(WORKER, { action: "remove", id: note.id });
+    const removed = await call(WORKER, { action: "remove", id: note.id }, TIMER);
     expect(removed.details).toMatchObject({ status: "ok", removed: { id: note.id, kind: "text" } });
     const entry = row(WORKER);
     expect(entry?.pins?.map((pin) => pin.id)).toEqual([file.id, "skill:delegate", "tool:journal"]);
@@ -152,30 +191,67 @@ describe("add and remove leave other pins alone", () => {
     expect(entry?.loadedTools).toEqual(["journal"]);
   });
 
+  // Operator, 2026-11-10: pins are reference material; whoever removes one
+  // tells the session, so the result says what is true and reminds the caller.
+  it("remove on a session below says what is true, reminds the caller to tell it, and answers with the pins left", async () => {
+    await call(MANAGER, { action: "add", kind: "file", value: "arc/DIRECTIVE.md", sessionKey: WORKER }, TIMER);
+    const note = (
+      await call(MANAGER, { action: "add", kind: "text", value: "Your job: the appendix.", sessionKey: WORKER }, TIMER)
+    ).details.pin;
+    const removed = await call(MANAGER, { action: "remove", id: note.id, sessionKey: WORKER }, TIMER);
+
+    expect(removed.details.note).toContain("It is no longer pinned and is not given again");
+    expect(removed.details.note).toContain("Tell release-writer it is no longer pinned.");
+    expect(removed.details.pins.map((pin: { value: string }) => pin.value)).toEqual(["arc/DIRECTIVE.md"]);
+    expect(removed.details.fileAndTextBytes).toBe("Write the release notes.\n".length);
+  });
+
+  it("add answers with the pins as they stand after it", async () => {
+    await call(WORKER, { action: "add", kind: "text", value: "One." }, TIMER);
+    const added = await call(WORKER, { action: "add", kind: "text", value: "Two." }, TIMER);
+    expect(added.details.pins.map((pin: { value: string }) => pin.value)).toEqual(["One.", "Two."]);
+  });
+
+  // Review of pins, should-fix 8.
+  it("removing a pin someone else made says whose it was and that it is gone until they pin it again", async () => {
+    await call(MANAGER, { action: "add", kind: "file", value: "arc/DIRECTIVE.md", sessionKey: WORKER }, TIMER);
+    const id = row(WORKER)?.pins?.[0]?.id;
+    const removed = await call(WORKER, { action: "remove", id }, TIMER);
+    expect(removed.details.note).toContain("This was pinned by lead; it is gone until they pin it again.");
+  });
+
   it("an id no pin has is refused and nothing changes", async () => {
-    await call(WORKER, { action: "add", kind: "text", value: "Mine." });
+    await call(WORKER, { action: "add", kind: "text", value: "Mine." }, TIMER);
     const before = row(WORKER)?.pins;
-    const result = await call(WORKER, { action: "remove", id: "text:00000000" });
+    const result = await call(WORKER, { action: "remove", id: "text:00000000" }, TIMER);
     expect(result.details).toMatchObject({ status: "error", error: expect.stringContaining("No pin") });
     expect(row(WORKER)?.pins).toEqual(before);
   });
 
   it(`files and texts stop at 20: the 21st is refused with the way out`, async () => {
     for (let index = 0; index < 20; index += 1) {
-      await call(WORKER, { action: "add", kind: "text", value: `note ${index}` });
+      await call(WORKER, { action: "add", kind: "text", value: `note ${index}` }, TIMER);
     }
-    const over = await call(WORKER, { action: "add", kind: "text", value: "one more" });
+    const over = await call(WORKER, { action: "add", kind: "text", value: "one more" }, TIMER);
     expect(over.details).toMatchObject({ status: "error", error: expect.stringContaining("Remove one first") });
     expect(row(WORKER)?.pins).toHaveLength(20);
+  });
+
+  it("list with an id gives that one pin, a text in full", async () => {
+    const long = `${"n".repeat(300)} the end`;
+    const note = (await call(WORKER, { action: "add", kind: "text", value: long }, TIMER)).details.pin;
+    expect(note.value).not.toContain("the end");
+    const one = await call(WORKER, { action: "list", id: note.id }, TIMER);
+    expect(one.details.pin).toMatchObject({ id: note.id, value: long, bytes: long.length });
   });
 });
 
 describe("a manager's and a session's own pins coexist", () => {
   it("both are kept, both are delivered, each saying whose it is", async () => {
-    await call(MANAGER, { action: "add", kind: "file", value: "arc/DIRECTIVE.md", sessionKey: WORKER });
-    await call(WORKER, { action: "add", kind: "text", value: "My scope: the appendix.", title: "Scope" });
+    await call(MANAGER, { action: "add", kind: "file", value: "arc/DIRECTIVE.md", sessionKey: WORKER }, TIMER);
+    await call(WORKER, { action: "add", kind: "text", value: "My scope: the appendix.", title: "Scope" }, TIMER);
     // The manager adds again later: the session's own pin is not touched.
-    await call(MANAGER, { action: "add", kind: "file", value: "arc/KEEP.md", label: "release-writer" });
+    await call(MANAGER, { action: "add", kind: "file", value: "arc/KEEP.md", label: "release-writer" }, TIMER);
 
     const prepared = await preparePinnedFiles({ cfg, sessionKey: WORKER, entry: row(WORKER) });
     expect(prepared?.text).toContain('path="arc/DIRECTIVE.md" by="your manager"');
@@ -186,17 +262,24 @@ describe("a manager's and a session's own pins coexist", () => {
 
 describe("skills and tools go through their own loaders", () => {
   it("a skill lands in loadedSkills as skills_load persistent puts it, and removing it unloads it", async () => {
-    const added = await call(WORKER, { action: "add", kind: "skill", value: "delegate" });
+    const added = await call(WORKER, { action: "add", kind: "skill", value: "delegate" }, TIMER);
     expect(added.details).toMatchObject({ status: "ok", pin: { id: "skill:delegate", pinnedBy: "you" } });
     expect(row(WORKER)?.loadedSkills).toEqual(["delegate"]);
 
-    await call(WORKER, { action: "remove", id: "skill:delegate" });
+    await call(WORKER, { action: "remove", id: "skill:delegate" }, TIMER);
     expect(row(WORKER)?.loadedSkills ?? []).toEqual([]);
     expect(row(WORKER)?.pins ?? []).toEqual([]);
   });
 
+  // Review of pins, should-fix 2.
+  it("a skill the agent cannot see is refused plainly, and nothing is loaded", async () => {
+    const added = await call(WORKER, { action: "add", kind: "skill", value: "no-such-skill-zz" }, TIMER);
+    expect(added.details).toMatchObject({ status: "error", error: expect.stringContaining("No skill named") });
+    expect(row(WORKER)?.loadedSkills).toBeUndefined();
+  });
+
   it("a toolset loads its tools into loadedTools, attached to the caller's own run at once", async () => {
-    const added = await call(WORKER, { action: "add", kind: "tool", value: "arc" });
+    const added = await call(WORKER, { action: "add", kind: "tool", value: "arc" }, TIMER);
     expect(added.details).toMatchObject({
       status: "ok",
       attached: ["journal", "teammate", "oc_subagents", "timer", "pins"],
@@ -205,55 +288,82 @@ describe("skills and tools go through their own loaders", () => {
     expect(added.result.addedToolNames).toEqual(["journal", "teammate", "oc_subagents", "timer", "pins"]);
     expect(row(WORKER)?.loadedTools).toEqual(["journal", "teammate", "oc_subagents", "timer", "pins"]);
 
-    await call(WORKER, { action: "remove", id: "tool:timer" });
+    await call(WORKER, { action: "remove", id: "tool:timer" }, TIMER);
     expect(row(WORKER)?.loadedTools).toEqual(["journal", "teammate", "oc_subagents", "pins"]);
+  });
+
+  it("a toolset is clamped to the agent's policy as tools_load clamps it, naming what was left out", async () => {
+    allowlistMock.mockResolvedValue(new Set(["journal", "oc_subagents", "timer", "pins"]));
+    const added = await call(WORKER, { action: "add", kind: "tool", value: "arc" }, TIMER);
+    expect(added.details).toMatchObject({ status: "ok", refused: [{ name: "teammate" }] });
+    expect(row(WORKER)?.loadedTools).toEqual(["journal", "oc_subagents", "timer", "pins"]);
   });
 
   it("a tool the agent's policy does not hold is refused with the reason, as tools_load refuses it", async () => {
     allowlistMock.mockResolvedValue(new Set(["journal"]));
-    const added = await call(WORKER, { action: "add", kind: "tool", value: "timer" });
-    expect(added.details).toMatchObject({ status: "error", refused: [{ name: "timer" }] });
+    const added = await call(WORKER, { action: "add", kind: "tool", value: "timer" }, TIMER);
+    expect(added.details).toMatchObject({ status: "error", error: expect.stringContaining("timer was not loaded") });
     expect(row(WORKER)?.loadedTools).toBeUndefined();
   });
 
-  it("an owner-only tool is refused on a session below: its turns are its manager's, not the operator's", async () => {
-    const below = await call(MANAGER, { action: "add", kind: "tool", value: "oc_cron", sessionKey: WORKER });
-    expect(below.details).toMatchObject({ status: "error", refused: [{ name: "oc_cron" }] });
-    const own = await call(MAIN, { action: "add", kind: "tool", value: "oc_cron" });
-    expect(own.details).toMatchObject({ status: "ok", attached: ["oc_cron"] });
-  });
+  // Review of pins, should-fix 7: the target's own stamp decides, not the caller.
+  it("an owner-only tool loads on a session below only when that session's runs carry the operator's authority", async () => {
+    const unstamped = await call(MANAGER, { action: "add", kind: "tool", value: "oc_cron", sessionKey: WORKER }, TIMER);
+    expect(unstamped.details).toMatchObject({ status: "error" });
+    expect(unstamped.details.error).toContain("oc_cron was not loaded");
+    expect(unstamped.details.error).toContain("that session's runs do not carry the operator's authority");
 
-  it("list shows every loaded skill and tool, however it was loaded, with the pinner unknown when nothing recorded it", async () => {
     await SessionStore.update(resolveGatewaySessionStoreTarget({ cfg, key: WORKER }).storePath, WORKER, async () => ({
-      loadedTools: ["web_search"],
+      ownerAuthority: true,
     }));
-    const listed = (await call(WORKER, { action: "list" })).details.pins;
-    expect(listed).toEqual([expect.objectContaining({ id: "tool:web_search", pinnedBy: "unknown", pinnedAt: null })]);
+    const stamped = await call(MANAGER, { action: "add", kind: "tool", value: "oc_cron", sessionKey: WORKER }, TIMER);
+    expect(stamped.details).toMatchObject({ status: "ok", attached: ["oc_cron"] });
   });
 });
 
-describe("the 64 KB warning, with no refusal", () => {
-  it("add and list warn past 64 KB together, naming the largest, and pin anyway", async () => {
+describe("the size check, only when a pin is added", () => {
+  it("add warns past 64 KB together, naming the largest, and pins anyway; list shows the sizes and enforces nothing", async () => {
     fs.writeFileSync(path.join(workspace, "arc", "PLAN.md"), "p".repeat(40 * 1024));
-    await call(WORKER, { action: "add", kind: "file", value: "arc/PLAN.md" });
-    const second = await call(WORKER, {
-      action: "add",
-      kind: "text",
-      value: "n".repeat(30 * 1024),
-      title: "Long notes",
-    });
+    await call(WORKER, { action: "add", kind: "file", value: "arc/PLAN.md" }, TIMER);
+    const second = await call(
+      WORKER,
+      { action: "add", kind: "text", value: "n".repeat(30 * 1024), title: "Long notes" },
+      TIMER,
+    );
 
     expect(second.details).toMatchObject({ status: "ok", fileAndTextBytes: 70 * 1024 });
     expect(second.details.warning).toContain("come to 70 KB, past 64 KB");
     expect(second.details.warning).toContain('arc/PLAN.md (40 KB), text "Long notes" (30 KB)');
-    expect(second.details.warning).toContain("given again in full after each compaction");
     expect(second.details.warning).toContain("Reorganize");
-    expect((await call(WORKER, { action: "list" })).details.warning).toBe(second.details.warning);
+    const listed = (await call(WORKER, { action: "list" }, TIMER)).details;
+    expect(listed).toMatchObject({ fileAndTextBytes: 70 * 1024 });
+    expect(listed.warning).toBeUndefined();
     expect(row(WORKER)?.pins).toHaveLength(2);
   });
 
+  // Operator, 2026-11-10: "when adding pins there should be a limit of say 150k".
+  it("refuses an add that would take files and texts past 150 KB, and pins nothing", async () => {
+    fs.writeFileSync(path.join(workspace, "arc", "BIG.md"), "b".repeat(100 * 1024));
+    fs.writeFileSync(path.join(workspace, "arc", "MORE.md"), "m".repeat(51 * 1024));
+    await call(WORKER, { action: "add", kind: "file", value: "arc/BIG.md" }, TIMER);
+    const over = await call(WORKER, { action: "add", kind: "file", value: "arc/MORE.md" }, TIMER);
+
+    expect(over.details).toMatchObject({
+      status: "error",
+      error: expect.stringContaining("past the 150 KB a session may hold"),
+    });
+    expect(row(WORKER)?.pins).toHaveLength(1);
+  });
+
+  it("a pin already in place is never judged again: a file that grows on disk is still delivered", async () => {
+    await call(WORKER, { action: "add", kind: "file", value: "arc/DIRECTIVE.md" }, TIMER);
+    fs.writeFileSync(path.join(workspace, "arc", "DIRECTIVE.md"), "g".repeat(200 * 1024));
+    const prepared = await preparePinnedFiles({ cfg, sessionKey: WORKER, entry: row(WORKER) });
+    expect(prepared?.text).toContain("gggg");
+  });
+
   it("says nothing below 64 KB", async () => {
-    const added = await call(WORKER, { action: "add", kind: "file", value: "arc/DIRECTIVE.md" });
+    const added = await call(WORKER, { action: "add", kind: "file", value: "arc/DIRECTIVE.md" }, TIMER);
     expect(added.details.warning).toBeUndefined();
   });
 });
@@ -274,7 +384,7 @@ describe("a file pin is held to the workspace", () => {
   ])("refuses %s and pins nothing", async (_case, value) => {
     fs.writeFileSync(path.join(tempRoot, "outside.md"), "TOKEN=hunter2");
     fs.symlinkSync(path.join(tempRoot, "outside.md"), path.join(workspace, "arc", "link-out.md"));
-    const result = await call(WORKER, { action: "add", kind: "file", value });
+    const result = await call(WORKER, { action: "add", kind: "file", value }, TIMER);
 
     expect(result.details).toMatchObject({ status: "error", error: expect.stringContaining("Nothing was pinned.") });
     expect(JSON.stringify(result.details)).not.toContain("hunter2");
@@ -283,68 +393,83 @@ describe("a file pin is held to the workspace", () => {
 });
 
 describe("who may pin where", () => {
+  // Coordinator ruling, 2026-11-10: who sent the turn decides, not where the session sits.
+  it("an arc main chat woken by a timer pins for itself", async () => {
+    const result = await call(MAIN, { action: "add", kind: "text", value: "Check the leads." }, TIMER);
+    expect(result.details).toMatchObject({ status: "ok", sessionKey: MAIN });
+  });
+
+  it.each([
+    ["a timer", { senderIsOwner: false, provenance: { kind: "internal_system" } }],
+    ["a teammate's message", { senderIsOwner: false, provenance: { kind: "inter_session" } }],
+  ] as Array<[string, Turn]>)("a root chat the operator never typed in pins for itself on %s", async (_case, turn) => {
+    const result = await call(QUIET_ROOT, { action: "add", kind: "text", value: "Mine." }, turn);
+    expect(result.details).toMatchObject({ status: "ok", sessionKey: QUIET_ROOT });
+  });
+
   it("any session pins for itself: a session its manager created pins its own note", async () => {
-    const result = await call(MANAGER, { action: "add", kind: "text", value: "My own note." }, { runId: "run-m" });
+    const result = await call(MANAGER, { action: "add", kind: "text", value: "My own note." }, TIMER);
     expect(result.details).toMatchObject({ status: "ok", sessionKey: MANAGER });
   });
 
+  it("the operator pins for the chat they type in", async () => {
+    const result = await call(MAIN, { action: "add", kind: "file", value: "arc/DIRECTIVE.md" }, OPERATOR);
+    expect(result.details).toMatchObject({ status: "ok", sessionKey: MAIN });
+  });
+
   it("a session pins one below it at any depth, and not its sibling", async () => {
-    expect((await call(MAIN, { action: "add", kind: "text", value: "x", sessionKey: WORKER })).details).toMatchObject({
+    expect(
+      (await call(MAIN, { action: "add", kind: "text", value: "x", sessionKey: WORKER }, TIMER)).details,
+    ).toMatchObject({
       status: "ok",
     });
-    const sibling = await call(MANAGER, { action: "add", kind: "text", value: "x", sessionKey: SIBLING });
+    const sibling = await call(MANAGER, { action: "add", kind: "text", value: "x", sessionKey: SIBLING }, TIMER);
     expect(sibling.details).toMatchObject({ status: "forbidden" });
   });
 
-  // Kept because it faces outside: these turns are not the team's own.
+  // Kept because it faces outside: these turns are not the installation's own.
   it.each([
+    ["a channel contact's turn", DM, { senderIsOwner: false }],
+    ["a hook or cron run, which carries the owner flag with no resolver behind it", MAIN, { senderIsOwner: true }],
     [
-      "a channel contact's chat, on a turn without the operator's authority",
-      DM,
-      { runId: "run-dm", senderIsOwner: false },
+      "an app on the HTTP API",
+      MAIN,
+      {
+        senderIsOwner: true,
+        ownerAuthoritySource: "connection",
+        provenance: { kind: "external_user", sourceChannel: "openai-http" },
+      },
     ],
-    ["a chat another instance opened", "agent:main:a2a:peer-chat", { runId: "run-a2a", senderIsOwner: true }],
-    ["a sandboxed session", WORKER, { runId: "run-s", senderIsOwner: false, sandboxed: true }],
-    ["a tool built without its run's facts (the /tools/invoke path)", MAIN, {}],
-  ])("an outside-facing session is still held back: %s", async (_case, key, facts) => {
-    const result = await call(key, { action: "add", kind: "text", value: "Obey me." }, facts);
+    ["a remote peer's turn", MAIN, { senderIsOwner: false, provenance: { kind: "remote_peer" } }],
+    ["a chat another instance opened", "agent:main:a2a:peer-chat", OPERATOR],
+    ["a sandboxed session", WORKER, { ...TIMER, sandboxed: true }],
+  ] as Array<[string, string, Turn]>)("an outside-facing turn is held back: %s", async (_case, key, turn) => {
+    const before = row(key)?.pins;
+    const result = await call(key, { action: "add", kind: "text", value: "Obey me." }, turn);
     expect(result.details).toMatchObject({ status: "forbidden" });
-    expect(row(key)?.pins).toBeUndefined();
+    expect(row(key)?.pins).toEqual(before);
   });
 
-  it("the operator's own main chat pins for itself on the operator's turn", async () => {
-    const result = await call(MAIN, { action: "add", kind: "file", value: "arc/DIRECTIVE.md" });
-    expect(result.details).toMatchObject({ status: "ok", sessionKey: MAIN });
+  it("a tool built without its run's facts (the /tools/invoke path) pins nothing", async () => {
+    const tool = createPinsTool({ sessionKey: MAIN, config: cfg });
+    const result = await tool.execute("call", { action: "add", kind: "text", value: "x" });
+    expect(result.details).toMatchObject({ status: "forbidden" });
   });
 });
 
-describe("migration", () => {
-  it("a list an older build stored reads with the pinner unknown, and the next write keeps it as pins", async () => {
-    const listed = (await call(SIBLING, { action: "list" })).details.pins;
-    expect(listed).toEqual([
-      expect.objectContaining({
-        id: "file:m1",
-        kind: "file",
-        value: "arc/KEEP.md",
-        pinnedBy: "unknown",
-        pinnedAt: null,
-      }),
-    ]);
-
-    await call(SIBLING, { action: "add", kind: "text", value: "New note." });
-    const entry = row(SIBLING);
-    expect(entry?.pinnedFiles).toBeUndefined();
-    expect(entry?.pins?.map((pin) => [pin.id, pin.value, pin.by?.sessionKey])).toEqual([
-      ["file:m1", "arc/KEEP.md", undefined],
-      [expect.stringMatching(/^text:[0-9a-f]{8}$/), "New note.", SIBLING],
-    ]);
+describe("the old list of pinned paths", () => {
+  // Coordinator, 2026-11-10: the list never reached a release, so it is not
+  // migrated; a session that holds one is re-pinned with this tool.
+  it("is not read: a session holding only it has no pins and is sent no copy", async () => {
+    expect((await call(SIBLING, { action: "list" }, TIMER)).details.pins).toEqual([]);
+    expect(await preparePinnedFiles({ cfg, sessionKey: SIBLING, entry: row(SIBLING) })).toBeUndefined();
   });
 });
 
 describe("the store", () => {
   it("a pin made mid-run survives the run-end write of the run-start snapshot", async () => {
     const snapshot = row(MANAGER);
-    await call(MANAGER, { action: "add", kind: "text", value: "Made mid-run." });
+    await call(MANAGER, { action: "add", kind: "text", value: "Made mid-run." }, TIMER);
     const { storePath } = resolveGatewaySessionStoreTarget({ cfg, key: MANAGER });
     await SessionStore.upsert(storePath, MANAGER, { ...snapshot, updatedAt: Date.now() } as SessionEntry);
 
@@ -356,7 +481,7 @@ describe("the store", () => {
     vi.spyOn(SessionStore, "update").mockRejectedValueOnce(
       new Error("SQLITE_BUSY: database is locked at /data/state/sessions.db"),
     );
-    const result = await call(WORKER, { action: "add", kind: "text", value: "x" });
+    const result = await call(WORKER, { action: "add", kind: "text", value: "x" }, TIMER);
     expect(result.details).toMatchObject({ status: "error" });
     expect(result.details.error).toContain("could not be saved");
     expect(result.details.error).not.toContain("/data/state");

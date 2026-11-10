@@ -147,31 +147,33 @@ beforeEach(() => {
   rootMock.mockReturnValue({ ok: true, root: workspace });
 });
 
-const file = (value: string, by?: string): SessionPin => ({
+const file = (value: string, by = MANAGER): SessionPin => ({
   id: `file:${value.length}`,
   kind: "file",
   value,
-  ...(by ? { by: { sessionKey: by }, at: 1 } : {}),
+  by: { sessionKey: by },
+  at: 1,
 });
-const note = (id: string, value: string, by?: string, title?: string): SessionPin => ({
+const note = (id: string, value: string, by = SELF, title?: string): SessionPin => ({
   id,
   kind: "text",
   value,
   ...(title ? { title } : {}),
-  ...(by ? { by: { sessionKey: by }, at: 1 } : {}),
+  by: { sessionKey: by },
+  at: 1,
 });
 
-async function textFor(pins: SessionPin[], lineage: { spawnedBy?: string } = { spawnedBy: MANAGER }): Promise<string> {
-  return (await preparePinnedFiles({ sessionKey: SELF, entry: { pins, ...lineage } }))?.text ?? "";
+async function textFor(pins: SessionPin[]): Promise<string> {
+  return (await preparePinnedFiles({ sessionKey: SELF, entry: { pins } }))?.text ?? "";
 }
 
 describe("the pinned-files text", () => {
   it("shows every readable file and every note in full, in pinned order, and names an unreadable file with its reason", async () => {
     const text = await textFor([
-      file("arc/DIRECTIVE.md", MANAGER),
-      file("arc/WORKERS.md", MANAGER),
+      file("arc/DIRECTIVE.md"),
+      file("arc/WORKERS.md"),
       note("text:0a1b2c3d", "Keep my notes in arc/work/writer.", SELF, "My scope"),
-      file("arc/TONE.md", MANAGER),
+      file("arc/TONE.md"),
     ]);
     expect(text).toContain(
       '<pinned-file path="arc/DIRECTIVE.md" by="your manager">\nKeep the release notes current.\n</pinned-file>',
@@ -186,6 +188,12 @@ describe("the pinned-files text", () => {
 
   it("says nothing about unreadable files when every file read", async () => {
     expect(await textFor([file("arc/TONE.md")])).not.toContain("unreadable");
+  });
+
+  // Pins are every session's, not arc's (review of pins, should-fix 10).
+  it("frames the pins without a job or a manager, which stays in a block's own by", async () => {
+    const text = await textFor([note("text:0a1b2c3d", "Buy milk.")]);
+    expect(text.split("\n")[0]).not.toMatch(/job|manager/);
   });
 
   // Review finding 1: a file is written by whoever can edit the workspace, and
@@ -225,29 +233,27 @@ describe("who pinned each one, as the session reads it", () => {
     expect(text).toContain('id="text:0a1b2c3d" by="you"');
   });
 
-  // Pins stored before pins recorded who: lanes B and D, where a session with
-  // a creator was pinned from above and one with none pinned its own.
-  it.each([
-    ["a session its creator pinned", { spawnedBy: MANAGER }, "your manager"],
-    ["a session nothing created", {}, "you"],
-  ])("a pin with no pinner on %s reads as %s's", async (_case, lineage, by) => {
-    expect(await textFor([file("arc/DIRECTIVE.md")], lineage)).toContain(`path="arc/DIRECTIVE.md" by="${by}"`);
+  it("a pin the operator made through the gateway is the operator's", async () => {
+    const text = await textFor([
+      { id: "text:1", kind: "text", value: "From the operator.", by: { operator: true }, at: 1 },
+    ]);
+    expect(text).toContain('id="text:1" by="the operator"');
   });
 });
 
 // A copy counts as in view only when it was made for the pins held now, and a
 // replayed copy keeps no trace of them but its text.
 describe("the pins a copy was made for are read back from its text", () => {
-  it("in order, unreadable files included, with which carried text, from a copy live, sent and replayed", async () => {
+  it("in order, with what each block gave, from a copy live, sent and replayed", async () => {
     const text = await textFor([file("arc/DIRECTIVE.md"), file("arc/WORKERS.md"), note("text:0a1b2c3d", "Mine.")]);
     const live = buildPinnedFilesEntry(text);
     const [, sent] = finalizeSystemMessagesForModel([operator("hello"), live]);
     const replayed = (await reloaded([operator("hello"), live])).find(isPinnedFilesMessage);
 
     const expected = [
-      { key: "arc/DIRECTIVE.md", withText: true },
-      { key: "arc/WORKERS.md", withText: false },
-      { key: "text:0a1b2c3d", withText: true },
+      { key: "arc/DIRECTIVE.md", gave: "text" },
+      { key: "arc/WORKERS.md", gave: "name" },
+      { key: "text:0a1b2c3d", gave: "text" },
     ];
     expect(pinnedCopyBlocks(text)).toEqual(expected);
     for (const shape of [live, sent, replayed]) {
@@ -255,11 +261,11 @@ describe("the pins a copy was made for are read back from its text", () => {
     }
   });
 
-  it("a copy written before notes existed reads the same way", () => {
-    expect(pinnedCopyBlocks(PINNED)).toEqual([{ key: "arc/DIRECTIVE.md", withText: true }]);
-    expect(pinnedCopyBlocks('<pinned-file path="arc/BIG.md" unread="in-view-limit" />')).toEqual([
-      { key: "arc/BIG.md", withText: false },
+  it("a block given earlier, and a copy written before notes existed", () => {
+    expect(pinnedCopyBlocks('<pinned-file path="a.md" by="you" given="earlier" />')).toEqual([
+      { key: "a.md", gave: "earlier" },
     ]);
+    expect(pinnedCopyBlocks(PINNED)).toEqual([{ key: "arc/DIRECTIVE.md", gave: "text" }]);
   });
 
   it("a message with no blocks names no pins", () => {
@@ -271,15 +277,14 @@ describe("the pins a copy was made for are read back from its text", () => {
 describe("preparePinnedFiles", () => {
   it.each([
     ["no entry", undefined],
-    ["an entry nobody pinned anything to", {}],
+    ["an entry that has never had pins", {}],
     ["an empty list", { pins: [] }],
-    ["an empty stored list from an older build", { pinnedFiles: [] }],
     [
       "only a skill and a tool, which ride the prompt and the tool list",
       {
         pins: [
-          { id: "skill:arc-manager", kind: "skill", value: "arc-manager" },
-          { id: "tool:journal", kind: "tool", value: "journal" },
+          { id: "skill:arc-manager", kind: "skill", value: "arc-manager", by: { sessionKey: SELF }, at: 1 },
+          { id: "tool:journal", kind: "tool", value: "journal", by: { sessionKey: SELF }, at: 1 },
         ] as SessionPin[],
       },
     ],
@@ -296,8 +301,8 @@ describe("preparePinnedFiles", () => {
     expect(rootMock).toHaveBeenCalledWith(
       expect.objectContaining({ sessionKey: SELF, spawnedWorkspaceDir: "/inherited" }),
     );
-    expect(prepared).toMatchObject({ unreadable: 1, bytes: 32 });
-    expect(prepared?.blocks).toHaveLength(2);
+    expect(prepared).toMatchObject({ unreadable: 1 });
+    expect(prepared?.blocks.map((block) => block.bytes)).toEqual([32, 0]);
     expect(prepared?.text).toContain("Keep the release notes current.");
     expect(prepared?.text).toContain('unreadable="missing"');
   });
@@ -308,26 +313,10 @@ describe("preparePinnedFiles", () => {
     expect(rootMock).not.toHaveBeenCalled();
   });
 
-  // Migration: an older build stored only the paths.
-  it("delivers a list an older build stored, as its manager's when it has one", async () => {
-    const prepared = await preparePinnedFiles({
-      sessionKey: SELF,
-      entry: { pinnedFiles: ["arc/DIRECTIVE.md"], spawnedBy: MANAGER },
-    });
-    expect(prepared?.text).toContain(
-      '<pinned-file path="arc/DIRECTIVE.md" by="your manager">\nKeep the release notes current.',
-    );
-  });
-
-  it("a stored path that breaks the rules is never read: it is named as refused", async () => {
-    const prepared = await preparePinnedFiles({ sessionKey: SELF, entry: { pinnedFiles: ["../outside.md"] } });
-    expect(prepared?.text).toContain('path="../outside.md" by="you" unreadable="refused"');
-  });
-
   it("delivers every file as unreadable when the session no longer has a workspace to read from", async () => {
     rootMock.mockReturnValue({ ok: false, reason: "sandboxed" });
     const prepared = await preparePinnedFiles({ sessionKey: SELF, entry: { pins: [file("a.md")] } });
-    expect(prepared).toMatchObject({ unreadable: 1, bytes: 0 });
+    expect(prepared).toMatchObject({ unreadable: 1 });
     expect(prepared?.text).toContain('unreadable="refused"');
   });
 

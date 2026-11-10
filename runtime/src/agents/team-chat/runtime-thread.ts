@@ -11,7 +11,7 @@ import type { SessionHandOver } from "../../sessions/session-hand-over.js";
 import { writeSpawnChatTitle } from "../../sessions/spawn-chat-identity.js";
 import type { TeamChatCausalChain, TeamChatRecord, TeamChatRunContext } from "../../sessions/team-chat.js";
 import { resolveAgentProjectScope } from "../agent-project-scope.js";
-import type { ApplySessionHandOver } from "../session-hand-over-apply.js";
+import type { ApplySessionHandOver, HandOverNotes } from "../session-hand-over-apply.js";
 import { resolveSubagentReach, type SubagentReach } from "../subagent-reach.js";
 import { jsonResult } from "../tools/common.js";
 import { isOperatorDeviceDenial } from "../tools/policy/operator-device-denials.js";
@@ -85,6 +85,8 @@ export type StartedTeamChatExchange = {
   incoming: TeamChatRecord;
   /** The ended session whose label (position) the new one took, and the label it keeps now. */
   replaced?: { sessionKey: string; label: string };
+  /** What the start's hand-over says: the 64 KB warning, and a toolset's tools left out. */
+  pins?: HandOverNotes;
 };
 
 export function teamChatThreadStatus(thread: TeamChatThread) {
@@ -338,7 +340,7 @@ async function createTeamChatSession(params: {
   cfg: AgentChatToolContext["cfg"];
   /** How far the starter reaches below it: whether it may take a label from an ended session there. */
   reach: SubagentReach;
-}): Promise<{ replaced?: { sessionKey: string; label: string } }> {
+}): Promise<{ replaced?: { sessionKey: string; label: string }; pins?: HandOverNotes }> {
   // The starter's label is the session's position (arc), unique like every
   // label: one another session holds refuses the start before a row exists,
   // unless that session has ended below the starter, when the new session is
@@ -363,6 +365,7 @@ async function createTeamChatSession(params: {
   // any other new session goes under its starter.
   const parentKey = takeover.kind === "planned" ? takeover.parentKey : params.oriented.senderSessionKey;
   let created = false;
+  let pins: HandOverNotes | undefined;
   try {
     await params.deps.callGateway({
       method: "sessions.create",
@@ -432,6 +435,8 @@ async function createTeamChatSession(params: {
       if (!applied.ok) {
         throw new Error(applied.message);
       }
+      const { ok: _ok, ...notes } = applied;
+      pins = Object.keys(notes).length > 0 ? notes : undefined;
     }
     // The chat's name, once the row exists and best effort: a title that did
     // not land is a worse name, not a start to unwind (mirrors the spawns).
@@ -487,7 +492,10 @@ async function createTeamChatSession(params: {
   } catch {
     // parentSessionKey + spawnedBy remain authoritative if the forward index fails.
   }
-  return takeover.kind === "planned" ? { replaced: { sessionKey: takeover.holderKey, label: takeover.movedTo } } : {};
+  return {
+    ...(takeover.kind === "planned" ? { replaced: { sessionKey: takeover.holderKey, label: takeover.movedTo } } : {}),
+    ...(pins ? { pins } : {}),
+  };
 }
 
 /** What `teammate action=start` may pin on the session it creates. */
@@ -629,6 +637,7 @@ export async function startTeamChatExchange(params: {
           incoming,
           outgoing: { ...incoming, direction: "outgoing" },
           ...(created.replaced ? { replaced: created.replaced } : {}),
+          ...(created.pins ? { pins: created.pins } : {}),
         },
       };
     } catch (error) {

@@ -98,6 +98,9 @@ export async function clearSessionSkillStateForProjectChange(
     return {
       loadedSkills: undefined,
       skillsSnapshot: undefined,
+      // Who pinned each skill goes with the skills, so a skill loaded again
+      // later is not shown as pinned by someone who did not pin it.
+      ...(Array.isArray(existing.pins) ? { pins: existing.pins.filter((pin) => pin.kind !== "skill") } : {}),
       updatedAt: Date.now(),
     } as unknown as Partial<SessionEntry>;
   });

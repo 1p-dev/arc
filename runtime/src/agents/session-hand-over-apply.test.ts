@@ -56,6 +56,14 @@ beforeEach(() => {
   const workspace = path.join(tempRoot, "workspace");
   fs.mkdirSync(path.join(workspace, "arc"), { recursive: true });
   fs.writeFileSync(path.join(workspace, "arc", "DIRECTIVE.md"), "Write the release notes.\n");
+  fs.writeFileSync(path.join(workspace, "arc", "PLAN.md"), "p".repeat(70 * 1024));
+  // The worker agent's own workspace skill, found by the lookup skills_load makes.
+  const skill = path.join(stateDir, "workspace-worker", "skills", "delegate");
+  fs.mkdirSync(skill, { recursive: true });
+  fs.writeFileSync(
+    path.join(skill, "SKILL.md"),
+    "---\nname: delegate\ndescription: Hand work down.\n---\n\nHand it down.\n",
+  );
   process.env.PLAYER_ONE_STATE_DIR = stateDir;
   setSessionsDbPathForTests(path.join(stateDir, "sessions.db"));
   cfg = {
@@ -100,7 +108,9 @@ describe("teammate start's hand-over", () => {
     const entry = loadSessionEntry(NEW).entry;
     expect(entry?.loadedSkills).toEqual(["delegate"]);
     expect(entry?.loadedTools).toEqual(["journal", "teammate", "oc_subagents", "timer", "pins"]);
-    expect(new Set(entry?.pins?.map((pin) => pin.by?.sessionKey))).toEqual(new Set([CREATOR]));
+    expect(new Set(entry?.pins?.map((pin) => JSON.stringify(pin.by)))).toEqual(
+      new Set([JSON.stringify({ sessionKey: CREATOR, label: "lead" })]),
+    );
     expect(entry?.pins?.map((pin) => pin.kind)).toEqual([
       "file",
       "text",
@@ -117,14 +127,56 @@ describe("teammate start's hand-over", () => {
     expect(prepared?.text).toContain('title="Notes" by="your manager"');
   });
 
-  it("a tool that cannot be loaded for the new session's agent fails the start, naming why", async () => {
+  it("a tool named on its own that cannot be loaded fails the start, naming why in the new session's terms", async () => {
     await setUp();
     const applied = await handOver({ tools: ["journal", "oc_cron"] });
 
     expect(applied).toMatchObject({ ok: false });
     expect(!applied.ok && applied.message).toContain("oc_cron was not loaded");
-    expect(!applied.ok && applied.message).toContain("owner-only");
+    expect(!applied.ok && applied.message).toContain("that session's runs do not carry the operator's authority");
+    expect(!applied.ok && applied.message).not.toContain("hand the work to the owner");
     expect(!applied.ok && applied.message).toMatch(/No session was created\.$/);
+  });
+
+  // Review of pins, should-fix 1: a toolset behaves as tools_load treats it.
+  it("a toolset loads what the agent may have, and the start names the tools it left out", async () => {
+    await setUp();
+    allowlistMock.mockResolvedValue(new Set(["journal", "oc_subagents", "timer", "pins"]));
+    const applied = await handOver({ tools: ["arc"] });
+
+    expect(applied).toMatchObject({ ok: true, toolsNotLoaded: [{ name: "teammate" }] });
+    expect(loadSessionEntry(NEW).entry?.loadedTools).toEqual(["journal", "oc_subagents", "timer", "pins"]);
+  });
+
+  it("a toolset that does not exist fails the start", async () => {
+    await setUp();
+    const applied = await handOver({ tools: ["no-such-toolset"] });
+    expect(!applied.ok && applied.message).toContain("no-such-toolset was not loaded");
+  });
+
+  it("a skill the new session's agent cannot see fails the start", async () => {
+    await setUp();
+    const applied = await handOver({ skills: ["no-such-skill-zz"] });
+    expect(!applied.ok && applied.message).toContain("No skill named");
+  });
+
+  it("files and texts past 150 KB fail the start", async () => {
+    await setUp();
+    const applied = await handOver({
+      pinnedFiles: ["arc/PLAN.md"],
+      pinnedText: [{ text: "t".repeat(60 * 1024), title: "Spec" }, { text: "u".repeat(30 * 1024) }],
+    });
+    expect(!applied.ok && applied.message).toContain("past the 150 KB a session may hold");
+    expect(!applied.ok && applied.message).toMatch(/No session was created\.$/);
+    expect(loadSessionEntry(NEW).entry?.pins).toBeUndefined();
+  });
+
+  // Review of pins, should-fix 6: the creator is warned as a pins add would warn it.
+  it("files and texts past 64 KB come back with the warning, and are pinned", async () => {
+    await setUp();
+    const applied = await handOver({ pinnedFiles: ["arc/PLAN.md"] });
+    expect(applied).toMatchObject({ ok: true, warning: expect.stringContaining("past 64 KB") });
+    expect(loadSessionEntry(NEW).entry?.pins).toHaveLength(1);
   });
 
   it("a file that cannot be read fails the start", async () => {

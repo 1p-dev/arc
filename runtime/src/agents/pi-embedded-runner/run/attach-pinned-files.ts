@@ -3,6 +3,7 @@ import { createSubsystemLogger } from "../../../logging/subsystem.js";
 import { isPinnedFilesMessage } from "../../system-message-context.js";
 import {
   buildPinnedFilesEntry,
+  type PinnedCopyBlock,
   pinnedCopyMessageBlocks,
   type PreparedPinnedFiles,
   renderPinnedFilesText,
@@ -97,19 +98,27 @@ export function attachPinnedFiles(
       return drained;
     }
     const inView = copyInView([...agent.state.messages, ...drained], keys);
+    const { prepared } = params;
     if (inView.state === "current") {
       return drained;
     }
-    const { prepared } = params;
     const listChanged = inView.state === "other-list";
-    const text = listChanged ? renderPinnedFilesText(prepared, inView.given) : prepared.text;
+    const text = renderPinnedFilesText(prepared, {
+      ...(listChanged ? { given: inView.given } : {}),
+      // A changed list, or a copy kept from before the latest compaction that
+      // may name a pin removed since (review of pins, should-fix 4).
+      replaces: listChanged || inView.older,
+    });
     const given = listChanged ? prepared.blocks.filter((block) => inView.given.has(block.key)).length : 0;
     log.info("pinned files delivered", {
       evt: "pinned-files-delivered",
       session: params.sessionKey,
       files: prepared.blocks.length,
       unreadable: prepared.unreadable,
-      bytes: prepared.blocks.reduce((sum, block) => sum + (inView.given.has(block.key) ? 0 : block.bytes), 0),
+      bytes: prepared.blocks.reduce(
+        (sum, block) => sum + (block.hasText && !inView.given.has(block.key) ? block.bytes : 0),
+        0,
+      ),
       listChanged,
       given,
     });
@@ -161,9 +170,11 @@ function sameKeys(a: readonly string[], b: readonly string[]): boolean {
 
 /**
  * What the model can see of the pinned files and notes: `current` when the
- * newest copy written after the latest compaction was made for `keys`,
- * `other-list` when it was made for other pins, `none` when there is no such
- * copy; and which pins those copies gave with their text.
+ * newest copy written after the latest compaction was made for `keys` and
+ * every pin it calls given earlier still has its text in view, `other-list`
+ * when it was made for other pins, `none` when there is no such copy; which
+ * pins those copies gave with their text; and whether an older copy is still
+ * among the messages.
  *
  * In the model's context a compaction's retained trail follows its summary, so
  * position cannot tell a kept copy from a fresh one; the time each was written
@@ -174,11 +185,14 @@ function sameKeys(a: readonly string[], b: readonly string[]): boolean {
  *
  * The NEWEST copy decides, not any copy: after the pins change from A to B and
  * back to A, the old A copy is still in view, but the session was last given B.
+ * And a copy that names a pin as given earlier is current only while the text
+ * it points to is in view: a history limit can cut the copy that gave it
+ * (review of pins, should-fix 5).
  */
 function copyInView(
   messages: readonly AgentMessage[],
   keys: readonly string[],
-): { state: "current" | "other-list" | "none"; given: Set<string> } {
+): { state: "current" | "other-list" | "none"; given: Set<string>; older: boolean } {
   let compactedAt: number | undefined;
   for (const message of messages) {
     const at = (message as { role?: unknown }).role === "compactionSummary" ? timestampOf(message) : undefined;
@@ -186,25 +200,32 @@ function copyInView(
       compactedAt = compactedAt === undefined ? at : Math.max(compactedAt, at);
     }
   }
-  let newest: string[] | undefined;
+  let newest: PinnedCopyBlock[] | undefined;
+  let older = false;
   const given = new Set<string>();
   for (const message of messages) {
     if (!isPinnedFilesMessage(message)) {
       continue;
     }
     const writtenAt = timestampOf(message);
-    if (compactedAt === undefined || (writtenAt !== undefined && writtenAt > compactedAt)) {
-      const blocks = pinnedCopyMessageBlocks(message);
-      newest = blocks.map((block) => block.key);
-      for (const block of blocks) {
-        if (block.withText) {
-          given.add(block.key);
-        }
+    if (compactedAt !== undefined && (writtenAt === undefined || writtenAt <= compactedAt)) {
+      older = true;
+      continue;
+    }
+    newest = pinnedCopyMessageBlocks(message);
+    for (const block of newest) {
+      if (block.gave === "text") {
+        given.add(block.key);
       }
     }
   }
   if (!newest) {
-    return { state: "none", given };
+    return { state: "none", given, older };
   }
-  return { state: sameKeys(newest, keys) ? "current" : "other-list", given };
+  const current =
+    sameKeys(
+      newest.map((block) => block.key),
+      keys,
+    ) && newest.every((block) => block.gave !== "earlier" || given.has(block.key));
+  return { state: current ? "current" : "other-list", given, older };
 }

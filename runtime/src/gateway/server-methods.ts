@@ -1,3 +1,4 @@
+import { createPinsHandlers } from "../agents/pins/pins-rpc.js";
 import { promptConfigHandlers } from "../agents/prompt-config/rpc.js";
 import { agentManagementHandlers } from "../agents/registry/management-rpc.js";
 import { skillsRpcHandlers } from "../agents/skills/rpc.js";
@@ -192,6 +193,8 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...createSharesHandlers(),
   // The arc journal (private-repo/1p/plans/arc/PLAN.md, "The journal"): append and query.
   ...createJournalHandlers(),
+  // Pins on a session, for the operator's own surfaces: list, add, remove (agents/pins/pins-service.ts).
+  ...createPinsHandlers(),
   ...chatHistoryPageHandlers,
   ...inboxHandlers,
   ...chatMutationHandlers,

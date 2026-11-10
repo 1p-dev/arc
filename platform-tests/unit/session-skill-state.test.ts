@@ -115,6 +115,22 @@ describe("clearSessionSkillStateForProjectChange", () => {
     expect(getLoadedSkills(AGENT_ID, sessionKey)).toEqual([]);
   });
 
+  // Review of pins, should-fix 11: a skill loaded again after the move is not
+  // shown as pinned by whoever pinned it before.
+  it("drops who pinned each cleared skill, and keeps every other pin", async () => {
+    const by = { sessionKey: "agent:bay:main" };
+    await seed(sessionKey, {
+      loadedSkills: ["a"],
+      pins: [
+        { id: "skill:a", kind: "skill", value: "a", by, at: 1 },
+        { id: "text:1", kind: "text", value: "kept", by, at: 1 },
+      ],
+    });
+    await clearSessionSkillStateForProjectChange(AGENT_ID, sessionKey);
+    const entry = SessionStore.get(storePath(), sessionKey) as Record<string, unknown> | undefined;
+    expect(entry?.pins).toEqual([{ id: "text:1", kind: "text", value: "kept", by, at: 1 }]);
+  });
+
   it("treats a snapshot without loaded skills as a change too", async () => {
     await seed(sessionKey, { skillsSnapshot: { hash: "y" } });
     expect(await clearSessionSkillStateForProjectChange(AGENT_ID, sessionKey)).toEqual({

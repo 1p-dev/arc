@@ -1,12 +1,9 @@
 /**
- * The store side of pins: read a session's row and write its `pins` field.
- *
- * Writes take the store's partial-update path, the one `tools_load` and
- * `skills_load` take, so a pin made mid-run is the live row's and a stale
- * run-end snapshot cannot put the old list back (`merge-load-state.ts`). Each
- * write also migrates an older build's `pinnedFiles` (dropped once `pins`
- * holds them) and drops a skill or tool entry whose name has left its
- * loader's store.
+ * The store side of pins: read a session's row and write its `pins` field,
+ * through the store's partial-update path, as `tools_load` and `skills_load`
+ * write, so a stale run-end snapshot cannot put the old list back
+ * (`merge-load-state.ts`). Each write drops a skill or tool record whose name
+ * has left its loader's store.
  */
 import { isDeepStrictEqual } from "node:util";
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -46,10 +43,10 @@ export async function writeSessionPins(params: {
         tools: existing.loadedTools ?? [],
       });
       pins = next;
-      if (isDeepStrictEqual(next, existing.pins) && existing.pinnedFiles === undefined) {
+      if (isDeepStrictEqual(next, existing.pins) || (next.length === 0 && existing.pins === undefined)) {
         return null;
       }
-      return { pins: next.length > 0 ? next : undefined, pinnedFiles: undefined };
+      return { pins: next.length > 0 ? next : undefined };
     });
   } catch (error) {
     // The cause goes to the log; the caller is told in plain words, never the

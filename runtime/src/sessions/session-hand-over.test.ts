@@ -85,7 +85,7 @@ describe("checkPinnedFiles: a file that cannot be read is refused visibly", () =
   const check = (pins: string[]) => checkPinnedFiles({ cfg, sessionKey, pins });
 
   it("passes when every file reads from the session's workspace", async () => {
-    expect(await check(["DIRECTIVE.md"])).toEqual({ ok: true });
+    expect(await check(["DIRECTIVE.md"])).toMatchObject({ ok: true, bytes: new Map([["DIRECTIVE.md", 9]]) });
   });
 
   it.each([
@@ -116,7 +116,7 @@ describe("checkPinnedFiles: a file that cannot be read is refused visibly", () =
 
   // Operator, 2026-11-10: no refusal on size; past 64 KB together is a warning.
   it("passes files that each fit, however large they are together", async () => {
-    expect(await check(["HALF-A.md", "HALF-B.md"])).toEqual({ ok: true });
+    expect(await check(["HALF-A.md", "HALF-B.md"])).toMatchObject({ ok: true });
   });
 
   it("resolves the root with the entry's inherited workspace", async () => {

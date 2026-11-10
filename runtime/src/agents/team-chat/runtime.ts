@@ -497,6 +497,8 @@ export function createAgentChatRuntime(
         sessionKey: exchange.incoming.toSessionKey,
         // The ended session whose position the new one took, under its new label.
         ...(exchange.replaced ? { replaced: exchange.replaced } : {}),
+        // The start's pins: the 64 KB warning, and a toolset's tools left out.
+        ...(exchange.pins ? { pins: exchange.pins } : {}),
       },
       [outgoingDescriptor],
     );
