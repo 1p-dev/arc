@@ -16,8 +16,9 @@
  *    approvals file, the `.env` files) are refused by real path through the
  *    protected-path policy before a byte is read, even when a workspace is
  *    registered somewhere that holds one;
- *  - at most the cap plus one byte is read, whatever the size said, so a file
- *    another session grows after the check costs nothing (review finding 6);
+ *  - at most the process bound plus one byte is read (`MAX_PIN_BYTES`),
+ *    whatever the size said, so a file another session grows after the check
+ *    costs nothing (review finding 6);
  *  - the bytes must be UTF-8 text.
  *
  * Every outcome is a value, never a throw. A refusal never says which guard
@@ -31,9 +32,9 @@ import path from "node:path";
 import { type AgentProtectedPathPolicy, keptAgentProtectedPathPolicy } from "../infra/agent-protected-path.js";
 import { openFileWithinRoot, type SafeOpenResult, SafeOpenError } from "../infra/fs-safe.js";
 import { isNotFoundPathError } from "../infra/path-guards.js";
-import { MAX_PINNED_FILE_BYTES, MAX_PINNED_TOTAL_BYTES, pinnedPathRefusal } from "./pinned-files.js";
+import { MAX_PIN_BYTES, pinnedPathRefusal } from "./pinned-files.js";
 
-export type PinnedFileFailure = "missing" | "refused" | "too-large" | "over-total" | "not-text";
+export type PinnedFileFailure = "missing" | "refused" | "too-large" | "not-text";
 
 export type PinnedFileRead =
   | { pin: string; ok: true; text: string; bytes: number }
@@ -79,10 +80,10 @@ export async function readPinnedFile(
       // closed either way, and nothing of it is read.
       return { pin, ok: false, failure: "refused" };
     }
-    if (opened.stat.size > MAX_PINNED_FILE_BYTES) {
+    if (opened.stat.size > MAX_PIN_BYTES) {
       return { pin, ok: false, failure: "too-large" };
     }
-    buffer = await readAtMost(opened.handle, MAX_PINNED_FILE_BYTES + 1);
+    buffer = await readAtMost(opened.handle, MAX_PIN_BYTES + 1);
   } catch {
     return { pin, ok: false, failure: "refused" };
   } finally {
@@ -90,7 +91,7 @@ export async function readPinnedFile(
   }
   // The size was checked on the open file; one that grew since is held to the
   // cap by what was actually read.
-  if (buffer.byteLength > MAX_PINNED_FILE_BYTES) {
+  if (buffer.byteLength > MAX_PIN_BYTES) {
     return { pin, ok: false, failure: "too-large" };
   }
   let text: string;
@@ -120,26 +121,15 @@ async function readAtMost(handle: FileHandle, limit: number): Promise<Buffer> {
 }
 
 /**
- * Read every pin, in the order the creator gave them, and hold them to the
- * total: a file that would take the pinned files past it together is marked
- * `over-total`, and the files after it that still fit are delivered.
+ * Read every pin, in the order it was pinned. No total is held to: how much
+ * the pins take of a context window is a warning to whoever pins
+ * (`session-pins.ts`), never a file left out.
  */
 export async function loadPinnedFiles(
   params: { root: string; pins: readonly string[] },
   deps: PinnedFileReadDeps = {},
 ): Promise<PinnedFileRead[]> {
-  const reads = await Promise.all(params.pins.map((pin) => readPinnedFile({ root: params.root, pin }, deps)));
-  let used = 0;
-  return reads.map((read) => {
-    if (!read.ok) {
-      return read;
-    }
-    if (used + read.bytes > MAX_PINNED_TOTAL_BYTES) {
-      return { pin: read.pin, ok: false, failure: "over-total" };
-    }
-    used += read.bytes;
-    return read;
-  });
+  return await Promise.all(params.pins.map((pin) => readPinnedFile({ root: params.root, pin }, deps)));
 }
 
 /**

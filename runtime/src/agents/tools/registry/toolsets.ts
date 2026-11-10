@@ -376,13 +376,14 @@ const TOOLSET_LIST: readonly Toolset[] = [
   // so one load equips it: teammate starts and messages the sessions below
   // (with their pinned files and label), oc_subagents shows the tree, steers
   // or stops a branch and sets the session's own status line, and timer wakes
-  // the session to check on its branch.
+  // the session to check on its branch. `pins` is every session's, not arc's;
+  // arc keeps its directives and notes with it.
   {
     id: "arc",
     label: "Arc",
     description:
-      "Work in an arc tree: start and message the sessions below you (teammate), see the tree, set your status line, steer or stop a branch (oc_subagents), schedule a check-in (timer), and write and read the journal of your branch, your tree or everything.",
-    tools: ["journal", "teammate", "oc_subagents", "timer"],
+      "Work in an arc tree: start and message the sessions below you (teammate), see the tree, set your status line, steer or stop a branch (oc_subagents), schedule a check-in (timer), write and read the journal of your branch, your tree or everything, and pin files, notes, skills and tools to yourself or a session below you (pins).",
+    tools: ["journal", "teammate", "oc_subagents", "timer", "pins"],
   },
 ];
 

@@ -7,7 +7,7 @@ import { jsonResult, textResult } from "./common.js";
 import type { AnyAgentTool } from "./common.js";
 
 const TeammateToolSchema = Type.Object({
-  action: Type.Union([Type.Literal("start"), Type.Literal("send"), Type.Literal("wait"), Type.Literal("pin")]),
+  action: Type.Union([Type.Literal("start"), Type.Literal("send"), Type.Literal("wait")]),
   agentId: Type.Optional(
     Type.String({
       minLength: 1,
@@ -20,7 +20,7 @@ const TeammateToolSchema = Type.Object({
     Type.String({
       minLength: 1,
       description:
-        "Exact existing target for action=send or action=pin, or an optional new canonical key to create for action=start.",
+        "Exact existing target for action=send, or an optional new canonical key to create for action=start.",
     }),
   ),
   to: Type.Optional(
@@ -36,7 +36,7 @@ const TeammateToolSchema = Type.Object({
       minLength: 1,
       maxLength: 512,
       description:
-        "action=send or action=pin: targets an EXISTING session by its unique label (e.g. an ACP coding-harness session spawned with a label) when the exact sessionKey is not at hand. action=start: optional, the unique label the new session takes, its position in a team; refused while another session holds it, unless that one is below you and has ended, when its label moves to <label>~<id>.",
+        "action=send: targets an EXISTING session by its unique label (e.g. an ACP coding-harness session spawned with a label) when the exact sessionKey is not at hand. action=start: optional, the unique label the new session takes, its position in a team; refused while another session holds it, unless that one is below you and has ended, when its label moves to <label>~<id>.",
     }),
   ),
   title: Type.Optional(
@@ -56,12 +56,30 @@ const TeammateToolSchema = Type.Object({
   pinnedFiles: Type.Optional(
     Type.Array(Type.String({ minLength: 1 }), {
       description:
-        "action=start: optional, up to 4 files pinned to the new session, as paths in its workspace: its directive, and the shared one for its level. It gets their full text at its start and again after each compaction. action=pin: required, the list that replaces the pins of a session below you (sessionKey or label), or of your own when nothing created you. To change a file's text, edit it and tell the session.",
+        "action=start only. Optional. Files pinned to the new session, as paths in its workspace, such as its directive and the shared one for its level. It gets their full text before its first model call and again after each compaction. Files and texts together up to 20. To change a file's text, edit it and tell the session; on a live session, use the pins tool.",
     }),
+  ),
+  pinnedText: Type.Optional(
+    Type.Array(
+      Type.Object({
+        text: Type.String({ minLength: 1 }),
+        title: Type.Optional(Type.String({ maxLength: 80 })),
+      }),
+      {
+        description:
+          "action=start only. Optional. Texts pinned to the new session, each with an optional short title, given like pinnedFiles.",
+      },
+    ),
   ),
   skills: Type.Optional(
     Type.Array(Type.String({ minLength: 1 }), {
       description: "action=start only. Optional. Skills the new session keeps for its life, by name. Up to 8.",
+    }),
+  ),
+  tools: Type.Optional(
+    Type.Array(Type.String({ minLength: 1 }), {
+      description:
+        "action=start only. Optional. Tool names or toolset ids loaded for the new session before its first turn, within its agent's tool policy. One that cannot be loaded fails the start.",
     }),
   ),
   message: Type.Optional(
@@ -232,9 +250,6 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         // action=start that took its label from an ended session below: which,
         // and the label that session keeps now.
         ...(details.replaced !== undefined ? { replaced: details.replaced } : {}),
-        // action=pin: the list the session now has, and whether it already had it.
-        ...(details.pinnedFiles !== undefined ? { pinnedFiles: details.pinnedFiles } : {}),
-        ...(details.unchanged === true ? { unchanged: true } : {}),
       };
       const teamChatMessages = Array.isArray(details.teamChatMessages) ? details.teamChatMessages : [];
       return textResult(JSON.stringify(payload, null, 2), {

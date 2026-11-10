@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_PINNED_FILES, pinnedPathRefusal, readPinnedFiles } from "./pinned-files.js";
+import { MAX_PINS, pinnedPathRefusal, readPinnedFiles } from "./pinned-files.js";
 
 describe("readPinnedFiles", () => {
   it.each([undefined, null, []])("no pins is %j", (raw) => {
@@ -28,11 +28,11 @@ describe("readPinnedFiles", () => {
     expect(readPinnedFiles(["a.md", 7])).toMatchObject({ ok: false });
   });
 
-  it(`more than ${MAX_PINNED_FILES} distinct pins are refused`, () => {
-    const pins = Array.from({ length: MAX_PINNED_FILES + 1 }, (_, index) => `d/${index}.md`);
+  it(`more than ${MAX_PINS} distinct pins are refused`, () => {
+    const pins = Array.from({ length: MAX_PINS + 1 }, (_, index) => `d/${index}.md`);
     expect(readPinnedFiles(pins)).toEqual({
       ok: false,
-      message: `pinnedFiles may name at most ${MAX_PINNED_FILES} files`,
+      message: `pinnedFiles may name at most ${MAX_PINS} files`,
     });
   });
 

@@ -98,12 +98,12 @@ const HOUR_MS = 60 * 60 * 1000;
 const LOCAL_ADDRESS_ARGS = ["sessionKey", "label", "threadId"] as const;
 
 /**
- * What only a session on THIS instance can be handed (arc): files pinned to it
- * and skills it keeps, read and loaded here. Sent to another instance they
+ * What only a session on THIS instance can be handed (arc): files and texts
+ * pinned to it, skills it keeps and tools loaded for it, read and loaded here. Sent to another instance they
  * would be dropped in silence, and the starter would believe its directive
  * went with the message.
  */
-const LOCAL_HAND_OVER_ARGS = ["pinnedFiles", "skills"] as const;
+const LOCAL_HAND_OVER_ARGS = ["pinnedFiles", "pinnedText", "skills", "tools"] as const;
 
 /**
  * Why an action that needs a thread cannot have one here.

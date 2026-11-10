@@ -333,7 +333,7 @@ async function createTeamChatSession(params: {
   pin?: TeamChatSessionPin;
   /** What the starter called this chat and what it said it is for, already trimmed. */
   identity?: TeamChatSessionIdentity;
-  /** The pins and kept skills `start` named, already validated; checked against the new workspace below. */
+  /** The files, texts, skills and tools `start` named, already validated; pinned to the new session below. */
   handOver?: SessionHandOver;
   cfg: AgentChatToolContext["cfg"];
   /** How far the starter reaches below it: whether it may take a label from an ended session there. */
@@ -417,14 +417,16 @@ async function createTeamChatSession(params: {
       throw new Error(refused.message ?? `The gateway refused the model ${refused.candidate ?? ""}`.trim());
     }
     params.deps.inheritSessionProjectId(params.oriented.senderSessionKey, params.oriented.recipientSessionKey);
-    // The files pinned to it and the skills it keeps, once its row and project
-    // exist, so every pin is checked against the workspace it will be read
-    // from. A refusal rolls the session back below.
+    // Its files, texts, skills and tools, once its row and project exist, so
+    // every file is checked against the workspace it will be read from and
+    // every tool against its agent's policy. A refusal rolls the session back
+    // below.
     if (params.handOver) {
       const applied = await params.deps.applySessionHandOver({
         cfg: params.cfg,
         sessionKey: params.oriented.recipientSessionKey,
         handOver: params.handOver,
+        pinnedBy: params.oriented.senderSessionKey,
         caller: "team-chat:start",
       });
       if (!applied.ok) {

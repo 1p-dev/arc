@@ -1,197 +1,171 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { PlayerOneConfig } from "../config/config.js";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearConfigCache, writeConfigFile, type PlayerOneConfig } from "../config/config.js";
+import type { SessionEntry } from "../config/sessions.js";
+import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
+import { loadSessionEntry } from "../gateway/session-utils.js";
 
-// Arc lane B review, finding 4: a CLI-backed turn takes one prompt and never
-// passes through the attempt that delivers pinned files, so pins on a session
-// whose model is CLI-backed would never arrive. They are refused at creation.
+/**
+ * `teammate` start's hand-over on a real (tiny) store: everything the creator
+ * hands the new session is on its row before its first turn runs, so its
+ * first model call has the skills in its prompt, the tools in its tool list
+ * and the files and texts in its `pinned-files` entry. The start runs the
+ * hand-over before it delivers the first message (`team-chat/runtime.hand-over.test.ts`).
+ */
 
-const loadEntryMock = vi.hoisted(() => vi.fn());
-const updateStoreMock = vi.hoisted(() => vi.fn());
-const checkMock = vi.hoisted(() => vi.fn());
-
-vi.mock("../gateway/session-utils.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../gateway/session-utils.js")>()),
-  loadSessionEntry: loadEntryMock,
-  resolveGatewaySessionStoreTarget: (params: { key: string }) => ({
-    storePath: "/tmp/session-hand-over-apply.json",
-    canonicalKey: params.key,
-    storeKeys: [params.key],
-  }),
-  pruneLegacyStoreKeys: () => {},
-}));
-vi.mock("../config/sessions.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../config/sessions.js")>()),
-  updateSessionStoreKeys: updateStoreMock,
-}));
-vi.mock("../sessions/session-hand-over.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../sessions/session-hand-over.js")>()),
-  checkPinnedFilesAtCreation: checkMock,
+const rootMock = vi.hoisted(() => vi.fn());
+vi.mock("../sessions/pinned-files-root.js", () => ({ resolvePinnedFilesRoot: rootMock }));
+const allowlistMock = vi.hoisted(() => vi.fn());
+vi.mock("./tools/policy/allowlist.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./tools/policy/allowlist.js")>()),
+  readAgentToolAllowlist: allowlistMock,
 }));
 
 const { applySessionHandOver } = await import("./session-hand-over-apply.js");
+const { recordPluginTool } = await import("./tools/registry/catalog.js");
+const { preparePinnedFiles } = await import("./pi-embedded-runner/pinned-files-context.js");
 
-const cfg = { agents: { list: [{ id: "worker" }] } } as PlayerOneConfig;
-const sessionKey = "agent:worker:subagent:a2a-new";
-let written: Record<string, Record<string, unknown>>;
+const CREATOR = "agent:main:subagent:lead";
+const NEW = "agent:worker:subagent:a2a-new";
+
+let tempRoot = "";
+let previousStateDir: string | undefined;
+let cfg: PlayerOneConfig;
+
+function seed(stateDir: string, agentId: string, rows: Record<string, Partial<SessionEntry>>): void {
+  const dir = path.join(stateDir, "agents", agentId, "sessions");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "sessions.json"), JSON.stringify(rows), "utf8");
+}
+
+async function setUp(newRow: Partial<SessionEntry> = {}) {
+  const stateDir = path.join(tempRoot, "state");
+  seed(stateDir, "main", { [CREATOR]: { sessionId: "s-lead", updatedAt: 1, label: "lead" } });
+  seed(stateDir, "worker", { [NEW]: { sessionId: "s-new", updatedAt: 1, spawnedBy: CREATOR, ...newRow } });
+  clearConfigCache();
+  await writeConfigFile(cfg);
+  clearConfigCache();
+}
 
 beforeEach(() => {
-  loadEntryMock.mockReset();
-  updateStoreMock.mockReset();
-  checkMock.mockReset();
-  checkMock.mockResolvedValue({ ok: true });
-  // The row exists before its hand-over: start creates it first, pin needs it.
-  written = { [sessionKey]: { sessionId: "s", updatedAt: 1 } };
-  updateStoreMock.mockImplementation(
-    // Returns what the mutation returns, as the store's own update does.
-    async ({ mutate }: { mutate: (store: Record<string, Record<string, unknown>>) => unknown }) =>
-      await mutate(written),
-  );
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  tempRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "session-hand-over-apply-")));
+  const stateDir = path.join(tempRoot, "state");
+  const workspace = path.join(tempRoot, "workspace");
+  fs.mkdirSync(path.join(workspace, "arc"), { recursive: true });
+  fs.writeFileSync(path.join(workspace, "arc", "DIRECTIVE.md"), "Write the release notes.\n");
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  setSessionsDbPathForTests(path.join(stateDir, "sessions.db"));
+  cfg = {
+    session: { mainKey: "main", store: path.join(stateDir, "agents", "{agentId}", "sessions", "sessions.json") },
+    agents: { list: [{ id: "main", default: true }, { id: "worker" }] },
+  } as PlayerOneConfig;
+  rootMock.mockReset();
+  rootMock.mockReturnValue({ ok: true, root: workspace });
+  allowlistMock.mockReset();
+  allowlistMock.mockResolvedValue(null);
+  for (const name of ["journal", "timer", "teammate", "oc_subagents", "pins", "oc_cron"]) {
+    recordPluginTool({ name, description: `The ${name} tool.` });
+  }
 });
 
-const onModel = (provider: string, model: string) =>
-  loadEntryMock.mockReturnValue({ entry: { sessionId: "s", updatedAt: 1, modelProvider: provider, model } });
-
-describe("applySessionHandOver", () => {
-  it.each(["claude-cli", "codex-cli"])(
-    "refuses pins for a session on a CLI-backed model (%s), reading and writing nothing",
-    async (provider) => {
-      onModel(provider, "some-model");
-      const applied = await applySessionHandOver({
-        cfg,
-        sessionKey,
-        handOver: { pinnedFiles: ["arc/DIRECTIVE.md"] },
-        caller: "test",
-      });
-
-      expect(applied).toMatchObject({ ok: false });
-      expect(!applied.ok && applied.message).toContain(`CLI-backed model (${provider})`);
-      expect(checkMock).not.toHaveBeenCalled();
-      expect(updateStoreMock).not.toHaveBeenCalled();
-    },
-  );
-
-  it("writes pins and skills for a session on an API-backed model", async () => {
-    onModel("anthropic", "claude-opus-5-5");
-    const applied = await applySessionHandOver({
-      cfg,
-      sessionKey,
-      handOver: { pinnedFiles: ["arc/DIRECTIVE.md"], skills: ["delegate"] },
-      caller: "test",
-    });
-
-    expect(applied).toEqual({ ok: true });
-    expect(written[sessionKey]).toMatchObject({ pinnedFiles: ["arc/DIRECTIVE.md"], loadedSkills: ["delegate"] });
-  });
-
-  it("still hands skills alone to a CLI-backed session", async () => {
-    onModel("claude-cli", "some-model");
-    const applied = await applySessionHandOver({ cfg, sessionKey, handOver: { skills: ["delegate"] }, caller: "test" });
-
-    expect(applied).toEqual({ ok: true });
-    expect(written[sessionKey]).toMatchObject({ loadedSkills: ["delegate"] });
-  });
+afterEach(() => {
+  closeSessionsDb();
+  setSessionsDbPathForTests(null);
+  clearConfigCache();
+  if (previousStateDir === undefined) {
+    delete process.env.PLAYER_ONE_STATE_DIR;
+  } else {
+    process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
+  }
+  fs.rmSync(tempRoot, { recursive: true, force: true });
 });
 
-// Arc lane D: `teammate` pin replaces a live session's list through the same
-// checks, reading from where delivery reads.
-describe("applySessionHandOver for a pin on a live session", () => {
-  it("replaces the stored list rather than adding to it", async () => {
-    onModel("anthropic", "claude-opus-5-5");
-    written[sessionKey] = { ...written[sessionKey], pinnedFiles: ["arc/OLD.md", "arc/SHARED.md"] };
-    const applied = await applySessionHandOver({
-      cfg,
-      sessionKey,
-      handOver: { pinnedFiles: ["arc/NEW.md"] },
-      caller: "teammate:pin",
-      act: "pin",
+const handOver = (value: Parameters<typeof applySessionHandOver>[0]["handOver"]) =>
+  applySessionHandOver({ cfg, sessionKey: NEW, handOver: value, pinnedBy: CREATOR, caller: "test" });
+
+describe("teammate start's hand-over", () => {
+  it("skills and tools pinned at start are loaded before the first model call, with the files and texts, all as the creator's", async () => {
+    await setUp();
+    const applied = await handOver({
+      pinnedFiles: ["arc/DIRECTIVE.md"],
+      pinnedText: [{ text: "Keep notes in arc/work/writer.", title: "Notes" }],
+      skills: ["delegate"],
+      tools: ["arc"],
     });
 
     expect(applied).toEqual({ ok: true });
-    expect(written[sessionKey]?.pinnedFiles).toEqual(["arc/NEW.md"]);
+    const entry = loadSessionEntry(NEW).entry;
+    expect(entry?.loadedSkills).toEqual(["delegate"]);
+    expect(entry?.loadedTools).toEqual(["journal", "teammate", "oc_subagents", "timer", "pins"]);
+    expect(new Set(entry?.pins?.map((pin) => pin.by?.sessionKey))).toEqual(new Set([CREATOR]));
+    expect(entry?.pins?.map((pin) => pin.kind)).toEqual([
+      "file",
+      "text",
+      "skill",
+      "tool",
+      "tool",
+      "tool",
+      "tool",
+      "tool",
+    ]);
+    // The first model call's entry carries both, as the manager's.
+    const prepared = await preparePinnedFiles({ cfg, sessionKey: NEW, entry });
+    expect(prepared?.text).toContain("Write the release notes.");
+    expect(prepared?.text).toContain('title="Notes" by="your manager"');
   });
 
-  it("checks the files in the entry's inherited workspace, the one delivery reads", async () => {
-    loadEntryMock.mockReturnValue({
-      entry: {
-        sessionId: "s",
-        updatedAt: 1,
-        modelProvider: "anthropic",
-        model: "m",
-        spawnedWorkspaceDir: "/inherited",
-      },
-    });
-    await applySessionHandOver({ cfg, sessionKey, handOver: { pinnedFiles: ["a.md"] }, caller: "t", act: "pin" });
-
-    expect(checkMock).toHaveBeenCalledWith(expect.objectContaining({ spawnedWorkspaceDir: "/inherited", act: "pin" }));
-  });
-
-  it("a CLI-backed session is refused with what was left undone, not a start's advice", async () => {
-    onModel("claude-cli", "some-model");
-    const applied = await applySessionHandOver({
-      cfg,
-      sessionKey,
-      handOver: { pinnedFiles: ["a.md"] },
-      caller: "t",
-      act: "pin",
-    });
-
-    expect(!applied.ok && applied.message).toContain("Nothing was pinned: the session keeps the files it had.");
-    expect(!applied.ok && applied.message).not.toContain("No session was created");
-    expect(!applied.ok && applied.message).not.toContain("Start it on");
-  });
-
-  it.each([
-    ["by its key", "agent:codex:acp:harness-1", {}],
-    ["by its stored harness state", sessionKey, { acp: { state: "idle" } }],
-  ])(
-    "a coding-harness session is refused, %s: its turns never pass through what delivers pins",
-    async (_case, key, extra) => {
-      loadEntryMock.mockReturnValue({ entry: { sessionId: "s", updatedAt: 1, modelProvider: "anthropic", ...extra } });
-      const applied = await applySessionHandOver({
-        cfg,
-        sessionKey: key,
-        handOver: { pinnedFiles: ["a.md"] },
-        caller: "t",
-        act: "pin",
-      });
-
-      expect(!applied.ok && applied.message).toContain("cannot be used for a coding-harness session");
-      expect(checkMock).not.toHaveBeenCalled();
-      expect(updateStoreMock).not.toHaveBeenCalled();
-    },
-  );
-
-  // Review of lane D, finding 8: a failed write said "The new session's ...
-  // not saved: <raw error>", wrong for a pin and able to name a store path.
-  it.each([
-    ["pin", "The pinned files could not be saved. Nothing was pinned: the session keeps the files it had."],
-    ["start", "The new session's pinned files and skills could not be saved. No session was created."],
-  ] as const)("a write that fails says so in the %s's own words, with no raw error or path", async (act, words) => {
-    onModel("anthropic", "claude-opus-5-5");
-    updateStoreMock.mockRejectedValueOnce(new Error("SQLITE_BUSY: database is locked at /data/state/sessions.db"));
-    const applied = await applySessionHandOver({
-      cfg,
-      sessionKey,
-      handOver: { pinnedFiles: ["a.md"] },
-      caller: "t",
-      act,
-    });
-
-    expect(applied).toEqual({ ok: false, message: words });
-  });
-
-  it("a row deleted since the checks is not written again as a stub", async () => {
-    onModel("anthropic", "claude-opus-5-5");
-    delete written[sessionKey];
-    const applied = await applySessionHandOver({
-      cfg,
-      sessionKey,
-      handOver: { pinnedFiles: ["a.md"] },
-      caller: "t",
-      act: "pin",
-    });
+  it("a tool that cannot be loaded for the new session's agent fails the start, naming why", async () => {
+    await setUp();
+    const applied = await handOver({ tools: ["journal", "oc_cron"] });
 
     expect(applied).toMatchObject({ ok: false });
-    expect(written[sessionKey]).toBeUndefined();
+    expect(!applied.ok && applied.message).toContain("oc_cron was not loaded");
+    expect(!applied.ok && applied.message).toContain("owner-only");
+    expect(!applied.ok && applied.message).toMatch(/No session was created\.$/);
+  });
+
+  it("a file that cannot be read fails the start", async () => {
+    await setUp();
+    const applied = await handOver({ pinnedFiles: ["arc/GONE.md"] });
+
+    expect(applied).toEqual({
+      ok: false,
+      message: `"arc/GONE.md" is not in the session's workspace. No session was created.`,
+    });
+  });
+
+  // Arc lane B review, finding 4: a CLI-backed turn never passes through the
+  // attempt that delivers pinned files and texts.
+  it.each(["claude-cli", "codex-cli"])(
+    "refuses files and texts for a session on a CLI-backed model (%s)",
+    async (provider) => {
+      await setUp({ modelProvider: provider, model: "some-model" });
+      const applied = await handOver({ pinnedText: [{ text: "x" }] });
+
+      expect(!applied.ok && applied.message).toContain(`CLI-backed model (${provider})`);
+      expect(loadSessionEntry(NEW).entry?.pins).toBeUndefined();
+    },
+  );
+
+  it("still hands skills alone to a CLI-backed session", async () => {
+    await setUp({ modelProvider: "claude-cli", model: "some-model" });
+    expect(await handOver({ skills: ["delegate"] })).toEqual({ ok: true });
+    expect(loadSessionEntry(NEW).entry?.loadedSkills).toEqual(["delegate"]);
+  });
+
+  it("a coding-harness session takes no files or texts: its turns never pass through what delivers them", async () => {
+    await setUp({ acp: { state: "idle" } as SessionEntry["acp"] });
+    const applied = await handOver({ pinnedFiles: ["arc/DIRECTIVE.md"] });
+
+    expect(!applied.ok && applied.message).toContain("coding-harness session");
+  });
+
+  it("an empty hand-over writes nothing", async () => {
+    await setUp();
+    expect(await handOver({})).toEqual({ ok: true });
+    expect(loadSessionEntry(NEW).entry?.pins).toBeUndefined();
   });
 });

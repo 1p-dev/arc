@@ -7,14 +7,22 @@ import {
   isPinnedFilesMessage,
   prepareSystemMessagesForModel,
 } from "../../system-message-context.js";
-import { buildPinnedFilesEntry, type PreparedPinnedFiles } from "../pinned-files-context.js";
+import {
+  buildPinnedFilesEntry,
+  PINNED_FILES_HEADER,
+  type PinnedBlock,
+  type PreparedPinnedFiles,
+  renderPinnedFilesText,
+} from "../pinned-files-context.js";
 import { attachPinnedFiles } from "./attach-pinned-files.js";
 import { attachTrailingModelContext } from "./attach-trailing-model-context.js";
 
-// Arc: a session's pinned files reach its model before the first model call
-// and again after every compaction, as an append-only `pinned-files` entry, and
-// never twice while a copy is in view. These drive the real pi agent loop, so
-// the polls, calls and tool results are the ones production makes.
+// A session's pinned files and notes reach its model before the first model
+// call and again after every compaction, as an append-only `pinned-files`
+// entry, and never twice while a copy is in view. These drive the real pi agent
+// loop, so the polls, calls and tool results are the ones production makes.
+// The DIRECTIVE strings are copies as lane B wrote them, already in stored
+// transcripts: they must read the same as copies written now.
 
 const usage = {
   input: 1,
@@ -39,11 +47,33 @@ const model: Model<"openai-completions"> = {
 };
 
 const DIRECTIVE_V1 = '<pinned-file path="arc/DIRECTIVE.md">\nKeep the release notes current.\n</pinned-file>';
-const DIRECTIVE_V2 = '<pinned-file path="arc/DIRECTIVE.md">\nShip the release notes today.\n</pinned-file>';
 
-function prepared(text: string): PreparedPinnedFiles {
-  return { text, files: 1, unreadable: 0, bytes: text.length };
+/** A block as `preparePinnedFiles` builds it: a file by its path, a note by its id. */
+function block(key: string, body: string, kind: "file" | "note" = "file"): PinnedBlock {
+  const open =
+    kind === "file" ? `<pinned-file path=${JSON.stringify(key)}` : `<pinned-note id=${JSON.stringify(key)} by="you"`;
+  const close = kind === "file" ? "</pinned-file>" : "</pinned-note>";
+  return {
+    key,
+    full: `${open}>\n${body}\n${close}`,
+    given: `${open} given="earlier" />`,
+    hasText: true,
+    bytes: body.length,
+  };
 }
+
+function prepared(...blocks: PinnedBlock[]): PreparedPinnedFiles {
+  const shape = { header: PINNED_FILES_HEADER, blocks };
+  return {
+    ...shape,
+    text: renderPinnedFilesText(shape),
+    unreadable: 0,
+    bytes: blocks.reduce((sum, b) => sum + b.bytes, 0),
+  };
+}
+
+const V1 = () => prepared(block("arc/DIRECTIVE.md", "Keep the release notes current."));
+const V2 = () => prepared(block("arc/DIRECTIVE.md", "Ship the release notes today."));
 
 function assistant(content: AssistantMessage["content"], stopReason: AssistantMessage["stopReason"]): AssistantMessage {
   return {
@@ -100,7 +130,7 @@ function agentWith(messages: AgentMessage[]) {
  * counts, and a second copy shows.
  */
 const copiesIn = (messages: readonly unknown[]) =>
-  messages.filter((message) => JSON.stringify(message).includes("pinned-file path="));
+  messages.filter((message) => /<pinned-(file path|note id)=/.test(JSON.stringify(message)));
 
 /** A pinned-files copy as the next attempt reads it back: converted, its typed metadata gone. */
 function replayedCopy(text: string): AgentMessage {
@@ -115,7 +145,7 @@ const reply = (text: string): AgentMessage => assistant([{ type: "text", text }]
 describe("the pinned files reach the model (attach-pinned-files)", () => {
   it("before the first model call of a session, right after its first message", async () => {
     const { agent, requests } = agentWith([]);
-    attachPinnedFiles(agent, { prepared: prepared(DIRECTIVE_V1) });
+    attachPinnedFiles(agent, { prepared: V1() });
     await agent.prompt("Start on the release notes.");
 
     const first = requests[0];
@@ -127,7 +157,7 @@ describe("the pinned files reach the model (attach-pinned-files)", () => {
 
   it("is written once: every later call of the run carries the same copy and nothing is added", async () => {
     const { agent, requests } = agentWith([]);
-    attachPinnedFiles(agent, { prepared: prepared(DIRECTIVE_V1) });
+    attachPinnedFiles(agent, { prepared: V1() });
     await agent.prompt("Start.");
 
     expect(requests).toHaveLength(2);
@@ -147,7 +177,7 @@ describe("the pinned files reach the model (attach-pinned-files)", () => {
       timestamp: 1,
     } as unknown as AgentMessage;
     const { agent } = agentWith([checkpoint, operator("Where were we?"), reply("On the notes.")]);
-    attachPinnedFiles(agent, { prepared: prepared(DIRECTIVE_V2) });
+    attachPinnedFiles(agent, { prepared: V2() });
     await agent.prompt("Carry on.");
 
     const messages = agent.state.messages;
@@ -165,7 +195,7 @@ describe("the pinned files reach the model (attach-pinned-files)", () => {
     "is not added while a copy is in view %s: a cancelled, failed or skipped compaction loses nothing and doubles nothing",
     async (_shape, copy) => {
       const { agent, requests } = agentWith([operator("Start."), copy(), reply("Started.")]);
-      attachPinnedFiles(agent, { prepared: prepared(DIRECTIVE_V1) });
+      attachPinnedFiles(agent, { prepared: V1() });
       await agent.prompt("Carry on.");
 
       for (const request of requests) {
@@ -176,7 +206,7 @@ describe("the pinned files reach the model (attach-pinned-files)", () => {
 
   it("is not re-sent because a file changed while a copy is in view: a change is told, and read at the next delivery", async () => {
     const { agent, requests } = agentWith([operator("Start."), buildPinnedFilesEntry(DIRECTIVE_V1), reply("Started.")]);
-    attachPinnedFiles(agent, { prepared: prepared(DIRECTIVE_V2) });
+    attachPinnedFiles(agent, { prepared: V2() });
     await agent.prompt("The directive changed: ship today.");
 
     expect(copiesIn(requests.at(-1) ?? [])).toHaveLength(1);
@@ -195,7 +225,7 @@ describe("the pinned files reach the model (attach-pinned-files)", () => {
       keptCopy,
       { ...reply("Started."), timestamp: 300 } as AgentMessage,
     ]);
-    attachPinnedFiles(agent, { prepared: prepared(DIRECTIVE_V2) });
+    attachPinnedFiles(agent, { prepared: V2() });
     await agent.prompt("Carry on.");
 
     const copies = copiesIn(agent.state.messages);
@@ -212,7 +242,7 @@ describe("the pinned files reach the model (attach-pinned-files)", () => {
       freshCopy,
       { ...reply("Carrying on."), timestamp: 1_300 } as AgentMessage,
     ]);
-    attachPinnedFiles(agent, { prepared: prepared(DIRECTIVE_V2) });
+    attachPinnedFiles(agent, { prepared: V2() });
     await agent.prompt("And the appendix?");
 
     for (const request of requests) {
@@ -223,7 +253,7 @@ describe("the pinned files reach the model (attach-pinned-files)", () => {
   it("a compaction summary with no time does not make every copy stale", async () => {
     const checkpoint = { role: "compactionSummary", summary: "Earlier work.", tokensBefore: 9_000 };
     const { agent, requests } = agentWith([checkpoint as unknown as AgentMessage]);
-    attachPinnedFiles(agent, { prepared: prepared(DIRECTIVE_V1) });
+    attachPinnedFiles(agent, { prepared: V1() });
     await agent.prompt("Start.");
 
     // One copy, written before the first call and carried by the second.
@@ -231,18 +261,23 @@ describe("the pinned files reach the model (attach-pinned-files)", () => {
     expect(copiesIn(requests[1])).toHaveLength(1);
   });
 
-  // Arc lane D: `teammate` action=pin replaces a session's list. A copy counts
-  // as in view only when it was made for the list pinned now.
+  // The `pins` tool adds and removes files and notes. A copy counts as in view
+  // only when it was made for the pins held now.
   describe("a copy made for another list does not count", () => {
     const BOTH =
       '<pinned-file path="arc/DIRECTIVE.md">\nShip the release notes today.\n</pinned-file>\n\n<pinned-file path="arc/workers/SHARED.md">\nWorkers journal every five minutes.\n</pinned-file>';
+    const both = () =>
+      prepared(
+        block("arc/DIRECTIVE.md", "Ship the release notes today."),
+        block("arc/workers/SHARED.md", "Workers journal every five minutes."),
+      );
 
     it.each([
       ["as stored", () => buildPinnedFilesEntry(DIRECTIVE_V1)],
       ["as replayed after a reload", () => replayedCopy(DIRECTIVE_V1)],
     ])("a changed list is delivered at the next model call, the old copy %s", async (_shape, copy) => {
       const { agent, requests } = agentWith([operator("Start."), copy(), reply("Started.")]);
-      attachPinnedFiles(agent, { prepared: prepared(BOTH) });
+      attachPinnedFiles(agent, { prepared: both() });
       await agent.prompt("Carry on.");
 
       expect(copiesIn(requests[0])).toHaveLength(2);
@@ -258,7 +293,7 @@ describe("the pinned files reach the model (attach-pinned-files)", () => {
         buildPinnedFilesEntry(BOTH),
         reply("Started."),
       ]);
-      attachPinnedFiles(agent, { prepared: prepared(DIRECTIVE_V1) });
+      attachPinnedFiles(agent, { prepared: V1() });
       await agent.prompt("Carry on.");
 
       expect(copiesIn(requests[0])).toHaveLength(3);
@@ -269,51 +304,82 @@ describe("the pinned files reach the model (attach-pinned-files)", () => {
     // stays in view; the new one must say a file it does not name is gone.
     it("a copy for a changed list says it replaces every earlier copy, so a dropped file is gone", async () => {
       const { agent, requests } = agentWith([operator("Start."), buildPinnedFilesEntry(BOTH), reply("Started.")]);
-      attachPinnedFiles(agent, { prepared: prepared(DIRECTIVE_V1) });
+      attachPinnedFiles(agent, { prepared: V1() });
       await agent.prompt("Carry on.");
 
       const latest = JSON.stringify(copiesIn(requests[0]).at(-1));
       expect(latest).toContain("replaces every earlier copy");
-      expect(latest).toContain("a file not named here is no longer pinned");
+      expect(latest).toContain("one not named here is no longer pinned");
     });
 
     it("the first copy of a session says nothing about earlier copies", async () => {
       const { agent, requests } = agentWith([]);
-      attachPinnedFiles(agent, { prepared: prepared(DIRECTIVE_V1) });
+      attachPinnedFiles(agent, { prepared: V1() });
       await agent.prompt("Start.");
 
       expect(JSON.stringify(copiesIn(requests[0]).at(-1))).not.toContain("replaces every earlier copy");
     });
 
-    it("the 32 KiB cap holds across what is in view: a changed list whose text would pass it is named, not repeated", async () => {
-      const big = `<pinned-file path="arc/BIG.md">\n${"b".repeat(30 * 1024)}\n</pinned-file>`;
-      const next = `<pinned-file path="arc/NEXT.md">\n${"n".repeat(8 * 1024)}\n</pinned-file>`;
-      const { agent, requests } = agentWith([operator("Start."), buildPinnedFilesEntry(big), reply("Started.")]);
-      attachPinnedFiles(agent, { prepared: prepared(next) });
+    it("a copy for changed pins gives in full only what no copy in view gave: notes added one by one are never sent twice in a window", async () => {
+      const big = "b".repeat(30 * 1024);
+      const { agent, requests } = agentWith([
+        operator("Start."),
+        buildPinnedFilesEntry(
+          renderPinnedFilesText({ header: PINNED_FILES_HEADER, blocks: [block("arc/BIG.md", big)] }),
+        ),
+        reply("Started."),
+      ]);
+      attachPinnedFiles(agent, {
+        prepared: prepared(block("arc/BIG.md", big), block("text:0a1b2c3d", "My scope: the appendix.", "note")),
+      });
       await agent.prompt("Carry on.");
 
       const latest = JSON.stringify(copiesIn(requests[0]).at(-1));
-      expect(latest).toContain('path=\\"arc/NEXT.md\\"');
-      expect(latest).not.toContain("nnnnnnnn");
-      expect(latest).toContain("after the next compaction");
-      // It names the list, so it counts as in view and is not sent again.
+      expect(latest).toContain("My scope: the appendix.");
+      expect(latest).toContain('path=\\"arc/BIG.md\\" given=\\"earlier\\"');
+      expect(latest).not.toContain("bbbbbbbb");
+      // It names every pin, so it counts as in view and is not sent again.
       expect(copiesIn(requests.at(-1) ?? [])).toHaveLength(2);
     });
 
     it("the same files in another order are another list", async () => {
-      const reordered =
-        '<pinned-file path="arc/workers/SHARED.md">\nWorkers journal every five minutes.\n</pinned-file>\n\n<pinned-file path="arc/DIRECTIVE.md">\nShip the release notes today.\n</pinned-file>';
       const { agent, requests } = agentWith([operator("Start."), buildPinnedFilesEntry(BOTH), reply("Started.")]);
-      attachPinnedFiles(agent, { prepared: prepared(reordered) });
+      attachPinnedFiles(agent, {
+        prepared: prepared(
+          block("arc/workers/SHARED.md", "Workers journal every five minutes."),
+          block("arc/DIRECTIVE.md", "Ship the release notes today."),
+        ),
+      });
       await agent.prompt("Carry on.");
 
       expect(copiesIn(requests[0])).toHaveLength(2);
     });
   });
 
+  it("a pinned text is delivered at the start and again after a compaction, read from the pins", async () => {
+    const note = () => prepared(block("text:9b1e22aa", "Keep notes in arc/work/lead.", "note"));
+    const start = agentWith([]);
+    attachPinnedFiles(start.agent, { prepared: note() });
+    await start.agent.prompt("Start.");
+    expect(JSON.stringify(copiesIn(start.requests[0]))).toContain("Keep notes in arc/work/lead.");
+
+    const checkpoint = { role: "compactionSummary", summary: "Earlier work.", tokensBefore: 9_000, timestamp: 5_000 };
+    const kept = { ...buildPinnedFilesEntry(note().text), timestamp: 4_000 } as AgentMessage;
+    const after = agentWith([
+      checkpoint as unknown as AgentMessage,
+      kept,
+      { ...reply("Done."), timestamp: 5_100 } as AgentMessage,
+    ]);
+    attachPinnedFiles(after.agent, { prepared: note() });
+    await after.agent.prompt("Carry on.");
+    const copies = copiesIn(after.agent.state.messages);
+    expect(copies).toHaveLength(2);
+    expect(JSON.stringify(copies.at(-1))).toContain("Keep notes in arc/work/lead.");
+  });
+
   it("goes before the trailing context, so a trailing copy is still the last message of the call that sends it", async () => {
     const { agent, requests } = agentWith([]);
-    attachPinnedFiles(agent, { prepared: prepared(DIRECTIVE_V1) });
+    attachPinnedFiles(agent, { prepared: V1() });
     attachTrailingModelContext(agent, { runId: "pinned-run", trailingModelContext: "[Active surfaces: web chat]" });
     await agent.prompt("Start.");
 
@@ -328,7 +394,7 @@ describe("the pinned files reach the model (attach-pinned-files)", () => {
     const queues = agent as unknown as { steeringQueue: { drain: unknown }; followUpQueue: { drain: unknown } };
     const steeringDrain = queues.steeringQueue.drain;
     const followUpDrain = queues.followUpQueue.drain;
-    const detach = attachPinnedFiles(agent, { prepared: prepared(DIRECTIVE_V1) });
+    const detach = attachPinnedFiles(agent, { prepared: V1() });
     expect(queues.steeringQueue.drain).not.toBe(steeringDrain);
 
     detach();

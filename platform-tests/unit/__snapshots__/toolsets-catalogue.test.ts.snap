@@ -22,7 +22,7 @@ exports[`toolset catalogue as data > advertises exactly the pinned toolsets: ids
     ],
   },
   {
-    "description": "Work in an arc tree: start and message the sessions below you (teammate), see the tree, set your status line, steer or stop a branch (oc_subagents), schedule a check-in (timer), and write and read the journal of your branch, your tree or everything.",
+    "description": "Work in an arc tree: start and message the sessions below you (teammate), see the tree, set your status line, steer or stop a branch (oc_subagents), schedule a check-in (timer), write and read the journal of your branch, your tree or everything, and pin files, notes, skills and tools to yourself or a session below you (pins).",
     "id": "arc",
     "label": "Arc",
     "tools": [
@@ -30,6 +30,7 @@ exports[`toolset catalogue as data > advertises exactly the pinned toolsets: ids
       "teammate",
       "oc_subagents",
       "timer",
+      "pins",
     ],
   },
   {

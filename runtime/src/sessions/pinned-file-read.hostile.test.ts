@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createAgentProtectedPathPolicy } from "../infra/agent-protected-path.js";
 import { loadPinnedFiles, type PinnedFileReadDeps, readPinnedFile } from "./pinned-file-read.js";
-import { MAX_PINNED_FILE_BYTES, MAX_PINNED_TOTAL_BYTES } from "./pinned-files.js";
+import { MAX_PIN_BYTES } from "./pinned-files.js";
 
 // A pinned file reaches a model in full, read by path from a folder every
 // session in the workspace can write. These pin the guards: the workspace is
@@ -33,8 +33,8 @@ beforeAll(async () => {
   await fs.mkdir(otherOwner, { recursive: true });
   await fs.writeFile(join(root, "arc", "DIRECTIVE.md"), DIRECTIVE);
   await fs.writeFile(join(root, "inner", "WORKERS.md"), "Workers: journal every five minutes.\n");
-  await fs.writeFile(join(root, "arc", "AT-CAP.md"), "x".repeat(MAX_PINNED_FILE_BYTES));
-  await fs.writeFile(join(root, "arc", "BIG.md"), "x".repeat(MAX_PINNED_FILE_BYTES + 1));
+  await fs.writeFile(join(root, "arc", "AT-CAP.md"), "x".repeat(MAX_PIN_BYTES));
+  await fs.writeFile(join(root, "arc", "BIG.md"), "x".repeat(MAX_PIN_BYTES + 1));
   await fs.writeFile(join(root, "arc", "BINARY.md"), Buffer.from([0xc3, 0x28, 0xff, 0xfe]));
   await fs.writeFile(join(root, "arc", "NUL.md"), "before\u0000after");
   await fs.writeFile(join(root, "arc", "caf\u00e9.md"), "composed");
@@ -86,7 +86,7 @@ describe("a pinned file is read from the session's workspace", () => {
   });
 
   it("reads a file exactly at the cap", async () => {
-    expect(await read("arc/AT-CAP.md")).toMatchObject({ ok: true, bytes: MAX_PINNED_FILE_BYTES });
+    expect(await read("arc/AT-CAP.md")).toMatchObject({ ok: true, bytes: MAX_PIN_BYTES });
   });
 
   it("reads through a linked folder that stays inside the workspace", async () => {
@@ -193,18 +193,17 @@ describe("what a pinned file costs to read is bounded", () => {
     );
 
     expect(result).toEqual({ pin: "arc/DIRECTIVE.md", ok: false, failure: "too-large" });
-    expect(requested.reduce((sum, length) => sum + length, 0)).toBeLessThanOrEqual(MAX_PINNED_FILE_BYTES + 1);
+    expect(requested.reduce((sum, length) => sum + length, 0)).toBeLessThanOrEqual(MAX_PIN_BYTES + 1);
     expect(handle.close).toHaveBeenCalledOnce();
   });
 
-  // Review finding 5: the copy is written again after every compaction, so the
-  // files together are capped, not only each one.
-  it("delivers in order what fits under the total, and marks a file that would take them past it", async () => {
-    expect(20 * 1024 * 2).toBeGreaterThan(MAX_PINNED_TOTAL_BYTES);
+  // Operator, 2026-11-10: no refusal on size. How much the pins take of a
+  // window is a warning to whoever pins (`session-pins.ts`); every file under
+  // the process bound is delivered, in order, however large they are together.
+  it("delivers every file in order, with no total held to", async () => {
     const reads = await loadPinnedFiles({ root, pins: ["arc/TWENTY-A.md", "arc/TWENTY-B.md", "arc/FIVE.md"] }, deps);
 
-    expect(reads.map((entry) => (entry.ok ? "ok" : entry.failure))).toEqual(["ok", "over-total", "ok"]);
-    const delivered = reads.reduce((sum, entry) => sum + (entry.ok ? entry.bytes : 0), 0);
-    expect(delivered).toBeLessThanOrEqual(MAX_PINNED_TOTAL_BYTES);
+    expect(reads.map((entry) => (entry.ok ? "ok" : entry.failure))).toEqual(["ok", "ok", "ok"]);
+    expect(reads.reduce((sum, entry) => sum + (entry.ok ? entry.bytes : 0), 0)).toBeGreaterThan(40 * 1024);
   });
 });

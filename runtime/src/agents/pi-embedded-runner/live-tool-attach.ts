@@ -64,10 +64,11 @@ export interface LiveToolAttach<T extends ToolLike> {
 const SEARCH_ATTACH_TOOL = "context_search";
 /**
  * Every tool whose result may carry `tools_load`'s marker without being a
- * load: the hydrated search, and `skills_load`, which attaches the tools its
- * skills declare (`agents/skills/tools/load.ts`).
+ * load: the hydrated search, `skills_load`, which attaches the tools its
+ * skills declare (`agents/skills/tools/load.ts`), and `pins`, when it pins a
+ * tool to the caller's own session (`agents/tools/pins-tool.ts`).
  */
-const RESULT_ATTACH_TOOLS: ReadonlySet<string> = new Set([SEARCH_ATTACH_TOOL, "skills_load"]);
+const RESULT_ATTACH_TOOLS: ReadonlySet<string> = new Set([SEARCH_ATTACH_TOOL, "skills_load", "pins"]);
 
 function readNameList(source: unknown, field: string): string[] {
   if (!source || typeof source !== "object") {

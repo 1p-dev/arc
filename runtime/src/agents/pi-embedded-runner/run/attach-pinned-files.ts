@@ -1,15 +1,11 @@
 import type { Agent, AgentMessage } from "@earendil-works/pi-agent-core";
 import { createSubsystemLogger } from "../../../logging/subsystem.js";
-import { MAX_PINNED_TOTAL_BYTES } from "../../../sessions/pinned-files.js";
 import { isPinnedFilesMessage } from "../../system-message-context.js";
 import {
   buildPinnedFilesEntry,
-  PINNED_FILES_REPLACED_NOTE,
-  pinnedFilesCopyFileBytes,
-  pinnedFilesCopyPaths,
-  pinnedFilesTextPaths,
+  pinnedCopyMessageBlocks,
   type PreparedPinnedFiles,
-  renderNamedPinnedFilesText,
+  renderPinnedFilesText,
 } from "../pinned-files-context.js";
 
 const log = createSubsystemLogger("agents/pinned-files");
@@ -56,11 +52,14 @@ type PinnedFilesAgentRuntime = PinnedFilesAgent & {
  * Unlike the trailing context, a changed file does not write a new copy
  * between compactions: a directive changes by an edit and a message telling
  * the session, and the next delivery after a compaction reads the new text
- * (operator, arc design). A changed LIST does: `teammate` action=pin replaces
- * the files pinned to a session, and the newest copy in view counts only when
- * it was made for the list pinned now (arc lane D). So the test is "is the
- * newest copy written after the latest compaction one for this list", never
- * "does its text match".
+ * (operator, arc design). A changed LIST does: the `pins` tool adds and
+ * removes files and notes, and the newest copy in view counts only when it
+ * was made for the pins held now. So the test is "is the newest copy written
+ * after the latest compaction one for these pins", never "does its text
+ * match". The copy for a changed list gives in full only the pins no copy in
+ * view has given with their text, names the rest as given earlier, and says
+ * it replaces the earlier copies: an agent adding notes one by one is never
+ * given the same text twice in one window.
  *
  * Installed after the reply-time context and before the trailing context, so
  * a call that introduces both copies sends the trailing one last, where its
@@ -81,8 +80,8 @@ export function attachPinnedFiles(
     throw new Error("Pi agent steering queue seam is unavailable for the pinned files");
   }
 
-  // The list this attempt read, in order, as the copy it writes will name it.
-  const pins = pinnedFilesTextPaths(params.prepared.text);
+  // The pins this attempt read, in order, as the copy it writes will name them.
+  const keys = params.prepared.blocks.map((block) => block.key);
   // True when the next steering poll comes right before a model call.
   let pollPrecedesCall = false;
   const unsubscribe = agent.subscribe((event) => {
@@ -97,35 +96,28 @@ export function attachPinnedFiles(
     if (!callFollows) {
       return drained;
     }
-    const inView = copyInView([...agent.state.messages, ...drained], pins);
+    const inView = copyInView([...agent.state.messages, ...drained], keys);
     if (inView.state === "current") {
       return drained;
     }
     const { prepared } = params;
     const listChanged = inView.state === "other-list";
-    // A changed list's copy says it replaces the earlier ones, which stay in
-    // view; and when its text would take the pinned text in view past the cap,
-    // it names the files instead (review of lane D, finding 4).
-    const overCap = listChanged && inView.fileBytes + prepared.bytes > MAX_PINNED_TOTAL_BYTES;
-    const text = !listChanged
-      ? prepared.text
-      : overCap
-        ? renderNamedPinnedFilesText(pins, prepared.header)
-        : `${prepared.text}\n\n${PINNED_FILES_REPLACED_NOTE}`;
+    const text = listChanged ? renderPinnedFilesText(prepared, inView.given) : prepared.text;
+    const given = listChanged ? prepared.blocks.filter((block) => inView.given.has(block.key)).length : 0;
     log.info("pinned files delivered", {
       evt: "pinned-files-delivered",
       session: params.sessionKey,
-      files: prepared.files,
+      files: prepared.blocks.length,
       unreadable: prepared.unreadable,
-      bytes: overCap ? 0 : prepared.bytes,
+      bytes: prepared.blocks.reduce((sum, block) => sum + (inView.given.has(block.key) ? 0 : block.bytes), 0),
       listChanged,
-      named: overCap,
+      given,
     });
     if (prepared.unreadable > 0) {
       log.warn("pinned files delivered with files that could not be read", {
         evt: "pinned-files-unreadable",
         session: params.sessionKey,
-        files: prepared.files,
+        files: prepared.blocks.length,
         unreadable: prepared.unreadable,
       });
     }
@@ -163,15 +155,15 @@ function timestampOf(message: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
-function samePaths(a: readonly string[], b: readonly string[]): boolean {
-  return a.length === b.length && a.every((path, index) => path === b[index]);
+function sameKeys(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((key, index) => key === b[index]);
 }
 
 /**
- * What the model can see of the pinned files: `current` when the newest copy
- * written after the latest compaction was made for `pins`, `other-list` when
- * it was made for another list, `none` when there is no such copy; and how
- * many bytes of file text those copies carry together.
+ * What the model can see of the pinned files and notes: `current` when the
+ * newest copy written after the latest compaction was made for `keys`,
+ * `other-list` when it was made for other pins, `none` when there is no such
+ * copy; and which pins those copies gave with their text.
  *
  * In the model's context a compaction's retained trail follows its summary, so
  * position cannot tell a kept copy from a fresh one; the time each was written
@@ -180,13 +172,13 @@ function samePaths(a: readonly string[], b: readonly string[]): boolean {
  * is passed over: treating it as later than everything would write a copy
  * before every call.
  *
- * The NEWEST copy decides, not any copy: after a list changes from A to B and
+ * The NEWEST copy decides, not any copy: after the pins change from A to B and
  * back to A, the old A copy is still in view, but the session was last given B.
  */
 function copyInView(
   messages: readonly AgentMessage[],
-  pins: readonly string[],
-): { state: "current" | "other-list" | "none"; fileBytes: number } {
+  keys: readonly string[],
+): { state: "current" | "other-list" | "none"; given: Set<string> } {
   let compactedAt: number | undefined;
   for (const message of messages) {
     const at = (message as { role?: unknown }).role === "compactionSummary" ? timestampOf(message) : undefined;
@@ -194,20 +186,25 @@ function copyInView(
       compactedAt = compactedAt === undefined ? at : Math.max(compactedAt, at);
     }
   }
-  let newest: AgentMessage | undefined;
-  let fileBytes = 0;
+  let newest: string[] | undefined;
+  const given = new Set<string>();
   for (const message of messages) {
     if (!isPinnedFilesMessage(message)) {
       continue;
     }
     const writtenAt = timestampOf(message);
     if (compactedAt === undefined || (writtenAt !== undefined && writtenAt > compactedAt)) {
-      newest = message;
-      fileBytes += pinnedFilesCopyFileBytes(message);
+      const blocks = pinnedCopyMessageBlocks(message);
+      newest = blocks.map((block) => block.key);
+      for (const block of blocks) {
+        if (block.withText) {
+          given.add(block.key);
+        }
+      }
     }
   }
   if (!newest) {
-    return { state: "none", fileBytes };
+    return { state: "none", given };
   }
-  return { state: samePaths(pinnedFilesCopyPaths(newest), pins) ? "current" : "other-list", fileBytes };
+  return { state: sameKeys(newest, keys) ? "current" : "other-list", given };
 }

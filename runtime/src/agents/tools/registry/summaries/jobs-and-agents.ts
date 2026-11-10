@@ -123,6 +123,9 @@ export const JOB_AND_AGENT_SUMMARIES: Readonly<Record<string, string>> = {
   journal:
     "Arc's shared record: writes this session's status (active, waiting, blocked, completed, failed) with its task and files, and reads its branch's entries by time, status, file, task, writer or text.",
 
+  // ── Every session ─────────────────────────────────────────────────────
+  pins: "Pins files, texts, skills and tools to this session or one below it so they stay through every compaction, and lists or removes them with who pinned each and when.",
+
   // ── Sandboxed agents and their owner ──────────────────────────────────
   suggestion_record:
     "For a sandboxed agent: leaves a one-way note for its owner about a pattern, an unfulfilled request, a missing tool or knowledge, or odd tool behavior, ten per conversation. No customer personal data.",

@@ -34,10 +34,9 @@ import {
   resolveAgentChatToolContext,
   type AgentChatRuntimeOptions,
 } from "./target.js";
-import { answerTeammatePin } from "./teammate-pin.js";
 import { findPairTeamChatThread } from "./thread-store.js";
 
-const TEAM_CHAT_ACTIONS = new Set(["start", "send", "post", "wait", "open", "status", "set-label", "pin"]);
+const TEAM_CHAT_ACTIONS = new Set(["start", "send", "post", "wait", "open", "status", "set-label"]);
 
 /**
  * Fields only `action=start` accepts, refused elsewhere with the alternative in
@@ -46,13 +45,17 @@ const TEAM_CHAT_ACTIONS = new Set(["start", "send", "post", "wait", "open", "sta
  * ever.
  */
 const NON_START_FIELD_REFUSALS: Record<
-  "model" | "effort" | "auto" | "title" | "description" | "pinnedFiles" | "skills",
+  "model" | "effort" | "auto" | "title" | "description" | "pinnedFiles" | "pinnedText" | "skills" | "tools",
   (action: string) => string
 > = {
   pinnedFiles: (action) =>
-    `${action} does not accept pinnedFiles. Files are pinned by action=start on the session it creates, and replaced by action=pin; to change a file's text, edit it and tell the session.`,
+    `${action} does not accept pinnedFiles. Files are pinned by action=start on the session it creates; on a live session, use the pins tool. To change a file's text, edit it and tell the session.`,
+  pinnedText: (action) =>
+    `${action} does not accept pinnedText. Texts are pinned by action=start on the session it creates; on a live session, use the pins tool.`,
   skills: (action) =>
-    `${action} does not accept skills. Skills are handed over by action=start, on the session it creates; a running session loads its own with skills_load.`,
+    `${action} does not accept skills. Skills are handed over by action=start, on the session it creates; on a live session, use the pins tool.`,
+  tools: (action) =>
+    `${action} does not accept tools. Tools are handed over by action=start, on the session it creates; on a live session, use the pins tool.`,
   model: (action) =>
     `${action} does not accept model. A model is chosen by action=start, on the session it creates; a running session changes its own with models(action=switch).`,
   auto: (action) =>
@@ -174,11 +177,6 @@ export function createAgentChatRuntime(
     const action = typeof args.action === "string" ? args.action.trim().toLowerCase() : "send";
     if (!TEAM_CHAT_ACTIONS.has(action)) {
       return jsonResult({ status: "error", error: `Unsupported action: ${action}` });
-    }
-    if (action === "pin") {
-      // No thread, no message and no other instance: pin changes a stored
-      // session this one is entitled to, or nothing (`teammate-pin.ts`).
-      return await answerTeammatePin({ args, context, options });
     }
     const parentChain = normalizeTeamChatCausalChain(options.teamChatChain);
     // Whether the sending turn may reach the operator's paired devices. A
@@ -373,7 +371,17 @@ export function createAgentChatRuntime(
     let pin: TeamChatSessionPin | undefined;
     let handOver: SessionHandOver | undefined;
     if (action !== "start") {
-      for (const key of ["model", "effort", "auto", "title", "description", "pinnedFiles", "skills"] as const) {
+      for (const key of [
+        "model",
+        "effort",
+        "auto",
+        "title",
+        "description",
+        "pinnedFiles",
+        "pinnedText",
+        "skills",
+        "tools",
+      ] as const) {
         if (args[key] !== undefined) {
           // Named where it cannot apply. Refuse with the alternative in the
           // sentence, the same shape as the `label` refusal on the tool: only
@@ -416,10 +424,15 @@ export function createAgentChatRuntime(
         // catalogues and two vocabularies -- the defect the inventory named.
         pin = { ...pin, model: namedModel };
       }
-      // The files pinned to the new session and the skills it keeps, refused
-      // here by shape before anything is created; the files themselves are
-      // checked once its row exists (`createTeamChatSession`).
-      const readHandOver = readSessionHandOver({ pinnedFiles: args.pinnedFiles, skills: args.skills });
+      // What the new session is handed, refused here by shape before anything
+      // is created; the files and tools themselves are checked once its row
+      // exists (`createTeamChatSession`).
+      const readHandOver = readSessionHandOver({
+        pinnedFiles: args.pinnedFiles,
+        pinnedText: args.pinnedText,
+        skills: args.skills,
+        tools: args.tools,
+      });
       if (!readHandOver.ok) {
         return jsonResult({ status: "error", error: readHandOver.message });
       }

@@ -1,9 +1,8 @@
 /**
- * Files pinned to a session: its own directive, and the shared directive for
- * its level (arc, private-repo/1p/plans/arc/PLAN.md, "What every session is
- * given"). The creator names them when it creates the session; the runtime
- * reads them fresh and hands their full text to the model before the session's
- * first model call and again after each compaction, as a typed transcript entry
+ * Files pinned to a session (`session-pins.ts`, the `pins` tool, and
+ * `teammate` start). The runtime reads them fresh and hands their full text to
+ * the model before the session's first model call and again after each
+ * compaction, as a typed transcript entry
  * (`agents/pi-embedded-runner/run/attach-pinned-files.ts`), never in the
  * system prompt.
  *
@@ -13,21 +12,21 @@
  * name either passes as written or is refused with the reason; the read
  * (`pinned-file-read.ts`) still confines it to the workspace on disk.
  *
- * Pins are set at creation and not changed on a live session in this round: a
- * directive changes by editing the file and telling the session, and the next
- * delivery reads it again.
+ * A file changes by editing it and telling the session; the next delivery
+ * after a compaction reads it again.
  */
 
-/** Its own directive and its level's shared one, with room for two more. */
-export const MAX_PINNED_FILES = 4;
-/** A directive is read in full at every delivery, so a pin names a short file. */
-export const MAX_PINNED_FILE_BYTES = 32 * 1024;
+/** Files and texts pinned to one session together (operator, 2026-11-10: "make it 20"). */
+export const MAX_PINS = 20;
 /**
- * Every pinned file together. The copy is written again after each compaction,
- * so on a small window a larger one would overflow, compact and come back,
- * round after round (arc lane B review, finding 5).
+ * The one hard bound on size, and it protects the process, not the context:
+ * a pinned file or text past it is never read into memory. The same bound
+ * the Memory Space readers keep, for the same reason: a sparse file costs an
+ * agent no disk and held the event loop for over a second
+ * (`knowledge/memory-space-safe-read.ts`). How much the pins take of a
+ * context window is a warning, never a refusal (`session-pins.ts`).
  */
-export const MAX_PINNED_TOTAL_BYTES = 32 * 1024;
+export const MAX_PIN_BYTES = 1024 * 1024;
 const MAX_PINNED_PATH_LENGTH = 512;
 
 /** Characters Windows reserves in a name; `:` also opens an NTFS stream (`.env::$DATA`). */
@@ -108,8 +107,8 @@ function isEnvironmentFileName(segment: string): boolean {
 
 /**
  * Validate a creator's `pinnedFiles` at the boundary: an array of plain
- * workspace paths, trimmed, de-duplicated in order, at most four. Absent,
- * null and empty mean no pins.
+ * workspace paths, trimmed, de-duplicated in order, at most `MAX_PINS`.
+ * Absent, null and empty mean no pins.
  */
 export function readPinnedFiles(raw: unknown): PinnedFilesRead {
   if (raw === undefined || raw === null) {
@@ -132,8 +131,8 @@ export function readPinnedFiles(raw: unknown): PinnedFilesRead {
       pins.push(pin);
     }
   }
-  if (pins.length > MAX_PINNED_FILES) {
-    return { ok: false, message: `pinnedFiles may name at most ${MAX_PINNED_FILES} files` };
+  if (pins.length > MAX_PINS) {
+    return { ok: false, message: `pinnedFiles may name at most ${MAX_PINS} files` };
   }
   return pins.length > 0 ? { ok: true, value: pins } : { ok: true };
 }

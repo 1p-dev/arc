@@ -4,24 +4,24 @@ import type { SessionEntry } from "../../config/sessions/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { loadPinnedFiles, type PinnedFileRead } from "../../sessions/pinned-file-read.js";
 import { type PinnedFilesRoot, resolvePinnedFilesRoot } from "../../sessions/pinned-files-root.js";
-import { readPinnedFiles } from "../../sessions/pinned-files.js";
 import { leadKeyOf } from "../../sessions/session-lineage.js";
+import { isDeliveredPin, readSessionPins, type SessionPin } from "../../sessions/session-pins.js";
 import { buildSystemEntryMessage } from "../../sessions/system-entry.js";
 
 const log = createSubsystemLogger("agents/pinned-files");
 
 /**
- * The files pinned to a session, as the model reads them (arc: "The session
- * receives it when it starts, and receives it again in full after each
- * compaction, following the compaction text").
+ * The files and texts pinned to a session, as the model reads them
+ * (`sessions/session-pins.ts`): given in full when the session starts and
+ * again after each compaction.
  *
  * They reach the model as one typed transcript entry, `pinned-files`, never
- * in the system prompt: the text changes whenever a manager edits a directive,
- * and the cached prefix must not (`engram/concepts/decisions/
+ * in the system prompt: the text changes whenever a pin or a file does, and
+ * the cached prefix must not (`engram/concepts/decisions/
  * nothing-volatile-in-the-cached-prompt.md`). The entry is appended and kept,
  * like the trailing context, so it is cached history from the call after the
- * one that introduces it, and it is written again only when no copy is left in
- * what the model can see (`run/attach-pinned-files.ts`).
+ * one that introduces it, and it is written again only when no copy for the
+ * pins held now is left in what the model can see (`run/attach-pinned-files.ts`).
  *
  * The files are read once per attempt, before the run starts, because the seam
  * that delivers them is synchronous. Every compaction Player One runs (the
@@ -31,144 +31,162 @@ const log = createSubsystemLogger("agents/pinned-files");
  * attempt; there the copy is as read at the attempt's start.
  */
 
+/** One pin as a block of the entry. */
+export type PinnedBlock = {
+  /** What names it in a copy: a file's path, a text's id. */
+  key: string;
+  /** The block with its text, or a file's reason it could not be read. */
+  full: string;
+  /** The block naming it without its text, for a copy after one that gave it. */
+  given: string;
+  /** Whether `full` carries text. */
+  hasText: boolean;
+  bytes: number;
+};
+
 export type PreparedPinnedFiles = {
-  /** The entry's text: every pinned file in full, or the reason one could not be read. */
+  header: string;
+  blocks: PinnedBlock[];
+  /** The entry's text: the header and every block in full. */
   text: string;
-  files: number;
   unreadable: number;
   bytes: number;
-  /** The header `text` opens with, for a copy that names the files without their text. */
-  header?: string;
 };
 
 /**
- * Read a session's pinned files for this attempt, or undefined when it has
- * none, so a session nobody pinned anything to reads nothing and sends
- * byte-for-byte what it sent before.
- */
-export async function preparePinnedFiles(params: {
-  cfg?: PlayerOneConfig;
-  sessionKey?: string;
-  entry?: Pick<SessionEntry, "pinnedFiles" | "spawnedWorkspaceDir" | "spawnedBy" | "parentSessionKey">;
-}): Promise<PreparedPinnedFiles | undefined> {
-  const stored = params.entry?.pinnedFiles;
-  if (stored === undefined || !params.sessionKey) {
-    return undefined;
-  }
-  // A row is outside the process: the list an older build or a hand edit
-  // stored is held to the rules the creating call was.
-  const pins = readPinnedFiles(stored);
-  if (!pins.ok) {
-    log.warn("stored pinned files break the rules and were not delivered", {
-      evt: "pinned-files-invalid",
-      session: params.sessionKey,
-    });
-    return undefined;
-  }
-  if (!pins.value) {
-    return undefined;
-  }
-  // A fault here must not fail the turn: the session still runs, and its copy
-  // says its files could not be read.
-  let root: PinnedFilesRoot;
-  try {
-    root = resolvePinnedFilesRoot({
-      cfg: params.cfg,
-      sessionKey: params.sessionKey,
-      spawnedWorkspaceDir: params.entry?.spawnedWorkspaceDir,
-    });
-  } catch {
-    log.warn("the workspace for pinned files could not be resolved", {
-      evt: "pinned-files-root-failed",
-      session: params.sessionKey,
-    });
-    root = { ok: false, reason: "no-workspace" };
-  }
-  const reads: PinnedFileRead[] = root.ok
-    ? await loadPinnedFiles({ root: root.root, pins: pins.value })
-    : pins.value.map((pin) => ({ pin, ok: false, failure: "refused" }));
-  // A session with a creator was given its files from above; one without
-  // pinned its own (arc lane D).
-  const header = leadKeyOf(params.entry) ? PINNED_FILES_HEADER : OWN_PINNED_FILES_HEADER;
-  return {
-    header,
-    text: renderPinnedFilesText(reads, header),
-    files: reads.length,
-    unreadable: reads.filter((read) => !read.ok).length,
-    bytes: reads.reduce((sum, read) => sum + (read.ok ? read.bytes : 0), 0),
-  };
-}
-
-/**
- * What the model is told the entry is: its directive, which sets its standing
- * job. It reaches the model as a user-role message with no "[System message]"
- * label and is never promoted to a system role (`system-message-context.ts`).
- * The wording frames the job and does not guard against the team: directives
- * are not a security matter, the team is trusted and has write access nearly
- * everywhere (operator ruling, 2026-11-10).
+ * What the model is told the entry is. It reaches the model as a user-role
+ * message with no "[System message]" label and is never promoted to a system
+ * role (`system-message-context.ts`). The wording frames the job and does not
+ * guard against the team: directives are not a security matter, the team is
+ * trusted and has write access nearly everywhere (operator ruling, 2026-11-10).
  */
 export const PINNED_FILES_HEADER =
-  "Your directive from your manager: these files set your standing job. Each is shown in full as it reads now and given again after every compaction; when one changes, you will be told.";
+  "Your pinned files and notes set your standing job. Each says who pinned it: you, or your manager. Each is shown in full as it reads now, and all are given again after every compaction.";
 
 /**
- * The same for a session nothing created (the arc's main chat), whose pins
- * only it sets (`team-chat/teammate-pin.ts`), so it has no manager.
+ * Closes a copy written because the pins changed. Copies are append-only, so
+ * the earlier ones stay in view: without this a pin removed since would still
+ * read as pinned (review of lane D, finding 4).
  */
-export const OWN_PINNED_FILES_HEADER =
-  "Your own directive: these files set your standing job. Each is shown in full as it reads now and given again after every compaction; when one changes, you will be told.";
+export const PINNED_FILES_REPLACED_NOTE =
+  'This copy replaces every earlier copy of your pinned files and notes: one not named here is no longer pinned, and one marked given="earlier" is as an earlier copy showed it.';
 
 /**
- * File text as it goes inside its `<pinned-file>` block: anything that could
- * end the block early, open a block of its own, or pass for a platform
- * message is defused, so a file cannot fake a second file or speak outside its
- * own block.
+ * Anything in pinned text that could end its block early, open a block of
+ * its own, or pass for a platform message is defused, so a file or a note
+ * cannot fake another pin or speak outside its own block.
  */
 export function fencePinnedFileText(text: string): string {
   return text
-    .replace(/<(\s*\/?\s*pinned-file)/gi, "&lt;$1")
+    .replace(/<(\s*\/?\s*pinned-(?:file|note))/gi, "&lt;$1")
     .replace(/\[(\s*system(?:\s+message)?\s*)\]/gi, "($1)")
     .replace(/\s+$/, "");
 }
 
 /**
- * The entry's text. A file that could not be read is named with the reason
- * rather than left out, so the session knows its direction is incomplete and
- * can say so; the creating call refused any file that could not be read, so
- * this is a file that went missing or changed afterwards.
+ * Who pinned it, as the session reads it: itself, or a session above it. A
+ * pin stored before pins recorded who was given by the session's creator when
+ * it has one, and is its own when nothing created it (arc lanes B and D).
  */
-export function renderPinnedFilesText(reads: readonly PinnedFileRead[], header = PINNED_FILES_HEADER): string {
-  const blocks = reads.map((read) =>
-    read.ok
-      ? `<pinned-file path=${JSON.stringify(read.pin)}>\n${fencePinnedFileText(read.text)}\n</pinned-file>`
-      : `<pinned-file path=${JSON.stringify(read.pin)} unreadable="${read.failure}" />`,
-  );
-  const tail = reads.some((read) => !read.ok)
-    ? ["A file marked unreadable could not be read this time; tell whoever gave you this direction if you need it."]
+function pinnedByWord(pin: SessionPin, sessionKey: string, hasLead: boolean): "you" | "your manager" {
+  if (pin.by) {
+    return pin.by.sessionKey === sessionKey ? "you" : "your manager";
+  }
+  return hasLead ? "your manager" : "you";
+}
+
+function blockFor(pin: SessionPin, by: string, read: PinnedFileRead | undefined): PinnedBlock {
+  if (pin.kind === "text") {
+    const open = `<pinned-note id=${JSON.stringify(pin.id)}${pin.title ? ` title=${JSON.stringify(fencePinnedFileText(pin.title))}` : ""} by="${by}"`;
+    return {
+      key: pin.id,
+      full: `${open}>\n${fencePinnedFileText(pin.value)}\n</pinned-note>`,
+      given: `${open} given="earlier" />`,
+      hasText: true,
+      bytes: Buffer.byteLength(pin.value, "utf8"),
+    };
+  }
+  const open = `<pinned-file path=${JSON.stringify(pin.value)} by="${by}"`;
+  const given = `${open} given="earlier" />`;
+  if (read?.ok) {
+    return {
+      key: pin.value,
+      full: `${open}>\n${fencePinnedFileText(read.text)}\n</pinned-file>`,
+      given,
+      hasText: true,
+      bytes: read.bytes,
+    };
+  }
+  return {
+    key: pin.value,
+    full: `${open} unreadable="${read && !read.ok ? read.failure : "refused"}" />`,
+    given,
+    hasText: false,
+    bytes: 0,
+  };
+}
+
+/** The entry's text from its blocks: each in full, or named when `given` holds its key. */
+export function renderPinnedFilesText(
+  prepared: Pick<PreparedPinnedFiles, "header" | "blocks">,
+  given?: ReadonlySet<string>,
+): string {
+  const blocks = prepared.blocks.map((block) => (given?.has(block.key) ? block.given : block.full));
+  const tail = prepared.blocks.some((block) => !block.hasText)
+    ? ["A file marked unreadable could not be read this time; tell whoever pinned it if you need it."]
     : [];
-  return [header, ...blocks, ...tail].join("\n\n");
+  return [prepared.header, ...blocks, ...tail, ...(given ? [PINNED_FILES_REPLACED_NOTE] : [])].join("\n\n");
 }
 
 /**
- * Closes a copy written because the pinned list changed. Copies are
- * append-only, so the earlier ones stay in view: without this a file dropped
- * from the list would still read as pinned (review of lane D, finding 4).
+ * Read a session's pinned files and texts for this attempt, or undefined when
+ * it has none, so a session nobody pinned anything to reads nothing and sends
+ * byte-for-byte what it sent before.
  */
-export const PINNED_FILES_REPLACED_NOTE =
-  "This copy replaces every earlier copy of your pinned files: a file not named here is no longer pinned.";
-
-/**
- * A copy for a changed list whose text would take the pinned text in view past
- * the cap (`MAX_PINNED_TOTAL_BYTES`): it names the files and says where to read
- * them, so re-pinning never piles copies past the cap between compactions.
- */
-export function renderNamedPinnedFilesText(paths: readonly string[], header = PINNED_FILES_HEADER): string {
-  const blocks = paths.map((path) => `<pinned-file path=${JSON.stringify(path)} unread="in-view-limit" />`);
-  return [
-    header,
-    ...blocks,
-    "Earlier copies already fill the space kept for pinned files, so these are named without their text. Read them from the workspace now; their full text is given again after the next compaction.",
-    PINNED_FILES_REPLACED_NOTE,
-  ].join("\n\n");
+export async function preparePinnedFiles(params: {
+  cfg?: PlayerOneConfig;
+  sessionKey?: string;
+  entry?: Pick<SessionEntry, "pins" | "pinnedFiles" | "spawnedWorkspaceDir" | "spawnedBy" | "parentSessionKey">;
+}): Promise<PreparedPinnedFiles | undefined> {
+  const sessionKey = params.sessionKey;
+  const pins = readSessionPins(params.entry).filter(isDeliveredPin);
+  if (pins.length === 0 || !sessionKey) {
+    return undefined;
+  }
+  const paths = pins.filter((pin) => pin.kind === "file").map((pin) => pin.value);
+  const reads = new Map<string, PinnedFileRead>();
+  if (paths.length > 0) {
+    // A fault here must not fail the turn: the session still runs, and its
+    // copy says its files could not be read.
+    let root: PinnedFilesRoot;
+    try {
+      root = resolvePinnedFilesRoot({
+        cfg: params.cfg,
+        sessionKey,
+        spawnedWorkspaceDir: params.entry?.spawnedWorkspaceDir,
+      });
+    } catch {
+      log.warn("the workspace for pinned files could not be resolved", {
+        evt: "pinned-files-root-failed",
+        session: sessionKey,
+      });
+      root = { ok: false, reason: "no-workspace" };
+    }
+    if (root.ok) {
+      for (const read of await loadPinnedFiles({ root: root.root, pins: paths })) {
+        reads.set(read.pin, read);
+      }
+    }
+  }
+  const hasLead = Boolean(leadKeyOf(params.entry));
+  const blocks = pins.map((pin) => blockFor(pin, pinnedByWord(pin, sessionKey, hasLead), reads.get(pin.value)));
+  const prepared = { header: PINNED_FILES_HEADER, blocks };
+  return {
+    ...prepared,
+    text: renderPinnedFilesText(prepared),
+    unreadable: blocks.filter((block) => !block.hasText).length,
+    bytes: blocks.reduce((sum, block) => sum + block.bytes, 0),
+  };
 }
 
 /** A new copy: the typed hidden entry the run appends and persists. */
@@ -177,25 +195,33 @@ export function buildPinnedFilesEntry(text: string): AgentMessage {
 }
 
 /**
- * The paths a copy's text was made for, in order. Every block the render
- * writes opens `<pinned-file path="...">`, and file text can never open one
- * (`fencePinnedFileText`), so the blocks name the list exactly. A copy keeps
- * no other trace of its list once it is replayed (conversion drops its typed
- * metadata), so the list is read back from the text in every shape.
+ * Every block's opening tag: `<pinned-file path="...">` or `<pinned-note
+ * id="...">`, its other attributes, and ` />` when it carries no text. Every
+ * value is a JSON string, so a `>` inside one cannot end the tag, and pinned
+ * text can never open a block (`fencePinnedFileText`). Copies written before
+ * notes existed (`<pinned-file path="...">` alone) read the same way.
  */
-export function pinnedFilesTextPaths(text: string): string[] {
-  const paths: string[] = [];
-  for (const match of text.matchAll(/<pinned-file path=("[^"]*")/g)) {
+const BLOCK_OPEN = /<pinned-(?:file path|note id)=("(?:[^"\\\n]|\\.)*")((?: [a-z]+="(?:[^"\\\n]|\\.)*")*)( \/)?>/g;
+
+/**
+ * The pins a copy was made for, in order, and which of them it gave with
+ * their text. A copy keeps no other trace of its pins once it is replayed
+ * (conversion drops its typed metadata), so they are read back from the text
+ * in every shape.
+ */
+export function pinnedCopyBlocks(text: string): Array<{ key: string; withText: boolean }> {
+  const blocks: Array<{ key: string; withText: boolean }> = [];
+  for (const match of text.matchAll(BLOCK_OPEN)) {
     try {
-      const path: unknown = JSON.parse(match[1] ?? "");
-      if (typeof path === "string") {
-        paths.push(path);
+      const key: unknown = JSON.parse(match[1] ?? "");
+      if (typeof key === "string") {
+        blocks.push({ key, withText: match[3] === undefined });
       }
     } catch {
       // Not a block this render wrote: it names nothing.
     }
   }
-  return paths;
+  return blocks;
 }
 
 function copyText(message: unknown): string {
@@ -210,20 +236,7 @@ function copyText(message: unknown): string {
       : "";
 }
 
-/** The paths a copy in the loop's messages was made for: live, as sent, or replayed. */
-export function pinnedFilesCopyPaths(message: unknown): string[] {
-  return pinnedFilesTextPaths(copyText(message));
-}
-
-/**
- * The bytes of file text a copy carries: every block's body, which file text
- * cannot end early (`fencePinnedFileText`). A block that names a file without
- * its text carries none.
- */
-export function pinnedFilesCopyFileBytes(message: unknown): number {
-  let bytes = 0;
-  for (const match of copyText(message).matchAll(/<pinned-file path="[^"]*">\n([\s\S]*?)\n<\/pinned-file>/g)) {
-    bytes += Buffer.byteLength(match[1] ?? "", "utf8");
-  }
-  return bytes;
+/** The blocks of a copy in the loop's messages: live, as sent, or replayed. */
+export function pinnedCopyMessageBlocks(message: unknown): Array<{ key: string; withText: boolean }> {
+  return pinnedCopyBlocks(copyText(message));
 }

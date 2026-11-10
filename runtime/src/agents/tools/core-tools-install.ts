@@ -99,6 +99,7 @@ import { createOperatorNotifyTool } from "../../agents/tools/operator/notify.js"
 import { createOperatorOpenChatTool } from "../../agents/tools/operator/open-chat.js";
 import { createPanelCommandTool } from "../../agents/tools/panel-command.js";
 import { createPanelsTool } from "../../agents/tools/panels.js";
+import { createPinsTool } from "../../agents/tools/pins-tool.js";
 import { createToolsLoadTool } from "../../agents/tools/policy/tools-load.js";
 import { createProjectAdminTool } from "../../agents/tools/project-admin.js";
 import { createProjectCurrentTool } from "../../agents/tools/project-current.js";
@@ -300,6 +301,17 @@ export function installCoreAgentTools(): void {
   // Arc's journal (private-repo/1p/plans/arc/PLAN.md, "The journal"): loadable by every
   // active agent through the `arc` toolset, never force-loaded; the writer is this run's session.
   api.registerTool((ctx) => createJournalTool({ sessionKey: ctx.sessionKey, runId: ctx.runId }));
+  // What stays with a session (operator, 2026-11-10): files, texts, skills and tools any
+  // active agent pins to itself or below it. The run's facts decide its reach (pins/pin-target.ts).
+  api.registerTool((ctx) =>
+    createPinsTool({
+      sessionKey: ctx.sessionKey,
+      sandboxed: ctx.sandboxed,
+      runId: ctx.runId,
+      senderIsOwner: ctx.senderIsOwner,
+      config: ctx.config,
+    }),
+  );
   // The operator's notes and time zone, on their card: every non-sandboxed
   // agent's (TOOLS_ANY_ACTIVE), refused in-tool to a jailed agent and in a
   // chat another instance started.

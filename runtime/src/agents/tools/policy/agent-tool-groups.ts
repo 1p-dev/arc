@@ -503,6 +503,11 @@ export const TOOLS_ANY_ACTIVE = [
   // agent that does not load it sees no change. The writer is always the run's
   // own session. NOT in SUPPORT_TOOLS or SANDBOX_BUILTINS.
   "journal",
+  // What stays with a session (operator, 2026-11-10): any active agent pins files,
+  // texts, skills and tools to itself or a session below it. Loadable and found by
+  // search, never force-loaded; also in the `arc` toolset. NOT in SUPPORT_TOOLS or
+  // SANDBOX_BUILTINS, and refused in-tool to a sandboxed or remote-peer turn.
+  "pins",
   // Host file + shell built-ins -- loadable (not force-loaded) for every
   // active agent; exec-approvals gate execution at runtime.
   ...TOOLS_CODING,

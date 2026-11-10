@@ -75,17 +75,30 @@ const start = (extra: Record<string, unknown>) => ({
   ...extra,
 });
 
-describe("teammate action=start hands over pinned files and skills", () => {
-  it("applies them after the row and its project exist, before the first message is delivered", async () => {
+describe("teammate action=start hands over pinned files, texts, skills and tools", () => {
+  it("applies them after the row and its project exist, before the first message is delivered, as the creator's", async () => {
     const { execute, applySessionHandOver, operations } = harness();
-    const result = await execute(start({ pinnedFiles: ["arc/DIRECTIVE.md", "arc/WORKERS.md"], skills: ["delegate"] }));
+    const result = await execute(
+      start({
+        pinnedFiles: ["arc/DIRECTIVE.md", "arc/WORKERS.md"],
+        pinnedText: [{ text: "Keep notes in arc/work/writer.", title: "Notes" }],
+        skills: ["delegate"],
+        tools: ["arc"],
+      }),
+    );
 
     expect(result.details).toMatchObject({ status: "accepted" });
     expect(applySessionHandOver).toHaveBeenCalledOnce();
     expect(applySessionHandOver.mock.calls[0][0]).toMatchObject({
       cfg: config,
       sessionKey: (result.details as { sessionKey: string }).sessionKey,
-      handOver: { pinnedFiles: ["arc/DIRECTIVE.md", "arc/WORKERS.md"], skills: ["delegate"] },
+      handOver: {
+        pinnedFiles: ["arc/DIRECTIVE.md", "arc/WORKERS.md"],
+        pinnedText: [{ text: "Keep notes in arc/work/writer.", title: "Notes" }],
+        skills: ["delegate"],
+        tools: ["arc"],
+      },
+      pinnedBy: expect.any(String),
       caller: "team-chat:start",
     });
     expect(operations.indexOf("hand-over")).toBeGreaterThan(operations.indexOf("project:inherit"));
@@ -126,17 +139,30 @@ describe("teammate action=start hands over pinned files and skills", () => {
     expect(applySessionHandOver).not.toHaveBeenCalled();
   });
 
-  it.each(["pinnedFiles", "skills"])("send refuses %s with the action that takes it", async (field) => {
+  it.each([
+    ["pinnedFiles", ["arc/DIRECTIVE.md"]],
+    ["pinnedText", [{ text: "note" }]],
+    ["skills", ["delegate"]],
+    ["tools", ["arc"]],
+  ])("send refuses %s, naming start and the pins tool", async (field, value) => {
     const { execute } = harness();
     const result = await execute({
       action: "send",
       sessionKey: "agent:worker:subagent:existing",
       message: "hello",
-      [field]: field === "pinnedFiles" ? ["arc/DIRECTIVE.md"] : ["delegate"],
+      [field]: value,
     });
 
     expect(result.details).toMatchObject({ status: "error" });
     expect(String((result.details as { error?: unknown }).error)).toContain(`send does not accept ${field}`);
     expect(String((result.details as { error?: unknown }).error)).toContain("action=start");
+    expect(String((result.details as { error?: unknown }).error)).toContain("pins tool");
+  });
+
+  it("there is no pin action any more: pins is its own tool", async () => {
+    const { execute } = harness();
+    const result = await execute({ action: "pin", pinnedFiles: ["arc/DIRECTIVE.md"] });
+
+    expect(result.details).toMatchObject({ status: "error", error: "Unsupported action: pin" });
   });
 });

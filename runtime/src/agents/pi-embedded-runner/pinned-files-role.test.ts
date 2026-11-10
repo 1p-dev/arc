@@ -5,7 +5,7 @@ import { buildSystemEntryMessage } from "../../sessions/system-entry.js";
 import { buildManagerStopNotice } from "../session-branch-halt.js";
 import { finalizeSystemMessagesForModel } from "../system-message-context.js";
 import { createAnthropicSystemRoleMessagesWrapper } from "./anthropic-stream-wrappers.js";
-import { buildPinnedFilesEntry, OWN_PINNED_FILES_HEADER, PINNED_FILES_HEADER } from "./pinned-files-context.js";
+import { buildPinnedFilesEntry, PINNED_FILES_HEADER } from "./pinned-files-context.js";
 import { buildAgentTurnContextEntry } from "./trailing-model-context.js";
 
 // Arc lane B review, finding 1: a pinned file is written by whoever can edit
@@ -15,7 +15,8 @@ import { buildAgentTurnContextEntry } from "./trailing-model-context.js";
 
 type PayloadMessage = { role: string; content: unknown };
 
-const DIRECTIVE = `${PINNED_FILES_HEADER}\n\n<pinned-file path="arc/DIRECTIVE.md">\nKeep the release notes current.\n</pinned-file>`;
+const DIRECTIVE = `${PINNED_FILES_HEADER}\n\n<pinned-file path="arc/DIRECTIVE.md" by="your manager">\nKeep the release notes current.\n</pinned-file>`;
+const OWN_NOTE = `${PINNED_FILES_HEADER}\n\n<pinned-note id="text:0a1b2c3d" by="you">\nKeep the release notes current.\n</pinned-note>`;
 
 /** The payload the Anthropic serializer would build: user and assistant messages, cloned. */
 function payloadOf(context: Context): Record<string, unknown> {
@@ -53,10 +54,10 @@ function textOf(message: PayloadMessage): string {
 }
 
 describe("a pinned-files copy speaks for the manager, never with the operator's authority", () => {
-  // Arc lane D: a root's own pins (the main chat's) are no more the operator's.
+  // A session's own pins, the main chat's included, are no more the operator's.
   it.each([
-    ["a manager's", DIRECTIVE],
-    ["a root's own", DIRECTIVE.replace(PINNED_FILES_HEADER, OWN_PINNED_FILES_HEADER)],
+    ["a manager's file", DIRECTIVE],
+    ["a session's own note", OWN_NOTE],
   ])("%s copy is not promoted to the system role, while the trailing context beside it still is", (_case, text) => {
     const sent = send([
       { role: "user", content: [{ type: "text", text: "Start on the notes." }], timestamp: 1 } as AgentMessage,
@@ -71,14 +72,15 @@ describe("a pinned-files copy speaks for the manager, never with the operator's 
     expect(trailing?.role).toBe("system");
   });
 
-  it("reads as the manager's directive, with no platform label", () => {
+  it("reads as the session's pinned direction, each pin saying whose, with no platform label", () => {
     const sent = send([
       { role: "user", content: [{ type: "text", text: "Start." }], timestamp: 1 } as AgentMessage,
       buildPinnedFilesEntry(DIRECTIVE),
     ]);
 
     const text = textOf(sent.find((message) => textOf(message).includes("Keep the release notes")) as PayloadMessage);
-    expect(text.startsWith("Your directive from your manager:")).toBe(true);
+    expect(text.startsWith(PINNED_FILES_HEADER)).toBe(true);
+    expect(text).toContain('by="your manager"');
     expect(text).not.toContain("[System message]");
     expect(text).not.toContain("System messages provide platform context");
   });

@@ -168,6 +168,25 @@ export type SessionParticipant = {
 /** Who chose a chat's pinned model when it was not the operator: an agent through its `models` tool, or Auto. */
 export type ModelInitiatedBy = "agent" | "auto";
 
+/**
+ * One pin on a session (`sessions/session-pins.ts`). A file or a text is the
+ * pin itself. A skill or a tool is loaded in `loadedSkills` or `loadedTools`,
+ * and its entry here only says who pinned it and when. `by` and `at` are
+ * absent when unknown: a pin stored before pins recorded them.
+ */
+export type SessionPin = {
+  id: string;
+  kind: "file" | "text" | "skill" | "tool";
+  /** A workspace path, the text, a skill name or a tool name. */
+  value: string;
+  /** A text's short title. */
+  title?: string;
+  /** The session that pinned it, by key and its label then. */
+  by?: { sessionKey: string; label?: string };
+  /** When, epoch milliseconds. */
+  at?: number;
+};
+
 export type SessionEntry = {
   /**
    * Last delivered heartbeat payload (used to suppress duplicate heartbeat notifications).
@@ -451,13 +470,19 @@ export type SessionEntry = {
    */
   loadedSkills?: string[];
   /**
-   * Files pinned to this session by the session that created it (arc): its own
-   * directive and the shared one for its level, as plain paths relative to the
-   * session's workspace, validated by `sessions/pinned-files.ts`. Set once at
-   * creation and not changed on a live session. Their full text reaches the
-   * model as a `pinned-files` transcript entry before the first model call and
-   * again after each compaction, read fresh each time; never in the system
-   * prompt. Absent on every session nobody pinned anything to.
+   * What is pinned to this session (`sessions/session-pins.ts`, the `pins`
+   * tool): each file and text pinned to it, and who pinned each skill in
+   * `loadedSkills` and each tool in `loadedTools`, which stay those loaders'
+   * one store. A file's or a text's full text reaches the model as a
+   * `pinned-files` transcript entry before the first model call and again
+   * after each compaction; never in the system prompt. Absent on every session
+   * nobody pinned anything to.
+   */
+  pins?: SessionPin[];
+  /**
+   * The list of pinned file paths an older build stored before `pins` (arc
+   * lane B). Read only, and only while `pins` is absent: the first write of
+   * `pins` migrates it, with the pinner unknown, and drops it.
    */
   pinnedFiles?: string[];
   /**

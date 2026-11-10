@@ -46,6 +46,11 @@ const LIVE_ROW_OWNS = [
   "hydrated",
   "conversationModes",
   "todos",
+  // The `pins` tool writes these mid-run too: a session pins for itself in
+  // its own turn, and a run-start snapshot would put the old list back.
+  // `pinnedFiles` is the stored list `pins` migrates and drops.
+  "pins",
+  "pinnedFiles",
 ] as const satisfies readonly (keyof SessionEntry)[];
 
 export function mergeSessionEntryPreservingLoadState(

@@ -97,9 +97,9 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   // `agents/pi-embedded-runner/trailing-model-context.ts`. Cannot start a turn,
   // so it needs no `engram/runtime-policy.ts` tool classification.
   "agent-turn-context",
-  // The full text of the files pinned to a session (arc: its directive and its
-  // level's shared one), written before the session's first model call and
-  // again after each compaction, read fresh each time. Treated like the
+  // The full text of the files and texts pinned to a session (`sessions/session-pins.ts`),
+  // each saying who pinned it, written before the session's first model call
+  // and again after each compaction, read fresh each time. Treated like the
   // trailing context: hidden, never merged with the operator's message, not a
   // turn for history limits, left out of the summariser's input. See
   // `agents/pi-embedded-runner/run/attach-pinned-files.ts`. Cannot start a

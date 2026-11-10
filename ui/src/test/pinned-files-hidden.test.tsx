@@ -4,18 +4,20 @@ import {
   mapRawChatMessages,
 } from "@/lib/message-converter";
 
-// Arc: the full text of the files pinned to a session reaches its model as a
-// hidden `pinned-files` entry, before its first model call and again after each
-// compaction, which can fall in the middle of a reply that resumes after one.
-// The web chat draws nothing for it and gives it no row, so it never splits a
-// reply or shows a directive the operator did not ask to see.
+// The full text of the files and notes pinned to a session reaches its model
+// as a hidden `pinned-files` entry, before its first model call and again
+// after each compaction, which can fall in the middle of a reply that resumes
+// after one. The web chat draws nothing for it and gives it no row, so it
+// never splits a reply or shows a directive or note the operator did not ask
+// to see.
 
 const DIRECTIVE = "Keep the release notes current.";
+const NOTE = "My scope: the appendix only.";
 
 function pinnedEntry(seq: number) {
   return {
     role: "user",
-    content: `[system] Pinned files: ...\n\n<pinned-file path="arc/DIRECTIVE.md">\n${DIRECTIVE}\n</pinned-file>`,
+    content: `[system] Pinned files: ...\n\n<pinned-file path="arc/DIRECTIVE.md" by="your manager">\n${DIRECTIVE}\n</pinned-file>\n\n<pinned-note id="text:9b1e22aa" title="Scope" by="you">\n${NOTE}\n</pinned-note>`,
     provenance: { kind: "internal_system" },
     playerOneSystem: { type: "pinned-files", severity: "info", forwardToModel: true },
     __playerOne: { seq },
@@ -34,7 +36,7 @@ describe("the hidden pinned-files entry", () => {
     expect(convertToThreadMessages(mapRawChatMessages([pinnedEntry(1)]))).toEqual([]);
   });
 
-  it("written in the middle of a reply, leaves the reply one row and shows none of the files", () => {
+  it("written in the middle of a reply, leaves the reply one row and shows none of the files or notes", () => {
     const messages = convertToThreadMessages(
       mapRawChatMessages([
         { role: "user", content: "Carry on.", __playerOne: { seq: 1 } },
@@ -58,6 +60,7 @@ describe("the hidden pinned-files entry", () => {
     expect(messages.filter((message) => message.role === "assistant")).toHaveLength(1);
     for (const message of messages) {
       expect(textOf(message as { content?: unknown })).not.toContain(DIRECTIVE);
+      expect(textOf(message as { content?: unknown })).not.toContain(NOTE);
     }
   });
 });
