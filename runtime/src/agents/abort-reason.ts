@@ -78,8 +78,12 @@ export function isStopAbortReason(reason: AbortReason): boolean {
   return reason === "user_stop" || reason === "stop_command" || reason === "manager_stop";
 }
 
-/** The operator's own stop: the Stop button or a /stop command in the chat. */
-export function isOperatorStopAbortReason(reason: AbortReason): boolean {
+/**
+ * The operator's own stop: the Stop button or a /stop command in the chat. The
+ * one place that says which reasons are a person's; the Jobs release and the
+ * operator-engagement read share it. Takes any string, as a stored reason is.
+ */
+export function isOperatorStopAbortReason(reason: string): boolean {
   return reason === "user_stop" || reason === "stop_command";
 }
 

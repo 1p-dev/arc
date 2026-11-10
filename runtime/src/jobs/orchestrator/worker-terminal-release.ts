@@ -26,7 +26,7 @@
  * and its own task reason.
  */
 
-import type { AbortReason } from "../../agents/abort-reason.js";
+import { isOperatorStopAbortReason } from "../../agents/abort-reason.js";
 import { clearWorkerInFlight } from "../../agents/announce-suppression/worker-inflight.js";
 import { takeRecentSessionAbort } from "../../agents/session-abort-record.js";
 import { getTaggedLogger } from "../../logging/tagged-log.js";
@@ -44,9 +44,6 @@ function failureReason(error: string | null | undefined): string {
   const detail = (error ?? "").trim();
   return detail ? `Worker ended without reporting: ${detail}` : "Worker ended without reporting a terminal outcome.";
 }
-
-/** The two structured aborts that mean a person pressed Stop. */
-const OPERATOR_STOP_REASONS: ReadonlySet<AbortReason> = new Set<AbortReason>(["user_stop", "stop_command"]);
 
 /** What the board records instead, when the ending was the operator's doing. */
 export const OPERATOR_STOP_RESULT = "Worker stopped by the operator.";
@@ -100,7 +97,7 @@ export async function releaseClaimsForTerminalWorker(params: {
   // abort reason is read instead. Read once, after the no-claims exit, so a
   // worker that ended holding nothing does not spend the record; and read
   // BEFORE the loop so two claims released together tell the same story.
-  const operatorStop = OPERATOR_STOP_REASONS.has(takeRecentSessionAbort(sessionKey)?.reason ?? "unknown");
+  const operatorStop = isOperatorStopAbortReason(takeRecentSessionAbort(sessionKey)?.reason ?? "unknown");
 
   const released: Array<{ jobId: string; taskId: string; title: string; reason: string }> = [];
 
