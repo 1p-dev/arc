@@ -309,6 +309,7 @@ export function installCoreAgentTools(): void {
       sandboxed: ctx.sandboxed,
       runId: ctx.runId,
       senderIsOwner: ctx.senderIsOwner,
+      ownerAuthoritySource: ctx.ownerAuthoritySource,
       config: ctx.config,
     }),
   );
