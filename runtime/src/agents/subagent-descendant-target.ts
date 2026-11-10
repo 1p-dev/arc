@@ -3,7 +3,12 @@ import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
 import { isWellFormedSessionKey, parseAgentSessionKey } from "../sessions/session-key-utils.js";
 import { leadKeyOf } from "../sessions/session-lineage.js";
-import { listSessionsProvenBelow, MAX_SUBTREE_DEPTH, type SessionTreeNode } from "../sessions/session-subtree.js";
+import {
+  isSessionAncestor,
+  listSessionsProvenBelow,
+  MAX_SUBTREE_DEPTH,
+  type SessionTreeNode,
+} from "../sessions/session-subtree.js";
 import { buildSpawnedSessionRunView, resolveSessionEntryForKey } from "./subagent-control.js";
 import { getSubagentRunByChildSessionKey } from "./subagent-registry.js";
 
@@ -15,8 +20,8 @@ import { getSubagentRunByChildSessionKey } from "./subagent-registry.js";
  * kill and steer paths, whose ownership check proves the controller is above
  * it by the stored links (`ensureControllerOwnsRun`). This only turns what
  * the model named into the run it meant: an exact session key, or a label or
- * title that names exactly one session below. A key the catalogue has not
- * indexed yet is still taken, for that check to decide.
+ * title that names exactly one session below, every candidate proved below by
+ * the stored links before it is offered.
  */
 
 /** The most sessions a name is matched against. */
@@ -52,7 +57,20 @@ export function resolveDescendantSubagentTarget(params: {
           .join(", ")}).`,
       };
     }
-    key = named[0]?.key ?? (isWellFormedSessionKey(token) && parseAgentSessionKey(token) ? token : undefined);
+    key = named[0]?.key;
+  }
+  // A key the catalogue has not listed yet is taken only once the stored links
+  // prove it below. Not left to the ownership check: a view built from the
+  // target's own stored spawner would meet its shortcut (owner = controller)
+  // and pass a cycle pair, or a scheduled run lineage files as a root of its
+  // own (adversarial review of lane A, finding 7).
+  if (
+    !key &&
+    isWellFormedSessionKey(token) &&
+    parseAgentSessionKey(token) &&
+    isSessionAncestor({ ancestorKey: params.controllerSessionKey, sessionKey: token })
+  ) {
+    key = token;
   }
   if (!key) {
     return {};

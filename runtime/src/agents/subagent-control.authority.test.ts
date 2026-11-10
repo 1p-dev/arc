@@ -47,6 +47,11 @@ const FORGED_STAMPS = "agent:main:subagent:forged-stamps";
 const FORGED_KEY = `${MANAGER}:subagent:forged-key`;
 /** What an embedded run says about itself: not sandboxed, and which run it is. */
 const OWN_RUN = { sandboxed: false, runId: "run-own" } as const;
+/** Each names the other as its spawner: a corrupt pair. */
+const CYCLE_A = "agent:main:subagent:cycle-a";
+const CYCLE_B = "agent:main:subagent:cycle-b";
+/** A scheduled run started from MANAGER: lineage files it as a root of its own, never a helper. */
+const SCHEDULED = "agent:main:cron:nightly:run:1";
 
 const STORE: Record<string, Partial<SessionEntry>> = {
   [MAIN]: {},
@@ -59,6 +64,9 @@ const STORE: Record<string, Partial<SessionEntry>> = {
   [OTHER_CHILD]: { spawnedBy: OTHER_ROOT },
   [FORGED_STAMPS]: { spawnedBy: SIBLING, rootSessionKey: MANAGER, spawnDepth: 1 },
   [FORGED_KEY]: { spawnedBy: SIBLING },
+  [CYCLE_A]: { spawnedBy: CYCLE_B },
+  [CYCLE_B]: { spawnedBy: CYCLE_A },
+  [SCHEDULED]: { spawnedBy: MANAGER },
 };
 
 /** Who the registry says spawned each run, as subagent-spawn records it. */
@@ -220,12 +228,14 @@ describe("authority by position through the tree tool", () => {
     expect(result.details).toMatchObject({ status: "ok", action: "kill", sessionKey: WORKER });
   });
 
-  it("a descendant naming its ancestor is refused", async () => {
+  it("a descendant naming its ancestor is refused, and the ancestor keeps running", async () => {
     const result = await createSubagentsTool({ agentSessionKey: WORKER, ...OWN_RUN }).execute("call-up", {
       action: "kill",
       target: MANAGER,
     });
-    expect(result.details).toMatchObject({ status: "forbidden", action: "kill" });
+    // Nothing below WORKER has that key, so it names nothing it may reach.
+    expect(result.details).toMatchObject({ status: "error", action: "kill" });
+    expect(getSubagentRunByChildSessionKey(MANAGER)?.endedAt).toBeUndefined();
   });
 
   it("a sandboxed session still reaches only its own children", async () => {
@@ -279,6 +289,17 @@ describe("authority by position through the tree tool", () => {
       message: "status?",
     });
     expect(result.details).toMatchObject({ status: "error", action: "steer" });
+  });
+
+  it.each([
+    ["one of a cycle pair, over the other", CYCLE_A, CYCLE_B],
+    ["a chat, over a scheduled run its stored link names it as spawner of", MANAGER, SCHEDULED],
+  ])("a target's own stored spawner is no shortcut past the ancestry check: %s", async (_name, caller, target) => {
+    const result = await createSubagentsTool({ agentSessionKey: caller, ...OWN_RUN }).execute("call-shortcut", {
+      action: "kill",
+      target,
+    });
+    expect(result.details).toMatchObject({ status: "error", action: "kill" });
   });
 
   it("a name a stale catalogue row puts below names nothing, and gives away no session", async () => {
