@@ -102,9 +102,9 @@ describe("the team and role a new session takes", () => {
 
 describe("teammate's team and role parameters", () => {
   it("take any short slug and the two roles", () => {
-    expect(parseArcStart({ team: " team-3f9a1c2e ", role: "manager" })).toEqual({
+    expect(parseArcStart({ team: " team-a1b2 ", role: "manager" })).toEqual({
       ok: true,
-      value: { team: "team-3f9a1c2e", role: "manager" },
+      value: { team: "team-a1b2", role: "manager" },
     });
     expect(parseArcStart({})).toEqual({ ok: true, value: {} });
   });
@@ -117,6 +117,12 @@ describe("teammate's team and role parameters", () => {
     ["a role that is neither", { role: "specialist" }],
   ])("refuse %s", (_case, args) => {
     expect(parseArcStart(args)).toMatchObject({ ok: false });
+  });
+
+  it("refuse a malformed team with an example in the contract's form: team- and four hex characters", () => {
+    const refused = parseArcStart({ team: "team a" });
+    const example = refused.ok ? undefined : /"([^"]+)"/.exec(refused.message)?.[1];
+    expect(example).toMatch(/^team-[0-9a-f]{4}$/);
   });
 });
 

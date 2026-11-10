@@ -43,7 +43,7 @@ export function parseArcStart(
     return {
       ok: false,
       message:
-        'team must be a short id such as "team-3f9a1c2e": 1 to 64 letters, digits, ".", "_" or "-", starting with a letter or a digit.',
+        'team must be a short id such as "team-a1b2": 1 to 64 letters, digits, ".", "_" or "-", starting with a letter or a digit.',
     };
   }
   const role = args.role == null ? undefined : args.role;
