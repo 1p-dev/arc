@@ -663,20 +663,17 @@ export async function killAllControlledSubagentRuns(params: {
     };
   }
   const cache = new Map<string, Record<string, SessionEntry>>();
-  const seenChildSessionKeys = new Set<string>();
+  const handled = new Set<string>();
   const stopped = new Set<string>();
   const killedLabels: string[] = [];
-  const skippedAcp: string[] = [];
-  let truncated = false;
-  const failed: string[] = [];
   let killed = 0;
+  // This session's own live runs first, as before.
   for (const entry of params.runs) {
     const childKey = entry.childSessionKey?.trim();
-    if (!childKey || seenChildSessionKeys.has(childKey)) {
+    if (!childKey || handled.has(childKey)) {
       continue;
     }
-    seenChildSessionKeys.add(childKey);
-
+    handled.add(childKey);
     if (!entry.endedAt) {
       const stopResult = await killSubagentRun({
         cfg: params.cfg,
@@ -689,27 +686,26 @@ export async function killAllControlledSubagentRuns(params: {
         killedLabels.push(resolveSubagentLabel(entry));
       }
     }
-
-    const cascade = await stopBranchBelow({
-      cfg: params.cfg,
-      sessionKey: childKey,
-      cache,
-      seen: seenChildSessionKeys,
-      stopped,
-    });
-    killed += cascade.killed;
-    killedLabels.push(...cascade.labels);
-    skippedAcp.push(...cascade.skippedAcp);
-    truncated ||= cascade.truncated;
-    failed.push(...cascade.failed);
   }
+  // Then everything below this session in one branch stop: one read of the
+  // tree below, not one per run it owns, finished ones included (adversarial
+  // review of lane A, finding 10). The registry's walk from here passes its
+  // own runs, now ended, and goes on below each.
+  const controllerKey = params.controller.controllerSessionKey;
+  const cascade = await stopBranchBelow({
+    cfg: params.cfg,
+    sessionKey: controllerKey,
+    cache,
+    seen: new Set([controllerKey]),
+    stopped,
+  });
   return {
     status: "ok" as const,
-    killed,
-    labels: killedLabels,
-    skippedAcp: skippedAcp.length > 0 ? skippedAcp : undefined,
-    truncated: truncated || undefined,
-    failed: failed.length > 0 ? failed : undefined,
+    killed: killed + cascade.killed,
+    labels: [...killedLabels, ...cascade.labels],
+    skippedAcp: cascade.skippedAcp.length > 0 ? cascade.skippedAcp : undefined,
+    truncated: cascade.truncated || undefined,
+    failed: cascade.failed.length > 0 ? cascade.failed : undefined,
   };
 }
 

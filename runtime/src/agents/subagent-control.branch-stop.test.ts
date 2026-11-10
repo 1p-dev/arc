@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeChatCatalogDbForTests, getChatCatalogDb, setChatCatalogDbPathForTests } from "../chat-catalog/store.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions/types.js";
@@ -9,8 +9,10 @@ import { __testing as runsTesting, setActiveEmbeddedRun } from "./pi-embedded-ru
 import { setSubagentsConfigOverride } from "./player-one-tools.subagents.test-harness.js";
 import {
   buildSpawnedSessionRunView,
+  killAllControlledSubagentRuns,
   killControlledSubagentRun,
   killSubagentRunAdmin,
+  listControlledSubagentRunsAndSessions,
   resolveSubagentController,
 } from "./subagent-control.js";
 import {
@@ -222,6 +224,50 @@ describe("stopping a manager stops its whole branch", () => {
     expect(aborts.get(HELPER_RUN)).toBe(1);
     expect(aborts.get(OUTSIDER)).toBeUndefined();
     expect(aborts.get(MAIN)).toBeUndefined();
+  });
+});
+
+describe("kill all", () => {
+  it("reads the tree below the caller, not one branch per run it owns, and still stops it all", async () => {
+    // Three more runs of the caller's own, two of them long finished.
+    for (const [index, ended] of [
+      [1, true],
+      [2, true],
+      [3, false],
+    ] as const) {
+      addSubagentRunForTests({
+        runId: `run-extra-${index}`,
+        childSessionKey: `agent:main:subagent:extra-${index}`,
+        controllerSessionKey: MAIN,
+        requesterSessionKey: MAIN,
+        requesterDisplayKey: MAIN,
+        task: "extra",
+        cleanup: "keep",
+        createdAt: 1,
+        startedAt: 1,
+        ...(ended ? { endedAt: 2, outcome: { status: "ok" } } : {}),
+      } as SubagentRunRecord);
+    }
+    // Imported here, not at the top: a static import would load the config
+    // module ahead of the harness that stands in for it.
+    const sessionTeam = await import("../chat-catalog/session-team.js");
+    const reads = vi.spyOn(sessionTeam, "readSessionTeamBranch");
+    try {
+      const controller = resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" });
+      const result = await killAllControlledSubagentRuns({
+        cfg,
+        controller,
+        runs: listControlledSubagentRunsAndSessions({ cfg, controllerSessionKey: MAIN }),
+      });
+
+      expect(result.status).toBe("ok");
+      expect(new Set(reads.mock.calls.map(([params]) => params.sessionKey))).toEqual(new Set([MAIN]));
+      for (const key of [MANAGER, WORKER, HELPER, HELPER_RUN]) {
+        expect(aborts.get(key), key).toBe(1);
+      }
+    } finally {
+      reads.mockRestore();
+    }
   });
 });
 
