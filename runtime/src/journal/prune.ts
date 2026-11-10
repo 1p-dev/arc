@@ -5,10 +5,17 @@ import { createJournalStore, type JournalStore } from "./store.js";
 
 /**
  * The arc journal's daily prune: entries older than the retention go, oldest
- * first, in bounded batches through the write slot, so the write lock is held
- * for one batch at a time and the event loop runs between them. Then the
- * freed pages go back to the file system in bounded steps (journal.db is
- * `auto_vacuum = INCREMENTAL`), so the file shrinks with the journal.
+ * first, in small batches through the write slot. Then the freed pages go back
+ * to the file system in bounded steps (journal.db is `auto_vacuum =
+ * INCREMENTAL`), so the file shrinks with the journal.
+ *
+ * Each batch and each step is synchronous SQLite on the gateway's event loop,
+ * and a write-slot call nobody contends resolves at once, so awaiting it runs
+ * only microtasks: a run of 200k entries in 5,000-entry batches held the loop
+ * for 5.8 s with no timer firing (review of lane C, finding 1). So batches are
+ * small (about 30 ms of work at the measured 29 µs an entry) and the prune
+ * hands the loop back with `setImmediate` after every batch and every step,
+ * letting timers, sockets and the readiness probe through.
  *
  * Thirty days. The journal is for watching live work and for recovery: a
  * manager checking on its branch reads minutes and hours, and a replacement
@@ -23,16 +30,19 @@ export const JOURNAL_RETENTION_MS = 30 * 24 * 60 * 60_000;
 export const JOURNAL_PRUNE_INTERVAL_MS = 24 * 60 * 60_000;
 /** Clear of boot, and short enough that an instance restarted daily still prunes. */
 export const JOURNAL_PRUNE_FIRST_DELAY_MS = 15 * 60_000;
-export const JOURNAL_PRUNE_BATCH = 5_000;
+export const JOURNAL_PRUNE_BATCH = 1_000;
 /** At most this many batches a run; whatever is left goes the next day. */
-export const JOURNAL_PRUNE_MAX_BATCHES = 40;
-/** Pages one reclaim step hands back (4 MiB at SQLite's default page size), and the most steps a run takes. */
-export const JOURNAL_RECLAIM_PAGES = 1_024;
-export const JOURNAL_RECLAIM_MAX_STEPS = 16;
+export const JOURNAL_PRUNE_MAX_BATCHES = 200;
+/** Pages one reclaim step hands back (1 MiB at SQLite's default page size), and the most steps a run takes. */
+export const JOURNAL_RECLAIM_PAGES = 256;
+export const JOURNAL_RECLAIM_MAX_STEPS = 64;
 
 export const JOURNAL_PRUNE_JOB_NAME = "journal-prune";
 
 const log = createSubsystemLogger("journal");
+
+/** One turn of the event loop: timers and I/O run before the prune goes on. */
+const yieldToEventLoop = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
 export type JournalPruneDeps = {
   store: Pick<JournalStore, "pruneBatch" | "reclaim">;
@@ -54,6 +64,7 @@ async function reclaimFreePages(store: Pick<JournalStore, "reclaim">): Promise<n
   let reclaimed = 0;
   for (let step = 0; step < JOURNAL_RECLAIM_MAX_STEPS; step += 1) {
     const free = await store.reclaim(JOURNAL_RECLAIM_PAGES);
+    await yieldToEventLoop();
     reclaimed += Math.min(free, JOURNAL_RECLAIM_PAGES);
     if (free <= JOURNAL_RECLAIM_PAGES) {
       break;
@@ -81,6 +92,7 @@ export async function pruneJournal(deps: JournalPruneDeps): Promise<JournalPrune
   let complete = false;
   for (let round = 0; round < (deps.maxBatches ?? JOURNAL_PRUNE_MAX_BATCHES) && !complete; round += 1) {
     const deleted = await deps.store.pruneBatch(beforeMs, batch);
+    await yieldToEventLoop();
     removed += deleted;
     complete = deleted < batch;
   }
