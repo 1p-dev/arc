@@ -9,6 +9,10 @@
  * Files and texts are written to the session's `pins` (`pins-files.ts`).
  * Skills and tools go through their own loaders (`pins-loaded.ts`), so each
  * keeps one store, and a pin records only who and when beside it.
+ *
+ * It stays one file past code-shape's 300 lines because the operator asked
+ * for one owner of these operations; the parts that are not operations are
+ * split out beside it.
  */
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
