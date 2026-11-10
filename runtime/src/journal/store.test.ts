@@ -182,15 +182,12 @@ describe("the journal store", () => {
   it("the prune deletes old entries in bounded batches, oldest first, with their files", async () => {
     const { db, store } = memoryJournal();
     seedRows(db, 25, (index) => ({ files: [`f${index}.ts`] }));
-    // Last words kept for no time at all: this pins the batching, prune.cap.test.ts the keeping.
-    const prune = (after: { at: number; id: number } | null) =>
-      store.pruneBatch({ boundary: { at: 1_020, id: 21 }, lastWordBeforeMs: 1_020, after, batch: 8 });
-    const first = await prune(null);
-    expect(first).toEqual({ deleted: 8, last: { at: 1_007, id: 8 } });
-    const second = await prune(first.last);
-    expect(second.deleted).toBe(8);
-    expect((await prune(second.last)).deleted).toBe(4);
-    expect((await prune(null)).deleted).toBe(0);
+    const prune = () => store.pruneBatch({ boundary: { at: 1_020, id: 21 }, batch: 8 });
+    expect(await prune()).toEqual({ deleted: 8 });
+    expect(db.prepare("SELECT MIN(at) AS at FROM journal_entries").get()).toEqual({ at: 1_008 });
+    expect(await prune()).toEqual({ deleted: 8 });
+    expect(await prune()).toEqual({ deleted: 4 });
+    expect(await prune()).toEqual({ deleted: 0 });
     expect(db.prepare("SELECT MIN(at) AS at, COUNT(*) AS n FROM journal_entries").get()).toEqual({ at: 1_020, n: 5 });
     expect(db.prepare("SELECT COUNT(*) AS n FROM journal_files").get()).toEqual({ n: 5 });
   });

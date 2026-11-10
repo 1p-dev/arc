@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { JOURNAL_PRUNE_BATCH, JOURNAL_RECLAIM_PAGES, pruneJournal } from "./prune.js";
+import { JOURNAL_PRUNE_BATCH, JOURNAL_RECLAIM_MIN_FREE_PAGES, JOURNAL_RECLAIM_PAGES, pruneJournal } from "./prune.js";
 
 /**
  * The prune runs on the gateway's event loop. Its write-slot calls resolve at
@@ -27,11 +27,12 @@ function settledStore(trace: string[], ticks: () => number) {
   let free = JOURNAL_RECLAIM_PAGES * 3;
   return {
     capBoundary: () => ({ at: 1e12, id: 1e6 }),
+    freePages: () => JOURNAL_RECLAIM_MIN_FREE_PAGES * 4,
     pruneBatch: ({ batch }: { batch: number }) => {
       work(3);
       trace.push(`batch@${ticks()}`);
       batches += 1;
-      return Promise.resolve({ deleted: batches < BATCHES ? batch : 0, last: { at: batches, id: batches } });
+      return Promise.resolve({ deleted: batches < BATCHES ? batch : 0 });
     },
     reclaim: (pages: number) => {
       work(3);
@@ -56,7 +57,7 @@ describe("the journal prune and the event loop", () => {
     setTimeout(tick, 0);
     const trace: string[] = [];
     try {
-      await pruneJournal({ store: settledStore(trace, () => ticks), now: () => 1e13 });
+      await pruneJournal({ store: settledStore(trace, () => ticks) });
     } finally {
       running = false;
     }

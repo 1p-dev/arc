@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { JournalReadFilters } from "./fields.js";
 import { memoryJournal, readFilters, seedRows } from "./journal.test-helpers.js";
-import { JOURNAL_PRUNE_SELECT_SQL } from "./prune-batch.js";
+import { JOURNAL_PRUNE_DELETE_SQL } from "./prune-batch.js";
 import { planJournalScan, type JournalScopeResolved } from "./query-plan.js";
 
 /**
@@ -89,16 +89,13 @@ describe("each read walks the index for its most selective filter", () => {
     expect(plan.some((detail) => detail.startsWith("SCAN journal_files"))).toBe(false);
   });
 
-  it("the prune walks the time index and asks the session index whether an entry is its session's newest", () => {
-    const rows = db
-      .prepare(`EXPLAIN QUERY PLAN ${JOURNAL_PRUNE_SELECT_SQL}`)
-      .all(2_000, 999, 0, 0, 1_500, 500) as Array<{
+  it("the prune walks one range of the time index and deletes by primary key, with no probe per row", () => {
+    const rows = db.prepare(`EXPLAIN QUERY PLAN ${JOURNAL_PRUNE_DELETE_SQL}`).all(2_000, 999, 100) as Array<{
       detail: string;
     }>;
     const plan = rows.map((row) => row.detail).join("\n");
-    // The run cursor narrows the walk on the index from below, the cut-off from above.
-    expect(plan).toMatch(/SEARCH e USING INDEX idx_journal_entries_at \(at>\? AND at<\?\)/);
-    expect(plan).toMatch(/SEARCH n USING (COVERING )?INDEX idx_journal_entries_session \(session_key=\?/);
-    expect(plan).not.toMatch(/TEMP B-TREE/);
+    expect(plan).toMatch(/SEARCH journal_entries USING COVERING INDEX idx_journal_entries_at \(at<\?\)/);
+    expect(plan).toMatch(/SEARCH journal_entries USING INTEGER PRIMARY KEY/);
+    expect(plan).not.toMatch(/idx_journal_entries_session|TEMP B-TREE|SCAN journal_entries/);
   });
 });

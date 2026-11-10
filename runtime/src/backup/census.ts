@@ -267,7 +267,8 @@ export const CENSUS: readonly CensusEntry[] = [
   pathOwner("leave", "state", "1p.db", PER_TABLE),
   pathOwner("leave", "state", "1p.db-*", LIVE_DB_FILE),
   // The arc journal (private-repo/1p/plans/arc/PLAN.md, "The journal"): its newest
-  // 50,000 entries of live work, for overview and recovery on this instance. The
+  // 50,000 entries of live work, for overview and recovery on this instance: about
+  // 55 MB for typical entries, more when entries carry long notes and many paths. The
   // work itself travels with the sessions and their transcripts.
   pathOwner(
     "leave",

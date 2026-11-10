@@ -119,7 +119,7 @@ export type JournalReadParams = {
 export type JournalStore = {
   append(entry: NewJournalEntry): Promise<{ id: number; at: number; duplicate: boolean }>;
   readPage(params: JournalReadParams): JournalPage;
-  /** Delete up to `batch` old entries, oldest first, keeping last words (`prune-batch.ts`); their file rows go with them. */
+  /** Delete up to `batch` of the entries older than the boundary, oldest first (`prune-batch.ts`); their file rows go with them. */
   pruneBatch(params: JournalPruneBatchParams): Promise<JournalPruneBatchResult>;
   /**
    * The oldest of the newest `maxEntries` entries when the journal holds more
@@ -129,6 +129,8 @@ export type JournalStore = {
   capBoundary(maxEntries: number): JournalCursor | null;
   /** Hand up to `pages` free pages back to the file system; returns how many were free before. */
   reclaim(pages: number): Promise<number>;
+  /** Pages on the free list now: a read, no write lock. */
+  freePages(): number;
 };
 
 export function createJournalStore(deps: JournalStoreDeps = defaultDeps): JournalStore {
@@ -255,6 +257,10 @@ export function createJournalStore(deps: JournalStoreDeps = defaultDeps): Journa
         }
         return free;
       });
+    },
+
+    freePages() {
+      return Number((deps.db().prepare("PRAGMA freelist_count").get() as { freelist_count: number }).freelist_count);
     },
   };
 }

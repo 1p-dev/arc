@@ -18,9 +18,10 @@ import { runSqliteWrite } from "../player-one-db/write-slot.js";
  *    every few minutes, and that stream never queues behind, or holds up, the
  *    chat catalogue, the session input queue or the history index in 1p.db.
  *  - It is the one big table that turns over: it keeps its newest 50,000
- *    entries (`prune.ts`) and lets the oldest go. With `auto_vacuum = INCREMENTAL` the prune hands the freed pages
- *    back a bounded step at a time, which 1p.db could only do with a VACUUM
- *    of everything.
+ *    entries (`prune.ts`; about 55 MB for typical entries, which is not a
+ *    bound) and lets the oldest go. With `auto_vacuum = INCREMENTAL`
+ *    the prune hands the freed pages back a bounded step at a time, which
+ *    1p.db could only do with a VACUUM of everything.
  *  - A full backup never copies it (the census leaves it), so its size never
  *    reaches a backup's snapshot of 1p.db, and a damaged journal is one file
  *    that can go without touching anything else.
@@ -84,6 +85,11 @@ export function openJournalDb(file: string): DatabaseSync {
       db.exec("PRAGMA auto_vacuum = INCREMENTAL;");
     }
     db.exec("PRAGMA journal_mode = WAL;");
+    // As sessions.db and orchestration.db: in WAL mode NORMAL cannot corrupt
+    // the file, and a commit no longer waits on an fsync on the event loop.
+    // Measured on a prune batch of 100 entries: a median of 5.7 ms with FULL,
+    // 1.2 ms with NORMAL. A power cut may lose the last few status lines.
+    db.exec("PRAGMA synchronous = NORMAL;");
     db.exec("PRAGMA foreign_keys = ON;");
     db.exec(`PRAGMA journal_size_limit = ${JOURNAL_DB_WAL_LIMIT_BYTES};`);
     db.exec(`PRAGMA busy_timeout = ${JOURNAL_DB_BUSY_TIMEOUT_MS};`);
