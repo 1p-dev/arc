@@ -1,11 +1,15 @@
 import type { Agent, AgentMessage } from "@earendil-works/pi-agent-core";
 import { createSubsystemLogger } from "../../../logging/subsystem.js";
+import { MAX_PINNED_TOTAL_BYTES } from "../../../sessions/pinned-files.js";
 import { isPinnedFilesMessage } from "../../system-message-context.js";
 import {
   buildPinnedFilesEntry,
+  PINNED_FILES_REPLACED_NOTE,
+  pinnedFilesCopyFileBytes,
   pinnedFilesCopyPaths,
   pinnedFilesTextPaths,
   type PreparedPinnedFiles,
+  renderNamedPinnedFilesText,
 } from "../pinned-files-context.js";
 
 const log = createSubsystemLogger("agents/pinned-files");
@@ -94,17 +98,28 @@ export function attachPinnedFiles(
       return drained;
     }
     const inView = copyInView([...agent.state.messages, ...drained], pins);
-    if (inView === "current") {
+    if (inView.state === "current") {
       return drained;
     }
     const { prepared } = params;
+    const listChanged = inView.state === "other-list";
+    // A changed list's copy says it replaces the earlier ones, which stay in
+    // view; and when its text would take the pinned text in view past the cap,
+    // it names the files instead (review of lane D, finding 4).
+    const overCap = listChanged && inView.fileBytes + prepared.bytes > MAX_PINNED_TOTAL_BYTES;
+    const text = !listChanged
+      ? prepared.text
+      : overCap
+        ? renderNamedPinnedFilesText(pins, prepared.header)
+        : `${prepared.text}\n\n${PINNED_FILES_REPLACED_NOTE}`;
     log.info("pinned files delivered", {
       evt: "pinned-files-delivered",
       session: params.sessionKey,
       files: prepared.files,
       unreadable: prepared.unreadable,
-      bytes: prepared.bytes,
-      listChanged: inView === "other-list",
+      bytes: overCap ? 0 : prepared.bytes,
+      listChanged,
+      named: overCap,
     });
     if (prepared.unreadable > 0) {
       log.warn("pinned files delivered with files that could not be read", {
@@ -114,7 +129,7 @@ export function attachPinnedFiles(
         unreadable: prepared.unreadable,
       });
     }
-    return [...drained, buildPinnedFilesEntry(prepared.text)];
+    return [...drained, buildPinnedFilesEntry(text)];
   };
 
   const originalSteeringDrain = steeringQueue.drain;
@@ -155,7 +170,8 @@ function samePaths(a: readonly string[], b: readonly string[]): boolean {
 /**
  * What the model can see of the pinned files: `current` when the newest copy
  * written after the latest compaction was made for `pins`, `other-list` when
- * it was made for another list, `none` when there is no such copy.
+ * it was made for another list, `none` when there is no such copy; and how
+ * many bytes of file text those copies carry together.
  *
  * In the model's context a compaction's retained trail follows its summary, so
  * position cannot tell a kept copy from a fresh one; the time each was written
@@ -167,7 +183,10 @@ function samePaths(a: readonly string[], b: readonly string[]): boolean {
  * The NEWEST copy decides, not any copy: after a list changes from A to B and
  * back to A, the old A copy is still in view, but the session was last given B.
  */
-function copyInView(messages: readonly AgentMessage[], pins: readonly string[]): "current" | "other-list" | "none" {
+function copyInView(
+  messages: readonly AgentMessage[],
+  pins: readonly string[],
+): { state: "current" | "other-list" | "none"; fileBytes: number } {
   let compactedAt: number | undefined;
   for (const message of messages) {
     const at = (message as { role?: unknown }).role === "compactionSummary" ? timestampOf(message) : undefined;
@@ -176,6 +195,7 @@ function copyInView(messages: readonly AgentMessage[], pins: readonly string[]):
     }
   }
   let newest: AgentMessage | undefined;
+  let fileBytes = 0;
   for (const message of messages) {
     if (!isPinnedFilesMessage(message)) {
       continue;
@@ -183,10 +203,11 @@ function copyInView(messages: readonly AgentMessage[], pins: readonly string[]):
     const writtenAt = timestampOf(message);
     if (compactedAt === undefined || (writtenAt !== undefined && writtenAt > compactedAt)) {
       newest = message;
+      fileBytes += pinnedFilesCopyFileBytes(message);
     }
   }
   if (!newest) {
-    return "none";
+    return { state: "none", fileBytes };
   }
-  return samePaths(pinnedFilesCopyPaths(newest), pins) ? "current" : "other-list";
+  return { state: samePaths(pinnedFilesCopyPaths(newest), pins) ? "current" : "other-list", fileBytes };
 }

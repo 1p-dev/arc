@@ -37,6 +37,8 @@ export type PreparedPinnedFiles = {
   files: number;
   unreadable: number;
   bytes: number;
+  /** The header `text` opens with, for a copy that names the files without their text. */
+  header?: string;
 };
 
 /**
@@ -85,10 +87,12 @@ export async function preparePinnedFiles(params: {
   const reads: PinnedFileRead[] = root.ok
     ? await loadPinnedFiles({ root: root.root, pins: pins.value })
     : pins.value.map((pin) => ({ pin, ok: false, failure: "refused" }));
+  // A session with a creator was given its files from above; one without
+  // pinned its own (arc lane D).
+  const header = leadKeyOf(params.entry) ? PINNED_FILES_HEADER : OWN_PINNED_FILES_HEADER;
   return {
-    // A session with a creator was given its files from above; one without
-    // pinned its own (arc lane D).
-    text: renderPinnedFilesText(reads, leadKeyOf(params.entry) ? PINNED_FILES_HEADER : OWN_PINNED_FILES_HEADER),
+    header,
+    text: renderPinnedFilesText(reads, header),
     files: reads.length,
     unreadable: reads.filter((read) => !read.ok).length,
     bytes: reads.reduce((sum, read) => sum + (read.ok ? read.bytes : 0), 0),
@@ -144,6 +148,29 @@ export function renderPinnedFilesText(reads: readonly PinnedFileRead[], header =
   return [header, ...blocks, ...tail].join("\n\n");
 }
 
+/**
+ * Closes a copy written because the pinned list changed. Copies are
+ * append-only, so the earlier ones stay in view: without this a file dropped
+ * from the list would still read as pinned (review of lane D, finding 4).
+ */
+export const PINNED_FILES_REPLACED_NOTE =
+  "This copy replaces every earlier copy of your pinned files: a file not named here is no longer pinned.";
+
+/**
+ * A copy for a changed list whose text would take the pinned text in view past
+ * the cap (`MAX_PINNED_TOTAL_BYTES`): it names the files and says where to read
+ * them, so re-pinning never piles copies past the cap between compactions.
+ */
+export function renderNamedPinnedFilesText(paths: readonly string[], header = PINNED_FILES_HEADER): string {
+  const blocks = paths.map((path) => `<pinned-file path=${JSON.stringify(path)} unread="in-view-limit" />`);
+  return [
+    header,
+    ...blocks,
+    "Earlier copies already fill the space kept for pinned files, so these are named without their text. Read them from the workspace now; their full text is given again after the next compaction.",
+    PINNED_FILES_REPLACED_NOTE,
+  ].join("\n\n");
+}
+
 /** A new copy: the typed hidden entry the run appends and persists. */
 export function buildPinnedFilesEntry(text: string): AgentMessage {
   return buildSystemEntryMessage({ type: "pinned-files", text });
@@ -171,17 +198,32 @@ export function pinnedFilesTextPaths(text: string): string[] {
   return paths;
 }
 
+function copyText(message: unknown): string {
+  const content = (message as { content?: unknown } | null)?.content;
+  return typeof content === "string"
+    ? content
+    : Array.isArray(content)
+      ? content
+          .map((block) => (block as { type?: unknown; text?: unknown }).text)
+          .filter((text): text is string => typeof text === "string")
+          .join("\n")
+      : "";
+}
+
 /** The paths a copy in the loop's messages was made for: live, as sent, or replayed. */
 export function pinnedFilesCopyPaths(message: unknown): string[] {
-  const content = (message as { content?: unknown } | null)?.content;
-  const text =
-    typeof content === "string"
-      ? content
-      : Array.isArray(content)
-        ? content
-            .map((block) => (block as { type?: unknown; text?: unknown }).text)
-            .filter((text): text is string => typeof text === "string")
-            .join("\n")
-        : "";
-  return pinnedFilesTextPaths(text);
+  return pinnedFilesTextPaths(copyText(message));
+}
+
+/**
+ * The bytes of file text a copy carries: every block's body, which file text
+ * cannot end early (`fencePinnedFileText`). A block that names a file without
+ * its text carries none.
+ */
+export function pinnedFilesCopyFileBytes(message: unknown): number {
+  let bytes = 0;
+  for (const match of copyText(message).matchAll(/<pinned-file path="[^"]*">\n([\s\S]*?)\n<\/pinned-file>/g)) {
+    bytes += Buffer.byteLength(match[1] ?? "", "utf8");
+  }
+  return bytes;
 }

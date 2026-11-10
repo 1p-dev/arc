@@ -265,6 +265,41 @@ describe("the pinned files reach the model (attach-pinned-files)", () => {
       expect(JSON.stringify(copiesIn(requests[0]).at(-1))).not.toContain("arc/workers/SHARED.md");
     });
 
+    // Review of lane D, finding 4: copies are append-only, so an earlier copy
+    // stays in view; the new one must say a file it does not name is gone.
+    it("a copy for a changed list says it replaces every earlier copy, so a dropped file is gone", async () => {
+      const { agent, requests } = agentWith([operator("Start."), buildPinnedFilesEntry(BOTH), reply("Started.")]);
+      attachPinnedFiles(agent, { prepared: prepared(DIRECTIVE_V1) });
+      await agent.prompt("Carry on.");
+
+      const latest = JSON.stringify(copiesIn(requests[0]).at(-1));
+      expect(latest).toContain("replaces every earlier copy");
+      expect(latest).toContain("a file not named here is no longer pinned");
+    });
+
+    it("the first copy of a session says nothing about earlier copies", async () => {
+      const { agent, requests } = agentWith([]);
+      attachPinnedFiles(agent, { prepared: prepared(DIRECTIVE_V1) });
+      await agent.prompt("Start.");
+
+      expect(JSON.stringify(copiesIn(requests[0]).at(-1))).not.toContain("replaces every earlier copy");
+    });
+
+    it("the 32 KiB cap holds across what is in view: a changed list whose text would pass it is named, not repeated", async () => {
+      const big = `<pinned-file path="arc/BIG.md">\n${"b".repeat(30 * 1024)}\n</pinned-file>`;
+      const next = `<pinned-file path="arc/NEXT.md">\n${"n".repeat(8 * 1024)}\n</pinned-file>`;
+      const { agent, requests } = agentWith([operator("Start."), buildPinnedFilesEntry(big), reply("Started.")]);
+      attachPinnedFiles(agent, { prepared: prepared(next) });
+      await agent.prompt("Carry on.");
+
+      const latest = JSON.stringify(copiesIn(requests[0]).at(-1));
+      expect(latest).toContain('path=\\"arc/NEXT.md\\"');
+      expect(latest).not.toContain("nnnnnnnn");
+      expect(latest).toContain("after the next compaction");
+      // It names the list, so it counts as in view and is not sent again.
+      expect(copiesIn(requests.at(-1) ?? [])).toHaveLength(2);
+    });
+
     it("the same files in another order are another list", async () => {
       const reordered =
         '<pinned-file path="arc/workers/SHARED.md">\nWorkers journal every five minutes.\n</pinned-file>\n\n<pinned-file path="arc/DIRECTIVE.md">\nShip the release notes today.\n</pinned-file>';
