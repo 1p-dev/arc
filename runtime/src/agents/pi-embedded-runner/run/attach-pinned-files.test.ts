@@ -231,6 +231,51 @@ describe("the pinned files reach the model (attach-pinned-files)", () => {
     expect(copiesIn(requests[1])).toHaveLength(1);
   });
 
+  // Arc lane D: `teammate` action=pin replaces a session's list. A copy counts
+  // as in view only when it was made for the list pinned now.
+  describe("a copy made for another list does not count", () => {
+    const BOTH =
+      '<pinned-file path="arc/DIRECTIVE.md">\nShip the release notes today.\n</pinned-file>\n\n<pinned-file path="arc/workers/SHARED.md">\nWorkers journal every five minutes.\n</pinned-file>';
+
+    it.each([
+      ["as stored", () => buildPinnedFilesEntry(DIRECTIVE_V1)],
+      ["as replayed after a reload", () => replayedCopy(DIRECTIVE_V1)],
+    ])("a changed list is delivered at the next model call, the old copy %s", async (_shape, copy) => {
+      const { agent, requests } = agentWith([operator("Start."), copy(), reply("Started.")]);
+      attachPinnedFiles(agent, { prepared: prepared(BOTH) });
+      await agent.prompt("Carry on.");
+
+      expect(copiesIn(requests[0])).toHaveLength(2);
+      expect(JSON.stringify(copiesIn(requests[0]).at(-1))).toContain("Workers journal every five minutes.");
+      // Delivered once: the call after carries the same two copies.
+      expect(copiesIn(requests.at(-1) ?? [])).toHaveLength(2);
+    });
+
+    it("the newest copy decides: a list changed back to an earlier one is delivered again", async () => {
+      const { agent, requests } = agentWith([
+        operator("Start."),
+        buildPinnedFilesEntry(DIRECTIVE_V1),
+        buildPinnedFilesEntry(BOTH),
+        reply("Started."),
+      ]);
+      attachPinnedFiles(agent, { prepared: prepared(DIRECTIVE_V1) });
+      await agent.prompt("Carry on.");
+
+      expect(copiesIn(requests[0])).toHaveLength(3);
+      expect(JSON.stringify(copiesIn(requests[0]).at(-1))).not.toContain("arc/workers/SHARED.md");
+    });
+
+    it("the same files in another order are another list", async () => {
+      const reordered =
+        '<pinned-file path="arc/workers/SHARED.md">\nWorkers journal every five minutes.\n</pinned-file>\n\n<pinned-file path="arc/DIRECTIVE.md">\nShip the release notes today.\n</pinned-file>';
+      const { agent, requests } = agentWith([operator("Start."), buildPinnedFilesEntry(BOTH), reply("Started.")]);
+      attachPinnedFiles(agent, { prepared: prepared(reordered) });
+      await agent.prompt("Carry on.");
+
+      expect(copiesIn(requests[0])).toHaveLength(2);
+    });
+  });
+
   it("goes before the trailing context, so a trailing copy is still the last message of the call that sends it", async () => {
     const { agent, requests } = agentWith([]);
     attachPinnedFiles(agent, { prepared: prepared(DIRECTIVE_V1) });

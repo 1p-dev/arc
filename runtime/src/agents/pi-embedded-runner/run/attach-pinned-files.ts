@@ -1,7 +1,12 @@
 import type { Agent, AgentMessage } from "@earendil-works/pi-agent-core";
 import { createSubsystemLogger } from "../../../logging/subsystem.js";
 import { isPinnedFilesMessage } from "../../system-message-context.js";
-import { buildPinnedFilesEntry, type PreparedPinnedFiles } from "../pinned-files-context.js";
+import {
+  buildPinnedFilesEntry,
+  pinnedFilesCopyPaths,
+  pinnedFilesTextPaths,
+  type PreparedPinnedFiles,
+} from "../pinned-files-context.js";
 
 const log = createSubsystemLogger("agents/pinned-files");
 
@@ -47,8 +52,11 @@ type PinnedFilesAgentRuntime = PinnedFilesAgent & {
  * Unlike the trailing context, a changed file does not write a new copy
  * between compactions: a directive changes by an edit and a message telling
  * the session, and the next delivery after a compaction reads the new text
- * (operator, arc design). So the test is "is a copy newer than the latest
- * compaction in view", never "does the newest copy match".
+ * (operator, arc design). A changed LIST does: `teammate` action=pin replaces
+ * the files pinned to a session, and the newest copy in view counts only when
+ * it was made for the list pinned now (arc lane D). So the test is "is the
+ * newest copy written after the latest compaction one for this list", never
+ * "does its text match".
  *
  * Installed after the reply-time context and before the trailing context, so
  * a call that introduces both copies sends the trailing one last, where its
@@ -69,6 +77,8 @@ export function attachPinnedFiles(
     throw new Error("Pi agent steering queue seam is unavailable for the pinned files");
   }
 
+  // The list this attempt read, in order, as the copy it writes will name it.
+  const pins = pinnedFilesTextPaths(params.prepared.text);
   // True when the next steering poll comes right before a model call.
   let pollPrecedesCall = false;
   const unsubscribe = agent.subscribe((event) => {
@@ -80,7 +90,11 @@ export function attachPinnedFiles(
   });
 
   const withCopy = (drained: AgentMessage[], callFollows: boolean): AgentMessage[] => {
-    if (!callFollows || hasCurrentCopy([...agent.state.messages, ...drained])) {
+    if (!callFollows) {
+      return drained;
+    }
+    const inView = copyInView([...agent.state.messages, ...drained], pins);
+    if (inView === "current") {
       return drained;
     }
     const { prepared } = params;
@@ -90,6 +104,7 @@ export function attachPinnedFiles(
       files: prepared.files,
       unreadable: prepared.unreadable,
       bytes: prepared.bytes,
+      listChanged: inView === "other-list",
     });
     if (prepared.unreadable > 0) {
       log.warn("pinned files delivered with files that could not be read", {
@@ -133,16 +148,26 @@ function timestampOf(message: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
+function samePaths(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((path, index) => path === b[index]);
+}
+
 /**
- * Is a copy of the pinned files in view that was written after the latest
- * compaction? In the model's context a compaction's retained trail follows its
- * summary, so position cannot tell a kept copy from a fresh one; the time
- * each was written can. A copy with no time, beside a compaction, does not
- * count, so one is delivered again; that one has a time, so it is once. A
- * summary with no time is passed over: treating it as later than everything
- * would write a copy before every call.
+ * What the model can see of the pinned files: `current` when the newest copy
+ * written after the latest compaction was made for `pins`, `other-list` when
+ * it was made for another list, `none` when there is no such copy.
+ *
+ * In the model's context a compaction's retained trail follows its summary, so
+ * position cannot tell a kept copy from a fresh one; the time each was written
+ * can. A copy with no time, beside a compaction, does not count, so one is
+ * delivered again; that one has a time, so it is once. A summary with no time
+ * is passed over: treating it as later than everything would write a copy
+ * before every call.
+ *
+ * The NEWEST copy decides, not any copy: after a list changes from A to B and
+ * back to A, the old A copy is still in view, but the session was last given B.
  */
-function hasCurrentCopy(messages: readonly AgentMessage[]): boolean {
+function copyInView(messages: readonly AgentMessage[], pins: readonly string[]): "current" | "other-list" | "none" {
   let compactedAt: number | undefined;
   for (const message of messages) {
     const at = (message as { role?: unknown }).role === "compactionSummary" ? timestampOf(message) : undefined;
@@ -150,14 +175,18 @@ function hasCurrentCopy(messages: readonly AgentMessage[]): boolean {
       compactedAt = compactedAt === undefined ? at : Math.max(compactedAt, at);
     }
   }
-  return messages.some((message) => {
+  let newest: AgentMessage | undefined;
+  for (const message of messages) {
     if (!isPinnedFilesMessage(message)) {
-      return false;
-    }
-    if (compactedAt === undefined) {
-      return true;
+      continue;
     }
     const writtenAt = timestampOf(message);
-    return writtenAt !== undefined && writtenAt > compactedAt;
-  });
+    if (compactedAt === undefined || (writtenAt !== undefined && writtenAt > compactedAt)) {
+      newest = message;
+    }
+  }
+  if (!newest) {
+    return "none";
+  }
+  return samePaths(pinnedFilesCopyPaths(newest), pins) ? "current" : "other-list";
 }

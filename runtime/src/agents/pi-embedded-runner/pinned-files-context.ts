@@ -137,3 +137,40 @@ export function renderPinnedFilesText(reads: readonly PinnedFileRead[]): string 
 export function buildPinnedFilesEntry(text: string): AgentMessage {
   return buildSystemEntryMessage({ type: "pinned-files", text });
 }
+
+/**
+ * The paths a copy's text was made for, in order. Every block the render
+ * writes opens `<pinned-file path="...">`, and file text can never open one
+ * (`fencePinnedFileText`), so the blocks name the list exactly. A copy keeps
+ * no other trace of its list once it is replayed (conversion drops its typed
+ * metadata), so the list is read back from the text in every shape.
+ */
+export function pinnedFilesTextPaths(text: string): string[] {
+  const paths: string[] = [];
+  for (const match of text.matchAll(/<pinned-file path=("[^"]*")/g)) {
+    try {
+      const path: unknown = JSON.parse(match[1] ?? "");
+      if (typeof path === "string") {
+        paths.push(path);
+      }
+    } catch {
+      // Not a block this render wrote: it names nothing.
+    }
+  }
+  return paths;
+}
+
+/** The paths a copy in the loop's messages was made for: live, as sent, or replayed. */
+export function pinnedFilesCopyPaths(message: unknown): string[] {
+  const content = (message as { content?: unknown } | null)?.content;
+  const text =
+    typeof content === "string"
+      ? content
+      : Array.isArray(content)
+        ? content
+            .map((block) => (block as { type?: unknown; text?: unknown }).text)
+            .filter((text): text is string => typeof text === "string")
+            .join("\n")
+        : "";
+  return pinnedFilesTextPaths(text);
+}
