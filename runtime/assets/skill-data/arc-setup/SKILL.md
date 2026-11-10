@@ -38,9 +38,9 @@ Load your tools first: `tools_load` with `toolsets: ["arc"]` and `tools: ["exec"
 
 1. **Agree the basics with the operator:** the arc's name and what it is for, and the repository's remote, or whether to create one.
 2. **Make the folder,** then, from inside it, clone the remote into `git/`, or make `git/` and run `git init` in it when there is no remote. Before you call it done, check where it landed: `git -C <arc>/git rev-parse --show-toplevel` must end in `<arc>/git`.
-3. **Create the repository's top level,** which is the main chat's part, laid out as `arc-repository` says. Commit and push. A project that shares a repository with others is a folder in it with the same shape.
+3. **Create the repository's top level,** which is the main chat's part, laid out as `arc-repository` says (load it). Commit and push. A project that shares a repository with others is a folder in it with the same shape.
 4. **Write `README.md`:** what the arc is for, where its repository lives, and the layout as you have shaped it.
 5. **Write the main chat's directive with the operator,** in `private/directives/main.md`, and have the operator agree it. It says what the project is, with a link to `PLAN.md`; that the main chat holds the big picture and hands the rest down; what the operator wants to hear about, how soon, and what not; what the main chat may decide alone; and the tone of the project. Keep it short: it is read in full after every compaction.
-6. **Make this chat the main chat,** unless the operator chooses another. Load `arc-manager` for its life (`skills_load` with `persistent: true`), then pin its directive to it: `teammate`, `action: "pin"`, `pinnedFiles: ["<arc>/private/directives/main.md"]` and no `label`. The main chat has no creator, so it pins itself.
+6. **Make this chat the main chat,** unless the operator chooses another. Load `arc-manager` for its life (`skills_load` with `persistent: true`), then pin its directive to it: `teammate`, `action: "pin"`, `pinnedFiles: ["<arc>/private/directives/main.md"]` and no `label`. The main chat has no creator, so it pins itself. Do it in your reply to the operator's agreement: a chat pins itself only on a turn the operator sent.
 7. **Design the plan with the operator** in `PLAN.md`, sending research to helpers, then break it into steps.
-8. **Create the first manager,** as `arc-new-manager` says.
+8. **Create the first manager:** load `arc-new-manager` and follow it.
