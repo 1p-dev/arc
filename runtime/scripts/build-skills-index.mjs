@@ -96,6 +96,7 @@ const RETIRED_UNIVERSAL = [
   "healthcheck", // -> host-hardening: a security audit and hardening of the host, not a health check (2026-11-08)
   "arc-org", // -> arc-manager, the router every arc manager keeps (arc skills split into roles, 2026-11-10)
   "arc-management", // -> split into arc-manager's children: arc-new-manager, arc-hand-down, arc-repository, arc-oversight, arc-recovery, arc-stopping (2026-11-10)
+  "arc-manager", // -> moved to child (skill-data), pinned by name to every manager; arc-router is the searchable entry (2026-11-10)
 ];
 
 // Retired ROLE skills -- names the bundle USED to carry under

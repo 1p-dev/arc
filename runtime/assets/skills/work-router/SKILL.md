@@ -1,13 +1,13 @@
 ---
 name: work-router
-description: "Deciding how a piece of work runs, and starting it: create a job with `job_create` (a background task a coordinator runs while the operator is away, and any task the operator asks to run as a job), do it inline here, delegate one slice to a helper, orchestrate several helpers from this chat, schedule a recurring task (cron), or build a reusable, auditable flow. For a request to make, start or run a job, a background task, a routine, a workflow, an automation, recurring or repeatable work, work with stages, approvals or several agents, or when the right mechanism is unclear. Starts with the boundary rules, with examples, for whether a request needs structured execution at all or goes straight to a domain router such as coding-router or schedule-router: a one-off fix, a plain reminder, an ambient watcher or poll goes straight there."
+description: "Deciding how a piece of work runs, and starting it: create a job with `job_create` (a background task a coordinator runs while the operator is away, and any task the operator asks to run as a job), do it inline here, delegate one slice to a helper, orchestrate several helpers from this chat, schedule a recurring task (cron), build a reusable, auditable flow, or run a long project as an arc. For a request to make, start or run a job, a background task, a routine, a workflow, an automation, recurring or repeatable work, work with stages, approvals or several agents, or when the right mechanism is unclear. Starts with the boundary rules, with examples, for whether a request needs structured execution at all or goes straight to a domain router such as coding-router or schedule-router: a one-off fix, a plain reminder, an ambient watcher or poll goes straight there."
 metadata:
   player-one:
     tools: [job_create]
     emoji: "\U0001F6E4"
     always: false
 tier: deferred
-tags: [routing, orchestration, triage, jobs, flows, planning, gate, job, flow, routine, workflow, process, automation, background, recurring, repeatable, schedule, report, classifier, stateful, ambiguity]
+tags: [routing, orchestration, triage, jobs, flows, planning, gate, job, flow, routine, workflow, process, automation, background, recurring, repeatable, schedule, report, classifier, stateful, ambiguity, arc]
 disable-model-invocation: true
 # dev (not loaded -- frontmatter comment): The execution-shape gate section came word for word from the searchable `execution-shape-gate` skill on 2026-11-08 (Frank), which had held it since it left the base prompt (nano-common-router) on 2026-11-07; that skill is retired now that work-router is searchable itself.
 ---
@@ -92,6 +92,7 @@ Most requests resolve in this **decision test** -- take the first branch that ap
 4. **One-off:**
    - One agent can finish it now -- roughly 1-3 files, a clear deliverable, no coordination -> **INLINE**.
      - ...but one self-contained slice of it is slow, token-heavy, or runs in parallel, and doing it here would bloat this session -> keep the task INLINE and **DELEGATE** that slice to a background helper. Still you, still no coordinator -- a helper just does the heavy part off your context. See DELEGATE below.
+   - A long project rather than one piece of work -- it needs substantial planning and orchestration and may run for weeks, months or years, with managers, workers and a record of its own -> **ARC**. Load `arc-router`.
    - Multi-part, needs exploration or several agents, or the scope is unclear, and the operator is HERE -- or they asked you to orchestrate, coordinate, lead it or "get a few agents on this" -> **ORCHESTRATE**. You are the orchestrator, in this chat. Nobody else is.
    - The same multi-part work, but it is meant to run WITHOUT them -- "in the background", "I'm going out", "tell me when it's done", hours of unattended work, a durable plan with approval gates -> **JOB**.
 

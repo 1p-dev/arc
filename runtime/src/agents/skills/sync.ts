@@ -277,6 +277,7 @@ const RETIRED_UNIVERSAL_SKILLS = [
   "healthcheck", // -> host-hardening: a security audit and hardening of the host, not a health check (2026-11-08)
   "arc-org", // -> arc-manager, the router every arc manager keeps (2026-11-10)
   "arc-management", // -> split into arc-manager's children (2026-11-10)
+  "arc-manager", // -> moved to child (skill-data); arc-router is the searchable entry (2026-11-10)
 ];
 
 /**
