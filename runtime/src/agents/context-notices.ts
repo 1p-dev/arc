@@ -149,7 +149,13 @@ export function buildContextNoticeText(notice: ContextNotice, actions: ContextNo
     ].filter(Boolean);
     next = `Prepare for compaction, which starts in about ${remaining} more${steps.length > 0 ? `: ${steps.join("; ")}` : ""}.`;
   } else {
-    next = `Compaction is due: it starts in about ${remaining} more.`;
+    // Frank, 2026-11-10: the housekeeping again, short, for an agent that has
+    // not done it; no offer to compact, which is coming anyway.
+    const late = [
+      actions.save ? "save to memory what you would want later" : "",
+      actions.pin ? "pin what you must keep in front of you" : "",
+    ].filter(Boolean);
+    next = `Compaction is due: it starts in about ${remaining} more.${late.length > 0 ? ` If you have not yet, ${late.join(" and ")}.` : ""}`;
   }
   return `[Context notice]\n${fill}${next ? `\n\n${next}` : ""}`;
 }

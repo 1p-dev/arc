@@ -148,7 +148,12 @@ Prepare for compaction, which starts in about 38,000 more: save to memory what y
     expect(buildContextNoticeText(at(182_000), ALL)).toBe(`[Context notice]
 Your context is 91% full, about 182,000 of 200,000 tokens.
 
-Compaction is due: it starts in about 18,000 more.`);
+Compaction is due: it starts in about 18,000 more. If you have not yet, save to memory what you would want later and pin what you must keep in front of you.`);
+    // 90% does not offer to compact: it is coming anyway. It stays shorter than 80%.
+    expect(buildContextNoticeText(at(182_000), ALL)).not.toContain("oc_subagents");
+    expect(buildContextNoticeText(at(182_000), ALL).length).toBeLessThan(
+      buildContextNoticeText(at(162_000), ALL).length,
+    );
     // 60% says nothing about compaction.
     expect(buildContextNoticeText(at(122_400), ALL)).not.toContain("ompaction");
   });
@@ -160,6 +165,13 @@ Compaction is due: it starts in about 18,000 more.`);
 Your context is 81% full, about 162,000 of 200,000 tokens.
 
 Prepare for compaction, which starts in about 38,000 more.`);
+    expect(buildContextNoticeText(at(182_000), NONE)).toBe(`[Context notice]
+Your context is 91% full, about 182,000 of 200,000 tokens.
+
+Compaction is due: it starts in about 18,000 more.`);
+    expect(buildContextNoticeText(at(182_000), { compact: true, save: true, pin: false })).toContain(
+      "If you have not yet, save to memory what you would want later.",
+    );
     const saveOnly = buildContextNoticeText(at(162_000), { compact: false, save: true, pin: false });
     expect(saveOnly).toContain("save to memory");
     expect(saveOnly).not.toContain("pins");
