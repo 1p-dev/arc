@@ -1,0 +1,142 @@
+import type { JournalReadFilters } from "./fields.js";
+
+/**
+ * How a journal read walks the table, decided purely from its filters.
+ *
+ * Every read walks ONE index newest first, named with `INDEXED BY` so the plan
+ * cannot drift with the data, and stops after `scanRows` rows whatever the
+ * other filters are. The most selective filter present drives the walk (a
+ * file name, a task, a writer, the caller's branch or tree, a status, else
+ * time); everything else is checked on the rows the walk yields, here, in
+ * `keep`. So no read reads the whole table: one that finds too little in its
+ * window says so with a cursor, and the next read resumes where it stopped.
+ */
+
+export type JournalScopeResolved =
+  | { kind: "all" }
+  | { kind: "tree"; rootKey: string }
+  | { kind: "branch"; rootKey: string; sessionKeys: readonly string[] };
+
+export type JournalRow = {
+  id: number;
+  at: number;
+  who: string;
+  session_key: string;
+  manager_key: string | null;
+  root_key: string;
+  status: string;
+  task_id: string | null;
+  note: string;
+  /** The file-name walk only: the path of the file row that matched. */
+  matched_path?: string;
+};
+
+export type JournalScanPlan = {
+  /** The index the walk is forced onto. */
+  index: string;
+  sql: string;
+  params: Array<string | number>;
+  /** The filters the index does not answer, checked on each row it yields. */
+  keep: (row: JournalRow) => boolean;
+};
+
+const COLUMNS = "id, at, who, session_key, manager_key, root_key, status, task_id, note";
+const E_COLUMNS =
+  "e.id, e.at, e.who, e.session_key, e.manager_key, e.root_key, e.status, e.task_id, e.note, f.path AS matched_path";
+
+type Driver = { index: string; column?: string; equals: Array<[string, string]> };
+
+function hasSeparator(path: string): boolean {
+  return path.includes("/") || path.includes("\\");
+}
+
+/** The last segment of a path, as `journal_files.name` stores it. */
+export function journalFileName(path: string): string {
+  const cut = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  return cut >= 0 ? path.slice(cut + 1) : path;
+}
+
+/** `path` is `tail`, or ends with it at a segment boundary: `a/b/c.ts` ends with `b/c.ts`, not `/c.ts` with `bc.ts`. */
+function endsWithPath(path: string | undefined, tail: string): boolean {
+  return path !== undefined && (path === tail || path.endsWith(`/${tail}`) || path.endsWith(`\\${tail}`));
+}
+
+function chooseDriver(filters: JournalReadFilters, scope: JournalScopeResolved): Driver {
+  if (filters.file !== null) {
+    return { index: "idx_journal_files_name", equals: [["f.name", journalFileName(filters.file)]] };
+  }
+  if (filters.taskId !== null) {
+    return { index: "idx_journal_entries_task", equals: [["task_id", filters.taskId]] };
+  }
+  if (filters.who !== null) {
+    return { index: "idx_journal_entries_who", equals: [["who", filters.who]] };
+  }
+  if (scope.kind === "branch" && scope.sessionKeys.length === 1) {
+    return { index: "idx_journal_entries_session", equals: [["session_key", scope.sessionKeys[0]]] };
+  }
+  if (scope.kind !== "all" && filters.status !== null) {
+    return {
+      index: "idx_journal_entries_root_status",
+      equals: [
+        ["root_key", scope.rootKey],
+        ["status", filters.status],
+      ],
+    };
+  }
+  if (scope.kind !== "all") {
+    return { index: "idx_journal_entries_root", equals: [["root_key", scope.rootKey]] };
+  }
+  if (filters.status !== null) {
+    return { index: "idx_journal_entries_status", equals: [["status", filters.status]] };
+  }
+  return { index: "idx_journal_entries_at", equals: [] };
+}
+
+function keepFor(filters: JournalReadFilters, scope: JournalScopeResolved): (row: JournalRow) => boolean {
+  const members = scope.kind === "branch" ? new Set(scope.sessionKeys) : null;
+  const needle = filters.text?.toLowerCase() ?? null;
+  const fileSuffix = filters.file !== null && hasSeparator(filters.file) ? filters.file : null;
+  return (row) =>
+    (filters.status === null || row.status === filters.status) &&
+    (filters.taskId === null || row.task_id === filters.taskId) &&
+    (filters.who === null || row.who === filters.who) &&
+    (scope.kind === "all" || row.root_key === scope.rootKey) &&
+    (members === null || members.has(row.session_key)) &&
+    (fileSuffix === null || endsWithPath(row.matched_path, fileSuffix)) &&
+    (needle === null || row.note.toLowerCase().includes(needle));
+}
+
+/** The one walk a read makes, and what it checks on each row. */
+export function planJournalScan(
+  filters: JournalReadFilters,
+  scope: JournalScopeResolved,
+  scanRows: number,
+): JournalScanPlan {
+  const driver = chooseDriver(filters, scope);
+  const files = driver.index === "idx_journal_files_name";
+  const at = files ? "f.at" : "at";
+  const id = files ? "f.entry_id" : "id";
+  const where: string[] = driver.equals.map(([column]) => `${column} = ?`);
+  const params: Array<string | number> = driver.equals.map(([, value]) => value);
+  if (filters.sinceMs !== null) {
+    where.push(`${at} >= ?`);
+    params.push(filters.sinceMs);
+  }
+  if (filters.untilMs !== null) {
+    where.push(`${at} <= ?`);
+    params.push(filters.untilMs);
+  }
+  if (filters.cursor !== null) {
+    where.push(`(${at}, ${id}) < (?, ?)`);
+    params.push(filters.cursor.at, filters.cursor.id);
+  }
+  params.push(scanRows);
+  const whereSql = where.length > 0 ? `WHERE ${where.join(" AND ")}` : "";
+  const sql = files
+    ? `SELECT ${E_COLUMNS} FROM journal_files f INDEXED BY ${driver.index}
+         JOIN journal_entries e ON e.id = f.entry_id
+         ${whereSql} ORDER BY f.at DESC, f.entry_id DESC LIMIT ?`
+    : `SELECT ${COLUMNS} FROM journal_entries INDEXED BY ${driver.index}
+         ${whereSql} ORDER BY at DESC, id DESC LIMIT ?`;
+  return { index: driver.index, sql, params, keep: keepFor(filters, scope) };
+}

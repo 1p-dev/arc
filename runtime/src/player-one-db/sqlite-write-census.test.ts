@@ -498,6 +498,9 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "sharing/files/budget-store.ts": { store: "1p.db", route: "slot" },
   "sharing/files/wake-cards.ts": { store: "1p.db", route: "slot" },
   "instance-transfer/store.ts": { store: "1p.db", route: "slot" },
+  // The arc journal (private-repo/1p/plans/arc/): each entry and its file rows in one
+  // BEGIN IMMEDIATE on the slot, and the daily prune one bounded DELETE per slot call.
+  "journal/store.ts": { store: "1p.db", route: "slot" },
   "player-one-db/database.ts": { store: "1p.db", route: "slot" },
   "player-one-db/schema.ts": { store: "1p.db", route: "sync" },
   "player-one-db/share-schema.ts": { store: "1p.db", route: "sync" },

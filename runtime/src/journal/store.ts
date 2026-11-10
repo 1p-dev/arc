@@ -1,0 +1,220 @@
+import type { DatabaseSync } from "node:sqlite";
+import { getPlayerOneDb, runPlayerOneDbWrite } from "../player-one-db/database.js";
+import type { JournalCursor, JournalReadFilters, JournalStatus } from "./fields.js";
+import { journalFileName, planJournalScan, type JournalRow, type JournalScopeResolved } from "./query-plan.js";
+
+/**
+ * The arc journal's rows in 1p.db (`player-one-db/journal-schema.ts`).
+ *
+ * Writes go through the write slot (`runPlayerOneDbWrite`): each is one
+ * `BEGIN IMMEDIATE` holding the entry and its file rows, retried on a busy
+ * lock by awaiting rather than by SQLite's busy wait, which would hold the
+ * event loop. Reads take no write lock and are bounded by the walk in
+ * `query-plan.ts`: at most `scanRows` rows of one index, then one primary-key
+ * read of the files of the entries returned.
+ */
+
+/** Rows one read may walk before it stops and hands back a cursor. */
+export const JOURNAL_SCAN_ROWS = 2_000;
+
+export type NewJournalEntry = {
+  at: number;
+  who: string;
+  sessionKey: string;
+  managerKey: string | null;
+  rootKey: string;
+  status: JournalStatus;
+  taskId: string | null;
+  note: string;
+  files: readonly string[];
+  /** Makes a repeated write land once per session; null when the writer has none. */
+  idemKey: string | null;
+};
+
+export type JournalEntryView = {
+  id: number;
+  at: number;
+  who: string;
+  sessionKey: string;
+  managerKey: string | null;
+  rootKey: string;
+  status: JournalStatus;
+  taskId: string | null;
+  files: string[];
+  note: string;
+};
+
+export type JournalPage = {
+  entries: JournalEntryView[];
+  /** Where the next read resumes; null when the walk reached the end. */
+  next: JournalCursor | null;
+  /** Rows the walk read, matching or not. */
+  scanned: number;
+  /** True when the walk stopped at `scanRows` rather than at the end. */
+  windowFull: boolean;
+  /** The index the walk used (`query-plan.ts`). */
+  index: string;
+};
+
+export type JournalStoreDeps = {
+  db: () => DatabaseSync;
+  write: <T>(run: () => T) => Promise<T>;
+};
+
+const defaultDeps: JournalStoreDeps = { db: getPlayerOneDb, write: (run) => runPlayerOneDbWrite(run) };
+
+function view(row: JournalRow, files: string[]): JournalEntryView {
+  return {
+    id: row.id,
+    at: row.at,
+    who: row.who,
+    sessionKey: row.session_key,
+    managerKey: row.manager_key,
+    rootKey: row.root_key,
+    // The table's CHECK holds this to the five.
+    status: row.status as JournalStatus,
+    taskId: row.task_id,
+    files,
+    note: row.note,
+  };
+}
+
+function filesOf(db: DatabaseSync, ids: number[]): Map<number, string[]> {
+  const byEntry = new Map<number, string[]>();
+  if (ids.length === 0) {
+    return byEntry;
+  }
+  const rows = db
+    .prepare(
+      `SELECT entry_id, path FROM journal_files
+        WHERE entry_id IN (SELECT value FROM json_each(?)) ORDER BY entry_id, rowid`,
+    )
+    .all(JSON.stringify(ids)) as Array<{ entry_id: number; path: string }>;
+  for (const row of rows) {
+    const list = byEntry.get(row.entry_id) ?? [];
+    list.push(row.path);
+    byEntry.set(row.entry_id, list);
+  }
+  return byEntry;
+}
+
+export type JournalReadParams = {
+  filters: JournalReadFilters;
+  scope: JournalScopeResolved;
+  maxBytes: number;
+  scanRows?: number;
+};
+
+export type JournalStore = {
+  append(entry: NewJournalEntry): Promise<{ id: number; at: number; duplicate: boolean }>;
+  readPage(params: JournalReadParams): JournalPage;
+  /** Delete up to `batch` entries older than `beforeMs`, oldest first; their file rows go with them. */
+  pruneBatch(beforeMs: number, batch: number): Promise<number>;
+};
+
+export function createJournalStore(deps: JournalStoreDeps = defaultDeps): JournalStore {
+  return {
+    append(entry) {
+      return deps.write(() => {
+        const db = deps.db();
+        // Outside the try: a BEGIN that fails busy has opened nothing, and the
+        // slot must see that busy error to retry it.
+        db.exec("BEGIN IMMEDIATE");
+        try {
+          const inserted = db
+            .prepare(
+              `INSERT INTO journal_entries
+                 (at, who, session_key, manager_key, root_key, status, task_id, note, idem_key)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+            )
+            .run(
+              entry.at,
+              entry.who,
+              entry.sessionKey,
+              entry.managerKey,
+              entry.rootKey,
+              entry.status,
+              entry.taskId,
+              entry.note,
+              entry.idemKey,
+            );
+          if (Number(inserted.changes) === 0) {
+            const existing = db
+              .prepare("SELECT id, at FROM journal_entries WHERE session_key = ? AND idem_key = ?")
+              .get(entry.sessionKey, entry.idemKey) as { id: number; at: number };
+            db.exec("COMMIT");
+            return { id: existing.id, at: existing.at, duplicate: true };
+          }
+          const id = Number(inserted.lastInsertRowid);
+          const file = db.prepare("INSERT INTO journal_files (entry_id, at, path, name) VALUES (?, ?, ?, ?)");
+          for (const path of entry.files) {
+            file.run(id, entry.at, path, journalFileName(path));
+          }
+          db.exec("COMMIT");
+          return { id, at: entry.at, duplicate: false };
+        } catch (error) {
+          db.exec("ROLLBACK");
+          throw error;
+        }
+      });
+    },
+
+    readPage(params) {
+      const db = deps.db();
+      const scanRows = params.scanRows ?? JOURNAL_SCAN_ROWS;
+      const limit = params.filters.limit;
+      const plan = planJournalScan(params.filters, params.scope, scanRows);
+      const matches: JournalRow[] = [];
+      const seen = new Set<number>();
+      let scanned = 0;
+      let last: JournalCursor | null = null;
+      let more = false;
+      for (const row of db.prepare(plan.sql).iterate(...plan.params) as Iterable<JournalRow>) {
+        scanned += 1;
+        last = { at: row.at, id: row.id };
+        if (seen.has(row.id) || !plan.keep(row)) {
+          continue;
+        }
+        seen.add(row.id);
+        if (matches.length === limit) {
+          more = true;
+          break;
+        }
+        matches.push(row);
+      }
+      const windowFull = !more && scanned === scanRows;
+      const files = filesOf(
+        db,
+        matches.map((row) => row.id),
+      );
+      const entries: JournalEntryView[] = [];
+      let bytes = 0;
+      for (const row of matches) {
+        const entry = view(row, files.get(row.id) ?? []);
+        bytes += JSON.stringify(entry).length;
+        if (entries.length > 0 && bytes > params.maxBytes) {
+          more = true;
+          break;
+        }
+        entries.push(entry);
+      }
+      const tail = entries.at(-1);
+      const next = more && tail ? { at: tail.at, id: tail.id } : windowFull ? last : null;
+      return { entries, next, scanned, windowFull, index: plan.index };
+    },
+
+    pruneBatch(beforeMs, batch) {
+      return deps.write(() => {
+        const result = deps
+          .db()
+          .prepare(
+            `DELETE FROM journal_entries WHERE id IN (
+               SELECT id FROM journal_entries INDEXED BY idx_journal_entries_at
+                WHERE at < ? ORDER BY at, id LIMIT ?)`,
+          )
+          .run(beforeMs, batch);
+        return Number(result.changes ?? 0);
+      });
+    },
+  };
+}
