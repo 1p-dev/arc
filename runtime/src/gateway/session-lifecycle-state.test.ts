@@ -112,4 +112,37 @@ describe("session lifecycle state", () => {
       abortedLastRun: false,
     });
   });
+
+  // A run its manager stopped ends `aborted: true` with the model's own stop
+  // reason, `toolUse` when it was stopped in the middle of a tool. That read as
+  // "timeout" with abortedLastRun false, overwriting the kill's own write, so
+  // the tree showed a stalled worker and its manager replaced it (arc run 1 on
+  // mai, 2026-11-10). The stop's reason is on the frame and decides.
+  it.each(["toolUse", "aborted", undefined])(
+    "maps a manager's stop to killed, whatever the model's stop reason (%s)",
+    (stopReason) => {
+      expect(
+        derivePersistedSessionLifecyclePatch({
+          entry: { updatedAt: 1_000, startedAt: 1_050 },
+          event: {
+            ts: 2_000,
+            data: { phase: "end", endedAt: 1_550, aborted: true, abortReason: "manager_stop", stopReason },
+          },
+        }),
+      ).toMatchObject({ status: "killed", abortedLastRun: true });
+    },
+  );
+
+  // The operator's Stop is not changed here.
+  it("leaves an operator's stop in the middle of a tool as it was", () => {
+    expect(
+      derivePersistedSessionLifecyclePatch({
+        entry: { updatedAt: 1_000, startedAt: 1_050 },
+        event: {
+          ts: 2_000,
+          data: { phase: "end", endedAt: 1_550, aborted: true, abortReason: "user_stop", stopReason: "toolUse" },
+        },
+      }),
+    ).toMatchObject({ status: "timeout", abortedLastRun: false });
+  });
 });

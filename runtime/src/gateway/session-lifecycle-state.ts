@@ -1,3 +1,4 @@
+import { readAbortReason } from "../agents/abort-reason.js";
 import { updateSessionStoreEntry, type SessionEntry } from "../config/sessions.js";
 import type { AgentEventPayload } from "../infra/agent-events.js";
 import { loadSessionEntry } from "./session-utils.js";
@@ -12,6 +13,7 @@ type LifecycleEventLike = Pick<AgentEventPayload, "ts"> & {
     endedAt?: unknown;
     aborted?: unknown;
     stopReason?: unknown;
+    abortReason?: unknown;
   };
 };
 
@@ -42,6 +44,13 @@ function resolveTerminalStatus(event: LifecycleEventLike): SessionRunStatus {
     return "failed";
   }
 
+  // A manager's stop is a stop whatever the model was doing: stopped in the
+  // middle of a tool, its own stop reason is `toolUse`, and the row read
+  // "timeout", which a manager reads as a stalled worker to replace (arc run 1
+  // on mai, 2026-11-10). The operator's Stop keeps the mapping it had.
+  if (event.data?.aborted === true && readAbortReason(event.data.abortReason) === "manager_stop") {
+    return "killed";
+  }
   const stopReason = typeof event.data?.stopReason === "string" ? event.data.stopReason : "";
   if (stopReason === "aborted") {
     return "killed";
