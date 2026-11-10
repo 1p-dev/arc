@@ -18,7 +18,6 @@ import {
   ENGRAM_AGENT_ID,
 } from "../projects/types.js";
 import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
-import { ensureJournalSchema } from "./journal-schema.js";
 import { ensureProjectParentsSchema } from "./project-parents-schema.js";
 import { ensureShareKindTables } from "./share-kinds-schema.js";
 import { ensureShareTables } from "./share-schema.js";
@@ -142,13 +141,7 @@ const SHARE_KINDS_FOLD_SCHEMA_VERSION = SHARING_SCHEMA_VERSION + 1;
  * `ensureProjectParentsSchema` in `project-parents-schema.ts`.
  */
 const PROJECT_PARENTS_SCHEMA_VERSION = SHARE_KINDS_FOLD_SCHEMA_VERSION + 1;
-/**
- * The arc journal (private-repo/1p/plans/arc/PLAN.md, "The journal"):
- * `journal_entries` and `journal_files`, owned by `ensureJournalSchema` in
- * `journal-schema.ts`. New tables only. Chained after project parents.
- */
-const JOURNAL_SCHEMA_VERSION = PROJECT_PARENTS_SCHEMA_VERSION + 1;
-export const PLAYER_ONE_DB_SCHEMA_VERSION = JOURNAL_SCHEMA_VERSION;
+export const PLAYER_ONE_DB_SCHEMA_VERSION = PROJECT_PARENTS_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -2529,7 +2522,6 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
   ensureProjectDefaultWorkspaceColumn(db);
   ensureProjectLinkAccessColumn(db);
   ensureProjectParentsSchema(db);
-  ensureJournalSchema(db);
   ensureChatHistoryColumns(db);
   ensureSessionReportRepairColumns(db);
   ensureSessionIndexMetadataColumns(db);

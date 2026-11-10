@@ -1,12 +1,14 @@
 import type { DatabaseSync } from "node:sqlite";
 
+/** The journal database's schema version, kept in `PRAGMA user_version`. */
+export const JOURNAL_DB_SCHEMA_VERSION = 1;
+
 /**
- * The arc journal in 1p.db (private-repo/1p/plans/arc/PLAN.md, "The
- * journal"). Called once from `migratePlayerOneDb`, the one migration owner,
- * after `ensureProjectParentsSchema`; a sibling module only because
- * `schema.ts` is past any size a reader holds. New tables only: no existing
- * row is touched, and every statement is `IF NOT EXISTS`, so a boot that dies
- * between two of them repeats only what is missing.
+ * The schema of the arc journal's own database, journal.db
+ * (private-repo/1p/plans/arc/PLAN.md, "The journal"; why a file of its own:
+ * `journal/database.ts`). Run each time the file opens. Every statement is
+ * `IF NOT EXISTS`, so an open that dies part way repeats only what is missing,
+ * and the version is stamped last.
  *
  * `journal_entries` is one short status note a session wrote about its own
  * work. `who`, `manager_key` and `root_key` are what the writer's session row
@@ -76,4 +78,5 @@ export function ensureJournalSchema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_journal_files_name
       ON journal_files(name, at, entry_id);
   `);
+  db.exec(`PRAGMA user_version = ${JOURNAL_DB_SCHEMA_VERSION};`);
 }

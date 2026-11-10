@@ -1,12 +1,13 @@
 import type { DatabaseSync } from "node:sqlite";
-import { getPlayerOneDb, runPlayerOneDbWrite } from "../player-one-db/database.js";
+import { getJournalDb, runJournalDbWrite } from "./database.js";
 import type { JournalCursor, JournalReadFilters, JournalStatus } from "./fields.js";
 import { journalFileName, planJournalScan, type JournalRow, type JournalScopeResolved } from "./query-plan.js";
 
 /**
- * The arc journal's rows in 1p.db (`player-one-db/journal-schema.ts`).
+ * The arc journal's rows in journal.db (`./database.ts`, schema in
+ * `player-one-db/journal-schema.ts`).
  *
- * Writes go through the write slot (`runPlayerOneDbWrite`): each is one
+ * Writes go through the write slot (`runJournalDbWrite`): each is one
  * `BEGIN IMMEDIATE` holding the entry and its file rows, retried on a busy
  * lock by awaiting rather than by SQLite's busy wait, which would hold the
  * event loop. Reads take no write lock and are bounded by the walk in
@@ -61,7 +62,7 @@ export type JournalStoreDeps = {
   write: <T>(run: () => T) => Promise<T>;
 };
 
-const defaultDeps: JournalStoreDeps = { db: getPlayerOneDb, write: (run) => runPlayerOneDbWrite(run) };
+const defaultDeps: JournalStoreDeps = { db: getJournalDb, write: (run) => runJournalDbWrite(run) };
 
 function view(row: JournalRow, files: string[]): JournalEntryView {
   return {
@@ -110,6 +111,8 @@ export type JournalStore = {
   readPage(params: JournalReadParams): JournalPage;
   /** Delete up to `batch` entries older than `beforeMs`, oldest first; their file rows go with them. */
   pruneBatch(beforeMs: number, batch: number): Promise<number>;
+  /** Hand up to `pages` free pages back to the file system; returns how many were free before. */
+  reclaim(pages: number): Promise<number>;
 };
 
 export function createJournalStore(deps: JournalStoreDeps = defaultDeps): JournalStore {
@@ -214,6 +217,18 @@ export function createJournalStore(deps: JournalStoreDeps = defaultDeps): Journa
           )
           .run(beforeMs, batch);
         return Number(result.changes ?? 0);
+      });
+    },
+
+    reclaim(pages) {
+      return deps.write(() => {
+        const db = deps.db();
+        const free = Number((db.prepare("PRAGMA freelist_count").get() as { freelist_count: number }).freelist_count);
+        if (free > 0) {
+          // One bounded step: incremental_vacuum moves at most `pages` pages.
+          db.exec(`PRAGMA incremental_vacuum(${Math.max(1, Math.floor(pages))})`);
+        }
+        return free;
       });
     },
   };

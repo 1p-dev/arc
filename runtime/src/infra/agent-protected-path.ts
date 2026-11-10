@@ -14,6 +14,7 @@ import {
   resolveDefaultConfigCandidates,
   resolveStateDir,
 } from "../config/paths.js";
+import { resolveJournalDbFilePath } from "../player-one-db/journal-store-path.js";
 import { resolveOrchestrationDbPath } from "../player-one-db/orchestration-store-path.js";
 import { resolveBoundaryPath, type ResolvedBoundaryPathKind } from "./boundary-path.js";
 import { resolveExecApprovalsPath } from "./exec-approvals.js";
@@ -404,6 +405,8 @@ function buildDefaultProtectedPathSpecs(params: {
     ...sqlitePathSpecs(path.join(stateDir, "routing.db"), "model routing store"),
     ...sqlitePathSpecs(path.join(stateDir, "team-chat.db"), "team chat store"),
     ...sqlitePathSpecs(resolveOrchestrationDbPath({ stateDir }), "orchestration store"),
+    // The arc journal: who wrote an entry is the gateway's to say, never a file tool's.
+    ...sqlitePathSpecs(resolveJournalDbFilePath({ stateDir }), "arc journal store"),
     ...sqlitePathSpecs(path.join(stateDir, "resource-monitor", "history.db"), "resource history store"),
     ...[...configPaths].map((configPath) => exactPathSpec(configPath, "gateway config")),
     // The approvals file (it follows the config home), and the per-agent tool

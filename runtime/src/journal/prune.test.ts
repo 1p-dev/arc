@@ -24,10 +24,22 @@ describe("the journal prune", () => {
   it("removes what is older than thirty days, oldest first, and keeps the rest", async () => {
     const { db, store } = fortyDays();
     const result = await pruneJournal({ store, now: () => NOW, batch: 37 });
-    expect(result).toEqual({ removed: 100, beforeMs: NOW - JOURNAL_RETENTION_MS, complete: true });
+    expect(result).toMatchObject({ removed: 100, beforeMs: NOW - JOURNAL_RETENTION_MS, complete: true });
     const left = remaining(db);
     expect(left.n).toBe(300);
     expect(left.oldest).toBeGreaterThanOrEqual(NOW - JOURNAL_RETENTION_MS);
+  });
+
+  it("hands the pages it freed back to the file system", async () => {
+    const { db, store } = memoryJournal();
+    seedRows(db, 3_000, (index) => ({ at: NOW - 40 * DAY + index, note: "x".repeat(800) }));
+    const pages = () => (db.prepare("PRAGMA page_count").get() as { page_count: number }).page_count;
+    const before = pages();
+    const result = await pruneJournal({ store, now: () => NOW });
+    expect(result.removed).toBe(3_000);
+    expect(result.reclaimedPages).toBeGreaterThan(0);
+    expect(db.prepare("PRAGMA freelist_count").get()).toEqual({ freelist_count: 0 });
+    expect(pages()).toBeLessThan(before / 4);
   });
 
   it("stops after its batch allowance and leaves the rest for the next run", async () => {
@@ -54,6 +66,7 @@ describe("the journal prune", () => {
       removed: 0,
       beforeMs: null,
       complete: false,
+      reclaimedPages: 0,
     });
     expect(remaining(db).n).toBe(400);
   });

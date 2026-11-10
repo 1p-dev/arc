@@ -6,14 +6,17 @@ import { createJournalStore, type JournalStore } from "./store.js";
 /**
  * The arc journal's daily prune: entries older than the retention go, oldest
  * first, in bounded batches through the write slot, so the write lock is held
- * for one batch at a time and the event loop runs between them.
+ * for one batch at a time and the event loop runs between them. Then the
+ * freed pages go back to the file system in bounded steps (journal.db is
+ * `auto_vacuum = INCREMENTAL`), so the file shrinks with the journal.
  *
  * Thirty days. The journal is for watching live work and for recovery: a
  * manager checking on its branch reads minutes and hours, and a replacement
  * session reads how far its position had got. The work itself stays in the
  * sessions' transcripts and the arc repository, so nothing is lost with an old
  * status line. Arcs write a lot (a status every five minutes per session by
- * default), and thirty days of that is the most 1p.db should carry.
+ * default), and thirty days of that is as much as a tenant's state disk should
+ * carry for it.
  */
 
 export const JOURNAL_RETENTION_MS = 30 * 24 * 60 * 60_000;
@@ -23,20 +26,41 @@ export const JOURNAL_PRUNE_FIRST_DELAY_MS = 15 * 60_000;
 export const JOURNAL_PRUNE_BATCH = 5_000;
 /** At most this many batches a run; whatever is left goes the next day. */
 export const JOURNAL_PRUNE_MAX_BATCHES = 40;
+/** Pages one reclaim step hands back (4 MiB at SQLite's default page size), and the most steps a run takes. */
+export const JOURNAL_RECLAIM_PAGES = 1_024;
+export const JOURNAL_RECLAIM_MAX_STEPS = 16;
 
 export const JOURNAL_PRUNE_JOB_NAME = "journal-prune";
 
 const log = createSubsystemLogger("journal");
 
 export type JournalPruneDeps = {
-  store: Pick<JournalStore, "pruneBatch">;
+  store: Pick<JournalStore, "pruneBatch" | "reclaim">;
   now: () => number;
   retentionMs?: number;
   batch?: number;
   maxBatches?: number;
 };
 
-export type JournalPruneResult = { removed: number; beforeMs: number | null; complete: boolean };
+export type JournalPruneResult = {
+  removed: number;
+  beforeMs: number | null;
+  complete: boolean;
+  /** Free pages handed back to the file system. */
+  reclaimedPages: number;
+};
+
+async function reclaimFreePages(store: Pick<JournalStore, "reclaim">): Promise<number> {
+  let reclaimed = 0;
+  for (let step = 0; step < JOURNAL_RECLAIM_MAX_STEPS; step += 1) {
+    const free = await store.reclaim(JOURNAL_RECLAIM_PAGES);
+    reclaimed += Math.min(free, JOURNAL_RECLAIM_PAGES);
+    if (free <= JOURNAL_RECLAIM_PAGES) {
+      break;
+    }
+  }
+  return reclaimed;
+}
 
 /**
  * One pass. Fails closed: a clock that is not a number removes nothing, and a
@@ -49,19 +73,19 @@ export async function pruneJournal(deps: JournalPruneDeps): Promise<JournalPrune
       ? deps.retentionMs
       : JOURNAL_RETENTION_MS;
   if (!Number.isFinite(now)) {
-    return { removed: 0, beforeMs: null, complete: false };
+    return { removed: 0, beforeMs: null, complete: false, reclaimedPages: 0 };
   }
   const beforeMs = now - retention;
   const batch = deps.batch ?? JOURNAL_PRUNE_BATCH;
   let removed = 0;
-  for (let round = 0; round < (deps.maxBatches ?? JOURNAL_PRUNE_MAX_BATCHES); round += 1) {
+  let complete = false;
+  for (let round = 0; round < (deps.maxBatches ?? JOURNAL_PRUNE_MAX_BATCHES) && !complete; round += 1) {
     const deleted = await deps.store.pruneBatch(beforeMs, batch);
     removed += deleted;
-    if (deleted < batch) {
-      return { removed, beforeMs, complete: true };
-    }
+    complete = deleted < batch;
   }
-  return { removed, beforeMs, complete: false };
+  const reclaimedPages = removed > 0 ? await reclaimFreePages(deps.store) : 0;
+  return { removed, beforeMs, complete, reclaimedPages };
 }
 
 type PruneSlot = { unregister: (() => void) | null };
@@ -84,7 +108,7 @@ export function startJournalPrune(deps?: Partial<JournalPruneDeps>): () => void 
         const result = await pruneJournal({ ...deps, store, now: deps?.now ?? Date.now });
         if (result.removed > 0 && result.beforeMs !== null) {
           log.info(
-            `evt=journal-pruned removed=${result.removed} before=${new Date(result.beforeMs).toISOString()} complete=${result.complete}`,
+            `evt=journal-pruned removed=${result.removed} before=${new Date(result.beforeMs).toISOString()} complete=${result.complete} pages=${result.reclaimedPages}`,
           );
         }
       },

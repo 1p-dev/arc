@@ -1,5 +1,5 @@
-import { DatabaseSync } from "node:sqlite";
-import { ensureJournalSchema } from "../player-one-db/journal-schema.js";
+import type { DatabaseSync } from "node:sqlite";
+import { openJournalDb } from "./database.js";
 import { JOURNAL_LIMITS, type JournalReadFilters } from "./fields.js";
 import type { JournalIdentity } from "./identity.js";
 import type { JournalServiceDeps } from "./service.js";
@@ -53,11 +53,9 @@ export function arcServiceDeps(store: JournalStore, now: () => number = () => 1_
   };
 }
 
-/** A journal on its own in-memory database, writing synchronously in place of the write slot. */
+/** A journal on its own in-memory database, opened as journal.db is, writing synchronously in place of the write slot. */
 export function memoryJournal(): { db: DatabaseSync; store: JournalStore } {
-  const db = new DatabaseSync(":memory:");
-  db.exec("PRAGMA foreign_keys = ON;");
-  ensureJournalSchema(db);
+  const db = openJournalDb(":memory:");
   const store = createJournalStore({ db: () => db, write: async (run) => run() });
   return { db, store };
 }

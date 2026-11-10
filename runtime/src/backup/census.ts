@@ -46,6 +46,7 @@ import { CONTACT_AVATAR_KEY_PREFIX } from "../flowdown/runtime/contact-avatar-ke
 import { MAIN_CONTACT_LIST_ID } from "../flowdown/runtime/types.js";
 import { HISTORY_READ_SERVICE_KEY_NAME } from "../gateway/api-keys-store.js";
 import { CORE_PRIMARY_MEMORY_IDENTITIES } from "../knowledge/memory-system-primary.js";
+import { JOURNAL_DB_FILENAME } from "../player-one-db/journal-store-path.js";
 import { ORCHESTRATION_DB_DIRNAME, ORCHESTRATION_DB_FILENAME } from "../player-one-db/orchestration-store-path.js";
 import type { CensusBootDefault, CensusEntry, InstanceRoot, RowDumpDatabase } from "./full-contracts.js";
 import { INSTANCE_ARCHIVE_PATHS, censusKey, isSafeRelativePath } from "./full-contracts.js";
@@ -265,6 +266,16 @@ export const CENSUS: readonly CensusEntry[] = [
   // -------------------------------------------------------------------------
   pathOwner("leave", "state", "1p.db", PER_TABLE),
   pathOwner("leave", "state", "1p.db-*", LIVE_DB_FILE),
+  // The arc journal (private-repo/1p/plans/arc/PLAN.md, "The journal"): a 30-day
+  // rolling account of live work, for overview and recovery on this instance. The
+  // work itself travels with the sessions and their transcripts.
+  pathOwner(
+    "leave",
+    "state",
+    JOURNAL_DB_FILENAME,
+    "The arc journal, a 30-day rolling record of live work on this instance.",
+  ),
+  pathOwner("leave", "state", `${JOURNAL_DB_FILENAME}-*`, LIVE_DB_FILE),
   pathOwner(
     "leave",
     "state",
@@ -646,11 +657,6 @@ export const CENSUS: readonly CensusEntry[] = [
   table("1p.db", "connection_oauth_intents", { owner: "leave" }, "OAuth connection attempts, in flight."),
   table("1p.db", "session_input_queue", { owner: "leave" }, "The session input queue, in flight."),
   table("1p.db", "session_input_receipts", { owner: "leave" }, "Session input receipts, in flight."),
-  // The arc journal (private-repo/1p/plans/arc/PLAN.md, "The journal"): a
-  // 30-day rolling account of live work for overview and recovery on this
-  // instance. The work itself travels with the sessions and their transcripts.
-  table("1p.db", "journal_entries", { owner: "leave" }, "The arc journal, a 30-day rolling record of live work."),
-  table("1p.db", "journal_files", { owner: "leave" }, "The files the arc journal's entries name."),
   table("1p.db", "chat_history_index", { owner: "rebuild" }, "The chat search index."),
   table("1p.db", "chat_history_offsets", { owner: "rebuild" }, "Chat history offsets."),
   table("1p.db", "compaction_reports", { owner: "rebuild" }, "Compaction reports."),

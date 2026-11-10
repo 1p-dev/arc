@@ -78,7 +78,7 @@ const WRITE_STATEMENT =
 const TRANSACTION_CONTROL = /\.exec\(\s*[`"'](?:BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE)\b/i;
 
 /** A module reaching the asynchronous write slot rather than the pragma. */
-const WRITE_SLOT_CALL = /run(?:PlayerOneDb|Orchestration|SessionsDb|Routing|Sqlite)Write/;
+const WRITE_SLOT_CALL = /run(?:PlayerOneDb|Orchestration|SessionsDb|Routing|Sqlite|JournalDb)Write/;
 
 /**
  * Contention class: can a process OTHER than the gateway hold this file's WAL
@@ -144,6 +144,15 @@ const SQLITE_CONNECTIONS: Record<string, ConnectionEntry[]> = {
       writable: true,
       contention: "cross-process-observed",
       note: "Traced: EVERY `1p` CLI invocation opens this file read-write (models, agents, cron, projects, skills, trash, workspaces, onboarding, vault, sessions). On a fresh store it also writes the schema. Its own writers are per-request operator actions, not a hot path, so they are listed rather than converted.",
+    },
+  ],
+  "journal/database.ts": [
+    {
+      file: "journal.db",
+      busyTimeoutMs: 5_000,
+      writable: true,
+      contention: "gateway-only",
+      note: "The arc journal's own file (private-repo/1p/plans/arc/). Only the gateway opens it; no CLI command or other process does. Every write goes through runJournalDbWrite, the write slot, so the pragma's busy wait is never paid on the event loop by its own writers.",
     },
   ],
   "agents/routing/store.ts": [
@@ -498,9 +507,6 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "sharing/files/budget-store.ts": { store: "1p.db", route: "slot" },
   "sharing/files/wake-cards.ts": { store: "1p.db", route: "slot" },
   "instance-transfer/store.ts": { store: "1p.db", route: "slot" },
-  // The arc journal (private-repo/1p/plans/arc/): each entry and its file rows in one
-  // BEGIN IMMEDIATE on the slot, and the daily prune one bounded DELETE per slot call.
-  "journal/store.ts": { store: "1p.db", route: "slot" },
   "player-one-db/database.ts": { store: "1p.db", route: "slot" },
   "player-one-db/schema.ts": { store: "1p.db", route: "sync" },
   "player-one-db/share-schema.ts": { store: "1p.db", route: "sync" },
@@ -509,11 +515,6 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
     store: "1p.db",
     route: "sync",
     note: "schema step for project parents: adds projects.parent_id with its index and creates project_knowledge_settings, once from migratePlayerOneDb when 1p.db opens, before any handler or run exists.",
-  },
-  "player-one-db/journal-schema.ts": {
-    store: "1p.db",
-    route: "sync",
-    note: "schema step for the arc journal: creates journal_entries, journal_files and their indexes, once from migratePlayerOneDb when 1p.db opens, before any handler or run exists.",
   },
   "engram/store.ts": { store: "1p.db", route: "sync" },
   "engram/state-revision.ts": {
@@ -700,6 +701,18 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
 
   // ---- team-chat.db (1) ----
   "agents/team-chat/thread-store.ts": { store: "team-chat.db", route: "sync" },
+
+  // ---- journal.db (3) ----
+  // The arc journal (private-repo/1p/plans/arc/): each entry and its file rows in one
+  // BEGIN IMMEDIATE on the slot; the daily prune one bounded DELETE, then one bounded
+  // incremental_vacuum step, per slot call.
+  "journal/database.ts": { store: "journal.db", route: "slot" },
+  "journal/store.ts": { store: "journal.db", route: "slot" },
+  "player-one-db/journal-schema.ts": {
+    store: "journal.db",
+    route: "sync",
+    note: "the journal database's schema: creates journal_entries, journal_files and their indexes (IF NOT EXISTS) and stamps user_version, once when journal/database.ts opens the file, on the first journal call.",
+  },
 
   // ---- usage.db (1) ----
   "gateway/usage-db/store.ts": { store: "usage.db", route: "sync" },
