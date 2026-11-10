@@ -745,12 +745,29 @@ export async function killControlledSubagentRun(params: {
       root: params.controller.controllerSessionKey,
       state: target.entry?.acp?.state,
     });
+    // The harness's own turn is left; what runs below it is not a harness
+    // turn and stops like any branch (adversarial review, probe E).
+    const below = await stopBranchBelow({
+      cfg: params.cfg,
+      sessionKey: params.entry.childSessionKey,
+      cache: killCache,
+      seen: new Set([params.entry.childSessionKey]),
+      stopped: new Set(),
+    });
+    const label = resolveSubagentLabel(params.entry);
     return {
       status: "skipped" as const,
       runId: params.entry.runId,
       sessionKey: params.entry.childSessionKey,
-      label: resolveSubagentLabel(params.entry),
-      text: `${resolveSubagentLabel(params.entry)} is a coding-harness session and was left running: stopping a harness turn is not done from here.`,
+      label,
+      cascadeKilled: below.killed,
+      cascadeLabels: below.killed > 0 ? below.labels : undefined,
+      cascadeSkippedAcp: below.skippedAcp.length > 0 ? below.skippedAcp : undefined,
+      cascadeFailed: below.failed.length > 0 ? below.failed : undefined,
+      text:
+        `${label} is a coding-harness session and was left running: stopping a harness turn is not done from here.` +
+        (below.killed > 0 ? ` Stopped ${below.killed} session${below.killed === 1 ? "" : "s"} below it.` : "") +
+        describeBranchStopGaps(below),
     };
   }
   const stopResult = await killSubagentRun({

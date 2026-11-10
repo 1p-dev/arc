@@ -289,6 +289,51 @@ describe("stopping a coding-harness session itself", () => {
     expect("text" in result ? result.text : "").toContain("coding-harness session");
     expect(aborts.get(HARNESS)).toBeUndefined();
   });
+
+  /** A run the harness session started: below it, and not a harness turn. */
+  function seedHarnessRun(): void {
+    addSubagentRunForTests({
+      runId: "run-harness-child",
+      childSessionKey: "agent:main:subagent:harness-child",
+      controllerSessionKey: HARNESS,
+      requesterSessionKey: HARNESS,
+      requesterDisplayKey: HARNESS,
+      task: "started by the harness",
+      cleanup: "keep",
+      createdAt: 1,
+      startedAt: 1,
+    } as SubagentRunRecord);
+  }
+
+  it("still stops what runs below a harness named directly, then reports the harness skipped", async () => {
+    seedHarnessRun();
+    const harness = buildSpawnedSessionRunView({
+      childSessionKey: HARNESS,
+      controllerSessionKey: MANAGER,
+      entry: { sessionId: `sid-${HARNESS}`, updatedAt: 1 } as SessionEntry & { sessionId: string },
+    });
+
+    const result = await killControlledSubagentRun({
+      cfg,
+      controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+      entry: harness,
+    });
+
+    expect(result).toMatchObject({ status: "skipped", sessionKey: HARNESS, cascadeKilled: 1 });
+    expect(getSubagentRunByChildSessionKey("agent:main:subagent:harness-child")?.endedAt).toBeTypeOf("number");
+    expect(aborts.get(HARNESS)).toBeUndefined();
+  });
+
+  it("a sweep that passes over a harness still stops the runs below it", async () => {
+    seedHarnessRun();
+    await killControlledSubagentRun({
+      cfg,
+      controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+      entry: managerRun(),
+    });
+    expect(getSubagentRunByChildSessionKey("agent:main:subagent:harness-child")?.endedAt).toBeTypeOf("number");
+    expect(aborts.get(HARNESS)).toBeUndefined();
+  });
 });
 
 describe("stopping a branch in a big team", () => {

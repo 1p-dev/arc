@@ -184,7 +184,9 @@ export async function stopSessionBranch(params: {
     if (node.kind === "acp") {
       logHarnessSkipped({ session: node.key, root: sessionKey, state: node.state }, log);
       result.skippedAcp.push(node.key);
-      return false;
+      // The harness's turn is left; the runs it started are not harness turns
+      // (adversarial review, probe E).
+      return await stopRegistryRunsBelow(node.key);
     }
     stoppedKeys.add(node.key);
     // One session that cannot be stopped (a locked store, a run that throws on
@@ -205,5 +207,21 @@ export async function stopSessionBranch(params: {
       result.failed.push(node.key);
     }
     return true;
+  }
+
+  /** The registry's runs below one session, inside the same guard; true when it stopped any. */
+  async function stopRegistryRunsBelow(key: string): Promise<boolean> {
+    try {
+      const below = await deps.stopRegistryBelow(key, seen);
+      add(below);
+      return below.keys.length > 0;
+    } catch (error) {
+      log.warn(
+        { evt: BRANCH_STOP_EVENTS.nodeFailed, session: key, root: sessionKey, error: String(error) },
+        "the runs below this session could not all be stopped; the rest of the branch goes on",
+      );
+      result.failed.push(key);
+      return false;
+    }
   }
 }
