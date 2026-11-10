@@ -38,6 +38,7 @@ import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { SESSION_LABEL_MAX_LENGTH } from "../../sessions/session-label.js";
+import { leadKeyOf } from "../../sessions/session-lineage.js";
 import { isSessionAncestor, listEverySessionBelow, MAX_SUBTREE_DEPTH } from "../../sessions/session-subtree.js";
 import { isEmbeddedPiRunActive } from "../pi-embedded-runner/runs.js";
 import type { SubagentReach } from "../subagent-reach.js";
@@ -56,6 +57,13 @@ export type LabelTakeoverPlan =
       movedTo: string;
       /** The label the new session is created under until it claims the position. */
       claimLabel: string;
+      /**
+       * The session the replacement is created under: the holder's own manager,
+       * by its stored link, so the position stays where it was in the tree and
+       * that manager can still pin and stop it (review of lane D, finding 3).
+       * It is the starter or below it, since the holder is.
+       */
+      parentKey: string;
     };
 
 export type PlannedLabelTakeover = Extract<LabelTakeoverPlan, { kind: "planned" }>;
@@ -181,6 +189,7 @@ export async function planLabelTakeover(params: {
     agentId,
     movedTo: movedLabel(label, holder.sessionKey, holder.entry.sessionId),
     claimLabel: withSuffix(label, `~new-${randomUUID().slice(0, 8)}`),
+    parentKey: leadKeyOf(holder.entry) ?? callerSessionKey,
   };
 }
 

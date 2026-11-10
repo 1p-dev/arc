@@ -110,6 +110,7 @@ describe("teammate action=start replacing a session in its position", () => {
     agentId: "worker",
     movedTo: "release-notes-writer~s-old",
     claimLabel: "release-notes-writer~new-1234abcd",
+    parentKey: "agent:main:subagent:manager",
   } as const;
 
   function takeoverHarness(params: {
@@ -121,8 +122,12 @@ describe("teammate action=start replacing a session in its position", () => {
   }) {
     const operations: string[] = [];
     const created: Array<Record<string, unknown> | undefined> = [];
+    const patches: Array<Record<string, unknown> | undefined> = [];
     const gateway = vi.fn(async (request: GatewayCall) => {
       operations.push(request.method);
+      if (request.method === "sessions.patch") {
+        patches.push(request.params);
+      }
       if (request.method === "sessions.create") {
         created.push(request.params);
         if (params.createFails) {
@@ -156,7 +161,7 @@ describe("teammate action=start replacing a session in its position", () => {
         ) as never,
       },
     );
-    return { execute, plan, claim, operations, created, deliverSessionInput };
+    return { execute, plan, claim, operations, created, patches, deliverSessionInput };
   }
 
   it("creates the new session under a claiming label, takes the position as the last step, and says which session it replaced", async () => {
@@ -179,6 +184,25 @@ describe("teammate action=start replacing a session in its position", () => {
     expect(operations.at(-1)).not.toBe("plan");
     expect(operations.indexOf("claim")).toBeGreaterThan(operations.lastIndexOf("sessions.create"));
     expect(operations.slice(operations.indexOf("claim") + 1)).not.toContain("sessions.create");
+  });
+
+  // Review of lane D, finding 3: put under the starter, the replacement moved
+  // up the tree, and the holder's manager could no longer pin or stop it.
+  it("creates the replacement under the holder's own manager, not under the starter", async () => {
+    const { execute, created, patches } = takeoverHarness({ plan: planned });
+    await execute(start({ label: "release-notes-writer" }));
+
+    expect(created[0]).toMatchObject({ parentSessionKey: "agent:main:subagent:manager" });
+    expect(patches.find((patch) => patch?.spawnedBy)).toMatchObject({ spawnedBy: "agent:main:subagent:manager" });
+    expect(patches.find((patch) => patch?.appendChildSessionKey)).toMatchObject({ key: "agent:main:subagent:manager" });
+  });
+
+  it("a start that takes nothing keeps the new session under the starter", async () => {
+    const { execute, created, patches } = takeoverHarness({ plan: { kind: "none" } });
+    await execute(start({ label: "release-notes-writer" }));
+
+    expect(created[0]).toMatchObject({ parentSessionKey: "agent:main:main" });
+    expect(patches.find((patch) => patch?.spawnedBy)).toMatchObject({ spawnedBy: "agent:main:main" });
   });
 
   it.each([

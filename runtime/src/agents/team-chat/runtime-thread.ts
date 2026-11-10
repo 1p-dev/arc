@@ -359,6 +359,9 @@ async function createTeamChatSession(params: {
   if (takeover.kind === "refused") {
     throw new Error(takeover.message);
   }
+  // A replacement goes where its position is, under the holder's own manager;
+  // any other new session goes under its starter.
+  const parentKey = takeover.kind === "planned" ? takeover.parentKey : params.oriented.senderSessionKey;
   let created = false;
   try {
     await params.deps.callGateway({
@@ -366,7 +369,7 @@ async function createTeamChatSession(params: {
       params: {
         key: params.oriented.recipientSessionKey,
         agentId: params.oriented.recipientAgentId,
-        parentSessionKey: params.oriented.senderSessionKey,
+        parentSessionKey: parentKey,
         label: takeover.kind === "planned" ? takeover.claimLabel : label,
         failIfExists: true,
       },
@@ -379,7 +382,7 @@ async function createTeamChatSession(params: {
       method: "sessions.patch",
       params: {
         key: params.oriented.recipientSessionKey,
-        spawnedBy: params.oriented.senderSessionKey,
+        spawnedBy: parentKey,
         // Stamped with its parentage, so every later turn of the new chat is
         // refused the operator's devices, not only the one this message wakes.
         ...(params.deviceDenial
@@ -474,7 +477,7 @@ async function createTeamChatSession(params: {
     await params.deps.callGateway({
       method: "sessions.patch",
       params: {
-        key: params.oriented.senderSessionKey,
+        key: parentKey,
         appendChildSessionKey: params.oriented.recipientSessionKey,
       },
       timeoutMs: 10_000,

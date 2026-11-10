@@ -69,7 +69,13 @@ function labelOf(key: string): string | undefined {
 }
 
 /** A holder its manager stopped: the stored meaning of ended. */
-const ENDED: Partial<SessionEntry> = { sessionId: "s-old", updatedAt: 1, label: LABEL, status: "killed" };
+const ENDED: Partial<SessionEntry> = {
+  sessionId: "s-old",
+  updatedAt: 1,
+  label: LABEL,
+  status: "killed",
+  spawnedBy: MANAGER,
+};
 
 beforeEach(() => {
   previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
@@ -177,6 +183,14 @@ describe("planLabelTakeover: decides before anything is created, and moves nothi
   it("from any level above, not only the direct creator", async () => {
     seedWorkerStore({ [OLD_WORKER]: ENDED });
     expect(await plan(MAIN)).toMatchObject({ kind: "planned" });
+  });
+
+  // Review of lane D, finding 3: the position stays where it was in the tree,
+  // so the holder's manager can still pin and stop its replacement.
+  it("the replacement goes under the holder's own manager, whoever starts it", async () => {
+    seedWorkerStore({ [OLD_WORKER]: ENDED });
+    expect(await plan(MAIN)).toMatchObject({ kind: "planned", parentKey: MANAGER });
+    expect(await plan(MANAGER)).toMatchObject({ kind: "planned", parentKey: MANAGER });
   });
 
   it("a stop recorded on a run the gateway never saw end counts as ended", async () => {
