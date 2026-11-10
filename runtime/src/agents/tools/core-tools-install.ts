@@ -299,7 +299,7 @@ export function installCoreAgentTools(): void {
   api.registerTool((ctx: any) => createTodoTool({ sessionKey: ctx?.sessionKey, agentId: ctx?.agentId }));
   // Arc's journal (private-repo/1p/plans/arc/PLAN.md, "The journal"): loadable by every
   // active agent through the `arc` toolset, never force-loaded; the writer is this run's session.
-  api.registerTool((ctx) => createJournalTool({ sessionKey: ctx.sessionKey }));
+  api.registerTool((ctx) => createJournalTool({ sessionKey: ctx.sessionKey, runId: ctx.runId }));
   // The operator's notes and time zone, on their card: every non-sandboxed
   // agent's (TOOLS_ANY_ACTIVE), refused in-tool to a jailed agent and in a
   // chat another instance started.

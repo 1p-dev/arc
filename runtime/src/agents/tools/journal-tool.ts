@@ -139,7 +139,7 @@ function entryForModel(entry: JournalEntryView, withRoot: boolean): Record<strin
   };
 }
 
-export function createJournalTool(ctx: { sessionKey?: string }, deps?: () => JournalServiceDeps) {
+export function createJournalTool(ctx: { sessionKey?: string; runId?: string }, deps?: () => JournalServiceDeps) {
   return {
     name: JOURNAL_TOOL_NAME,
     label: "Journal",
@@ -158,7 +158,9 @@ export function createJournalTool(ctx: { sessionKey?: string }, deps?: () => Jou
         throw new ToolInputError(misplaced);
       }
       try {
-        return await act(sessionKey, toolCallId, params, deps?.());
+        // The run id, when the tool has one, scopes a call id to the run it was made in.
+        const callKey = toolCallId ? `tool:${ctx.runId ? `${ctx.runId}:` : ""}${toolCallId}` : null;
+        return await act(sessionKey, callKey, params, deps?.());
       } catch (error) {
         if (error instanceof JournalUnavailableError) {
           // Logged once where the open failed (journal/database.ts); the agent
@@ -177,15 +179,12 @@ export function createJournalTool(ctx: { sessionKey?: string }, deps?: () => Jou
 /** One write or read for `sessionKey`, once the call has been checked. */
 async function act(
   sessionKey: string,
-  toolCallId: string,
+  callKey: string | null,
   params: Record<string, unknown>,
   deps: JournalServiceDeps | undefined,
 ) {
   if (params.action === "write") {
-    const written = await appendJournalEntry(
-      { sessionKey, raw: params, idemKey: toolCallId ? `tool:${toolCallId}` : null },
-      deps,
-    );
+    const written = await appendJournalEntry({ sessionKey, raw: params, idemKey: callKey }, deps);
     if (!written.ok) {
       throw new ToolInputError(written.message);
     }

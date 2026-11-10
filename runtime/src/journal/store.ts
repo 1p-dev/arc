@@ -16,6 +16,15 @@ import { journalFileName, planJournalScan, type JournalRow, type JournalScopeRes
  * read of the files of the entries returned.
  */
 
+/**
+ * How long a write with the same duplicate key counts as a replay of the row it
+ * matches. A replay (a reconnect, a retried call) comes within seconds; the
+ * same note minutes later ("still waiting on X", which the plan asks a waiting
+ * manager to write) is said again and is stored again, even when a provider
+ * reuses its call ids (re-review of lane C, finding 2).
+ */
+export const JOURNAL_REPLAY_WINDOW_MS = 60_000;
+
 /** Rows one read may walk before it stops and hands back a cursor. */
 export const JOURNAL_SCAN_ROWS = 2_000;
 
@@ -125,11 +134,26 @@ export function createJournalStore(deps: JournalStoreDeps = defaultDeps): Journa
         // slot must see that busy error to retry it.
         db.exec("BEGIN IMMEDIATE");
         try {
+          if (entry.idemKey !== null) {
+            const existing = db
+              .prepare("SELECT id, at FROM journal_entries WHERE session_key = ? AND idem_key = ?")
+              .get(entry.sessionKey, entry.idemKey) as { id: number; at: number } | undefined;
+            if (existing && Math.abs(entry.at - existing.at) < JOURNAL_REPLAY_WINDOW_MS) {
+              db.exec("COMMIT");
+              return { id: existing.id, at: existing.at, duplicate: true };
+            }
+            if (existing) {
+              // The same key and the same entry, but minutes on: a status said
+              // again, not a replay. The old row keeps its place and gives up
+              // the key; the new one takes it.
+              db.prepare("UPDATE journal_entries SET idem_key = NULL WHERE id = ?").run(existing.id);
+            }
+          }
           const inserted = db
             .prepare(
               `INSERT INTO journal_entries
                  (at, who, session_key, manager_key, root_key, status, task_id, note, idem_key)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             )
             .run(
               entry.at,
@@ -142,13 +166,6 @@ export function createJournalStore(deps: JournalStoreDeps = defaultDeps): Journa
               entry.note,
               entry.idemKey,
             );
-          if (Number(inserted.changes) === 0) {
-            const existing = db
-              .prepare("SELECT id, at FROM journal_entries WHERE session_key = ? AND idem_key = ?")
-              .get(entry.sessionKey, entry.idemKey) as { id: number; at: number };
-            db.exec("COMMIT");
-            return { id: existing.id, at: existing.at, duplicate: true };
-          }
           const id = Number(inserted.lastInsertRowid);
           const file = db.prepare("INSERT INTO journal_files (entry_id, at, path, name) VALUES (?, ?, ?, ?)");
           for (const path of entry.files) {
