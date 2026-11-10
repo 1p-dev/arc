@@ -35,6 +35,11 @@ export function registerSessionRunStop(stop: SessionRunStop): () => void {
   };
 }
 
+/** Whether a gateway has registered its stop; for the test that pins the wiring. */
+export const __testing = {
+  isRegistered: (): boolean => state.stop !== undefined,
+};
+
 /** Stop this session's gateway runs; the run ids stopped, none when no gateway is up. */
 export function stopGatewaySessionRuns(params: {
   sessionKey: string;
