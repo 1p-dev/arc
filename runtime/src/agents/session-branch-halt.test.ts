@@ -61,7 +61,7 @@ function harness(overrides: Partial<BranchHaltDeps> = {}) {
 const commands = (report: { ended?: string[]; notEnded?: string[] } = {}) => {
   const ended = report.ended ?? [];
   const notEnded = report.notEnded ?? [];
-  return { marked: ended.length + notEnded.length, end: async () => ({ ended, notEnded }) };
+  return { marked: ended.length + notEnded.length, end: async () => ({ ended, notEnded }), dropOwedExits: vi.fn() };
 };
 
 const noticeFor = (recorded: Array<{ sessionKey: string; text: string }>, key: string) =>
@@ -210,6 +210,7 @@ describe("a manager's stop halts its branch", () => {
             events.push(`end:${sessionKey}`);
             return { ended: [], notEnded: [] };
           },
+          dropOwedExits: () => {},
         };
       },
       quiet: async (sessionKey) => {
@@ -247,7 +248,7 @@ describe("a manager's stop halts its branch", () => {
           throw new Error("registry unavailable");
         }
         return sessionKey === DONE
-          ? { marked: 1, end: async () => Promise.reject(new Error("supervisor gone")) }
+          ? { marked: 1, end: async () => Promise.reject(new Error("supervisor gone")), dropOwedExits: () => {} }
           : commands();
       },
     });
@@ -401,6 +402,34 @@ describe("a manager's stop halts its branch", () => {
       expect(marked.map((entry) => entry.sessionKey)).toEqual([DONE]);
       expect(result.commandsEnded).toBe(0);
       expect(result.commandsNotEnded).toEqual(["setsid-daemon"]);
+    });
+
+    // Re-check 2 of the background-command halt: the exit notices a session
+    // is still owed are dropped only when the halt marks it halted. A session
+    // it leaves keeps them.
+    it("drops owed exit notices only for the sessions it halts", async () => {
+      const handles = new Map<string, ReturnType<typeof commands>>();
+      const { deps } = reached({
+        markBackgroundCommands: (key) => {
+          const handle = commands(key === WORKER ? { ended: ["crawl"] } : {});
+          handles.set(key, handle);
+          return handle;
+        },
+      });
+      const result = await haltSessionBranch({
+        sessionKey: LEAD,
+        includeSelf: true,
+        stopperKey: MAIN,
+        stoppedAtMs: STOPPED_AT,
+        stopped: new Set(),
+        deps,
+      });
+      // Only the worker had something pending, a running command; the rest are left.
+      expect(result.halted).toEqual([WORKER]);
+      expect(handles.get(WORKER)?.dropOwedExits).toHaveBeenCalledOnce();
+      for (const key of result.left) {
+        expect(handles.get(key)?.dropOwedExits, key).not.toHaveBeenCalled();
+      }
     });
 
     it("halts nothing when the stop reached nothing and nothing was pending", async () => {

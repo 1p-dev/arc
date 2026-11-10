@@ -70,7 +70,7 @@ export type BranchHaltDeps = {
   markBackgroundCommands: (
     sessionKey: string,
     halt: { haltedAt: number; haltedBy: string },
-  ) => { marked: number; end: () => Promise<{ ended: string[]; notEnded: string[] }> };
+  ) => { marked: number; end: () => Promise<{ ended: string[]; notEnded: string[] }>; dropOwedExits: () => void };
   /** Queue the stop notice into a session's transcript, behind its stopped run. */
   recordStop: (params: { sessionKey: string; text: string; idempotencyKey: string }) => Promise<void>;
   /** A session as the halted sessions should read it: its label, if it has one. */
@@ -302,7 +302,7 @@ export async function haltSessionBranch(params: {
     );
     return none;
   };
-  const commandsOf = new Map<string, { marked: number; end: () => Promise<typeof none> }>();
+  const commandsOf = new Map<string, ReturnType<BranchHaltDeps["markBackgroundCommands"]>>();
   for (const key of managers.keys()) {
     try {
       commandsOf.set(key, deps.markBackgroundCommands(key, halt));
@@ -312,6 +312,10 @@ export async function haltSessionBranch(params: {
   }
   const toNotify: Array<[string, string | undefined]> = [];
   for (const [key, managerKey] of managers) {
+    // A turn of the event loop per session: a quiet with nothing to remove
+    // settles without yielding, and a kill-all walks every session below
+    // (re-check 2 of the background-command halt).
+    await new Promise((resolve) => setImmediate(resolve));
     // One session that cannot be halted must not leave the rest awake.
     try {
       const quieted = await deps.quiet(key, params.stoppedAtMs);
@@ -325,6 +329,9 @@ export async function haltSessionBranch(params: {
         continue;
       }
       await deps.markHalted(key, halt);
+      // Exits it is still owed go only now that it is halted; a session the
+      // halt leaves keeps them (re-check 2).
+      commandsOf.get(key)?.dropOwedExits();
       toNotify.push([key, managerKey]);
     } catch (error) {
       log.warn(

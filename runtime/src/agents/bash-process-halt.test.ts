@@ -363,10 +363,15 @@ describe("a halt and the background commands of the sessions it halts", () => {
   // not reported as one the halt ended.
   it("does not count a command that finished by itself as the halt marked it", async () => {
     const session = remoteRun("finished-anyway", undefined);
+    let state = "running";
     const report = await endCommands(HALTED, HALT, {
       supervisor: {
-        getRecord: () => ({ state: "running" }) as ReturnType<ReturnType<typeof getProcessSupervisor>["getRecord"]>,
-        cancel: () => markExited(session, 0, null, "completed"),
+        getRecord: () => ({ state }) as ReturnType<ReturnType<typeof getProcessSupervisor>["getRecord"]>,
+        // It exits 0 on its own just as the cancel arrives.
+        cancel: () => {
+          markExited(session, 0, null, "completed");
+          state = "exited";
+        },
       },
     });
     expect(report).toEqual({ ended: [], notEnded: [] });
@@ -397,11 +402,26 @@ describe("a halt and the background commands of the sessions it halts", () => {
   });
 
   // Re-check, N7: exits the chat's wake budget held back for one summary are
-  // not delivered into it after the halt.
-  it("drops the exits held back for the halted chat's summary", async () => {
+  // not delivered into it after the halt. Re-check 2: only when the halt marks
+  // the session halted; marking its commands alone leaves them.
+  it("drops the exits owed to a halted chat, and only once it is halted", async () => {
     const deliver = vi.fn(async () => ({ deliveryId: "d", status: "queued" as const }));
     deferExecWake(HALTED, { execSessionId: "held-back", line: "Exec completed (held-back, code 0)" }, deliver);
-    markBackgroundCommandsOfSession(HALTED, HALT);
+    registerDurableWake({
+      kind: EXEC_WAKE_KIND,
+      idempotencyKey: execWakeIdempotencyKey("exited-earlier"),
+      sessionKey: HALTED,
+      agentId: "main",
+      createdAt: Date.now(),
+      payload: { processId: "exited-earlier", command: "make", startedAt: 1, notifyOnExit: true },
+    });
+
+    const marked = markBackgroundCommandsOfSession(HALTED, HALT);
+    expect(marked.marked).toBe(0);
+    expect(getDurableWake(execWakeIdempotencyKey("exited-earlier"))).toBeDefined();
+
+    marked.dropOwedExits();
+    expect(getDurableWake(execWakeIdempotencyKey("exited-earlier"))).toBeUndefined();
     await flushExecWakeSummaryForTests(HALTED, deliver);
     expect(deliver).not.toHaveBeenCalled();
   });

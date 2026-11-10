@@ -111,7 +111,7 @@ describe("process tool supervisor cancellation", () => {
   it("preserves the session when supervisor cancellation does not settle", async () => {
     vi.useFakeTimers();
     try {
-      supervisorMock.getRecord.mockReturnValue({ runId: "sess", state: "exiting" });
+      supervisorMock.getRecord.mockReturnValue({ runId: "sess", state: "running" });
       addSession(createBackgroundSession("sess"));
       const processTool = createTestProcessTool();
 
@@ -128,6 +128,23 @@ describe("process tool supervisor cancellation", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  // A run already exiting has been signalled. Its pid may since have been
+  // reaped and reused, so a second kill waits on it and never signals again
+  // (re-check 2 of the background-command halt, which shares this path).
+  it("waits on a run already exiting without signalling it again", async () => {
+    let state = "exiting";
+    supervisorMock.getRecord.mockImplementation(() => ({ runId: "sess", state }));
+    addSession(createBackgroundSession("sess"));
+    const processTool = createTestProcessTool();
+
+    const resultPromise = processTool.execute("toolcall", { action: "kill", sessionId: "sess" });
+    state = "exited";
+    const result = await resultPromise;
+
+    expect(supervisorMock.cancel).not.toHaveBeenCalled();
+    expect(result.content[0]).toMatchObject({ type: "text", text: "Killed session sess." });
   });
 
   it("lists active supervisor records whose friendly handle was lost", async () => {

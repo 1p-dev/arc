@@ -207,10 +207,12 @@ export type PreRestartExecCommand = {
 export function findPreRestartExecCommands(
   sessionKey: string,
   isHeldHere: (processId: string) => boolean,
+  /** The ledger as read once for a whole halt; read here when absent. */
+  records: readonly DurableWakeRecord[] = listDurableWakes(),
 ): PreRestartExecCommand[] {
   const key = sessionKey.trim();
   const found: PreRestartExecCommand[] = [];
-  for (const record of listDurableWakes()) {
+  for (const record of records) {
     if (record.kind !== EXEC_WAKE_KIND || record.sessionKey !== key) {
       continue;
     }
