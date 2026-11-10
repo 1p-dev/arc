@@ -338,6 +338,14 @@ export type AgentChatRuntimeOptions = {
    */
   operatorDeviceTurn?: OperatorDeviceTurn;
   sandboxed?: boolean;
+  /**
+   * The run and whether its sender is the owner: with `sandboxed`, how far the
+   * turn reaches below its session (`agents/subagent-reach.ts`), for pin and a
+   * start that takes over an ended session's label (arc lane D). Absent, the
+   * turn keeps the narrow reach.
+   */
+  runId?: string;
+  senderIsOwner?: boolean;
   config?: PlayerOneConfig;
   loadConfig?: () => PlayerOneConfig;
   loadSessionEntry?: typeof loadSessionEntry;

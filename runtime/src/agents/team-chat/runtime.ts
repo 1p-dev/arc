@@ -33,9 +33,10 @@ import {
   resolveAgentChatToolContext,
   type AgentChatRuntimeOptions,
 } from "./target.js";
+import { answerTeammatePin } from "./teammate-pin.js";
 import { findPairTeamChatThread } from "./thread-store.js";
 
-const TEAM_CHAT_ACTIONS = new Set(["start", "send", "post", "wait", "open", "status", "set-label"]);
+const TEAM_CHAT_ACTIONS = new Set(["start", "send", "post", "wait", "open", "status", "set-label", "pin"]);
 
 /**
  * Fields only `action=start` accepts, refused elsewhere with the alternative in
@@ -48,7 +49,7 @@ const NON_START_FIELD_REFUSALS: Record<
   (action: string) => string
 > = {
   pinnedFiles: (action) =>
-    `${action} does not accept pinnedFiles. Files are pinned by action=start, on the session it creates; to change a running session's directive, edit the file and tell the session.`,
+    `${action} does not accept pinnedFiles. Files are pinned by action=start on the session it creates, and replaced by action=pin; to change a file's text, edit it and tell the session.`,
   skills: (action) =>
     `${action} does not accept skills. Skills are handed over by action=start, on the session it creates; a running session loads its own with skills_load.`,
   model: (action) =>
@@ -171,6 +172,11 @@ export function createAgentChatRuntime(
     const action = typeof args.action === "string" ? args.action.trim().toLowerCase() : "send";
     if (!TEAM_CHAT_ACTIONS.has(action)) {
       return jsonResult({ status: "error", error: `Unsupported action: ${action}` });
+    }
+    if (action === "pin") {
+      // No thread, no message and no other instance: pin changes a stored
+      // session this one is entitled to, or nothing (`teammate-pin.ts`).
+      return await answerTeammatePin({ args, context, options });
     }
     const parentChain = normalizeTeamChatCausalChain(options.teamChatChain);
     // Whether the sending turn may reach the operator's paired devices. A

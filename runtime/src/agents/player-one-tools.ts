@@ -430,6 +430,8 @@ export function createPlayerOneTools(
       agentGroupSpace: options?.agentGroupSpace,
       workspaceDir: spawnWorkspaceDir,
       sandboxed: options?.sandboxed,
+      runId: options?.runId,
+      senderIsOwner: options?.senderIsOwner,
       config: resolvedConfig,
       loadConfig: loadTeamChatConfig,
       callGateway: playerOneToolsDeps.callGateway,

@@ -12,7 +12,7 @@ const config = {
 } as PlayerOneConfig;
 
 describe("teammate tool", () => {
-  it("exposes start, send and the wait that is only for an agent on a connected instance", () => {
+  it("exposes start, send, pin and the wait that is only for an agent on a connected instance", () => {
     const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
     const schema = tool.parameters as {
       properties?: {
@@ -23,7 +23,7 @@ describe("teammate tool", () => {
     };
 
     expect(tool.name).toBe("teammate");
-    expect(schema.properties?.action?.anyOf?.map((entry) => entry.const)).toEqual(["start", "send", "wait"]);
+    expect(schema.properties?.action?.anyOf?.map((entry) => entry.const)).toEqual(["start", "send", "wait", "pin"]);
     expect(schema.properties).toHaveProperty("hours");
     expect(tool.description).toContain("wait returns at once and never blocks");
     expect(schema.properties).toHaveProperty("replyTo");
@@ -114,16 +114,17 @@ describe("teammate tool", () => {
       expect(props?.sessionKey?.description).toContain("action=start");
     });
 
-    it("names action=start in the pinnedFiles and skills descriptions", () => {
+    it("names the actions that take pinnedFiles (start and pin) and skills (start only)", () => {
       const props = schemaOf(createTeammateTool({ agentSessionKey: "agent:main:main", config })).properties;
-      expect(props?.pinnedFiles?.description).toContain("action=start only");
+      expect(props?.pinnedFiles?.description).toContain("action=start: optional");
+      expect(props?.pinnedFiles?.description).toContain("action=pin: required");
       expect(props?.skills?.description).toContain("action=start only");
     });
 
     it("says what label means on each action: the new session's label on start, an existing target on send", () => {
       const props = schemaOf(createTeammateTool({ agentSessionKey: "agent:main:main", config })).properties;
       expect(props?.label?.description).toContain("action=start: optional, the unique label the new session takes");
-      expect(props?.label?.description).toContain("action=send: targets an EXISTING session");
+      expect(props?.label?.description).toContain("action=send or action=pin: targets an EXISTING session");
     });
 
     it("refuses a misplaced field with the action that would accept it", async () => {
