@@ -18,7 +18,7 @@ import { resolveNamedEffortChoice } from "../session-model-authority.js";
 import { jsonResult, textResult } from "../tools/common.js";
 import { resolveOperatorDeviceDenial } from "../tools/policy/operator-devices.js";
 import { answerHostedPeerSend } from "./hosted-peer-send.js";
-import { takeOverEndedLabel } from "./label-takeover.js";
+import { claimLabelFromHolder, planLabelTakeover } from "./label-takeover.js";
 import { answerRemoteTeammateAction } from "./remote-teammate.js";
 import {
   queueTeamChatPost,
@@ -160,7 +160,7 @@ export function createAgentChatRuntime(
     inheritSessionProjectId: overrides?.inheritSessionProjectId ?? inheritSessionProjectId,
     resolveAgentProjectScope: overrides?.resolveAgentProjectScope ?? agentProjectScopeResolver,
     applySessionHandOver: overrides?.applySessionHandOver ?? applySessionHandOver,
-    takeOverLabel: overrides?.takeOverLabel ?? takeOverEndedLabel,
+    labelTakeover: overrides?.labelTakeover ?? { plan: planLabelTakeover, claim: claimLabelFromHolder },
   };
   return async (args: Record<string, unknown>, _onUpdate?: AgentToolUpdateCallback<unknown>) => {
     // Tool instances live for the whole embedded attempt, but site_admin can

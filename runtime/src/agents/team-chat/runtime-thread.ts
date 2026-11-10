@@ -15,7 +15,7 @@ import type { ApplySessionHandOver } from "../session-hand-over-apply.js";
 import { resolveSubagentReach, type SubagentReach } from "../subagent-reach.js";
 import { jsonResult } from "../tools/common.js";
 import { isOperatorDeviceDenial } from "../tools/policy/operator-device-denials.js";
-import type { LabelTakeover, takeOverEndedLabel } from "./label-takeover.js";
+import type { claimLabelFromHolder, LabelTakeoverPlan, planLabelTakeover } from "./label-takeover.js";
 import { decideTeamChatReplyGuidance } from "./reply-guidance.js";
 import { resolveAgentChatTarget, type AgentChatRuntimeOptions, type AgentChatToolContext } from "./target.js";
 import {
@@ -38,7 +38,7 @@ export type TeamChatRuntimeDeps = {
   /** Pins and kept skills `start` hands the session it creates (`session-hand-over-apply.ts`). */
   applySessionHandOver: ApplySessionHandOver;
   /** A label `start` names, taken from an ended session below the starter (`label-takeover.ts`). */
-  takeOverLabel: typeof takeOverEndedLabel;
+  labelTakeover: { plan: typeof planLabelTakeover; claim: typeof claimLabelFromHolder };
 };
 
 type OrientedThread = {
@@ -341,13 +341,14 @@ async function createTeamChatSession(params: {
 }): Promise<{ replaced?: { sessionKey: string; label: string } }> {
   // The starter's label is the session's position (arc), unique like every
   // label: one another session holds refuses the start before a row exists,
-  // unless that session has ended below the starter, when the position passes
-  // to the new session and the old one keeps `<label>~<id>` (`label-takeover.ts`).
+  // unless that session has ended below the starter, when the new session is
+  // created under a claiming label and takes the position as the start's last
+  // step, the old one keeping `<label>~<id>` (`label-takeover.ts`).
   const label =
     params.identity?.label ??
     `team-chat-${params.oriented.senderAgentId}-${params.oriented.thread.threadId.slice(0, 8)}`;
-  const takeover: LabelTakeover = params.identity?.label
-    ? await params.deps.takeOverLabel({
+  const takeover: LabelTakeoverPlan = params.identity?.label
+    ? await params.deps.labelTakeover.plan({
         cfg: params.cfg,
         label,
         newSessionKey: params.oriented.recipientSessionKey,
@@ -366,7 +367,7 @@ async function createTeamChatSession(params: {
         key: params.oriented.recipientSessionKey,
         agentId: params.oriented.recipientAgentId,
         parentSessionKey: params.oriented.senderSessionKey,
-        label,
+        label: takeover.kind === "planned" ? takeover.claimLabel : label,
         failIfExists: true,
       },
       timeoutMs: 10_000,
@@ -436,6 +437,18 @@ async function createTeamChatSession(params: {
       onError: (message) =>
         log.warn(`team chat: title not written for ${params.oriented.recipientSessionKey}: ${message}`),
     });
+    // Last, so a refusal anywhere above leaves the holder in its position: the
+    // label passes in one write under the store's lock, or not at all.
+    if (takeover.kind === "planned") {
+      const claimed = await params.deps.labelTakeover.claim({
+        cfg: params.cfg,
+        plan: takeover,
+        newSessionKey: params.oriented.recipientSessionKey,
+      });
+      if (!claimed.ok) {
+        throw new Error(claimed.message);
+      }
+    }
   } catch (error) {
     if (created) {
       try {
@@ -453,10 +466,8 @@ async function createTeamChatSession(params: {
         // Best-effort rollback of a session that never received its first input.
       }
     }
-    // After the half-made session is gone, so the label is free to return.
-    if (takeover.kind === "taken") {
-      await takeover.restore();
-    }
+    // The holder's label moves only in the claim, the last step, so a start
+    // refused anywhere leaves it where it was: nothing to give back.
     throw error;
   }
   try {
@@ -471,7 +482,7 @@ async function createTeamChatSession(params: {
   } catch {
     // parentSessionKey + spawnedBy remain authoritative if the forward index fails.
   }
-  return takeover.kind === "taken" ? { replaced: { sessionKey: takeover.holderKey, label: takeover.movedTo } } : {};
+  return takeover.kind === "planned" ? { replaced: { sessionKey: takeover.holderKey, label: takeover.movedTo } } : {};
 }
 
 /** What `teammate action=start` may pin on the session it creates. */
