@@ -7,10 +7,21 @@ import {
   newestAgentTurnContextBody,
   withNewAgentTurnContextMarkedEphemeral,
 } from "../trailing-model-context.js";
-import { appendBeforeCall } from "./append-before-call.js";
+
+// pi 0.8x: every loop steering poll and continue() drains through
+// queue.drain() (see `reply-time-context.ts`, which uses the same seam).
+type PendingMessageQueueLike = {
+  drain: () => AgentMessage[];
+};
 
 type TrailingContextAgent = Pick<Agent, "subscribe" | "streamFunction"> & {
   readonly state: { messages: AgentMessage[] };
+};
+
+// The queues are private on pi's Agent, so they are read through this view.
+type TrailingContextAgentRuntime = TrailingContextAgent & {
+  steeringQueue?: PendingMessageQueueLike;
+  followUpQueue?: PendingMessageQueueLike;
 };
 
 /**
@@ -52,25 +63,28 @@ export function attachTrailingModelContext(
 ): () => void {
   const trailing = params.trailingModelContext.trim();
   const afterSpeaking = withoutSpeakBackStandingContext(trailing).trim();
-  if (!trailing) {
-    return () => {};
-  }
-  let spokeThisAttempt = false;
-  const removeAppend = appendBeforeCall(agent, (inView) => {
-    const spoke = spokeThisAttempt || getAgentRunContext(params.runId)?.speakBackSpoken === true;
-    const text = spoke ? afterSpeaking : trailing;
-    if (!text || newestAgentTurnContextBody([...inView]) === text) {
-      return [];
-    }
-    return [buildAgentTurnContextEntry(text)];
-  });
-  if (!removeAppend) {
+  const runtimeAgent = agent as TrailingContextAgentRuntime;
+  const steeringQueue = runtimeAgent.steeringQueue;
+  const followUpQueue = runtimeAgent.followUpQueue;
+  if (!trailing || typeof steeringQueue?.drain !== "function" || typeof followUpQueue?.drain !== "function") {
     // Without the queue seam nothing could keep a copy in place, and a copy
     // that is not kept in place is the #888 defect. Fail loudly instead.
+    if (!trailing) {
+      return () => {};
+    }
     throw new Error("Pi agent steering queue seam is unavailable for the trailing model context");
   }
+
+  let spokeThisAttempt = false;
+  // True when the next steering poll comes right before a model call: at the
+  // start of a loop, and after a turn whose tool results the model reads next.
+  let pollPrecedesCall = false;
   const unsubscribe = agent.subscribe((event) => {
-    if (
+    if (event.type === "agent_start") {
+      pollPrecedesCall = true;
+    } else if (event.type === "turn_end") {
+      pollPrecedesCall = event.toolResults.length > 0;
+    } else if (
       afterSpeaking !== trailing &&
       event.type === "tool_execution_end" &&
       event.toolName === AUDIO_SAY_TOOL_NAME &&
@@ -84,6 +98,33 @@ export function attachTrailingModelContext(
     }
   });
 
+  const withCopy = (drained: AgentMessage[], callFollows: boolean): AgentMessage[] => {
+    if (!callFollows) {
+      return drained;
+    }
+    const spoke = spokeThisAttempt || getAgentRunContext(params.runId)?.speakBackSpoken === true;
+    const text = spoke ? afterSpeaking : trailing;
+    if (!text || newestAgentTurnContextBody([...agent.state.messages, ...drained]) === text) {
+      return drained;
+    }
+    return [...drained, buildAgentTurnContextEntry(text)];
+  };
+
+  const originalSteeringDrain = steeringQueue.drain;
+  const originalFollowUpDrain = followUpQueue.drain;
+  const wrappedSteeringDrain = () => {
+    const drained = originalSteeringDrain.call(steeringQueue);
+    const callFollows = pollPrecedesCall || drained.length > 0;
+    pollPrecedesCall = false;
+    return withCopy(drained, callFollows);
+  };
+  const wrappedFollowUpDrain = () => {
+    const drained = originalFollowUpDrain.call(followUpQueue);
+    return withCopy(drained, drained.length > 0);
+  };
+  steeringQueue.drain = wrappedSteeringDrain;
+  followUpQueue.drain = wrappedFollowUpDrain;
+
   // The copy a call introduces is registered as ephemeral for that call only,
   // so the final message cache marker stays where it sat before the copy
   // existed (`trailing-model-context.ts`, "The placement rule").
@@ -93,6 +134,11 @@ export function attachTrailingModelContext(
 
   return () => {
     unsubscribe();
-    removeAppend();
+    if (steeringQueue.drain === wrappedSteeringDrain) {
+      steeringQueue.drain = originalSteeringDrain;
+    }
+    if (followUpQueue.drain === wrappedFollowUpDrain) {
+      followUpQueue.drain = originalFollowUpDrain;
+    }
   };
 }
