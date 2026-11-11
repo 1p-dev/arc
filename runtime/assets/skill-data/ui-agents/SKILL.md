@@ -48,7 +48,7 @@ Agents cannot change any of this, their own or another agent's; they ask with th
 
 ## Memory
 
-**Settings -> Memory** shows the agent's canonical primary Memory, global shared Memories and the current structural model. Shared project connections are managed in Project Knowledge; global status is managed from Memories. Existing named ACL rows are legacy maintenance rather than the normal sharing path.
+**Settings -> Memory** is one section headed **Memory**, with the number of Memory Spaces the agent reaches in this view. Under it each source has its own heading and rows: **Its own Memory Space** (the agent's primary one, which follows it into every project), **Global Memory** (shared with every agent), **Project knowledge** for the selected project, with **Open Project Knowledge**, and **Older direct links** only when the agent has any. Nothing is edited there: project sharing is managed in Project Knowledge, global sharing from each Memory Space's Access tab, and the older named access rows are kept for older setups rather than being the normal way to share.
 
 ## Deep material
 

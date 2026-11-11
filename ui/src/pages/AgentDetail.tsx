@@ -734,9 +734,7 @@ function AgentDetailContent({
             )}
 
             {displaySettingsSubTab === "memory" && agentId && (
-              <div className="bg-card shadow-surface rounded-xl p-5">
-                <AgentMemoryAccess agentId={agentId} />
-              </div>
+              <AgentMemoryAccess agentId={agentId} />
             )}
           </>
         )}

@@ -1,8 +1,10 @@
+import { SectionCount, SectionHeader } from "@/components/SectionHeader";
+
 /**
  * The head of a Projects tab, in the page's own section style: what the tab
  * is, how many projects are ticked out of how many there are, and one line of
- * explanation. It sits on the page's paint like every other tab's first
- * heading, with no band or panel of its own behind it.
+ * explanation. It is the shared `SectionHeader`, which every section with a
+ * table or list on the agent page now wears.
  */
 export function EntityProjectsHeader({
   headingId,
@@ -17,24 +19,18 @@ export function EntityProjectsHeader({
   count?: { assigned: number | null; total: number };
 }) {
   return (
-    <header data-testid="entity-projects-header" className="space-y-1">
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h2 id={headingId} className="text-xl font-semibold leading-tight text-foreground">
-          {title}
-        </h2>
-        {count ? (
-          <p aria-live="polite" className="text-sm tabular-nums text-muted-foreground">
-            {count.assigned === null ? (
-              "Loading assignments"
-            ) : (
-              <>
-                <span className="font-semibold text-foreground">{count.assigned}</span> of {count.total} assigned
-              </>
-            )}
-          </p>
-        ) : null}
-      </div>
-      <p className="max-w-2xl text-sm text-muted-foreground">{description}</p>
-    </header>
+    <SectionHeader
+      testId="entity-projects-header"
+      headingId={headingId}
+      title={title}
+      description={description}
+      count={
+        count
+          ? count.assigned === null
+            ? "Loading assignments"
+            : <SectionCount value={count.assigned} total={count.total} label="assigned" />
+          : undefined
+      }
+    />
   );
 }
