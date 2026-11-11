@@ -112,7 +112,7 @@ describe("lock tool", () => {
     await expect(tool.execute("t1", { action: "claim", resource: "test-runner" })).rejects.toThrow(/reason/);
     await expect(tool.execute("t2", { action: "claim", resource: "a\nb", reason: "x" })).rejects.toThrow(/one line/);
     const jailed = createLockTool({ sessionKey: "agent:support:x", sandboxed: true });
-    expect(details(await jailed.execute("t3", { action: "status" }))).toMatchObject({ error: "not_available" });
+    expect(details(await jailed.execute("t3", { action: "status" }))).toMatchObject({ error: "sandbox_forbidden" });
   });
 });
 

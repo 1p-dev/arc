@@ -530,8 +530,12 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "would_drop_keys",
   // `site_admin` update_config (acf56a2ad5): signed-request destinations, and
   // the MCP servers bound to them, are the operator's to change; the sentence
-  // says where (Admin, or the config file).
+  // says where (Admin, or the config file). Also `lock`'s break, which only a
+  // turn with the operator's authority may make.
   "operator_only",
+  // `lock`: the session already holds or waits for the resource as the other
+  // kind (exclusive or shared); the sentence says to release it first.
+  "kind_mismatch",
   // ── Census pass, 2026-09-15: the codes the scan itself could not see.
   //
   // The 2026-09-10 pass ruled every code the census showed it and emptied the

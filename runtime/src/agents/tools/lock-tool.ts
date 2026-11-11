@@ -152,7 +152,7 @@ export function createLockTool(ctx: LockToolContext) {
         return toolErrorResult("no_session", "This run has no session to hold a lock for.");
       }
       if (ctx.sandboxed) {
-        return toolErrorResult("not_available", SANDBOXED);
+        return toolErrorResult("sandbox_forbidden", SANDBOXED);
       }
       const action = params.action;
       if (action === "status") {
