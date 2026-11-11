@@ -59,7 +59,7 @@ export const WORKSPACE_AND_KNOWLEDGE_SUMMARIES: Readonly<Record<string, string>>
   project_admin:
     "Operator-only: creates, renames, re-parents, deletes and repairs projects and sets their default workspace. For project structure; moving things between projects is project_membership or project_sessions.",
   project_membership:
-    "Operator-level: inspects or changes which projects an existing agent, job, flow, scheduled task or contact list belongs to. Shared memory and workspaces are linked through context_connections instead.",
+    "Operator-level: inspects or changes which projects an existing agent, job, flow, scheduled task, contact list or team belongs to. Shared memory and workspaces are linked through context_connections instead.",
   project_sessions:
     "Operator-only: inspects or assigns up to 500 existing chats to a project by session key, moving each chat's team with it, with a dry run. To switch only the current chat use project_current.",
   project_skills:
