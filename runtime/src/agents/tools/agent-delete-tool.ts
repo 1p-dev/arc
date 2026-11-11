@@ -230,8 +230,7 @@ export function createAgentDeleteTool() {
         (orphanCron.length
           ? ` ${orphanCron.length} cron job(s) will fail closed until deleted/repointed: ${orphanCron.join(", ")}.`
           : "");
-      const teamNote =
-        " If this instance runs teams, remove the agent from its team via the team-management skill (roster in the owning team skill; this tool does not edit skills).";
+      const teamNote = " Its team memberships go with it.";
 
       // ── The confirm lock ────────────────────────────────────────────────
       if (params.confirm !== agentId) {

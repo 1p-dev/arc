@@ -499,7 +499,7 @@ export const TEAM_CHAT_OUTGOING_MARKER_LINE = new RegExp(
  * draws, and the agent apologised and invented workarounds instead. The cards
  * are drawn by the operator's display setting (`infra/team-chat-display.ts`),
  * which the agent can change with `team_chat_display`; the sentence says so,
- * in the same bytes, and the base prompt (`nano-team`) carries the rest.
+ * in the same bytes, and the web chat's channel skill (`channel-webchat`) carries the rest.
  */
 export function buildTeamChatInboundSystemContext(
   teamChat?: TeamChatRecord,
