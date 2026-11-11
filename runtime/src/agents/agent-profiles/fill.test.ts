@@ -165,30 +165,55 @@ describe("the boot's fill of agent_profiles", () => {
     expect(rows()).toMatchObject({ boss: guessed("main"), main: guessed("worker") });
   });
 
-  it("takes the jail as the prompt does: on an instance whose default is a jail, every agent that does not opt out is public", async () => {
+  it("never records the instance's default jail: an agent is recorded as its own block and the sweep make it, and resolves public while the default stands", async () => {
     // `agents.defaults.sandbox` jails each agent with no sandbox block of its
-    // own, the default agent included, and the guess reads the jail through
-    // `isAgentJailed`, which counts it. The boot's tool sweep reads the agent's
-    // own block only (registry/provision.ts), so on such an instance it still
-    // gives these agents the main or worker tool group: the two disagree, and
-    // the guess is the narrower. Nothing reads a guessed row for an answer yet;
-    // a reader that takes authority from this profile has to settle which.
+    // own, the default agent included. The boot's tool sweep reads the
+    // agent's own block only (registry/provision.ts) and gives these agents
+    // the main or worker tool group, and the row records the same. The jail is
+    // read live, ahead of any row, so they are public all the same.
     fs.writeFileSync(
       path.join(stateDir, "1p.json"),
       `${JSON.stringify({ agents: { defaults: { sandbox: { mode: "all" } }, list: [] } })}\n`,
     );
     register({ id: "trusted", sandbox: { mode: "off" }, tools: { profile: "coding" } });
+    register({ id: "nova", sandbox: { mode: "all" }, tools: { allow: ["read"] } });
     invalidateAgentProfileFactsCache();
 
     await fillGuessedAgentProfiles();
 
     expect(rows()).toEqual({
-      main: guessed("public"),
-      scout: guessed("public"),
+      main: guessed("main"),
+      scout: guessed("worker", "general"),
       trusted: guessed("worker", "general"),
+      // Its own block jails it, which is what it is.
+      nova: guessed("public"),
     });
     expect(resolveAgentProfileId("main")).toBe("public");
+    expect(resolveAgentProfileId("scout")).toBe("public");
+    expect(resolveAgentProfileId("nova")).toBe("public");
     expect(resolveAgentProfileId("trusted")).toBe("worker");
+
+    // The default turned off: nothing in the rows was the default's, so the
+    // next boot finds nothing to change, and each agent is what its row says.
+    fs.writeFileSync(path.join(stateDir, "1p.json"), `${JSON.stringify({ agents: { list: [] } })}\n`);
+    invalidateAgentProfileFactsCache();
+    expect((await fillGuessedAgentProfiles()).changed).toBe(0);
+    expect(resolveAgentProfileId("main")).toBe("main");
+    expect(resolveAgentProfileId("scout")).toBe("worker");
+    expect(resolveAgentProfileId("nova")).toBe("public");
+  });
+
+  it("refreshes a public row an earlier build guessed from the instance's default jail", async () => {
+    fs.writeFileSync(
+      path.join(stateDir, "1p.json"),
+      `${JSON.stringify({ agents: { defaults: { sandbox: { mode: "all" } }, list: [] } })}\n`,
+    );
+    invalidateAgentProfileFactsCache();
+    plant("main", "public", null, "guessed");
+    plant("scout", "public", null, "guessed");
+
+    expect((await fillGuessedAgentProfiles()).changed).toBe(2);
+    expect(rows()).toEqual({ main: guessed("main"), scout: guessed("worker", "general") });
   });
 
   it("writes nothing the second time, and nothing for an agent whose row already says the same", async () => {

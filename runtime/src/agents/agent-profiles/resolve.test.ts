@@ -5,16 +5,17 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { registerLogTransport, resetLogger, setLoggerOverride } from "../../logging/logger.js";
 import { closePlayerOneDb, getPlayerOneDb } from "../../player-one-db/database.js";
 import { clearAgentProfileCache } from "../agent-registry.js";
+import { invalidateAgentLocalResourcePrincipalCache } from "../policy/local-resource-principal.js";
 import { loadToolConfigCache } from "../tools/registry/agent-tool-config.js";
-import { inferAgentProfile, invalidateAgentProfileFactsCache } from "./guess.js";
+import { guessAgentProfileId, inferAgentProfile, invalidateAgentProfileFactsCache } from "./guess.js";
 import { resolveAgentProfileId, resolveAgentPromptBlocks } from "./resolve.js";
 import { recordChosenAgentProfile, writeGuessedAgentProfiles } from "./store.js";
 import { AGENT_PROFILES } from "./table.js";
 
 /**
- * Which profile an agent has: the chosen one first, the inferred one when
- * nobody chose, and the reserved system agents' fixed by their id. A guessed
- * row is a record of the inference and decides nothing.
+ * Which profile an agent has: the reserved system agents' fixed by their id,
+ * the jail's when it is jailed, then the chosen one, and the inferred one when
+ * nobody chose. A guessed row is a record of the inference and decides nothing.
  */
 
 const base = { agentId: "scout", sandboxed: false, isDefault: false };
@@ -57,17 +58,29 @@ describe("resolveAgentProfileId", () => {
     delete process.env.PLAYER_ONE_CONFIG_PATH;
     // A registered, unjailed agent with no stored tool group: an unregistered
     // id would read as jailed, since the registry cannot vouch for it.
-    fs.writeFileSync(path.join(stateDir, "1p.json"), `${JSON.stringify({ agents: { list: [] } })}\n`);
-    fs.mkdirSync(path.join(stateDir, "agents", "scout"), { recursive: true });
-    fs.writeFileSync(
-      path.join(stateDir, "agents", "scout", "agent.json"),
-      `${JSON.stringify({ schemaVersion: 1, agent: { id: "scout", tools: { profile: "coding" } } })}\n`,
-    );
+    writeRootConfig({});
+    register({ id: "scout", tools: { profile: "coding" } });
     closePlayerOneDb();
     loadToolConfigCache();
     clearAgentProfileCache();
     invalidateAgentProfileFactsCache();
   });
+
+  function writeRootConfig(defaults: Record<string, unknown>): void {
+    fs.writeFileSync(path.join(stateDir, "1p.json"), `${JSON.stringify({ agents: { defaults, list: [] } })}\n`);
+    invalidateAgentLocalResourcePrincipalCache();
+    invalidateAgentProfileFactsCache();
+  }
+
+  function register(agent: Record<string, unknown> & { id: string }): void {
+    fs.mkdirSync(path.join(stateDir, "agents", agent.id), { recursive: true });
+    fs.writeFileSync(
+      path.join(stateDir, "agents", agent.id, "agent.json"),
+      `${JSON.stringify({ schemaVersion: 1, agent })}\n`,
+    );
+    invalidateAgentLocalResourcePrincipalCache();
+    invalidateAgentProfileFactsCache();
+  }
 
   afterEach(() => {
     for (const [key, value] of Object.entries(saved)) {
@@ -88,6 +101,43 @@ describe("resolveAgentProfileId", () => {
     expect(resolveAgentProfileId("scout")).toBe("worker");
     await recordChosenAgentProfile({ agentId: "scout", profile: "coordinator" });
     expect(resolveAgentProfileId("scout")).toBe("coordinator");
+  });
+
+  it("reads the jail ahead of a chosen row: a jailed agent is public whatever was chosen, and its choice again once out", async () => {
+    await recordChosenAgentProfile({ agentId: "scout", profile: "coding" });
+    expect(resolveAgentProfileId("scout")).toBe("coding");
+
+    // Jailed by its own block, then by the instance's default alone.
+    register({ id: "scout", sandbox: { mode: "all" }, tools: { profile: "coding" } });
+    expect(resolveAgentProfileId("scout")).toBe("public");
+    register({ id: "scout", tools: { profile: "coding" } });
+    writeRootConfig({ sandbox: { mode: "all" } });
+    expect(resolveAgentProfileId("scout")).toBe("public");
+
+    // An opt-out block keeps it out of the default jail.
+    register({ id: "scout", sandbox: { mode: "off" }, tools: { profile: "coding" } });
+    expect(resolveAgentProfileId("scout")).toBe("coding");
+    register({ id: "scout", tools: { profile: "coding" } });
+    writeRootConfig({});
+    expect(resolveAgentProfileId("scout")).toBe("coding");
+  });
+
+  it("gives a jailed coding agent the public profile's prompt blocks, the ones its skills and tools already have", async () => {
+    await recordChosenAgentProfile({ agentId: "scout", profile: "coding" });
+    expect(resolveAgentPromptBlocks("scout")).toEqual(AGENT_PROFILES.coding.blocks);
+    writeRootConfig({ sandbox: { mode: "all" } });
+    expect(resolveAgentPromptBlocks("scout")).toEqual(AGENT_PROFILES.public.blocks);
+    expect(AGENT_PROFILES.public.blocks).not.toEqual(AGENT_PROFILES.coding.blocks);
+  });
+
+  it("answers the inference without the instance's default for an agent with no row, once out of the jail", () => {
+    register({ id: "main", default: true, tools: { profile: "coding" } });
+    writeRootConfig({ sandbox: { mode: "all" } });
+    expect(resolveAgentProfileId("main")).toBe("public");
+    expect(guessAgentProfileId("main")).toBe("main");
+    expect(guessAgentProfileId("scout")).toBe("worker");
+    writeRootConfig({});
+    expect(resolveAgentProfileId("main")).toBe("main");
   });
 
   it("does not take a guessed row for an answer: the inference decides, as before profiles were stored", async () => {

@@ -25,7 +25,7 @@
 
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { isAgentJailed } from "../policy/local-resource-principal.js";
+import { isAgentJailedByItsOwnBlock } from "../policy/local-resource-principal.js";
 import type { ToolGroup } from "../tools/policy/agent-groups.js";
 import { guessAgentProfile, guessWorkerKind, profileOfToolGroup, reservedAgentProfile } from "./guess.js";
 import { recordChosenAgentProfile, recordGuessedAgentProfile } from "./store.js";
@@ -35,12 +35,18 @@ const log = createSubsystemLogger("agent-profiles");
 /**
  * The operator moved the agent to `group`: its row is that group's profile,
  * chosen. A worker keeps the kind it is worked out to have. Not for a reserved
- * system agent, whose profile is its id's, nor for a jailed one, whose profile
- * is the jail's whatever group is stored for it.
+ * system agent, whose profile is its id's, nor for one its own sandbox block
+ * jails, whose profile is the jail's whatever group is stored for it.
+ *
+ * An agent jailed only by the instance's default has its row written: the row
+ * records what the agent is without the default (`guess.ts`), and resolves to
+ * `public` while the default stands, since the jail is read first
+ * (`resolve.ts`). Leaving it out would leave the row behind the Tools tab
+ * once the default is turned off.
  */
 export async function recordProfileOfChosenToolGroup(agentId: string, group: ToolGroup): Promise<void> {
   try {
-    if (reservedAgentProfile(agentId) || isAgentJailed(agentId)) {
+    if (reservedAgentProfile(agentId) || isAgentJailedByItsOwnBlock(agentId)) {
       return;
     }
     const profile = profileOfToolGroup(group);

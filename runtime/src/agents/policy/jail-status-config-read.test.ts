@@ -13,7 +13,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { invalidateAgentLocalResourcePrincipalCache, readAgentJailStatus } from "./local-resource-principal.js";
+import {
+  invalidateAgentLocalResourcePrincipalCache,
+  isAgentJailed,
+  isAgentJailedByItsOwnBlock,
+  readAgentJailStatus,
+} from "./local-resource-principal.js";
 
 let directory = "";
 let configPath = "";
@@ -74,5 +79,31 @@ describe("the agent registry reads the config as the runtime does", () => {
     fs.writeFileSync(configPath, JSON.stringify({ agents: { $include: "./agents.json5" } }));
     expect(readAgentJailStatus("shopbot")).toBe("jailed");
     expect(readAgentJailStatus("main")).toBe("not_jailed");
+  });
+});
+
+describe("the instance's default jail, with and without", () => {
+  it("jails an agent with no block of its own, which its own block does not", () => {
+    fs.writeFileSync(
+      configPath,
+      JSON.stringify({
+        agents: {
+          defaults: { sandbox: { mode: "all" } },
+          list: [
+            { id: "main", default: true },
+            { id: "trusted", sandbox: { mode: "off" } },
+            { id: "shopbot", sandbox: { mode: "all" } },
+          ],
+        },
+      }),
+    );
+    expect([isAgentJailed("main"), isAgentJailedByItsOwnBlock("main")]).toEqual([true, false]);
+    expect([isAgentJailed("trusted"), isAgentJailedByItsOwnBlock("trusted")]).toEqual([false, false]);
+    expect([isAgentJailed("shopbot"), isAgentJailedByItsOwnBlock("shopbot")]).toEqual([true, true]);
+  });
+
+  it("fails closed when the registry cannot be read, as the jail check does", () => {
+    fs.writeFileSync(configPath, '{"agents": {"list": [{"id": "shopbot", "sandbox": {"mo');
+    expect(isAgentJailedByItsOwnBlock("shopbot")).toBe(true);
   });
 });

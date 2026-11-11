@@ -6,6 +6,7 @@ import { clearConfigSnapshotCache } from "../../config/io.js";
 import { closePlayerOneDb, getPlayerOneDb } from "../../player-one-db/database.js";
 import { loadToolConfigCache, setAgentToolConfig } from "../tools/registry/agent-tool-config.js";
 import { invalidateAgentProfileFactsCache } from "./guess.js";
+import { resolveAgentProfileId } from "./resolve.js";
 import { readAgentProfileRow, recordChosenAgentProfile } from "./store.js";
 import { recordProfileOfChosenToolGroup, recordProfileWithoutToolOverride } from "./tool-group-change.js";
 
@@ -72,6 +73,24 @@ describe("the profile row of an agent whose tool group the operator chose", () =
   });
 
   it("is not written for a jailed agent, whose profile is the jail's whatever group is stored", async () => {
+    await recordProfileOfChosenToolGroup("nova", "worker");
+    expect(readAgentProfileRow("nova")).toBeUndefined();
+  });
+
+  it("is written for an agent the instance's default alone jails, and is public while the default stands", async () => {
+    fs.writeFileSync(
+      path.join(stateDir, "1p.json"),
+      `${JSON.stringify({ agents: { defaults: { sandbox: { mode: "all" } }, list: [] } })}\n`,
+    );
+    clearConfigSnapshotCache();
+    invalidateAgentProfileFactsCache();
+    await recordProfileOfChosenToolGroup("scout", "coordinator");
+    expect(readAgentProfileRow("scout")).toEqual({ agentId: "scout", profile: "coordinator", provenance: "chosen" });
+    expect(resolveAgentProfileId("scout")).toBe("public");
+    // Cleared, it is guessed as it is without the default, not as the jail.
+    await recordProfileWithoutToolOverride("scout");
+    expect(readAgentProfileRow("scout")).toMatchObject({ profile: "worker", provenance: "guessed" });
+    // Its own block still keeps the row out.
     await recordProfileOfChosenToolGroup("nova", "worker");
     expect(readAgentProfileRow("nova")).toBeUndefined();
   });

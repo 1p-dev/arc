@@ -372,6 +372,32 @@ describe("the agent_profiles rows of agents agent_create made", () => {
     expect(await carriedByAll()).toEqual(before);
   });
 
+  it("on an instance whose default is a jail, agent_create records the agent without the default, and the jail is read first", async () => {
+    const { resolveAgentProfileId } = await import("../../runtime/src/agents/agent-profiles/resolve.js");
+    const defaultJail = { agents: { defaults: { sandbox: { mode: "all" } }, list: [] } };
+    fs.writeFileSync(configPath(), `${JSON.stringify(defaultJail)}\n`);
+
+    expect(await forge("scout", false)).toMatchObject({ created: true, agentId: "scout" });
+
+    // The registration wrote the row at once: what the sweep makes scout, not the jail.
+    expect(await rows()).toEqual({ scout: guessed("worker", "general") });
+    expect(resolveAgentProfileId("scout")).toBe("public");
+    const before = await carried("scout");
+    expect(before.jailed).toBe(true);
+
+    // The boot's fill adds main, registered by hand, the same way, and leaves scout's row.
+    expect(await fillAtBoot()).toMatchObject({ changed: 1, failed: [] });
+    expect(await rows()).toEqual({ main: guessed("main"), scout: guessed("worker", "general") });
+    expect(resolveAgentProfileId("main")).toBe("public");
+    expect(await carried("scout")).toEqual(before);
+
+    // The default turned off: no row held the jail, so the next boot changes nothing.
+    fs.writeFileSync(configPath(), `${JSON.stringify({ agents: { list: [] } })}\n`);
+    expect((await fillAtBoot()).changed).toBe(0);
+    expect(resolveAgentProfileId("scout")).toBe("worker");
+    expect(resolveAgentProfileId("main")).toBe("main");
+  });
+
   it("a table that cannot be read changes nothing: every agent carries what it does with no row", async () => {
     await registerAgents();
     const { getPlayerOneDb } = await import("../../runtime/src/player-one-db/database.js");

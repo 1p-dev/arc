@@ -41,7 +41,12 @@ import { resolvePlayerOneConfigPath } from "../../canon/paths.js";
 import { agentsDirFingerprint } from "../../config/agent-files.js";
 import { createAgentEntryCache, type AgentEntryCache } from "./agent-entry-cache.js";
 
-type PrincipalRow = { principal: AgentLocalResourcePrincipal; kind: AgentExecutionKind | null };
+type PrincipalRow = {
+  principal: AgentLocalResourcePrincipal;
+  /** The principal from the agent's own entry, without the instance's default jail. */
+  ownPrincipal: AgentLocalResourcePrincipal;
+  kind: AgentExecutionKind | null;
+};
 type PrincipalProjection = Map<string, PrincipalRow>;
 
 // Built on first use, never at module scope: see the note in
@@ -76,6 +81,7 @@ function principals(): AgentEntryCache<PrincipalProjection> {
             // same precedence the tool gate applies.
             sandbox: shaped.sandbox ?? defaultSandbox,
           }),
+          ownPrincipal: resolveAgentLocalResourcePrincipalFromEntry(shaped),
           kind: resolveAgentExecutionKind(shaped.runtime),
         });
       }
@@ -146,13 +152,32 @@ export function isAgentJailed(agentId: string | null | undefined): boolean {
 export type AgentJailStatus = "jailed" | "not_jailed" | "unknown";
 
 export function readAgentJailStatus(agentId: string | null | undefined): AgentJailStatus {
+  return jailStatusBy(agentId, "principal");
+}
+
+/**
+ * True when the agent's own sandbox block jails it, the instance's default
+ * jail (`agents.defaults.sandbox`) left out: what the agent is, as the boot's
+ * tool sweep reads it (registry/provision.ts), rather than where it runs today.
+ *
+ * For the record of an agent's profile (`agents/agent-profiles/guess.ts`),
+ * which must not take the instance's default for the agent's own: the default
+ * can be turned off, and a record of it would outlive it. Every decision about
+ * what the agent may do now asks `isAgentJailed`, which counts the default.
+ * True when the registry cannot say, as `isAgentJailed` is.
+ */
+export function isAgentJailedByItsOwnBlock(agentId: string | null | undefined): boolean {
+  return jailStatusBy(agentId, "ownPrincipal") !== "not_jailed";
+}
+
+function jailStatusBy(agentId: string | null | undefined, field: "principal" | "ownPrincipal"): AgentJailStatus {
   if (typeof agentId !== "string" || !agentId) {
     return "not_jailed";
   }
   const { value, stale } = principals().read();
   const row = value.get(agentId);
   if (row) {
-    return row.principal === "sandboxed" ? "jailed" : "not_jailed";
+    return row[field] === "sandboxed" ? "jailed" : "not_jailed";
   }
   if (!stale || nothingRegisteredAnywhere()) {
     return "not_jailed";

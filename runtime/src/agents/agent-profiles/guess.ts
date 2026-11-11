@@ -9,14 +9,21 @@
  * (`tool-group-change.ts`).
  *
  * The profile follows the tool policy (`resolveAgentTools` and the boot sweep
- * in registry/provision.ts), from the same facts: the jail, the stored tool
- * group, the registration's `default` flag and its `tools.profile`. The
- * registration is read through the shared entry cache, so a turn pays a map
- * lookup, and an agent created or deleted moves the cache's key.
+ * in registry/provision.ts), from the same facts: the agent's own sandbox
+ * block, the stored tool group, the registration's `default` flag and its
+ * `tools.profile`. The registration is read through the shared entry cache, so
+ * a turn pays a map lookup, and an agent created or deleted moves the cache's
+ * key.
+ *
+ * The jail is the agent's own block, as the sweep reads it, and never the
+ * instance's default jail (`agents.defaults.sandbox`): a row records what the
+ * agent is, and the default can be turned off. While the default stands, the
+ * agent resolves to `public` all the same, because `resolve.ts` reads the jail
+ * live, default included, before any row or inference.
  */
 
 import { type AgentEntryCache, createAgentEntryCache } from "../policy/agent-entry-cache.js";
-import { isAgentJailed } from "../policy/local-resource-principal.js";
+import { isAgentJailedByItsOwnBlock } from "../policy/local-resource-principal.js";
 import { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } from "../policy/system-agents.js";
 import { resolveSkillsRoleHint } from "../prompt-config/roles.js";
 import type { AgentProfile } from "../registry/builtin-profiles.js";
@@ -29,7 +36,7 @@ import { isWorkerKindId, type WorkerKindId } from "./worker-kinds.js";
 /** What an agent's profile is inferred from. */
 export type AgentProfileFacts = {
   agentId: string;
-  /** The agent runs in a jail. */
+  /** Its own sandbox block jails it; the instance's default jail is not counted. */
   sandboxed: boolean;
   /** Its registration carries `default: true`, the flag the tool sweep reads. */
   isDefault: boolean;
@@ -65,8 +72,8 @@ export function reservedAgentProfile(agentId: string): AgentProfileId | undefine
 }
 
 /**
- * The profile an agent resolves to from its facts, in the order the tool
- * policy decides its group: the reserved ids, the jail, a stored group, the
+ * The profile an agent is from its facts, in the order the tool sweep
+ * decides its group: the reserved ids, its own jail, a stored group, the
  * default agent, the coordinator's tool base, then worker.
  */
 export function inferAgentProfile(facts: AgentProfileFacts): AgentProfileId {
@@ -123,12 +130,12 @@ export function listRegisteredAgentIds(): string[] | null {
   return stale ? null : [...value.keys()];
 }
 
-/** The profile an agent nobody chose one for has today. */
+/** The profile an agent nobody chose one for is, its own sandbox block read and the instance's default jail left out. */
 export function guessAgentProfileId(agentId: string): AgentProfileId {
   const registration = registrations().value().get(agentId);
   return inferAgentProfile({
     agentId,
-    sandboxed: isAgentJailed(agentId),
+    sandboxed: isAgentJailedByItsOwnBlock(agentId),
     isDefault: registration?.isDefault ?? false,
     storedToolGroup: getAgentToolConfig(agentId)?.group,
     toolPolicyProfile: registration?.toolPolicyProfile,
