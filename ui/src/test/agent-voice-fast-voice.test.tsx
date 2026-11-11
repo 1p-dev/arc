@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Fast voice (OpenAI Realtime) is the agent's own switch on its Voice tab
@@ -92,5 +92,33 @@ describe("the agent's fast voice switch", () => {
 
     expect(toggle).toHaveAttribute("aria-checked", "true");
     expect(toggle).not.toBeDisabled();
+  });
+});
+
+describe("the agent's Voice section", () => {
+  it("is one section on the page: the header with the voices counted, the shared search, and the voices on one surface", async () => {
+    state.credentials = [{ credentialId: "voice:elevenlabs:default", provider: "elevenlabs" }];
+    state.api.listProviderVoices.mockImplementation(async () => [
+      { voiceId: "v1", name: "Aria", category: "premade", gender: "female" },
+      { voiceId: "v2", name: "Brook", category: "premade", gender: "male" },
+    ] as never);
+    await renderEditor();
+
+    const section = screen.getByTestId("agent-voice");
+    const heading = within(section).getByRole("heading", { level: 2, name: "Voice" });
+    const header = heading.closest("header")!;
+    await waitFor(() => expect(header.querySelector("[data-section-count]")).toHaveTextContent("2 voices"));
+    expect(header).toHaveTextContent("No voice chosen, so it speaks with the provider's default.");
+
+    const search = within(screen.getByTestId("agent-voice-toolbar")).getByRole("searchbox", { name: "Search voices" });
+    expect(search.closest("[data-shell-search-field]")).not.toBeNull();
+    fireEvent.change(search, { target: { value: "Aria" } });
+    expect(screen.getByText("1 result")).toBeInTheDocument();
+
+    // The section draws no card; the voices' list is the one surface.
+    expect(section.className).not.toMatch(/bg-card|shadow-surface/);
+    const list = screen.getByTestId("agent-voice-list");
+    expect(list).toHaveClass("bg-card", "shadow-surface");
+    expect(list.parentElement?.closest(".bg-card, .shadow-surface")).toBeNull();
   });
 });

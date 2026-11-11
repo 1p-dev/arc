@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Check, Loader2, Play, RefreshCw, Save, Search, Square, X } from "lucide-react";
+import { AlertTriangle, Check, Loader2, Play, RefreshCw, Save, Square, X } from "lucide-react";
 import { toast } from "sonner";
 import { useGateway } from "@/gateway/hooks";
 import { useVoiceModels } from "@/gateway/voiceGatewayApi";
 import { useVoiceCredentials } from "@/hooks/useVoiceCredentials";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { SECTION_LIST_CLASS, SectionCount, SectionHeader } from "@/components/SectionHeader";
+import { ShellSearchField } from "@/components/shell/ShellSearchField";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import type { VoiceCredentialRecord, VoiceProviderVoiceRecord } from "@/gateway/voiceSettingsApi";
@@ -297,17 +298,61 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
 
   if (loading) {
     return (
-      <div className="bg-card shadow-surface rounded-xl p-6">
+      <section aria-labelledby="agent-voice-heading" data-testid="agent-voice" className="space-y-5">
+        <SectionHeader headingId="agent-voice-heading" title="Voice" />
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="w-4 h-4 animate-spin" />
-          Loading voice config...
+          <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+          Loading the voice settings…
         </div>
-      </div>
+      </section>
     );
   }
 
+  const currentVoice = serverVoice
+    ? <>Speaks as <span className="font-medium text-foreground">{serverVoice.name}</span>{serverVoice.category ? ` (${serverVoice.category})` : ""}.</>
+    : serverConfig.ttsVoiceName
+      ? <>Speaks as <span className="font-medium text-foreground">{serverConfig.ttsVoiceName}</span>.</>
+      : serverConfig.ttsVoiceId
+        ? <>Voice ID: <span className="font-mono text-foreground">{serverConfig.ttsVoiceId}</span></>
+        : "No voice chosen, so it speaks with the provider's default.";
+  const filtering = Boolean(search.trim()) || hasActiveFilters;
+
+  // One section on the page frame: its header, the notices and the Fast voice
+  // switch on the page, then the voices on one surface. No card holds the rest.
   return (
-    <div className="bg-card shadow-surface rounded-xl p-6 space-y-4">
+    <section aria-labelledby="agent-voice-heading" data-testid="agent-voice" className="space-y-5">
+      <SectionHeader
+        headingId="agent-voice-heading"
+        title="Voice"
+        count={voices.length > 0 ? <SectionCount value={voices.length} label={voices.length === 1 ? "voice" : "voices"} /> : undefined}
+        description={currentVoice}
+        actions={
+          <>
+            {isDirty && (
+              <Button
+                onClick={() => void handleSave()}
+                disabled={saving}
+                size="sm"
+                className="h-8 text-xs"
+              >
+                {saving ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Save className="mr-1.5 h-3.5 w-3.5" />}
+                Save
+              </Button>
+            )}
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8"
+              onClick={() => void refreshVoices()}
+              disabled={voicesLoading}
+              title="Refresh voices"
+              aria-label="Refresh voices"
+            >
+              {voicesLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+            </Button>
+          </>
+        }
+      />
       {!voiceEnabled && (
         <Notice tone="warning" accent>
           <NoticeText>
@@ -321,45 +366,7 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
           <NoticeText>{voicePlan.message}</NoticeText>
         </Notice>
       )}
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h2 className="text-base font-semibold text-foreground mb-0.5">Voice</h2>
-          <p className="text-xs text-muted-foreground">
-            {serverVoice
-              ? <>Currently using <span className="font-medium text-foreground">{serverVoice.name}</span>{serverVoice.category ? ` (${serverVoice.category})` : ""}</>
-              : serverConfig.ttsVoiceName
-                ? <>Currently using <span className="font-medium text-foreground">{serverConfig.ttsVoiceName}</span></>
-                : serverConfig.ttsVoiceId
-                  ? <>Voice ID: <span className="font-mono text-foreground">{serverConfig.ttsVoiceId}</span></>
-                  : "No voice configured. Using provider default."}
-          </p>
-        </div>
-        <div className="flex items-center gap-1.5 shrink-0">
-          {isDirty && (
-            <Button
-              onClick={() => void handleSave()}
-              disabled={saving}
-              size="sm"
-              className="h-8 text-xs"
-            >
-              {saving ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Save className="mr-1.5 h-3.5 w-3.5" />}
-              Save
-            </Button>
-          )}
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-8 w-8"
-            onClick={() => void refreshVoices()}
-            disabled={voicesLoading}
-            title="Refresh voices"
-          >
-            {voicesLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-          </Button>
-        </div>
-      </div>
-
-      <div className="flex items-start justify-between gap-4 border-t border-border pt-4">
+      <div className="flex max-w-2xl items-start justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <label htmlFor="agent-fast-voice" className="text-sm font-medium text-foreground">
@@ -390,9 +397,9 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
           </NoticeText>
         </Notice>
       ) : voices.length === 0 ? (
-        <div className="flex items-center gap-2 border-t border-border pt-4">
+        <div className="flex items-center gap-2">
           <span className="text-sm text-muted-foreground">
-            {voicesLoading ? "Loading voices..." : "No voices loaded."}
+            {voicesLoading ? "Loading voices…" : "No voices loaded."}
           </span>
           {!voicesLoading && (
             <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => void refreshVoices()}>
@@ -402,18 +409,18 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
           )}
         </div>
       ) : (
-        <div className="space-y-2 border-t border-border pt-4">
-          {/* Search + filters */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            <div className="relative flex-1 min-w-[180px]">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground/50" />
-              <Input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder={`Search ${voices.length} ${providerLabel ? `${providerLabel} ` : ""}voices...`}
-                className="pl-9 h-8 text-xs"
-              />
-            </div>
+        <div className="space-y-4">
+          {/* The shared search field, then a dropdown per trait: each has more
+              values than a segmented control holds. */}
+          <div data-testid="agent-voice-toolbar" className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <ShellSearchField
+              type="search"
+              value={search}
+              onChange={setSearch}
+              placeholder={`Search ${providerLabel ? `${providerLabel} ` : ""}voices`}
+              aria-label="Search voices"
+              className="w-full sm:w-72"
+            />
             {(Object.keys(FILTER_LABELS) as FilterKey[]).map((key) => {
               const options = filterOptions[key];
               if (options.length === 0) return null;
@@ -425,7 +432,7 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
                   onValueChange={(v) => setFilter(key, v === "__all__" ? undefined : v)}
                 >
                   <SelectTrigger className={cn(
-                    "shrink-0 h-8 w-auto min-w-0 text-[11px] gap-1 px-2",
+                    "shrink-0 h-8 w-auto min-w-0 text-xs gap-1 px-2",
                     // An applied filter takes the opaque Hover tone, never an alpha fill under its words.
                     active && "border-primary/40 bg-accent text-foreground font-medium",
                   )}>
@@ -447,23 +454,29 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
                 onClick={() => setFilters({})}
                 className="h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground"
                 title="Clear filters"
+                aria-label="Clear filters"
               >
                 <X className="w-3.5 h-3.5" />
               </Button>
             )}
+            {filtering ? (
+              <span aria-live="polite" className="whitespace-nowrap text-xs tabular-nums text-muted-foreground">
+                {filteredVoices.length} {filteredVoices.length === 1 ? "result" : "results"}
+              </span>
+            ) : null}
           </div>
 
-          {/* Voice list: rows on the card itself, a hairline between them. The
-              group label sticks on the card's opaque paint, never a blur. */}
-          <div>
+          {/* The voices on one surface, a hairline between the rows. A group's
+              label is a plain row of the same surface. */}
+          <div data-testid="agent-voice-list" className={SECTION_LIST_CLASS}>
             {filteredVoices.length === 0 ? (
               <div className="px-4 py-6 text-center text-sm text-muted-foreground">
-                No voices matching your filters
+                No voices match these filters.
               </div>
             ) : (
               [...grouped.entries()].map(([category, categoryVoices]) => (
-                <div key={category} className="border-t border-border first:border-t-0">
-                  <div className="sticky top-0 z-[1] bg-card px-3 py-1.5 text-[11px] font-medium text-muted-foreground uppercase tracking-wider">
+                <div key={category}>
+                  <div className="px-4 py-1.5 text-xs font-medium text-muted-foreground">
                     {labelCase(category)}
                   </div>
                   {categoryVoices.map((voice) => {
@@ -476,7 +489,7 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
                       <div
                         key={voice.voiceId}
                         className={cn(
-                          "flex items-center gap-2 px-3 py-2 cursor-pointer transition-colors border-t border-border",
+                          "flex items-center gap-2 px-4 py-2 cursor-pointer transition-colors border-t border-border",
                           isSelected ? MODEL_ROW_PRIMARY_FILL : MODEL_ROW_HOVER_FILL,
                         )}
                         onClick={() => setDraftVoiceId(voice.voiceId)}
@@ -533,12 +546,8 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
             )}
           </div>
 
-          <div className="text-[11px] text-muted-foreground">
-            {filteredVoices.length} of {voices.length} voices
-            {(search || hasActiveFilters) && " matching filters"}
-          </div>
         </div>
       )}
-    </div>
+    </section>
   );
 }

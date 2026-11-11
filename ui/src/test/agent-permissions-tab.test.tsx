@@ -226,7 +226,8 @@ describe("the programs list", () => {
     expect(rows[0].querySelector('[data-program-icon="FileCode2"]')).not.toBeNull();
     expect(rows[1].querySelector('[data-program-icon="GitBranch"]')).not.toBeNull();
     expect(within(rows[0]).getByRole("button", { name: /Always/ })).toBeInTheDocument();
-    expect(screen.getByText("Allowed for good (2)")).toBeInTheDocument();
+    const heading = screen.getByRole("heading", { level: 3, name: "Allowed for good" });
+    expect(heading.parentElement).toHaveTextContent("Allowed for good2 programs");
   });
 
   it("removes a program with its ×", async () => {
@@ -314,7 +315,7 @@ describe("Custom", () => {
     expect(segment).toHaveAttribute("aria-checked", "true");
     expect(segment.querySelector('[data-permission-mode-icon="custom"]')).not.toBeNull();
     expect(screen.getByText(/Plus 1 blocked program\./)).toBeInTheDocument();
-    expect(screen.getByText("Allowed and blocked for good (2)")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: "Allowed and blocked for good" })).toBeInTheDocument();
   });
 
   it("choosing a preset asks first, then clears the blocked programs and the tool changes", async () => {
@@ -462,5 +463,43 @@ describe("the Advanced sections", () => {
     expect(advancedSubTabFromPath("permissions")).toBe("tools");
     expect(advancedSubTabPath("nova", "tools")).toBe("/agents/nova/advanced");
     expect(advancedSubTabPath("nova", "dangerous")).toBe("/agents/nova/advanced/dangerous");
+  });
+});
+
+describe("the Permissions section on the agent page", () => {
+  it("has the page's section header, headed groups and no card around any of it", async () => {
+    renderTab(
+      siteDefault("most-things", { nova: { mode: "everything", allowlist: [{ pattern: "python3" }] } }),
+      NOVA,
+      [NOVA, { id: "ada", name: "Ada" }],
+    );
+    await modeControl();
+    const section = screen.getByTestId("agent-permissions");
+    const heading = within(section).getByRole("heading", { level: 2, name: "What Nova can run" });
+    expect(heading).toHaveClass("text-xl", "font-semibold");
+    // The explanation line under it says where the mode comes from, and the switch sits in the header's row.
+    const header = heading.closest("header")!;
+    expect(header).toHaveTextContent("Its own setting, not the site default.");
+    expect(within(header).getByRole("switch", { name: "Own setting" })).toBeInTheDocument();
+    expect(within(section).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
+      "Allowed for good",
+      "Site default",
+    ]);
+
+    // No surface holds the section; the programs' rows are the one surface.
+    for (let node: HTMLElement | null = section; node; node = node.parentElement) {
+      expect(node.className).not.toMatch(/shadow-surface|bg-card/);
+    }
+    const programs = screen.getByRole("list", { name: "Programs" });
+    expect(programs).toHaveClass("bg-card", "shadow-surface", "divide-y");
+    expect(programs.parentElement?.closest(".shadow-surface, .bg-card")).toBeNull();
+  });
+
+  it("a sandboxed agent's section has the header with its tools counted, and no card", async () => {
+    tools.state = { agentId: "desk", stored: false, policySource: "role-default", group: "support", alsoAllow: [], deny: [], resolved: { allow: ["read", "web_search"] }, current: {} };
+    renderTab(siteDefault("most-things"), { id: "desk", name: "Desk", sandbox: true, executionKind: "embedded" });
+    const heading = await screen.findByRole("heading", { level: 2, name: "Sandboxed: commands run in its jail." });
+    expect(heading.closest("header")!.querySelector("[data-section-count]")).toHaveTextContent("2 tools");
+    expect(screen.getByTestId("agent-permissions").className).not.toMatch(/shadow-surface|bg-card/);
   });
 });

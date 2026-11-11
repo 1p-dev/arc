@@ -62,3 +62,39 @@ export function SectionCount({ value, total, label }: { value: number; total?: n
     </>
   );
 }
+
+/**
+ * A group's heading inside a section (Memory's sources, Permissions' programs
+ * and site default): an h3 with a short muted note or count beside it, one
+ * line under it, and its action at the right. Like the section's header it
+ * draws nothing behind it; the group's rows carry the only surface.
+ */
+export function SubsectionHeader({
+  headingId,
+  title,
+  note,
+  description,
+  action,
+}: {
+  headingId?: string;
+  title: ReactNode;
+  /** A count (`SectionCount`) or a few muted words. */
+  note?: ReactNode;
+  description?: ReactNode;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <div className="min-w-0 space-y-0.5">
+        <div className="flex flex-wrap items-baseline gap-x-2">
+          <h3 id={headingId} className="text-base font-semibold text-foreground">{title}</h3>
+          {note !== undefined && note !== null ? (
+            <span className="text-sm tabular-nums text-muted-foreground">{note}</span>
+          ) : null}
+        </div>
+        {description ? <p className="max-w-2xl text-sm text-muted-foreground">{description}</p> : null}
+      </div>
+      {action}
+    </div>
+  );
+}

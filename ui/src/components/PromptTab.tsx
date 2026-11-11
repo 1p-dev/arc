@@ -16,7 +16,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
-import type { AgentProfile } from "@/monitors/agents";
+import type { AgentEntry, AgentProfile } from "@/monitors/agents";
+import { AgentPicker } from "@/components/AgentPicker";
+import { SectionHeader } from "@/components/SectionHeader";
 import { GatewayContext } from "@/gateway/store";
 import {
   type PromptConfig,
@@ -290,27 +292,32 @@ function Section({
   action?: React.ReactNode;
 }) {
   const [open, setOpen] = useState(defaultOpen);
+  const headingId = useId();
+  // A group of the Prompt section: an h3 that opens and closes it, its size
+  // beside it, the same heading every group on the agent page wears.
   return (
-    <div>
-      <div className="flex items-center">
-        <button
-          type="button"
-          onClick={() => setOpen(!open)}
-          aria-expanded={open}
-          className="flex-1 flex items-center gap-2 py-2 text-left"
-        >
-          {open ? (
-            <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />
-          ) : (
-            <ChevronRight className="w-3.5 h-3.5 text-muted-foreground" />
-          )}
-          <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{title}</span>
-          {badge}
-        </button>
+    <section aria-labelledby={headingId} className="space-y-3">
+      <div className="flex items-center gap-2">
+        <h3 id={headingId} className="text-base font-semibold text-foreground">
+          <button
+            type="button"
+            onClick={() => setOpen(!open)}
+            aria-expanded={open}
+            className="flex items-center gap-1.5 text-left"
+          >
+            {open ? (
+              <ChevronDown className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+            ) : (
+              <ChevronRight className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+            )}
+            {title}
+          </button>
+        </h3>
+        {badge}
         {action}
       </div>
       {open && <div className="space-y-2">{children}</div>}
-    </div>
+    </section>
   );
 }
 
@@ -625,7 +632,8 @@ function AssembledToolsSection({
 interface PromptTabProps {
   agentId: string;
   profile?: AgentProfile;
-  agents: Array<{ id: string; name?: string }>;
+  /** The roster, for "Copy from an agent". */
+  agents: AgentEntry[];
 }
 
 export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
@@ -805,7 +813,13 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
   // A stack of surface cards on the page, never cards nested in a card. No
   // card here clips: the open prompt and files run as tall as they are.
   return (
-    <div className="space-y-5">
+    <section aria-labelledby="agent-prompt-heading" data-testid="agent-prompt" className="space-y-5">
+      <SectionHeader
+        headingId="agent-prompt-heading"
+        title="Prompt"
+        count={assembly ? `~${formatCount(assembly.counts.callTokens)} tokens per call` : undefined}
+        description="What a new web chat with this agent sends its model: the system prompt, its tools and the files it includes. Rebuild assembles it again without calling the model."
+      />
       {/* Prompt size summary card */}
       <PromptSummaryCard
         assembly={assembly}
@@ -833,8 +847,8 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
       {/* Bootstrap files -- always shown so admins can pick files to include */}
       {draft && bootstrapSections.length > 0 && (
         <Section title="Bootstrap files" badge={
-          <span className="text-[10px] font-mono text-muted-foreground ml-2">
-            ~{formatCount(bootstrapTokens)} tok
+          <span className="text-sm tabular-nums text-muted-foreground">
+            ~{formatCount(bootstrapTokens)} tokens
           </span>
         }>
           <div className={PROMPT_CARD}>
@@ -904,8 +918,8 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
       {/* Skills summary (read-only -- manage via Skills tab) */}
       {draft && (
         <Section title="Skills" badge={
-          <span className="text-[10px] font-mono text-muted-foreground ml-2">
-            ~{formatCount(skillTokens)} tok
+          <span className="text-sm tabular-nums text-muted-foreground">
+            ~{formatCount(skillTokens)} tokens
           </span>
         }>
           <div className="text-xs text-muted-foreground space-y-1">
@@ -939,18 +953,15 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
 
         <div className="flex-1 min-w-0" />
 
-        <select
-          value={copyFromAgent}
-          onChange={(e) => setCopyFromAgent(e.target.value)}
-          className="h-8 min-w-0 rounded-lg border border-input bg-background px-2 text-xs text-foreground"
-        >
-          <option value="">Copy from...</option>
-          {agents
-            .filter((a) => a.id !== agentId)
-            .map((a) => (
-              <option key={a.id} value={a.id}>{a.name ?? a.id}</option>
-            ))}
-        </select>
+        {/* The shared agent picker, never a plain select, for an agent choice (ui-design). */}
+        <AgentPicker
+          agents={agents}
+          value={copyFromAgent || undefined}
+          onChange={setCopyFromAgent}
+          excludeIds={[agentId]}
+          placeholder="Copy from an agent"
+          triggerClassName="w-56 sm:w-56"
+        />
         <Button
           variant="ghost"
           size="sm"
@@ -962,6 +973,6 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
           Copy
         </Button>
       </div>
-    </div>
+    </section>
   );
 }

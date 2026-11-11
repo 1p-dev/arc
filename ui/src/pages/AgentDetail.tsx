@@ -1,5 +1,5 @@
 import { Link as RouterLink, useParams, useNavigate, useSearchParams } from "react-router-dom";
-import { Pencil, X, Loader2, ChevronLeft, ChevronRight, FolderOpen, FolderPlus, Upload, Search, Trash2, AlertTriangle } from "lucide-react";
+import { Pencil, X, Loader2, ChevronLeft, ChevronRight, FolderOpen, FolderPlus, Upload, Trash2, AlertTriangle } from "lucide-react";
 import { useContext, useState, useCallback, useEffect, useMemo, useRef } from "react";
 import PageShell from "@/components/PageShell";
 import { PageBackButton } from "@/components/shell/PageBackButton";
@@ -39,6 +39,8 @@ import { resolveAvatarRef } from "@/lib/agentAvatar";
 import { agentCardPath } from "@/lib/agentCard";
 import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
 import { SEGMENTED_ITEM_CLASS, SEGMENTED_TRACK_CLASS } from "@/components/segmented-track";
+import { SECTION_LIST_CLASS, SectionCount, SectionHeader } from "@/components/SectionHeader";
+import { ShellSearchField } from "@/components/shell/ShellSearchField";
 import { useProject } from "@/contexts/ProjectContext";
 import { canManageAgentProjects } from "@/lib/agent-project-policy";
 import { PROJECT_MANAGE_SKILLS_ROUTE } from "@/lib/project-routes";
@@ -635,9 +637,14 @@ function AgentDetailContent({
 
         {displayTopTab === "Workspace" && (
           agentWorkspace ? (
-            // A surface card, not a bordered box, and no rounded clip around a
-            // file list of any length (router-design).
-            <div className="rounded-xl bg-card shadow-surface">
+            // The explorer draws its own list box, so the section adds no
+            // surface around it: one container, under the section's header.
+            <section aria-labelledby="agent-workspace-heading" data-testid="agent-workspace" className="space-y-5">
+              <SectionHeader
+                headingId="agent-workspace-heading"
+                title="Workspace"
+                description={<>The agent&apos;s own files, in <span className="font-medium text-foreground">{agentWorkspace.workspace.name}</span>. Open a file to read it beside the page.</>}
+              />
               <WorkspaceExplorer
                 ref={agentExplorerRef}
                 namedWorkspaceId={agentWorkspace.workspace.id}
@@ -669,7 +676,7 @@ function AgentDetailContent({
                   </>
                 }
               />
-            </div>
+            </section>
           ) : (
             <div className="flex flex-col items-center gap-3 text-sm text-muted-foreground py-12 text-center">
               <FolderOpen className="w-8 h-8 text-muted-foreground/40" />
@@ -712,8 +719,9 @@ function AgentDetailContent({
             )}
 
             {displaySettingsSubTab === "models" && (
-              <div className="bg-card shadow-surface rounded-xl p-5 space-y-3">
-                <AutoPickToggle on={agentAuto} onChange={setAgentAuto} disabled={modelSaving} />
+              // One section on the page: its header, the Auto pick switch and
+              // the model list, each one surface, none inside another.
+              <section aria-labelledby="agent-models-heading" data-testid="agent-models" className="space-y-5">
                 <ModelRoutingEditor
                   modelList={agentModelList}
                   onChange={setAgentModelList}
@@ -724,10 +732,20 @@ function AgentDetailContent({
                   isDirty={agentModelDirty}
                   onApply={() => void handleAgentModelApply()}
                   onDiscard={handleAgentModelDiscard}
-                  label="Model Routing"
-                  subtitle="Primary model first, then fallbacks. Falls back through auth profiles within a provider before moving to the next model."
+                  header={({ addModel }) => (
+                    <>
+                      <SectionHeader
+                        headingId="agent-models-heading"
+                        title="Models"
+                        count={<SectionCount value={agentModelList.length} label={agentModelList.length === 1 ? "model" : "models"} />}
+                        description="The first model runs the agent's chats, and the rest take over in order when it fails. Within a provider, each signed-in account is tried before the next model."
+                        actions={addModel}
+                      />
+                      <AutoPickToggle on={agentAuto} onChange={setAgentAuto} disabled={modelSaving} />
+                    </>
+                  )}
                 />
-              </div>
+              </section>
             )}
 
             {displaySettingsSubTab === "voice" && agentId && (
@@ -750,17 +768,22 @@ function AgentDetailContent({
               <PromptTab
                 agentId={agentId}
                 profile={agent?.profile}
-                agents={(agentsState?.agents ?? []).map((a) => ({ id: a.id, name: a.name }))}
+                agents={agentsState?.agents ?? []}
               />
             )}
 
             {advancedSubTab === "dangerous" && (
-              <div className="space-y-6">
+              <section aria-labelledby="agent-dangerous-heading" data-testid="agent-dangerous" className="space-y-6">
+                <SectionHeader
+                  headingId="agent-dangerous-heading"
+                  title="Dangerous"
+                  description="Changes that reach past this agent, or that cannot be undone."
+                />
                 {agent && !agent.isDefault && (
-                  <section className="rounded-xl bg-card p-5 shadow-surface">
-                    <h3 className="mb-1 text-sm font-semibold text-foreground">Make main agent</h3>
-                    <p className="mb-4 text-sm text-muted-foreground">
-                      Route the &ldquo;main&rdquo; chat surface and unprefixed messages to this agent. Useful for orchestrators that delegate to other agents. Only one main agent at a time.
+                  <section aria-labelledby="agent-make-main-heading" className="space-y-1">
+                    <h3 id="agent-make-main-heading" className="text-base font-semibold text-foreground">Make main agent</h3>
+                    <p className="max-w-2xl pb-2 text-sm text-muted-foreground">
+                      Sends the main chat, and messages that name no agent, to this agent. Useful for a coordinator that hands work to other agents. There is one main agent at a time.
                     </p>
                     <Button
                       type="button"
@@ -799,11 +822,11 @@ function AgentDetailContent({
                     </div>
                   </Notice>
                 ) : (
-                  <p className="text-sm text-muted-foreground py-12 text-center">
-                    This is the main agent. To make a different agent the main one, open that agent's Advanced → Dangerous tab.
+                  <p className="text-sm text-muted-foreground">
+                    This is the main agent. To make another agent the main one, open that agent&apos;s Advanced, Dangerous.
                   </p>
                 )}
-              </div>
+              </section>
             )}
           </>
         )}
@@ -864,7 +887,7 @@ const TIER_BADGE: Record<SkillTier, string> = {
 const SKILLS_PAGE_SIZE = 50;
 
 /** The Skills tab's sections; the page draws their submenu and reads the section from the URL. */
-function SkillsTab({ agentId, workspaceId, projectId, projectName, projectScopeReady, onStartImportChat, subTab }: {
+export function SkillsTab({ agentId, workspaceId, projectId, projectName, projectScopeReady, onStartImportChat, subTab }: {
   agentId: string;
   isDefault?: boolean;
   workspaceId?: string;
@@ -938,7 +961,6 @@ function SkillsTab({ agentId, workspaceId, projectId, projectName, projectScopeR
   // Search + filter
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<SkillFilter>("all");
-  const searchRef = useRef<HTMLInputElement>(null);
 
   // The selected project changes which project-owned skills are effective. Keep
   // the payload keyed so a previous project's rows never paint under a new scope.
@@ -1016,28 +1038,42 @@ function SkillsTab({ agentId, workspaceId, projectId, projectName, projectScopeR
     <div>
       {/* Skills sub-tab */}
       {subTab === "select" && (
-        <div className="space-y-6">
-          {/* Search + filter bar, at the toolbar height (h-8 text-xs). */}
-          <div className="flex items-center gap-3 flex-wrap">
-            <div className="relative flex-1 min-w-[200px] max-w-md">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
-              <input
-                ref={searchRef}
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search skills..."
-                aria-label="Search skills"
-                className="h-8 w-full rounded-lg border border-input bg-card pl-8 pr-8 text-xs text-foreground placeholder:text-muted-foreground outline-none focus:border-ring"
-              />
-              {search && (
-                <button type="button" aria-label="Clear search" onClick={() => setSearch("")} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-            {/* A short multi-state choice is a segmented control: one muted
-                track, the chosen word on a raised chip (ui-components). */}
+        <section aria-labelledby="agent-skills-heading" data-testid="agent-skills-select" className="space-y-5">
+          <SectionHeader
+            headingId="agent-skills-heading"
+            title="Skills"
+            count={agentSkills === null ? undefined : (
+              <SectionCount value={tierCounts["force-loaded"] + tierCounts.hinted} total={categorised.length} label="in its prompt" />
+            )}
+            description="Force-loaded skills are written into every prompt, hinted ones are named in it, and the rest the agent finds by searching."
+            actions={
+              <>
+                {saving && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Saving" />}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => { if (window.confirm("Reset skills to role defaults?")) void resetToDefaults(); }}
+                  disabled={saving}
+                  className="h-8 text-xs text-muted-foreground"
+                >
+                  Reset to role defaults
+                </Button>
+              </>
+            }
+          />
+
+          {/* The shared search field, then the tiers as the segmented control
+              with each tier's count on its segment (the Projects tab's row). */}
+          <div data-testid="agent-skills-toolbar" className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <ShellSearchField
+              type="search"
+              value={search}
+              onChange={setSearch}
+              placeholder="Search skills"
+              aria-label="Search skills"
+              className="w-full sm:w-72"
+            />
             <ToggleGroup
               type="single"
               value={filter}
@@ -1052,21 +1088,20 @@ function SkillsTab({ agentId, workspaceId, projectId, projectName, projectScopeR
                   className={SEGMENTED_ITEM_CLASS}
                 >
                   {FILTER_LABELS[f]}
-                  {f !== "all" && <span className="ml-1 text-muted-foreground">{tierCounts[f]}</span>}
+                  {f !== "all" ? (
+                    <>
+                      {" "}
+                      <span className="ml-1 tabular-nums text-muted-foreground">{tierCounts[f]}</span>
+                    </>
+                  ) : null}
                 </ToggleGroupItem>
               ))}
             </ToggleGroup>
-            {saving && <Loader2 className="w-4 h-4 text-muted-foreground animate-spin" />}
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => { if (window.confirm("Reset skills to role defaults?")) resetToDefaults(); }}
-              disabled={saving}
-              className="ml-auto h-8 text-xs text-muted-foreground"
-            >
-              Reset
-            </Button>
+            {search.trim() ? (
+              <span aria-live="polite" className="whitespace-nowrap text-xs tabular-nums text-muted-foreground">
+                {filtered.length} {filtered.length === 1 ? "result" : "results"}
+              </span>
+            ) : null}
           </div>
 
           <UnresolvedSkillsNotice unresolved={visibleUnresolved} onRemove={removeSkill} disabled={saving} />
@@ -1078,11 +1113,11 @@ function SkillsTab({ agentId, workspaceId, projectId, projectName, projectScopeR
             </div>
           ) : filtered.length === 0 ? (
             <div className="text-sm text-muted-foreground py-8 text-center">
-              {search ? `No skills match "${search}"` : "No skills to show"}
+              {search.trim() ? `No skills match "${search.trim()}".` : "No skills to show."}
             </div>
           ) : (
             <div className="space-y-4">
-              <div className="bg-card rounded-xl shadow-surface divide-y divide-border">
+              <div data-testid="agent-skills-list" className={SECTION_LIST_CLASS}>
                 {pageItems.map((s) => {
                   // Tier-conditional actions shared by the ⋮ dropdown and the
                   // right-click menu. The hover cluster stays for mouse users;
@@ -1277,7 +1312,7 @@ function SkillsTab({ agentId, workspaceId, projectId, projectName, projectScopeR
             }
             onClose={() => setPreview(null)}
           />
-        </div>
+        </section>
       )}
 
       {subTab === "import" && (

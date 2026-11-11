@@ -1,5 +1,5 @@
 import { modelKey as buildModelKey } from "@/lib/modelKey";
-import { useState, useCallback, useEffect, useMemo } from "react";
+import { useState, useCallback, useEffect, useMemo, type ReactNode } from "react";
 import {
   Loader2, Plus, Trash2, Check, GripVertical, RotateCcw,
   ArrowUp, ArrowDown, TriangleAlert,
@@ -30,6 +30,7 @@ import {
   UNAVAILABLE_CONFIG_ROW_CLASSES,
 } from "@/lib/modelAvailability";
 import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
+import { Button } from "@/components/ui/button";
 import {
   MODEL_LIST_CONTAINER,
   MODEL_ROW_DIVIDER,
@@ -86,6 +87,12 @@ interface ModelRoutingEditorProps {
    * on alias/bare-id entries the runtime resolves fine).
    */
   unavailableModels?: RoutingUnavailableModel[];
+  /**
+   * The page section's own header in place of `label` and `subtitle` (the
+   * agent page's Settings, Models): it is handed the "Add model" button to
+   * place in its row. Apply and Discard then take the toolbar size.
+   */
+  header?: (controls: { addModel: ReactNode }) => ReactNode;
 }
 
 export function ModelRoutingEditor({
@@ -103,6 +110,7 @@ export function ModelRoutingEditor({
   subtitle = "Primary model first, then fallbacks in order.",
   role,
   unavailableModels,
+  header,
 }: ModelRoutingEditorProps) {
   const [showPicker, setShowPicker] = useState(false);
   // Row whose full information modal is open (Info button on each row).
@@ -217,7 +225,14 @@ export function ModelRoutingEditor({
   return (
     <>
       <div className="space-y-4">
-        {label && (
+        {header ? header({
+          addModel: (
+            <Button type="button" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => setShowPicker(true)} disabled={saving}>
+              <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              Add model
+            </Button>
+          ),
+        }) : label && (
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <h2 className={`${compact ? "text-sm" : "text-base"} font-semibold text-foreground mb-0.5`}>{label}</h2>
@@ -531,9 +546,9 @@ export function ModelRoutingEditor({
 
         {/* The title row above already carries "Add model" once this list has
             one; only an untitled, compact list needs it down here. */}
-        {(!label || (showActions && isDirty)) && (
+        {((!label && !header) || (showActions && isDirty)) && (
         <div className="flex items-center gap-2">
-          {!label && (
+          {!label && !header && (
             <button
               onClick={() => setShowPicker(true)}
               disabled={saving}
@@ -543,7 +558,19 @@ export function ModelRoutingEditor({
               Add model
             </button>
           )}
-          {showActions && isDirty && (
+          {showActions && isDirty && header ? (
+            <>
+              <div className="flex-1" />
+              <Button type="button" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => onApply?.()} disabled={saving}>
+                {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <Check className="h-3.5 w-3.5" aria-hidden="true" />}
+                Apply
+              </Button>
+              <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => onDiscard?.()} disabled={saving}>
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                Discard
+              </Button>
+            </>
+          ) : showActions && isDirty && (
             <>
               <div className="flex-1" />
               <button

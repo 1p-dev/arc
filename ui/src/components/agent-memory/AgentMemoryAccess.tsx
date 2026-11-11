@@ -2,7 +2,7 @@ import { useId, useMemo, type ReactNode } from "react";
 import { ArrowUpRight, Brain, FolderKanban, Lock } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 
-import { SECTION_LIST_CLASS, SectionCount, SectionHeader } from "@/components/SectionHeader";
+import { SECTION_LIST_CLASS, SectionCount, SectionHeader, SubsectionHeader } from "@/components/SectionHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useProject } from "@/contexts/ProjectContext";
@@ -277,16 +277,7 @@ function MemoryGroup({
   const headingId = useId();
   return (
     <section aria-labelledby={headingId} data-memory-group className="space-y-3">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="min-w-0 space-y-0.5">
-          <div className="flex flex-wrap items-baseline gap-x-2">
-            <h3 id={headingId} className="text-base font-semibold text-foreground">{title}</h3>
-            <span className="text-sm text-muted-foreground">{note}</span>
-          </div>
-          <p className="text-sm text-muted-foreground">{description}</p>
-        </div>
-        {action}
-      </div>
+      <SubsectionHeader headingId={headingId} title={title} note={note} description={description} action={action} />
       <div data-memory-rows className={SECTION_LIST_CLASS}>{children}</div>
     </section>
   );

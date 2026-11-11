@@ -303,7 +303,7 @@ describe("an agent's voice list", () => {
     render(<AgentVoiceEditor agentId="fixture-agent" />);
     expect(await screen.findByText("Fixture Voice A")).toBeTruthy();
     expect(screen.queryByText("Fixture Library Voice")).toBeNull();
-    expect(screen.getByPlaceholderText("Search 1 Player One Fixture Voice voices...")).toBeTruthy();
+    expect(screen.getByPlaceholderText("Search Player One Fixture Voice voices")).toBeTruthy();
   });
 
   it("with no provider set, uses the first voice provider with a key in voice.models' order, and saves it with the voice", async () => {

@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const originalScrollIntoView = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView");
@@ -127,5 +127,36 @@ describe("Agent Tools custom-policy authority", () => {
         replaceAgentPolicy: true,
       });
     });
+  });
+});
+
+describe("the agent's Tools section", () => {
+  it("has the page's section header, the shared search and the sources as a segmented control, with no card", () => {
+    render(<AgentToolsTab agentId="scout" agentLabel="Scout" />);
+
+    const section = screen.getByTestId("agent-tools");
+    const heading = within(section).getByRole("heading", { level: 2, name: "Tools" });
+    const header = heading.closest("header")!;
+    expect(header.querySelector("[data-section-count]")?.textContent).toMatch(/^\d+ of \d+ loaded$/);
+    expect(header).toHaveTextContent("This agent has its own restricted tool setup.");
+    expect(within(section).getByRole("heading", { level: 3, name: "Available tools" })).toBeInTheDocument();
+
+    const toolbar = screen.getByTestId("agent-tools-toolbar");
+    const search = within(toolbar).getByRole("searchbox", { name: "Search tools" });
+    expect(search.closest("[data-shell-search-field]")).not.toBeNull();
+    const sources = within(toolbar).getByRole("group", { name: "Show tools from" });
+    expect(sources.className).toContain("bg-muted");
+
+    fireEvent.change(search, { target: { value: "web" } });
+    const chips = screen.getByTestId("effective-tool-chips");
+    expect(within(chips).getByText("web_search")).toBeInTheDocument();
+    expect(within(chips).queryByText("teammate")).not.toBeInTheDocument();
+    expect(within(toolbar).getByText(/^\d+ results?$/)).toBeInTheDocument();
+
+    // No card holds the section; the chips' recessed track is the one surface.
+    for (let node: HTMLElement | null = section; node; node = node.parentElement) {
+      expect(node.className).not.toMatch(/shadow-surface|bg-card/);
+    }
+    expect(chips.parentElement?.closest(".bg-card, .shadow-surface, .bg-sidebar")).toBeNull();
   });
 });

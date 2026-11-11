@@ -173,6 +173,11 @@ describe("deny picker candidates (#729)", () => {
   });
 });
 
+/** A source's segment in the Tools section's "Show tools from" control: its name, then its count. */
+function sourceSegment(name: string) {
+  return within(screen.getByRole("group", { name: "Show tools from" })).getByRole("button", { name });
+}
+
 describe("resolved preview counts the profile's contribution (#729)", () => {
   it("shows profile-granted tools as chips with no live capture", () => {
     render(<AgentToolsTab agentId="scout" agentLabel="Scout" />);
@@ -180,7 +185,7 @@ describe("resolved preview counts the profile's contribution (#729)", () => {
     // memory_search and image reach the agent through the coding profile.
     // Before the fix the chips came from the group template alone, so the
     // preview disagreed with what the agent could actually call.
-    expect(screen.getByText(/profile \(3\)/)).toBeInTheDocument();
+    expect(sourceSegment("Profile 3")).toBeInTheDocument();
     const chips = screen.getByTestId("effective-tool-chips");
     for (const name of ["memory_search", "image", "read"]) {
       expect(within(chips).getByText(name)).toBeInTheDocument();
@@ -195,8 +200,8 @@ describe("resolved preview counts the profile's contribution (#729)", () => {
     fireEvent.click(within(drawer).getByRole("button", { name: "Apply" }));
 
     await waitFor(() => {
-      expect(screen.getByText(/deny \(1\)/)).toBeInTheDocument();
+      expect(sourceSegment("Denied 1")).toBeInTheDocument();
     });
-    expect(screen.getByText(/profile \(2\)/)).toBeInTheDocument();
+    expect(sourceSegment("Profile 2")).toBeInTheDocument();
   });
 });

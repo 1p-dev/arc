@@ -17,6 +17,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
+import { SECTION_LIST_CLASS, SectionCount, SectionHeader, SubsectionHeader } from "@/components/SectionHeader";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -148,12 +149,18 @@ function SandboxedPermissions({ agentId, onOpenTools }: { agentId: string; onOpe
   const denied = new Set(resolved.deny ?? []);
   const toolNames = (resolved.allow ?? resolved.alsoAllow ?? []).filter((tool) => !denied.has(tool));
   return (
-    <div className="space-y-3 rounded-xl bg-card p-5 shadow-surface">
-      <p className="flex items-center gap-2 text-sm font-medium text-foreground">
-        <Lock aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
-        Sandboxed: commands run in its jail.
-      </p>
-      <p className="text-xs text-muted-foreground">Permission modes do not apply to it. Its tools decide what it can do:</p>
+    <section aria-labelledby="permissions-sandboxed-heading" data-testid="agent-permissions" className="space-y-4">
+      <SectionHeader
+        headingId="permissions-sandboxed-heading"
+        title={
+          <span className="flex items-center gap-2">
+            <Lock aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
+            Sandboxed: commands run in its jail.
+          </span>
+        }
+        count={loading && !state ? undefined : <SectionCount value={toolNames.length} label={toolNames.length === 1 ? "tool" : "tools"} />}
+        description="Permission modes do not apply to it. Its tools decide what it can do:"
+      />
       {loading && !state ? (
         <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin text-muted-foreground" />
       ) : toolNames.length > 0 ? (
@@ -171,7 +178,7 @@ function SandboxedPermissions({ agentId, onOpenTools }: { agentId: string; onOpe
         Change them on the Tools tab
         <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />
       </Button>
-    </div>
+    </section>
   );
 }
 
@@ -240,26 +247,28 @@ function ModePermissions({ agent, permissions, agents }: Omit<Props, "onOpenTool
       : PERMISSION_MODE_DESCRIPTIONS[view.mode];
 
   return (
-    <div className="space-y-6 rounded-xl bg-card p-5 shadow-surface">
-      <section className="space-y-3" aria-labelledby="permissions-mode-heading">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0 space-y-1">
-            <h3 id="permissions-mode-heading" className="text-sm font-semibold text-foreground">
-              What {name} can run
-            </h3>
-            {inherited ? (
-              <p className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+    // One section on the page frame: its header, the mode, then the programs
+    // and the site default as headed groups, with no card around any of it.
+    <div data-testid="agent-permissions" className="space-y-10">
+      <section className="space-y-4" aria-labelledby="permissions-mode-heading">
+        <SectionHeader
+          headingId="permissions-mode-heading"
+          title={`What ${name} can run`}
+          description={
+            inherited ? (
+              <span className="flex flex-wrap items-center gap-1">
                 Uses the site default:{" "}
                 {view.siteMode ? (
                   <PermissionModeBadge mode={view.siteMode} className="text-foreground" />
                 ) : (
                   <span className="text-foreground">not set yet</span>
                 )}
-              </p>
+              </span>
             ) : (
-              <p className="text-xs text-muted-foreground">Its own setting, not the site default.</p>
-            )}
-          </div>
+              "Its own setting, not the site default."
+            )
+          }
+          actions={
           <div className="flex items-center gap-2">
             <label htmlFor="permissions-own-setting" className="text-xs text-muted-foreground">
               Own setting
@@ -273,7 +282,8 @@ function ModePermissions({ agent, permissions, agents }: Omit<Props, "onOpenTool
               }
             />
           </div>
-        </div>
+          }
+        />
 
         {/* A row of large tiles (ui-surfaces; the provider strip's track, ui-shell B61): one
             recessed track in the sidebar tone holding flat tiles. The chosen tile lifts as a
@@ -399,26 +409,27 @@ function ProgramsSection({
   onAdd: (program: string, blocked: boolean) => Promise<boolean>;
 }) {
   const anyBlocked = programs.some((row) => row.blocked);
-  const heading = anyBlocked ? `Allowed and blocked for good (${programs.length})` : `Allowed for good (${programs.length})`;
+  const heading = anyBlocked ? "Allowed and blocked for good" : "Allowed for good";
   return (
-    <section className="space-y-2" aria-labelledby="permissions-programs-heading">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 id="permissions-programs-heading" className="text-sm font-semibold text-foreground">
-          {heading}
-        </h4>
-        <AddProgram disabled={saving} onAdd={onAdd} />
-      </div>
+    <section className="space-y-3" aria-labelledby="permissions-programs-heading">
+      <SubsectionHeader
+        headingId="permissions-programs-heading"
+        title={heading}
+        note={<SectionCount value={programs.length} label={programs.length === 1 ? "program" : "programs"} />}
+        description="Programs that run without asking, or never run, whichever mode is chosen."
+        action={<AddProgram disabled={saving} onAdd={onAdd} />}
+      />
       {programs.length === 0 ? (
-        <p className="text-xs text-muted-foreground">
+        <p className="text-sm text-muted-foreground">
           Nothing allowed or blocked yet. Answering Always on a card adds the program here.
         </p>
       ) : (
-        // Flat rows on the card with hairline dividers between them, never a box of their own (ui-surfaces).
-        <ul aria-label="Programs">
+        // One surface, a hairline between the rows, never a box per row (ui-surfaces).
+        <ul aria-label="Programs" className={SECTION_LIST_CLASS}>
           {programs.map((row) => (
             <li
               key={row.key}
-              className="flex min-h-10 items-center gap-2 border-t border-border py-1.5 first:border-t-0 animate-in fade-in-0 duration-200 motion-reduce:animate-none"
+              className="flex min-h-10 items-center gap-2 px-4 py-1.5 animate-in fade-in-0 duration-200 motion-reduce:animate-none"
             >
               <ProgramIcon program={row.pattern} className="text-muted-foreground" />
               <span className="shrink-0 font-mono text-sm text-foreground">{row.name}</span>
@@ -634,11 +645,13 @@ function SiteDefaultSection({
   const nameOf = (agentId: string) => agents.find((entry) => entry.id === agentId)?.name?.trim() || agentId;
 
   return (
-    <section className="space-y-2 border-t border-border pt-4" aria-labelledby="permissions-site-heading">
+    <section className="space-y-3" aria-labelledby="permissions-site-heading">
+      <SubsectionHeader
+        headingId="permissions-site-heading"
+        title="Site default"
+        description="Changing the site default affects every agent without its own setting."
+      />
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <h4 id="permissions-site-heading" className="text-muted-foreground">
-          Site default:
-        </h4>
         {siteMode ? (
           <PermissionModeBadge mode={siteMode} className="text-foreground" />
         ) : (
@@ -683,7 +696,6 @@ function SiteDefaultSection({
           </PopoverContent>
         </Popover>
       </div>
-      <p className="text-xs text-muted-foreground">Changing the site default affects every agent without its own setting.</p>
 
       {agentsWithOwnMode.length > 0 ? (
         <div className="space-y-1.5 pt-1">
@@ -735,3 +747,4 @@ function SiteDefaultSection({
     </section>
   );
 }
+

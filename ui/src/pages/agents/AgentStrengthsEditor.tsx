@@ -1,6 +1,7 @@
 import { useCallback, useContext, useEffect, useState } from "react";
 import { Loader2, Save } from "lucide-react";
 import { toast } from "sonner";
+import { SectionHeader } from "@/components/SectionHeader";
 import { Button } from "@/components/ui/button";
 import { GatewayContext } from "@/gateway/store";
 import type { AgentProfile } from "@/monitors/agents";
@@ -45,29 +46,28 @@ export function AgentStrengthsEditor({ agentId, agentProfile }: { agentId: strin
   }
 
   return (
-    <div className="max-w-2xl space-y-4">
-      <div>
-        <h3 className="mb-1.5 text-sm font-medium text-foreground">Agent strengths</h3>
-        <p className="mb-3 text-xs text-muted-foreground">
-          Describe what this agent is best at and what to avoid assigning to it. The coordinator reads this to decide which agent gets each task.
-        </p>
-        <textarea
-          value={strengths}
-          onChange={(e) => { setStrengths(e.target.value); setDirty(true); }}
-          rows={6}
-          aria-label="Agent strengths"
-          className="w-full resize-y rounded-lg border border-input bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground"
-          placeholder="e.g. Writing, reviewing, and refactoring code. Test creation, debugging, and architecture decisions. Avoid document writing and visual design tasks."
-        />
-        <div className="mt-2 flex items-center gap-3">
-          {dirty ? (
-            <Button type="button" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => void save()} disabled={saving}>
-              {saving ? <Loader2 className="h-3 w-3 animate-spin" /> : <Save className="h-3 w-3" />}
-              Save
-            </Button>
-          ) : null}
+    <section aria-labelledby="agent-strengths-heading" data-testid="agent-strengths" className="max-w-2xl space-y-4">
+      <SectionHeader
+        headingId="agent-strengths-heading"
+        title="Strengths"
+        description="What this agent is best at, and what not to give it. The coordinator reads this to choose which agent takes each task."
+      />
+      <textarea
+        value={strengths}
+        onChange={(e) => { setStrengths(e.target.value); setDirty(true); }}
+        rows={6}
+        aria-label="Agent strengths"
+        className="w-full resize-y rounded-lg border border-input bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground"
+        placeholder="e.g. Writing, reviewing, and refactoring code. Test creation, debugging, and architecture decisions. Avoid document writing and visual design tasks."
+      />
+      {dirty ? (
+        <div className="flex items-center gap-3">
+          <Button type="button" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => void save()} disabled={saving}>
+            {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+            Save
+          </Button>
         </div>
-      </div>
-    </div>
+      ) : null}
+    </section>
   );
 }
