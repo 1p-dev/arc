@@ -205,6 +205,29 @@ describe("the teams.* gateway methods", () => {
   });
 
   it.each([
+    ["teams.get", { id: " " }],
+    ["teams.update", { id: "  ", name: "T" }],
+    ["teams.delete", { id: " " }],
+    ["teams.member.set", { teamId: " ", agentId: "scout" }],
+    ["teams.member.remove", { teamId: "\t", agentId: "scout" }],
+  ])(
+    "answer a blank team id on %s with the unknown team's code and a sentence with no gap in it",
+    async (method, params) => {
+      await legal();
+      const before = rows();
+      const answer = await call(method, params);
+      expect(answer.ok).toBe(true);
+      expect(answer.result).toEqual({
+        ok: false,
+        code: "team_not_found",
+        message: "A team id cannot be blank. List the teams to find its id.",
+      });
+      expect(rows()).toEqual(before);
+      expect(announced).toEqual([]);
+    },
+  );
+
+  it.each([
     ["teams.list", { projectId: " " }],
     ["teams.create", { name: "T", projectIds: [" "] }],
   ])("answer a blank project id on %s with a refusal, never as no project", async (method, params) => {

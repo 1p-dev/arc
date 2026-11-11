@@ -38,8 +38,15 @@ export function teamView(record: TeamRecord, projectIds: readonly string[], inPr
   };
 }
 
+/** No team has this id. A blank id gets a sentence of its own, never one with a gap where the id goes. */
 export function teamNotFound(teamId: string): ReturnType<typeof teamRefusal> {
-  return teamRefusal("team_not_found", `There is no team ${teamId}. List the teams to find its id.`);
+  const id = teamId.trim();
+  return teamRefusal(
+    "team_not_found",
+    id
+      ? `There is no team ${id}. List the teams to find its id.`
+      : "A team id cannot be blank. List the teams to find its id.",
+  );
 }
 
 /** The project a read is scoped to: none when none is named; a blank or unknown id is refused, never read as none. */
