@@ -85,14 +85,19 @@ export const EMPTY_DECISION_FAILED_CLOSED_ALLOW: readonly string[] = ["@tools-de
  *    flag with no resolver behind it). No tool and no deferred universe; the
  *    reply still goes out as text.
  *  - `unfiltered`: Engram and passthrough, whose surfaces are clamped where
- *    they are built and have no kernel to fall back to.
+ *    they are built and have no kernel to fall back to. Passthrough answers
+ *    this for any sender outside a jail or a hosted chat: it is a bare relay
+ *    built with no tool of its own, its callers are apps on the API, which are
+ *    never inside, and its decision is empty on every request by design, so
+ *    failing it closed would withhold only the LSP bundle tools that ride its
+ *    turns, and warn on every call. Engram answers it only from inside.
  *  - `kernel`: an ordinary agent on a turn from inside the installation (the
  *    operator, a teammate session, a timer, a notice, a job's callback, the
  *    system). The lean kernel, so it can still search and load; the caller
  *    says so in the log.
  *
- * The failed-closed checks come first, so no agent id can widen an outsider's
- * turn.
+ * The jail and hosted-chat checks come first, and the sender's check before
+ * Engram, so no agent id that owns tools can widen an outsider's turn.
  */
 export type EmptyToolDecision = "failed_closed" | "unfiltered" | "kernel";
 
@@ -102,10 +107,16 @@ export function classifyEmptyToolDecision(params: {
   /** `isTurnFromInside` for this turn. */
   fromInside: boolean;
 }): EmptyToolDecision {
-  if (params.failClosed !== null || params.inputs.isSandbox || !params.fromInside) {
+  if (params.failClosed !== null || params.inputs.isSandbox) {
     return "failed_closed";
   }
-  if (params.inputs.agentId === ENGRAM_AGENT_ID || params.inputs.agentId === PASSTHROUGH_AGENT_ID) {
+  if (params.inputs.agentId === PASSTHROUGH_AGENT_ID) {
+    return "unfiltered";
+  }
+  if (!params.fromInside) {
+    return "failed_closed";
+  }
+  if (params.inputs.agentId === ENGRAM_AGENT_ID) {
     return "unfiltered";
   }
   return "kernel";

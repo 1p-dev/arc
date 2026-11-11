@@ -44,6 +44,7 @@ import {
 import { resolvePromptBuildHookResult } from "./attempt.js";
 import {
   applyTurnToolsFilter,
+  classifyEmptyToolDecision,
   EMPTY_DECISION_FAILED_CLOSED_ALLOW,
   resolveTurnDispatchExtras,
   resolveTurnToolsFailClosed,
@@ -407,6 +408,25 @@ describe("a decider that answers with no tool", () => {
         }),
       ).toBeUndefined();
     }
+  });
+
+  it("leaves passthrough unfiltered for an app on the API, its usual caller, and fails it closed only in a jail or a hosted chat", () => {
+    const passthrough = { agentId: PASSTHROUGH_AGENT_ID, isSandbox: false };
+    // Every passthrough request has an empty decision and comes from outside:
+    // failed closed, each one would warn and withhold nothing.
+    expect(classifyEmptyToolDecision({ inputs: passthrough, failClosed: null, fromInside: false })).toBe("unfiltered");
+    expect(
+      classifyEmptyToolDecision({ inputs: { ...passthrough, isSandbox: true }, failClosed: null, fromInside: false }),
+    ).toBe("failed_closed");
+    for (const failClosed of ["public_link", "connection_chat", "remote_peer"] as const) {
+      expect(classifyEmptyToolDecision({ inputs: passthrough, failClosed, fromInside: true })).toBe("failed_closed");
+    }
+  });
+
+  it("fails Engram closed on a turn from outside: it owns tools, so only a turn from inside leaves it unfiltered", () => {
+    const engram = { agentId: ENGRAM_AGENT_ID, isSandbox: false };
+    expect(classifyEmptyToolDecision({ inputs: engram, failClosed: null, fromInside: false })).toBe("failed_closed");
+    expect(classifyEmptyToolDecision({ inputs: engram, failClosed: null, fromInside: true })).toBe("unfiltered");
   });
 
   it("keeps a plain filter another plugin returned on top of the fallback", () => {
