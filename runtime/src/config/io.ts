@@ -44,7 +44,7 @@ import { sanitizeConfigForBoot } from "./boot-sanitize.js";
 import { noteConfigSourcesChanged } from "./config-source-key.js";
 import {
   applyCompactionDefaults,
-  applyContextPruningDefaults,
+  applySentryDefaults,
   applyAgentDefaults,
   applyLoggingDefaults,
   applyMessageDefaults,
@@ -1328,7 +1328,7 @@ function finalizeSnapshotConfig(validatedConfig: PlayerOneConfig): PlayerOneConf
       applyTalkConfigNormalization(
         applyModelDefaults(
           applyCompactionDefaults(
-            applyContextPruningDefaults(
+            applySentryDefaults(
               applyAgentDefaults(applySessionDefaults(applyLoggingDefaults(applyMessageDefaults(validatedConfig)))),
             ),
           ),
@@ -1467,7 +1467,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
       const cfg = applyTalkConfigNormalization(
         applyModelDefaults(
           applyCompactionDefaults(
-            applyContextPruningDefaults(
+            applySentryDefaults(
               applyAgentDefaults(applySessionDefaults(applyLoggingDefaults(applyMessageDefaults(composedConfig)))),
             ),
           ),
@@ -1618,7 +1618,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
         applyTalkConfigNormalization(
           applyModelDefaults(
             applyCompactionDefaults(
-              applyContextPruningDefaults(applyAgentDefaults(applySessionDefaults(applyMessageDefaults({})))),
+              applySentryDefaults(applyAgentDefaults(applySessionDefaults(applyMessageDefaults({})))),
             ),
           ),
         ),
@@ -3232,7 +3232,7 @@ export function setRuntimeConfigSnapshot(
   // io.loadConfig() would. Both appliers are no-ops when the operator set the
   // values, and the SOURCE snapshot below stays untouched.
   runtimeConfigSnapshot = applyCompactionDefaults(
-    applyContextPruningDefaults(composeAgentsListFromFiles(config, { logger: configLogger })),
+    applySentryDefaults(composeAgentsListFromFiles(config, { logger: configLogger })),
   );
   runtimeConfigSourceSnapshot = sourceConfig ?? null;
   const canonicalPath = canonicalizeConfigPathSync(resolveConfigPath());

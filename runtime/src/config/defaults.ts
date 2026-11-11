@@ -392,7 +392,19 @@ export function applyLoggingDefaults(cfg: PlayerOneConfig): PlayerOneConfig {
   };
 }
 
-export function applyContextPruningDefaults(cfg: PlayerOneConfig): PlayerOneConfig {
+/**
+ * Sentry defaults for an instance whose default sign-in is Anthropic: a coarse
+ * 1h interval, and isolated sessions so each beat is cheap (a fresh session
+ * that does not carry the whole transcript). Both are applied only when the
+ * operator has not set them explicitly.
+ *
+ * This applier used to switch context pruning on as well (`mode: "cache-ttl"`),
+ * which trimmed old tool results once the provider's cache had expired and left
+ * the agent without them. Nothing is trimmed by default any more (operator,
+ * 2026-11-11): pruning runs only where an operator sets
+ * `agents.defaults.contextPruning.mode`.
+ */
+export function applySentryDefaults(cfg: PlayerOneConfig): PlayerOneConfig {
   const defaults = cfg.agents?.defaults;
   if (!defaults) {
     return cfg;
@@ -402,35 +414,9 @@ export function applyContextPruningDefaults(cfg: PlayerOneConfig): PlayerOneConf
     return cfg;
   }
 
-  let mutated = false;
-  const nextDefaults = { ...defaults };
-  const contextPruning = defaults.contextPruning ?? {};
-  const sentry = defaults.sentry ?? {};
-
-  if (defaults.contextPruning?.mode === undefined) {
-    nextDefaults.contextPruning = {
-      ...contextPruning,
-      mode: "cache-ttl",
-      ttl: defaults.contextPruning?.ttl ?? "1h",
-    };
-    mutated = true;
-  }
-
-  // Sentry defaults: a coarse 1h interval, and isolated sessions so each beat is
-  // cheap (a fresh session that does not carry the whole transcript). Both are
-  // applied only when the operator has not set them explicitly.
   const sentryNeedsEvery = defaults.sentry?.every === undefined;
   const sentryNeedsIsolated = defaults.sentry?.isolatedSession === undefined;
-  if (sentryNeedsEvery || sentryNeedsIsolated) {
-    nextDefaults.sentry = {
-      ...sentry,
-      ...(sentryNeedsEvery ? { every: "1h" } : {}),
-      ...(sentryNeedsIsolated ? { isolatedSession: true } : {}),
-    };
-    mutated = true;
-  }
-
-  if (!mutated) {
+  if (!sentryNeedsEvery && !sentryNeedsIsolated) {
     return cfg;
   }
 
@@ -438,7 +424,14 @@ export function applyContextPruningDefaults(cfg: PlayerOneConfig): PlayerOneConf
     ...cfg,
     agents: {
       ...cfg.agents,
-      defaults: nextDefaults,
+      defaults: {
+        ...defaults,
+        sentry: {
+          ...defaults.sentry,
+          ...(sentryNeedsEvery ? { every: "1h" } : {}),
+          ...(sentryNeedsIsolated ? { isolatedSession: true } : {}),
+        },
+      },
     },
   };
 }
