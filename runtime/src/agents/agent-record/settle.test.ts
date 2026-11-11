@@ -7,6 +7,7 @@
  * `agent_create`'s had a row before a restart.
  *
  * `settleNewAgentRecord` is driven directly here, on a real 1p.db, a real
+ * in-memory orchestration store (the contact cards are in it), a real
  * plugin-state.json and a real config. Each caller's own test drives it
  * through that caller: platform-tests/unit/agent-profile-rows.test.ts and
  * agent-created-with-profile.test.ts (`agent_create`),
@@ -19,10 +20,16 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { playerOneWorkspaceDir } from "../../canon/paths.js";
+import { loadConfig } from "../../config/config.js";
 import { clearConfigCache, clearConfigSnapshotCache } from "../../config/io.js";
+import { readAgentCardName } from "../../flowdown/runtime/agent-card-names.js";
+import { ensureAgentCard } from "../../flowdown/runtime/agent-card.js";
 import { closePlayerOneDb, getPlayerOneDb } from "../../player-one-db/database.js";
+import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import { invalidateAgentProfileFactsCache } from "../agent-profiles/guess.js";
 import { readAgentProfileRow, recordChosenAgentProfile, recordGuessedAgentProfile } from "../agent-profiles/store.js";
+import { resolveAgentWorkspaceDir } from "../agent-scope.js";
 import { DEPRECATED_FORCE_LOADED_SKILLS, getDefaultConfig, writePromptConfig } from "../prompt-config/config.js";
 import { getAgentTitle, loadAgentTitleCache } from "../registry/title.js";
 import { getAgentOwner, loadAgentOwnershipCache } from "../sandbox/ownership.js";
@@ -32,7 +39,7 @@ import { settleNewAgentRecord } from "./settle.js";
 import { pluginStateSectionsNaming, seedPluginStateRecord } from "./stored-record.test-helpers.js";
 
 const ALL_FIVE_SECTIONS = ["toolConfig", "ownerAgent", "agentTitle", "preloadSkills", "agentUsage"];
-const ENV_KEYS = ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH"] as const;
+const ENV_KEYS = ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH", "PLAYER_ONE_HOME"] as const;
 
 let stateDir = "";
 const savedEnv = new Map<string, string | undefined>();
@@ -59,7 +66,11 @@ beforeEach(() => {
   }
   process.env.PLAYER_ONE_STATE_DIR = stateDir;
   process.env.PLAYER_ONE_CONFIG_PATH = path.join(stateDir, "1p.json");
+  // The config home too, so the workspace a creation would give an agent is
+  // under this test's directory.
+  process.env.PLAYER_ONE_HOME = path.join(stateDir, "home");
   closePlayerOneDb();
+  setOrchestrationDbPathForTests(":memory:");
   loadToolConfigCache();
   loadAgentOwnershipCache();
   loadAgentTitleCache();
@@ -71,6 +82,8 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  closeOrchestrationDb();
+  setOrchestrationDbPathForTests(null);
   closePlayerOneDb();
   for (const [key, value] of savedEnv) {
     if (value === undefined) {
@@ -148,6 +161,35 @@ describe("a newly registered agent nobody chose a profile for", () => {
   });
 });
 
+describe("the contact card an earlier agent of the id left", () => {
+  it("is taken away, so the card made afterwards has the new agent's name and none of the earlier one's emoji", async () => {
+    ensureAgentCard({ agentId: "scout", name: "Old Scout", emoji: "👻" });
+    ensureAgentCard({ agentId: "nova", name: "Nova" });
+    // THE CONTROL: a card that is there is kept by the next ensure, which is
+    // how an earlier agent's name and emoji reached a new agent of its id.
+    expect(ensureAgentCard({ agentId: "scout", name: "Scout" }).displayName).toBe("Old Scout");
+    expect(readAgentCardName("scout")).toMatchObject({ name: "Old Scout", emoji: "👻" });
+
+    await settleNewAgentRecord("scout");
+
+    expect(readAgentCardName("scout")).toBeUndefined();
+    expect(readAgentCardName("nova")).toMatchObject({ name: "Nova" });
+    // What the RPC, the CLI and an import do next.
+    ensureAgentCard({ agentId: "scout", name: "Scout" });
+    expect(readAgentCardName("scout")).toEqual({ contactId: expect.any(String), name: "Scout" });
+  });
+
+  it("stays when the caller wrote it before the settling: the card is the new agent's", async () => {
+    ensureAgentCard({ agentId: "scout", name: "Scout", emoji: "🔭" });
+    const written = readAgentCardName("scout");
+    expect(written).toMatchObject({ name: "Scout", emoji: "🔭" });
+
+    await settleNewAgentRecord("scout", { contactCardWrittenAtCreation: true });
+
+    expect(readAgentCardName("scout")).toEqual(written);
+  });
+});
+
 describe("a newly registered agent whose creator chose a profile", () => {
   it("has the profile's tool override in place of a predecessor's, and its chosen row", async () => {
     await leavePredecessor("scout");
@@ -163,6 +205,26 @@ describe("a newly registered agent whose creator chose a profile", () => {
     expect(pluginStateSectionsNaming("scout")).toEqual(["toolConfig", "ownerAgent", "preloadSkills"]);
   });
 
+  it("has no tool override of an earlier agent when its own could not be stored", async () => {
+    await leavePredecessor("scout");
+    // THE CONTROL: the earlier agent's override is stored under the id.
+    expect(getAgentToolConfig("scout")).toMatchObject({ group: "coordinator", deny: ["exec"] });
+
+    const settled = await settleNewAgentRecord("scout", {
+      // A group no build knows: the override's own writer refuses it, after the clear worked.
+      chosen: { profile: "worker", toolOverride: { group: "no-such-group" as never, deny: ["audio_say"] } },
+    });
+
+    expect(settled.notes).toHaveLength(1);
+    expect(settled.notes[0]).toContain("tool override could not be stored");
+    expect(settled.notes[0]).toContain("come back at the next restart");
+    expect(settled.notes[0]).not.toContain("an earlier agent");
+    // Nothing is stored, so the sentence is true: not the earlier agent's group and denied tools.
+    expect(getAgentToolConfig("scout")).toBeNull();
+    expect(pluginStateSectionsNaming("scout")).toEqual([]);
+    expect(readAgentProfileRow("scout")).toMatchObject({ profile: "worker", provenance: "chosen" });
+  });
+
   it("never fails a registration that is already made: what could not be stored is said to the creator", async () => {
     // A file that cannot be parsed refuses every write (plugin-state-file.ts).
     fs.writeFileSync(pluginStateFilePath(), "{ not json");
@@ -171,6 +233,8 @@ describe("a newly registered agent whose creator chose a profile", () => {
     });
     expect(overrideLost.notes).toHaveLength(1);
     expect(overrideLost.notes[0]).toContain("tool override could not be stored");
+    // The clear was refused too, so the sentence does not promise that nothing is stored.
+    expect(overrideLost.notes[0]).toContain("could not be cleared either");
     // The row is still recorded, and the file is left for whoever repairs it.
     expect(readAgentProfileRow("scout")).toMatchObject({ profile: "worker", provenance: "chosen" });
     expect(fs.readFileSync(pluginStateFilePath(), "utf8")).toBe("{ not json");
@@ -199,9 +263,12 @@ describe("a newly registered agent whose creator chose a profile", () => {
 describe("a built-in agent the boot registers again", () => {
   it("keeps everything stored under its id, a chosen row included", async () => {
     await leavePredecessor("scout");
+    ensureAgentCard({ agentId: "scout", name: "Scout", emoji: "🔭" });
 
     expect(await settleNewAgentRecord("scout", { keepsStoredRecord: true })).toEqual({ notes: [] });
 
+    // Its contact card too: the operator's name for it.
+    expect(readAgentCardName("scout")).toMatchObject({ name: "Scout", emoji: "🔭" });
     expect(pluginStateSectionsNaming("scout")).toEqual(ALL_FIVE_SECTIONS);
     expect(getAgentToolConfig("scout")).toMatchObject({ group: "coordinator", deny: ["exec"] });
     expect(readAgentProfileRow("scout")).toMatchObject({ profile: "coordinator", provenance: "chosen" });
@@ -224,8 +291,7 @@ describe("the prompt-config.json a newly registered agent finds in its workspace
     return JSON.parse(fs.readFileSync(path.join(workspace, "prompt-config.json"), "utf8")).skills;
   }
 
-  async function keptWorkspace(name: string): Promise<string> {
-    const workspace = path.join(stateDir, name);
+  async function keptWorkspace(workspace: string): Promise<string> {
     fs.mkdirSync(workspace, { recursive: true });
     const config = getDefaultConfig("worker");
     config.skills = { forceLoaded: [retired, "a-skill-of-its-own"], hinted: [] };
@@ -234,7 +300,7 @@ describe("the prompt-config.json a newly registered agent finds in its workspace
   }
 
   it("is put through the boot's pass once, so a name that went is not inherited from an earlier agent's file", async () => {
-    const workspace = await keptWorkspace("workspace-scout");
+    const workspace = await keptWorkspace(path.join(stateDir, "kept-by-scout"));
     register([
       { id: "main", default: true },
       { id: "scout", workspace, tools: { profile: "coding" } },
@@ -248,14 +314,30 @@ describe("the prompt-config.json a newly registered agent finds in its workspace
   });
 
   it("is left alone for a registration that names no workspace: no path is guessed", async () => {
-    const workspace = await keptWorkspace("workspace-elsewhere");
-    register([
-      { id: "main", default: true },
-      { id: "scout", tools: { profile: "coding" } },
-    ]);
+    const main = { id: "main", default: true };
+    const scout = { id: "scout", tools: { profile: "coding" } };
+    register([main, scout]);
+    // The two paths a guess would take, each with a file the pass would
+    // change: where a creation puts a new agent's workspace, and where the
+    // config resolves one for a registration that names none.
+    const guessable = [playerOneWorkspaceDir("scout"), resolveAgentWorkspaceDir(loadConfig(), "scout")];
+    expect(new Set(guessable).size).toBe(2);
+    for (const workspace of guessable) {
+      expect(workspace.startsWith(stateDir), workspace).toBe(true);
+      await keptWorkspace(workspace);
+    }
 
     await settleNewAgentRecord("scout");
 
-    expect(storedSkills(workspace).forceLoaded).toContain(retired);
+    for (const workspace of guessable) {
+      expect(storedSkills(workspace).forceLoaded, workspace).toContain(retired);
+    }
+    // THE CONTROL: each file is one the pass changes as soon as the
+    // registration names its folder, so only the rule left it alone above.
+    for (const workspace of guessable) {
+      register([main, { ...scout, workspace }]);
+      await settleNewAgentRecord("scout");
+      expect(storedSkills(workspace).forceLoaded, workspace).toEqual(["a-skill-of-its-own"]);
+    }
   });
 });

@@ -90,6 +90,7 @@ import {
   readPromptConfig,
 } from "../../runtime/src/agents/prompt-config/config.js";
 import { buildSkillSections } from "../../runtime/src/agents/prompt/skill-injections.js";
+import { CORE_AGENTS } from "../../runtime/src/agents/registry/agent-entry-canon.js";
 import { createAgentCreateTool } from "../../runtime/src/agents/registry/create.js";
 import { requiredRuntimeToolNames } from "../../runtime/src/agents/required-runtime-tools.js";
 import { teardownAgentRegistration } from "../../runtime/src/agents/registry/delete.js";
@@ -118,6 +119,8 @@ import {
   saveExecApprovals,
 } from "../../runtime/src/infra/exec-approvals.js";
 import { clearConfigSnapshotCache } from "../../runtime/src/config/io.js";
+import { readAgentCardName } from "../../runtime/src/flowdown/runtime/agent-card-names.js";
+import { ensureAgentCard } from "../../runtime/src/flowdown/runtime/agent-card.js";
 import { composeAgentsIntoConfig, SKIP_WRITE } from "../../runtime/src/config/mutate.js";
 import { closePlayerOneDb } from "../../runtime/src/player-one-db/database.js";
 import {
@@ -567,6 +570,52 @@ describe("an agent created under an id whose registration was taken away by hand
     const shade = await carried("shade");
     expect(shade.stored).toMatchObject({ group: "worker", deny: ["audio_say"] });
     expect(shade.row).toEqual({ agentId: "shade", profile: "worker", provenance: "chosen" });
+  });
+
+  it("has its own name on a contact card of its own, not the earlier agent's name and emoji", async () => {
+    // The card went with a delete; a registration removed by hand left it,
+    // and creation keeps a card it finds under the id.
+    const left = ensureAgentCard({ agentId: "wraith", name: "Old Wraith", emoji: "👻" });
+    expect(readAgentCardName("wraith")).toMatchObject({ contactId: left.id, name: "Old Wraith", emoji: "👻" });
+
+    expect(await create({ agentId: "wraith", name: "New Wraith" })).toMatchObject({ created: true });
+
+    const card = readAgentCardName("wraith");
+    expect(card?.name).toBe("New Wraith");
+    expect(card?.emoji).not.toBe("👻");
+    expect(card?.contactId).not.toBe(left.id);
+
+    // An agent of an id nobody had keeps the card its creation made for it:
+    // the settling takes away an earlier agent's card and no other.
+    expect(await create({ agentId: "firstborn", name: "First Born" })).toMatchObject({ created: true });
+    expect(readAgentCardName("firstborn")?.name).toBe("First Born");
+  });
+});
+
+describe("an id the instance keeps for its own agents", () => {
+  it("is refused by agent_create: nothing is registered, and what the operator stored for the built-in agent stays", async () => {
+    // A boot on which the built-in agents' registrations could not be read:
+    // they are missing from the roster, and what is stored under their ids is
+    // still the operator's. A creation there would register a worker under
+    // the id, and settling it would clear the stored override.
+    fs.writeFileSync(configPath, `${JSON.stringify({ agents: { list: [] } }, null, 2)}\n`);
+    clearConfigSnapshotCache();
+    await setAgentToolConfig("main", { group: "main", deny: ["exec"] });
+    await setAgentToolConfig("coordinator", { group: "coordinator", deny: ["exec"] });
+    const coreIds = CORE_AGENTS.map((agent) => agent.id);
+    expect(coreIds).toEqual(expect.arrayContaining(["general", "coordinator", "engram", "passthrough"]));
+
+    for (const agentId of ["main", "Main", ...coreIds]) {
+      const refused = await create({ agentId });
+      expect(refused.error, agentId).toBe("reserved_id");
+      expect(refused.created, agentId).toBeUndefined();
+    }
+
+    expect(composed().agents.list).toEqual([]);
+    expect(getAgentToolConfig("main")).toMatchObject({ group: "main", deny: ["exec"] });
+    expect(getAgentToolConfig("coordinator")).toMatchObject({ group: "coordinator", deny: ["exec"] });
+    expect(readAgentProfileRow("main")).toBeUndefined();
+    expect(readAgentProfileRow("coordinator")).toBeUndefined();
   });
 });
 

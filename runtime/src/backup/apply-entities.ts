@@ -490,9 +490,12 @@ export const agentApplier: EntityApplier = {
     //    agent of the id left was that agent's. Last, so its worker kind is
     //    read from the card just restored and the prompt-config.json checked
     //    is the archive's. A full restore's own rows and plugin state arrive
-    //    afterwards, with the instance part.
+    //    afterwards, with the instance part. The contact card is the one step
+    //    2d wrote, so it stays; a card an earlier agent of the id left was
+    //    renamed there, and keeps its emoji and picture when the archive
+    //    carries none.
     for (const agentId of newlyRegistered) {
-      await settleNewAgentRecord(agentId);
+      await settleNewAgentRecord(agentId, { contactCardWrittenAtCreation: true });
     }
 
     return true;

@@ -37,6 +37,8 @@ import {
   setAgentToolConfig,
 } from "../../agents/tools/registry/agent-tool-config.js";
 import * as io from "../../config/io.js";
+import { readAgentCardName } from "../../flowdown/runtime/agent-card-names.js";
+import { ensureAgentCard } from "../../flowdown/runtime/agent-card.js";
 import { closePlayerOneDb } from "../../player-one-db/database.js";
 import { closeOrchestrationDb, getOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import { respondRefusals, withBootedGateway } from "../../test-utils/booted-gateway-config.js";
@@ -167,7 +169,7 @@ describe("agents.create registers the agent's workspace", () => {
 // beside its workspace: every path that registers an agent settles it through
 // one call (`agents/agent-record/settle.ts`), and this is the RPC's.
 describe("agents.create settles what is stored about the new agent", () => {
-  it("gives it its profile row at once, and no tool override or row an earlier agent of its id left", async () => {
+  it("gives it its profile row at once, and no tool override, row or name an earlier agent of its id left", async () => {
     await withBootedGatewayAndStore(async ({ root }) => {
       closePlayerOneDb();
       loadToolConfigCache();
@@ -175,6 +177,7 @@ describe("agents.create settles what is stored about the new agent", () => {
         // What a registration taken away by hand leaves under the id.
         await setAgentToolConfig("work", { group: "coordinator", deny: ["exec"] });
         await recordChosenAgentProfile({ agentId: "work", profile: "coordinator" });
+        ensureAgentCard({ agentId: "work", name: "Old Work", emoji: "👻" });
 
         const { promise, respond } = callCreate({ name: "Work", workspace: path.join(root, "workspace-work") });
         await promise;
@@ -184,6 +187,9 @@ describe("agents.create settles what is stored about the new agent", () => {
         expect(getAgentToolConfig("work")).toBeNull();
         // Before any restart, and the guess: nobody chose a profile for it.
         expect(readAgentProfileRow("work")).toMatchObject({ profile: "worker", provenance: "guessed" });
+        // Its contact card is made after the settling, so it is a new one.
+        expect(readAgentCardName("work")?.name).toBe("Work");
+        expect(readAgentCardName("work")?.emoji).toBeUndefined();
       } finally {
         closePlayerOneDb();
         loadToolConfigCache();

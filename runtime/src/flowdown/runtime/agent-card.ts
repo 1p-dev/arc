@@ -12,6 +12,11 @@
  * checks again on read: a missing card shows as the default name or the id,
  * which is a bug to fix at its creation path, not to paper over here.
  *
+ * A card an earlier agent of the id left (a registration removed by hand, or
+ * deleted by a build from before the card went with it) is taken away when a
+ * new agent is registered under the id, so the card made for the new agent is
+ * a new one (`agents/agent-record/settle.ts`).
+ *
  * THE KIND IS THE RELATIONSHIP, as on every contact: `team` for one of this
  * installation's own agents, `external` for an agent another instance shares
  * with it.

@@ -5,10 +5,12 @@ import { promisify } from "util";
 import { playerOneStatePath, playerOneWorkspaceDir, resolvePlayerOneConfigPath } from "../../canon/paths.js";
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { checkAgentCardEmoji } from "../../flowdown/runtime/agent-card-emoji.js";
+import { readAgentCardName } from "../../flowdown/runtime/agent-card-names.js";
 import { setAgentCardPicture } from "../../flowdown/runtime/agent-card-picture.js";
 import { ensureAgentCard } from "../../flowdown/runtime/agent-card.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { DEFAULT_AGENT_ID } from "../../routing/session-key.js";
 import {
   planCreationProfile,
   profileDefaultDomain,
@@ -33,6 +35,7 @@ import {
 } from "../skills/declared-skills.js";
 import { resolveSkillWithContext } from "../skills/resolution.js";
 import { AgentCreateInput } from "../tools/registry/tool-schemas.js";
+import { isCoreAgentId } from "./agent-entry-canon.js";
 import { persistPreloadSkills } from "./preload-skills.js";
 const execFile = promisify(execFileCb);
 const log = createSubsystemLogger("agent-create");
@@ -362,9 +365,19 @@ export function createAgentCreateTool(
         };
       }
 
-      // Validate agent ID
+      // Validate agent ID. The instance's own agents are never created here:
+      // `main` and the core agents are registered by the boot under fixed ids
+      // (`isCoreAgentId`, which `agent_delete` refuses by too). One of them is
+      // missing from the roster for a boot when its agent.json fails its
+      // schema, and a creation under its id would then register a worker
+      // there and clear what the operator stored for the built-in agent.
       const normalised = agentId.toLowerCase().replace(/[^a-z0-9-]/g, "-");
-      if (normalised === "default" || normalised === ENGRAM_AGENT_ID) {
+      if (
+        normalised === "default" ||
+        normalised === DEFAULT_AGENT_ID ||
+        normalised === ENGRAM_AGENT_ID ||
+        isCoreAgentId(normalised)
+      ) {
         return {
           content: [
             {
@@ -724,7 +737,12 @@ export function createAgentCreateTool(
         // The agent's name, emoji and picture live on its contact card, made
         // here before the registration so the agent is never live without
         // one. A failed write below rolls back through the delete teardown,
-        // which removes it, its picture with it.
+        // which removes it, its picture with it. A card already under the id
+        // is not this creation's: an earlier agent of the id left it, or a
+        // creation of the same id running beside this one made it.
+        // `ensureAgentCard` keeps such a card, so it is replaced below, once
+        // this call is known to be the one that registered the agent.
+        const cardWasThere = readAgentCardName(normalised) !== undefined;
         ensureAgentCard({ agentId: normalised, name, emoji });
         await setDomainAvatar(normalised, domain);
         const agentEntry: Record<string, unknown> = {
@@ -848,7 +866,19 @@ export function createAgentCreateTool(
         const { notes: profileNotStored } = await settleNewAgentRecord(normalised, {
           ...(plan ? { chosen: { profile: plan.profile, toolOverride: plan.toolConfig } } : {}),
           storedAtCreation,
+          ...(cardWasThere ? {} : { contactCardWrittenAtCreation: true as const }),
         });
+        if (cardWasThere) {
+          // The settling took the earlier card away, with its name, emoji and
+          // picture. The agent is registered by now, so a failure is said and
+          // not thrown: it shows its id until it is renamed.
+          try {
+            ensureAgentCard({ agentId: normalised, name, emoji });
+            await setDomainAvatar(normalised, domain);
+          } catch (cardErr) {
+            log.warn(`contact card not made for new agent ${normalised}: ${formatErrorMessage(cardErr)}`);
+          }
+        }
         ensureProjectEntityLinked("agent", normalised, projectIds);
 
         return {
