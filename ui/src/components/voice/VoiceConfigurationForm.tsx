@@ -1,10 +1,10 @@
-import { useMemo } from "react";
-import { Bot, Mic, Settings2, Volume2 } from "lucide-react";
+import { useId, useMemo, type ReactNode } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { SubsectionHeader } from "@/components/SectionHeader";
 import type { VoiceSettings } from "@/contexts/VoiceSettingsContext";
 import { useVoiceModels, type VoiceModelRow } from "@/gateway/voiceGatewayApi";
 import { voiceProviderIds, voiceProviderLabel } from "@/lib/voice-providers";
@@ -34,27 +34,26 @@ function ModelSelectItem({ option }: { option: ModelOption }) {
   );
 }
 
-function SectionHeader({
-  icon: Icon,
+/**
+ * A group of the call profile: the shared group header (an h3 and one line),
+ * then its fields. Groups sit on the page's own paint, apart by whitespace;
+ * none is a bordered box and none holds another.
+ */
+function FormGroup({
   title,
   description,
+  children,
 }: {
-  icon: typeof Bot;
   title: string;
-  description?: string;
+  description: string;
+  children: ReactNode;
 }) {
+  const headingId = useId();
   return (
-    <div className="flex items-start gap-2.5">
-      <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl bg-sidebar-accent flex items-center justify-center shrink-0">
-        <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-brand-icon" strokeWidth={2} />
-      </div>
-      <div className="min-w-0 flex-1">
-        <h3 className="text-sm font-semibold text-foreground leading-tight">{title}</h3>
-        {description ? (
-          <p className="text-xs text-muted-foreground mt-0.5 leading-snug line-clamp-2 sm:line-clamp-none">{description}</p>
-        ) : null}
-      </div>
-    </div>
+    <section aria-labelledby={headingId} className="space-y-3">
+      <SubsectionHeader headingId={headingId} title={title} description={description} />
+      {children}
+    </section>
   );
 }
 
@@ -83,16 +82,11 @@ export function VoiceConfigurationForm({
   const ttsModelLabel = ttsModels.find((m) => m.value === value.ttsModel)?.label ?? value.ttsModel;
 
   return (
-    <div className="space-y-2 sm:space-y-3">
+    <div className="space-y-8">
       {/* No agent picker: voice calls route through the agent the chat is
           bound to (whatever you have selected when you start the call). */}
       {/* Speech to text */}
-      <div className="rounded-lg border border-border bg-muted/30 p-3 sm:p-4 space-y-2 sm:space-y-3">
-        <SectionHeader
-          icon={Mic}
-          title="Speech to text"
-          description="Provider and model for transcription."
-        />
+      <FormGroup title="Speech to text" description="Provider and model for transcription.">
         <div className="grid grid-cols-2 gap-2.5">
           <div className="space-y-1.5">
             <Label htmlFor="stt-provider" className="text-xs">Provider</Label>
@@ -142,15 +136,10 @@ export function VoiceConfigurationForm({
             </SelectContent>
           </Select>
         </div>
-      </div>
+      </FormGroup>
 
       {/* Text to speech */}
-      <div className="rounded-lg border border-border bg-muted/30 p-3 sm:p-4 space-y-2 sm:space-y-3">
-        <SectionHeader
-          icon={Volume2}
-          title="Text to speech"
-          description="Provider and model. Voice is set per-agent."
-        />
+      <FormGroup title="Text to speech" description="Provider and model. Voice is set per-agent.">
         <div className="grid grid-cols-2 gap-2.5">
           <div className="space-y-1.5">
             <Label htmlFor="tts-provider" className="text-xs">Provider</Label>
@@ -224,16 +213,14 @@ export function VoiceConfigurationForm({
             <span>1.2× fast</span>
           </div>
         </div>
-      </div>
+      </FormGroup>
 
       {/* Advanced */}
-      <div className="rounded-lg border border-border bg-muted/30 p-3 sm:p-4 space-y-2 sm:space-y-3">
-        <SectionHeader
-          icon={Settings2}
-          title="Advanced"
-          description="Experimental composer behaviour. The agent must be configured to handle bursty input."
-        />
-        <div className="flex items-center justify-between gap-3 rounded-xl bg-background border border-border px-3 py-2.5">
+      <FormGroup
+        title="Advanced"
+        description="Experimental composer behaviour. The agent must be configured to handle bursty input."
+      >
+        <div className="flex items-center justify-between gap-3 py-1">
           <div className="space-y-0.5 min-w-0 flex-1">
             <Label htmlFor="streaming-enabled" className="cursor-pointer text-sm font-medium">
               Stream mic in chunks
@@ -269,7 +256,7 @@ export function VoiceConfigurationForm({
               />
               <p className="text-[10px] text-muted-foreground">Smaller = lower latency, more requests.</p>
             </div>
-            <div className="flex items-center justify-between gap-3 rounded-xl bg-background border border-border px-3 py-2.5">
+            <div className="flex items-center justify-between gap-3 py-1">
               <div className="space-y-0.5 min-w-0 flex-1">
                 <Label htmlFor="vad-enabled" className="cursor-pointer text-sm font-medium">
                   Drop silent chunks (VAD)
@@ -309,7 +296,7 @@ export function VoiceConfigurationForm({
             )}
           </>
         )}
-      </div>
+      </FormGroup>
     </div>
   );
 }

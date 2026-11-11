@@ -266,6 +266,28 @@ describe("the voice harness's key form", () => {
     expect(screen.getByPlaceholderText("sk-...")).toBeTruthy();
   });
 
+  it("is a notice and plain fields, so a failed save puts its error beside them and no box inside a box", async () => {
+    setVoiceModelsForTest(catalogue);
+    state.upsertCredential.mockRejectedValueOnce(new Error("The runtime refused the key."));
+    const { container } = renderSetup();
+
+    const notice = container.querySelector("[data-notice='warning']") as HTMLElement;
+    expect(notice).toHaveTextContent("Voice setup required");
+    expect(container.innerHTML).not.toMatch(/status-warn|border-\[hsl/);
+    // The fields are not inside the notice, and nothing is wrapped in a tinted panel.
+    expect(notice.contains(screen.getByRole("combobox", { name: "Voice provider" }))).toBe(false);
+    expect(notice.contains(screen.getByPlaceholderText("sk_..."))).toBe(false);
+
+    fireEvent.change(screen.getByPlaceholderText("sk_..."), { target: { value: "bad-key" } });
+    fireEvent.click(screen.getByRole("button", { name: /Save/ }));
+    const failure = await screen.findByText("The runtime refused the key.");
+    expect(failure.closest("[data-notice='danger']")).not.toBeNull();
+    for (const shown of container.querySelectorAll("[data-notice]")) {
+      expect(shown.parentElement?.closest("[data-notice]")).toBeNull();
+      expect(shown.parentElement?.closest("[class*='bg-[hsl(']")).toBeNull();
+    }
+  });
+
   it("stores a key for a provider beyond the two, under its own name", async () => {
     setVoiceModelsForTest(catalogue);
     renderSetup();
