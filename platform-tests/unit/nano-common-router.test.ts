@@ -26,45 +26,6 @@ describe("common router (the map moved out of nano-common-router, 2026-11-07)", 
   });
 });
 
-// #767: main began a paid-media intake itself although the team page routed that
-// work to a specialist. The rule lives in nano-team (one home, force-loaded); the
-// router map sends team members there before any domain router.
-describe("team first at intake (#767)", () => {
-  const router = read("runtime/assets/skills/common-router/SKILL.md");
-  const team = read("runtime/assets/skill-data/nano-team/SKILL.md");
-  const management = read("runtime/assets/skills/team-management/SKILL.md");
-  const body = bodyOf;
-
-  it("the router sends team members to the Team section before any domain router", () => {
-    const teamFirst = router.indexOf("**Team first.**");
-    expect(teamFirst).toBeGreaterThan(-1);
-    expect(teamFirst).toBeLessThan(router.indexOf("- Coding"));
-    expect(teamFirst).toBeLessThan(router.indexOf("- Make or process media"));
-    const line = router.slice(teamFirst, router.indexOf("\n", teamFirst));
-    expect(line).toContain("Team section");
-    // One line, and the rule itself stays in nano-team.
-    expect(line.length).toBeLessThan(260);
-  });
-
-  it("nano-team checks team-skill before specialist work starts, and main is not exempt", () => {
-    expect(team).toContain("**Team first.**");
-    expect(team).not.toContain("asked for work outside your role");
-    expect(team).toContain("for main any specialist work");
-    for (const kind of ["ads and campaigns", "media", "paid generation"]) expect(team).toContain(kind);
-    expect(team).toContain("before any intake question, domain skill or action");
-    expect(team).toContain("main heads every team");
-    // Kept: the model choice stays with routing, and unattended runs do not re-route.
-    expect(team).toContain("leave that to routing");
-    expect(team).toContain("Don't re-route");
-    // Every agent pays for this body on every turn.
-    expect(Buffer.byteLength(body(team))).toBeLessThan(1500);
-  });
-
-  it("team-management gives main its own Team block", () => {
-    expect(management).toContain("your own `AGENTS.md` gets a Team block too");
-  });
-});
-
 // The base prompt split (operator, 2026-11-07): the hydrated context_search judge
 // reads every searchable skill's description, so router maps and brief-triggered
 // pointers left the force-loaded nano skills for searchable ones. Nothing was

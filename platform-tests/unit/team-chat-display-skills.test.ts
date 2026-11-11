@@ -4,9 +4,11 @@
  * An operator told their main agent again and again to stop showing the
  * agents' messages. The agent apologised, promised and invented workarounds,
  * because nothing told it that how those messages show is the operator's
- * setting and that it can change it. The rule lives once, in the base prompt
- * (`nano-team`); the skills that describe team cards say the cards are drawn
- * by that setting rather than promising the operator sees them.
+ * setting and that it can change it. The rule lives once, in the web chat's
+ * channel skill (`channel-webchat`), which loads on every web chat turn, where
+ * the cards are drawn; it left `nano-team` when that became three lines on
+ * teams (2026-11-11). The skills that describe team cards say the cards are
+ * drawn by that setting rather than promising the operator sees them.
  */
 
 import { readFileSync } from "node:fs";
@@ -18,17 +20,21 @@ const root = resolve(fileURLToPath(new URL(".", import.meta.url)), "../..");
 const read = (relative: string) => readFileSync(join(root, relative), "utf8");
 const body = (text: string) => text.slice(text.indexOf("\n---", 3) + 4);
 
-describe("the base prompt", () => {
-  const team = read("runtime/assets/skill-data/nano-team/SKILL.md");
+describe("the prompt of a web chat", () => {
+  const webchat = read("runtime/assets/skills/channel-webchat/SKILL.md");
 
-  it("nano-team says the display is a setting the agent changes, and that it keeps answering teammates", () => {
-    const line = team.slice(team.indexOf("see less (or more) of the agents' messages"));
+  it("channel-webchat says the display is a setting the agent changes, and that it keeps answering teammates", () => {
+    const at = webchat.indexOf("see less (or more) of the agents' messages");
+    expect(at).toBeGreaterThan(-1);
+    const line = webchat.slice(at, webchat.indexOf("\n", at));
     expect(line).toContain("That is a display setting, not your behaviour");
     expect(line).toContain("`team_chat_display` (show, compact or hide)");
     expect(line).toContain("Keep answering teammates with `teammate` send in every mode");
     expect(line).toContain("never apologise, stop replying or reroute work to hide them");
-    // Every non-sandboxed agent pays for this body on every turn.
-    expect(Buffer.byteLength(body(team))).toBeLessThan(1500);
+  });
+
+  it("nano-team no longer carries it, so the rule has one home", () => {
+    expect(body(read("runtime/assets/skill-data/nano-team/SKILL.md"))).not.toContain("team_chat_display");
   });
 
   it("the narration rules and nano-delegate no longer promise the operator sees every card", () => {
