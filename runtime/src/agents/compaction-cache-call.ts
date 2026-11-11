@@ -65,11 +65,36 @@ export type CacheCallAgent = Pick<
 
 type AttemptOutcome =
   | { kind: "summary"; text: string }
+  | { kind: "tool_call"; reply: AssistantMessage }
   | { kind: "more_room"; refusal?: { observedTokens?: number; limitTokens?: number } }
   | { kind: "failed"; reason: CompactionCacheCallFailure };
 
 function buildInstructionMessage(instruction: string, now: number): AgentMessage {
   return { role: "user", content: [{ type: "text", text: instruction }], timestamp: now } as AgentMessage;
+}
+
+/** Said to each tool call a summary reply makes: the call carries the turn's tools, so the model can still reach for one. */
+export const CACHE_CALL_TOOL_REFUSAL =
+  "No tool runs during compaction, so this call was not made. Write the summary now, as the instruction above asks: start with its first heading and call no tools.";
+
+/**
+ * The stray reply and a refusal for each of its tool calls, sent after the
+ * instruction on the next try. The conversation before them is unchanged, so
+ * the provider still reads it from its cache.
+ */
+function answerToolCalls(reply: AssistantMessage, now: number): AgentMessage[] {
+  const refusals = extractToolCallsFromAssistant(reply).map(
+    (call) =>
+      ({
+        role: "toolResult",
+        toolCallId: call.id,
+        toolName: call.name ?? "",
+        content: [{ type: "text", text: CACHE_CALL_TOOL_REFUSAL }],
+        isError: true,
+        timestamp: now,
+      }) as AgentMessage,
+  );
+  return [reply as AgentMessage, ...refusals];
 }
 
 async function sendOnce(params: {
@@ -132,7 +157,7 @@ function readOutcome(message: AssistantMessage): AttemptOutcome {
       : { kind: "failed", reason: "provider_error" };
   }
   if (message.stopReason === "toolUse" || extractToolCallsFromAssistant(message).length > 0) {
-    return { kind: "failed", reason: "tool_call" };
+    return { kind: "tool_call", reply: message };
   }
   if (message.stopReason === "length") {
     // A summary that stops part-way loses its last sections: try again with more room.
@@ -161,6 +186,8 @@ export async function runCompactionCacheCall(params: {
   const model = { provider: params.agent.state.model.provider, id: params.agent.state.model.id };
   let roomTokens = initialCacheCallRoom(params.estimatedInstructionTokens); // secret-scan-ok -- token count
   let beforeIndex: number | undefined;
+  // A reply that calls a tool is answered once, at the same cut; a second one fails.
+  let answered: { cutIndex: number; instruction: AgentMessage; messages: AgentMessage[] } | undefined;
 
   for (let attempt = 1; attempt <= CACHE_CALL_MAX_ATTEMPTS; attempt += 1) {
     if (params.signal.aborted) {
@@ -182,12 +209,14 @@ export async function runCompactionCacheCall(params: {
       return { ok: false, reason: cut.reason, attempts: attempt - 1 };
     }
     const startedAt = now();
+    const prior = answered?.cutIndex === cut.cutIndex ? answered : undefined;
+    const instructionMessage = prior?.instruction ?? buildInstructionMessage(params.instruction, startedAt);
     let outcome: AttemptOutcome;
     let reply: AssistantMessage | undefined;
     try {
       reply = await sendOnce({
         agent: params.agent,
-        messages: [...messages.slice(0, cut.cutIndex), buildInstructionMessage(params.instruction, startedAt)],
+        messages: [...messages.slice(0, cut.cutIndex), instructionMessage, ...(prior?.messages ?? [])],
         instruction: params.instruction,
         signal: params.signal,
       });
@@ -221,6 +250,17 @@ export async function runCompactionCacheCall(params: {
     }
     if (outcome.kind === "failed") {
       return { ok: false, reason: outcome.reason, attempts: attempt };
+    }
+    if (outcome.kind === "tool_call") {
+      if (prior) {
+        return { ok: false, reason: "tool_call", attempts: attempt };
+      }
+      answered = {
+        cutIndex: cut.cutIndex,
+        instruction: instructionMessage,
+        messages: answerToolCalls(outcome.reply, now()),
+      };
+      continue;
     }
     roomTokens = nextCacheCallRoom({ roomTokens, refusal: outcome.refusal }); // secret-scan-ok -- token count
     beforeIndex = cut.cutIndex;

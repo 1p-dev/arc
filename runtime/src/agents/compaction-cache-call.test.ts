@@ -1,7 +1,12 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage, Context, SimpleStreamOptions } from "@earendil-works/pi-ai";
 import { describe, expect, it, vi } from "vitest";
-import { CACHE_CALL_MAX_ATTEMPTS, runCompactionCacheCall, type CacheCallAgent } from "./compaction-cache-call.js";
+import {
+  CACHE_CALL_MAX_ATTEMPTS,
+  CACHE_CALL_TOOL_REFUSAL,
+  runCompactionCacheCall,
+  type CacheCallAgent,
+} from "./compaction-cache-call.js";
 import { mergeConsecutiveUserMessages } from "./pi-embedded-helpers/turns.js";
 import { carriesEphemeralModelContent, getEphemeralModelContent } from "./pi-embedded-runner/trailing-model-context.js";
 
@@ -222,15 +227,39 @@ describe("runCompactionCacheCall", () => {
     expect(result).toMatchObject({ ok: true, firstKeptMessage: messages[1], attempts: 2 });
   });
 
+  it("answers a reply that calls a tool once, at the same cut, and takes the summary that follows", async () => {
+    const stray = answer({
+      stopReason: "toolUse",
+      content: [{ type: "toolCall", id: "c", name: "read", arguments: {} }] as never,
+    });
+    const { agent, calls } = makeAgent([stray, answer()]);
+
+    expect(await run(agent)).toMatchObject({ ok: true, summary: SUMMARY, attempts: 2 });
+    expect(calls).toHaveLength(2);
+    const [first, second] = calls.map((call) => call.context.messages);
+    // The conversation and the instruction are sent as before, so the cache still holds them.
+    expect(second.slice(0, first.length)).toEqual(first);
+    expect(second.slice(first.length)).toMatchObject([
+      { role: "assistant", stopReason: "toolUse" },
+      {
+        role: "toolResult",
+        toolCallId: "c",
+        isError: true,
+        content: [{ type: "text", text: CACHE_CALL_TOOL_REFUSAL }],
+      },
+    ]);
+  });
+
+  it("fails on a second reply that calls a tool", async () => {
+    const stray = () =>
+      answer({ stopReason: "toolUse", content: [{ type: "toolCall", id: "c", name: "read", arguments: {} }] as never });
+    const { agent, calls } = makeAgent([stray(), stray(), answer()]);
+
+    expect(await run(agent)).toEqual({ ok: false, reason: "tool_call", attempts: 2 });
+    expect(calls).toHaveLength(2);
+  });
+
   it.each([
-    {
-      name: "a reply that calls a tool",
-      reply: answer({
-        stopReason: "toolUse",
-        content: [{ type: "toolCall", id: "c", name: "read", arguments: {} }] as never,
-      }),
-      reason: "tool_call",
-    },
     {
       name: "a reply that carries on with the work and has no summary heading",
       reply: answer({ content: [{ type: "text", text: "Sure, continuing with the report." }] as never }),
