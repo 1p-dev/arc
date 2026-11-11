@@ -91,6 +91,19 @@ describe("teammate tool", () => {
     expect(schema.properties?.title?.description).toContain("the short line people see for this session");
   });
 
+  // Every session that has the tool pays for this text on every call, so it
+  // stays short: it was 5,368 characters before it was cut. A new parameter may
+  // need the ceiling raised; a longer sentence for an old one should not.
+  it("sends the model at most 4,000 characters of description, the tool's and its parameters' together", () => {
+    const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
+    const props = (tool.parameters as { properties: Record<string, { description?: string }> }).properties;
+    const total = Object.values(props).reduce(
+      (sum, prop) => sum + (prop.description?.length ?? 0),
+      tool.description.length,
+    );
+    expect(total).toBeLessThanOrEqual(4000);
+  });
+
   it("advertises label targeting for send", () => {
     const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
     const schema = tool.parameters as {
@@ -106,7 +119,9 @@ describe("teammate tool", () => {
   // field-to-action mapping in the descriptions AND in the refusals, so the two
   // cannot drift apart. `label` was send-only (482841d33); arc gives a session
   // its label, its position, in the call that creates it, so start takes it
-  // too, and the description says what it means on each.
+  // too, and the description says what it means on each. A field names its
+  // action by the bare word ("start only.", "send:"), which costs less on every
+  // call, and the tool's description spells each one once as action=<name>.
   describe("optional fields stay pinned to the action that accepts them", () => {
     const schemaOf = (tool: ReturnType<typeof createTeammateTool>) =>
       tool.parameters as {
@@ -115,25 +130,32 @@ describe("teammate tool", () => {
 
     it("names the owning action in each action-scoped field description", () => {
       const props = schemaOf(createTeammateTool({ agentSessionKey: "agent:main:main", config })).properties;
-      expect(props?.agentId?.description).toContain("action=start");
-      expect(props?.label?.description).toContain("action=send");
+      expect(props?.agentId?.description).toMatch(/^start: /);
+      expect(props?.label?.description).toMatch(/^send: /);
       // sessionKey is the one field both actions legitimately take.
-      expect(props?.sessionKey?.description).toContain("action=send");
-      expect(props?.sessionKey?.description).toContain("action=start");
+      expect(props?.sessionKey?.description).toContain("send: ");
+      expect(props?.sessionKey?.description).toContain("start: ");
+    });
+
+    it("spells each action as action=<name> in the tool's description, which the fields' bare words rest on", () => {
+      const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
+      for (const action of ["start", "send", "wait"]) {
+        expect(tool.description).toContain(`action=${action}`);
+      }
     });
 
     it("pinnedFiles, pinnedText, skills and tools are start's, and a live session is pinned with the pins tool", () => {
       const props = schemaOf(createTeammateTool({ agentSessionKey: "agent:main:main", config })).properties;
       for (const field of ["pinnedFiles", "pinnedText", "skills", "tools"]) {
-        expect(props?.[field]?.description).toContain("action=start only");
+        expect(props?.[field]?.description).toMatch(/^start only\. /);
       }
       expect(props?.pinnedFiles?.description).toContain("use the pins tool");
     });
 
     it("says what label means on each action: the new session's label on start, an existing target on send", () => {
       const props = schemaOf(createTeammateTool({ agentSessionKey: "agent:main:main", config })).properties;
-      expect(props?.label?.description).toContain("action=start: optional, the unique label the new session takes");
-      expect(props?.label?.description).toContain("action=send: targets an EXISTING session");
+      expect(props?.label?.description).toContain("start: optional, the unique label the new session takes");
+      expect(props?.label?.description).toContain("send: targets an EXISTING session");
     });
 
     it("refuses a misplaced field with the action that would accept it", async () => {

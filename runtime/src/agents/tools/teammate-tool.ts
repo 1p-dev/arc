@@ -13,14 +13,13 @@ const TeammateToolSchema = Type.Object({
       minLength: 1,
       maxLength: 64,
       description:
-        "Target agent for action=start. A new chat session is created. An agent that runs on a connected instance is named by agentId for action=send and action=wait as well, because it has no session or label on this one; its answer arrives in this chat.",
+        "start: the agent to open a new chat with. An agent on a connected instance has no session or label here, so agentId names it for send and wait too.",
     }),
   ),
   sessionKey: Type.Optional(
     Type.String({
       minLength: 1,
-      description:
-        "Exact existing target for action=send, or an optional new canonical key to create for action=start.",
+      description: "send: the exact existing target. start: an optional new canonical key to create.",
     }),
   ),
   to: Type.Optional(
@@ -28,7 +27,7 @@ const TeammateToolSchema = Type.Object({
       minLength: 1,
       maxLength: 64,
       description:
-        "action=send in a chat another Player One instance started: whom it is for, by the handle in their tag (like c-7kq2). Needed only when the chat has more than one other side. There, sessionKey is not needed: absent means this chat.",
+        "In a chat another Player One instance started, send needs no sessionKey; `to` names whom it is for, by the handle in their tag (like c-7kq2), and is needed only when the chat has more than one other side.",
     }),
   ),
   label: Type.Optional(
@@ -36,50 +35,50 @@ const TeammateToolSchema = Type.Object({
       minLength: 1,
       maxLength: 512,
       description:
-        "action=send: targets an EXISTING session by its unique label (e.g. an ACP coding-harness session spawned with a label) when the exact sessionKey is not at hand. action=start: optional, the unique label the new session takes, its position in a team; refused while another session holds it, unless that one is below you and has ended, when its label moves to <label>~<id>.",
+        "send: targets an EXISTING session by its unique label when its sessionKey is not at hand. start: optional, the unique label the new session takes, its position in a team; refused while another session holds it, unless that one is below you and has ended, when its label moves to <label>~<id>.",
     }),
   ),
   title: Type.Optional(
     Type.String({
       minLength: 1,
       description:
-        'action=start only. Required. A few words naming the job, like "Working on UI" or "Chasing the login bug" -- what you would call this chat in a list, and the short line people see for this session in the team tree and beside its messages. Under 48 characters; longer titles are trimmed at a word boundary.',
+        'start only. Required. A few words naming the job, like "Working on UI": the short line people see for this session in lists, the team tree and beside its messages. Under 48 characters.',
     }),
   ),
   description: Type.Optional(
     Type.String({
       minLength: 1,
       description:
-        "action=start only. Optional. One sentence saying what this chat is for, shown under the title. Under 200 characters.",
+        "start only. One sentence saying what this chat is for, shown under the title. Under 200 characters.",
     }),
   ),
   pinnedFiles: Type.Optional(
     Type.Array(Type.String({ minLength: 1 }), {
       description:
-        "action=start only. Optional. Files pinned to the new session, as paths in its workspace, such as its directive and the shared one for its level. It gets their full text before its first model call and again after each compaction. Files and texts together up to 20. To change a file's text, edit it and tell the session; on a live session, use the pins tool.",
+        "start only. Workspace paths of files pinned to the new session: it gets their full text before its first model call and after each compaction. Up to 20 files and texts together. To change a file's text, edit it and tell the session; on a live session, use the pins tool.",
     }),
   ),
   pinnedText: Type.Optional(
     Type.Array(Type.String({ minLength: 1 }), {
-      description: "action=start only. Optional. Texts pinned to the new session, given like pinnedFiles.",
+      description: "start only. Texts pinned to the new session, given like pinnedFiles.",
     }),
   ),
   skills: Type.Optional(
     Type.Array(Type.String({ minLength: 1 }), {
-      description: "action=start only. Optional. Skills the new session keeps for its life, by name. Up to 8.",
+      description: "start only. Skills the new session keeps for its life, by name. Up to 8.",
     }),
   ),
   tools: Type.Optional(
     Type.Array(Type.String({ minLength: 1 }), {
       description:
-        "action=start only. Optional. Tool names or toolset ids loaded for the new session before its first turn, within its agent's tool policy. A tool named on its own that cannot be loaded fails the start; a toolset's tools the agent may not have are left out and named in the result.",
+        "start only. Tool names or toolset ids loaded for the new session, within its agent's tool policy. A tool named on its own that cannot load fails the start; a toolset's tools the agent may not have are left out and named in the result.",
     }),
   ),
   message: Type.Optional(
     Type.String({
       minLength: 1,
       description:
-        "The message to deliver. Required for action=start and action=send. For action=start, do not put a callback or return sessionKey in this text: the gateway attaches the authoritative sender route separately.",
+        "Required for start and send. On start, do not put a callback or return sessionKey in it: the gateway attaches the authoritative sender route separately.",
     }),
   ),
   hours: Type.Optional(
@@ -87,27 +86,26 @@ const TeammateToolSchema = Type.Object({
       minimum: 0,
       maximum: 168,
       description:
-        "action=wait only. How many hours from now a late answer from the agent on a connected instance may still arrive in this chat. Up to 168; 0 stops waiting. Omitted means 24.",
+        "wait only. Hours from now the connected instance's agent may still answer. Up to 168; 0 stops waiting; omitted means 24.",
     }),
   ),
   replyTo: Type.Optional(
     Type.Array(Type.String({ minLength: 1 }), {
       maxItems: 50,
-      description:
-        "Optional reply IDs this message relates to. Cosmetic correlation only; never used for routing or delivery.",
+      description: "replyIds this message relates to: cosmetic correlation, never routing or delivery.",
     }),
   ),
   model: Type.Optional(
     Type.String({
       minLength: 1,
       description:
-        "action=start only. OMIT THIS unless one of two things is true: the operator asked for a particular model, or a skill, brief, AGENTS.md or team page you are following names one for this work. Absent either, leave it off and let the teammate's own routing decide -- that is the right answer for nearly every chat, and a model is not to be picked because the task feels hard or a dearer one might do better. When one of those two cases does apply: pin the new teammate's session to a named model (provider/model-id, a bare id, or an alias), exactly as an operator pinning it from the dashboard would. The pin is exact and strict -- a model this instance's catalogue does not carry is refused by name and no session is created; an unavailable one falls back down the usual chain. models(action=list) shows what this instance carries.",
+        "start only. OMIT for nearly every chat: routing decides. Name a model only when the operator asked for one, or a skill, brief, AGENTS.md or team page you are following names one for this work, never because the task feels hard or a dearer model might do better. Pins the new session to it (provider/model-id, bare id or alias). Strict: one the catalogue lacks is refused by name and no session is created; an unavailable one falls back down the usual chain. models(action=list) shows the catalogue.",
     }),
   ),
   auto: Type.Optional(
     Type.Boolean({
       description:
-        "action=start only. Start the new teammate's chat on Auto: before its first turn the decision model reads `message` and picks the model and effort for it, from the connected models and the operator's routing. Use it when the operator asked for Auto, or a skill, brief, AGENTS.md or team page you are following says to; otherwise leave it off and let routing decide. Never with `model` or `effort`. Refused, and no session created, when no decision model is connected.",
+        "start only. Starts the new chat on Auto: the decision model reads `message` and picks its model and effort. Only when the operator or your instructions ask for Auto, as with `model`, and never beside `model` or `effort`. Refused when no decision model is connected.",
     }),
   ),
   effort: Type.Optional(
@@ -124,7 +122,7 @@ const TeammateToolSchema = Type.Object({
       ],
       {
         description:
-          "action=start only. The reasoning effort the new teammate runs at. Travels with `model`, is equally strict, and is omitted on the same rule: name a level only when the operator asked for one or your instructions require it, otherwise let the model's routing entry and the instance defaults decide.",
+          "start only. The new session's reasoning effort. As strict as `model` and omitted on its rule: name a level only when the operator asked for one or your instructions require it.",
       },
     ),
   ),
@@ -133,12 +131,12 @@ const TeammateToolSchema = Type.Object({
       minLength: 1,
       maxLength: 64,
       description:
-        "action=start only. The team the new session joins. Left out: the team you lead, else your own. The first start naming a new id founds the team you lead; while you found it, name it on every start, since starts in one turn run together.",
+        "start only. The team the new session joins; left out, the team you lead, else your own. The first start naming a new id founds the team you lead; while founding, name it on every start, since starts in one turn run together.",
     }),
   ),
   role: Type.Optional(
     Type.Union([Type.Literal("manager"), Type.Literal("worker")], {
-      description: "action=start only. manager or worker (a specialist is a worker); default worker in a team.",
+      description: "start only. A specialist is a worker; default worker in a team.",
     }),
   ),
 });
@@ -149,7 +147,7 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
     label: "Teammate",
     name: "teammate",
     description:
-      "Send a message to another agent session. Use action=start with agentId to create a chat, or action=send with an exact sessionKey or unique label. Delivery is durable: an active target is interrupted or steered and an idle target starts a turn. Accepted sends report hopsRemaining for the current causal chain. How sends show is the operator's team_chat_display setting; never narrate, repeat or announce one. ACP harness targets relay their final answer here. The returned replyId and optional replyTo are cosmetic correlation only. An agent that runs on a connected instance answers in this chat and may take a long time: each send lets its answer arrive for 24 hours, and action=wait with agentId and hours changes that. wait returns at once and never blocks; the answer wakes you when it comes.",
+      "Message another agent session: action=start with agentId creates a chat, action=send targets an exact sessionKey or unique label. Delivery is durable: an active target is interrupted or steered and an idle target starts a turn. Accepted sends report hopsRemaining for the causal chain. How sends show is the operator's team_chat_display setting; never narrate, repeat or announce one. ACP harness targets relay their final answer here. An agent on a connected instance answers in this chat, up to 24 hours after each send; action=wait with agentId and hours changes that. wait returns at once and never blocks; the answer wakes you.",
     parameters: TeammateToolSchema,
     execute: async (toolCallId, args, _signal, onUpdate) => {
       const input = args as Record<string, unknown>;
