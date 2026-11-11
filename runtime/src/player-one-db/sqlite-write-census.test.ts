@@ -526,6 +526,16 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
     route: "sync",
     note: "schema step for teams: creates teams, team_members and the members' agent index (IF NOT EXISTS), once from migratePlayerOneDb when 1p.db opens, before any handler or run exists.",
   },
+  "player-one-db/locks-schema.ts": {
+    store: "1p.db",
+    route: "sync",
+    note: "schema step for locks: creates locks and its two indexes (IF NOT EXISTS), once from migratePlayerOneDb when 1p.db opens, before any handler or run exists.",
+  },
+  "locks/store.ts": {
+    store: "1p.db",
+    route: "slot",
+    note: "the installation's locks (locks): every write is one BEGIN IMMEDIATE, or one statement, through the slot, when a session claims, waits for or releases a lock, the operator breaks one, a time-out falls due, an owed wake is accepted, or ended rows past their week are pruned. Agent-paced; nothing on a turn writes but the lock tool itself.",
+  },
   "teams/store.ts": {
     store: "1p.db",
     route: "slot",

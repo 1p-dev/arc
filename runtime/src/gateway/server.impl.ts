@@ -85,6 +85,7 @@ import { clearStartupDegraded, markStartupDegraded } from "../infra/startup-degr
 import { enqueueSystemEvent } from "../infra/system-events.js";
 import { scheduleGatewayUpdateCheck } from "../infra/update-startup.js";
 import { startFoldUnindexedSweep } from "../knowledge/fold-unindexed-sweep.js";
+import { startLockService, stopLockService } from "../locks/sweeper.js";
 import { readChatTraceClientId, traceChat } from "../logging/chat-trace.js";
 import { startDiagnosticHeartbeat, stopDiagnosticHeartbeat } from "../logging/diagnostic.js";
 import { createSubsystemLogger, runtimeForLogger } from "../logging/subsystem.js";
@@ -2377,6 +2378,10 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       // that a minimal test gateway is not one; the sweep reads
       // `getA2aTransport()` itself and reports honestly when nothing is bound.
       scheduleA2aPendingExchangeSweep();
+      // The installation's locks: settle the time-outs that fell due while the
+      // gateway was down, send the wakes a restart cut off, and arm for the next
+      // deadline. After the queue is bound, since every wake goes through it.
+      void startLockService().catch((err) => logSessionInput.warn(`evt=lock-service-start-failed error=${String(err)}`));
     }
   }
   if (!minimalTestGateway) {
@@ -2749,6 +2754,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     },
     foldUnindexedSweepStop: stopFoldUnindexedSweep,
     sessionInputStop: () => {
+      stopLockService();
       sessionInputService?.stop();
       clearGatewaySessionInputRuntime();
       clearGatewayConnectionRuntime(connectionService?.runtime);

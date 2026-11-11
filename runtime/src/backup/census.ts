@@ -723,6 +723,12 @@ export const CENSUS: readonly CensusEntry[] = [
     { owner: "instance" },
     "Each team's members: an agent's role, title and notes in that team, and whom it reports to.",
   ),
+  table(
+    "1p.db",
+    "locks",
+    { owner: "leave" },
+    "Claims on shared resources and their queues, in flight: they name the source's sessions and time out on their own.",
+  ),
   table("1p.db", "trash_index", { owner: "leave" }, "The trash index, with the trash it indexes."),
   table("1p.db", "player_one_meta", { owner: "keepTarget" }, "Schema and migration markers of this instance."),
 

@@ -157,6 +157,12 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   // as an instruction to stop, never as a lock -- see dev-skills/system-entry-turns.
   "job-cancelled-stop",
   "timer-callback", // a scheduled callback injected into its originating chat
+  // A lock this chat claimed came to it from the queue, timed out, was broken
+  // by the operator, or the wait for it ran out (`locks/notice.ts`). A turn
+  // with the chat's tools, delivered the way a timer callback is, so the agent
+  // carries on, stops, or claims again; listed in
+  // ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES. Drawn as a short strip.
+  "lock",
   // A scheduled task failed, timed out, lost its delivery path, or recovered
   // after a run of failures. Delivered as a turn into the owner's own chat so
   // the agent says it in their language; absent from
@@ -541,6 +547,7 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   "job-completion": "keep", // a delegated job's outcome and summary
   "job-cancelled": "keep", // a delegated job was cancelled
   "timer-callback": "keep", // what a scheduled callback asked for
+  "lock": "omit", // a lock changed hands; the locks table is the record
   "operator-request": "keep", // the operator's answer, and the chat it went to
   "a2a-pair-approved": "keep", // which peer may use which agent
   "a2a-pair-revoked": "keep",

@@ -40,6 +40,9 @@ export const ENGRAM_COMPLETION_ONLY_SYSTEM_PROMPT =
 const ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES = new Set<SystemEntryType>([
   "audio-transcript-ready",
   "timer-callback",
+  // A lock came to this chat, timed out, was broken or the wait ran out
+  // (`locks/notice.ts`): the turn exists to carry on, stop or claim again.
+  "lock",
   "browser-handback",
   "browser-control-request",
   "connection-status",

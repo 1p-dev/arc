@@ -22,6 +22,7 @@ import { ensureAgentProfilesSchema } from "./agent-profiles-schema.js";
 import { ensureProjectParentsSchema } from "./project-parents-schema.js";
 import { ensureShareKindTables } from "./share-kinds-schema.js";
 import { ensureShareTables } from "./share-schema.js";
+import { ensureLocksSchema } from "./locks-schema.js";
 import { ensureTeamsSchema } from "./teams-schema.js";
 
 const BROWSER_PROFILE_BINDINGS_SCHEMA_VERSION = 26;
@@ -157,7 +158,13 @@ const AGENT_PROFILES_SCHEMA_VERSION = PROJECT_PARENTS_SCHEMA_VERSION + 1;
  * agent profiles, never a literal.
  */
 const TEAMS_SCHEMA_VERSION = AGENT_PROFILES_SCHEMA_VERSION + 1;
-export const PLAYER_ONE_DB_SCHEMA_VERSION = TEAMS_SCHEMA_VERSION;
+/**
+ * Locks (private-repo/1p/plans/arc/sections/06-approvals-secrets-and-locks.md):
+ * the `locks` table and its two indexes, owned by `ensureLocksSchema` in
+ * `locks-schema.ts`. A new table only. Chained after teams, never a literal.
+ */
+const LOCKS_SCHEMA_VERSION = TEAMS_SCHEMA_VERSION + 1;
+export const PLAYER_ONE_DB_SCHEMA_VERSION = LOCKS_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -2563,6 +2570,7 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
   ensureProjectParentsSchema(db);
   ensureAgentProfilesSchema(db);
   ensureTeamsSchema(db);
+  ensureLocksSchema(db);
   ensureChatHistoryColumns(db);
   ensureSessionReportRepairColumns(db);
   ensureSessionIndexMetadataColumns(db);

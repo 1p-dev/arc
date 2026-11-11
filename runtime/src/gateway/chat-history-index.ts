@@ -2671,6 +2671,7 @@ export const NOTHING_BELOW_MAX_BYTES = 32 * 1024;
 const TURN_OPENING_SYSTEM_ENTRY_TYPES: ReadonlySet<string> = new Set([
   "share-wake",
   "timer-callback",
+  "lock",
   "job-completion",
   "job-cancelled",
   "job-cancelled-stop",
