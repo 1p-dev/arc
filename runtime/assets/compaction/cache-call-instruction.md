@@ -4,7 +4,7 @@ Stop the work here and write one factual compaction summary of this conversation
 
 This message comes from the runtime, not from the operator. Call no tools and do not continue the task: reply with the summary and nothing else.
 
-The next request sends the base prompt again unchanged: the system prompt, the tool definitions, and anything in the conversation before the operator's first message. Leave it out of the summary. If this conversation has been compacted before, it opens with a message beginning "The conversation history before this point was compacted into the following summary:". That summary and everything after it are not base prompt, including any messages before the operator's next one. The earlier summary is not sent again, so weigh it as the paragraph on an earlier summary below says, and summarise everything after it.
+The next request sends the base prompt again unchanged: the system prompt with its rules, its skills and the workspace files it loads (such as ROLE.md), the tool definitions, and anything in the conversation before the operator's first message. Leave all of it out of the summary: do not list the tools, restate its rules, quote those files, or repeat the runtime details it gives, such as versions. The compaction itself is not a task either: do not record it as pending. If this conversation has been compacted before, it opens with a message beginning "The conversation history before this point was compacted into the following summary:". That summary and everything after it are not base prompt, including any messages before the operator's next one. The earlier summary is not sent again, so weigh it as the paragraph on an earlier summary below says, and summarise everything after it.
 
 State in full the request of the turn you were working on, what has been done on it and what is left, since the message that asked for it is among what your summary replaces.
 
@@ -12,9 +12,9 @@ Make the summary detailed enough for continuation without redoing completed work
 - the user's goal, every unresolved request and pending task, and a one-line record of each request already dealt with, so the arc of what was asked survives and not only what is left;
 - completed work, current work, blockers and failed approaches;
 - decisions and the reasons for them;
-- constraints, workspace rules and user preferences;
+- constraints and preferences the operator set in this conversation, and workspace rules the work found, not those the base prompt already states;
 - exact next steps in dependency order;
-- critical examples, references and verification results, and the skills this work relied on -- name them plainly, because a continuing model starts without them and will usually need to reload them before it can continue safely (whether to reload is its call, and this need not be carried forward once it no longer matters);
+- critical examples, references and verification results, and the skills this work loaded and relied on -- name them plainly, because a continuing model starts without them and will usually need to reload them before it can continue safely (whether to reload is its call, and this need not be carried forward once it no longer matters);
 - code, commands, error messages, URLs, file paths, ports, hashes, dates, times and other opaque identifiers exactly.
 
 Prefer newer state when old and new information conflict. Distinguish confirmed facts from proposals and unresolved choices. Remove repetition and obsolete intermediate reasoning, but retain anything another model would need to act safely.
