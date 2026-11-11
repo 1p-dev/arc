@@ -2,10 +2,12 @@
 // A2A reply steps). Stored role is "user" so the model treats it as input,
 // but it is NOT operator content. Renders exactly like a normal assistant
 // reply -- the sending agent's avatar, name, and layout -- with a tinted body
-// so it reads as a teammate speaking rather than this session's own agent,
-// and a "from conversation" footer link (in the model-name slot, before the copy
-// button) to the sender's session. Avatars and names open the AGENT's page;
-// only the footer link routes to the session. Routed here by UserMessage via
+// so it reads as a teammate speaking rather than this session's own agent.
+// Avatars and names open the AGENT's page; the name of the other end's CHAT, in
+// the header beside its agent, opens that chat (the viewed chat is not named).
+// When that chat has no name to draw, a "from conversation" / "to conversation"
+// footer link (in the model-name slot, before the copy button) is the way in.
+// Routed here by UserMessage via
 // `metadata.custom.interSession` (runtime `provenance.kind === "inter_session"`).
 import { Fragment, memo, useContext, useMemo, useRef, type ReactNode } from "react";
 import { ArrowRight, BadgeCheck } from "lucide-react";
@@ -32,7 +34,7 @@ import {
 } from "@/lib/a2a-connections";
 import { useChatSpeakerContacts } from "@/components/chat/chat-speakers-context";
 import { useHostedChat } from "@/components/chat/hosted-chat-context";
-import { SessionShortLine } from "@/components/chat/SessionPlace";
+import { SessionShortLine, sessionLine } from "@/components/chat/SessionPlace";
 import { useSiteName } from "@/contexts/SiteSettingsContext";
 import { useKnownSession } from "@/hooks/useKnownSession";
 import { cn } from "@/lib/utils";
@@ -62,7 +64,7 @@ export interface TeamChatMessageCardProps {
   sourceSessionKey?: string;
   text: string;
   createdAt?: Date;
-  /** Small coloured note in the footer (before "from conversation"), e.g. a
+  /** Small coloured note in the footer (before any "from conversation" link), e.g. a
    *  subagent task outcome: "Task completed — Team chat test". */
   statusNote?: TeamChatStatusNote;
   /** First-class thread metadata. Legacy callers may still pass only
@@ -178,7 +180,7 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
   // Marker-parsed records (CLI transcripts, see parseTeamChatModelText in
   // message-converter) name only the OTHER end -- the blank side is this
   // chat's own agent. `||` (not `??`) so empty-string ids fall through.
-  const { agentName: currentAgentId } = useChatComposer();
+  const { agentName: currentAgentId, sessionKey: viewedSessionKey } = useChatComposer();
   const isOutgoing = teamChat?.direction === "outgoing";
   const sourceSessionKey = teamChat?.fromSessionKey || legacySourceSessionKey;
   const destinationSessionKey = teamChat?.toSessionKey;
@@ -282,6 +284,15 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
   const betweenLocalSessions = !wordsFromElsewhere && !peerSend && !shareSend;
   const sourceSession = useKnownSession(betweenLocalSessions ? sourceSessionKey : undefined);
   const destinationSession = useKnownSession(betweenLocalSessions && isOutgoing ? destinationSessionKey : undefined);
+  // THE CHAT THE READER IS IN is not named on its own card (operator,
+  // 2026-11-11: "we know the chat we're in already"): that end keeps its agent,
+  // its face and its role, and the other end's chat name says where the message
+  // went or came from. Decided by the session key, so two chats that share a
+  // title are still told apart. A card drawn with no chat open (no key) names
+  // both ends.
+  const isViewedChat = (key: string | undefined) => Boolean(viewedSessionKey) && key === viewedSessionKey;
+  const sourceIsViewed = isViewedChat(sourceSessionKey);
+  const destinationIsViewed = isViewedChat(destinationSessionKey);
   // WHO IT WENT TO, when the row says: the other side's latest speaker as the
   // runtime recorded them when this send was written (`remoteRecipient`), drawn
   // with the name and face their own card is drawn with and the same muted
@@ -346,12 +357,26 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
   const displayText = cleanTeamChatDisplayText(text);
   const threadStatus = statusNote;
   const routeLabel = peerSend ? A2A_PEER_SEND_ROUTE_LABEL : isOutgoing ? "to conversation" : "from conversation";
+  // WHERE THE OTHER END'S CHAT IS OPENED FROM (operator, 2026-11-11: "make the
+  // chat name a link to the conversation and remove 'to conversation'"). The
+  // header names each end's chat when it can (`SessionShortLine`) and that name
+  // is the link: the other end's (the destination of a send, the sender of a
+  // message), and also the sender's own on a send between two chats the reader
+  // is in neither of. The chat the reader is in is never linked. An end with no
+  // name to draw (a session no team read has described, a chat with no title,
+  // description or arc label), or a card whose header draws no names (a notice),
+  // has nothing in the header to link, so the footer link stays as the way in.
+  const headerDrawsOtherEnd = teamChat?.direction !== "notice" && (isOutgoing || Boolean(senderAgentPageId));
+  const otherEndSession = isOutgoing ? destinationSession : sourceSession;
+  const otherEndIsViewed = isOutgoing ? destinationIsViewed : sourceIsViewed;
+  const headerNamesOtherEnd = headerDrawsOtherEnd && Boolean(sessionLine(otherEndSession));
+  const footerChatLink = Boolean(path) && !otherEndIsViewed && !headerNamesOtherEnd;
   // The footer's parts, dot-separated. "from conversation" and "to conversation"
-  // show only as a link: with no session to open they say nothing (operator,
-  // 2026-10-13: "dont show 'from conversation' if there's no link to show"). A
-  // peer send's label says where the words went, so it stays as text, and a
-  // coding harness's message says how it arrived: "via MCP" (operator,
-  // 2026-10-13: "shouldnt we say 'via MCP'").
+  // show only as a link, and only when the header carries none: with no session
+  // to open they say nothing (operator, 2026-10-13: "dont show 'from
+  // conversation' if there's no link to show"). A peer send's label says where
+  // the words went, so it stays as text, and a coding harness's message says
+  // how it arrived: "via MCP" (operator, 2026-10-13: "shouldnt we say 'via MCP'").
   const viaMcp = isMcpHarnessPeerId(resolvedRemoteAuthor?.peerId);
   // The tinted card: a press anywhere on it opens or folds a long message.
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -362,7 +387,7 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
   }
   if (viaMcp) {
     footerParts.push(<span data-team-chat-via="mcp">via MCP</span>);
-  } else if (path) {
+  } else if (path && footerChatLink) {
     footerParts.push(
       <button onClick={() => navigate(path)} className="underline hover:text-foreground" title={identitySessionKey}>
         {routeLabel}
@@ -436,13 +461,13 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
             ) : (
               <span className="truncate">{senderDisplayName}</span>
             )}
-            <SessionShortLine session={sourceSession} />
+            <SessionShortLine session={sourceSession} here={sourceIsViewed} to={parsedSourceSession.path} />
             </span>
             <span className="sr-only">to</span>
             <span className="flex min-w-0 max-w-full items-center gap-1.5">
             <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
             {/* Avatar and name open the AGENT's page like every other avatar;
-                the footer's "to conversation" link carries the session redirect. */}
+                the chat's own name, after them, opens the session. */}
             {peerSendRecipient ? (
               // A face and a name with no page here, so neither is a link.
               <span className="flex min-w-0 items-center gap-1.5" data-a2a-peer-send-to="true">
@@ -492,7 +517,7 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
             ) : (
               <span className="ml-1.5 truncate">{destinationDisplayName}</span>
             )}
-            <SessionShortLine session={destinationSession} />
+            <SessionShortLine session={destinationSession} here={destinationIsViewed} to={parsedDestinationSession.path} />
             </span>
           </>
         ) : senderAgentPageId ? (
@@ -508,7 +533,7 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
             {connectionLabelMark}
             {showRemoteAgentBadge ? <RemoteAgentBadge /> : null}
             {foreignAgentMark}
-            <SessionShortLine session={sourceSession} />
+            <SessionShortLine session={sourceSession} here={sourceIsViewed} to={parsedSourceSession.path} />
           </>
         ) : (
           <>

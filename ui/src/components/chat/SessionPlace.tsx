@@ -1,5 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Link } from "react-router-dom";
 import type { KnownSession } from "@/hooks/useKnownSession";
 import { cn } from "@/lib/utils";
 
@@ -66,22 +66,6 @@ export function sessionPlace(
 }
 
 /**
- * "arc1-ui-lead · in team-7c41 · leads team-a1b2": the place on one line, as
- * the tree tool words it, for a team-chat card's popup. `shown` is a line
- * already on screen, so the label is not said twice.
- */
-export function sessionPlaceLine(session: KnownSession | undefined, shown?: string): string | undefined {
-  const place = sessionPlace(session);
-  if (!place) return undefined;
-  const parts = [
-    place.label && place.label !== shown ? place.label : undefined,
-    place.team ? `in ${place.team}` : undefined,
-    place.led ? `leads ${place.led}` : undefined,
-  ].filter(Boolean);
-  return parts.length > 0 ? parts.join(" · ") : undefined;
-}
-
-/**
  * The team rows of the hover card the strip, its "+N" list and the team map
  * share: the team the session is in and the team it leads, a row each under a
  * quiet label, and only the rows that apply. Nothing outside an arc.
@@ -111,51 +95,61 @@ export function SessionTeamRows({ session }: { session: KnownSession | undefined
 const SHORT_LINE_CLASS = "min-w-0 shrink-[999] truncate font-normal text-muted-foreground";
 
 /**
- * One side of a team-chat card's header, after the agent's name: the session's
- * role, then its short line. The line is the title its starter gave it; with
- * no title, the start of its description; in an arc with neither, its label.
- * When there is more to say (the full description, the label and the teams)
- * the line is a link that opens it in a popup on the card.
+ * The short line a session is known by on a team-chat card: the title its
+ * starter gave it; with no title, the start of its description; in an arc with
+ * neither, its label. Nothing when none of them is set, and the card then has
+ * no name to draw for that chat.
  */
-export function SessionShortLine({ session }: { session: KnownSession | undefined }) {
+export function sessionLine(session: KnownSession | undefined): string | undefined {
+  if (!session) return undefined;
+  return (
+    session.displayName?.trim() ||
+    session.description?.trim() ||
+    (sessionPlace(session) ? session.label?.trim() || undefined : undefined)
+  );
+}
+
+/**
+ * One side of a team-chat card's header, after the agent's name: the session's
+ * role, then the name of its chat (`sessionLine`).
+ *
+ * The name is the link to that chat (`to`), a plain link and no popup (operator,
+ * 2026-11-11). It is plain words when the caller has no route to give it.
+ *
+ * `here` marks the side whose chat the reader is in, decided by the caller from
+ * the session key. That side keeps its role and says no name: the reader knows
+ * the chat they are in, and the other side's name is what tells them where a
+ * message went or came from (operator, 2026-11-11).
+ */
+export function SessionShortLine({
+  session,
+  here = false,
+  to,
+}: {
+  session: KnownSession | undefined;
+  here?: boolean;
+  to?: string | null;
+}) {
   if (!session) return null;
-  const title = session.displayName?.trim() || undefined;
-  const description = session.description?.trim() || undefined;
-  const line = title ?? description ?? (sessionPlaceLine(session) ? session.label?.trim() : undefined);
-  const place = sessionPlaceLine(session, line);
   const role = <SessionRoleBadge session={session} />;
+  const line = here ? undefined : sessionLine(session);
   if (!line) return role;
-  if (!description && !place) {
-    return (
-      <>
-        {role}
-        <span className={SHORT_LINE_CLASS}>{line}</span>
-      </>
-    );
-  }
   return (
     <>
       {role}
-      <Popover>
-        <PopoverTrigger
+      {to ? (
+        <Link
+          to={to}
           className={cn(
             SHORT_LINE_CLASS,
-            "cursor-pointer rounded-sm underline decoration-border underline-offset-2 hover:text-foreground aria-expanded:text-foreground",
+            "rounded-sm underline decoration-border underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           )}
         >
           {line}
-        </PopoverTrigger>
-        <PopoverContent
-          arrow
-          align="start"
-          aria-label="About this session"
-          className="w-80 max-w-[calc(100vw-2rem)] p-3 text-xs leading-5"
-        >
-          {title && <div className="text-sm font-semibold leading-5">{title}</div>}
-          {place && <div className="text-muted-foreground">{place}</div>}
-          {description && <p className="mt-1 whitespace-pre-wrap break-words">{description}</p>}
-        </PopoverContent>
-      </Popover>
+        </Link>
+      ) : (
+        <span className={SHORT_LINE_CLASS}>{line}</span>
+      )}
     </>
   );
 }

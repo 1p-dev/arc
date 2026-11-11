@@ -2,9 +2,9 @@
 
 import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { TeamChatMessageCard } from "@/components/chat/TeamChatMessageCard";
 import type { GatewayClient } from "@/gateway/client";
 import { GatewayContext } from "@/gateway/store";
@@ -51,9 +51,17 @@ vi.mock("@/monitors/hooks", () => ({
 // The team hook's event subscription wants the live stream; its request is what the last test is about.
 vi.mock("@/gateway/useOrchestrationEvents", () => ({ useOrchestrationEvents: () => {} }));
 
+// The chat the reader is in: its key, as the composer's context carries it. Most
+// tests draw a card with no chat open.
+const viewing = vi.hoisted(() => ({ sessionKey: undefined as string | undefined }));
+
 vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
-  useChatComposer: () => ({ agentName: "main" }),
+  useChatComposer: () => ({ agentName: "main", sessionKey: viewing.sessionKey }),
 }));
+
+afterEach(() => {
+  viewing.sessionKey = undefined;
+});
 
 vi.mock("@/components/assistant-ui/thread/message-parts", () => ({
   MessageCopyButton: ({ text, className }: { text: string; className?: string }) => (
@@ -390,6 +398,7 @@ describe("TeamChatMessageCard says which sessions a message is between", () => {
         <GatewayContext.Provider value={gw}>
           <TeamChatMessageCard teamChat={teamChat} text="Stop any running checker." />
         </GatewayContext.Provider>
+        <RouteProbe />
       </MemoryRouter>,
     );
   }
@@ -435,32 +444,46 @@ describe("TeamChatMessageCard says which sessions a message is between", () => {
     expect(screen.queryByText("Main")).toBeNull();
   });
 
-  it("a title is shown as each side's short line", () => {
+  it("a title is shown as each side's short line, and is the link to that chat", () => {
     renderBetween([manager, session(WORKER, { displayName: "Finishing the outreach pack check", arcRole: "worker" })]);
-    expect(screen.getByText("Running the guide team")).toBeInTheDocument();
-    expect(screen.getByText("Finishing the outreach pack check")).toBeInTheDocument();
-    // A title with nothing more behind it is plain words, not a link to an empty popup.
-    expect(screen.queryByRole("button", { name: "Finishing the outreach pack check" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Running the guide team" })).toHaveAttribute(
+      "href",
+      "/chat/agent/main/subagent/lead",
+    );
+    expect(screen.getByRole("link", { name: "Finishing the outreach pack check" })).toHaveAttribute(
+      "href",
+      "/chat/agent/main/subagent/w1",
+    );
   });
 
-  it("a missing title falls back to a description link that opens the full text", () => {
+  it("a missing title falls back to the start of the description as the link, and opens no popup", () => {
     renderBetween([manager, session(WORKER, { description: FULL, arcRole: "worker", arcTeam: "team-a1b2" })]);
-    const link = screen.getByRole("button", { name: FULL });
-    expect(link).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByRole("dialog")).toBeNull();
-
+    const link = screen.getByRole("link", { name: FULL });
+    expect(link).toHaveAttribute("href", "/chat/agent/main/subagent/w1");
     fireEvent.click(link);
-    expect(link).toHaveAttribute("aria-expanded", "true");
-    expect(within(screen.getByRole("dialog", { name: "About this session" })).getByText(FULL)).toBeInTheDocument();
+    expect(screen.getByTestId("current-route")).toHaveTextContent("/chat/agent/main/subagent/w1");
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("a title with a description behind it opens the description, the label and the teams", () => {
-    renderBetween([manager, session(WORKER, { displayName: "Finishing the outreach pack check", description: FULL })]);
-    fireEvent.click(screen.getByRole("button", { name: "Running the guide team" }));
-    expect(screen.getByRole("dialog").textContent).toContain("arc1-guide-lead · in team-7c41 · leads team-a1b2");
-    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
-    fireEvent.click(screen.getByRole("button", { name: "Finishing the outreach pack check" }));
-    expect(within(screen.getByRole("dialog")).getByText(FULL)).toBeInTheDocument();
+  it("a title with a description behind it is still only a link: no hover card, popup or trigger", () => {
+    const { container } = renderBetween([
+      manager,
+      session(WORKER, { displayName: "Finishing the outreach pack check", description: FULL }),
+    ]);
+    for (const name of ["Running the guide team", "Finishing the outreach pack check"]) {
+      const link = screen.getByRole("link", { name });
+      expect(link.tagName).toBe("A");
+      expect(link).not.toHaveAttribute("aria-haspopup");
+      expect(link).not.toHaveAttribute("aria-expanded");
+      fireEvent.mouseEnter(link);
+      fireEvent.focus(link);
+      fireEvent.click(link);
+    }
+    // The description and the teams are on the team map's hover card, not on the message.
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(container.querySelector("[aria-haspopup]")).toBeNull();
+    expect(container.textContent).not.toContain(FULL);
+    expect(container.textContent).not.toContain("team-7c41");
   });
 
   it("a speaker on another instance is not a session here, whatever its key says", () => {
@@ -471,6 +494,7 @@ describe("TeamChatMessageCard says which sessions a message is between", () => {
     });
     expect(screen.queryByText("Running the guide team")).toBeNull();
     expect(screen.queryByText("Manager")).toBeNull();
+    expect(screen.queryAllByRole("link")).toHaveLength(0);
   });
 
   it("the strip's own team read is what tells the card: no request beside session_team.get", async () => {
@@ -508,5 +532,142 @@ describe("TeamChatMessageCard says which sessions a message is between", () => {
     expect(screen.getByText("Manager")).toBeInTheDocument();
     expect(screen.getByText("Worker")).toBeInTheDocument();
     expect(request.mock.calls.map(([method]) => method)).toEqual(["session_team.get"]);
+  });
+  describe("the chat the reader is in is not named, and the other chat's name is the link to it", () => {
+    const MANAGER_CHAT = "/chat/agent/main/subagent/lead";
+    const WORKER_CHAT = "/chat/agent/main/subagent/w1";
+    const titled = [
+      session(MANAGER, { displayName: "Running the guide team", arcRole: "manager", arcTeam: "team-7c41" }),
+      session(WORKER, { displayName: "Finishing the outreach pack check", arcRole: "worker", arcTeam: "team-a1b2" }),
+    ];
+    const received: UiTeamChatRecord = {
+      ...between,
+      direction: "incoming",
+      fromSessionKey: WORKER,
+      toSessionKey: MANAGER,
+    };
+    const chatLinks = () => screen.queryAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")]);
+    const footerLink = () => screen.queryByRole("button", { name: /^(to|from) conversation$/ });
+
+    it("a card the viewed chat SENT names only the chat it went to, as the link, and has no footer link", () => {
+      viewing.sessionKey = MANAGER;
+      const { container } = renderBetween(titled);
+      // The reader's own chat: no name. Its agent (twice: sender and recipient are one agent) and its role stay.
+      expect(screen.queryByText("Running the guide team")).toBeNull();
+      expect(screen.getAllByText("Eira")).toHaveLength(2);
+      expect([...container.querySelectorAll("[data-session-role]")].map((badge) => badge.textContent)).toEqual([
+        "Manager",
+        "Worker",
+      ]);
+      // The other chat: its name, and the link to it.
+      expect(chatLinks()).toEqual([["Finishing the outreach pack check", WORKER_CHAT]]);
+      expect(footerLink()).toBeNull();
+      expect(screen.queryByText(/conversation/)).toBeNull();
+
+      fireEvent.click(screen.getByRole("link", { name: "Finishing the outreach pack check" }));
+      expect(screen.getByTestId("current-route")).toHaveTextContent(WORKER_CHAT);
+    });
+
+    it("a card the viewed chat RECEIVED names only the chat it came from, as the link, and has no footer link", () => {
+      viewing.sessionKey = MANAGER;
+      const { container } = renderBetween(titled, received);
+      expect(screen.queryByText("Running the guide team")).toBeNull();
+      expect(screen.getAllByText("Eira")).toHaveLength(1);
+      expect([...container.querySelectorAll("[data-session-role]")].map((badge) => badge.textContent)).toEqual([
+        "Worker",
+      ]);
+      expect(chatLinks()).toEqual([["Finishing the outreach pack check", WORKER_CHAT]]);
+      expect(footerLink()).toBeNull();
+      expect(screen.queryByText(/conversation/)).toBeNull();
+
+      fireEvent.click(screen.getByRole("link", { name: "Finishing the outreach pack check" }));
+      expect(screen.getByTestId("current-route")).toHaveTextContent(WORKER_CHAT);
+    });
+
+    it("is decided by the session key: two chats with one title are still told apart", () => {
+      const same = [
+        session(MANAGER, { displayName: "Weekly check-in", arcRole: "manager" }),
+        session(WORKER, { displayName: "Weekly check-in", arcRole: "worker" }),
+      ];
+      viewing.sessionKey = MANAGER;
+      const asManager = renderBetween(same);
+      expect(screen.getAllByText("Weekly check-in")).toHaveLength(1);
+      expect(chatLinks()).toEqual([["Weekly check-in", WORKER_CHAT]]);
+      asManager.unmount();
+
+      viewing.sessionKey = WORKER;
+      renderBetween(same);
+      expect(screen.getAllByText("Weekly check-in")).toHaveLength(1);
+      expect(chatLinks()).toEqual([["Weekly check-in", MANAGER_CHAT]]);
+    });
+
+    it.each([
+      ["no chat is open", undefined],
+      ["the open chat is neither end", "agent:main:aa:elsewhere"],
+    ])("when %s, both chats are named and each name links to its own chat", (_name, open) => {
+      viewing.sessionKey = open;
+      renderBetween(titled);
+      expect(chatLinks()).toEqual([
+        ["Running the guide team", MANAGER_CHAT],
+        ["Finishing the outreach pack check", WORKER_CHAT],
+      ]);
+      expect(footerLink()).toBeNull();
+    });
+
+    it("a send that reached the open chat names the chat it came from, and never links to the chat the reader is in", () => {
+      viewing.sessionKey = WORKER;
+      renderBetween(titled);
+      expect(screen.queryByText("Finishing the outreach pack check")).toBeNull();
+      expect(chatLinks()).toEqual([["Running the guide team", MANAGER_CHAT]]);
+      // The footer link would have opened the chat already open.
+      expect(footerLink()).toBeNull();
+    });
+
+    it("a chat with no name to draw keeps the footer link as the way in, to the same chat", () => {
+      viewing.sessionKey = MANAGER;
+      // Known, but with no title, description or arc label: nothing to make a link of.
+      const sent = renderBetween([titled[0]!, session(WORKER, {})]);
+      expect(chatLinks()).toEqual([]);
+      fireEvent.click(screen.getByRole("button", { name: "to conversation" }));
+      expect(screen.getByTestId("current-route")).toHaveTextContent(WORKER_CHAT);
+      sent.unmount();
+
+      // The same for a message it received, and for a chat no team read has described.
+      renderBetween([], received);
+      expect(chatLinks()).toEqual([]);
+      fireEvent.click(screen.getByRole("button", { name: "from conversation" }));
+      expect(screen.getByTestId("current-route")).toHaveTextContent(WORKER_CHAT);
+    });
+
+    it("the footer link stays for the end that has no name even when the other end is linked in the header", () => {
+      renderBetween([titled[0]!, session(WORKER, {})]);
+      expect(chatLinks()).toEqual([["Running the guide team", MANAGER_CHAT]]);
+      fireEvent.click(screen.getByRole("button", { name: "to conversation" }));
+      expect(screen.getByTestId("current-route")).toHaveTextContent(WORKER_CHAT);
+    });
+
+    it("a notice draws no chat names, so its footer link is still the way in", () => {
+      viewing.sessionKey = MANAGER;
+      renderBetween(titled, { ...received, direction: "notice" });
+      expect(screen.getByText("Team chat")).toBeInTheDocument();
+      expect(chatLinks()).toEqual([]);
+      fireEvent.click(screen.getByRole("button", { name: "from conversation" }));
+      expect(screen.getByTestId("current-route")).toHaveTextContent(WORKER_CHAT);
+    });
+
+    it("a card carrying only its sender's key (a task completion, an old reply) links the sender's chat from the header", () => {
+      viewing.sessionKey = MANAGER;
+      const gw = {} as GatewayClient;
+      rememberSessions(gw, titled);
+      render(
+        <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+          <GatewayContext.Provider value={gw}>
+            <TeamChatMessageCard sourceSessionKey={WORKER} text="Done." />
+          </GatewayContext.Provider>
+        </MemoryRouter>,
+      );
+      expect(chatLinks()).toEqual([["Finishing the outreach pack check", WORKER_CHAT]]);
+      expect(footerLink()).toBeNull();
+    });
   });
 });
