@@ -58,7 +58,7 @@ A right-click on a card offers **Open agent**, **Edit member** (the Members tab)
 A card can say:
 
 - **Not in <project>** with **Add to project**: the agent is not in the project on screen. The member stays and nothing breaks; the warning advises adding the agent so it can take work there. **Add to project** does what the Manage Project page's Agents panel does, bringing the agent's main Memory Space and its own Workspace with it, and a sandboxed agent first asks **Confirm this project change**.
-- **Missing** with "This agent no longer exists.": the agent was deleted. Remove it with the cross on the Members tab; the runtime also drops such members the next time it starts.
+- **Missing** with "This agent no longer exists.": the agent's files are gone without it being deleted (deleting an agent takes it out of its teams at once). Remove it with the cross on the Members tab; the runtime also drops such members the next time it starts.
 - A neutral card while the agents are still loading, never Missing.
 
 The Not in warnings follow the project selected in the sidebar, so switching project changes which members carry one. With **All projects** or Projects off there is nothing to compare against, so none show.

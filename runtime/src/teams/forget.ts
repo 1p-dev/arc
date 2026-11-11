@@ -1,12 +1,12 @@
 /**
  * An agent's memberships go with the agent.
  *
- * `forgetAgentTeamMemberships` is the step agent deletion is to call: the
- * agent profiles session adds it to `removeAgentRecord`, the one door for what
- * is stored about an agent (LOG.md, 2026-11-11). Until that step exists, the
- * boot sweep (`sweepTeamMembershipsOfUnregisteredAgents`) is what removes a
- * deleted agent's memberships, at the next boot; it also catches an agent an
- * older image or a hand edit removed.
+ * `forgetAgentTeamMemberships` is the `team_memberships` step of
+ * `removeAgentRecord` (`agents/agent-record/remove.ts`), the one door for what
+ * is stored about an agent, so every delete path removes the agent's
+ * memberships at once. The boot sweep (`sweepTeamMembershipsOfUnregisteredAgents`)
+ * catches what that door never saw: an agent an older image or a hand edit
+ * removed.
  *
  * The sweep fails closed. Team rows are written by the operator, not worked
  * out again at every boot as the guessed profile rows are

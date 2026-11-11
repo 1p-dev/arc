@@ -2,9 +2,9 @@
  * The teams step of the boot (gateway/player-one-boot.ts), after core agents
  * are provisioned and their project links reconciled:
  *
- * 1. the memberships of agents that are gone are removed (`forget.ts`), since
- *    agent deletion does not call `forgetAgentTeamMemberships` yet, and an
- *    older image or a hand edit leaves them behind too;
+ * 1. the memberships of agents that are gone are removed (`forget.ts`): agent
+ *    deletion removes them at once through `removeAgentRecord`, so this
+ *    catches what an older image or a hand edit left behind;
  * 2. a team in no project is linked to the Default Project, as every other
  *    entity falls back. A full restore brings teams without their project
  *    links (the project graph does not carry `team` in this version), so this
