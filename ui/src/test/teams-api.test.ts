@@ -10,6 +10,8 @@ import {
   parseTeam,
   removeTeamMember,
   setTeamMember,
+  TeamRefusalError,
+  teamRefusalCode,
   updateTeam,
 } from "@/gateway/teamsApi";
 
@@ -42,7 +44,7 @@ describe("teams calls use the contract's method names and params", () => {
     ["teams.member.set", (g: GatewayClient) => setTeamMember(g, "team-1", { agentId: "a", reportsTo: null }), "teams.member.set", { teamId: "team-1", agentId: "a", reportsTo: null }],
     ["teams.member.remove", (g: GatewayClient) => removeTeamMember(g, "team-1", "a"), "teams.member.remove", { teamId: "team-1", agentId: "a" }],
   ] as const)("%s", async (_name, run, method, params) => {
-    const { gateway, request } = gatewayAnswering({ ok: true, payload: { teams: [WIRE_TEAM], team: WIRE_TEAM } });
+    const { gateway, request } = gatewayAnswering({ ok: true, payload: { ok: true, teams: [WIRE_TEAM], team: WIRE_TEAM } });
     await run(gateway);
     expect(request).toHaveBeenCalledWith(method, params);
   });
@@ -56,7 +58,7 @@ describe("teams calls use the contract's method names and params", () => {
 
 describe("a team is parsed once, at the wire", () => {
   it("keeps the fields and `inProject` only where the runtime sent it", async () => {
-    const { gateway } = gatewayAnswering({ ok: true, payload: { teams: [WIRE_TEAM] } });
+    const { gateway } = gatewayAnswering({ ok: true, payload: { ok: true, teams: [WIRE_TEAM] } });
     const [team] = await listTeams(gateway, "p1");
     expect(team.members.map((m) => [m.agentId, m.reportsTo, m.inProject])).toEqual([
       ["lead", null, true],
@@ -77,20 +79,54 @@ describe("a team is parsed once, at the wire", () => {
   });
 });
 
-describe("a refusal reaches the page in the runtime's own words", () => {
-  it("throws the payload's message", async () => {
-    const { gateway } = gatewayAnswering({
-      ok: false,
-      payload: { error: "reports_to_loop", message: "Ana cannot report to Bo: Bo already reports to Ana." },
-    });
-    await expect(setTeamMember(gateway, "team-1", { agentId: "ana", reportsTo: "bo" })).rejects.toThrow(
-      "Ana cannot report to Bo: Bo already reports to Ana.",
-    );
+/**
+ * The runtime answers a refusal as a SUCCESSFUL frame whose payload is
+ * `{ ok: false, code, message, field? }` (`runtime/src/teams/rpc.ts`), the
+ * shape `shares.*` answers in. Every call must throw it, never read it as data.
+ */
+describe("a refusal in a successful frame is thrown with its sentence, code and field", () => {
+  const refusal = (code: string, message: string, field?: string) => ({
+    ok: true,
+    payload: { ok: false, code, message, ...(field ? { field } : {}) },
   });
 
-  it("falls back to the frame's error message", async () => {
-    const { gateway } = gatewayAnswering({ ok: false, error: { code: "INVALID_REQUEST", message: "No team team-9." } });
-    await expect(getTeam(gateway, "team-9")).rejects.toThrow("No team team-9.");
+  it.each([
+    ["teams.list for an unknown project", (g: GatewayClient) => listTeams(g, "nope"), "project_not_found"],
+    ["teams.get outside the project named", (g: GatewayClient) => getTeam(g, "team-1", "p2"), "team_not_in_project"],
+    ["teams.create with too long a name", (g: GatewayClient) => createTeam(g, { name: "x".repeat(81) }), "team_text_invalid"],
+    ["teams.update of an unknown team", (g: GatewayClient) => updateTeam(g, "team-9", { name: "x" }), "team_not_found"],
+    ["teams.delete of an unknown team", (g: GatewayClient) => deleteTeam(g, "team-9"), "team_not_found"],
+    ["teams.member.set closing a loop", (g: GatewayClient) => setTeamMember(g, "team-1", { agentId: "ana", reportsTo: "bo" }), "team_reports_to_loop"],
+    ["teams.member.remove of a non-member", (g: GatewayClient) => removeTeamMember(g, "team-1", "zed"), "team_member_not_found"],
+  ] as const)("%s", async (_name, run, code) => {
+    const { gateway } = gatewayAnswering(refusal(code, `Refused: ${code}.`));
+    const error = await run(gateway).then(() => null, (cause: unknown) => cause);
+    expect(error).toBeInstanceOf(TeamRefusalError);
+    expect(teamRefusalCode(error)).toBe(code);
+    expect((error as Error).message).toBe(`Refused: ${code}.`);
+  });
+
+  it("carries the field a text refusal names", async () => {
+    const { gateway } = gatewayAnswering(refusal("team_text_invalid", "The title is too long.", "title"));
+    const error = await setTeamMember(gateway, "team-1", { agentId: "ana", title: "x" }).catch((cause: unknown) => cause);
+    expect((error as TeamRefusalError).field).toBe("title");
+  });
+
+  it("does not read a refused delete as done", async () => {
+    const { gateway } = gatewayAnswering(refusal("team_not_found", "There is no team team-9."));
+    await expect(deleteTeam(gateway, "team-9")).rejects.toThrow("There is no team team-9.");
+  });
+
+  it("does not read a refused list as no teams", async () => {
+    const { gateway } = gatewayAnswering(refusal("project_not_found", "There is no project nope."));
+    await expect(listTeams(gateway, "nope")).rejects.toThrow("There is no project nope.");
+  });
+
+  it("throws a failed frame with the frame's message and code", async () => {
+    const { gateway } = gatewayAnswering({ ok: false, error: { code: "UNAVAILABLE", message: "The teams store is not open." } });
+    const error = await getTeam(gateway, "team-9").catch((cause: unknown) => cause);
+    expect((error as Error).message).toBe("The teams store is not open.");
+    expect(teamRefusalCode(error)).toBe("UNAVAILABLE");
   });
 
   it("refuses a write that answers no team", async () => {

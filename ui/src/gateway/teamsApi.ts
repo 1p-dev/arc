@@ -8,8 +8,12 @@
  * React Query hooks the page reads through are in `pages/teams/team-queries.ts`.
  *
  * A refusal (a loop in "reports to", an agent that cannot be a member, a team
- * that is not there) comes back as an Error carrying the runtime's own
- * sentence, shown as given and never matched on.
+ * that is not there) is a successful frame whose payload is
+ * `{ ok: false, code, message, field? }`, the shape `shares.*` answers in
+ * (`runtime/src/teams/rpc.ts`). It is thrown here as a `TeamRefusalError`: the
+ * sentence to show as given, the code to branch on, and for a text refusal the
+ * field it names. A failed frame (malformed params, the store unavailable) is
+ * thrown the same way, with the frame's own code.
  */
 
 import type { GatewayClient } from "@/gateway/client";
@@ -111,14 +115,34 @@ export function parseTeam(value: unknown): Team | null {
   };
 }
 
+/** A refusal from the runtime: its sentence, its code (`team_not_in_project`, ...) and the field it names. */
+export class TeamRefusalError extends Error {
+  readonly code: string | undefined;
+  readonly field: string | undefined;
+
+  constructor(message: string, code?: string, field?: string) {
+    super(message);
+    this.name = "TeamRefusalError";
+    this.code = code || undefined;
+    this.field = field || undefined;
+  }
+}
+
+/** The refusal code an error carries, if it is a refusal. */
+export function teamRefusalCode(error: unknown): string | undefined {
+  return error instanceof TeamRefusalError ? error.code : undefined;
+}
+
 async function call(gateway: GatewayClient, method: string, params: Record<string, unknown>): Promise<Record<string, unknown>> {
   const res = await gateway.request(method, params);
-  if (res.ok) return record(res.payload);
-  // A deliberate refusal rides the payload as `{ error, message }`, as the
-  // project handlers do; its message is the sentence to show.
-  const refusal = record(res.payload);
-  const message = text(refusal.message) || text(refusal.error) || res.error?.message || `${method} failed`;
-  throw new Error(message);
+  const payload = record(res.payload);
+  if (res.ok && payload.ok !== false) return payload;
+  if (res.ok) {
+    const code = text(payload.code);
+    throw new TeamRefusalError(text(payload.message) || code || `${method} was refused`, code, text(payload.field));
+  }
+  const message = text(payload.message) || res.error?.message || `${method} failed`;
+  throw new TeamRefusalError(message, text(payload.code) || res.error?.code);
 }
 
 async function teamResult(gateway: GatewayClient, method: string, params: Record<string, unknown>): Promise<Team> {
