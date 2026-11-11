@@ -97,9 +97,11 @@ The page updates live when a team changes, so a change made elsewhere appears wi
 
 ## What the assistant can do here today
 
-Explain the page and walk the operator through it. There is no tool for reading or changing a team yet, so the operator makes team changes on the page, and agents do not yet use a team to choose who takes a piece of work. Say so when asked, rather than implying an agent will act on a team.
+Explain the page, and make the change when the operator asks for it; the page updates live.
 
-A team's projects are the exception: where it is available to you, the `project_membership` tool (entity type `team`) lists, adds, removes or sets the projects a team is in, and the Projects tab shows the result live. Pass the project explicitly when acting for the one selected in the sidebar.
+- `team_list` reads the teams in this chat's project with their members, one team by `team_id`, or the teams you are in (`mine`).
+- `team_admin` makes a team (`create`, in this chat's project), changes it (`update`), deletes it (`delete`), and adds or changes a member (`set_member`: role, title, summary, description, who it reports to) or takes one out (`remove_member`). The main agent changes any team and is the only one that creates or deletes; another agent changes only a team in which its role is manager.
+- `project_membership` (entity type `team`) lists, adds, removes or sets the projects a team is in. Pass the project explicitly when acting for the one selected in the sidebar. To add a member's agent to a project, use it with entity type `agent`.
 
 ## Related places
 
@@ -115,4 +117,4 @@ The `web-ui-pages` skill is the authority for any route not listed here -- never
 - The `ui-projects` skill -- the Manage Project page, including its Teams section.
 - The `projects` skill -- what a project is and how membership works.
 
-Coverage is informational for the Teams page and a team's chart and Members tabs: the assistant explains, and the operator changes teams on the page. It is partial on a team's Projects tab, where the `project_membership` tool does the work.
+Coverage is full: the assistant reads and changes teams with `team_list` and `team_admin`, and a team's projects with `project_membership`.

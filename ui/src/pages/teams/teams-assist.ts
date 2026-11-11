@@ -3,29 +3,27 @@ import type { TeamPageTab } from "./team-routes";
 
 /**
  * Site assist for Teams (building-page-assistant). The `ui-teams` skill holds
- * how the page works. No agent tool reads or changes a team yet, so the Teams
- * page and a team's chart and Members tabs are `info`: the assistant explains
- * and the operator acts on the page. A team's Projects tab is `partial`,
- * because the `project_membership` tool already adds a team to a project and
- * takes it out, as the Project page's Teams section says. The lane that ships
- * the teams tools raises the rest and names them.
+ * how the page works, and the assistant acts on it end to end: `team_list`
+ * reads teams, `team_admin` makes, changes and deletes them and their members,
+ * and `project_membership` (entity type team) moves a team between projects.
+ * So every definition is `full`.
  */
-const INFO_NOTE =
-  "The assistant can explain teams and this page with the `ui-teams` skill; it cannot change a team yet, so the " +
-  "operator makes the changes on the page. Nothing about a team is enforced: a role guides the agent that holds " +
-  "it, and the chart is advice to the system, not a chain of command.";
+const TEAMS_NOTE =
+  "The assistant reads teams with `team_list` and makes, changes and deletes them and their members with " +
+  "`team_admin`; the page updates live. The main agent changes any team; another agent changes only a team in " +
+  "which its role is manager. Nothing about a team is enforced: a role guides the agent that holds it, and the " +
+  "chart is advice to the system, not a chain of command.";
 
 const PROJECTS_NOTE =
-  "Operator tools can add a team to a project or take it out (the `project_membership` tool), and the tab updates " +
-  "live. Nothing else about a team can be changed by the assistant yet: the operator edits members, roles and the " +
-  "team's own words on the page.";
+  "The assistant adds a team to a project or takes it out with `project_membership` (entity type team), and the " +
+  "tab updates live.";
 
 const TEAMS_SKILLS = ["ui-teams"];
 
 export const TEAMS_ASSIST_DEF = defineAssist({
   id: "teams",
   title: "Teams",
-  coverage: { level: "info", notes: INFO_NOTE },
+  coverage: { level: "full", notes: TEAMS_NOTE },
   skills: TEAMS_SKILLS,
   summary:
     "The Teams page: every team in the selected project (or in every project when All projects is on), each drawn " +
@@ -53,7 +51,7 @@ const TEAM_TAB_DEFS: Record<TeamPageTab, SiteAssistDefinition> = {
   chart: defineAssist({
     id: "team-chart",
     title: "Team: Chart",
-    coverage: { level: "info", notes: INFO_NOTE },
+    coverage: { level: "full", notes: TEAMS_NOTE },
     skills: TEAMS_SKILLS,
     summary:
       "One team's own page, first tab, labelled with the team's name: its org chart, then About this team, where " +
@@ -64,7 +62,7 @@ const TEAM_TAB_DEFS: Record<TeamPageTab, SiteAssistDefinition> = {
   members: defineAssist({
     id: "team-members",
     title: "Team: Members",
-    coverage: { level: "info", notes: INFO_NOTE },
+    coverage: { level: "full", notes: TEAMS_NOTE },
     skills: TEAMS_SKILLS,
     summary:
       "The team's Members tab. Add member opens the agent picker and adds the chosen agent at once, as a worker; a " +
@@ -77,7 +75,7 @@ const TEAM_TAB_DEFS: Record<TeamPageTab, SiteAssistDefinition> = {
   projects: defineAssist({
     id: "team-projects",
     title: "Team: Projects",
-    coverage: { level: "partial", notes: PROJECTS_NOTE },
+    coverage: { level: "full", notes: PROJECTS_NOTE },
     skills: TEAMS_SKILLS,
     summary:
       "The team's Projects tab: the projects it belongs to, as checkboxes, since a team can be in several. Ticking " +
