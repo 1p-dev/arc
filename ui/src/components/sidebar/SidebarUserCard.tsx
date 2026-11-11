@@ -16,7 +16,10 @@ import { AccountMenuContent } from "./AccountMenuContent";
  * B32): the person's card (picture, name, the line under it, a chevron) that
  * opens the account menu, and Trash beside it while it holds something. The
  * mock's `.user-row`: a 4px gap, 8px side margins, the card at 7px by 8px
- * padding with 10px corners, Trash a 32px icon button with its count badge.
+ * padding with 10px corners, and Trash an icon button with its count badge,
+ * as tall as the card beside it (operator, 2026-11-11: the mock's 32px button
+ * hovered as a small box next to the tall card, and pointing just under it
+ * landed on the card).
  *
  * Nothing here hides the sidebar any more: that is the top-left icon's job
  * (SidebarToggle, ruling 19), and Admin lives in the menu, not on a gear.
@@ -135,8 +138,10 @@ export function SidebarUserCard({
             onClick={() => navigateAfterSidebarReveal("/trash")}
             aria-current={onTrash ? "page" : undefined}
             className={cn(
-              "relative flex shrink-0 items-center justify-center rounded-[8px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-ring",
-              drawer ? "h-11 w-11" : "h-8 w-8",
+              "relative flex shrink-0 items-center justify-center self-stretch rounded-[10px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-ring",
+              // The row's height is the card's; the button stretches to it,
+              // never shorter than a compact control (or a phone's 44px reach).
+              drawer ? "min-h-11 w-11" : "min-h-8 w-11",
               onTrash
                 ? "bg-sidebar-accent text-sidebar-foreground"
                 : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",

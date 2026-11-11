@@ -817,7 +817,9 @@ describe("the footer", () => {
     render(<Harness />);
     const trashButton = screen.getByRole("button", { name: "Trash, 3 chats" });
     expect(trashButton).toHaveAttribute("title", "Trash (3)");
-    expect(trashButton.className).toContain("h-8 w-8");
+    // As tall as the account card beside it, so the two hover as equals.
+    expect(trashButton.className).toContain("self-stretch");
+    expect(trashButton.className).toContain("min-h-8 w-11");
     expect(trashButton).toHaveTextContent("3");
     expect(trashButton).not.toHaveAttribute("aria-current");
     fireEvent.click(trashButton);
