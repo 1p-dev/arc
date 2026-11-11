@@ -19,7 +19,28 @@ export const LOCK_LIMITS = {
   maxSeats: 1_000,
 } as const;
 
-const CONTROL = /[\u0000-\u001f\u007f]/u;
+/** A control character (C0 or DEL), found by code point: a one-line field holds none. */
+function hasControl(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Length in code points, so an emoji counts once. */
+function codePoints(value: string): number {
+  let count = 0;
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code < 0xd800 || code > 0xdbff) {
+      count += 1;
+    }
+  }
+  return count;
+}
 
 export type LockRefusal = { error: string };
 
@@ -34,10 +55,10 @@ function text(value: unknown, field: string, max: number, required: boolean): st
   if (!trimmed) {
     return { error: `${field} is required` };
   }
-  if ([...trimmed].length > max) {
+  if (codePoints(trimmed) > max) {
     return { error: `${field} must be at most ${max} characters` };
   }
-  if (CONTROL.test(trimmed)) {
+  if (hasControl(trimmed)) {
     return { error: `${field} must be one line, with no control characters` };
   }
   return trimmed;
@@ -112,12 +133,7 @@ export function readLockClaim(params: Record<string, unknown>): LockClaimInput |
   if (isRefusal(ttl)) {
     return ttl;
   }
-  const wait = minutes(
-    params.wait_minutes,
-    "wait_minutes",
-    LOCK_LIMITS.defaultWaitMinutes,
-    LOCK_LIMITS.maxWaitMinutes,
-  );
+  const wait = minutes(params.wait_minutes, "wait_minutes", LOCK_LIMITS.defaultWaitMinutes, LOCK_LIMITS.maxWaitMinutes);
   if (isRefusal(wait)) {
     return wait;
   }
@@ -126,7 +142,7 @@ export function readLockClaim(params: Record<string, unknown>): LockClaimInput |
     kind: kind as LockKind,
     ...(seats === undefined ? {} : { seats }),
     reason: reason as string,
-    ...(task ? { task: task as string } : {}),
+    ...(task ? { task } : {}),
     ttlMs: Math.round(ttl * 60_000),
     waitMs: Math.round(wait * 60_000),
     wakeMode: wakeMode as LockWakeMode,

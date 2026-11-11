@@ -10,9 +10,9 @@ import {
   readLockClaim,
   readLockResource,
 } from "../../locks/validate.js";
+import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { readArcTeamEntryFromStore } from "../../sessions/arc-team-store.js";
 import { readArcTeamPlace } from "../../sessions/arc-team.js";
-import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { optionalStringEnum, stringEnum } from "../schema/typebox.js";
 import { jsonResult, ToolInputError } from "./common.js";
 import { toolErrorResult } from "./registry/tool-result.js";
@@ -51,10 +51,16 @@ const LockInput = Type.Object(
         description: "claim, wait, break (required): why, in a few words, with the issue number if there is one.",
       }),
     ),
-    task: Type.Optional(Type.String({ maxLength: LOCK_LIMITS.taskChars, description: "claim, wait: the task it is for." })),
+    task: Type.Optional(
+      Type.String({ maxLength: LOCK_LIMITS.taskChars, description: "claim, wait: the task it is for." }),
+    ),
     kind: optionalStringEnum(LOCK_KINDS, { description: "exclusive (default): one holder. shared: a seat." }),
     seats: Type.Optional(
-      Type.Integer({ minimum: 1, maximum: LOCK_LIMITS.maxSeats, description: "shared: at most this many hold it at once." }),
+      Type.Integer({
+        minimum: 1,
+        maximum: LOCK_LIMITS.maxSeats,
+        description: "shared: at most this many hold it at once.",
+      }),
     ),
     ttl_minutes: Type.Optional(
       Type.Number({
@@ -71,7 +77,8 @@ const LockInput = Type.Object(
       }),
     ),
     on_expire: optionalStringEnum(LOCK_WAKE_MODES, {
-      description: "How you are told it timed out or came to you: wake (default) takes your next turn, interrupt joins a running one.",
+      description:
+        "How you are told it timed out or came to you: wake (default) takes your next turn, interrupt joins a running one.",
     }),
     claim_id: Type.Optional(Type.String({ maxLength: 64, description: "break: only this claim, from status." })),
   },
@@ -195,7 +202,8 @@ export function createLockTool(ctx: LockToolContext) {
         if (isLockRefusal(reason)) {
           throw new ToolInputError(reason.error);
         }
-        const claimId = typeof params.claim_id === "string" && params.claim_id.trim() ? params.claim_id.trim() : undefined;
+        const claimId =
+          typeof params.claim_id === "string" && params.claim_id.trim() ? params.claim_id.trim() : undefined;
         const outcome = await breakLock({ resource, reason, ...(claimId ? { claimId } : {}) });
         return jsonResult({
           status: outcome.status,

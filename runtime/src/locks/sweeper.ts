@@ -66,7 +66,9 @@ function deliverOwed(): Promise<void> {
           continue;
         }
         retry = true;
-        log.warn(`evt=lock-notice-failed event=${notice} resource=${row.resource} claim=${row.id} error=${String(error)}`);
+        log.warn(
+          `evt=lock-notice-failed event=${notice} resource=${row.resource} claim=${row.id} error=${String(error)}`,
+        );
       }
     }
     if (retry) {

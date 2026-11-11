@@ -2381,7 +2381,9 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       // The installation's locks: settle the time-outs that fell due while the
       // gateway was down, send the wakes a restart cut off, and arm for the next
       // deadline. After the queue is bound, since every wake goes through it.
-      void startLockService().catch((err) => logSessionInput.warn(`evt=lock-service-start-failed error=${String(err)}`));
+      void startLockService().catch((err) =>
+        logSessionInput.warn(`evt=lock-service-start-failed error=${String(err)}`),
+      );
     }
   }
   if (!minimalTestGateway) {

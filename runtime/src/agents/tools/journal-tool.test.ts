@@ -194,8 +194,9 @@ describe("the journal tool", () => {
 
 describe("the journal tool's place", () => {
   it("is the arc toolset, which is loaded on demand and equips an arc session in one load", () => {
-    // teammate_send is last: a coding agent holds it in place of teammate, and
-    // each agent's load takes the one of the two its policy holds.
+    // teammate_send: a coding agent holds it in place of teammate, and each
+    // agent's load takes the one of the two its policy holds. lock came after
+    // it, at the end, so no member's place moved.
     expect(getToolset("arc")?.tools).toEqual([
       JOURNAL_TOOL_NAME,
       "teammate",
@@ -203,6 +204,7 @@ describe("the journal tool's place", () => {
       "timer",
       "pins",
       "teammate_send",
+      "lock",
     ]);
     expect(TOOLS_ANY_ACTIVE).toContain(JOURNAL_TOOL_NAME);
   });

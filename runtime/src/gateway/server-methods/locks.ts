@@ -1,7 +1,7 @@
-import { formatControlPlaneActor, resolveControlPlaneActor } from "../control-plane-audit.js";
 import { breakLock, lockStatus } from "../../locks/service.js";
 import { isLockRefusal, readLockBreakReason, readLockResource } from "../../locks/validate.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { formatControlPlaneActor, resolveControlPlaneActor } from "../control-plane-audit.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import type { GatewayRequestHandlers } from "./types.js";
 

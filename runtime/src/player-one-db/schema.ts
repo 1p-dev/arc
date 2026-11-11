@@ -19,10 +19,10 @@ import {
 } from "../projects/types.js";
 import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
 import { ensureAgentProfilesSchema } from "./agent-profiles-schema.js";
+import { ensureLocksSchema } from "./locks-schema.js";
 import { ensureProjectParentsSchema } from "./project-parents-schema.js";
 import { ensureShareKindTables } from "./share-kinds-schema.js";
 import { ensureShareTables } from "./share-schema.js";
-import { ensureLocksSchema } from "./locks-schema.js";
 import { ensureTeamsSchema } from "./teams-schema.js";
 
 const BROWSER_PROFILE_BINDINGS_SCHEMA_VERSION = 26;

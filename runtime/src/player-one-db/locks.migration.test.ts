@@ -47,7 +47,7 @@ function insertLock(db: DatabaseSync, over: Record<string, unknown> = {}): void 
   };
   const names = Object.keys(row);
   db.prepare(`INSERT INTO locks (${names.join(", ")}) VALUES (${names.map(() => "?").join(", ")})`).run(
-    ...(Object.values(row) as Array<string | number | null>),
+    ...Object.values(row),
   );
 }
 

@@ -12,8 +12,8 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { DeliverSessionInputParams } from "../agents/session-input/types.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
-import { breakLock, claimLock, lockStatus, releaseLock } from "./service.js";
 import { setLockServiceDepsForTests } from "./service-state.js";
+import { breakLock, claimLock, lockStatus, releaseLock } from "./service.js";
 import { listEndedLockRows } from "./store.js";
 import { runLockTick, startLockService, stopLockService } from "./sweeper.js";
 import type { LockHolder } from "./types.js";
@@ -133,9 +133,9 @@ describe("shared seats", () => {
 
   it("a seat with no stated count shuts nobody out", async () => {
     for (const name of ["a", "b", "c", "d"]) {
-      expect((await claimLock(holder(name), claim({ resource: "machine:box", kind: "shared" }), { queue: false })).status).toBe(
-        "held",
-      );
+      expect(
+        (await claimLock(holder(name), claim({ resource: "machine:box", kind: "shared" }), { queue: false })).status,
+      ).toBe("held");
     }
   });
 });
@@ -210,7 +210,7 @@ describe("the operator's break", () => {
       ["agent:main:a", "broken", undefined],
       ["agent:main:b", "granted", undefined],
     ]);
-    expect((delivered[0]?.input as { text: string }).text).toContain("the runner is wedged");
+    expect(delivered[0]?.input.text).toContain("the runner is wedged");
     expect(listEndedLockRows("test-runner", 5)[0]).toMatchObject({
       sessionKey: "agent:main:a",
       endReason: "broken",

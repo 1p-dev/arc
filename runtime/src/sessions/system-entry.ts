@@ -547,7 +547,7 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   "job-completion": "keep", // a delegated job's outcome and summary
   "job-cancelled": "keep", // a delegated job was cancelled
   "timer-callback": "keep", // what a scheduled callback asked for
-  "lock": "omit", // a lock changed hands; the locks table is the record
+  lock: "omit", // a lock changed hands; the locks table is the record
   "operator-request": "keep", // the operator's answer, and the chat it went to
   "a2a-pair-approved": "keep", // which peer may use which agent
   "a2a-pair-revoked": "keep",

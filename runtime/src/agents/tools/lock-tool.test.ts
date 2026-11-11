@@ -11,7 +11,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setLockServiceDepsForTests } from "../../locks/service-state.js";
 import { stopLockService } from "../../locks/sweeper.js";
 import { setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
-import { createLockTool } from "./lock-tool.js";
+import { getDefaultConfig, getEffectiveToolsConfig, type AgentRoleHint } from "../prompt-config/config.js";
+import { createLockTool, LOCK_TOOL_NAME } from "./lock-tool.js";
+import { TOOLS_ANY_ACTIVE } from "./policy/agent-tool-groups.js";
+import { getToolset } from "./registry/toolsets.js";
 
 vi.mock("../../gateway/session-utils.lookup.js", () => ({
   loadSessionEntry: (sessionKey: string) => ({ canonicalKey: sessionKey.trim().toLowerCase() }),
@@ -70,10 +73,12 @@ describe("lock tool", () => {
     const a = createLockTool({ sessionKey: "agent:main:a" });
     const b = createLockTool({ sessionKey: "agent:main:b" });
     await a.execute("t1", { action: "claim", resource: "deploy-mai", reason: "deploy #9" });
-    expect(details(await b.execute("t2", { action: "claim", resource: "deploy-mai", reason: "deploy #10" })).status).toBe(
-      "busy",
-    );
-    expect(details(await b.execute("t3", { action: "wait", resource: "deploy-mai", reason: "deploy #10" }))).toMatchObject({
+    expect(
+      details(await b.execute("t2", { action: "claim", resource: "deploy-mai", reason: "deploy #10" })).status,
+    ).toBe("busy");
+    expect(
+      details(await b.execute("t3", { action: "wait", resource: "deploy-mai", reason: "deploy #10" })),
+    ).toMatchObject({
       status: "queued",
       position: 1,
     });
@@ -87,7 +92,9 @@ describe("lock tool", () => {
 
     for (const senderIsOwner of [undefined, false]) {
       const agent = createLockTool({ sessionKey: "agent:main:b", senderIsOwner });
-      const refused = details(await agent.execute("t2", { action: "break", resource: "test-runner", reason: "mine now" }));
+      const refused = details(
+        await agent.execute("t2", { action: "break", resource: "test-runner", reason: "mine now" }),
+      );
       expect(refused).toMatchObject({ status: "error", error: "operator_only" });
     }
     expect(delivered).toEqual([]);
@@ -107,4 +114,22 @@ describe("lock tool", () => {
     const jailed = createLockTool({ sessionKey: "agent:support:x", sandboxed: true });
     expect(details(await jailed.execute("t3", { action: "status" }))).toMatchObject({ error: "not_available" });
   });
+});
+
+describe("the lock tool's place", () => {
+  it("is the last member of the arc toolset, so no other member's place moved, and every active agent may load it", () => {
+    const arc = getToolset("arc")?.tools ?? [];
+    expect(arc.at(-1)).toBe(LOCK_TOOL_NAME);
+    expect(arc.slice(0, -1)).toEqual(["journal", "teammate", "oc_subagents", "timer", "pins", "teammate_send"]);
+    expect(TOOLS_ANY_ACTIVE).toContain(LOCK_TOOL_NAME);
+  });
+
+  it.each<AgentRoleHint>(["main", "coordinator", "worker", "engram", "passthrough", "sandbox"])(
+    "is neither force-loaded nor hinted for a %s agent",
+    (role) => {
+      const tools = getEffectiveToolsConfig(getDefaultConfig(role), role, role === "sandbox");
+      expect(tools.forceLoaded).not.toContain(LOCK_TOOL_NAME);
+      expect(tools.hinted).not.toContain(LOCK_TOOL_NAME);
+    },
+  );
 });
