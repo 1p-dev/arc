@@ -52,6 +52,10 @@ export const LEGACY_CONFIG_RULES: LegacyConfigRule[] = [
     message: "agents.defaults.compaction.memoryFlush was retired and is removed automatically on load.",
   },
   {
+    path: ["agents", "defaults", "contextPruning"],
+    message: "agents.defaults.contextPruning was removed and is stripped automatically on load.",
+  },
+  {
     path: ["whatsapp"],
     message: "whatsapp config moved to channels.whatsapp (auto-migrated on load).",
   },

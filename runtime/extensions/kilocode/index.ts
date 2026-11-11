@@ -37,6 +37,5 @@ export default defineSingleProviderPluginEntry({
         ctx.modelId === "kilo/auto" || isProxyReasoningUnsupported(ctx.modelId) ? undefined : ctx.thinkingLevel;
       return createKilocodeWrapper(ctx.streamFn, thinkingLevel);
     },
-    isCacheTtlEligible: (ctx) => ctx.modelId.startsWith("anthropic/"),
   },
 });

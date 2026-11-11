@@ -163,7 +163,6 @@ import { resolveTranscriptPolicy } from "../../transcript-policy.js";
 import { derivePromptTokens, normalizeUsage, type UsageLike } from "../../usage.js";
 import { DEFAULT_BOOTSTRAP_FILENAME } from "../../workspace.js";
 import { isRunnerAbortError, isSessionsYieldAbort } from "../abort.js";
-import { isCacheTtlEligibleProvider } from "../cache-ttl.js";
 import { persistPendingChatAbortToSessionManager } from "../chat-abort-persistence.js";
 import type { CompactEmbeddedPiSessionParams } from "../compact.js";
 import { buildEmbeddedCompactionRuntimeContext } from "../compaction-runtime-context.js";
@@ -246,7 +245,6 @@ import {
 } from "./attempt.context-engine-helpers.js";
 import { buildLoadableToolNameSet, wrapStreamFnAutoLoadUnloadedToolCalls } from "./attempt.progressive-tools.js";
 import {
-  appendAttemptCacheTtlIfNeeded,
   capturePlayerOneCompactionSafeSeamSnapshot,
   composeSystemPromptTerminalContext,
   composeSystemPromptWithHookContext,
@@ -1604,7 +1602,6 @@ export async function resolvePromptBuildHookResult(params: {
 }
 
 export {
-  appendAttemptCacheTtlIfNeeded,
   composeSystemPromptTerminalContext,
   composeSystemPromptWithHookContext,
   resolveAttemptSpawnWorkspaceDir,
@@ -4463,24 +4460,6 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         // compactions that complete during activeSession.prompt() before the delta
         // baseline is sampled.
         const compactionOccurredThisAttempt = getCompactionCount() > 0;
-        // Append cache-TTL timestamp AFTER prompt + compaction retry completes.
-        // Previously this was before the prompt, which caused a custom entry to be
-        // inserted between compaction and the next prompt — breaking the
-        // prepareCompaction() guard that checks the last entry type, leading to
-        // double-compaction.
-        // Skip when timed out during compaction — session state may be inconsistent.
-        // Also skip when compaction ran this attempt — appending a custom entry
-        // after compaction would break the guard again. See: #28491
-        appendAttemptCacheTtlIfNeeded({
-          sessionManager,
-          timedOutDuringCompaction,
-          compactionOccurredThisAttempt,
-          config: params.config,
-          provider: params.provider,
-          modelId: params.modelId,
-          isCacheTtlEligibleProvider,
-        });
-
         // If timeout occurred during compaction, use pre-compaction snapshot when available
         // (compaction restructures messages but does not add user/assistant turns).
         const snapshotSelection = selectCompactionTimeoutSnapshot({

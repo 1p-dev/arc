@@ -74,6 +74,21 @@ describe("legacy migrate retired memory flush", () => {
     expect(res.changes).toContain("Removed retired agents.defaults.compaction.memoryFlush.");
     expect(res.config?.agents?.defaults?.compaction).toEqual({ mode: "safeguard" });
   });
+
+  it("strips the removed contextPruning option an older build wrote as a default", () => {
+    const res = migrateLegacyConfig({
+      agents: {
+        defaults: {
+          contextPruning: { mode: "cache-ttl", ttl: "1h" },
+          compaction: { mode: "safeguard" },
+        },
+      },
+    });
+
+    expect(res.changes).toContain("Removed agents.defaults.contextPruning, which no longer exists.");
+    expect(res.config?.agents?.defaults).not.toHaveProperty("contextPruning");
+    expect(res.config?.agents?.defaults?.compaction).toEqual({ mode: "safeguard" });
+  });
 });
 
 describe("legacy migrate mention routing", () => {

@@ -25,7 +25,6 @@ type XaiCompatModel = ProviderRuntimeModel & Parameters<typeof applyXaiModelComp
 //   - Cache-TTL eligible: the vendors whose OpenRouter endpoints honour cache
 //     markers.
 //   - `x-ai/`: xAI's wire compat, and no reasoning injection.
-const OPENROUTER_CACHE_TTL_VENDOR_PREFIXES = ["anthropic/", "moonshot/", "moonshotai/", "zai/"] as const;
 const OPENROUTER_XAI_VENDOR_PREFIX = "x-ai/";
 
 function injectOpenRouterRouting(
@@ -49,10 +48,6 @@ function injectOpenRouterRouting(
       context,
       options,
     );
-}
-
-function isOpenRouterCacheTtlModel(modelId: string): boolean {
-  return OPENROUTER_CACHE_TTL_VENDOR_PREFIXES.some((prefix) => modelId.startsWith(prefix));
 }
 
 function isXaiOpenRouterModel(modelId: string): boolean {
@@ -129,7 +124,6 @@ export default definePluginEntry({
         streamFn = createOpenRouterSystemCacheWrapper(streamFn);
         return streamFn;
       },
-      isCacheTtlEligible: (ctx) => isOpenRouterCacheTtlModel(ctx.modelId),
     });
   },
 });

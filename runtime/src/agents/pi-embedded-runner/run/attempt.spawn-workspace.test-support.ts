@@ -358,14 +358,6 @@ vi.mock("../../transcript-policy.js", () => ({
   }),
 }));
 
-vi.mock("../cache-ttl.js", () => ({
-  appendCacheTtlTimestamp: (
-    sessionManager: { appendCustomEntry?: (customType: string, data: unknown) => void },
-    data: unknown,
-  ) => sessionManager.appendCustomEntry?.("player-one.cache-ttl", data),
-  isCacheTtlEligibleProvider: (provider?: string) => provider === "anthropic",
-}));
-
 vi.mock("../compaction-runtime-context.js", () => ({
   buildEmbeddedCompactionRuntimeContext: () => ({}),
 }));

@@ -1,7 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { withEnvAsync } from "../test-utils/env.js";
 import { loadConfig } from "./config.js";
 import { withTempHome } from "./test-helpers.js";
 
@@ -19,30 +18,16 @@ async function loadConfigForHome(config: unknown) {
 }
 
 /**
- * An Anthropic sign-in used to switch `cache-ttl` pruning on, which trimmed old
- * tool results once the provider's cache had expired. Operator, 2026-11-11:
- * nothing is trimmed by default. The sentry defaults it set stay.
+ * An Anthropic sign-in sets the sentry defaults. It used to switch `cache-ttl`
+ * pruning on as well; that option is removed (operator, 2026-11-11).
  */
-function expectNoPruningAndSentryDefaults(cfg: ReturnType<typeof loadConfig>, sentryEvery = "1h") {
-  expect(cfg.agents?.defaults?.contextPruning).toBeUndefined();
+function expectSentryDefaults(cfg: ReturnType<typeof loadConfig>, sentryEvery = "1h") {
   expect(cfg.agents?.defaults?.sentry?.every).toBe(sentryEvery);
   expect(cfg.agents?.defaults?.sentry?.isolatedSession).toBe(true);
 }
 
-describe("config pruning defaults", () => {
-  it("does not enable contextPruning by default", async () => {
-    await withEnvAsync({ ANTHROPIC_API_KEY: "", ANTHROPIC_OAUTH_TOKEN: "" }, async () => {
-      await withTempHome(async (home) => {
-        await writeConfigForTest(home, { agents: { defaults: {} } });
-
-        const cfg = loadConfig();
-
-        expect(cfg.agents?.defaults?.contextPruning?.mode).toBeUndefined();
-      });
-    });
-  });
-
-  it("leaves pruning off and sets the 1h sentry for an Anthropic OAuth sign-in", async () => {
+describe("config sentry defaults", () => {
+  it("sets the 1h sentry for an Anthropic OAuth sign-in", async () => {
     const cfg = await loadConfigForHome({
       auth: {
         profiles: {
@@ -52,10 +37,10 @@ describe("config pruning defaults", () => {
       agents: { defaults: {} },
     });
 
-    expectNoPruningAndSentryDefaults(cfg, "1h");
+    expectSentryDefaults(cfg, "1h");
   });
 
-  it("leaves pruning off for an Anthropic API key, without materialising model params", async () => {
+  it("sets the sentry for an Anthropic API key, without materialising model params", async () => {
     const cfg = await loadConfigForHome({
       auth: {
         profiles: {
@@ -69,7 +54,7 @@ describe("config pruning defaults", () => {
       },
     });
 
-    expectNoPruningAndSentryDefaults(cfg);
+    expectSentryDefaults(cfg);
     expect(cfg.agents?.defaults?.models?.["anthropic/claude-opus-4-5"]?.params?.cacheRetention).toBeUndefined();
   });
 
@@ -87,7 +72,7 @@ describe("config pruning defaults", () => {
       },
     });
 
-    expectNoPruningAndSentryDefaults(cfg);
+    expectSentryDefaults(cfg);
     expect(
       cfg.agents?.defaults?.models?.["anthropic/claude-sonnet-4-20250514"]?.params?.cacheRetention,
     ).toBeUndefined();
@@ -151,26 +136,5 @@ describe("config pruning defaults", () => {
     });
 
     expect(cfg.agents?.defaults?.models?.["anthropic/claude-opus-4-8"]?.params?.cacheRetention).toBe("none");
-  });
-
-  it("keeps cache-ttl pruning where the operator switched it on", async () => {
-    const cfg = await loadConfigForHome({
-      auth: {
-        profiles: {
-          "anthropic:api": { provider: "anthropic", mode: "api_key" },
-        },
-      },
-      agents: { defaults: { contextPruning: { mode: "cache-ttl", ttl: "30m" } } },
-    });
-
-    expect(cfg.agents?.defaults?.contextPruning).toEqual({ mode: "cache-ttl", ttl: "30m" });
-  });
-
-  it("does not override explicit contextPruning mode", async () => {
-    const cfg = await loadConfigForHome({
-      agents: { defaults: { contextPruning: { mode: "off" } } },
-    });
-
-    expect(cfg.agents?.defaults?.contextPruning?.mode).toBe("off");
   });
 });

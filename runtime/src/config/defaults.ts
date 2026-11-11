@@ -400,9 +400,8 @@ export function applyLoggingDefaults(cfg: PlayerOneConfig): PlayerOneConfig {
  *
  * This applier used to switch context pruning on as well (`mode: "cache-ttl"`),
  * which trimmed old tool results once the provider's cache had expired and left
- * the agent without them. Nothing is trimmed by default any more (operator,
- * 2026-11-11): pruning runs only where an operator sets
- * `agents.defaults.contextPruning.mode`.
+ * the agent without them. The option is removed (operator, 2026-11-11), and a
+ * stored copy is stripped on load (legacy.migrations.part-3.ts).
  */
 export function applySentryDefaults(cfg: PlayerOneConfig): PlayerOneConfig {
   const defaults = cfg.agents?.defaults;

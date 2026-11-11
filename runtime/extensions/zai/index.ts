@@ -249,7 +249,6 @@ export default definePluginEntry({
         return legacyToken ? { token: legacyToken } : null;
       },
       fetchUsageSnapshot: async (ctx) => await fetchZaiUsage(ctx.token, ctx.timeoutMs, ctx.fetchFn),
-      isCacheTtlEligible: () => true,
     });
     api.registerMediaUnderstandingProvider(zaiMediaUnderstandingProvider);
   },

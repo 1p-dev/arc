@@ -453,4 +453,19 @@ export const LEGACY_CONFIG_MIGRATIONS_PART_3: LegacyConfigMigration[] = [
       changes.push("Removed retired agents.defaults.compaction.memoryFlush.");
     },
   },
+  {
+    id: "remove-context-pruning",
+    describe: "Remove the agents.defaults.contextPruning option, which no longer exists",
+    // Operator, 2026-11-11: nobody chose it, and nothing prunes old tool results
+    // any more. Old builds wrote it into stored configs as a default.
+    apply: (raw, changes) => {
+      const agents = getRecord(raw.agents);
+      const defaults = getRecord(agents?.defaults);
+      if (!defaults || defaults.contextPruning === undefined) {
+        return;
+      }
+      delete defaults.contextPruning;
+      changes.push("Removed agents.defaults.contextPruning, which no longer exists.");
+    },
+  },
 ];

@@ -6,57 +6,7 @@ import { resolveContextWindowInfo } from "../context-window-guard.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../defaults.js";
 import { setCompactionSafeguardRuntime } from "../pi-extensions/compaction-safeguard-runtime.js";
 import compactionSafeguardExtension from "../pi-extensions/compaction-safeguard.js";
-import contextPruningExtension from "../pi-extensions/context-pruning.js";
-import { setContextPruningRuntime } from "../pi-extensions/context-pruning/runtime.js";
-import { computeEffectiveSettings } from "../pi-extensions/context-pruning/settings.js";
-import { makeToolPrunablePredicate } from "../pi-extensions/context-pruning/tools.js";
 import { ensurePiCompactionReserveTokens, isPlayerOneManagedCompactionMode } from "../pi-settings.js";
-import { isCacheTtlEligibleProvider, readLastCacheTtlTimestamp } from "./cache-ttl.js";
-
-function resolveContextWindowTokens(params: {
-  cfg: PlayerOneConfig | undefined;
-  provider: string;
-  modelId: string;
-  model: Model<Api> | undefined;
-}): number {
-  return resolveContextWindowInfo({
-    cfg: params.cfg,
-    provider: params.provider,
-    modelId: params.modelId,
-    modelContextWindow: params.model?.contextWindow,
-    defaultTokens: DEFAULT_CONTEXT_TOKENS,
-  }).tokens;
-}
-
-function buildContextPruningFactory(params: {
-  cfg: PlayerOneConfig | undefined;
-  sessionManager: SessionManager;
-  provider: string;
-  modelId: string;
-  model: Model<Api> | undefined;
-}): ExtensionFactory | undefined {
-  const raw = params.cfg?.agents?.defaults?.contextPruning;
-  if (raw?.mode !== "cache-ttl") {
-    return undefined;
-  }
-  if (!isCacheTtlEligibleProvider(params.provider, params.modelId)) {
-    return undefined;
-  }
-
-  const settings = computeEffectiveSettings(raw);
-  if (!settings) {
-    return undefined;
-  }
-
-  setContextPruningRuntime(params.sessionManager, {
-    settings,
-    contextWindowTokens: resolveContextWindowTokens(params),
-    isToolPrunable: makeToolPrunablePredicate(settings.tools),
-    lastCacheTouchAt: readLastCacheTtlTimestamp(params.sessionManager),
-  });
-
-  return contextPruningExtension;
-}
 
 function resolveCompactionMode(cfg?: PlayerOneConfig): "default" | "safeguard" {
   return cfg?.agents?.defaults?.compaction?.mode === "safeguard" ? "safeguard" : "default";
@@ -113,10 +63,6 @@ export function buildEmbeddedExtensionFactories(params: {
       reportInstructions: compactionCfg?.reportInstructions,
     });
     factories.push(compactionSafeguardExtension);
-  }
-  const pruningFactory = buildContextPruningFactory(params);
-  if (pruningFactory) {
-    factories.push(pruningFactory);
   }
   return factories;
 }

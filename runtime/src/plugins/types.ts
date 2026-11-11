@@ -493,17 +493,6 @@ export type ProviderWrapStreamFnContext = ProviderPrepareExtraParamsContext & {
 };
 
 /**
- * Provider-owned prompt-cache eligibility.
- *
- * Return `true` or `false` to override Player One's built-in provider cache TTL
- * detection for this provider. Return `undefined` to fall back to core rules.
- */
-export type ProviderCacheTtlEligibilityContext = {
-  provider: string;
-  modelId: string;
-};
-
-/**
  * Provider-owned missing-auth message override.
  *
  * Runs only after Player One exhausts normal env/profile/config auth resolution
@@ -768,13 +757,6 @@ export type ProviderPlugin = {
   fetchUsageSnapshot?: (
     ctx: ProviderFetchUsageSnapshotContext,
   ) => Promise<ProviderUsageSnapshot | null | undefined> | ProviderUsageSnapshot | null | undefined;
-  /**
-   * Provider-owned cache TTL eligibility.
-   *
-   * Use this when a proxy provider supports Anthropic-style prompt caching for
-   * only a subset of upstream models.
-   */
-  isCacheTtlEligible?: (ctx: ProviderCacheTtlEligibilityContext) => boolean | undefined;
   /**
    * Provider-owned missing-auth message override.
    *

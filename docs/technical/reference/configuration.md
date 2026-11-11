@@ -132,7 +132,6 @@ The agent roster: the fallback agent id, the defaults every agent inherits, and 
 | `agents.defaults.compaction.timeoutSeconds` | integer | `900` | Maximum time in seconds allowed for a single compaction operation before it is aborted. | next read |
 | `agents.defaults.compaction.triggerTokens` | integer |  | Optional projected-input token threshold for Player One-owned compaction. | next read |
 | `agents.defaults.compaction.truncateAfterCompaction` | boolean |  | Deprecated compatibility key. | next read |
-| `agents.defaults.contextPruning` | object |  |  | next read |
 | `agents.defaults.contextTokens` | integer |  |  | next read |
 | `agents.defaults.elevatedDefault` | `off` \| `on` \| `ask` \| `full` |  |  | next read |
 | `agents.defaults.embeddedPi` | object |  | Embedded Pi runner hardening controls for how workspace-local Pi settings are trusted and applied in Player One sessions. | next read |

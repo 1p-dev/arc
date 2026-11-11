@@ -21,29 +21,6 @@ export type AgentModelListConfig = {
   fallbacks?: string[];
 };
 
-export type AgentContextPruningConfig = {
-  mode?: "off" | "cache-ttl";
-  /** TTL to consider cache expired (duration string, default unit: minutes). */
-  ttl?: string;
-  keepLastAssistants?: number;
-  softTrimRatio?: number;
-  hardClearRatio?: number;
-  minPrunableToolChars?: number;
-  tools?: {
-    allow?: string[];
-    deny?: string[];
-  };
-  softTrim?: {
-    maxChars?: number;
-    headChars?: number;
-    tailChars?: number;
-  };
-  hardClear?: {
-    enabled?: boolean;
-    placeholder?: string;
-  };
-};
-
 export type CliBackendConfig = {
   /** CLI command to execute (absolute path or on PATH). */
   command: string;
@@ -210,8 +187,6 @@ export type AgentDefaultsConfig = {
   contextTokens?: number;
   /** Optional CLI backends for text-only fallback (claude-cli, etc.). */
   cliBackends?: Record<string, CliBackendConfig>;
-  /** Opt-in: prune old tool results from the LLM context to reduce token usage. */
-  contextPruning?: AgentContextPruningConfig;
   /** Compaction tuning and legacy memory-reminder compatibility. */
   compaction?: AgentCompactionConfig;
   /** Embedded Pi runner hardening and compatibility controls. */
