@@ -19,14 +19,18 @@ vi.mock("../../runtime/src/agents/tools/dynamic/storage.js", async (importOrigin
   };
 });
 
+import { updatePluginStateFile } from "../../runtime/src/agents/agent-record/plugin-state-file.js";
 import { invalidateAgentLocalResourcePrincipalCache } from "../../runtime/src/agents/policy/local-resource-principal.js";
 import { resolveAgentTools } from "../../runtime/src/agents/registry/provision-tool-policy.js";
 import { setCatalogue } from "../../runtime/src/agents/tools/dynamic/catalogue.js";
 import { registerAllOnBoot } from "../../runtime/src/agents/tools/dynamic/registrar.js";
 import type { DynamicToolDefinition } from "../../runtime/src/agents/tools/dynamic/schema.js";
 import {
+  adoptToolConfigFrom,
+  deleteAgentToolConfig,
   getAgentToolConfig,
   loadToolConfigCache,
+  setAgentToolConfig,
   TOOL_CONFIG_VERSION,
 } from "../../runtime/src/agents/tools/registry/agent-tool-config.js";
 
@@ -451,6 +455,111 @@ describe("the migration that carries the reach", () => {
       toolConfig: { ...team, ada: { ...team.ada, group: "worker", deny: ["for_workers", "web_search"] } },
     });
     expect(dynamicToolsOf("ada")).toEqual(["for_coders"]);
+  });
+
+  it("is finished by the next boot when another agent's tools are saved before it is stored", async () => {
+    // The stored `coder` is the only record of who was in the group. A save
+    // that wrote the map back as this build reads it would say `worker`, the
+    // next boot would find no member and stamp the version, and ada would have
+    // the worker tool and never the coder one.
+    writeState(team);
+    writeTool("stuck_for_coders", { groups: ["coder"] });
+    writeTool("for_workers", { groups: ["worker"] });
+    storageFault.unwritable.add("stuck_for_coders");
+    boot();
+
+    // A save from the Tools tab, or a coding agent created, before the restart.
+    const saved = await setAgentToolConfig("bob", { group: "worker", deny: ["exec"] });
+
+    // Bob's entry changed and nothing else: not ada's, and not the version.
+    expect(readState()).toEqual({ toolConfigVersion: BEFORE_THE_GROUP_WENT, toolConfig: { ...team, bob: saved } });
+    // Until the restart this process still holds ada off the worker tool.
+    expect(getAgentToolConfig("ada")).toMatchObject({ group: "worker", deny: ["for_workers", "web_search"] });
+    expect(dynamicToolsOf("ada")).toEqual([]);
+    expect(dynamicToolsOf("bob")).toEqual(["for_workers"]);
+
+    storageFault.unwritable.clear();
+    boot();
+
+    expect(readState()).toEqual({
+      toolConfigVersion: TOOL_CONFIG_VERSION,
+      toolConfig: { ...team, ada: { ...team.ada, group: "worker", deny: ["for_workers", "web_search"] }, bob: saved },
+    });
+    expect(readTool("stuck_for_coders")).toMatchObject({ availableToAgents: ["ada"], availableToGroups: [] });
+    expect(dynamicToolsOf("ada")).toEqual(["stuck_for_coders"]);
+    expect(dynamicToolsOf("bob")).toEqual(["for_workers"]);
+  });
+
+  it("still aims the tool at an agent that was `coder` when its own tools are saved before it is stored", async () => {
+    writeState(team);
+    writeTool("stuck_for_coders", { groups: ["coder"] });
+    writeTool("for_workers", { groups: ["worker"] });
+    storageFault.unwritable.add("stuck_for_coders");
+    boot();
+
+    // The Tools tab shows what this process holds, the carried deny included,
+    // and the operator adds a deny of their own.
+    const shown = getAgentToolConfig("ada");
+    await setAgentToolConfig("ada", {
+      group: "worker",
+      alsoAllow: shown?.alsoAllow,
+      deny: [...(shown?.deny ?? []), "exec"],
+    });
+
+    // The entry has the new lists and is still under the former name, for the
+    // next boot to read.
+    const denied = ["exec", "for_workers", "web_search"];
+    expect(readState().toolConfigVersion).toBe(BEFORE_THE_GROUP_WENT);
+    expect(readState().toolConfig.ada).toMatchObject({ group: "coder", alsoAllow: ["oc_cron"], deny: denied });
+    expect(getAgentToolConfig("ada")).toMatchObject({ group: "worker", deny: denied });
+
+    storageFault.unwritable.clear();
+    boot();
+
+    expect(readState().toolConfigVersion).toBe(TOOL_CONFIG_VERSION);
+    expect(readState().toolConfig.ada).toMatchObject({ group: "worker", alsoAllow: ["oc_cron"], deny: denied });
+    expect(dynamicToolsOf("ada")).toEqual(["stuck_for_coders"]);
+  });
+
+  it("holds through a clear and an agent's delete while plugin-state.json could not be written, and the next boot stores it", async () => {
+    writeState(team);
+    writeTool("for_coders", { groups: ["coder"] });
+    writeTool("for_workers", { groups: ["worker"] });
+    const realRename = nodeFs.renameSync.bind(nodeFs);
+    const rename = vi.spyOn(nodeFs, "renameSync").mockImplementation((from, to) => {
+      if (String(to) === statePath()) {
+        throw Object.assign(new Error("injected rename failure"), { code: "EIO" });
+      }
+      realRename(from, to);
+    });
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    boot();
+    rename.mockRestore();
+
+    // Bob's override is cleared, and mo is deleted: the delete takes mo's entry
+    // out of the document and hands the document over (agent-record/remove.ts).
+    await deleteAgentToolConfig("bob");
+    adoptToolConfigFrom(
+      await updatePluginStateFile((state) => {
+        delete (state.toolConfig as Record<string, unknown>).mo;
+        return state;
+      }),
+    );
+
+    expect(readState()).toEqual({ toolConfigVersion: BEFORE_THE_GROUP_WENT, toolConfig: { ada: team.ada } });
+    expect(getAgentToolConfig("bob")).toBeNull();
+    expect(getAgentToolConfig("mo")).toBeNull();
+    expect(getAgentToolConfig("ada")).toMatchObject({ group: "worker", deny: ["for_workers", "web_search"] });
+    expect(dynamicToolsOf("ada")).toEqual(["for_coders"]);
+
+    boot();
+
+    expect(readState()).toEqual({
+      toolConfigVersion: TOOL_CONFIG_VERSION,
+      toolConfig: { ada: { ...team.ada, group: "worker", deny: ["for_workers", "web_search"] } },
+    });
+    expect(dynamicToolsOf("ada")).toEqual(["for_coders"]);
+    expect(dynamicToolsOf("bob")).toEqual(["for_workers"]);
   });
 
   it("writes nothing over a plugin-state.json it cannot parse and re-aims no tool, until the file is repaired", () => {

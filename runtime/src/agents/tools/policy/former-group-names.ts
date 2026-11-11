@@ -6,13 +6,18 @@
  * 2026-11-11 (agent profiles, phase 4). The name is still out there, so it is
  * read as `worker` wherever a group name comes in from outside this build:
  *
- * - an override an older build stored in plugin-state.json (`toolConfig`),
- *   and one it stores again during a rollback;
- * - a save from a web interface tab loaded before the roll, and a permission
- *   request made before it.
+ * - an override stored in plugin-state.json (`toolConfig`) before this
+ *   release, which is still read where the tool config migration has not
+ *   rewritten it: by the load when the migration could not be stored, and by
+ *   a save or a clear after that;
+ * - a save from a web interface tab loaded before the release, and a
+ *   permission request made before it.
  *
- * It is never written. Every writer stores the current name, which every
- * earlier build knows too, so a rollback resolves the same tools.
+ * No writer stores it for an agent that was not under it: a save stores the
+ * current name. The one place it is written back is a save of an entry still
+ * under it while the tool config migration is not stored, where it is the
+ * record that migration reads (`groupNameToStore` in
+ * `registry/agent-tool-config.ts`).
  *
  * A dynamic tool's `availableToGroups` is NOT read through this. Two groups
  * read as one would hand each group's tools to the other's agents, so the

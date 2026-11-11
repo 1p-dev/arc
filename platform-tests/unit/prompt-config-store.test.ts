@@ -127,11 +127,11 @@ describe("coerceToCustomMode and the boot's prompt-config pass", () => {
     expect(coerceToCustomMode(coerced.config).changed).toBe(false);
   });
 
-  // `full` and `minimal` are no longer modes (agent profiles, phase 4), but
-  // files an older build wrote still say them, and an older build creating a
-  // sandboxed agent during a rollback writes `minimal` again. Each is read as
-  // `custom`, which is what every read has made of it since the prompt builder
-  // took over the whole prompt, so no agent's prompt moves.
+  // `full` and `minimal` are no longer modes (agent profiles, phase 4), but a
+  // file written before this release still says one of them, and it is read
+  // as it is until the boot's pass has rewritten it. Each is read as `custom`,
+  // which is what every read has made of it since the prompt builder took
+  // over the whole prompt, so no agent's prompt moves.
   const STORED_MODES = ["full", "minimal", "custom", "none", "a-later-builds-mode", undefined];
 
   it("reads a stored full or minimal as custom, keeping any custom text, and leaves the file alone", async () => {

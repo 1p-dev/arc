@@ -18,6 +18,10 @@ import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
  * cached entry. `setAgentToolConfig()` updates both cache and disk, and
  * writes nothing when the file already holds the entry it would store.
  *
+ * A save or a clear changes its own agent's entry in the stored map and
+ * nothing else: every other entry and the version are written back as they
+ * were read (`setAgentToolConfig` says what depends on that).
+ *
  * The file is shared with four other sections, and every read and write of it
  * goes through its one owner (`agent-record/plugin-state-file.ts`).
  */
@@ -65,10 +69,11 @@ export const TOOL_CONFIG_STATE_KEY = "toolConfig";
 // time behind the seam, and a module-scoped `let` would let a write through
 // one copy leave the other serving the config it loaded at boot
 // (plugin-graph-singleton.test.ts proves the two graphs share this).
-const cacheState = resolveGlobalSingleton<{ cache: ToolConfigMap | null }>(
-  Symbol.for("player-one.tool-registry.agent-tool-config"),
-  () => ({ cache: null }),
-);
+const cacheState = resolveGlobalSingleton<{
+  cache: ToolConfigMap | null;
+  /** The last load ran the version migration and could not store it: the cache holds what no file does. */
+  migrationNotStored?: boolean;
+}>(Symbol.for("player-one.tool-registry.agent-tool-config"), () => ({ cache: null }));
 
 function parseToolConfigMap(raw: unknown): ToolConfigMap {
   if (!raw || typeof raw !== "object") {
@@ -203,9 +208,10 @@ function parseToolConfigMap(raw: unknown): ToolConfigMap {
  * v18 → v19 (2026-11-11): the `coder` group is gone (agent profiles, phase 4).
  *   It was `worker` under a second name, so a stored `group: "coder"` becomes
  *   `worker` and both of its lists stay as they are. The read maps the name as
- *   well (`readToolGroup`), because an older build can store it again during a
- *   rollback and this step runs once. Dynamic tools are aimed at groups by
- *   name, so the same step keeps each one where it was
+ *   well (`readToolGroup`), because an entry stored before this release is
+ *   still read where this step has not rewritten it: by the load when the step
+ *   could not be stored, and by a save or a clear after that. Dynamic tools are
+ *   aimed at groups by name, so the same step keeps each one where it was
  *   (`former-group-dynamic-tools.ts`): a tool aimed at `coder` is aimed at the
  *   agents that were `coder` by id, and each of those agents gets the tools
  *   aimed at `worker` that it did not have added to its stored `deny`. That is
@@ -411,6 +417,11 @@ function logStoredMigration(migration: ToolConfigMigration): void {
  *   tool definition is read or rewritten, and this process has no stored
  *   override until the file is repaired or removed: every agent resolves from
  *   its role's group, and a tool aimed at a former group reaches nobody.
+ *
+ * Until that load, a save or a clear changes its own agent's entry and leaves
+ * the rest of the stored map and its version for the migration to read
+ * (`setAgentToolConfig`), and this process keeps the migrated map
+ * (`toolConfigAfterWrite`).
  */
 export function loadToolConfigCache(): void {
   // Set inside the update, read after it: the write can fail once the
@@ -428,8 +439,10 @@ export function loadToolConfigCache(): void {
   } catch (err) {
     console.warn(`[agent-tool-config] migration write failed: ${textFromUnknown(err)}`);
     cacheState.cache = ran.migration?.map ?? parseToolConfigMap(readPluginStateFileSync()[TOOL_CONFIG_STATE_KEY]);
+    cacheState.migrationNotStored = ran.migration !== undefined;
     return;
   }
+  cacheState.migrationNotStored = ran.migration !== undefined && !ran.migration.complete;
   if (ran.migration?.complete) {
     logStoredMigration(ran.migration);
   } else if (ran.migration) {
@@ -443,6 +456,60 @@ function storedToolConfigVersion(state: Record<string, unknown>): number {
   return typeof state.toolConfigVersion === "number" ? state.toolConfigVersion : 0;
 }
 
+/** The stored map as the file holds it: every entry, the ones this build cannot parse included. */
+function storedToolConfig(state: PluginState): Record<string, unknown> {
+  const stored = state[TOOL_CONFIG_STATE_KEY];
+  // Checked on this line: a non-null, non-array object is a map of entries.
+  return stored && typeof stored === "object" && !Array.isArray(stored) ? (stored as Record<string, unknown>) : {};
+}
+
+/**
+ * The group name a save stores: the one it was given, with one exception.
+ *
+ * While the version migration is not stored, an entry under a former group
+ * name is the only record that its agent was in that group, and the next
+ * boot's migration reads it to aim the group's dynamic tools at the agent by id
+ * (`former-group-dynamic-tools.ts`). A save that keeps the agent in the group
+ * the former name became keeps that name on the entry, with the lists it was
+ * given. A save that moves the agent to another group stores that group: the
+ * agent has left the former one, as it would have before the name went.
+ */
+function groupNameToStore(state: PluginState, storedEntry: unknown, group: ToolGroup): string {
+  if (storedToolConfigVersion(state) >= TOOL_CONFIG_VERSION) {
+    return group;
+  }
+  const storedName =
+    storedEntry && typeof storedEntry === "object" ? (storedEntry as Record<string, unknown>).group : undefined;
+  return typeof storedName === "string" && currentToolGroupName(storedName) === group ? storedName : group;
+}
+
+/**
+ * The map this process works from once `state` is written: the document as
+ * this build reads it.
+ *
+ * One exception, while the version migration this process ran is not stored
+ * (the cases are on `loadToolConfigCache`). The cache then holds the migrated
+ * map, and the deny entries the migration carried for a former group's agents
+ * are in no file. Taking the document would drop them, and hand each of those
+ * agents every dynamic tool aimed at the group it is in now until the restart.
+ * So every agent the document still has keeps the entry the cache holds for
+ * it, except `changed`, the agent whose entry was just saved.
+ */
+function toolConfigAfterWrite(state: PluginState, changed?: string): ToolConfigMap {
+  const map = parseToolConfigMap(state[TOOL_CONFIG_STATE_KEY]);
+  const held = cacheState.cache;
+  if (!held || !cacheState.migrationNotStored || storedToolConfigVersion(state) >= TOOL_CONFIG_VERSION) {
+    return map;
+  }
+  for (const agentId of Object.keys(map)) {
+    const kept = agentId === changed ? undefined : held[agentId];
+    if (kept) {
+      map[agentId] = kept;
+    }
+  }
+  return map;
+}
+
 /**
  * Bring the cache in line with a document its caller has just written through
  * the file's owner: the one removal of an agent's stored record, which takes
@@ -452,7 +519,7 @@ function storedToolConfigVersion(state: Record<string, unknown>): number {
  * from it afterwards.
  */
 export function adoptToolConfigFrom(state: PluginState): void {
-  cacheState.cache = parseToolConfigMap(state[TOOL_CONFIG_STATE_KEY]);
+  cacheState.cache = toolConfigAfterWrite(state);
 }
 
 /** Get the stored tool config for an agent, or null if none is set. */
@@ -481,6 +548,22 @@ export function getAllAgentToolConfigs(): ToolConfigMap {
  * stamp and rewrite the file for nothing. Same rule as the boot sweep's
  * `sameResolvedConfig` skip and the no-op `config.patch` (2026-06-04):
  * acknowledge without writing.
+ *
+ * Only this agent's entry changes in the stored map. Every other entry and the
+ * version are written back as they were read, and never from the parsed map.
+ * The version migration can fail to be stored (`loadToolConfigCache`), and the
+ * file is then still as the release before left it: its entries under a former
+ * group name are the only record of who was in that group. Written from the
+ * parsed map they would say the current name, the next boot's migration would
+ * find no member, and each of those agents would lose the dynamic tools aimed
+ * at its former group and gain the ones aimed at its new one, for good. Left
+ * as read, that boot runs the whole step from the record as it stood. It also
+ * keeps an entry this build cannot parse, which is still the operator's data.
+ *
+ * The migration is not run here in place of that. It is the boot's, ahead of
+ * the registrar's scan of the definitions it rewrites, and a save that waited
+ * on it would be refused for as long as a definition could not be written,
+ * which is no fault of the save.
  */
 export async function setAgentToolConfig(
   agentId: string,
@@ -499,15 +582,15 @@ export async function setAgentToolConfig(
     updatedAt: Date.now(),
   };
   const saved = await updatePluginStateFile((state) => {
-    const map = parseToolConfigMap(state.toolConfig);
-    const current = map[agentId];
+    const stored = storedToolConfig(state);
+    const current = parseToolConfigMap({ [agentId]: stored[agentId] })[agentId];
     if (current && sameStoredConfig(current, entry)) {
-      // Nothing to write; the disk map is still the truth, so the cache takes it.
-      return { map, entry: current, written: false };
+      // Nothing to write; the cache takes the entry the file holds.
+      return { map: toolConfigAfterWrite(state, agentId), entry: current, written: false };
     }
-    map[agentId] = entry;
-    state.toolConfig = map;
-    return { map, entry, written: true };
+    const group = groupNameToStore(state, stored[agentId], entry.group);
+    state[TOOL_CONFIG_STATE_KEY] = { ...stored, [agentId]: { ...entry, group } };
+    return { map: toolConfigAfterWrite(state, agentId), entry, written: true };
   });
   cacheState.cache = saved.map;
   if (saved.written) {
@@ -531,17 +614,21 @@ function sameStoredConfig(a: AgentToolConfig, b: AgentToolConfig): boolean {
   );
 }
 
-/** Remove an agent's tool config (falls back to role default on next resolve). */
+/**
+ * Remove an agent's tool config (falls back to role default on next resolve).
+ * Like a save, it takes this agent's entry out of the stored map and leaves
+ * every other entry and the version as they were read.
+ */
 export async function deleteAgentToolConfig(agentId: string): Promise<void> {
   const cleared = await updatePluginStateFile((state) => {
-    const map = parseToolConfigMap(state.toolConfig);
-    if (!(agentId in map)) {
+    const stored = { ...storedToolConfig(state) };
+    const removed = parseToolConfigMap({ [agentId]: stored[agentId] })[agentId];
+    if (!removed) {
       return null;
     }
-    const removed = map[agentId];
-    delete map[agentId];
-    state.toolConfig = map;
-    return { map, removed };
+    delete stored[agentId];
+    state[TOOL_CONFIG_STATE_KEY] = stored;
+    return { map: toolConfigAfterWrite(state), removed };
   });
   if (!cleared) {
     return;

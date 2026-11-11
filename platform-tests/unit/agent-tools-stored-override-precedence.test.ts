@@ -182,8 +182,9 @@ describe("a stored override beside a hand-authored minimal file", () => {
 
 describe("the former `coder` group name on the Tools tab's RPCs", () => {
   // `coder` was `worker` under a second name (agent profiles, phase 4). A tab
-  // loaded before the roll can still send it, and an older build can still
-  // have stored it; neither may cost the agent its lists or change its tools.
+  // loaded before the release can still send it, and an entry stored before
+  // the release can still say it; neither may cost the agent its lists or
+  // change its tools.
   const lists = { alsoAllow: ["customer_runtime_tool"], deny: ["exec"] };
 
   function storedOnDisk(): Record<string, unknown> {

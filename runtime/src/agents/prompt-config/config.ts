@@ -880,10 +880,9 @@ function hasCurrentBasePromptMode(config: StoredPromptConfig): config is PromptC
  * This is a stored-data migration, not a mode. There were two more, `full` and
  * `minimal`, which stopped doing anything when the prompt builder took over
  * the whole system prompt, and every read has coerced them since. They are
- * gone from the type, and this stays for what still depends on it: files an
- * older build wrote, which say `full` or `minimal` until the boot's pass
- * rewrites them, and an older build creating a sandboxed agent during a
- * rollback, which writes `minimal` again.
+ * gone from the type, and this stays for what still depends on it: a file
+ * written before this release still says `full` or `minimal`, and it is read
+ * as it is until the boot's pass has rewritten it.
  */
 export function coerceToCustomMode(config: StoredPromptConfig): {
   config: PromptConfig;
