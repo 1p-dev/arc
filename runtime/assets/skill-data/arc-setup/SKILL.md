@@ -14,7 +14,7 @@ You're about to open a new office, and this chat will most likely run it as the 
 
 First, is it an arc? An arc is for a project that needs substantial planning and orchestration and may run for weeks, months or years. A small standalone job is better done in an ordinary chat, or handed to a helper with `delegate`: the layers of an arc would cost more than the job. New work that is built together with an existing arc's projects belongs in that arc; work that is not gets an arc of its own.
 
-This chat has no manager to pin things for it, so before anything else it loads the `arc` toolset with `exec` and `oc_context_usage` (`tools_load({ toolsets: ["arc"], tools: ["exec", "oc_context_usage"] })`, which keeps them for the chat's life) and pins `arc-manager` and `arc-common` to itself (`pins`, `kind: "skill"`). *Why: their rules then already hold for the first research you hand down.*
+This chat has no manager to pin things for it, so before anything else it loads the `arc` toolset with `exec`, `oc_context_usage` and `models` (`tools_load({ toolsets: ["arc"], tools: ["exec", "oc_context_usage", "models"] })`, which keeps them for the chat's life) and pins `arc-manager` and `arc-common` to itself (`pins`, `kind: "skill"`). *Why: their rules then already hold for the first research you hand down.* Then it sets its own effort to high, once: `models({ action: "switch", thinkingLevel: "high" })`, or the highest level its model accepts if it refuses `high`; a change of model drops it, so set it again after one. *Why: this chat's turns are the arc's decisions, and an effort left to routing is chosen once, from whichever message happens to arrive first.*
 
 An arc is a folder in the project's workspace, laid out as `arc-repository` shows, with the reason for each part. Pins are read from the workspace of the session they are pinned to, so put the arc where every session in its tree reads the same workspace: the project's, with every agent the arc will use a member of the project. Build from this skill and `arc-repository`, not from another arc's folder: each arc is its own world, and copying another's setup copies its quirks.
 
@@ -32,6 +32,7 @@ Setting up the folder
 - [ ] The top team founded (`arc-new-team`), with its `goal.md` written with the operator
 - [ ] The operator asked which agents to use, and their answer written in `managers.md`; `workers.md` only if the operator has a word for every worker
 - [ ] This chat's directive, `main.md` in the top team's `directives/`, agreed by the operator, and pinned to this chat with its note file
+- [ ] This chat's effort set to high with `models`
 - [ ] Your status line set, and the setup journaled and committed
 
 From design to the first manager
