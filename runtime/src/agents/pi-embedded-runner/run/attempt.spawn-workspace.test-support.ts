@@ -193,7 +193,6 @@ vi.mock("../../session-write-lock.js", () => ({
 
 vi.mock("../tool-result-context-guard.js", () => ({
   installToolResultContextGuard: () => () => {},
-  rememberedTrimPosition: () => undefined,
 }));
 
 // The teardown's wait is a pure decision, so the real one runs; only the

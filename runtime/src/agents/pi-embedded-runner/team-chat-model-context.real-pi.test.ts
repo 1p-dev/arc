@@ -378,7 +378,7 @@ describe("team-chat attribution against the real pi payload", () => {
       // The control that the guard really did rewrite the payload.
       const toolText = delivered.map(textOf).join("\n");
       expect(toolText).not.toContain("x".repeat(40_000));
-      expect(toolText).toContain("[compacted: tool output removed to free context]");
+      expect(toolText).toContain("[truncated: output exceeded context limit]");
 
       expect(markerCount(delivered, MARKER)).toBe(2);
       expect(textOf(delivered[0])).toBe(`${MARKER}\n\nthe earlier delivery`);
