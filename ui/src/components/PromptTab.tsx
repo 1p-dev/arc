@@ -1,10 +1,8 @@
-import { useState, useMemo, useEffect, useContext, useCallback, useRef } from "react";
+import { useState, useMemo, useEffect, useContext, useCallback, useId, useRef } from "react";
 import {
   ChevronDown,
   ChevronRight,
   Loader2,
-  ToggleLeft,
-  ToggleRight,
   Plus,
   Trash2,
   RotateCcw,
@@ -13,6 +11,11 @@ import {
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import { cn } from "@/lib/utils";
 import type { AgentProfile } from "@/monitors/agents";
 import { GatewayContext } from "@/gateway/store";
 import {
@@ -149,6 +152,17 @@ function useSkillsContent(names: string[], agentId?: string): { data: Map<string
 // Collapsible file section with toggle switch
 // ---------------------------------------------------------------------------
 
+/** Every card on the tab: the surface tier, no border ring. */
+const PROMPT_CARD = "rounded-xl bg-card shadow-surface";
+
+/**
+ * A card's header row and the rows of its lists: the click target rounds its
+ * own opaque hover fill inside the row, so the card around it never needs
+ * `overflow-hidden` (a rounded clip around a tall body paints nothing past
+ * the GPU texture limit, router-design).
+ */
+const ROW_TARGET = "flex items-center rounded-lg px-2 py-2 text-left transition-colors hover:bg-accent";
+
 function ToggleableFileSection({
   section,
   toggleEnabled,
@@ -166,42 +180,41 @@ function ToggleableFileSection({
     section.kind === "plugin-text" ? "plugin text" :
     "plugin flag";
 
+  // Opaque tints, the status hue mixed into the card: no alpha under the tag's words.
   const kindColor =
     section.kind === "bootstrap" ? "bg-muted text-muted-foreground" :
-    section.kind === "custom" ? "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))] dark:text-[hsl(var(--status-done))]" :
-    "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))] dark:text-[hsl(var(--status-warn))]";
+    section.kind === "custom" ? "bg-[color-mix(in_srgb,hsl(var(--status-done))_12%,hsl(var(--card)))] text-[hsl(var(--status-done))]" :
+    "bg-[color-mix(in_srgb,hsl(var(--status-warn))_12%,hsl(var(--card)))] text-[hsl(var(--status-warn))]";
 
+  const onToggle = section.kind === "bootstrap" || section.kind === "custom" ? toggleEnabled : undefined;
+
+  // One row of the bootstrap files card, a hairline above every row but the
+  // first. A switched-off file is muted, never dimmed with opacity.
   return (
-    <div className={`border border-border rounded-xl ${!section.enabled ? "opacity-50" : ""}`}>
-      <div className={`flex items-center overflow-hidden ${open ? "rounded-t-xl" : "rounded-xl"}`}>
-        {/* Toggle switch -- full-height click target */}
-        {toggleEnabled && (section.kind === "bootstrap" || section.kind === "custom") && (
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              toggleEnabled(section.name, !section.enabled);
-            }}
-            className="pl-4 pr-2 py-3 shrink-0 self-stretch flex items-center"
+    <div className="border-t border-border first:border-t-0">
+      <div className="flex items-center gap-1 px-2 py-1.5">
+        {onToggle && (
+          <Switch
+            className="ml-2 mr-1"
+            checked={section.enabled}
+            onCheckedChange={(checked) => onToggle(section.name, checked)}
+            aria-label={`Include ${section.name}`}
             title={section.enabled ? "Disable" : "Enable"}
-          >
-            {section.enabled ? (
-              <ToggleRight className="w-7 h-7 text-primary" />
-            ) : (
-              <ToggleLeft className="w-7 h-7 text-muted-foreground" />
-            )}
-          </button>
+          />
         )}
         {/* Expand/collapse */}
         <button
+          type="button"
           onClick={() => setOpen(!open)}
-          className={`flex-1 flex items-center gap-3 ${toggleEnabled ? "pl-1" : "pl-4"} pr-4 py-3 text-left hover:bg-accent/50 transition-colors`}
+          aria-expanded={open}
+          className={cn(ROW_TARGET, "min-w-0 flex-1 gap-3")}
         >
           {open ? (
             <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0" />
           ) : (
             <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
           )}
-          <span className="text-sm font-medium text-foreground flex-1">
+          <span className={cn("text-sm font-medium flex-1", section.enabled ? "text-foreground" : "text-muted-foreground")}>
             {section.name}
             <span className={`ml-2 text-[10px] px-1.5 py-0.5 rounded ${kindColor}`}>
               {kindLabel}
@@ -228,16 +241,18 @@ function ToggleableFileSection({
           ) : (
             <span className="text-xs text-muted-foreground italic">missing</span>
           )}
-          {onRemove && (
-            <button
-              onClick={(e) => { e.stopPropagation(); onRemove(); }}
-              className="p-1 ml-1 text-muted-foreground hover:text-destructive transition-colors shrink-0"
-              title="Remove custom file"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
-          )}
         </button>
+        {onRemove && (
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={onRemove}
+            className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
+            title="Remove custom file"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </Button>
+        )}
       </div>
       {open && section.content != null && (
         <div className="border-t border-border">
@@ -282,7 +297,9 @@ function Section({
     <div>
       <div className="flex items-center">
         <button
+          type="button"
           onClick={() => setOpen(!open)}
+          aria-expanded={open}
           className="flex-1 flex items-center gap-2 py-2 text-left"
         >
           {open ? (
@@ -335,7 +352,7 @@ function PromptSummaryCard({
   const deferred = counts?.deferredTools;
 
   return (
-    <div className="border border-border rounded-xl overflow-hidden bg-muted/30">
+    <div className={PROMPT_CARD}>
       <div className="flex items-center gap-4 p-4">
         {/* Size stats */}
         <div className="flex-1 flex flex-wrap items-center gap-4 sm:gap-6 min-w-0">
@@ -397,15 +414,17 @@ function PromptSummaryCard({
 
         {/* Rebuild: a dry run of the real pipeline. Nothing is sent to the
             model and no chat is created. */}
-        <button
+        <Button
+          variant="outline"
+          size="sm"
           onClick={onRebuild}
           disabled={assembling}
-          className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium border border-border text-foreground hover:bg-accent/50 transition-colors disabled:opacity-50"
+          className="h-8 shrink-0 text-xs"
           title="Assemble the prompt a new web chat would send, without calling the model"
         >
           {assembling ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
           {assembling ? "Assembling..." : "Rebuild"}
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -428,33 +447,35 @@ function AssembledSystemPromptCard({
   // A rounded clip around the expanded prompt (27,000+ px at 100k chars)
   // goes past the GPU texture limit and Chrome paints nothing inside it.
   return (
-    <div className="border border-border rounded-xl">
-      <button
-        onClick={() => setOpen(!open)}
-        className={`w-full flex items-center gap-2 px-4 py-3 text-left hover:bg-accent/30 transition-colors ${open ? "rounded-t-xl" : "rounded-xl"}`}
-      >
-        {open ? (
-          <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0" />
-        ) : (
-          <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
-        )}
-        <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">System prompt</span>
-        <span className="text-[10px] px-2 py-0.5 rounded bg-muted text-muted-foreground tabular-nums">
-          {formatBytes(assembly.counts.systemBytes)} · ~{formatCount(assembly.counts.systemTokens)} tok
-        </span>
-        <div className="flex-1" />
-        <span
-          role="button"
-          tabIndex={0}
-          onClick={(e) => { e.stopPropagation(); onCopy(assembly.systemPrompt); }}
-          onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.stopPropagation(); onCopy(assembly.systemPrompt); } }}
-          className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+    <div className={PROMPT_CARD}>
+      <div className="flex items-center gap-1 px-2 py-1.5">
+        <button
+          type="button"
+          onClick={() => setOpen(!open)}
+          aria-expanded={open}
+          className={cn(ROW_TARGET, "min-w-0 flex-1 gap-2")}
+        >
+          {open ? (
+            <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0" />
+          ) : (
+            <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
+          )}
+          <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">System prompt</span>
+          <span className="text-[10px] px-2 py-0.5 rounded bg-muted text-muted-foreground tabular-nums">
+            {formatBytes(assembly.counts.systemBytes)} · ~{formatCount(assembly.counts.systemTokens)} tok
+          </span>
+        </button>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => onCopy(assembly.systemPrompt)}
+          className="h-8 shrink-0 gap-1 px-2.5 text-xs text-muted-foreground hover:text-foreground"
           title="Copy system prompt"
         >
           <Copy className="w-3 h-3" />
           Copy
-        </span>
-      </button>
+        </Button>
+      </div>
       {open && (
         <div className="border-t border-border px-4 py-3">
           <div className="isolate text-sm prose prose-sm dark:prose-invert max-w-none prose-headings:text-sm prose-headings:font-semibold prose-p:text-sm prose-li:text-sm [&>*:last-child]:mb-0">
@@ -496,58 +517,63 @@ function AssembledToolsSection({
   );
 
   return (
-    <div className="border border-border rounded-xl">
-      <button
-        onClick={() => setOpen(!open)}
-        className={`w-full flex items-center gap-2 px-4 py-3 text-left hover:bg-accent/30 transition-colors ${open ? "rounded-t-xl" : "rounded-xl"}`}
-      >
-        {open ? (
-          <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0" />
-        ) : (
-          <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
-        )}
-        <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Tool prompt</span>
-        <span className="flex flex-wrap items-center gap-2 min-w-0">
-          <span className="text-[10px] px-2 py-0.5 rounded bg-muted text-muted-foreground tabular-nums">
-            {deferredTools.count > 0 ? `${eagerTools.count} sent in full` : `${eagerTools.count} tools`} ·{" "}
-            {formatBytes(eagerTools.bytes)} · ~{formatCount(eagerTools.tokens)} tok
-          </span>
-          {deferredTools.count > 0 && (
-            <span
-              className="text-[10px] px-2 py-0.5 rounded bg-muted text-muted-foreground tabular-nums"
-              title="Loaded only when the agent needs one, so not counted in context per call"
-            >
-              {deferredTools.count} deferred · {formatBytes(deferredTools.bytes)} · ~{formatCount(deferredTools.tokens)} tok
-            </span>
+    <div className={PROMPT_CARD}>
+      <div className="flex items-center gap-1 px-2 py-1.5">
+        <button
+          type="button"
+          onClick={() => setOpen(!open)}
+          aria-expanded={open}
+          className={cn(ROW_TARGET, "min-w-0 flex-1 gap-2")}
+        >
+          {open ? (
+            <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0" />
+          ) : (
+            <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
           )}
-        </span>
-        <div className="flex-1" />
-        <span
-          role="button"
-          tabIndex={0}
-          onClick={(e) => { e.stopPropagation(); onCopy(JSON.stringify(sorted, null, 2)); }}
-          onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.stopPropagation(); onCopy(JSON.stringify(sorted, null, 2)); } }}
-          className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+          <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Tool prompt</span>
+          <span className="flex flex-wrap items-center gap-2 min-w-0">
+            <span className="text-[10px] px-2 py-0.5 rounded bg-muted text-muted-foreground tabular-nums">
+              {deferredTools.count > 0 ? `${eagerTools.count} sent in full` : `${eagerTools.count} tools`} ·{" "}
+              {formatBytes(eagerTools.bytes)} · ~{formatCount(eagerTools.tokens)} tok
+            </span>
+            {deferredTools.count > 0 && (
+              <span
+                className="text-[10px] px-2 py-0.5 rounded bg-muted text-muted-foreground tabular-nums"
+                title="Loaded only when the agent needs one, so not counted in context per call"
+              >
+                {deferredTools.count} deferred · {formatBytes(deferredTools.bytes)} · ~{formatCount(deferredTools.tokens)} tok
+              </span>
+            )}
+          </span>
+        </button>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => onCopy(JSON.stringify(sorted, null, 2))}
+          className="h-8 shrink-0 gap-1 px-2.5 text-xs text-muted-foreground hover:text-foreground"
           title="Copy all tool schemas as JSON"
         >
           <Copy className="w-3 h-3" />
           Copy
-        </span>
-      </button>
+        </Button>
+      </div>
 
+      {/* One list in the card, a hairline between the tools; nothing clips it. */}
       {open && (
-        <div className="border-t border-border px-3 py-3 space-y-1">
+        <div className="border-t border-border px-2 py-1.5">
           {sorted.map((tool) => {
             const isOpen = expandedTool === tool.name;
             const toolTokens = estimateSchemaTokens(tool);
             return (
               <div
                 key={tool.name}
-                className="border border-border rounded-lg overflow-hidden"
+                className="border-t border-border py-0.5 first:border-t-0"
               >
                 <button
+                  type="button"
                   onClick={() => setExpandedTool(isOpen ? null : tool.name)}
-                  className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-accent/50 transition-colors"
+                  aria-expanded={isOpen}
+                  className={cn(ROW_TARGET, "w-full gap-2")}
                 >
                   {isOpen ? (
                     <ChevronDown className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
@@ -571,7 +597,7 @@ function AssembledToolsSection({
                   </span>
                 </button>
                 {isOpen && (
-                  <div className="border-t border-border px-3 py-2 space-y-2 bg-muted/20">
+                  <div className="mx-2 mb-1.5 mt-0.5 space-y-2 rounded-lg bg-sidebar px-3 py-2">
                     {tool.description && (
                       <div>
                         <div className="text-[10px] uppercase tracking-wide text-muted-foreground mb-1">Description</div>
@@ -643,8 +669,8 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
 
   const { data: skillContentMap } = useSkillsContent(effectiveForceLoaded, agentId);
   const [saving, setSaving] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
   const [customFilePath, setCustomFilePath] = useState("");
+  const pluginSwitchId = useId();
   const [copyFromAgent, setCopyFromAgent] = useState("");
 
   // Sync draft from loaded config
@@ -652,10 +678,9 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
     if (loadedConfig) setDraft(structuredClone(loadedConfig));
   }, [loadedConfig]);
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(null), 3000);
-  }, []);
+  // The house toasts (sonner), not a box of the tab's own over the corner.
+  const showToast = useCallback((msg: string) => { toast.success(msg); }, []);
+  const showError = useCallback((msg: string) => { toast.error(msg); }, []);
 
   // Merge inspect sections with draft state so toggles reflect local changes
   // immediately. Only files the runtime lists become switches.
@@ -703,7 +728,7 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
       rebuild();
       showToast("Saved");
     } catch (err) {
-      showToast(`Error: ${err.message}`);
+      showError(`Error: ${err.message}`);
     } finally {
       setSaving(false);
     }
@@ -719,7 +744,7 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
         showToast("Reset to defaults (unsaved)");
       }
     } catch (err) {
-      showToast(`Error: ${err.message}`);
+      showError(`Error: ${err.message}`);
     }
   };
 
@@ -733,7 +758,7 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
       showToast(`Copied from ${copyFromAgent}`);
       setCopyFromAgent("");
     } catch (err) {
-      showToast(`Error: ${err.message}`);
+      showError(`Error: ${err.message}`);
     }
   };
 
@@ -780,15 +805,10 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
   const estimatedChars = bootstrapSections.filter(s => s.enabled && s.chars > 0).reduce((sum, s) => sum + s.chars, 0);
   const estimatedTokensTotal = bootstrapTokens + skillTokens;
 
+  // A stack of surface cards on the page, never cards nested in a card. No
+  // card here clips: the open prompt and files run as tall as they are.
   return (
-    <div className="space-y-5 rounded-xl border border-border bg-card p-5">
-      {/* Toast */}
-      {toast && (
-        <div className="fixed top-4 right-4 z-50 bg-foreground text-background px-4 py-2 rounded-lg text-sm shadow-lg">
-          {toast}
-        </div>
-      )}
-
+    <div className="space-y-5">
       {/* Prompt size summary card */}
       <PromptSummaryCard
         assembly={assembly}
@@ -820,62 +840,65 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
             ~{formatCount(bootstrapTokens)} tok
           </span>
         }>
-          {bootstrapSections.map((section) => (
-            <ToggleableFileSection
-              key={section.name}
-              section={section}
-              toggleEnabled={toggleBootstrapFile}
-              onRemove={section.kind === "custom" ? () => removeCustomFileByPath(section.name) : undefined}
-            />
-          ))}
+          <div className={PROMPT_CARD}>
+            {bootstrapSections.map((section) => (
+              <ToggleableFileSection
+                key={section.name}
+                section={section}
+                toggleEnabled={toggleBootstrapFile}
+                onRemove={section.kind === "custom" ? () => removeCustomFileByPath(section.name) : undefined}
+              />
+            ))}
+          </div>
         </Section>
       )}
 
       {/* Add custom file */}
       {draft && (
         <div className="flex items-center gap-2">
-          <input
+          <Input
             type="text"
             value={customFilePath}
             onChange={(e) => setCustomFilePath(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && addCustomFile()}
             placeholder="Add custom file path..."
-            className="flex-1 px-3 py-1.5 text-sm rounded-lg border border-border bg-background text-foreground"
+            className="h-8 flex-1 rounded-lg text-xs md:text-xs"
           />
-          <button
+          <Button
+            variant="ghost"
+            size="sm"
             onClick={addCustomFile}
             disabled={!customFilePath.trim()}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm text-muted-foreground hover:text-primary hover:bg-accent/50 transition-colors disabled:opacity-30"
+            className="h-8 gap-1.5 text-xs"
           >
             <Plus className="w-4 h-4" />
             Add
-          </button>
+          </Button>
         </div>
       )}
 
       {/* Plugin context */}
       {draft && (
         <Section title="Plugin context">
-          <div className="space-y-1 border border-border rounded-xl p-3">
+          <div className={PROMPT_CARD}>
             {([
               { key: "jobContext" as const, label: "Job Context", desc: "Inject job/task context" },
               { key: "skillPreload" as const, label: "Skills in Prompt", desc: "Inject force-loaded and hinted skills" },
             ]).map(({ key, label, desc }) => (
-              <button
+              <div
                 key={key}
-                onClick={() => updateDraft((d) => { d.plugin[key] = !d.plugin[key]; })}
-                className="w-full flex items-center gap-3 px-3 py-2 text-left hover:bg-accent/50 transition-colors rounded-lg"
+                className="flex items-center justify-between gap-4 border-t border-border px-4 py-3 first:border-t-0"
               >
-                {draft.plugin[key] ? (
-                  <ToggleRight className="w-7 h-7 text-primary shrink-0" />
-                ) : (
-                  <ToggleLeft className="w-7 h-7 text-muted-foreground shrink-0" />
-                )}
-                <div className="flex-1">
-                  <span className={`text-sm ${draft.plugin[key] ? "text-foreground" : "text-muted-foreground"}`}>{label}</span>
+                <label htmlFor={`${pluginSwitchId}-${key}`} className="min-w-0 flex-1 cursor-pointer">
+                  <span className="block text-sm text-foreground">{label}</span>
                   <span className="block text-xs text-muted-foreground">{desc}</span>
-                </div>
-              </button>
+                </label>
+                <Switch
+                  id={`${pluginSwitchId}-${key}`}
+                  checked={draft.plugin[key]}
+                  onCheckedChange={() => updateDraft((d) => { d.plugin[key] = !d.plugin[key]; })}
+                />
+              </div>
             ))}
           </div>
         </Section>
@@ -896,30 +919,33 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
       )}
 
       {/* Save / Reset / Copy actions */}
-      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border">
-        <button
+      <div className="flex flex-wrap items-center gap-2 pt-4 border-t border-border">
+        <Button
+          size="sm"
           onClick={handleSave}
           disabled={!hasChanges || saving}
-          className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-40 transition-colors"
+          className="h-8 text-xs"
         >
           {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
           Save
-        </button>
+        </Button>
 
-        <button
+        <Button
+          variant="ghost"
+          size="sm"
           onClick={handleReset}
-          className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-muted-foreground hover:text-foreground hover:bg-accent/50 transition-colors"
+          className="h-8 text-xs text-muted-foreground hover:text-foreground"
         >
           <RotateCcw className="w-4 h-4" />
           Reset
-        </button>
+        </Button>
 
         <div className="flex-1 min-w-0" />
 
         <select
           value={copyFromAgent}
           onChange={(e) => setCopyFromAgent(e.target.value)}
-          className="px-2 py-1.5 text-sm rounded-lg border border-border bg-background text-foreground min-w-0"
+          className="h-8 min-w-0 rounded-lg border border-input bg-background px-2 text-xs text-foreground"
         >
           <option value="">Copy from...</option>
           {agents
@@ -928,14 +954,16 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
               <option key={a.id} value={a.id}>{a.name ?? a.id}</option>
             ))}
         </select>
-        <button
+        <Button
+          variant="ghost"
+          size="sm"
           onClick={handleCopy}
           disabled={!copyFromAgent}
-          className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm text-muted-foreground hover:text-foreground hover:bg-accent/50 disabled:opacity-30 transition-colors"
+          className="h-8 gap-1.5 text-xs text-muted-foreground hover:text-foreground"
         >
           <Copy className="w-4 h-4" />
           Copy
-        </button>
+        </Button>
       </div>
     </div>
   );

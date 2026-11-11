@@ -63,7 +63,7 @@ describe("the permission request card", () => {
     expect(screen.getByRole("button", { name: /Approve/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: /No/ })).toBeTruthy();
     const link = screen.getByRole("link", { name: /Change what Helper can run/ });
-    expect(link.getAttribute("href")).toBe("/agents/helper/advanced/permissions");
+    expect(link.getAttribute("href")).toBe("/agents/helper/settings/permissions");
   });
 
   it("lists the tools a tools request adds and takes away", () => {

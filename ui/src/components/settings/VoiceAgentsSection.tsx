@@ -8,7 +8,7 @@ import type { AccountKind } from "@/lib/accountKind";
 import { listProviderVoices, listVoiceCredentials } from "@/gateway/voiceGatewayApi";
 import { voiceProviderLabel } from "@/lib/voice-providers";
 import { useAgentList } from "@/monitors/hooks";
-import { advancedSubTabPath } from "@/pages/agents/agent-advanced-tabs";
+import { settingsSubTabPath } from "@/pages/agents/agent-settings-tabs";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
@@ -210,7 +210,7 @@ export function VoiceAgentsSection() {
                   <tr key={agent.id} className="border-t border-border">
                     <td className="px-3 py-2">
                       <Link
-                        to={advancedSubTabPath(agent.id, "voice")}
+                        to={settingsSubTabPath(agent.id, "voice")}
                         className="underline underline-offset-2 hover:text-foreground"
                       >
                         {agent.name ?? agent.id}

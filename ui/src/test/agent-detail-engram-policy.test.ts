@@ -16,8 +16,8 @@ describe("Engram agent detail policy", () => {
       editableIdentity: false,
       showChat: false,
       showTagsEditor: false,
-      topTabs: ["Advanced"],
-      advancedTabs: ["models"],
+      topTabs: ["Settings"],
+      settingsTabs: ["models"],
     });
   });
 
@@ -28,7 +28,7 @@ describe("Engram agent detail policy", () => {
       showChat: true,
       showTagsEditor: true,
       topTabs: null,
-      advancedTabs: null,
+      settingsTabs: null,
     });
   });
 

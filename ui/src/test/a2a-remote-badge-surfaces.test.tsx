@@ -31,7 +31,7 @@ function source(relative: string): string {
 /** Every surface that renders an agent's name from a roster row. */
 const MUST_BADGE: ReadonlyArray<[string, string]> = [
   ["pages/Agents.tsx", "the gallery"],
-  ["pages/AgentDetail.tsx", "the page that is about one agent"],
+  ["pages/agents/AgentIdentity.tsx", "the page that is about one agent, on its Info tab"],
   ["pages/ActiveAgents.tsx", "the conversations somebody may stop"],
   ["pages/Index.tsx", "the two pickers on the home page"],
   ["components/AgentPicker.tsx", "the shared picker, reused by the chat filter"],

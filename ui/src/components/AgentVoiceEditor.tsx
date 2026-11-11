@@ -12,6 +12,8 @@ import { Switch } from "@/components/ui/switch";
 import type { VoiceCredentialRecord, VoiceProviderVoiceRecord } from "@/gateway/voiceSettingsApi";
 import { voiceProviderIds, voiceProviderLabel } from "@/lib/voice-providers";
 import { Notice, NoticeText } from "@/components/ui/notice";
+import { MODEL_ROW_HOVER_FILL, MODEL_ROW_PRIMARY_FILL } from "@/components/model-row-surface";
+import { cn } from "@/lib/utils";
 
 // ---------------------------------------------------------------------------
 // Types (mirrors runtime/src/voice/config.ts AgentVoiceConfig)
@@ -295,7 +297,7 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
 
   if (loading) {
     return (
-      <div className="bg-card border border-border rounded-xl p-6">
+      <div className="bg-card shadow-surface rounded-xl p-6">
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <Loader2 className="w-4 h-4 animate-spin" />
           Loading voice config...
@@ -305,7 +307,7 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
   }
 
   return (
-    <div className="bg-card border border-border rounded-xl p-6 space-y-4">
+    <div className="bg-card shadow-surface rounded-xl p-6 space-y-4">
       {!voiceEnabled && (
         <Notice tone="warning" accent>
           <NoticeText>
@@ -338,6 +340,7 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
               onClick={() => void handleSave()}
               disabled={saving}
               size="sm"
+              className="h-8 text-xs"
             >
               {saving ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Save className="mr-1.5 h-3.5 w-3.5" />}
               Save
@@ -346,6 +349,7 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
           <Button
             variant="ghost"
             size="icon"
+            className="h-8 w-8"
             onClick={() => void refreshVoices()}
             disabled={voicesLoading}
             title="Refresh voices"
@@ -355,7 +359,7 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
         </div>
       </div>
 
-      <div className="flex items-start justify-between gap-4 rounded-lg border border-border/70 p-3">
+      <div className="flex items-start justify-between gap-4 border-t border-border pt-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <label htmlFor="agent-fast-voice" className="text-sm font-medium text-foreground">
@@ -379,24 +383,26 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
       </div>
 
       {!credential ? (
-        <div className="rounded-lg border border-border/70 bg-muted/30 p-3 text-sm text-muted-foreground">
-          {providerLabel ? `No ${providerLabel} credential found.` : "No voice credential found."} Ask the assistant to
-          set up voice, or add a key on the Voice Harness page, to pick a voice.
-        </div>
+        <Notice>
+          <NoticeText>
+            {providerLabel ? `No ${providerLabel} credential found.` : "No voice credential found."} Ask the assistant to
+            set up voice, or add a key on the Voice Harness page, to pick a voice.
+          </NoticeText>
+        </Notice>
       ) : voices.length === 0 ? (
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 border-t border-border pt-4">
           <span className="text-sm text-muted-foreground">
             {voicesLoading ? "Loading voices..." : "No voices loaded."}
           </span>
           {!voicesLoading && (
-            <Button variant="outline" size="sm" onClick={() => void refreshVoices()}>
+            <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => void refreshVoices()}>
               <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
               Load voices
             </Button>
           )}
         </div>
       ) : (
-        <div className="space-y-2">
+        <div className="space-y-2 border-t border-border pt-4">
           {/* Search + filters */}
           <div className="flex flex-wrap items-center gap-1.5">
             <div className="relative flex-1 min-w-[180px]">
@@ -418,9 +424,11 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
                   value={active ?? "__all__"}
                   onValueChange={(v) => setFilter(key, v === "__all__" ? undefined : v)}
                 >
-                  <SelectTrigger className={`shrink-0 h-8 w-auto min-w-0 text-[11px] gap-1 px-2 ${
-                    active ? "border-primary/40 bg-primary/10 text-primary font-medium" : ""
-                  }`}>
+                  <SelectTrigger className={cn(
+                    "shrink-0 h-8 w-auto min-w-0 text-[11px] gap-1 px-2",
+                    // An applied filter takes the opaque Hover tone, never an alpha fill under its words.
+                    active && "border-primary/40 bg-accent text-foreground font-medium",
+                  )}>
                     <SelectValue placeholder={FILTER_LABELS[key]} />
                   </SelectTrigger>
                   <SelectContent>
@@ -433,26 +441,29 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
               );
             })}
             {hasActiveFilters && (
-              <button
+              <Button
+                variant="ghost"
+                size="icon"
                 onClick={() => setFilters({})}
-                className="shrink-0 text-[11px] text-muted-foreground hover:text-foreground p-1 rounded-xl hover:bg-muted/50 transition-colors"
+                className="h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground"
                 title="Clear filters"
               >
                 <X className="w-3.5 h-3.5" />
-              </button>
+              </Button>
             )}
           </div>
 
-          {/* Voice list */}
-          <div className="border border-border rounded-lg">
+          {/* Voice list: rows on the card itself, a hairline between them. The
+              group label sticks on the card's opaque paint, never a blur. */}
+          <div>
             {filteredVoices.length === 0 ? (
               <div className="px-4 py-6 text-center text-sm text-muted-foreground">
                 No voices matching your filters
               </div>
             ) : (
               [...grouped.entries()].map(([category, categoryVoices]) => (
-                <div key={category}>
-                  <div className="sticky top-0 bg-muted/80 backdrop-blur-sm px-3 py-1.5 text-[11px] font-medium text-muted-foreground uppercase tracking-wider border-b border-border">
+                <div key={category} className="border-t border-border first:border-t-0">
+                  <div className="sticky top-0 z-[1] bg-card px-3 py-1.5 text-[11px] font-medium text-muted-foreground uppercase tracking-wider">
                     {labelCase(category)}
                   </div>
                   {categoryVoices.map((voice) => {
@@ -464,18 +475,16 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
                     return (
                       <div
                         key={voice.voiceId}
-                        className={`flex items-center gap-2 px-3 py-2 cursor-pointer transition-colors border-b border-border last:border-b-0 ${
-                          isSelected
-                            ? "bg-primary/5"
-                            : "hover:bg-muted/50"
-                        }`}
+                        className={cn(
+                          "flex items-center gap-2 px-3 py-2 cursor-pointer transition-colors border-t border-border",
+                          isSelected ? MODEL_ROW_PRIMARY_FILL : MODEL_ROW_HOVER_FILL,
+                        )}
                         onClick={() => setDraftVoiceId(voice.voiceId)}
                       >
-                        <div className={`shrink-0 w-4 h-4 rounded-full border flex items-center justify-center ${
-                          isSelected
-                            ? "border-primary bg-primary"
-                            : "border-border"
-                        }`}>
+                        <div className={cn(
+                          "shrink-0 w-4 h-4 rounded-full [corner-shape:round] border flex items-center justify-center",
+                          isSelected ? "border-primary bg-primary" : "border-input",
+                        )}>
                           {isSelected && <Check className="w-2.5 h-2.5 text-primary-foreground" />}
                         </div>
 
@@ -499,19 +508,22 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
                         </div>
 
                         {voice.previewUrl && (
-                          <button
+                          <Button
+                            variant="ghost"
+                            size="icon"
                             onClick={(e) => { e.stopPropagation(); handlePreview(voice); }}
-                            className={`shrink-0 p-1.5 rounded-xl transition-colors ${
+                            className={cn(
+                              "h-8 w-8 shrink-0",
                               isPlaying
-                                ? "text-destructive hover:bg-destructive/10"
-                                : "text-muted-foreground hover:text-foreground hover:bg-muted"
-                            }`}
+                                ? "text-destructive hover:text-destructive"
+                                : "text-muted-foreground hover:text-foreground",
+                            )}
                             title={isPlaying ? "Stop" : "Preview"}
                           >
                             {isPlaying
                               ? <Square className="w-3.5 h-3.5" />
                               : <Play className="w-3.5 h-3.5" />}
-                          </button>
+                          </Button>
                         )}
                       </div>
                     );

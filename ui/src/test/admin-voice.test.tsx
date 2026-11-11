@@ -43,7 +43,7 @@ vi.mock("@/monitors/hooks", () => ({ useAgentList: () => state.agents }));
 import { VoiceModelsSection } from "@/components/settings/VoiceModelsSection";
 import { VoiceAgentsSection } from "@/components/settings/VoiceAgentsSection";
 import { VOICE_SUB_TABS, voiceSubTabFromPath } from "@/components/settings/voice-tabs";
-import { advancedSubTabPath } from "@/pages/agents/agent-advanced-tabs";
+import { settingsSubTabPath } from "@/pages/agents/agent-settings-tabs";
 
 const SECOND = "player-one-fixture-voice-b";
 
@@ -390,7 +390,7 @@ describe("Admin > Voice Models > Health and agents: each agent's voice", () => {
     const [, first, second] = within(table).getAllByRole("row");
 
     expect(within(first).getByRole("link", { name: "Fixture Agent A" }).getAttribute("href")).toBe(
-      advancedSubTabPath("fixture-agent-a", "voice"),
+      settingsSubTabPath("fixture-agent-a", "voice"),
     );
     expect(within(first).getByText(speech.default!)).toBeTruthy();
     expect(within(first).getByText("Follows the defaults")).toBeTruthy();

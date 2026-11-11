@@ -37,32 +37,30 @@ export const PERMISSION_MODE_ICONS: Readonly<Record<PermissionModeChoice, Lucide
 };
 
 /**
- * Each mode's colour, as the three places it may go: the icon, the selected
- * ring and a 10% tint. Never on a label. Written out in full because Tailwind
- * only generates classes it can read literally; a test pins every class to the
- * mode's token in lib/permissionModes.
+ * Each mode's colour, as the two places it may go: the icon and a 10% tint
+ * behind a chip. Never on a label. The Permissions tab's chosen tile carries
+ * no ring or tint of its own (ui-surfaces: a row of large tiles shows the
+ * choice by its lift), so there the colour is the icon's alone. Written out in
+ * full because Tailwind only generates classes it can read literally; a test
+ * pins every class to the mode's token in lib/permissionModes.
  */
 export const PERMISSION_MODE_TONES: Readonly<
-  Record<PermissionModeChoice, { icon: string; ring: string; tint: string }>
+  Record<PermissionModeChoice, { icon: string; tint: string }>
 > = {
   conservative: {
     icon: "text-[hsl(var(--permission-conservative))]",
-    ring: "ring-[hsl(var(--permission-conservative))]",
     tint: "bg-[hsl(var(--permission-conservative)/0.1)]",
   },
   "most-things": {
     icon: "text-[hsl(var(--permission-most-things))]",
-    ring: "ring-[hsl(var(--permission-most-things))]",
     tint: "bg-[hsl(var(--permission-most-things)/0.1)]",
   },
   everything: {
     icon: "text-[hsl(var(--permission-everything))]",
-    ring: "ring-[hsl(var(--permission-everything))]",
     tint: "bg-[hsl(var(--permission-everything)/0.1)]",
   },
   custom: {
     icon: "text-[hsl(var(--permission-custom))]",
-    ring: "ring-[hsl(var(--permission-custom))]",
     tint: "bg-[hsl(var(--permission-custom)/0.1)]",
   },
 };

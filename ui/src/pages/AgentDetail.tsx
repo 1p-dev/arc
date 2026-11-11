@@ -1,17 +1,13 @@
 import { Link as RouterLink, useParams, useNavigate, useSearchParams } from "react-router-dom";
-import { Pencil, X, Loader2, Check, ChevronLeft, ChevronRight, Clock, FolderOpen, FolderPlus, Camera, Upload, Plus, Search, Shield, Save, Trash2, AlertTriangle, Link } from "lucide-react";
+import { Pencil, X, Loader2, ChevronLeft, ChevronRight, FolderOpen, FolderPlus, Upload, Search, Trash2, AlertTriangle, Link } from "lucide-react";
 import { useContext, useState, useCallback, useEffect, useMemo, useRef } from "react";
-import { createPortal } from "react-dom";
 import PageShell from "@/components/PageShell";
 import { PageBackButton } from "@/components/shell/PageBackButton";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { toast } from "sonner";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { FullscreenMdEditor } from "@/components/FullscreenMdEditor";
 import { RowActionsContextMenu, RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
-import { AvatarUpload } from "@/components/AvatarUpload";
-import { AvatarCropDialog } from "@/components/AvatarCropDialog";
 import { ModelRoutingEditor } from "@/components/ModelRoutingEditor";
 import { modelListsEqual } from "@/components/model-routing";
 import { findAgentRule, isAutoPick, listRefModels, useRoutingApi, withAgentRule } from "@/gateway/routing";
@@ -23,33 +19,29 @@ import { isNanoSkill } from "@/monitors/skills";
 import SkillPreviewModal from "@/components/skills/SkillPreviewModal";
 import UnresolvedSkillsNotice from "@/components/skills/UnresolvedSkillsNotice";
 import { agentsMonitor } from "@/monitors/instances";
-import type { AgentEntry, AgentProfile, AgentsState } from "@/monitors/agents";
+import type { AgentEntry, AgentsState } from "@/monitors/agents";
 import { GatewayContext } from "@/gateway/store";
-import type { GatewayClient } from "@/gateway/client";
 import { useGatewayStatus } from "@/gateway/hooks";
-import { RemoteAgentBadge } from "@/components/agents/RemoteAgentBadge";
 import { ImportedProfileRefresh } from "@/components/agents/ImportedProfileRefresh";
 import type { ChatKickoffState } from "@/lib/chatKickoff";
 import { useSession } from "@/contexts/SessionContext";
 import WorkspaceExplorer, { type WorkspaceExplorerHandle } from "@/components/workspace/WorkspaceExplorer";
 import { PageWithTabs } from "@/components/panels/PageWithTabs";
-import { useJobsApi, type NamedWorkspace, type NamedWorkspaceDetail, type Task } from "@/gateway/jobsApi";
+import { useJobsApi, type NamedWorkspaceDetail } from "@/gateway/jobsApi";
 import { useDevMode } from "@/contexts/DevModeContext";
 import { PromptTab } from "@/components/PromptTab";
 import { usePromptConfig } from "@/monitors/hooks";
 import { AgentToolsTab } from "@/components/agent-tools/AgentToolsTab";
 import { AgentMemoryAccess } from "@/components/agent-memory/AgentMemoryAccess";
-import { AgentAvatarLock } from "@/components/AgentAvatarLock";
 import { AgentVoiceEditor } from "@/components/AgentVoiceEditor";
 import { fuzzyMatch } from "@/lib/fuzzy-match";
-import { handleAvatarError, resolveAvatarRef } from "@/lib/agentAvatar";
+import { resolveAvatarRef } from "@/lib/agentAvatar";
 import { agentCardPath } from "@/lib/agentCard";
 import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
 import { useProject } from "@/contexts/ProjectContext";
-import { canManageAgentProjects, isSystemAgentTag } from "@/lib/agent-project-policy";
+import { canManageAgentProjects } from "@/lib/agent-project-policy";
 import { PROJECT_MANAGE_SKILLS_ROUTE } from "@/lib/project-routes";
-import { AgentChatButton } from "@/components/AgentChatButton";
-import { agentDetailAccess, agentPermissionSurface, isRemoteAgent, remoteAgentControlPolicy } from "@/lib/agent-detail-policy";
+import { agentDetailAccess, agentPermissionSurface, remoteAgentControlPolicy } from "@/lib/agent-detail-policy";
 import { AgentPermissionsTab } from "@/components/permissions/AgentPermissionsTab";
 import { PermissionModeIcon } from "@/components/permissions/PermissionModeBadge";
 import { useAgentPermissions } from "@/components/permissions/useAgentPermissions";
@@ -58,27 +50,50 @@ import {
   advancedSubTabPath,
   type AdvancedSubTab,
 } from "./agents/agent-advanced-tabs";
+import {
+  SETTINGS_SUB_TABS,
+  settingsSubTabPath,
+  type SettingsSubTab,
+} from "./agents/agent-settings-tabs";
+import { AgentStrengthsEditor } from "./agents/AgentStrengthsEditor";
 import { useAgentPageTabs } from "./agents/use-agent-page-tabs";
 import { useOperatorIdentity } from "@/contexts/OperatorIdentityContext";
 import { Notice, NoticeEnd, NoticeText, NoticeTitle } from "@/components/ui/notice";
+import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
+import { Button } from "@/components/ui/button";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { AgentIdentity } from "./agents/AgentIdentity";
+import { AgentDeleteDialog } from "./agents/AgentDeleteDialog";
+import {
+  AGENT_PAGE_TABS,
+  INFO_FILES,
+  INFO_SECTIONS,
+  SKILLS_SUB_TABS,
+  agentPageLocation,
+  agentTabLabel,
+  infoSectionFromPath,
+  skillsSubTabFromPath,
+  type InfoFileKey,
+  type SkillsSubTab,
+} from "./agents/agent-page-subtabs";
 
-// -- File tabs we show in the Info view ----------------------------------------
-
-// No USER.md: what agents know about the operator is the notes on the
-// operator's contact card, which every agent reads (operator, 2026-09-23: "we
-// also need to remove 'user' from the agents page"). The Info tab links there.
-const FILE_TABS = [
-  { key: "ROLE.md", label: "Role", safeEdit: true },
-  { key: "AGENTS.md", label: "Agents", safeEdit: false },
-] as const;
+/** The submenu under the menu: the same strip on the page's own tone, a level down. */
+const SUBMENU_CLASS = "bg-background";
 
 // -- Top-level tabs ------------------------------------------------------------
 
-// Figma labels are mostly singular ("Task"); the settings tab reads "Advanced".
-// Matches the Agent Detail frame the operator screenshotted. No Chat tab: the
-// agent's chats live in the (agent-scoped) sidebar and on the chat surface —
-// old /agents/<id>/chat links are redirected there (see the effect below).
-const BASE_TABS = ["Info", "Skills", "Workspace", "Task", "Projects", "Advanced"] as const;
+// The menu and its order live in agents/agent-page-subtabs.ts.
+const BASE_TABS = AGENT_PAGE_TABS;
 const DEV_TABS = [] as const;
 type AgentTab = (typeof BASE_TABS)[number] | (typeof DEV_TABS)[number];
 
@@ -102,19 +117,6 @@ function cardColor(index: number): string {
 function displayName(agent: { id: string; name?: string }): string {
   return agent.name || agent.id;
 }
-
-// -- Task status colours -------------------------------------------------------
-
-const TASK_STATUS_DOT: Record<Task["status"], string> = {
-  pending: "bg-muted-foreground",
-  planning: "bg-brand-icon",
-  approved: "bg-blue-500",
-  claimed: "bg-warning",
-  done: "bg-success",
-  failed: "bg-destructive",
-  dropped: "bg-muted-foreground/50",
-  cancelled: "bg-destructive/70",
-};
 
 // ---------------------------------------------------------------------------
 
@@ -167,14 +169,10 @@ export default function AgentDetail() {
               This agent does not exist or has been deleted.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => navigate("/agents")}
-            className="mt-2 inline-flex h-10 items-center gap-2 rounded-lg border border-border px-4 text-sm font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-          >
-            <ChevronLeft aria-hidden="true" className="h-4 w-4" />
+          <Button type="button" variant="secondary" size="sm" className="mt-2 h-8 gap-1.5 text-xs" onClick={() => navigate("/agents")}>
+            <ChevronLeft aria-hidden="true" className="h-3.5 w-3.5" />
             Back to agents
-          </button>
+          </Button>
         </section>
       </PageShell>
     );
@@ -270,19 +268,34 @@ function AgentDetailContent({
   // Also support legacy query params (?tab=&subtab=) for backwards compat
   const wildcard = useParams()["*"] ?? "";
   const pathSegments = wildcard.split("/").filter(Boolean);
-  const urlTab = pathSegments[0] ?? searchParams.get("tab") ?? null;
-  const urlSubTab = pathSegments[1] ?? searchParams.get("subtab") ?? null;
+  // A link from before Settings existed (`/advanced/permissions` and the like)
+  // is read in its new place at once, and the address rewritten below.
+  const { urlTab, urlSubTab, moved: movedSection } = agentPageLocation(
+    pathSegments[0] ?? searchParams.get("tab") ?? null,
+    pathSegments[1] ?? searchParams.get("subtab") ?? null,
+  );
+  useEffect(() => {
+    if (!movedSection || isEngram) return;
+    navigate(`/agents/${agentId}/${movedSection.tab}/${movedSection.section}`, { replace: true });
+  }, [agentId, isEngram, movedSection, navigate]);
 
-  // The URL's tab and Advanced sub-tab win once the tabs are known: a deep link
+  // The URL's tab and section win once the tabs are known: a deep link
   // opened before the roster describes the agent sees only Info at first.
-  const { topTab, setTopTabState, advancedSubTab, setAdvancedSubTabState } = useAgentPageTabs<AgentTab>({
+  const {
+    topTab,
+    setTopTabState,
+    settingsSubTab,
+    setSettingsSubTabState,
+    advancedSubTab,
+    setAdvancedSubTabState,
+  } = useAgentPageTabs<AgentTab>({
     urlTab,
     urlSubTab,
     tabs: agentTabs,
     fallback: "Info",
-    reserved: isEngram ? { tab: "Advanced" } : null,
+    reserved: isEngram ? { tab: "Settings" } : null,
   });
-  const displayTopTab: AgentTab = isEngram ? "Advanced" : topTab;
+  const displayTopTab: AgentTab = isEngram ? "Settings" : topTab;
   // The Chat tab is gone: old /agents/<id>/chat links (and the older
   // ?tab=Chats&session=<key> deep links) land on the chat surface instead,
   // opening the named session when one is carried.
@@ -297,7 +310,7 @@ function AgentDetailContent({
     }
   }, [isEngram, urlTab, searchParams, navigate, agentId]);
   const setTopTab = useCallback((tab: AgentTab) => {
-    if (isEngram && tab !== "Advanced") return;
+    if (isEngram && tab !== "Settings") return;
     setTopTabState(tab);
     const base = `/agents/${agentId}`;
     if (tab === "Info") navigate(base, { replace: true });
@@ -305,8 +318,8 @@ function AgentDetailContent({
   }, [isEngram, navigate, agentId]);
   useEffect(() => {
     if (!isEngram || !agentId) return;
-    if (urlTab?.toLowerCase() === "advanced" && !urlSubTab) return;
-    navigate(`/agents/${agentId}/advanced`, { replace: true });
+    if (urlTab?.toLowerCase() === "settings" && !urlSubTab) return;
+    navigate(`/agents/${agentId}/settings`, { replace: true });
   }, [agentId, isEngram, navigate, urlSubTab, urlTab]);
   useEffect(() => {
     if (isEngram) return;
@@ -314,21 +327,27 @@ function AgentDetailContent({
     setTopTabState("Info");
     navigate(`/agents/${agentId}`, { replace: true });
   }, [agentId, isEngram, navigate, projectsEnabled, projectsTabAvailable, topTab]);
-  // Permissions is the first sub-tab and the default at the bare /advanced
-  // path; Engram has Models only (agents/agent-advanced-tabs.ts).
-  const displayAdvancedSubTab: AdvancedSubTab = isEngram ? "models" : advancedSubTab;
-  const setAdvancedSubTab = useCallback((tab: AdvancedSubTab) => {
+  // Permissions is the first Settings section and the default at the bare
+  // /settings path; Engram has Models only (agents/agent-settings-tabs.ts).
+  const displaySettingsSubTab: SettingsSubTab = isEngram ? "models" : settingsSubTab;
+  const setSettingsSubTab = useCallback((tab: SettingsSubTab) => {
     if (isEngram && tab !== "models") return;
-    setAdvancedSubTabState(tab);
-    navigate(advancedSubTabPath(agentId, tab, isEngram), { replace: true });
+    setSettingsSubTabState(tab);
+    navigate(settingsSubTabPath(agentId, tab, isEngram), { replace: true });
   }, [isEngram, navigate, agentId]);
-  // What the agent may run: read only while Advanced is open, and only for an
-  // agent the modes govern. Lifted here so the sub-tab pill shows the same mode
-  // as the tab.
+  // Tools is the first Advanced section (agents/agent-advanced-tabs.ts).
+  const setAdvancedSubTab = useCallback((tab: AdvancedSubTab) => {
+    if (isEngram) return;
+    setAdvancedSubTabState(tab);
+    navigate(advancedSubTabPath(agentId, tab), { replace: true });
+  }, [isEngram, navigate, agentId]);
+  // What the agent may run: read only while Settings is open, and only for an
+  // agent the modes govern. Lifted here so the submenu shows the same mode as
+  // the section.
   const permissionSurface = agentPermissionSurface(agent);
   const permissions = useAgentPermissions(
     agentId,
-    !isEngram && displayTopTab === "Advanced" && permissionSurface === "modes",
+    !isEngram && displayTopTab === "Settings" && permissionSurface === "modes",
   );
   const handleSubTabChange = useCallback((subtab: string) => {
     navigate(`/agents/${agentId}/${displayTopTab.toLowerCase()}/${subtab}`, { replace: true });
@@ -491,146 +510,68 @@ function AgentDetailContent({
   const avatarUrl = resolveAvatarRef(agent?.identity?.avatarUrl);
   const color = cardColor(agentIndex >= 0 ? agentIndex : 0);
 
-  // `compactHeader` shrinks the agent header + hides strengths/tags; applies
-  // to tabs that prefer maximum vertical space for their content (Advanced).
-  const compactHeader = displayTopTab === "Advanced";
-  const compact = compactHeader; // kept for the header JSX branches below
-  // The compact header shrinks the avatar to a thumbnail too small to carry a
-  // button; the agent-scoped sidebar's New chat still reaches this agent there.
-  const chatOnAvatar = detailAccess.showChat && !compact;
-  // The chat button takes the avatar's bottom-right corner, so a sandboxed
-  // agent's lock moves to the bottom-left while it is there.
-  const lockCorner = chatOnAvatar ? "!bottom-1 !left-1 !right-auto" : "!bottom-1 !right-1";
-
-  const agentHeaderJSX = (
-    <>
-      <div className={`flex items-start transition-all duration-150 ease-in-out ${compact ? "gap-3 items-center" : "gap-3 sm:gap-5"}`}>
-        {/* The page carries its own way back to the list at every width,
-            where the top bar used to (private-repo/1p/plans/ui-shell/, B1 as overturned). */}
-        <PageBackButton to="/agents" label="Back to Agents" />
-        <div className={`relative shrink-0 transition-all duration-150 ease-in-out ${compact ? "scale-[0.35] origin-top-left -mr-[88px] -mb-[88px]" : ""}`}>
-          {/* Render md on mobile (64×64), lg on sm+ (136×136). Two
-              AvatarEditable instances rather than a CSS scale so the
-              clickable file-input region and emoji glyph stay correctly
-              sized for each breakpoint. */}
-          <div className="sm:hidden">
-            <AvatarEditable
-              agentId={agentId!}
-              avatarUrl={avatarUrl}
-              emoji={emoji}
-              fallback={name[0]?.toUpperCase() ?? "?"}
-              color={color}
-              gw={gw}
-              size="md"
-              editable={detailAccess.editableIdentity}
-            />
-            {agent?.sandbox ? <AgentAvatarLock size="md" className={lockCorner} /> : null}
-          </div>
-          <div className="hidden sm:block">
-            <AvatarEditable
-              agentId={agentId!}
-              avatarUrl={avatarUrl}
-              emoji={emoji}
-              fallback={name[0]?.toUpperCase() ?? "?"}
-              color={color}
-              gw={gw}
-              size="lg"
-              editable={detailAccess.editableIdentity}
-            />
-            {agent?.sandbox ? <AgentAvatarLock size="lg" className={lockCorner} /> : null}
-          </div>
-          {/* On the picture's corner rather than at the end of the name row:
-              the status corner's bell floats over the row's right edge on
-              every page. The wrapper takes the size of whichever avatar is
-              showing, so one button lands on the right corner at both sizes. */}
-          {chatOnAvatar && agent?.id ? <AgentChatButton agentId={agent.id} agentName={name} /> : null}
-        </div>
-        <div className="flex-1 min-w-0 w-full space-y-2.5">
-          {/* flex-wrap so the "Default agent" badge falls to a second line
-              when the name is long instead of clipping past the right edge. */}
-          <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
-            <EditableName
-              name={name}
-              editing={editingName}
-              draft={nameDraft}
-              saving={nameSaving}
-              onDraftChange={setNameDraft}
-              onEdit={handleNameEdit}
-              onSave={handleNameSave}
-              onCancel={() => setEditingName(false)}
-              editable={detailAccess.editableIdentity}
-            />
-            {/* The one page that is ABOUT this agent said nothing about whose
-                it is. The tabs it withholds and the notice below explain the
-                consequence; this says the fact, in the same words and the same
-                component the roster, the pickers and the chat cards use. */}
-            {isRemoteAgent(agent) && <RemoteAgentBadge />}
-            {isEngram && (
-              <span className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full bg-primary/10 text-primary shrink-0">
-                <Shield className="h-3 w-3" />
-                System
-              </span>
-            )}
-            {agent?.isDefault && (
-              <span className="text-[10px] sm:text-[11px] font-medium px-1.5 sm:px-2 py-0.5 rounded-full bg-primary/10 text-primary shrink-0">Default agent</span>
-            )}
-          </div>
-          <div className={`grid transition-all duration-150 ease-in-out ${compact ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr] opacity-100"}`}>
-            <div className="overflow-hidden">
-              {/* Where its name, picture and emoji live: renaming the card renames the agent. */}
-              {agent?.contactId ? (
-                <p className="mb-1.5 text-xs text-muted-foreground" data-agent-card-link={agent.contactId}>
-                  Its name, picture and emoji are kept on{" "}
-                  <RouterLink
-                    to={agentCardPath(agent.contactId)}
-                    className="font-medium text-foreground underline underline-offset-4 hover:text-primary"
-                  >
-                    its contact card
-                  </RouterLink>
-                </p>
-              ) : null}
-              {agent?.profile?.strengths && (
-                <p className="text-sm text-muted-foreground leading-relaxed">{agent.profile.strengths}</p>
-              )}
-              {detailAccess.showTagsEditor && <div className="flex flex-wrap items-center gap-3 mt-2.5">
-                <AgentTagsEditor
-                  currentTags={agentTagsList}
-                  allTags={allTagsList}
-                  saving={tagsSaving}
-                  onAdd={handleAddTag}
-                  onRemove={handleRemoveTag}
-                />
-              </div>}
-            </div>
-          </div>
-        </div>
-      </div>
-    </>
-  );
+  // Info's and Skills' sections are read from the URL, like Settings' and Advanced's.
+  const infoSection = infoSectionFromPath(displayTopTab === "Info" ? urlSubTab : null);
+  const skillsSubTab = skillsSubTabFromPath(displayTopTab === "Skills" ? urlSubTab : null);
+  const advancedSubTabs = ADVANCED_SUB_TABS.filter((t) => showPromptSubTab || t.key !== "prompt");
 
   /*
-   * Figma Agent Detail tab strip — pill style inside a rounded card,
-   * matching the Job Detail tab strip and the rest of the design system
-   * since the last Figma pass. Active = navy filled pill (rounded-lg),
-   * inactive = transparent muted text + soft accent hover.
+   * The page frame every detail page shares (FlowDetail is the reference):
+   * the menu at the top with the way back before it, the submenu under it
+   * when the tab has sections, both in PageShell's sticky header; then the
+   * tab's own content. Only Info carries the agent's picture and name block.
    */
-  const tabBarJSX = (sticky: boolean) => (
-    <div className={`${sticky ? "sticky top-0 z-10 " : ""}bg-card rounded-lg border border-border px-1.5 sm:px-2 py-1.5 sm:py-2 flex items-center gap-0.5 sm:gap-1 overflow-x-auto scrollbar-none`}>
+  const menu = (
+    <ResponsiveTabHeader
+      role="navigation"
+      aria-label="Agent sections"
+      leading={<PageBackButton to="/agents" label="Back to Agents" className="mr-2" />}
+    >
       {agentTabs.map((tab) => (
-        <button
-          key={tab}
-          onClick={() => setTopTab(tab)}
-          className={`px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
-            displayTopTab === tab
-              ? "bg-sidebar-primary text-sidebar-primary-foreground hover:bg-sidebar-primary/90 shadow-sm"
-              : "text-muted-foreground hover:text-foreground hover:bg-accent"
-          }`}
-        >
-          {tab}
-        </button>
+        <ResponsiveTab key={tab} active={displayTopTab === tab} onClick={() => setTopTab(tab)}>
+          {agentTabLabel(tab, name)}
+        </ResponsiveTab>
       ))}
-    </div>
+    </ResponsiveTabHeader>
   );
+
+  const submenu = displayTopTab === "Settings" && !isEngram ? (
+    <ResponsiveTabHeader role="navigation" aria-label="Settings sections" className={SUBMENU_CLASS}>
+      {SETTINGS_SUB_TABS.map((tab) => (
+        <ResponsiveTab key={tab.key} active={displaySettingsSubTab === tab.key} onClick={() => setSettingsSubTab(tab.key)}>
+          {tab.key === "permissions" && permissions.display ? (
+            // The agent's mode, in its colour, before the word.
+            <PermissionModeIcon mode={permissions.display.mode} className="mr-1.5 h-3.5 w-3.5" />
+          ) : null}
+          {tab.label}
+        </ResponsiveTab>
+      ))}
+    </ResponsiveTabHeader>
+  ) : displayTopTab === "Advanced" && !isEngram ? (
+    <ResponsiveTabHeader role="navigation" aria-label="Advanced sections" className={SUBMENU_CLASS}>
+      {advancedSubTabs.map((tab) => (
+        <ResponsiveTab key={tab.key} active={advancedSubTab === tab.key} onClick={() => setAdvancedSubTab(tab.key)}>
+          {tab.label}
+        </ResponsiveTab>
+      ))}
+    </ResponsiveTabHeader>
+  ) : displayTopTab === "Skills" ? (
+    <ResponsiveTabHeader role="navigation" aria-label="Skills sections" className={SUBMENU_CLASS}>
+      {SKILLS_SUB_TABS.map((tab) => (
+        <ResponsiveTab key={tab.key} active={skillsSubTab === tab.key} onClick={() => handleSubTabChange(tab.key)}>
+          {tab.label}
+        </ResponsiveTab>
+      ))}
+    </ResponsiveTabHeader>
+  ) : displayTopTab === "Info" ? (
+    <ResponsiveTabHeader role="navigation" aria-label={`About ${name}`} className={SUBMENU_CLASS}>
+      {INFO_SECTIONS.map((section) => (
+        <ResponsiveTab key={section.key} active={infoSection === section.key} onClick={() => handleSubTabChange(section.segment)}>
+          {section.label}
+        </ResponsiveTab>
+      ))}
+    </ResponsiveTabHeader>
+  ) : null;
 
   return (
     // A file in the agent's workspace opens as a tab beside the page (private-repo/1p/plans/panels/ ruling 35).
@@ -638,10 +579,39 @@ function AgentDetailContent({
       scope={agentId ? `agent:${agentId}` : null}
       files={agentWorkspace ? { workspaceId: agentWorkspace.workspace.id, title: agentWorkspace.workspace.name } : null}
     >
-    <div className="flex min-w-0 flex-col h-full overflow-auto" style={{ scrollbarGutter: "stable" }}>
-      {/* Header + tabs -- always mounted, transitions between compact/full */}
-      <div className={`shrink-0 px-6 w-full transition-all duration-150 ease-in-out ${compactHeader ? "pt-3 space-y-2" : "pt-6 space-y-6"}`}>
-        {agentHeaderJSX}
+    <PageShell
+      fullBleedHeader
+      stickyHeader={<>{menu}{submenu}</>}
+      pageHeader={displayTopTab === "Info" ? (
+        <AgentIdentity
+          agent={agent}
+          name={name}
+          avatarUrl={avatarUrl}
+          emoji={emoji}
+          color={color}
+          gw={gw}
+          isEngram={isEngram}
+          access={detailAccess}
+          nameEdit={{
+            editing: editingName,
+            draft: nameDraft,
+            saving: nameSaving,
+            onDraftChange: setNameDraft,
+            onEdit: handleNameEdit,
+            onSave: handleNameSave,
+            onCancel: () => setEditingName(false),
+          }}
+          tags={{
+            current: agentTagsList,
+            all: allTagsList,
+            saving: tagsSaving,
+            onAdd: handleAddTag,
+            onRemove: handleRemoveTag,
+          }}
+        />
+      ) : undefined}
+    >
+      <div className="space-y-6">
         {remoteControls.reason ? (
           <Notice
             tone="info"
@@ -660,319 +630,204 @@ function AgentDetailContent({
             ) : null}
           </Notice>
         ) : null}
-        {tabBarJSX(false)}
-      </div>
 
-      {/* Tab body -- full-width to match the rest of the app */}
-          <div className="px-6 pt-6 pb-6 space-y-6 w-full">
-
-      {/* Tab content */}
-      {displayTopTab === "Task" && (
-        <TasksTab agentId={agentId} api={api} />
-      )}
-
-      {displayTopTab === "Workspace" && (
-        agentWorkspace ? (
-          <div className="rounded-xl border border-border bg-card overflow-hidden">
-            <WorkspaceExplorer
-              ref={agentExplorerRef}
-              namedWorkspaceId={agentWorkspace.workspace.id}
-              mounts={agentWorkspace.mounts}
-              protectedPaths={agentWorkspace.protectedPaths}
-              protectedExact={agentWorkspace.protectedExact}
-              workspaceName={agentWorkspace.workspace.name}
-              mode="full"
-              hideToolbar
-              headerActions={
-                <>
-                  <button
-                    type="button"
-                    onClick={() => agentExplorerRef.current?.triggerUpload()}
-                    className="hidden md:inline-flex items-center justify-end gap-1 w-20 text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer flex-shrink-0"
-                  >
-                    <Upload className="h-3.5 w-3.5" />
-                    Upload
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => agentExplorerRef.current?.triggerCreateFolder()}
-                    className="hidden md:inline-flex items-center justify-end gap-1 w-28 text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer flex-shrink-0"
-                  >
-                    <FolderPlus className="h-3.5 w-3.5" />
-                    New Folder
-                  </button>
-                  <span className="w-8 flex-shrink-0" />
-                </>
-              }
-            />
-          </div>
-        ) : (
-          <div className="flex flex-col items-center gap-3 text-sm text-muted-foreground py-12 text-center">
-            <FolderOpen className="w-8 h-8 text-muted-foreground/40" />
-            No workspace found for this agent.
-          </div>
-        )
-      )}
-
-      {displayTopTab === "Skills" && (
-        <SkillsTab agentId={agentId!} agentProfile={agent?.profile} workspaceId={agentWorkspace?.workspace.id} projectId={scopeProjectId} projectName={selectedProject?.name} projectScopeReady={projectScopeReady} onStartImportChat={handleStartImportChat} initialSubTab={urlSubTab ?? undefined} onSubTabChange={handleSubTabChange} />
-      )}
-
-      {displayTopTab === "Info" && (
-        <InfoTab
-          workspaceId={agentWorkspace?.workspace.id}
-          // An agent that runs on another installation reads its own owner's card, never this one.
-          showOperatorNotesLink={remoteControls.hiddenTabs.length === 0}
-          initialSubTab={urlSubTab ?? undefined}
-          onSubTabChange={handleSubTabChange}
-        />
-      )}
-
-      {displayTopTab === "Projects" && agentId && (
-        <EntityProjectsTab entityType="agent" entityId={agentId} entityLabel="this agent" />
-      )}
-
-      {displayTopTab === "Advanced" && (
-        <div>
-          {/* Sub-tab bar -- pill style */}
-          {!isEngram && <div className="sticky top-0 z-10 flex items-center gap-1.5 bg-background pt-1 -mt-1 pb-0 mb-6">
-            {ADVANCED_SUB_TABS.filter((t) => showPromptSubTab || t.key !== "prompt").map((tab) => (
-              <button
-                key={tab.key}
-                onClick={() => setAdvancedSubTab(tab.key)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-full transition-colors whitespace-nowrap ${
-                  displayAdvancedSubTab === tab.key
-                    ? tab.key === "dangerous" ? "bg-destructive text-destructive-foreground" : "bg-primary text-primary-foreground"
-                    : "bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground"
-                }`}
-              >
-                {tab.key === "permissions" && permissions.display ? (
-                  // The agent's mode, in its colour; on the selected pill it takes
-                  // the pill's own text colour so it never clashes with the fill.
-                  <PermissionModeIcon
-                    mode={permissions.display.mode}
-                    className={`h-3.5 w-3.5${displayAdvancedSubTab === tab.key ? " text-current" : ""}`}
-                  />
-                ) : null}
-                {tab.label}
-              </button>
-            ))}
-          </div>}
-
-          {displayAdvancedSubTab === "permissions" && agentId && (
-            <AgentPermissionsTab
-              agent={agent}
-              permissions={permissions}
-              agents={agents}
-              onOpenTools={() => setAdvancedSubTab("tools")}
-            />
-          )}
-
-          {displayAdvancedSubTab === "models" && (
-            <div className="bg-card shadow-surface rounded-xl p-5 space-y-3">
-              <AutoPickToggle on={agentAuto} onChange={setAgentAuto} disabled={modelSaving} />
-              <ModelRoutingEditor
-                modelList={agentModelList}
-                onChange={setAgentModelList}
-                connectedModels={connectedModels}
-                connectedProviders={connectedProviders}
-                saving={modelSaving}
-                showActions
-                isDirty={agentModelDirty}
-                onApply={() => void handleAgentModelApply()}
-                onDiscard={handleAgentModelDiscard}
-                label="Model Routing"
-                subtitle="Primary model first, then fallbacks. Falls back through auth profiles within a provider before moving to the next model."
-              />
-            </div>
-          )}
-
-          {displayAdvancedSubTab === "voice" && agentId && (
-            <AgentVoiceEditor agentId={agentId} />
-          )}
-
-          {displayAdvancedSubTab === "tools" && agentId && (
-            <AgentToolsTab agentId={agentId} agentLabel={agent?.name} />
-          )}
-
-          {displayAdvancedSubTab === "memory" && agentId && (
-            <div className="bg-card border border-border rounded-xl p-5">
-              <AgentMemoryAccess agentId={agentId} />
-            </div>
-          )}
-
-          {displayAdvancedSubTab === "prompt" && showPromptSubTab && agentId && (
-            <PromptTab
-              agentId={agentId}
-              profile={agent?.profile}
-              agents={(agentsState?.agents ?? []).map((a) => ({ id: a.id, name: a.name }))}
-            />
-          )}
-
-          {displayAdvancedSubTab === "dangerous" && (
-            <div className="space-y-6">
-              {agent && !agent.isDefault && (
-                <div className="rounded-lg border border-brand-icon/30 bg-brand-icon/5 p-5">
-                  <h3 className="text-sm font-bold text-foreground mb-1">Make default agent</h3>
-                  <p className="text-sm text-muted-foreground mb-4">
-                    Route the &ldquo;main&rdquo; chat surface and unprefixed messages to this agent. Useful for orchestrators that delegate to other agents. Only one default at a time.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      try {
-                        const res = await gw.request("agent.setDefault", { agentId });
-                        if (res.ok) {
-                          toast.success(`${name} is now the default agent.`);
-                        } else {
-                          toast.error(res.error?.message || (res.payload as { message?: string })?.message || "Failed to set default agent.");
-                        }
-                      } catch (err) {
-                        toast.error(err instanceof Error ? err.message : "Failed to set default agent.");
-                      }
-                    }}
-                    className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-colors shadow-sm"
-                  >
-                    Make {name} the default
-                  </button>
-                </div>
-              )}
-
-              {agent && !agent.isDefault ? (
-                <Notice tone="danger" accent>
-                  <AlertTriangle aria-hidden="true" />
-                  <NoticeTitle><h3>Danger zone</h3></NoticeTitle>
-                  <NoticeText>
-                    Permanently delete this agent, its workspaces, sessions, Fold project, and connected cloud storage. This action cannot be undone.
-                  </NoticeText>
-                  <div className="mt-3">
+        {displayTopTab === "Workspace" && (
+          agentWorkspace ? (
+            // A surface card, not a bordered box, and no rounded clip around a
+            // file list of any length (router-design).
+            <div className="rounded-xl bg-card shadow-surface">
+              <WorkspaceExplorer
+                ref={agentExplorerRef}
+                namedWorkspaceId={agentWorkspace.workspace.id}
+                mounts={agentWorkspace.mounts}
+                protectedPaths={agentWorkspace.protectedPaths}
+                protectedExact={agentWorkspace.protectedExact}
+                workspaceName={agentWorkspace.workspace.name}
+                mode="full"
+                hideToolbar
+                headerActions={
+                  <>
                     <button
                       type="button"
-                      onClick={() => setDeleteStep(1)}
-                      className="inline-flex items-center gap-2 px-5 py-2 rounded-full border border-destructive text-destructive text-sm font-semibold hover:bg-destructive hover:text-destructive-foreground transition-colors"
+                      onClick={() => agentExplorerRef.current?.triggerUpload()}
+                      className="hidden md:inline-flex items-center justify-end gap-1 w-20 text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer flex-shrink-0"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      Delete this agent
+                      <Upload className="h-3.5 w-3.5" />
+                      Upload
                     </button>
-                  </div>
-                </Notice>
-              ) : (
-                <p className="text-sm text-muted-foreground py-12 text-center">
-                  This is the default agent. To make a different agent the default, open that agent's Advanced → Dangerous tab.
-                </p>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-
-          </div>
-
-      {/* Modals -- always mounted */}
-      {/* Delete confirmation modal -- step 1 */}
-      {!isEngram && deleteStep === 1 && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={() => setDeleteStep(0)}>
-          <div className="bg-card border border-border rounded-xl p-6 max-w-md mx-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center gap-2 mb-3">
-              <AlertTriangle className="w-5 h-5 text-destructive" />
-              <h3 className="text-sm font-semibold">Delete agent "{name}"?</h3>
-            </div>
-            <p className="text-sm text-muted-foreground mb-3">
-              This will permanently remove the agent and all associated data:
-            </p>
-            <ul className="text-sm text-muted-foreground mb-4 space-y-1 ml-4 list-disc">
-              <li>Agent workspace and all files</li>
-              <li>Session transcripts and chat history</li>
-              <li>Fold project index (if attached)</li>
-              <li>Connected cloud storage (Google Drive, etc.)</li>
-              <li>Security group assignment</li>
-            </ul>
-            <p className="text-xs text-[hsl(var(--status-warn))] dark:text-[hsl(var(--status-warn))] mb-3">
-              The runtime will restart after deletion. The page will reload automatically.
-            </p>
-            <label className="flex items-center gap-2 text-sm mb-4 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={deleteMovingFiles}
-                onChange={(e) => setDeleteMovingFiles(e.target.checked)}
-                className="rounded border-border"
+                    <button
+                      type="button"
+                      onClick={() => agentExplorerRef.current?.triggerCreateFolder()}
+                      className="hidden md:inline-flex items-center justify-end gap-1 w-28 text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer flex-shrink-0"
+                    >
+                      <FolderPlus className="h-3.5 w-3.5" />
+                      New Folder
+                    </button>
+                    <span className="w-8 flex-shrink-0" />
+                  </>
+                }
               />
-              <span className="text-muted-foreground">
-                Copy workspace files to default workspace before deleting
-              </span>
-            </label>
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setDeleteStep(0)}
-                className="px-3 py-1.5 text-sm rounded-lg border border-border hover:bg-muted transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => setDeleteStep(2)}
-                className="px-3 py-1.5 text-sm rounded-full bg-destructive text-destructive-foreground hover:bg-destructive/90 transition-colors"
-              >
-                Continue
-              </button>
             </div>
-          </div>
-        </div>
-      )}
+          ) : (
+            <div className="flex flex-col items-center gap-3 text-sm text-muted-foreground py-12 text-center">
+              <FolderOpen className="w-8 h-8 text-muted-foreground/40" />
+              No workspace found for this agent.
+            </div>
+          )
+        )}
 
-      {/* Delete confirmation modal -- step 2 (final) */}
-      {!isEngram && deleteStep === 2 && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={() => setDeleteStep(0)}>
-          <div className="bg-card border border-destructive/50 rounded-xl p-6 max-w-md mx-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center gap-2 mb-3">
-              <AlertTriangle className="w-5 h-5 text-destructive" />
-              <h3 className="text-sm font-semibold text-destructive">This is irreversible</h3>
-            </div>
-            <p className="text-sm text-muted-foreground mb-2">
-              You are about to permanently delete <span className="font-semibold text-foreground">{name}</span> ({agentId}).
-            </p>
-            <p className="text-sm text-muted-foreground mb-2">
-              All data will be lost{deleteMovingFiles ? " (workspace files will be copied to the default workspace first)" : ""}. There is no way to recover this agent after deletion.
-            </p>
-            <p className="text-xs text-[hsl(var(--status-warn))] dark:text-[hsl(var(--status-warn))] mb-4">
-              The runtime will restart after this operation completes.
-            </p>
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setDeleteStep(0)}
-                disabled={deleting}
-                className="px-3 py-1.5 text-sm rounded-lg border border-border hover:bg-muted transition-colors disabled:opacity-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleDeleteAgent}
-                disabled={deleting}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-full bg-destructive text-destructive-foreground hover:bg-destructive/90 transition-colors disabled:opacity-50"
-              >
-                {deleting ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Trash2 className="w-3.5 h-3.5" />
+        {displayTopTab === "Skills" && (
+          <SkillsTab agentId={agentId!} workspaceId={agentWorkspace?.workspace.id} projectId={scopeProjectId} projectName={selectedProject?.name} projectScopeReady={projectScopeReady} onStartImportChat={handleStartImportChat} subTab={skillsSubTab} />
+        )}
+
+        {displayTopTab === "Info" && infoSection === "strengths" && agentId && (
+          <AgentStrengthsEditor agentId={agentId} agentProfile={agent?.profile} />
+        )}
+
+        {displayTopTab === "Info" && infoSection !== "strengths" && (
+          <InfoTab
+            workspaceId={agentWorkspace?.workspace.id}
+            // An agent that runs on another installation reads its own owner's card, never this one.
+            showOperatorNotesLink={remoteControls.hiddenTabs.length === 0}
+            activeFile={infoSection}
+            agentContactId={agent?.contactId}
+          />
+        )}
+
+        {displayTopTab === "Projects" && agentId && (
+          <EntityProjectsTab entityType="agent" entityId={agentId} entityLabel="this agent" />
+        )}
+
+        {displayTopTab === "Settings" && (
+          <>
+            {displaySettingsSubTab === "permissions" && agentId && (
+              <AgentPermissionsTab
+                agent={agent}
+                permissions={permissions}
+                agents={agents}
+                onOpenTools={() => setAdvancedSubTab("tools")}
+              />
+            )}
+
+            {displaySettingsSubTab === "models" && (
+              <div className="bg-card shadow-surface rounded-xl p-5 space-y-3">
+                <AutoPickToggle on={agentAuto} onChange={setAgentAuto} disabled={modelSaving} />
+                <ModelRoutingEditor
+                  modelList={agentModelList}
+                  onChange={setAgentModelList}
+                  connectedModels={connectedModels}
+                  connectedProviders={connectedProviders}
+                  saving={modelSaving}
+                  showActions
+                  isDirty={agentModelDirty}
+                  onApply={() => void handleAgentModelApply()}
+                  onDiscard={handleAgentModelDiscard}
+                  label="Model Routing"
+                  subtitle="Primary model first, then fallbacks. Falls back through auth profiles within a provider before moving to the next model."
+                />
+              </div>
+            )}
+
+            {displaySettingsSubTab === "voice" && agentId && (
+              <AgentVoiceEditor agentId={agentId} />
+            )}
+
+            {displaySettingsSubTab === "memory" && agentId && (
+              <div className="bg-card shadow-surface rounded-xl p-5">
+                <AgentMemoryAccess agentId={agentId} />
+              </div>
+            )}
+          </>
+        )}
+
+        {displayTopTab === "Advanced" && !isEngram && (
+          <>
+            {advancedSubTab === "tools" && agentId && (
+              <AgentToolsTab agentId={agentId} agentLabel={agent?.name} />
+            )}
+
+            {advancedSubTab === "prompt" && showPromptSubTab && agentId && (
+              <PromptTab
+                agentId={agentId}
+                profile={agent?.profile}
+                agents={(agentsState?.agents ?? []).map((a) => ({ id: a.id, name: a.name }))}
+              />
+            )}
+
+            {advancedSubTab === "dangerous" && (
+              <div className="space-y-6">
+                {agent && !agent.isDefault && (
+                  <section className="rounded-xl bg-card p-5 shadow-surface">
+                    <h3 className="mb-1 text-sm font-semibold text-foreground">Make main agent</h3>
+                    <p className="mb-4 text-sm text-muted-foreground">
+                      Route the &ldquo;main&rdquo; chat surface and unprefixed messages to this agent. Useful for orchestrators that delegate to other agents. Only one main agent at a time.
+                    </p>
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="h-8 text-xs"
+                      onClick={async () => {
+                        try {
+                          const res = await gw.request("agent.setDefault", { agentId });
+                          if (res.ok) {
+                            toast.success(`${name} is now the main agent.`);
+                          } else {
+                            toast.error(res.error?.message || (res.payload as { message?: string })?.message || "Failed to set the main agent.");
+                          }
+                        } catch (err) {
+                          toast.error(err instanceof Error ? err.message : "Failed to set the main agent.");
+                        }
+                      }}
+                    >
+                      Make {name} the main agent
+                    </Button>
+                  </section>
                 )}
-                {deleting ? "Deleting..." : "Yes, permanently delete"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
-      {/* Full-viewport editor modal */}
-    </div>
+                {agent && !agent.isDefault ? (
+                  <Notice tone="danger" accent>
+                    <AlertTriangle aria-hidden="true" />
+                    <NoticeTitle><h3>Danger zone</h3></NoticeTitle>
+                    <NoticeText>
+                      Permanently delete this agent, its workspaces, sessions, Fold project, and connected cloud storage. This action cannot be undone.
+                    </NoticeText>
+                    <div className="mt-3">
+                      <Button type="button" variant="destructive" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => setDeleteStep(1)}>
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Delete this agent
+                      </Button>
+                    </div>
+                  </Notice>
+                ) : (
+                  <p className="text-sm text-muted-foreground py-12 text-center">
+                    This is the main agent. To make a different agent the main one, open that agent's Advanced → Dangerous tab.
+                  </p>
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      {!isEngram ? (
+        <AgentDeleteDialog
+          step={deleteStep}
+          name={name}
+          agentId={agentId}
+          moveFiles={deleteMovingFiles}
+          deleting={deleting}
+          onMoveFilesChange={setDeleteMovingFiles}
+          onStepChange={setDeleteStep}
+          onConfirm={() => void handleDeleteAgent()}
+        />
+      ) : null}
+    </PageShell>
     </PageWithTabs>
   );
 }
 
 // ---------------------------------------------------------------------------
-// (ProfileTab removed -- strengths editor is now in SkillsTab)
+// (ProfileTab removed -- the strengths editor is under Info: agents/AgentStrengthsEditor.tsx)
 // ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
@@ -1010,62 +865,20 @@ const SKILLS_PAGE_SIZE = 50;
 
 interface PendingSession { key: string; message: string }
 
-type SkillsSubTab = "select" | "strengths" | "import";
-const SKILLS_SUB_TABS: { key: SkillsSubTab; label: string }[] = [
-  { key: "select", label: "Select" },
-  { key: "strengths", label: "Strengths" },
-  { key: "import", label: "Import" },
-];
-
-
-function SkillsTab({ agentId, agentProfile, workspaceId, projectId, projectName, projectScopeReady, onStartImportChat, initialSubTab, onSubTabChange }: {
+/** The Skills tab's sections; the page draws their submenu and reads the section from the URL. */
+function SkillsTab({ agentId, workspaceId, projectId, projectName, projectScopeReady, onStartImportChat, subTab }: {
   agentId: string;
-  agentProfile?: AgentProfile;
   isDefault?: boolean;
   workspaceId?: string;
   projectId?: string;
   projectName?: string;
   projectScopeReady: boolean;
   onStartImportChat?: (pending: PendingSession) => void;
-  initialSubTab?: string;
-  onSubTabChange?: (tab: string) => void;
+  subTab: SkillsSubTab;
 }) {
   const navigate = useNavigate();
   const gw = useContext(GatewayContext);
   const { status: gwStatus } = useGatewayStatus();
-  const [subTab, setSubTabState] = useState<SkillsSubTab>(() => {
-    if (initialSubTab) {
-      const match = (["select", "strengths", "import"] as SkillsSubTab[]).find((t) => t === initialSubTab);
-      if (match) return match;
-    }
-    return "select";
-  });
-  const setSubTab = useCallback((tab: SkillsSubTab) => {
-    setSubTabState(tab);
-    onSubTabChange?.(tab);
-  }, [onSubTabChange]);
-
-  // Strengths (profile) state
-  const [strengths, setStrengths] = useState(agentProfile?.strengths ?? "");
-  const [strengthsDirty, setStrengthsDirty] = useState(false);
-  const [savingStrengths, setSavingStrengths] = useState(false);
-
-  useEffect(() => { if (agentProfile) { setStrengths(agentProfile.strengths); setStrengthsDirty(false); } }, [agentProfile]);
-
-  const saveStrengths = useCallback(async () => {
-    setSavingStrengths(true);
-    try {
-      const res = await gw.request("agent.profile.update", { agentId, strengths });
-      if (!res.ok) throw new Error("Failed to save");
-      setStrengthsDirty(false);
-      agentsMonitor.refresh();
-      toast.success("Strengths saved");
-    } catch (err) {
-      toast.error(`Failed to save: ${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      setSavingStrengths(false);
-    }
-  }, [gw, agentId, strengths]);
 
   // Skills config state (force-loaded / hinted)
   const [skillsConfig, setSkillsConfig] = useState<SkillsConfig>({ forceLoaded: [], hinted: [] });
@@ -1329,68 +1142,59 @@ function SkillsTab({ agentId, agentProfile, workspaceId, projectId, projectName,
 
   return (
     <div>
-      {/* Sub-tab bar -- pill style */}
-      <div className="sticky top-0 z-10 flex items-center gap-1.5 bg-background pt-1 -mt-1 pb-0 mb-6">
-        {SKILLS_SUB_TABS.map((tab) => (
-          <button
-            key={tab.key}
-            onClick={() => setSubTab(tab.key)}
-            className={`px-3 py-1.5 text-xs font-medium rounded-full transition-colors whitespace-nowrap ${
-              subTab === tab.key
-                ? "bg-primary text-primary-foreground"
-                : "bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground"
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-
       {/* Skills sub-tab */}
       {subTab === "select" && (
         <div className="space-y-6">
-          {/* Search + filter bar */}
+          {/* Search + filter bar, at the toolbar height (h-8 text-xs). */}
           <div className="flex items-center gap-3 flex-wrap">
             <div className="relative flex-1 min-w-[200px] max-w-md">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
               <input
                 ref={searchRef}
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search skills..."
-                className="w-full pl-9 pr-8 py-2 text-sm rounded-lg border border-border bg-background text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-ring"
+                aria-label="Search skills"
+                className="h-8 w-full rounded-lg border border-input bg-card pl-8 pr-8 text-xs text-foreground placeholder:text-muted-foreground outline-none focus:border-ring"
               />
               {search && (
-                <button onClick={() => setSearch("")} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
+                <button type="button" aria-label="Clear search" onClick={() => setSearch("")} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
                   <X className="w-3.5 h-3.5" />
                 </button>
               )}
             </div>
-            <div className="flex items-center rounded-lg border border-border bg-muted/30 p-0.5">
+            {/* A short multi-state choice is a segmented control: one muted
+                track, the chosen word on a raised chip (ui-components). */}
+            <ToggleGroup
+              type="single"
+              value={filter}
+              onValueChange={(value) => { if (value) setFilter(value as SkillFilter); }}
+              aria-label="Show skills"
+              className="h-[34px] gap-0 rounded-[10px] bg-muted p-[3px]"
+            >
               {(["all", "force-loaded", "hinted", "discoverable"] as SkillFilter[]).map((f) => (
-                <button
+                <ToggleGroupItem
                   key={f}
-                  onClick={() => setFilter(f)}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-xl transition-colors ${
-                    filter === f
-                      ? "bg-background text-foreground shadow-sm"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
+                  value={f}
+                  className="h-7 rounded-[7px] px-3 text-[13px] font-medium text-muted-foreground hover:bg-transparent hover:text-foreground data-[state=on]:bg-card data-[state=on]:text-foreground data-[state=on]:shadow-surface"
                 >
                   {FILTER_LABELS[f]}
-                  {f !== "all" && <span className="ml-1 opacity-60">{tierCounts[f]}</span>}
-                </button>
+                  {f !== "all" && <span className="ml-1 text-muted-foreground">{tierCounts[f]}</span>}
+                </ToggleGroupItem>
               ))}
-            </div>
+            </ToggleGroup>
             {saving && <Loader2 className="w-4 h-4 text-muted-foreground animate-spin" />}
-            <button
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
               onClick={() => { if (window.confirm("Reset skills to role defaults?")) resetToDefaults(); }}
               disabled={saving}
-              className="ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-border text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors disabled:opacity-50"
+              className="ml-auto h-8 text-xs text-muted-foreground"
             >
               Reset
-            </button>
+            </Button>
           </div>
 
           <UnresolvedSkillsNotice unresolved={visibleUnresolved} onRemove={removeSkill} disabled={saving} />
@@ -1406,7 +1210,7 @@ function SkillsTab({ agentId, agentProfile, workspaceId, projectId, projectName,
             </div>
           ) : (
             <div className="space-y-4">
-              <div className="bg-card rounded-xl border border-border divide-y divide-border/50">
+              <div className="bg-card rounded-xl shadow-surface divide-y divide-border">
                 {pageItems.map((s) => {
                   // Tier-conditional actions shared by the ⋮ dropdown and the
                   // right-click menu. The hover cluster stays for mouse users;
@@ -1570,7 +1374,7 @@ function SkillsTab({ agentId, agentProfile, workspaceId, projectId, projectName,
                     <button
                       onClick={() => setPage((p) => Math.max(0, p - 1))}
                       disabled={safePage === 0}
-                      className="flex items-center gap-1 h-8 px-2 rounded-lg border border-border hover:bg-muted transition-colors disabled:opacity-40"
+                      className="flex items-center gap-1 h-8 px-2 rounded-lg text-xs text-muted-foreground hover:bg-accent hover:text-foreground transition-colors disabled:text-muted-foreground/40"
                     >
                       <ChevronLeft className="w-4 h-4" /> Prev
                     </button>
@@ -1578,7 +1382,7 @@ function SkillsTab({ agentId, agentProfile, workspaceId, projectId, projectName,
                     <button
                       onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
                       disabled={safePage >= pageCount - 1}
-                      className="flex items-center gap-1 h-8 px-2 rounded-lg border border-border hover:bg-muted transition-colors disabled:opacity-40"
+                      className="flex items-center gap-1 h-8 px-2 rounded-lg text-xs text-muted-foreground hover:bg-accent hover:text-foreground transition-colors disabled:text-muted-foreground/40"
                     >
                       Next <ChevronRight className="w-4 h-4" />
                     </button>
@@ -1601,45 +1405,6 @@ function SkillsTab({ agentId, agentProfile, workspaceId, projectId, projectName,
             }
             onClose={() => setPreview(null)}
           />
-        </div>
-      )}
-
-      {/* Strengths sub-tab */}
-      {subTab === "strengths" && (
-        <div className="space-y-4 max-w-2xl">
-          {agentProfile ? (
-            <>
-              <div>
-                <h3 className="text-sm font-medium text-foreground mb-1.5">Agent strengths</h3>
-                <p className="text-xs text-muted-foreground mb-3">
-                  Describe what this agent is best at and what to avoid assigning to it. The coordinator reads this to decide which agent gets each task.
-                </p>
-                <textarea
-                  value={strengths}
-                  onChange={(e) => { setStrengths(e.target.value); setStrengthsDirty(true); }}
-                  rows={6}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-background text-foreground resize-y placeholder:text-muted-foreground"
-                  placeholder="e.g. Writing, reviewing, and refactoring code. Test creation, debugging, and architecture decisions. Avoid document writing and visual design tasks."
-                />
-                <div className="flex items-center gap-3 mt-2">
-                  {strengthsDirty && (
-                    <button
-                      onClick={saveStrengths}
-                      disabled={savingStrengths}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-full bg-primary text-primary-foreground hover:bg-primary/90 transition-colors disabled:opacity-50"
-                    >
-                      {savingStrengths ? <Loader2 className="w-3 h-3 animate-spin" /> : <Save className="w-3 h-3" />}
-                      Save
-                    </button>
-                  )}
-                </div>
-              </div>
-            </>
-          ) : (
-            <p className="text-sm text-muted-foreground py-8 text-center">
-              No profile available for this agent.
-            </p>
-          )}
         </div>
       )}
 
@@ -1707,10 +1472,13 @@ function SkillsTab({ agentId, agentProfile, workspaceId, projectId, projectName,
                       }
                     }}
                     placeholder="Or paste a skill URL (GitHub, raw file, etc.)"
-                    className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-border bg-background text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-ring"
+                    className="h-8 w-full rounded-lg border border-input bg-card pl-9 pr-3 text-xs text-foreground placeholder:text-muted-foreground outline-none focus:border-ring"
                   />
                 </div>
-                <button
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-8 text-xs"
                   onClick={() => {
                     const trimmed = urlInput.trim();
                     if (trimmed && /^https?:\/\//i.test(trimmed)) {
@@ -1719,10 +1487,9 @@ function SkillsTab({ agentId, agentProfile, workspaceId, projectId, projectName,
                     }
                   }}
                   disabled={!urlInput.trim() || !/^https?:\/\//i.test(urlInput.trim())}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-full bg-primary text-primary-foreground hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   Import
-                </button>
+                </Button>
               </div>
             </>
           ) : (
@@ -1731,164 +1498,41 @@ function SkillsTab({ agentId, agentProfile, workspaceId, projectId, projectName,
             </div>
           )}
 
-          <div className="bg-muted/30 rounded-lg border border-border p-4">
-            <h4 className="text-xs font-medium text-foreground mb-2">Tips</h4>
-            <ul className="text-xs text-muted-foreground space-y-1.5">
-              <li>Skills from external sources are often not well organised. Consider pasting them into a chat first to have the agent review and restructure before importing.</li>
-              <li>The security scanner checks for prompt injection, credential exfiltration, invisible unicode, and excessive permissions.</li>
-              <li>Imported skills go into the agent's workspace skills directory and can be managed from the Skills sub-tab.</li>
-            </ul>
-          </div>
+          <Notice tone="neutral">
+            <NoticeTitle><h4>Tips</h4></NoticeTitle>
+            <NoticeText>
+              <ul className="space-y-1.5">
+                <li>Skills from external sources are often not well organised. Consider pasting them into a chat first to have the agent review and restructure before importing.</li>
+                <li>The security scanner checks for prompt injection, credential exfiltration, invisible unicode, and excessive permissions.</li>
+                <li>Imported skills go into the agent's workspace skills directory and can be managed from the Skills sub-tab.</li>
+              </ul>
+            </NoticeText>
+          </Notice>
         </div>
       )}
     </div>
   );
 }
-
-// ---------------------------------------------------------------------------
-// Tasks tab (real data from agent.tasks endpoint)
-// ---------------------------------------------------------------------------
-
-const PAGE_SIZE = 20;
-
-function taskTimeAgo(iso: string): string {
-  const seconds = Math.floor((Date.now() - new Date(iso).getTime()) / 1000);
-  if (seconds < 60) return "just now";
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  return `${days}d ago`;
-}
-
-function TasksTab({ agentId, api }: { agentId: string | undefined; api: ReturnType<typeof useJobsApi> }) {
-  const navigate = useNavigate();
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!agentId) {
-      setTasks([]);
-      setLoading(false);
-      return;
-    }
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-    api.getAgentTasks(agentId, page * PAGE_SIZE, PAGE_SIZE).then(
-      (result) => {
-        if (cancelled) return;
-        setTasks(result.tasks);
-        setTotal(result.total);
-        setLoading(false);
-      },
-      (err) => {
-        if (cancelled) return;
-        setError(err instanceof Error ? err.message : String(err));
-        setLoading(false);
-      },
-    );
-    return () => { cancelled = true; };
-  }, [agentId, api, page]);
-
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
-
-  if (loading && tasks.length === 0) {
-    return (
-      <div className="flex items-center gap-2 text-sm text-muted-foreground py-12 justify-center">
-        <Loader2 className="w-4 h-4 animate-spin" />
-        Loading tasks...
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="text-sm text-destructive bg-destructive/10 rounded-lg px-4 py-2">{error}</div>
-    );
-  }
-
-  if (total === 0) {
-    return (
-      <div className="text-sm text-muted-foreground py-12 text-center">
-        No tasks assigned to this agent.
-      </div>
-    );
-  }
-
-  return (
-    <div className="space-y-3">
-      <div className="bg-card rounded-xl border border-border divide-y divide-border">
-        {tasks.map((task) => (
-          <div
-            key={task.id}
-            className="flex items-center gap-4 px-5 py-4 cursor-pointer hover:bg-muted/50 transition-colors"
-            onClick={() => navigate(`/jobs/${task.jobId}`)}
-          >
-            <span className={`w-2 h-2 rounded-full shrink-0 ${TASK_STATUS_DOT[task.status]}`} />
-            <div className="flex-1 min-w-0">
-              <span className="text-sm font-medium text-card-foreground truncate">{task.title}</span>
-              <span className="text-xs text-muted-foreground/60 capitalize ml-2">{task.status}</span>
-            </div>
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground shrink-0">
-              <Clock className="w-3 h-3" />
-              {taskTimeAgo(task.completedAt ?? task.claimedAt ?? task.createdAt)}
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {pageCount > 1 && (
-        <div className="flex items-center justify-center gap-2">
-          <button
-            type="button"
-            onClick={() => setPage(page - 1)}
-            disabled={page === 0}
-            className="p-1.5 rounded text-muted-foreground hover:text-foreground disabled:opacity-30 transition-colors"
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </button>
-          <span className="text-xs text-muted-foreground tabular-nums">
-            {page + 1} / {pageCount}
-          </span>
-          <button
-            type="button"
-            onClick={() => setPage(page + 1)}
-            disabled={page >= pageCount - 1}
-            className="p-1.5 rounded text-muted-foreground hover:text-foreground disabled:opacity-30 transition-colors"
-          >
-            <ChevronRight className="w-4 h-4" />
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
-
 
 // ---------------------------------------------------------------------------
 // Info tab (file tabs + editor) -- uses workspace.files.* directly
 // ---------------------------------------------------------------------------
 
-export function InfoTab({ workspaceId, showOperatorNotesLink = true, initialSubTab, onSubTabChange }: { workspaceId: string | undefined; showOperatorNotesLink?: boolean; initialSubTab?: string; onSubTabChange?: (tab: string) => void }) {
+/**
+ * Info's instruction files. The page draws their submenu and reads the file
+ * from the URL; this shows the one named, with its Edit and the link to the
+ * operator's own card.
+ */
+export function InfoTab({ workspaceId, showOperatorNotesLink = true, activeFile, agentContactId }: {
+  workspaceId: string | undefined;
+  showOperatorNotesLink?: boolean;
+  activeFile: InfoFileKey;
+  /** The agent's own contact card, where its name, picture and emoji are kept. */
+  agentContactId?: string;
+}) {
   const api = useJobsApi();
   const operator = useOperatorIdentity();
-  const [activeTab, setActiveTabState] = useState<string>(() => {
-    if (initialSubTab) {
-      const match = FILE_TABS.find((t) => t.key.toLowerCase() === initialSubTab.toLowerCase() || t.label.toLowerCase() === initialSubTab.toLowerCase());
-      if (match) return match.key;
-    }
-    return FILE_TABS[0].key;
-  });
-  const setActiveTab = useCallback((key: string) => {
-    setActiveTabState(key);
-    const tab = FILE_TABS.find((t) => t.key === key);
-    onSubTabChange?.(tab?.label.toLowerCase() ?? key);
-  }, [onSubTabChange]);
+  const activeTab = activeFile;
   const [fileContents, setFileContents] = useState<Record<string, string | null>>({});
   // The runtime's word on a file every prompt cuts (#859), per tab.
   const [fileWarnings, setFileWarnings] = useState<Record<string, string | undefined>>({});
@@ -1906,7 +1550,7 @@ export function InfoTab({ workspaceId, showOperatorNotesLink = true, initialSubT
     setLoadingFiles(true);
 
     Promise.all(
-      FILE_TABS.map(async (tab) => {
+      INFO_FILES.map(async (tab) => {
         try {
           const result = await api.downloadNamedWorkspaceFile(workspaceId, tab.key);
           const bytes = Uint8Array.from(atob(result.contentBase64), (c) => c.charCodeAt(0));
@@ -1929,7 +1573,7 @@ export function InfoTab({ workspaceId, showOperatorNotesLink = true, initialSubT
   const activeContent = fileContents[activeTab];
   const fileMissing = activeContent === null || activeContent === undefined;
 
-  const activeTabDef = FILE_TABS.find((t) => t.key === activeTab);
+  const activeTabDef = INFO_FILES.find((t) => t.key === activeTab);
 
   const handleEdit = () => {
     if (activeTabDef && !activeTabDef.safeEdit) {
@@ -1972,49 +1616,28 @@ export function InfoTab({ workspaceId, showOperatorNotesLink = true, initialSubT
     }
   };
 
-  const handleTabChange = (tab: string) => {
+  // Switching file from the submenu closes an open editor and its error.
+  useEffect(() => {
     setEditing(false);
     setDraft("");
     setSaveError(null);
-    setActiveTab(tab);
-  };
+  }, [activeTab]);
 
   return (
     <div>
-      {/* Sub-tab bar -- pill style to distinguish from primary tabs */}
-      <div className="sticky top-0 z-10 flex flex-wrap items-center gap-1.5 bg-background pt-1 -mt-1 pb-0 mb-6">
-        {FILE_TABS.map((tab) => (
-          <button
-            key={tab.key}
-            onClick={() => handleTabChange(tab.key)}
-            className={`px-3 py-1.5 text-xs font-medium rounded-full transition-colors whitespace-nowrap ${
-              activeTab === tab.key
-                ? "bg-primary text-primary-foreground"
-                : "bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground"
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-        {/* Where the User tab was: the operator's notes live on their card. */}
-        {showOperatorNotesLink ? (
-          <p className="px-1.5 text-xs text-muted-foreground" data-operator-notes-link="true">
-            Notes about you are on{" "}
-            <RouterLink to={operator.cardPath} className="font-medium text-foreground underline underline-offset-4 hover:text-primary">
-              your contact card
-            </RouterLink>
-          </p>
-        ) : null}
-
-        <div className="ml-auto">
-          <button
-            onClick={handleEdit}
-            disabled={loadingFiles || fileMissing}
-            className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
-          >
-            <Pencil className="w-4 h-4" /> Edit
-          </button>
-        </div>
+      {/* The file's toolbar: one line on where the rest lives, and Edit. */}
+      <div className="mb-4 flex min-h-8 flex-wrap items-center gap-3">
+        <ContactCardsLine agentContactId={agentContactId} operatorCardPath={showOperatorNotesLink ? operator.cardPath : null} />
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={handleEdit}
+          disabled={loadingFiles || fileMissing}
+          className="ml-auto h-8 gap-1.5 text-xs text-muted-foreground"
+        >
+          <Pencil className="h-3.5 w-3.5" /> Edit
+        </Button>
       </div>
 
       {fileWarnings[activeTab] ? (
@@ -2038,33 +1661,23 @@ export function InfoTab({ workspaceId, showOperatorNotesLink = true, initialSubT
         loading={loadingFiles}
       />
 
-      {editWarning && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={() => setEditWarning(false)}>
-          <div className="bg-card border border-border rounded-xl p-6 max-w-md mx-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center gap-2 mb-3">
-              <AlertTriangle className="w-5 h-5 text-[hsl(var(--status-warn))]" />
-              <h3 className="text-sm font-semibold">Edit with care</h3>
-            </div>
-            <p className="text-sm text-muted-foreground mb-4">
+      <AlertDialog open={editWarning} onOpenChange={setEditWarning}>
+        <AlertDialogContent className="max-w-md">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2 text-base">
+              <AlertTriangle className="w-5 h-5 text-[hsl(var(--status-warn))]" aria-hidden="true" />
+              Edit with care
+            </AlertDialogTitle>
+            <AlertDialogDescription>
               This file controls how the agent operates. Incorrect changes may break its behaviour. Only edit if you know what you are doing.
-            </p>
-            <div className="flex items-center justify-end gap-2">
-              <button
-                onClick={() => setEditWarning(false)}
-                className="px-3 py-1.5 text-sm rounded-lg text-muted-foreground hover:text-foreground transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={startEditing}
-                className="px-3 py-1.5 text-sm rounded-lg bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))] hover:bg-[hsl(var(--status-warn)/0.12)] transition-colors"
-              >
-                Edit anyway
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="h-8 text-xs">Cancel</AlertDialogCancel>
+            <AlertDialogAction className="h-8 text-xs" onClick={startEditing}>Edit anyway</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {editing && (
         <FullscreenMdEditor
@@ -2081,357 +1694,33 @@ export function InfoTab({ workspaceId, showOperatorNotesLink = true, initialSubT
   );
 }
 
-// ---------------------------------------------------------------------------
-// Editable avatar (hover to change)
-// ---------------------------------------------------------------------------
-
-function AvatarEditable({
-  agentId,
-  avatarUrl,
-  emoji,
-  fallback,
-  color,
-  gw,
-  size = "md",
-  editable = true,
-}: {
-  agentId: string;
-  avatarUrl?: string;
-  emoji?: string;
-  fallback: string;
-  color: string;
-  gw: GatewayClient;
-  size?: "md" | "lg";
-  editable?: boolean;
-}) {
-  const sizeClasses = size === "lg"
-    ? { box: "w-[136px] h-[136px] rounded-lg", text: "text-8xl leading-none", icon: "w-7 h-7" }
-    : { box: "w-16 h-16 rounded-lg", text: "text-4xl leading-none", icon: "w-5 h-5" };
-  const inputRef = useRef<HTMLInputElement>(null);
-  const [uploading, setUploading] = useState(false);
-  const [cropFile, setCropFile] = useState<File | null>(null);
-
-  const handleFileSelect = useCallback((file: File) => {
-    if (!editable || !file.type.startsWith("image/") || !gw) return;
-    setCropFile(file);
-  }, [editable, gw]);
-
-  const handleCropConfirm = useCallback(async (dataUrl: string) => {
-    setCropFile(null);
-    if (!gw) return;
-    setUploading(true);
-    try {
-      const res = await gw.request("agent.avatar.upload", { agentId, dataUrl });
-      if (res.ok) {
-        toast.success("Avatar updated. Refresh may be needed.");
-        await agentsMonitor.refresh();
-      } else {
-        toast.error("Failed to upload avatar.");
-      }
-    } catch {
-      toast.error("Failed to process image.");
-    } finally {
-      setUploading(false);
-    }
-  }, [agentId, gw]);
-
+/**
+ * One line on where what the files do not hold is kept: the agent's name,
+ * picture and emoji on its own contact card (renaming the card renames the
+ * agent), and what agents know about the operator on the operator's card,
+ * where the User tab used to be. Either half drops out when it does not apply.
+ */
+function ContactCardsLine({ agentContactId, operatorCardPath }: { agentContactId?: string; operatorCardPath: string | null }) {
+  const linkClass = "font-medium text-foreground underline underline-offset-4 hover:text-primary";
+  if (!agentContactId && !operatorCardPath) return null;
+  const agentCard = agentContactId ? (
+    <RouterLink to={agentCardPath(agentContactId)} className={linkClass} data-agent-card-link={agentContactId}>
+      its contact card
+    </RouterLink>
+  ) : null;
+  const operatorCard = operatorCardPath ? (
+    <RouterLink to={operatorCardPath} className={linkClass}>your contact card</RouterLink>
+  ) : null;
   return (
-    <>
-      {editable ? <input
-        ref={inputRef}
-        type="file"
-        accept="image/*"
-        className="hidden"
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          if (f) handleFileSelect(f);
-          e.target.value = "";
-        }}
-      /> : null}
-      <div
-        className={`relative group shrink-0 ${editable ? "cursor-pointer" : ""}`}
-        onClick={editable ? () => inputRef.current?.click() : undefined}
-      >
-        {avatarUrl ? (
-          <img
-            src={avatarUrl}
-            alt="Avatar"
-            onError={handleAvatarError({ id: agentId, name: fallback })}
-            className={`${sizeClasses.box} object-cover`}
-          />
-        ) : (
-          <div className={`${sizeClasses.box} ${color} flex items-center justify-center ${sizeClasses.text} font-bold text-foreground/60`}>
-            {emoji || fallback}
-          </div>
-        )}
-        {editable ? <div className="absolute inset-0 rounded-lg bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-          {uploading ? (
-            <Loader2 className={`${sizeClasses.icon} text-white animate-spin`} />
-          ) : (
-            <Camera className={`${sizeClasses.icon} text-white`} />
-          )}
-        </div> : null}
-      </div>
-      {editable ? <AvatarCropDialog
-        file={cropFile}
-        onConfirm={handleCropConfirm}
-        onCancel={() => setCropFile(null)}
-      /> : null}
-    </>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Editable agent name
-// ---------------------------------------------------------------------------
-
-function EditableName({
-  name,
-  editing,
-  draft,
-  saving,
-  onDraftChange,
-  onEdit,
-  onSave,
-  onCancel,
-  centered,
-  editable = true,
-}: {
-  name: string;
-  editing: boolean;
-  draft: string;
-  saving: boolean;
-  onDraftChange: (v: string) => void;
-  onEdit: () => void;
-  onSave: (name: string) => void;
-  onCancel: () => void;
-  centered?: boolean;
-  editable?: boolean;
-}) {
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (editing) {
-      const t = setTimeout(() => {
-        inputRef.current?.focus();
-        inputRef.current?.select();
-      }, 30);
-      return () => clearTimeout(t);
-    }
-  }, [editing]);
-
-  if (editable && editing) {
-    return (
-      <div className="flex items-center gap-1.5">
-        <input
-          ref={inputRef}
-          type="text"
-          value={draft}
-          onChange={(e) => onDraftChange(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") onSave(draft);
-            if (e.key === "Escape") onCancel();
-          }}
-          onBlur={() => onSave(draft)}
-          disabled={saving}
-          className="text-2xl font-bold text-foreground bg-transparent border-b-2 border-primary outline-none capitalize w-full min-w-0"
-        />
-        {saving && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground shrink-0" />}
-      </div>
-    );
-  }
-
-  return (
-    <div className={`flex items-center gap-2 group ${centered ? "justify-center" : ""}`}>
-      <h1 className={`font-bold text-foreground capitalize truncate ${centered ? "text-lg" : "text-2xl"}`}>{name}</h1>
-      {editable ? <button
-        type="button"
-        onClick={onEdit}
-        className="text-muted-foreground/0 group-hover:text-muted-foreground/40 hover:!text-foreground transition-colors"
-        title="Rename agent"
-      >
-        <Pencil className="w-3.5 h-3.5" />
-      </button> : null}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Agent tags editor
-// ---------------------------------------------------------------------------
-
-function AgentTagsEditor({
-  currentTags,
-  allTags,
-  saving,
-  onAdd,
-  onRemove,
-}: {
-  currentTags: string[];
-  allTags: { tag: string; agentCount: number }[];
-  saving: boolean;
-  onAdd: (tag: string) => void;
-  onRemove: (tag: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [showCreate, setShowCreate] = useState(false);
-  const [newTag, setNewTag] = useState("");
-  const ref = useRef<HTMLDivElement>(null);
-  const btnRef = useRef<HTMLButtonElement>(null);
-  const popRef = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
-
-  // Close on outside click
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (ref.current?.contains(target)) return;
-      if (popRef.current?.contains(target)) return;
-      setOpen(false);
-      setShowCreate(false);
-      setNewTag("");
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, [open]);
-
-  // Track button position so the portal stays anchored on scroll/resize
-  useEffect(() => {
-    if (!open || !btnRef.current) return;
-    const update = () => {
-      const r = btnRef.current?.getBoundingClientRect();
-      if (r) setPos({ top: r.bottom + 4, left: r.left });
-    };
-    update();
-    window.addEventListener("scroll", update, true);
-    window.addEventListener("resize", update);
-    return () => {
-      window.removeEventListener("scroll", update, true);
-      window.removeEventListener("resize", update);
-    };
-  }, [open]);
-
-  const handleCreateAndAdd = () => {
-    const trimmed = newTag.trim();
-    if (!trimmed || isSystemAgentTag(trimmed)) return;
-    onAdd(trimmed);
-    setNewTag("");
-    setShowCreate(false);
-  };
-  const selectableTags = allTags.filter((item) => !isSystemAgentTag(item.tag));
-
-  return (
-    <div className="flex flex-wrap items-center gap-1.5" ref={ref}>
-      {/* Current tag pills */}
-      {currentTags.map((tag) => (
-        <span
-          key={tag}
-          className="inline-flex items-center gap-1 rounded-full border border-border bg-muted/50 px-2 py-0.5 text-xs text-muted-foreground"
-        >
-          {tag}
-          {isSystemAgentTag(tag) ? (
-            <Shield className="h-3 w-3" aria-label="System tag is locked" />
-          ) : (
-            <button
-              type="button"
-              onClick={() => onRemove(tag)}
-              disabled={saving}
-              className="hover:text-destructive transition-colors disabled:opacity-50"
-              aria-label={`Remove ${tag} tag`}
-            >
-              <X className="w-3 h-3" />
-            </button>
-          )}
-        </span>
-      ))}
-
-      {/* Add button + dropdown */}
-      <div className="relative">
-        <button
-          ref={btnRef}
-          type="button"
-          onClick={() => setOpen(!open)}
-          disabled={saving}
-          className="inline-flex items-center gap-1 rounded-full border border-dashed border-border px-2 py-0.5 text-xs text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
-        >
-          {saving ? <Loader2 className="w-3 h-3 animate-spin" /> : <Plus className="w-3 h-3" />}
-          Tag
-        </button>
-
-        {open && pos && createPortal(
-          <div
-            ref={popRef}
-            style={{ position: "fixed", top: pos.top, left: pos.left }}
-            className="z-50 w-52 rounded-lg border border-border bg-popover shadow-lg"
-          >
-            <div className="py-1 max-h-48 overflow-auto">
-              {selectableTags.length === 0 && (
-                <p className="px-3 py-2 text-xs text-muted-foreground">No tags yet</p>
-              )}
-              {selectableTags.map((t) => {
-                const isSelected = currentTags.includes(t.tag);
-                return (
-                  <button
-                    key={t.tag}
-                    type="button"
-                    onClick={() => (isSelected ? onRemove(t.tag) : onAdd(t.tag))}
-                    className={`w-full flex items-center gap-2 px-3 py-1.5 text-xs transition-colors ${
-                      isSelected ? "text-primary bg-primary/5" : "text-foreground hover:bg-accent/50"
-                    }`}
-                  >
-                    <span className={`w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 ${
-                      isSelected ? "bg-primary border-primary" : "border-border"
-                    }`}>
-                      {isSelected && <Check className="w-2.5 h-2.5 text-primary-foreground" />}
-                    </span>
-                    <span className="truncate">{t.tag}</span>
-                    <span className="text-[10px] text-muted-foreground/50 ml-auto tabular-nums">{t.agentCount}</span>
-                  </button>
-                );
-              })}
-            </div>
-            <div className="border-t border-border p-2">
-              {!showCreate ? (
-                <button
-                  type="button"
-                  onClick={() => setShowCreate(true)}
-                  className="w-full flex items-center gap-1.5 px-1 py-1 text-xs text-muted-foreground hover:text-foreground transition-colors rounded"
-                >
-                  <Plus className="w-3 h-3" />
-                  New tag
-                </button>
-              ) : (
-                <div className="flex items-center gap-1">
-                  <input
-                    type="text"
-                    value={newTag}
-                    onChange={(e) => setNewTag(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && newTag.trim()) handleCreateAndAdd();
-                      if (e.key === "Escape") { setShowCreate(false); setNewTag(""); }
-                    }}
-                    placeholder="Tag name"
-                    className="flex-1 text-xs bg-transparent border border-border rounded px-2 py-1 text-foreground outline-none focus:ring-1 focus:ring-ring"
-                    autoFocus
-                    disabled={saving}
-                  />
-                  <button
-                    type="button"
-                    onClick={handleCreateAndAdd}
-                    disabled={saving || !newTag.trim() || isSystemAgentTag(newTag)}
-                    className="p-1 text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
-                  >
-                    {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>,
-          document.body
-        )}
-      </div>
-    </div>
+    <p className="text-xs text-muted-foreground" data-operator-notes-link={operatorCard ? "true" : undefined}>
+      {agentCard && operatorCard ? (
+        <>Its name, picture and emoji are kept on {agentCard}, and notes about you on {operatorCard}.</>
+      ) : agentCard ? (
+        <>Its name, picture and emoji are kept on {agentCard}.</>
+      ) : (
+        <>Notes about you are on {operatorCard}.</>
+      )}
+    </p>
   );
 }
 
@@ -2464,7 +1753,8 @@ function FilePane({
   }
 
   return (
-    <div className="bg-card border border-border rounded-xl overflow-hidden">
+    // A surface card with no rounded clip: an instruction file runs to any length (router-design).
+    <div className="bg-card shadow-surface rounded-xl">
       <div className="p-6">
         <div className="prose prose-base dark:prose-invert max-w-none min-h-[200px] prose-headings:text-foreground prose-strong:text-foreground prose-table:text-sm">
           <ReactMarkdown remarkPlugins={[remarkGfm]}>{file.content ?? ""}</ReactMarkdown>

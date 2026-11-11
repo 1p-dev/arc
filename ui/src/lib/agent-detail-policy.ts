@@ -207,7 +207,7 @@ export function agentRunsLocally(
 }
 
 /** Detail tabs whose whole content is a control the host instance owns. */
-const REMOTE_HIDDEN_TABS = ["Skills", "Workspace", "Task", "Advanced"] as const;
+const REMOTE_HIDDEN_TABS = ["Skills", "Workspace", "Settings", "Advanced"] as const;
 
 /**
  * What the page says when it cannot tell whose agent this is.
@@ -291,7 +291,7 @@ export type AgentDetailAccess = {
   showChat: boolean;
   showTagsEditor: boolean;
   topTabs: readonly string[] | null;
-  advancedTabs: readonly string[] | null;
+  settingsTabs: readonly string[] | null;
 };
 
 const ENGRAM_ACCESS: AgentDetailAccess = {
@@ -299,8 +299,8 @@ const ENGRAM_ACCESS: AgentDetailAccess = {
   editableIdentity: false,
   showChat: false,
   showTagsEditor: false,
-  topTabs: ["Advanced"],
-  advancedTabs: ["models"],
+  topTabs: ["Settings"],
+  settingsTabs: ["models"],
 };
 
 const ORDINARY_ACCESS: AgentDetailAccess = {
@@ -309,7 +309,7 @@ const ORDINARY_ACCESS: AgentDetailAccess = {
   showChat: true,
   showTagsEditor: true,
   topTabs: null,
-  advancedTabs: null,
+  settingsTabs: null,
 };
 
 /** Engram exposes static identity and Model Routing as its sole control. */

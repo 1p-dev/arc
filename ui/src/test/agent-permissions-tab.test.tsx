@@ -32,6 +32,8 @@ import { resetAgentPermissionsCache, useAgentPermissions } from "@/components/pe
 import { agentPermissionSurface } from "@/lib/agent-detail-policy";
 import { EVERYDAY_PROGRAMS, PERMISSION_MODE_DESCRIPTIONS, permissionTabPath, type PermissionMode } from "@/lib/permissionModes";
 import { ADVANCED_SUB_TABS, advancedSubTabFromPath, advancedSubTabPath } from "@/pages/agents/agent-advanced-tabs";
+import { SETTINGS_SUB_TABS, settingsSubTabFromPath, settingsSubTabPath } from "@/pages/agents/agent-settings-tabs";
+import { agentPageLocation } from "@/pages/agents/agent-page-subtabs";
 
 type Agent = { id: string; name?: string; sandbox?: boolean; executionKind?: "embedded" | "a2a" };
 
@@ -357,7 +359,7 @@ describe("the site default", () => {
     const section = await screen.findByRole("list", { name: "Agents with their own setting" });
     const links = within(section).getAllByRole("link");
     expect(links.map((link) => link.textContent)).toEqual(["Helper: Conservative", "Nova: Everything"]);
-    expect(links[0]).toHaveAttribute("href", "/agents/helper/advanced/permissions");
+    expect(links[0]).toHaveAttribute("href", "/agents/helper/settings/permissions");
   });
 });
 
@@ -398,24 +400,60 @@ describe("agentPermissionSurface", () => {
   });
 });
 
-describe("the Advanced sub-tabs", () => {
+/*
+ * The operator moved what they change often out of Advanced into a Settings
+ * tab (2026-11-11): Settings holds Permissions, Models, Voice and Memory, and
+ * Advanced keeps Tools, Prompt and Dangerous.
+ */
+describe("the Settings sections", () => {
   it("put Permissions first, as the default at the bare path", () => {
-    expect(ADVANCED_SUB_TABS.map((tab) => tab.label)).toEqual(["Permissions", "Models", "Voice", "Tools", "Prompt", "Memory", "Dangerous"]);
-    expect(advancedSubTabFromPath(null, false)).toBe("permissions");
-    expect(advancedSubTabFromPath("nonsense", false)).toBe("permissions");
-    expect(advancedSubTabPath("nova", "permissions")).toBe("/agents/nova/advanced");
-    expect(advancedSubTabPath("nova", "models")).toBe("/agents/nova/advanced/models");
-    expect(advancedSubTabFromPath("models", false)).toBe("models");
+    expect(SETTINGS_SUB_TABS.map((tab) => tab.label)).toEqual(["Permissions", "Models", "Voice", "Memory"]);
+    expect(settingsSubTabFromPath(null, false)).toBe("permissions");
+    expect(settingsSubTabFromPath("nonsense", false)).toBe("permissions");
+    expect(settingsSubTabPath("nova", "permissions")).toBe("/agents/nova/settings");
+    expect(settingsSubTabPath("nova", "models")).toBe("/agents/nova/settings/models");
+    expect(settingsSubTabFromPath("models", false)).toBe("models");
   });
 
   it("open on Permissions from the card's link", () => {
     const [, , agentId, tab, subTab] = permissionTabPath("nova").split("/");
-    expect([agentId, tab]).toEqual(["nova", "advanced"]);
-    expect(advancedSubTabFromPath(subTab, false)).toBe("permissions");
+    expect([agentId, tab]).toEqual(["nova", "settings"]);
+    expect(settingsSubTabFromPath(subTab, false)).toBe("permissions");
   });
 
   it("keep Engram on Models, at its bare path", () => {
-    expect(advancedSubTabFromPath("permissions", true)).toBe("models");
-    expect(advancedSubTabPath("engram", "models", true)).toBe("/agents/engram/advanced");
+    expect(settingsSubTabFromPath("permissions", true)).toBe("models");
+    expect(settingsSubTabPath("engram", "models", true)).toBe("/agents/engram/settings");
+  });
+
+  it("read a link from before the move in its new place", () => {
+    // Approval cards and chats already sent carry /advanced/permissions.
+    for (const section of ["permissions", "models", "voice", "memory"] as const) {
+      expect(agentPageLocation("advanced", section)).toEqual({
+        urlTab: "settings",
+        urlSubTab: section,
+        moved: { tab: "settings", section },
+      });
+    }
+    // Strengths moved from Skills to Info.
+    expect(agentPageLocation("skills", "strengths")).toEqual({
+      urlTab: "info",
+      urlSubTab: "strengths",
+      moved: { tab: "info", section: "strengths" },
+    });
+    expect(agentPageLocation("skills", "import")).toEqual({ urlTab: "skills", urlSubTab: "import", moved: null });
+    expect(agentPageLocation("advanced", "tools")).toEqual({ urlTab: "advanced", urlSubTab: "tools", moved: null });
+    expect(agentPageLocation("advanced", null)).toEqual({ urlTab: "advanced", urlSubTab: null, moved: null });
+    expect(agentPageLocation("info", "role")).toEqual({ urlTab: "info", urlSubTab: "role", moved: null });
+  });
+});
+
+describe("the Advanced sections", () => {
+  it("keep Tools, Prompt and Dangerous, with Tools at the bare path", () => {
+    expect(ADVANCED_SUB_TABS.map((tab) => tab.label)).toEqual(["Tools", "Prompt", "Dangerous"]);
+    expect(advancedSubTabFromPath(null)).toBe("tools");
+    expect(advancedSubTabFromPath("permissions")).toBe("tools");
+    expect(advancedSubTabPath("nova", "tools")).toBe("/agents/nova/advanced");
+    expect(advancedSubTabPath("nova", "dangerous")).toBe("/agents/nova/advanced/dangerous");
   });
 });

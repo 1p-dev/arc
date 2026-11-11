@@ -18,6 +18,13 @@ import type {
   MemorySystemRow,
 } from "@/monitors/memory-systems";
 
+/**
+ * A memory row in a scope card: flat on the card, with a hairline between rows
+ * and never a box of its own (ui-surfaces, lists of rows).
+ */
+const ROW =
+  "flex min-h-11 flex-wrap items-center gap-2 border-t border-border py-2 first:border-t-0";
+
 function policyLabel(policy: ContextConnectionLinkPolicy | undefined): string {
   return policy === "manage" ? "Use and update" : "Use as knowledge";
 }
@@ -134,12 +141,9 @@ export function AgentMemoryAccess({ agentId }: { agentId: string }) {
         description="Global Memory Spaces apply regardless of project and are managed from each Memory Space's Access tab."
       >
         {globalMemories.length > 0 ? (
-          <div className="space-y-2">
+          <div>
             {globalMemories.map((memory) => (
-              <div
-                key={memory.slug}
-                className="flex min-h-11 flex-wrap items-center gap-2 rounded-lg border px-3 py-2"
-              >
+              <div key={memory.slug} className={ROW}>
                 <Brain className="h-4 w-4 shrink-0 text-brand-icon" />
                 <span className="min-w-0 flex-1 truncate text-sm font-medium">
                   {memory.title ?? memory.slug}
@@ -167,7 +171,8 @@ export function AgentMemoryAccess({ agentId }: { agentId: string }) {
               <Button
                 type="button"
                 variant="outline"
-                className="min-h-11"
+                size="sm"
+                className="h-8 shrink-0 text-xs [@media(pointer:coarse)]:min-h-[44px]"
                 onClick={() => navigate(projectKnowledgeRoute("memory-spaces"))}
               >
                 Open Project Knowledge
@@ -189,12 +194,9 @@ export function AgentMemoryAccess({ agentId }: { agentId: string }) {
               Project knowledge could not be loaded.
             </p>
           ) : projectMemories.length > 0 ? (
-            <div className="space-y-2">
+            <div>
               {projectMemories.map((memory) => (
-                <div
-                  key={memory.id}
-                  className="flex min-h-11 flex-wrap items-center gap-2 rounded-lg border px-3 py-2"
-                >
+                <div key={memory.id} className={ROW}>
                   <FolderKanban className="h-4 w-4 shrink-0 text-brand-icon" />
                   <span className="min-w-0 flex-1 truncate text-sm font-medium">
                     {memory.name}
@@ -205,7 +207,7 @@ export function AgentMemoryAccess({ agentId }: { agentId: string }) {
                 </div>
               ))}
               {projectQuery.hasNextPage ? (
-                <p className="text-xs text-muted-foreground">
+                <p className="pt-2 text-xs text-muted-foreground">
                   Open Project Knowledge for the full list.
                 </p>
               ) : null}
@@ -224,13 +226,13 @@ export function AgentMemoryAccess({ agentId }: { agentId: string }) {
         description="Existing named access rows are preserved for older integrations. New memory scope is managed through Project Knowledge or Global Memory."
       >
         {legacyDirect.length > 0 ? (
-          <div className="divide-y overflow-hidden rounded-lg border">
+          <div>
             {legacyDirect.map(({ system, entry, owner }) => {
               const permissions = accessSummary(entry);
               return (
                 <div
                   key={system.slug}
-                  className="flex min-h-14 flex-col gap-2 px-3 py-3 sm:flex-row sm:items-center"
+                  className="flex min-h-14 flex-col gap-2 border-t border-border py-3 first:border-t-0 sm:flex-row sm:items-center"
                 >
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-2 text-sm font-medium">
@@ -278,7 +280,7 @@ function ScopeCard({
   children: ReactNode;
 }) {
   return (
-    <Card className="p-4">
+    <Card className="rounded-xl p-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -289,14 +291,14 @@ function ScopeCard({
         </div>
         {action}
       </div>
-      <div className="mt-4">{children}</div>
+      <div className="mt-3">{children}</div>
     </Card>
   );
 }
 
 function MemoryName({ system }: { system: MemorySystemRow }) {
   return (
-    <div className="flex min-h-11 items-center gap-3 rounded-lg border px-3 py-2">
+    <div className="flex min-h-11 items-center gap-3 py-2">
       <Brain className="h-4 w-4 shrink-0 text-brand-icon" />
       <span className="min-w-0">
         <span className="block truncate text-sm font-medium">

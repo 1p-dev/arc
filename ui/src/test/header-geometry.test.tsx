@@ -287,7 +287,7 @@ describe("the workspace page's menu", () => {
 describe("back buttons", () => {
   it("give each detail page its own back control at every width, with the bar's icon and label", () => {
     expect(read("pages/Jobs.tsx")).toContain('<PageBackButton to="/jobs" label="Back to Jobs"');
-    expect(read("pages/AgentDetail.tsx")).toContain('<PageBackButton to="/agents" label="Back to Agents" />');
+    expect(read("pages/AgentDetail.tsx")).toContain('leading={<PageBackButton to="/agents" label="Back to Agents" className="mr-2" />}');
     expect(read("pages/WorkspaceFiles.tsx")).toContain('<PageBackButton to="/workspaces" label="Back to Workspaces" />');
     // The bar's copies are gone with the bar.
     for (const label of ["Back to Jobs", "Back to Agents", "Back to Workspaces"]) {

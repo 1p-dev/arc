@@ -135,7 +135,7 @@ export function ToolPickerDrawer(props: Props) {
           <SheetTitle>{title}</SheetTitle>
           <SheetDescription>
             {description}
-            {props.scopeLabel ? <span className="block text-xs opacity-70">for {props.scopeLabel}</span> : null}
+            {props.scopeLabel ? <span className="block text-xs">for {props.scopeLabel}</span> : null}
           </SheetDescription>
         </SheetHeader>
 
@@ -149,14 +149,15 @@ export function ToolPickerDrawer(props: Props) {
             className="pl-8"
           />
           {query ? (
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="icon"
               onClick={() => setQuery("")}
-              className="absolute right-8 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              className="absolute right-7 top-1/2 h-8 w-8 -translate-y-1/2 text-muted-foreground hover:text-foreground"
               aria-label="Clear search"
             >
               <X className="h-4 w-4" />
-            </button>
+            </Button>
           ) : null}
         </div>
 
@@ -186,10 +187,12 @@ export function ToolPickerDrawer(props: Props) {
                     : "not available to this agent's group or profile";
                 return (
                   <li key={tool.name}>
+                    {/* A tool with nothing to change is muted, never dimmed with
+                        opacity, so its reason line stays readable. */}
                     <label
                       className={cn(
-                        "flex cursor-pointer items-start gap-3 rounded-xl px-4 py-3 hover:bg-muted/60",
-                        !relevant && "opacity-50",
+                        "flex items-start gap-3 rounded-xl px-4 py-3",
+                        relevant ? "cursor-pointer transition-colors hover:bg-accent" : "cursor-default",
                       )}
                     >
                       <Checkbox
@@ -200,7 +203,7 @@ export function ToolPickerDrawer(props: Props) {
                       />
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
-                          <span className="font-mono text-sm font-medium">{tool.name}</span>
+                          <span className={cn("font-mono text-sm font-medium", !relevant && "text-muted-foreground")}>{tool.name}</span>
                           {tool.label && tool.label !== tool.name ? (
                             <span className="text-xs text-muted-foreground">{tool.label}</span>
                           ) : null}
@@ -208,7 +211,9 @@ export function ToolPickerDrawer(props: Props) {
                             variant="outline"
                             className={cn(
                               "ml-auto text-[10px] uppercase tracking-wide",
-                              tool.source === "plugin" ? "border-sky-300 text-[hsl(var(--status-running))] dark:text-[hsl(var(--status-running))]" : "border-amber-300 text-[hsl(var(--status-warn))] dark:text-[hsl(var(--status-warn))]",
+                              tool.source === "plugin"
+                                ? "border-[hsl(var(--status-running)/0.4)] text-[hsl(var(--status-running))]"
+                                : "border-[hsl(var(--status-warn)/0.4)] text-[hsl(var(--status-warn))]",
                             )}
                           >
                             {tool.source}
@@ -243,8 +248,8 @@ export function ToolPickerDrawer(props: Props) {
             {selection.size} selected
           </span>
           <div className="flex gap-2">
-            <Button variant="ghost" onClick={() => handleOpenChange(false)}>Cancel</Button>
-            <Button onClick={onApply}>Apply</Button>
+            <Button variant="ghost" size="sm" className="h-8 text-xs" onClick={() => handleOpenChange(false)}>Cancel</Button>
+            <Button size="sm" className="h-8 text-xs" onClick={onApply}>Apply</Button>
           </div>
         </div>
       </SheetContent>

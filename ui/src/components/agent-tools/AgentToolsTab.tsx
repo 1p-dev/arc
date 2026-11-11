@@ -1,5 +1,5 @@
 import { useContext, useEffect, useMemo, useState } from "react";
-import { Loader2, Plus, Minus, RotateCcw, AlertTriangle, RefreshCw, Eraser } from "lucide-react";
+import { Loader2, Plus, Minus, RotateCcw, AlertTriangle, RefreshCw, Eraser, X } from "lucide-react";
 import { toast } from "sonner";
 import {
   Select,
@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Notice, NoticeText } from "@/components/ui/notice";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -319,13 +320,10 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
 
   if (loadError) {
     return (
-      <div
-        role="status"
-        className="flex items-center gap-2 px-6 py-10 text-sm text-destructive"
-      >
-        <AlertTriangle aria-hidden="true" className="h-4 w-4" />
-        {loadError}
-      </div>
+      <Notice role="status" tone="danger" accent>
+        <AlertTriangle aria-hidden="true" />
+        <NoticeText>{loadError}</NoticeText>
+      </Notice>
     );
   }
 
@@ -343,13 +341,10 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
 
   if (!state || !catalogue) {
     return (
-      <div
-        role="status"
-        className="flex items-center gap-2 px-6 py-10 text-sm text-destructive"
-      >
-        <AlertTriangle aria-hidden="true" className="h-4 w-4" />
-        Tool configuration is unavailable.
-      </div>
+      <Notice role="status" tone="danger" accent>
+        <AlertTriangle aria-hidden="true" />
+        <NoticeText>Tool configuration is unavailable.</NoticeText>
+      </Notice>
     );
   }
 
@@ -357,7 +352,7 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
   const canEditOverrides = !hasAgentPolicy || pendingGroup !== null;
 
   return (
-    <div className="flex flex-col gap-5 rounded-xl border border-border bg-card p-5">
+    <div className="flex flex-col gap-5 rounded-xl bg-card p-5 shadow-surface">
       {/* Header strip: group + stats ---------------------------------- */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <Select
@@ -425,7 +420,7 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
           <Button
             variant="ghost"
             size="sm"
-            className="h-7 px-1.5"
+            className="h-8 w-8 px-0"
             onClick={() => void fetchLiveCount()}
             disabled={liveLoading}
             title="Refresh live count"
@@ -462,9 +457,10 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
         </div>
       ) : null}
 
-      {/* Overrides: tight two-row block ------------------------------- */}
-      <section className="space-y-2 rounded-xl border bg-muted/20 p-3">
-        <div className="flex items-center gap-2">
+      {/* Overrides: two rows on the card, hairlines above, between and
+          below, never a tinted box of their own ------------------------ */}
+      <section className="divide-y divide-border border-y border-border">
+        <div className="flex items-center gap-2 py-2.5">
           <span className="w-20 shrink-0 text-xs font-semibold text-muted-foreground">
             Also allow
           </span>
@@ -493,14 +489,14 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
           <Button
             variant="outline"
             size="sm"
-            className="h-7 shrink-0"
+            className="h-8 shrink-0 text-xs"
             onClick={() => setDrawerMode("allow")}
             disabled={saving || !canEditOverrides}
           >
             <Plus className="mr-1 h-3.5 w-3.5" /> Add
           </Button>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 py-2.5">
           <span className="w-20 shrink-0 text-xs font-semibold text-muted-foreground">Deny</span>
           <div className="flex flex-1 flex-wrap items-center gap-1.5">
             {effectiveDeny.length === 0 ? (
@@ -527,7 +523,7 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
           <Button
             variant="outline"
             size="sm"
-            className="h-7 shrink-0"
+            className="h-8 shrink-0 text-xs"
             onClick={() => setDrawerMode("deny")}
             disabled={saving || !canEditOverrides}
           >
@@ -587,7 +583,7 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
             {counts.discoverable > 0 ? (
               <LegendItem
                 source="discoverable"
-                colour="bg-muted dark:bg-muted/40 border-border"
+                colour="bg-transparent border-input"
                 label={`discoverable (${counts.discoverable})`}
                 active={chipFilter.has("discoverable")}
                 onClick={() => toggleChipFilter("discoverable")}
@@ -603,19 +599,21 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
               />
             ) : null}
             {chipFilter.size > 0 ? (
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="sm"
                 onClick={() => setChipFilter(new Set())}
-                className="text-[10px] underline-offset-2 hover:underline"
+                className="h-6 px-2 text-[10px] font-normal text-muted-foreground hover:text-foreground"
               >
                 clear
-              </button>
+              </Button>
             ) : null}
           </div>
         </div>
+        {/* A recessed track in the sidebar tone, the chips flat on it. */}
         <div
           data-testid="effective-tool-chips"
-          className="flex flex-wrap gap-1 rounded-xl border bg-muted/20 p-3"
+          className="flex flex-wrap gap-1 rounded-lg bg-sidebar p-3"
         >
           {effectiveChips.length === 0 ? (
             <span className="text-xs text-muted-foreground">No tools resolved for this agent.</span>
@@ -659,6 +657,7 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
           <Button
             variant="ghost"
             size="sm"
+            className="h-8 text-xs"
             onClick={onResetToRoleDefault}
             disabled={saving || !state.stored}
             title={
@@ -678,6 +677,7 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
           <Button
             variant="ghost"
             size="sm"
+            className="h-8 text-xs"
             onClick={() => setStaleNameOpen(true)}
             disabled={saving}
             title="Remove one tool name from every agent's tool policy"
@@ -687,10 +687,12 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
           </Button>
         </div>
         <div className="flex gap-2">
-          <Button variant="ghost" size="sm" onClick={onReset} disabled={!dirty || saving}>
+          <Button variant="ghost" size="sm" className="h-8 text-xs" onClick={onReset} disabled={!dirty || saving}>
             Discard
           </Button>
           <Button
+            size="sm"
+            className="h-8 text-xs"
             onClick={() => {
               if (hasAgentPolicy) setConfirmPolicyReplacement(true);
               else void onSave();
@@ -763,7 +765,8 @@ function chipClass(
     case "profile":
       return "bg-sky-50 text-sky-900 border-sky-300 dark:bg-sky-950/40 dark:text-sky-200";
     case "discoverable":
-      return "bg-transparent text-muted-foreground/60 border-border/40 opacity-70 dark:text-muted-foreground/50";
+      // Quieter than a loaded tool by its muted words and bare fill, never by opacity.
+      return "bg-transparent text-muted-foreground border-input";
     case "deny":
       return "bg-rose-50 text-rose-900 border-rose-300 line-through decoration-rose-700/60 dark:bg-rose-950/40 dark:text-rose-200";
     default:
@@ -810,10 +813,12 @@ function LegendItem({
     <Wrap
       type={onClick ? "button" : undefined}
       onClick={onClick}
+      aria-pressed={onClick ? Boolean(active) : undefined}
       className={cn(
         "inline-flex items-center gap-1 rounded px-1 py-0.5",
-        onClick && "cursor-pointer hover:bg-muted/40 transition-colors",
-        active && "bg-muted/60 text-foreground font-medium",
+        // Opaque tones: the Hover tone on hover, the Active tone one step past it when on.
+        onClick && "cursor-pointer hover:bg-accent transition-colors",
+        active && "bg-sidebar-primary text-foreground font-medium hover:bg-sidebar-primary",
       )}
     >
       <span className={cn("inline-block h-2 w-3 rounded-[2px] border", colour)} />
@@ -845,14 +850,15 @@ function OverrideChip({
     >
       <code className="font-mono">{name}</code>
       {onRemove ? (
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="icon"
           onClick={onRemove}
-          className="rounded-full text-muted-foreground opacity-60 hover:bg-background hover:opacity-100"
+          className="ml-0.5 h-4 w-4 text-muted-foreground hover:bg-background hover:text-foreground [&_svg]:size-3"
           aria-label={`Remove ${name}`}
         >
-          <span className="px-1">×</span>
-        </button>
+          <X aria-hidden="true" />
+        </Button>
       ) : null}
     </span>
   );

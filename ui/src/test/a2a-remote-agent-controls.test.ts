@@ -59,7 +59,7 @@ describe("what a shared agent's page may offer", () => {
     // Model, effort, tools and memory all live under Advanced; files under
     // Workspace. Info and Projects stay: local project membership is allowed
     // and grants no local access.
-    expect([...policy.hiddenTabs].sort()).toEqual(["Advanced", "Skills", "Task", "Workspace"]);
+    expect([...policy.hiddenTabs].sort()).toEqual(["Advanced", "Settings", "Skills", "Workspace"]);
     expect(policy.hiddenTabs).not.toContain("Info");
     expect(policy.hiddenTabs).not.toContain("Projects");
     expect(policy.reason).toBe(REMOTE_AGENT_CONTROL_REASON);
@@ -76,7 +76,7 @@ describe("what a shared agent's page may offer", () => {
     // carries no roster facts. Both used to take the local branch, because the
     // gate was "not remote" rather than "known local".
     const policy = remoteAgentControlPolicy({});
-    expect([...policy.hiddenTabs].sort()).toEqual(["Advanced", "Skills", "Task", "Workspace"]);
+    expect([...policy.hiddenTabs].sort()).toEqual(["Advanced", "Settings", "Skills", "Workspace"]);
     // Not the shared-agent sentence: that one asserts another installation owns
     // these controls, which is a thing we do not know here.
     expect(policy.reason).toBe(UNCLASSIFIED_AGENT_CONTROL_REASON);

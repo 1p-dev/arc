@@ -30,13 +30,15 @@ vi.mock("@/components/FullscreenMdEditor", () => ({
 
 import { GatewayContext } from "@/gateway/store";
 import { InfoTab } from "@/pages/AgentDetail";
+import { INFO_FILES, infoFileFromPath } from "@/pages/agents/agent-page-subtabs";
 
 /**
  * The agent page's Info tab after USER.md was retired (operator, 2026-09-23:
  * "we also need to remove 'user' from the agents page"): it shows the agent's
  * Role and AGENTS.md files only, never reads USER.md, and where the User tab
  * was, one line links to the operator's contact card, whose notes every agent
- * reads instead.
+ * reads instead. The page draws the files' submenu and reads the file from
+ * the URL (`/agents/<id>/info/<file>`); the tab shows the file it is given.
  */
 
 afterEach(cleanup);
@@ -45,7 +47,7 @@ function base64(text: string): string {
   return btoa(unescape(encodeURIComponent(text)));
 }
 
-function renderInfo(initialSubTab?: string, showOperatorNotesLink?: boolean) {
+function renderInfo(segment?: string, showOperatorNotesLink?: boolean) {
   const request = vi.fn((method: string, params?: { path?: string }) => {
     if (method === "workspace.files.download") {
       return Promise.resolve({ ok: true, payload: { contentBase64: base64(`# ${params?.path}`) } });
@@ -55,7 +57,7 @@ function renderInfo(initialSubTab?: string, showOperatorNotesLink?: boolean) {
   render(
     <MemoryRouter>
       <GatewayContext.Provider value={{ status: "connected", request } as never}>
-        <InfoTab workspaceId="ws-agent" initialSubTab={initialSubTab} showOperatorNotesLink={showOperatorNotesLink} />
+        <InfoTab workspaceId="ws-agent" activeFile={infoFileFromPath(segment)} showOperatorNotesLink={showOperatorNotesLink} />
       </GatewayContext.Provider>
     </MemoryRouter>,
   );
@@ -66,9 +68,7 @@ describe("the agent page's Info files", () => {
   it("has no User tab and does not read USER.md", async () => {
     const request = renderInfo();
     await waitFor(() => expect(screen.getByRole("heading", { name: "ROLE.md" })).toBeInTheDocument());
-    expect(screen.getByRole("button", { name: "Role" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Agents" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "User" })).not.toBeInTheDocument();
+    expect(INFO_FILES.map((file) => file.label)).toEqual(["Role", "Instructions"]);
     const paths = request.mock.calls.map(([, params]) => params?.path);
     expect(paths).toEqual(expect.arrayContaining(["ROLE.md", "AGENTS.md"]));
     expect(paths).not.toContain("USER.md");
@@ -87,10 +87,15 @@ describe("the agent page's Info files", () => {
     expect(screen.queryByRole("link", { name: "your contact card" })).not.toBeInTheDocument();
   });
 
+  it("opens /info/agents, the address before the rename, on the Instructions file", () => {
+    expect(infoFileFromPath("agents")).toBe("AGENTS.md");
+    expect(infoFileFromPath("instructions")).toBe("AGENTS.md");
+  });
+
   it("opens an old /info/user link on the Role file", async () => {
+    expect(infoFileFromPath("user")).toBe("ROLE.md");
     renderInfo("user");
     await waitFor(() => expect(screen.getByRole("heading", { name: "ROLE.md" })).toBeInTheDocument());
-    expect(screen.getByRole("button", { name: "Role" })).toHaveClass("bg-primary");
   });
 
   it("warns on the Agents file when every prompt cuts it (#859)", async () => {
@@ -112,7 +117,7 @@ describe("the agent page's Info files", () => {
     render(
       <MemoryRouter>
         <GatewayContext.Provider value={{ status: "connected", request } as never}>
-          <InfoTab workspaceId="ws-agent" initialSubTab="agents" />
+          <InfoTab workspaceId="ws-agent" activeFile="AGENTS.md" />
         </GatewayContext.Provider>
       </MemoryRouter>,
     );
@@ -144,7 +149,7 @@ describe("the agent page's Info files", () => {
     render(
       <MemoryRouter>
         <GatewayContext.Provider value={{ status: "connected", request } as never}>
-          <InfoTab workspaceId="ws-agent" initialSubTab="agents" />
+          <InfoTab workspaceId="ws-agent" activeFile="AGENTS.md" />
         </GatewayContext.Provider>
       </MemoryRouter>,
     );
@@ -175,16 +180,18 @@ describe("the agent page's Info files", () => {
       }
       throw new Error(`Unexpected request ${method}`);
     });
-    render(
+    const view = (file: "ROLE.md" | "AGENTS.md") => (
       <MemoryRouter>
         <GatewayContext.Provider value={{ status: "connected", request } as never}>
-          <InfoTab workspaceId="ws-agent" initialSubTab="role" />
+          <InfoTab workspaceId="ws-agent" activeFile={file} />
         </GatewayContext.Provider>
-      </MemoryRouter>,
+      </MemoryRouter>
     );
+    const { rerender } = render(view("ROLE.md"));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(warning);
-    fireEvent.click(screen.getByRole("button", { name: "Agents" }));
+    // The submenu moves to the Agents file; its warning is the file's own.
+    rerender(view("AGENTS.md"));
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
   });
 });

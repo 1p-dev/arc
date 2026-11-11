@@ -1,11 +1,26 @@
 import { useState, type ReactNode } from "react";
 import { Link as RouterLink } from "react-router-dom";
 import * as RadioGroupPrimitive from "@radix-ui/react-radio-group";
-import { Ban, Check, ChevronDown, ChevronRight, Globe, Infinity as InfinityIcon, Loader2, Lock, Plus, Unplug, X } from "lucide-react";
+import {
+  Ban,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Globe,
+  Infinity as InfinityIcon,
+  Loader2,
+  Lock,
+  Plus,
+  TriangleAlert,
+  Unplug,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
@@ -48,12 +63,7 @@ import {
 import type { AgentExecutionKind } from "@/lib/agentExecutionKind";
 import { useAgentTools } from "@/monitors/hooks";
 import { cn } from "@/lib/utils";
-import {
-  PERMISSION_MODE_TONES,
-  PermissionModeBadge,
-  PermissionModeIcon,
-  ProgramIcon,
-} from "./PermissionModeBadge";
+import { PermissionModeBadge, PermissionModeIcon, ProgramIcon } from "./PermissionModeBadge";
 import type { AgentPermissions, ToolChanges } from "./useAgentPermissions";
 
 type PermissionsAgent = { id: string; name?: string; sandbox?: boolean; executionKind?: AgentExecutionKind };
@@ -70,6 +80,12 @@ type Props = {
 
 /** A null mode: the instance has not been through the permission-modes migration. */
 const NOT_SET = "Not set yet (behaves as before).";
+
+/** A disabled control greys with muted text, never `opacity`, which would wash out its label (ui-surfaces). */
+const MUTED_WHEN_DISABLED = "disabled:opacity-100 disabled:text-muted-foreground";
+
+/** A row in one of the tab's popovers, drawn as the house menu rows (ui-surfaces, B58: 9px corners in a 6px-padded popup). */
+const POPOVER_ROW = "flex w-full gap-2 rounded-[9px] px-2 py-1.5 text-left hover:bg-accent";
 
 function plural(count: number, one: string, many = `${one}s`): string {
   return `${count} ${count === 1 ? one : many}`;
@@ -109,19 +125,20 @@ export function AgentPermissionsTab({ agent, permissions, agents, onOpenTools }:
   const surface = agentPermissionSurface(agent);
   if (surface === "sandboxed") return <SandboxedPermissions agentId={agent.id} onOpenTools={onOpenTools} />;
   if (surface === "remote") {
-    return <Notice icon={Globe}>Its permissions are set on the instance it runs on.</Notice>;
+    return <PlainNotice icon={Globe}>Its permissions are set on the instance it runs on.</PlainNotice>;
   }
-  if (surface === "passthrough") return <Notice icon={Unplug}>No tools: it only relays to its model.</Notice>;
-  if (surface === "unclassified") return <Notice icon={Lock}>{UNCLASSIFIED_AGENT_CONTROL_REASON}</Notice>;
+  if (surface === "passthrough") return <PlainNotice icon={Unplug}>No tools: it only relays to its model.</PlainNotice>;
+  if (surface === "unclassified") return <PlainNotice icon={Lock}>{UNCLASSIFIED_AGENT_CONTROL_REASON}</PlainNotice>;
   return <ModePermissions agent={agent} permissions={permissions} agents={agents} />;
 }
 
-function Notice({ icon: Icon, children }: { icon: typeof Globe; children: ReactNode }) {
+/** One neutral line for an agent the modes do not govern: the shared notice surface, its icon in the icon column. */
+function PlainNotice({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {
   return (
-    <div className="flex items-center gap-2 rounded-xl border border-border bg-card p-5 text-sm text-foreground">
-      <Icon aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
-      <p>{children}</p>
-    </div>
+    <Notice>
+      <Icon aria-hidden="true" />
+      <NoticeText>{children}</NoticeText>
+    </Notice>
   );
 }
 
@@ -131,7 +148,7 @@ function SandboxedPermissions({ agentId, onOpenTools }: { agentId: string; onOpe
   const denied = new Set(resolved.deny ?? []);
   const toolNames = (resolved.allow ?? resolved.alsoAllow ?? []).filter((tool) => !denied.has(tool));
   return (
-    <div className="space-y-3 rounded-xl border border-border bg-card p-5">
+    <div className="space-y-3 rounded-xl bg-card p-5 shadow-surface">
       <p className="flex items-center gap-2 text-sm font-medium text-foreground">
         <Lock aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
         Sandboxed: commands run in its jail.
@@ -142,7 +159,7 @@ function SandboxedPermissions({ agentId, onOpenTools }: { agentId: string; onOpe
       ) : toolNames.length > 0 ? (
         <ul aria-label="Its tools" className="flex flex-wrap gap-1.5">
           {toolNames.map((tool) => (
-            <li key={tool} className="rounded-md border border-border bg-background px-2 py-0.5 font-mono text-xs text-foreground">
+            <li key={tool} className="rounded-md bg-muted px-2 py-0.5 font-mono text-xs text-foreground">
               {tool}
             </li>
           ))}
@@ -172,19 +189,22 @@ function ModePermissions({ agent, permissions, agents }: Omit<Props, "onOpenTool
   if (!view) {
     if (permissions.error) {
       return (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card p-5 text-sm">
-          <p className="text-destructive">{permissions.error}</p>
-          <Button type="button" variant="outline" size="sm" className="h-8 text-xs" onClick={() => void permissions.refetch()}>
-            Retry
-          </Button>
-        </div>
+        <Notice tone="danger" accent>
+          <TriangleAlert aria-hidden="true" />
+          <NoticeText>{permissions.error}</NoticeText>
+          <NoticeEnd>
+            <Button type="button" variant="outline" size="sm" className="h-8 text-xs" onClick={() => void permissions.refetch()}>
+              Retry
+            </Button>
+          </NoticeEnd>
+        </Notice>
       );
     }
     return (
-      <div role="status" className="flex items-center gap-2 rounded-xl border border-border bg-card p-5 text-sm text-muted-foreground">
-        <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
-        Loading permissions...
-      </div>
+      <Notice role="status">
+        <Loader2 aria-hidden="true" className="animate-spin" />
+        <NoticeText className="text-muted-foreground">Loading permissions...</NoticeText>
+      </Notice>
     );
   }
 
@@ -220,7 +240,7 @@ function ModePermissions({ agent, permissions, agents }: Omit<Props, "onOpenTool
       : PERMISSION_MODE_DESCRIPTIONS[view.mode];
 
   return (
-    <div className="space-y-6 rounded-xl border border-border bg-card p-5">
+    <div className="space-y-6 rounded-xl bg-card p-5 shadow-surface">
       <section className="space-y-3" aria-labelledby="permissions-mode-heading">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 space-y-1">
@@ -255,15 +275,23 @@ function ModePermissions({ agent, permissions, agents }: Omit<Props, "onOpenTool
           </div>
         </div>
 
+        {/* A row of large tiles (ui-surfaces; the provider strip's track, ui-shell B61): one
+            recessed track in the sidebar tone holding flat tiles with no border, ring or tint.
+            The chosen tile lifts as a surface card, the track's only shadow, so the shadow means
+            chosen; the mode's colour stays on its icon. Following the site default, the chosen
+            tile keeps its lift and greys its label. The track's 12px corners are the 9px tiles'
+            plus the 3px inset. */}
         <RadioGroupPrimitive.Root
           aria-label={`What ${name} can run`}
           value={selected ?? ""}
           disabled={saving}
-          className={cn("grid gap-2", segments.length === 4 ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3")}
+          className={cn(
+            "grid gap-0.5 rounded-[12px] bg-sidebar p-[3px]",
+            segments.length === 4 ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3",
+          )}
         >
           {segments.map((mode) => {
             const checked = selected === mode;
-            const tone = PERMISSION_MODE_TONES[mode];
             return (
               <RadioGroupPrimitive.Item
                 key={mode}
@@ -272,13 +300,11 @@ function ModePermissions({ agent, permissions, agents }: Omit<Props, "onOpenTool
                 data-inherited={checked && inherited ? "true" : "false"}
                 onClick={() => choose(mode)}
                 className={cn(
-                  "flex min-h-16 flex-col items-center justify-center gap-1 rounded-lg border px-2 py-2.5 text-center text-xs text-foreground transition-colors",
-                  "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed",
+                  "flex min-h-16 flex-col items-center justify-center gap-1 rounded-[9px] px-2 py-2.5 text-center text-xs",
+                  "transition-[background-color,box-shadow] duration-150 disabled:cursor-not-allowed",
                   checked
-                    ? inherited
-                      ? "border-transparent bg-muted font-medium ring-2 ring-muted-foreground/40"
-                      : cn("border-transparent font-semibold ring-2", tone.ring, tone.tint)
-                    : "border-border bg-background hover:bg-accent",
+                    ? cn("bg-card shadow-surface", inherited ? "font-medium text-muted-foreground" : "font-semibold text-foreground")
+                    : "bg-transparent text-foreground hover:bg-accent dark:hover:bg-background",
                 )}
               >
                 <PermissionModeIcon mode={mode} className="h-5 w-5" />
@@ -335,9 +361,16 @@ function ModePermissions({ agent, permissions, agents }: Omit<Props, "onOpenTool
 function EverydayTools() {
   return (
     <Collapsible>
-      <CollapsibleTrigger className="group inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground">
-        <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 transition-transform group-data-[state=open]:rotate-90" />
-        {`Everyday tools (${EVERYDAY_PROGRAMS.length})`}
+      <CollapsibleTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="group -ml-2 h-8 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground [&_svg]:size-3.5"
+        >
+          <ChevronRight aria-hidden="true" className="transition-transform group-data-[state=open]:rotate-90" />
+          {`Everyday tools (${EVERYDAY_PROGRAMS.length})`}
+        </Button>
       </CollapsibleTrigger>
       <CollapsibleContent>
         <ul aria-label="Everyday tools" className="mt-2 flex flex-wrap gap-1">
@@ -380,9 +413,13 @@ function ProgramsSection({
           Nothing allowed or blocked yet. Answering Always on a card adds the program here.
         </p>
       ) : (
-        <ul aria-label="Programs" className="divide-y divide-border rounded-lg border border-border bg-background">
+        // Flat rows on the card with hairline dividers between them, never a box of their own (ui-surfaces).
+        <ul aria-label="Programs">
           {programs.map((row) => (
-            <li key={row.key} className="flex min-h-10 items-center gap-2 px-3 py-1.5 animate-in fade-in-0 duration-200 motion-reduce:animate-none">
+            <li
+              key={row.key}
+              className="flex min-h-10 items-center gap-2 border-t border-border py-1.5 first:border-t-0 animate-in fade-in-0 duration-200 motion-reduce:animate-none"
+            >
               <ProgramIcon program={row.pattern} className="text-muted-foreground" />
               <span className="shrink-0 font-mono text-sm text-foreground">{row.name}</span>
               {row.path && row.path !== row.name ? (
@@ -392,15 +429,17 @@ function ProgramsSection({
               ) : null}
               <span className="ml-auto" />
               <ProgramStateMenu row={row} disabled={saving} onSetBlocked={onSetBlocked} />
-              <button
+              <Button
                 type="button"
+                variant="ghost"
+                size="icon"
                 aria-label={`Remove ${row.name}`}
                 disabled={saving}
                 onClick={() => onRemove(row)}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                className={cn("h-8 w-8 text-muted-foreground hover:text-destructive", MUTED_WHEN_DISABLED)}
               >
-                <X aria-hidden="true" className="h-4 w-4" />
-              </button>
+                <X aria-hidden="true" />
+              </Button>
             </li>
           ))}
         </ul>
@@ -429,18 +468,20 @@ function ProgramStateMenu({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button
+        <Button
           type="button"
+          variant="ghost"
+          size="sm"
           disabled={disabled}
           aria-label={`${row.name}: ${current.label}`}
-          className="inline-flex h-8 items-center gap-1 rounded-md px-2 text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+          className={cn("h-8 gap-1 px-2 text-xs text-foreground aria-expanded:bg-accent [&_svg]:size-3.5", MUTED_WHEN_DISABLED)}
         >
-          <CurrentIcon aria-hidden="true" className="h-3.5 w-3.5 text-muted-foreground" />
+          <CurrentIcon aria-hidden="true" className="text-muted-foreground" />
           {current.label}
-          <ChevronDown aria-hidden="true" className="h-3 w-3 text-muted-foreground" />
-        </button>
+          <ChevronDown aria-hidden="true" className="text-muted-foreground" />
+        </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" side="bottom" arrow collisionPadding={8} className="w-56 p-1">
+      <PopoverContent align="end" side="bottom" arrow collisionPadding={8} className="w-56 p-1.5">
         {PROGRAM_STATES.map((state) => {
           const Icon = state.icon;
           const active = state.blocked === row.blocked;
@@ -456,7 +497,7 @@ function ProgramStateMenu({
                 setOpen(false);
                 if (!active) onSetBlocked(row, state.blocked);
               }}
-              className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent disabled:cursor-not-allowed disabled:hover:bg-transparent"
+              className={cn(POPOVER_ROW, "items-center text-sm disabled:cursor-not-allowed disabled:hover:bg-transparent")}
             >
               <Icon aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
               <span className="min-w-0 flex-1">
@@ -507,15 +548,21 @@ function AddProgram({ disabled, onAdd }: { disabled: boolean; onAdd: (program: s
         if (!next) setProblem(null);
       }}
     >
+      {/* The house dashed "+ Add" affordance (ui-design) on the shared Button. */}
       <PopoverTrigger asChild>
-        <button
+        <Button
           type="button"
+          variant="ghost"
+          size="sm"
           disabled={disabled}
-          className="inline-flex h-8 items-center gap-1 rounded-md border border-dashed border-border px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:border-brand-icon/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+          className={cn(
+            "h-8 gap-1 border border-dashed border-border px-2.5 text-xs text-muted-foreground hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground [&_svg]:size-3.5",
+            MUTED_WHEN_DISABLED,
+          )}
         >
-          <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+          <Plus aria-hidden="true" />
           Add a program
-        </button>
+        </Button>
       </PopoverTrigger>
       <PopoverContent align="end" side="bottom" arrow collisionPadding={8} className="w-72 space-y-2 p-3">
         <form
@@ -538,12 +585,25 @@ function AddProgram({ disabled, onAdd }: { disabled: boolean; onAdd: (program: s
           />
           {problem ? <p className="text-xs text-destructive">{problem}</p> : null}
           <div className="flex gap-2">
-            <Button type="button" variant="outline" size="sm" className="h-8 flex-1 text-xs" disabled={!program} onClick={() => void submit(false)}>
-              <InfinityIcon aria-hidden="true" className="h-3.5 w-3.5" />
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className={cn("h-8 flex-1 text-xs disabled:bg-muted [&_svg]:size-3.5", MUTED_WHEN_DISABLED)}
+              disabled={!program}
+              onClick={() => void submit(false)}
+            >
+              <InfinityIcon aria-hidden="true" />
               Always
             </Button>
-            <Button type="submit" variant="outline" size="sm" className="h-8 flex-1 text-xs" disabled={!program}>
-              <Ban aria-hidden="true" className="h-3.5 w-3.5" />
+            <Button
+              type="submit"
+              variant="outline"
+              size="sm"
+              className={cn("h-8 flex-1 text-xs disabled:bg-muted [&_svg]:size-3.5", MUTED_WHEN_DISABLED)}
+              disabled={!program}
+            >
+              <Ban aria-hidden="true" />
               Block
             </Button>
           </div>
@@ -586,11 +646,18 @@ function SiteDefaultSection({
         )}
         <Popover open={open} onOpenChange={setOpen}>
           <PopoverTrigger asChild>
-            <Button type="button" variant="outline" size="sm" className="h-7 text-xs" disabled={saving} aria-label="Change the site default">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className={cn("h-8 text-xs disabled:bg-muted", MUTED_WHEN_DISABLED)}
+              disabled={saving}
+              aria-label="Change the site default"
+            >
               Change
             </Button>
           </PopoverTrigger>
-          <PopoverContent align="start" side="bottom" arrow collisionPadding={8} className="w-72 p-1">
+          <PopoverContent align="start" side="bottom" arrow collisionPadding={8} className="w-72 p-1.5">
             {PERMISSION_MODES.map((mode) => {
               const active = mode === siteMode;
               return (
@@ -602,7 +669,7 @@ function SiteDefaultSection({
                     setOpen(false);
                     if (!active) setPending(mode);
                   }}
-                  className="flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left hover:bg-accent"
+                  className={cn(POPOVER_ROW, "items-start")}
                 >
                   <PermissionModeIcon mode={mode} className="mt-0.5" />
                   <span className="min-w-0 flex-1">
@@ -626,7 +693,8 @@ function SiteDefaultSection({
               <li key={agentId}>
                 <RouterLink
                   to={permissionTabPath(agentId)}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground transition-colors hover:border-brand-icon/40 hover:shadow-[0_4px_18px_-6px_hsl(var(--brand-icon)/0.18)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  // A chip on the surface tier that rises a tier on hover, never a bordered box (ui-surfaces).
+                  className="inline-flex items-center gap-1.5 rounded-md bg-card px-2 py-1 text-xs text-foreground shadow-surface transition-shadow duration-150 hover:shadow-raised"
                 >
                   <PermissionModeIcon mode={mode} className="h-3.5 w-3.5" />
                   {`${nameOf(agentId)}: ${PERMISSION_MODE_LABELS[mode]}`}
