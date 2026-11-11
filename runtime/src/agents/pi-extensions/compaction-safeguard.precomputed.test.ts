@@ -132,3 +132,88 @@ describe("the safeguard with a summary the attempt already made", () => {
     expect(await registerHandler()(event(branch()), ctx)).toEqual({ cancel: true });
   });
 });
+
+/**
+ * Whichever cut was chosen, the continued conversation opens with about the
+ * configured minimum of the old one, word for word, holding a reply
+ * (operator, 2026-11-11).
+ */
+describe("the safeguard's minimum kept part", () => {
+  const words = (label: string) => `${label} `.repeat(80); // about 80 tokens each
+  /** Two asks; the second is worked through with one tool step and answered. */
+  function longerBranch() {
+    return [
+      entry("u-1", null, 1_000, { role: "user", content: words("first") }),
+      entry("a-1", "u-1", 2_000, { role: "assistant", content: [{ type: "text", text: words("answer") }] }),
+      entry("u-2", "a-1", 3_000, { role: "user", content: words("second") }),
+      entry("a-2", "u-2", 4_000, {
+        role: "assistant",
+        content: [
+          { type: "text", text: words("r") },
+          { type: "toolCall", id: "c2", name: "read", arguments: {} },
+        ],
+        stopReason: "toolUse",
+      }),
+      entry("t-2", "a-2", 5_000, {
+        role: "toolResult",
+        toolCallId: "c2",
+        toolName: "read",
+        content: [{ type: "text", text: words("file") }],
+      }),
+      entry("a-3", "t-2", 6_000, { role: "assistant", content: [{ type: "text", text: words("done") }] }),
+    ];
+  }
+  function eventCutAt(firstKeptEntryId: string) {
+    const base = event(longerBranch() as unknown as ReturnType<typeof branch>);
+    return { ...base, preparation: { ...base.preparation, firstKeptEntryId } };
+  }
+  type Written = { compaction?: { firstKeptEntryId: string; details?: Record<string, unknown> } };
+
+  it("moves a forced cut that keeps only the last reply back to the step before it", async () => {
+    const sessionManager = {};
+    setCompactionSafeguardRuntime(sessionManager, {
+      activeOperationId: "op-3",
+      forcedFirstKeptEntryId: "a-3",
+      precomputedSummary: SUMMARY,
+      keptPartMinimumTokens: 200, // secret-scan-ok -- token count
+    });
+    const { ctx } = context(sessionManager);
+
+    const result = (await registerHandler()(eventCutAt("a-1"), ctx)) as Written;
+
+    // The reply that made the call starts the kept part, so its result stays with it.
+    expect(result.compaction?.firstKeptEntryId).toBe("a-2");
+    expect(result.compaction?.details).toMatchObject({
+      coveredRange: { firstEntryId: "u-1", lastEntryId: "u-2" },
+    });
+  });
+
+  it("moves a cut Pi chose itself in the same way", async () => {
+    const sessionManager = {};
+    setCompactionSafeguardRuntime(sessionManager, {
+      activeOperationId: "op-4",
+      precomputedSummary: SUMMARY,
+      keptPartMinimumTokens: 200, // secret-scan-ok -- token count
+    });
+    const { ctx } = context(sessionManager);
+
+    const result = (await registerHandler()(eventCutAt("a-3"), ctx)) as Written;
+
+    expect(result.compaction?.firstKeptEntryId).toBe("a-2");
+  });
+
+  it("leaves a cut alone when it already keeps the minimum and a reply", async () => {
+    const sessionManager = {};
+    setCompactionSafeguardRuntime(sessionManager, {
+      activeOperationId: "op-5",
+      forcedFirstKeptEntryId: "a-2",
+      precomputedSummary: SUMMARY,
+      keptPartMinimumTokens: 200, // secret-scan-ok -- token count
+    });
+    const { ctx } = context(sessionManager);
+
+    const result = (await registerHandler()(eventCutAt("a-1"), ctx)) as Written;
+
+    expect(result.compaction?.firstKeptEntryId).toBe("a-2");
+  });
+});

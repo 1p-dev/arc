@@ -1619,6 +1619,16 @@ export async function compactEmbeddedPiSessionDirect(
         // Player One's model-relative cut there as well, otherwise Pi falls back to
         // its fixed keepRecentTokens default and small-window manual compaction
         // can have no eligible prefix before the automatic trigger is reached.
+        // Read before any cut below overrides it for Pi: about how much of the
+        // newest conversation a compaction keeps word for word
+        // (agents.defaults.compaction.keepRecentTokens). The safeguard moves a
+        // cut that keeps less back, whichever path chose it. On a small window
+        // it is at most a quarter of the room after the base prompt, so the
+        // kept part never crowds out what the compaction frees.
+        const minimumKeptTokens = Math.min(
+          settingsManager.getCompactionKeepRecentTokens(),
+          Math.floor(Math.max(0, (params.tokenBudget ?? ctxInfo.tokens) - immutablePromptTokens) / 4),
+        ); // secret-scan-ok -- token count
         let precomputedSummary: string | undefined;
         if (params.cacheCallCheckpoint) {
           const checkpointBranchEntries = sessionManager.getBranch();
@@ -1810,6 +1820,7 @@ export async function compactEmbeddedPiSessionDirect(
             forcedFirstKeptEntryId,
             compactorSourceUntrusted: !sourceTrust.trusted,
             ...(precomputedSummary ? { precomputedSummary } : {}),
+            keptPartMinimumTokens: minimumKeptTokens, // secret-scan-ok -- token count
           },
         );
         const result = await (async () => {

@@ -767,6 +767,7 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
       expect(bindOperationId).toHaveBeenCalledWith(expect.anything(), "run-1:diag-1", {
         forcedFirstKeptEntryId: undefined,
         compactorSourceUntrusted: false,
+        keptPartMinimumTokens: 20_000, // secret-scan-ok -- token count
       });
       expect(clearOperationId).not.toHaveBeenCalled();
       return {
@@ -1497,6 +1498,7 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
       expect(bindOperationId).toHaveBeenCalledWith(expect.anything(), "run-1:manual-policy", {
         forcedFirstKeptEntryId: "turn-2-user",
         compactorSourceUntrusted: false,
+        keptPartMinimumTokens: 7_700, // secret-scan-ok -- token count: a quarter of the room in this small window, below the configured 20,000
       });
       expect(clearOperationId).toHaveBeenCalledOnce();
     } finally {
@@ -1593,6 +1595,8 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
         forcedFirstKeptEntryId: "turn-2-assistant",
         compactorSourceUntrusted: false,
         precomputedSummary: "## Goal\n- from the attempt",
+        // The minimum, for the safeguard to move a cut that keeps less.
+        keptPartMinimumTokens: 7_700, // secret-scan-ok -- token count: a quarter of the room in this small window, below the configured 20,000
       });
       // Pi prepares its own cut first: it is given the same kept part, and the turn policy is not consulted.
       expect(applyCompactionSettingsOverridesMock).toHaveBeenCalledWith({
@@ -1607,6 +1611,7 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
       expect(bindOperationId).toHaveBeenCalledWith(expect.anything(), "run-1:cache-call", {
         forcedFirstKeptEntryId: "turn-2-user",
         compactorSourceUntrusted: false,
+        keptPartMinimumTokens: 7_700, // secret-scan-ok -- token count: a quarter of the room in this small window, below the configured 20,000
       });
     });
   });

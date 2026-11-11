@@ -14,6 +14,12 @@ export type CompactionSafeguardRuntimeValue = {
   forcedFirstKeptEntryId?: string;
   /** A summary a live attempt already made for that cut. Written as it is, with no compactor call. */
   precomputedSummary?: string;
+  /**
+   * The least of the newest conversation the compaction keeps word for word
+   * (`agents.defaults.compaction.keepRecentTokens`). A cut that keeps less, or
+   * no reply, is moved back. Absent, the cut is kept as chosen.
+   */
+  keptPartMinimumTokens?: number;
   safeguardEnabled?: boolean;
   /**
    * The compactor may check its own source size before sending.
@@ -89,7 +95,12 @@ export const getCompactionSafeguardRuntime = registry.get;
 export function setActiveCompactionOperationId(
   sessionManager: unknown,
   operationId: string,
-  options?: { forcedFirstKeptEntryId?: string; compactorSourceUntrusted?: boolean; precomputedSummary?: string },
+  options?: {
+    forcedFirstKeptEntryId?: string;
+    compactorSourceUntrusted?: boolean;
+    precomputedSummary?: string;
+    keptPartMinimumTokens?: number;
+  },
 ): () => void {
   const previous = registry.get(sessionManager);
   const next = { ...previous, activeOperationId: operationId };
@@ -107,6 +118,11 @@ export function setActiveCompactionOperationId(
     next.precomputedSummary = options.precomputedSummary;
   } else {
     delete next.precomputedSummary;
+  }
+  if (options?.keptPartMinimumTokens && options.keptPartMinimumTokens > 0) {
+    next.keptPartMinimumTokens = options.keptPartMinimumTokens; // secret-scan-ok -- token count
+  } else {
+    delete next.keptPartMinimumTokens;
   }
   registry.set(sessionManager, next);
   return () => {

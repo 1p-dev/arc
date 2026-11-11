@@ -26,7 +26,12 @@ import {
   type CompactionCoveredRange,
 } from "../compaction-prompt.js";
 import { hasMeaningfulConversationContent, isRealConversationMessage } from "../compaction-real-conversation.js";
-import { applyForcedCompactionTurnCut, resolveCompactionBranchBoundaryStart } from "../compaction-turn-cut.js";
+import {
+  applyForcedCompactionTurnCut,
+  moveCompactionCut,
+  resolveCompactionBranchBoundaryStart,
+  resolveKeptPartStart,
+} from "../compaction-turn-cut.js";
 import {
   COMPACTION_PREPARE_SOURCE_LOOP_HOLDER,
   CompactionCheckpointInvalidError,
@@ -1118,6 +1123,54 @@ async function readWorkspaceContextForSummary(): Promise<string> {
   }
 }
 
+/**
+ * Whatever cut was chosen, by Player One's policy, by a live attempt's own
+ * compaction call or by Pi, the continued conversation opens with some of the
+ * old one, word for word (operator, 2026-11-11). A cut that keeps less than
+ * the minimum, or no reply, is moved back; one that keeps enough is left alone.
+ */
+function withMinimumKeptPart(params: {
+  preparation: CompactionPreparation;
+  branchEntries: readonly SessionEntry[];
+  keepTokens: number;
+  operationId?: string;
+}): CompactionPreparation {
+  const { preparation } = params;
+  const keptPart = resolveKeptPartStart({
+    entries: params.branchEntries,
+    firstKeptEntryId: preparation.firstKeptEntryId,
+    keepTokens: params.keepTokens, // secret-scan-ok -- token count
+  });
+  const shortNote = keptPart.short ? ` short=${keptPart.short}` : "";
+  if (keptPart.firstKeptEntryId === preparation.firstKeptEntryId) {
+    if (keptPart.short) {
+      log.info(
+        `[compaction-safeguard] keptPart unchanged operationId=${params.operationId ?? "unknown"} ` +
+          `kept=${keptPart.keptTokens} minimum=${params.keepTokens}${shortNote}`,
+      );
+    }
+    return preparation;
+  }
+  const moved = moveCompactionCut({
+    preparation,
+    branchEntries: params.branchEntries,
+    firstKeptEntryId: keptPart.firstKeptEntryId,
+  });
+  if (!moved.ok) {
+    log.warn(
+      `[compaction-safeguard] keptPart could not move operationId=${params.operationId ?? "unknown"} ` +
+        `to=${keptPart.firstKeptEntryId} reason=${moved.reason}`,
+    );
+    return preparation;
+  }
+  log.info(
+    `[compaction-safeguard] keptPartMovedBack operationId=${params.operationId ?? "unknown"} ` +
+      `from=${preparation.firstKeptEntryId} to=${keptPart.firstKeptEntryId} ` +
+      `kept=${keptPart.keptTokens} minimum=${params.keepTokens}${shortNote}`,
+  );
+  return moved.preparation;
+}
+
 export default function compactionSafeguardExtension(api: ExtensionAPI): void {
   api.on("session_before_compact", async (event, ctx) => {
     const { customInstructions: eventInstructions, signal } = event;
@@ -1142,6 +1195,14 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
         return { cancel: true };
       }
       preparation = adjusted.preparation;
+    }
+    if (runtime?.keptPartMinimumTokens) {
+      preparation = withMinimumKeptPart({
+        preparation,
+        branchEntries: event.branchEntries,
+        keepTokens: runtime.keptPartMinimumTokens, // secret-scan-ok -- token count
+        operationId: runtime.activeOperationId,
+      });
     }
     if (runtime?.precomputedSummary && runtime.activeOperationId) {
       const precomputed = buildPrecomputedSummaryResult({
