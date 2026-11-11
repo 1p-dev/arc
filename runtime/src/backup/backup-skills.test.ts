@@ -253,10 +253,12 @@ describe("the backup skill family", () => {
 
   it("says plainly which steps stay with the operator", () => {
     const allowed = /## What you may do\n([\s\S]*?)\n## /.exec(readSkill("backup-router"))?.[1] ?? "";
-    for (const step of ["Starting a backup", "move code", "passphrase", "restoring", "**Go live**"]) {
+    for (const step of ["Starting a backup", "move code", "passphrase", "a full restore", "**Go live**"]) {
       expect(allowed, step).toContain(step);
     }
     expect(allowed).toContain("the operator's own");
+    // The one step an agent takes itself, and where it is told how.
+    expect(allowed).toContain("`import-export` toolset");
   });
 
   it("gives the same import link the tool gives", () => {
