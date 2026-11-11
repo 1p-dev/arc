@@ -63,7 +63,7 @@ import {
 import type { AgentExecutionKind } from "@/lib/agentExecutionKind";
 import { useAgentTools } from "@/monitors/hooks";
 import { cn } from "@/lib/utils";
-import { PermissionModeBadge, PermissionModeIcon, ProgramIcon } from "./PermissionModeBadge";
+import { PERMISSION_MODE_TONES, PermissionModeBadge, PermissionModeIcon, ProgramIcon } from "./PermissionModeBadge";
 import type { AgentPermissions, ToolChanges } from "./useAgentPermissions";
 
 type PermissionsAgent = { id: string; name?: string; sandbox?: boolean; executionKind?: AgentExecutionKind };
@@ -276,11 +276,11 @@ function ModePermissions({ agent, permissions, agents }: Omit<Props, "onOpenTool
         </div>
 
         {/* A row of large tiles (ui-surfaces; the provider strip's track, ui-shell B61): one
-            recessed track in the sidebar tone holding flat tiles with no border, ring or tint.
-            The chosen tile lifts as a surface card, the track's only shadow, so the shadow means
-            chosen; the mode's colour stays on its icon. Following the site default, the chosen
-            tile keeps its lift and greys its label. The track's 12px corners are the 9px tiles'
-            plus the 3px inset. */}
+            recessed track in the sidebar tone holding flat tiles. The chosen tile lifts as a
+            surface card and wears its mode's ring and opaque tint (PERMISSION_MODE_TONES), so
+            how much the agent may do reads at a glance. Following the site default, the chosen
+            tile keeps its colour and greys its label. The track's 12px corners are the 9px
+            tiles' plus the 3px inset. */}
         <RadioGroupPrimitive.Root
           aria-label={`What ${name} can run`}
           value={selected ?? ""}
@@ -303,7 +303,7 @@ function ModePermissions({ agent, permissions, agents }: Omit<Props, "onOpenTool
                   "flex min-h-16 flex-col items-center justify-center gap-1 rounded-[9px] px-2 py-2.5 text-center text-xs",
                   "transition-[background-color,box-shadow] duration-150 disabled:cursor-not-allowed",
                   checked
-                    ? cn("bg-card shadow-surface", inherited ? "font-medium text-muted-foreground" : "font-semibold text-foreground")
+                    ? cn(PERMISSION_MODE_TONES[mode].selected, inherited ? "font-medium text-muted-foreground" : "font-semibold text-foreground")
                     : "bg-transparent text-foreground hover:bg-accent dark:hover:bg-background",
                 )}
               >

@@ -37,31 +37,39 @@ export const PERMISSION_MODE_ICONS: Readonly<Record<PermissionModeChoice, Lucide
 };
 
 /**
- * Each mode's colour, as the two places it may go: the icon and a 10% tint
- * behind a chip. Never on a label. The Permissions tab's chosen tile carries
- * no ring or tint of its own (ui-surfaces: a row of large tiles shows the
- * choice by its lift), so there the colour is the icon's alone. Written out in
- * full because Tailwind only generates classes it can read literally; a test
- * pins every class to the mode's token in lib/permissionModes.
+ * Each mode's colour, as the three places it may go: the icon, a 10% tint
+ * behind a chip, and the Permissions tab's chosen tile, which wears the
+ * plan's ring and tint (exec-approvals, section 03). Never on a label. The
+ * chosen tile's tint is an opaque mix with the card, not an alpha fill, so its
+ * label keeps an opaque paint (ui-surfaces), and its ring sits on the surface
+ * tier's shadow, which the tile keeps. The colour stays on the choice because
+ * it says how much the agent may do: Everything should look chosen at a
+ * glance (operator, 2026-11-11). Written out in full because Tailwind only
+ * generates classes it can read literally; a test pins every class to the
+ * mode's token in lib/permissionModes.
  */
 export const PERMISSION_MODE_TONES: Readonly<
-  Record<PermissionModeChoice, { icon: string; tint: string }>
+  Record<PermissionModeChoice, { icon: string; tint: string; selected: string }>
 > = {
   conservative: {
     icon: "text-[hsl(var(--permission-conservative))]",
     tint: "bg-[hsl(var(--permission-conservative)/0.1)]",
+    selected: "bg-[color-mix(in_srgb,hsl(var(--permission-conservative))_10%,hsl(var(--card)))] shadow-[0_0_0_1.5px_hsl(var(--permission-conservative)/0.35),var(--shadow-surface)]",
   },
   "most-things": {
     icon: "text-[hsl(var(--permission-most-things))]",
     tint: "bg-[hsl(var(--permission-most-things)/0.1)]",
+    selected: "bg-[color-mix(in_srgb,hsl(var(--permission-most-things))_10%,hsl(var(--card)))] shadow-[0_0_0_1.5px_hsl(var(--permission-most-things)/0.35),var(--shadow-surface)]",
   },
   everything: {
     icon: "text-[hsl(var(--permission-everything))]",
     tint: "bg-[hsl(var(--permission-everything)/0.1)]",
+    selected: "bg-[color-mix(in_srgb,hsl(var(--permission-everything))_10%,hsl(var(--card)))] shadow-[0_0_0_1.5px_hsl(var(--permission-everything)/0.35),var(--shadow-surface)]",
   },
   custom: {
     icon: "text-[hsl(var(--permission-custom))]",
     tint: "bg-[hsl(var(--permission-custom)/0.1)]",
+    selected: "bg-[color-mix(in_srgb,hsl(var(--permission-custom))_10%,hsl(var(--card)))] shadow-[0_0_0_1.5px_hsl(var(--permission-custom)/0.35),var(--shadow-surface)]",
   },
 };
 

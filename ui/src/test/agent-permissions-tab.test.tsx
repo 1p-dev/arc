@@ -30,6 +30,7 @@ import type { ExecApprovalsFile } from "@/gateway/execPermissions";
 import { AgentPermissionsTab } from "@/components/permissions/AgentPermissionsTab";
 import { resetAgentPermissionsCache, useAgentPermissions } from "@/components/permissions/useAgentPermissions";
 import { agentPermissionSurface } from "@/lib/agent-detail-policy";
+import { PERMISSION_MODE_TONES } from "@/components/permissions/PermissionModeBadge";
 import { EVERYDAY_PROGRAMS, PERMISSION_MODE_DESCRIPTIONS, permissionTabPath, type PermissionMode } from "@/lib/permissionModes";
 import { ADVANCED_SUB_TABS, advancedSubTabFromPath, advancedSubTabPath } from "@/pages/agents/agent-advanced-tabs";
 import { SETTINGS_SUB_TABS, settingsSubTabFromPath, settingsSubTabPath } from "@/pages/agents/agent-settings-tabs";
@@ -128,6 +129,12 @@ describe("the mode control", () => {
       expect(selected).toHaveAttribute("data-mode", mode);
       expect(selected).toHaveAttribute("data-inherited", "false");
       expect(selected.querySelector(`[data-permission-mode-icon="${mode}"]`)).not.toBeNull();
+      // The chosen tile wears its mode's ring and tint, so how much the agent
+      // may do reads at a glance; the others stay flat.
+      expect(selected.className).toContain(PERMISSION_MODE_TONES[mode].selected);
+      for (const other of within(control).getAllByRole("radio").filter((radio) => radio !== selected)) {
+        expect(other.className).not.toMatch(/color-mix/);
+      }
       expect(screen.getByText(PERMISSION_MODE_DESCRIPTIONS[mode])).toBeInTheDocument();
       expect(screen.getByRole("switch", { name: "Own setting" })).toHaveAttribute("aria-checked", "true");
     },

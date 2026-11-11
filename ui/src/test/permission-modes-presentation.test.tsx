@@ -48,12 +48,15 @@ describe("each mode's icon and colour (plan section 5)", () => {
     });
   });
 
-  it.each(CHOICES)("colours %s's icon and tint with its own token, and nothing else", (mode) => {
+  it.each(CHOICES)("colours %s's icon, tint and chosen tile with its own token, and nothing else", (mode) => {
     const token = PERMISSION_MODE_PRESENTATION[mode].token;
     const tone = PERMISSION_MODE_TONES[mode];
     expect(tone).toEqual({
       icon: `text-[hsl(var(${token}))]`,
       tint: `bg-[hsl(var(${token})/0.1)]`,
+      // An opaque mix with the card, never an alpha fill under the label, and
+      // the ring on top of the surface tier the tile keeps.
+      selected: `bg-[color-mix(in_srgb,hsl(var(${token}))_10%,hsl(var(--card)))] shadow-[0_0_0_1.5px_hsl(var(${token})/0.35),var(--shadow-surface)]`,
     });
   });
 
