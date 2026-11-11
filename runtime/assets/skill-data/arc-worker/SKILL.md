@@ -1,6 +1,6 @@
 ---
 name: arc-worker
-description: "The skill every worker in an arc keeps for its life, specialists such as the planner included, beside arc-common: what is different about being a worker here, each point with its reason (you know only what you were given, letting your manager see you, keeping what you write trim), the rule a worker keeps, and checklists for starting, finishing and being told to stop. Handed to every worker and specialist in an arc when it starts."
+description: "The skill every worker in an arc keeps for its life, specialists such as the planner included, beside arc-common: what is different about being a worker here, each point with its reason (you know only what you were given, letting your manager see you, the operator's deep dive), the rule a worker keeps, and checklists for starting, finishing and being told to stop. Handed to every worker and specialist in an arc when it starts."
 tier: deferred
 tags: [arc, worker, specialist, task, directive, journal, report, status, stop]
 metadata: { "player-one": { "emoji": "🧰" } }
@@ -17,7 +17,7 @@ Your task file is your directive. Beside it are your team's `goal.md`, which say
 
 - **You know only what you were given.** Your task opens with its Context: what is going on around it, who to talk to, what is yours to decide. Ask your manager early when something is missing, and say so when the task itself is wrong: it changes through your manager. *Why: a question costs your manager a line; a wrong guess costs a round of rework.*
 - **Your manager cannot see you,** so let it. Your status line says what you are doing now, and is set again after any stop, halt or quiet spell. The journal takes the detail, at the pace your task or `workers.md` sets, by default every five minutes or so while you work. Your result goes up as a message when the task is done, sent with `teammate`, which you load with `tools_load` if it is not among your tools. When something is refused or missing, handle it or tell your manager at once, with what you tried. *Why: nothing else tells your manager where you are, and the detail in the journal keeps your messages short.*
-- **Keep what you write trim.** Your reports, journal entries, messages and any file you hand over are loaded by other agents, so keep each as short as it can be and still do its job. *Why: every reader pays for every line in its own context, and a pinned file is paid for again after each compaction.*
+- **After a deep dive** (`arc-common`), your result to your manager says what the operator changed. *Why: your manager stayed out of it, and your report is where it learns the outcome.*
 
 ## The rule
 
@@ -42,6 +42,6 @@ Finishing
 
 Told to stop
 - [ ] What cannot be left half done finished, and the commands you started closed
-- [ ] Your work saved where it can be picked up, and the journal says where it stands
+- [ ] Your work saved where it can be picked up, and the journal says where it stands, as `waiting` with a note that starts "stopped": `completed` is for finished work
 - [ ] Your status line cleared, and one line to your manager: "stopped, nothing lost"
 - [ ] A message from your manager resumes you: set your status line again

@@ -1,7 +1,7 @@
 ---
 name: arc-coding
 parent: arc-manager
-description: "Directing coders in an arc, so that a manager has what it needs to set a proper directive for one: the two kinds of coder (one of Player One's own agents on the coding profile, and a coding harness such as Claude Code or Codex) and when to choose which, checking Fold before a repository is cloned or created, repositories in one place, a worktree for each coder, what a coder's task holds (repository and worktree, its rules, how it is checked, what it may do, how it reports), starting each kind and prompting a harness again, putting several coders' work together and having it checked by a session that did not write it, and what the two company-wide coding files, coding-setup.md and coders.md, hold. Load when your part of the plan is code, before you hand any of it down, and at setup when the arc will code."
+description: "Directing coders in an arc, so that a manager can set a proper directive for one: the two kinds of coder (one of Player One's own agents on the coding profile, and a coding harness such as Claude Code or Codex) and when to choose which, checking Fold before a repository is cloned, a worktree for each coder, what a coder's task holds, starting each kind and prompting a harness again, putting coders' work together and having it checked, and what the two company-wide coding files, coding-setup.md and coders.md, hold. Load when your part of the plan is code, before you hand any of it down, and at setup when the arc will code."
 tier: deferred
 tags: [arc, coding, coder, code, repository, worktree, git, harness, claude-code, codex, fold, push, merge]
 metadata: { "player-one": { "emoji": "💻" } }
@@ -12,7 +12,7 @@ disable-model-invocation: true
 
 You don't code here, and your coders don't need telling how: one of Player One's agents on the coding profile knows the craft, and so does a harness such as Claude Code. What neither can know is which repository, which working copy is its own, how its work will be checked, and what it may do without asking. Telling it that, briefly, is your job. This skill adds to `arc-hand-down`, which has the task file, the start and the check.
 
-Two files at the top of the arc repository carry what the main chat settled with the operator at setup: `coding-setup.md` is for you, and `coders.md` is the operator's word to every coder; the last section says what each holds. What you need and neither says goes up as a request. *Why: only the operator and the main chat change them, and a sign-in needs the operator.*
+`coding-setup.md` says what is set up here, and `coders.md` is the operator's word to every coder; the last section says what each holds. What you need and neither says goes up as a request, since only the operator and the main chat change them.
 
 ## Two kinds of coder
 
@@ -26,7 +26,6 @@ Two files at the top of the arc repository carry what the main chat settled with
 - **Before a repository is cloned or created, check whether it exists already.** `coding-setup.md` lists the ones the arc knows. For any other, `context_search({ action: "sources" })` lists what Fold indexes here (`action: "sync"` first when one was indexed just now). A repository indexed there is already known here: find out where its working copy is, through your manager if need be, and use that one, or clone it once into the one place when this machine has none. *Why: a second clone drifts from the first, and work lands in a copy nobody else reads.*
 - **Repositories live in the one place `coding-setup.md` names.** A new one goes there, and your manager gets a line, so that the file and Fold learn of it. *Why: a repository cloned wherever a session happened to be is one the next session cannot find.*
 - **Each coder gets a worktree and a branch of its own.** Make it before the start, one `git worktree add` where `coding-setup.md` says worktrees go, or in the coder's space when it says nothing, and name it in the task by absolute path. *Why: two sessions in one working copy overwrite each other's uncommitted files and commit each other's half-done work, and neither notices.*
-- **A worktree goes when its branch has been put together or dropped.** *Why: left-over worktrees pile up, and nobody can tell which are live.*
 
 ## What a coder's task holds
 
@@ -36,7 +35,6 @@ The task file is the one `arc-hand-down` describes. For code it also says:
 - **Its rules:** where the repository's `AGENTS.md` and `CLAUDE.md` are. A coding worker's role tells it to read both. A harness loads by itself only the one its maker chose (Claude Code `CLAUDE.md`, Codex `AGENTS.md`), so name the other for it.
 - **How the work is checked:** the commands that must pass, taken from the repository's own rules, and that a session other than the author will check it.
 - **What it may do.** Inside its own worktree the task is the confirmation, for deleting and resetting too. Say whether it pushes, as `coding-setup.md` allows; unless it does, the work stays as commits on its branch. Anything outside its worktree comes to you first. *Why: nobody is watching a coder, so one that waits to be asked waits for good, and one that reaches outside its lane breaks someone else's work.*
-- **How it reports,** which differs by kind, below.
 
 ## Starting, and what comes back
 
@@ -90,12 +88,11 @@ Starting a coder
 - [ ] The task says where the rules are, what must pass, whether it pushes, and what comes to you first
 - [ ] A coding worker: started as any worker, as the coding agent, with `coders.md` pinned beside its task
 - [ ] A harness: its worktree as `cwd`, a label, and a prompt that names the task file and `coders.md` and says what its last message holds
-- [ ] A deadline timer set, and a harness's start journaled by you
+- [ ] A deadline timer set
 
 A coder's result arrives
 - [ ] The branch and its commits are where it says
 - [ ] Checked by a session that did not write it, as much as its impact needs
-- [ ] Not good enough: back to the same session
 - [ ] Branches put together by a worker, and the checks run again afterwards
-- [ ] Each worktree removed once its branch is put together or dropped
-- [ ] A harness's result journaled by you, with the files it changed
+- [ ] Each worktree removed once its branch is put together or dropped, so that the ones left are the live ones
+- [ ] A harness's start and result journaled by you, with the files it changed
