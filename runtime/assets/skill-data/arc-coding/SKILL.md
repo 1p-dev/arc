@@ -34,6 +34,7 @@ The task and its brief are the ones `arc-hand-down` describes. For code the brie
 - **Repository and worktree:** the repository, the worktree's absolute path, its branch, and what the branch started from.
 - **Its rules:** where the repository's `AGENTS.md` and `CLAUDE.md` are. A coding worker's role tells it to read both. A harness loads by itself only the one its maker chose (Claude Code `CLAUDE.md`, Codex `AGENTS.md`), so name the other for it.
 - **How the work is checked:** the commands that must pass, taken from the repository's own rules, and that a session other than the author will check it.
+- **Which lock, when:** the shared things this work touches that `coding-setup.md` says take a lock, such as the test runner or a deploy target, named as `arc-hand-down` says. A harness has no lock tool, so you hold its lock for it, from its start to its result. *Why: two coders' test runs on one runner each fail for the other's reasons.*
 - **What it may do.** Inside its own worktree the brief is the confirmation, for deleting and resetting too. Say whether it pushes, as `coding-setup.md` allows; unless it does, the work stays as commits on its branch. Anything outside its worktree comes to you first. *Why: nobody is watching a coder, so one that waits to be asked waits for good, and one that reaches outside its lane breaks someone else's work.*
 
 ## Starting, and what comes back
@@ -62,7 +63,7 @@ oc_sessions_spawn({ runtime: "acp", agentId: "claude", mode: "session", thread: 
 
 The main chat writes both with the operator when the arc will code (`arc-setup`).
 
-**`coding-setup.md`** says what is set up and where, a line or two each: the folder repositories live in; each repository with its path, remote, main branch, Fold source and where its rules are; where worktrees go and how branches are named; the tools the projects use and whether each is signed in, by account and never by token; which harnesses are ready; who may push, where to, and how work reaches the main branch; and the house conventions a manager must pass on that no repository's own rules state. A manager whose part is code has it pinned.
+**`coding-setup.md`** says what is set up and where, a line or two each: the folder repositories live in; each repository with its path, remote, main branch, Fold source and where its rules are; where worktrees go and how branches are named; the tools the projects use and whether each is signed in, by account and never by token; which harnesses are ready; who may push, where to, and how work reaches the main branch; the shared things that take a lock, each by its lock's name (the test runner, a deploy target, a machine's seats); and the house conventions a manager must pass on that no repository's own rules state. A manager whose part is code has it pinned.
 
 **`coders.md`** is short, since every coder carries it, and it stands alone, since a harness has none of Arc's skills. Start from this and add the operator's own conventions:
 
@@ -77,6 +78,7 @@ The operator's word to every session that writes code in this arc.
 - No secret's value in a file, a commit or a message.
 - Commit as you go, on your branch, with your task's id in each message, so that git says who changed what.
 - Check your work the way your brief says before you report.
+- A shared thing your brief names a lock for, you take with `lock` before you use it, with a reason and the shortest expiry that covers the step, and release the moment the step is done. If it is held, wait for it with `wait`: you are woken when it is yours.
 - Report when you are done or blocked, in a few lines: the branch and its commits, what you ran and what it showed, what is unfinished or in doubt. One of Player One's own agents sends this to its manager with `teammate_send` (or `teammate`, if it holds that instead), loading it with tools_load first when it is not among its tools. A harness ends its turn with it: its last message is what its manager receives.
 ```
 
@@ -85,7 +87,7 @@ The operator's word to every session that writes code in this arc.
 Starting a coder
 - [ ] `coding-setup.md` read, and the repository found where it says, or Fold checked before any clone
 - [ ] A worktree and a branch of its own, made, and named in the brief by absolute path
-- [ ] The brief says where the rules are, what must pass, whether it pushes, and what comes to you first
+- [ ] The brief says where the rules are, what must pass, which lock to take and when, whether it pushes, and what comes to you first
 - [ ] A coding worker: started as any worker, as the coding agent, with `coders.md` pinned beside its task and brief
 - [ ] A harness: its worktree as `cwd`, a label, and a prompt that names the task, the brief and `coders.md` and says what its last message holds
 - [ ] A deadline timer set
