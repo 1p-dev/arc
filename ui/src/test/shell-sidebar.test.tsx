@@ -822,6 +822,11 @@ describe("the footer", () => {
     // wrapper is what stretches; a stretch on the button alone did nothing.
     expect(trashButton.parentElement?.className).toContain("self-stretch");
     expect(trashButton.className).toContain("min-h-8 w-11");
+    // The count hangs off the bin icon, not the tall button's corner.
+    const badge = trashButton.querySelector("[data-trash-count-badge]");
+    expect(badge).toHaveTextContent("3");
+    expect(badge?.parentElement?.querySelector("svg")).not.toBeNull();
+    expect(badge?.parentElement).not.toBe(trashButton);
     expect(trashButton).toHaveTextContent("3");
     expect(trashButton).not.toHaveAttribute("aria-current");
     fireEvent.click(trashButton);

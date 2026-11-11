@@ -151,9 +151,17 @@ export function SidebarUserCard({
             title={`Trash (${trashCount})`}
             aria-label={`Trash, ${trashCount} ${trashCount === 1 ? "chat" : "chats"}`}
           >
-            <Trash2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-            <span className="absolute -right-[3px] -top-[3px] inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold leading-4 text-destructive-foreground tabular-nums">
-              {trashCount > 99 ? "99+" : trashCount}
+            {/* The count hangs off the bin's top-right corner, not the button's:
+                the button is as tall as the account card, and a badge on its
+                corner floated well above the icon (operator, 2026-11-11). */}
+            <span className="relative flex">
+              <Trash2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+              <span
+                data-trash-count-badge
+                className="absolute -top-2.5 left-2.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold leading-4 text-destructive-foreground tabular-nums"
+              >
+                {trashCount > 99 ? "99+" : trashCount}
+              </span>
             </span>
           </button>
         </TrashIconContextMenu>
