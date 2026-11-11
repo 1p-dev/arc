@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { AlertTriangle, CirclePause, ShieldAlert } from "lucide-react";
 
 import type {
@@ -9,6 +9,7 @@ import type {
 import { cn } from "@/lib/utils";
 import { formatEngramTime } from "@/lib/engram-format";
 import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
+import { SectionCount, SectionHeader } from "@/components/SectionHeader";
 
 /** Amber, because a Space pauses itself: nobody chose this state. */
 export function EngramPausedBadge({ until }: { until: number }) {
@@ -41,31 +42,60 @@ export function EngramStateBadge({
   );
 }
 
+/**
+ * One section of an Engram page. Its header is the shared `SectionHeader`
+ * (ui-design; operator, 2026-11-11: "engram headings are a bit small"): a real
+ * h2, the count where the section is a list, and one line saying what it is.
+ * Pass `count` for a list and leave it out for a form or a notice.
+ */
 export function EngramSection({
   title,
   description,
+  count,
   action,
   children,
   className,
 }: {
   title: string;
-  description?: string;
+  description: string;
+  /** A list's count (`SectionCount`), shown beside the heading; left out where a count says nothing. */
+  count?: ReactNode;
   action?: ReactNode;
   children: ReactNode;
   className?: string;
 }) {
+  const headingId = useId();
   return (
-    <section className={cn("overflow-hidden", className)}>
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-3">
-        <div className="min-w-0">
-          <h2 className="text-sm font-semibold text-foreground">{title}</h2>
-          {description ? <p className="mt-0.5 text-xs text-muted-foreground">{description}</p> : null}
-        </div>
-        {action}
+    <section aria-labelledby={headingId} className={className}>
+      <div className="mb-3">
+        <SectionHeader
+          headingId={headingId}
+          title={title}
+          count={count}
+          description={description}
+          actions={action}
+          testId="engram-section-header"
+        />
       </div>
       {children}
     </section>
   );
+}
+
+/** A Memory Space list's count: "3 Memory Spaces", or "2 of 3 Memory Spaces" when a search or the page limit shows fewer. */
+export function MemorySpacesCount({ shown, total }: { shown: number; total: number }) {
+  return (
+    <SectionCount
+      value={shown}
+      total={shown === total ? undefined : total}
+      label={total === 1 ? "Memory Space" : "Memory Spaces"}
+    />
+  );
+}
+
+/** A run list's count: "1 run", "12 runs". */
+export function RunsCount({ total }: { total: number }) {
+  return <SectionCount value={total} label={total === 1 ? "run" : "runs"} />;
 }
 
 export function EngramPauseBanner({

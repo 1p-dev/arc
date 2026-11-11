@@ -38,7 +38,7 @@ import {
 } from "@/lib/engram-format";
 import { cn } from "@/lib/utils";
 import { useRerenderAt } from "@/hooks/useRerenderAt";
-import { EngramSection } from "./EngramPrimitives";
+import { EngramSection, MemorySpacesCount } from "./EngramPrimitives";
 import { Notice, NoticeText, noticeClassName } from "@/components/ui/notice";
 
 function errorMessage(reason: unknown): string {
@@ -819,6 +819,7 @@ export function EngramSettings({
       <EngramSection
         title="Memory Space schedules"
         description={`Each space can opt out or choose its own file and time thresholds. The global ${snapshot.settings.minStartIntervalMinutes}-minute minimum start interval still applies.`}
+        count={<MemorySpacesCount shown={spaces.length} total={snapshot.memorySpaces.total} />}
         action={
           <div className="relative">
             <Search

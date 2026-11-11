@@ -16,6 +16,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import {
   EngramSection,
   EngramStateBadge,
+  RunsCount,
 } from "./EngramPrimitives";
 import { formatEngramDuration, formatEngramTime } from "@/lib/engram-format";
 import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
@@ -260,7 +261,14 @@ function RunDetails({ run, id }: { run: EngramRun; id: string }) {
   );
 }
 
-function RunHistoryList({ slug }: { slug: string | null }) {
+function RunHistoryList({
+  slug,
+  onTotalChange,
+}: {
+  slug: string | null;
+  /** The section header's count: the run total once it is known, null while it loads or after it fails. */
+  onTotalChange: (total: number | null) => void;
+}) {
   const gateway = useGateway();
   const [items, setItems] = useState<EngramRun[]>([]);
   const [daily, setDaily] = useState<EngramRunDailySummary[]>([]);
@@ -308,6 +316,12 @@ function RunHistoryList({ slug }: { slug: string | null }) {
       },
     );
   }, [gateway, slug]);
+
+  const totalKnown = !loading && !(error && items.length === 0);
+  useEffect(() => {
+    onTotalChange(totalKnown ? total : null);
+  }, [onTotalChange, total, totalKnown]);
+  useEffect(() => () => onTotalChange(null), [onTotalChange]);
 
   useEffect(() => {
     load(0, "replace");
@@ -498,6 +512,7 @@ export function EngramHistory({ snapshot }: { snapshot: EngramCoordinatorSnapsho
   const selectedSpaceIsOutsideSnapshot = slug !== "all" &&
     !snapshot.memorySpaces.items.some((space) => space.slug === slug);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [runTotal, setRunTotal] = useState<number | null>(null);
 
   const setSlug = (next: string) => {
     const updated = new URLSearchParams(searchParams);
@@ -511,6 +526,7 @@ export function EngramHistory({ snapshot }: { snapshot: EngramCoordinatorSnapsho
       <EngramSection
         title="Sleep run history"
         description="Verified outcomes from the durable coordinator record. Failed and partial runs keep their exact recorded reason."
+        count={runTotal === null ? undefined : <RunsCount total={runTotal} />}
         action={
           <div className="flex items-end gap-2">
             <div className="grid gap-1">
@@ -534,7 +550,7 @@ export function EngramHistory({ snapshot }: { snapshot: EngramCoordinatorSnapsho
           </div>
         }
       >
-        <RunHistoryList key={`${slug}:${refreshKey}`} slug={slug === "all" ? null : slug} />
+        <RunHistoryList key={`${slug}:${refreshKey}`} slug={slug === "all" ? null : slug} onTotalChange={setRunTotal} />
       </EngramSection>
     </div>
   );

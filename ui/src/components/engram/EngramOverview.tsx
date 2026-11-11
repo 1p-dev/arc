@@ -37,6 +37,8 @@ import {
   EngramPauseBanner,
   EngramSection,
   EngramStateBadge,
+  MemorySpacesCount,
+  RunsCount,
 } from "./EngramPrimitives";
 
 function message(reason: unknown): string {
@@ -270,6 +272,7 @@ export function EngramOverview({
       <EngramSection
         title="Current work"
         description="Active and queued Memory Space sleep runs. A free slot starts the next eligible item immediately."
+        count={queue.loading || queue.error ? undefined : <RunsCount total={orderedQueue.length} />}
         action={
           <Button
             type="button"
@@ -372,7 +375,8 @@ export function EngramOverview({
 
       <EngramSection
         title="Memory Spaces"
-        description={`${snapshot.memorySpaces.total} registered space${snapshot.memorySpaces.total === 1 ? "" : "s"}. Normal run failures remain eligible for retry after the global safety pause.`}
+        description="Normal run failures remain eligible for retry after the global safety pause."
+        count={<MemorySpacesCount shown={snapshot.memorySpaces.items.length} total={snapshot.memorySpaces.total} />}
       >
         {snapshot.memorySpaces.items.length === 0 ? (
           <div className="px-4 py-8 text-center text-xs text-muted-foreground">
