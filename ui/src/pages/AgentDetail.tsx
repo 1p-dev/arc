@@ -38,6 +38,7 @@ import { fuzzyMatch } from "@/lib/fuzzy-match";
 import { resolveAvatarRef } from "@/lib/agentAvatar";
 import { agentCardPath } from "@/lib/agentCard";
 import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
+import { SEGMENTED_ITEM_CLASS, SEGMENTED_TRACK_CLASS } from "@/components/segmented-track";
 import { useProject } from "@/contexts/ProjectContext";
 import { canManageAgentProjects } from "@/lib/agent-project-policy";
 import { PROJECT_MANAGE_SKILLS_ROUTE } from "@/lib/project-routes";
@@ -1171,13 +1172,13 @@ function SkillsTab({ agentId, workspaceId, projectId, projectName, projectScopeR
               value={filter}
               onValueChange={(value) => { if (value) setFilter(value as SkillFilter); }}
               aria-label="Show skills"
-              className="h-[34px] gap-0 rounded-[10px] bg-muted p-[3px]"
+              className={SEGMENTED_TRACK_CLASS}
             >
               {(["all", "force-loaded", "hinted", "discoverable"] as SkillFilter[]).map((f) => (
                 <ToggleGroupItem
                   key={f}
                   value={f}
-                  className="h-7 rounded-[7px] px-3 text-[13px] font-medium text-muted-foreground hover:bg-transparent hover:text-foreground data-[state=on]:bg-card data-[state=on]:text-foreground data-[state=on]:shadow-surface"
+                  className={SEGMENTED_ITEM_CLASS}
                 >
                   {FILTER_LABELS[f]}
                   {f !== "all" && <span className="ml-1 text-muted-foreground">{tierCounts[f]}</span>}

@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -22,6 +22,7 @@ const state = vi.hoisted(() => ({
     id: string;
     name: string;
     description: string | null;
+    parentId?: string | null;
     createdAt: string;
     updatedAt: string;
     counts: Record<string, number>;
@@ -182,22 +183,169 @@ describe("EntityProjectsTab", () => {
     ["memory", "memory-1", "this memory"],
     ["workspace", "workspace-1", "this workspace"],
   ] as const)(
-    "uses the page-scrolling project list on a card for a %s",
+    "sits in the page's frame for a %s: a heading on the page's paint, the rows on one card, nothing sticky",
     async (entityType, entityId, entityLabel) => {
-      renderTab({ entityType, entityId, entityLabel });
+      const { container } = renderTab({ entityType, entityId, entityLabel });
 
       const list = await screen.findByTestId("entity-projects-list");
-      // On the Dashboard's card, its rows on the card's 16px inset and parted by hairlines (2026-10-27).
-      expect(list).toHaveClass("rounded-2xl", "bg-card", "shadow-surface");
-      expect(list.firstElementChild).toHaveClass("border-t", "first:border-t-0", "px-4");
-      expect(list).not.toHaveClass("overflow-y-auto");
-      expect(list.className).not.toContain("max-h-");
-      // The search row stays on screen on opaque paint: no translucent band, blur or shadow line.
-      const toolbar = screen.getByTestId("project-knowledge-toolbar");
-      expect(toolbar).toHaveClass("sticky", "bg-background");
-      expect(toolbar.className).not.toMatch(/bg-background\/|backdrop-blur|shadow-/);
+      // One surface card with its rows parted by hairlines, each on the card's 16px inset. The page scrolls,
+      // never the list, and the card does not clip a list of any length.
+      expect(list).toHaveClass("rounded-xl", "bg-card", "shadow-surface", "divide-y");
+      expect(list.firstElementChild).toHaveClass("px-4");
+      expect(list.className).not.toMatch(/overflow-|max-h-/);
+      // The header is the tab's own section heading and paints nothing behind itself. An opaque sticky block
+      // under the page's menu showed as a panel that stopped short of the page's edge (operator, 2026-11-11).
+      const header = screen.getByTestId("entity-projects-header");
+      expect(within(header).getByRole("heading", { level: 2 })).toBeInTheDocument();
+      expect(header.className).not.toMatch(/sticky|bg-|shadow-|backdrop-/);
+      expect(container.querySelector('[class*="sticky"]')).toBeNull();
     },
   );
+
+  it("says what the tab is and how many projects are assigned out of how many there are", async () => {
+    renderTab({ entityType: "agent", entityId: "agent-1", entityLabel: "this agent" });
+
+    expect(screen.getByRole("heading", { name: "Projects this agent works in" })).toBeInTheDocument();
+    const header = screen.getByTestId("entity-projects-header");
+    await waitFor(() => expect(header).toHaveTextContent("1 of 3 assigned"));
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Beta" }));
+    await waitFor(() => expect(header).toHaveTextContent("2 of 3 assigned"));
+  });
+
+  it("leaves the search and the assigned filter off a list short enough to read at a glance", async () => {
+    renderTab({ entityType: "agent", entityId: "agent-1", entityLabel: "this agent" });
+
+    await screen.findByTestId("entity-projects-list");
+    expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Show projects" })).not.toBeInTheDocument();
+  });
+
+  describe("on a long list", () => {
+    // Nine projects, two of them under Alpha; the agent is in Alpha and in Alpha's first child.
+    const many = [
+      ...projects,
+      ...["Child one", "Child two"].map((name, index) => ({
+        ...projects[1],
+        id: `child-${index + 1}`,
+        name,
+        description: null,
+        parentId: "project-a",
+      })),
+      ...["Gamma", "Delta", "Epsilon", "Zeta"].map((name) => ({
+        ...projects[2],
+        id: `project-${name.toLowerCase()}`,
+        name,
+      })),
+    ];
+    const rowNames = () =>
+      within(screen.getByTestId("entity-projects-list"))
+        .getAllByRole("checkbox")
+        .map((checkbox) => checkbox.getAttribute("aria-label"));
+
+    beforeEach(() => {
+      state.projects = many;
+      state.membership = ["project-a", "child-1"];
+    });
+
+    it("filters by assigned and not assigned, with each side's count on the filter", async () => {
+      renderTab({ entityType: "agent", entityId: "agent-1", entityLabel: "this agent" });
+      await screen.findByTestId("entity-projects-list");
+
+      const filter = screen.getByRole("group", { name: "Show projects" });
+      expect(within(filter).getByRole("radio", { name: "All" })).toBeChecked();
+      expect(rowNames()).toHaveLength(9);
+
+      fireEvent.click(within(filter).getByRole("radio", { name: "Assigned 2" }));
+      expect(rowNames()).toEqual(["Alpha", "Child one"]);
+
+      fireEvent.click(within(filter).getByRole("radio", { name: "Not assigned 7" }));
+      expect(rowNames()).toHaveLength(7);
+      expect(rowNames()).not.toContain("Alpha");
+    });
+
+    it("lists a filtered project out of the tree and says where it sits", async () => {
+      renderTab({ entityType: "agent", entityId: "agent-1", entityLabel: "this agent" });
+      const list = await screen.findByTestId("entity-projects-list");
+      const row = (name: string) => screen.getByRole("checkbox", { name }).closest("label");
+
+      expect(row("Child one")).toHaveAttribute("data-project-tree-depth", "1");
+      expect(list).not.toHaveTextContent("In Alpha");
+
+      fireEvent.click(screen.getByRole("radio", { name: "Assigned 2" }));
+      expect(row("Child one")).toHaveAttribute("data-project-tree-depth", "0");
+      expect(row("Child one")).toHaveTextContent("In Alpha");
+    });
+
+    it("keeps a project unticked under Assigned in view until the filter is chosen again", async () => {
+      renderTab({ entityType: "agent", entityId: "agent-1", entityLabel: "this agent" });
+      await screen.findByTestId("entity-projects-list");
+      fireEvent.click(screen.getByRole("radio", { name: "Assigned 2" }));
+
+      fireEvent.click(screen.getByRole("checkbox", { name: "Child one" }));
+      await waitFor(() => expect(screen.getByRole("radio", { name: "Assigned 1" })).toBeInTheDocument());
+      expect(rowNames()).toEqual(["Alpha", "Child one"]);
+      expect(screen.getByRole("checkbox", { name: "Child one" })).not.toBeChecked();
+
+      fireEvent.click(screen.getByRole("radio", { name: "All" }));
+      fireEvent.click(screen.getByRole("radio", { name: "Assigned 1" }));
+      expect(rowNames()).toEqual(["Alpha"]);
+    });
+
+    it("searches the list and says how many rows the search leaves", async () => {
+      renderTab({ entityType: "agent", entityId: "agent-1", entityLabel: "this agent" });
+      await screen.findByTestId("entity-projects-list");
+      const toolbar = screen.getByTestId("entity-projects-toolbar");
+      expect(toolbar).not.toHaveTextContent(/result/);
+
+      // A match keeps its parent above it, as in every project tree.
+      fireEvent.change(screen.getByRole("searchbox", { name: "Search projects" }), { target: { value: "child two" } });
+      expect(rowNames()).toEqual(["Alpha", "Child two"]);
+      expect(toolbar).toHaveTextContent("2 results");
+
+      fireEvent.change(screen.getByRole("searchbox", { name: "Search projects" }), { target: { value: "nothing like it" } });
+      expect(screen.getByTestId("entity-projects-list")).toHaveTextContent('No projects match "nothing like it".');
+    });
+
+    it("gives a thing with one project the search but no filter and no count", async () => {
+      state.membership = ["project-a"];
+      renderTab({ entityType: "job", entityId: "job-1", entityLabel: "this job" });
+      await screen.findByRole("radio", { name: "Alpha" });
+
+      expect(screen.getByRole("heading", { name: "Project that owns this job" })).toBeInTheDocument();
+      expect(screen.getByRole("searchbox", { name: "Search projects" })).toBeInTheDocument();
+      expect(screen.queryByRole("group", { name: "Show projects" })).not.toBeInTheDocument();
+      expect(screen.getByTestId("entity-projects-header")).not.toHaveTextContent(/assigned/);
+    });
+  });
+
+  it("keeps the row being saved enabled, so the keyboard's focus stays on it, and holds the others", async () => {
+    let finish: () => void = () => undefined;
+    state.link.mockImplementationOnce(
+      () => new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    renderTab({ entityType: "contact_list", entityId: "contact-1", entityLabel: "this contact list" });
+    const beta = await screen.findByRole("checkbox", { name: "Beta" });
+
+    fireEvent.click(beta);
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: "Alpha" })).toBeDisabled());
+    expect(beta).not.toBeDisabled();
+    // A second press while the first is being written changes nothing.
+    fireEvent.click(beta);
+    expect(state.link).toHaveBeenCalledOnce();
+    expect(state.unlink).not.toHaveBeenCalled();
+
+    finish();
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: "Alpha" })).not.toBeDisabled());
+  });
+
+  it("does not repeat Default Project's name as a badge on its own row", async () => {
+    renderTab({ entityType: "contact_list", entityId: "contact-1", entityLabel: "this contact list" });
+    const row = (await screen.findByRole("checkbox", { name: "Default Project" })).closest("label");
+    expect(within(row as HTMLElement).getAllByText("Default Project")).toHaveLength(1);
+  });
 
   it("keeps operational entity memberships editable", async () => {
     renderTab({
