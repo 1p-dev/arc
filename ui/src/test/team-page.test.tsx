@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { defaultScheduler, notifyManager } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Team } from "@/gateway/teamsApi";
@@ -63,7 +64,9 @@ beforeEach(() => {
   state.mobile = false;
   state.team = makeTeam();
   state.getTeam.mockReset().mockImplementation(async () => state.team);
-  state.setTeamMember.mockReset().mockImplementation(async (_g: unknown, _id: string, input: { agentId: string }) => {
+  state.setTeamMember.mockReset().mockImplementation(async (_g: unknown, _id: string, raw: { agentId: string; role?: string }) => {
+    // As the runtime stores it: an empty role is the default role (`runtime/src/teams/roster.ts`).
+    const input = raw.role === "" ? { ...raw, role: "worker" } : raw;
     const existing = current().members.find((m) => m.agentId === input.agentId);
     const members = existing
       ? current().members.map((m) => (m.agentId === input.agentId ? { ...m, ...input } : m))
@@ -157,7 +160,11 @@ describe("the chart tab", () => {
   });
 
   it("keeps the warning after a write that answers without project facts", async () => {
-    state.setTeamMember.mockImplementation(async () => ({ ...current(), members: current().members.map(({ inProject: _drop, ...m }) => m) }));
+    // The write's answer names no project, so it carries no `inProject`; the read after it never lands.
+    state.setTeamMember.mockImplementation(async () => ({
+      ...current(),
+      members: current().members.map(({ inProject: _drop, ...m }) => (m.agentId === "helper" ? { ...m, role: "reviewer" } : m)),
+    }));
     state.getTeam.mockImplementation(() => new Promise(() => undefined));
     state.getTeam.mockImplementationOnce(async () => state.team);
     renderAt("/manage/teams/t1/members");
@@ -166,7 +173,8 @@ describe("the chart tab", () => {
     act(() => role.focus());
     fireEvent.change(role, { target: { value: "reviewer" } });
     act(() => role.blur());
-    await waitFor(() => expect(state.setTeamMember).toHaveBeenCalled());
+    // The member's line is drawn from the cache, so this is the write's answer on the page.
+    expect(await within(editorOf("helper")).findByText("reviewer · Fact checker")).toBeInTheDocument();
     expect(screen.getByText(/Helper Agent is not in Alpha Project/)).toBeInTheDocument();
   });
 
@@ -284,8 +292,63 @@ describe("the members tab applies every change at once", () => {
     fireEvent.change(title, { target: { value: "Editor" } });
     act(() => title.blur());
     const saved = { ...current(), members: current().members.map((m) => (m.agentId === "helper" ? { ...m, title: "Editor" } : m)) };
-    await act(async () => finish(saved));
+    state.team = saved;
+    // The cache tells its readers a task after the write resolves. Holding its notifications
+    // keeps that moment open, so the field is seen in it whatever the timers do.
+    const held: Array<() => void> = [];
+    notifyManager.setScheduler((callback) => { held.push(callback); });
+    try {
+      await act(async () => finish(saved));
+      expect(screen.getByText("Worker · Fact checker")).toBeInTheDocument();
+      expect(title).toHaveValue("Editor");
+    } finally {
+      notifyManager.setScheduler(defaultScheduler);
+    }
+    await act(async () => held.splice(0).forEach((callback) => callback()));
+    expect(await screen.findByText("Worker · Editor")).toBeInTheDocument();
     expect(title).toHaveValue("Editor");
+  });
+
+  it("keeps what is typed while a save is on its way, and writes it the next time the field is left", async () => {
+    let finish: () => void = () => undefined;
+    state.setTeamMember.mockImplementationOnce((_g: unknown, _id: string, input: { agentId: string; title: string }) => new Promise<Team>((resolve) => {
+      finish = () => {
+        state.team = { ...current(), members: current().members.map((m) => (m.agentId === input.agentId ? { ...m, title: input.title } : m)) };
+        resolve(current());
+      };
+    }));
+    renderAt("/manage/teams/t1/members");
+    await screen.findByText("Worker · Fact checker");
+    const title = within(editorOf("helper")).getByLabelText("Title");
+    act(() => title.focus());
+    fireEvent.change(title, { target: { value: "Editor" } });
+    fireEvent.keyDown(title, { key: "Enter" });
+    expect(state.setTeamMember).toHaveBeenCalledTimes(1);
+    // Back in while it is on its way: leaving without typing sends the same text no second time.
+    act(() => title.focus());
+    act(() => title.blur());
+    act(() => title.focus());
+    fireEvent.change(title, { target: { value: "Editor in chief" } });
+    await act(async () => finish());
+    expect(await within(editorOf("helper")).findByText("Worker · Editor")).toBeInTheDocument();
+    expect(title).toHaveValue("Editor in chief");
+    expect(state.setTeamMember).toHaveBeenCalledTimes(1);
+    act(() => title.blur());
+    await waitFor(() => expect(state.setTeamMember).toHaveBeenCalledTimes(2));
+    expect(state.setTeamMember).toHaveBeenLastCalledWith(gateway, "t1", { agentId: "helper", title: "Editor in chief" });
+  });
+
+  it("shows what the runtime stored: a cleared role reads worker again once saved", async () => {
+    renderAt("/manage/teams/t1/members");
+    await screen.findByText("Worker · Fact checker");
+    const role = within(editorOf("helper")).getByLabelText("Role");
+    expect(role).toHaveValue("worker");
+    act(() => role.focus());
+    fireEvent.change(role, { target: { value: "" } });
+    act(() => role.blur());
+    await waitFor(() => expect(state.setTeamMember).toHaveBeenCalledWith(gateway, "t1", { agentId: "helper", role: "" }));
+    await waitFor(() => expect(role).toHaveValue("worker"));
+    expect(role).not.toHaveAttribute("aria-invalid");
   });
 
   it("offers as reports-to only members that close no loop, and applies the choice at once", async () => {
@@ -365,5 +428,11 @@ describe("the team's own words", () => {
     fireEvent.change(name, { target: { value: "Inquiry" } });
     act(() => name.blur());
     await waitFor(() => expect(state.updateTeam).toHaveBeenCalledWith(gateway, "t1", { name: "Inquiry" }));
+  });
+
+  it("caps the team's summary and description at the contract's length", async () => {
+    renderAt("/manage/teams/t1");
+    expect(await screen.findByLabelText("Summary")).toHaveAttribute("maxLength", "200");
+    expect(screen.getByLabelText("Description")).toHaveAttribute("maxLength", "4000");
   });
 });
