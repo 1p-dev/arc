@@ -1,7 +1,7 @@
 ---
 name: arc-setup
 parent: arc-manager
-description: "Setting up a new arc in a Player One workspace, as the main chat: whether the work is an arc at all, the arc's folder and its repository, the top team and its goal written with the operator, which agents the arc uses, the main chat's own directive, designing the plan with research handed to helpers, and handing the planning conversation to the planner before the first manager. Load when the operator asks to start an arc."
+description: "Setting up a new arc in a Player One workspace, as the main chat: whether the work is an arc at all, the arc's folder and its repository, the top team and its goal written with the operator, which agents the arc uses, the repositories, sign-ins and coding files of an arc that will code, the main chat's own directive, designing the plan with research handed to helpers, and handing the planning conversation to the planner before the first manager. Load when the operator asks to start an arc."
 tier: deferred
 tags: [arc, setup, start, workspace, repository, directive, main-chat, planner]
 metadata: { "player-one": { "emoji": "🏗️" } }
@@ -24,6 +24,8 @@ The main chat's own directive is short, since it is given in full after every co
 
 **Bringing existing work in.** If the operator already tracks this work somewhere, another repository, an issue tracker, a board or a document, ask where, and bring it in rather than starting from an empty plan. Hand the reading to a helper (with `exec` for a repository, or the installation's connector for a tracker): it lists what is there, and you and the operator decide what becomes the plan, what becomes a team, what becomes tasks, decisions or `TODO.md` lines, and what is left behind. Keep a pointer to the source on what you import, and leave the source as it is unless the operator says to retire it. *Why: the operator's history is the best plan you will get, and a second copy nobody owns drifts.*
 
+**When the arc will code.** Load `arc-coding`, and settle with the operator what its coders will need: one folder where repositories live; git, `gh` (`github`) and whatever else the projects use, installed and signed in; every repository indexed in Fold and connected to the arc's project (`context-sources`, which connects eight at most, and `fold-api-projects` for one not yet indexed), so that every session's search reaches it; a coding agent for the arc, `agent_create({ agentId, name, domain: "coding", profile: "coding" })`, a member of the project and named in the staffing note; the harnesses the operator wants, each set up with its own skill, such as `claude-code-setup` or `codex-setup`; and who may push, and where. Then write the two coding files as `arc-coding` describes them: `coding-setup.md` for the managers and `coders.md` for every coder. *Why: a manager that does not know where the repositories are clones them again, and a coder that meets a missing sign-in mid-task has nobody there who can sign in.*
+
 ## Checklists
 
 Setting up the folder
@@ -34,6 +36,13 @@ Setting up the folder
 - [ ] This chat's directive, `main.md` in the top team's `directives/`, agreed by the operator, and pinned to this chat with its note file
 - [ ] This chat's effort set to high with `models`
 - [ ] Your status line set, and the setup journaled and committed
+
+When the arc will code
+- [ ] Repositories in one folder, each indexed in Fold and connected to the arc's project
+- [ ] git, `gh` and the projects' other tools signed in, each checked with a command
+- [ ] A coding agent created on the coding profile, in the project and in the staffing note
+- [ ] The harnesses the operator wants set up and tested
+- [ ] `coding-setup.md` and `coders.md` written with the operator, and committed
 
 From design to the first manager
 - [ ] Your memory searched for what this operator and earlier projects have taught
