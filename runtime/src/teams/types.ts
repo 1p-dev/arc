@@ -20,9 +20,6 @@ export const TEAMS_RPC_METHODS = {
 
 export type TeamsRpcMethod = (typeof TEAMS_RPC_METHODS)[keyof typeof TEAMS_RPC_METHODS];
 
-/** READ methods; every other `teams.*` method is WRITE, as `project.*` is classified. */
-export const TEAMS_READ_RPC_METHODS: readonly TeamsRpcMethod[] = [TEAMS_RPC_METHODS.list, TEAMS_RPC_METHODS.get];
-
 /** `teams.changed { teamIds }`: which teams were written, ids only. */
 export const TEAMS_CHANGED_EVENT = "teams.changed";
 

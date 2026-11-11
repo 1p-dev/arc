@@ -8,16 +8,42 @@ import { invalidateAgentLocalResourcePrincipalCache } from "../agents/policy/loc
 import { clearRuntimeConfigSnapshot } from "../config/config.js";
 import { resolveRequiredOperatorScopeForMethod, READ_SCOPE, WRITE_SCOPE } from "../gateway/method-scopes.js";
 import { ErrorCodes } from "../gateway/protocol/index.js";
-import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { clearProjectEntityPresenceChecks } from "../projects/entity-presence.js";
 import { DEFAULT_PROJECT_ID, setSystemAgentIds } from "../projects/store.js";
+import { onTeamsChanged } from "./events.js";
 import { registerTeamProjectEntityPresenceCheck } from "./project-links.js";
 import { registerAgentsForTeamsTest } from "./registration.test-helpers.js";
 import { createTeamsHandlers } from "./rpc.js";
-import { TEAMS_READ_RPC_METHODS, TEAMS_RPC_METHODS } from "./types.js";
 
 let directory = "";
+let announced: string[][] = [];
+let stopListening: () => void = () => {};
 const handlers = createTeamsHandlers();
+
+/** Every row a teams write could touch, to show a refused one touched none. */
+function rows() {
+  const db = getPlayerOneDb();
+  return {
+    teams: db.prepare("SELECT * FROM teams ORDER BY id").all(),
+    members: db.prepare("SELECT * FROM team_members ORDER BY team_id, agent_id").all(),
+    links: db.prepare("SELECT * FROM project_links WHERE entity_type = 'team' ORDER BY entity_id, project_id").all(),
+  };
+}
+
+/** A real team to aim a refused write at: Legal, with scout as its manager and main reporting to it. */
+async function legal(): Promise<string> {
+  const created = await call("teams.create", {
+    name: "Legal",
+    summary: "Contracts",
+    members: [
+      { agentId: "scout", role: "manager", title: "Lead reviewer" },
+      { agentId: "main", reportsTo: "scout" },
+    ],
+  });
+  announced = [];
+  return (created.result as { team: { id: string } }).team.id;
+}
 
 /** Call one handler the way the gateway does, and capture what it answered. */
 async function call(method: string, params: unknown) {
@@ -42,9 +68,12 @@ beforeEach(async () => {
   // Customer-facing without a jail: somebody chose the public profile for it.
   invalidateAgentProfileFactsCache();
   await recordChosenAgentProfile({ agentId: "helpdesk", profile: "public" });
+  announced = [];
+  stopListening = onTeamsChanged((change) => announced.push(change.teamIds));
 });
 
 afterEach(() => {
+  stopListening();
   clearProjectEntityPresenceChecks();
   clearRuntimeConfigSnapshot();
   invalidateAgentLocalResourcePrincipalCache();
@@ -73,9 +102,11 @@ describe("the teams.* gateway methods", () => {
   it("read with the read scope and change with the write scope, as project.* does", () => {
     expect(resolveRequiredOperatorScopeForMethod("project.list")).toBe(READ_SCOPE);
     expect(resolveRequiredOperatorScopeForMethod("project.link")).toBe(WRITE_SCOPE);
-    for (const method of Object.values(TEAMS_RPC_METHODS)) {
-      const expected = TEAMS_READ_RPC_METHODS.includes(method) ? READ_SCOPE : WRITE_SCOPE;
-      expect(resolveRequiredOperatorScopeForMethod(method), method).toBe(expected);
+    for (const method of ["teams.list", "teams.get"]) {
+      expect(resolveRequiredOperatorScopeForMethod(method), method).toBe(READ_SCOPE);
+    }
+    for (const method of ["teams.create", "teams.update", "teams.delete", "teams.member.set", "teams.member.remove"]) {
+      expect(resolveRequiredOperatorScopeForMethod(method), method).toBe(WRITE_SCOPE);
     }
   });
 
@@ -187,23 +218,104 @@ describe("the teams.* gateway methods", () => {
     expect((await call("teams.list", {})).result).toEqual({ ok: true, teams: [] });
   });
 
+  // Each frame is aimed at a real team, so "writes nothing" is a claim about rows that are there.
   it.each([
-    ["teams.create", { summary: "no name" }],
-    ["teams.create", { name: "T", members: [{ agentId: "scout", reports_to: "main" }] }],
-    ["teams.get", { id: "" }],
-    ["teams.get", { id: 7 }],
-    ["teams.update", { id: "t", colour: "red" }],
-    ["teams.member.set", { teamId: "t", agentId: "scout", position: "1" }],
-    ["teams.create", { id: "not-a-uuid", name: "T" }],
-    ["teams.create", { id: "0B9A3C1E-2F4D-4A5B-8C6D-7E8F9A0B1C2D", name: "T" }],
-    ["teams.create", { id: 7, name: "T" }],
-    ["teams.member.set", { teamId: "t", agentId: "scout", reportsTo: 3 }],
-    ["teams.member.remove", { teamId: "t" }],
-    ["teams.list", { projectId: "p".repeat(129) }],
-  ])("refuse a malformed %s frame %j with INVALID_REQUEST and write nothing", async (method, params) => {
-    const answer = await call(method, params);
+    ["teams.create", (_id: string) => ({ summary: "no name" })],
+    ["teams.create", (_id: string) => ({ name: "T", members: [{ agentId: "scout", reports_to: "main" }] })],
+    ["teams.create", (_id: string) => ({ id: "not-a-uuid", name: "T" })],
+    ["teams.create", (_id: string) => ({ id: "0B9A3C1E-2F4D-4A5B-8C6D-7E8F9A0B1C2D", name: "T" })],
+    ["teams.create", (_id: string) => ({ id: 7, name: "T" })],
+    ["teams.get", (_id: string) => ({ id: "" })],
+    ["teams.get", (_id: string) => ({ id: 7 })],
+    ["teams.list", (_id: string) => ({ projectId: "p".repeat(129) })],
+    ["teams.update", (id: string) => ({ id, colour: "red" })],
+    ["teams.update", (id: string) => ({ id, name: 7 })],
+    ["teams.delete", (id: string) => ({ id, force: true })],
+    ["teams.member.set", (id: string) => ({ teamId: id, agentId: "scout", position: "1" })],
+    ["teams.member.set", (id: string) => ({ teamId: id, agentId: "scout", reportsTo: 3 })],
+    ["teams.member.set", (id: string) => ({ teamId: id, agentId: "scout", role: null })],
+    ["teams.member.remove", (id: string) => ({ teamId: id })],
+    ["teams.member.remove", (id: string) => ({ teamId: id, agentId: "scout", cascade: true })],
+  ])("refuse a malformed %s frame with INVALID_REQUEST, and write and announce nothing", async (method, params) => {
+    const id = await legal();
+    const before = rows();
+    const answer = await call(method, params(id));
     expect(answer.ok).toBe(false);
     expect(answer.error).toMatchObject({ code: ErrorCodes.INVALID_REQUEST });
-    expect((await call("teams.list", {})).result).toEqual({ ok: true, teams: [] });
+    expect(rows()).toEqual(before);
+    expect(announced).toEqual([]);
+  });
+
+  it.each([
+    ["teams.update", "a blank name", (id: string) => ({ id, name: "   " }), "name"],
+    ["teams.update", "an over-long summary", (id: string) => ({ id, summary: "s".repeat(201) }), "summary"],
+    ["teams.update", "a bidi override in the name", (id: string) => ({ id, name: "Le\u202egal" }), "name"],
+    [
+      "teams.update",
+      "a C1 control in the description",
+      (id: string) => ({ id, description: "a\u0085b" }),
+      "description",
+    ],
+    ["teams.create", "a NUL in the name", (_id: string) => ({ name: "T\u0000" }), "name"],
+    [
+      "teams.create",
+      "an over-long description",
+      (_id: string) => ({ name: "T", description: "d".repeat(4001) }),
+      "description",
+    ],
+    [
+      "teams.member.set",
+      "a line break in a title",
+      (id: string) => ({ teamId: id, agentId: "scout", title: "Lead\nreviewer" }),
+      "title",
+    ],
+    [
+      "teams.member.set",
+      "an over-long role",
+      (id: string) => ({ teamId: id, agentId: "scout", role: "r".repeat(41) }),
+      "role",
+    ],
+  ])(
+    "answer %s with %s with a sentence naming the field, and write and announce nothing",
+    async (method, _label, params, field) => {
+      const id = await legal();
+      const before = rows();
+      const answer = await call(method, params(id));
+      expect(answer.ok).toBe(true);
+      expect(answer.result).toMatchObject({
+        ok: false,
+        code: "team_text_invalid",
+        field,
+        message: expect.stringMatching(/\w+ \w+/),
+      });
+      expect(rows()).toEqual(before);
+      expect(announced).toEqual([]);
+    },
+  );
+
+  it.each([
+    ["an agent that is not registered", "ghost", "team_agent_not_registered"],
+    ["a sandboxed agent", "kiosk", "team_agent_not_eligible"],
+    ["the memory agent", "engram", "team_agent_not_eligible"],
+  ])(
+    "refuse %s on teams.member.set against the live registration, and write and announce nothing",
+    async (_label, agentId, code) => {
+      const id = await legal();
+      const before = rows();
+      expect((await call("teams.member.set", { teamId: id, agentId })).result).toMatchObject({ ok: false, code });
+      expect(rows()).toEqual(before);
+      expect(announced).toEqual([]);
+    },
+  );
+
+  it("refuse a loop on teams.member.set, and write and announce nothing", async () => {
+    const id = await legal();
+    const before = rows();
+    expect((await call("teams.member.set", { teamId: id, agentId: "scout", reportsTo: "main" })).result).toMatchObject({
+      ok: false,
+      code: "team_reports_to_loop",
+    });
+    expect(rows()).toEqual(before);
+    expect(announced).toEqual([]);
   });
 });

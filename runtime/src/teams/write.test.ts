@@ -245,6 +245,8 @@ describe("changing a team", () => {
       title: "Reviewer",
       reportsTo: "lead",
     });
+    expect(announced).toHaveLength(3);
+    announced = [];
     const loop = await setTeamMember({ teamId: made.id, agentId: "lead", reportsTo: "scout" }, deps());
     expect(loop).toMatchObject({ ok: false, code: "team_reports_to_loop" });
     expect(team(getTeam({ id: made.id })).members[0]?.reportsTo).toBeNull();
@@ -254,7 +256,34 @@ describe("changing a team", () => {
     expect(await setTeamMember({ teamId: made.id, agentId: "passthrough" }, deps())).toMatchObject({
       code: "team_agent_not_eligible",
     });
+    expect(await setTeamMember({ teamId: made.id, agentId: "ghost" }, deps())).toMatchObject({
+      code: "team_agent_not_registered",
+    });
+    // A refusal is announced to nobody.
+    expect(announced).toEqual([]);
   });
+
+  it.each([
+    ["a blank name", { name: " \t " }, "name"],
+    ["an over-long name", { name: "n".repeat(TEAM_LIMITS.name + 1) }, "name"],
+    ["an over-long description", { description: "d".repeat(TEAM_LIMITS.description + 1) }, "description"],
+    ["a line break in the summary", { summary: "one\ntwo" }, "summary"],
+    ["a bidi isolate in the name", { name: "Le\u2066gal" }, "name"],
+    ["a paragraph separator in the description", { description: "one\u2029two" }, "description"],
+  ])(
+    "update refuses %s with a sentence naming the field, and changes and announces nothing",
+    async (_label, fields, field) => {
+      const made = team(await createTeam({ name: "Legal", summary: "Contracts", description: "All of them." }, deps()));
+      announced = [];
+      expect(await updateTeam({ id: made.id, ...fields }, deps())).toMatchObject({
+        ok: false,
+        code: "team_text_invalid",
+        field,
+      });
+      expect(team(getTeam({ id: made.id }))).toEqual(made);
+      expect(announced).toEqual([]);
+    },
+  );
 
   // A team is advisory: the rule is checked when an agent joins, and nothing is swept when it later changes.
   it.each([
@@ -342,6 +371,20 @@ describe("changing a team", () => {
     db.exec("DROP TRIGGER keep_team_links");
     expect(purgeAbsentProjectEntityLinks()).toBe(1);
     expect(rowCounts().links).toBe(0);
+  });
+});
+
+describe("deleting a project its teams are in", () => {
+  it("keeps the teams: one in no other project lands in the Default Project, one in another stays there", async () => {
+    const alpha = createProject({ name: "Alpha" });
+    const beta = createProject({ name: "Beta" });
+    const onlyAlpha = team(await createTeam({ name: "Legal", projectIds: [alpha.id] }, deps()));
+    const both = team(await createTeam({ name: "Sales", projectIds: [alpha.id, beta.id] }, deps()));
+    deleteProject(alpha.id);
+    expect(team(getTeam({ id: onlyAlpha.id })).projectIds).toEqual([DEFAULT_PROJECT_ID]);
+    expect(team(getTeam({ id: both.id })).projectIds).toEqual([beta.id]);
+    expect(listTeams({ projectId: alpha.id })).toMatchObject({ ok: false, code: "project_not_found" });
+    expect(getProject(DEFAULT_PROJECT_ID)?.counts.team).toBe(1);
   });
 });
 
