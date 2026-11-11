@@ -586,3 +586,84 @@ describe("when what placement reads fails", () => {
     },
   );
 });
+
+describe("the teams a start reads", () => {
+  it("a named agent with a team that is not the starter's starts in the team named, as its member's role there", async () => {
+    const { execute, created, placed, teamWrites, record } = harness({ starter: { team: LEGAL.id } });
+    const result = await execute(start({ agentId: "dot", team: "Ops" }));
+
+    expect(created()).toEqual(["dot"]);
+    expect(placed).toEqual([]);
+    expect(result.details).toMatchObject({ status: "accepted", team: { id: OPS.id, name: "Ops" }, role: "specialist" });
+    expect(teamWrites).toEqual([{ sessionKey: expect.stringMatching(/^agent:dot:/), team: OPS.id }]);
+    expect(record()?.team).toEqual({ id: OPS.id, name: "Ops", role: "specialist" });
+  });
+
+  it("a named start from a chat in no team reads neither the teams nor, for its team, the project", async () => {
+    const scope = vi.fn(() => ({ projectId: "project-1", agentIds: projectAgents }));
+    __testing.setAgentProjectScopeResolver(scope);
+    const { execute, created, listTeams } = harness();
+    await execute(start({ agentId: "opal" }));
+
+    expect(created()).toEqual(["opal"]);
+    expect(listTeams).not.toHaveBeenCalled();
+    // The one read is the target's project check, which every named start has made since before teams.
+    expect(scope).toHaveBeenCalledTimes(1);
+
+    // The control: from a chat in a team, the same start reads both for its team.
+    const fromTeam = harness({ starter: { team: LEGAL.id } });
+    await fromTeam.execute(start({ agentId: "opal" }));
+    expect(fromTeam.listTeams).toHaveBeenCalledTimes(1);
+    expect(scope).toHaveBeenCalledTimes(3);
+  });
+
+  // Legal is gone from the project's teams: deleted, or unlinked from the project.
+  it("with the starter's team gone, a named start still starts, in no team", async () => {
+    const { execute, created, teamWrites } = harness({ starter: { team: LEGAL.id }, teams: () => [OPS] });
+    const result = await execute(start({ agentId: "lex" }));
+
+    expect(created()).toEqual(["lex"]);
+    expect(result.details).toMatchObject({ status: "accepted" });
+    expect(result.details).not.toHaveProperty("team");
+    expect(teamWrites).toEqual([]);
+  });
+
+  it("with the starter's team gone, a placed start is placed as from a chat in no team", async () => {
+    const gone = harness({ starter: { team: LEGAL.id }, teams: () => [OPS], fits: { dot: 0.8 } });
+    const none = harness({ teams: () => [OPS], fits: { dot: 0.8 } });
+    const fromGone = await gone.execute(start());
+    const fromNone = await none.execute(start());
+
+    expect(gone.placed[0]).not.toHaveProperty("chatTeamId");
+    expect(gone.created()).toEqual(["dot"]);
+    expect((fromGone.details as { placement: unknown }).placement).toEqual(
+      (fromNone.details as { placement: unknown }).placement,
+    );
+    expect(fromGone.details).toMatchObject({
+      team: { id: OPS.id, name: "Ops" },
+      placement: { considered: "your teams (Ops)", chosen: { agentId: "dot", team: "Ops" } },
+    });
+  });
+});
+
+describe("the placement's log line", () => {
+  const MARKER = "zq-placement-brief-marker";
+
+  it("is written once for each placement, and carries no word of the title, description or message", async () => {
+    const { execute } = harness({ starter: { team: LEGAL.id } });
+    await execute(start({ title: `Title ${MARKER}`, description: `About ${MARKER}`, message: `Review ${MARKER}.` }));
+
+    // The control: the capture hears the placement's own line.
+    expect(logged("team-placement")).toHaveLength(1);
+    expect(logged("team-placement")[0]).toContain('"briefLen"');
+    expect(records.join("\n")).not.toContain(MARKER);
+
+    // A fallback is a placement too, and is logged once as well.
+    records.length = 0;
+    const fallback = harness({ starter: { team: LEGAL.id }, fits: { lex: 0.1, opal: 0.1 } });
+    await fallback.execute(start({ message: `Review ${MARKER}.` }));
+    expect(logged("team-placement")).toHaveLength(1);
+    expect(logged("team-placement")[0]).toContain('"fallback":"no-fit"');
+    expect(records.join("\n")).not.toContain(MARKER);
+  });
+});

@@ -1,8 +1,41 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { buildTeamChatInboundSystemContext, TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
+import type { PlacementRequest } from "../../teams/placement/types.js";
+import { __testing as teamChatTesting } from "../team-chat/runtime.js";
 import { createTeammateTool } from "./teammate-tool.js";
+
+// Placement stood in for at the start's deps, where the runtime takes it:
+// the tool and the runtime run for real up to it.
+const placement = vi.hoisted(() => ({ requests: [] as unknown[] }));
+vi.mock("../team-chat/start-team.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../team-chat/start-team.js")>();
+  return {
+    ...original,
+    START_TEAM_DEPS: {
+      ...original.START_TEAM_DEPS,
+      list: () => [],
+      place: async (request: unknown) => {
+        placement.requests.push(request);
+        return {
+          ok: true,
+          outcome: {
+            scope: { among: "any", teams: [], candidates: [], notInProject: [], wider: [] },
+            decidedBy: "fallback",
+            next: [],
+            fallback: { reason: "no-candidates" },
+          },
+        };
+      },
+    },
+  };
+});
+
+afterEach(() => {
+  placement.requests.length = 0;
+  teamChatTesting.setAgentProjectScopeResolver();
+});
 
 const config = {
   tools: {
@@ -61,6 +94,27 @@ describe("teammate tool", () => {
     expect(props.team?.description).toContain("Not arcTeam");
     // Left out under among my_teams the chat works in the chosen member's team, not this chat's.
     expect(props.team?.description).toContain("Left out: the team it is placed from, else this chat's.");
+  });
+
+  it("takes a start with no agentId to placement, and passes on what placement did", async () => {
+    teamChatTesting.setAgentProjectScopeResolver(() => ({ projectId: "project-1", agentIds: new Set(["main"]) }));
+    const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
+    const result = await tool.execute("start-placed", {
+      action: "start",
+      title: "Contract review",
+      message: "Review the attached NDA for risks.",
+    });
+
+    expect(placement.requests).toHaveLength(1);
+    expect((placement.requests[0] as PlacementRequest).brief).toEqual({
+      title: "Contract review",
+      message: "Review the attached NDA for risks.",
+    });
+    expect(result.details).toMatchObject({
+      status: "not_placed",
+      placement: { decidedBy: "fallback", considered: "every agent you can start in this project" },
+    });
+    expect((result.details as { error?: unknown }).error).toBeUndefined();
   });
 
   it("requires a sessionKey or label for send", async () => {
