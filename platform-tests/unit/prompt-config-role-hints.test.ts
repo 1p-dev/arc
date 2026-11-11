@@ -84,7 +84,8 @@ describe("prompt-config role inference", () => {
     for (const role of ["main", "coordinator", "coder", "general"]) {
       const skills = getDefaultForceLoadedSkills(role);
       expect(skills).toContain("nano-loop");
-      expect(skills).toContain("nano-jobs");
+      // nano-jobs is state-bound since 2026-11-11: no role force-loads it.
+      expect(skills).not.toContain("nano-jobs");
       expect(skills).toContain("nano-todo");
     }
 

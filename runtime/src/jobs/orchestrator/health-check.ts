@@ -103,7 +103,8 @@ export function classifyStuckClaim(params: { workerSessionKey?: string | null; t
  * `[[e:job-needs-input]]` message back to the job's creating session via
  * subagentRun. That makes the failure visible in the SAME chat the operator
  * is sitting in (not just the job's in-app message tray) and reuses the
- * shared nano-jobs handling for that marker -- the operator can choose
+ * caller's handling of that marker, carried in the bubble text itself and
+ * in the job tools' descriptions -- the operator can choose
  * to close or recreate, same affordance as any other coordinator escalation.
  * The existing auto-complete branch closes the job naturally on the next
  * tick because the only run is now terminal.
@@ -150,8 +151,9 @@ async function reapZombieRuns(
     });
 
     // Bubble to the calling session using the same marker + shape
-    // job_request_input uses. The caller's nano-jobs prompt already knows how to
-    // surface that marker as an actionable card to the operator; reusing
+    // job_request_input uses. The bubble text tells the caller how to surface
+    // the marker to the operator, as every job event text does since nano-jobs
+    // left the base prompt (2026-11-11); reusing
     // it means zero new UI work and identical UX to a healthy coordinator
     // escalation. We do NOT set pendingReview here because pendingReview
     // is for "coordinator alive, waiting on a decision" -- a dead coord

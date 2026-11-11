@@ -236,8 +236,12 @@ export function createJobRequestInputTool(subagentRun?: SubagentRunFn, caller: J
           `**Job "${job.title}" needs your input before it can finish.**\n\n` +
           `${summary}\n\n` +
           qs.map((q, i) => `${i + 1}. ${q}`).join("\n") +
+          // The chat's needs-input card strips everything from "Reply with your
+          // decision. To unblock" to the end, so the model's instructions go
+          // after that sentence and never before it.
           `\n\nReply with your decision. To unblock the job, call ` +
-          `job_provide_input(jobId: "${jobId}", answer: "<the operator's decision>").`;
+          `job_provide_input(jobId: "${jobId}", answer: "<the operator's decision>"). ` +
+          `Do not say you are standing by: explain the question to the operator and ask for their decision.`;
         // Fire and forget; do not block the tool return on delivery.
         // idempotencyKey is REQUIRED by api.runtime.subagent.run -- omitting
         // it fails delivery with "must have required property 'idempotencyKey'"

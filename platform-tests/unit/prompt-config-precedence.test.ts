@@ -61,7 +61,8 @@ const NANO_BASELINE = [
   "nano-saving-memory",
   "nano-skill-loading",
   "nano-delegate",
-  "nano-jobs",
+  // nano-jobs left 2026-11-11 (Frank): state-bound, carried by the job event
+  // texts, the job tools and the job skills.
   "nano-team",
   "nano-follow-through",
   "nano-tool-naming",

@@ -195,6 +195,16 @@ discrete stages instead of one uninterrupted push:
   for coordinators. If your task is too big, hand it back via a partial
   `task_complete` with a clear remainder note (see "Large tasks"
   above) -- do not create sibling tasks yourself.
+- **Do NOT create a nested job for extra work you find.** (Moved from the base prompt (nano-jobs) on 2026-11-11.)
+  When your prompt contains an active job and task context, the parent
+  coordinator normally owns all extra work. Report a newly discovered
+  slice to that coordinator so it can add or reassign a task. Create a
+  nested job only for strong cause: the new objective is independently
+  useful, genuinely needs its own durable coordinator, workspace or
+  report, and cannot sensibly fit as another task in the parent job.
+  Name the parent job in the child description and report the child job
+  ID to the parent coordinator. Convenience or parallelism alone is not
+  enough.
 - **Do NOT call `sessions_delete`.** Ever. Sessions cost tokens and
   hold history.
 - **Do NOT spawn subagents** unless the task description explicitly

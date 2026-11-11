@@ -14,13 +14,13 @@ disable-model-invocation: true
 Read it from your seat:
 
 - **If you are main**: everything in "Main owns these" is yours. Workers will redirect these back to you.
-- **If you are a worker**: stay in your domain. Tasks, scoped skill work and credential capture/use are ordinary work. You may also create and own the caller side of a job through `nano-jobs`; redirect only the administration listed under "Main owns these".
+- **If you are a worker**: stay in your domain. Tasks, scoped skill work and credential capture/use are ordinary work. You may also create and own the caller side of a job through `work-router`; redirect only the administration listed under "Main owns these".
 
 ## Job creation is shared
 
 Trusted main, coordinator and worker agents may create jobs. The creator frames the goal, leaves `members: []`, starts the returned coordinator and handles input or recovery in the originating chat. The coordinator owns planning, task creation, assignment and execution.
 
-Inside an existing job task, report extra work to the parent coordinator. A nested job requires the strong-cause gate in `nano-jobs`.
+Inside an existing job task, report extra work to the parent coordinator. A nested job requires the strong-cause gate in `job-coordinator` and `job-worker`.
 
 ## Shared trusted-agent work
 

@@ -165,7 +165,8 @@ export function createJobStatusTool() {
     description:
       "Summary of a job: identity and workspace, task and run counts, the attention state with its recommended actions, any run awaiting completion, and a one-line board of every task. " +
       "It does NOT return the job brief, run instructions, task descriptions, results or messages -- ask for those with `detail` or `taskId` when you actually need them. " +
-      "An active run with taskProgressStatus=done still requires run_complete.",
+      "An active run with taskProgressStatus=done still requires run_complete. " +
+      "`waitingOnProviderUntil` means every provider is rate-limited and the job resumes itself at that time: report that it will return, do not cancel or recreate it.",
     parameters: JobStatusInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const { jobId } = params as { jobId: string };

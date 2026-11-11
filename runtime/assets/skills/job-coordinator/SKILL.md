@@ -328,6 +328,14 @@ worker a stop message.
 Never use placeholder dependency IDs. If task B depends on task A, create A
 first, capture its real ID, then use it in B's `dependsOn`.
 
+### Extra work found mid-job: a task, not a nested job
+
+Moved from the base prompt (nano-jobs) on 2026-11-11.
+
+When your prompt contains an active job and task context, the parent coordinator normally owns all extra work. Report a newly discovered slice to that coordinator so it can add or reassign a task.
+
+Create a nested job only for strong cause: the new objective is independently useful, genuinely needs its own durable coordinator, workspace or report, and cannot sensibly fit as another task in the parent job. Name the parent job in the child description and report the child job ID to the parent coordinator. Convenience or parallelism alone is not enough.
+
 ### Plan approval: submit once, then dispatch
 
 Some jobs run with `planApproval` enabled. Those tasks pass through review before any worker starts, and the status tells you exactly where a task sits:

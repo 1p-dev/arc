@@ -1,6 +1,6 @@
 ---
 name: agent-memory
-description: "Reference for unusual memory-saving questions: whether a lesson belongs in an always-on rule (ALL-AGENTS, PROJECT-AGENTS or AGENTS.md), a skill note or a Memory Space; the four save_memory forms (list spaces, a space's guide, add or bulk-edit skill notes); filing a note into a Memory Space inbox or library; and failures such as EACCES or a refused save. Not needed for an ordinary remember-this save (call save_memory directly); recall is context_search, a guided Memory Space build is memory-building."
+description: "Reference for unusual memory-saving questions: whether a lesson belongs in an always-on rule (ALL-AGENTS, PROJECT-AGENTS or AGENTS.md), a skill note or a Memory Space, and the scope rule for writing an always-on rule; the four save_memory forms (list spaces, a space's guide, add or bulk-edit skill notes); reviewing the notes a skill-note save returns and the 4 KiB notes limit; filing a note into a Memory Space inbox or library; and failures such as EACCES or a refused save. Not needed for an ordinary remember-this save (call save_memory directly); recall is context_search, a guided Memory Space build is memory-building."
 metadata:
   player-one:
     emoji: "\U0001F9E0"
@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 # Saving memory
 
-`nano-loop` decides **when** to save, and `nano-saving-memory` sends ordinary saves straight to `save_memory`. This reference covers unusual filing questions and troubleshooting; it is not a prerequisite for a normal save.
+`nano-loop` decides **when** to save, and the Saving memory section of your prompt sends ordinary saves straight to `save_memory`. This reference holds the detail behind that section, unusual filing questions and troubleshooting; it is not a prerequisite for a normal save.
 
 When the operator says "remember this", "keep this please", "save this", "put this in our knowledge base", or any phrasing that means "persist information across sessions", call `save_memory` directly.
 
@@ -20,12 +20,49 @@ Use `context_search` to recall memory. Load `player-one-memory-search` only when
 
 Save where the future recall cue lives, and route on residency rather than subject. An always-on rule and a skill note are **resident**: they enter the prompt every turn, or every load of that skill, whether or not they apply. A Memory Space is **searched**: it costs nothing until a query reaches it. So the line for a note is both halves together -- it relates to that skill, *and* it is needed on every load of it. Anything that only clears the first half is a Memory Space save.
 
-- **An always-on rule** that must affect every turn belongs in the narrowest of the three instruction files your prompt lists with their exact paths: `ALL-AGENTS.md` (every agent on this site), `PROJECT-AGENTS.md` (every agent and chat in the current project) or your own `AGENTS.md`. `nano-saving-memory` carries the scope rule; keep every one of them lean and remove stale rules whenever you edit.
+- **An always-on rule** that must affect every turn belongs in the narrowest of the three instruction files your prompt lists with their exact paths: `ALL-AGENTS.md` (every agent on this site), `PROJECT-AGENTS.md` (every agent and chat in the current project) or your own `AGENTS.md`. The scope rule is under Always-on rules below; keep every one of them lean and remove stale rules whenever you edit.
 - **A reusable correction or addition to how a tool, skill or flow should work** belongs with that skill, but only when it is also needed on every load of it. Write it as future-facing guidance that could belong in the skill body. Relating to the skill's subject is not enough: knowledge needed only once the topic comes up informs a reader rather than changing what they do every time, and it takes the Memory Space routes below. History of a particular run stays in the task or session record. If the skill is loaded, follow the `Saving changes:` line under `Source:`; that line accounts for project, agent-workspace, instance-custom and system-managed sources plus this agent's available writer. If it is not loaded or the route is uncertain, use `save_memory({ skill, lesson })` rather than searching only to classify it.
 - **Project-specific knowledge** belongs in the current project's writable Memory Space when one exists. Prefer it to your primary Memory Space so the knowledge stays with the project.
 - **Personal, cross-project or role-specific knowledge** belongs in your own primary Memory Space. A coder keeps reusable coding context, a travel agent keeps travel context, and the main agent keeps broad operator context. Use another Memory Space only when its purpose and audience are the natural home.
 
 Avoid duplicating one fact across destinations unless each copy serves a different recall cue.
+
+### A note is resident, a Memory Space is searched
+
+Moved from the base prompt (nano-saving-memory) on 2026-11-11.
+
+The line: if it relates to that skill AND is needed on every load, it is a note. Otherwise it is a memory. Both halves have to hold. Relating to the skill is the half that is nearly always true -- almost every learning is *about* something a skill covers -- so on its own it decides nothing, and treating it as the test is what quietly turns skills into knowledge bases. The deciding half is the second one, because the two destinations are paid for differently:
+
+- **A skill note is resident.** It is prompt text every future load of that skill carries, for every agent that loads it, whether or not the note applies that time. Notes take what the reader needs in front of them every time: a correction, a missing step, a constraint, an edge case, a workaround, a better method. Distil an incident into the rule a capable agent needs next time.
+- **A Memory Space is searched.** It costs nothing until a query reaches it, and it holds far more. Everything that relates to the skill but is only needed when the topic actually comes up belongs there -- facts, findings, context, history, anything that informs a reader rather than changing what they do every time.
+
+Each `NOTES.md` has a hard 4 KiB persisted UTF-8 limit. That is a budget for the few rules that must be resident, not space to fill. If `save_memory` rejects a skill-note write at that limit, the notes have usually absorbed knowledge that should be searchable: move those entries to the relevant Memory Space, then replace that same file with the shorter set through the `notes` form. Do not spill the material into another note scope or skill.
+
+### Always-on rules
+
+Moved from the base prompt (nano-saving-memory) on 2026-11-11.
+
+**Always-on rules versus searchable memory.** Three instruction files load on every turn. Your prompt shows each one's heading and exact path, whether or not it exists yet, so write the file directly at the path shown.
+
+- `ALL-AGENTS.md` -- only an explicit operator instruction meant for every agent on this site.
+- `PROJECT-AGENTS.md` -- only an explicit operator instruction meant for every agent and chat in the current project.
+- `AGENTS.md` -- an explicit instruction meant for you alone.
+
+Use the narrowest valid scope, and ask when the requested scope is ambiguous. Never promote an inferred preference, a teammate's report or an ordinary fact into a broader scope. Before writing a shared scope, tell the operator it applies to every future turn in that scope and permanently adds prompt tokens to every one of them. Keep all three extremely lean: consolidate instead of appending, drop stale, duplicated or superseded rules on every edit, and never unilaterally increase recurring token use. If you cannot write the file the change belongs in, hand it to the operator rather than saving it in a scope that fits worse. Everything else durable goes to a memory system, recalled via `context_search` when it's relevant -- these three files are the rare exception, not a dumping ground.
+
+### Which Memory Space
+
+Moved from the base prompt (nano-saving-memory) on 2026-11-11.
+
+Ordinary project knowledge belongs in the current project's writable Memory Space when one fits. Personal, cross-project or role-specific knowledge belongs in your primary Space. Use the audience and purpose returned by `save_memory`; do not guess a slug or raw path.
+
+### A process worth repeating becomes a skill
+
+Moved from the base prompt (nano-saving-memory) on 2026-11-11.
+
+Let's make this clear, if you perform a complex process, that takes time and effort, and it could be needed again, turn it into a skill. Immediately - before ending the turn or it might be lost forever.
+
+Very important, so I'm repeating: If the user has taught you how to do a task, or you've gone through a process with them, save it as a skill. This is the basis of real learning.
 
 ## Quick primary-memory route
 
@@ -56,6 +93,13 @@ An unchanged Memory Space guide requested again in the same conversation returns
 An `EACCES` failure opening a Memory Space's `system/settings.json` means its workspace storage permissions are broken. Preserve the exact error and tell the operator; retries or an alternate write route do not repair that boundary.
 
 A bare `save_memory({ lesson: "..." })` has no destination and is refused.
+
+### Reviewing the notes a save returns
+
+Moved from the base prompt (nano-saving-memory) on 2026-11-11.
+
+- Skill-note saves return the current notes. Review them and replace only the relevant scope when guidance is duplicated or outdated, or when an entry relates to the skill but is not needed on every load -- demote that one to a Memory Space instead of leaving it resident. Preserve unrelated entries.
+- A note about a bug or workaround in the platform itself, meaning its own tools, skills and runtime, expires once that bug is shipped fixed, and only the agent that just hit the working behaviour can tell. When the returned notes warn about platform behaviour you have seen work in this run, omit that entry from the replacement text. Keep entries you have not tested. Hold notes about external APIs and services to a higher bar: remove one only once you have proof it is no longer needed, since a single working call does not show their old behaviour is gone.
 
 Use discovery when the operator has not named a Memory Space and you do not already know the correct target. If the operator names one, request its guide directly. If access is denied, tell the operator rather than routing around the boundary.
 

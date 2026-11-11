@@ -334,7 +334,9 @@ const NANO_BASELINE = [
   "nano-saving-memory", // universal direct save_memory route
   "nano-skill-loading", // use skills_load/search before filesystem reads; skill-data can be hidden
   "nano-delegate", // detect specialists + delegate (spawn as background helper, cross-agent)
-  "nano-jobs", // route job asks; guard nesting; handle incoming job events
+  // nano-jobs left on 2026-11-11 (Frank): its event rules ride in the job
+  // event texts and the job tools' descriptions, its nesting gate in
+  // job-coordinator and job-worker, its policy line in work-router.
   "nano-team", // team awareness: off-role work -> check the team skill; agent/team changes -> team-management
   "nano-follow-through", // never "I'll look into it" without a concrete next action
   "nano-tool-naming", // oc_ prefix rule
@@ -370,8 +372,8 @@ const NANO_MAIN_EXTRAS = [
 /**
  * Nano-skills added for worker agents. Workers execute ordinary task, skill
  * and credential work but do not own restricted platform administration.
- * `nano-worker-responsibilities` carries that boundary while `nano-jobs`
- * gives every trusted role the shared job-creator contract.
+ * `nano-worker-responsibilities` carries that boundary; the shared
+ * job-creator contract is the searchable `work-router`.
  * Main and coordinator explicitly DO NOT get the worker boundary skill.
  */
 const NANO_WORKER = ["nano-worker-responsibilities"];

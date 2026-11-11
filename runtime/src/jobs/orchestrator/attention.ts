@@ -222,7 +222,7 @@ export async function bubbleAttentionToCaller(
     `${opts.headline}\n\n` +
     `Reason: ${opts.reason}\n\n` +
     opts.recommendedActions.map((a, i) => `${i + 1}. ${a}`).join("\n") +
-    `\n\nExplain the situation to the operator in chat and ask them which option to take. ` +
+    `\n\nDo not say you are standing by: explain the situation to the operator in chat and ask them which option to take. ` +
     `Call \`job_status({jobId: "${job.id}"})\` first if you need the full attention payload. ` +
     `Once they decide:\n` +
     `- "retry" -> call \`job_resume({jobId: "${job.id}", reason: "<what was fixed>"})\` to clear the flags and arm a fresh coordinator run.\n` +
