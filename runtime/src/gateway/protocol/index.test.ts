@@ -163,4 +163,30 @@ describe("validateAgentParams", () => {
       }),
     ).toBe(true);
   });
+
+  // Core teams: a start's first message carries the team it puts the new
+  // chat in, and the durable queue's dispatch is validated against this schema.
+  it("accepts the team a teammate start puts its chat in, and nothing beside it", () => {
+    const delivery = (team: Record<string, unknown>) => ({
+      message: "Hello",
+      sessionKey: "agent:general:subagent:a2a-test",
+      idempotencyKey: "delivery-1",
+      teamChat: {
+        record: {
+          threadId: "thread-1",
+          fromAgentId: "main",
+          fromSessionKey: "agent:main:main",
+          toAgentId: "general",
+          deliveryMode: "wake",
+          direction: "incoming",
+          team,
+        },
+      },
+    });
+    expect(
+      validateAgentParams(delivery({ id: "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d", name: "Legal", role: "reviewer" })),
+    ).toBe(true);
+    expect(validateAgentParams(delivery({ id: "t-1", name: "Legal" }))).toBe(true);
+    expect(validateAgentParams(delivery({ id: "t-1", name: "Legal", title: "Legal reviewer" }))).toBe(false);
+  });
 });
