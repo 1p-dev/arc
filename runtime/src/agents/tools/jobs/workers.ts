@@ -6,12 +6,14 @@ import {
   type ListWorkerRunsParams,
 } from "../../../jobs/store/worker-ledger.js";
 import type { WorkerRun, WorkerRunStatus } from "../../../orchestration/types.js";
+import { type InputProvenance, runtimeNoticeInputProvenance } from "../../../sessions/input-provenance.js";
 
 type SubagentRunFn = (params: {
   sessionKey: string;
   message: string;
   deliver: boolean;
   idempotencyKey?: string;
+  inputProvenance?: InputProvenance;
 }) => Promise<{ runId: string }>;
 
 const ACTIVE_WORKER_STATUSES: ReadonlySet<WorkerRunStatus> = new Set(["spawning", "running"]);
@@ -174,6 +176,8 @@ export function createWorkerCancelTool(callerSessionKey?: string, subagentRun?: 
               `Reason: ${reason}`,
               "Stop work now. Do not call task_complete, task_fail, task_drop, or task_log for the cancelled task.",
             ].join("\n"),
+            // No sender session: a manager's message would lift the worker's halt.
+            inputProvenance: runtimeNoticeInputProvenance("worker_cancel"),
           });
           stopMessageRunId = result.runId;
         } catch (err) {

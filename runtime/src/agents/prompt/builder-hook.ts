@@ -101,13 +101,29 @@ function shippedUpdatesDirOnce(): string {
 }
 
 /**
+ * The helper chats this process has read as written in by a person. The answer
+ * never goes back, so once it is yes it is kept: a later read that fails, or a
+ * catalogue row made again without the column, does not turn the chat back
+ * into nobody's for a turn and move its cached block twice.
+ */
+const chatsAPersonWroteIn = new Set<string>();
+
+/**
  * Whether a person has sent this chat a message: the catalogue's one-row read
  * of `lastExternalUserAt`, which the agent RPC records before the person's
- * run starts. A read that fails answers no, so the chat reads as nobody's.
+ * run starts. A read that fails answers no only for a chat not yet known to
+ * be a person's, which then reads as nobody's.
  */
 function personHasWritten(sessionKey: string): boolean {
+  if (chatsAPersonWroteIn.has(sessionKey)) {
+    return true;
+  }
   try {
-    return sessionIndexGetLastExternalUserAt(sessionKey) !== null;
+    if (sessionIndexGetLastExternalUserAt(sessionKey) === null) {
+      return false;
+    }
+    chatsAPersonWroteIn.add(sessionKey);
+    return true;
   } catch (error) {
     surfaceLog.warn("the chat's last person message could not be read", {
       sessionKey,

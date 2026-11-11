@@ -13,7 +13,7 @@ import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import { getTurnBudgetSnapshot } from "../process/turn-budget.js";
 import { inheritSessionProjectId } from "../projects/store.js";
 import { isValidAgentId, isCronSessionKey, normalizeAgentId, parseAgentSessionKey } from "../routing/session-key.js";
-import type { InputProvenance } from "../sessions/input-provenance.js";
+import { type InputProvenance, runtimeNoticeInputProvenance } from "../sessions/input-provenance.js";
 import { resolveRootSessionKey } from "../sessions/root-session-key.js";
 import { emitSessionLifecycleEvent } from "../sessions/session-lifecycle-events.js";
 import { spawnChatDescription, spawnChatTitle, writeSpawnChatTitle } from "../sessions/spawn-chat-identity.js";
@@ -49,6 +49,9 @@ import {
 } from "./tools/sessions-helpers.js";
 
 const log = createSubsystemLogger("agents/subagent-spawn");
+
+/** The `sourceTool` of a helper's first task when its caller declares no provenance of its own. */
+const SUBAGENT_SPAWN_SOURCE_TOOL = "sessions_spawn";
 
 export const SUBAGENT_SPAWN_MODES = ["run", "session"] as const;
 export type SpawnSubagentMode = (typeof SUBAGENT_SPAWN_MODES)[number];
@@ -704,11 +707,11 @@ export async function spawnSubagentDirect(
 
   const patchChildSession = async (patch: Record<string, unknown>): Promise<string | undefined> => {
     try {
-      const payload = (await callGateway({
+      const payload = await callGateway<{ modelRefused?: { message?: string; candidate?: string } } | undefined>({
         method: "sessions.patch",
         params: { key: childSessionKey, ...patch },
         timeoutMs: 10_000,
-      })) as { modelRefused?: { message?: string; candidate?: string } } | undefined;
+      });
       // A refused pin rides the RESULT rather than throwing (#488 and the
       // agent-catalogue arm beside it), so a spawn that only watched for an
       // exception would report a started child running on a model nobody
@@ -1017,7 +1020,12 @@ export async function spawnSubagentDirect(
         // router's scope-aware route at run time. Visible to the UI routing
         // scenarios; below operator rules.
         ...(routingScope && { routingScope }),
-        inputProvenance: params.inputProvenance,
+        // A helper's first task comes from the session that started it. A
+        // caller that names nothing (the native tool, the `/subagents spawn`
+        // command, a plugin) used to leave it undeclared, and the helper's
+        // chat was then recorded as one a person had written in.
+        inputProvenance:
+          params.inputProvenance ?? runtimeNoticeInputProvenance(SUBAGENT_SPAWN_SOURCE_TOOL, requesterInternalKey),
         teamChat: params.teamChat,
         ...publicSpawnedMetadata,
       },

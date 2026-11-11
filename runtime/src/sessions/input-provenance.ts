@@ -131,6 +131,33 @@ export function normalizeInputProvenance(value: unknown): InputProvenance | unde
   };
 }
 
+/**
+ * The provenance of a plain message the runtime itself puts into a chat: a
+ * reminder, a resume prompt, a stop, a helper's first task.
+ *
+ * It has to be declared. The `agent` method classes a call that declares
+ * nothing as `external_user` whenever its client holds the operator write
+ * scope: the runtime's own in-process client does, and a nested dispatch can
+ * carry the person's own connection. Only the caller knows which it is. An
+ * undeclared notice is recorded as a person writing: `lastExternalUserAt` is
+ * set, the operator reads as engaged (`sessions/operator-engagement.ts`), and
+ * a helper's chat becomes the web chat for good (`routing/turn-surface.ts`).
+ *
+ * `inter_session`, as the task-event wake and a manager's steer already are
+ * (`jobs/orchestrator/coordinator-wake.ts`, `agents/subagent-control.ts`): the
+ * row is still a turn's input to every reader, and none takes it for the
+ * operator's. Not `internal_system`, which readers take for a system entry:
+ * no conversation, no turn of its own, and nothing a fallback model acts on.
+ *
+ * `sourceSessionKey` only when a session really sent it and its message may
+ * lift the chat's halt, as a manager's does
+ * (`gateway/session-lifecycle-state.ts`): a helper's first task, never a stop
+ * or a reminder.
+ */
+export function runtimeNoticeInputProvenance(sourceTool: string, sourceSessionKey?: string): InputProvenance {
+  return { kind: "inter_session", ...(sourceSessionKey ? { sourceSessionKey } : {}), sourceTool };
+}
+
 export function applyInputProvenanceToUserMessage(
   message: AgentMessage,
   inputProvenance: InputProvenance | undefined,

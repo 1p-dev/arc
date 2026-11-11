@@ -30,6 +30,7 @@ import {
 import { findClaimedTasksForSession } from "../../jobs/store/task-sessions.js";
 import type { PlayerOnePluginApi } from "../../plugins/types.js";
 import { extractGatewayChannelFromSessionKey } from "../../routing/session-key-channel.js";
+import { type InputProvenance, runtimeNoticeInputProvenance } from "../../sessions/input-provenance.js";
 import { isOperatorEngaged } from "../../sessions/operator-engagement.js";
 
 /**
@@ -68,6 +69,7 @@ interface ReminderDeps {
     deliver: boolean;
     idempotencyKey?: string;
     channel?: string;
+    inputProvenance?: InputProvenance;
   }) => Promise<{ runId?: string }>;
   logger: { info: (msg: string) => void; warn: (msg: string) => void };
 }
@@ -162,6 +164,9 @@ Do NOT silently end again -- the coordinator will retry the task on the next exi
         deliver: !!channel,
         idempotencyKey: randomUUID(),
         ...(channel ? { channel } : {}),
+        // The runtime's reminder, never a person's message: undeclared, it
+        // marked the worker's chat as one a person had written in.
+        inputProvenance: runtimeNoticeInputProvenance("silent_exit_reminder"),
       })
       .catch((err) => {
         deps.logger.warn(

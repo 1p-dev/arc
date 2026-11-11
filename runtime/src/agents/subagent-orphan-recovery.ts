@@ -17,6 +17,7 @@ import { callGateway } from "../gateway/call.js";
 import { readSessionMessages } from "../gateway/session-utils.fs.js";
 import { isSafeModeActive } from "../infra/resource-safe-mode.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { runtimeNoticeInputProvenance } from "../sessions/input-provenance.js";
 import { escapeRegExp } from "../utils.js";
 import { replaceSubagentRunAfterSteer } from "./subagent-registry.js";
 import type { SubagentRunRecord } from "./subagent-registry.types.js";
@@ -110,6 +111,7 @@ async function resumeOrphanedSession(params: {
         idempotencyKey: crypto.randomUUID(),
         deliver: false,
         lane: "subagent",
+        inputProvenance: runtimeNoticeInputProvenance("subagent_orphan_recovery"),
       },
       timeoutMs: 10_000,
     });

@@ -9,7 +9,9 @@ import {
 } from "../../agents/announce-suppression/auto-bump.js";
 import { peekSystemEvents, resetSystemEventsForTest } from "../../infra/system-events.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
+import { resolveTurnSurface } from "../../routing/turn-surface.js";
 import { applyTeamChatToPersistedMessage, type TeamChatRunContext } from "../../sessions/team-chat.js";
+import { installSilentExitReminderHook } from "../player-one-registrations/silent-exit-reminder.js";
 import { agentHandlers } from "./agent.js";
 import type { GatewayRequestContext } from "./types.js";
 
@@ -31,6 +33,13 @@ const mocks = vi.hoisted(() => ({
   resolveAgentIdFromSessionKey: vi.fn(() => "main"),
   listAgentIds: vi.fn(() => ["main"]),
   loadConfigReturn: {} as Record<string, unknown>,
+  claimedTasksBySession: new Map<string, Array<{ id: string; jobId: string; title: string }>>(),
+}));
+
+// The silent-exit reminder reads a worker's open claims from the job store.
+vi.mock("../../jobs/store/task-sessions.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../jobs/store/task-sessions.js")>()),
+  findClaimedTasksForSession: (sessionKey: string) => mocks.claimedTasksBySession.get(sessionKey) ?? [],
 }));
 
 // Partial: the trash module reads getChatCatalogDb at load through the
@@ -1903,6 +1912,82 @@ describe("gateway agent handler", () => {
       sessionKey: "agent:main:main",
       agentId: "main",
     });
+  });
+
+  // Re-check of 2026-11-11 (narration and cards by surface): the reminder went
+  // in undeclared on the runtime's own operator-write client, so the method
+  // classed it as a person's message and recorded `lastExternalUserAt`. A
+  // worker that ended without `task_complete` then read as the web chat for
+  // good, and bought its history again with the web chat's skill and Cards.
+  it("the runtime's silent-exit reminder into a helper's chat is not a person's turn, so the chat stays nobody's", async () => {
+    const worker = "agent:main:subagent:job-1f6f0d2c";
+    mocks.loadSessionEntry.mockReturnValue({
+      cfg: {},
+      storePath: "/tmp/sessions.json",
+      entry: { sessionId: "worker-session-id", updatedAt: Date.now() },
+      canonicalKey: worker,
+    });
+    mocks.updateSessionStoreKeys.mockResolvedValue(undefined);
+    mocks.agentCommand.mockResolvedValue({ payloads: [{ text: "ok" }], meta: { durationMs: 100 } });
+    mocks.agentCommand.mockClear();
+    mocks.recordExternalUserActivity.mockClear();
+    mocks.claimedTasksBySession.set(worker, [{ id: "task-1", jobId: "job-1f6f0d2c", title: "Write the report" }]);
+
+    // The runtime's own in-process client, as `subagent.run` dispatches on it
+    // (`createSyntheticOperatorClient` in gateway/server-plugins.ts).
+    const runtimeClient = {
+      connect: { role: "operator", scopes: ["operator.write"], client: { id: "gateway-client", mode: "backend" } },
+    } as AgentHandlerArgs["client"];
+    const viaTheRpc = async (params: AgentParams) => {
+      await invokeAgent(params, { client: runtimeClient, reqId: String(params.idempotencyKey) });
+      return { runId: String(params.idempotencyKey) };
+    };
+    const surfaceOf = (kind: string | undefined) =>
+      resolveTurnSurface({
+        sessionKey: worker,
+        channelId: "webchat",
+        inputProvenanceKind: kind,
+        personHasWritten: (sessionKey) =>
+          mocks.recordExternalUserActivity.mock.calls.some(([call]) => call?.sessionKey === sessionKey),
+      });
+    const nobodys = { promptSource: "subagent", chatSource: "subagent" };
+    // A relayed turn before the reminder.
+    expect(surfaceOf("inter_session")).toEqual(nobodys);
+
+    let onSubagentEnded: ((event: unknown) => void) | undefined;
+    installSilentExitReminderHook({
+      on: (_name: string, handler: (event: unknown) => void) => {
+        onSubagentEnded = handler;
+      },
+      logger: { info: vi.fn(), warn: vi.fn() },
+      runtime: { subagent: { run: viaTheRpc } },
+    } as never);
+    try {
+      onSubagentEnded?.({ targetSessionKey: worker, runId: "worker-run-1", outcome: "ok" });
+      await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
+    } finally {
+      mocks.claimedTasksBySession.delete(worker);
+    }
+
+    const reminder = mocks.agentCommand.mock.calls.at(-1)?.[0] as {
+      message?: string;
+      inputProvenance?: { kind?: string; sourceTool?: string; sourceSessionKey?: string };
+    };
+    expect(reminder.message).toContain("[[oc:silent-exit-reminder]]");
+    expect(reminder.inputProvenance).toMatchObject({ kind: "inter_session", sourceTool: "silent_exit_reminder" });
+    // No sender session: a manager's message would lift the worker's halt.
+    expect(reminder.inputProvenance?.sourceSessionKey).toBeUndefined();
+    expect(mocks.recordExternalUserActivity).not.toHaveBeenCalled();
+    // The reminder's own turn and the relayed turn after it read as before.
+    expect(surfaceOf(reminder.inputProvenance?.kind)).toEqual(nobodys);
+    expect(surfaceOf("inter_session")).toEqual(nobodys);
+
+    // Control: the same message undeclared is what the method takes for a
+    // person's, and that is what turns the chat into the web chat.
+    await viaTheRpc({ message: "undeclared", sessionKey: worker, idempotencyKey: "undeclared-notice" });
+    await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalledTimes(2));
+    expect(mocks.recordExternalUserActivity).toHaveBeenCalledWith({ sessionKey: worker, agentId: "main" });
+    expect(surfaceOf("inter_session")).toEqual({ promptSource: "webchat", chatSource: "webchat" });
   });
 
   it("forwards explicit Model Router context without deriving voice from the session key", async () => {

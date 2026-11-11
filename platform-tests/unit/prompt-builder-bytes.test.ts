@@ -56,6 +56,8 @@ const state = vi.hoisted(() => ({
   preloadSkills: {} as Record<string, string[]>,
   surfaceContext: undefined as string | undefined,
   dynamicSurfaces: new Set<string>(),
+  /** The catalogue's read of a chat's last person message throws. */
+  lastPersonMessageReadFails: false,
   asks: {} as Record<string, unknown[]>,
   uploads: [] as Array<{ path: string; workspaceRoot: string; sizeBytes: number; isArchive: boolean; recordedAt: number }>,
   updateDirective: "",
@@ -285,10 +287,19 @@ vi.mock("../../runtime/src/sessions/surface-presence.js", () => ({
     state.dynamicSurfaces.has(`${sessionKey}|${surface}`),
   buildSurfaceContext: () => state.surfaceContext,
 }));
-vi.mock("../../runtime/src/chat-catalog/session-index.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../runtime/src/chat-catalog/session-index.js")>()),
-  sessionIndexGet: () => null,
-}));
+vi.mock("../../runtime/src/chat-catalog/session-index.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../runtime/src/chat-catalog/session-index.js")>();
+  return {
+    ...actual,
+    sessionIndexGet: () => null,
+    sessionIndexGetLastExternalUserAt: (sessionKey: string) => {
+      if (state.lastPersonMessageReadFails) {
+        throw new Error("database is locked");
+      }
+      return actual.sessionIndexGetLastExternalUserAt(sessionKey);
+    },
+  };
+});
 vi.mock("../../runtime/src/flowdown/runtime/pending-asks.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/flowdown/runtime/pending-asks.js")>()),
   listOpenAsksForMediator: (sessionKey: string) => structuredClone(state.asks[sessionKey] ?? []),
@@ -405,6 +416,7 @@ import { closeSessionsDb, setSessionsDbPathForTests } from "../../runtime/src/co
 import type { SessionEntry } from "../../runtime/src/config/sessions/types.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
 import { recordExternalUserActivity } from "../../runtime/src/chat-catalog/store.js";
+import { runtimeNoticeInputProvenance } from "../../runtime/src/sessions/input-provenance.js";
 import { createProject, setSessionProjectId } from "../../runtime/src/projects/store.js";
 import { saveFrom } from "../../runtime/src/ui-cards/recipes/saved.test-helpers.js";
 
@@ -886,6 +898,7 @@ beforeEach(() => {
   state.preloadSkills = {};
   state.surfaceContext = undefined;
   state.dynamicSurfaces = new Set();
+  state.lastPersonMessageReadFails = false;
   state.asks = {};
   state.uploads = [];
   state.updateDirective = "";
@@ -1432,6 +1445,48 @@ describe("channels and voice", () => {
       expect(result.appendFinalSystemContext).toContain(skillBlock(`channel-${channel}`, `# ${channel} Guidance`));
     });
   }
+
+  // Re-check of 2026-11-11: iMessage, Matrix, Google Chat and Zalo have no
+  // skill of their own, so once `nano-narration` went a turn there was told
+  // nothing about `[*]` notes.
+  it("a channel with no skill of its own loads channel-other, and a channel with one does not", async () => {
+    const bundled = fs.readFileSync(
+      nodePath.resolve(import.meta.dirname, "../../runtime/assets/skills/channel-other/SKILL.md"),
+      "utf8",
+    );
+    expect(bundled).toMatch(/^---\nname: channel-other\n/);
+    for (const [channel, session] of [
+      ["imessage", "agent:assistant:imessage:default:direct:1"],
+      ["matrix", "agent:assistant:matrix:1"],
+      ["googlechat", "agent:assistant:googlechat:default:direct:1"],
+      ["zalo", "agent:assistant:zalo:default:direct:1"],
+      ["zalouser", "agent:assistant:zalouser:default:direct:1"],
+    ] as const) {
+      fullFixture();
+      state.skillFiles["channel-other"] = "# Other Channels";
+      const result = await installHandler().handler(LATER_TURN, { agentId: "assistant", sessionKey: session, config: CONFIG });
+      expect(result.appendFinalSystemContext, channel).toContain(skillBlock("channel-other", "# Other Channels"));
+    }
+
+    fullFixture();
+    state.skillFiles["channel-other"] = "# Other Channels";
+    state.skillFiles["channel-telegram"] = "# Telegram Guidance";
+    state.skillResolveCalls = [];
+    const telegram = await installHandler().handler(LATER_TURN, {
+      agentId: "assistant",
+      sessionKey: "agent:assistant:telegram:42",
+      config: CONFIG,
+    });
+    expect(telegram.appendFinalSystemContext).toContain(skillBlock("channel-telegram", "# Telegram Guidance"));
+    expect(telegram.appendFinalSystemContext).not.toContain("# Other Channels");
+    // A helper's relayed turn and a cron run name no channel: neither asks for it.
+    state.skillResolveCalls = [];
+    for (const sessionKey of ["agent:assistant:subagent:job-9d6100cf", "agent:assistant:cron:nightly"]) {
+      const background = await installHandler().handler(LATER_TURN, { agentId: "assistant", sessionKey, config: CONFIG });
+      expect(background.appendFinalSystemContext, sessionKey).not.toContain("# Other Channels");
+    }
+    expect(state.skillResolveCalls.map(([name]) => name)).not.toContain("channel-other");
+  });
 
   it("voice-call: no channel skill is inferred (the call registry owns channel-voice) and the footer says voice", async () => {
     fullFixture();
@@ -2485,6 +2540,69 @@ describe("cards: the nano layer and the recipe names", () => {
     expect(cached(relayed)).toEqual(cached(person));
     expect(cached(system)).toEqual(cached(person));
     expect(cached(fromTelegramSender)).toEqual(cached(person));
+  });
+
+  // Re-check of 2026-11-11: the runtime's own notices (the silent-exit
+  // reminder, a job's resume prompt, the resume after a reload, a stop, a
+  // helper's first task) went in undeclared, were taken for a person's
+  // message and turned the helper's chat into the web chat for good. They now
+  // say what they are (`runtimeNoticeInputProvenance`); the agent method's own
+  // classing of one is pinned in gateway/server-methods/agent.test.ts.
+  it("a helper's chat builds the same cached block before and after one of the runtime's own notices", async () => {
+    fullFixture();
+    holdUiShow();
+    const helper = "agent:assistant:subagent:job-reminded";
+    const turn = (extra: Record<string, unknown>) =>
+      installHandler().handler(LATER_TURN, { agentId: "assistant", sessionKey: helper, config: CONFIG, ...extra });
+    const cached = (result: { systemPrompt?: string; appendFinalSystemContext?: string }) => [
+      result.systemPrompt,
+      result.appendFinalSystemContext,
+    ];
+
+    const before = await turn({ channelId: "webchat", inputProvenanceKind: "inter_session" });
+    expect(before.appendFinalSystemContext).not.toContain("## Cards");
+    expect(before.appendFinalSystemContext).not.toContain("# Webchat Guidance");
+    expect(before.appendFinalSystemContext).toContain("| source=`subagent` | channel=`subagent`\n");
+
+    // The reminder's own turn, on the channel its relay carries, and the relayed turn after it.
+    const reminder = await turn({
+      channelId: "webchat",
+      messageProvider: "webchat",
+      inputProvenanceKind: runtimeNoticeInputProvenance("silent_exit_reminder").kind,
+    });
+    const after = await turn({ channelId: "webchat", inputProvenanceKind: "inter_session" });
+    expect(cached(reminder)).toEqual(cached(before));
+    expect(cached(after)).toEqual(cached(before));
+  });
+
+  // Re-check of 2026-11-11: a read of the column that failed answered no, so a
+  // helper's chat a person talks in read as nobody's for that one turn and as
+  // the web chat again on the next: its block moved twice for one bad read.
+  it("a helper's chat a person has written in stays the web chat on a turn where the read of that fails", async () => {
+    fullFixture();
+    holdUiShow();
+    const helper = "agent:assistant:subagent:a2a-read-fails";
+    const turn = (extra: Record<string, unknown>) =>
+      installHandler().handler(LATER_TURN, { agentId: "assistant", sessionKey: helper, config: CONFIG, ...extra });
+
+    await recordExternalUserActivity({ sessionKey: helper, agentId: "assistant" });
+    const relayed = await turn({ channelId: "webchat", inputProvenanceKind: "inter_session" });
+    expect(relayed.appendFinalSystemContext).toContain("| source=`webchat` | channel=`webchat`\n");
+
+    state.lastPersonMessageReadFails = true;
+    const duringFailure = await turn({ channelId: "webchat", inputProvenanceKind: "inter_session" });
+    expect(duringFailure.systemPrompt).toBe(relayed.systemPrompt);
+    expect(duringFailure.appendFinalSystemContext).toBe(relayed.appendFinalSystemContext);
+
+    // Control: a chat nobody is known to have written in reads as nobody's when the read fails.
+    const unknown = await installHandler().handler(LATER_TURN, {
+      agentId: "assistant",
+      sessionKey: "agent:assistant:subagent:a2a-never-read",
+      config: CONFIG,
+      channelId: "webchat",
+      inputProvenanceKind: "inter_session",
+    });
+    expect(unknown.appendFinalSystemContext).toContain("| source=`subagent` | channel=`subagent`\n");
   });
 
   // Review of 2026-11-11: the main chat's timer turn named no channel and read
