@@ -11,7 +11,7 @@
  */
 
 import { getProject } from "../projects/store.js";
-import { projectAgentIds, projectNotFound, teamProjectIds } from "./project-links.js";
+import { blankProjectId, projectAgentIds, projectNotFound, teamProjectIds } from "./project-links.js";
 import { listTeamRecords, readTeamRecord, type TeamRecord } from "./store.js";
 import { teamRefusal, type Team, type TeamAnswer, type TeamListAnswer } from "./types.js";
 
@@ -42,10 +42,14 @@ export function teamNotFound(teamId: string): ReturnType<typeof teamRefusal> {
   return teamRefusal("team_not_found", `There is no team ${teamId}. List the teams to find its id.`);
 }
 
+/** The project a read is scoped to: none when none is named; a blank or unknown id is refused, never read as none. */
 function scopedProject(projectId: string | undefined) {
-  const id = projectId?.trim();
-  if (!id) {
+  if (projectId === undefined) {
     return { ok: true as const, projectId: undefined };
+  }
+  const id = projectId.trim();
+  if (!id) {
+    return blankProjectId();
   }
   return getProject(id) ? { ok: true as const, projectId: id } : projectNotFound(id);
 }

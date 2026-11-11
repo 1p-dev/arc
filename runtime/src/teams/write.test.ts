@@ -7,9 +7,11 @@ import { clearProjectEntityPresenceChecks } from "../projects/entity-presence.js
 import {
   DEFAULT_PROJECT_ID,
   createProject,
+  deleteProject,
   getProject,
   linkEntity,
   listLinksForProject,
+  purgeAbsentProjectEntityLinks,
   setSystemAgentIds,
   unlinkEntity,
 } from "../projects/store.js";
@@ -87,6 +89,63 @@ describe("making a team", () => {
     expect(getProject(alpha.id)?.counts.team).toBe(1);
     expect(getProject(DEFAULT_PROJECT_ID)?.counts.team).toBe(1);
     expect(announced).toEqual([["team-1"], ["team-2"]]);
+  });
+
+  it("a create sent again with the caller's own id makes one team, announces it once, and answers it as it is", async () => {
+    const id = "0b9a3c1e-2f4d-4a5b-8c6d-7e8f9a0b1c2d";
+    const first = team(await createTeam({ id, name: "Legal", members: [{ agentId: "scout" }] }, deps()));
+    expect(first.id).toBe(id);
+    expect(team(await createTeam({ id, name: "Legal", members: [{ agentId: "scout" }] }, deps()))).toEqual(first);
+    // A resend that differs changes nothing either: the id is what makes it the same request.
+    expect(team(await createTeam({ id, name: "Other", projectIds: ["no-such-project"] }, deps()))).toEqual(first);
+    expect(rowCounts()).toEqual({ teams: 1, members: 1, links: 1 });
+    expect(announced).toEqual([[id]]);
+  });
+
+  it("a project removed while the team is checked refuses the whole write: no team, no member, no link, no event", async () => {
+    const alpha = createProject({ name: "Alpha" });
+    const live = deps();
+    // The registration is read after the projects were checked and before the team is written.
+    const racing: TeamWriteDeps = {
+      ...live,
+      agents: () => {
+        deleteProject(alpha.id);
+        return live.agents();
+      },
+    };
+    const answer = await createTeam({ name: "Legal", projectIds: [alpha.id], members: [{ agentId: "scout" }] }, racing);
+    expect(answer).toMatchObject({ ok: false, code: "project_not_found", message: expect.stringContaining(alpha.id) });
+    expect(rowCounts()).toEqual({ teams: 0, members: 0, links: 0 });
+    expect(announced).toEqual([]);
+  });
+
+  it("a team, its members and its links are written together: a link that cannot be written leaves none of them", async () => {
+    const alpha = createProject({ name: "Alpha" });
+    getPlayerOneDb().exec(
+      `CREATE TRIGGER refuse_team_links BEFORE INSERT ON project_links WHEN NEW.entity_type = 'team'
+       BEGIN SELECT RAISE(ABORT, 'team links are refused'); END`,
+    );
+    await expect(
+      createTeam({ name: "Legal", projectIds: [alpha.id], members: [{ agentId: "scout" }] }, deps()),
+    ).rejects.toThrow("team links are refused");
+    expect(rowCounts()).toEqual({ teams: 0, members: 0, links: 0 });
+    expect(announced).toEqual([]);
+  });
+
+  it("a blank project id is refused, never read as no project named", async () => {
+    const alpha = createProject({ name: "Alpha" });
+    for (const projectIds of [[" "], [""], [alpha.id, "  "]]) {
+      expect(await createTeam({ name: "Legal", projectIds }, deps())).toMatchObject({
+        ok: false,
+        code: "project_not_found",
+        message: expect.stringMatching(/blank/),
+      });
+    }
+    expect(rowCounts()).toEqual({ teams: 0, members: 0, links: 0 });
+    const made = team(await createTeam({ name: "Legal" }, deps()));
+    expect(listTeams({ projectId: "  " })).toMatchObject({ ok: false, code: "project_not_found" });
+    expect(getTeam({ id: made.id, projectId: "\t" })).toMatchObject({ ok: false, code: "project_not_found" });
+    expect(announced).toEqual([[made.id]]);
   });
 
   it("naming a project that does not exist is refused and writes nothing", async () => {
@@ -263,6 +322,26 @@ describe("changing a team", () => {
     expect(rowCounts()).toEqual({ teams: 0, members: 0, links: 0 });
     expect(announced).toEqual([[made.id]]);
     expect(await deleteTeam({ id: made.id })).toMatchObject({ code: "team_not_found" });
+  });
+
+  it("a team whose links cannot be removed is still deleted and announced, and the orphan purge takes its links", async () => {
+    const alpha = createProject({ name: "Alpha" });
+    const made = team(
+      await createTeam({ name: "Legal", projectIds: [alpha.id], members: [{ agentId: "scout" }] }, deps()),
+    );
+    const db = getPlayerOneDb();
+    db.exec(
+      `CREATE TRIGGER keep_team_links BEFORE DELETE ON project_links WHEN OLD.entity_type = 'team'
+       BEGIN SELECT RAISE(ABORT, 'team links are kept'); END`,
+    );
+    announced = [];
+    expect(await deleteTeam({ id: made.id })).toEqual({ ok: true });
+    expect(announced).toEqual([[made.id]]);
+    expect(rowCounts()).toEqual({ teams: 0, members: 0, links: 1 });
+    expect(listTeams({ projectId: alpha.id })).toEqual({ ok: true, teams: [] });
+    db.exec("DROP TRIGGER keep_team_links");
+    expect(purgeAbsentProjectEntityLinks()).toBe(1);
+    expect(rowCounts().links).toBe(0);
   });
 });
 

@@ -129,11 +129,12 @@ export function listTeamMemberAgentIds(): string[] {
   return rows.map((row) => row.agent_id);
 }
 
-function inTransaction<T>(db: DatabaseSync, run: () => T): T {
+/** Run `run` in one transaction, committed unless `keep` says the result writes nothing. */
+function inTransaction<T>(db: DatabaseSync, run: () => T, keep: (result: T) => boolean = () => true): T {
   db.exec("BEGIN IMMEDIATE");
   try {
     const result = run();
-    db.exec("COMMIT");
+    db.exec(keep(result) ? "COMMIT" : "ROLLBACK");
     return result;
   } catch (error) {
     db.exec("ROLLBACK");
@@ -182,19 +183,37 @@ function writeMembers(db: DatabaseSync, teamId: string, members: readonly Roster
   return changed;
 }
 
-/** A new team and its first members, in one transaction. */
-export async function insertTeamRecord(
+export type TeamInsertOutcome<R> = { kind: "inserted" } | { kind: "exists" } | { kind: "refused"; refusal: R };
+
+/**
+ * A new team, its first members, and what `alongside` writes with them (the
+ * team's project links, through the projects store), in one transaction: all
+ * of it or none. `alongside` runs inside the write lock after the rows are in,
+ * and answers a refusal to write nothing after all, or null. Nothing is
+ * written when a team with this id is there already: a resent create.
+ */
+export async function insertTeamRecord<R>(
   team: TeamFields & { id: string; members: readonly RosterMember[] },
   now: string,
-): Promise<void> {
+  alongside: () => R | null = () => null,
+): Promise<TeamInsertOutcome<R>> {
   const db = getPlayerOneDb();
-  await runPlayerOneDbWrite(() =>
-    inTransaction(db, () => {
-      db.prepare(
-        `INSERT INTO ${TEAMS_TABLE} (id, name, summary, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
-      ).run(team.id, team.name, team.summary, team.description, now, now);
-      writeMembers(db, team.id, team.members, now);
-    }),
+  return runPlayerOneDbWrite(() =>
+    inTransaction(
+      db,
+      (): TeamInsertOutcome<R> => {
+        if (db.prepare(`SELECT 1 FROM ${TEAMS_TABLE} WHERE id = ? LIMIT 1`).get(team.id) !== undefined) {
+          return { kind: "exists" };
+        }
+        db.prepare(
+          `INSERT INTO ${TEAMS_TABLE} (id, name, summary, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
+        ).run(team.id, team.name, team.summary, team.description, now, now);
+        writeMembers(db, team.id, team.members, now);
+        const refusal = alongside();
+        return refusal === null ? { kind: "inserted" } : { kind: "refused", refusal };
+      },
+      (outcome) => outcome.kind === "inserted",
+    ),
   );
 }
 

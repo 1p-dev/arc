@@ -10,8 +10,6 @@
  * not exist and purge the links a removed team left behind.
  */
 
-import { formatErrorMessage } from "../infra/errors.js";
-import { createSubsystemLogger } from "../logging/subsystem.js";
 import { registerProjectEntityPresenceCheck } from "../projects/entity-presence.js";
 import {
   DEFAULT_PROJECT_ID,
@@ -30,11 +28,20 @@ export function registerTeamProjectEntityPresenceCheck(): void {
   registerProjectEntityPresenceCheck("team", (teamId) => teamExists(teamId));
 }
 
-/** The projects a new team is linked to: the ones named, each of which must exist, else the Default Project. */
+/**
+ * The projects a new team is to be linked to: the ones named, each of which
+ * must exist, else the Default Project. A blank id is refused, never read as
+ * none named. Each one is checked again where the team is written
+ * (`linkNewTeam`).
+ */
 export function teamCreationProjectIds(
   requested: readonly string[] | undefined,
 ): { ok: true; projectIds: string[] } | TeamRefusal {
-  const projectIds = [...new Set((requested ?? []).map((id) => id.trim()).filter(Boolean))];
+  const named = (requested ?? []).map((id) => id.trim());
+  if (named.includes("")) {
+    return blankProjectId();
+  }
+  const projectIds = [...new Set(named)];
   if (projectIds.length === 0) {
     return { ok: true, projectIds: [DEFAULT_PROJECT_ID] };
   }
@@ -50,20 +57,31 @@ export function projectNotFound(projectId: string): TeamRefusal {
   return teamRefusal("project_not_found", `There is no project ${projectId}. Use the id of an existing project.`);
 }
 
+/** A project id that is only blanks: refused as naming no project there is, never read as "no project". */
+export function blankProjectId(): TeamRefusal {
+  return teamRefusal(
+    "project_not_found",
+    "A project id cannot be blank. Use the id of an existing project, or leave the project out.",
+  );
+}
+
 /**
- * Link a team that was just written to its projects. A project removed since
- * it was checked leaves the team in the Default Project instead, so the team
- * is never left in none.
+ * Link a team being written to its projects. It runs inside the transaction
+ * that writes the team and its members (`insertTeamRecord`), so the three are
+ * written together or not at all, and the boot's reconcile never meets the
+ * team with no link and files it in the Default Project as well. Each project
+ * is checked again here, inside the write lock: one removed since the request
+ * was checked refuses the whole write, and nothing is filed anywhere else.
+ * The links themselves are the projects store's to write.
  */
-export function linkNewTeam(teamId: string, projectIds: readonly string[]): void {
-  try {
-    ensureEntityLinked("team", teamId, [...projectIds]);
-  } catch (error) {
-    createSubsystemLogger("teams").warn(
-      `team ${teamId} could not be linked to its projects, so it is in the Default Project: ${formatErrorMessage(error)}`,
-    );
-    ensureEntityLinked("team", teamId, [DEFAULT_PROJECT_ID]);
+export function linkNewTeam(teamId: string, projectIds: readonly string[]): TeamRefusal | null {
+  for (const projectId of projectIds) {
+    if (!getProject(projectId)) {
+      return projectNotFound(projectId);
+    }
   }
+  ensureEntityLinked("team", teamId, [...projectIds]);
+  return null;
 }
 
 /** A removed team's links go with it. */

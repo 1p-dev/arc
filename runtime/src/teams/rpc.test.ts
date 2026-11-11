@@ -146,13 +146,57 @@ describe("the teams.* gateway methods", () => {
     expect((await call("teams.get", { id })).result).toMatchObject({ team: { members: [{ agentId: "scout" }] } });
   });
 
+  it.each([-1, 1.5, 1e9])(
+    "answer a position of %s on teams.member.set with the roster's sentence, not a bare INVALID_REQUEST",
+    async (position) => {
+      const created = await call("teams.create", { name: "Legal", members: [{ agentId: "scout" }] });
+      const id = (created.result as { team: { id: string } }).team.id;
+      const answer = await call("teams.member.set", { teamId: id, agentId: "main", position });
+      expect(answer.ok).toBe(true);
+      expect(answer.result).toMatchObject({
+        ok: false,
+        code: "team_text_invalid",
+        field: "position",
+        message: expect.stringMatching(/position must be a whole number/),
+      });
+      expect((await call("teams.get", { id })).result).toMatchObject({ team: { members: [{ agentId: "scout" }] } });
+    },
+  );
+
+  it("make one team of a teams.create sent twice with the caller's own id", async () => {
+    const params = { id: "0b9a3c1e-2f4d-4a5b-8c6d-7e8f9a0b1c2d", name: "Legal", members: [{ agentId: "scout" }] };
+    const first = await call("teams.create", params);
+    const again = await call("teams.create", params);
+    expect(first.result).toMatchObject({ ok: true, team: { id: params.id } });
+    expect(again.result).toEqual(first.result);
+    expect((await call("teams.list", {})).result).toMatchObject({ ok: true, teams: [{ id: params.id }] });
+    expect(((await call("teams.list", {})).result as { teams: unknown[] }).teams).toHaveLength(1);
+  });
+
+  it.each([
+    ["teams.list", { projectId: " " }],
+    ["teams.create", { name: "T", projectIds: [" "] }],
+  ])("answer a blank project id on %s with a refusal, never as no project", async (method, params) => {
+    const answer = await call(method, params);
+    expect(answer.ok).toBe(true);
+    expect(answer.result).toMatchObject({
+      ok: false,
+      code: "project_not_found",
+      message: expect.stringMatching(/blank/),
+    });
+    expect((await call("teams.list", {})).result).toEqual({ ok: true, teams: [] });
+  });
+
   it.each([
     ["teams.create", { summary: "no name" }],
     ["teams.create", { name: "T", members: [{ agentId: "scout", reports_to: "main" }] }],
     ["teams.get", { id: "" }],
     ["teams.get", { id: 7 }],
     ["teams.update", { id: "t", colour: "red" }],
-    ["teams.member.set", { teamId: "t", agentId: "scout", position: -1 }],
+    ["teams.member.set", { teamId: "t", agentId: "scout", position: "1" }],
+    ["teams.create", { id: "not-a-uuid", name: "T" }],
+    ["teams.create", { id: "0B9A3C1E-2F4D-4A5B-8C6D-7E8F9A0B1C2D", name: "T" }],
+    ["teams.create", { id: 7, name: "T" }],
     ["teams.member.set", { teamId: "t", agentId: "scout", reportsTo: 3 }],
     ["teams.member.remove", { teamId: "t" }],
     ["teams.list", { projectId: "p".repeat(129) }],

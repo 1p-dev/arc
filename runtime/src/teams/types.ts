@@ -36,6 +36,13 @@ export const TEAM_LIMITS = {
   members: 50,
 } as const;
 
+/**
+ * A team's id: a UUID in lower case, as `crypto.randomUUID` mints it. A caller
+ * of `teams.create` may mint its own, so that sending the request again makes
+ * no second team (the schema checks it against this pattern).
+ */
+export const TEAM_ID_PATTERN = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
+
 /** A member's role when none is given. Any text is allowed; manager, worker and specialist are the common ones. */
 export const DEFAULT_TEAM_MEMBER_ROLE = "worker";
 

@@ -2,14 +2,16 @@
  * The `teams.*` params, as TypeBox schemas checked once at the gateway
  * boundary (`rpc.ts`): a frame that does not match is an `INVALID_REQUEST`
  * error, never a refusal. The bounds here only stop a flood; the limits a
- * person meets (a name of 80 characters and the rest, `TEAM_LIMITS`) are
- * checked after, so an over-long name is answered with a sentence. The
+ * person meets (a name of 80 characters and the rest, `TEAM_LIMITS`, and a
+ * member's position, `roster.ts`) are checked after, so an over-long name or
+ * a negative position is answered with a sentence. A caller-minted team id is
+ * the one shape checked here: it is a key, not text a person typed. The
  * objects are closed, so a misspelt key (`reports_to`) is refused rather than
  * silently ignored.
  */
 
 import { Type } from "@sinclair/typebox";
-import { MAX_TEAM_MEMBER_POSITION } from "./roster.js";
+import { TEAM_ID_PATTERN } from "./types.js";
 
 const Id = Type.String({ minLength: 1, maxLength: 128 });
 const Text = Type.String({ maxLength: 20_000 });
@@ -22,7 +24,7 @@ const memberFields = {
   summary: Type.Optional(Text),
   description: Type.Optional(Text),
   reportsTo: Type.Optional(Type.Union([Id, Type.Null()])),
-  position: Type.Optional(Type.Integer({ minimum: 0, maximum: MAX_TEAM_MEMBER_POSITION })),
+  position: Type.Optional(Type.Number()),
 };
 
 export const TEAMS_RPC_PARAMS = {
@@ -30,6 +32,7 @@ export const TEAMS_RPC_PARAMS = {
   get: Type.Object({ id: Id, projectId: Type.Optional(Id) }, closed),
   create: Type.Object(
     {
+      id: Type.Optional(Type.String({ pattern: TEAM_ID_PATTERN })),
       name: Text,
       summary: Type.Optional(Text),
       description: Type.Optional(Text),

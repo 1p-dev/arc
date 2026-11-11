@@ -12,6 +12,8 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { formatErrorMessage } from "../infra/errors.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { liveTeamAgentFacts, teamMemberAgentRefusal, type TeamAgentFacts } from "./eligibility.js";
 import { emitTeamsChanged } from "./events.js";
 import { linkNewTeam, teamCreationProjectIds, unlinkRemovedTeam } from "./project-links.js";
@@ -64,10 +66,29 @@ function firstIneligibleAgent(inputs: readonly CheckedMemberInput[], facts: Team
   return null;
 }
 
+/**
+ * Make a team, with its first members, in the projects named or the Default
+ * Project. `id`, when given, is the caller's own (a UUID, checked at the
+ * boundary): a team with that id already there is answered as it is now, and
+ * nothing is written or announced, so a resent request makes one team.
+ */
 export async function createTeam(
-  input: { name: string; summary?: string; description?: string; projectIds?: string[]; members?: TeamMemberInput[] },
+  input: {
+    id?: string;
+    name: string;
+    summary?: string;
+    description?: string;
+    projectIds?: string[];
+    members?: TeamMemberInput[];
+  },
   deps: TeamWriteDeps = LIVE,
 ): Promise<TeamAnswer> {
+  if (input.id !== undefined) {
+    const made = readTeamRecord(input.id);
+    if (made) {
+      return answerTeam(made);
+    }
+  }
   const texts = checkTeamTexts(input, ["name", "summary", "description"] as const);
   if (!texts.ok) {
     return texts;
@@ -96,11 +117,17 @@ export async function createTeam(
   if (refused) {
     return refused;
   }
-  const id = deps.newId();
+  const id = input.id ?? deps.newId();
   const { name = "", summary = "", description = "" } = texts.values;
-  await insertTeamRecord({ id, name, summary, description, members }, deps.now());
-  linkNewTeam(id, projects.projectIds);
-  emitTeamsChanged([id]);
+  const outcome = await insertTeamRecord({ id, name, summary, description, members }, deps.now(), () =>
+    linkNewTeam(id, projects.projectIds),
+  );
+  if (outcome.kind === "refused") {
+    return outcome.refusal;
+  }
+  if (outcome.kind === "inserted") {
+    emitTeamsChanged([id]);
+  }
   const record = readTeamRecord(id);
   return record ? answerTeam(record) : teamNotFound(id);
 }
@@ -136,12 +163,27 @@ export async function updateTeam(
   return writeChange(input.id, () => ({ write: { fields: texts.values } }), deps);
 }
 
+/**
+ * Remove a team and its members, then its project links. The links are the
+ * projects store's, written in a transaction of its own, so they cannot go in
+ * the team's. The team is gone once its row is, so the delete answers ok and
+ * is announced even when removing the links then fails: those links name a
+ * team that is not there, nothing reads them as a team, and the projects
+ * store's orphan purge removes them at the next boot (a project's team count
+ * still counts them until then).
+ */
 export async function deleteTeam(input: { id: string }): Promise<TeamDeleteAnswer> {
   const id = input.id.trim();
   if (!(await deleteTeamRecord(id))) {
     return teamNotFound(id);
   }
-  unlinkRemovedTeam(id);
+  try {
+    unlinkRemovedTeam(id);
+  } catch (error) {
+    createSubsystemLogger("teams").warn(
+      `team ${id} was deleted but its project links could not be removed; the next boot's orphan purge removes them: ${formatErrorMessage(error)}`,
+    );
+  }
   emitTeamsChanged([id]);
   return { ok: true };
 }
