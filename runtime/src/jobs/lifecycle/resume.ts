@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { liftSessionHalt } from "../../gateway/session-lifecycle-state.js";
 import { clearTerminalNotifications } from "../model/safety.js";
 import { reviveCancelledJobWork } from "../orchestrator/job-revive.js";
 import { getJob, saveJob } from "../store/jobs.js";
@@ -134,6 +135,15 @@ export async function rearmJobForResume(input: ResumeJobInput): Promise<ResumeJo
   // safe on an ordinary re-arm: it reports null and the response is
   // unchanged.
   const revivedWork = await reviveCancelledJobWork({ jobId, reason });
+  // A hard `worker_cancel` halts the worker it stops, and a halt stands until
+  // it is lifted. Reviving the worker reverses the cancellation, so it lifts
+  // that halt too: otherwise the session read `halted` beside a ledger row
+  // that said `running`, until its own manager happened to message it. Best
+  // effort: a lift that fails leaves the mark, and the coordinator's steer
+  // still lifts it.
+  for (const sessionKey of revivedWork.workerSessionKeys) {
+    await liftSessionHalt({ sessionKey, from: { jobResume: true } }).catch(() => false);
+  }
   const revived =
     revivedWork.runsRevived > 0 || revivedWork.tasksRevived > 0 || revivedWork.workersRevived > 0 ? revivedWork : null;
   const cleared = {

@@ -166,8 +166,11 @@ export function derivePersistedSessionLifecyclePatch(params: {
   };
 }
 
-/** Who an input came from, as far as a halt is concerned. */
-export type HaltLiftSender = { operator: true } | { sessionKey: string };
+/**
+ * Who lifts a halt: the sender of an input, or the job resume that revives a
+ * cancelled worker (`jobs/lifecycle/resume.ts`), which sends the worker nothing.
+ */
+export type HaltLiftSender = { operator: true } | { sessionKey: string } | { jobResume: true };
 
 /**
  * Does an input from `from` lift the session's halt? The operator's own
@@ -176,6 +179,10 @@ export type HaltLiftSender = { operator: true } | { sessionKey: string };
  * callback is still halted, and its notice told it to do nothing more (arc
  * lane F review, re-check 2). A timer, a callback, the stopper above or anyone
  * else leaves the halt in place, as the stop notice says.
+ *
+ * A job resume lifts the halt of each worker it revives: a hard
+ * `worker_cancel` halts the worker it stops, and the resume reverses that
+ * cancellation, whoever asks for it.
  */
 export function liftsHalt(params: {
   entry?: Partial<Pick<SessionEntry, "haltedAt" | "spawnedBy" | "parentSessionKey">> | null;
@@ -186,7 +193,7 @@ export function liftsHalt(params: {
   if (typeof entry?.haltedAt !== "number" || !from) {
     return false;
   }
-  if ("operator" in from) {
+  if ("operator" in from || "jobResume" in from) {
     return true;
   }
   if (params.senderHalted) {
@@ -223,7 +230,8 @@ function isSessionHalted(sessionKey: string): boolean {
  * Lift a session's halt for an input that reaches it without starting its
  * turn here: the operator's own message, taken at `chat.send`'s door, and a
  * manager's message steered into a turn already running. A turn an input
- * starts is lifted by its lifecycle start instead (`turnFrom` above).
+ * starts is lifted by its lifecycle start instead (`turnFrom` above). A job
+ * resume comes here too, for each worker it revives.
  */
 export async function liftSessionHalt(params: { sessionKey: string; from: HaltLiftSender }): Promise<boolean> {
   const loaded = loadSessionEntry(params.sessionKey);

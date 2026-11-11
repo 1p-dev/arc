@@ -227,6 +227,14 @@ describe("session lifecycle state", () => {
       expect(liftsHalt({ entry: { spawnedBy: MANAGER }, from: { operator: true }, senderHalted: false })).toBe(false);
     });
 
+    // A hard `worker_cancel` halts the worker it stops; the job resume that
+    // revives the worker sends it nothing, so it lifts the halt itself.
+    it("is lifted by the job resume that revives a cancelled worker, whoever stopped it", () => {
+      expect(liftsHalt({ entry: halted, from: { jobResume: true }, senderHalted: false })).toBe(true);
+      expect(liftsHalt({ entry: { haltedAt: 900 }, from: { jobResume: true }, senderHalted: false })).toBe(true);
+      expect(liftsHalt({ entry: { spawnedBy: MANAGER }, from: { jobResume: true }, senderHalted: false })).toBe(false);
+    });
+
     it("is lifted by a message from its own manager steered into a running turn, unless that manager is halted", () => {
       expect(liftsHalt({ entry: halted, from: { sessionKey: MANAGER }, senderHalted: false })).toBe(true);
       expect(liftsHalt({ entry: halted, from: { sessionKey: MANAGER }, senderHalted: true })).toBe(false);

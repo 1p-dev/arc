@@ -55,8 +55,8 @@ const { clearConfigCache, writeConfigFile } = await import("../../../config/conf
 const { readSystemEntryType } = await import("../../../sessions/system-entry-reader.js");
 const { isPidAlive } = await import("../../../shared/pid-alive.js");
 const { findClaimedTasksForSession } = await import("../../../jobs/store/task-sessions.js");
-const { getWorkerRunBySession, recordWorkerSpawn, reviveCancelledWorkerRuns } =
-  await import("../../../jobs/store/worker-ledger.js");
+const { getWorkerRunBySession, recordWorkerSpawn } = await import("../../../jobs/store/worker-ledger.js");
+const { rearmJobForResume } = await import("../../../jobs/lifecycle/resume.js");
 const { closeOrchestrationDb, getOrchestrationDb } = await import("../../../player-one-db/orchestration-store.js");
 const { installSilentExitReminderHook } =
   await import("../../../gateway/player-one-registrations/silent-exit-reminder.js");
@@ -385,9 +385,22 @@ describe("worker_cancel stops the worker at once", () => {
       expect(testHarnessServerState()?.getCaptures(worker.sessionKey)).toHaveLength(1);
       expect(fs.readFileSync(worker.sessionFile, "utf8")).not.toContain("carried on after the cancel");
 
+      // The job's resume brings the worker back: the rules behind `job_resume`
+      // and the job page's Resume, with no coordinator turn dispatched. It
+      // revives the ledger row and lifts the halt the cancel put on the
+      // session, which nothing else would lift before the coordinator's own
+      // next message to it.
+      expect(getSessionEntry(storePath, worker.sessionKey)?.haltedAt).toEqual(expect.any(Number));
+      const resumed = await rearmJobForResume({ jobId: JOB, reason: "carry on", callerSessionKey: COORDINATOR });
+      expect(resumed).toMatchObject({ status: "ok", revived: { workerSessionKeys: [worker.sessionKey] } });
+      expect(getWorkerRunBySession(worker.sessionKey)?.status).toBe("running");
+      const revivedRow = getSessionEntry(storePath, worker.sessionKey);
+      expect(revivedRow?.sessionId).toBe(worker.sessionId);
+      expect(revivedRow?.haltedAt).toBeUndefined();
+      expect(revivedRow?.haltedBy).toBeUndefined();
+
       // The cancelled row was the only thing between this session and a
-      // reminder: once the job's resume revives it, the same run end reminds.
-      reviveCancelledWorkerRuns({ jobId: JOB });
+      // reminder: now that it is revived, the same run end reminds.
       endRun({ targetSessionKey: worker.sessionKey, runId: "worker-cancel-hard-stop-run", outcome: "killed" });
       await settle();
       clearAutoBumpPending(worker.sessionKey);
