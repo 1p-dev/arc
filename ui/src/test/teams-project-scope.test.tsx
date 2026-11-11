@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
   projectsEnabled: true,
   scopeReady: true,
   allProjects: false,
+  status: "connected",
   teamsByScope: {} as Record<string, unknown>,
   listTeams: vi.fn(),
   createTeam: vi.fn(),
@@ -52,7 +53,7 @@ const gateway = vi.hoisted(() => ({
 }));
 vi.mock("@/gateway/hooks", () => ({
   useGateway: () => gateway,
-  useGatewayStatus: () => ({ status: "connected", error: null }),
+  useGatewayStatus: () => ({ status: state.status, error: null }),
 }));
 
 vi.mock("@/monitors/hooks", () => ({
@@ -98,9 +99,10 @@ function Where() {
   return <output data-testid="location">{useLocation().pathname}</output>;
 }
 
+/** The page with a fresh query cache. `rerenderPage` draws it again with a new element, so it reads its mocked hooks afresh. */
 function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } });
-  return render(
+  const tree = () => (
     <QueryClientProvider client={client}>
       <TooltipProvider delayDuration={0}>
         <MemoryRouter initialEntries={["/manage/teams"]}>
@@ -111,14 +113,17 @@ function renderPage() {
           </Routes>
         </MemoryRouter>
       </TooltipProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const result = render(tree());
+  return { ...result, rerenderPage: () => result.rerender(tree()) };
 }
 
 beforeEach(() => {
   state.projectsEnabled = true;
   state.scopeReady = true;
   state.allProjects = false;
+  state.status = "connected";
   state.teamsByScope = { "project-a": [team("t-a", "Alpha team")], "*": [team("t-a", "Alpha team"), team("t-b", "Beta team")] };
   state.listTeams.mockReset().mockImplementation(async (_gateway: unknown, projectId?: string) => state.teamsByScope[projectId ?? "*"]);
   state.createTeam.mockReset();
@@ -247,6 +252,21 @@ describe("the Teams page follows the project on screen", () => {
     state.listTeams.mockResolvedValue([team("t-a", "Alpha team")]);
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("heading", { name: "Alpha team" })).toBeInTheDocument();
+  });
+
+  it("keeps the teams on screen through a connection blip that takes the scope away", async () => {
+    const page = renderPage();
+    await screen.findByRole("heading", { name: "Alpha team" });
+    // The blip: the gateway is not connected, and Projects reads as off until the features return,
+    // so the list's key moves from the project to every team.
+    state.projectsEnabled = false;
+    state.status = "connecting";
+    page.rerenderPage();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByText("Loading teams...")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Alpha team" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Beta team" })).not.toBeInTheDocument();
+    expect(state.listTeams).toHaveBeenCalledTimes(1);
   });
 
   it("says it is loading while the list is on its way", async () => {
