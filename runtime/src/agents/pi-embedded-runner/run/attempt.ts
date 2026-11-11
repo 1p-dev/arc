@@ -130,6 +130,7 @@ import { toClientToolDefinitions } from "../../pi-tool-definition-adapter.js";
 import { installToolResultErrorAlignment } from "../../pi-tool-result-error.js";
 import { createPlayerOneCodingTools, resolveToolLoopDetectionConfig } from "../../pi-tools.js";
 import { wrapStreamFnPromptShapeLog } from "../../prompt-shape-log.js";
+import { operatorTimeZoneForTurn } from "../../prompt/operator-section.js";
 import { sidekickEntriesHiddenFrom } from "../../prompt/sidekick-lines.js";
 import { resolveSandboxContext } from "../../sandbox.js";
 import { resolveSandboxRuntimeStatus } from "../../sandbox/runtime-status.js";
@@ -3935,7 +3936,12 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         // A trailing user-role leaf means the previous run died before it
         // produced a reply. Close the turn with an assistant notice instead of
         // dropping the message from the chain -- see run/interrupted-turn.ts.
-        if (!params.resumeFailedTurn && closeInterruptedTurnIfNeeded(sessionManager)) {
+        if (
+          !params.resumeFailedTurn &&
+          closeInterruptedTurnIfNeeded(sessionManager, {
+            resolveTimeZone: () => operatorTimeZoneForTurn({ agentId: sessionAgentId, sessionKey: params.sessionKey }),
+          })
+        ) {
           const sessionContext = sessionManager.buildSessionContext();
           activeSession.agent.state.messages = sessionContext.messages;
           log.warn(

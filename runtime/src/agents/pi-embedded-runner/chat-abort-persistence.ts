@@ -1,9 +1,9 @@
 import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { buildGatewayInjectedAssistantMessage } from "../../gateway/server-methods/chat-transcript-inject.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { type SystemEntryMeta, systemForwardingPolicy } from "../../sessions/system-entry.js";
 import { emitSessionTranscriptUpdate } from "../../sessions/transcript-events.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import { buildAbortNoticeSystemMeta } from "../abort-notice.js";
 import { abortLogFields, describeAbortReason, type AbortReason } from "../abort-reason.js";
 import { forgetSessionAbortByRun, recordSessionAbort } from "../session-abort-record.js";
 
@@ -154,12 +154,13 @@ export function persistPendingChatAbortToSessionManager(params: {
         ? "[Response interrupted by user]"
         : `[Response interrupted: ${describeAbortReason(reason)}]`;
     const noticeIdempotencyKey = `${pending.runId}:abort-notice`;
-    const abortSystemMeta: SystemEntryMeta = {
-      type: "abort",
+    // The chat draws its line from this marker, and its time from the moment
+    // the stop was asked for, not from the notice's words.
+    const abortSystemMeta = buildAbortNoticeSystemMeta({
+      reason,
       severity: "info",
-      forwardToModel: systemForwardingPolicy("abort").forwardToModel,
-      data: { reason },
-    };
+      interruptedAt: pending.queuedAt,
+    });
     appendIfMissing({
       sessionManager: params.sessionManager,
       sessionFile: params.sessionFile,

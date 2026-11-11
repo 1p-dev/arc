@@ -52,6 +52,7 @@ import {
 } from "@/components/assistant-ui/thread/parsing";
 import { describeUiResponse } from "@/components/ui-cards/chat/answerSummary";
 import { readUiResponsePreview } from "@/components/ui-cards/chat/uiResponseEntry";
+import { ABORT_NOTICE_RE } from "@/lib/abort-notice";
 import { internalContextMarkerIndex } from "@/lib/internal-context-marker";
 import { parseAssistantTaggedText, sanitizeAssistantText } from "@/lib/sanitize-text";
 
@@ -105,7 +106,7 @@ const ASYNC_COMMAND_RE = /^\s*(?:System:\s*\[[^\]\n]*\]\s*)?An async command you
 const CRON_TRIGGER_RE = /^\[cron:[a-f0-9-]+\s+([^\]\n]*)\]/;
 const JOB_COMPLETION_RE = /^\[job-completion\]/;
 const JOB_COMPLETION_TITLE_RE = /\*\*Job complete:\s*(.*?)\*\*/;
-const ABORT_NOTICE_RE = /\[Response interrupted(?::\s*[^\]]+|\s+by user)?\]/g;
+const ABORT_NOTICES_RE = new RegExp(ABORT_NOTICE_RE.source, "g");
 const BRIEF_DELIMITER = "--- BRIEF FOLLOWS ---";
 
 /** Control events with nothing for a person to read. */
@@ -326,7 +327,7 @@ function cleanProse(text: string): string {
     .replace(/^[ \t]*\[\[oc:[^\n]*$/gm, "")
     // Stopping at `[` as well as `]` keeps each scan inside one marker: linear.
     .replace(/\[\[\/?(?:oc|e):[^[\]\n]*\]\]/g, "")
-    .replace(ABORT_NOTICE_RE, "");
+    .replace(ABORT_NOTICES_RE, "");
   out = sanitizeAssistantText(parseAssistantTaggedText(out).text);
   return out
     .split("\n")

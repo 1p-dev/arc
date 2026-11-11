@@ -67,6 +67,7 @@ import { ExecApprovalCard } from "@/components/chat/ExecApprovalCard";
 import { createVaultApi } from "@/gateway/vaultApi";
 import { useGateway } from "@/gateway/hooks";
 import { useProjectOptional } from "@/contexts/ProjectContext";
+import { ABORT_NOTICE_RE, readAbortNotice, type AbortNotice } from "@/lib/abort-notice";
 import { getAgentAvatarUrl } from "@/lib/agentAvatar";
 import {
   classifyLLMError,
@@ -84,9 +85,7 @@ import { MessageCallbacksContext, TelephonyCallsContext } from "./contexts";
 import { AnimatedCollapse, CopyablePre, useCardExpanded, useStableToggle } from "./disclosure";
 import { MarkdownText } from "./markdown";
 import {
-  ABORT_NOTICE_RE,
   ASYNC_COMMAND_RE,
-  parseAbortNoticeReason,
   SENTRY_OK_RE,
   SENTRY_POLL_RE,
   SCHEDULED_REMINDER_RE,
@@ -101,6 +100,7 @@ import {
   type ParsedInternalContext,
   type ParsedSubagentContext,
 } from "./parsing";
+import { formatClockTime } from "./utils";
 
 /** The name the router's cards carry, given by the operator: "Call it 'Player One
  *  Routing'". One constant, so the fallback, refusal and terminal cards cannot
@@ -379,10 +379,22 @@ const AsyncCommandCard = () => (
   </Notice>
 );
 
-const AbortNoticeBadge = ({ reason }: { reason?: string | null }) => (
+// The line and its time come from the row's marker (lib/abort-notice), never
+// from the notice's text, which is written for the model. The time is a clock
+// time that does not tick: the badge is a live region, and a relative time
+// would have it announced again every minute.
+const AbortNoticeBadge = ({ notice }: { notice: AbortNotice }) => (
   <Notice thread compact tone="warning" role="status" aria-live="polite" aria-atomic="true">
     <Square aria-hidden="true" className="fill-current" />
-    <NoticeText>{reason ? `Response interrupted — ${reason}` : "Response interrupted"}</NoticeText>
+    <NoticeText>{notice.line}</NoticeText>
+    {notice.at && (
+      <NoticeEnd className="whitespace-nowrap text-xs text-muted-foreground">
+        <time dateTime={notice.at.toISOString()}>
+          {notice.noticed ? "noticed " : ""}
+          {formatClockTime(notice.at)}
+        </time>
+      </NoticeEnd>
+    )}
   </Notice>
 );
 
@@ -837,7 +849,7 @@ const ErrorBubbleCard = ({
 
 /** Detect system-injected sentry / cron / exec / job-terminal / abort messages and render as cards. */
 export function parseSystemEventCard(text: string): React.ReactNode | null {
-  if (ABORT_NOTICE_RE.test(text)) return <AbortNoticeBadge reason={parseAbortNoticeReason(text)} />;
+  if (ABORT_NOTICE_RE.test(text)) return <AbortNoticeBadge notice={readAbortNotice({ text })} />;
   if (SENTRY_OK_RE.test(text)) return <SentryOkBadge />;
   const job = parseJobCompletion(text);
   if (job) return <JobCompletionCard title={job.title} summary={job.summary} />;
@@ -870,6 +882,7 @@ const SYSTEM_ERROR_TYPES = new Set([
 type SystemNoticeMeta = {
   type: string;
   severity: "info" | "warn" | "error";
+  rollupKey?: string;
   data?: Record<string, unknown>;
 };
 
@@ -1944,7 +1957,12 @@ function SystemEventLines({ data }: { data?: Record<string, unknown> }) {
 }
 
 export function SystemNoticeCard(
-  { system, text, episode }: { system: SystemNoticeMeta; text: string; episode?: CompactionEpisode },
+  {
+    system,
+    text,
+    createdAt,
+    episode,
+  }: { system: SystemNoticeMeta; text: string; createdAt?: Date; episode?: CompactionEpisode },
 ) {
   // Voice interruptions already render beside the caller's next message using
   // the authoritative [[e:voice-interrupt]] marker. Hide the duplicate system
@@ -2193,10 +2211,8 @@ export function SystemNoticeCard(
       />
     );
   }
-  // Abort notice: reuse the existing badge. The human reason is parsed from the
-  // notice text (same text the legacy text-matched path uses).
   if (system.type === "abort") {
-    return <AbortNoticeBadge reason={parseAbortNoticeReason(text)} />;
+    return <AbortNoticeBadge notice={readAbortNotice({ system, text, createdAt })} />;
   }
   // A tool-failure guard stepped in: a distinct, protective card (not an error).
   if (system.type === "tool-guard") {

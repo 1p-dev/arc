@@ -44,6 +44,17 @@ const notice = (type: string, severity: "info" | "warn" | "error", text: string,
   <SystemNoticeCard system={sys(type, severity, data)} text={text} />
 );
 
+// An interrupted response as its row arrives: the text is the model's, the line is drawn from the marker beside it.
+const ABORT_CLOSER_TEXT =
+  "[Response interrupted at 2:03:22pm 11/Nov/2026 UTC: the gateway restarted before the previous run replied. The user message above may not have been acted on. Check whether its request was completed, and finish anything still outstanding.]";
+const ABORT_OLD_CLOSER_TEXT =
+  "[Response interrupted: the previous run ended before a reply was produced (for example, the gateway restarted). The user message above may not have been acted on -- check whether its request was completed and finish anything still outstanding.]";
+const ABORT_CUT_OFF_AT = new Date(2026, 10, 11, 14, 3, 22).getTime();
+const ABORT_ROW_AT = new Date(2026, 10, 11, 14, 10, 0);
+const abortNotice = (text: string, system: { rollupKey?: string; data?: Record<string, unknown> }) => (
+  <SystemNoticeCard system={{ type: "abort", severity: "warn", ...system }} text={text} createdAt={ABORT_ROW_AT} />
+);
+
 const PHONE_START = {
   source: "conversation-mode",
   surface: "voice",
@@ -161,8 +172,12 @@ const THREAD_CASES: NoticeCase[] = [
     }),
   },
   // The event badges and status cards (cards.tsx, components/chat)
-  { id: "response-interrupted", group: "Thread status", where: "AbortNoticeBadge, cards.tsx:382", thread: true, node: parseSystemEventCard("[Response interrupted: the provider closed the stream]") },
-  { id: "response-stopped", group: "Thread status", where: "AbortNoticeBadge, cards.tsx:382", thread: true, node: parseSystemEventCard("[Response interrupted by user]") },
+  { id: "response-interrupted", group: "Thread status", where: "AbortNoticeBadge, cards.tsx:386 (the runtime restarted, time recorded)", thread: true, node: abortNotice(ABORT_CLOSER_TEXT, { rollupKey: "interrupted-turn", data: { reason: "gateway_restart", interruptedAt: ABORT_CUT_OFF_AT } }) },
+  { id: "response-interrupted-noticed", group: "Thread status", where: "AbortNoticeBadge, cards.tsx:386 (no cause or time recorded)", thread: true, node: abortNotice(ABORT_CLOSER_TEXT, { rollupKey: "interrupted-turn", data: { reason: "run_ended" } }) },
+  { id: "response-interrupted-stored", group: "Thread status", where: "AbortNoticeBadge, cards.tsx:386 (a row an older build stored)", thread: true, node: abortNotice(ABORT_OLD_CLOSER_TEXT, { rollupKey: "interrupted-turn" }) },
+  { id: "response-stopped", group: "Thread status", where: "AbortNoticeBadge, cards.tsx:386 (Stop)", thread: true, node: abortNotice("[Response interrupted by user]", { data: { reason: "user_stop", interruptedAt: ABORT_CUT_OFF_AT } }) },
+  { id: "response-timed-out", group: "Thread status", where: "AbortNoticeBadge, cards.tsx:386 (another abort reason)", thread: true, node: abortNotice("[Response interrupted: The response timed out.]", { data: { reason: "request_timeout", interruptedAt: ABORT_CUT_OFF_AT } }) },
+  { id: "response-interrupted-text", group: "Thread status", where: "AbortNoticeBadge, cards.tsx:386 (text alone, no marker)", thread: true, node: parseSystemEventCard("[Response interrupted by user]") },
   { id: "sentry-ok", group: "Thread status", where: "SentryOkBadge, cards.tsx:351", thread: true, node: parseSystemEventCard("SENTRY_OK") },
   { id: "sentry-check", group: "Thread status", where: "SentryCheckBadge, cards.tsx:358", thread: true, node: parseSystemEventCard("Read SENTRY.md if it exists and follow it.") },
   { id: "async-command", group: "Thread status", where: "AsyncCommandCard, cards.tsx:375", thread: true, node: parseSystemEventCard("An async command you ran earlier has completed.") },

@@ -210,16 +210,6 @@ export function statusStyle(status: string) {
 
 // ── System event markers ─────────────────────────────────────────────
 
-// Matches both the canonical user-stop notice and the reason-tagged form
-// "[Response interrupted: <reason>]" emitted for non-user aborts.
-export const ABORT_NOTICE_RE = /\[Response interrupted(?::\s*[^\]]+|\s+by user)?\]/;
-
-/** Pull the human reason out of an abort notice, if present. */
-export function parseAbortNoticeReason(text: string): string | null {
-  const m = text.match(/\[Response interrupted(?::\s*([^\]]+)|\s+by user)?\]/);
-  if (!m) return null;
-  return m[1]?.trim() ?? "You stopped this response.";
-}
 // Sentry (formerly "heartbeat") ack + poll detection. Accept the legacy
 // HEARTBEAT_OK token / HEARTBEAT.md prompt as well as the new SENTRY ones so
 // in-flight messages from older runtimes still render as the right badge.

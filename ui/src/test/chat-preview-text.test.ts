@@ -145,6 +145,11 @@ const ROWS: Row[] = [
   ["spoken reply", "[[e:say]]The forecast is dry.[[/e:say]] I have sent the details too.", "The forecast is dry. I have sent the details too."],
   ["interrupted reply", "Here is the plan [Response interrupted by user]", "Here is the plan"],
   [
+    "interrupted turn, with the time the closer states",
+    "Here is the plan [Response interrupted at 2:03:22pm 11/Nov/2026 UTC: the gateway restarted before the previous run replied. The user message above may not have been acted on.]",
+    "Here is the plan",
+  ],
+  [
     "voice interrupt keeps the caller's words",
     '[[e:voice-interrupt]] The user interrupted while you were saying: "the forecast".\nIf asked to continue, pick up from where you left off.\n\nActually, what about tomorrow?',
     "Actually, what about tomorrow?",

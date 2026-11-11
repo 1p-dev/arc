@@ -7,7 +7,7 @@ describe("SystemNoticeCard explicit notice visibility", () => {
   it("announces an interrupted response as a polite, atomic status", () => {
     render(
       <SystemNoticeCard
-        system={{ type: "abort", severity: "warn" }}
+        system={{ type: "abort", severity: "warn", data: { reason: "user_stop" } }}
         text="[Response interrupted by user]"
       />,
     );
@@ -15,7 +15,7 @@ describe("SystemNoticeCard explicit notice visibility", () => {
     const notice = screen.getByRole("status");
     expect(notice).toHaveAttribute("aria-live", "polite");
     expect(notice).toHaveAttribute("aria-atomic", "true");
-    expect(notice).toHaveTextContent("Response interrupted — You stopped this response.");
+    expect(notice).toHaveTextContent("Response interrupted: you stopped it");
     expect(notice.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
   });
 

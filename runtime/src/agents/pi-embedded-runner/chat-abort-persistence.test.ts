@@ -46,6 +46,7 @@ describe("chat abort persistence", () => {
       abortOrigin: "rpc",
       abortReason: "user_stop",
     });
+    const stoppedAt = __testing.peek("run-1")?.queuedAt;
 
     expect(
       persistPendingChatAbortToSessionManager({
@@ -71,11 +72,14 @@ describe("chat abort persistence", () => {
       role: "assistant",
       content: [{ type: "text", text: "[Response interrupted by user]" }],
       idempotencyKey: "run-1:abort-notice",
+      // The marker the chat draws its line from: why, and when the stop was
+      // asked for.
       playerOneSystem: {
         type: "abort",
-        data: { reason: "user_stop" },
+        data: { reason: "user_stop", interruptedAt: stoppedAt },
       },
     });
+    expect(stoppedAt).toEqual(expect.any(Number));
     expect(__testing.peek("run-1")).toBeUndefined();
   });
 
