@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Team } from "@/gateway/teamsApi";
+import { TeamRefusalError, type Team } from "@/gateway/teamsApi";
 
 const state = vi.hoisted(() => ({
   projectsEnabled: true,
@@ -260,5 +260,49 @@ describe("the Teams page follows the project on screen", () => {
     renderPage();
     expect(screen.getByText("Loading project scope...")).toBeInTheDocument();
     expect(state.listTeams).not.toHaveBeenCalled();
+  });
+});
+
+describe("the New team dialog", () => {
+  async function openDialog() {
+    renderPage();
+    await screen.findByRole("heading", { name: "Alpha team" });
+    fireEvent.click(screen.getByRole("button", { name: "New team" }));
+    return within(await screen.findByRole("dialog"));
+  }
+
+  it("caps the name and the summary at the contract's length", async () => {
+    const dialog = await openDialog();
+    expect(dialog.getByLabelText("Name")).toHaveAttribute("maxLength", "80");
+    expect(dialog.getByLabelText("Summary")).toHaveAttribute("maxLength", "200");
+  });
+
+  it("keeps both fields' text on a refusal that names the summary, and marks only the summary", async () => {
+    const sentence = "The summary is too long: it can be at most 200 characters. Shorten it and try again.";
+    state.createTeam.mockRejectedValue(new TeamRefusalError(sentence, "team_text_invalid", "summary"));
+    const dialog = await openDialog();
+    fireEvent.change(dialog.getByLabelText("Name"), { target: { value: "Gamma" } });
+    fireEvent.change(dialog.getByLabelText("Summary"), { target: { value: "Writes things" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Create team" }));
+    const summary = dialog.getByLabelText("Summary");
+    await waitFor(() => expect(summary).toHaveAttribute("aria-invalid", "true"));
+    expect(summary).toHaveAccessibleDescription(sentence);
+    expect(summary).toHaveValue("Writes things");
+    expect(dialog.getByLabelText("Name")).toHaveValue("Gamma");
+    expect(dialog.getByLabelText("Name")).not.toHaveAttribute("aria-invalid");
+  });
+
+  it.each([
+    ["a refusal that names no field", new TeamRefusalError("There is no project project-z.", "project_not_found")],
+    ["a dropped frame", new TeamRefusalError("The connection closed.", "UNAVAILABLE", undefined, false)],
+  ])("says %s for the dialog as a whole and marks no field", async (_case, refusal) => {
+    state.createTeam.mockRejectedValue(refusal);
+    const dialog = await openDialog();
+    fireEvent.change(dialog.getByLabelText("Name"), { target: { value: "Gamma" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Create team" }));
+    expect(await dialog.findByText(refusal.message)).toBeInTheDocument();
+    expect(dialog.getByLabelText("Name")).not.toHaveAttribute("aria-invalid");
+    expect(dialog.getByLabelText("Summary")).not.toHaveAttribute("aria-invalid");
+    expect(dialog.getByLabelText("Name")).toHaveValue("Gamma");
   });
 });
