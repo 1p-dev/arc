@@ -329,6 +329,17 @@ describe("Agents project scope", () => {
     expect(document.querySelectorAll("[data-remote-agent-badge]")).toHaveLength(1);
   });
 
+  it("fills the top of each card with the agent's picture and sets the name on it", () => {
+    state.allProjects = true;
+
+    renderPage("/agents?view=cards");
+
+    const picture = screen.getByRole("img", { name: "Alpha Agent" });
+    const heading = screen.getByRole("heading", { name: "Alpha Agent" });
+    expect(picture).toHaveClass("absolute", "inset-0", "h-full", "w-full", "object-cover");
+    expect(picture.parentElement).toContainElement(heading);
+  });
+
   it("keeps fitting tabs beside All and moves only the remainder into the ellipsis", async () => {
     let viewportWidth = 1_000;
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function () {
