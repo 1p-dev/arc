@@ -273,10 +273,20 @@ describe("who is who on the map, when every face is the same agent", () => {
       screen.getAllByTestId("team-tree-node").find((candidate) => candidate.getAttribute("aria-label")?.startsWith(key))!;
     return { node };
   };
-  /** The hover card is the tooltip a face opens; Radix renders its words twice (once for screen readers). */
+  /** The hover card is the tooltip a face opens; Radix renders it twice (once for screen readers), with the same markup. */
   const hoverCard = async (face: HTMLElement) => {
     fireEvent.focus(face);
-    return (await screen.findAllByRole("tooltip"))[0]!.textContent ?? "";
+    const card = (await screen.findAllByRole("tooltip"))[0]!;
+    return {
+      text: card.textContent ?? "",
+      pill: card.querySelector("[data-session-role]")?.textContent ?? null,
+      label: card.querySelector("[data-session-label]")?.textContent ?? null,
+      /** The team rows, each its quiet label and its value, top to bottom. */
+      teams: [...card.querySelectorAll("[data-session-teams] dt")].map((term) => [
+        term.textContent,
+        term.nextElementSibling?.textContent,
+      ]),
+    };
   };
 
   it("a manager and a worker show their roles on their faces", async () => {
@@ -293,28 +303,97 @@ describe("who is who on the map, when every face is the same agent", () => {
     expect(plain.getAttribute("aria-label")).toBe(DEEP);
     expect(plain.querySelector("[data-session-role]")).toBeNull();
     const card = await hoverCard(plain);
-    expect(card).not.toMatch(/Manager|Worker|team-7c41|team-a1b2/);
+    expect(card).toMatchObject({ pill: null, label: null, teams: [] });
+    expect(card.text).not.toMatch(/Main|Manager|Worker|team-7c41|team-a1b2/);
     // Outside an arc a label is a spawn handle, and the chat has a title: not shown.
-    expect(card).not.toContain("team-chat-main-9535a455");
+    expect(card.text).not.toContain("team-chat-main-9535a455");
+    // The agent's name, then the chat's title straight after it, as before there were roles.
+    expect(card.text.startsWith(`Mia${DEEP}`)).toBe(true);
   });
 
   it("a manager's hover card names its position's label, its team and the team it leads", async () => {
     await mountArc();
     const card = await hoverCard(screen.getAllByRole("button", { name: "Running the guide team, Manager" })[0]!);
-    expect(card).toContain("Manager");
-    expect(card).toContain("arc1-guide-lead · in team-7c41 · leads team-a1b2");
+    expect(card.pill).toBe("Manager");
+    expect(card.label).toBe("arc1-guide-lead");
+    expect(card.teams).toEqual([
+      ["Team", "team-7c41"],
+      ["Leads", "team-a1b2"],
+    ]);
   });
 
   it("a worker's hover card names its label and the team it is in", async () => {
     await mountArc();
     const card = await hoverCard(screen.getAllByRole("button", { name: "Checking the outreach pack, Worker" })[0]!);
-    expect(card).toContain("arc1-checker · in team-7c41");
-    expect(card).not.toContain("leads");
+    expect(card.label).toBe("arc1-checker");
+    expect(card.teams).toEqual([["Team", "team-7c41"]]);
   });
 
-  it("the main chat, which has no role and only leads, says the team it leads", async () => {
+  it("a hover card reads top to bottom: name and role, label, title, the teams, then the rest", async () => {
+    // One run-on line said all of it (operator, 2026-11-11: "it's not well
+    // formatted"); each fact now has a line of its own, in this order.
+    await mountArc();
+    const card = await hoverCard(screen.getAllByRole("button", { name: "Running the guide team, Manager" })[0]!);
+    expect(card.text).toMatch(/^MiaManagerarc1-guide-leadRunning the guide teamTeamteam-7c41Leadsteam-a1b2/);
+  });
+
+  it("a session with a label and no title says the label once", async () => {
+    mount(async () => ({
+      ok: true,
+      payload: {
+        tree: {
+          rootKey: ROOT,
+          rows: [
+            arcRows[0]!,
+            { ...row(HELPER, 1, ROOT), displayName: undefined, label: "arc1-hours", arcRole: "worker", arcTeam: "team-7c41" },
+          ],
+          truncated: false,
+        },
+      },
+    }));
+    const card = await hoverCard((await screen.findAllByRole("button", { name: "arc1-hours, Worker" }))[0]!);
+    expect(card.text).toMatch(/^MiaWorkerarc1-hoursTeamteam-7c41/);
+    expect(card.text.split("arc1-hours")).toHaveLength(2);
+  });
+
+  it("the main chat, which has no role and only leads, is marked Main and says the team it leads", async () => {
     const { node } = await mountArc();
-    expect(node(ROOT).querySelector("[data-session-role]")).toBeNull();
-    expect(await hoverCard(node(ROOT))).toContain("leads team-7c41");
+    const main = node(ROOT);
+    expect(main.getAttribute("aria-label")).toBe(`${ROOT}, Main`);
+    expect(main.querySelector("[data-session-role]")?.textContent).toBe("Main");
+    const card = await hoverCard(main);
+    expect(card.pill).toBe("Main");
+    expect(card.teams).toEqual([["Leads", "team-7c41"]]);
+  });
+
+  it("a chat outside an arc has no pill, though it has no role either and chats under it", async () => {
+    // The plain tree of the tests above: a chat, its helpers and theirs, none placed in a team.
+    mount(async () => ({ ok: true, payload: { tree: { rootKey: ROOT, rows: treeRows, truncated: false } } }));
+    await waitFor(() => expect(nodeKeys()).toEqual([ROOT, HELPER, OTHER, DEEP, DEEPER]));
+    expect(document.querySelector("[data-session-role]")).toBeNull();
+    const card = await hoverCard(screen.getAllByTestId("team-tree-node")[0]!);
+    expect(card).toMatchObject({ pill: null, label: null, teams: [] });
+  });
+
+  it("only the session that leads a team, is in none and has no role is Main", async () => {
+    // A role-less session inside a team is a member, not the main chat; a
+    // session with a role keeps its own word however many teams it leads.
+    mount(async () => ({
+      ok: true,
+      payload: {
+        tree: {
+          rootKey: ROOT,
+          rows: [
+            arcRows[0]!,
+            { ...row(HELPER, 1, ROOT), arcTeam: "team-7c41", arcTeamsLed: ["team-a1b2"] },
+            { ...row(OTHER, 1, ROOT), arcRole: "worker", arcTeamsLed: ["team-e5f6"] },
+            { ...row(DEEP, 2, HELPER), arcTeamsLed: [] },
+          ],
+          truncated: false,
+        },
+      },
+    }));
+    await waitFor(() => expect(screen.getAllByTestId("team-tree-node")).toHaveLength(4));
+    expect(nodeKeys()).toEqual([`${ROOT}, Main`, HELPER, `${OTHER}, Worker`, DEEP]);
   });
 });

@@ -20,7 +20,7 @@ import {
 } from "@/lib/avatarStack";
 import { isRemoteAgent } from "@/lib/agent-detail-policy";
 import { RemoteAgentBadge } from "@/components/agents/RemoteAgentBadge";
-import { SESSION_PILL_CLASS, SessionRoleBadge, sessionPlaceLine } from "@/components/chat/SessionPlace";
+import { SESSION_PILL_CLASS, SessionRoleBadge, SessionTeamRows, sessionPlace } from "@/components/chat/SessionPlace";
 import { ShowHelpersButton } from "@/components/chat/ShowHelpersButton";
 import { TeamTreeModal } from "@/components/chat/TeamTreeModal";
 import { useFreshHoverDelay } from "@/components/ui/fresh-hover-intent";
@@ -274,9 +274,11 @@ export function MemberDetail({ member, now }: { member: StripMember; now: number
     ...memberTimeline(m, now),
     count !== undefined ? `${count} message${count === 1 ? "" : "s"}` : undefined,
   ].filter(Boolean);
-  // In an arc every face may be the same agent: the role, the position's label
-  // and the teams say which session this is. Nothing for a chat outside one.
-  const place = sessionPlaceLine(m, summary);
+  // In an arc every face may be the same agent, so the card says which session
+  // this is, top to bottom: the role beside the name, the position's label
+  // (what tells one specialist from another), the title, then the teams. A
+  // chat outside an arc has none of them and reads as it always did.
+  const label = sessionPlace(m)?.label;
   return (
     <div className="flex w-60 max-w-[calc(100vw-2rem)] items-start gap-3 py-1 text-left">
       <img
@@ -297,10 +299,15 @@ export function MemberDetail({ member, now }: { member: StripMember; now: number
           {isParent && <span className={SESSION_PILL_CLASS}>Parent chat</span>}
           <SessionRoleBadge session={m} />
         </div>
-        {place && <div className="mt-0.5 text-xs leading-4 text-muted-foreground">{place}</div>}
-        {summary && (
+        {label && (
+          <div data-session-label className="mt-0.5 break-words text-xs font-medium leading-4 text-popover-foreground">
+            {label}
+          </div>
+        )}
+        {summary && summary !== label && (
           <div className="mt-0.5 text-xs leading-4 text-muted-foreground">{summary}</div>
         )}
+        <SessionTeamRows session={m} />
         {description && (
           <div className="mt-1 line-clamp-3 text-xs leading-4 text-muted-foreground">{description}</div>
         )}

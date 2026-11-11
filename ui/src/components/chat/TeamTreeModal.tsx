@@ -654,7 +654,7 @@ export function TeamTreeModal({
                         )}
                       </span>
                       {/* The role on the face's bottom edge (operator, 2026-11-11:
-                          every face is the same agent, so say manager or worker).
+                          every face is the same agent, so say main, manager or worker).
                           Centred by layout, never a transform, which blurs small text. */}
                       {sessionRoleWord(node) && (
                         <span className="pointer-events-none absolute inset-x-0 top-full z-10 -mt-2 flex justify-center">

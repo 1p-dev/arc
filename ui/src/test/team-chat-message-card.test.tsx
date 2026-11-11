@@ -414,6 +414,27 @@ describe("TeamChatMessageCard says which sessions a message is between", () => {
     expect(screen.getAllByText("Eira")[0]!.closest("div")?.textContent).toBe("EiratoEira");
   });
 
+  it("the main chat, which only leads a team, is marked Main beside its name", () => {
+    const { container } = renderBetween([
+      session(MANAGER, { displayName: "Repair café launch pack", arcTeamsLed: ["team-7c41"] }),
+      session(WORKER, { arcRole: "manager", arcTeam: "team-7c41", arcTeamsLed: ["team-a1b2"] }),
+    ]);
+    expect([...container.querySelectorAll("[data-session-role]")].map((badge) => badge.textContent)).toEqual([
+      "Main",
+      "Manager",
+    ]);
+  });
+
+  it("a chat outside an arc has no pill: no role is not what makes a main chat", () => {
+    // Titled, described and labelled, and in no team and leading none.
+    const { container } = renderBetween([
+      session(MANAGER, { displayName: "Planning the launch", description: FULL, label: "team-chat-main-9535a455" }),
+      session(WORKER, { displayName: "Looking up the venue's address", arcTeamsLed: [] }),
+    ]);
+    expect(container.querySelector("[data-session-role]")).toBeNull();
+    expect(screen.queryByText("Main")).toBeNull();
+  });
+
   it("a title is shown as each side's short line", () => {
     renderBetween([manager, session(WORKER, { displayName: "Finishing the outreach pack check", arcRole: "worker" })]);
     expect(screen.getByText("Running the guide team")).toBeInTheDocument();
