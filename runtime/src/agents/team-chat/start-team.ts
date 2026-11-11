@@ -114,32 +114,39 @@ function choiceView(choice: PlacementChoice): ChoiceView {
   };
 }
 
-function consideredText(scope: PlacementScope): string {
-  if (scope.among === "any") {
-    return "every agent you can start in this project";
-  }
+/** The teams considered, as the result names them. */
+function teamsText(scope: PlacementScope): string {
   const names = scope.teams.map((team) => team.name).join(", ");
   return scope.among === "my_teams" ? `your teams (${names})` : `team ${names}`;
 }
 
-/** Why the work went to the fallback, what became of it, and the wider choice the caller can make. */
-function fallbackNote(outcome: PlacementOutcome, considered: string): string | undefined {
+function consideredText(scope: PlacementScope): string {
+  return scope.among === "any" ? "every agent you can start in this project" : teamsText(scope);
+}
+
+/**
+ * Why the work went to the fallback, what became of it, and the wider choice
+ * the caller can make: without `team`, which never goes beside `among`.
+ */
+function fallbackNote(outcome: PlacementOutcome, teamNamed: boolean): string | undefined {
   const fallback = outcome.fallback;
   if (!fallback) {
     return undefined;
   }
+  const noOne =
+    outcome.scope.among === "any" ? "No agent you can start in this project" : `No one in ${teamsText(outcome.scope)}`;
   const why =
     fallback.reason === "no-fit"
-      ? `No one in ${considered} clearly fits this work`
+      ? `${noOne} clearly fits this work`
       : fallback.reason === "no-candidates"
-        ? `No one in ${considered} can be started for this work`
+        ? `${noOne} can be started for this work`
         : `Placement could not ask a model (${fallback.detail ?? "none answered"})`;
   const then = outcome.chosen
     ? ", so General was started as the fallback."
     : ", and General, the fallback, cannot be started from here, so nothing was started. Name the agent with agentId to start one.";
   const wider =
     fallback.reason !== "not-asked" && outcome.scope.wider.length > 0
-      ? ` For a wider choice, start again with among ${outcome.scope.wider.map((among) => `"${among}"`).join(" or ")}.`
+      ? ` For a wider choice, start again ${teamNamed ? "without team, " : ""}with among ${outcome.scope.wider.map((among) => `"${among}"`).join(" or ")}.`
       : "";
   return `${why}${then}${wider}`;
 }
@@ -150,15 +157,14 @@ function notInProjectLine(missing: PlacementScope["notInProject"], callerIsMain:
 }
 
 /** Who was chosen, from which team and as what, which path decided, who came next, and what was left out. */
-export function placementView(outcome: PlacementOutcome, callerAgentId: string): PlacementView {
-  const considered = consideredText(outcome.scope);
+export function placementView(outcome: PlacementOutcome, callerAgentId: string, teamNamed: boolean): PlacementView {
   const listed = outcome.next.map(choiceView);
-  const note = fallbackNote(outcome, considered);
+  const note = fallbackNote(outcome, teamNamed);
   return {
     ...(outcome.chosen ? { chosen: choiceView(outcome.chosen) } : {}),
     decidedBy: outcome.decidedBy,
     ...(outcome.model ? { model: outcome.model } : {}),
-    considered,
+    considered: consideredText(outcome.scope),
     ...(listed.length > 0 ? (outcome.fallback ? { closest: listed } : { next: listed }) : {}),
     ...(note ? { note } : {}),
     ...(outcome.scope.notInProject.length > 0
@@ -234,7 +240,7 @@ export async function resolveStartTeam(params: {
   if (!answer.ok) {
     return refuse(answer.message);
   }
-  const placement = placementView(answer.outcome, caller);
+  const placement = placementView(answer.outcome, caller, shape.team !== undefined);
   const chosen = answer.outcome.chosen;
   if (!chosen) {
     return { ok: false, result: jsonResult({ status: "not_placed", placement }) };

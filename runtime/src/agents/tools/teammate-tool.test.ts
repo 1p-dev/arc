@@ -59,6 +59,8 @@ describe("teammate tool", () => {
     expect(props.among?.description).toContain("it never widens itself");
     expect(props.team?.description).toMatch(/^start only\. /);
     expect(props.team?.description).toContain("Not arcTeam");
+    // Left out under among my_teams the chat works in the chosen member's team, not this chat's.
+    expect(props.team?.description).toContain("Left out: the team it is placed from, else this chat's.");
   });
 
   it("requires a sessionKey or label for send", async () => {

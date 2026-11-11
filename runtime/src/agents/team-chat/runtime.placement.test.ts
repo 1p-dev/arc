@@ -266,6 +266,26 @@ describe("a start that names no agent", () => {
     expect(result.details).toMatchObject({ team: { id: OPS.id, name: "Ops" }, role: "specialist" });
   });
 
+  it("within a team it names, with no clear fit, says to leave team out for a wider choice", async () => {
+    const { execute, created } = harness({ fits: { dot: 0.1 } });
+    const result = await execute(start({ team: "ops" }));
+
+    expect(created()).toEqual(["general"]);
+    expect((result.details as { placement: { note: string } }).placement.note).toBe(
+      'No one in team Ops clearly fits this work, so General was started as the fallback. For a wider choice, start again without team, with among "my_teams" or "any".',
+    );
+  });
+
+  it("among any, with no clear fit, says no agent the caller can start fits", async () => {
+    const { execute, created } = harness({ starter: { team: LEGAL.id }, fits: {} });
+    const result = await execute(start({ among: "any" }));
+
+    expect(created()).toEqual(["general"]);
+    expect((result.details as { placement: { note: string } }).placement.note).toBe(
+      "No agent you can start in this project clearly fits this work, so General was started as the fallback.",
+    );
+  });
+
   it("among any considers every agent the caller can start, and the chat stays in its starter's team", async () => {
     const { execute, created, placed } = harness({ starter: { team: LEGAL.id }, fits: { dot: 0.8 } });
     const result = await execute(start({ among: "any" }));

@@ -147,7 +147,7 @@ const TeammateToolSchema = Type.Object({
       minLength: 1,
       maxLength: 128,
       description:
-        "start only. A team in this chat's project, by id or name: the new chat works in it, with its member's role, and with no agentId its members are considered. Left out, it stays in this chat's team. Not arcTeam.",
+        "start only. A team in this chat's project, by id or name: the new chat works in it, as its member's role, and with no agentId its members are considered. Left out: the team it is placed from, else this chat's. Not arcTeam.",
     }),
   ),
   among: Type.Optional(
