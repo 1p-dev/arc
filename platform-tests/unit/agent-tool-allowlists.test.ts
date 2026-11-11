@@ -405,8 +405,8 @@ describe("agent tool allowlists", () => {
    * The reasoning is recorded on the tool itself, in
    * `runtime/src/agents/tools/search-index-tools.ts`.
    *
-   * `general` and `coder` are both worker-grouped (`coder` is the deprecated
-   * alias of `worker`), so WORKER_TOOLS is the list that decides for both.
+   * `general` and `coder` are both worker-grouped, so WORKER_TOOLS is the
+   * list that decides for both.
    */
   describe("search index controls", () => {
     it("keeps the indexer's status and rebuild on the main management surface", () => {
@@ -420,7 +420,6 @@ describe("agent tool allowlists", () => {
         expect(role).not.toContain("search_index_status");
         expect(role).not.toContain("search_reindex");
       }
-      expect(resolveTools("coder").alsoAllow ?? []).not.toContain("search_index_status");
       expect(resolveTools("worker").alsoAllow ?? []).not.toContain("search_index_status");
     });
 
@@ -429,7 +428,7 @@ describe("agent tool allowlists", () => {
       expect(COORDINATOR_TOOLS).toContain("search_query");
       expect(WORKER_TOOLS).toContain("search_query");
       expect(SUPPORT_TOOLS).not.toContain("search_query");
-      expect(resolveTools("coder").alsoAllow ?? []).toContain("search_query");
+      expect(resolveTools("worker").alsoAllow ?? []).toContain("search_query");
     });
 
     it("bundles all three in one toolset, so only main can load it whole", () => {

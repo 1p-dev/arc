@@ -106,6 +106,8 @@ describe("what can be asked for", () => {
     expect(await host.checkChange?.(helper, { kind: "tools", group: "wizards", allow: [], deny: [] })).toContain(
       'no tool group "wizards"',
     );
+    // The former name of the worker group is still a group to ask for.
+    expect(await host.checkChange?.(helper, { kind: "tools", group: "coder", allow: [], deny: [] })).toBeNull();
     expect(await host.checkChange?.(helper, { kind: "workspaces", share: ["ws-nope"], unshare: [] })).toContain(
       'no workspace "ws-nope"',
     );

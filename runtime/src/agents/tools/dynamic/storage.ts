@@ -16,6 +16,7 @@ import * as fs from "fs";
 import * as fsp from "fs/promises";
 import * as path from "path";
 import { resolvePlayerOneStateDir } from "../../../canon/paths.js";
+import { writeTextFileAtomicSync } from "../../../infra/json-file.js";
 import { validateDefinition, type DynamicToolDefinition } from "./schema.js";
 
 function rootDir(): string {
@@ -106,6 +107,19 @@ export async function writeDefinition(def: DynamicToolDefinition): Promise<void>
   }
   await fsp.mkdir(toolDir(def.name), { recursive: true });
   await fsp.writeFile(definitionPath(def.name), JSON.stringify(def, null, 2) + "\n", "utf-8");
+}
+
+/**
+ * Write back a definition that is already on disk, synchronously, for a boot
+ * migration that moves one of its fields. Unlike `writeDefinition` it is not
+ * validated: a definition an older build wrote may not pass a rule added since,
+ * and a migration must still be able to carry it. The file is replaced whole or
+ * not at all, and keeps its mode.
+ */
+export function rewriteDefinitionSync(def: DynamicToolDefinition): void {
+  const target = definitionPath(def.name);
+  const mode = fs.statSync(target).mode & 0o777;
+  writeTextFileAtomicSync(target, JSON.stringify(def, null, 2) + "\n", { mode });
 }
 
 /**

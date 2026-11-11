@@ -11,6 +11,7 @@ import {
   setAgentToolConfig,
   TOOL_CONFIG_VERSION,
 } from "../../runtime/src/agents/tools/registry/agent-tool-config.js";
+import { isKnownGroup, listGroups, readToolGroup } from "../../runtime/src/agents/tools/policy/agent-groups.js";
 
 /**
  * Chunk 05 characterisation: the per-agent tool-config store in
@@ -197,6 +198,71 @@ describe("TOOL_CONFIG_VERSION migration on load", () => {
     expect(log).toHaveBeenCalledWith(
       `[agent-tool-config] migrated v0 -> v${CURRENT_TOOL_CONFIG_VERSION}: kept 0 per-agent override(s); dropped 0 retired tool name(s)`,
     );
+  });
+});
+
+describe("a stored override under the former `coder` group", () => {
+  // `coder` was `worker` under a second name until agent profiles phase 4. An
+  // entry this build does not know the group of is dropped from memory with
+  // both of its lists, so without the read below an operator's deny list on a
+  // coder-grouped agent would have gone in silence, and the agent's tools with
+  // it. What may move is the spelling of the group, and nothing else.
+  const lists = { alsoAllow: ["customer_runtime_tool", "oc_cron"], deny: ["exec", "web_search"] };
+  const coder = { group: "coder", ...lists, updatedAt: 1000 };
+  const asWorker = { group: "worker", ...lists, updatedAt: 1000 };
+
+  it("is no longer a group, and is read as worker", () => {
+    expect(isKnownGroup("coder")).toBe(false);
+    expect(listGroups().map((group) => group.id)).not.toContain("coder");
+    expect(readToolGroup("coder")).toBe("worker");
+    // Only the one former name: nothing else is mapped, whatever its case.
+    expect(readToolGroup("Coder")).toBeNull();
+    expect(readToolGroup("wizard")).toBeNull();
+    expect(readToolGroup(undefined)).toBeNull();
+    expect(readToolGroup("worker")).toBe("worker");
+  });
+
+  it("is rewritten to worker by the migration with both lists and the stamp as they were", () => {
+    writeState({
+      toolConfigVersion: CURRENT_TOOL_CONFIG_VERSION - 1,
+      toolConfig: { ada: coder, bo: { group: "main", alsoAllow: [], deny: ["exec"] } },
+      ownerAgent: { ada: "main" },
+    });
+    vi.spyOn(console, "log").mockImplementation(() => {});
+
+    loadToolConfigCache();
+
+    expect(readState()).toEqual({
+      toolConfigVersion: CURRENT_TOOL_CONFIG_VERSION,
+      toolConfig: { ada: asWorker, bo: { group: "main", alsoAllow: [], deny: ["exec"] } },
+      ownerAgent: { ada: "main" },
+    });
+    expect(getAgentToolConfig("ada")).toEqual(asWorker);
+  });
+
+  it("keeps its lists when an older build stores it again after the migration has run", async () => {
+    // A rollback and back: the older build's Tools tab still offers the group,
+    // and the version is already stamped, so the migration never looks again.
+    writeState({ toolConfigVersion: CURRENT_TOOL_CONFIG_VERSION, toolConfig: { ada: coder } });
+    const before = readBytes();
+
+    loadToolConfigCache();
+
+    expect(readBytes()).toBe(before);
+    expect(getAgentToolConfig("ada")).toEqual(asWorker);
+
+    // The next save of anything writes the name the group has now.
+    await setAgentToolConfig("bo", { group: "worker" });
+    expect((readState().toolConfig as Record<string, unknown>).ada).toEqual(asWorker);
+  });
+
+  it("is not stored again by a save that says the same thing", async () => {
+    writeState({ toolConfigVersion: CURRENT_TOOL_CONFIG_VERSION, toolConfig: { ada: coder } });
+    loadToolConfigCache();
+    const before = readBytes();
+
+    expect(await setAgentToolConfig("ada", { group: "worker", ...lists })).toEqual(asWorker);
+    expect(readBytes()).toBe(before);
   });
 });
 

@@ -348,7 +348,6 @@ export interface ToolGroupInfo {
   id: string;
   label: string;
   description: string;
-  deprecated: boolean;
   notes?: string;
   template: ResolvedToolConfig;
 }

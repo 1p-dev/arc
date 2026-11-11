@@ -50,7 +50,7 @@ describe("shipped group templates carry no retired tool name (#658)", () => {
   it("still grants hosting to every active role", () => {
     // The control for the test above: it would also pass if the templates had
     // lost the capability rather than the dead name.
-    for (const group of ["main", "coordinator", "worker", "coder"] as const) {
+    for (const group of ["main", "coordinator", "worker"] as const) {
       expect(namesIn(getGroupTemplate(group))).toContain("hosting");
       expect(namesIn(getGroupTemplate(group))).not.toContain("host_site");
     }

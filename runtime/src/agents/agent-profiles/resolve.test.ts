@@ -31,7 +31,6 @@ describe("inferAgentProfile, in the tool policy's order", () => {
 
   it("lets a stored tool group win over the default flag and the tool base", () => {
     expect(inferAgentProfile({ ...base, isDefault: true, storedToolGroup: "coordinator" })).toBe("coordinator");
-    expect(inferAgentProfile({ ...base, storedToolGroup: "coder" })).toBe("worker");
     expect(inferAgentProfile({ ...base, storedToolGroup: "support" })).toBe("public");
     expect(inferAgentProfile({ ...base, toolPolicyProfile: "messaging", storedToolGroup: "worker" })).toBe("worker");
   });

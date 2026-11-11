@@ -215,6 +215,7 @@ const ROUTED_THROUGH_THE_RESOLVER = [
   "agents/tools/policy/allowlist.ts",
   "agents/tools/policy/operator-tool-grant.ts",
   "agents/tools/policy/operator-devices.ts",
+  "agents/tools/registry/former-group-dynamic-tools.ts",
   "agents/tools/share/widen.ts",
   "agents/tools/summarise-file-tool.ts",
   "agents/tools/timer-tool.ts",

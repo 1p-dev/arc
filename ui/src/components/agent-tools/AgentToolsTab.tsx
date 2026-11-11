@@ -9,7 +9,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Notice, NoticeText } from "@/components/ui/notice";
 import {
   AlertDialog,
@@ -372,14 +371,7 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
           <SelectContent>
             {catalogue.groups.map((g) => (
               <SelectItem key={g.id} value={g.id}>
-                <span className="flex items-center gap-2">
-                  <span>{g.label}</span>
-                  {g.deprecated ? (
-                    <Badge variant="outline" className="text-[10px]">
-                      deprecated
-                    </Badge>
-                  ) : null}
-                </span>
+                {g.label}
               </SelectItem>
             ))}
           </SelectContent>

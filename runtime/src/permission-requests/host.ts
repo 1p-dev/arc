@@ -22,7 +22,7 @@ import { getAgentOwner } from "../agents/sandbox/ownership.js";
 import { isActiveSandboxMode } from "../agents/sandbox/sandboxed-agents.js";
 import { applyWorkspaceShares } from "../agents/sandbox/workspace-shares.js";
 import { applyModelDefaultChange, resolveModelDefaultChange } from "../agents/tools/model-defaults.js";
-import { isKnownGroup } from "../agents/tools/policy/agent-groups.js";
+import { readToolGroup } from "../agents/tools/policy/agent-groups.js";
 import { applyAgentToolRequest, isKnownToolName, readAgentEntry } from "../agents/tools/rpc.js";
 import type { PermissionRequestChange } from "../canon/permission-requests.js";
 import { askOperator, cancelOperatorRequestByDedupeKey } from "../channels/operator/registry.js";
@@ -65,7 +65,7 @@ async function checkChange(_target: PermissionRequestAgent, change: PermissionRe
     if (unknown) {
       return `there is no tool "${unknown}"; find the right one with context_search (attach: ["tools"])`;
     }
-    if (change.group !== undefined && !isKnownGroup(change.group)) {
+    if (change.group !== undefined && !readToolGroup(change.group)) {
       return `there is no tool group "${change.group}"`;
     }
   }

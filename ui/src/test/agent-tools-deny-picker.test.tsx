@@ -56,7 +56,6 @@ vi.mock("@/monitors/hooks", () => ({
           id: "worker",
           label: "Worker",
           description: "Executes domain work.",
-          deprecated: false,
           template: { profile: "coding", alsoAllow: GROUP_ALSO_ALLOW },
         },
       ],

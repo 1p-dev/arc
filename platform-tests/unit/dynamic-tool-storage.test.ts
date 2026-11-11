@@ -244,6 +244,21 @@ describe("catalogue targeting", () => {
     expect(getToolByName("sandbox_pending_tool")?.name).toBe("sandbox_pending_tool");
   });
 
+  it("matches a group by the name the definition gives, so one still aimed at the former `coder` group reaches no worker", () => {
+    // `coder` agents are `worker` agents now, but the two names are not read as
+    // one here: that would hand each group's tools to the other's agents. The
+    // tool config migration re-aims such a tool at the agents that were `coder`
+    // by id (agent-tool-config-former-group-dynamic-tools.test.ts).
+    setCatalogue([
+      def("aimed_at_coder", { verification: verified, availableToAgents: [], availableToGroups: ["coder"] }),
+      def("aimed_at_worker", { verification: verified, availableToAgents: [], availableToGroups: ["worker"] }),
+      def("aimed_at_main", { verification: verified, availableToAgents: [], availableToGroups: ["main"] }),
+    ]);
+    expect(listToolsForAgent("ada", "worker")).toEqual(["aimed_at_worker"]);
+    expect(listToolsForGroup("worker")).toEqual(["aimed_at_worker"]);
+    expect(listToolsForGroup("main")).toEqual(["aimed_at_main"]);
+  });
+
   it("grandfathers a definition with no verification field at all", () => {
     setCatalogue([def("sandbox_legacy_tool", { verification: undefined, availableToGroups: ["support"] })]);
     expect(listToolsForGroup("support")).toEqual(["sandbox_legacy_tool"]);

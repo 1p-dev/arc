@@ -32,8 +32,8 @@ import { isKnownCoreToolId, listToolProfileGrants } from "../tool-catalog.js";
 import { listToolsForAgent } from "./dynamic/catalogue.js";
 import {
   getGroupTemplate,
-  isKnownGroup,
   listGroups,
+  readToolGroup,
   sameResolvedConfig,
   type ResolvedToolConfig,
   type ToolGroup,
@@ -193,7 +193,10 @@ async function handleSet(ctx: GatewayMethodContext, logger: Logger): Promise<voi
     return;
   }
 
-  if (!isKnownGroup(params.group ?? "")) {
+  // A tab loaded before a group's name went still sends the old one; it is
+  // stored under the name the group has now.
+  const group = readToolGroup(params.group);
+  if (!group) {
     ctx.respond(false, { error: "invalid_group", value: params.group });
     return;
   }
@@ -210,7 +213,7 @@ async function handleSet(ctx: GatewayMethodContext, logger: Logger): Promise<voi
   let stored;
   try {
     stored = await setAgentToolConfig(agentId, {
-      group: params.group as ToolGroup,
+      group,
       alsoAllow,
       deny,
     });
@@ -253,9 +256,10 @@ export async function applyAgentToolRequest(
   if (!stored && isRetainedAgentToolPolicy(currentTools, agentId, false)) {
     throw new Error(`${agentId} has a custom restricted tool policy. Change it on its Tools tab.`);
   }
-  const group = change.group ?? stored?.group ?? inferGroupFromConfig(currentTools);
-  if (!isKnownGroup(group)) {
-    throw new Error(`There is no tool group "${group}".`);
+  const named = change.group ?? stored?.group ?? inferGroupFromConfig(currentTools);
+  const group = readToolGroup(named);
+  if (!group) {
+    throw new Error(`There is no tool group "${named}".`);
   }
   const allow = new Set(change.allow);
   const deny = new Set(change.deny);

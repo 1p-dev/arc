@@ -493,7 +493,7 @@ describe("ordinary-agent runtime-tool policy floor", () => {
     // changed template that breaks this would make the sweep retain a RESOLVED
     // policy for ever, which is the opposite mistake from #588. Walk every
     // group so the author of such a template finds out here.
-    const groups = ["main", "coordinator", "coder", "worker", "support", "engram", "passthrough"] as const;
+    const groups = ["main", "coordinator", "worker", "support", "engram", "passthrough"] as const;
     for (const group of groups) {
       const resolved = resolveTools(group);
       expect(

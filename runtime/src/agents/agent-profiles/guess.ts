@@ -41,7 +41,6 @@ export type AgentProfileFacts = {
 const PROFILE_OF_TOOL_GROUP: Readonly<Record<ToolGroup, AgentProfileId>> = {
   main: "main",
   coordinator: "coordinator",
-  coder: "worker",
   worker: "worker",
   engram: "engram",
   support: "public",

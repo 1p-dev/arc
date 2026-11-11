@@ -29,13 +29,15 @@ import {
   updatePluginStateFileSync,
 } from "../../agent-record/plugin-state-file.js";
 import { ENGRAM_AGENT_ID } from "../../policy/system-agents.js";
-import { isKnownGroup, type ToolGroup } from "../policy/agent-groups.js";
+import { isKnownGroup, readToolGroup, type ToolGroup } from "../policy/agent-groups.js";
+import { currentToolGroupName } from "../policy/former-group-names.js";
 import {
   normaliseStaleToolName,
   RENAMED_TOOL_ALIASES,
   STORED_POLICY_LISTS,
   type StoredPolicyList,
 } from "../policy/stale-tool-name.js";
+import { carryDynamicToolReachAcrossFormerGroups } from "./former-group-dynamic-tools.js";
 
 /**
  * Per-agent tool overrides live in plugin-state.json, which the config audit
@@ -78,7 +80,9 @@ function parseToolConfigMap(raw: unknown): ToolConfigMap {
       continue;
     }
     const v = value as Record<string, unknown>;
-    const group = typeof v.group === "string" && isKnownGroup(v.group) ? v.group : null;
+    // A former group name is read as its group, so the entry keeps its lists:
+    // dropped as unknown, an operator's deny list would be lost in silence.
+    const group = readToolGroup(v.group);
     if (!group) {
       continue;
     }
@@ -196,6 +200,16 @@ function parseToolConfigMap(raw: unknown): ToolConfigMap {
  * v17 → v18 (2026-11-10): `pins` added to `TOOLS_ANY_ACTIVE`: files, texts,
  *   skills and tools any session pins to itself or below it. Loadable only;
  *   the re-resolve lets an existing agent load it.
+ * v18 → v19 (2026-11-11): the `coder` group is gone (agent profiles, phase 4).
+ *   It was `worker` under a second name, so a stored `group: "coder"` becomes
+ *   `worker` and both of its lists stay as they are. The read maps the name as
+ *   well (`readToolGroup`), because an older build can store it again during a
+ *   rollback and this step runs once. Dynamic tools are aimed at groups by
+ *   name, so the same step keeps each one where it was
+ *   (`former-group-dynamic-tools.ts`): a tool aimed at `coder` is aimed at the
+ *   agents that were `coder` by id, and each of those agents gets the tools
+ *   aimed at `worker` that it did not have added to its stored `deny`. That is
+ *   the one thing this step adds to a stored list, and it takes no tool away.
  */
 /**
  * Exported so a test pins the CONTRACT (the migration stamps the current
@@ -203,7 +217,7 @@ function parseToolConfigMap(raw: unknown): ToolConfigMap {
  * carried the number as a literal, and the bump to 14 broke eighteen
  * assertions that were only ever restating the constant.
  */
-export const TOOL_CONFIG_VERSION = 18;
+export const TOOL_CONFIG_VERSION = 19;
 
 /**
  * A name a migration is allowed to take out of a stored override, mapped to
@@ -228,12 +242,25 @@ function retiredToolNames(): Map<string, string> {
 /** One name a migration took out of one agent's stored override. */
 type RetiredNameDrop = { agentId: string; name: string; list: StoredPolicyList; liveName: string };
 
+/** One stored group name a migration wrote as the name its group has now. */
+type FormerGroupRename = { agentId: string; formerGroup: string; group: string };
+
+/** One dynamic tool a migration added to one agent's stored `deny`. */
+type CarriedDeny = { agentId: string; name: string; group: string };
+
+/** What `migrateStoredToolConfig` did to the stored map, for the log. */
+type StoredToolConfigChanges = { drops: RetiredNameDrop[]; renames: FormerGroupRename[]; carried: CarriedDeny[] };
+
 /**
  * Carry the stored `toolConfig` map across a version bump.
  *
  * Everything survives: every agent key, every entry key this module does not
  * know about, and both override lists, in place. Only a retired spelling is
- * filtered out, and only from `alsoAllow` and `deny`.
+ * filtered out, and only from `alsoAllow` and `deny`. A former group name is
+ * written as the name its group has now (`former-group-names.ts`), which
+ * resolves to the same tools. `denies` are the dynamic tools the agent's new
+ * group would hand it and its former one did not
+ * (`former-group-dynamic-tools.ts`); they join its `deny`.
  *
  * It works on the RAW object rather than on `parseToolConfigMap`'s output on
  * purpose. An entry this build cannot parse -- an unknown group, say -- is
@@ -241,10 +268,15 @@ type RetiredNameDrop = { agentId: string; name: string; list: StoredPolicyList; 
  * may understand it; rewriting the file from the parsed map would delete it
  * from disk. Same rule as the wipe this replaces, only the other way round.
  */
-function migrateStoredToolConfig(raw: unknown): { toolConfig: Record<string, unknown>; drops: RetiredNameDrop[] } {
+function migrateStoredToolConfig(
+  raw: unknown,
+  denies: ReadonlyMap<string, readonly string[]>,
+): { toolConfig: Record<string, unknown> } & StoredToolConfigChanges {
   const drops: RetiredNameDrop[] = [];
+  const renames: FormerGroupRename[] = [];
+  const carried: CarriedDeny[] = [];
   if (!raw || typeof raw !== "object") {
-    return { toolConfig: {}, drops };
+    return { toolConfig: {}, drops, renames, carried };
   }
   const retired = retiredToolNames();
   const out: Record<string, unknown> = {};
@@ -254,6 +286,23 @@ function migrateStoredToolConfig(raw: unknown): { toolConfig: Record<string, unk
       continue;
     }
     const entry: Record<string, unknown> = { ...(value as Record<string, unknown>) };
+    if (typeof entry.group === "string") {
+      const group = currentToolGroupName(entry.group);
+      if (group !== entry.group) {
+        renames.push({ agentId, formerGroup: entry.group, group });
+        entry.group = group;
+      }
+    }
+    const denied = denies.get(agentId) ?? [];
+    if (denied.length > 0) {
+      const deny = [...(Array.isArray(entry.deny) ? entry.deny : []), ...denied];
+      // Sorted like a save from the Tools tab leaves it, so the next save that
+      // changes nothing still writes nothing.
+      entry.deny = deny.every((name) => typeof name === "string") ? deny.toSorted() : deny;
+      for (const name of denied) {
+        carried.push({ agentId, name, group: textFromUnknown(entry.group) });
+      }
+    }
     for (const list of STORED_POLICY_LISTS) {
       const current = entry[list];
       if (!Array.isArray(current)) {
@@ -276,7 +325,59 @@ function migrateStoredToolConfig(raw: unknown): { toolConfig: Record<string, unk
     }
     out[agentId] = entry;
   }
-  return { toolConfig: out, drops };
+  return { toolConfig: out, drops, renames, carried };
+}
+
+/** A version migration as one update of the file worked it out. */
+type ToolConfigMigration = StoredToolConfigChanges & {
+  storedVersion: number;
+  /** The migrated map as this build reads it. */
+  map: ToolConfigMap;
+  /** False when a dynamic tool could not be re-aimed: the file is then left as it was. */
+  complete: boolean;
+};
+
+/**
+ * Migrate the document it is handed, from what that document says and nothing
+ * read earlier: the one change `loadToolConfigCache` makes to the file.
+ *
+ * The dynamic tools are carried first, from the stored map as it is BEFORE its
+ * group names are rewritten: that map is the only record of who was in a group
+ * that has gone. When they could not all be carried the document is left
+ * untouched, former names and old version included, so the owner writes
+ * nothing and the next boot does the whole step again.
+ */
+function migrateToolConfigIn(state: PluginState, storedVersion: number): ToolConfigMigration {
+  const reach = carryDynamicToolReachAcrossFormerGroups(state[TOOL_CONFIG_STATE_KEY]);
+  const { toolConfig, ...changes } = migrateStoredToolConfig(state[TOOL_CONFIG_STATE_KEY], reach.denies);
+  if (reach.complete) {
+    state[TOOL_CONFIG_STATE_KEY] = toolConfig;
+    state.toolConfigVersion = TOOL_CONFIG_VERSION;
+  }
+  return { ...changes, storedVersion, map: parseToolConfigMap(toolConfig), complete: reach.complete };
+}
+
+function logStoredMigration(migration: ToolConfigMigration): void {
+  console.log(
+    `[agent-tool-config] migrated v${migration.storedVersion} -> v${TOOL_CONFIG_VERSION}: ` +
+      `kept ${Object.keys(migration.map).length} per-agent override(s); ` +
+      `dropped ${migration.drops.length} retired tool name(s)`,
+  );
+  for (const drop of migration.drops) {
+    console.log(
+      `[agent-tool-config] migrate: ${drop.agentId} -- removed "${drop.name}" from ${drop.list} ` +
+        `(retired spelling of "${drop.liveName}"; it matched no tool, so nothing is taken away)`,
+    );
+  }
+  for (const rename of migration.renames) {
+    log.info(`migrate: ${rename.agentId} -- group "${rename.formerGroup}" is "${rename.group}" now (the same tools)`);
+  }
+  for (const deny of migration.carried) {
+    log.info(
+      `migrate: ${deny.agentId} -- "${deny.name}" added to deny (a dynamic tool aimed at "${deny.group}", ` +
+        `which this agent did not have; nothing is taken away)`,
+    );
+  }
 }
 
 /**
@@ -291,45 +392,49 @@ function migrateStoredToolConfig(raw: unknown): { toolConfig: Record<string, unk
  * migrated file writes nothing.
  *
  * The migration is one update of the file through its owner, synchronous
- * because this load is: the stored version is read again inside it, so a file
- * another writer migrated first is left alone. A file that cannot be written,
- * or cannot be parsed and so is not written over, costs the stamp only: this
- * process answers from the map as it migrates in memory, and the next load
- * tries the write again.
+ * because this load is. Everything it changes it works out inside that update,
+ * from the document the owner hands it: the stored version, the retired
+ * spellings, the former group names and the dynamic tools re-aimed for them
+ * (`former-group-dynamic-tools.ts`). So a file another writer migrated first
+ * is left alone, and what another section stored a moment before is in the
+ * document that is written back.
+ *
+ * Three cases stamp nothing, and the next load runs the whole migration again:
+ *
+ * - Dynamic tools aimed at a former group could not all be re-aimed. The
+ *   update leaves the document as it was, so nothing is written; this process
+ *   works from the migrated map, deny entries included.
+ * - The file could not be written. The definitions are already re-aimed, which
+ *   a second pass leaves alone; this process works from the same migrated map.
+ * - The file is there and cannot be parsed. Its owner refuses the update
+ *   before the migration runs, so the file is not written over, no dynamic
+ *   tool definition is read or rewritten, and this process has no stored
+ *   override until the file is repaired or removed: every agent resolves from
+ *   its role's group, and a tool aimed at a former group reaches nobody.
  */
 export function loadToolConfigCache(): void {
+  // Set inside the update, read after it: the write can fail once the
+  // migration has run, and its map still holds for this process.
+  const ran: { migration?: ToolConfigMigration } = {};
   try {
-    const loaded = updatePluginStateFileSync((state) => {
+    cacheState.cache = updatePluginStateFileSync((state) => {
       const storedVersion = storedToolConfigVersion(state);
       if (storedVersion >= TOOL_CONFIG_VERSION) {
-        return { map: parseToolConfigMap(state.toolConfig) };
+        return parseToolConfigMap(state[TOOL_CONFIG_STATE_KEY]);
       }
-      const { toolConfig, drops } = migrateStoredToolConfig(state.toolConfig);
-      state.toolConfig = toolConfig;
-      state.toolConfigVersion = TOOL_CONFIG_VERSION;
-      return { map: parseToolConfigMap(toolConfig), migrated: { storedVersion, drops } };
+      ran.migration = migrateToolConfigIn(state, storedVersion);
+      return ran.migration.map;
     });
-    cacheState.cache = loaded.map;
-    if (loaded.migrated) {
-      console.log(
-        `[agent-tool-config] migrated v${loaded.migrated.storedVersion} -> v${TOOL_CONFIG_VERSION}: ` +
-          `kept ${Object.keys(loaded.map).length} per-agent override(s); ` +
-          `dropped ${loaded.migrated.drops.length} retired tool name(s)`,
-      );
-      for (const drop of loaded.migrated.drops) {
-        console.log(
-          `[agent-tool-config] migrate: ${drop.agentId} -- removed "${drop.name}" from ${drop.list} ` +
-            `(retired spelling of "${drop.liveName}"; it matched no tool, so nothing is taken away)`,
-        );
-      }
-    }
   } catch (err) {
     console.warn(`[agent-tool-config] migration write failed: ${textFromUnknown(err)}`);
-    const state = readPluginStateFileSync();
-    cacheState.cache = parseToolConfigMap(
-      storedToolConfigVersion(state) < TOOL_CONFIG_VERSION
-        ? migrateStoredToolConfig(state.toolConfig).toolConfig
-        : state.toolConfig,
+    cacheState.cache = ran.migration?.map ?? parseToolConfigMap(readPluginStateFileSync()[TOOL_CONFIG_STATE_KEY]);
+    return;
+  }
+  if (ran.migration?.complete) {
+    logStoredMigration(ran.migration);
+  } else if (ran.migration) {
+    log.warn(
+      `migration v${ran.migration.storedVersion} -> v${TOOL_CONFIG_VERSION} not stored; the next boot runs it again`,
     );
   }
 }

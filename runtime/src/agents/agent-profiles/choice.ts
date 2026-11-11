@@ -9,7 +9,7 @@
  * never gives the new agent more than creation without a profile does.
  *
  * Profile ids are taken exactly as the table writes them: a near spelling
- * ("Worker", a full-width "ｗｏｒｋｅｒ", the tool group "coder", the role hint
+ * ("Worker", a full-width "ｗｏｒｋｅｒ", the former tool group "coder", the role hint
  * "sandbox") is refused with the id to use, never mapped, so what is checked
  * is what is stored.
  *

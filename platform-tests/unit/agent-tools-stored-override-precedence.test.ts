@@ -180,6 +180,50 @@ describe("a stored override beside a hand-authored minimal file", () => {
   });
 });
 
+describe("the former `coder` group name on the Tools tab's RPCs", () => {
+  // `coder` was `worker` under a second name (agent profiles, phase 4). A tab
+  // loaded before the roll can still send it, and an older build can still
+  // have stored it; neither may cost the agent its lists or change its tools.
+  const lists = { alsoAllow: ["customer_runtime_tool"], deny: ["exec"] };
+
+  function storedOnDisk(): Record<string, unknown> {
+    const file = JSON.parse(fs.readFileSync(path.join(directory, "plugin-state.json"), "utf-8"));
+    return file.toolConfig[AGENT];
+  }
+
+  it("agent.tools.get reports a stored coder override as worker, with its lists", async () => {
+    fs.writeFileSync(
+      path.join(directory, "plugin-state.json"),
+      `${JSON.stringify({ toolConfigVersion: TOOL_CONFIG_VERSION, toolConfig: { [AGENT]: { group: "coder", ...lists } } })}\n`,
+    );
+    loadToolConfigCache();
+
+    const response = await call("agent.tools.get", { agentId: AGENT });
+    expect(response.payload).toMatchObject({ stored: true, group: "worker", ...lists });
+    expect(sameResolvedConfig(response.payload.resolved, resolveTools("worker", lists))).toBe(true);
+    // The stored group still beats the role's default, and the lists still apply.
+    const resolved = resolveAgentTools(AGENT, "coordinator", false, false);
+    expect(sameResolvedConfig(resolved, resolveTools("worker", lists))).toBe(true);
+    expect(resolved.deny).toContain("exec");
+    expect(resolved.alsoAllow).toContain("customer_runtime_tool");
+  });
+
+  it("agent.tools.set accepts coder and stores worker", async () => {
+    const response = await call("agent.tools.set", { agentId: AGENT, group: "coder", ...lists });
+    expect(response.ok).toBe(true);
+    expect(response.payload.stored).toMatchObject({ group: "worker", ...lists });
+    expect(storedOnDisk()).toMatchObject({ group: "worker", ...lists });
+    expect(sameResolvedConfig(state.entry.tools, resolveTools("worker", lists))).toBe(true);
+  });
+
+  it("still refuses a name that was never a group, and stores nothing", async () => {
+    const response = await call("agent.tools.set", { agentId: AGENT, group: "wizard", ...lists });
+    expect(response).toEqual({ ok: false, payload: { error: "invalid_group", value: "wizard" } });
+    expect(storedOnDisk()).toMatchObject({ group: "worker", alsoAllow: [], deny: [] });
+    expect(state.mutations).toBe(0);
+  });
+});
+
 /** The paired negative: the same agent file, with nothing stored for it. */
 function withoutStoredOverride(): void {
   fs.writeFileSync(
