@@ -398,8 +398,8 @@ describe("teammate_send held in place of teammate", () => {
   });
 
   it("keeps teammate on the floor for every other policy: a deny alone, a grant alone, or both denied", () => {
-    // The coordinator group holds no teammate_send, so its deny of teammate is a deny alone.
-    const denyOnly = resolveTools("coordinator", { deny: ["teammate"] });
+    // Every group that holds teammate grants teammate_send too, so a deny alone is a policy written by hand.
+    const denyOnly = { profile: "coding", alsoAllow: ["read", "teammate"], deny: ["teammate"] };
     const grantOnly = resolveTools("worker", { alsoAllow: ["teammate_send"] });
     const bothDenied = resolveTools("worker", { alsoAllow: ["teammate_send"], deny: ["teammate", "teammate_send"] });
     for (const [name, policy] of Object.entries({ denyOnly, grantOnly, bothDenied })) {

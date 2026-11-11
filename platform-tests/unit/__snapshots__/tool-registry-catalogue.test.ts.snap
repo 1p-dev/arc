@@ -183,7 +183,7 @@ exports[`tool catalogue: the built-in mirror as data > advertises exactly the pi
     "parameters": null,
   },
   {
-    "description": "Send a message to an exact existing agent session, by sessionKey or label. The send-only form of teammate: it starts no chat.",
+    "description": "Send a message to an exact existing agent session by sessionKey or label, to an agent on a connected instance by agentId, or in a shared chat by to. The send-only form of teammate: it starts no chat.",
     "label": null,
     "name": "teammate_send",
     "parameters": null,
