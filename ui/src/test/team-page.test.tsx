@@ -416,8 +416,21 @@ describe("the members tab applies every change at once", () => {
   it("disables Add member at fifty members, and says so", async () => {
     state.team = { ...makeTeam(), members: Array.from({ length: 50 }, (_, i) => member(`m${i}`, { position: i })) };
     renderAt("/manage/teams/t1/members");
-    expect(await screen.findByRole("button", { name: "Add member" })).toBeDisabled();
+    const add = await screen.findByRole("button", { name: "Add member" });
+    expect(add).toBeDisabled();
     expect(screen.getByText("A team holds at most 50 members.")).toBeInTheDocument();
+    expect(add).toHaveAccessibleDescription("A team holds at most 50 members.");
+  });
+
+  it("says on the page, not only on hover, that every agent that can join is already in the team", async () => {
+    state.team = { ...makeTeam(), members: ["lead", "helper", "beta"].map((id, i) => member(id, { position: i, inProject: true })) };
+    renderAt("/manage/teams/t1/members");
+    const add = await screen.findByRole("button", { name: "Add member" });
+    expect(add).toBeDisabled();
+    // Text on the page, which getByText finds and a title attribute is not.
+    expect(screen.getByText("Every agent that can join is already in this team.")).toBeInTheDocument();
+    expect(add).toHaveAccessibleDescription("Every agent that can join is already in this team.");
+    expect(add).not.toHaveAttribute("title");
   });
 
   it("carries the project warning in the list too, and a missing agent's notice", async () => {

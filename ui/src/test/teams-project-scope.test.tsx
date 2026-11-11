@@ -161,6 +161,23 @@ describe("deleting a team from the Teams page", () => {
   });
 });
 
+describe("Add member on the Teams list", () => {
+  it("says why it is unavailable on the page, and as the button's description, at fifty members", async () => {
+    const full: Team = {
+      ...team("t-a", "Alpha team"),
+      members: Array.from({ length: 50 }, (_, i) => ({ ...team("t-a", "Alpha team").members[0], agentId: `m${i}`, position: i })),
+    };
+    state.teamsByScope = { "project-a": [full], "*": [full] };
+    renderPage();
+    await screen.findByRole("heading", { name: "Alpha team" });
+    const add = screen.getByRole("button", { name: "Add member" });
+    expect(add).toBeDisabled();
+    expect(screen.getByText("A team holds at most 50 members.")).toBeInTheDocument();
+    expect(add).toHaveAccessibleDescription("A team holds at most 50 members.");
+    expect(add).not.toHaveAttribute("title");
+  });
+});
+
 describe("the Teams page follows the project on screen", () => {
   it("reads only the selected project's teams, asking the runtime by project", async () => {
     renderPage();
