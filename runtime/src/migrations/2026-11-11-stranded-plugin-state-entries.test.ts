@@ -14,8 +14,8 @@ import {
   createStrandedPluginStateEntriesMigration,
   STRANDED_PLUGIN_STATE_ENTRIES_CLEARED_EVENT,
   STRANDED_PLUGIN_STATE_ENTRIES_ID,
-  type StrandedPluginStateEntriesDeps,
 } from "./2026-11-11-stranded-plugin-state-entries.js";
+import type { KeptAgentsDeps } from "./certainly-gone-agents.js";
 import { PLAYER_ONE_MIGRATIONS, runPlayerOneMigrations } from "./index.js";
 import type { PlayerOneMigrationLogger } from "./types.js";
 
@@ -32,12 +32,12 @@ let previousStateDir: string | undefined;
 let lines: string[];
 const log: PlayerOneMigrationLogger = { info: (line) => lines.push(line), warn: (line) => lines.push(`warn: ${line}`) };
 
-const REGISTERED: StrandedPluginStateEntriesDeps = {
+const REGISTERED: KeptAgentsDeps = {
   registeredAgentIds: () => ["main", "scout"],
   defaultAgentId: () => "main",
 };
 
-function boot(deps: StrandedPluginStateEntriesDeps = REGISTERED) {
+function boot(deps: KeptAgentsDeps = REGISTERED) {
   return runPlayerOneMigrations({ migrations: [createStrandedPluginStateEntriesMigration(deps)], log });
 }
 

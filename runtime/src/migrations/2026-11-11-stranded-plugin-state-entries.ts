@@ -15,7 +15,8 @@
  * `agentUsage` entries of an id that is CERTAINLY gone: not registered, and
  * with no `agents/<id>/agent.json` on disk. Both, because a registration that
  * fails its schema drops the agent from the list for one boot while its file
- * is still there, and that agent is not gone.
+ * is still there, and that agent is not gone. The rule is
+ * `certainly-gone-agents.ts`, which the clear of exec-approvals.json shares.
  *
  * WHAT IT DOES NOT. `toolConfig` entries, whoever they name. An agent missing
  * from the list for one boot would come back with its group's whole template,
@@ -39,8 +40,6 @@
  * a later delete of the id still removes.
  */
 
-import fs from "node:fs";
-import { listRegisteredAgentIds } from "../agents/agent-profiles/guess.js";
 import { PluginStateUnreadableError, updatePluginStateFileSync } from "../agents/agent-record/plugin-state-file.js";
 import {
   adoptPluginStateSections,
@@ -48,54 +47,13 @@ import {
   DESCRIPTIVE_SECTIONS,
   forgetAgentsInPluginState,
 } from "../agents/agent-record/plugin-state-sections.js";
-import { resolveDefaultAgentId } from "../agents/agent-scope.js";
-import { isRequiredSystemAgentId } from "../agents/policy/system-agents.js";
-import { CORE_AGENTS } from "../agents/registry/agent-entry-canon.js";
-import { agentFilePath } from "../config/agent-files.js";
-import { loadConfig } from "../config/config.js";
-import { normalizeAgentId } from "../routing/session-key.js";
+import { isCertainlyGoneAgent, type KeptAgentsDeps, readKeptAgents } from "./certainly-gone-agents.js";
 import type { PlayerOneMigration } from "./types.js";
 
 export const STRANDED_PLUGIN_STATE_ENTRIES_ID = "2026-11-11-stranded-plugin-state-entries";
 
 /** The stable name of the line that says how many entries went. */
 export const STRANDED_PLUGIN_STATE_ENTRIES_CLEARED_EVENT = "plugin_state_stranded_entries_cleared";
-
-export type StrandedPluginStateEntriesDeps = {
-  /** Every registered agent's id, or null while the registrations cannot be read. */
-  registeredAgentIds?: () => string[] | null;
-  /** The agent the instance answers as when none is named; kept whether or not it is registered. */
-  defaultAgentId?: () => string;
-  /** Whether `agents/<id>/agent.json` is on disk. */
-  hasAgentFile?: (agentId: string) => boolean;
-};
-
-type Kept = { registered: Set<string>; hasAgentFile: (agentId: string) => boolean };
-
-/** Who is kept, or why that cannot be said on this boot. */
-function whoIsKept(deps: StrandedPluginStateEntriesDeps): Kept | { wait: string } {
-  const ids = (deps.registeredAgentIds ?? listRegisteredAgentIds)();
-  if (ids === null) {
-    return { wait: "the agent registrations could not be read" };
-  }
-  if (ids.length === 0) {
-    return { wait: "the registrations read as no agent at all" };
-  }
-  const defaultAgentId = (deps.defaultAgentId ?? (() => resolveDefaultAgentId(loadConfig())))();
-  return {
-    registered: new Set([...ids, defaultAgentId].map((id) => normalizeAgentId(id))),
-    hasAgentFile: deps.hasAgentFile ?? ((agentId) => fs.existsSync(agentFilePath(agentId))),
-  };
-}
-
-function isBuiltInAgentId(agentId: string): boolean {
-  return isRequiredSystemAgentId(agentId) || CORE_AGENTS.some((agent) => agent.id === agentId);
-}
-
-function isCertainlyGone(agentId: string, kept: Kept): boolean {
-  const id = normalizeAgentId(agentId);
-  return !kept.registered.has(id) && !isBuiltInAgentId(id) && !kept.hasAgentFile(agentId) && !kept.hasAgentFile(id);
-}
 
 function unreadableFileWait(error: unknown): { wait: string } {
   if (error instanceof PluginStateUnreadableError) {
@@ -109,7 +67,7 @@ function unreadableFileWait(error: unknown): { wait: string } {
  * read under the writers' rule (an update that changes nothing): one that
  * cannot be parsed is not an empty one.
  */
-function strandedAgentIds(deps: StrandedPluginStateEntriesDeps): { stranded: string[] } | { wait: string } {
+function strandedAgentIds(deps: KeptAgentsDeps): { stranded: string[] } | { wait: string } {
   let named: string[];
   try {
     named = updatePluginStateFileSync((state) => agentIdsInPluginState(state, DESCRIPTIVE_SECTIONS));
@@ -119,19 +77,17 @@ function strandedAgentIds(deps: StrandedPluginStateEntriesDeps): { stranded: str
   if (named.length === 0) {
     return { stranded: [] };
   }
-  const kept = whoIsKept(deps);
-  return "wait" in kept ? kept : { stranded: named.filter((agentId) => isCertainlyGone(agentId, kept)) };
+  const kept = readKeptAgents(deps);
+  return "wait" in kept ? kept : { stranded: named.filter((agentId) => isCertainlyGoneAgent(agentId, kept)) };
 }
 
-export function createStrandedPluginStateEntriesMigration(
-  deps: StrandedPluginStateEntriesDeps = {},
-): PlayerOneMigration {
+export function createStrandedPluginStateEntriesMigration(deps: KeptAgentsDeps = {}): PlayerOneMigration {
   return {
     id: STRANDED_PLUGIN_STATE_ENTRIES_ID,
     introducedIn: "4.0.25",
     kind: "boot-once",
     run: ({ log }) => {
-      const kept = whoIsKept(deps);
+      const kept = readKeptAgents(deps);
       if ("wait" in kept) {
         // `deferral` answered before this; a registry that went unreadable in
         // between is the next boot's to try, with no marker written.
@@ -139,7 +95,7 @@ export function createStrandedPluginStateEntriesMigration(
       }
       const cleared = updatePluginStateFileSync((state) => {
         const gone = new Set(
-          agentIdsInPluginState(state, DESCRIPTIVE_SECTIONS).filter((agentId) => isCertainlyGone(agentId, kept)),
+          agentIdsInPluginState(state, DESCRIPTIVE_SECTIONS).filter((agentId) => isCertainlyGoneAgent(agentId, kept)),
         );
         return {
           agents: gone.size,

@@ -68,12 +68,13 @@
  *
  * NOT CLEARED HERE, so a new agent of a reused id still starts with them when
  * no delete took them (`remove.ts` lists every place): its exec approvals,
- * which an operator can set for an id from the CLI before the agent is added;
- * its project links and tags; its sandbox suggestions; and its capability card
- * (profile.json) on the paths that write none (the RPC, the CLI, an import,
- * the dev-fake agents). On the backup path a card an earlier agent left is
- * renamed by the archive, and keeps its emoji and picture when the archive
- * carries none.
+ * which an operator can set for an id from the CLI before the agent is added
+ * (those of agents deleted before a delete cleared them went once at boot,
+ * `migrations/2026-11-11-stranded-exec-approvals.ts`); its project links and
+ * tags; its sandbox suggestions; and its capability card (profile.json) on
+ * the paths that write none (the RPC, the CLI, an import, the dev-fake
+ * agents). On the backup path a card an earlier agent left is renamed by the
+ * archive, and keeps its emoji and picture when the archive carries none.
  *
  * The section modules, the inference and the prompt-config pass are imported
  * as each is reached: the paths that call this (an import, the backup
