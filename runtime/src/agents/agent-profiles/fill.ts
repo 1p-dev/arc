@@ -21,11 +21,13 @@
  * longer answers "debugger" from words, but a list already written is the
  * agent's own and outranks the defaults. So when a worker's row is written
  * here for the first time, or refreshed from a guessed "debugger" to another
- * kind, those skills leave its force-loaded list. That is once an agent: the
- * row then says what it is, and an operator who wants the skill on an agent
- * adds it in the Prompt tab afterwards and it stays. The built-in Debugger is
- * a debugger by its id and is never touched. The removal comes before the row,
- * so one that fails is tried again on the next boot. An agent registered by
+ * kind, those skills leave its force-loaded list. A guessed `public` row
+ * refreshed to a worker's counts as the first: the agent had no worker row
+ * before. That is once an agent: the row then says what it is, and an
+ * operator who wants the skill on an agent adds it in the Prompt tab
+ * afterwards and it stays. The built-in Debugger is a debugger by its id and
+ * is never touched. The removal comes before the row, so one that fails is
+ * tried again on the next boot. An agent registered by
  * this build has its row from that moment, so the settling makes the same
  * removal when it writes that row (`agent-record/settle.ts`): an import or a
  * restore brings the prompt-config.json of an agent from before the rows were
@@ -64,14 +66,21 @@ export type FillGuessedAgentProfilesResult = {
 
 /**
  * Was this worker made a debugger by the words on its card? True for a worker
- * that is not one now and either has no row yet (an agent from before profiles
- * were stored) or has a guessed row that says "debugger".
+ * that is not one now and either has no worker row yet or has a guessed row
+ * that says "debugger". No worker row is no row at all (an agent from before
+ * profiles were stored) or a `public` one, which the removal never followed:
+ * an earlier build recorded the instance's default jail as the agent's own,
+ * and this one refreshes that row to the agent's worker row.
  */
 export function wasGuessedDebuggerFromWords(
-  row: { readonly workerKind?: string | null } | undefined,
+  row: { readonly profile: string; readonly workerKind?: string | null } | undefined,
   guess: AgentProfileChoice,
 ): boolean {
-  return guess.profile === "worker" && guess.workerKind !== "debugger" && (!row || row.workerKind === "debugger");
+  return (
+    guess.profile === "worker" &&
+    guess.workerKind !== "debugger" &&
+    (!row || row.profile === "public" || row.workerKind === "debugger")
+  );
 }
 
 /**
@@ -82,7 +91,7 @@ export function wasGuessedDebuggerFromWords(
  */
 export async function removeDebuggerSkillsGuessedFromWords(
   agentId: string,
-  row: { readonly workerKind?: string | null } | undefined,
+  row: { readonly profile: string; readonly workerKind?: string | null } | undefined,
   guess: AgentProfileChoice,
   config: () => PlayerOneConfig,
 ): Promise<string[]> {

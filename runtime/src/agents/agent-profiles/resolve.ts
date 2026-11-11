@@ -6,9 +6,10 @@
  * instance's default jail): a jailed agent's profile is `public` whatever its
  * row says, as its skills and tools are already the jail's
  * (`getEffectiveSkillsConfig` and `getEffectiveToolsConfig` in
- * prompt-config/config.ts). So a row never has to record the jail, and none
- * does: the inference it is written from leaves the instance's default out
- * (`guess.ts`).
+ * prompt-config/config.ts). So a row never has to record the instance's
+ * default jail, and none does: the inference a row is written from reads the
+ * agent's own sandbox block and leaves the default out (`guess.ts`). An agent
+ * its own block jails is recorded `public`, since that is what it is.
  *
  * A chosen profile is a `chosen` row of `agent_profiles` in 1p.db (`store.ts`,
  * read through `chosen.ts`), and it decides for an agent outside a jail. A

@@ -122,6 +122,19 @@ describe("resolveAgentProfileId", () => {
     expect(resolveAgentProfileId("scout")).toBe("coding");
   });
 
+  it("answers public for an agent with a chosen coding row while the registrations cannot be read: the jail fails closed ahead of the row", async () => {
+    await recordChosenAgentProfile({ agentId: "scout", profile: "coding" });
+    expect(resolveAgentProfileId("scout")).toBe("coding");
+
+    // A config that exists and does not parse, with no good read before it.
+    fs.writeFileSync(path.join(stateDir, "1p.json"), "{ not json");
+    invalidateAgentLocalResourcePrincipalCache();
+    invalidateAgentProfileFactsCache();
+
+    expect(resolveAgentProfileId("scout")).toBe("public");
+    expect(resolveAgentPromptBlocks("scout")).toEqual(AGENT_PROFILES.public.blocks);
+  });
+
   it("gives a jailed coding agent the public profile's prompt blocks, the ones its skills and tools already have", async () => {
     await recordChosenAgentProfile({ agentId: "scout", profile: "coding" });
     expect(resolveAgentPromptBlocks("scout")).toEqual(AGENT_PROFILES.coding.blocks);

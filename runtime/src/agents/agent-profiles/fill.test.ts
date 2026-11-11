@@ -367,6 +367,27 @@ describe("the fill undoes the debugger skills creation gave by the words on a ca
     expect(rows().pip).toEqual(guessed("worker", "general"));
   });
 
+  it("a worker whose public row an earlier build guessed from the instance's default jail loses it when the row becomes its worker row, and the Debugger keeps it", async () => {
+    fs.writeFileSync(
+      path.join(stateDir, "1p.json"),
+      `${JSON.stringify({ agents: { defaults: { sandbox: { mode: "all" } }, list: [] } })}\n`,
+    );
+    register({ id: "pip", tools: { profile: "coding" } });
+    register({ id: "debugger", tools: { profile: "coding" } });
+    invalidateAgentProfileFactsCache();
+    plant("pip", "public", null, "guessed");
+    plant("debugger", "public", null, "guessed");
+    saveForceLoaded("pip", ["nano-loop", JOB_DEBUGGER, "my-own-skill"]);
+    saveForceLoaded("debugger", ["nano-loop", JOB_DEBUGGER]);
+
+    expect((await fillGuessedAgentProfiles()).debuggerSkillsRemoved).toEqual(["pip"]);
+
+    expect(savedSkills("pip").forceLoaded).toEqual(["nano-loop", "my-own-skill"]);
+    expect(rows().pip).toEqual(guessed("worker", "general"));
+    expect(savedSkills("debugger").forceLoaded).toEqual(["nano-loop", JOB_DEBUGGER]);
+    expect(rows().debugger).toEqual(guessed("worker", "debugger"));
+  });
+
   it("happens once: the skill an operator adds afterwards stays", async () => {
     register({ id: "pip", tools: { profile: "coding" } });
     saveForceLoaded("pip", ["nano-loop", JOB_DEBUGGER]);
@@ -396,12 +417,13 @@ describe("the fill undoes the debugger skills creation gave by the words on a ca
     expect(savedSkills("pip").forceLoaded).toEqual(["nano-loop", JOB_DEBUGGER]);
   });
 
-  it("only a worker that is not a debugger now, with no row or a guessed debugger row, counts", () => {
+  it("only a worker that is not a debugger now, with no worker row or a guessed debugger row, counts", () => {
     const worker = { profile: "worker", workerKind: "general" } as const;
     expect(wasGuessedDebuggerFromWords(undefined, worker)).toBe(true);
-    expect(wasGuessedDebuggerFromWords({ workerKind: "debugger" }, worker)).toBe(true);
-    // A row of another kind: creation never gave it the debugger's skills.
-    expect(wasGuessedDebuggerFromWords({ workerKind: "coder" }, worker)).toBe(false);
+    expect(wasGuessedDebuggerFromWords({ profile: "public", workerKind: null }, worker)).toBe(true);
+    expect(wasGuessedDebuggerFromWords({ profile: "worker", workerKind: "debugger" }, worker)).toBe(true);
+    // A worker row of another kind: creation never gave it the debugger's skills.
+    expect(wasGuessedDebuggerFromWords({ profile: "worker", workerKind: "coder" }, worker)).toBe(false);
     // Still a debugger, or not a worker at all: an operator put the skill there.
     expect(wasGuessedDebuggerFromWords(undefined, { profile: "worker", workerKind: "debugger" })).toBe(false);
     expect(wasGuessedDebuggerFromWords(undefined, { profile: "main" })).toBe(false);
