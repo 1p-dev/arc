@@ -201,7 +201,12 @@ export function EntityProjectsTab({
         headingId={headingId}
         title={copy.title}
         description={copy.description}
-        count={singleProject ? undefined : { assigned: listed ? assignedCount : null, total: projectRows.length }}
+        // A read that failed has no count to give: "Loading assignments" beside the error would say it is still going.
+        count={
+          singleProject || membership.error !== null
+            ? undefined
+            : { assigned: listed ? assignedCount : null, total: projectRows.length }
+        }
       />
 
       {loading ? (

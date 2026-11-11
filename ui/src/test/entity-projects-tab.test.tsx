@@ -213,6 +213,20 @@ describe("EntityProjectsTab", () => {
     await waitFor(() => expect(header).toHaveTextContent("2 of 3 assigned"));
   });
 
+  it("gives a read that failed no count, only the error and a way to try again", async () => {
+    state.contextEntityProjects.mockRejectedValueOnce(new Error("Projects are unreachable."));
+    renderTab({ entityType: "agent", entityId: "agent-1", entityLabel: "this agent" });
+
+    expect(await screen.findByText("Projects are unreachable.")).toBeInTheDocument();
+    // "Loading assignments" beside the error would say the read is still going.
+    expect(screen.getByTestId("entity-projects-header")).not.toHaveTextContent(/assigned|loading/i);
+    expect(screen.queryByTestId("entity-projects-list")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.getByTestId("entity-projects-header")).toHaveTextContent("1 of 3 assigned"));
+    expect(screen.queryByText("Projects are unreachable.")).not.toBeInTheDocument();
+  });
+
   it("leaves the search and the assigned filter off a list short enough to read at a glance", async () => {
     renderTab({ entityType: "agent", entityId: "agent-1", entityLabel: "this agent" });
 
