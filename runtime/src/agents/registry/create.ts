@@ -11,12 +11,14 @@ import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
   planCreationProfile,
+  profileDefaultDomain,
   profileRoleText,
   profiledCreationResult,
   profiledToolPolicy,
   seedProfileSkills,
-  settleProfiledCreation,
 } from "../agent-profiles/creation.js";
+import type { SectionWrittenAtCreation } from "../agent-record/plugin-state-sections.js";
+import { settleNewAgentRecord } from "../agent-record/settle.js";
 // `persistAgentProfile` was the seam's name for this; the runtime calls it
 // by its own.
 import { writeAgentProfile } from "../agent-registry.js";
@@ -251,7 +253,7 @@ export function createAgentCreateTool(
         agentId,
         name,
         title,
-        domain,
+        domain: givenDomain,
         description,
         strengths,
         searchKeywords,
@@ -267,7 +269,7 @@ export function createAgentCreateTool(
         agentId: string;
         name: string;
         title?: string;
-        domain: string;
+        domain?: string;
         description?: string;
         strengths?: string;
         searchKeywords?: string[];
@@ -310,6 +312,24 @@ export function createAgentCreateTool(
         };
       }
       const plan = chosen.plan;
+
+      // The domain is the creator's to name. A profile that has one of its own
+      // (the coding profile's) gives it to a creation that names none.
+      const domain = (typeof givenDomain === "string" ? givenDomain.trim() : "") || profileDefaultDomain(plan?.profile);
+      if (!domain) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "domain_required",
+                message:
+                  "Give the agent a domain, e.g. code, research, creative. Only a creation with profile 'coding' may leave it out.",
+              }),
+            },
+          ],
+        };
+      }
 
       let projectIds: string[];
       try {
@@ -518,6 +538,11 @@ export function createAgentCreateTool(
             .filter(Boolean)
         : [];
 
+      // The plugin-state sections this creation writes for the agent before
+      // it registers it. An entry in any other is an earlier agent's, and is
+      // cleared once the registration is durable (agent-record/settle.ts).
+      const storedAtCreation: SectionWrittenAtCreation[] = [];
+
       // Any failure between here and the config write should roll back
       // the OS sandbox provisioning (if we did it) so we don't leave an
       // orphaned oc-<id> user + sshd drop-in around.
@@ -543,6 +568,7 @@ export function createAgentCreateTool(
         // that would stop every creation on the instance for a copy.
         try {
           await persistPreloadSkills(normalised, resolvedPreloadSkills);
+          storedAtCreation.push("preloadSkills");
         } catch (error) {
           log.warn(
             `the preload list of new agent ${normalised} was not copied into the plugin state file: ${formatErrorMessage(error)}`,
@@ -675,6 +701,7 @@ export function createAgentCreateTool(
         // owner-check helper safely for any agent.
         try {
           await setAgentOwner(normalised, ownerAgentId ?? "main");
+          storedAtCreation.push("owner");
         } catch {
           // Non-fatal: ownership is an authorisation hint, not a security
           // primitive. The CLI + Unix uid still bound sandboxed agents.
@@ -722,6 +749,7 @@ export function createAgentCreateTool(
           try {
             const { setAgentTitle } = await import("./title.js");
             await setAgentTitle(normalised, title);
+            storedAtCreation.push("title");
           } catch {
             // Non-fatal -- title is a display-only field
           }
@@ -812,11 +840,15 @@ export function createAgentCreateTool(
           };
         }
         // Now that the registration is durable and this call is the one that
-        // made it: a chosen profile's stored tool override and its row in
+        // made it: what an earlier agent of the id left is cleared, and the
+        // agent gets a chosen profile's stored tool override and its row in
         // agent_profiles (1p.db), or the guessed row of an agent created
         // without one. Before anything below can throw, so a registered agent
-        // never keeps the row an earlier agent of its id left.
-        const profileNotStored = await settleProfiledCreation(normalised, plan);
+        // never keeps the row or the override an earlier agent of its id left.
+        const { notes: profileNotStored } = await settleNewAgentRecord(normalised, {
+          ...(plan ? { chosen: { profile: plan.profile, toolOverride: plan.toolConfig } } : {}),
+          storedAtCreation,
+        });
         ensureProjectEntityLinked("agent", normalised, projectIds);
 
         return {

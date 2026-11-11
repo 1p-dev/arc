@@ -1398,8 +1398,7 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
     "type": "object",
     "required": [
       "agentId",
-      "name",
-      "domain"
+      "name"
     ],
     "properties": {
       "agentId": {
@@ -1416,7 +1415,7 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
       },
       "domain": {
         "type": "string",
-        "description": "Domain this agent specialises in, e.g. code, research, creative. Used for AGENTS.md and Engram seed."
+        "description": "Domain this agent specialises in, e.g. code, research, creative. Used for AGENTS.md and Engram seed. Needed, except with profile coding, where it defaults to coding."
       },
       "description": {
         "type": "string",

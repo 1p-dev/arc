@@ -8,7 +8,15 @@ import { agentApplier } from "../../runtime/src/backup/apply-entities.js";
 import { entityPackContext, startExport } from "../../runtime/src/backup/export.js";
 import type { ExportFlags } from "../../runtime/src/backup/manifest.js";
 import { isAgentDefinitionFile } from "../../runtime/src/backup/pack-entities.js";
-import { agentProfilePath } from "../../runtime/src/agents/agent-registry.js";
+import { fillGuessedAgentProfiles } from "../../runtime/src/agents/agent-profiles/fill.js";
+import { invalidateAgentProfileFactsCache } from "../../runtime/src/agents/agent-profiles/guess.js";
+import { readAgentProfileRow, recordChosenAgentProfile } from "../../runtime/src/agents/agent-profiles/store.js";
+import { agentProfilePath, clearAgentProfileCache } from "../../runtime/src/agents/agent-registry.js";
+import {
+  getAgentToolConfig,
+  loadToolConfigCache,
+  setAgentToolConfig,
+} from "../../runtime/src/agents/tools/registry/agent-tool-config.js";
 // The record type is the registry's; export.js imports it without re-exporting.
 import type { ExportRecord } from "../../runtime/src/backup/registry.js";
 import {
@@ -256,6 +264,47 @@ describe("agent export -> import round trip", () => {
     expect(card).toMatchObject({ displayName: "Alice Card", emoji: "🔎", avatarSource: "operator" });
     expect(card?.avatarRef).toContain(contactAvatarKey(card!.id));
     expect(findA2aSharedAvatar(contactAvatarKey(card!.id))).not.toBeNull();
+  });
+
+  // Every path that registers an agent settles what is stored about it
+  // (agents/agent-record/settle.ts), and this is the applier's: last, so the
+  // worker kind is read from the card the archive brought.
+  it("an agent the import registers has its profile row at once, from the card it brought, and nothing an earlier agent of its id left", async () => {
+    const rec = await runExport({ agents: ["alice"] }, { includeWorkspaceFiles: false, includeAgentSkills: false });
+    const imp = createImportRecord("tester");
+    const staging = importStagingDir(imp.id);
+    const exportDir = nodePath.join(dataDir(), "backups", "exports", rec.id);
+    for (const f of nodeFs.readdirSync(exportDir).filter((f) => f.startsWith("export-") && f.endsWith(".zip"))) {
+      nodeFs.copyFileSync(nodePath.join(exportDir, f), nodePath.join(staging, f));
+      await onPartUploaded(imp.id, nodePath.join(staging, f), f);
+    }
+    await previewImport(imp.id);
+
+    // Another instance, where a registration of the same id was taken away
+    // by hand: no agent, no card, and a tool group and a chosen row left over.
+    writeConfig([]);
+    getDb().prepare(`DELETE FROM workspaces`).run();
+    nodeFs.rmSync(agentWs, { recursive: true, force: true });
+    nodeFs.rmSync(agentProfilePath("alice"), { force: true });
+    clearAgentProfileCache("alice");
+    invalidateAgentProfileFactsCache();
+    loadToolConfigCache();
+    await setAgentToolConfig("alice", { group: "coordinator", deny: ["exec"] });
+    await recordChosenAgentProfile({ agentId: "alice", profile: "coordinator" });
+
+    const result = await applyImport(imp.id, { perEntity: {}, missingDeps: "abort" });
+    expect(result.applied).toBeGreaterThanOrEqual(1);
+
+    expect(getAgentToolConfig("alice")).toBeNull();
+    // The card says research, and the row is written after the card is back.
+    expect(readAgentProfileRow("alice")).toEqual({
+      agentId: "alice",
+      profile: "worker",
+      workerKind: "researcher",
+      provenance: "guessed",
+    });
+    // It is the row the next boot's fill would write: the fill changes nothing.
+    expect(await fillGuessedAgentProfiles()).toMatchObject({ changed: 0, failed: [], registryUnreadable: false });
   });
 
   // A chat's agent arrived with no role, no profile and no folder, because the

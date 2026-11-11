@@ -14,7 +14,9 @@
  * or asks the operator.
  *
  * The choice is a `chosen` row of `agent_profiles` in 1p.db (`store.ts`), which
- * is what the resolver answers with from then on. The resolver decides the
+ * is what the resolver answers with from then on. The row and the override
+ * are written once the registration is durable, with everything else that is
+ * settled then (`agent-record/settle.ts`). The resolver decides the
  * agent's prompt blocks, and an exact profile's row (the coding profile) also
  * decides its skills and loaded tools (`chosen.ts`), so nothing of those is
  * stored. The rest is not yet read from the row, so creation stores it where
@@ -28,20 +30,13 @@
 
 import { readWorkspaceTemplateAsset } from "../../canon/workspace-template-assets.js";
 import { loadConfig } from "../../config/config.js";
-import { formatErrorMessage } from "../../infra/errors.js";
-import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { getDefaultConfig, readPromptConfig, writePromptConfig, type PromptConfig } from "../prompt-config/config.js";
 import { isActiveSandboxMode } from "../sandbox/sandboxed-agents.js";
 import { normalizeToolName } from "../tool-policy-shared.js";
 import { resolveTools, type ResolvedToolConfig, type ToolGroup } from "../tools/policy/agent-groups.js";
-import { setAgentToolConfig } from "../tools/registry/agent-tool-config.js";
 import { isKnownToolName } from "../tools/rpc.js";
 import { parseCreationProfile, type CreationProfileChoice, type CreationProfileRefusal } from "./choice.js";
-import { guessAgentProfile } from "./guess.js";
-import { forgetAgentProfileRowOfNewAgent, recordChosenAgentProfile, writeGuessedAgentProfiles } from "./store.js";
 import { AGENT_PROFILES, isAgentProfileId } from "./table.js";
-
-const log = createSubsystemLogger("agent-profiles");
 
 export type ProfiledCreationPlan = {
   profile: CreationProfileChoice["profile"];
@@ -186,58 +181,12 @@ export function profileRoleText(profile: unknown): string | undefined {
 }
 
 /**
- * What the new agent keeps of its creation, settled once its registration is
- * durable and so only by the creation that registered it: a same-id creation
- * that lost writes nothing here, and the winner's row and stored deny stay
- * the winner's.
- *
- * With a chosen profile that is its tool override and its chosen row. An agent
- * created without one loses whatever row an earlier agent of its id left and
- * gets its guessed row now, the one the next boot's fill would write
- * (`fill.ts`), so no agent waits for a restart to have a row.
- *
- * Never throws, since the agent exists by now. What could not be stored is
- * returned as sentences for the creator. The registration already carries the
- * denied tools; without the stored override the next boot's sweep gives the
- * agent its group's whole template, and without the row it resolves by the
- * inference.
+ * The domain an agent of this profile is given when its creator names none
+ * (the coding profile's: coding). Undefined for a profile that has none, and
+ * for anything that is no profile: such a creation needs the creator's.
  */
-export async function settleProfiledCreation(
-  agentId: string,
-  plan: ProfiledCreationPlan | undefined,
-): Promise<string[]> {
-  if (!plan) {
-    forgetAgentProfileRowOfNewAgent(agentId);
-    try {
-      await writeGuessedAgentProfiles({ guesses: [{ agentId, ...guessAgentProfile(agentId) }] });
-    } catch (error) {
-      // A record only: the boot's fill writes it if this could not.
-      log.warn(`the guessed profile of new agent ${agentId} could not be recorded: ${formatErrorMessage(error)}`);
-    }
-    return [];
-  }
-  const notes: string[] = [];
-  try {
-    await setAgentToolConfig(agentId, plan.toolConfig);
-  } catch (error) {
-    const reason = formatErrorMessage(error);
-    log.warn(`the tool override of new agent ${agentId} (${plan.profile} profile) could not be stored: ${reason}`);
-    notes.push(
-      `The agent's tool override could not be stored (${reason}). The denied tools are off it now and come back at the next restart; deny them again on its Tools tab.`,
-    );
-  }
-  try {
-    await recordChosenAgentProfile({ agentId, profile: plan.profile });
-  } catch (error) {
-    const reason = formatErrorMessage(error);
-    log.warn(`the ${plan.profile} profile chosen for agent ${agentId} could not be recorded in 1p.db: ${reason}`);
-    notes.push(
-      AGENT_PROFILES[plan.profile].exact
-        ? `The ${plan.profile} profile could not be recorded (${reason}), and nothing records it later. The agent has the profile's tools, and from now on it carries an ordinary worker's skills and base prompt.`
-        : `The ${plan.profile} profile could not be recorded (${reason}). The agent has the profile's tools and skills, and is otherwise treated as the profile its registration suggests.`,
-    );
-  }
-  return notes;
+export function profileDefaultDomain(profile: unknown): string | undefined {
+  return isAgentProfileId(profile) ? AGENT_PROFILES[profile].domain : undefined;
 }
 
 /** What a creation with a chosen profile reports: the profile, its tools, and what could not be stored. */

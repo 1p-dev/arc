@@ -828,7 +828,7 @@ const NEW_AGENT_TOOLS_PARAM = {
 
 export const AgentCreateInput = {
   type: "object",
-  required: ["agentId", "name", "domain"],
+  required: ["agentId", "name"],
   properties: {
     agentId: {
       type: "string",
@@ -848,7 +848,7 @@ export const AgentCreateInput = {
     domain: {
       type: "string",
       description:
-        "Domain this agent specialises in, e.g. code, research, creative. Used for AGENTS.md and Engram seed.",
+        "Domain this agent specialises in, e.g. code, research, creative. Used for AGENTS.md and Engram seed. Needed, except with profile coding, where it defaults to coding.",
     },
     description: {
       type: "string",

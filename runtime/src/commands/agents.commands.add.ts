@@ -121,7 +121,7 @@ export async function agentsAddCommand(
         : { config: nextConfig, added: [], updated: [], skipped: [], conflicts: [] };
 
     await writeConfigFile(bindingResult.config, { agentFileReviveIds: [agentId] });
-    await forgetProfileRowOfAddedAgent(agentId);
+    await settleAddedAgentRecord(agentId);
     // Its name lives on its contact card, not in the registration.
     ensureAgentCard({ agentId, name: nameInput });
     if (!opts.json) {
@@ -334,9 +334,9 @@ export async function agentsAddCommand(
     }
 
     await writeConfigFile(nextConfig, { agentFileReviveIds: [agentId] });
-    // An update of an agent that exists keeps the profile chosen for it.
+    // An update of an agent that exists keeps what is stored about it.
     if (!existingAgent) {
-      await forgetProfileRowOfAddedAgent(agentId);
+      await settleAddedAgentRecord(agentId);
     }
     ensureAgentCard({ agentId, name: agentName });
     logConfigUpdated(runtime);
@@ -365,11 +365,12 @@ export async function agentsAddCommand(
 }
 
 /**
- * A newly added agent starts with no profile row (1p.db), whatever an earlier
- * agent of its id left. Imported here so the database is loaded only by an
- * add that reached its write, as `agents delete` loads it.
+ * A newly added agent starts with nothing an earlier agent of its id left, and
+ * with its guessed profile row (1p.db). Imported here so the database and the
+ * agent stores are loaded only by an add that reached its write, as
+ * `agents delete` loads them.
  */
-async function forgetProfileRowOfAddedAgent(agentId: string): Promise<void> {
-  const { forgetAgentProfileRowOfNewAgent } = await import("../agents/agent-profiles/store.js");
-  forgetAgentProfileRowOfNewAgent(agentId);
+async function settleAddedAgentRecord(agentId: string): Promise<void> {
+  const { settleNewAgentRecord } = await import("../agents/agent-record/settle.js");
+  await settleNewAgentRecord(agentId);
 }

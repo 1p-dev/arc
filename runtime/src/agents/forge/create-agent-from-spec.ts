@@ -2,6 +2,7 @@ import * as fs from "fs/promises";
 import { resolvePlayerOneConfigPath } from "../../canon/paths.js";
 import { composeAgentsIntoConfig } from "../../config/mutate.js";
 import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
+import { profileDefaultDomain } from "../agent-profiles/creation.js";
 import { createAgentCreateTool } from "../registry/create.js";
 import type { AgentSpec } from "./agent-spec.js";
 import { applyPackToAgent, listPackSkillSlugs, type ApplyPackResult, type ForgeLogger } from "./apply-pack.js";
@@ -270,7 +271,9 @@ export async function createAgentFromSpec(spec: AgentSpec, ctx: CreateAgentFromS
     // required-name constraint is met when no friendly name was picked.
     name: name || title,
     title,
-    domain: spec.domain ?? (spec.sandbox ? "support" : "general"),
+    // The spec's domain, else the one its chosen profile has of its own (the
+    // coding profile's), else the forge's.
+    domain: spec.domain ?? profileDefaultDomain(spec.profile) ?? (spec.sandbox ? "support" : "general"),
     description,
     strengths: description,
   };

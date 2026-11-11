@@ -1332,7 +1332,37 @@ export async function reconcilePromptConfigsAtBoot(
   return outcomes.results;
 }
 
-async function reconcilePromptConfigInWorkspace(target: PromptConfigBootTarget): Promise<PromptConfigBootOutcome> {
+/**
+ * The ids whose agents keep COMMON_HINTS, so the worker hint-strip passes
+ * them by: the router and orchestrator roles.
+ */
+const KEEPS_WORKER_HINTS: ReadonlySet<string> = new Set(["main", "coordinator", "flowdown-compiler", "passthrough"]);
+
+/**
+ * The pass's target for one registration. A main or a coordinator can carry
+ * an id of its own, so each is also known the way the tool sweep knows it:
+ * main by `default`, the coordinator by the `messaging` tools profile.
+ */
+export function promptConfigTargetOf(
+  agent: { id: string; default?: unknown; tools?: { profile?: unknown } },
+  workspace: string,
+): PromptConfigBootTarget {
+  return {
+    id: agent.id,
+    workspace,
+    stripWorkerHints: !(KEEPS_WORKER_HINTS.has(agent.id) || !!agent.default || agent.tools?.profile === "messaging"),
+  };
+}
+
+/**
+ * The pass for one agent's file. The boot runs it over every agent; a newly
+ * registered agent's file is put through it once, at registration
+ * (`agent-record/settle.ts`), since its workspace may be one an earlier agent
+ * of the id left and the file in it as old as that agent.
+ */
+export async function reconcilePromptConfigInWorkspace(
+  target: PromptConfigBootTarget,
+): Promise<PromptConfigBootOutcome> {
   const outcome: PromptConfigBootOutcome = {
     id: target.id,
     changed: false,

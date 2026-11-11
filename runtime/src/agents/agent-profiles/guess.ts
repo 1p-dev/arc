@@ -3,9 +3,10 @@
  * from the facts that decided what an agent is before profiles were stored.
  *
  * This is the one inference: `resolve.ts` answers with it for an agent that has
- * no chosen row, and the boot's fill (`fill.ts`) records the same answer in the
- * agent's `guessed` row. It goes, with the fill, when the guessed rows become
- * the authority (the plan's last phase).
+ * no chosen row, and the same answer is recorded in the agent's `guessed` row
+ * when it is registered (`agent-record/settle.ts`), by the boot's fill
+ * (`fill.ts`) and when the operator clears its tool override
+ * (`tool-group-change.ts`).
  *
  * The profile follows the tool policy (`resolveAgentTools` and the boot sweep
  * in registry/provision.ts), from the same facts: the jail, the stored tool
@@ -46,6 +47,11 @@ const PROFILE_OF_TOOL_GROUP: Readonly<Record<ToolGroup, AgentProfileId>> = {
   support: "public",
   passthrough: "passthrough",
 };
+
+/** The profile an agent of this tool group has when nothing else decides it. */
+export function profileOfToolGroup(group: ToolGroup): AgentProfileId {
+  return PROFILE_OF_TOOL_GROUP[group];
+}
 
 /** A reserved system agent's profile, fixed by its id. */
 export function reservedAgentProfile(agentId: string): AgentProfileId | undefined {

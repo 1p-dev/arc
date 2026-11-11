@@ -83,6 +83,7 @@ import { AGENT_PROFILES } from "../../runtime/src/agents/agent-profiles/table.js
 import { PLUGIN_STATE_BASENAME } from "../../runtime/src/agents/agent-record/plugin-state-file.js";
 import { readAgentProfile } from "../../runtime/src/agents/agent-registry.js";
 import {
+  DEPRECATED_FORCE_LOADED_SKILLS,
   getDefaultConfig,
   getEffectiveSkillsConfig,
   getEffectiveToolsConfig,
@@ -92,8 +93,8 @@ import { buildSkillSections } from "../../runtime/src/agents/prompt/skill-inject
 import { createAgentCreateTool } from "../../runtime/src/agents/registry/create.js";
 import { requiredRuntimeToolNames } from "../../runtime/src/agents/required-runtime-tools.js";
 import { teardownAgentRegistration } from "../../runtime/src/agents/registry/delete.js";
-import { getAgentTitle, loadAgentTitleCache } from "../../runtime/src/agents/registry/title.js";
-import { getAgentOwner, loadAgentOwnershipCache } from "../../runtime/src/agents/sandbox/ownership.js";
+import { getAgentTitle, loadAgentTitleCache, setAgentTitle } from "../../runtime/src/agents/registry/title.js";
+import { getAgentOwner, loadAgentOwnershipCache, setAgentOwner } from "../../runtime/src/agents/sandbox/ownership.js";
 import { agentUsageHandlers } from "../../runtime/src/agents/usage/rpc.js";
 import { ensureCoreAgents } from "../../runtime/src/agents/registry/provision.js";
 import { resolveAgentTools } from "../../runtime/src/agents/registry/provision-tool-policy.js";
@@ -104,6 +105,7 @@ import { resolveToolVisibilityFromInputs } from "../../runtime/src/agents/tools/
 import {
   getAgentToolConfig,
   loadToolConfigCache,
+  setAgentToolConfig,
   TOOL_CONFIG_VERSION,
 } from "../../runtime/src/agents/tools/registry/agent-tool-config.js";
 import { listTools, recordPluginTool } from "../../runtime/src/agents/tools/registry/catalog.js";
@@ -513,6 +515,84 @@ describe("a deleted agent that was created with a profile", () => {
   });
 });
 
+describe("an agent created under an id whose registration was taken away by hand", () => {
+  // A delete clears everything stored about an agent. A registration removed
+  // by hand, or deleted by a build from before that removal, leaves its tool
+  // override, title, owner and chosen row, and the boot's one-time clear keeps
+  // the override on purpose. Creation settles the new agent's stored record
+  // once its registration is durable (agents/agent-record/settle.ts).
+  async function leftByAnEarlierAgent(agentId: string) {
+    await setAgentToolConfig(agentId, { group: "coordinator", deny: ["exec"] });
+    await setAgentTitle(agentId, "Lead");
+    await setAgentOwner(agentId, "boss");
+    await recordChosenAgentProfile({ agentId, profile: "coordinator" });
+  }
+
+  it("starts with none of the earlier agent's tool group, denied tools, title or row, at creation and after a restart", async () => {
+    await leftByAnEarlierAgent("ghost");
+    // THE CONTROL: the override is stored under the id, where the next boot's
+    // sweep would resolve a new agent of that id from it.
+    expect(getAgentToolConfig("ghost")).toMatchObject({ group: "coordinator", deny: ["exec"] });
+
+    expect(await create({ agentId: "ghost" })).toMatchObject({ created: true });
+
+    const ghost = await carried("ghost");
+    expect(ghost.stored).toBeNull();
+    expect(getAgentTitle("ghost")).toBeNull();
+    // The owner is the one this creation recorded, not the earlier agent's.
+    expect(getAgentOwner("ghost")).toBe("main");
+    expect(ghost.row).toMatchObject({ profile: "worker", provenance: "guessed" });
+    expect(ghost.profile).toBe("worker");
+
+    await restart();
+    loadAgentOwnershipCache();
+    loadAgentTitleCache();
+    const after = await carried("ghost");
+    expect(after.stored).toBeNull();
+    expect(after.policy).toEqual(resolveTools("worker"));
+    expect(after.row).toEqual(ghost.row);
+    expect(getAgentTitle("ghost")).toBeNull();
+    expect(getAgentOwner("ghost")).toBe("main");
+  });
+
+  it("keeps the title and the owner its own creation gave it, and a chosen profile's override", async () => {
+    await leftByAnEarlierAgent("shade");
+
+    expect(
+      await create({ agentId: "shade", profile: "worker", title: "Writer", ownerAgentId: "editor", tools: { deny: ["audio_say"] } }),
+    ).toMatchObject({ created: true });
+
+    expect(getAgentTitle("shade")).toBe("Writer");
+    expect(getAgentOwner("shade")).toBe("editor");
+    const shade = await carried("shade");
+    expect(shade.stored).toMatchObject({ group: "worker", deny: ["audio_say"] });
+    expect(shade.row).toEqual({ agentId: "shade", profile: "worker", provenance: "chosen" });
+  });
+});
+
+describe("an agent created over a workspace an earlier agent of its id left", () => {
+  it("has the prompt-config.json it finds there put through the boot's pass, so a retired name is not inherited", async () => {
+    const retired = DEPRECATED_FORCE_LOADED_SKILLS[0]!;
+    expect(await create({ agentId: "pen" })).toMatchObject({ created: true });
+    const workspace = entryOf("pen").workspace as string;
+    const left = (await readPromptConfig(workspace))!;
+    await teardownAgentRegistration({ agentId: "pen", agentEntry: entryOf("pen") });
+    clearConfigSnapshotCache();
+    invalidateAgentProfileFactsCache();
+    fs.mkdirSync(workspace, { recursive: true });
+    const file = path.join(workspace, "prompt-config.json");
+    fs.writeFileSync(
+      file,
+      JSON.stringify({ ...left, skills: { forceLoaded: [retired, "a-skill-of-its-own"], hinted: [] } }),
+    );
+
+    // Without a profile, creation keeps the file it finds.
+    expect(await create({ agentId: "pen" })).toMatchObject({ created: true });
+
+    expect(JSON.parse(fs.readFileSync(file, "utf-8")).skills.forceLoaded).toEqual(["a-skill-of-its-own"]);
+  });
+});
+
 describe("a deleted agent that had a permission mode and always-allowed commands of its own", () => {
   it("takes them with it: a new agent of the id follows the site's mode and is always allowed nothing", async () => {
     // exec-approvals.json keys both by the agent's id, and no delete wrote
@@ -885,6 +965,33 @@ describe("an agent created with the coding profile", () => {
       expect(fs.readFileSync(path.join(workspace, "ROLE.md"), "utf-8"), agentId).toBe(
         "# Role\n\nYou write the newsletter.\n",
       );
+    }
+  });
+
+  it("takes coding as its domain when its creator names none, and any other creation still needs one", async () => {
+    const tool = createAgentCreateTool();
+    const call = async (params: Record<string, unknown>) =>
+      JSON.parse(((await tool.execute("call", params)) as { content: Array<{ text: string }> }).content[0]!.text);
+
+    expect(await call({ agentId: "kit", name: "Kit", profile: "coding" })).toMatchObject({
+      created: true,
+      profile: "coding",
+    });
+    expect(readAgentProfile("kit")?.domain).toBe("coding");
+    // A domain the creator names is the agent's.
+    expect(await call({ agentId: "kat", name: "Kat", profile: "coding", domain: "code" })).toMatchObject({
+      created: true,
+    });
+    expect(readAgentProfile("kat")?.domain).toBe("code");
+
+    for (const params of [
+      { agentId: "pen", name: "Pen" },
+      { agentId: "ink", name: "Ink", profile: "worker" },
+      { agentId: "dot", name: "Dot", domain: "  " },
+    ]) {
+      const refused = await call(params);
+      expect(refused.error, params.agentId).toBe("domain_required");
+      expect(composed().agents.list.some((agent) => agent.id === params.agentId)).toBe(false);
     }
   });
 

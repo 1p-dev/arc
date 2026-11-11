@@ -2,8 +2,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { isImportedAgentEntry } from "../../agents/agent-name.js";
 import { readAgentPictureParam, setAgentPictureFromBytes } from "../../agents/agent-picture-param.js";
-import { forgetAgentProfileRowOfNewAgent } from "../../agents/agent-profiles/store.js";
 import { describeRemovalFailures, removeAgentRecord } from "../../agents/agent-record/remove.js";
+import { settleNewAgentRecord } from "../../agents/agent-record/settle.js";
 import { listAgentIds, resolveAgentDir, resolveAgentWorkspaceDir } from "../../agents/agent-scope.js";
 import { workspaceFileSaveRefusal } from "../../agents/always-on-workspace-files.js";
 import { trashAgentData } from "../../agents/registry/trash-agent-data.js";
@@ -696,9 +696,10 @@ export const agentsHandlers: GatewayRequestHandlers = {
     // acting on `ok` finds the workspace. A failure is said and not thrown: the
     // agent is committed, a throw would refuse a create that a retry can only
     // answer "already exists", and boot registers what this could not.
-    // A new agent nobody chose a profile for starts with no profile row,
-    // whatever an earlier agent of this id left (agents/agent-profiles/store.ts).
-    forgetAgentProfileRowOfNewAgent(agentId);
+    // A new agent nobody chose a profile for: what an earlier agent of this id
+    // left is cleared and its guessed profile row is written now
+    // (agents/agent-record/settle.ts).
+    await settleNewAgentRecord(agentId);
 
     // Its name, emoji and picture, on its own contact card. After the commit
     // for the same reason as the workspace row below: a write that lost made

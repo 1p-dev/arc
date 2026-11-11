@@ -561,7 +561,7 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "agents/agent-profiles/store.ts": {
     store: "1p.db",
     route: "slot",
-    note: "which profile each agent has (agent_profiles): a chosen profile is one upsert through the slot when an agent is created or changed, and the boot fill's guessed rows are one BEGIN IMMEDIATE through the slot, after provisioning, only when a row is missing, stale or orphaned. The deleted agent's DELETE is synchronous. Operator- and agent-paced; nothing on a turn writes.",
+    note: "which profile each agent has (agent_profiles): a chosen profile is one upsert through the slot when an agent is created or its tool group changed, a newly registered agent's guessed row is one upsert through the slot, and the boot fill's guessed rows are one BEGIN IMMEDIATE through the slot, after provisioning, only when a row is missing, stale or orphaned. The deleted agent's DELETE is synchronous. Operator- and agent-paced; nothing on a turn writes.",
   },
   "agents/sandbox/suggestions/record.ts": {
     store: "1p.db",

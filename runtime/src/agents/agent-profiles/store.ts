@@ -4,9 +4,10 @@
  * One row per agent says which profile it has, which kind of worker it is when
  * it is one, and where that came from. A `chosen` row was given to the agent
  * by whoever created or changed it, and it decides (`resolve.ts`). A `guessed`
- * row is what the boot's fill (`fill.ts`) worked out from the agent's
- * registration: a record of what the agent is today, not yet an authority, and
- * refreshed while the inference still exists.
+ * row is what was worked out from the agent's registration, when it was
+ * registered (`agent-record/settle.ts`) or by the boot's fill (`fill.ts`): a
+ * record of what the agent is today, not yet an authority, and refreshed while
+ * the inference still exists.
  *
  * The schema, and why the table has no project column, is in
  * `player-one-db/agent-profiles-schema.ts`. Agent ids are validated at the
@@ -18,8 +19,6 @@
  * survives a rollback to this one.
  */
 
-import { formatErrorMessage } from "../../infra/errors.js";
-import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { getPlayerOneDb, runPlayerOneDbWrite } from "../../player-one-db/database.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
 import { isAgentProfileId, type AgentProfileId } from "./table.js";
@@ -172,24 +171,29 @@ export function deleteAgentProfileRow(agentId: string): void {
 }
 
 /**
- * A newly registered agent nobody chose a profile for starts with no row.
+ * Record what an agent is worked out to be, over whatever row it had.
  *
- * Every path that registers an agent calls this, or `recordChosenAgentProfile`
- * when its creator chose a profile (`store.one-owner.test.ts` holds each path
- * to it). A delete by an older image, or a registration removed by hand,
- * leaves a chosen row behind, and without this the next agent of that id would
- * inherit a profile chosen for another. The boot's fill writes the new agent's
- * guessed row.
- *
- * Never throws: the agent is registered already, so a row that could not be
- * removed is logged and the registration goes on.
+ * For an agent that has just been registered, whose id may still carry the row
+ * chosen for an earlier agent (`agent-record/settle.ts`), and for one whose
+ * tool override the operator cleared, which takes the choice back
+ * (`tool-group-change.ts`). One statement, so no reader finds the agent
+ * between two rows. A guessed row that already says the same is left alone.
  */
-export function forgetAgentProfileRowOfNewAgent(agentId: string): void {
-  try {
-    deleteAgentProfileRow(agentId);
-  } catch (error) {
-    createSubsystemLogger("agent-profiles").warn(
-      `a profile row an earlier agent ${agentId} may have left could not be removed from 1p.db: ${formatErrorMessage(error)}`,
-    );
-  }
+export async function recordGuessedAgentProfile(entry: AgentProfileEntry): Promise<void> {
+  const db = getPlayerOneDb();
+  const now = new Date().toISOString();
+  await runPlayerOneDbWrite(() => {
+    db.prepare(
+      `INSERT INTO ${AGENT_PROFILES_TABLE} (agent_id, profile, worker_kind, provenance, created_at, updated_at)
+       VALUES (?, ?, ?, 'guessed', ?, ?)
+       ON CONFLICT(agent_id) DO UPDATE SET
+         profile = excluded.profile,
+         worker_kind = excluded.worker_kind,
+         provenance = 'guessed',
+         updated_at = excluded.updated_at
+       WHERE ${AGENT_PROFILES_TABLE}.provenance IS NOT 'guessed'
+          OR ${AGENT_PROFILES_TABLE}.profile IS NOT excluded.profile
+          OR ${AGENT_PROFILES_TABLE}.worker_kind IS NOT excluded.worker_kind`,
+    ).run(agentProfileRowKey(entry.agentId), entry.profile, entry.workerKind ?? null, now, now);
+  });
 }

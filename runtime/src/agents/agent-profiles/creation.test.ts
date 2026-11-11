@@ -1,22 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-const storeToolConfig = vi.hoisted(() => vi.fn());
-vi.mock("../tools/registry/agent-tool-config.js", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  setAgentToolConfig: storeToolConfig,
-}));
-
-import { closePlayerOneDb, getPlayerOneDb } from "../../player-one-db/database.js";
+import { describe, expect, it } from "vitest";
 import { normalizeToolName } from "../tool-policy-shared.js";
 import { resolveTools } from "../tools/policy/agent-groups.js";
 import {
   planCreationProfile,
   planProfiledCreation,
+  profileDefaultDomain,
   profiledCreationResult,
   profiledToolPolicy,
-  settleProfiledCreation,
 } from "./creation.js";
-import { readAgentProfileRow, recordChosenAgentProfile } from "./store.js";
 
 /**
  * What a creation with a chosen profile stores: the profile's tool group, less
@@ -84,62 +75,28 @@ describe("a creation on an instance that jails every new agent", () => {
   });
 });
 
-describe("what a new agent keeps of its creation", () => {
-  beforeEach(() => {
-    closePlayerOneDb();
-    storeToolConfig.mockReset().mockResolvedValue(undefined);
-  });
-
-  afterEach(() => {
-    closePlayerOneDb();
-  });
-
+describe("what a creation with a chosen profile reports", () => {
   const chosen = () => planProfiledCreation({ profile: "worker", deny: ["exec"] });
 
-  it("is its tool override and its chosen row, over whatever row an earlier agent of the id left", async () => {
-    await recordChosenAgentProfile({ agentId: "atlas", profile: "main" });
-    expect(await settleProfiledCreation("atlas", chosen())).toEqual([]);
-    expect(storeToolConfig).toHaveBeenCalledWith("atlas", { group: "worker", deny: ["exec"] });
-    expect(readAgentProfileRow("atlas")).toEqual({ agentId: "atlas", profile: "worker", provenance: "chosen" });
-  });
-
-  it("is a guessed row for an agent created without a profile, never the row an earlier agent of the id left", async () => {
-    await recordChosenAgentProfile({ agentId: "atlas", profile: "main" });
-    expect(await settleProfiledCreation("atlas", undefined)).toEqual([]);
-    // Written now, as the boot's fill would write it, and it decides nothing.
-    expect(readAgentProfileRow("atlas")?.provenance).toBe("guessed");
-    expect(storeToolConfig).not.toHaveBeenCalled();
-  });
-
-  it("never fails a creation that is already registered: what could not be stored is said to the creator", async () => {
-    storeToolConfig.mockRejectedValue(new Error("injected write failure"));
-    const overrideLost = await settleProfiledCreation("atlas", chosen());
-    expect(overrideLost).toHaveLength(1);
-    expect(overrideLost[0]).toContain("tool override could not be stored (injected write failure)");
-    // The row is still recorded.
-    expect(readAgentProfileRow("atlas")?.provenance).toBe("chosen");
-
-    storeToolConfig.mockResolvedValue(undefined);
-    getPlayerOneDb().exec("DROP TABLE agent_profiles");
-    expect(await settleProfiledCreation("atlas", undefined)).toEqual([]);
-    const rowLost = await settleProfiledCreation("atlas", chosen());
-    expect(rowLost).toHaveLength(1);
-    expect(rowLost[0]).toContain("profile could not be recorded");
-    // An exact profile's sentence promises no recovery: nothing writes the row
-    // later, and the next boot's fill gives the agent a guessed one.
-    const codingRowLost = await settleProfiledCreation("kit", planProfiledCreation({ profile: "coding", deny: [] }));
-    expect(codingRowLost).toHaveLength(1);
-    expect(codingRowLost[0]).toContain("nothing records it later");
-    expect(codingRowLost[0]).not.toContain("until");
-
-    expect(profiledCreationResult(chosen(), rowLost)).toEqual({
+  it("is the profile and its tools, with what could not be stored only when there is something to say", () => {
+    const notStored = ["The worker profile could not be recorded (injected)."];
+    expect(profiledCreationResult(chosen(), notStored)).toEqual({
       profile: "worker",
       tools: { group: "worker", deny: ["exec"] },
-      profileNotes: rowLost,
+      profileNotes: notStored,
     });
     expect(profiledCreationResult(chosen(), [])).toEqual({
       profile: "worker",
       tools: { group: "worker", deny: ["exec"] },
     });
+  });
+});
+
+describe("the domain of an agent whose creator names none", () => {
+  it("is the coding profile's own, and no other profile's: those need the creator's", () => {
+    expect(profileDefaultDomain("coding")).toBe("coding");
+    for (const profile of ["worker", "public", "main", "coordinator", undefined, "no-such-profile", 7]) {
+      expect(profileDefaultDomain(profile), String(profile)).toBeUndefined();
+    }
   });
 });

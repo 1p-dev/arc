@@ -12,6 +12,16 @@
  * a deliberately wrong one shows; a chosen row decides the profile and, in
  * this phase, still not the skills or the tools.
  *
+ * Every path that registers an agent writes its row at once, through one call
+ * (runtime/src/agents/agent-record/settle.ts), which also clears what an
+ * earlier agent of the id left. `agent_create` is driven here. The other
+ * paths are driven in their own files, each through its real registration:
+ * the `agents.create` RPC (gateway/server-methods/agents.create-workspace-row.test.ts),
+ * the CLI's `agents add` (commands/agents.add.test.ts), an import
+ * (a2a/pairing/remove-imported.test.ts) and the backup applier
+ * (backup-agent-roundtrip.test.ts). A group change on the Tools tab is in
+ * agent-tools-profile-row.test.ts.
+ *
  * The harness is fresh-sandbox-agent-live.test.ts's. That the boot runs the
  * fill, once, after provisioning, and survives its failure is pinned in
  * runtime/src/gateway/player-one-boot.test.ts.
@@ -293,6 +303,31 @@ describe("the agent_profiles rows of agents agent_create made", () => {
     expect((before.scout as { skills: { forceLoaded: string[] } }).skills.forceLoaded).toContain("a-skill-of-its-own");
 
     // The second boot writes nothing.
+    expect((await fillAtBoot()).changed).toBe(0);
+  });
+
+  it("an agent made under an id an earlier agent left a tool group and a chosen row for has neither, and the fill finds its row as it would write it", async () => {
+    const { getAgentToolConfig, loadToolConfigCache, setAgentToolConfig } = await import(
+      "../../runtime/src/agents/tools/registry/agent-tool-config.js"
+    );
+    const { recordChosenAgentProfile } = await import("../../runtime/src/agents/agent-profiles/store.js");
+    const { resolveAgentProfileId } = await import("../../runtime/src/agents/agent-profiles/resolve.js");
+    // What a registration taken away by hand leaves under the id: a delete
+    // would have cleared both.
+    loadToolConfigCache();
+    await setAgentToolConfig("scout", { group: "coordinator", deny: ["exec"] });
+    await recordChosenAgentProfile({ agentId: "scout", profile: "coordinator" });
+
+    expect(await forge("scout", false)).toMatchObject({ created: true, agentId: "scout" });
+
+    // Neither is the new agent's: it is a worker, and its row says so before any restart.
+    expect(getAgentToolConfig("scout")).toBeNull();
+    expect((await rows()).scout).toEqual(guessed("worker", "general"));
+    expect(resolveAgentProfileId("scout")).toBe("worker");
+
+    // The boot's fill writes the row of main, registered by hand, and nothing for scout.
+    expect(await fillAtBoot()).toMatchObject({ changed: 1, failed: [] });
+    expect(await rows()).toEqual({ main: guessed("main"), scout: guessed("worker", "general") });
     expect((await fillAtBoot()).changed).toBe(0);
   });
 

@@ -15,7 +15,7 @@
 // cannot erase one another's changes.
 
 import * as path from "node:path";
-import { forgetAgentProfileRowOfNewAgent } from "../agents/agent-profiles/store.js";
+import { settleNewAgentRecord } from "../agents/agent-record/settle.js";
 import { ensureAuthProfileSymlink } from "../agents/auth-profiles/symlinks.js";
 import { bootstrapAgentWorkspace } from "../agents/registry/agent-workspace-bootstrap.js";
 import { playerOneStatePath as statePath, playerOneWorkspaceDir as workspaceDirFor } from "../canon/paths.js";
@@ -289,9 +289,11 @@ export async function reconcileDevFakeConfig(enabled: boolean, logger: Logger, s
     if (outcome === SKIP_WRITE) {
       return;
     }
-    // Each agent this write registered starts with no profile row, as any
-    // newly registered agent does (agents/agent-profiles/store.ts).
-    registeredIds.forEach(forgetAgentProfileRowOfNewAgent);
+    // Each agent this write registered is settled as any newly registered
+    // agent is (agents/agent-record/settle.ts).
+    for (const agentId of registeredIds) {
+      await settleNewAgentRecord(agentId);
+    }
     const why = ` [changed: ${changedPaths.join(", ")}]`;
     logger.info(
       enabled

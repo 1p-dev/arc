@@ -14,6 +14,11 @@ import { readAgentProfileRow, recordChosenAgentProfile } from "../../agents/agen
 import { listAgentIds } from "../../agents/agent-scope.js";
 import { isImportedAgentId } from "../../agents/policy/imported-agents.js";
 import { getAgentTags, setAgentTags } from "../../agents/tags/store.js";
+import {
+  getAgentToolConfig,
+  loadToolConfigCache,
+  setAgentToolConfig,
+} from "../../agents/tools/registry/agent-tool-config.js";
 import { loadConfig } from "../../config/config.js";
 import { createProject, listLinksForProject, listProjectsForEntity } from "../../projects/store.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
@@ -21,7 +26,7 @@ import { createA2aGrant, getA2aGrant, getA2aImportedAgent, registerA2aImportedAg
 import { upsertA2aPeer } from "../store/peers.js";
 import { upsertA2aPublishedAgent } from "../store/publications.js";
 import { A2A_PAIRING_SCOPE, type A2aPairingCaller } from "./authz.js";
-import { registerImportedAgent } from "./register-imported.js";
+import { buildImportedLocalAgentId, registerImportedAgent } from "./register-imported.js";
 import { removeImportedAgent } from "./remove-imported.js";
 
 const OPERATOR: A2aPairingCaller = { kind: "human", role: "operator", scopes: [A2A_PAIRING_SCOPE] };
@@ -215,6 +220,23 @@ describe("removeImportedAgent", () => {
     expect(getAgentTags(localAgentId)).not.toContain("research");
     // Its profile row too, chosen or not: the next agent of this id starts with none.
     expect(readAgentProfileRow(localAgentId)).toBeUndefined();
+  });
+
+  it("an import is settled as any newly registered agent is: its profile row at once, and nothing an earlier agent of its id left", async () => {
+    const { peer, publication, grant } = await setUpImportForRegistration();
+    // What a registration taken away by hand leaves under the id this import
+    // is about to be given: a tool override and a profile chosen for another.
+    const expectedId = buildImportedLocalAgentId({ peer, publication });
+    loadToolConfigCache();
+    await setAgentToolConfig(expectedId, { group: "coordinator", deny: ["exec"] });
+    await recordChosenAgentProfile({ agentId: expectedId, profile: "coordinator" });
+
+    const made = await registerImportedAgent({ grantId: grant.grantId, peer, publication });
+
+    expect(made.registration.localAgentId).toBe(expectedId);
+    expect(getAgentToolConfig(expectedId)).toBeNull();
+    // Before any restart, and the guess: nobody chose a profile for an import.
+    expect(readAgentProfileRow(expectedId)).toMatchObject({ profile: "worker", provenance: "guessed" });
   });
 
   it("says so rather than revoking twice when the grant already ended", async () => {

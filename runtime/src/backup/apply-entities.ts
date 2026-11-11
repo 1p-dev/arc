@@ -6,7 +6,7 @@
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { forgetAgentProfileRowOfNewAgent } from "../agents/agent-profiles/store.js";
+import { settleNewAgentRecord } from "../agents/agent-record/settle.js";
 import { agentProfilePath, readAgentProfile } from "../agents/agent-registry.js";
 import { ENGRAM_AGENT_ID } from "../agents/policy/system-agents.js";
 import { resolvePlayerOneConfigPath as getConfigPath, isSamePath } from "../canon/paths.js";
@@ -427,12 +427,6 @@ export const agentApplier: EntityApplier = {
       throw error;
     }
     registerConfigUndo();
-    // An agent this apply registered, where none of its id was, starts with no
-    // profile row: a pack carries none, and one an earlier agent of the id left
-    // was chosen for that agent (agents/agent-profiles/store.ts). A full
-    // restore's own rows arrive afterwards, with the instance part.
-    newlyRegistered.forEach(forgetAgentProfileRowOfNewAgent);
-
     // 2. The workspace folder. The archive holds the agent's definition and,
     //    when they were ticked, its working files (the skills/ subdir was
     //    excluded on pack and is restored separately below). An older archive
@@ -488,6 +482,17 @@ export const agentApplier: EntityApplier = {
       wsRow.localPath = incoming.workspace;
       wsRow.isDefault = existingWs?.isDefault ?? 0;
       upsertRow("workspaces", wsRow);
+    }
+
+    // 4. An agent this apply registered, where none of its id was, is settled
+    //    as any newly registered agent is (agents/agent-record/settle.ts): a
+    //    pack carries no profile row and no tool override, and what an earlier
+    //    agent of the id left was that agent's. Last, so its worker kind is
+    //    read from the card just restored and the prompt-config.json checked
+    //    is the archive's. A full restore's own rows and plugin state arrive
+    //    afterwards, with the instance part.
+    for (const agentId of newlyRegistered) {
+      await settleNewAgentRecord(agentId);
     }
 
     return true;

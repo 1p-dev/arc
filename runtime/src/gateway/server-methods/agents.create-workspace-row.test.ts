@@ -30,7 +30,14 @@ const baselineReadHook = vi.hoisted(() => ({
   calls: 0,
 }));
 
+import { readAgentProfileRow, recordChosenAgentProfile } from "../../agents/agent-profiles/store.js";
+import {
+  getAgentToolConfig,
+  loadToolConfigCache,
+  setAgentToolConfig,
+} from "../../agents/tools/registry/agent-tool-config.js";
 import * as io from "../../config/io.js";
+import { closePlayerOneDb } from "../../player-one-db/database.js";
 import { closeOrchestrationDb, getOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import { respondRefusals, withBootedGateway } from "../../test-utils/booted-gateway-config.js";
 import { getAgentWorkspaceIdSync, getAgentWorkspacePathSync, workspaceGet } from "../../workspaces/manager.js";
@@ -152,6 +159,35 @@ describe("agents.create registers the agent's workspace", () => {
 
       expect(getAgentWorkspaceIdSync("work")).toBeNull();
       expect(rowsFor("work", workspace)).toEqual([]);
+    });
+  });
+});
+
+// The same real handler and fixture, for what is stored about the new agent
+// beside its workspace: every path that registers an agent settles it through
+// one call (`agents/agent-record/settle.ts`), and this is the RPC's.
+describe("agents.create settles what is stored about the new agent", () => {
+  it("gives it its profile row at once, and no tool override or row an earlier agent of its id left", async () => {
+    await withBootedGatewayAndStore(async ({ root }) => {
+      closePlayerOneDb();
+      loadToolConfigCache();
+      try {
+        // What a registration taken away by hand leaves under the id.
+        await setAgentToolConfig("work", { group: "coordinator", deny: ["exec"] });
+        await recordChosenAgentProfile({ agentId: "work", profile: "coordinator" });
+
+        const { promise, respond } = callCreate({ name: "Work", workspace: path.join(root, "workspace-work") });
+        await promise;
+
+        expect(respondRefusals(respond)).toEqual([]);
+        expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ ok: true, agentId: "work" }), undefined);
+        expect(getAgentToolConfig("work")).toBeNull();
+        // Before any restart, and the guess: nobody chose a profile for it.
+        expect(readAgentProfileRow("work")).toMatchObject({ profile: "worker", provenance: "guessed" });
+      } finally {
+        closePlayerOneDb();
+        loadToolConfigCache();
+      }
     });
   });
 });

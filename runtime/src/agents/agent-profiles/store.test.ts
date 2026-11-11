@@ -2,16 +2,18 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closePlayerOneDb, getPlayerOneDb } from "../../player-one-db/database.js";
 import {
   deleteAgentProfileRow,
-  forgetAgentProfileRowOfNewAgent,
   listStoredAgentProfileRows,
   readAgentProfileRow,
   recordChosenAgentProfile,
+  recordGuessedAgentProfile,
   writeGuessedAgentProfiles,
 } from "./store.js";
 
 /**
- * The agent_profiles store: a chosen row is the one thing a guess can never
- * write over or remove, and a value a later image stored is kept as it is.
+ * The agent_profiles store: a chosen row is the one thing the boot's fill can
+ * never write over or remove, and a value a later image stored is kept as it
+ * is. A guess replaces a chosen row only when it is recorded for one agent by
+ * name: at its registration, or when its tool override is cleared.
  */
 
 function stamps(agentId: string): { created_at: string; updated_at: string } {
@@ -149,17 +151,36 @@ describe("agent_profiles store", () => {
     expect(readAgentProfileRow("main")?.profile).toBe("main");
   });
 
-  it("gives a newly registered agent no row, whatever an earlier agent of its id left", async () => {
+  it("records a guess over whatever row the agent had, a chosen one included, and touches no other agent's", async () => {
     await recordChosenAgentProfile({ agentId: "scout", profile: "main" });
     await recordChosenAgentProfile({ agentId: "nova", profile: "coordinator" });
-    forgetAgentProfileRowOfNewAgent("scout");
-    expect(readAgentProfileRow("scout")).toBeUndefined();
-    expect(readAgentProfileRow("nova")?.profile).toBe("coordinator");
+    await recordGuessedAgentProfile({ agentId: "scout", profile: "worker", workerKind: "writer" });
+    expect(readAgentProfileRow("scout")).toEqual({
+      agentId: "scout",
+      profile: "worker",
+      workerKind: "writer",
+      provenance: "guessed",
+    });
+    expect(readAgentProfileRow("nova")).toMatchObject({ profile: "coordinator", provenance: "chosen" });
+    // An agent with no row gets one, keyed as a turn spells its id.
+    await recordGuessedAgentProfile({ agentId: "Pip", profile: "public" });
+    expect(readAgentProfileRow("pip")).toEqual({ agentId: "pip", profile: "public", provenance: "guessed" });
+    expect(listStoredAgentProfileRows()).toHaveLength(3);
   });
 
-  it("does not stop a registration when the row cannot be removed", () => {
+  it("leaves a guessed row that already says the same as it is", async () => {
+    await recordGuessedAgentProfile({ agentId: "scout", profile: "worker", workerKind: "general" });
+    getPlayerOneDb().exec("UPDATE agent_profiles SET updated_at = 'first' WHERE agent_id = 'scout'");
+    await recordGuessedAgentProfile({ agentId: "scout", profile: "worker", workerKind: "general" });
+    expect(stamps("scout").updated_at).toBe("first");
+    await recordGuessedAgentProfile({ agentId: "scout", profile: "worker" });
+    expect(stamps("scout").updated_at).not.toBe("first");
+    expect(readAgentProfileRow("scout")).toEqual({ agentId: "scout", profile: "worker", provenance: "guessed" });
+  });
+
+  it("throws when the table cannot be written, for the caller to decide what that costs", async () => {
     getPlayerOneDb().exec("DROP TABLE agent_profiles");
     expect(() => deleteAgentProfileRow("scout")).toThrow(/no such table/);
-    expect(() => forgetAgentProfileRowOfNewAgent("scout")).not.toThrow();
+    await expect(recordGuessedAgentProfile({ agentId: "scout", profile: "worker" })).rejects.toThrow(/no such table/);
   });
 });

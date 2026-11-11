@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { baseConfigSnapshot, createTestRuntime } from "./test-runtime-config-helpers.js";
 
@@ -46,6 +48,13 @@ vi.mock("./auth-choice.js", async (importOriginal) => ({
 }));
 
 import { readAgentProfileRow, recordChosenAgentProfile } from "../agents/agent-profiles/store.js";
+import { pluginStateFilePath } from "../agents/agent-record/plugin-state-file.js";
+import { getAgentTitle, loadAgentTitleCache, setAgentTitle } from "../agents/registry/title.js";
+import {
+  getAgentToolConfig,
+  loadToolConfigCache,
+  setAgentToolConfig,
+} from "../agents/tools/registry/agent-tool-config.js";
 import { closePlayerOneDb } from "../player-one-db/database.js";
 import { WizardCancelledError } from "../wizard/prompts.js";
 import { agentsAddCommand, agentsDeleteCommand } from "./agents.js";
@@ -162,8 +171,12 @@ describe("agents add command", () => {
     expect(prompter.outro).toHaveBeenCalledWith('Agent "work" ready.');
   });
 
-  it("keeps the profile chosen for an agent the wizard updates, and clears a predecessor's for one it adds", async () => {
+  it("keeps what is stored about an agent the wizard updates, and settles one it adds: none of a predecessor's, and its row at once", async () => {
     closePlayerOneDb();
+    fs.mkdirSync(path.dirname(pluginStateFilePath()), { recursive: true });
+    fs.rmSync(pluginStateFilePath(), { force: true });
+    loadToolConfigCache();
+    loadAgentTitleCache();
     try {
       const wizard = () => {
         const prompter = {
@@ -179,7 +192,9 @@ describe("agents add command", () => {
         return prompter;
       };
 
-      await recordChosenAgentProfile({ agentId: "work", profile: "worker" });
+      await recordChosenAgentProfile({ agentId: "work", profile: "coordinator" });
+      await setAgentToolConfig("work", { group: "coordinator", deny: ["exec"] });
+      await setAgentTitle("work", "Lead");
       readConfigFileSnapshotMock.mockResolvedValue({
         ...baseConfigSnapshot,
         config: { agents: { list: [{ id: "work", workspace: "/tmp/work" }] } },
@@ -191,17 +206,30 @@ describe("agents add command", () => {
         expect.objectContaining({ message: expect.stringContaining("Update it?") }),
       );
       expect(writeConfigFileMock).toHaveBeenCalledTimes(1);
-      expect(readAgentProfileRow("work")).toMatchObject({ profile: "worker", provenance: "chosen" });
+      expect(readAgentProfileRow("work")).toMatchObject({ profile: "coordinator", provenance: "chosen" });
+      expect(getAgentToolConfig("work")).toMatchObject({ group: "coordinator", deny: ["exec"] });
+      expect(getAgentTitle("work")).toBe("Lead");
 
-      // The same id with no agent registered under it: the row was a predecessor's.
+      // The same id with no agent registered under it: the row, the override
+      // and the title were a predecessor's. The new agent has none of them,
+      // and its own row before any restart: the guess, which decides nothing.
       readConfigFileSnapshotMock.mockResolvedValue({ ...baseConfigSnapshot, config: {} });
       wizard();
       await agentsAddCommand({ name: "Work" }, runtime);
 
       expect(writeConfigFileMock).toHaveBeenCalledTimes(2);
-      expect(readAgentProfileRow("work")).toBeUndefined();
+      expect(readAgentProfileRow("work")).toMatchObject({ profile: "worker", provenance: "guessed" });
+      expect(getAgentToolConfig("work")).toBeNull();
+      expect(getAgentTitle("work")).toBeNull();
+      // And on disk, which is what the gateway beside this command reads.
+      const stored = JSON.parse(fs.readFileSync(pluginStateFilePath(), "utf8")) as Record<string, object>;
+      expect(Object.keys(stored.toolConfig ?? {})).toEqual([]);
+      expect(Object.keys(stored.agentTitle ?? {})).toEqual([]);
     } finally {
       closePlayerOneDb();
+      fs.rmSync(pluginStateFilePath(), { force: true });
+      loadToolConfigCache();
+      loadAgentTitleCache();
     }
   });
 });

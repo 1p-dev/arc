@@ -44,7 +44,7 @@
  * chosen against the roster the write is made on.
  */
 
-import { forgetAgentProfileRowOfNewAgent } from "../../agents/agent-profiles/store.js";
+import { settleNewAgentRecord } from "../../agents/agent-record/settle.js";
 import { invalidateImportedAgentCache } from "../../agents/policy/imported-agents.js";
 import {
   applyAgentConfig,
@@ -198,9 +198,9 @@ export async function registerImportedAgent(params: {
   );
   // The registration decides what is imported, and the cache reads it.
   invalidateImportedAgentCache();
-  // An import starts with no profile row, whatever an earlier agent of this
-  // id left (agents/agent-profiles/store.ts).
-  forgetAgentProfileRowOfNewAgent(localAgentId);
+  // An import starts with nothing an earlier agent of this id left, and with
+  // its guessed profile row (agents/agent-record/settle.ts).
+  await settleNewAgentRecord(localAgentId);
 
   let registration: A2aImportedAgent;
   try {

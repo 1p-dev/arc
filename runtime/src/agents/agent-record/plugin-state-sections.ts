@@ -1,9 +1,10 @@
 /**
  * The sections of plugin-state.json that are keyed by agent id, in one list,
- * for the two callers that take an agent out of all of them at once: the one
- * removal of a deleted agent's stored record (`remove.ts`) and the one-time
- * clear of entries that deletes before it left behind
- * (`migrations/2026-11-11-stranded-plugin-state-entries.ts`).
+ * for the callers that take an agent out of several of them at once: the one
+ * removal of a deleted agent's stored record (`remove.ts`), the settling of a
+ * newly registered agent, which clears what an earlier agent of its id left
+ * (`settle.ts`), and the one-time clear of entries that deletes before those
+ * left behind (`migrations/2026-11-11-stranded-plugin-state-entries.ts`).
  *
  * Each section's module still owns its key, its shape and its cache. What is
  * here is the fact that there are five of them, which is the fact the teardown
@@ -40,6 +41,19 @@ export const DESCRIPTIVE_SECTIONS: readonly AgentKeyedSection[] = [
 ];
 
 export const AGENT_KEYED_SECTIONS: readonly AgentKeyedSection[] = [TOOL_OVERRIDE_SECTION, ...DESCRIPTIVE_SECTIONS];
+
+/**
+ * The sections `agent_create` writes for the agent it is making before it
+ * registers it, by the name a creation calls each. An entry in one of them is
+ * then the new agent's own and not an earlier agent's (`settle.ts`).
+ */
+export const SECTIONS_WRITTEN_AT_CREATION = {
+  owner: AGENT_OWNER_STATE_KEY,
+  title: AGENT_TITLE_STATE_KEY,
+  preloadSkills: PRELOAD_SKILLS_STATE_KEY,
+} as const;
+
+export type SectionWrittenAtCreation = keyof typeof SECTIONS_WRITTEN_AT_CREATION;
 
 function agentKeyedMap(state: PluginState, key: string): Record<string, unknown> | undefined {
   const section = state[key];

@@ -98,6 +98,8 @@ export type AgentProfileDefinition = {
   readonly exact?: true;
   /** The role template (`assets/workspace-templates/roles/<name>.md`) its agent gets when its creator writes no role. */
   readonly roleTemplate?: string;
+  /** The domain its agent's card names when its creator gives none. A profile without one needs the creator's. */
+  readonly domain?: string;
 };
 
 const EVERY_BLOCK: PromptBlocks = {
@@ -174,6 +176,7 @@ export const AGENT_PROFILES: Readonly<Record<AgentProfileId, AgentProfileDefinit
     blocks: { cards: false, toolsetsTable: false, operatorCard: false, channelSkills: false, instructionFiles: true },
     exact: true,
     roleTemplate: "coding",
+    domain: "coding",
   },
   /**
    * Customer-facing agents, sandboxed or not. Sandboxing is not a profile

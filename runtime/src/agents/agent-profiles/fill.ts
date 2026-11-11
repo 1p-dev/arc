@@ -1,7 +1,9 @@
 /**
  * The boot step that keeps a `guessed` row in `agent_profiles` for every
  * registered agent nobody chose a profile for: the one-time fill for an
- * instance from before profiles were stored, and the refresh after it.
+ * instance from before profiles were stored, and the refresh after it. An
+ * agent registered since has its row already (`agent-record/settle.ts`), the
+ * same guess, so this finds nothing to write for it.
  *
  * An agent with no row gets the profile and worker kind it is worked out to
  * have today (`guess.ts`). A guessed row that says something else is
@@ -23,9 +25,9 @@
  * row then says what it is, and an operator who wants the skill on an agent
  * adds it in the Prompt tab afterwards and it stays. The built-in Debugger is
  * a debugger by its id and is never touched. The removal comes before the row,
- * so one that fails is tried again on the next boot. Until creation writes a
- * chosen row (the plan's phase 2), an agent made after this that the operator
- * gives the skill by hand before its first restart loses it once.
+ * so one that fails is tried again on the next boot. An agent registered by
+ * this build has its row from that moment (`agent-record/settle.ts`), so the
+ * removal reaches only agents from before the rows were written.
  *
  * It runs after core agents are provisioned (gateway/player-one-boot.ts), so
  * the tool sweep has settled the facts the guess reads. One read of the table
