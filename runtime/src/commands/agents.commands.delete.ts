@@ -1,6 +1,7 @@
 import { resolveAgentDir, resolveAgentWorkspaceDir } from "../agents/agent-scope.js";
 import { trashAgentData } from "../agents/registry/trash-agent-data.js";
-import { type PlayerOneConfig, writeConfigFile } from "../config/config.js";
+import { playerOneStatePath } from "../canon/paths.js";
+import { writeConfigFile } from "../config/config.js";
 import { logConfigUpdated } from "../config/logging.js";
 import { resolveSessionTranscriptsDirForAgent } from "../config/sessions.js";
 import { formatErrorMessage } from "../infra/errors.js";
@@ -17,6 +18,7 @@ import {
   pruneAgentConfig,
   withRegisteredAgents,
 } from "./agents.config.js";
+import { deleteThroughGateway, findGateway, type GatewayDeleteDeps } from "./agents.delete-gateway.js";
 
 type AgentsDeleteOptions = {
   id: string;
@@ -24,44 +26,9 @@ type AgentsDeleteOptions = {
   json?: boolean;
 };
 
-type GatewayRequest = { config: PlayerOneConfig; method: string; params?: unknown; timeoutMs: number };
-
-/** One request to this instance's gateway. Rejects when none answers, or with the gateway's refusal. */
-type AskGateway = (request: GatewayRequest) => Promise<unknown>;
-
-export type AgentsDeleteDeps = { askGateway?: AskGateway };
+export type AgentsDeleteDeps = GatewayDeleteDeps;
 
 type TrashOutcome = { moved: string[]; failed: Array<{ path: string; error: string }> };
-
-/** What `agents.delete` answered, as far as this command reads it; anything else in the answer is left. */
-function readGatewayDeleteAnswer(answer: unknown): { removedBindings?: number; trashed: TrashOutcome } {
-  const record = (value: unknown): Record<string, unknown> =>
-    value && typeof value === "object" ? (value as Record<string, unknown>) : {};
-  const { removedBindings, trashed } = record(answer);
-  const { moved, failed } = record(trashed);
-  return {
-    ...(typeof removedBindings === "number" ? { removedBindings } : {}),
-    trashed: {
-      moved: Array.isArray(moved) ? moved.filter((entry): entry is string => typeof entry === "string") : [],
-      failed: (Array.isArray(failed) ? failed : []).flatMap((entry) => {
-        const { path, error } = record(entry);
-        return typeof path === "string" ? [{ path, error: typeof error === "string" ? error : "unknown error" }] : [];
-      }),
-    },
-  };
-}
-
-/** Loopback, so "nothing is listening" comes back at once; this bounds a gateway too busy to say it is there. */
-const GATEWAY_PROBE_TIMEOUT_MS = 5_000;
-/** The delete moves the agent's workspace and transcripts into the trash, which can take a while on a large one. */
-const GATEWAY_DELETE_TIMEOUT_MS = 120_000;
-
-// Imported here so the gateway client is loaded only by a delete.
-async function askLocalGateway(request: GatewayRequest): Promise<unknown> {
-  const { callGateway } = await import("../gateway/call.js");
-  const { GATEWAY_CLIENT_MODES, GATEWAY_CLIENT_NAMES } = await import("../utils/message-channel.js");
-  return await callGateway({ ...request, clientName: GATEWAY_CLIENT_NAMES.CLI, mode: GATEWAY_CLIENT_MODES.CLI });
-}
 
 /**
  * Delete a registered agent.
@@ -73,9 +40,12 @@ async function askLocalGateway(request: GatewayRequest): Promise<unknown> {
  * which is right for the process that owns them after a crash and wrong for a
  * second process beside a live one, whose lint would then never be recorded.
  * So when this instance's gateway answers, it is asked to do the whole delete
- * (`agents.delete`, the same prune, removal and trash), and its caches hear of
- * it too. When none answers, the delete is done here, and opening the store is
- * safe because nobody else has it.
+ * (`agent.delete`, the one the web interface asks for), and its caches hear
+ * of it too. When nothing listens where the gateway does, the delete is done
+ * here, and opening the store is safe because nobody else has it. When
+ * something listens there and does not answer, a gateway without a credential
+ * this command can read or one too busy to answer, nothing is deleted and the
+ * command says how to (`agents.delete-gateway.ts`).
  *
  * Until 2026-11-11 this command removed the registration, the profile row and
  * the tool override and nothing else, so a project went on listing and
@@ -166,24 +136,23 @@ export async function agentsDeleteCommand(
     }
   };
 
-  const askGateway = deps.askGateway ?? askLocalGateway;
-  const gatewayAnswers =
-    cfg.gateway?.mode !== "remote" &&
-    (await askGateway({ config: cfg, method: "health", timeoutMs: GATEWAY_PROBE_TIMEOUT_MS }).then(
-      () => true,
-      () => false,
-    ));
-  if (gatewayAnswers) {
-    let answer: ReturnType<typeof readGatewayDeleteAnswer>;
+  const gateway = await findGateway(cfg, deps);
+  if (gateway.is === "not-answering") {
+    // Not done here instead: the stores are the gateway's while it runs, and
+    // its caches would go on answering for the agent.
+    runtime.error(
+      `"${agentId}" was not deleted: a gateway is listening at ${gateway.at} and did not answer this command ` +
+        `(${gateway.why}), and the agent's stored data is the gateway's to change while it runs. ` +
+        'Delete the agent in the web interface (open its page and choose "Delete this agent"), ' +
+        "or stop the gateway and run this again.",
+    );
+    runtime.exit(1);
+    return;
+  }
+  if (gateway.is === "answering") {
+    let answer: Awaited<ReturnType<typeof deleteThroughGateway>>;
     try {
-      answer = readGatewayDeleteAnswer(
-        await askGateway({
-          config: cfg,
-          method: "agents.delete",
-          params: { agentId, deleteFiles: true },
-          timeoutMs: GATEWAY_DELETE_TIMEOUT_MS,
-        }),
-      );
+      answer = await deleteThroughGateway(cfg, agentId, deps);
     } catch (error) {
       // Not done here instead: the gateway is running, so the stores are its
       // to write, and it may be part of the way through this very delete.
@@ -197,8 +166,13 @@ export async function agentsDeleteCommand(
     if (!opts.json) {
       logConfigUpdated(runtime);
     }
-    reportTrash(answer.trashed);
-    report(answer.removedBindings ?? result.removedBindings);
+    if (answer.trashed) {
+      quietRuntime.log(`Moved to Trash: ${shortenHomePath(playerOneStatePath(".trash"))}`);
+    }
+    if (answer.notDone.length > 0) {
+      quietRuntime.log(`The gateway deleted the agent and could not finish: ${answer.notDone.join("; ")}`);
+    }
+    report(result.removedBindings);
     return;
   }
 

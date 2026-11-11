@@ -724,6 +724,29 @@ export function addAllowlistEntry(approvals: ExecApprovalsFile, agentId: string 
   saveExecApprovals(approvals);
 }
 
+/**
+ * Take one agent's entry out of the file: its permission mode, its security
+ * and ask settings and its always-allow list. For a delete
+ * (`agents/agent-record/remove.ts`): the entry is keyed by the agent's id and
+ * read by that id alone, so one left behind is what the next agent of the id
+ * is given, a wide mode and every command its predecessor was always allowed.
+ *
+ * Answers whether there was an entry. The match is exact, so the `*` entry
+ * and other agents' entries stay, and a file with no entry for the id is not
+ * written. A file that is absent or cannot be parsed reads as no entry, as it
+ * does for every reader, and `ensureExecApprovals` rewrites such a file at its
+ * next read.
+ */
+export function forgetExecApprovalsAgent(agentId: string): boolean {
+  const file = loadExecApprovals();
+  if (!file.agents || !Object.hasOwn(file.agents, agentId)) {
+    return false;
+  }
+  const { [agentId]: _gone, ...agents } = file.agents;
+  saveExecApprovals({ ...file, agents });
+  return true;
+}
+
 export function minSecurity(a: ExecSecurity, b: ExecSecurity): ExecSecurity {
   const order: Record<ExecSecurity, number> = { deny: 0, allowlist: 1, full: 2 };
   return order[a] <= order[b] ? a : b;

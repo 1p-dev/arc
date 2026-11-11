@@ -7,6 +7,7 @@
 import fs from "node:fs";
 import { readAgentCardName } from "../../flowdown/runtime/agent-card-names.js";
 import { ensureAgentCard } from "../../flowdown/runtime/agent-card.js";
+import { loadExecApprovals, saveExecApprovals } from "../../infra/exec-approvals.js";
 import { getOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import { createProject, ensureEntityLinked, listProjectsForEntity } from "../../projects/store.js";
 import { readAgentProfileRow, recordChosenAgentProfile } from "../agent-profiles/store.js";
@@ -35,13 +36,32 @@ export async function seedPluginStateRecord(agentId: string): Promise<void> {
   });
 }
 
+/** A permission mode and an always-allowed command of the agent's own, in the approvals file under the config home. */
+export function seedExecApprovals(agentId: string): void {
+  const file = loadExecApprovals();
+  saveExecApprovals({
+    ...file,
+    agents: {
+      ...file.agents,
+      [agentId]: { mode: "everything", allowlist: [{ id: `allow-${agentId}`, pattern: "/usr/bin/rg" }] },
+    },
+  });
+}
+
+/** Whether the approvals file holds an entry of the agent's own. */
+export function execApprovalsName(agentId: string): boolean {
+  return Object.hasOwn(loadExecApprovals().agents ?? {}, agentId);
+}
+
 /**
- * The plugin-state entries, and the rows a delete has to take from the two
- * databases: a chosen profile, a tag, an applied update, a project membership
- * and a contact card. Needs the orchestration store and 1p.db to open.
+ * The plugin-state entries, the agent's exec approvals, and the rows a delete
+ * has to take from the two databases: a chosen profile, a tag, an applied
+ * update, a project membership and a contact card. Needs the orchestration
+ * store and 1p.db to open.
  */
 export async function seedStoredRecord(agentId: string): Promise<void> {
   await seedPluginStateRecord(agentId);
+  seedExecApprovals(agentId);
   await recordChosenAgentProfile({ agentId, profile: "worker" });
   setAgentTags(agentId, ["research"]);
   getOrchestrationDb()
@@ -85,6 +105,7 @@ export function storedRecordLeftovers(agentId: string): string[] {
     ["project_links", listProjectsForEntity("agent", agentId).length > 0],
     ["contact_card", readAgentCardName(agentId) !== undefined],
     ["sandbox_suggestions", countPendingSandboxSuggestions(agentId) > 0],
+    ["exec_approvals", execApprovalsName(agentId)],
     ["card", fs.existsSync(agentProfilePath(agentId))],
   ];
   return places.filter(([, named]) => named).map(([place]) => place);

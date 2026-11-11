@@ -12,8 +12,8 @@
  * the best-effort workspace, remote, sandbox and database cleanup steps run.
  *
  * What is STORED about the agent (its catalogue rows, profile row, the five
- * plugin-state sections and its card) is not listed here: it is removed by the
- * one removal every delete shares, `agent-record/remove.ts`.
+ * plugin-state sections, its exec approvals and its card) is not listed here:
+ * it is removed by the one removal every delete shares, `agent-record/remove.ts`.
  */
 
 import * as fs from "fs/promises";
@@ -354,7 +354,8 @@ export async function teardownAgentRegistration(params: {
 
   // 6a) Everything stored about the agent, through the one removal every
   //    delete shares: its catalogue rows, its profile row, its entries in the
-  //    five plugin-state sections, and its card with the cached copy. One step
+  //    five plugin-state sections, its permission mode and always-allow list,
+  //    and its card with the cached copy. One step
   //    in this report for each place, named `stored_<place>`. Called with or
   //    without the plugin database: without it the places in that database
   //    fail by name and every other place still goes. After the Memory Space
@@ -386,7 +387,14 @@ export async function teardownAgentRegistration(params: {
   //    implementation, shared with the gateway RPC and the CLI command.
   if (trashData) {
     try {
-      const report = await trashAgentData({ agentId, workspaceDir: agentWorkspace });
+      // A configured `agentDir` outside the state directory goes too, as the
+      // `agents.delete` RPC and the CLI's own delete take it; one inside the
+      // state directory or the workspace has moved with its parent.
+      const report = await trashAgentData({
+        agentId,
+        workspaceDir: agentWorkspace,
+        extraDirs: [typeof agentEntry.agentDir === "string" ? agentEntry.agentDir : undefined],
+      });
       record(
         "trash_data",
         report.failed.length === 0,

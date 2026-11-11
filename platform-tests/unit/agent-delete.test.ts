@@ -81,10 +81,13 @@ vi.mock("../../runtime/src/knowledge/fold-client.js", async (importOriginal) => 
 
 beforeAll(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-delete-"));
-  for (const k of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH", "PLAYER_ONE_AGENT_FILES"]) {
+  for (const k of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH", "PLAYER_ONE_AGENT_FILES", "PLAYER_ONE_HOME"]) {
     savedEnv[k] = process.env[k];
   }
   process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  // The teardown takes the agent's entry out of exec-approvals.json, which is
+  // under the config home: this run's, not the machine's.
+  process.env.PLAYER_ONE_HOME = stateDir;
   delete process.env.PLAYER_ONE_CONFIG_PATH;
   // Vitest defaults agentFilesMode() to "off"; force the real default ("only")
   // so the file-layer deletion path is what's under test.
@@ -594,6 +597,7 @@ describe("agent_delete confirm lock", () => {
         stored_legacy_context_defaults: false,
         stored_profile_row: true,
         stored_plugin_state: true,
+        stored_exec_approvals: true,
         stored_card: true,
       });
       expect(report.steps.find((step) => step.step === "memory_space_registrations")).toMatchObject(

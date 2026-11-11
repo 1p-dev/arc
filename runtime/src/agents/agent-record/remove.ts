@@ -18,9 +18,9 @@
  * project went on listing the agent. What a delete leaves behind is what the
  * next agent of that id is given.
  *
- * NOT ALL OR NOTHING, and it cannot be: the places are three stores with no
- * transaction across them (the orchestration store, 1p.db and
- * plugin-state.json, plus the card file), and the registration is already
+ * NOT ALL OR NOTHING, and it cannot be: the places are four stores with no
+ * transaction across them (the orchestration store, 1p.db, plugin-state.json
+ * and exec-approvals.json, plus the card file), and the registration is already
  * gone when this runs, so there is nothing to roll back to. Within a store it
  * is as whole as the store allows: the five plugin-state sections go in one
  * write of the file, or none do. Across stores a place that fails is reported
@@ -64,6 +64,8 @@ export const STORED_PLACES = [
   "profile_row",
   /** Its tool override, owner, title, preload list and usage count (plugin-state.json). */
   "plugin_state",
+  /** Its permission mode and always-allow list (exec-approvals.json, under the config home). */
+  "exec_approvals",
   /** Its card, agents/<id>/profile.json, and the cached copy. */
   "card",
 ] as const;
@@ -165,6 +167,13 @@ export async function removeAgentRecord(
     // removal says so here, as every other write of it does.
     log.info(`removed ${agentId} from plugin-state: ${sections.join(", ")}`);
     return `removed from ${sections.join(", ")}`;
+  });
+  // Through the approvals file's own owner. Left behind, a new agent of the id
+  // would run under its predecessor's permission mode, with every command the
+  // predecessor was always allowed.
+  await attempt("exec_approvals", async () => {
+    const { forgetExecApprovalsAgent } = await import("../../infra/exec-approvals.js");
+    return forgetExecApprovalsAgent(agentId) ? "removed" : "no entry";
   });
   // The registration prune has usually taken the file already; the cached copy
   // is what a re-created agent of the id would otherwise be read from.

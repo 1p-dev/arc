@@ -108,7 +108,7 @@ describe("the one removal of everything stored about an agent", () => {
     const seeded = storedRecordLeftovers("scout");
     expect(seeded).toEqual(expect.arrayContaining(ALL_FIVE_SECTIONS.map((key) => `plugin_state.${key}`)));
     expect(seeded).toEqual(expect.arrayContaining(["profile_row", "tags", "applied_updates", "project_links"]));
-    expect(seeded).toContain("contact_card");
+    expect(seeded).toEqual(expect.arrayContaining(["contact_card", "exec_approvals"]));
     const novaBefore = storedRecordLeftovers("nova");
 
     const report = await removeAgentRecord("scout", { store: getOrchestrationDb });

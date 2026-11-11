@@ -104,6 +104,12 @@ import {
 import { recordPluginTool } from "../../runtime/src/agents/tools/registry/catalog.js";
 import { isKnownCoreToolId } from "../../runtime/src/agents/tool-catalog.js";
 import { playerOneConfigHomePath, playerOneStatePath } from "../../runtime/src/canon/paths.js";
+import {
+  loadExecApprovals,
+  resolveExecApprovalsFromFile,
+  resolveExecPermissionMode,
+  saveExecApprovals,
+} from "../../runtime/src/infra/exec-approvals.js";
 import { clearConfigSnapshotCache } from "../../runtime/src/config/io.js";
 import { composeAgentsIntoConfig, SKIP_WRITE } from "../../runtime/src/config/mutate.js";
 import { closePlayerOneDb } from "../../runtime/src/player-one-db/database.js";
@@ -488,6 +494,76 @@ describe("a deleted agent that was created with a profile", () => {
     loadAgentOwnershipCache();
     loadAgentTitleCache();
     expect(await reborn()).toMatchObject({ ...fresh, row: { profile: "worker", provenance: "guessed" } });
+  });
+});
+
+describe("a deleted agent that had a permission mode and always-allowed commands of its own", () => {
+  it("takes them with it: a new agent of the id follows the site's mode and is always allowed nothing", async () => {
+    // exec-approvals.json keys both by the agent's id, and no delete wrote
+    // that file: the next agent of the id ran under the old one's mode.
+    expect(await create({ agentId: "wren" })).toMatchObject({ created: true });
+    expect(await create({ agentId: "kept" })).toMatchObject({ created: true });
+    const allow = (pattern: string) => ({ id: `id-${pattern}`, pattern });
+    saveExecApprovals({
+      version: 1,
+      defaults: { mode: "conservative" },
+      agents: {
+        wren: { mode: "everything", allowlist: [allow("/usr/bin/rg"), allow("/usr/bin/jq")] },
+        kept: { mode: "most-things", allowlist: [allow("/usr/bin/pandoc")] },
+      },
+    });
+    const modeOf = (agentId: string) => resolveExecPermissionMode(loadExecApprovals(), agentId);
+    const alwaysAllowed = (agentId: string) =>
+      resolveExecApprovalsFromFile({ file: loadExecApprovals(), agentId }).allowlist.map((entry) => entry.pattern);
+    // THE CONTROL: the stored mode and list are what the agent resolves to.
+    expect(modeOf("wren")).toEqual({ mode: "everything", source: "agent" });
+    expect(alwaysAllowed("wren")).toEqual(["/usr/bin/rg", "/usr/bin/jq"]);
+
+    const report = await teardownAgentRegistration({ agentId: "wren", agentEntry: entryOf("wren") });
+    expect(report.steps.find((step) => step.step === "stored_exec_approvals")).toEqual({
+      step: "stored_exec_approvals",
+      ok: true,
+      note: "removed",
+    });
+    clearConfigSnapshotCache();
+    invalidateAgentProfileFactsCache();
+
+    expect(await create({ agentId: "wren" })).toMatchObject({ created: true });
+    expect(modeOf("wren")).toEqual({ mode: "conservative", source: "site" });
+    expect(alwaysAllowed("wren")).toEqual([]);
+    expect(modeOf("kept")).toEqual({ mode: "most-things", source: "agent" });
+    expect(alwaysAllowed("kept")).toEqual(["/usr/bin/pandoc"]);
+  });
+});
+
+describe("a creation on an instance whose plugin-state.json cannot be parsed", () => {
+  it("still makes the agent, and leaves the file as it found it: no write to that file stops a creation", async () => {
+    // The file's owner refuses every write to a file it cannot parse. The
+    // owner, the title and the tool override were already allowed to fail;
+    // the preload list, a second copy of what profile.json holds, was not,
+    // so every creation on such an instance failed and was rolled back.
+    const statePath = playerOneStatePath(PLUGIN_STATE_BASENAME);
+    const broken = '{"toolConfig":{"left-long-ago":{"group":"wor';
+    fs.writeFileSync(statePath, broken);
+
+    expect(await create({ agentId: "atlas" })).toMatchObject({ created: true, agentId: "atlas" });
+    const withEverything = await create({
+      agentId: "nova",
+      profile: "worker",
+      title: "Coder",
+      ownerAgentId: "boss",
+      tools: { deny: ["exec"] },
+    });
+
+    expect(withEverything).toMatchObject({ created: true, agentId: "nova", profile: "worker" });
+    // The one thing a later boot would decide differently is said.
+    expect(withEverything.profileNotes).toEqual([expect.stringMatching(/tool override could not be stored/u)]);
+    for (const agentId of ["atlas", "nova"]) {
+      expect(entryOf(agentId).id).toBe(agentId);
+      // The list is where it is read from.
+      expect(readAgentProfile(agentId)?.preloadSkills?.length).toBeGreaterThan(0);
+    }
+    expect(fs.readFileSync(statePath, "utf-8")).toBe(broken);
   });
 });
 

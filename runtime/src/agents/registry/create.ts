@@ -7,6 +7,8 @@ import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../con
 import { checkAgentCardEmoji } from "../../flowdown/runtime/agent-card-emoji.js";
 import { setAgentCardPicture } from "../../flowdown/runtime/agent-card-picture.js";
 import { ensureAgentCard } from "../../flowdown/runtime/agent-card.js";
+import { formatErrorMessage } from "../../infra/errors.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
   planCreationProfile,
   profileRoleText,
@@ -31,6 +33,7 @@ import { resolveSkillWithContext } from "../skills/resolution.js";
 import { AgentCreateInput } from "../tools/registry/tool-schemas.js";
 import { persistPreloadSkills } from "./preload-skills.js";
 const execFile = promisify(execFileCb);
+const log = createSubsystemLogger("agent-create");
 
 const SANDBOX_AGENT_CLI = "/usr/local/bin/sandbox-agent";
 
@@ -533,7 +536,18 @@ export function createAgentCreateTool(
           ...(resolvedSearchKeywords.length > 0 ? { searchKeywords: resolvedSearchKeywords } : {}),
           preloadSkills: resolvedPreloadSkills,
         });
-        await persistPreloadSkills(normalised, resolvedPreloadSkills);
+        // A second copy of the list profile.json has just been given, kept for
+        // the boot's hydration. Like the owner, the title and the tool
+        // override below, it is not a reason to fail the creation: a
+        // plugin-state.json that cannot be parsed refuses every write, and
+        // that would stop every creation on the instance for a copy.
+        try {
+          await persistPreloadSkills(normalised, resolvedPreloadSkills);
+        } catch (error) {
+          log.warn(
+            `the preload list of new agent ${normalised} was not copied into the plugin state file: ${formatErrorMessage(error)}`,
+          );
+        }
 
         // --- c) Bootstrap workspace with all files + Engram ---
         // A chosen profile's own role (the coding profile's) is the ROLE.md

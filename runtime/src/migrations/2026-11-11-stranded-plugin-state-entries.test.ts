@@ -5,6 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PLUGIN_STATE_BASENAME } from "../agents/agent-record/plugin-state-file.js";
 import { getAgentTitle, loadAgentTitleCache } from "../agents/registry/title.js";
 import { getAgentOwner, loadAgentOwnershipCache } from "../agents/sandbox/ownership.js";
+import { writeAgentEntryFileIfChanged } from "../config/agent-files.js";
+import { clearConfigCache, clearRuntimeConfigSnapshot } from "../config/config.js";
+import { clearConfigSnapshotCache } from "../config/io.js";
 import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
 import { closePlayerOneDb } from "../player-one-db/database.js";
 import {
@@ -151,6 +154,64 @@ describe("the one-time clear of stranded plugin-state entries", () => {
         `evt=${STRANDED_PLUGIN_STATE_ENTRIES_CLEARED_EVENT} entries=52 agents=25 ownerAgent=25 agentTitle=1 preloadSkills=25 agentUsage=1`,
       ),
     ]);
+  });
+
+  it("reads who is registered as boot does, from the config and the agents' own files: the registered migration, nothing handed to it", () => {
+    // Every other case hands the migration its registrations. This one runs
+    // the entry the runner has, so the readers a real boot uses decide who is
+    // kept: `listRegisteredAgentIds` and the config's default agent.
+    const registered = PLAYER_ONE_MIGRATIONS.filter((entry) => entry.id === STRANDED_PLUGIN_STATE_ENTRIES_ID);
+    expect(registered).toHaveLength(1);
+    const configPath = path.join(stateDir, "1p.json");
+    vi.stubEnv("PLAYER_ONE_CONFIG_PATH", configPath);
+    vi.stubEnv("PLAYER_ONE_AGENT_FILES", "only");
+    vi.stubEnv("PLAYER_ONE_DISABLE_CONFIG_CACHE", "1");
+    const forgetConfig = () => {
+      clearRuntimeConfigSnapshot();
+      clearConfigCache();
+      clearConfigSnapshotCache();
+    };
+    try {
+      // As an instance stores them: no list in the config, a file for each agent.
+      expect(writeAgentEntryFileIfChanged({ id: "ready", default: true })).toBe(true);
+      expect(writeAgentEntryFileIfChanged({ id: "scout" })).toBe(true);
+      const override = { group: "worker", alsoAllow: [], deny: ["exec"] };
+      const seeded = writeState({
+        toolConfigVersion: 18,
+        toolConfig: { scout: override, "gone-1": override },
+        ownerAgent: { ready: "ready", scout: "ready", "gone-1": "ready", "gone-2": "ready" },
+        agentTitle: { Scout: "Researcher", "gone-1": "Coder" },
+        preloadSkills: { scout: ["b"], general: ["github"], "gone-2": ["skill"] },
+        agentUsage: { ready: { count: 9, lastUsedAt: 2 }, "gone-1": { count: 1, lastUsedAt: 1 } },
+      });
+
+      // A config that cannot be read: nobody can be called gone, so it waits.
+      fs.writeFileSync(configPath, "{ not json");
+      forgetConfig();
+      expect(runPlayerOneMigrations({ migrations: registered, log }).results).toEqual([
+        expect.objectContaining({ outcome: "deferred", deferredBecause: expect.stringMatching(/could not be read/) }),
+      ]);
+      expect(fs.readFileSync(statePath(), "utf8")).toBe(seeded);
+
+      fs.writeFileSync(configPath, "{}\n");
+      forgetConfig();
+      expect(runPlayerOneMigrations({ migrations: registered, log }).results).toEqual([
+        expect.objectContaining({ id: STRANDED_PLUGIN_STATE_ENTRIES_ID, outcome: "ran", verified: true }),
+      ]);
+
+      const after = readState();
+      expect(after.ownerAgent).toEqual({ ready: "ready", scout: "ready" });
+      expect(after.agentTitle).toEqual({ Scout: "Researcher" });
+      expect(after.preloadSkills).toEqual({ scout: ["b"], general: ["github"] });
+      expect(after.agentUsage).toEqual({ ready: { count: 9, lastUsedAt: 2 } });
+      expect(after.toolConfig).toEqual({ scout: override, "gone-1": override });
+      expect(lines.filter((line) => line.includes(STRANDED_PLUGIN_STATE_ENTRIES_CLEARED_EVENT))).toEqual([
+        expect.stringContaining("entries=5 agents=2 ownerAgent=2 agentTitle=1 preloadSkills=1 agentUsage=1"),
+      ]);
+    } finally {
+      vi.unstubAllEnvs();
+      forgetConfig();
+    }
   });
 
   it("runs once: a second boot reads nothing and writes nothing, also when entries have been stranded again", () => {

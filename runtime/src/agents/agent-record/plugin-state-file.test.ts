@@ -138,6 +138,48 @@ describe("writers of plugin-state.json that overlap", () => {
     await update;
     expect(onDisk()).toEqual({ ownerAgent: { bay: "main", cy: "main" } });
   });
+
+  it("land in the order they were asked, after another process's writer has finished, and its entry stays with theirs", async () => {
+    // Two rules in one case, because each alone leaves the other untested.
+    // THE FILE LOCK: another process holds it across its own read and write.
+    // A writer here that did not wait would write inside that window, and the
+    // other process's write, made from what it read before, would undo it.
+    // THE QUEUE: the writers in this process line up behind the first, which
+    // alone waits for the lock. Without it each of them retries the lock by
+    // itself on a randomized delay, and they land in whatever order those
+    // delays fall: the last value asked for is then not the one stored. Six
+    // writers, so that order is right by chance once in 720.
+    seed(`${JSON.stringify({ ownerAgent: { bay: "main" } })}\n`);
+    const held = await acquireFileLock(pluginStateFilePath(), {
+      retries: { retries: 0, factor: 1, minTimeout: 1, maxTimeout: 1 },
+      stale: 30_000,
+    });
+    const readByTheOtherProcess = onDisk();
+    const asked = ["one", "two", "three", "four", "five", "six"];
+    const landed: string[] = [];
+    const writers = asked.map((title) =>
+      updatePluginStateFile((state) => {
+        landed.push(title);
+        state.agentTitle = { cy: title };
+      }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    // None of them wrote inside the other process's window.
+    expect(landed).toEqual([]);
+    expect(onDisk()).toEqual({ ownerAgent: { bay: "main" } });
+
+    seed(`${JSON.stringify({ ...readByTheOtherProcess, agentUsage: { dee: { count: 1 } } })}\n`);
+    await held.release();
+    await Promise.all(writers);
+
+    expect(landed).toEqual(asked);
+    expect(onDisk()).toEqual({
+      ownerAgent: { bay: "main" },
+      agentUsage: { dee: { count: 1 } },
+      agentTitle: { cy: "six" },
+    });
+    expect(leftovers()).toEqual([]);
+  });
 });
 
 describe("a plugin-state.json that cannot be parsed", () => {

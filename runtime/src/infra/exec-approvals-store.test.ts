@@ -15,6 +15,7 @@ type ExecApprovalsModule = typeof import("./exec-approvals.js");
 
 let addAllowlistEntry: ExecApprovalsModule["addAllowlistEntry"];
 let ensureExecApprovals: ExecApprovalsModule["ensureExecApprovals"];
+let forgetExecApprovalsAgent: ExecApprovalsModule["forgetExecApprovalsAgent"];
 let mergeExecApprovalsSocketDefaults: ExecApprovalsModule["mergeExecApprovalsSocketDefaults"];
 let normalizeExecApprovals: ExecApprovalsModule["normalizeExecApprovals"];
 let readExecApprovalsSnapshot: ExecApprovalsModule["readExecApprovalsSnapshot"];
@@ -31,6 +32,7 @@ beforeEach(async () => {
   ({
     addAllowlistEntry,
     ensureExecApprovals,
+    forgetExecApprovalsAgent,
     mergeExecApprovalsSocketDefaults,
     normalizeExecApprovals,
     readExecApprovalsSnapshot,
@@ -228,6 +230,61 @@ describe("exec approvals store helpers", () => {
       }),
     ]);
     expect(readApprovalsFile(dir).agents?.worker?.allowlist?.[0]?.id).toMatch(/^[0-9a-f-]{36}$/i);
+  });
+
+  it("forgets a deleted agent's mode and always-allow list, and nobody else's: the next agent of the id follows the site", async () => {
+    // Nothing removed the entry when its agent was deleted, so a new agent of
+    // the id ran under the old one's mode with its always-allowed commands.
+    const dir = createHomeDir();
+    const { resolveExecApprovalsFromFile, resolveExecPermissionMode, saveExecApprovals } =
+      await import("./exec-approvals.js");
+    const allow = (pattern: string) => ({ id: `id-${pattern}`, pattern });
+    saveExecApprovals({
+      version: 1,
+      socket: { path: "/tmp/approvals.sock", token: "token" },
+      defaults: { mode: "conservative" },
+      agents: {
+        "*": { allowlist: [allow("/usr/bin/git")] },
+        coder: { mode: "everything", security: "full", allowlist: [allow("/usr/bin/rg"), allow("/usr/bin/jq")] },
+        Coder: { mode: "everything" },
+        writer: { mode: "most-things", allowlist: [allow("/usr/bin/pandoc")] },
+      },
+    });
+    const before = readApprovalsFile(dir);
+    expect(resolveExecPermissionMode(before, "coder")).toEqual({ mode: "everything", source: "agent" });
+
+    expect(forgetExecApprovalsAgent("coder")).toBe(true);
+
+    const after = readApprovalsFile(dir);
+    expect(Object.keys(after.agents ?? {})).toEqual(["*", "Coder", "writer"]);
+    expect(after.agents?.writer).toEqual(before.agents?.writer);
+    expect(after.agents?.["*"]).toEqual(before.agents?.["*"]);
+    expect(after.defaults).toEqual(before.defaults);
+    expect(after.socket).toEqual(before.socket);
+    // What a new agent of the id resolves to: the site's mode and the shared list alone.
+    expect(resolveExecPermissionMode(after, "coder")).toEqual({ mode: "conservative", source: "site" });
+    expect(resolveExecApprovalsFromFile({ file: after, agentId: "coder" }).allowlist.map((e) => e.pattern)).toEqual([
+      "/usr/bin/git",
+    ]);
+  });
+
+  it("writes nothing when the file holds no entry for the agent, or is absent or cannot be parsed", () => {
+    const dir = createHomeDir();
+    expect(forgetExecApprovalsAgent("coder")).toBe(false);
+    expect(fs.existsSync(approvalsFilePath(dir))).toBe(false);
+
+    ensureExecApprovals();
+    addAllowlistEntry(ensureExecApprovals(), "writer", "/usr/bin/pandoc");
+    const settled = fs.readFileSync(approvalsFilePath(dir), "utf8");
+    // An object's own names are not agents.
+    for (const id of ["coder", "__proto__", "constructor", "toString"]) {
+      expect(forgetExecApprovalsAgent(id)).toBe(false);
+    }
+    expect(fs.readFileSync(approvalsFilePath(dir), "utf8")).toBe(settled);
+
+    fs.writeFileSync(approvalsFilePath(dir), '{"version":1,"agents":{"coder":{"mode":"every');
+    expect(forgetExecApprovalsAgent("coder")).toBe(false);
+    expect(fs.readFileSync(approvalsFilePath(dir), "utf8")).toBe('{"version":1,"agents":{"coder":{"mode":"every');
   });
 
   it("records allowlist usage on the matching entry and backfills missing ids", () => {
