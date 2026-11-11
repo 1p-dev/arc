@@ -25,10 +25,20 @@ import * as path from "path";
 import { normalizeLegacySkillIds } from "../../canon/legacy-names.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { runTasksWithConcurrency } from "../../utils/run-with-concurrency.js";
+import { NANO_BASELINE, SANDBOX_REQUIRED, SECURITY } from "../agent-profiles/layers.js";
+import {
+  AGENT_PROFILES,
+  UNKEYED_FORCE_LOADED_SKILLS,
+  profileForRoleHint,
+  type PromptConfigShape,
+} from "../agent-profiles/table.js";
+import {
+  WORKER_KIND_IDS,
+  workerKindForceLoadedSkills,
+  workerKindHintedSkills,
+} from "../agent-profiles/worker-kinds.js";
 import { jailCeiling } from "../sandbox/jail-floor.js";
 import { listToolsForAgent } from "../tools/dynamic/catalogue.js";
-import { SANDBOX_BUILTINS } from "../tools/policy/agent-groups-access.js";
-import { LEAN_TOOL_KERNEL as LEAN_TOOL_KERNEL_NAMES } from "../tools/policy/lean-tool-kernel.js";
 import { installForceLoadAdds, isStaleForceLoadedSkill, withOperatorForceLoads } from "./operator-force-load.js";
 
 // ---------------------------------------------------------------------------
@@ -203,73 +213,37 @@ export const PROMPT_CONFIG_FILENAME = "prompt-config.json";
 // Tiered skills defaults (role-based, max 10 hinted per agent)
 // ---------------------------------------------------------------------------
 
-// Hints kept for the ROUTER/ORCHESTRATOR roles (main, coordinator) and the
-// flowdown-compiler -- NOT workers. A hint is a catalogue row the agent pays
-// for on every turn, so a name earns one only when nothing force-loaded
-// already points at it: a skill named by nano-loop, nano-main-router or
-// nano-misc is reached for free, and hinting it again is duplicate token cost.
-// Every other bundled skill is reached through context_search, which nano-loop
-// makes the first call and whose judge reads every searchable skill's description
-// (the router map left the prefix for the searchable common-router,
-// 2026-11-07). Only
-// `things-we-can-do`, the META catalogue that answers "what can you do", earns
-// a resident row. Workers do not get this list: their force-loaded router
-// layer plus their job-worker-<domain> core already reach everything here.
-const COMMON_HINTS = ["things-we-can-do"];
-
 /** Max hinted skills per agent. Applies to main / coordinator / flowdown-compiler,
  * which still carry COMMON_HINTS + role-specific hints; worker roles keep only
  * genuinely additive domain hints and stay well under the cap. */
 const HINT_CAP = 13;
 
 /**
- * Default hinted skills per agent role/id. Capped at HINT_CAP (via slice in
- * getDefaultHintedSkills). Every role keeps only hints that nothing in its
- * force-loaded set already names (see COMMON_HINTS for the rule); the
- * `skills-hint-redundancy` unit test pins it. Role-specific hints come first.
+ * Default hinted skills per agent role/id, read from the agent-profile table
+ * and the worker kinds (agents/agent-profiles/), which hold the lists and the
+ * reason for each. Capped at HINT_CAP (via slice in getDefaultHintedSkills).
+ * Every role keeps only hints that nothing in its force-loaded set already
+ * names (see COMMON_HINTS in agent-profiles/layers.ts for the rule); the `skills-hint-redundancy` unit test
+ * pins it.
  */
 export const ROLE_HINT_DEFAULTS: Record<string, string[]> = {
-  // Main's force-loaded text names agent-router (nano-main-router),
-  // system-knowledge and player-one-system (nano-main-identity) and
-  // skill-learning (nano-loop). The rest (schedule-router, playwright,
-  // web-tools, fold-api, flow-router, cron-scheduling, google-workspace,
-  // agent-ops...) the hydrated context_search finds from their descriptions.
-  main: [...COMMON_HINTS],
-  // schedule-router and editing-documents are found by context_search.
-  coordinator: ["job-debugger", "plan-update", "synthesize", ...COMMON_HINTS],
-  // Workers: lean lists containing only the role's genuinely additive skills.
-  // The old platform/meta tail (things-we-can-do, player-one-system,
-  // google-workspace, web-tools, hosting, ...) is reached through
-  // context_search; DEPRECATED_HINTED_SKILLS strips it
-  // from existing workers on boot.
-  general: [],
-  // flowdown-compiler-system is force-loaded for this role, so it is not
-  // hinted, and it names flowdown-compile-coordinator itself.
-  "flowdown-compiler": [
-    "flowdown",
-    "flow-router",
-    "flowdown-tools",
-    "provider-setup",
-    "trigger-debugging",
-    "engineering-backend-architect",
-    "engineering-database-optimizer",
-    ...COMMON_HINTS,
-  ],
-  coder: [],
-  // editing-documents is found by context_search; job-debugger is the
-  // debugger's force-loaded core.
-  writer: [],
-  designer: ["laws-of-ux"],
-  researcher: [],
-  sysadmin: [],
-  debugger: [],
-  engram: [],
-  passthrough: [],
+  main: [...AGENT_PROFILES.main.hintedSkills],
+  coordinator: [...AGENT_PROFILES.coordinator.hintedSkills],
+  general: workerKindHintedSkills("general"),
+  "flowdown-compiler": workerKindHintedSkills("flowdown-compiler"),
+  coder: workerKindHintedSkills("coder"),
+  writer: workerKindHintedSkills("writer"),
+  designer: workerKindHintedSkills("designer"),
+  researcher: workerKindHintedSkills("researcher"),
+  sysadmin: workerKindHintedSkills("sysadmin"),
+  debugger: workerKindHintedSkills("debugger"),
+  engram: [...AGENT_PROFILES.engram.hintedSkills],
+  passthrough: [...AGENT_PROFILES.passthrough.hintedSkills],
 };
 
 // Fallback for any worker id not matched above (e.g. a forged worker whose role
 // could not be inferred). Lean, like every other worker role.
-const DEFAULT_HINTS: string[] = [];
+const DEFAULT_HINTS: readonly string[] = AGENT_PROFILES.worker.hintedSkills;
 
 /**
  * Hinted skills ALWAYS stripped from a WORKER agent's persisted `skills.hinted`
@@ -321,129 +295,31 @@ export const RETIRED_HINTED_SKILLS: readonly string[] = [
 ];
 
 /**
- * Nano-skills: small, focused skills carved from the old monolithic agent-core.
- * Each is a single rule or pointer. Agents force-load the subset they need.
- *
- * Ordering matters within each cache scope. The prompt builder moves the
- * universal intersection ahead of role-specific entries, then preserves this
- * list order inside both groups.
- */
-
-/** Nano-skills that every active agent loads. The baseline operating kit. */
-const NANO_BASELINE = [
-  "nano-loop", // 1-2-3 search/work/save skeleton
-  "nano-saving-memory", // universal direct save_memory route
-  "nano-skill-loading", // use skills_load/search before filesystem reads; skill-data can be hidden
-  "nano-delegate", // detect specialists + delegate (spawn as background helper, cross-agent)
-  // nano-jobs left on 2026-11-11 (Frank): its event rules ride in the job
-  // event texts and the job tools' descriptions, its nesting gate in
-  // job-coordinator and job-worker, its policy line in work-router.
-  "nano-team", // team awareness: off-role work -> check the team skill; agent/team changes -> team-management
-  "nano-follow-through", // never "I'll look into it" without a concrete next action
-  "nano-tool-naming", // oc_ prefix rule
-  "nano-tool-list", // the lean tool kernel: the basic tools to load by name (2026-11-07)
-  "nano-narration", // one-sentence narration before tool calls
-  "nano-guard", // install-neutral guard: harmful material, disk preflight, suspected uploads, hammering
-  "nano-boundaries", // read freely / ask first / never exfiltrate
-  "nano-anti-ai-voice", // voice rules -- don't sound like AI (applies everywhere)
-  "nano-silent-reply", // NO_REPLY convention for group/channel/auto messages (every agent)
-  "nano-common-router", // agent boundaries: only main does that; a remote teammate result -> remote-agent-writing (the router map moved to the searchable common-router, 2026-11-07)
-  "nano-misc", // tiny pointers for interrupt-driven skills (load-on-trigger, e.g. PENDING_FLOW_ASKS -> flow-ask-mediator)
-  "nano-todo", // maintain a conversation TODO list for multi-step or changing work
-  "nano-pins", // what pins are, why to use them, and which tool manages them (Frank, 2026-11-10)
-  "nano-context-notices", // context notices come from the system, unseen by the user: follow them (Frank, 2026-11-10)
-];
-
-/** Nano-skills added for agents that touch platform configuration. */
-const NANO_CONFIG = ["nano-config-safety"];
-
-/**
- * Nano-skills exclusive to the main user-facing agent. Identity lives
- * separately so it can anchor main's role-specific prompt tail.
- * `nano-config-safety` is also in NANO_CONFIG (coordinator/sysadmin) but
- * dedup via Set in skills-visibility.ts means double-listing is safe.
- */
-const NANO_MAIN_EXTRAS = [
-  "nano-main-router", // main-specific loop extensions (compaction recovery, saving, comms, tech level; the Fold and engram search detail moved to memory-router)
-  "nano-main-responsibilities", // main owns restricted platform administration -- points at `responsibilities` for the full list
-  "nano-config-safety", // config-change gate
-  "nano-services", // services.json registry
-];
-
-/**
- * Nano-skills added for worker agents. Workers execute ordinary task, skill
- * and credential work but do not own restricted platform administration.
- * `nano-worker-responsibilities` carries that boundary; the shared
- * job-creator contract is the searchable `work-router`.
- * Main and coordinator explicitly DO NOT get the worker boundary skill.
- */
-const NANO_WORKER = ["nano-worker-responsibilities"];
-
-/** Security baseline for all non-sandbox agents. */
-const SECURITY = ["nano-agent-security"];
-
-/**
- * Default force-loaded skills for sandboxed agents. Loaded via the same
- * tiered force-load path every other role uses -- `defaultSandboxConfig`
- * sets `skillPreload: true` and the kernel + notebook live under
- * `runtime/assets/skills-agent/sandbox/` (-> `~/.1p/skills-sandbox/`).
- * The force-loaded render is plain prompt text under a `## <skill>/SKILL.md`
- * header: the kernel is named as a file, not framed as "a skill it was
- * given", so it keeps its authority. Sandboxed agents do NOT
- * inherit the full nano baseline: their operating contract is the sandbox
- * kernel plus a small required nano set. Per-agent prompt config can customise
- * the rest, but cannot remove SANDBOX_REQUIRED.
- */
-const SANDBOX_REQUIRED = ["nano-guard", "nano-todo"];
-// `call-reply` is last: appending keeps every earlier position, and the
-// force-loaded block is a prompt-prefix cache key. It is loaded for sandbox
-// runs and nowhere else -- no other role has `call_say` on its surface.
-const SANDBOX_FORCE = [
-  "sandbox-agent-core",
-  "sandbox-remember",
-  "nano-silent-reply",
-  ...SANDBOX_REQUIRED,
-  "call-reply",
-];
-
-/**
- * Default force-loaded skills per agent role/id.
+ * Default force-loaded skills per agent role/id, read from the agent-profile
+ * table and the worker kinds (agents/agent-profiles/); the nano-skill layers
+ * they are built from are in agent-profiles/layers.ts.
  *
  * Ordering within each list is retained inside the shared and role-specific
  * cache groups. Universal nano-skills lead the shared prefix; role identity,
  * responsibilities and domain skills follow after the shared boundary.
+ * `sandbox` is keyed by the literal pseudo-role so callers can request it when
+ * they know the agent is sandboxed (getDefaultForceLoadedSkillsForAgent).
  */
 export const ROLE_FORCE_DEFAULTS: Record<string, string[]> = {
-  /**
-   * Main user-facing agent: the full nano-skill stack. The configured list
-   * keeps identity first for role-tail ordering, while cache assembly promotes
-   * the shared baseline and security ahead of it. Adding a nano-skill to
-   * NANO_BASELINE propagates here automatically.
-   */
-  main: ["nano-main-identity", ...NANO_BASELINE, ...NANO_MAIN_EXTRAS, ...SECURITY],
-  coordinator: [...NANO_BASELINE, ...NANO_CONFIG, ...SECURITY, "job-coordinator"],
-  coder: [...NANO_BASELINE, ...NANO_WORKER, ...SECURITY, "job-worker-code"],
-  writer: [...NANO_BASELINE, ...NANO_WORKER, ...SECURITY, "job-worker-writing"],
-  designer: [...NANO_BASELINE, ...NANO_WORKER, ...SECURITY, "job-worker-creative"],
-  researcher: [...NANO_BASELINE, ...NANO_WORKER, ...SECURITY, "job-worker-research"],
-  sysadmin: [...NANO_BASELINE, ...NANO_WORKER, ...NANO_CONFIG, "nano-services", ...SECURITY, "job-worker-sysadmin"],
-  debugger: [...NANO_BASELINE, ...NANO_WORKER, ...SECURITY, "job-debugger"],
-  general: [...NANO_BASELINE, ...NANO_WORKER, ...SECURITY],
-  "flowdown-compiler": [...NANO_BASELINE, ...NANO_WORKER, ...SECURITY, "flowdown-compiler-system"],
-  engram: [],
-  passthrough: [],
-  /** Sandboxed agents (any sandbox=true). Keyed by the literal 'sandbox'
-   *  pseudo-role so callers can request it when they know the agent is
-   *  sandboxed. See getDefaultForceLoadedSkillsForAgent(). */
-  sandbox: [...SANDBOX_FORCE],
+  main: [...AGENT_PROFILES.main.forceLoadedSkills],
+  coordinator: [...AGENT_PROFILES.coordinator.forceLoadedSkills],
+  ...Object.fromEntries(WORKER_KIND_IDS.map((kind) => [kind, workerKindForceLoadedSkills(kind)])),
+  engram: [...AGENT_PROFILES.engram.forceLoadedSkills],
+  passthrough: [...AGENT_PROFILES.passthrough.forceLoadedSkills],
+  sandbox: [...AGENT_PROFILES.public.forceLoadedSkills],
 };
 
 /** Fallback baseline for any agent id not in ROLE_FORCE_DEFAULTS. */
-const DEFAULT_FORCE = [...NANO_BASELINE, ...SECURITY];
+const DEFAULT_FORCE: readonly string[] = UNKEYED_FORCE_LOADED_SKILLS;
 
 /** Get the default hinted skills for an agent (by id or role). */
 export function getDefaultHintedSkills(agentId: string): string[] {
-  return (ROLE_HINT_DEFAULTS[agentId] ?? DEFAULT_HINTS)
+  return (ROLE_HINT_DEFAULTS[agentId] ?? [...DEFAULT_HINTS])
     .filter((name) => !RETIRED_HINTED_SKILLS.includes(name))
     .slice(0, HINT_CAP);
 }
@@ -473,7 +349,7 @@ export async function resolveEffectiveHintedSkills(agentId: string, workspaceDir
 /** Get the default force-loaded skills for an agent (by id or role).
  *  Deprecated entries are always stripped (see DEPRECATED_FORCE_LOADED_SKILLS). */
 export function getDefaultForceLoadedSkills(agentId: string): string[] {
-  const list = ROLE_FORCE_DEFAULTS[agentId] ?? DEFAULT_FORCE;
+  const list = ROLE_FORCE_DEFAULTS[agentId] ?? [...DEFAULT_FORCE];
   return list.filter((s) => !DEPRECATED_FORCE_LOADED_SKILLS.includes(s));
 }
 
@@ -610,31 +486,6 @@ export const TOOLS_DISCOVERY_KERNEL = [
 ];
 
 /**
- * Load list for JAILED (sandboxed) agents. Deliberately separate from
- * TOOLS_DISCOVERY_KERNEL: a jailed agent has no `tools_load` and its hint rows
- * are suppressed, so nothing can be attached later. Its load list IS its whole
- * tool surface, which makes "force-loaded" the wrong axis to reason about here
- * -- the only question is what the jail may reach at all.
- *
- * So the list is the jail-safe floor itself (`SANDBOX_BUILTINS`), not a
- * hand-picked subset of it. The old subset advertised 7 of those tools and
- * left the rest -- `sandbox_search`, `sandbox_skills_load`,
- * `sandbox_memory_search`, `sandbox_search_get_file`, `timer`,
- * `suggestion_record`, `onboarding_complete` -- reachable but unadvertised
- * unless the persisted jail allowlist happened to be readable. It also carried
- * `tools_search`, which is dead weight in a jail: there is no loader to follow
- * it with.
- *
- * This is the FALLBACK floor. When the agent's persisted jail allowlist can be
- * read, that list is the authority and this one is clamped to it
- * (agents/prompt/builder-hook.ts, tools phase), so a narrowed jail never
- * advertises a tool the fail-closed invoke gate would then refuse.
- * Enforcement never depends on this list: dispatch is gated by
- * `isToolReachableBySandboxAgent`.
- */
-export const TOOLS_JAILED_KERNEL: string[] = [...SANDBOX_BUILTINS];
-
-/**
  * Worker / general kernel, extracted so the two roles can share it.
  *
  * The task lifecycle (task_claim / task_link_session / task_complete /
@@ -656,13 +507,6 @@ export const TOOLS_JAILED_KERNEL: string[] = [...SANDBOX_BUILTINS];
  * kernel identical to main's -- intentional for now, but they stay separate
  * lists because the roles are free to diverge again.
  */
-
-/**
- * Every active agent's whole default tool surface (Frank, 2026-11-07). The
- * names are owned by tools/policy/lean-tool-kernel.ts, which the turn's tools
- * filter also falls back to; this is the mutable copy the role tables share.
- */
-const LEAN_TOOL_KERNEL: string[] = [...LEAN_TOOL_KERNEL_NAMES];
 
 /** The discovery kernel as it stood before the lean kernel, for spotting stored copies. */
 const OLD_DISCOVERY_KERNEL = [
@@ -749,20 +593,20 @@ export const ROLE_TOOL_FORCE_DEFAULTS: Record<string, string[]> = {
   // This reverses two earlier pins: save_memory "must not require a tools_load
   // round-trip" and teammate "must answer a team message without loading"; a
   // loaded tool now joins the running turn, so each costs one call.
-  main: LEAN_TOOL_KERNEL,
+  main: [...AGENT_PROFILES.main.forceLoadedTools],
   // Every active role takes the lean kernel (Frank, 2026-11-07: "this should
   // of course apply to non main agents too"). The coordinator's run-control
   // tools, the worker's file and shell tools and flow_build load by name; the
   // old lists are kept in OLD_COORDINATOR_EXTRAS / SUPERSEDED_TOOL_DEFAULTS
   // only to recognise stored copies of them.
-  coordinator: LEAN_TOOL_KERNEL,
-  worker: LEAN_TOOL_KERNEL,
+  coordinator: [...AGENT_PROFILES.coordinator.forceLoadedTools],
+  worker: [...AGENT_PROFILES.worker.forceLoadedTools],
   // `general` is the catch-all worker shape: the literal agent named
   // "general" on every install plus any Forge agent that didn't match a
   // more specific role. Same kernel as worker so they can claim/complete/
   // fail tasks. Earlier split dropped these tools from general and broke
   // job execution -- see engram inbox 2026-05-11.
-  general: LEAN_TOOL_KERNEL,
+  general: [...AGENT_PROFILES.worker.forceLoadedTools],
   // `flowdown-compiler` agent: worker kernel plus `flow_build` (the build
   // acceptance gate is the climax of every compile). Without an explicit
   // entry the inferred role falls to "worker", and `flow_build` would only
@@ -770,10 +614,10 @@ export const ROLE_TOOL_FORCE_DEFAULTS: Record<string, string[]> = {
   // /tools/invoke (slow, breaks parallel tool use) or have to `tools_load`
   // it on every turn. Mirrors the same agent's skill kernel at line ~308.
   // See engram/inbox/2026-05-15-phase9-live-e2e-on-mai.md.
-  "flowdown-compiler": LEAN_TOOL_KERNEL,
-  sandbox: TOOLS_JAILED_KERNEL,
-  engram: [],
-  passthrough: [],
+  "flowdown-compiler": [...AGENT_PROFILES.worker.forceLoadedTools],
+  sandbox: [...AGENT_PROFILES.public.forceLoadedTools],
+  engram: [...AGENT_PROFILES.engram.forceLoadedTools],
+  passthrough: [...AGENT_PROFILES.passthrough.forceLoadedTools],
 };
 
 /**
@@ -783,17 +627,17 @@ export const ROLE_TOOL_FORCE_DEFAULTS: Record<string, string[]> = {
  * explicit list per agent via the prompt config UI.
  */
 export const ROLE_TOOL_HINT_DEFAULTS: Record<string, string[]> = {
-  main: [],
-  coordinator: [],
-  worker: [],
-  general: [],
-  sandbox: [],
-  engram: [],
-  passthrough: [],
+  main: [...AGENT_PROFILES.main.hintedTools],
+  coordinator: [...AGENT_PROFILES.coordinator.hintedTools],
+  worker: [...AGENT_PROFILES.worker.hintedTools],
+  general: [...AGENT_PROFILES.worker.hintedTools],
+  sandbox: [...AGENT_PROFILES.public.hintedTools],
+  engram: [...AGENT_PROFILES.engram.hintedTools],
+  passthrough: [...AGENT_PROFILES.passthrough.hintedTools],
 };
 
 /** Fallback baseline for any agent id not in ROLE_TOOL_FORCE_DEFAULTS. */
-const DEFAULT_TOOL_FORCE = LEAN_TOOL_KERNEL;
+const DEFAULT_TOOL_FORCE: readonly string[] = AGENT_PROFILES.worker.forceLoadedTools;
 
 /**
  * Get the default force-loaded tools for an agent. Resolution order:
@@ -813,7 +657,7 @@ export function getDefaultForceLoadedTools(agentId: string): string[] {
     return ROLE_TOOL_FORCE_DEFAULTS[agentId];
   }
   const role = inferPromptConfigRoleHint({ agentId });
-  return ROLE_TOOL_FORCE_DEFAULTS[role] ?? DEFAULT_TOOL_FORCE;
+  return ROLE_TOOL_FORCE_DEFAULTS[role] ?? [...DEFAULT_TOOL_FORCE];
 }
 
 /**
@@ -902,13 +746,13 @@ function stripDeprecatedForceLoadedToolNames(forceLoaded: string[]): string[] {
 
 /**
  * Resolve the default force-loaded skills for an agent, respecting the
- * sandbox flag. Sandboxed agents get the dedicated SANDBOX_FORCE set; they
+ * sandbox flag. Sandboxed agents get the public profile's set (SANDBOX_FORCE); they
  * do not inherit the full nano baseline or nano-agent-security. Non-sandboxed
  * agents fall through to the per-role default via getDefaultForceLoadedSkills.
  */
 export function getDefaultForceLoadedSkillsForAgent(agentId: string, isSandbox: boolean): string[] {
   if (isSandbox) {
-    return [...SANDBOX_FORCE];
+    return [...AGENT_PROFILES.public.forceLoadedSkills];
   }
   return getDefaultForceLoadedSkills(agentId);
 }
@@ -1023,8 +867,7 @@ export function coerceToCustomMode(config: PromptConfig): {
 // Role defaults
 // ---------------------------------------------------------------------------
 
-function defaultActiveConfig(_mode: "full" | "minimal"): PromptConfig {
-  // Mode parameter retained for legacy call sites; all active agents now use "custom".
+function defaultActiveConfig(): PromptConfig {
   return {
     version: 2,
     basePrompt: { mode: "custom" },
@@ -1043,28 +886,14 @@ function defaultActiveConfig(_mode: "full" | "minimal"): PromptConfig {
   };
 }
 
-function defaultPassthroughConfig(): PromptConfig {
+/**
+ * The reserved system agents' config: passthrough relays and Engram. Player One
+ * supplies Engram's complete native prompt, so the plugin's ordinary prompt
+ * builder and bootstrap content stay disabled for both.
+ */
+function defaultReservedConfig(): PromptConfig {
   return {
     version: 2,
-    basePrompt: { mode: "none" },
-    bootstrap: {
-      standard: Object.fromEntries(USER_TOGGLEABLE_FILES.map((f) => [f, false])),
-      custom: [],
-    },
-    plugin: {
-      jobContext: false,
-      skillPreload: false,
-    },
-    skills: { forceLoaded: [], hinted: [] },
-    tools: { forceLoaded: [], hinted: [] },
-  };
-}
-
-function defaultEngramConfig(): PromptConfig {
-  return {
-    version: 2,
-    // Player One supplies Engram's complete native prompt. Keep the plugin's
-    // ordinary prompt builder and bootstrap content disabled for this role.
     basePrompt: { mode: "none" },
     bootstrap: {
       standard: Object.fromEntries(USER_TOGGLEABLE_FILES.map((f) => [f, false])),
@@ -1277,24 +1106,22 @@ export function buildForgedSkillsConfig(params: {
   };
 }
 
-/** Get the default PromptConfig for a given role. */
+/** Get the default PromptConfig for a given role: the one its agent profile seeds. */
 export function getDefaultConfig(role: AgentRoleHint): PromptConfig {
-  if (role === "engram") {
-    return defaultEngramConfig();
+  return defaultConfigOfShape(AGENT_PROFILES[profileForRoleHint(role)].promptConfig);
+}
+
+function defaultConfigOfShape(shape: PromptConfigShape): PromptConfig {
+  switch (shape) {
+    case "reserved":
+      return defaultReservedConfig();
+    // Sandboxed agents get a minimal base. The sandbox-agent-core skill is the
+    // entire kernel prompt -- no Player One base, no job/skill preload chatter.
+    case "sandbox":
+      return defaultSandboxConfig();
+    case "active":
+      return defaultActiveConfig();
   }
-  if (role === "passthrough") {
-    return defaultPassthroughConfig();
-  }
-  // Sandboxed agents get a minimal base. The sandbox-agent-core skill is the
-  // entire kernel prompt -- no Player One base, no job/skill preload chatter.
-  if (role === "sandbox") {
-    return defaultSandboxConfig();
-  }
-  // Workers get minimal base prompt (saves ~22k tokens); main and coordinator get full.
-  if (role === "worker") {
-    return defaultActiveConfig("minimal");
-  }
-  return defaultActiveConfig("full");
 }
 
 /** Map of all role defaults (for the UI "reset to defaults" feature). */
@@ -1332,7 +1159,7 @@ export const DEFAULT_CONFIGS: Record<AgentRoleHint, PromptConfig> = {
  *   agents/sandbox/write-only-files.ts hides it on the bridge.
  * - Plugin: no job context; `skillPreload: true` so the tiered hook
  *   renders the force-loaded block; no update notices.
- * - Skills: force-loaded = ["sandbox-agent-core", "sandbox-remember"];
+ * - Skills: force-loaded = the public profile's list (agent-profiles/table.ts);
  *   hinted = [] (none -- discoverable skills and hints leak platform
  *   internals for customer-facing bots).
  */
@@ -1366,7 +1193,7 @@ function defaultSandboxConfig(): PromptConfig {
     // the full set, because apply-pack.ts goes via buildForgedSkillsConfig.
     // `getEffectiveSkillsConfig` still unions SANDBOX_REQUIRED on top, and an
     // agent with a config already on disk keeps whatever it has.
-    skills: { forceLoaded: [...SANDBOX_FORCE], hinted: [] },
+    skills: { forceLoaded: [...AGENT_PROFILES.public.forceLoadedSkills], hinted: [] },
     tools: { forceLoaded: [], hinted: [] },
   };
 }

@@ -9,6 +9,7 @@ import { getTaggedLogger } from "../../logging/tagged-log.js";
  * only additions are the imports this file needs and the `export` keyword on
  * the constants `provision.ts` and `agent-entry-canon.ts` still read.
  */
+import { AGENT_PROFILES } from "../agent-profiles/table.js";
 import { agentHasLocalResourcePrincipal } from "../policy/local-resource-principal.js";
 // The plugin-sdk alias for `writeAgentProfile`; runtime code uses the real name.
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
@@ -37,7 +38,8 @@ export const WORKER_PLUGIN_TOOLS = (() => {
 })();
 
 /**
- * Map a role to its default group. Sandbox takes absolute precedence:
+ * Map a role to its default group, each read from the agent-profile table
+ * (agents/agent-profiles/table.ts). Sandbox takes absolute precedence:
  * a sandboxed agent is ALWAYS the support group, regardless of role
  * inference. This is the single most load-bearing check in the sweep --
  * without it, the worker inference rewrites a sandboxed agent's tool
@@ -61,19 +63,19 @@ export function _resetUnknownRoleWarningsForTests(): void {
 
 function defaultGroupForRole(role: AgentRole, isDefault: boolean, isSandbox: boolean, agentId?: string): ToolGroup {
   if (isSandbox) {
-    return "support";
+    return AGENT_PROFILES.public.toolGroup;
   }
   if (isDefault) {
-    return "main";
+    return AGENT_PROFILES.main.toolGroup;
   }
   if (agentId === "engram") {
-    return "engram";
+    return AGENT_PROFILES.engram.toolGroup;
   }
   if (role === "coordinator") {
-    return "coordinator";
+    return AGENT_PROFILES.coordinator.toolGroup;
   }
   if (role === "passthrough") {
-    return "passthrough";
+    return AGENT_PROFILES.passthrough.toolGroup;
   }
   // Anything else lands on worker. A role the type does not admit can still
   // arrive at runtime -- from a stored config written by an older build, or a
@@ -90,7 +92,7 @@ function defaultGroupForRole(role: AgentRole, isDefault: boolean, isSandbox: boo
       );
     }
   }
-  return "worker";
+  return AGENT_PROFILES.worker.toolGroup;
 }
 
 /**

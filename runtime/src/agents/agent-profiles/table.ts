@@ -1,0 +1,169 @@
+/**
+ * Agent profiles: what an agent of each kind starts with.
+ *
+ * One table says, for each profile, the tool group its agents may use, the
+ * tools loaded from the first call, the skills force-loaded into the base
+ * prompt and those hinted, which default prompt-config.json it seeds, and which
+ * other blocks its base prompt has. The role tables in
+ * `prompt-config/config.ts` and the role-to-group mapping in
+ * `registry/provision-tool-policy.ts` read these lists; none keeps a copy.
+ * Plan: private-repo/1p/plans/agent-profiles/PLAN.md.
+ *
+ * Which profile an agent has is a row of `agent_profiles` in 1p.db (store.ts,
+ * resolve.ts). Not to be confused with two older meanings of "profile": an
+ * agent's card (`profile.json`, the `AgentProfile` type in
+ * registry/builtin-profiles.ts) and the tool policy's own `tools.profile`
+ * field, the base tool list a group starts from.
+ */
+
+import type { ToolGroup } from "../tools/policy/agent-groups.js";
+import {
+  COMMON_HINTS,
+  LEAN_TOOL_KERNEL,
+  NANO_BASELINE,
+  NANO_CONFIG,
+  NANO_MAIN_EXTRAS,
+  SANDBOX_FORCE,
+  SECURITY,
+  TOOLS_JAILED_KERNEL,
+} from "./layers.js";
+import { workerKindForceLoadedSkills, workerKindHintedSkills } from "./worker-kinds.js";
+
+export const AGENT_PROFILE_IDS = ["main", "coordinator", "worker", "public", "engram", "passthrough"] as const;
+
+export type AgentProfileId = (typeof AGENT_PROFILE_IDS)[number];
+
+/**
+ * Base prompt blocks a profile may leave out. Each is a gate on top of the
+ * rules that already decide the block (the jail's above all), never a way
+ * round them.
+ */
+export type PromptBlocks = {
+  /** The `## Cards` guidance, for an agent that holds `ui_show`. */
+  readonly cards: boolean;
+  /** The toolsets table. */
+  readonly toolsetsTable: boolean;
+  /** The operator's card after ROLE.md. */
+  readonly operatorCard: boolean;
+  /** The chat-surface skills (`channel-<name>`, `ui-assistant`). */
+  readonly channelSkills: boolean;
+  /** ALL-AGENTS.md and PROJECT-AGENTS.md above the agent's own AGENTS.md. */
+  readonly instructionFiles: boolean;
+};
+
+/**
+ * Which default prompt-config.json a profile seeds: the active agents' one, the
+ * sandboxed agents' one, or the reserved system agents' one, which suppresses
+ * the native prompt.
+ */
+export type PromptConfigShape = "active" | "sandbox" | "reserved";
+
+export type AgentProfileDefinition = {
+  readonly toolGroup: ToolGroup;
+  readonly forceLoadedTools: readonly string[];
+  readonly hintedTools: readonly string[];
+  readonly forceLoadedSkills: readonly string[];
+  readonly hintedSkills: readonly string[];
+  readonly promptConfig: PromptConfigShape;
+  readonly blocks: PromptBlocks;
+};
+
+const EVERY_BLOCK: PromptBlocks = {
+  cards: true,
+  toolsetsTable: true,
+  operatorCard: true,
+  channelSkills: true,
+  instructionFiles: true,
+};
+
+export const AGENT_PROFILES: Readonly<Record<AgentProfileId, AgentProfileDefinition>> = {
+  /**
+   * The agent that talks with the operator: the full nano-skill stack. The
+   * list keeps identity first for role-tail ordering, while cache assembly
+   * promotes the shared baseline and security ahead of it. Its force-loaded
+   * text names agent-router (nano-main-router), system-knowledge and
+   * player-one-system (nano-main-identity) and skill-learning (nano-loop); the
+   * rest context_search finds from their descriptions.
+   */
+  main: {
+    toolGroup: "main",
+    forceLoadedTools: LEAN_TOOL_KERNEL,
+    hintedTools: [],
+    forceLoadedSkills: ["nano-main-identity", ...NANO_BASELINE, ...NANO_MAIN_EXTRAS, ...SECURITY],
+    hintedSkills: [...COMMON_HINTS],
+    promptConfig: "active",
+    blocks: EVERY_BLOCK,
+  },
+  /** Orchestrates jobs and workers. schedule-router and editing-documents are found by context_search. */
+  coordinator: {
+    toolGroup: "coordinator",
+    forceLoadedTools: LEAN_TOOL_KERNEL,
+    hintedTools: [],
+    forceLoadedSkills: [...NANO_BASELINE, ...NANO_CONFIG, ...SECURITY, "job-coordinator"],
+    hintedSkills: ["job-debugger", "plan-update", "synthesize", ...COMMON_HINTS],
+    promptConfig: "active",
+    blocks: EVERY_BLOCK,
+  },
+  /** Domain work. A writer, designer and the rest are this profile with their kind (worker-kinds.ts). */
+  worker: {
+    toolGroup: "worker",
+    forceLoadedTools: LEAN_TOOL_KERNEL,
+    hintedTools: [],
+    forceLoadedSkills: workerKindForceLoadedSkills("general"),
+    hintedSkills: workerKindHintedSkills("general"),
+    promptConfig: "active",
+    blocks: EVERY_BLOCK,
+  },
+  /**
+   * Customer-facing agents, sandboxed or not. Sandboxing is not a profile
+   * choice: the jail stays the boundary, and a sandboxed agent's skills and
+   * tools come from these lists through the jail's own checks.
+   */
+  public: {
+    toolGroup: "support",
+    forceLoadedTools: TOOLS_JAILED_KERNEL,
+    hintedTools: [],
+    forceLoadedSkills: SANDBOX_FORCE,
+    hintedSkills: [],
+    promptConfig: "sandbox",
+    blocks: EVERY_BLOCK,
+  },
+  /** Memory Space sleep. Player One supplies its whole native prompt and tool surface. */
+  engram: {
+    toolGroup: "engram",
+    forceLoadedTools: [],
+    hintedTools: [],
+    forceLoadedSkills: [],
+    hintedSkills: [],
+    promptConfig: "reserved",
+    blocks: EVERY_BLOCK,
+  },
+  /** Bare relays, with no agent logic and no tools. */
+  passthrough: {
+    toolGroup: "passthrough",
+    forceLoadedTools: [],
+    hintedTools: [],
+    forceLoadedSkills: [],
+    hintedSkills: [],
+    promptConfig: "reserved",
+    blocks: EVERY_BLOCK,
+  },
+};
+
+/**
+ * The skills an agent gets when its id names neither a profile nor a worker
+ * kind and its own prompt-config.json lists none. Skill defaults are still
+ * looked up by the agent's literal id, as before profiles; this keeps an
+ * unmatched agent's prompt exactly what it was. Using the agent's stored
+ * profile instead is a later phase of the plan.
+ */
+export const UNKEYED_FORCE_LOADED_SKILLS: readonly string[] = [...NANO_BASELINE, ...SECURITY];
+
+export function isAgentProfileId(value: unknown): value is AgentProfileId {
+  return typeof value === "string" && (AGENT_PROFILE_IDS as readonly string[]).includes(value);
+}
+
+/** The profile behind a prompt-config role hint: the same names, with `sandbox` read as `public`. */
+export function profileForRoleHint(role: AgentProfileId | "sandbox"): AgentProfileId {
+  return role === "sandbox" ? "public" : role;
+}

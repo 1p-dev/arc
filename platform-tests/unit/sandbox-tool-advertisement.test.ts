@@ -1,15 +1,15 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import { SANDBOX_BUILTINS } from "player-one/plugin-sdk/tool-policy";
-import { setCatalogue } from "../../runtime/src/agents/tools/dynamic/catalogue.js";
-import type { DynamicToolDefinition } from "../../runtime/src/agents/tools/dynamic/schema.js";
+import { TOOLS_JAILED_KERNEL } from "../../runtime/src/agents/agent-profiles/layers.js";
 import {
   getDefaultForceLoadedTools,
   getEffectiveToolsConfig,
   TOOLS_DISCOVERY_KERNEL,
-  TOOLS_JAILED_KERNEL,
   type PromptConfig,
 } from "../../runtime/src/agents/prompt-config/config.js";
+import { setCatalogue } from "../../runtime/src/agents/tools/dynamic/catalogue.js";
+import type { DynamicToolDefinition } from "../../runtime/src/agents/tools/dynamic/schema.js";
 
 // Minimal defs -- only the fields the catalogue's targeting reads.
 function def(name: string, extra: Partial<DynamicToolDefinition>): DynamicToolDefinition {
