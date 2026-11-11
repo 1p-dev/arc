@@ -25,6 +25,8 @@ import {
   TOOLS_SESSION_RECOVERY,
   TOOLS_PROJECTS,
   TOOLS_PROJECT_ADMIN,
+  TOOLS_TEAMS,
+  TOOLS_TEAM_ADMIN,
   TOOLS_ACP_HARNESS,
   TOOLS_IMPORT_EXPORT,
 } from "../policy/agent-tool-groups.js";
@@ -55,6 +57,23 @@ const TOOLSET_LIST: readonly Toolset[] = [
     description:
       "Full project management: inspect/switch projects, create/update/delete them, repair required default membership, manage entity memberships, and batch-assign chats. Operator-only writes are clamped by agent policy.",
     tools: [...TOOLS_PROJECTS, ...TOOLS_PROJECT_ADMIN],
+  },
+  // Teams (private-repo/1p/plans/teams/PLAN.md, "Tools"). project_membership is in the
+  // admin set because the team tools advise it for a member that is not in the project,
+  // and it adds a team to another project; tools_load leaves it out for an agent whose
+  // policy lacks it (only main holds it), as it does every member outside a policy.
+  {
+    id: "team-set",
+    label: "Teams",
+    description: "List the teams in this chat's project with their members and roles, or the teams you are in.",
+    tools: [...TOOLS_TEAMS],
+  },
+  {
+    id: "team-admin-set",
+    label: "Team administration",
+    description:
+      "Make, change and remove teams and their members, and add an agent or a team to a project. The main agent changes any team, a team's manager its own.",
+    tools: [...TOOLS_TEAMS, ...TOOLS_TEAM_ADMIN, "project_membership"],
   },
   // ── Job orchestration ────────────────────────────────────────────────
   {

@@ -1,6 +1,6 @@
 /**
  * Judge-facing summaries: jobs, runs, tasks and workers, the operator channel,
- * team messaging and the tools that provision, edit and fence agents.
+ * team messaging, teams, and the tools that provision, edit and fence agents.
  *
  * The hydrated `context_search` judge reads one of these per tool (never the
  * schema) to decide whether an agent about to do the work in its brief needs the
@@ -98,6 +98,12 @@ export const JOB_AND_AGENT_SUMMARIES: Readonly<Record<string, string>> = {
   // ── Team messaging ────────────────────────────────────────────────────
   teammate_inbox:
     "Legacy audit view of a job's team messages, marking returned rows as read. Typed teammate posts already arrive in the transcript, so polling is rarely needed; teammate is the current messaging tool.",
+
+  // ── Teams ─────────────────────────────────────────────────────────────
+  team_list:
+    "Lists the teams in this chat's project with each member's role, title, notes and who it reports to, warning when a member is not in the project. Also one team by id, or the teams the caller is in. Changing teams is team_admin.",
+  team_admin:
+    "Makes, changes and deletes teams and adds or removes members; a new team lands in this chat's project. The main agent changes any team and alone creates or deletes; a member whose role is manager changes its own team. Reading is team_list.",
 
   // ── Agent provisioning ────────────────────────────────────────────────
   agent_create:

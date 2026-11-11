@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { AgentCreateInput, AgentForgeInput, JobCreateInput } from "../../runtime/src/agents/tools/registry/tool-schemas.js";
 import { createContactListsManageTool } from "../../runtime/src/gateway/player-one-registrations/runtime/contactsAgentTools.js";
+import { createTeamAdminTool } from "../../runtime/src/agents/tools/teams/team-admin.js";
 import { createFlowBuildTool } from "../../runtime/src/gateway/player-one-registrations/runtime/flowBuildTool.js";
 import { createMemorySystemCreateTool } from "../../runtime/src/knowledge/memory-system-create.js";
 import { createWorkspaceCreateTool } from "../../runtime/src/workspaces/create-tool.js";
@@ -34,6 +35,8 @@ const CUT_SCHEMAS: Array<[string, { properties?: Record<string, unknown>; requir
   ["workspace_create", createWorkspaceCreateTool().parameters],
   ["memory_system_create", createMemorySystemCreateTool().parameters],
   ["contact_lists_manage", createContactListsManageTool(undefined).parameters],
+  // Born with none: a team is made in the chat's project, and added to more with project_membership.
+  ["team_admin", createTeamAdminTool({ agentId: "main", sessionKey: "agent:main:chat" }).parameters],
 ];
 
 describe("project-aware creation tool schemas", () => {

@@ -588,6 +588,25 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // resolves to nothing (#899). An argument refusal: nothing was written, and
   // the message names each missing name and where to find the real one.
   "unresolved_skills",
+  // ── Teams, 2026-11-11 (private-repo/1p/plans/teams/PLAN.md). The teams
+  // store answers every refusal as a value whose sentence names the fix
+  // (`TeamRefusalCode`, `teams/types.ts`), and `team_list` and `team_admin`
+  // pass it on unchanged; `tools/teams/refusals.test.ts` holds this list to
+  // that union. `project_not_found` is listed above. The last two are the
+  // tools' own: who may change a team (the sentence says who can), and a
+  // second team of one name in a project (it gives the first one's id).
+  "team_not_found",
+  "team_text_invalid",
+  "team_too_many_members",
+  "team_member_duplicate",
+  "team_member_not_found",
+  "team_agent_not_registered",
+  "team_agent_not_eligible",
+  "team_reports_to_invalid",
+  "team_reports_to_loop",
+  "team_not_in_project",
+  "team_change_not_allowed",
+  "team_name_taken",
 ]);
 
 /**

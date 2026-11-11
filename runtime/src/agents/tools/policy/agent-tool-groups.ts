@@ -161,6 +161,20 @@ export const TOOLS_PROJECTS = ["project_list", "project_get", "project_current",
 
 export const TOOLS_PROJECT_ADMIN = ["project_admin", "project_membership", "project_sessions", "project_skills_admin"];
 
+/**
+ * Teams (private-repo/1p/plans/teams/PLAN.md, "Tools"): `team_list` reads the
+ * teams in the chat's project, `team_admin` makes and changes them. Both are in
+ * every active agent's policy through TOOLS_ANY_ACTIVE and load on demand. The
+ * reader is for any agent that hands work to another; the writer is there too
+ * because any member can be a team's manager, and the tool decides on each call
+ * (the main agent changes any team, a manager its own: tools/teams/access.ts),
+ * the shape `avatar_set` uses. NOT in SUPPORT_TOOLS or SANDBOX_BUILTINS: a
+ * customer-facing agent is never a member and does not read the instance's teams.
+ */
+export const TOOLS_TEAMS = ["team_list"];
+
+export const TOOLS_TEAM_ADMIN = ["team_admin"];
+
 // The import half of the import-export toolset (private-repo/1p/plans/backup-restore/sections/04-agent-import-export.md):
 // the Backups page's import for any active agent, ruled 2026-11-10. Owner-only in-tool, and every apply waits for
 // the operator's press on the confirm card. Not in SANDBOX_BUILTINS or SUPPORT_TOOLS: a customer-facing agent
@@ -449,6 +463,9 @@ export const TOOLS_ANY_ACTIVE = [
   // guarded shared graph surface for regular agents; older raw project-admin
   // tools stay operator-only in TOOLS_PROJECT_ADMIN via TOOLS_MANAGEMENT.
   ...TOOLS_PROJECTS,
+  // Teams: reading them, and changing the ones the caller may (see TOOLS_TEAMS).
+  ...TOOLS_TEAMS,
+  ...TOOLS_TEAM_ADMIN,
   // Telephone lines and live-call control. Loadable by any active agent
   // because a line is scoped to the agent that registered it; register and
   // remove refuse non-owner senders in-tool, and every other action answers

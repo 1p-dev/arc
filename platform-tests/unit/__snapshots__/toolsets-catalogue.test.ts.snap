@@ -311,6 +311,24 @@ exports[`toolset catalogue as data > advertises exactly the pinned toolsets: ids
     ],
   },
   {
+    "description": "Make, change and remove teams and their members, and add an agent or a team to a project. The main agent changes any team, a team's manager its own.",
+    "id": "team-admin-set",
+    "label": "Team administration",
+    "tools": [
+      "team_list",
+      "team_admin",
+      "project_membership",
+    ],
+  },
+  {
+    "description": "List the teams in this chat's project with their members and roles, or the teams you are in.",
+    "id": "team-set",
+    "label": "Teams",
+    "tools": [
+      "team_list",
+    ],
+  },
+  {
     "description": "Start or message an exact teammate session, or read the mailbox audit view.",
     "id": "teammates",
     "label": "Teammate messaging",

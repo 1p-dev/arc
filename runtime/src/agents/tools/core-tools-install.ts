@@ -122,6 +122,8 @@ import { createShareTool } from "../../agents/tools/share/index.js";
 import { createSiteAdminTool } from "../../agents/tools/site-admin.js";
 import { createSuggestionRecordTool } from "../../agents/tools/suggestion-record.js";
 import { createTeamChatDisplayTool } from "../../agents/tools/team-chat-display.js";
+import { createTeamAdminTool } from "../../agents/tools/teams/team-admin.js";
+import { createTeamListTool } from "../../agents/tools/teams/team-list.js";
 import { createTodoTool } from "../../agents/tools/todo.js";
 import { createUiShowTool, createUiUpdateTool } from "../../agents/tools/ui-show.js";
 import { createWhatsAppConnectTool } from "../../agents/tools/whatsapp-connect.js";
@@ -577,6 +579,14 @@ export function installCoreAgentTools(): void {
     }),
   );
   api.registerTool((ctx: any) => createProjectMembershipTool(ctx.sessionKey));
+  // Teams (private-repo/1p/plans/teams/PLAN.md, "Tools"): read and change teams, loaded on
+  // demand. Who may change a team is decided in the tool, from the run's agent (teams/access.ts).
+  api.registerTool((ctx) =>
+    createTeamListTool({ agentId: ctx.agentId, sessionKey: ctx.sessionKey, sandboxed: ctx.sandboxed }),
+  );
+  api.registerTool((ctx) =>
+    createTeamAdminTool({ agentId: ctx.agentId, sessionKey: ctx.sessionKey, sandboxed: ctx.sandboxed }),
+  );
   api.registerTool((ctx: any) => createContextConnectionsTool(ctx.agentId, ctx.sessionKey));
   api.registerTool(() => createProjectSessionsTool());
   api.registerTool((ctx: any) => createProjectSkillsTool(ctx.sessionKey));

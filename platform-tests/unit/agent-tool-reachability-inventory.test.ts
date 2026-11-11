@@ -522,6 +522,16 @@ describe("agent tool reachability inventory", () => {
     expect(unreachable).toEqual([]);
   });
 
+  it("registers the team tools in the core install, where a role reaches them", () => {
+    // private-repo/1p/plans/teams/PLAN.md, "Tools": team_list and team_admin
+    // are core factories (agents/tools/teams/), so they are deferred tools the
+    // role policies name, not native mirror rows.
+    for (const name of ["team_list", "team_admin"]) {
+      expect(registeredPluginTools.has(name), name).toBe(true);
+      expect(reachableByAnyRole.has(name), name).toBe(true);
+    }
+  });
+
   it("does not advertise a toolset member which every intended role will clamp", () => {
     const advertised = new Set(listToolsets().flatMap((toolset) => toolset.tools));
     expectExceptionsRemainRelevant(TOOLSET_REACHABILITY_EXCEPTIONS, advertised, reachableByAnyRole);

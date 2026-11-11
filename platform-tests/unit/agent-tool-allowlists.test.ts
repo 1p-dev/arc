@@ -45,7 +45,11 @@ import {
   TOOLS_FLOW_RUN_INSPECT,
   TOOLS_DYNAMIC_AUTHORING,
   TOOLS_MODELS_ROUTING,
+  TOOLS_TEAMS,
+  TOOLS_TEAM_ADMIN,
 } from "player-one/plugin-sdk/tool-policy";
+import { isWithinJailCeiling } from "../../runtime/src/agents/sandbox/jail-floor.js";
+import { planProfiledCreation, profiledToolPolicy } from "../../runtime/src/agents/agent-profiles/creation.js";
 import { getTool } from "../../runtime/src/agents/tools/registry/catalog.js";
 import { getToolset } from "../../runtime/src/agents/tools/registry/toolsets.js";
 
@@ -378,6 +382,58 @@ describe("agent tool allowlists", () => {
         name: "chat_folders",
         source: "player-one",
       });
+    });
+  });
+
+  /**
+   * Teams (private-repo/1p/plans/teams/PLAN.md, "Tools"): reading for every
+   * agent that hands work to another, changing for the main agent and a team's
+   * manager. Any active agent can be a manager, so both tools are in every
+   * active role's policy and `team_admin` decides who may on each call
+   * (`agents/tools/teams/access.ts`). A customer-facing agent is never a member
+   * and gets neither.
+   */
+  describe("team toolsets", () => {
+    it("gives team_list and team_admin to every active role, loaded on demand", () => {
+      expect(TOOLS_TEAMS).toEqual(["team_list"]);
+      expect(TOOLS_TEAM_ADMIN).toEqual(["team_admin"]);
+      for (const tool of ["team_list", "team_admin"]) {
+        expect(TOOLS_ANY_ACTIVE).toContain(tool);
+        for (const group of ["main", "coordinator", "worker"] as const) {
+          expect(resolveTools(group).alsoAllow, `${group} ${tool}`).toContain(tool);
+        }
+      }
+    });
+
+    it("keeps both out of the support group, the jail and the system agents", () => {
+      for (const tool of ["team_list", "team_admin"]) {
+        expect(SUPPORT_TOOLS).not.toContain(tool);
+        expect(SANDBOX_BUILTINS).not.toContain(tool);
+        expect(isWithinJailCeiling("kiosk", tool), tool).toBe(false);
+        const support = resolveTools("support");
+        expect([...(support.allow ?? []), ...(support.alsoAllow ?? [])]).not.toContain(tool);
+        expect(support.sandbox?.tools?.allow ?? []).not.toContain(tool);
+        for (const group of ["engram", "passthrough"] as const) {
+          const policy = resolveTools(group);
+          expect([...(policy.allow ?? []), ...(policy.alsoAllow ?? [])], `${group} ${tool}`).not.toContain(tool);
+        }
+      }
+    });
+
+    it("leaves both with a coding agent, whose profile takes away only the web-interface tools", () => {
+      // The coding profile is the worker group less WEB_INTERFACE_TOOLS. A coder starts no chats
+      // (it holds teammate_send in place of teammate) but can be a team's member, so it may read
+      // its team and, as a manager, change it. Loaded on demand, so its base prompt is unchanged.
+      const coding = profiledToolPolicy(planProfiledCreation({ profile: "coding", deny: [] }));
+      expect(coding.alsoAllow).toEqual(expect.arrayContaining(["team_list", "team_admin"]));
+      for (const tool of ["team_list", "team_admin"]) {
+        expect(coding.deny ?? []).not.toContain(tool);
+      }
+    });
+
+    it("groups the reader alone in team-set, and the writer with it and project_membership in team-admin-set", () => {
+      expect(getToolset("team-set")?.tools).toEqual(["team_list"]);
+      expect(getToolset("team-admin-set")?.tools).toEqual(["team_list", "team_admin", "project_membership"]);
     });
   });
 
