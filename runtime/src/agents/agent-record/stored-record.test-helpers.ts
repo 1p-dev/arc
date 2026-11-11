@@ -10,6 +10,9 @@ import { ensureAgentCard } from "../../flowdown/runtime/agent-card.js";
 import { loadExecApprovals, saveExecApprovals } from "../../infra/exec-approvals.js";
 import { getOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import { createProject, ensureEntityLinked, listProjectsForEntity } from "../../projects/store.js";
+import { listTeamMemberAgentIds } from "../../teams/store.js";
+import { teamAgentKey } from "../../teams/validate.js";
+import { createTeam } from "../../teams/write.js";
 import { readAgentProfileRow, recordChosenAgentProfile } from "../agent-profiles/store.js";
 import { agentProfilePath } from "../agent-registry.js";
 import { persistPreloadSkills } from "../registry/preload-skills.js";
@@ -69,6 +72,17 @@ export async function seedStoredRecord(agentId: string): Promise<void> {
     .run("0001-example.md", "note", agentId, "2026-11-11T00:00:00.000Z");
   ensureEntityLinked("agent", agentId, [createProject({ name: `Project of ${agentId}` }).id]);
   ensureAgentCard({ agentId, name: "Researcher" });
+  const made = await createTeam(
+    { name: `Team of ${agentId}`, members: [{ agentId }] },
+    {
+      now: () => "2026-11-11T00:00:00.000Z",
+      agents: () => ({ isRegistered: () => true, jailStatus: () => "not_jailed", profile: () => "worker" }),
+      newId: () => `team-of-${agentId}`,
+    },
+  );
+  if (!made.ok) {
+    throw new Error(`seed: the team was refused (${made.code})`);
+  }
 }
 
 /** The sections of plugin-state.json on disk that hold an entry for the agent. */
@@ -106,6 +120,7 @@ export function storedRecordLeftovers(agentId: string): string[] {
     ["contact_card", readAgentCardName(agentId) !== undefined],
     ["sandbox_suggestions", countPendingSandboxSuggestions(agentId) > 0],
     ["exec_approvals", execApprovalsName(agentId)],
+    ["team_memberships", listTeamMemberAgentIds().includes(teamAgentKey(agentId) ?? agentId)],
     ["card", fs.existsSync(agentProfilePath(agentId))],
   ];
   return places.filter(([, named]) => named).map(([place]) => place);

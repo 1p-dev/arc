@@ -62,6 +62,8 @@ export const STORED_PLACES = [
   "legacy_context_defaults",
   /** Its row of agent_profiles (1p.db). */
   "profile_row",
+  /** Its memberships of teams, and every reportsTo that named it (1p.db). */
+  "team_memberships",
   /** Its tool override, owner, title, preload list and usage count (plugin-state.json). */
   "plugin_state",
   /** Its permission mode and always-allow list (exec-approvals.json, under the config home). */
@@ -149,6 +151,14 @@ export async function removeAgentRecord(
   // agent of this id is, and it is not in the store that may be missing.
   await attempt("profile_row", () => {
     deleteAgentProfileRow(agentId);
+  });
+  // A new agent of the id must not join its predecessor's teams, and a member
+  // that reported to it reports to nobody rather than to a stranger. Through
+  // the teams module's own removal, which also announces each team it changed.
+  await attempt("team_memberships", async () => {
+    const { forgetAgentTeamMemberships } = await import("../../teams/forget.js");
+    const { teamIds } = await forgetAgentTeamMemberships(agentId);
+    return teamIds.length > 0 ? `removed from ${teamIds.length} team${teamIds.length === 1 ? "" : "s"}` : "no entry";
   });
   // One write for the five sections. The stored override would give a new
   // agent of the id its predecessor's tool group and denied tools at the next

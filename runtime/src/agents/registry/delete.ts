@@ -11,8 +11,9 @@
  * that defines success and always commits first. Only after it is durable do
  * the best-effort workspace, remote, sandbox and database cleanup steps run.
  *
- * What is STORED about the agent (its catalogue rows, profile row, the five
- * plugin-state sections, its exec approvals and its card) is not listed here:
+ * What is STORED about the agent (its catalogue rows, profile row, team
+ * memberships, the five plugin-state sections, its exec approvals and its
+ * card) is not listed here:
  * it is removed by the one removal every delete shares, `agent-record/remove.ts`.
  */
 
@@ -353,8 +354,8 @@ export async function teardownAgentRegistration(params: {
   }
 
   // 6a) Everything stored about the agent, through the one removal every
-  //    delete shares: its catalogue rows, its profile row, its entries in the
-  //    five plugin-state sections, its permission mode and always-allow list,
+  //    delete shares: its catalogue rows, its profile row, its team
+  //    memberships, its entries in the five plugin-state sections, its permission mode and always-allow list,
   //    and its card with the cached copy. One step
   //    in this report for each place, named `stored_<place>`. Called with or
   //    without the plugin database: without it the places in that database

@@ -49,6 +49,8 @@ import {
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
 } from "../../player-one-db/orchestration-store.js";
+import { getTeam } from "../../teams/read.js";
+import { createTeam } from "../../teams/write.js";
 import { readAgentProfileRow } from "../agent-profiles/store.js";
 import { loadAgentTitleCache } from "../registry/title.js";
 import { loadAgentOwnershipCache } from "../sandbox/ownership.js";
@@ -108,7 +110,7 @@ describe("the one removal of everything stored about an agent", () => {
     const seeded = storedRecordLeftovers("scout");
     expect(seeded).toEqual(expect.arrayContaining(ALL_FIVE_SECTIONS.map((key) => `plugin_state.${key}`)));
     expect(seeded).toEqual(expect.arrayContaining(["profile_row", "tags", "applied_updates", "project_links"]));
-    expect(seeded).toEqual(expect.arrayContaining(["contact_card", "exec_approvals"]));
+    expect(seeded).toEqual(expect.arrayContaining(["contact_card", "exec_approvals", "team_memberships"]));
     const novaBefore = storedRecordLeftovers("nova");
 
     const report = await removeAgentRecord("scout", { store: getOrchestrationDb });
@@ -119,6 +121,38 @@ describe("the one removal of everything stored about an agent", () => {
     expect(workspaces.forgetAgentWorkspaces.mock.calls).toEqual([["scout"]]);
     expect(storedRecordLeftovers("scout")).toEqual([]);
     expect(storedRecordLeftovers("nova")).toEqual(novaBefore);
+  });
+
+  it("takes the agent out of its teams, and a member that reported to it reports to nobody", async () => {
+    const made = await createTeam(
+      { name: "Legal", members: [{ agentId: "lead" }, { agentId: "kit", reportsTo: "lead" }] },
+      {
+        now: () => "2026-11-11T12:00:00.000Z",
+        agents: () => ({ isRegistered: () => true, jailStatus: () => "not_jailed", profile: () => "worker" }),
+        newId: () => "team-legal",
+      },
+    );
+    expect(made.ok).toBe(true);
+    const roster = () => {
+      const answer = getTeam({ id: "team-legal" });
+      return answer.ok ? answer.team.members.map(({ agentId, reportsTo }) => ({ agentId, reportsTo })) : [];
+    };
+    // THE CONTROL: the chart holds both, one reporting to the other.
+    expect(roster()).toEqual([
+      { agentId: "lead", reportsTo: null },
+      { agentId: "kit", reportsTo: "lead" },
+    ]);
+
+    const report = await removeAgentRecord("lead", { store: getOrchestrationDb });
+
+    expect(report.steps.find((step) => step.place === "team_memberships")).toEqual({
+      place: "team_memberships",
+      ok: true,
+      note: "removed from 1 team",
+    });
+    expect(roster()).toEqual([{ agentId: "kit", reportsTo: null }]);
+    // Another agent's teams are as they were.
+    expect(storedRecordLeftovers("nova")).toContain("team_memberships");
   });
 
   it("takes the five plugin-state sections in one write of the file", async () => {
