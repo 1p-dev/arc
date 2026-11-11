@@ -49,7 +49,7 @@ function chatAnswering(reply: string) {
     async (
       _ctx: unknown,
       choice: { provider: string; model: string },
-      opts: { message: string; read: (text: string) => unknown },
+      opts: { message: string; deadlineMs: number; read: (text: string) => unknown },
     ) => ({ ok: true, value: opts.read(reply), provider: choice.provider, model: choice.model, latencyMs: 9 }),
   );
 }
@@ -107,11 +107,11 @@ describe("a chat model places the work when no decision model is connected", () 
       },
     });
     expect(judge).not.toHaveBeenCalled();
-    const opts = runChat.mock.calls[0]?.[2] as { message: string; deadlineMs: number };
-    expect(opts.deadlineMs).toBe(PLACEMENT_DEADLINE_MS.chat);
-    expect(opts.message).toContain("c01 LEX (agent lex), reviewer in team Legal");
-    expect(opts.message).toContain("c02 OPAL (agent opal), worker in team Legal.");
-    expect(opts.message).toContain("Review the attached NDA for risks.");
+    const opts = runChat.mock.calls[0]?.[2];
+    expect(opts?.deadlineMs).toBe(PLACEMENT_DEADLINE_MS.chat);
+    expect(opts?.message).toContain("c01 LEX (agent lex), reviewer in team Legal");
+    expect(opts?.message).toContain("c02 OPAL (agent opal), worker in team Legal.");
+    expect(opts?.message).toContain("Review the attached NDA for risks.");
   });
 });
 
@@ -158,7 +158,14 @@ describe("no clear fit goes to General", () => {
 
     expect(answer.ok && answer.outcome.chosen).toBeUndefined();
     expect(answer).toMatchObject({
-      outcome: { decidedBy: "fallback", fallback: { reason: "no-fit" }, next: [{ agentId: "lex", fit: 0.3 }] },
+      outcome: {
+        decidedBy: "fallback",
+        fallback: { reason: "no-fit" },
+        next: [
+          { agentId: "lex", fit: 0.3 },
+          { agentId: "opal", fit: 0.1 },
+        ],
+      },
     });
   });
 

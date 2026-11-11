@@ -215,16 +215,17 @@ describe("a start that names no agent", () => {
     expect(result.details).not.toHaveProperty("sessionKey");
   });
 
-  it("is refused when team names no team, pointing to arcTeam, and nothing is created", async () => {
-    for (const extra of [{ team: "team-ui" }, { team: "team-ui", agentId: "lex" }]) {
-      const { execute, created } = harness();
-      const result = await execute(start(extra));
-      expect(result.details).toMatchObject({
-        status: "error",
-        error: expect.stringContaining("An arc's own team is arcTeam, not team."),
-      });
-      expect(created()).toEqual([]);
-    }
+  it.each([
+    ["with no agent", { team: "team-ui" }],
+    ["beside a named agent", { team: "team-ui", agentId: "lex" }],
+  ])("is refused when team names no team (%s), pointing to arcTeam, and nothing is created", async (_case, extra) => {
+    const { execute, created } = harness();
+    const result = await execute(start(extra));
+    expect(result.details).toMatchObject({
+      status: "error",
+      error: expect.stringContaining("An arc's own team is arcTeam, not team."),
+    });
+    expect(created()).toEqual([]);
   });
 
   it("is placed within a team it names, by name, from a chat in no team", async () => {
