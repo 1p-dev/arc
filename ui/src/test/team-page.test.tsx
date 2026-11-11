@@ -39,7 +39,7 @@ vi.mock("@/gateway/contextConnectionsApi", async (importOriginal) => ({
   bulkUpdateContextConnections: state.bulkUpdate,
 }));
 vi.mock("@/monitors/instances", () => ({ projectsMonitor: { refresh: vi.fn(async () => undefined) } }));
-const gateway = vi.hoisted(() => ({ status: "connected", request: vi.fn(), on: vi.fn(() => () => undefined), onStatus: vi.fn(() => () => undefined) }));
+const gateway = vi.hoisted(() => ({ status: "connected", request: vi.fn(), on: vi.fn((_event: string, _handler: (payload: unknown) => void) => () => undefined), onStatus: vi.fn(() => () => undefined) }));
 vi.mock("@/gateway/hooks", () => ({ useGateway: () => gateway, useGatewayStatus: () => ({ status: "connected", error: null }) }));
 vi.mock("@/monitors/hooks", async () => {
   const { ROSTER_AGENTS: agents } = await import("./helpers/team-page-fixtures");
