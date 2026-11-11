@@ -4,8 +4,9 @@ import {
   type CompactionPreparation,
   type CompactionSettings,
 } from "@earendil-works/pi-coding-agent/core/compaction/compaction";
-import type { SessionEntry } from "@earendil-works/pi-coding-agent/core/session-manager";
+import { sessionEntryToContextMessages, type SessionEntry } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { describe, expect, it } from "vitest";
+import { MID_TURN_MESSAGE_CUSTOM_TYPE } from "../sessions/transcript-records.js";
 import { resolveCompactionPolicy } from "./compaction-policy.js";
 import {
   applyForcedCompactionTurnCut,
@@ -530,6 +531,49 @@ describe("resolveKeptPartStart", () => {
       firstKeptEntryId: "k-2",
       keptTokens: kept,
       short: "nothing_earlier",
+    });
+  });
+
+  it("counts an image the user sent with no words, and may start there", () => {
+    const image = messageEntry("img", null, {
+      role: "user",
+      content: [{ type: "image", data: "aGVsbG8=", mimeType: "image/png" }],
+      timestamp: 1,
+    } as AgentMessage);
+    // An image is counted as Pi counts it, 1,200 tokens; a long first ask leaves room to take it.
+    const longAsk = messageEntry("u-x", null, {
+      role: "user",
+      content: text("u-x", 2_000),
+      timestamp: 1,
+    } as AgentMessage);
+    const entries = [longAsk, reply("a-0"), user("u-1"), reply("a-1"), image, reply("a-2")];
+    expect(start(entries, "a-2", 400)).toEqual({
+      firstKeptEntryId: "img",
+      keptTokens: sizeOf(entries, "a-2", "img"), // secret-scan-ok -- token count
+    });
+  });
+
+  it("counts steering the user sent mid-turn, which is stored as a custom message and is not a start", () => {
+    const steering = {
+      type: "custom_message",
+      id: "steer",
+      parentId: null,
+      timestamp: "2026-08-02T00:00:00.000Z",
+      customType: MID_TURN_MESSAGE_CUSTOM_TYPE,
+      content: text("steer"),
+      display: true,
+      details: { displayText: text("steer") },
+    } as unknown as SessionEntry;
+    const entries = [user("u-0"), reply("a-0"), user("u-1"), reply("a-1"), steering, reply("a-2")];
+    const steeringTokens = sessionEntryToContextMessages(steering).reduce( // secret-scan-ok -- token count
+      (sum, message) => sum + estimateTokens(message),
+      0,
+    );
+    expect(steeringTokens).toBeGreaterThan(0);
+    // Uncounted, a-1 would fall one token short and the start would move on to u-1.
+    expect(start(entries, "a-2", sizeOf(entries, "a-2", "a-1") + 1)).toEqual({
+      firstKeptEntryId: "a-1",
+      keptTokens: sizeOf(entries, "a-2", "a-1") + steeringTokens, // secret-scan-ok -- token count
     });
   });
 

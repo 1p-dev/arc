@@ -1,7 +1,11 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { estimateTokens, type CompactionPreparation } from "@earendil-works/pi-coding-agent/core/compaction/compaction";
 import { sessionEntryToContextMessages, type SessionEntry } from "@earendil-works/pi-coding-agent/core/session-manager";
-import { isExternalUserConversationalMessage } from "../sessions/external-user-input.js";
+import {
+  isExternalUserConversationalCustomMessage,
+  isExternalUserConversationalMessage,
+  isExternalUserInputMessage,
+} from "../sessions/external-user-input.js";
 import type { CompactableTurnSpan } from "./compaction-policy.js";
 import { hasMeaningfulConversationContent } from "./compaction-real-conversation.js";
 import { extractToolCallsFromAssistant, extractToolResultId } from "./tool-call-id.js";
@@ -127,8 +131,17 @@ function isFailedReply(message: AgentMessage): boolean {
   return message.role === "assistant" && (message.stopReason === "error" || message.stopReason === "aborted");
 }
 
-/** The entry's share of the kept conversation. Summaries, status entries and failed replies are not conversation. */
+/**
+ * The entry's share of the kept conversation: the user's input, written or an
+ * image, and steering the user sent mid-turn, the model's replies and the tool
+ * results. Summaries, status entries and failed replies are not conversation.
+ */
 function conversationTokens(entry: SessionEntry): number {
+  if (entry.type === "custom_message") {
+    return isExternalUserConversationalCustomMessage(entry)
+      ? sessionEntryToContextMessages(entry).reduce((sum, message) => sum + Math.max(0, estimateTokens(message)), 0)
+      : 0;
+  }
   if (entry.type !== "message") {
     return 0;
   }
@@ -136,7 +149,7 @@ function conversationTokens(entry: SessionEntry): number {
   const counted =
     message.role === "toolResult" ||
     (message.role === "assistant" && !isFailedReply(message)) ||
-    (message.role === "user" && isExternalUserConversationalMessage(message));
+    (message.role === "user" && isExternalUserInputMessage(message));
   return counted ? Math.max(0, estimateTokens(message)) : 0;
 }
 
@@ -158,19 +171,23 @@ function isRealConversation(entry: SessionEntry): boolean {
   }
   const { message } = entry;
   if (message.role === "user") {
-    return isExternalUserConversationalMessage(message) && hasMeaningfulConversationContent(message);
+    return isExternalUserInputMessage(message) && hasMeaningfulConversationContent(message);
   }
   return message.role === "assistant" && !isFailedReply(message) && hasMeaningfulConversationContent(message);
 }
 
-/** Where a moved kept part may start: the user's own message or a reply that did not fail. */
+/**
+ * Where a moved kept part may start: the user's own message or a reply that did
+ * not fail. Steering stored as a custom message is counted but is not a start,
+ * since a compaction's kept part starts on a message entry.
+ */
 function isMovedStartCandidate(entry: SessionEntry): boolean {
   if (entry.type !== "message") {
     return false;
   }
   const { message } = entry;
   return (
-    (message.role === "user" && isExternalUserConversationalMessage(message)) ||
+    (message.role === "user" && isExternalUserInputMessage(message)) ||
     (message.role === "assistant" && !isFailedReply(message))
   );
 }
