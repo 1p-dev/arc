@@ -93,12 +93,11 @@ describe("the coding profile, as declared", () => {
     const policy = profiledToolPolicy(planProfiledCreation({ profile: "coding", deny: [] }));
     expect(policy.profile).toBe(worker.profile);
     expect(policy.allow).toBeUndefined();
-    // The group's tools less the web-interface ones, with `teammate_send` in
-    // place of `teammate`: the one name that is not the group's.
+    // The group's tools less the web-interface ones and `teammate`, so that
+    // `teammate_send`, the group's own since 2026-11-11, is held in its place.
     const left = [...WEB_INTERFACE_TOOLS, "teammate"];
-    expect(policy.alsoAllow).toEqual(
-      [...worker.alsoAllow!.filter((name) => !left.includes(name)), "teammate_send"].toSorted(),
-    );
+    expect(policy.alsoAllow).toEqual(worker.alsoAllow!.filter((name) => !left.includes(name)).toSorted());
+    expect(policy.alsoAllow).toContain("teammate_send");
     expect(policy.deny).toEqual(left.toSorted());
     // Everything else the group allows stays loadable, the four loaded tools among them.
     expect(policy.alsoAllow).toEqual(expect.arrayContaining(["edit", "exec", "read", "write", "todo"]));

@@ -80,18 +80,24 @@ export function heldInPlaceRemedy(held: string): string {
 
 /**
  * Of the names toolsets expanded to, the one of the pair this session does not
- * take, when the toolsets name both and the call does not name it on its own.
- * The `arc` toolset names both so that one load equips any session; each
- * session loads the one it takes (`taken`, team-chat/reply-tool.ts), so that
- * nobody carries both by default. A name asked for by name is always loaded.
+ * take, when the toolsets name both, the agent holds both, and the call does
+ * not name it on its own. The `arc` toolset names both so that one load equips
+ * any session; each session loads the one it takes (`taken`,
+ * team-chat/reply-tool.ts), so that nobody carries both by default. An agent
+ * that holds one of them loads that one by the gate alone, and one that holds
+ * neither is told of both, as before. A name asked for by name is always loaded.
  */
 export function spareTeammateToolOfToolsets(
   fromToolsets: Iterable<string>,
   named: readonly string[],
   taken: string,
+  allowlist: ReadonlySet<string> | null,
 ): string | undefined {
   const expanded = new Set(fromToolsets);
   if (!expanded.has(TEAMMATE_TOOL_NAME) || !expanded.has(TEAMMATE_SEND_TOOL_NAME)) {
+    return undefined;
+  }
+  if (allowlist && !(allowlist.has(TEAMMATE_TOOL_NAME) && allowlist.has(TEAMMATE_SEND_TOOL_NAME))) {
     return undefined;
   }
   const spare = taken === TEAMMATE_TOOL_NAME ? TEAMMATE_SEND_TOOL_NAME : TEAMMATE_TOOL_NAME;

@@ -21,13 +21,9 @@ vi.mock("./allowlist.js", async (importOriginal) => ({
   readAgentToolPolicySync: vi.fn(),
 }));
 
-vi.mock("../../../config/sessions.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../../config/sessions.js")>();
-  return { ...actual, SessionStore: { ...actual.SessionStore, get: vi.fn() } };
-});
-
 const mockedLoadTools = vi.mocked(loadTools);
-const mockedRow = vi.mocked(SessionStore.get);
+// The session row the choice reads; each test says what it holds.
+const mockedRow = vi.spyOn(SessionStore, "get");
 const mockedAllowlist = vi.mocked(readAgentToolAllowlist);
 const ARC_REST = ["journal", "oc_subagents", "timer", "pins"];
 const CODER = new Set(["tools_load", "read", ...ARC_REST, "teammate_send"]);
@@ -43,6 +39,7 @@ async function load(agentId: string, args: { tools?: string[]; toolsets?: string
 describe("tools_load and the teammate pair", () => {
   beforeEach(() => {
     vi.mocked(readAgentToolPolicySync).mockReturnValue({ profile: "coding" });
+    mockedRow.mockReturnValue(undefined);
     mockedLoadTools.mockImplementation(async (_agent, _session, names) => ({ added: [...names], alreadyPresent: [] }));
   });
 

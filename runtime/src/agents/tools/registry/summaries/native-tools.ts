@@ -70,7 +70,7 @@ export const NATIVE_TOOL_SUMMARIES: Readonly<Record<string, string>> = {
   teammate:
     "Messages another agent: start opens a new chat with an agent, send delivers to an exact session (steering an active one, waking an idle one). The agent-to-agent tool; oc_agents_list gives the roster.",
   teammate_send:
-    "Sends a message to an agent session that already exists, named by its sessionKey or label, steering an active one and waking an idle one. The send-only form of teammate, for an agent that holds it in teammate's place; it starts no chat.",
+    "Sends a message to an agent session that already exists, named by its sessionKey or label, to an agent on a connected instance by agentId, or to a party of a shared chat by to, steering an active one and waking an idle one. The send-only form of teammate and every worker's messaging tool by default; it starts no chat.",
   oc_agents_list:
     "The authoritative roster of Player One agents in the current Project, each with a description and whether it can be dispatched; detail, one agent or its tool policy on request. Call before concluding an agent does not exist.",
   oc_subagents:

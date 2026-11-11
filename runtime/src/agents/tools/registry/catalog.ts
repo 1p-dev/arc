@@ -150,7 +150,7 @@ const PLAYER_ONE_BUILTIN: ReadonlyArray<Omit<ToolEntry, "source">> = [
   {
     name: TEAMMATE_SEND_TOOL_NAME,
     description:
-      "Send a message to an exact existing agent session, by sessionKey or label. The send-only form of teammate: it starts no chat.",
+      "Send a message to an exact existing agent session by sessionKey or label, to an agent on a connected instance by agentId, or in a shared chat by to. The send-only form of teammate: it starts no chat.",
   },
   {
     name: "chat_folders",

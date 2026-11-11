@@ -85,6 +85,7 @@ export async function attachTools(ctx: AttachContext, names: readonly string[]):
     fromToolsets,
     resolved.accepted,
     teammateToolOfSession({ agentId, sessionKey, allowlist: ceiling }),
+    ceiling,
   );
   const fromToolsetsTaken = spareTeammate ? fromToolsets.filter((name) => name !== spareTeammate) : fromToolsets;
   const gate = gateToolLoad({

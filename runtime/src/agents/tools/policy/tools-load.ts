@@ -379,6 +379,7 @@ export function createToolsLoadTool(
           expandedFromToolsets,
           acceptedTools,
           teammateToolOfSession({ agentId, sessionKey, allowlist: ceiling }),
+          ceiling,
         );
         if (spareTeammate) {
           expandedFromToolsets.delete(spareTeammate);

@@ -284,9 +284,10 @@ describe("skills and tools go through their own loaders", () => {
     expect(row(WORKER)?.loadedSkills).toBeUndefined();
   });
 
-  // The arc toolset's members. The worker here has no policy, so it holds both
-  // of the teammate pair the toolset names.
-  const ARC_TOOLS = ["journal", "teammate", "oc_subagents", "timer", "pins", "teammate_send"];
+  // The arc toolset's members as this worker loads them. It has no policy, so
+  // it holds both of the teammate pair the toolset names, and another session
+  // started it, so it takes teammate_send (team-chat/reply-tool.ts).
+  const ARC_TOOLS = ["journal", "oc_subagents", "timer", "pins", "teammate_send"];
 
   it("a toolset loads its tools into loadedTools, attached to the caller's own run at once", async () => {
     const added = await call(WORKER, { action: "add", kind: "tool", value: "arc" }, TIMER);

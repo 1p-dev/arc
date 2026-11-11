@@ -107,8 +107,9 @@ describe("teammate start's hand-over", () => {
     expect(applied).toEqual({ ok: true });
     const entry = loadSessionEntry(NEW).entry;
     expect(entry?.loadedSkills).toEqual(["delegate"]);
-    // An agent with no policy holds both of the teammate pair the toolset names.
-    expect(entry?.loadedTools).toEqual(["journal", "teammate", "oc_subagents", "timer", "pins", "teammate_send"]);
+    // An agent with no policy holds both of the teammate pair the toolset
+    // names, and a session another started takes teammate_send of the two.
+    expect(entry?.loadedTools).toEqual(["journal", "oc_subagents", "timer", "pins", "teammate_send"]);
     expect(new Set(entry?.pins?.map((pin) => JSON.stringify(pin.by)))).toEqual(
       new Set([JSON.stringify({ sessionKey: CREATOR, label: "lead" })]),
     );

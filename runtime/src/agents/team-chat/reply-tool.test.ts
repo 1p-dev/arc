@@ -25,14 +25,11 @@ vi.mock("../tools/policy/allowlist.js", () => ({
   readAgentToolPolicySync: vi.fn(),
   readAgentToolAllowlistSync: vi.fn(),
 }));
-vi.mock("../../config/sessions.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../config/sessions.js")>();
-  return { ...actual, SessionStore: { ...actual.SessionStore, get: vi.fn() } };
-});
 
 const mockedPolicy = vi.mocked(readAgentToolPolicySync);
 const mockedAllowlist = vi.mocked(readAgentToolAllowlistSync);
-const mockedRow = vi.mocked(SessionStore.get);
+// The session row the choice reads; each test says what it holds.
+const mockedRow = vi.spyOn(SessionStore, "get");
 
 // The policy creation stores for the coding profile, and a worker-group agent's.
 const CODER = { profile: "coding", alsoAllow: ["read", "teammate_send"], deny: ["teammate"] };
@@ -105,7 +102,7 @@ describe("the tool a team message's receiver replies with", () => {
   beforeEach(() => {
     mockedPolicy.mockReset();
     mockedAllowlist.mockReset();
-    mockedRow.mockReset();
+    mockedRow.mockReset().mockReturnValue(undefined);
     mockedPolicy.mockImplementation((agentId) => (POLICIES[agentId] ?? null) as never);
     mockedAllowlist.mockImplementation((agentId) => ALLOWLISTS[agentId] ?? new Set());
   });
