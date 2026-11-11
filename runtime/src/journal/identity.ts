@@ -61,13 +61,14 @@ export function identifyJournalSession(
   const lineage = lineageFromEntry(canonicalKey, entry, read);
   const label = entry.label?.trim();
   const place = readArcTeamPlace(canonicalKey, read);
+  const teams = place ? arcTeamSetOf(place) : [];
   return {
     sessionKey: canonicalKey,
     who: (label || canonicalKey).slice(0, JOURNAL_LIMITS.whoChars),
     managerKey: lineage.leadKey,
     rootKey: lineage.rootKey,
-    // Arc's reading of the stored role: a manager, or any other role as a worker.
-    role: arcRoleOf(place?.role) ?? null,
-    teams: place ? arcTeamSetOf(place) : [],
+    // Arc's reading of the stored role, and only in an arc: a manager, or any other role as a worker.
+    role: teams.length > 0 ? (arcRoleOf(place?.role) ?? null) : null,
+    teams,
   };
 }

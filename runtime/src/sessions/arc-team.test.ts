@@ -125,6 +125,32 @@ describe("the team and role a new session takes", () => {
     );
   });
 
+  it("only a manager or the main chat adds a manager: a worker naming the manager's role is refused", () => {
+    // Review of the unified role: a worker that could start a manager would found teams through it.
+    expect(decideArcStartTeam({ manager: ROWS[WORKER], role: "manager" })).toEqual({
+      ok: false,
+      message: expect.stringMatching(
+        /^Only a manager or the main chat adds a manager, and the session this one goes under is a worker in team-api, so it cannot add a manager\. Leave role out, .*No session was created\.$/,
+      ),
+    });
+    expect(decideArcStartTeam({ manager: ROWS[UI], role: "manager" })).toEqual(
+      placed({ team: "team-ui-api", role: "manager" }),
+    );
+    expect(decideArcStartTeam({ manager: ROWS[MAIN], role: "manager" })).toEqual(
+      placed({ team: "team-arc", role: "manager" }),
+    );
+    // Outside an arc "manager" is only a word: nothing is founded and nothing is refused.
+    expect(decideArcStartTeam({ manager: { spawnedBy: MAIN }, role: "manager" })).toEqual(placed({ role: "manager" }));
+  });
+
+  it("a chat another session started is not the main chat, even with no team and no role", () => {
+    expect(decideArcStartTeam({ manager: { spawnedBy: MAIN }, team: "team-new1" })).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/^Only a manager or the main chat founds a team/),
+    });
+    expect(decideArcStartTeam({ manager: { parentSessionKey: MAIN }, team: "team-new1" })).toMatchObject({ ok: false });
+  });
+
   it("asks the rows above only when the start founds a team", () => {
     let asked = 0;
     const managerInATeam = () => {

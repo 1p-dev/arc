@@ -79,6 +79,9 @@ describe("a journal writer's identity", () => {
     expect(identifyJournalSession(MANAGER, deps(store))?.role).toBe("manager");
     expect(identifyJournalSession(WORKER, deps(store))?.role).toBe("worker");
     expect(identifyJournalSession(MAIN, deps(store))?.role).toBeNull();
+    // Outside an arc a role is only a word, and the journal stamps none.
+    const outside: Record<string, Row> = { [MAIN]: {}, [WORKER]: { spawnedBy: MAIN, role: "specialist" } };
+    expect(identifyJournalSession(WORKER, deps(outside))).toMatchObject({ role: null, teams: [] });
   });
 
   it("a session the store does not hold has no identity", () => {

@@ -53,6 +53,25 @@ export function parseArcStart(
   return { ok: true, value: { ...(team ? { team } : {}), ...(role.value ? { role: role.value } : {}) } };
 }
 
+/**
+ * The main chat, as the founding rule reads it: a chat no other session
+ * started, with no role, in no team by its own row or the rows above it. A
+ * `sessions_spawn` helper with no team of its own is not one. No row at all
+ * (a caller with nothing above it) reads as one.
+ */
+function isMainChat(
+  row: Pick<ArcTeamFields, "arcTeam" | "role" | "spawnedBy" | "parentSessionKey"> | undefined,
+  inATeam: (() => boolean) | undefined,
+): boolean {
+  if (!row) {
+    return true;
+  }
+  if (row.role || row.arcTeam || row.spawnedBy?.trim() || row.parentSessionKey?.trim()) {
+    return false;
+  }
+  return !(inATeam?.() ?? false);
+}
+
 /** What a new session is given, and whether its start founds the team its manager leads. */
 export type ArcStartPlacement = { team?: string; role?: string; teamsLed?: string[] };
 
@@ -88,18 +107,19 @@ export function refuseArcStartWithoutAgent(params: {
  * first start naming a team not its own founds it, and a start naming another
  * after that is refused, with the id the manager leads, since one mis-copied
  * id would otherwise found a second team for good. Only a manager or the main
- * chat founds a team: the session it goes under must have the manager's role,
- * or be in no team and have no role, as the main chat is before it founds the
- * top team (`managerInATeam` asks the rows above, so a helper inside a team is
- * not taken for one). A role named by the start is kept as written, in an arc
- * or not; else, in an arc, it is the position's or `worker`.
+ * chat founds a team or adds a manager to one: the session it goes under must
+ * have the manager's role, or be the main chat (`isMainChat`: started by no
+ * session, no role, in no team; `managerInATeam` asks the rows above, so a
+ * helper inside a team is not taken for one). A role named by the start is
+ * kept as written, in an arc or not; else, in an arc, it is the position's or
+ * `worker`.
  */
 export function decideArcStartTeam(params: {
   team?: string;
   role?: string;
   position?: Pick<ArcTeamFields, "arcTeam" | "role" | "arcTeamsLed">;
-  manager?: Pick<ArcTeamFields, "arcTeam" | "role" | "arcTeamsLed">;
-  /** Whether the session it goes under is in a team, by its own row or the rows above; asked only when the start founds one. */
+  manager?: Pick<ArcTeamFields, "arcTeam" | "role" | "arcTeamsLed" | "spawnedBy" | "parentSessionKey">;
+  /** Whether the session it goes under is in a team, by its own row or the rows above; asked only when the start founds a team or adds a manager. */
   managerInATeam?: () => boolean;
 }): { ok: true; value: ArcStartPlacement & { founds: boolean } } | Refusal {
   const { manager, position } = params;
@@ -113,20 +133,23 @@ export function decideArcStartTeam(params: {
       message: `The session this one goes under leads ${led}, and a session leads one team, so ${team} cannot be founded under it. Leave arcTeam out to join ${led}, or name ${led}${own}. No session was created.`,
     };
   }
-  if (founds && !isManagerRole(manager?.role)) {
-    const inATeam = Boolean(manager?.arcTeam) || (params.managerInATeam?.() ?? false);
-    if (inATeam || manager?.role) {
-      const place = manager?.arcTeam ? ` in ${manager.arcTeam}` : "";
-      const join = manager?.arcTeam
-        ? `Leave arcTeam out to start into ${manager.arcTeam}, or`
-        : "Leave arcTeam out, or";
-      return {
-        ok: false,
-        message: `Only a manager or the main chat founds a team, and the session this one goes under is ${manager?.role ? `a ${manager.role}` : "not a manager"}${place}, so ${team} cannot be founded under it. ${join} ask your manager to add a manager for the new team. No session was created.`,
-      };
-    }
-  }
   const role = params.role ?? position?.role ?? (team ? "worker" : undefined);
+  // Only a manager or the main chat founds a team or adds a manager to one:
+  // a worker that could start a manager would found teams through it.
+  const addsManager = team !== undefined && isManagerRole(role);
+  if ((founds || addsManager) && !isManagerRole(manager?.role) && !isMainChat(manager, params.managerInATeam)) {
+    const what = founds ? `${team} cannot be founded under it` : "it cannot add a manager";
+    const place = manager?.arcTeam ? ` in ${manager.arcTeam}` : "";
+    const instead = founds
+      ? manager?.arcTeam
+        ? `Leave arcTeam out to start into ${manager.arcTeam}, or ask your manager to add a manager for the new team.`
+        : "Leave arcTeam out, or ask your manager to add a manager for the new team."
+      : "Leave role out, or ask your manager to add the manager.";
+    return {
+      ok: false,
+      message: `Only a manager or the main chat ${founds ? "founds a team" : "adds a manager"}, and the session this one goes under is ${manager?.role ? `a ${manager.role}` : "not a manager"}${place}, so ${what}. ${instead} No session was created.`,
+    };
+  }
   const teamsLed = position?.arcTeamsLed?.length ? position.arcTeamsLed : undefined;
   return {
     ok: true,

@@ -223,7 +223,10 @@ describe("teammate action=start puts the new session in a team", () => {
 
   it("a replacement keeps its position's team, role and the teams it led, under its position's manager", async () => {
     const { execute, written, led } = harness({
-      rows: { [STARTER]: LEADS_ONE, [HOLDER_MANAGER]: { arcTeam: "team-arc", arcTeamsLed: ["team-ui"] } },
+      rows: {
+        [STARTER]: LEADS_ONE,
+        [HOLDER_MANAGER]: { arcTeam: "team-arc", role: "manager", arcTeamsLed: ["team-ui"] },
+      },
       plan: planned({ arcTeam: "team-ui", role: "manager", arcTeamsLed: ["team-forms"] }),
     });
     const result = await execute(start({ label: "ui-w1" }));

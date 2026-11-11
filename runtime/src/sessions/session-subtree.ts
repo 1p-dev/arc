@@ -9,6 +9,7 @@ import type { SessionEntry } from "../config/sessions/types.js";
 import { isAcpSessionKey, isSubagentSessionKey } from "./session-key-utils.js";
 import { readLeadEntryFromStore } from "./session-lineage-stamp.js";
 import { MAX_LINEAGE_DEPTH, resolveLineageChain, type LineageEntryReader } from "./session-lineage.js";
+import { arcRoleOf, type ArcRole } from "./session-role.js";
 
 /**
  * A session's subtree: the sessions below it, the sessions above it, and
@@ -61,8 +62,12 @@ export type SessionTreeNode = {
    * still says how its last run ended. Absent when it is not halted.
    */
   halted?: true;
-  /** Its role as stored (free text, `sessions/session-role.ts`), the team it is a member of and the teams it leads (arc, `sessions/arc-team.ts`); absent when none. */
-  role?: string;
+  /**
+   * Its role as Arc reads it (a manager, any other role a worker:
+   * `sessions/session-role.ts`), the team it is a member of and the teams it
+   * leads (`sessions/arc-team.ts`); absent outside an arc.
+   */
+  role?: ArcRole;
   team?: string;
   teamsLed?: string[];
 };
@@ -111,6 +116,8 @@ export function sessionTreeState(input: {
 }
 
 function toNode(row: SessionTeamRow, parentKey: string | null, depth: number): SessionTreeNode {
+  // Arc's reading of the chat's role, and only in an arc, as the pills show it.
+  const role = row.arcTeam || row.arcTeamsLed?.length ? arcRoleOf(row.sessionRole) : undefined;
   const label = row.label?.trim() || undefined;
   const title = row.displayName?.trim() || undefined;
   const description = row.description?.trim() || undefined;
@@ -131,7 +138,7 @@ function toNode(row: SessionTeamRow, parentKey: string | null, depth: number): S
     ...(description ? { description } : {}),
     ...(statusLine ? { statusLine } : {}),
     ...(typeof row.haltedAt === "number" ? { halted: true as const } : {}),
-    ...(row.sessionRole ? { role: row.sessionRole } : {}),
+    ...(role ? { role } : {}),
     ...(row.arcTeam ? { team: row.arcTeam } : {}),
     ...(row.arcTeamsLed?.length ? { teamsLed: row.arcTeamsLed } : {}),
   };

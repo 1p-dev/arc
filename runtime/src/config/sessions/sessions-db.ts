@@ -222,22 +222,24 @@ const ARC_ROLE_RENAMED_MARKER = "arc_role_renamed_to_role";
  * marker, so a crash leaves either both or neither, and a rerun finds nothing
  * to move. A row that already has a `role` keeps it (`json_insert` never
  * overwrites); its `arcRole` is dropped all the same. A malformed blob is left
- * alone: the CASE keeps `json_extract` from running on it.
+ * alone: the CASE keeps `json_type` from running on it, and the `instr`
+ * prefilter keeps the JSON parse off every row that never had the key.
  */
 function renameArcRoleToRoleOnce(db: DatabaseSync): void {
   const done = db.prepare(`SELECT 1 FROM sessions_meta WHERE key = ?`).get(ARC_ROLE_RENAMED_MARKER);
   if (done) {
     return;
   }
-  db.exec("BEGIN IMMEDIATE");
   try {
+    db.exec("BEGIN IMMEDIATE");
     const result = db
       .prepare(
         `UPDATE sessions
             SET data_json = json_remove(
                   json_insert(data_json, '$.role', json_extract(data_json, '$.arcRole')),
                   '$.arcRole')
-          WHERE CASE WHEN json_valid(data_json) THEN json_type(data_json, '$.arcRole') IS NOT NULL ELSE 0 END`,
+          WHERE instr(data_json, '"arcRole"') > 0
+            AND CASE WHEN json_valid(data_json) THEN json_type(data_json, '$.arcRole') IS NOT NULL ELSE 0 END`,
       )
       .run();
     db.prepare(
@@ -250,7 +252,11 @@ function renameArcRoleToRoleOnce(db: DatabaseSync): void {
       log.info(`renamed arcRole to role on ${moved} session row(s)`);
     }
   } catch (err) {
-    db.exec("ROLLBACK");
+    try {
+      db.exec("ROLLBACK");
+    } catch {
+      // No transaction was open: BEGIN itself failed (the write lock was busy).
+    }
     // Degrade, do not crash-loop: the store opens, the rows keep `arcRole`,
     // and the next open tries again.
     log.warn(`arcRole rename not applied: ${err instanceof Error ? err.message : String(err)}`);
