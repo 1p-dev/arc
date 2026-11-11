@@ -3,7 +3,11 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { describe, expect, it, vi } from "vitest";
 import type { AgentCompactionConfig } from "../../../config/types.agent-defaults.js";
 import type { CacheCallAgent } from "../../compaction-cache-call.js";
-import { findEntryIdForMessage, runAttemptCompactionCacheCall } from "./compaction-cache-call-seam.js";
+import {
+  attemptEndedRefusedForSize,
+  findEntryIdForMessage,
+  runAttemptCompactionCacheCall,
+} from "./compaction-cache-call-seam.js";
 
 function reply(timestamp: number, extra: Record<string, unknown> = {}): AgentMessage {
   return {
@@ -15,6 +19,38 @@ function reply(timestamp: number, extra: Record<string, unknown> = {}): AgentMes
     ...extra,
   } as unknown as AgentMessage;
 }
+
+describe("attemptEndedRefusedForSize", () => {
+  const refusal = "prompt is too long: 1002832 tokens > 1000000 maximum";
+  const failedReply = (errorMessage: string) => ({ role: "assistant", stopReason: "error", errorMessage });
+
+  it("reads a reply the provider refused as too long", () => {
+    expect(attemptEndedRefusedForSize({ promptError: undefined, lastMessage: failedReply(refusal) })).toBe(true);
+  });
+
+  it("reads a prompt error that is a refusal for size", () => {
+    expect(attemptEndedRefusedForSize({ promptError: new Error(refusal), lastMessage: undefined })).toBe(true);
+  });
+
+  it("reads a prompt error alone, as run.ts does, even when the last reply was refused", () => {
+    expect(
+      attemptEndedRefusedForSize({ promptError: new Error("socket hang up"), lastMessage: failedReply(refusal) }),
+    ).toBe(false);
+  });
+
+  it("does not take another failure, a finished reply, or a failed compaction for a refusal", () => {
+    expect(attemptEndedRefusedForSize({ promptError: undefined, lastMessage: failedReply("overloaded") })).toBe(false);
+    expect(
+      attemptEndedRefusedForSize({ promptError: undefined, lastMessage: { role: "assistant", stopReason: "stop" } }),
+    ).toBe(false);
+    expect(
+      attemptEndedRefusedForSize({
+        promptError: new Error("Context overflow: summarization failed: prompt is too long"),
+        lastMessage: undefined,
+      }),
+    ).toBe(false);
+  });
+});
 
 describe("findEntryIdForMessage", () => {
   it("finds the entry that holds the very message", () => {

@@ -253,7 +253,11 @@ import {
   type PlayerOneCompactionSafeSeamSnapshot,
 } from "./attempt.thread-helpers.js";
 import { NO_BUNDLE_MCP_TURN_TOOLS, splitBundleMcpTools, withLoadableMcpTools } from "./bundle-mcp-turn.js";
-import { runAttemptCompactionCacheCall, type CompactionCacheCallCheckpoint } from "./compaction-cache-call-seam.js";
+import {
+  attemptEndedRefusedForSize,
+  runAttemptCompactionCacheCall,
+  type CompactionCacheCallCheckpoint,
+} from "./compaction-cache-call-seam.js";
 import { waitForCompactionRetryWithAggregateTimeout } from "./compaction-retry-aggregate-timeout.js";
 import {
   resolveRunTimeoutDuringCompaction,
@@ -4392,18 +4396,27 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           // own request and the provider reads the conversation from its
           // cache. Without a checkpoint the separate compactor makes the
           // summary, as it does when the model was not shown the whole history.
+          // Two cases hand one over: a compaction waiting at the pause, and a
+          // request the provider refused as too long, which run.ts's overflow
+          // branch compacts for when this attempt did not compact already.
           const pendingCompactionRequest =
             playerOneCompactionPausedRequest ?? playerOneCompactionScheduler?.getPendingRequest();
           const lastMessage = activeSession.messages.at(-1) as { role?: unknown; stopReason?: unknown } | undefined;
+          const callForPendingCompaction =
+            pendingCompactionRequest !== undefined &&
+            !promptError &&
+            (playerOneCompactionPaused || lastMessage?.role !== "assistant" || lastMessage.stopReason !== "error");
+          const callForRefusalForSize =
+            pendingCompactionRequest === undefined &&
+            getCompactionCount() === 0 &&
+            attemptEndedRefusedForSize({ promptError, lastMessage });
           if (
-            pendingCompactionRequest &&
+            (callForPendingCompaction || callForRefusalForSize) &&
             !aborted &&
             !timedOut &&
             !yieldAborted &&
-            !promptError &&
             !historyLimitedForRun &&
-            !sidekickEntriesHidden &&
-            (playerOneCompactionPaused || lastMessage?.role !== "assistant" || lastMessage.stopReason !== "error")
+            !sidekickEntriesHidden
           ) {
             compactionCacheCallCheckpoint = await abortable(
               runAttemptCompactionCacheCall({

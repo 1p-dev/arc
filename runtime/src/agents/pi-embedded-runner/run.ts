@@ -1958,6 +1958,10 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                         diagId: overflowDiagId,
                         attempt: overflowCompactionAttempts,
                         maxAttempts: MAX_OVERFLOW_COMPACTION_ATTEMPTS,
+                        // The attempt already made the summary from the turn's own request.
+                        ...(attempt.compactionCacheCallCheckpoint
+                          ? { cacheCallCheckpoint: attempt.compactionCacheCallCheckpoint }
+                          : {}),
                       };
                       compactResult = await contextEngine.compact({
                         sessionId: params.sessionId,

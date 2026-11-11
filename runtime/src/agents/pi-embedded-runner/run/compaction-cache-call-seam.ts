@@ -6,7 +6,9 @@ import {
   renderCompactionCacheCallInstruction,
 } from "../../compaction-cache-call-prompt.js";
 import { runCompactionCacheCall, type CacheCallAgent } from "../../compaction-cache-call.js";
+import { isCompactionFailureError, isLikelyContextOverflowError } from "../../pi-embedded-helpers.js";
 import { log } from "../logger.js";
+import { describeUnknownError } from "../utils.js";
 
 // Where a live attempt makes the compaction call itself, before it hands the
 // compaction to run.ts (private-repo/1p/plans/compaction-cache-reuse/sections/01-the-call.md).
@@ -65,6 +67,24 @@ const CACHE_CALL_API = "anthropic-messages";
  * Operator settings that shape the summary and that only the separate
  * compactor applies: with any of them set, that compactor makes the summary.
  */
+/**
+ * Whether the attempt ended because the provider refused its request as too
+ * long: the case run.ts recovers by compacting (its overflow branch), read the
+ * same way. A prompt error is read alone; otherwise the last reply's error.
+ */
+export function attemptEndedRefusedForSize(params: { promptError: unknown; lastMessage: unknown }): boolean {
+  let errorText: string | undefined;
+  if (params.promptError !== undefined && params.promptError !== null) {
+    errorText = describeUnknownError(params.promptError);
+  } else {
+    const last = readRecord(params.lastMessage);
+    if (last?.role === "assistant" && last.stopReason === "error" && typeof last.errorMessage === "string") {
+      errorText = last.errorMessage;
+    }
+  }
+  return errorText !== undefined && isLikelyContextOverflowError(errorText) && !isCompactionFailureError(errorText);
+}
+
 function hasOperatorSummarySettings(compaction: AgentCompactionConfig | undefined): boolean {
   return Boolean(
     compaction?.customInstructions?.trim() ||
