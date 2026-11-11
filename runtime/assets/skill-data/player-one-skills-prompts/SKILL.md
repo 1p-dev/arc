@@ -64,7 +64,7 @@ In practice: a user teaches you a non-obvious rule, you try it, it works, you up
 
 Every agent has a `prompt-config.json` in its workspace root. The operator edits it through the **Prompt** tab in the agent's settings. It controls:
 
-- **Base prompt mode** — `full`, `minimal`, `none`, or a custom string.
+- **Base prompt mode** — `custom`, where the runtime builds the system prompt and optional custom text replaces most of its sections, or `none`, which suppresses it.
 - **Bootstrap files** — toggle which standard files (AGENTS.md, ROLE.md, ENGRAM.md, etc.) are injected; add custom files.
 - **Plugin injection** — toggle job context, update delivery, skill preloading, custom prepend / append text.
 - **Force-loaded and hinted skill lists** — override the role defaults for this agent.

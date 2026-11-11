@@ -364,7 +364,6 @@ def parse_groups(root: Path) -> list[dict]:
                 "deny": list_field("deny"),
                 "sandbox_allow": sandbox_allow,
                 "sandbox_deny": sandbox_deny,
-                "deprecated": bool(re.search(r"deprecated:\s*true", obj)),
             }
         )
     return out
@@ -826,10 +825,7 @@ def main() -> int:
                 }
         group_surface[g["id"]] = surface
         for tool in surface:
-            # `coder` resolves to the same surface as `worker`; listing both in
-            # every row doubles the column and says nothing.
-            if not g["deprecated"]:
-                touch(tool)["groups"].add(g["id"])
+            touch(tool)["groups"].add(g["id"])
         g["_surface_size"] = len(surface)
         g["_deny"] = sorted(deny)
         group_rows.append(g)
@@ -949,9 +945,8 @@ def main() -> int:
     )
     add("| Toolsets | The toolset ids that promote it as a unit. |")
     add(
-        "| Groups | The groups whose resolved surface contains it, `coder` omitted because it "
-        "resolves to the same surface as `worker`. `sandbox` is not a group: it is the jail "
-        "floor, which bounds a sandboxed agent whatever its group says. |"
+        "| Groups | The groups whose resolved surface contains it. `sandbox` is not a group: "
+        "it is the jail floor, which bounds a sandboxed agent whatever its group says. |"
     )
     add(
         "| Limits | `hard-excluded` names a tool no policy can grant, with the agents it is "
@@ -1082,8 +1077,6 @@ def main() -> int:
             names = ", ".join(f"`{d}`" for d in g["_deny"])
             sentence += f" Denies {names}."
         label = f"`{g['id']}`<br>{cell(g['label'])}"
-        if g["deprecated"]:
-            label += "<br>deprecated"
         add(
             "| {label} | {desc} {grant} | {n} |".format(
                 label=label,

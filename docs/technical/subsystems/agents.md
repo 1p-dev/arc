@@ -72,7 +72,7 @@ Three rules govern them. `skills.yaml` holds slug arrays only, and the loader re
 | Preloaded skills | `profile.json`, mirrored into `plugin-state.json`. |
 | Prompt assembly | `prompt-config.json` in the workspace. |
 
-The groups are `main` (profile `full`), `coordinator` (`messaging`), `worker` (`coding`), `coder` (deprecated, resolves to `worker`), `support` (an exclusive allow-list), `engram` (clamped) and `passthrough` (`deny: ["*"]`).
+The groups are `main` (profile `full`), `coordinator` (`messaging`), `worker` (`coding`), `support` (an exclusive allow-list), `engram` (clamped) and `passthrough` (`deny: ["*"]`).
 
 ## How the coordinator differs
 
