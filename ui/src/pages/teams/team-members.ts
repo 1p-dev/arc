@@ -1,7 +1,8 @@
-import type { TeamMember } from "@/gateway/teamsApi";
+import type { Team, TeamMember } from "@/gateway/teamsApi";
 import { ENGRAM_AGENT_ID } from "@/lib/agent-detail-policy";
 import { PASSTHROUGH_AGENT_ID } from "@/lib/agent-project-policy";
 import type { AgentEntry } from "@/monitors/agents";
+import { TEAM_LIMITS } from "./team-limits";
 
 /** The roles the role field offers. Any other text is allowed too. */
 export const COMMON_ROLES = ["manager", "worker", "specialist"] as const;
@@ -26,31 +27,65 @@ export function canBeTeamMember(agent: AgentEntry): boolean {
 }
 
 /**
- * What the page knows about the agent behind a member: the agent itself, or
- * that it no longer exists. A missing agent is drawn as missing, never hidden.
+ * The agents the page draws members with. Until `agents.list` has answered
+ * once (`ready`), a member is neither present nor missing; `failed` says the
+ * list could not be read at all.
+ */
+export type TeamRoster = {
+  ready: boolean;
+  failed: boolean;
+  agents: readonly AgentEntry[];
+  byId: ReadonlyMap<string, AgentEntry>;
+};
+
+/** The roster from the agents monitor's snapshot. */
+export function teamRoster(snapshot: { data: { agents: AgentEntry[] } | null; error: string | null }): TeamRoster {
+  const agents = snapshot.data?.agents ?? [];
+  return {
+    ready: snapshot.data !== null,
+    failed: snapshot.data === null && snapshot.error !== null,
+    agents,
+    byId: new Map(agents.map((agent) => [agent.id, agent])),
+  };
+}
+
+/**
+ * What the page knows about the agent behind a member: the agent itself, that
+ * it no longer exists, or nothing yet because the agents have not loaded. A
+ * missing agent is drawn as missing, never hidden; an unknown one neutrally.
  */
 export type MemberAgent =
   | { kind: "agent"; agent: AgentEntry; name: string }
-  | { kind: "missing"; name: string };
+  | { kind: "missing"; name: string }
+  | { kind: "unknown"; name: string };
 
-export function resolveMemberAgent(member: TeamMember, agentsById: ReadonlyMap<string, AgentEntry>): MemberAgent {
-  const agent = agentsById.get(member.agentId);
+export function resolveMemberAgent(member: TeamMember, roster: TeamRoster): MemberAgent {
+  if (!roster.ready) return { kind: "unknown", name: member.agentId };
+  const agent = roster.byId.get(member.agentId);
   if (!agent) return { kind: "missing", name: member.agentId };
   return { kind: "agent", agent, name: agent.name || agent.id };
 }
 
 /**
  * Whether to warn that a member's agent is outside the project on screen. Only
- * a read that named a project answers it; without one (All projects) there is
- * nothing to warn about, and a missing agent carries its own state instead.
+ * a read that named a project answers it; without one (All projects, or a team
+ * read without its project) there is nothing to warn about, and a missing
+ * agent carries its own state instead.
  */
 export function memberOutsideProject(member: TeamMember, agent: MemberAgent): boolean {
-  return agent.kind === "agent" && member.inProject === false;
+  return agent.kind !== "missing" && member.inProject === false;
 }
 
-/** The agents list as a lookup, built once per render of a page. */
-export function agentsIndex(agents: readonly AgentEntry[]): Map<string, AgentEntry> {
-  return new Map(agents.map((agent) => [agent.id, agent]));
+/**
+ * Why Add member is unavailable, in the words shown beside it; null when it is
+ * available. `choices` is how many agents the picker could offer.
+ */
+export function addMemberBlocked(team: Team, roster: TeamRoster, choices: number): string | null {
+  if (team.members.length >= TEAM_LIMITS.members) return `A team holds at most ${TEAM_LIMITS.members} members.`;
+  if (roster.failed) return "The agents could not be loaded. Reload the page to try again.";
+  if (!roster.ready) return "Loading the agents…";
+  if (choices === 0) return "Every agent that can join is already in this team.";
+  return null;
 }
 
 /**

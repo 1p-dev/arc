@@ -119,12 +119,15 @@ export function parseTeam(value: unknown): Team | null {
 export class TeamRefusalError extends Error {
   readonly code: string | undefined;
   readonly field: string | undefined;
+  /** The runtime answered and said no, as against a frame that failed; asking again gets the same answer. */
+  readonly refused: boolean;
 
-  constructor(message: string, code?: string, field?: string) {
+  constructor(message: string, code?: string, field?: string, refused = true) {
     super(message);
     this.name = "TeamRefusalError";
     this.code = code || undefined;
     this.field = field || undefined;
+    this.refused = refused;
   }
 }
 
@@ -142,7 +145,7 @@ async function call(gateway: GatewayClient, method: string, params: Record<strin
     throw new TeamRefusalError(text(payload.message) || code || `${method} was refused`, code, text(payload.field));
   }
   const message = text(payload.message) || res.error?.message || `${method} failed`;
-  throw new TeamRefusalError(message, text(payload.code) || res.error?.code);
+  throw new TeamRefusalError(message, text(payload.code) || res.error?.code, undefined, false);
 }
 
 async function teamResult(gateway: GatewayClient, method: string, params: Record<string, unknown>): Promise<Team> {

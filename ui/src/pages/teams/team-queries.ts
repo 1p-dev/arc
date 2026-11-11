@@ -10,6 +10,7 @@ import {
   onTeamsChanged,
   removeTeamMember,
   setTeamMember,
+  TeamRefusalError,
   updateTeam,
   type MemberInput,
   type Team,
@@ -29,6 +30,20 @@ export const teamsKeys = {
   team: (id: string, projectId?: string) => ["teams", "team", id, projectId ?? ALL] as const,
 };
 
+/** One retry for a frame that failed; a refusal is the runtime's answer and asking again changes nothing. */
+function retryOnce(failures: number, error: unknown): boolean {
+  return failures < 1 && !(error instanceof TeamRefusalError && error.refused);
+}
+
+const READ_OPTIONS = { staleTime: 5_000, retry: retryOnce } as const;
+
+/**
+ * A connection blip clears the gateway's features, which takes the project
+ * scope away until they return (`gateway/client.ts` on close, `enabled` in
+ * `ProjectContext.tsx`), so the key changes under the page. While the gateway
+ * is not connected the previous answer stays; on a real change of project it
+ * does not, so another project's teams never show under this one's heading.
+ */
 export function useTeams(projectId: string | undefined, enabled = true) {
   const gateway = useGateway();
   const { status } = useGatewayStatus();
@@ -36,11 +51,17 @@ export function useTeams(projectId: string | undefined, enabled = true) {
     queryKey: teamsKeys.list(projectId),
     queryFn: () => listTeams(gateway, projectId),
     enabled: enabled && status === "connected",
-    staleTime: 5_000,
-    retry: 1,
+    placeholderData: (previous: Team[] | undefined) => (status === "connected" ? undefined : previous),
+    ...READ_OPTIONS,
   });
 }
 
+/**
+ * One team's previous answer stays while only the project in the key changes
+ * (the blip above, or the page reading the team without its project), so the
+ * page and its fields, with what is being typed, stay mounted. Another team's
+ * answer never stands in.
+ */
 export function useTeam(id: string, projectId: string | undefined, enabled = true) {
   const gateway = useGateway();
   const { status } = useGatewayStatus();
@@ -48,8 +69,9 @@ export function useTeam(id: string, projectId: string | undefined, enabled = tru
     queryKey: teamsKeys.team(id, projectId),
     queryFn: () => getTeam(gateway, id, projectId),
     enabled: enabled && Boolean(id) && status === "connected",
-    staleTime: 5_000,
-    retry: 1,
+    placeholderData: (previous: Team | undefined, previousQuery) =>
+      previousQuery?.queryKey[2] === id ? previous : undefined,
+    ...READ_OPTIONS,
   });
 }
 

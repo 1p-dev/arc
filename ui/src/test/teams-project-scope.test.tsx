@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,7 +14,11 @@ const state = vi.hoisted(() => ({
   teamsByScope: {} as Record<string, unknown>,
   listTeams: vi.fn(),
   createTeam: vi.fn(),
+  deleteTeam: vi.fn(),
+  toastError: vi.fn(),
 }));
+
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: state.toastError } }));
 
 vi.mock("@/contexts/ProjectContext", () => ({
   useProject: () => {
@@ -37,6 +41,7 @@ vi.mock("@/gateway/teamsApi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/gateway/teamsApi")>()),
   listTeams: state.listTeams,
   createTeam: state.createTeam,
+  deleteTeam: state.deleteTeam,
 }));
 
 const gateway = vi.hoisted(() => ({
@@ -117,10 +122,43 @@ beforeEach(() => {
   state.teamsByScope = { "project-a": [team("t-a", "Alpha team")], "*": [team("t-a", "Alpha team"), team("t-b", "Beta team")] };
   state.listTeams.mockReset().mockImplementation(async (_gateway: unknown, projectId?: string) => state.teamsByScope[projectId ?? "*"]);
   state.createTeam.mockReset();
+  state.deleteTeam.mockReset().mockImplementation(async (_gateway: unknown, id: string) => {
+    for (const scope of Object.keys(state.teamsByScope)) {
+      state.teamsByScope[scope] = (state.teamsByScope[scope] as Team[]).filter((row) => row.id !== id);
+    }
+  });
+  state.toastError.mockReset();
 });
 
 afterEach(() => {
   vi.clearAllMocks();
+});
+
+describe("deleting a team from the Teams page", () => {
+  async function confirmDelete() {
+    renderPage();
+    await screen.findByRole("heading", { name: "Alpha team" });
+    await act(async () => {
+      fireEvent.keyDown(screen.getByRole("button", { name: "Alpha team actions" }), { key: "Enter" });
+      await Promise.resolve();
+    });
+    fireEvent.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: /Delete team/ }));
+    const dialog = await screen.findByRole("alertdialog", { name: 'Delete "Alpha team"?' });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete team" }));
+  }
+
+  it("asks, deletes, and the team leaves the page", async () => {
+    await confirmDelete();
+    await waitFor(() => expect(state.deleteTeam).toHaveBeenCalledWith(gateway, "t-a"));
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Alpha team" })).not.toBeInTheDocument());
+  });
+
+  it("keeps the team and says why when the runtime refuses", async () => {
+    state.deleteTeam.mockRejectedValue(new Error("There is no team t-a."));
+    await confirmDelete();
+    await waitFor(() => expect(state.toastError).toHaveBeenCalledWith('Couldn\'t delete "Alpha team"', expect.objectContaining({ description: "There is no team t-a." })));
+    expect(screen.getByRole("heading", { name: "Alpha team" })).toBeInTheDocument();
+  });
 });
 
 describe("the Teams page follows the project on screen", () => {

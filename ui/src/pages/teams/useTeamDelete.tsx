@@ -49,7 +49,7 @@ export function useTeamDelete({ onDeleted }: { onDeleted?: (team: Team) => void 
 
   const dialog = (
     <AlertDialog open={pending !== null} onOpenChange={(open) => { if (!open) setPending(null); }}>
-      <AlertDialogContent>
+      <AlertDialogContent data-assist-surface="Delete team">
         <AlertDialogHeader>
           <AlertDialogTitle>{pending ? `Delete "${pending.name}"?` : "Delete team?"}</AlertDialogTitle>
           <AlertDialogDescription>

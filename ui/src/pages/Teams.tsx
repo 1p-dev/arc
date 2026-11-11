@@ -15,7 +15,7 @@ import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { NewTeamDialog } from "./teams/NewTeamDialog";
 import { TeamSection } from "./teams/TeamSection";
-import { agentsIndex } from "./teams/team-members";
+import { teamRoster } from "./teams/team-members";
 import { useTeams, useTeamsLiveRefresh } from "./teams/team-queries";
 import { TEAMS_ASSIST_DEF } from "./teams/teams-assist";
 import { useTeamDelete } from "./teams/useTeamDelete";
@@ -54,9 +54,8 @@ function ResolvedTeams() {
   const teams = useMemo(() => scoped.data ?? [], [scoped.data]);
   // Only asked when the project has none: are there teams elsewhere?
   const everywhere = useTeams(undefined, scopeProjectId !== undefined && scoped.isSuccess && teams.length === 0);
-  const { data: agentsData } = useAgentsMonitor();
-  const agents = useMemo(() => agentsData?.agents ?? [], [agentsData?.agents]);
-  const agentsById = useMemo(() => agentsIndex(agents), [agents]);
+  const agentsSnapshot = useAgentsMonitor();
+  const roster = useMemo(() => teamRoster(agentsSnapshot), [agentsSnapshot]);
   const teamDelete = useTeamDelete();
 
   const description = !projectsEnabled
@@ -128,8 +127,7 @@ function ResolvedTeams() {
             <TeamSection
               key={team.id}
               team={team}
-              agents={agents}
-              agentsById={agentsById}
+              roster={roster}
               deleting={teamDelete.deletingId === team.id}
               onDelete={teamDelete.requestDelete}
             />
