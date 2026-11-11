@@ -1311,6 +1311,11 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
   api.registerGatewayMethod("job.healthCheck", async ({ respond }: any) => {
     const healthLog = createTaggedLogger(api.logger, "health-check");
     const jobs = await listJobs();
+    // Sent after the loop, once every job's nudges are off its row: a send
+    // awaited inside the loop would hold this snapshot open while a second
+    // tab's poll reads the later jobs with their nudges still queued, and both
+    // polls would then nudge those workers and save those rows.
+    const nudgeSends: Array<() => Promise<void>> = [];
 
     for (const job of jobs) {
       // Task-level resume nudges: tell an existing worker session to continue
@@ -1328,7 +1333,7 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
         };
         job.updatedAt = new Date().toISOString();
         await saveJob(job);
-        await sendTaskResumeNudges(job, pendingNudges, (p) => api.runtime.subagent.run(p), healthLog);
+        nudgeSends.push(() => sendTaskResumeNudges(job, pendingNudges, (p) => api.runtime.subagent.run(p), healthLog));
       }
 
       // Coordinator resume: now dispatched server-side. The orchestrator
@@ -1345,6 +1350,10 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
       ) {
         await resumeJob(job, (p) => api.runtime.subagent.run(p), healthLog);
       }
+    }
+
+    for (const send of nudgeSends) {
+      await send();
     }
 
     // `alerts` retained as empty for one release so older UI bundles that
