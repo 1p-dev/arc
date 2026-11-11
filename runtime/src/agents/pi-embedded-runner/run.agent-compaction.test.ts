@@ -12,7 +12,7 @@ import {
 // An agent starting a compaction of its own session (`oc_subagents` action
 // `compact`): the attempt pauses at its next safe seam with an
 // `agent_requested` request, and run.ts compacts through the one managed path
-// and resumes the turn (private-repo/1p/tasks/compaction-agent-triggered.md).
+// and resumes the turn (private-repo/1p/plans/compaction/sections/01-ownership.md).
 
 let runEmbeddedPiAgent: typeof import("./run.js").runEmbeddedPiAgent;
 

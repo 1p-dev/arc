@@ -4,7 +4,7 @@ import { createRunHandlers } from "./run-handlers.js";
 
 /**
  * An agent starting a compaction of its own session from inside its running
- * turn (private-repo/1p/tasks/compaction-agent-triggered.md).
+ * turn (private-repo/1p/plans/compaction/sections/01-ownership.md).
  *
  * `oc_subagents` action `compact` offers the request here; the live attempt's
  * handler asks the attempt's own scheduler for `agent_requested`. The attempt

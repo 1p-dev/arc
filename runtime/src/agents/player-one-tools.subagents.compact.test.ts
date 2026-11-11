@@ -10,7 +10,7 @@ import {
 import { createSubagentsTool } from "./tools/subagents-tool.js";
 
 // `oc_subagents` action `compact`: an agent starts a compaction of its own
-// session, and only its own (private-repo/1p/tasks/compaction-agent-triggered.md).
+// session, and only its own (private-repo/1p/plans/compaction/sections/01-ownership.md).
 
 const CALLER = "agent:main:dashboard:writer";
 const OTHER = "agent:main:dashboard:reviewer";
