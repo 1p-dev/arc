@@ -20,6 +20,7 @@ import {
   HardDrive,
   Loader2,
   MessageSquare,
+  Network,
   Pencil,
   Plus,
   Search,
@@ -47,6 +48,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useProject } from "@/contexts/ProjectContext";
 import { formatAge } from "@/components/session-helpers";
 import { useGateway } from "@/gateway/hooks";
+import { listTeams, onTeamsChanged } from "@/gateway/teamsApi";
 import {
   useJobList,
   useJobsApi,
@@ -123,7 +125,7 @@ type MembershipEntityType = Exclude<
   ProjectEntityType,
   "agent" | "workspace" | "memory"
 >;
-type ResourceEntityType = Extract<MembershipEntityType, "contact_list">;
+type ResourceEntityType = Extract<MembershipEntityType, "contact_list" | "team">;
 type ProjectManageSection = ResourceEntityType | "skills";
 type ProjectShellSection = MembershipEntityType | "skills";
 
@@ -142,6 +144,7 @@ const RESOURCE_SECTIONS: Array<{
   { type: "flow", label: "Flows", icon: Workflow },
   { type: "scheduled_task", label: "Scheduled tasks", icon: CalendarClock },
   { type: "contact_list", label: "Contact lists", icon: Contact2 },
+  { type: "team", label: "Teams", icon: Network },
 ];
 
 const MEMBERSHIP_SECTIONS = RESOURCE_SECTIONS.filter(
@@ -165,7 +168,7 @@ const AUTOMATION_SECTIONS = MEMBERSHIP_SECTIONS.filter(
 const MANAGE_SECTIONS = MEMBERSHIP_SECTIONS.filter(
   (section): section is (typeof MEMBERSHIP_SECTIONS)[number] & {
     type: ResourceEntityType;
-  } => section.type === "contact_list",
+  } => section.type === "contact_list" || section.type === "team",
 );
 
 const RESOURCE_SECTION_DESCRIPTIONS: Record<MembershipEntityType, string> = {
@@ -174,6 +177,8 @@ const RESOURCE_SECTION_DESCRIPTIONS: Record<MembershipEntityType, string> = {
   scheduled_task:
     "Scheduled tasks assigned to this project. Moving a task here removes it from its previous project.",
   contact_list: "Contact lists available to this project.",
+  team:
+    "Teams available to this project. A team may be in several projects, and its members need not be in this one.",
 };
 
 function emptyEntityLinks(): Record<ProjectEntityType, Set<string>> {
@@ -185,6 +190,7 @@ function emptyEntityLinks(): Record<ProjectEntityType, Set<string>> {
     flow: new Set(),
     scheduled_task: new Set(),
     contact_list: new Set(),
+    team: new Set(),
   };
 }
 
@@ -211,7 +217,7 @@ function isAutomationEntityType(
 function isProjectManageSection(
   value: string | undefined,
 ): value is ProjectManageSection {
-  return value === "skills" || value === "contact_list";
+  return value === "skills" || value === "contact_list" || value === "team";
 }
 
 function isProjectKnowledgeSection(
@@ -323,6 +329,19 @@ const PROJECT_ASSIST_DEFS = [
     summary:
       "Contact Lists controls which address books are available to this project. A list may be linked to more than " +
       "one project.",
+    skills: ["ui-projects"],
+  }),
+  defineAssist({
+    id: "project-resources-teams",
+    title: "Manage Project: Teams",
+    coverage: {
+      level: "partial",
+      notes:
+        "Operator tools can add or remove Team membership; the page also supports search and bulk selection.",
+    },
+    summary:
+      "Teams controls which teams are available to this project. A team may be linked to more than one project, " +
+      "and its members need not be in this one; the Teams page warns where a member is not.",
     skills: ["ui-projects"],
   }),
   defineAssist({
@@ -487,7 +506,9 @@ export function ProjectDashboard({ project }: { project: Project }) {
             : "scheduled-tasks"
       }`
     : activeTab === "manage"
-      ? `project-resources-${activeSection === "skills" ? "skills" : "contact-lists"}`
+      ? `project-resources-${
+          activeSection === "skills" ? "skills" : activeSection === "team" ? "teams" : "contact-lists"
+        }`
       : activeTab === "knowledge"
         ? `project-knowledge-${activeKnowledgeSection}`
         : `project-${activeTab}`;
@@ -501,7 +522,9 @@ export function ProjectDashboard({ project }: { project: Project }) {
             : "Scheduled Tasks"
       }`
     : activeTab === "manage"
-      ? `Manage Project > Resources > ${activeSection === "skills" ? "Skills" : "Contact Lists"}`
+      ? `Manage Project > Resources > ${
+          activeSection === "skills" ? "Skills" : activeSection === "team" ? "Teams" : "Contact Lists"
+        }`
       : activeTab === "knowledge"
         ? `Manage Project > Knowledge > ${
             activeKnowledgeSection === "memory-spaces"
@@ -540,6 +563,7 @@ export function ProjectDashboard({ project }: { project: Project }) {
             ? "manage"
             : `manage/${activeSection}`;
   const [contactLists, setContactLists] = useState<EntityItem[]>([]);
+  const [teams, setTeams] = useState<EntityItem[]>([]);
   const [links, setLinks] =
     useState<Record<ProjectEntityType, Set<string>>>(emptyEntityLinks);
   const [lockedLinks, setLockedLinks] =
@@ -640,6 +664,15 @@ export function ProjectDashboard({ project }: { project: Project }) {
       })
       .catch(() => setContactLists([]));
   }, [gateway]);
+  // Teams are read here as contact lists are, and again when one changes.
+  useEffect(() => {
+    const load = () =>
+      void listTeams(gateway)
+        .then((rows) => setTeams(rows.map((team) => ({ id: team.id, name: team.name }))))
+        .catch(() => setTeams([]));
+    load();
+    return onTeamsChanged(gateway, load);
+  }, [gateway]);
   useEffect(() => {
     if (gateway.status !== "connected") return;
     void Promise.all([
@@ -685,8 +718,9 @@ export function ProjectDashboard({ project }: { project: Project }) {
         name: task.name || task.id,
       })),
       contact_list: contactLists,
+      team: teams,
     }),
-    [contactLists, flows, jobs, scheduledTasks],
+    [contactLists, flows, jobs, scheduledTasks, teams],
   );
 
   const tabs: Array<{ id: DashboardTab; label: string; route: string }> = [
@@ -803,7 +837,7 @@ export function ProjectDashboard({ project }: { project: Project }) {
             links={links}
             lockedLinks={lockedLinks}
             sections={MANAGE_SECTIONS}
-            activeType="contact_list"
+            activeType={activeSection === "team" ? "team" : "contact_list"}
             onActiveTypeChange={(type) =>
               navigate(projectEntityManageRoute(type))
             }

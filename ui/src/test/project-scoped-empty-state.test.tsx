@@ -2,7 +2,7 @@
 
 import { fireEvent, render, screen } from "@testing-library/react";
 import { FolderOpen } from "lucide-react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
@@ -42,6 +42,21 @@ describe("ProjectScopedEmptyState", () => {
 
     expect(screen.getByText("No workspaces in this project")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add…" })).toBeEnabled();
+  });
+
+  it("sends Add for teams to the project's Teams section", () => {
+    state.project.allProjects = false;
+    render(
+      <MemoryRouter initialEntries={["/manage/teams"]}>
+        <Routes>
+          <Route path="/manage/teams" element={<ProjectScopedEmptyState noun="teams" icon={FolderOpen} />} />
+          <Route path="/project/manage/team" element={<p>Project teams</p>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("No teams in this project")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Add…" }));
+    expect(screen.getByText("Project teams")).toBeInTheDocument();
   });
 
   it("preserves the concrete legacy empty state when Projects is unavailable", () => {

@@ -11,7 +11,8 @@ export type ProjectEntityType =
   | "job"
   | "flow"
   | "scheduled_task"
-  | "contact_list";
+  | "contact_list"
+  | "team";
 
 export interface ProjectCounts {
   agent: number;
@@ -21,6 +22,7 @@ export interface ProjectCounts {
   flow: number;
   scheduled_task: number;
   contact_list: number;
+  team: number;
 }
 
 export type ProjectAvatar =

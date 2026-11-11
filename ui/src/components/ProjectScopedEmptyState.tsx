@@ -27,7 +27,9 @@ export function ProjectScopedEmptyState({ noun, icon }: { noun: string; icon: Lu
         ? projectKnowledgeRoute("workspaces")
         : noun === "memories"
           ? projectKnowledgeRoute("memory-spaces")
-          : projectEntityManageRoute("job");
+          : noun === "teams"
+            ? projectEntityManageRoute("team")
+            : projectEntityManageRoute("job");
   return (
     <div>
       <EmptyState

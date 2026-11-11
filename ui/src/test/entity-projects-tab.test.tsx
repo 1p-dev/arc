@@ -511,6 +511,18 @@ describe("EntityProjectsTab", () => {
     expect(defaultProject).toBeDisabled();
   });
 
+  it("puts a team in several projects at once, with checkboxes, through project links", async () => {
+    renderTab({ entityType: "team", entityId: "team-1", entityLabel: "team 'Research'" });
+    const alpha = await screen.findByRole("checkbox", { name: "Alpha" });
+    const beta = screen.getByRole("checkbox", { name: "Beta" });
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    fireEvent.click(beta);
+    await waitFor(() => expect(state.link).toHaveBeenCalledWith(expect.anything(), "project-b", "team", "team-1"));
+    await waitFor(() => expect(beta).toBeChecked());
+    expect(alpha).toBeChecked();
+    expect(state.contextBulk).not.toHaveBeenCalled();
+  });
+
   it("shows the capability fallback on older runtimes", () => {
     state.enabled = false;
     renderTab({ entityType: "workspace", entityId: "workspace-1", entityLabel: "this workspace" });

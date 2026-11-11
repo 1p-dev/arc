@@ -127,6 +127,7 @@ const project = {
     flow: 3,
     scheduled_task: 4,
     contact_list: 2,
+    team: 1,
   },
 };
 
@@ -302,6 +303,7 @@ describe("ProjectDashboard", () => {
     );
     expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
       expect.stringContaining("Contact lists"),
+      expect.stringContaining("Teams"),
       expect.stringContaining("Skills"),
     ]);
 
@@ -383,6 +385,23 @@ describe("ProjectDashboard", () => {
     expect(
       screen.queryByText("Project membership"),
     ).not.toBeInTheDocument();
+  });
+
+  it("gives teams their own Resources section, where a team is added to the project", async () => {
+    state.gateway.request.mockImplementation(async (method: string) =>
+      method === "teams.list"
+        ? { ok: true, payload: { teams: [{ id: "team-1", name: "Research", members: [], projectIds: [] }] } }
+        : { ok: true, payload: { lists: [] } },
+    );
+    renderDashboard("/project/manage/team");
+
+    expect(await screen.findByRole("tab", { name: /Teams/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByLabelText("Current project route")).toHaveTextContent("/project/manage/team");
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Select Research" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add selected" }));
+    await waitFor(() =>
+      expect(state.linkEntity).toHaveBeenCalledWith(state.gateway, project.id, "team", "team-1"),
+    );
   });
 
   it.each([

@@ -74,7 +74,7 @@ export function shouldOpenProjectDashboardAfterSwitch(
   }
 
   if (section !== "manage" || !detail) return false;
-  if (item === "memories") return true;
+  if (item === "memories" || item === "teams") return true;
   return item === "flows" && !FLOW_COLLECTION_SECTIONS.has(detail);
 }
 
