@@ -37,6 +37,16 @@
  *     guess is taken after step 1, since it reads the stored tool group. It
  *     is the row the next boot's fill would write, so that fill finds nothing
  *     to change, and no agent waits for a restart to have a row.
+ *     Before a guessed row, the job-inspection skill (`job-debugger`) leaves
+ *     the force-loaded list of a prompt-config.json the agent brings, through
+ *     the fill's own removal: the fill makes it once an agent, keyed on the
+ *     agent having no row, and this row would keep an imported or restored
+ *     agent from an older instance out of it (operator, 2026-11-11). The
+ *     Debugger, a debugger by its id, keeps it. A removal that throws leaves
+ *     no row, and none an earlier agent of the id left, so the next boot's
+ *     fill makes both. A chosen profile's creation has just written that
+ *     profile's skills into the file (`seedProfileSkills`), and the fill
+ *     never reads a chosen row, so neither is looked at here.
  *  4. Puts a prompt-config.json found in the agent's workspace through the
  *     boot's own pass (`reconcilePromptConfigInWorkspace`): the workspace may
  *     be one an earlier agent left, or one an archive brought, and the file
@@ -49,7 +59,9 @@
  * fails its schema is missing for that boot. Such an agent is the same agent
  * coming back: clearing would take the operator's denied tools off `main`
  * without a word. So nothing is cleared for it, its contact card included, a
- * row somebody chose stays, and a guessed row is written or refreshed.
+ * row somebody chose stays, and a guessed row is written or refreshed. Its
+ * row decides the job-inspection skill as it does in the fill: a chosen row,
+ * or a guessed one of another kind, leaves the list as it is.
  *
  * NEVER THROWS, since the agent exists by now. What a creator has to know is
  * returned as sentences; the rest is logged.
@@ -71,6 +83,8 @@ import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
   type AgentProfileChoice,
+  deleteAgentProfileRow,
+  readAgentProfileRow,
   recordChosenAgentProfile,
   recordGuessedAgentProfile,
   writeGuessedAgentProfiles,
@@ -205,11 +219,39 @@ async function removePredecessorContactCard(agentId: string): Promise<void> {
   }
 }
 
-/** Step 3 for an agent nobody chose a profile for. */
-async function recordGuessedRow(agentId: string, keepChosenRow: boolean): Promise<void> {
-  const { guessAgentProfile } = await import("../agent-profiles/guess.js");
+/**
+ * Step 3 for an agent nobody chose a profile for: the job-inspection skill,
+ * then the row. For a new agent a row under the id is an earlier agent's, so
+ * the removal reads none. A built-in agent's row is its own.
+ */
+async function recordGuessedRow(agentId: string, isBuiltIn: boolean): Promise<void> {
+  const [{ guessAgentProfile }, { removeDebuggerSkillsGuessedFromWords }, { loadConfig }] = await Promise.all([
+    import("../agent-profiles/guess.js"),
+    import("../agent-profiles/fill.js"),
+    import("../../config/config.js"),
+  ]);
   const guess: AgentProfileChoice = guessAgentProfile(agentId);
-  if (keepChosenRow) {
+  const ownRow = isBuiltIn ? readAgentProfileRow(agentId) : undefined;
+  if (ownRow?.provenance !== "chosen") {
+    let removed: string[];
+    try {
+      removed = await removeDebuggerSkillsGuessedFromWords(agentId, ownRow, guess, loadConfig);
+    } catch (error) {
+      // The row says the removal was made (agent-profiles/fill.ts), so the
+      // next boot's fill, finding none, makes both.
+      if (!isBuiltIn) {
+        deleteAgentProfileRow(agentId);
+      }
+      throw new Error(
+        `the job-inspection skill could not be taken out of its prompt-config.json: ${formatErrorMessage(error)}`,
+        { cause: error },
+      );
+    }
+    if (removed.length > 0) {
+      log.info(`new agent ${agentId}: took [${removed.join(", ")}] out of the prompt-config.json it brought`);
+    }
+  }
+  if (isBuiltIn) {
     await writeGuessedAgentProfiles({ guesses: [{ agentId, ...guess }] });
     return;
   }

@@ -27,16 +27,40 @@ import { readAgentCardName } from "../../flowdown/runtime/agent-card-names.js";
 import { ensureAgentCard } from "../../flowdown/runtime/agent-card.js";
 import { closePlayerOneDb, getPlayerOneDb } from "../../player-one-db/database.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
+import { fillGuessedAgentProfiles } from "../agent-profiles/fill.js";
 import { invalidateAgentProfileFactsCache } from "../agent-profiles/guess.js";
 import { readAgentProfileRow, recordChosenAgentProfile, recordGuessedAgentProfile } from "../agent-profiles/store.js";
 import { resolveAgentWorkspaceDir } from "../agent-scope.js";
-import { DEPRECATED_FORCE_LOADED_SKILLS, getDefaultConfig, writePromptConfig } from "../prompt-config/config.js";
+import {
+  DEPRECATED_FORCE_LOADED_SKILLS,
+  getDefaultConfig,
+  PROMPT_CONFIG_FILENAME,
+  writePromptConfig,
+} from "../prompt-config/config.js";
 import { getAgentTitle, loadAgentTitleCache } from "../registry/title.js";
 import { getAgentOwner, loadAgentOwnershipCache } from "../sandbox/ownership.js";
 import { getAgentToolConfig, loadToolConfigCache, setAgentToolConfig } from "../tools/registry/agent-tool-config.js";
 import { PLUGIN_STATE_BASENAME, pluginStateFilePath } from "./plugin-state-file.js";
 import { settleNewAgentRecord } from "./settle.js";
 import { pluginStateSectionsNaming, seedPluginStateRecord } from "./stored-record.test-helpers.js";
+
+// A prompt-config.json that cannot be written, for the removal of the
+// job-inspection skill only: the real file and the real removal otherwise.
+const promptConfigWrites = vi.hoisted(() => ({ fail: false }));
+vi.mock("../prompt-config/config.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../prompt-config/config.js")>();
+  return {
+    ...real,
+    removeForceLoadedSkillsFromConfig: async (
+      ...args: Parameters<typeof real.removeForceLoadedSkillsFromConfig>
+    ): ReturnType<typeof real.removeForceLoadedSkillsFromConfig> => {
+      if (promptConfigWrites.fail) {
+        throw new Error("EROFS: read-only file system");
+      }
+      return real.removeForceLoadedSkillsFromConfig(...args);
+    },
+  };
+});
 
 const ALL_FIVE_SECTIONS = ["toolConfig", "ownerAgent", "agentTitle", "preloadSkills", "agentUsage"];
 const ENV_KEYS = ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH", "PLAYER_ONE_HOME"] as const;
@@ -82,6 +106,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  promptConfigWrites.fail = false;
   closeOrchestrationDb();
   setOrchestrationDbPathForTests(null);
   closePlayerOneDb();
@@ -339,5 +364,92 @@ describe("the prompt-config.json a newly registered agent finds in its workspace
       await settleNewAgentRecord("scout");
       expect(storedSkills(workspace).forceLoaded, workspace).toEqual(["a-skill-of-its-own"]);
     }
+  });
+});
+
+/**
+ * Creation once gave a worker the job-inspection skill for words on its card,
+ * and the boot's fill takes it out once an agent, keyed on the agent having no
+ * row. The settling writes the row at registration, so an agent imported or
+ * restored with an older prompt-config.json would keep it (operator,
+ * 2026-11-11): the settling makes the same removal before it writes the row.
+ */
+describe("the job-inspection skill in a prompt-config.json a newly registered agent brings", () => {
+  const JOB_DEBUGGER = "job-debugger";
+  const main = { id: "main", default: true };
+
+  /** A workspace holding a prompt-config.json from an older instance, and the registration naming it. */
+  function bring(agentId: string, forceLoaded: string[]): string {
+    const workspace = path.join(stateDir, `brought-by-${agentId}`);
+    fs.mkdirSync(workspace, { recursive: true });
+    const config = { ...getDefaultConfig("worker"), skills: { forceLoaded, hinted: [] } };
+    fs.writeFileSync(path.join(workspace, PROMPT_CONFIG_FILENAME), `${JSON.stringify(config, null, 2)}\n`);
+    register([main, { id: agentId, workspace, tools: { profile: "coding" } }]);
+    return workspace;
+  }
+
+  function forceLoaded(workspace: string): string[] {
+    return JSON.parse(fs.readFileSync(path.join(workspace, PROMPT_CONFIG_FILENAME), "utf8")).skills.forceLoaded;
+  }
+
+  it("leaves a worker's list before its row is written, whatever row an earlier agent of the id left", async () => {
+    const workspace = bring("pip", [JOB_DEBUGGER, "a-skill-of-its-own"]);
+    // A row the fill would read as "not a debugger guessed from words", and
+    // so leave the list alone: it is an earlier agent's, not this one's.
+    await recordGuessedAgentProfile({ agentId: "pip", profile: "worker", workerKind: "coder" });
+
+    expect(await settleNewAgentRecord("pip")).toEqual({ notes: [] });
+
+    expect(forceLoaded(workspace)).toEqual(["a-skill-of-its-own"]);
+    expect(readAgentProfileRow("pip")).toMatchObject({ profile: "worker", provenance: "guessed" });
+  });
+
+  it("stays with the Debugger, a debugger by its id, whether /debug made it or an archive brought it", async () => {
+    const workspace = bring("debugger", [JOB_DEBUGGER, "a-skill-of-its-own"]);
+    const asDebugger = { agentId: "debugger", profile: "worker", workerKind: "debugger", provenance: "guessed" };
+
+    await settleNewAgentRecord("debugger", { keepsStoredRecord: true });
+    expect(forceLoaded(workspace)).toEqual([JOB_DEBUGGER, "a-skill-of-its-own"]);
+    expect(readAgentProfileRow("debugger")).toEqual(asDebugger);
+
+    await settleNewAgentRecord("debugger");
+    expect(forceLoaded(workspace)).toEqual([JOB_DEBUGGER, "a-skill-of-its-own"]);
+    expect(readAgentProfileRow("debugger")).toEqual(asDebugger);
+  });
+
+  it("follows a built-in agent's own row, as the fill does: a chosen row or one of another kind keeps it", async () => {
+    const workspace = bring("general", [JOB_DEBUGGER]);
+    const clearRows = () => getPlayerOneDb().exec("DELETE FROM agent_profiles");
+
+    await recordChosenAgentProfile({ agentId: "general", profile: "worker" });
+    await settleNewAgentRecord("general", { keepsStoredRecord: true });
+    expect(forceLoaded(workspace)).toEqual([JOB_DEBUGGER]);
+
+    clearRows();
+    await recordGuessedAgentProfile({ agentId: "general", profile: "worker", workerKind: "general" });
+    await settleNewAgentRecord("general", { keepsStoredRecord: true });
+    expect(forceLoaded(workspace)).toEqual([JOB_DEBUGGER]);
+
+    // With no row of its own, the fill would take the skill out, and so does this.
+    clearRows();
+    await settleNewAgentRecord("general", { keepsStoredRecord: true });
+    expect(forceLoaded(workspace)).toEqual([]);
+    expect(readAgentProfileRow("general")).toMatchObject({ workerKind: "general", provenance: "guessed" });
+  });
+
+  it("leaves no row when the removal fails, an earlier agent's included, so the next boot's fill makes both", async () => {
+    const workspace = bring("pip", [JOB_DEBUGGER, "a-skill-of-its-own"]);
+    await recordChosenAgentProfile({ agentId: "pip", profile: "coordinator" });
+    promptConfigWrites.fail = true;
+
+    expect(await settleNewAgentRecord("pip")).toEqual({ notes: [] });
+
+    expect(forceLoaded(workspace)).toEqual([JOB_DEBUGGER, "a-skill-of-its-own"]);
+    expect(readAgentProfileRow("pip")).toBeUndefined();
+
+    promptConfigWrites.fail = false;
+    expect((await fillGuessedAgentProfiles()).debuggerSkillsRemoved).toEqual(["pip"]);
+    expect(forceLoaded(workspace)).toEqual(["a-skill-of-its-own"]);
+    expect(readAgentProfileRow("pip")).toMatchObject({ profile: "worker", provenance: "guessed" });
   });
 });

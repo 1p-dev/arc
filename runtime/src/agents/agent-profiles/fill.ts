@@ -26,8 +26,10 @@
  * adds it in the Prompt tab afterwards and it stays. The built-in Debugger is
  * a debugger by its id and is never touched. The removal comes before the row,
  * so one that fails is tried again on the next boot. An agent registered by
- * this build has its row from that moment (`agent-record/settle.ts`), so the
- * removal reaches only agents from before the rows were written.
+ * this build has its row from that moment, so the settling makes the same
+ * removal when it writes that row (`agent-record/settle.ts`): an import or a
+ * restore brings the prompt-config.json of an agent from before the rows were
+ * written, and the fill would never reach it.
  *
  * It runs after core agents are provisioned (gateway/player-one-boot.ts), so
  * the tool sweep has settled the facts the guess reads. One read of the table
@@ -45,7 +47,6 @@ import {
   type AgentProfileEntry,
   agentProfileRowKey,
   listStoredAgentProfileRows,
-  type StoredAgentProfileRow,
   writeGuessedAgentProfiles,
 } from "./store.js";
 import { WORKER_KINDS } from "./worker-kinds.js";
@@ -67,10 +68,32 @@ export type FillGuessedAgentProfilesResult = {
  * were stored) or has a guessed row that says "debugger".
  */
 export function wasGuessedDebuggerFromWords(
-  row: Pick<StoredAgentProfileRow, "workerKind"> | undefined,
+  row: { readonly workerKind?: string | null } | undefined,
   guess: AgentProfileChoice,
 ): boolean {
   return guess.profile === "worker" && guess.workerKind !== "debugger" && (!row || row.workerKind === "debugger");
+}
+
+/**
+ * Take the debugger's core skills out of the agent's saved force-loaded list
+ * when the words on its card made it a debugger (`wasGuessedDebuggerFromWords`).
+ * Returns the names removed. The config is read only for an agent that
+ * counts. Run by the fill below and by the settling of a new registration.
+ */
+export async function removeDebuggerSkillsGuessedFromWords(
+  agentId: string,
+  row: { readonly workerKind?: string | null } | undefined,
+  guess: AgentProfileChoice,
+  config: () => PlayerOneConfig,
+): Promise<string[]> {
+  if (!wasGuessedDebuggerFromWords(row, guess)) {
+    return [];
+  }
+  const { removed } = await removeForceLoadedSkillsFromConfig(
+    resolveAgentWorkspaceDir(config(), agentId),
+    WORKER_KINDS.debugger.domainSkills,
+  );
+  return removed;
 }
 
 export async function fillGuessedAgentProfiles(): Promise<FillGuessedAgentProfilesResult> {
@@ -96,14 +119,14 @@ export async function fillGuessedAgentProfiles(): Promise<FillGuessedAgentProfil
     try {
       const guess = guessAgentProfile(agentId, cards.get(agentId));
       if (!row || row.profile !== guess.profile || row.workerKind !== (guess.workerKind ?? null)) {
-        if (wasGuessedDebuggerFromWords(row, guess)) {
-          const { changed } = await removeForceLoadedSkillsFromConfig(
-            resolveAgentWorkspaceDir((config ??= loadConfig()), agentId),
-            WORKER_KINDS.debugger.domainSkills,
-          );
-          if (changed) {
-            debuggerSkillsRemoved.push(agentId);
-          }
+        const removed = await removeDebuggerSkillsGuessedFromWords(
+          agentId,
+          row,
+          guess,
+          () => (config ??= loadConfig()),
+        );
+        if (removed.length > 0) {
+          debuggerSkillsRemoved.push(agentId);
         }
         guesses.push({ agentId, ...guess });
       }
