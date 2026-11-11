@@ -64,10 +64,11 @@ A full backup and Move by code carry the `teams` and `team_members` rows in the 
 
 They do not carry a team's project links: `project_links` travel only in the manifest's project graph, and the graph leaves `team` out (`isCarriedMembership` in `runtime/src/backup/scope.ts`). The graph's apply touches only the links of the entities it names, so a team's links on the target are left as they are. At the target's boot, a restored team with no link there is linked to the Default Project; a team whose id already has links on the target, as when restoring onto the instance the backup came from, keeps those links and is not moved to the Default Project.
 
-Three limits of this version:
+A target that already holds a team is not fresh: the fresh check (`runtime/src/backup/fresh-check.ts`) reads the teams through the teams store as its `teams` store and names them, so a full restore is refused there rather than merged into them.
+
+Two limits of this version:
 
 - The rows go in with `INSERT OR REPLACE`. A restored team whose id is already on the target replaces it, and the replaced row takes that team's members with it (`ON DELETE CASCADE`) before the backup's members come in. Teams the target already holds under other ids stay beside the restored ones.
-- The fresh check (`runtime/src/backup/fresh-check.ts`) does not look at teams, so a target that holds teams of its own, and is otherwise fresh, takes a full restore, which merges into it as above.
 - Member rows keep the agent ids they were written with. They do not follow the planner's agent id map, so an agent restored under another id (`targetId` in `runtime/src/backup/planner.ts`) is not a member of its teams on the target, the same as its `agent_profiles` row.
 
 Carrying the links needs the archive's project graph to take a `team` membership in the `instance` scope, the planner to key it to the `instance` part and keep the team's id, and the links to be written after the boot has inserted the team rows, since the graph is applied before the restart and its presence check would find no team then.

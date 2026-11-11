@@ -327,6 +327,7 @@ function freshWorld(): Partial<FreshCheckSources> {
     teamChat: () => [],
     modelRouting: () => [],
     providerConnections: () => [],
+    teams: () => [],
   };
 }
 

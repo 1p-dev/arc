@@ -299,7 +299,8 @@ export type FreshCheckStore =
   | "phoneLines"
   | "teamChat"
   | "modelRouting"
-  | "providerConnections";
+  | "providerConnections"
+  | "teams";
 
 export type FreshCheckArea =
   | { kind: "entity"; entityType: EntityTypeV7 }

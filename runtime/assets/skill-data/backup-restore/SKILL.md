@@ -72,6 +72,7 @@ The `backup_status` tool gives what the fresh check found in the `not_fresh` blo
 | `installedPlugins` | Installed plugins |
 | `teamChat` | Team chat threads |
 | `modelRouting` | Model routing settings |
+| `teams` | Teams of agents they made |
 
 `reauth_unavailable` when restoring means the connection has no signed-in administrator: sign in to the web UI as an administrator to do this. The other re-check refusals are in the `backup-router` skill.
 

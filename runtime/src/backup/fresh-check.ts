@@ -9,9 +9,10 @@
 // data: no connected channel or provider accounts (the platform's own
 // infrastructure credentials are not accounts), no API keys beyond the
 // runtime's own service key, no vault items beyond platform-managed ones, no
-// hosted sites, agent-built tools, installed hooks or plugins, A2A pairings or
-// webhook endpoints of the operator's (config-declared webhooks follow the
-// config the restore replaces), and nothing of the operator's in the
+// teams of agents (the part's rows would merge into them), no hosted sites,
+// agent-built tools, installed hooks or plugins, A2A pairings or webhook
+// endpoints of the operator's (config-declared webhooks follow the config the
+// restore replaces), and nothing of the operator's in the
 // databases the restore replaces whole: no phone lines, team chat threads,
 // model routing of their own, or provider connections they made (the ones
 // the boot seeds from the config are not theirs).
@@ -37,6 +38,7 @@ import { requireNodeSqlite } from "../memory/sqlite.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
 import { getOrchestrationDb } from "../player-one-db/orchestration-store.js";
 import { DEFAULT_PROJECT_ID, listProjects } from "../projects/store.js";
+import { listTeamRecords } from "../teams/store.js";
 import { resolveConfigDir } from "../utils.js";
 import { isPlatformManagedVaultItem } from "../vault/managed-items.js";
 import type { VaultItemMetadata } from "../vault/types.js";
@@ -48,11 +50,8 @@ import { listConfiguredChannelAccounts } from "./restore-hold.js";
 
 /**
  * Entity types whose candidate lists the check reads: every type with a
- * packer. Teams have none: their rows are `instance` census tables, which the
- * check does not read, as it does not read `agent_profiles`. So a target that
- * holds teams of its own passes, and a full restore merges into them
- * (docs/technical/subsystems/teams.md, Backups). A finding for them needs a
- * `FreshCheckStore` member, which the Backups page mirrors and words.
+ * packer. Teams have none: their rows are `instance` census tables, read below
+ * as the `teams` store.
  */
 export const FRESH_CHECK_ENTITY_TYPES: readonly EntityType[] = [
   "agent",
@@ -85,6 +84,7 @@ export const FRESH_CHECK_STORE_KEYS = {
   teamChat: censusKey({ kind: "path", root: "state", path: "team-chat.db" }),
   modelRouting: censusKey({ kind: "path", root: "state", path: "routing.db" }),
   providerConnections: censusKey({ kind: "path", root: "state", path: "providers.db" }),
+  teams: censusKey({ kind: "table", database: "1p.db", table: "teams" }),
 } as const satisfies Record<FreshCheckStore, string>;
 
 /** The area of a finding in one of those stores. */
@@ -104,6 +104,7 @@ const LISTED_STORES = [
   "teamChat",
   "modelRouting",
   "providerConnections",
+  "teams",
 ] as const satisfies ReadonlyArray<FreshCheckStore>;
 
 /** What a finding names for a store the check could not read. */
@@ -145,6 +146,12 @@ export interface FreshCheckSources {
   modelRouting: () => string[];
   /** Provider connections the operator made (`providers.db`); the ones the boot seeds from the config are not theirs. */
   providerConnections: () => string[];
+  /**
+   * Teams of agents, by name. A full restore puts its team rows in with
+   * `INSERT OR REPLACE`, which would merge them into these, so a target that
+   * holds any is not fresh.
+   */
+  teams: () => string[];
 }
 
 const log = getTaggedLogger("backup-restore");
@@ -345,6 +352,8 @@ function defaultSources(): FreshCheckSources {
       ),
     modelRouting: () => readStateDatabase("routing.db", operatorRoutingEntries),
     providerConnections: () => readStateDatabase("providers.db", operatorProviderConnections),
+    // Through the teams store: it is the only module that reads those tables.
+    teams: () => listTeamRecords().map((team) => team.name || team.id),
   };
 }
 

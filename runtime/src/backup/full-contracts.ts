@@ -501,7 +501,8 @@ export type FreshCheckStore =
   | "phoneLines"
   | "teamChat"
   | "modelRouting"
-  | "providerConnections";
+  | "providerConnections"
+  | "teams";
 
 /** Where a fresh-check finding was made: entities of one type beyond the boot defaults, or a store the `instance` part would replace. */
 export type FreshCheckArea =
