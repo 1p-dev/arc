@@ -145,12 +145,3 @@ export function removedLinePosition(rows: readonly ContextConnectionInspectItem[
   const firstAvailable = rows.findIndex((row) => row.membership === "available");
   return firstAvailable === -1 ? rows.length : firstAvailable;
 }
-
-/**
- * How many rows the removed lines hold between them. The result count leaves
- * them out: it counts the rows the list shows, and each line says how many it
- * folds ("7 results" over six rows and one removed line, live run, 2026-11-01).
- */
-export function removedRowCount(groups: readonly RemovedInheritedGroup[]): number {
-  return groups.reduce((count, group) => count + group.items.length, 0);
-}

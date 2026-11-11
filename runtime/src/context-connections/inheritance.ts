@@ -6,6 +6,7 @@ import {
   ContextConnectionsError,
   type ContextConnectionFromProject,
   type ContextConnectionInspectItem,
+  type ContextConnectionInspectTotals,
   type ContextConnectionKnowledgeMembership,
   type ContextConnectionLinkPolicy,
   type ContextConnectionMembershipFilter,
@@ -126,6 +127,28 @@ export function knowledgeMembershipMatches(
   }
   const fromProject = item.membership === "from_project";
   return filter === "linked" ? item.linked || fromProject : !item.linked && !fromProject;
+}
+
+/**
+ * A row the project stopped getting from above. The list folds it into a
+ * removed line rather than showing it, and the UI's `isRemovedInherited` is
+ * the same rule on the page's side of the wire.
+ */
+function isRemovedFromAbove(item: ContextConnectionInspectItem): boolean {
+  return item.entityType !== "agent" && item.membership === "from_project" && item.fromProject?.access === "none";
+}
+
+/**
+ * What the project has and what there is, over every row before the filter and
+ * the search, without the rows folded into removed lines (see
+ * `ContextConnectionInspectTotals`).
+ */
+export function knowledgeTotals(items: readonly ContextConnectionInspectItem[]): ContextConnectionInspectTotals {
+  const shown = items.filter((item) => !isRemovedFromAbove(item));
+  return {
+    linked: shown.filter((item) => knowledgeMembershipMatches(item, "linked")).length,
+    all: shown.length,
+  };
 }
 
 /**

@@ -75,7 +75,12 @@ function response(payload: unknown) {
 function inspectPayload(
   kind: string,
   items: Array<Record<string, unknown>>,
-  options: { total?: number; nextCursor?: string | null; query?: string } = {},
+  options: {
+    total?: number;
+    totals?: { linked: number; all: number };
+    nextCursor?: string | null;
+    query?: string;
+  } = {},
 ) {
   return response({
     project: {
@@ -88,6 +93,9 @@ function inspectPayload(
     query: options.query ?? "",
     items,
     total: options.total ?? items.length,
+    // The runtime counts the whole kind, not the page: unless a test says
+    // otherwise, the rows given are all there is.
+    totals: options.totals ?? { linked: items.filter((item) => item.linked === true).length, all: items.length },
     nextCursor: options.nextCursor ?? null,
   });
 }
@@ -200,7 +208,7 @@ beforeEach(() => {
       if (method === "context_connections.inspect") {
         if (params.kind === "agents") {
           if (params.query === "later") {
-            return inspectPayload("agents", [], { query: "later" });
+            return inspectPayload("agents", [], { query: "later", totals: { linked: 3, all: 3 } });
           }
           if (params.cursor === "agents-page-2") {
             return inspectPayload("agents", [
@@ -210,10 +218,11 @@ beforeEach(() => {
                 name: "Analyst",
                 description: "Analyses launch data",
               },
-            ], { total: 3 });
+            ], { total: 3, totals: { linked: 3, all: 3 } });
           }
           return inspectPayload("agents", [writer, systemAgent], {
             total: 3,
+            totals: { linked: 3, all: 3 },
             nextCursor: "agents-page-2",
           });
         }
@@ -613,6 +622,9 @@ describe("Project Knowledge context connections", () => {
     renderPanel();
     fireEvent.click(await screen.findByRole("checkbox", { name: /Writer/ }));
 
+    // Two of the three rows are loaded; the count is the server's, not the rows'.
+    const header = screen.getByTestId("project-section-header");
+    expect(header).toHaveTextContent("3 of 3 in project");
     const list = screen.getByTestId("agents-connection-list");
     expect(list).not.toHaveClass("overflow-y-scroll");
     act(() => {
@@ -628,6 +640,8 @@ describe("Project Knowledge context connections", () => {
     });
     expect(await screen.findByText("No matching items")).toBeInTheDocument();
     expect(screen.getByText("2 selected")).toBeInTheDocument();
+    // Nothing matches the search, and the project still has all three.
+    expect(header).toHaveTextContent("3 of 3 in project");
     expect(
       state.gateway.request.mock.calls.some(
         ([method, params]) =>

@@ -63,6 +63,7 @@ import {
 import {
   ContextConnectionsRequestError,
   type ContextConnectionInspectItem,
+  type ContextConnectionInspectTotals,
   type ContextConnectionLinkPolicy,
   type ContextConnectionKind,
   type ContextConnectionMembershipFilter,
@@ -88,7 +89,6 @@ import {
   knowledgeAccessLabel,
   removedInheritedGroups,
   removedLinePosition,
-  removedRowCount,
   type KnowledgeInspectItem,
 } from "./knowledge/inherited-row-options";
 import { NotPassedOnChip, PassOnMenu } from "./knowledge/PassOnMenu";
@@ -106,7 +106,6 @@ import {
 import {
   PROJECT_CONNECTION_COPY,
   PROJECT_CONNECTION_FILTERS,
-  connectionCountText,
 } from "./project-connections-copy";
 
 const PAGE_SIZE = 40;
@@ -511,8 +510,17 @@ function ConnectionPicker({
   const allLoadedSelected =
     selectableItems.length > 0 &&
     selectableItems.every((item) => selected.has(item.id));
-  // The rows the list shows: the removed rows are counted by their line.
-  const total = Math.max(0, (result.data?.pages[0]?.total ?? 0) - removedRowCount(removedGroups));
+  // The count is the project's, not the view's: "3 of 7 in project" under every
+  // filter and search, so the newest one read is held while the list for the
+  // next view loads, and a view shown again from the cache does not take the
+  // number back to what it was before the last change. A failed read has no
+  // count to give, and the first read none yet.
+  const latestTotals = result.data?.pages[0]?.totals;
+  const [held, setHeld] = useState<{ totals: ContextConnectionInspectTotals; readAt: number }>();
+  if (latestTotals && (!held || result.dataUpdatedAt > held.readAt)) {
+    setHeld({ totals: latestTotals, readAt: result.dataUpdatedAt });
+  }
+  const totals = result.isError ? undefined : held?.totals;
   const { fetchNextPage, hasNextPage, isFetchingNextPage } = result;
 
   const loadMore = useCallback(() => {
@@ -543,12 +551,8 @@ function ConnectionPicker({
         testId="project-section-header"
         title={copy.title}
         description={copy.description}
-        // No count while the list is out or after it failed: a number from the
-        // last view would say something the list below does not.
         count={
-          result.isPending || result.isError ? undefined : (
-            <SectionCount value={total} label={connectionCountText(copy, total, membership, debouncedQuery)} />
-          )
+          totals ? <SectionCount value={totals.linked} total={totals.all} label="in project" /> : undefined
         }
       />
 
