@@ -113,6 +113,13 @@ export function estimateCompactionBranchSuffixTokens(params: {
 
 /** A move back adds at most this many times the minimum: about the minimum is wanted, not a large tool result. */
 export const KEPT_PART_MAX_GROWTH_MULTIPLE = 1;
+/**
+ * While the kept part is still under the minimum, the one step that carries it
+ * past may be up to this many times the minimum, so a large tool result just
+ * before the cut is kept rather than leaving almost nothing (operator,
+ * 2026-11-11). At the default minimum that is 20,000 tokens, the reply room's ballpark.
+ */
+export const KEPT_PART_MAX_CROSSING_STEP_MULTIPLE = 4;
 /** A move back takes at most this share of what the chosen cut would have summarized. */
 export const KEPT_PART_MAX_PREFIX_SHARE = 0.5;
 
@@ -199,13 +206,13 @@ export type KeptPartResolution = {
  * starts earlier, and the summary may then cover part of what is kept: the
  * overlap is the price of a smooth lead-in.
  *
- * The minimum is a ballpark, never a reason to keep a large tool result or to
- * leave the compaction little to do. A move back stops before a step that
- * would add more than the minimum again, or take more than half of what the
- * chosen cut summarizes. It always leaves the generation's first real message
- * to be summarized. A moved
- * start never parts a tool result from its call, and never starts on a status
- * entry or a failed reply.
+ * The minimum is a ballpark. A move back stops before a step that would add
+ * more than the minimum again, except that while the kept part is still under
+ * the minimum, the one step that carries it past may be up to four times the
+ * minimum. It never takes more than half of what the chosen cut summarizes,
+ * and always leaves the generation's first real message to be summarized. A
+ * moved start never parts a tool result from its call, and never starts on a
+ * status entry or a failed reply.
  */
 export function resolveKeptPartStart(params: {
   entries: readonly SessionEntry[];
@@ -254,6 +261,7 @@ export function resolveKeptPartStart(params: {
     prefixTokens += conversationTokens(entries[index]);
   }
   const growthLimit = keepTokens * KEPT_PART_MAX_GROWTH_MULTIPLE;
+  const crossingStepLimit = keepTokens * KEPT_PART_MAX_CROSSING_STEP_MULTIPLE;
   const prefixShareLimit = Math.floor(prefixTokens * KEPT_PART_MAX_PREFIX_SHARE);
   const unansweredAtGiven = new Set(unanswered);
   const pending = new Set(unanswered);
@@ -274,7 +282,9 @@ export function resolveKeptPartStart(params: {
       pending.add(ids.answers);
     }
     const added = keptTokens - givenKeptTokens;
-    if (added > growthLimit) {
+    // The step from the last start taken, still being walked through.
+    const crossingStep = startTokens < keepTokens && keptTokens - startTokens <= crossingStepLimit;
+    if (added > growthLimit && !crossingStep) {
       short = "growth_limit";
       break;
     }

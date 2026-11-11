@@ -431,7 +431,7 @@ describe("resolveKeptPartStart", () => {
     expect(start(failedBefore, "u-2", sizeOf(failedBefore, "u-2")).firstKeptEntryId).toBe("a-3");
   });
 
-  it("does not take a step that would add more than the minimum again", () => {
+  it("does not take a step that would add more than four times the minimum", () => {
     // A large read sits just before the second ask.
     const entries = [
       ...branch().slice(0, 7),
@@ -445,6 +445,38 @@ describe("resolveKeptPartStart", () => {
       keptTokens: sizeOf(entries, "a-4", "u-2"), // secret-scan-ok -- token count
       short: "growth_limit",
     });
+  });
+
+  it("takes the one large step that carries a small kept part past the minimum", () => {
+    // A large read just before the second ask, and a larger one long before, so half of the summarized part allows it.
+    const entries = [
+      user("u-x"),
+      reply("a-x", { calls: ["cx"] }),
+      result("t-x", "cx", 8_000),
+      ...branch().slice(0, 7),
+      reply("a-3", { calls: ["c3"] }),
+      result("t-3", "c3", 4_000),
+      ...branch().slice(8),
+    ];
+    const keep = sizeOf(entries, "t-3"); // the read alone is the minimum, so the step crosses it
+    expect(start(entries, "a-4", keep)).toEqual({
+      firstKeptEntryId: "a-3",
+      keptTokens: sizeOf(entries, "a-4", "u-2", "t-3", "a-3"), // secret-scan-ok -- token count
+    });
+  });
+
+  it("does not take a crossing step of more than four times the minimum", () => {
+    const entries = [
+      user("u-x"),
+      reply("a-x", { calls: ["cx"] }),
+      result("t-x", "cx", 8_000),
+      ...branch().slice(0, 7),
+      reply("a-3", { calls: ["c3"] }),
+      result("t-3", "c3", 4_000),
+      ...branch().slice(8),
+    ];
+    const keep = Math.floor(sizeOf(entries, "t-3", "a-3") / 4) - 1;
+    expect(start(entries, "a-4", keep)).toMatchObject({ firstKeptEntryId: "u-2", short: "growth_limit" });
   });
 
   it("takes at most half of what the chosen cut would have summarized", () => {
