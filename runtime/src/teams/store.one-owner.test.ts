@@ -1,7 +1,9 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import ts from "typescript";
+import { afterEach, describe, expect, it } from "vitest";
 import { TEAM_MEMBERS_TABLE, TEAMS_TABLE } from "./store.js";
 
 /**
@@ -44,39 +46,66 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
 }
 
 /**
- * `team_members` anywhere in code, the store's two constants, and `teams` where
- * SQL names a table. The word "teams" alone is everywhere (team chat, an arc's
+ * `team_members` anywhere in code, the store's two constants, and `teams`
+ * where SQL names a table: after `FROM`, `INTO`, `UPDATE`, `JOIN`,
+ * `REFERENCES`, `TABLE` (with `IF [NOT] EXISTS`) or an index's `ON`, bare,
+ * schema-qualified or quoted in any of SQL's three ways (escaped too, as it
+ * is inside a JS string), and across line breaks, since a query is often
+ * split over lines. The word "teams" alone is everywhere (team chat, an arc's
  * team), so only its SQL positions count.
  */
-const NAMES_A_TABLE =
-  /\bteam_members\b|\bTEAMS_TABLE\b|\bTEAM_MEMBERS_TABLE\b|\b(?:FROM|INTO|UPDATE|JOIN|REFERENCES|TABLE(?:\s+IF\s+NOT\s+EXISTS)?)\s+teams\b/i;
+const NAMES_A_TABLE = new RegExp(
+  [
+    String.raw`\bteam_members\b`,
+    String.raw`\bTEAMS_TABLE\b`,
+    String.raw`\bTEAM_MEMBERS_TABLE\b`,
+    String.raw`\b(?:FROM|INTO|UPDATE|JOIN|REFERENCES|TABLE(?:\s+IF\s+(?:NOT\s+)?EXISTS)?)\s+(?:main\.)?(?:\\?["\x60[])?teams\b`,
+    String.raw`\bON\s+(?:main\.)?(?:\\?["\x60[])?teams(?:\\?["\x60\]])?\s*\(`,
+  ].join("|"),
+  "i",
+);
 
 /**
- * Whether a file names a table in code. Read a line at a time: a comment line
- * is skipped and a trailing comment cut, as `agent-profiles/store.one-owner.test.ts` does.
+ * Whether a file names a table in code. The whole file is matched as one
+ * text, so a query split across lines is still a query. Comments do not
+ * count: the TypeScript printer reprints the file without them, which knows a
+ * `/*` inside a string (a glob, say) from one that opens a comment, and keeps
+ * every string and template exactly as written. Taking comments away only
+ * ever takes text away, so the raw text is matched first, and only a file
+ * that matches there is reprinted.
  */
-function namesATableInCode(source: string): boolean {
-  return source.split("\n").some((line) => {
-    const code = line.trim();
-    if (code.startsWith("//") || code.startsWith("*") || code.startsWith("/*")) {
-      return false;
-    }
-    return NAMES_A_TABLE.test(code.replace(/\s\/\/.*$/, ""));
-  });
+function namesATableInCode(source: string, fileName = "probe.ts"): boolean {
+  if (!NAMES_A_TABLE.test(source)) {
+    return false;
+  }
+  const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, false);
+  return NAMES_A_TABLE.test(ts.createPrinter({ removeComments: true }).printFile(file));
 }
+
+/** The files under these directories whose code names a table, relative to `root`. */
+function filesNamingTheTables(root: string, dirs: string[]): string[] {
+  return dirs
+    .flatMap((dir) => sourceFiles(dir))
+    .filter((file) => namesATableInCode(fs.readFileSync(file, "utf8"), file))
+    .map((file) => path.relative(root, file).split(path.sep).join("/"))
+    .toSorted();
+}
+
+let scratch = "";
+
+afterEach(() => {
+  if (scratch) {
+    fs.rmSync(scratch, { recursive: true, force: true });
+    scratch = "";
+  }
+});
 
 describe("the teams tables have one owner", () => {
   it("are named in code by the store, their schema and the backup census, and nowhere else", () => {
-    const files = [path.join(runtimeRoot, "src"), path.join(runtimeRoot, "extensions")].flatMap((dir) =>
-      sourceFiles(dir),
-    );
+    const dirs = [path.join(runtimeRoot, "src"), path.join(runtimeRoot, "extensions")];
     // The walk found the tree, and the owner is in it.
-    expect(files.length).toBeGreaterThan(1000);
-    const naming = files
-      .filter((file) => namesATableInCode(fs.readFileSync(file, "utf8")))
-      .map((file) => path.relative(runtimeRoot, file).split(path.sep).join("/"))
-      .toSorted();
-    expect(naming).toEqual([...MAY_NAME_THE_TABLES].toSorted());
+    expect(dirs.flatMap((dir) => sourceFiles(dir)).length).toBeGreaterThan(1000);
+    expect(filesNamingTheTables(runtimeRoot, dirs)).toEqual([...MAY_NAME_THE_TABLES].toSorted());
   });
 
   it("spells the names the schema creates", () => {
@@ -85,10 +114,41 @@ describe("the teams tables have one owner", () => {
     expect(schema).toContain(`CREATE TABLE IF NOT EXISTS ${TEAM_MEMBERS_TABLE} (`);
   });
 
-  it("catches a second module's SQL on either table", () => {
-    expect(namesATableInCode('db.prepare("DELETE FROM teams WHERE id = ?")')).toBe(true);
-    expect(namesATableInCode('db.prepare("UPDATE team_members SET role = ?")')).toBe(true);
-    expect(namesATableInCode('const label = "teams";')).toBe(false);
-    expect(namesATableInCode("// SELECT * FROM teams")).toBe(false);
+  it.each([
+    ["bare", 'db.prepare("DELETE FROM teams WHERE id = ?")'],
+    ["the members' table", 'db.prepare("UPDATE team_members SET role = ?")'],
+    ["double-quoted", 'db.prepare(`SELECT * FROM "teams" WHERE id = ?`)'],
+    ["double-quoted inside a string", 'db.prepare("SELECT * FROM \\"teams\\" WHERE id = ?")'],
+    ["back-quoted", 'db.prepare("INSERT INTO `teams` (id) VALUES (?)")'],
+    ["bracketed", 'db.prepare("UPDATE [teams] SET name = ?")'],
+    ["schema-qualified", 'db.prepare("SELECT id FROM main.teams")'],
+    ["split across lines", "db.prepare(`\n  SELECT id\n  FROM\n    teams\n  WHERE id = ?`)"],
+    ["dropped", 'db.exec("DROP TABLE IF EXISTS teams")'],
+    ["indexed", 'db.exec("CREATE INDEX idx_x ON teams (name)")'],
+    ["after a glob in a string", 'const glob = "src/**/*.ts"; db.exec("DELETE FROM teams"); /* end */'],
+  ])("catches a second module's SQL on a table, %s", (_label, source) => {
+    expect(namesATableInCode(source)).toBe(true);
+  });
+
+  it.each([
+    ["a string that is only the word", 'const label = "teams";'],
+    ["a line comment", "// SELECT * FROM teams"],
+    ["a trailing comment", 'const x = 1; // DELETE FROM "teams"'],
+    ["a block comment split across lines", "/* the old query:\n  SELECT * FROM\n  teams\n*/ const y = 2;"],
+    ["a comment after a glob in a string", 'const glob = "src/**/*.ts"; /* SELECT * FROM teams */'],
+    ["a URL in a string", 'const url = "https://example.com/from/teams";'],
+    ["prose about joining a team", 'const hint = "Ask to join a team, or switch teams.";'],
+  ])("does not take %s for SQL", (_label, source) => {
+    expect(namesATableInCode(source)).toBe(false);
+  });
+
+  it("the walk finds a quoted query and a split one in a file, and passes over test files and comments", () => {
+    scratch = fs.mkdtempSync(path.join(os.tmpdir(), "teams-one-owner-"));
+    const write = (name: string, body: string) => fs.writeFileSync(path.join(scratch, name), body);
+    write("quoted.ts", 'export const q = `DELETE FROM "teams" WHERE id = ?`;\n');
+    write("split.ts", "export const q = `\n  UPDATE\n    teams\n  SET name = ?`;\n");
+    write("commented.ts", "/**\n * SELECT * FROM\n *   teams\n */\nexport const q = 1;\n");
+    write("own.test.ts", 'export const q = "DELETE FROM teams";\n');
+    expect(filesNamingTheTables(scratch, [scratch])).toEqual(["quoted.ts", "split.ts"]);
   });
 });
