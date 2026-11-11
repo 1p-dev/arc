@@ -9,6 +9,7 @@ import { createPanelsHandlers } from "../panels/rpc.js";
 import { getPanelsService } from "../panels/service.js";
 import { withPluginRuntimeGatewayRequestScope } from "../plugins/runtime/gateway-request-scope.js";
 import { createSharesHandlers } from "../sharing/rpc.js";
+import { createTeamsHandlers } from "../teams/rpc.js";
 import { uiCardsHandlers } from "../ui-cards/index.js";
 import { isChatUiClient } from "../utils/message-channel.js";
 import { buildChatRequestFailureMessage, persistChatRequestFailureInSessionLane } from "./chat-request-failure.js";
@@ -191,6 +192,8 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...createPanelsHandlers({ service: getPanelsService }),
   // Sharing (private-repo/1p/plans/shared-documents/ D12): shares, their requests and sends.
   ...createSharesHandlers(),
+  // Teams (private-repo/1p/plans/teams/PLAN.md): teams of agents and their members.
+  ...createTeamsHandlers(),
   // The arc journal (private-repo/1p/plans/arc/PLAN.md, "The journal"): append and query.
   ...createJournalHandlers(),
   // Pins on a session, for the operator's own surfaces: list, add, remove (agents/pins/pins-service.ts).

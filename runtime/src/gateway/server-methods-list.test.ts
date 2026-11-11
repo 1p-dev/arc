@@ -309,6 +309,14 @@ const ADVERTISED = [
   "shares.sends.list",
   "shares.update",
   "shares.wake",
+  // Teams (private-repo/1p/plans/teams/PLAN.md): teams of agents and their members.
+  "teams.create",
+  "teams.delete",
+  "teams.get",
+  "teams.list",
+  "teams.member.remove",
+  "teams.member.set",
+  "teams.update",
   // An agent asks for more access and the operator answers on a card
   // (private-repo/1p/plans/exec-approvals/sections/01-the-modes.md, section 9).
   "permission.request.list",

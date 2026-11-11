@@ -306,6 +306,9 @@ export const GATEWAY_EVENTS = [
   // A share changed (private-repo/1p/plans/shared-documents/ D30); ids and a revision only,
   // to every operator page, which reads `shares.list` or `shares.get` again.
   "shares.changed",
+  // Which teams changed (private-repo/1p/plans/teams/PLAN.md); ids only, to
+  // every operator page that may read teams, which reads `teams.list` or `teams.get` again.
+  "teams.changed",
   "session.tool",
   "sessions.changed",
   "presence",

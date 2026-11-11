@@ -139,6 +139,7 @@ import {
 import { recordInboundMediaNoteCutover } from "../sessions/inbound-media-note-cutover.js";
 import { onSessionLifecycleEvent } from "../sessions/session-lifecycle-events.js";
 import { onSessionTranscriptUpdate } from "../sessions/transcript-events.js";
+import { registerTeamProjectEntityPresenceCheck } from "../teams/project-links.js";
 import { configureCardChannelHost } from "../ui-cards/channels/channels.js";
 import { onUiPrefsUpdated } from "../ui-prefs/events.js";
 import { registerVaultApprovalEmitters, VAULT_APPROVAL_ENTRY_TYPE } from "../vault/approval-entries.js";
@@ -241,6 +242,7 @@ import { wirePanelsChangedEvents } from "./server/panels-events.js";
 import { createReadinessChecker } from "./server/readiness.js";
 import { wireSessionParticipantsEvents } from "./server/session-participants-events.js";
 import { wireSharesChangedEvents } from "./server/shares-events.js";
+import { wireTeamsChangedEvents } from "./server/teams-events.js";
 import { loadGatewayTlsRuntime } from "./server/tls.js";
 import { createCardChannelGatewayHost } from "./server/ui-cards-channels.js";
 import { wireUiCardsChangedEvents } from "./server/ui-cards-events.js";
@@ -701,8 +703,9 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   }
 
   // Before anything can write a membership: the plugin registers the presence
-  // checks for the entities it owns, and agents are ours.
+  // checks for the entities it owns, and agents and teams are ours.
   registerAgentProjectEntityPresenceCheck();
+  registerTeamProjectEntityPresenceCheck();
 
   const autoEnable = applyPluginAutoEnable({ config: configSnapshot.config, env: process.env });
   if (autoEnable.changes.length > 0) {
@@ -1801,6 +1804,11 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     ? null
     : wireSharesChangedEvents({ broadcast: (event, payload) => broadcast(event, payload) });
 
+  // Which teams changed: their ids, to every operator page that may read teams (see the module).
+  const teamsUnsub = minimalTestGateway
+    ? null
+    : wireTeamsChangedEvents({ broadcast: (event, payload) => broadcast(event, payload) });
+
   // A card moved: its numbers, to the chat's own subscribers (see the module).
   const uiCardsUnsub = minimalTestGateway
     ? null
@@ -2797,6 +2805,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       participantsUnsub?.();
       contactsUnsub?.();
       sharesUnsub?.();
+      teamsUnsub?.();
       uiCardsUnsub?.();
       panelsUnsub?.();
       projectsChangeUnsub();

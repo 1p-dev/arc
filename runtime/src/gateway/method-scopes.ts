@@ -224,6 +224,10 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "shares.get",
     "shares.requests.list",
     "shares.sends.list",
+    // Teams (private-repo/1p/plans/teams/PLAN.md): read as `project.list` and
+    // `project.get` are; every change is WRITE below (`teams/rpc.ts`).
+    "teams.list",
+    "teams.get",
     "chat.reports.list",
     "config.get",
     "config.schema.lookup",
@@ -501,6 +505,13 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "shares.leave",
     "shares.send",
     "shares.wake",
+    // Teams (private-repo/1p/plans/teams/PLAN.md): every change, as every
+    // `project.*` mutation is WRITE.
+    "teams.create",
+    "teams.update",
+    "teams.delete",
+    "teams.member.set",
+    "teams.member.remove",
     // The rest of the session index and the typed Trash (plugin-migration
     // chunk 09). WRITE for every one of them, reads included: that is the
     // scope an unclassified plugin method resolved to before they became
