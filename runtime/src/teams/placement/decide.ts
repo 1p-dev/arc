@@ -10,6 +10,7 @@
  * Pure: the I/O is `placement.runtime.ts`.
  */
 
+import { GENERIC_WORKER_AGENT_ID } from "../../agents/policy/system-agents.js";
 import type { HelperKind } from "../../agents/routing/helper-model.js";
 import type { JudgementQuestions } from "../../canon/judgement-contract.js";
 import { truncateForModel } from "../../infra/truncate-for-model.js";
@@ -37,7 +38,7 @@ export const PLACEMENT_BRIEF_MAX_CHARS = 6_000;
 const CANDIDATE_NOTE_MAX_CHARS = 600;
 
 /** General, the generic worker every install has (`agents/registry/builtin-profiles.ts`): the fallback with no clear fit. */
-export const PLACEMENT_FALLBACK_AGENT_ID = "general";
+export const PLACEMENT_FALLBACK_AGENT_ID = GENERIC_WORKER_AGENT_ID;
 
 /** What an agent is, beside what a team says of it: its name, and for `any` its profile. */
 export type PlacementAgentCard = { name?: string; profile?: string };
