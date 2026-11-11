@@ -44,7 +44,7 @@ Credentials live in the per-agent **auth-profiles** store (`auth-profiles.json`)
 Three scopes for switching models, lowest wins:
 
 1. **Session** — in chat, type `/model provider/model-id`. Takes effect immediately for the current conversation.
-2. **Agent** — the agent's page, Advanced → Models. Every new session for that agent uses this model.
+2. **Agent** — the agent's page, Settings → Models. Every new session for that agent uses this model.
 3. **Global default** — Admin → Agent Models. The fallback for agents with no override.
 
 The **Model picker** in the chat composer is the fastest way to browse. Search by name, filter by provider, pick a model, done. A cookie toggle enables Google Vertex entries for operators who use enterprise Gemini.

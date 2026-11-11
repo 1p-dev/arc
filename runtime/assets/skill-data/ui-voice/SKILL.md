@@ -35,14 +35,14 @@ Every list but Files is **one pick per voice provider**, because a voice job run
 ## Acting on this page
 
 - **Choosing the installation's voice models**: the operator picks on the Models tab, or you set one provider's pick with the `models` tool's `set` (setting `speech`, `narration`, `realtime-transcription` or `realtime-voice`, a `provider/model` from its `list` with that kind). As the main agent it applies at once; any other agent's set asks the operator on an approval card in its chat. A live-call pick must be a model that streams; the runtime refuses one that does not. Files is not a `models` setting: it stays the operator's pick here, or a config change if they ask (the `config-safety` skill governs that write).
-- **An agent's own voice** (provider, voice, speed, its own model pins, Fast voice) is set on that agent's page, Advanced > Voice, or with the `voice_setup` tool, which saves provider keys, lists the voices and sets the agent's voice. When the operator asks to "change the voice", act on the agent, not this page. Leaving models out of a voice setup follows this page's picks.
+- **An agent's own voice** (provider, voice, speed, its own model pins, Fast voice) is set on that agent's page, Settings > Voice, or with the `voice_setup` tool, which saves provider keys, lists the voices and sets the agent's voice. When the operator asks to "change the voice", act on the agent, not this page. Leaving models out of a voice setup follows this page's picks.
 - **The browser's own voice options** (the recorder cog's Microphone, Speak back, Continue listening and Auto send, and the Voice Harness's call profile) are saved in the operator's browser; the `player-one-voice` skill describes them.
 
 ## Related places
 
 Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Providers](/admin/providers)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
 
-- An agent's voice -- `/agents/<name>/advanced/voice`
+- An agent's voice -- `/agents/<name>/settings/voice`
 - Voice checks and agents' voices -- `/admin/voice/health`
 - Connect a model provider -- `/admin/providers`
 - Voice Harness (Advanced) -- `/admin/voice-harness`
