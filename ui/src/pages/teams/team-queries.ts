@@ -1,0 +1,145 @@
+import { useCallback, useEffect, useMemo } from "react";
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+
+import { useGateway, useGatewayStatus } from "@/gateway/hooks";
+import {
+  createTeam,
+  deleteTeam,
+  getTeam,
+  listTeams,
+  onTeamsChanged,
+  removeTeamMember,
+  setTeamMember,
+  updateTeam,
+  type MemberInput,
+  type Team,
+  type TeamCreateInput,
+  type TeamUpdateInput,
+} from "@/gateway/teamsApi";
+
+/**
+ * The page's server state, in React Query (ui/AGENTS.md). Keys carry the
+ * project the read named, because only a read that names one says which
+ * members are in it (`inProject`).
+ */
+const ALL = "*";
+export const teamsKeys = {
+  all: ["teams"] as const,
+  list: (projectId?: string) => ["teams", "list", projectId ?? ALL] as const,
+  team: (id: string, projectId?: string) => ["teams", "team", id, projectId ?? ALL] as const,
+};
+
+export function useTeams(projectId: string | undefined, enabled = true) {
+  const gateway = useGateway();
+  const { status } = useGatewayStatus();
+  return useQuery({
+    queryKey: teamsKeys.list(projectId),
+    queryFn: () => listTeams(gateway, projectId),
+    enabled: enabled && status === "connected",
+    staleTime: 5_000,
+    retry: 1,
+  });
+}
+
+export function useTeam(id: string, projectId: string | undefined, enabled = true) {
+  const gateway = useGateway();
+  const { status } = useGatewayStatus();
+  return useQuery({
+    queryKey: teamsKeys.team(id, projectId),
+    queryFn: () => getTeam(gateway, id, projectId),
+    enabled: enabled && Boolean(id) && status === "connected",
+    staleTime: 5_000,
+    retry: 1,
+  });
+}
+
+/**
+ * Reads again on `teams.changed`, on `projects.updated` (a team or an agent
+ * added to a project or taken out of one) and on reconnect. Mount once per page.
+ */
+export function useTeamsLiveRefresh(): void {
+  const gateway = useGateway();
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    const refresh = () => void queryClient.invalidateQueries({ queryKey: teamsKeys.all });
+    const unsubs = [
+      onTeamsChanged(gateway, refresh),
+      gateway.on("projects.updated", refresh),
+      gateway.onStatus((status) => {
+        if (status === "connected") refresh();
+      }),
+    ];
+    return () => unsubs.forEach((unsub) => unsub());
+  }, [gateway, queryClient]);
+}
+
+/**
+ * A write answers the team without `inProject` (it names no project), so the
+ * fresh team keeps what the cached read said about each agent until the
+ * authoritative read lands. A member just added has no answer yet.
+ */
+export function mergeTeamKeepingProjectFacts(cached: Team | undefined, fresh: Team): Team {
+  if (!cached) return fresh;
+  const known = new Map(cached.members.map((m) => [m.agentId, m.inProject]));
+  return {
+    ...fresh,
+    members: fresh.members.map((member) => {
+      const inProject = member.inProject ?? known.get(member.agentId);
+      return inProject === undefined ? member : { ...member, inProject };
+    }),
+  };
+}
+
+function applyWrittenTeam(queryClient: QueryClient, team: Team): void {
+  queryClient.setQueriesData<Team>({ queryKey: ["teams", "team", team.id] }, (cached) =>
+    mergeTeamKeepingProjectFacts(cached, team),
+  );
+  queryClient.setQueriesData<Team[]>({ queryKey: ["teams", "list"] }, (cached) =>
+    cached?.map((row) => (row.id === team.id ? mergeTeamKeepingProjectFacts(row, team) : row)),
+  );
+}
+
+function dropTeam(queryClient: QueryClient, id: string): void {
+  queryClient.setQueriesData<Team[]>({ queryKey: ["teams", "list"] }, (cached) => cached?.filter((row) => row.id !== id));
+  queryClient.removeQueries({ queryKey: ["teams", "team", id] });
+}
+
+export type TeamActions = {
+  create: (input: TeamCreateInput) => Promise<Team>;
+  update: (id: string, input: TeamUpdateInput) => Promise<Team>;
+  remove: (id: string) => Promise<void>;
+  setMember: (teamId: string, member: MemberInput) => Promise<Team>;
+  removeMember: (teamId: string, agentId: string) => Promise<Team>;
+};
+
+/**
+ * Every write the page makes. Each applies the answer to the cache at once,
+ * so a field shows what the runtime now holds, then reads again. A refusal
+ * rejects with the runtime's sentence for the caller to show.
+ */
+export function useTeamActions(): TeamActions {
+  const gateway = useGateway();
+  const queryClient = useQueryClient();
+  const settle = useCallback(
+    (team: Team) => {
+      applyWrittenTeam(queryClient, team);
+      void queryClient.invalidateQueries({ queryKey: teamsKeys.all });
+      return team;
+    },
+    [queryClient],
+  );
+  return useMemo<TeamActions>(
+    () => ({
+      create: async (input) => settle(await createTeam(gateway, input)),
+      update: async (id, input) => settle(await updateTeam(gateway, id, input)),
+      remove: async (id) => {
+        await deleteTeam(gateway, id);
+        dropTeam(queryClient, id);
+        void queryClient.invalidateQueries({ queryKey: teamsKeys.all });
+      },
+      setMember: async (teamId, member) => settle(await setTeamMember(gateway, teamId, member)),
+      removeMember: async (teamId, agentId) => settle(await removeTeamMember(gateway, teamId, agentId)),
+    }),
+    [gateway, queryClient, settle],
+  );
+}
