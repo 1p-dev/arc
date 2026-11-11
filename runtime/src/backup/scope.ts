@@ -87,6 +87,7 @@ export function durableFoldProjectId(source: Pick<FoldSource, "foldProjectId" | 
   return isFoldProjectUuid(legacy) ? legacy : "";
 }
 
+/** The archive's entity type for each project entity type it carries; a team has none (no packer; `isCarriedMembership`). */
 export const PROJECT_TYPE_BY_ENTITY_TYPE: Partial<Record<EntityType, ProjectEntityType>> = {
   agent: "agent",
   workspace: "workspace",
@@ -147,6 +148,21 @@ export function validateExportScope(scope: ExportScope, selection: Selection): v
   }
 }
 
+/**
+ * A project link the archive's project graph carries: every type the manifest
+ * names. A team's links are not carried in this version, by either scope: a
+ * single project's export does not carry teams at all, and a full backup
+ * carries the `teams` and `team_members` rows through the `instance` part
+ * (census) but not their project links, so a restored team lands in the
+ * Default Project at the target's boot (`teams/boot.ts`). Carrying them needs
+ * the planner to keep a team's id as it is (private-repo/1p/plans/teams/PLAN.md).
+ */
+function isCarriedMembership(
+  membership: ProjectGraphSnapshot["memberships"][number],
+): membership is ManifestMembershipV5 {
+  return membership.entityType !== "team";
+}
+
 export function captureExportProjectGraph(scope: ExportScope): ExportProjectGraph {
   if (scope.kind === "global") {
     return { projects: [], memberships: [], globalLinks: [], foldSourceConnections: [] };
@@ -173,7 +189,7 @@ export function captureExportProjectGraph(scope: ExportScope): ExportProjectGrap
   }));
   const graph = {
     projects,
-    memberships: snapshot.memberships,
+    memberships: snapshot.memberships.filter(isCarriedMembership),
     globalLinks: snapshot.globalLinks,
     foldSourceConnections,
     knowledgeSettings: portableKnowledgeSettings(snapshot, sourceById),

@@ -20,7 +20,7 @@ export function createProjectGetTool(sessionKey?: string) {
         project: { type: "string", description: "Project id or exact name. Defaults to the current chat's project." },
         entity_type: {
           type: "string",
-          enum: ["agent", "workspace", "memory", "job", "flow", "scheduled_task", "contact_list"],
+          enum: ["agent", "workspace", "memory", "job", "flow", "scheduled_task", "contact_list", "team"],
           description: "Optional member-type filter.",
         },
       },

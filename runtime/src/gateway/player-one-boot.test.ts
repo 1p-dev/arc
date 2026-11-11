@@ -141,6 +141,14 @@ vi.mock("../agents/agent-profiles/fill.js", () => ({
     debuggerSkillsRemoved: [],
   }),
 }));
+vi.mock("../teams/boot.js", () => ({
+  reconcileTeamsAtBoot: stepMocks.step("teams-boot", {
+    removedAgentIds: [],
+    teamIds: [],
+    registryUnreadable: false,
+    projectLinksAdded: 0,
+  }),
+}));
 vi.mock("../connections/material-projector.js", () => ({
   projectConnectionBrokerMaterial: vi.fn(),
 }));
@@ -230,6 +238,7 @@ import { EVENT_LOOP_CHECK_MS, isEventLoopMonitorRunning, stopEventLoopMonitor } 
 import { waitForFold } from "../knowledge/fold-heal.js";
 import { createTaggedLogger } from "../logging/tagged-log.js";
 import { ensureGatewayWarmup } from "../platform/gateway-warmup.js";
+import { reconcileTeamsAtBoot } from "../teams/boot.js";
 import { seedUpdateDbIfMissing } from "../update-gate/db.js";
 import { checkUpdateGate } from "../update-gate/gate.js";
 import { resolvePlayerOneShippedUpdatesDir } from "../update-gate/shipped-updates-dir.js";
@@ -352,6 +361,7 @@ describe("runPlayerOneBootSequence", () => {
       "profiles-load",
       "core-agents",
       "agent-profiles-fill",
+      "teams-boot",
       "default-workspace",
       "project-defaults",
       "project-reconciler",
@@ -391,6 +401,25 @@ describe("runPlayerOneBootSequence", () => {
     // The agent-profile fill guesses from what provisioning's tool sweep
     // settled, so it runs after it, in the same job.
     expect(at("core-agents")).toBeLessThan(at("agent-profiles-fill"));
+    // The teams sweep reads the registry provisioning settled, and links a
+    // team in no project after the agents' links are in.
+    expect(at("project-links")).toBeLessThan(at("teams-boot"));
+  });
+
+  it("a failed teams step is logged and stops nothing after it", async () => {
+    writeFileSync(join(workspace, "BOOTSTRAP.md"), "# bootstrap", "utf-8");
+    vi.mocked(reconcileTeamsAtBoot).mockImplementationOnce(() => {
+      stepMocks.order.push("teams-boot");
+      throw new Error("1p.db is locked");
+    });
+    await bootAndSettle(cfgWithWorkspace());
+    await settleStep("init-updates");
+
+    expect(log.warn).toHaveBeenCalledWith(
+      expect.stringMatching(/^\[teams\] boot reconcile failed: .*1p\.db is locked$/),
+    );
+    expect(stepMocks.order.indexOf("teams-boot")).toBeLessThan(stepMocks.order.indexOf("init-updates"));
+    expect(bootJobLines.filter((line) => line.includes(BOOT_JOB_EVENTS.failed))).toEqual([]);
   });
 
   it("a failed agent-profile fill is logged and stops nothing after it", async () => {

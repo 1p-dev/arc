@@ -46,7 +46,11 @@ import type { EntityType } from "./manifest.js";
 import type { ListedEntity } from "./pack-types.js";
 import { listConfiguredChannelAccounts } from "./restore-hold.js";
 
-/** Entity types whose candidate lists the check reads: every type with a packer. */
+/**
+ * Entity types whose candidate lists the check reads: every type with a
+ * packer. Teams have none: their rows are `instance` census tables, which the
+ * check does not read, as it does not read `agent_profiles`.
+ */
 export const FRESH_CHECK_ENTITY_TYPES: readonly EntityType[] = [
   "agent",
   "workspace",

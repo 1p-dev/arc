@@ -709,6 +709,20 @@ export const CENSUS: readonly CensusEntry[] = [
     { owner: "instance" },
     "Which profile each agent has and whether it was chosen or guessed; the target's boot refreshes the guessed rows.",
   ),
+  // Teams before their members: the instance part dumps and restores tables
+  // in this order, one transaction each, and a member row needs its team.
+  table(
+    "1p.db",
+    "teams",
+    { owner: "instance" },
+    "The teams of agents, with their names and descriptions; their project links do not travel, so the target's boot files each team in the Default Project.",
+  ),
+  table(
+    "1p.db",
+    "team_members",
+    { owner: "instance" },
+    "Each team's members: an agent's role, title and notes in that team, and whom it reports to.",
+  ),
   table("1p.db", "trash_index", { owner: "leave" }, "The trash index, with the trash it indexes."),
   table("1p.db", "player_one_meta", { owner: "keepTarget" }, "Schema and migration markers of this instance."),
 

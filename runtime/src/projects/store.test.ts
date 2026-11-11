@@ -222,6 +222,7 @@ describe("1p.db Projects store", () => {
       flow: 1,
       scheduled_task: 1,
       contact_list: 1,
+      team: 1,
     });
     expect(() => assertProjectEntityType("contact")).toThrow("invalid_project_entity_type");
   });

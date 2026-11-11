@@ -109,7 +109,7 @@ describe("project schema and data layer", () => {
     expect(created.description).toBe("First release");
     expect(getProject(created.id)?.counts).toEqual({
       agent: 3, workspace: 0, memory: 0, job: 0,
-      flow: 0, scheduled_task: 0, contact_list: 0,
+      flow: 0, scheduled_task: 0, contact_list: 0, team: 0,
     });
 
     expect(updateProject(created.id, { name: " Release ", description: " " })).toMatchObject({
@@ -137,6 +137,7 @@ describe("project schema and data layer", () => {
     linkEntity("flow", "workspace-a::flow-a", alpha.id);
     linkEntity("scheduled_task", "schedule-a", alpha.id);
     linkEntity("contact_list", "list-a", alpha.id);
+    linkEntity("team", "team-a", alpha.id);
     linkEntity("job", "job-z", zebra.id);
 
     expect(listProjects().map((project) => project.id)).toEqual([
@@ -146,7 +147,7 @@ describe("project schema and data layer", () => {
     ]);
     expect(getProject(alpha.id)?.counts).toEqual({
       agent: 4, workspace: 1, memory: 1, job: 1,
-      flow: 1, scheduled_task: 1, contact_list: 1,
+      flow: 1, scheduled_task: 1, contact_list: 1, team: 1,
     });
     expect(getProject(zebra.id)?.counts.job).toBe(1);
   });

@@ -1,0 +1,197 @@
+/**
+ * Changing teams: create, update, delete, and setting or removing one member.
+ * The one path the gateway methods (and the agent tools of the next round)
+ * take, so every write is checked the same way and announced once
+ * (`teams.changed`).
+ *
+ * Text and ids are checked first (`validate.ts`, `roster.ts`); a new member's
+ * agent is checked against the registration (`eligibility.ts`); the roster
+ * rules run inside the write lock (`store.ts`, `changeTeam`). A refusal is a
+ * value with a sentence, never a throw. The clock and the registration come
+ * in through `deps`, so a test sets them.
+ */
+
+import { randomUUID } from "node:crypto";
+import { liveTeamAgentFacts, teamMemberAgentRefusal, type TeamAgentFacts } from "./eligibility.js";
+import { emitTeamsChanged } from "./events.js";
+import { linkNewTeam, teamCreationProjectIds, unlinkRemovedTeam } from "./project-links.js";
+import { answerTeam, teamNotFound } from "./read.js";
+import {
+  applyMemberRemove,
+  applyMemberSet,
+  checkMemberInput,
+  checkRoster,
+  type CheckedMemberInput,
+  type RosterMember,
+} from "./roster.js";
+import {
+  changeTeam,
+  deleteTeamRecord,
+  insertTeamRecord,
+  readTeamRecord,
+  type TeamChange,
+  type TeamRecord,
+} from "./store.js";
+import {
+  teamRefusal,
+  type TeamAnswer,
+  type TeamDeleteAnswer,
+  type TeamMemberInput,
+  type TeamRefusal,
+} from "./types.js";
+import { checkTeamTexts, teamAgentKey } from "./validate.js";
+
+export type TeamWriteDeps = {
+  now: () => string;
+  agents: () => TeamAgentFacts;
+  newId: () => string;
+};
+
+const LIVE: TeamWriteDeps = {
+  now: () => new Date().toISOString(),
+  agents: liveTeamAgentFacts,
+  newId: () => randomUUID(),
+};
+
+/** The first new member whose agent may not join, as a refusal. */
+function firstIneligibleAgent(inputs: readonly CheckedMemberInput[], facts: TeamAgentFacts): TeamRefusal | null {
+  for (const input of inputs) {
+    const refused = teamMemberAgentRefusal(input.agentId, facts);
+    if (refused) {
+      return refused;
+    }
+  }
+  return null;
+}
+
+export async function createTeam(
+  input: { name: string; summary?: string; description?: string; projectIds?: string[]; members?: TeamMemberInput[] },
+  deps: TeamWriteDeps = LIVE,
+): Promise<TeamAnswer> {
+  const texts = checkTeamTexts(input, ["name", "summary", "description"] as const);
+  if (!texts.ok) {
+    return texts;
+  }
+  const projects = teamCreationProjectIds(input.projectIds);
+  if (!projects.ok) {
+    return projects;
+  }
+  const checked: CheckedMemberInput[] = [];
+  for (const raw of input.members ?? []) {
+    const one = checkMemberInput(raw);
+    if (!one.ok) {
+      return one;
+    }
+    checked.push(one.value);
+  }
+  const seen = new Set<string>();
+  for (const member of checked) {
+    if (seen.has(member.agentId)) {
+      return teamRefusal("team_member_duplicate", `${member.agentId} is named twice. Name each member once.`);
+    }
+    seen.add(member.agentId);
+  }
+  const members = checked.reduce<RosterMember[]>((roster, member) => applyMemberSet(roster, member), []);
+  const refused = checkRoster(members) ?? firstIneligibleAgent(checked, deps.agents());
+  if (refused) {
+    return refused;
+  }
+  const id = deps.newId();
+  const { name = "", summary = "", description = "" } = texts.values;
+  await insertTeamRecord({ id, name, summary, description, members }, deps.now());
+  linkNewTeam(id, projects.projectIds);
+  emitTeamsChanged([id]);
+  const record = readTeamRecord(id);
+  return record ? answerTeam(record) : teamNotFound(id);
+}
+
+/** Run one change, announce it when something was written, and answer the team as it is now. */
+async function writeChange(
+  teamId: string,
+  decide: (team: TeamRecord) => { write: TeamChange } | { refuse: TeamRefusal },
+  deps: TeamWriteDeps,
+): Promise<TeamAnswer> {
+  const id = teamId.trim();
+  const outcome = await changeTeam(id, decide, deps.now());
+  if (outcome.kind === "missing") {
+    return teamNotFound(id);
+  }
+  if (outcome.kind === "refused") {
+    return outcome.refusal;
+  }
+  if (outcome.changed) {
+    emitTeamsChanged([id]);
+  }
+  return answerTeam(outcome.team);
+}
+
+export async function updateTeam(
+  input: { id: string; name?: string; summary?: string; description?: string },
+  deps: TeamWriteDeps = LIVE,
+): Promise<TeamAnswer> {
+  const texts = checkTeamTexts(input, ["name", "summary", "description"] as const);
+  if (!texts.ok) {
+    return texts;
+  }
+  return writeChange(input.id, () => ({ write: { fields: texts.values } }), deps);
+}
+
+export async function deleteTeam(input: { id: string }): Promise<TeamDeleteAnswer> {
+  const id = input.id.trim();
+  if (!(await deleteTeamRecord(id))) {
+    return teamNotFound(id);
+  }
+  unlinkRemovedTeam(id);
+  emitTeamsChanged([id]);
+  return { ok: true };
+}
+
+export async function setTeamMember(
+  input: TeamMemberInput & { teamId: string },
+  deps: TeamWriteDeps = LIVE,
+): Promise<TeamAnswer> {
+  const { teamId, ...member } = input;
+  const checked = checkMemberInput(member);
+  if (!checked.ok) {
+    return checked;
+  }
+  // Read before the lock: the registration is a config read, not 1p.db.
+  const facts = deps.agents();
+  const eligible = teamMemberAgentRefusal(checked.value.agentId, facts);
+  return writeChange(
+    teamId,
+    (team) => {
+      const isNew = !team.members.some((row) => row.agentId === checked.value.agentId);
+      if (isNew && eligible) {
+        return { refuse: eligible };
+      }
+      const members = applyMemberSet(team.members, checked.value);
+      const refused = checkRoster(members);
+      return refused ? { refuse: refused } : { write: { members } };
+    },
+    deps,
+  );
+}
+
+export async function removeTeamMember(
+  input: { teamId: string; agentId: string },
+  deps: TeamWriteDeps = LIVE,
+): Promise<TeamAnswer> {
+  const agentId = teamAgentKey(input.agentId);
+  return writeChange(
+    input.teamId,
+    (team) => {
+      const members = agentId ? applyMemberRemove(team.members, agentId) : null;
+      if (!members) {
+        return {
+          refuse: teamRefusal(
+            "team_member_not_found",
+            `${input.agentId.trim().slice(0, 80)} is not a member of team ${team.name}.`,
+          ),
+        };
+      }
+      return { write: { members } };
+    },
+    deps,
+  );
+}

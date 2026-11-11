@@ -80,7 +80,9 @@ const packers: Record<EntityType, EntityPacker | null> = {
   chat: chatPacker,
   projects: null,
   // The singleton that carries every store no other packer does; only the
-  // `instance` scope selects it, and it is packed last.
+  // `instance` scope selects it, and it is packed last. Teams are among those
+  // stores (the `teams` and `team_members` census rows): a team has no packer,
+  // so a single project's export does not carry teams in this version.
   instance: instancePacker,
 };
 

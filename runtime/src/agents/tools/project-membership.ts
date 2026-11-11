@@ -33,7 +33,7 @@ export function createProjectMembershipTool(sessionKey?: string) {
         },
         entity_type: {
           type: "string",
-          enum: ["agent", "job", "flow", "scheduled_task", "contact_list"],
+          enum: ["agent", "job", "flow", "scheduled_task", "contact_list", "team"],
         },
         entity_id: {
           type: "string",

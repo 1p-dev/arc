@@ -185,6 +185,8 @@ function entityKey(entity: Pick<ManifestEntity, "type" | "id">): string {
 }
 
 function membershipEntityKey(membership: Pick<ManifestMembership, "entityType" | "sourceEntityId">): string {
+  // The archive's project entity types. A `team` link is never exported; one
+  // in a crafted archive keys no planned entity, so it is never applied.
   const typeByProjectType: Record<ProjectEntityType, EntityType> = {
     agent: "agent",
     workspace: "workspace",

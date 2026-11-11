@@ -73,6 +73,7 @@ import { ensureProjectDefaults, registerProjectDefaultWorkspaceReconciler } from
 import { startPassthroughReaper } from "../sessions/passthrough-reaper.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
+import { reconcileTeamsAtBoot } from "../teams/boot.js";
 import { initUpdates } from "../update-gate/agent-updates.js";
 import { seedUpdateDbIfMissing } from "../update-gate/db.js";
 import { checkUpdateGate } from "../update-gate/gate.js";
@@ -547,6 +548,22 @@ export function runPlayerOneBootSequence({
           throw err;
         }
         log.warn(`[agent-profiles] fill failed: ${textFromUnknown(err)}`);
+      }
+      // Teams (teams/boot.ts): the memberships of agents no longer registered
+      // go, and a team in no project lands in the Default Project. After
+      // provisioning and the agents' project links, so the registry it reads
+      // is settled; a failure costs a stale membership until the next boot.
+      signal.throwIfAborted();
+      try {
+        const teams = await bootTime("teams:reconcile", () => reconcileTeamsAtBoot());
+        if (teams.registryUnreadable) {
+          log.warn("[teams] membership sweep skipped: the agent registrations could not be read");
+        }
+      } catch (err) {
+        if (signal.aborted) {
+          throw err;
+        }
+        log.warn(`[teams] boot reconcile failed: ${textFromUnknown(err)}`);
       }
       signal.throwIfAborted();
       await bootTime("updates:init", () => initUpdates(allAgentIds, log));
