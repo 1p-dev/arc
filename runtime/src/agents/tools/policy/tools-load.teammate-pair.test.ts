@@ -80,7 +80,10 @@ describe("tools_load and the teammate pair", () => {
   it("loads the arc toolset for an agent with teammate exactly as before teammate_send joined it", async () => {
     mockedAllowlist.mockResolvedValue(MANAGER);
     const result = await load("lead", { toolsets: ["arc"] });
-    expect(result).toMatchObject({ status: "ok", loaded: ["journal", "teammate", "oc_subagents", "timer", "pins", "lock"] });
+    expect(result).toMatchObject({
+      status: "ok",
+      loaded: ["journal", "teammate", "oc_subagents", "timer", "pins", "lock"],
+    });
     expect(result.unavailableTools).toBeUndefined();
     expect(result.message).not.toContain("teammate_send");
     expect(result.message).not.toContain("NOT loaded");
