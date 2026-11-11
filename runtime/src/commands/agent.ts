@@ -1654,6 +1654,12 @@ async function agentCommandInternalAdmitted(
     // or an unsure answer leaves routing's own model, and the chat is not
     // asked again (agents/auto-model).
     const startedOnAuto = sessionEntry?.autoModelPending === true;
+    // The level Auto writes as the chat's own, for THIS turn too. The chat's
+    // level was read when the session resolved, before Auto asked, so without
+    // this the first turn ran at routing's level and the second at Auto's, and
+    // the transcript showed the change as an effort divider (mai, 2026-11-11:
+    // "Effort Low" after the second reply of a chat Auto had set to low).
+    let autoThinking: ThinkLevel | undefined;
     const askAuto =
       sessionEntry !== undefined &&
       shouldAskAuto({
@@ -1725,6 +1731,7 @@ async function agentCommandInternalAdmitted(
           const ownLevel = startedOnAuto ? undefined : entry.thinkingLevel;
           if (outcome.thinking && ownLevel === undefined) {
             entry.thinkingLevel = outcome.thinking;
+            autoThinking = outcome.thinking;
           }
           const effortNote =
             ownLevel !== undefined
@@ -2085,7 +2092,7 @@ async function agentCommandInternalAdmitted(
     // on the next turn because the lookup is by model key. The catalogue is
     // loaded only when no session-level input decides, as before.
     let catalogForThinking = modelCatalog ?? allowedModelCatalog;
-    if (!sessionLevelThinking && (!catalogForThinking || catalogForThinking.length === 0)) {
+    if (!(sessionLevelThinking ?? autoThinking) && (!catalogForThinking || catalogForThinking.length === 0)) {
       modelCatalog = await loadModelCatalog({ config: cfg });
       catalogForThinking = modelCatalog;
     }
@@ -2112,7 +2119,7 @@ async function agentCommandInternalAdmitted(
         agentId: sessionAgentId,
         once: thinkOnce,
         explicit: thinkOverride,
-        session: persistedThinking,
+        session: autoThinking ?? persistedThinking,
         // The chat's own level was pinned against the model the turn asked
         // for; a candidate serving in its place resolves from its own entry
         // and defaults instead (operator, 2026-09-15).

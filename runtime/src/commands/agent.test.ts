@@ -2068,6 +2068,10 @@ describe("agentCommand", () => {
         expect(spy).toHaveBeenCalledTimes(1);
         expect(spy.mock.calls[0][0]).toMatchObject({ prompt: expect.stringContaining("Refactor the billing module") });
         expectLastRunProviderModel("openai", "gpt-5.2");
+        // The first turn already runs at Auto's level, not routing's: the
+        // chat's level was read before Auto asked, so it ran one turn late and
+        // the transcript showed the change as an effort divider.
+        expect(getLastEmbeddedCall()?.thinkLevel).toBe("high");
         const saved = readSessionStore<Record<string, unknown>>(store)["agent:main:main"];
         expect(saved).toMatchObject({
           providerOverride: "openai",
