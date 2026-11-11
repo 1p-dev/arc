@@ -33,6 +33,7 @@ import {
   resolveProjectAgentsFilePath,
 } from "../../instructions/store.js";
 import { getProject, getSessionProjectId } from "../../projects/store.js";
+import { resolveAgentPromptBlocks } from "../agent-profiles/resolve.js";
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
 import { joinPromptFileBlocks } from "../prompt/file-blocks.js";
 
@@ -63,7 +64,13 @@ export const INSTRUCTION_RENDER_MAX_CHARS = INSTRUCTION_PROMPT_MAX_CHARS;
  * upstream.
  */
 export function rendersInstructionHierarchy(params: { agentId: string; sandboxed: boolean }): boolean {
-  return !params.sandboxed && params.agentId !== ENGRAM_AGENT_ID;
+  return (
+    !params.sandboxed &&
+    params.agentId !== ENGRAM_AGENT_ID &&
+    // The agent's profile may leave the site and project scopes out
+    // (agents/agent-profiles/); every shipped profile keeps them.
+    resolveAgentPromptBlocks(params.agentId).instructionFiles
+  );
 }
 
 export type InstructionScopeRender = {

@@ -10,6 +10,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { readAgentProfileRow, recordChosenAgentProfile } from "../../agents/agent-profiles/store.js";
 import { listAgentIds } from "../../agents/agent-scope.js";
 import { isImportedAgentId } from "../../agents/policy/imported-agents.js";
 import { getAgentTags, setAgentTags } from "../../agents/tags/store.js";
@@ -190,7 +191,7 @@ describe("removeImportedAgent", () => {
     expect(listAgentIds(loadConfig())).toContain(second.registration.localAgentId);
   }
 
-  it("takes its project memberships and tags with it, so a project stops listing it", async () => {
+  it("takes its project memberships, tags and profile row with it, so a project stops listing it", async () => {
     // Found live on 2026-09-26 after #876: the import was gone from the roster
     // and still a member of the project it was claimed into, and the next
     // import of the same agent (the same id) inherited that and its tags. The
@@ -201,15 +202,19 @@ describe("removeImportedAgent", () => {
     const made = await registerImportedAgent({ grantId: grant.grantId, peer, publication, projectId: project.id });
     const localAgentId = made.registration.localAgentId;
     setAgentTags(localAgentId, ["research"]);
+    await recordChosenAgentProfile({ agentId: localAgentId, profile: "worker" });
     // The control: without the filing and the tag there is nothing to take away.
     expect(listProjectsForEntity("agent", localAgentId).map((row) => row.id)).toEqual([project.id]);
     expect(getAgentTags(localAgentId)).toContain("research");
+    expect(readAgentProfileRow(localAgentId)?.provenance).toBe("chosen");
 
     await removeImportedAgent({ localAgentId, caller: OPERATOR });
 
     expect(listProjectsForEntity("agent", localAgentId)).toEqual([]);
     expect(listLinksForProject(project.id, "agent").map((link) => link.entityId)).not.toContain(localAgentId);
     expect(getAgentTags(localAgentId)).not.toContain("research");
+    // Its profile row too, chosen or not: the next agent of this id starts with none.
+    expect(readAgentProfileRow(localAgentId)).toBeUndefined();
   });
 
   it("says so rather than revoking twice when the grant already ended", async () => {

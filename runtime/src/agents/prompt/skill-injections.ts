@@ -32,6 +32,8 @@ export async function buildSkillSections(params: {
   gatewayChannel: string | undefined;
   event: { prompt?: unknown; messages?: unknown[] };
   pendingLargeUploads: unknown[];
+  /** Whether the agent's profile allows the chat-surface skills; omitted means it does. */
+  channelSkills?: boolean;
 }): Promise<SkillSections> {
   const { promptConfig, agentId, sessionKey, workspaceDir, promptSource, gatewayChannel, event, pendingLargeUploads } =
     params;
@@ -112,11 +114,13 @@ export async function buildSkillSections(params: {
     const currentPromptText = typeof event.prompt === "string" ? event.prompt : getLatestUserText(event.messages);
     const siteAssistActive = hasDynamicSurface(sessionKey, "site-assist") || hasSiteContextMarker(currentPromptText);
     const channelSkillNames: string[] =
-      promptSource === "webchat"
-        ? ["channel-webchat", ...(siteAssistActive ? ["ui-assistant"] : [])]
-        : gatewayChannel && gatewayChannel !== "voice-call"
-          ? [`channel-${gatewayChannel}`]
-          : [];
+      params.channelSkills === false
+        ? []
+        : promptSource === "webchat"
+          ? ["channel-webchat", ...(siteAssistActive ? ["ui-assistant"] : [])]
+          : gatewayChannel && gatewayChannel !== "voice-call"
+            ? [`channel-${gatewayChannel}`]
+            : [];
     const alreadyLoaded = new Set(skillsVisibility.forceLoaded.map((s) => s.name));
     for (const channelSkillName of channelSkillNames) {
       if (alreadyLoaded.has(channelSkillName)) {

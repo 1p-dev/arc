@@ -15,6 +15,7 @@
  * gone and its callers import the workspace authority directly, so there is one
  * import path for it rather than two.
  */
+import type { AgentProfile } from "../registry/builtin-profiles.js";
 import { getAgentProfile } from "../registry/profiles.js";
 import { type AgentRoleHint, inferPromptConfigRoleHint, inferSkillsRoleHint } from "./config.js";
 
@@ -29,8 +30,15 @@ export function resolveRoleHint(agentId: string): AgentRoleHint {
   });
 }
 
-export function resolveSkillsRoleHint(agentId: string): string {
-  const profile = getAgentProfile(agentId);
+/**
+ * `profile` is the agent's registered profile when the caller already holds
+ * it (a pass over every agent, which would otherwise read the registry once
+ * an agent); left out, it is looked up here.
+ */
+export function resolveSkillsRoleHint(
+  agentId: string,
+  profile: AgentProfile | undefined = getAgentProfile(agentId),
+): string {
   return inferSkillsRoleHint({
     agentId,
     domain: profile?.domain,

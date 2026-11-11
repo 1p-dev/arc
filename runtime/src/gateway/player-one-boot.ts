@@ -29,6 +29,7 @@
 import * as fs from "fs/promises";
 import fsSync from "node:fs";
 import * as nodePath from "path";
+import { fillGuessedAgentProfiles } from "../agents/agent-profiles/fill.js";
 import { listAgentIds } from "../agents/agent-scope.js";
 import { startAuthHealthCheck } from "../agents/auth-profiles/auth-health.js";
 import { prepareAuthProfilesForBoot } from "../agents/auth-profiles/boot-prepare.js";
@@ -521,6 +522,28 @@ export function runPlayerOneBootSequence({
       );
       if (projectLinksAdded > 0) {
         log.info(`[projects] linked ${projectLinksAdded} orphan agent(s) to Default Project`);
+      }
+      // Every registered agent nobody chose a profile for keeps a guessed row
+      // in agent_profiles (agents/agent-profiles/fill.ts). After provisioning,
+      // whose tool sweep settles what the guess reads; a failure here costs
+      // the record only, since a guessed row decides nothing yet.
+      signal.throwIfAborted();
+      try {
+        const profileFill = await bootTime("agent-profiles:fill", () => fillGuessedAgentProfiles());
+        if (profileFill.changed > 0) {
+          log.info(`[agent-profiles] changed ${profileFill.changed} guessed agent profile row(s)`);
+        }
+        for (const failure of profileFill.failed) {
+          log.warn(`[agent-profiles] no profile could be guessed for ${failure.agentId}: ${failure.reason}`);
+        }
+        if (profileFill.registryUnreadable) {
+          log.warn("[agent-profiles] fill skipped: the agent registrations could not be read");
+        }
+      } catch (err) {
+        if (signal.aborted) {
+          throw err;
+        }
+        log.warn(`[agent-profiles] fill failed: ${textFromUnknown(err)}`);
       }
       signal.throwIfAborted();
       await bootTime("updates:init", () => initUpdates(allAgentIds, log));

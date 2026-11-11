@@ -1,0 +1,161 @@
+/**
+ * The profile and worker kind of an agent nobody chose one for, worked out
+ * from the facts that decided what an agent is before profiles were stored.
+ *
+ * This is the one inference: `resolve.ts` answers with it for an agent that has
+ * no chosen row, and the boot's fill (`fill.ts`) records the same answer in the
+ * agent's `guessed` row. It goes, with the fill, when the guessed rows become
+ * the authority (the plan's last phase).
+ *
+ * The profile follows the tool policy (`resolveAgentTools` and the boot sweep
+ * in registry/provision.ts), from the same facts: the jail, the stored tool
+ * group, the registration's `default` flag and its `tools.profile`. The
+ * registration is read through the shared entry cache, so a turn pays a map
+ * lookup, and an agent created or deleted moves the cache's key.
+ */
+
+import { type AgentEntryCache, createAgentEntryCache } from "../policy/agent-entry-cache.js";
+import { isAgentJailed } from "../policy/local-resource-principal.js";
+import { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } from "../policy/system-agents.js";
+import { resolveSkillsRoleHint } from "../prompt-config/roles.js";
+import type { AgentProfile } from "../registry/builtin-profiles.js";
+import type { ToolGroup } from "../tools/policy/agent-groups.js";
+import { getAgentToolConfig } from "../tools/registry/agent-tool-config.js";
+import type { AgentProfileChoice } from "./store.js";
+import type { AgentProfileId } from "./table.js";
+import { isWorkerKindId, type WorkerKindId } from "./worker-kinds.js";
+
+/** What an agent's profile is inferred from. */
+export type AgentProfileFacts = {
+  agentId: string;
+  /** The agent runs in a jail. */
+  sandboxed: boolean;
+  /** Its registration carries `default: true`, the flag the tool sweep reads. */
+  isDefault: boolean;
+  /** The tool group the operator stored for it, if any; it wins, as in the tool policy. */
+  storedToolGroup?: ToolGroup;
+  /** Its stored tool policy's base list (`tools.profile`); `messaging` is the coordinator's. */
+  toolPolicyProfile?: string;
+};
+
+const PROFILE_OF_TOOL_GROUP: Readonly<Record<ToolGroup, AgentProfileId>> = {
+  main: "main",
+  coordinator: "coordinator",
+  coder: "worker",
+  worker: "worker",
+  engram: "engram",
+  support: "public",
+  passthrough: "passthrough",
+};
+
+/** A reserved system agent's profile, fixed by its id. */
+export function reservedAgentProfile(agentId: string): AgentProfileId | undefined {
+  if (agentId === ENGRAM_AGENT_ID) {
+    return "engram";
+  }
+  if (agentId === PASSTHROUGH_AGENT_ID) {
+    return "passthrough";
+  }
+  return undefined;
+}
+
+/**
+ * The profile an agent resolves to from its facts, in the order the tool
+ * policy decides its group: the reserved ids, the jail, a stored group, the
+ * default agent, the coordinator's tool base, then worker.
+ */
+export function inferAgentProfile(facts: AgentProfileFacts): AgentProfileId {
+  const reserved = reservedAgentProfile(facts.agentId);
+  if (reserved) {
+    return reserved;
+  }
+  if (facts.sandboxed) {
+    return "public";
+  }
+  if (facts.storedToolGroup && Object.hasOwn(PROFILE_OF_TOOL_GROUP, facts.storedToolGroup)) {
+    return PROFILE_OF_TOOL_GROUP[facts.storedToolGroup];
+  }
+  if (facts.isDefault) {
+    return "main";
+  }
+  if (facts.toolPolicyProfile === "messaging") {
+    return "coordinator";
+  }
+  return "worker";
+}
+
+type RegistrationFacts = { isDefault: boolean; toolPolicyProfile?: string };
+
+// Built on first use, never at module scope: see the note in
+// `../policy/agent-entry-cache.ts` on the import cycle its callers sit in.
+let registrationsCache: AgentEntryCache<Map<string, RegistrationFacts>> | null = null;
+
+function registrations(): AgentEntryCache<Map<string, RegistrationFacts>> {
+  registrationsCache ??= createAgentEntryCache<Map<string, RegistrationFacts>>({
+    stateKey: Symbol.for("player-one.agents.agent-profile-facts-cache"),
+    empty: () => new Map(),
+    project: (entries) => {
+      const rows = new Map<string, RegistrationFacts>();
+      for (const entry of entries) {
+        if (typeof entry.id !== "string" || !entry.id) {
+          continue;
+        }
+        const toolPolicyProfile = (entry.tools as { profile?: unknown } | undefined)?.profile;
+        rows.set(entry.id, {
+          isDefault: !!entry.default,
+          ...(typeof toolPolicyProfile === "string" ? { toolPolicyProfile } : {}),
+        });
+      }
+      return rows;
+    },
+  });
+  return registrationsCache;
+}
+
+/** Every registered agent's id, or null while the registrations cannot be read. */
+export function listRegisteredAgentIds(): string[] | null {
+  const { value, stale } = registrations().read();
+  return stale ? null : [...value.keys()];
+}
+
+/** The profile an agent nobody chose one for has today. */
+export function guessAgentProfileId(agentId: string): AgentProfileId {
+  const registration = registrations().value().get(agentId);
+  return inferAgentProfile({
+    agentId,
+    sandboxed: isAgentJailed(agentId),
+    isDefault: registration?.isDefault ?? false,
+    storedToolGroup: getAgentToolConfig(agentId)?.group,
+    toolPolicyProfile: registration?.toolPolicyProfile,
+  });
+}
+
+/**
+ * The kind of worker an agent is today: its id when that names a kind, which
+ * is what its default skills are looked up by, else the kind its card's words
+ * suggest (`resolveSkillsRoleHint`), which is what creation seeded its skills
+ * from and what the prompt panel resets them to.
+ */
+export function guessWorkerKind(agentId: string, card?: AgentProfile): WorkerKindId | undefined {
+  if (isWorkerKindId(agentId)) {
+    return agentId;
+  }
+  const hint = resolveSkillsRoleHint(agentId, card);
+  return isWorkerKindId(hint) ? hint : undefined;
+}
+
+/**
+ * What the boot's fill records for an agent nobody chose a profile for.
+ * `card` is the agent's registered card when the caller already holds it; left
+ * out, it is looked up.
+ */
+export function guessAgentProfile(agentId: string, card?: AgentProfile): AgentProfileChoice {
+  const profile = guessAgentProfileId(agentId);
+  const workerKind = profile === "worker" ? guessWorkerKind(agentId, card) : undefined;
+  return workerKind ? { profile, workerKind } : { profile };
+}
+
+/** Drop the cached registrations, for a test that has just written a fixture. */
+export function invalidateAgentProfileFactsCache(): void {
+  registrations().invalidate();
+}

@@ -702,6 +702,12 @@ export const CENSUS: readonly CensusEntry[] = [
     { owner: "instance" },
     "How many unreviewed suggestions a full queue pushed out for each sandboxed agent; one counter row per agent.",
   ),
+  table(
+    "1p.db",
+    "agent_profiles",
+    { owner: "instance" },
+    "Which profile each agent has and whether it was chosen or guessed; the target's boot refreshes the guessed rows.",
+  ),
   table("1p.db", "trash_index", { owner: "leave" }, "The trash index, with the trash it indexes."),
   table("1p.db", "player_one_meta", { owner: "keepTarget" }, "Schema and migration markers of this instance."),
 

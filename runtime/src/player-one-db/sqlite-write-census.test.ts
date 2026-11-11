@@ -516,6 +516,11 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
     route: "sync",
     note: "schema step for project parents: adds projects.parent_id with its index and creates project_knowledge_settings, once from migratePlayerOneDb when 1p.db opens, before any handler or run exists.",
   },
+  "player-one-db/agent-profiles-schema.ts": {
+    store: "1p.db",
+    route: "sync",
+    note: "schema step for agent profiles: creates agent_profiles and its index (IF NOT EXISTS), once from migratePlayerOneDb when 1p.db opens, before any handler or run exists.",
+  },
   "engram/store.ts": { store: "1p.db", route: "sync" },
   "engram/state-revision.ts": {
     store: "1p.db",
@@ -552,6 +557,11 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
     store: "1p.db",
     route: "sync",
     note: "the card store (ui_instances): one row write per ui_show, ui_update, press, reopen or rebuild, on the gateway's 1p.db connection; operator- and agent-paced, not a hot loop.",
+  },
+  "agents/agent-profiles/store.ts": {
+    store: "1p.db",
+    route: "slot",
+    note: "which profile each agent has (agent_profiles): a chosen profile is one upsert through the slot when an agent is created or changed, and the boot fill's guessed rows are one BEGIN IMMEDIATE through the slot, after provisioning, only when a row is missing, stale or orphaned. The deleted agent's DELETE is synchronous. Operator- and agent-paced; nothing on a turn writes.",
   },
   "agents/sandbox/suggestions/record.ts": {
     store: "1p.db",

@@ -18,6 +18,7 @@ import {
   ENGRAM_AGENT_ID,
 } from "../projects/types.js";
 import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
+import { ensureAgentProfilesSchema } from "./agent-profiles-schema.js";
 import { ensureProjectParentsSchema } from "./project-parents-schema.js";
 import { ensureShareKindTables } from "./share-kinds-schema.js";
 import { ensureShareTables } from "./share-schema.js";
@@ -141,7 +142,14 @@ const SHARE_KINDS_FOLD_SCHEMA_VERSION = SHARING_SCHEMA_VERSION + 1;
  * `ensureProjectParentsSchema` in `project-parents-schema.ts`.
  */
 const PROJECT_PARENTS_SCHEMA_VERSION = SHARE_KINDS_FOLD_SCHEMA_VERSION + 1;
-export const PLAYER_ONE_DB_SCHEMA_VERSION = PROJECT_PARENTS_SCHEMA_VERSION;
+/**
+ * Agent profiles (private-repo/1p/plans/agent-profiles/PLAN.md): the
+ * `agent_profiles` table and its index, owned by `ensureAgentProfilesSchema`
+ * in `agent-profiles-schema.ts`. A new table only. Chained after project
+ * parents, never a literal.
+ */
+const AGENT_PROFILES_SCHEMA_VERSION = PROJECT_PARENTS_SCHEMA_VERSION + 1;
+export const PLAYER_ONE_DB_SCHEMA_VERSION = AGENT_PROFILES_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -2522,6 +2530,7 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
   ensureProjectDefaultWorkspaceColumn(db);
   ensureProjectLinkAccessColumn(db);
   ensureProjectParentsSchema(db);
+  ensureAgentProfilesSchema(db);
   ensureChatHistoryColumns(db);
   ensureSessionReportRepairColumns(db);
   ensureSessionIndexMetadataColumns(db);

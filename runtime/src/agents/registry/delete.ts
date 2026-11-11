@@ -19,6 +19,7 @@ import { playerOneStatePath, isWithin, resolvePlayerOneWorkspacesDir } from "../
 import { partitionBindingsForDeletedAgent } from "../../config/bindings.js";
 import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { deleteLinksForEntity } from "../../projects/store.js";
+import { deleteAgentProfileRow } from "../agent-profiles/store.js";
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
 import { isActiveSandboxMode } from "../sandbox/sandboxed-agents.js";
 import { trashAgentData } from "./trash-agent-data.js";
@@ -48,8 +49,8 @@ export interface TeardownReport {
  * rows (through their owner, `forgetAgentWorkspaces`: mount points, sync
  * baseline and log (#467), project links, a Fold detach, the published
  * deletion), its applied updates, its tags, its PROJECT MEMBERSHIPS and global
- * links, its contact card (which held its name), and its legacy context
- * defaults.
+ * links, its contact card (which held its name), its profile row, and its
+ * legacy context defaults.
  *
  * THE ONE REMOVAL FOR BOTH DELETES: this teardown's step 6 and the
  * `agents.delete` RPC. The RPC removed only the workspace row (D10), so a
@@ -78,6 +79,9 @@ export async function forgetDeletedAgentRows(
   // same id does not show its owner a predecessor's visitors.
   const { forgetSandboxSuggestions } = await import("../sandbox/suggestions/store.js");
   forgetSandboxSuggestions(agentId);
+  // Its profile row (1p.db), so an agent re-created under the same id starts
+  // with no profile chosen for a predecessor.
+  deleteAgentProfileRow(agentId);
   const { cleanupDeletedAgentLegacyContextDefaults } = await import("../../context-sources/service.js");
   return { legacyDefaultCount: cleanupDeletedAgentLegacyContextDefaults(agentId).legacyDefaultCount };
 }

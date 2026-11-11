@@ -32,6 +32,7 @@ import {
   renderLargeUploadSection,
 } from "../../workspaces/large-upload-tracker.js";
 import { agentNameFrom, runtimeFooterAgentName } from "../agent-name.js";
+import { resolveAgentPromptBlocks } from "../agent-profiles/resolve.js";
 import { recordPromptBuildPhase, turnTimingEnabled } from "../pi-embedded-runner/turn-timing-hooks.js";
 import { isAgentJailed } from "../policy/local-resource-principal.js";
 import {
@@ -379,6 +380,11 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     // --- Updates injection: disabled permanently.
     const updatesDirective = "";
 
+    // The blocks this agent's profile allows (agents/agent-profiles/). Each is
+    // a gate on top of the rules below, the jail's included, never a way round
+    // them; every shipped profile allows them all.
+    const promptBlocks = resolveAgentPromptBlocks(agentId);
+
     // --- Tiered skills injection: force-loaded (full content) + hinted (name+desc).
     // Gated by the skillPreload toggle in prompt config.
     // Our hook injects skills sections directly; Player One's native <available_skills>
@@ -410,6 +416,7 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
         gatewayChannel,
         event,
         pendingLargeUploads,
+        channelSkills: promptBlocks.channelSkills,
       });
       sharedSkillsPrompt = sections.shared;
       roleSpecificSkillsPrompt = sections.roleSpecific;
@@ -469,7 +476,9 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     // leaks an inaccessible platform surface across the jail boundary.
     const toolsPrompt = sandboxed
       ? ""
-      : [buildHintedToolsSection(toolsVisibility.hinted), buildToolsetsSection()].filter(Boolean).join("\n\n");
+      : [buildHintedToolsSection(toolsVisibility.hinted), promptBlocks.toolsetsTable ? buildToolsetsSection() : ""]
+          .filter(Boolean)
+          .join("\n\n");
 
     // Cards: the nano layer and the a2ui recipes' names, for an agent that
     // holds `ui_show` (a sandboxed one gets its own lines and the recipes that
@@ -480,14 +489,18 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     // here once, by its primary key, and only for an agent that holds the tool
     // and could see them; a lookup that fails lists none.
     const uiCardsProjectId =
-      !sandboxed && sessionKey && holdsUiShow(toolsVisibility) ? cardsProjectOf(sessionKey) : undefined;
-    const uiCardsSection = await buildUiCardsSection({
-      agentId,
-      sessionKey,
-      sandboxed,
-      tools: toolsVisibility,
-      projectId: uiCardsProjectId,
-    });
+      promptBlocks.cards && !sandboxed && sessionKey && holdsUiShow(toolsVisibility)
+        ? cardsProjectOf(sessionKey)
+        : undefined;
+    const uiCardsSection = promptBlocks.cards
+      ? await buildUiCardsSection({
+          agentId,
+          sessionKey,
+          sandboxed,
+          tools: toolsVisibility,
+          projectId: uiCardsProjectId,
+        })
+      : "";
 
     // Legacy preload directive -- kept as fallback if the new system has zero force-loaded skills
     // AND the old preloadSkills config exists. Will be removed once all agents migrate.
@@ -526,7 +539,9 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     // The operator, from their card, straight after ROLE.md: the notes for
     // a non-sandboxed agent in the operator's own chats, the name alone for a
     // sandboxed agent and in a chat somebody on another instance started.
-    const operatorBlock = buildOperatorPromptBlock(operatorFactsWithheld ? "name-only" : "notes");
+    const operatorBlock = promptBlocks.operatorCard
+      ? buildOperatorPromptBlock(operatorFactsWithheld ? "name-only" : "notes")
+      : "";
 
     const tBootstrap = Date.now();
     const bootstrapBlock = await buildBootstrapBlock({ promptConfig, workspaceDir, rendersHierarchy, operatorBlock });

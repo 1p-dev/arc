@@ -133,6 +133,13 @@ vi.mock("../projects/setup.js", () => ({
 vi.mock("../projects/entity-links.js", () => ({
   reconcileAgentProjectLinks: stepMocks.step("project-links", 0),
 }));
+vi.mock("../agents/agent-profiles/fill.js", () => ({
+  fillGuessedAgentProfiles: stepMocks.step("agent-profiles-fill", {
+    changed: 0,
+    failed: [],
+    registryUnreadable: false,
+  }),
+}));
 vi.mock("../connections/material-projector.js", () => ({
   projectConnectionBrokerMaterial: vi.fn(),
 }));
@@ -209,6 +216,7 @@ vi.mock("../knowledge/fold-heal.js", () => ({
   runFoldNoChunksHeal: stepMocks.step("fold-heal-chunks", { ran: false }),
 }));
 
+import { fillGuessedAgentProfiles } from "../agents/agent-profiles/fill.js";
 import type { PlayerOneConfig } from "../config/types.player-one.js";
 import {
   isOnboardingDone,
@@ -278,6 +286,14 @@ async function bootAndSettle(cfg: PlayerOneConfig): Promise<void> {
   }
 }
 
+/** The provisioning job's tail does real file reads; give one of its steps the IO turns to land. */
+async function settleStep(name: string): Promise<void> {
+  for (let i = 0; i < 400 && !stepMocks.order.includes(name); i += 1) {
+    await vi.advanceTimersByTimeAsync(10);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
 beforeEach(() => {
   // setImmediate stays real so bootAndSettle can yield to the IO loop.
   vi.useFakeTimers({
@@ -319,6 +335,7 @@ describe("runPlayerOneBootSequence", () => {
   it("fires every step exactly once, in the boot order the plugin ran", async () => {
     writeFileSync(join(workspace, "BOOTSTRAP.md"), "# bootstrap", "utf-8");
     await bootAndSettle(cfgWithWorkspace());
+    await settleStep("agent-profiles-fill");
 
     const once = (name: string) => stepMocks.order.filter((n) => n === name).length;
     for (const name of [
@@ -333,6 +350,7 @@ describe("runPlayerOneBootSequence", () => {
       "sandbox-cli",
       "profiles-load",
       "core-agents",
+      "agent-profiles-fill",
       "default-workspace",
       "project-defaults",
       "project-reconciler",
@@ -369,6 +387,26 @@ describe("runPlayerOneBootSequence", () => {
     expect(at("skills-sync")).toBeLessThan(at("sandbox-cli"));
     expect(at("sandbox-cli")).toBeLessThan(at("passthrough-reaper"));
     expect(at("passthrough-reaper")).toBeLessThan(at("gateway-warmup"));
+    // The agent-profile fill guesses from what provisioning's tool sweep
+    // settled, so it runs after it, in the same job.
+    expect(at("core-agents")).toBeLessThan(at("agent-profiles-fill"));
+  });
+
+  it("a failed agent-profile fill is logged and stops nothing after it", async () => {
+    writeFileSync(join(workspace, "BOOTSTRAP.md"), "# bootstrap", "utf-8");
+    vi.mocked(fillGuessedAgentProfiles).mockImplementationOnce(() => {
+      stepMocks.order.push("agent-profiles-fill");
+      throw new Error("1p.db is locked");
+    });
+    await bootAndSettle(cfgWithWorkspace());
+    await settleStep("init-updates");
+
+    expect(log.warn).toHaveBeenCalledWith(
+      expect.stringMatching(/^\[agent-profiles\] fill failed: .*1p\.db is locked$/),
+    );
+    // The step after it in the same job still ran, and no boot job failed.
+    expect(stepMocks.order.indexOf("agent-profiles-fill")).toBeLessThan(stepMocks.order.indexOf("init-updates"));
+    expect(bootJobLines.filter((line) => line.includes(BOOT_JOB_EVENTS.failed))).toEqual([]);
   });
 
   it("hands its background steps to the boot jobs: a close straight after boot stops the delayed ones before they run", async () => {
