@@ -95,6 +95,9 @@ function team(id: string, name: string): Team {
   };
 }
 
+/** What `teams.create` takes as a caller's own id: a UUID in lower case. */
+const TEAM_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 function Where() {
   return <output data-testid="location">{useLocation().pathname}</output>;
 }
@@ -212,7 +215,7 @@ describe("the Teams page follows the project on screen", () => {
     fireEvent.click(screen.getByRole("button", { name: "New team" }));
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Gamma" } });
     fireEvent.click(screen.getByRole("button", { name: "Create team" }));
-    await waitFor(() => expect(state.createTeam).toHaveBeenCalledWith(gateway, { name: "Gamma" }));
+    await waitFor(() => expect(state.createTeam).toHaveBeenCalledWith(gateway, { id: expect.stringMatching(TEAM_ID), name: "Gamma" }));
   });
 
   it("makes a new team in the project on screen and opens its Members tab", async () => {
@@ -224,6 +227,7 @@ describe("the Teams page follows the project on screen", () => {
     fireEvent.change(screen.getByLabelText("Summary"), { target: { value: "Writes things" } });
     fireEvent.click(screen.getByRole("button", { name: "Create team" }));
     await waitFor(() => expect(state.createTeam).toHaveBeenCalledWith(gateway, {
+      id: expect.stringMatching(TEAM_ID),
       name: "Gamma",
       summary: "Writes things",
       projectIds: ["project-a"],
@@ -290,6 +294,31 @@ describe("the New team dialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "New team" }));
     return within(await screen.findByRole("dialog"));
   }
+
+  it("sends one team id for every submit from one opening, and a new one when it opens again", async () => {
+    // A dropped answer: the team may have been made, so a retry must name the same one.
+    state.createTeam.mockRejectedValue(new TeamRefusalError("The connection closed.", "UNAVAILABLE", undefined, false));
+    const dialog = await openDialog();
+    fireEvent.change(dialog.getByLabelText("Name"), { target: { value: "Gamma" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Create team" }));
+    expect(await dialog.findByText("The connection closed.")).toBeInTheDocument();
+    fireEvent.click(dialog.getByRole("button", { name: "Create team" }));
+    await waitFor(() => expect(state.createTeam).toHaveBeenCalledTimes(2));
+    const sent = () => state.createTeam.mock.calls.map(([, input]) => (input as { id?: string }).id);
+    const [first, again] = sent();
+    expect(first).toMatch(TEAM_ID);
+    expect(again).toBe(first);
+
+    fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "New team" }));
+    const reopened = within(await screen.findByRole("dialog"));
+    fireEvent.change(reopened.getByLabelText("Name"), { target: { value: "Gamma" } });
+    fireEvent.click(reopened.getByRole("button", { name: "Create team" }));
+    await waitFor(() => expect(state.createTeam).toHaveBeenCalledTimes(3));
+    expect(sent()[2]).toMatch(TEAM_ID);
+    expect(sent()[2]).not.toBe(first);
+  });
 
   it("caps the name and the summary at the contract's length", async () => {
     const dialog = await openDialog();

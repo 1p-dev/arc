@@ -40,6 +40,12 @@ describe("teams calls use the contract's method names and params", () => {
     ["teams.list in a project", (g: GatewayClient) => listTeams(g, "p1"), "teams.list", { projectId: "p1" }],
     ["teams.get", (g: GatewayClient) => getTeam(g, "team-1", "p1"), "teams.get", { id: "team-1", projectId: "p1" }],
     ["teams.create", (g: GatewayClient) => createTeam(g, { name: "Research", projectIds: ["p1"] }), "teams.create", { name: "Research", projectIds: ["p1"] }],
+    [
+      "teams.create with the caller's own id",
+      (g: GatewayClient) => createTeam(g, { id: "0b9a3c1e-2f4d-4a5b-8c6d-7e8f9a0b1c2d", name: "Research" }),
+      "teams.create",
+      { id: "0b9a3c1e-2f4d-4a5b-8c6d-7e8f9a0b1c2d", name: "Research" },
+    ],
     ["teams.update", (g: GatewayClient) => updateTeam(g, "team-1", { summary: "New" }), "teams.update", { id: "team-1", summary: "New" }],
     ["teams.member.set", (g: GatewayClient) => setTeamMember(g, "team-1", { agentId: "a", reportsTo: null }), "teams.member.set", { teamId: "team-1", agentId: "a", reportsTo: null }],
     ["teams.member.remove", (g: GatewayClient) => removeTeamMember(g, "team-1", "a"), "teams.member.remove", { teamId: "team-1", agentId: "a" }],

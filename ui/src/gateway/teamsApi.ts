@@ -58,6 +58,12 @@ export type MemberInput = {
 };
 
 export type TeamCreateInput = {
+  /**
+   * The team's id, minted by the caller as a lower-case UUID (`newTeamId`).
+   * Sending it again answers the team it made and writes nothing, so a retry
+   * after a dropped answer, or a second submit, makes one team.
+   */
+  id?: string;
   name: string;
   summary?: string;
   description?: string;
@@ -162,6 +168,11 @@ export async function listTeams(gateway: GatewayClient, projectId?: string): Pro
 
 export function getTeam(gateway: GatewayClient, id: string, projectId?: string): Promise<Team> {
   return teamResult(gateway, "teams.get", { id, ...(projectId ? { projectId } : {}) });
+}
+
+/** A new team id in the form `teams.create` takes: a UUID in lower case, as `crypto.randomUUID` mints it. */
+export function newTeamId(): string {
+  return crypto.randomUUID();
 }
 
 export function createTeam(gateway: GatewayClient, input: TeamCreateInput): Promise<Team> {

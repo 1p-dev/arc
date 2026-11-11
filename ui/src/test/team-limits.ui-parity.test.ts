@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { newTeamId } from "@/gateway/teamsApi";
 import { TEAM_LIMITS } from "@/pages/teams/team-limits";
 
 /**
@@ -8,7 +9,7 @@ import { TEAM_LIMITS } from "@/pages/teams/team-limits";
  * module is read through import.meta.glob, as known-ui-routes.test.tsx reads
  * its runtime list, so the UI type-check never follows it.
  */
-const RUNTIME_TYPES = import.meta.glob<{ TEAM_LIMITS: Record<string, number> }>(
+const RUNTIME_TYPES = import.meta.glob<{ TEAM_LIMITS: Record<string, number>; TEAM_ID_PATTERN: string }>(
   "../../../runtime/src/teams/types.ts",
   { eager: true },
 );
@@ -28,5 +29,15 @@ describe("the page's team limits", () => {
   // file, never a reason to skip the comparison.
   it("are the runtime's TEAM_LIMITS, value for value", () => {
     expect(TEAM_LIMITS).toEqual(runtimeTypes().TEAM_LIMITS);
+  });
+});
+
+describe("a team id the page mints for New team", () => {
+  // teams.create refuses an id outside the pattern with an INVALID_REQUEST frame.
+  it("is one the runtime's teams.create takes, and new each time", () => {
+    const pattern = new RegExp(runtimeTypes().TEAM_ID_PATTERN);
+    const ids = Array.from({ length: 20 }, () => newTeamId());
+    for (const id of ids) expect(id).toMatch(pattern);
+    expect(new Set(ids).size).toBe(ids.length);
   });
 });
