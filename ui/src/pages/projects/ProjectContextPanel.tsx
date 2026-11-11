@@ -2,6 +2,7 @@ import {
   Fragment,
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -15,8 +16,6 @@ import {
   Loader2,
   Lock,
   Search,
-  Unplug,
-  X,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -33,6 +32,8 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { RemoteAgentBadge } from "@/components/agents/RemoteAgentBadge";
+import { SECTION_LIST_CLASS, SectionCount, SectionHeader } from "@/components/SectionHeader";
+import { SegmentedFilter } from "@/components/SegmentedFilter";
 import { isRemoteAgent } from "@/lib/agent-detail-policy";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -44,7 +45,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
@@ -98,9 +98,16 @@ import {
   type InheritanceActions,
   useInheritanceActions,
 } from "./knowledge/useInheritanceActions";
-import ProjectKnowledgeStickyHeader, {
-  PROJECT_KNOWLEDGE_SCOPE_NOTE_CLASS,
-} from "./ProjectKnowledgeStickyHeader";
+import { ProjectListToolbar } from "./ProjectListToolbar";
+import {
+  ProjectSelectionActions,
+  ProjectSelectionControls,
+} from "./ProjectSelectionControls";
+import {
+  PROJECT_CONNECTION_COPY,
+  PROJECT_CONNECTION_FILTERS,
+  connectionCountText,
+} from "./project-connections-copy";
 
 const PAGE_SIZE = 40;
 
@@ -283,15 +290,14 @@ export default function ProjectContextPanel({
   );
 
   return (
-    <div className="-mr-6 space-y-4" data-testid="project-knowledge-panel">
+    <div className="space-y-4" data-testid="project-knowledge-panel">
       {section === "agents" ? (
         <ProjectConnectionPanel
           key={`agents:${project.id}`}
           projectId={project.id}
           projectName={project.name}
           kind="agents"
-          title="Agents"
-          description="Agents in this project. Adding one also brings its primary Memory Space and own Workspace."
+          label="Agents"
           applyBulkUpdate={applyBulkUpdate}
           onRemove={setMembershipRemoval}
           disabled={mutationPending}
@@ -306,7 +312,6 @@ export default function ProjectContextPanel({
         >
         <TabsList
           variant="underline"
-          className="pr-6"
           aria-label="Project knowledge sections"
         >
           {KNOWLEDGE_SECTIONS.map((item) => (
@@ -327,8 +332,7 @@ export default function ProjectContextPanel({
             projectId={project.id}
             projectName={project.name}
             kind="memory_spaces"
-            title="Memory Spaces"
-            description="Shared Memory Spaces only. Agent-owned Memory Spaces follow their agents."
+            label="Memory Spaces"
             applyBulkUpdate={applyBulkUpdate}
             onRemove={setMembershipRemoval}
             disabled={mutationPending}
@@ -342,8 +346,7 @@ export default function ProjectContextPanel({
             projectId={project.id}
             projectName={project.name}
             kind="workspaces"
-            title="Workspaces"
-            description="Standalone working file areas. Project access does not attach Fold; enable it from a Workspace's Knowledge tab only when its files need semantic search. Agent-owned and Memory Space Workspaces follow their owners."
+            label="Workspaces"
             applyBulkUpdate={applyBulkUpdate}
             onRemove={setMembershipRemoval}
             disabled={mutationPending}
@@ -351,14 +354,13 @@ export default function ProjectContextPanel({
           />
         </TabsContent>
 
-        <TabsContent value="fold-sources" className="mt-5">
+        <TabsContent value="fold-sources" className="mt-5 space-y-10">
           <ProjectConnectionPanel
             key={`fold-source-connections:${project.id}`}
             projectId={project.id}
             projectName={project.name}
             kind="sources"
-            title="Fold Sources"
-            description="Fold projects this project can search. Projects indexed on this instance's own Fold appear here ready to connect; another server's Fold is added below and needs its own key."
+            label="Fold Sources"
             applyBulkUpdate={applyBulkUpdate}
             onRemove={setMembershipRemoval}
             disabled={mutationPending}
@@ -447,63 +449,10 @@ export default function ProjectContextPanel({
   );
 }
 
-function ProjectSelectionActions({
-  pendingAction,
-  disabled,
-  onAdd,
-  onRemove,
-}: {
-  pendingAction: string | null;
-  disabled: boolean;
-  onAdd: () => void;
-  onRemove: () => void;
-}) {
-  return (
-    <div
-      className="flex min-w-0 flex-wrap items-center gap-1.5"
-      data-testid="project-selection-actions"
-    >
-      {pendingAction ? (
-        <span
-          className="flex min-h-11 items-center gap-1.5 text-xs text-muted-foreground sm:min-h-8"
-          role="status"
-        >
-          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          Applying {pendingAction}…
-        </span>
-      ) : null}
-      <div className="flex min-w-0 flex-1 gap-1.5 sm:flex-none">
-          <Button
-            type="button"
-            size="sm"
-            className="min-h-11 flex-1 px-3 text-xs sm:h-8 sm:min-h-8 sm:flex-none"
-            disabled={disabled}
-            onClick={onAdd}
-          >
-            <Check className="h-3.5 w-3.5" />
-            Add selected
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className="min-h-11 flex-1 px-3 text-xs text-destructive hover:text-destructive sm:h-8 sm:min-h-8 sm:flex-none"
-            disabled={disabled}
-            onClick={onRemove}
-          >
-            <Unplug className="h-3.5 w-3.5" />
-            Remove selected
-          </Button>
-      </div>
-    </div>
-  );
-}
-
 function ConnectionPicker({
   projectId,
   projectName,
   kind,
-  description,
   selected,
   setSelected,
   policyUpdatingId,
@@ -515,7 +464,6 @@ function ConnectionPicker({
   projectId: string;
   projectName: string;
   kind: ContextConnectionKind;
-  description: string;
   selected: Set<string>;
   setSelected: Dispatch<SetStateAction<Set<string>>>;
   policyUpdatingId?: string | null;
@@ -528,6 +476,8 @@ function ConnectionPicker({
   onRemoveItem: (item: KnowledgeInspectItem) => void;
   selectionActions: ReactNode;
 }) {
+  const headingId = useId();
+  const copy = PROJECT_CONNECTION_COPY[kind];
   const [query, setQuery] = useState("");
   const [membership, setMembership] =
     useState<ContextConnectionMembershipFilter>("all");
@@ -587,325 +537,270 @@ function ConnectionPicker({
   ));
 
   return (
-    <div className="min-w-0">
-      <ProjectKnowledgeStickyHeader className="pr-6">
-        <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
-          <p className={cn(PROJECT_KNOWLEDGE_SCOPE_NOTE_CLASS, "min-w-0")}>
-            {description}
-          </p>
-          <div
-            className="flex min-h-11 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground sm:min-h-8 sm:justify-end"
-            data-testid="project-connection-metadata"
+    <section aria-labelledby={headingId} className="min-w-0 space-y-5" data-testid={`${kind}-connections`}>
+      <SectionHeader
+        headingId={headingId}
+        testId="project-section-header"
+        title={copy.title}
+        description={copy.description}
+        // No count while the list is out or after it failed: a number from the
+        // last view would say something the list below does not.
+        count={
+          result.isPending || result.isError ? undefined : (
+            <SectionCount value={total} label={connectionCountText(copy, total, membership, debouncedQuery)} />
+          )
+        }
+      />
+
+      <div className="space-y-4">
+        <ProjectListToolbar
+          search={{ value: query, onChange: setQuery, label: `Search ${copy.plural}` }}
+          filter={
+            <SegmentedFilter
+              value={membership}
+              onChange={(next) => setMembership(next)}
+              options={PROJECT_CONNECTION_FILTERS}
+              label={`Show ${copy.plural}`}
+            />
+          }
+        />
+
+        <div className={SECTION_LIST_CLASS}>
+          <ProjectSelectionControls
+            selectedCount={selected.size}
+            canSelectLoaded={selectableItems.length > 0 && !allLoadedSelected}
+            onSelectLoaded={() => {
+              setSelected((current) => {
+                const next = new Set(current);
+                for (const item of selectableItems) next.add(item.id);
+                return next;
+              });
+            }}
+            onClear={() => setSelected(new Set())}
           >
-            {selected.size > 0 ? (
-              <span className="whitespace-nowrap" aria-live="polite">
-                {selected.size} {kind === "memory_spaces" ? "Memory Space" : kind.slice(0, -1)}
-                {selected.size === 1 ? "" : "s"} selected
-              </span>
-            ) : null}
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              className="min-h-11 px-2 text-xs sm:h-8 sm:min-h-8"
-              disabled={selectableItems.length === 0 || allLoadedSelected}
-              onClick={() => {
-                setSelected((current) => {
-                  const next = new Set(current);
-                  for (const item of selectableItems) next.add(item.id);
-                  return next;
-                });
-              }}
-            >
-              Select loaded
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              className="min-h-11 px-2 text-xs sm:h-8 sm:min-h-8"
-              disabled={selected.size === 0}
-              onClick={() => setSelected(new Set())}
-            >
-              Clear selected
-            </Button>
-            <span
-              className="ml-1 shrink-0 whitespace-nowrap"
-              aria-live="polite"
-            >
-              {total} result{total === 1 ? "" : "s"}
-            </span>
-          </div>
-        </div>
-        <div className="mt-2 flex min-w-0 flex-col gap-2 lg:flex-row lg:items-center">
-          <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row">
-            <div className="relative min-w-0 flex-1">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder={`Search ${kind === "memory_spaces" ? "Memory Spaces" : kind}…`}
-                aria-label={`Search ${kind === "memory_spaces" ? "Memory Spaces" : kind}`}
-                className={cn("h-11 pl-9 sm:h-8", query && "pr-11")}
-              />
-              {query ? (
+            {selectionActions}
+          </ProjectSelectionControls>
+
+          <div
+            className="divide-y divide-border"
+            data-testid={`${kind}-connection-list`}
+          >
+            {result.isPending ? (
+              <div className="flex min-h-48 items-center justify-center gap-2 text-sm text-muted-foreground" role="status">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Loading connections…
+              </div>
+            ) : result.isError ? (
+              <div className="flex min-h-48 flex-col items-center justify-center gap-3 p-4 text-center">
+                <p className="text-sm text-destructive">
+                  {result.error instanceof Error
+                    ? result.error.message
+                    : "Could not load connections."}
+                </p>
                 <Button
                   type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="absolute right-0 top-0 h-11 w-11 cursor-pointer text-muted-foreground hover:text-foreground sm:h-8 sm:w-8"
-                  aria-label={`Clear ${kind === "memory_spaces" ? "Memory Spaces" : kind} search`}
-                  onClick={() => setQuery("")}
+                  variant="outline"
+                  className="min-h-11"
+                  onClick={() => void result.refetch()}
                 >
-                  <X className="h-4 w-4" />
+                  Try again
                 </Button>
-              ) : null}
-            </div>
-            <Select
-              value={membership}
-              onValueChange={(value) =>
-                setMembership(value as ContextConnectionMembershipFilter)
-              }
-            >
-              <SelectTrigger
-                className="h-11 w-full text-xs sm:h-8 sm:w-36"
-                aria-label={`Filter ${kind} by project membership`}
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All</SelectItem>
-                <SelectItem value="linked">In project</SelectItem>
-                <SelectItem value="available">Available</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          {selectionActions ? (
-            <div className="flex min-w-0 flex-wrap items-center gap-1 lg:shrink-0">
-              {selectionActions}
-            </div>
-          ) : null}
-        </div>
-      </ProjectKnowledgeStickyHeader>
-
-      <div
-        className="divide-y divide-border"
-        data-testid={`${kind}-connection-list`}
-      >
-        {result.isPending ? (
-          <div className="flex min-h-48 items-center justify-center gap-2 text-sm text-muted-foreground" role="status">
-            <Loader2 className="h-4 w-4 animate-spin" />
-            Loading connections…
-          </div>
-        ) : result.isError ? (
-          <div className="flex min-h-48 flex-col items-center justify-center gap-3 p-4 text-center">
-            <p className="text-sm text-destructive">
-              {result.error instanceof Error
-                ? result.error.message
-                : "Could not load connections."}
-            </p>
-            <Button
-              type="button"
-              variant="outline"
-              className="min-h-11"
-              onClick={() => void result.refetch()}
-            >
-              Try again
-            </Button>
-          </div>
-        ) : visibleItems.length === 0 && removedGroups.length === 0 ? (
-          <div className="flex min-h-48 flex-col items-center justify-center gap-2 p-4 text-center">
-            <Search className="h-6 w-6 text-muted-foreground/60" />
-            <p className="text-sm font-medium">No matching items</p>
-            <p className="text-xs text-muted-foreground">
-              Change the search or membership filter.
-            </p>
-          </div>
-        ) : (
-          visibleItems.map((item, index) => {
-            const mutable = item.membershipMutable;
-            const fromAbove = inheritedOnlyFrom(item);
-            const knowledgeItem = isKnowledgeItem(item) ? item : null;
-            const directPolicy =
-              (item.entityType === "memory" || item.entityType === "workspace") &&
-              item.linked &&
-              item.membershipMutable;
-            const checkboxId = `context-${kind}-${item.id}`;
-            const itemDescription = describeItem(item);
-            return (
-              <Fragment key={item.id}>
-                {index === removedAt ? removedLines : null}
-                <div
-                  className="flex min-h-16 flex-col items-stretch gap-2 py-1 pr-2 [content-visibility:auto] [contain-intrinsic-size:0_64px] sm:flex-row sm:items-center sm:py-0"
-                >
-                  <label
-                    htmlFor={fromAbove ? undefined : checkboxId}
-                    className={cn(
-                      "flex min-h-16 min-w-0 flex-1 items-center gap-3 px-3 py-2 sm:px-4",
-                      mutable
-                        ? "cursor-pointer"
-                        : fromAbove
-                          ? null
-                          : "cursor-not-allowed opacity-75",
-                    )}
-                  >
-                    {fromAbove ? (
-                      // A row from a project above is changed with its own
-                      // control, never in a bulk selection; the gap keeps it
-                      // in line with the rows that have a checkbox.
-                      <span className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    ) : (
-                      <Checkbox
-                        id={checkboxId}
-                        checked={selected.has(item.id)}
-                        disabled={!mutable}
-                        onCheckedChange={(checked) =>
-                          updateSelection(setSelected, item.id, checked === true)
-                        }
-                      />
-                    )}
-                    <span className="min-w-0 flex-1">
-                      <span className="flex flex-wrap items-center gap-1.5">
-                        <span className="truncate text-sm font-medium">{item.name}</span>
-                        {fromAbove ? null : (
-                          <Badge
-                            variant={item.membership === "available" ? "outline" : "secondary"}
-                            className="text-[10px]"
-                          >
-                            {describeMembership(item)}
-                          </Badge>
+              </div>
+            ) : visibleItems.length === 0 && removedGroups.length === 0 ? (
+              <div className="flex min-h-48 flex-col items-center justify-center gap-2 p-4 text-center">
+                <Search className="h-6 w-6 text-muted-foreground/60" />
+                <p className="text-sm font-medium">No matching items</p>
+                <p className="text-xs text-muted-foreground">
+                  Change the search or membership filter.
+                </p>
+              </div>
+            ) : (
+              visibleItems.map((item, index) => {
+                const mutable = item.membershipMutable;
+                const fromAbove = inheritedOnlyFrom(item);
+                const knowledgeItem = isKnowledgeItem(item) ? item : null;
+                const directPolicy =
+                  (item.entityType === "memory" || item.entityType === "workspace") &&
+                  item.linked &&
+                  item.membershipMutable;
+                const checkboxId = `context-${kind}-${item.id}`;
+                const itemDescription = describeItem(item);
+                return (
+                  <Fragment key={item.id}>
+                    {index === removedAt ? removedLines : null}
+                    <div
+                      className="flex min-h-16 flex-col items-stretch gap-2 py-1 pr-2 [content-visibility:auto] [contain-intrinsic-size:0_64px] sm:flex-row sm:items-center sm:py-0"
+                    >
+                      <label
+                        htmlFor={fromAbove ? undefined : checkboxId}
+                        className={cn(
+                          "flex min-h-16 min-w-0 flex-1 items-center gap-3 px-3 py-2 sm:px-4",
+                          mutable
+                            ? "cursor-pointer"
+                            : fromAbove
+                              ? null
+                              : "cursor-not-allowed opacity-75",
                         )}
-                        {knowledgeItem?.fromProject && knowledgeItem.membership !== "inherited" ? (
-                          <FromProjectChip fromProject={knowledgeItem.fromProject} />
-                        ) : null}
-                        {knowledgeItem?.passOn === false ? <NotPassedOnChip /> : null}
-                        {!mutable && !fromAbove ? (
-                          <Badge variant="outline" className="text-[10px]">
-                            <Lock className="mr-1 h-3 w-3" /> Locked
-                          </Badge>
-                        ) : null}
-                        {(item.entityType === "memory" || item.entityType === "workspace") &&
-                        item.global ? (
-                          <Badge variant="secondary" className="text-[10px]">
-                            Global
-                          </Badge>
-                        ) : null}
-                        {item.entityType === "workspace" && item.binding === "bound" ? (
-                          <Badge variant="done" className="text-[10px]">
-                            <Check aria-hidden="true" /> Fold connected
-                          </Badge>
-                        ) : item.entityType === "workspace" && item.binding === "source_unavailable" ? (
-                          <Badge variant="destructive" className="text-[10px]">
-                            Fold unavailable
-                          </Badge>
-                        ) : item.entityType === "memory" ? (
-                          <Badge
-                            variant={item.binding === "bound" ? "outline" : "destructive"}
-                            className="text-[10px]"
-                          >
-                            {item.binding === "bound" ? "Fold connected" : "Missing Fold binding"}
-                          </Badge>
-                        ) : null}
-                        {item.entityType === "agent" && item.sandboxed ? (
-                          <Badge variant="outline" className="text-[10px]">
-                            Sandboxed
-                          </Badge>
-                        ) : null}
-                        {/* Membership is the ONE thing a person may change about
-                            an agent another installation shares (operator ruling,
-                            2026-09-20: the local receiver puts it wherever it
-                            likes), so this picker is exactly where they need to
-                            be able to tell one apart from an agent of ours. */}
-                        {item.entityType === "agent" && isRemoteAgent(item) ? <RemoteAgentBadge /> : null}
-                      </span>
-                      {itemDescription ? (
-                        <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-                          {itemDescription}
-                        </span>
-                      ) : null}
-                    </span>
-                  </label>
-                  {directPolicy || fromAbove || knowledgeItem?.passOn !== undefined ? (
-                    <div className="flex items-center gap-1 px-3 pb-2 sm:px-4 sm:pb-0 sm:pl-0">
-                      {(item.entityType === "memory" || item.entityType === "workspace") &&
-                      directPolicy ? (
-                        <>
-                          <Select
-                            value={item.linkPolicy ?? "use"}
-                            disabled={policyUpdatingId === item.id}
-                            onValueChange={(value) =>
-                              onLinkPolicyChange?.(
-                                item.id,
-                                value as ContextConnectionLinkPolicy,
-                              )
+                      >
+                        {fromAbove ? (
+                          // A row from a project above is changed with its own
+                          // control, never in a bulk selection; the gap keeps it
+                          // in line with the rows that have a checkbox.
+                          <span className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        ) : (
+                          <Checkbox
+                            id={checkboxId}
+                            checked={selected.has(item.id)}
+                            disabled={!mutable}
+                            onCheckedChange={(checked) =>
+                              updateSelection(setSelected, item.id, checked === true)
                             }
-                          >
-                            <SelectTrigger
-                              className="h-11 min-w-0 flex-1 text-xs sm:h-8 sm:w-40 sm:flex-none"
-                              aria-label={`How agents use ${item.name}`}
-                            >
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="use">
-                                {knowledgeAccessLabel("use", item.entityType)}
-                              </SelectItem>
-                              <SelectItem value="manage">
-                                {knowledgeAccessLabel("manage", item.entityType)}
-                              </SelectItem>
-                            </SelectContent>
-                          </Select>
-                          <span className="sr-only" aria-live="polite">
-                            {policyUpdatingId === item.id
-                              ? `Updating ${item.name}`
-                              : knowledgeAccessLabel(
-                                  item.linkPolicy ?? "use",
-                                  item.entityType,
-                                )}
+                          />
+                        )}
+                        <span className="min-w-0 flex-1">
+                          <span className="flex flex-wrap items-center gap-1.5">
+                            <span className="truncate text-sm font-medium">{item.name}</span>
+                            {fromAbove ? null : (
+                              <Badge
+                                variant={item.membership === "available" ? "outline" : "secondary"}
+                                className="text-[10px]"
+                              >
+                                {describeMembership(item)}
+                              </Badge>
+                            )}
+                            {knowledgeItem?.fromProject && knowledgeItem.membership !== "inherited" ? (
+                              <FromProjectChip fromProject={knowledgeItem.fromProject} />
+                            ) : null}
+                            {knowledgeItem?.passOn === false ? <NotPassedOnChip /> : null}
+                            {!mutable && !fromAbove ? (
+                              <Badge variant="outline" className="text-[10px]">
+                                <Lock className="mr-1 h-3 w-3" /> Locked
+                              </Badge>
+                            ) : null}
+                            {(item.entityType === "memory" || item.entityType === "workspace") &&
+                            item.global ? (
+                              <Badge variant="secondary" className="text-[10px]">
+                                Global
+                              </Badge>
+                            ) : null}
+                            {item.entityType === "workspace" && item.binding === "bound" ? (
+                              <Badge variant="done" className="text-[10px]">
+                                <Check aria-hidden="true" /> Fold connected
+                              </Badge>
+                            ) : item.entityType === "workspace" && item.binding === "source_unavailable" ? (
+                              <Badge variant="destructive" className="text-[10px]">
+                                Fold unavailable
+                              </Badge>
+                            ) : item.entityType === "memory" ? (
+                              <Badge
+                                variant={item.binding === "bound" ? "outline" : "destructive"}
+                                className="text-[10px]"
+                              >
+                                {item.binding === "bound" ? "Fold connected" : "Missing Fold binding"}
+                              </Badge>
+                            ) : null}
+                            {item.entityType === "agent" && item.sandboxed ? (
+                              <Badge variant="outline" className="text-[10px]">
+                                Sandboxed
+                              </Badge>
+                            ) : null}
+                            {/* Membership is the ONE thing a person may change about
+                                an agent another installation shares (operator ruling,
+                                2026-09-20: the local receiver puts it wherever it
+                                likes), so this picker is exactly where they need to
+                                be able to tell one apart from an agent of ours. */}
+                            {item.entityType === "agent" && isRemoteAgent(item) ? <RemoteAgentBadge /> : null}
                           </span>
-                        </>
-                      ) : null}
-                      {fromAbove && knowledgeItem ? (
-                        <InheritedAccessSelect
-                          itemName={item.name}
-                          entityType={knowledgeItem.entityType}
-                          fromProject={fromAbove}
-                          projectName={projectName}
-                          updating={inheritance.updatingIds.has(item.id)}
-                          onChange={(access) => inheritance.setAccess(knowledgeItem, access)}
-                        />
-                      ) : null}
-                      {knowledgeItem?.passOn !== undefined ? (
-                        <PassOnMenu
-                          itemName={item.name}
-                          passOn={knowledgeItem.passOn}
-                          receivers={passOnReceivers}
-                          updating={inheritance.updatingIds.has(item.id)}
-                          onPassOnChange={(passOn) => inheritance.setPassOn(knowledgeItem, passOn)}
-                          onRemove={
-                            knowledgeItem.membership === "direct" && knowledgeItem.membershipMutable
-                              ? () => onRemoveItem(knowledgeItem)
-                              : undefined
-                          }
-                        />
+                          {itemDescription ? (
+                            <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                              {itemDescription}
+                            </span>
+                          ) : null}
+                        </span>
+                      </label>
+                      {directPolicy || fromAbove || knowledgeItem?.passOn !== undefined ? (
+                        <div className="flex items-center gap-1 px-3 pb-2 sm:px-4 sm:pb-0 sm:pl-0">
+                          {(item.entityType === "memory" || item.entityType === "workspace") &&
+                          directPolicy ? (
+                            <>
+                              <Select
+                                value={item.linkPolicy ?? "use"}
+                                disabled={policyUpdatingId === item.id}
+                                onValueChange={(value) =>
+                                  onLinkPolicyChange?.(
+                                    item.id,
+                                    value as ContextConnectionLinkPolicy,
+                                  )
+                                }
+                              >
+                                <SelectTrigger
+                                  className="h-11 min-w-0 flex-1 text-xs sm:h-8 sm:w-40 sm:flex-none"
+                                  aria-label={`How agents use ${item.name}`}
+                                >
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="use">
+                                    {knowledgeAccessLabel("use", item.entityType)}
+                                  </SelectItem>
+                                  <SelectItem value="manage">
+                                    {knowledgeAccessLabel("manage", item.entityType)}
+                                  </SelectItem>
+                                </SelectContent>
+                              </Select>
+                              <span className="sr-only" aria-live="polite">
+                                {policyUpdatingId === item.id
+                                  ? `Updating ${item.name}`
+                                  : knowledgeAccessLabel(
+                                      item.linkPolicy ?? "use",
+                                      item.entityType,
+                                    )}
+                              </span>
+                            </>
+                          ) : null}
+                          {fromAbove && knowledgeItem ? (
+                            <InheritedAccessSelect
+                              itemName={item.name}
+                              entityType={knowledgeItem.entityType}
+                              fromProject={fromAbove}
+                              projectName={projectName}
+                              updating={inheritance.updatingIds.has(item.id)}
+                              onChange={(access) => inheritance.setAccess(knowledgeItem, access)}
+                            />
+                          ) : null}
+                          {knowledgeItem?.passOn !== undefined ? (
+                            <PassOnMenu
+                              itemName={item.name}
+                              passOn={knowledgeItem.passOn}
+                              receivers={passOnReceivers}
+                              updating={inheritance.updatingIds.has(item.id)}
+                              onPassOnChange={(passOn) => inheritance.setPassOn(knowledgeItem, passOn)}
+                              onRemove={
+                                knowledgeItem.membership === "direct" && knowledgeItem.membershipMutable
+                                  ? () => onRemoveItem(knowledgeItem)
+                                  : undefined
+                              }
+                            />
+                          ) : null}
+                        </div>
                       ) : null}
                     </div>
-                  ) : null}
-                </div>
-              </Fragment>
-            );
-          })
-        )}
-        {result.isPending || result.isError || removedAt < visibleItems.length ? null : removedLines}
-        <div ref={sentinelRef} className="h-px" aria-hidden="true" />
-        {isFetchingNextPage ? (
-          <div className="flex min-h-11 items-center justify-center gap-2 text-xs text-muted-foreground" role="status">
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            Loading more…
+                  </Fragment>
+                );
+              })
+            )}
+            {result.isPending || result.isError || removedAt < visibleItems.length ? null : removedLines}
+            <div ref={sentinelRef} className="h-px" aria-hidden="true" />
+            {isFetchingNextPage ? (
+              <div className="flex min-h-11 items-center justify-center gap-2 text-xs text-muted-foreground" role="status">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                Loading more…
+              </div>
+            ) : null}
           </div>
-        ) : null}
+        </div>
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -943,8 +838,7 @@ function ProjectConnectionPanel({
   projectId,
   projectName,
   kind,
-  title,
-  description,
+  label,
   applyBulkUpdate,
   onRemove,
   disabled,
@@ -953,8 +847,8 @@ function ProjectConnectionPanel({
   projectId: string;
   projectName: string;
   kind: ContextConnectionKind;
-  title: string;
-  description: string;
+  /** The tab's name, which the confirmations and the "applied" notice use. */
+  label: string;
   applyBulkUpdate: (
     request: ContextConnectionsBulkUpdateRequest,
     action: string,
@@ -1006,10 +900,10 @@ function ProjectConnectionPanel({
     }
     const result = await applyBulkUpdate(
       membershipRequest("ensure"),
-      `${title} membership`,
+      `${label} membership`,
     );
     if (result) setSelected(new Set());
-  }, [applyBulkUpdate, kind, membershipRequest, title]);
+  }, [applyBulkUpdate, kind, label, membershipRequest]);
 
   const applyLinkPolicy = useCallback(async () => {
     const result = await applyBulkUpdate(
@@ -1076,7 +970,6 @@ function ProjectConnectionPanel({
         projectId={projectId}
         projectName={projectName}
         kind={kind}
-        description={description}
         selected={selected}
         setSelected={setSelected}
         policyUpdatingId={policyUpdatingId}
@@ -1086,12 +979,13 @@ function ProjectConnectionPanel({
         selectionActions={selected.size > 0 ? (
           <ProjectSelectionActions
             pendingAction={pendingAction}
-            disabled={disabled}
+            addDisabled={disabled}
+            removeDisabled={disabled}
             onAdd={() => void addSelected()}
             onRemove={() =>
               onRemove({
                 request: membershipRequest("remove"),
-                title: `Remove selected ${title.toLowerCase()} from this project?`,
+                title: `Remove selected ${label.toLowerCase()} from this project?`,
                 description:
                   kind === "agents"
                     ? "This removes the selected agents, their primary Memory Spaces and their own Workspaces from this project. Shared resources stay if they are connected separately."

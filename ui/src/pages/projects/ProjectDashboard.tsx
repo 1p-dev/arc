@@ -2,6 +2,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -23,7 +24,6 @@ import {
   Network,
   Pencil,
   Plus,
-  Search,
   Sparkles,
   Workflow,
   X,
@@ -33,6 +33,7 @@ import { toast } from "sonner";
 import PageShell from "@/components/PageShell";
 import { ProjectPicker } from "@/components/ProjectPicker";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
+import { SECTION_LIST_CLASS, SectionCount, SectionHeader } from "@/components/SectionHeader";
 import { CreateProjectDialog } from "@/components/projects/CreateProjectDialog";
 import { ProjectAvatarPicker } from "@/components/projects/ProjectAvatarPicker";
 import { ProjectOverviewParent } from "@/components/projects/ProjectOverviewParent";
@@ -103,9 +104,11 @@ import {
   useSiteAssist,
 } from "@/site-assist/SiteAssistContext";
 
-import ProjectKnowledgeStickyHeader, {
-  PROJECT_KNOWLEDGE_SCOPE_NOTE_CLASS,
-} from "./ProjectKnowledgeStickyHeader";
+import { ProjectListToolbar } from "./ProjectListToolbar";
+import {
+  ProjectSelectionActions,
+  ProjectSelectionControls,
+} from "./ProjectSelectionControls";
 import { Notice, NoticeText } from "@/components/ui/notice";
 
 const ENTITY_PAGE_SIZE = 20;
@@ -170,6 +173,14 @@ const MANAGE_SECTIONS = MEMBERSHIP_SECTIONS.filter(
     type: ResourceEntityType;
   } => section.type === "contact_list" || section.type === "team",
 );
+
+const RESOURCE_SECTION_TITLES: Record<MembershipEntityType, string> = {
+  job: "Jobs in this project",
+  flow: "Flows in this project",
+  scheduled_task: "Scheduled tasks in this project",
+  contact_list: "Contact lists in this project",
+  team: "Teams in this project",
+};
 
 const RESOURCE_SECTION_DESCRIPTIONS: Record<MembershipEntityType, string> = {
   job: "Jobs assigned to this project. Moving a job here removes it from its previous project.",
@@ -1650,7 +1661,7 @@ function ProjectMembershipEditor({
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [working, setWorking] = useState(false);
   const [seededType, setSeededType] = useState(activeType);
-  const searchInputRef = useRef<HTMLInputElement>(null);
+  const headingId = useId();
   const listRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
   if (seededType !== activeType) {
@@ -1689,6 +1700,10 @@ function ProjectMembershipEditor({
   const selectedItems = entities[activeType].filter((entity) =>
     selected.has(entity.id),
   );
+  // Counted among the rows the table lists, so it can never read more than its total.
+  const assignedCount = entities[activeType].filter((entity) =>
+    links[activeType].has(entity.id),
+  ).length;
   const addable = selectedItems.filter(
     (entity) => !links[activeType].has(entity.id),
   );
@@ -1745,192 +1760,158 @@ function ProjectMembershipEditor({
       {sections.map(({ type }) => (
         <TabsContent key={type} value={type} className="mt-5">
           {type === activeType ? (
-            <>
-              <ProjectKnowledgeStickyHeader>
-                <p className={PROJECT_KNOWLEDGE_SCOPE_NOTE_CLASS}>
-                  {RESOURCE_SECTION_DESCRIPTIONS[activeType]}
-                </p>
-                <div className="mt-3 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                  <div className="flex min-w-0 flex-1 items-center gap-3">
-                    {entities[activeType].length > ENTITY_PAGE_SIZE ? (
-                      <div className="relative w-full max-w-md">
-                        <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                        <Input
-                          ref={searchInputRef}
-                          value={query}
-                          onChange={(event) => {
-                            setQuery(event.target.value);
+            <section aria-labelledby={headingId} className="space-y-5" data-testid="project-membership-section">
+              <SectionHeader
+                headingId={headingId}
+                testId="project-section-header"
+                title={RESOURCE_SECTION_TITLES[activeType]}
+                description={RESOURCE_SECTION_DESCRIPTIONS[activeType]}
+                count={
+                  <SectionCount value={assignedCount} total={entities[activeType].length} label="assigned" />
+                }
+              />
+
+              <div className="space-y-4">
+                <ProjectListToolbar
+                  search={
+                    entities[activeType].length > ENTITY_PAGE_SIZE
+                      ? {
+                          value: query,
+                          onChange: (value) => {
+                            setQuery(value);
                             setVisibleCount(ENTITY_PAGE_SIZE);
                             setSelected(new Set());
-                          }}
-                          placeholder={`Search ${lowerLabel}...`}
-                          className={cn("pl-9", query ? "pr-11" : null)}
-                        />
-                        {query ? (
-                          <button
-                            type="button"
-                            aria-label={`Clear ${lowerLabel} search`}
-                            className="absolute right-0 top-0 flex h-10 w-11 items-center justify-center"
-                            onMouseDown={(event) => event.preventDefault()}
-                            onClick={() => {
-                              setQuery("");
-                              setVisibleCount(ENTITY_PAGE_SIZE);
-                              setSelected(new Set());
-                              searchInputRef.current?.focus();
-                            }}
-                          >
-                            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-muted text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
-                              <X className="h-3.5 w-3.5" />
-                            </span>
-                          </button>
-                        ) : null}
-                      </div>
-                    ) : (
-                      <p className="text-sm text-muted-foreground">
-                        {entities[activeType].length} {lowerLabel}
-                      </p>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                      variant="outline"
-                      disabled={working || addable.length === 0}
-                      onClick={() => void apply(addable, "link")}
-                    >
-                      {working ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <Check className="h-4 w-4" />
-                      )}
-                      {singleProject ? "Move selected here" : "Add selected"}
-                    </Button>
-                    {!singleProject || project.id !== DEFAULT_PROJECT_ID ? (
-                      <Button
-                        variant="outline"
-                        disabled={working || removable.length === 0}
-                        onClick={() => void apply(removable, "unlink")}
-                      >
-                        Remove selected
-                      </Button>
-                    ) : null}
-                  </div>
-                </div>
-              </ProjectKnowledgeStickyHeader>
+                          },
+                          label: `Search ${lowerLabel}`,
+                        }
+                      : undefined
+                  }
+                />
 
-                {filtered.length === 0 ? (
-                  <p className="py-14 text-center text-sm text-muted-foreground">
-                    No {lowerLabel} found.
-                  </p>
-                ) : (
-                  <div className="relative max-h-[min(60dvh,48rem)] overflow-hidden">
-                    <div
-                      ref={listRef}
-                      data-testid="project-membership-list"
-                      className="scrollbar-none max-h-[min(60dvh,48rem)] divide-y divide-border overflow-y-auto"
-                      onScroll={(event) => {
-                        const list = event.currentTarget;
-                        if (
-                          canLoadMore &&
-                          list.scrollHeight -
-                            list.scrollTop -
-                            list.clientHeight <=
-                            200
-                        )
-                          loadMore();
-                      }}
-                    >
-                      <div className="sticky top-0 z-10 flex min-h-11 items-center gap-3 bg-muted px-4 text-xs text-muted-foreground">
-                        <Checkbox
-                          checked={visibleSelected}
-                          disabled={working || selectableVisible.length === 0}
-                          aria-label={`Select all loaded ${lowerLabel}`}
-                          onCheckedChange={(checked) => {
-                            setSelected((current) => {
-                              const next = new Set(current);
-                              for (const entity of selectableVisible) {
-                                if (checked === true) next.add(entity.id);
-                                else next.delete(entity.id);
-                              }
-                              return next;
-                            });
-                          }}
-                        />
-                        <span className="flex-1">Select loaded</span>
-                        <span>{links[activeType].size} assigned</span>
-                      </div>
-                      {visible.map((entity) => {
-                        const assigned = links[activeType].has(entity.id);
-                        const locked = lockedLinks[activeType].has(entity.id);
-                        const canRemove =
-                          !locked &&
-                          !(singleProject && project.id === DEFAULT_PROJECT_ID);
-                        return (
-                          <div
-                            key={entity.id}
-                            className="flex min-h-14 items-center gap-3 px-4 py-2 [content-visibility:auto] [contain-intrinsic-size:0_56px]"
-                          >
-                            <Checkbox
-                              checked={selected.has(entity.id)}
-                              disabled={working || locked}
-                              aria-label={`Select ${entity.name}`}
-                              onCheckedChange={(checked) => {
-                                setSelected((current) => {
-                                  const next = new Set(current);
-                                  if (checked === true) next.add(entity.id);
-                                  else next.delete(entity.id);
-                                  return next;
-                                });
-                              }}
-                            />
-                            <span className="min-w-0 flex-1">
-                              <span className="block truncate text-sm font-medium">
-                                {entity.name}
+                <div className={cn(SECTION_LIST_CLASS, "overflow-hidden")}>
+                  <ProjectSelectionControls
+                    selectedCount={selected.size}
+                    canSelectLoaded={!working && selectableVisible.length > 0 && !visibleSelected}
+                    onSelectLoaded={() => {
+                      setSelected((current) => {
+                        const next = new Set(current);
+                        for (const entity of selectableVisible) next.add(entity.id);
+                        return next;
+                      });
+                    }}
+                    onClear={() => setSelected(new Set())}
+                  >
+                    <ProjectSelectionActions
+                      pendingAction={working ? "project change" : null}
+                      addLabel={singleProject ? "Move selected here" : "Add selected"}
+                      addDisabled={working || addable.length === 0}
+                      onAdd={() => void apply(addable, "link")}
+                      onRemove={
+                        !singleProject || project.id !== DEFAULT_PROJECT_ID
+                          ? () => void apply(removable, "unlink")
+                          : undefined
+                      }
+                      removeDisabled={working || removable.length === 0}
+                    />
+                  </ProjectSelectionControls>
+
+                  {filtered.length === 0 ? (
+                    <p className="px-4 py-10 text-center text-sm text-muted-foreground">
+                      No {lowerLabel} found.
+                    </p>
+                  ) : (
+                    <div className="relative max-h-[min(60dvh,48rem)] overflow-hidden">
+                      <div
+                        ref={listRef}
+                        data-testid="project-membership-list"
+                        className="scrollbar-none max-h-[min(60dvh,48rem)] divide-y divide-border overflow-y-auto"
+                        onScroll={(event) => {
+                          const list = event.currentTarget;
+                          if (
+                            canLoadMore &&
+                            list.scrollHeight -
+                              list.scrollTop -
+                              list.clientHeight <=
+                              200
+                          )
+                            loadMore();
+                        }}
+                      >
+                        {visible.map((entity) => {
+                          const assigned = links[activeType].has(entity.id);
+                          const locked = lockedLinks[activeType].has(entity.id);
+                          const canRemove =
+                            !locked &&
+                            !(singleProject && project.id === DEFAULT_PROJECT_ID);
+                          return (
+                            <div
+                              key={entity.id}
+                              className="flex min-h-14 items-center gap-3 px-4 py-2 [content-visibility:auto] [contain-intrinsic-size:0_56px]"
+                            >
+                              <Checkbox
+                                checked={selected.has(entity.id)}
+                                disabled={working || locked}
+                                aria-label={`Select ${entity.name}`}
+                                onCheckedChange={(checked) => {
+                                  setSelected((current) => {
+                                    const next = new Set(current);
+                                    if (checked === true) next.add(entity.id);
+                                    else next.delete(entity.id);
+                                    return next;
+                                  });
+                                }}
+                              />
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-sm font-medium">
+                                  {entity.name}
+                                </span>
+                                <span className="block truncate text-xs text-muted-foreground">
+                                  {entity.id}
+                                </span>
                               </span>
-                              <span className="block truncate text-xs text-muted-foreground">
-                                {entity.id}
-                              </span>
-                            </span>
-                            {locked ? (
-                              <Badge variant="secondary">All projects</Badge>
-                            ) : assigned ? (
-                              <Badge variant="secondary">Assigned</Badge>
-                            ) : null}
-                            {assigned ? (
-                              canRemove ? (
+                              {locked ? (
+                                <Badge variant="secondary">All projects</Badge>
+                              ) : assigned ? (
+                                <Badge variant="secondary">Assigned</Badge>
+                              ) : null}
+                              {assigned ? (
+                                canRemove ? (
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    disabled={working}
+                                    onClick={() => void apply([entity], "unlink")}
+                                  >
+                                    Remove
+                                  </Button>
+                                ) : null
+                              ) : (
                                 <Button
                                   variant="ghost"
                                   size="sm"
                                   disabled={working}
-                                  onClick={() => void apply([entity], "unlink")}
+                                  onClick={() => void apply([entity], "link")}
                                 >
-                                  Remove
+                                  {singleProject ? "Move here" : "Add"}
                                 </Button>
-                              ) : null
-                            ) : (
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                disabled={working}
-                                onClick={() => void apply([entity], "link")}
-                              >
-                                {singleProject ? "Move here" : "Add"}
-                              </Button>
-                            )}
-                          </div>
-                        );
-                      })}
-                      {canLoadMore ? (
-                        <div
-                          ref={sentinelRef}
-                          className="h-px w-full"
-                          aria-hidden="true"
-                        />
-                      ) : null}
+                              )}
+                            </div>
+                          );
+                        })}
+                        {canLoadMore ? (
+                          <div
+                            ref={sentinelRef}
+                            className="h-px w-full"
+                            aria-hidden="true"
+                          />
+                        ) : null}
+                      </div>
+                      <OverlayScrollbar scrollRef={listRef} alwaysVisible />
                     </div>
-                    <OverlayScrollbar scrollRef={listRef} alwaysVisible />
-                  </div>
-                )}
-            </>
+                  )}
+                </div>
+              </div>
+            </section>
           ) : null}
         </TabsContent>
       ))}

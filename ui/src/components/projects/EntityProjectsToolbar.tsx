@@ -1,6 +1,5 @@
-import { SEGMENTED_ITEM_CLASS, SEGMENTED_TRACK_CLASS } from "@/components/segmented-track";
+import { SegmentedFilter } from "@/components/SegmentedFilter";
 import { ShellSearchField } from "@/components/shell/ShellSearchField";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
 export type EntityProjectsFilter = "all" | "assigned" | "unassigned";
 
@@ -43,29 +42,16 @@ export function EntityProjectsToolbar({
         className="w-full sm:w-72"
       />
       {filter && onFilterChange ? (
-        <ToggleGroup
-          type="single"
+        <SegmentedFilter
           value={filter}
-          onValueChange={(value) => {
-            if (value) onFilterChange(value as EntityProjectsFilter);
-          }}
-          aria-label="Show projects"
-          className={SEGMENTED_TRACK_CLASS}
-        >
-          {FILTERS.map(({ value, label }) => (
-            <ToggleGroupItem key={value} value={value} className={SEGMENTED_ITEM_CLASS}>
-              {label}
-              {value !== "all" && counts ? (
-                // The margin is the gap on screen (a flex row drops a lone space); the space is for the
-                // segment's name, which reads "Assigned 37" and not "Assigned37".
-                <>
-                  {" "}
-                  <span className="ml-1 tabular-nums text-muted-foreground">{counts[value]}</span>
-                </>
-              ) : null}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
+          onChange={onFilterChange}
+          label="Show projects"
+          options={FILTERS.map(({ value, label }) => ({
+            value,
+            label,
+            count: value !== "all" && counts ? counts[value] : undefined,
+          }))}
+        />
       ) : null}
       {query.trim() ? (
         <span aria-live="polite" className="whitespace-nowrap text-xs tabular-nums text-muted-foreground">

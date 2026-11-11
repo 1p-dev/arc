@@ -162,7 +162,7 @@ describe("FoldSourcesPanel", () => {
 
     expect(await screen.findByText("No standalone Fold sources")).toBeInTheDocument();
     expect(
-      screen.getByText(/Sources attached to a Memory Space or Workspace follow that resource/),
+      screen.getByText(/a source attached to a Memory Space or Workspace follows that resource/),
     ).toBeInTheDocument();
     expect(state.gateway.request).toHaveBeenCalledWith("fold_sources.list", {
       project: project.id,
@@ -337,19 +337,19 @@ describe("FoldSourcesPanel", () => {
     expect(screen.queryByRole("button", { name: "Load more" })).not.toBeInTheDocument();
     const list = screen.getByRole("list", { name: "Standalone Fold sources" });
     expect(list).not.toHaveClass("overflow-y-auto");
-    expect(list).not.toHaveClass("rounded-lg", "border", "bg-card");
+    // The list is the project page's one surface card, like every table on it.
+    expect(list).toHaveClass("rounded-xl", "bg-card", "shadow-surface", "divide-y");
     expect(state.intersectionOptions?.root).toBeNull();
-    const scopeNote = screen.getByText(/Manually added standalone Fold sources only/);
-    const toolbar = scopeNote.closest('[data-testid="project-knowledge-toolbar"]');
-    expect(toolbar).not.toBeNull();
-    expect(toolbar).toHaveClass("top-[45px]", "bg-background/95", "z-[9]");
+    const toolbar = screen.getByTestId("project-list-toolbar");
+    expect(toolbar).not.toHaveClass("sticky");
+    expect(screen.queryByTestId("project-knowledge-toolbar")).not.toBeInTheDocument();
     expect(
-      within(toolbar as HTMLElement).getByRole("searchbox", {
-        name: "Search Fold sources",
-      }),
-    ).toHaveClass("sm:h-8");
+      within(toolbar).getByRole("searchbox", {
+        name: "Search added Fold Sources",
+      }).closest("[data-shell-search-field]"),
+    ).not.toBeNull();
     expect(
-      within(toolbar as HTMLElement).getByRole("button", {
+      within(toolbar).getByRole("button", {
         name: "Add Fold Source",
       }),
     ).toHaveClass("sm:h-8");
@@ -373,7 +373,7 @@ describe("FoldSourcesPanel", () => {
       cursor: "page-two",
     });
 
-    const search = screen.getByRole("searchbox", { name: "Search Fold sources" });
+    const search = screen.getByRole("searchbox", { name: "Search added Fold Sources" });
     fireEvent.change(search, { target: { value: "research" } });
     await waitFor(
       () =>
@@ -384,10 +384,7 @@ describe("FoldSourcesPanel", () => {
         }),
       { timeout: 1_500 },
     );
-    fireEvent.click(screen.getByRole("button", { name: "Clear Fold source search" }));
+    fireEvent.change(search, { target: { value: "" } });
     expect(search).toHaveValue("");
-    expect(
-      screen.queryByRole("button", { name: "Clear Fold source search" }),
-    ).not.toBeInTheDocument();
   });
 });

@@ -523,39 +523,28 @@ describe("Project Knowledge context connections", () => {
       screen.getByRole("checkbox", { name: /System observer/ }),
     ).toBeDisabled();
     expect(screen.queryByRole("tablist", { name: "Project knowledge sections" })).not.toBeInTheDocument();
-    expect(screen.getByTestId("project-knowledge-panel")).toHaveClass("-mr-6");
+    // The section sits inside the page's gutters: no negative margin out to the edge.
+    expect(screen.getByTestId("project-knowledge-panel")).not.toHaveClass("-mr-6");
 
-    const actions = screen.getByTestId("project-selection-actions");
-    const toolbar = actions.closest('[data-testid="project-knowledge-toolbar"]');
-    expect(toolbar).not.toBeNull();
-    expect(toolbar).toHaveClass("sticky", "z-[9]", "pr-6");
-    expect(toolbar).not.toHaveClass("border-b");
-    expect(actions).not.toHaveClass("border-t");
-    const metadata = screen.getByTestId("project-connection-metadata");
-    expect(toolbar).toContainElement(metadata);
-    expect(Array.from(metadata.children).map((child) => child.textContent)).toEqual([
-      "1 agent selected",
-      "Select loaded",
-      "Clear selected",
-      "3 results",
-    ]);
+    const toolbar = screen.getByTestId("project-list-toolbar");
+    expect(toolbar).not.toHaveClass("sticky");
+    expect(screen.queryByTestId("project-knowledge-toolbar")).not.toBeInTheDocument();
     expect(
-      within(metadata).queryByRole("button", { name: "Add selected" }),
-    ).not.toBeInTheDocument();
-    expect(
-      within(toolbar as HTMLElement).getByRole("textbox", {
-        name: "Search agents",
-      }),
+      within(toolbar).getByRole("searchbox", { name: "Search agents" }),
     ).toBeInTheDocument();
+    // The bulk controls are the first row of the list's own card, not part of the search row.
+    const controls = screen.getByTestId("project-selection-controls");
+    expect(toolbar).not.toContainElement(controls);
+    expect(controls.nextElementSibling).toBe(screen.getByTestId("agents-connection-list"));
     expect(
-      within(toolbar as HTMLElement).getByRole("button", {
-        name: "Select loaded",
-      }),
+      within(controls).getAllByRole("button").map((button) => button.textContent),
+    ).toEqual(["Select loaded", "Clear selected", "Add selected", "Remove selected"]);
+    expect(within(controls).getByText("1 selected")).toBeInTheDocument();
+    expect(
+      within(controls).getByRole("button", { name: "Select loaded" }),
     ).toHaveClass("sm:h-8");
     expect(
-      within(toolbar as HTMLElement).getByRole("button", {
-        name: "Add selected",
-      }),
+      within(controls).getByRole("button", { name: "Add selected" }),
     ).toHaveClass("sm:h-8");
     expect(
       screen.queryByText(/Select one or more agents to update this project/),
@@ -586,7 +575,7 @@ describe("Project Knowledge context connections", () => {
     ]);
     expect(
       screen.getByRole("tablist", { name: "Project knowledge sections" }),
-    ).toHaveClass("pr-6");
+    ).not.toHaveClass("pr-6");
     expect(
       await screen.findByRole("combobox", {
         name: "How agents use Research",
@@ -634,13 +623,11 @@ describe("Project Knowledge context connections", () => {
     });
     fireEvent.click(await screen.findByRole("checkbox", { name: /Analyst/ }));
 
-    fireEvent.change(screen.getByRole("textbox", { name: "Search agents" }), {
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search agents" }), {
       target: { value: "later" },
     });
     expect(await screen.findByText("No matching items")).toBeInTheDocument();
-    expect(
-      screen.getByText(/2 agents selected/),
-    ).toBeInTheDocument();
+    expect(screen.getByText("2 selected")).toBeInTheDocument();
     expect(
       state.gateway.request.mock.calls.some(
         ([method, params]) =>
@@ -904,7 +891,7 @@ describe("Project Knowledge context connections", () => {
     expect(screen.queryByText("Remove selected agents from this project?")).not.toBeInTheDocument();
     expect(screen.queryByTestId("project-selection-actions")).not.toBeInTheDocument();
     expect(
-      screen.getByRole("textbox", { name: "Search agents" }),
+      screen.getByRole("searchbox", { name: "Search agents" }),
     ).toBeInTheDocument();
   });
 });
