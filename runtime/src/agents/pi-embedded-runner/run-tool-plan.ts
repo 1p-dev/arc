@@ -41,7 +41,8 @@ export interface RunToolPlan {
    * and no `cache_control`. Invariant for the life of the session, including
    * across a `tools_load`: a loaded tool STAYS here and is surfaced by its
    * `tool_reference`, because promoting it into the kernel would reorder the
-   * array and cost the entire cache rather than nothing.
+   * array and cost the entire cache rather than nothing. The one exception is
+   * per run and lives on `heldAtRunStart`: a held tool nothing reveals.
    */
   readonly deferred: readonly string[];
   /**
@@ -56,6 +57,15 @@ export interface RunToolPlan {
    */
   readonly fingerprint: string;
   readonly origin: RunToolPlanOrigin;
+  /**
+   * The tools the session already held when THIS run began (its row's
+   * `loadedTools`). Set per run by `withSessionLoads`, never by derivation and
+   * never in the fingerprint: the remembered plan is the session's, this is the
+   * run's. The payload wrapper reads it to tell a load the transcript reveals
+   * (a `tool_reference` on its `tools_load` result) from one nothing reveals,
+   * such as a tool a delivery wrote to the row before the run.
+   */
+  readonly heldAtRunStart?: readonly string[];
 }
 
 /**
@@ -121,4 +131,19 @@ export function createRunToolPlan(params: {
     fingerprint: params.fingerprint,
     origin: "derived",
   });
+}
+
+/**
+ * This run's view of a session's plan: the same lists and fingerprint, plus
+ * what the session already held at the start of the run.
+ *
+ * The remembered plan is handed back by identity for the life of its
+ * fingerprint, so the loads ride on a copy and never on that object. An inert
+ * plan, and a run that holds nothing, get the plan itself.
+ */
+export function withSessionLoads(plan: RunToolPlan, loaded: readonly string[]): RunToolPlan {
+  if (!isRunToolPlanActive(plan) || loaded.length === 0) {
+    return plan;
+  }
+  return Object.freeze({ ...plan, heldAtRunStart: Object.freeze([...new Set(loaded)]) });
 }

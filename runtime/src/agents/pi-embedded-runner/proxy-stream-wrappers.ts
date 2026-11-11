@@ -160,7 +160,8 @@ function markLastImmediateAnthropicTool(arr: unknown[], cacheControl: AnthropicC
  *
  * `cache_control` is not touched here. `markLastImmediateAnthropicTool` runs
  * straight after, strips every tool marker and places exactly one on the last
- * non-deferred entry, which after this reordering is the last kernel tool.
+ * non-deferred entry, which after this reordering is the last kernel tool, or
+ * the last tool kept in full behind it (see the two cases in the body).
  */
 /**
  * Names the payload's transcript CALLS but never reveals.
@@ -221,12 +222,20 @@ function applyRunToolPlanToAnthropicTools(arr: unknown[], plan: RunToolPlan | un
     return;
   }
   const active = plan as RunToolPlan;
-  // The one case where pi's transcript beats the plan: a tool the context
+  // Where pi's transcript beats the plan, the first case: a tool the context
   // already CALLS with no reference to reveal it. Deferring it would hide a
   // schema the transcript depends on; leaving it immediate costs one re-cache
   // on a turn whose context has changed shape anyway (compaction, a rewind, a
   // voice mode flip). Empty for every ordinary turn, so nothing else moves.
   const usedWithoutReference = anthropicToolNamesUsedWithoutReference(messages);
+  // The second case: a tool the session already holds that pi left immediate.
+  // pi defers a name only when a `tools_load` result in the transcript names
+  // it, so a tool written straight to the row (the reply tool a delivery gives
+  // a session before its run, a pin on another session) is immediate here and
+  // nothing in the transcript would ever reveal it. Deferring it would declare
+  // a tool the run counts as loaded and the model cannot see. A tool the
+  // transcript does reveal arrives from pi already deferred and is untouched.
+  const held = new Set(active.heldAtRunStart ?? []);
   const entries: Record<string, unknown>[] = [];
   for (const entry of arr) {
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
@@ -248,9 +257,10 @@ function applyRunToolPlanToAnthropicTools(arr: unknown[], plan: RunToolPlan | un
     const name = typeof entry.name === "string" ? entry.name : undefined;
     const deferredIndex = name === undefined ? undefined : deferredRank.get(name);
     if (deferredIndex !== undefined) {
-      if (name !== undefined && entry.defer_loading !== true && usedWithoutReference.has(name)) {
-        // pi left it immediate because the context calls it and nothing
-        // reveals it. Keep its full schema on this request.
+      if (name !== undefined && entry.defer_loading !== true && (usedWithoutReference.has(name) || held.has(name))) {
+        // pi left it immediate because the context calls it, or the session
+        // holds it, and nothing reveals it. Keep its full schema on this
+        // request.
         unplannedImmediate.push(entry);
         continue;
       }
@@ -695,7 +705,8 @@ function createAnthropicCacheControlWrapper(
           const tools = payloadObj?.tools;
           if (Array.isArray(tools)) {
             // Order and mark first, so the breakpoint below lands on the last
-            // KERNEL tool rather than on whatever pi happened to leave last.
+            // tool kept in full (the kernel's, or a held one behind it) rather
+            // than on whatever pi happened to leave last.
             applyRunToolPlanToAnthropicTools(tools, toolPlan, payloadObj.messages);
             const cacheControl = nativeCacheControl ?? findAnthropicPayloadCacheControl(payloadObj);
             if (cacheControl) {

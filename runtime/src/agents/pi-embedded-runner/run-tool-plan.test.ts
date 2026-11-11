@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { createRunToolPlan, INERT_RUN_TOOL_PLAN, isDeferredToolName, isRunToolPlanActive } from "./run-tool-plan.js";
+import {
+  createRunToolPlan,
+  INERT_RUN_TOOL_PLAN,
+  isDeferredToolName,
+  isRunToolPlanActive,
+  withSessionLoads,
+} from "./run-tool-plan.js";
 
 const base = { kernel: ["tools_load", "tools_search"], enabled: true, fingerprint: "fp-1" };
 
@@ -61,5 +67,26 @@ describe("run tool plan contract", () => {
     const plan = createRunToolPlan({ ...base, deferred: ["a"] });
     expect(Object.isFrozen(plan)).toBe(true);
     expect(Object.isFrozen(plan.deferred)).toBe(true);
+  });
+
+  describe("a run's view of the session's loads", () => {
+    const plan = createRunToolPlan({ ...base, deferred: ["oc_resource_status", "teammate"] });
+
+    it("carries the loads on a copy and leaves the remembered plan, its lists and fingerprint alone", () => {
+      const run = withSessionLoads(plan, ["teammate", "teammate"]);
+      expect(run).not.toBe(plan);
+      expect(run.heldAtRunStart).toEqual(["teammate"]);
+      expect(run.kernel).toBe(plan.kernel);
+      expect(run.deferred).toBe(plan.deferred);
+      expect(run.fingerprint).toBe(plan.fingerprint);
+      expect(plan.heldAtRunStart).toBeUndefined();
+      expect(Object.isFrozen(run)).toBe(true);
+      expect(Object.isFrozen(run.heldAtRunStart)).toBe(true);
+    });
+
+    it("hands back the plan itself when the run holds nothing or the plan is inert", () => {
+      expect(withSessionLoads(plan, [])).toBe(plan);
+      expect(withSessionLoads(INERT_RUN_TOOL_PLAN, ["teammate"])).toBe(INERT_RUN_TOOL_PLAN);
+    });
   });
 });

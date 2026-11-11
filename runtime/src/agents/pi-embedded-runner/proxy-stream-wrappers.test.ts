@@ -8,7 +8,7 @@ import {
   createOpenRouterSystemCacheWrapper,
   createOpenRouterWrapper,
 } from "./proxy-stream-wrappers.js";
-import { createRunToolPlan, INERT_RUN_TOOL_PLAN } from "./run-tool-plan.js";
+import { createRunToolPlan, INERT_RUN_TOOL_PLAN, withSessionLoads } from "./run-tool-plan.js";
 import { withFinalSystemContextForCache } from "./system-prompt-cache-context.js";
 import { withTrailingModelContext } from "./trailing-model-context.js";
 
@@ -838,6 +838,109 @@ describe("proxy stream wrappers", () => {
       ]);
       expect(out.tools.slice(2).every((tool) => tool.defer_loading === true)).toBe(true);
       expect(out.tools[1].cache_control).toEqual({ type: "ephemeral", ttl: "1h" });
+    });
+
+    // A tool written straight to the row (the reply tool a delivery gives a
+    // session before its run) has no `tools_load` result in the transcript, so
+    // pi leaves it immediate and nothing would ever reveal it. Declaring it
+    // deferred anyway hid it from the model while the run counted it loaded
+    // (roll 14: a placed manager on Claude loaded `teammate_send` instead of
+    // the `teammate` its row held).
+    it("keeps a tool the session already holds in full when nothing in the transcript reveals it", () => {
+      const held = withSessionLoads(plan, ["oc_resource_status"]);
+
+      const out = run(piPayload({ kernel, universe, loaded: [] }), held);
+
+      expect(out.tools.map((tool) => tool.name)).toEqual([
+        "tools_search",
+        "tools_load",
+        "oc_resource_status",
+        "audio_say",
+        "web_search",
+      ]);
+      expect(out.tools[2].defer_loading).toBeUndefined();
+      expect(out.tools.slice(3).every((tool) => tool.defer_loading === true)).toBe(true);
+      expect(out.tools.filter((tool) => tool.cache_control)).toHaveLength(1);
+      expect(out.tools[2].cache_control).toEqual({ type: "ephemeral", ttl: "1h" });
+    });
+
+    it("still defers a held tool the transcript reveals, byte for byte as if it were not held", () => {
+      const revealed = run(
+        {
+          ...piPayload({ kernel, universe, loaded: ["oc_resource_status"] }),
+          messages: messagesCalling("oc_resource_status", { reference: "oc_resource_status" }),
+        } as unknown as { tools: ToolEntry[] },
+        withSessionLoads(plan, ["oc_resource_status"]),
+      );
+
+      expect(JSON.stringify(revealed.tools)).toEqual(
+        JSON.stringify(run(piPayload({ kernel, universe, loaded: [] }), plan).tools),
+      );
+    });
+
+    it("sends a byte-identical tools array when the model loads another tool while one is held", () => {
+      // The held tool is full and fixed; a mid-session load of another tool
+      // moves nothing, because pi puts that one in the deferred tail it was in.
+      const held = withSessionLoads(plan, ["oc_resource_status"]);
+
+      const before = run(piPayload({ kernel, universe, loaded: [] }), held);
+      const after = run(piPayload({ kernel, universe, loaded: ["web_search"] }), held);
+
+      expect(JSON.stringify(after.tools)).toEqual(JSON.stringify(before.tools));
+    });
+
+    it("orders two held tools by the plan, whichever order the row holds them in", () => {
+      const forward = run(
+        piPayload({ kernel, universe, loaded: [] }),
+        withSessionLoads(plan, ["audio_say", "web_search"]),
+      );
+      const reversed = run(
+        piPayload({ kernel, universe, loaded: [] }),
+        withSessionLoads(plan, ["web_search", "audio_say"]),
+      );
+
+      expect(forward.tools.map((tool) => tool.name)).toEqual([
+        "tools_search",
+        "tools_load",
+        "audio_say",
+        "web_search",
+        "oc_resource_status",
+      ]);
+      expect(JSON.stringify(reversed.tools)).toEqual(JSON.stringify(forward.tools));
+      expect(forward.tools[3].cache_control).toEqual({ type: "ephemeral", ttl: "1h" });
+    });
+
+    it("moves nothing for a held name that is a kernel tool", () => {
+      const untouched = run(piPayload({ kernel, universe, loaded: [] }), plan);
+      const out = run(piPayload({ kernel, universe, loaded: [] }), withSessionLoads(plan, ["tools_load"]));
+
+      expect(JSON.stringify(out.tools)).toEqual(JSON.stringify(untouched.tools));
+    });
+
+    it("keeps a held tool in full on the path with no explicit cache control too", () => {
+      // The generic-cache-setting path shapes the tools array the same way; only
+      // the marker placement differs, and it leaves pi's markers alone.
+      const payload = piPayload({ kernel, universe, loaded: [] });
+      const baseStreamFn: StreamFn = (_model, _context, options) => {
+        options?.onPayload?.(payload, {} as Model<"anthropic">);
+        return createAssistantMessageEventStream();
+      };
+      const wrapped = createAnthropicNativeCacheControlWrapper(
+        baseStreamFn,
+        { cacheRetention: "long" },
+        withSessionLoads(plan, ["oc_resource_status"]),
+      );
+      void wrapped(anthropicModel, { messages: [] } as Context, { onPayload: () => undefined });
+
+      expect(payload.tools.map((tool) => tool.name)).toEqual([
+        "tools_search",
+        "tools_load",
+        "oc_resource_status",
+        "audio_say",
+        "web_search",
+      ]);
+      expect(payload.tools[2].defer_loading).toBeUndefined();
+      expect(payload.tools.slice(3).every((tool) => tool.defer_loading === true)).toBe(true);
     });
 
     it("sends a byte-identical tools array before and after a mid-session load", () => {

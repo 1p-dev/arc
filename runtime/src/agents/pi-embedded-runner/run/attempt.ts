@@ -185,7 +185,7 @@ import {
   resolveProviderFirstContentTimeoutMs,
   wrapStreamFnFirstContentTimeout,
 } from "../provider-first-content-timeout.js";
-import { isRunToolPlanActive } from "../run-tool-plan.js";
+import { isRunToolPlanActive, withSessionLoads } from "../run-tool-plan.js";
 import { clearActiveEmbeddedRun, setActiveEmbeddedRun, updateActiveEmbeddedRunSnapshot } from "../runs.js";
 import { buildEmbeddedSandboxInfo } from "../sandbox-info.js";
 import { prewarmSessionFile, trackSessionManagerAccess } from "../session-manager-cache.js";
@@ -3147,7 +3147,11 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         params.thinkLevel,
         sessionAgentId,
         effectiveWorkspace,
-        turnToolPlan,
+        // The session's loads as this run began, read where the dispatch set
+        // was: a tool written to the row before the run (the reply tool a
+        // delivery gives) has no transcript reference, so the payload wrapper
+        // must not declare it deferred.
+        withSessionLoads(turnToolPlan, toolVisibilityInputs?.loadedTools ?? []),
       );
       // xAI on Responses falls back to Chat Completions for an account the
       // Responses surface refuses before any output (HTTP 403), re-entering the
