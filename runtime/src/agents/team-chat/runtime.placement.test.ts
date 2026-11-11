@@ -4,8 +4,13 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
+import { validateAgentParams } from "../../gateway/protocol/index.js";
 import type { ArcTeamFields } from "../../sessions/arc-team.js";
-import { buildTeamChatInboundSystemContext, type TeamChatRecord } from "../../sessions/team-chat.js";
+import {
+  buildTeamChatInboundSystemContext,
+  type TeamChatCausalChain,
+  type TeamChatRecord,
+} from "../../sessions/team-chat.js";
 import { placeWork } from "../../teams/placement/placement.runtime.js";
 import { chooserOf, judgeOf, LEGAL, OPS, testAgents } from "../../teams/placement/placement.test-helpers.js";
 import type { PlacementRequest } from "../../teams/placement/types.js";
@@ -49,7 +54,9 @@ const config = {
 
 const STARTER = "agent:main:subagent:contracts";
 
-function harness(params: { starter?: Partial<SessionEntry>; fits?: Record<string, number> } = {}) {
+function harness(
+  params: { starter?: Partial<SessionEntry>; fits?: Record<string, number>; chain?: TeamChatCausalChain } = {},
+) {
   const calls: Array<{ method: string; params?: Record<string, unknown> }> = [];
   const delivered: DeliverSessionInputParams[] = [];
   const arcWrites: Array<Record<string, unknown>> = [];
@@ -64,6 +71,7 @@ function harness(params: { starter?: Partial<SessionEntry>; fits?: Record<string
     {
       agentSessionKey: STARTER,
       config,
+      ...(params.chain ? { teamChatChain: params.chain } : {}),
       callGateway: gateway as never,
       // The starter's row, read as the requester check reads it.
       loadSessionEntry: ((sessionKey: string) => ({
@@ -152,6 +160,28 @@ describe("a start that names no agent", () => {
     expect(teamWrites).toEqual([{ sessionKey: expect.stringMatching(/^agent:lex:/), team: LEGAL.id }]);
     expect(arcWrites).toEqual([{ sessionKey: expect.stringMatching(/^agent:lex:/), role: "reviewer" }]);
     expect(record()?.team).toEqual({ id: LEGAL.id, name: "Legal", role: "reviewer" });
+  });
+
+  // The durable queue hands each delivery to the `agent` method, which refuses
+  // a property its schema does not declare: a record the start writes must be
+  // one it accepts, or the start is accepted and its message never runs.
+  it("delivers a first message the agent method accepts, with its team and a chain a denied turn marked", async () => {
+    const { execute, record } = harness({
+      starter: { team: LEGAL.id },
+      chain: { id: "chain-1", hop: 1, deviceDenial: "hosted-chat" },
+    });
+    await execute(start());
+
+    expect(record()?.chain).toEqual({ id: "chain-1", hop: 2, deviceDenial: "hosted-chat" });
+    expect(record()?.team).toEqual({ id: LEGAL.id, name: "Legal", role: "reviewer" });
+    expect(
+      validateAgentParams({
+        message: "Review the attached NDA for risks.",
+        sessionKey: record()?.toSessionKey,
+        idempotencyKey: "delivery-1",
+        teamChat: { record: record() },
+      }),
+    ).toBe(true);
   });
 
   it("tells the new chat its team and role once, on the start's message, and never again", async () => {

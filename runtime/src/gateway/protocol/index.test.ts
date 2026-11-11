@@ -189,4 +189,30 @@ describe("validateAgentParams", () => {
     expect(validateAgentParams(delivery({ id: "t-1", name: "Legal" }))).toBe(true);
     expect(validateAgentParams(delivery({ id: "t-1", name: "Legal", title: "Legal reviewer" }))).toBe(false);
   });
+
+  // A send from a turn that may not reach the operator's paired devices marks
+  // its chain, and every waking delivery carries the chain; undeclared, the
+  // delivery was accepted by the tool and refused at dispatch.
+  it("accepts the device mark a waking delivery's chain carries, and nothing beside it", () => {
+    const delivery = (chain: Record<string, unknown>) => ({
+      message: "Hello",
+      sessionKey: "agent:general:subagent:a2a-test",
+      idempotencyKey: "delivery-1",
+      teamChat: {
+        record: {
+          threadId: "thread-1",
+          fromAgentId: "main",
+          fromSessionKey: "agent:main:main",
+          toAgentId: "general",
+          deliveryMode: "wake",
+          direction: "incoming",
+          chain,
+        },
+      },
+    });
+    expect(validateAgentParams(delivery({ id: "chain-1", hop: 2, deviceDenial: "hosted-chat" }))).toBe(true);
+    expect(validateAgentParams(delivery({ id: "chain-1", hop: 1 }))).toBe(true);
+    expect(validateAgentParams(delivery({ id: "chain-1", hop: 1, deviceDenial: "" }))).toBe(false);
+    expect(validateAgentParams(delivery({ id: "chain-1", hop: 1, origin: "hosted-chat" }))).toBe(false);
+  });
 });

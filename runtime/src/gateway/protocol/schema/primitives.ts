@@ -112,6 +112,11 @@ export const TeamChatRecordSchema = Type.Object(
         {
           id: NonEmptyString,
           hop: Type.Integer({ minimum: 1 }),
+          // The mark a chain keeps once a turn that may not reach the
+          // operator's paired devices sent on it (`team-chat/runtime.ts`,
+          // `nextWakeChain`). Declared for the reason `team` is below: the
+          // durable queue's dispatch is validated against this schema.
+          deviceDenial: Type.Optional(NonEmptyString),
         },
         { additionalProperties: false },
       ),
