@@ -13,11 +13,11 @@
  */
 
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { boardOf, mergeLockRows as merge, type LockBoardEntry } from "./board.js";
+import { boardOf, mergeLockRows, type LockBoardEntry } from "./board.js";
 import { admits, breakRow, queuePosition, releaseRow, settleResource } from "./decide.js";
 import { lockServiceState as state } from "./service-state.js";
 import { changeResource, listActiveLockRows } from "./store.js";
-import { afterLockChange as afterChange, sweepDueLocks as sweepDue } from "./sweeper.js";
+import { afterLockChange, sweepDueLocks } from "./sweeper.js";
 import type { LockHolder, LockRow } from "./types.js";
 import type { LockClaimInput } from "./validate.js";
 
@@ -28,13 +28,28 @@ const log = createSubsystemLogger("locks");
 export type LockClaimOutcome =
   | { status: "held"; claim: LockBoardEntry; renewed: boolean; board: LockBoardEntry[] }
   | { status: "queued"; claim: LockBoardEntry; position: number; board: LockBoardEntry[] }
-  | { status: "busy"; board: LockBoardEntry[] };
+  | { status: "busy"; board: LockBoardEntry[] }
+  | { status: "kind-mismatch"; claim: LockBoardEntry; board: LockBoardEntry[] };
+
+/** The board entry for `id`, which the caller has just put on the board. */
+function entryOf(board: readonly LockBoardEntry[], id: string): LockBoardEntry {
+  const entry = board.find((candidate) => candidate.id === id);
+  if (!entry) {
+    throw new Error(`lock claim ${id} is missing from its own board`);
+  }
+  return entry;
+}
 
 /**
  * Take `input.resource` for `holder`. With `queue`, a session that cannot
  * have it now joins the back of the queue and is woken when it is its turn;
  * without, it is told who holds it. A session that already holds or waits
- * for it renews its own claim instead: nobody queues behind itself.
+ * for it renews its own claim instead, keeping the kind and seats it was
+ * taken with (another kind is refused): nobody queues behind itself.
+ *
+ * The caller's own row is settled quietly: promoted here, it is told by this
+ * call's result, and timed out here, it is claiming again right now, so
+ * neither owes it a wake.
  */
 export async function claimLock(
   holder: LockHolder,
@@ -44,9 +59,16 @@ export async function claimLock(
   const now = state.deps.now();
   const id = state.deps.newId();
   const outcome = await changeResource<LockClaimOutcome>(input.resource, (rows) => {
-    const settled = settleResource(rows, now);
-    const current = merge(rows, settled);
+    const mine = rows.find((row) => row.sessionKey === holder.sessionKey)?.id;
+    const settled = settleResource(rows, now, mine).map((row) =>
+      row.id === mine && row.state === "ended" ? { ...row, notice: undefined } : row,
+    );
+    const current = mergeLockRows(rows, settled);
     const own = current.find((row) => row.sessionKey === holder.sessionKey);
+    if (own && own.kind !== input.kind) {
+      const board = boardOf(current);
+      return { write: { update: settled }, result: { status: "kind-mismatch", claim: entryOf(board, own.id), board } };
+    }
     if (own) {
       const renewed: LockRow = {
         ...own,
@@ -57,22 +79,14 @@ export async function claimLock(
         expiresAt: now + (own.state === "held" ? input.ttlMs : input.waitMs),
         updatedAt: now,
       };
-      const after = merge(current, [renewed]);
+      const after = mergeLockRows(current, [renewed]);
+      const board = boardOf(after);
+      const claim = entryOf(board, own.id);
       const result: LockClaimOutcome =
         own.state === "held"
-          ? {
-              status: "held",
-              claim: boardOf(after).find((e) => e.id === own.id)!,
-              renewed: true,
-              board: boardOf(after),
-            }
-          : {
-              status: "queued",
-              claim: boardOf(after).find((e) => e.id === own.id)!,
-              position: queuePosition(after, own.id) ?? 1,
-              board: boardOf(after),
-            };
-      return { write: { update: [...settled, renewed] }, result };
+          ? { status: "held", claim, renewed: true, board }
+          : { status: "queued", claim, position: queuePosition(after, own.id) ?? 1, board };
+      return { write: { update: [...settled.filter((row) => row.id !== own.id), renewed] }, result };
     }
     const holders = current.filter((row) => row.state === "held");
     const queueEmpty = !current.some((row) => row.state === "waiting");
@@ -98,13 +112,13 @@ export async function claimLock(
     };
     const after = [...current, row];
     const board = boardOf(after);
-    const claim = board.find((entry) => entry.id === id)!;
+    const claim = entryOf(board, id);
     const result: LockClaimOutcome = free
       ? { status: "held", claim, renewed: false, board }
       : { status: "queued", claim, position: queuePosition(after, id) ?? 1, board };
     return { write: { insert: [row], update: settled }, result };
   });
-  await afterChange();
+  await afterLockChange();
   return outcome;
 }
 
@@ -117,7 +131,10 @@ export async function releaseLock(sessionKey: string, resource: string): Promise
     const own = rows.find((row) => row.sessionKey === sessionKey);
     if (!own) {
       const settled = settleResource(rows, now);
-      return { write: { update: settled }, result: { status: "not-held", board: boardOf(merge(rows, settled)) } };
+      return {
+        write: { update: settled },
+        result: { status: "not-held", board: boardOf(mergeLockRows(rows, settled)) },
+      };
     }
     const released = releaseRow(own, now);
     const rest = rows.filter((row) => row.id !== own.id);
@@ -126,11 +143,11 @@ export async function releaseLock(sessionKey: string, resource: string): Promise
       write: { update: [released, ...settled] },
       result: {
         status: own.state === "held" ? "released" : "left",
-        board: boardOf(merge(rest, settled)),
+        board: boardOf(mergeLockRows(rest, settled)),
       },
     };
   });
-  await afterChange();
+  await afterLockChange();
   return outcome;
 }
 
@@ -159,20 +176,20 @@ export async function breakLock(params: {
       result: {
         status: broken.length > 0 ? "broken" : "not-held",
         broken: boardOf(targets),
-        board: boardOf(merge(rest, settled)),
+        board: boardOf(mergeLockRows(rest, settled)),
       },
     };
   });
   if (outcome.status === "broken") {
     log.info(`evt=lock-broken resource=${params.resource} count=${outcome.broken.length}`);
   }
-  await afterChange();
+  await afterLockChange();
   return outcome;
 }
 
 /** Who holds and who waits, for one resource or the whole pool. Time-outs already due are settled first. */
 export async function lockStatus(resource?: string): Promise<LockBoardEntry[]> {
-  await sweepDue();
+  await sweepDueLocks();
   const rows = listActiveLockRows(resource);
   const byResource = new Map<string, LockRow[]>();
   for (const row of rows) {

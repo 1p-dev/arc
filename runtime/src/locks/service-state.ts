@@ -21,6 +21,10 @@ export type ServiceState = {
   started: boolean;
   delivering: Promise<void>;
   prunedAt?: number;
+  /** A wake the queue did not accept is tried again at this time, whatever else is due. */
+  retryAt?: number;
+  /** After a tick that failed, the timer waits at least until this time. */
+  backoffUntil?: number;
 };
 
 const defaultDeps: LockServiceDeps = {
@@ -38,4 +42,9 @@ export const lockServiceState = resolveGlobalSingleton<ServiceState>(Symbol.for(
 /** Test seam: the clock, the delivery and the ids. Null restores the defaults. */
 export function setLockServiceDepsForTests(deps: Partial<LockServiceDeps> | null): void {
   lockServiceState.deps = deps ? { ...defaultDeps, ...deps } : defaultDeps;
+}
+
+/** The service's clock, for anything that shows time left. */
+export function lockNow(): number {
+  return lockServiceState.deps.now();
 }

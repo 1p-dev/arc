@@ -22,6 +22,7 @@ import {
   nextLockDeadline,
   pruneEndedLockRows,
 } from "./store.js";
+import type { LockNotice, LockRow } from "./types.js";
 
 const log = createSubsystemLogger("locks");
 
@@ -46,41 +47,64 @@ export async function sweepDueLocks(): Promise<number> {
   return changed;
 }
 
-/** Deliver every owed notice, one pass at a time; one the queue did not accept is tried again soon. */
+/** A wake no queue would take for this long is dropped: its session is not coming back for it. */
+const OWED_NOTICE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+/** Deliver one owed notice. True when it must be tried again. */
+async function deliverOne(row: LockRow, notice: LockNotice): Promise<boolean> {
+  try {
+    await state.deps.deliver(lockNoticeDelivery(row, notice));
+    log.info(`evt=lock-notice event=${notice} resource=${row.resource} claim=${row.id}`);
+  } catch (error) {
+    const gone = error instanceof SessionInputTargetNotFoundError && error.reason === "session_missing";
+    const stale = state.deps.now() - row.updatedAt > OWED_NOTICE_MAX_AGE_MS;
+    if (!gone && !stale) {
+      log.warn(
+        `evt=lock-notice-failed event=${notice} resource=${row.resource} claim=${row.id} error=${String(error)}`,
+      );
+      return true;
+    }
+    // The chat is gone, or nothing has taken this wake for a day: nobody is left to tell.
+    log.info(`evt=lock-notice-dropped event=${notice} resource=${row.resource} claim=${row.id}`);
+  }
+  await clearLockNotice(row.id, notice);
+  return false;
+}
+
+/**
+ * Deliver every owed notice, one pass at a time. A wake the queue did not
+ * accept is tried again after RETRY_MS. A pass that fails is logged and never
+ * blocks the next one, so a fault cannot stop every later wake.
+ */
 function deliverOwed(): Promise<void> {
-  state.delivering = state.delivering.then(async () => {
-    let retry = false;
-    for (const row of listOwedLockNotices()) {
-      const notice = row.notice;
-      if (!notice) {
-        continue;
-      }
-      try {
-        await state.deps.deliver(lockNoticeDelivery(row, notice));
-        log.info(`evt=lock-notice event=${notice} resource=${row.resource} claim=${row.id}`);
-        await clearLockNotice(row.id, notice);
-      } catch (error) {
-        if (error instanceof SessionInputTargetNotFoundError) {
-          // The session is gone: nobody is left to tell.
-          await clearLockNotice(row.id, notice);
-          continue;
+  state.delivering = state.delivering
+    .then(async () => {
+      state.retryAt = undefined;
+      let retry = false;
+      for (const row of listOwedLockNotices()) {
+        if (row.notice) {
+          retry = (await deliverOne(row, row.notice)) || retry;
         }
-        retry = true;
-        log.warn(
-          `evt=lock-notice-failed event=${notice} resource=${row.resource} claim=${row.id} error=${String(error)}`,
-        );
       }
-    }
-    if (retry) {
-      arm(state.deps.now() + RETRY_MS);
-    }
-  });
+      if (retry) {
+        state.retryAt = state.deps.now() + RETRY_MS;
+      }
+    })
+    .catch((error: unknown) => {
+      state.retryAt = state.deps.now() + RETRY_MS;
+      log.warn(`evt=lock-notice-pass-failed error=${String(error)}`);
+    });
   return state.delivering;
 }
 
+/** After a change is committed: send what it owes, and arm for the next deadline. Never throws. */
 export async function afterLockChange(): Promise<void> {
   await deliverOwed();
-  arm();
+  try {
+    arm();
+  } catch (error) {
+    log.warn(`evt=lock-arm-failed error=${String(error)}`);
+  }
 }
 
 /** Forget ended rows past their retention, at most once an hour. */
@@ -93,17 +117,19 @@ async function pruneIfDue(): Promise<void> {
   await pruneEndedLockRows(now);
 }
 
-/** Arm the timer for the nearest deadline, or for `at` when that is sooner. */
-function arm(at?: number): void {
+/** Arm the timer for the nearest deadline or retry, and no sooner than a failed tick's backoff. */
+function arm(): void {
   if (!state.started) {
     return;
   }
-  const deadline = nextLockDeadline();
-  const target = [deadline, at].filter((value): value is number => value !== undefined).toSorted((a, b) => a - b)[0];
-  if (target === undefined) {
+  const soonest = [nextLockDeadline(), state.retryAt]
+    .filter((value): value is number => value !== undefined)
+    .toSorted((a, b) => a - b)[0];
+  if (soonest === undefined) {
     clearTimer();
     return;
   }
+  const target = state.backoffUntil === undefined ? soonest : Math.max(soonest, state.backoffUntil);
   if (state.timer && state.armedFor !== undefined && state.armedFor <= target) {
     return;
   }
@@ -132,10 +158,22 @@ export async function runLockTick(): Promise<void> {
     await pruneIfDue();
     await sweepDueLocks();
     await deliverOwed();
+    state.backoffUntil = undefined;
   } catch (error) {
+    // Waits RETRY_MS before the next try, so a lasting fault is not a tight loop.
+    state.backoffUntil = state.deps.now() + RETRY_MS;
     log.warn(`evt=lock-tick-failed error=${String(error)}`);
   }
-  arm();
+  try {
+    arm();
+  } catch (error) {
+    log.warn(`evt=lock-arm-failed error=${String(error)}`);
+  }
+}
+
+/** When the timer is armed for, or undefined when it is not. For tests. */
+export function lockTimerArmedFor(): number | undefined {
+  return state.armedFor;
 }
 
 const tick = runLockTick;
@@ -148,6 +186,8 @@ const tick = runLockTick;
 export async function startLockService(): Promise<void> {
   state.started = true;
   state.prunedAt = undefined;
+  state.retryAt = undefined;
+  state.backoffUntil = undefined;
   await runLockTick();
 }
 

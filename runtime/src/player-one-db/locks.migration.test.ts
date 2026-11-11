@@ -81,7 +81,7 @@ describe("the locks table", () => {
         "updated_at",
       ]);
       const indexes = (db.prepare("PRAGMA index_list(locks)").all() as Array<{ name: string }>).map((i) => i.name);
-      expect(indexes).toEqual(expect.arrayContaining(["idx_locks_resource_state", "idx_locks_session"]));
+      expect(indexes).toEqual(expect.arrayContaining(["idx_locks_resource_state", "idx_locks_one_live_claim"]));
     } finally {
       db.close();
     }
@@ -123,6 +123,22 @@ describe("the locks table", () => {
       expect(() => insertLock(db, { id: "n", seats: 0 })).toThrow(/CHECK/);
       expect(() => insertLock(db, { id: "o", notice: "claimed" })).toThrow(/CHECK/);
       expect(() => insertLock(db, { id: "r", resource: "" })).toThrow(/CHECK/);
+      expect(() => insertLock(db, { id: "x", seats: 2 })).toThrow(/CHECK/);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("holds one live claim per session on a resource, and any number of ended ones", () => {
+    const db = freshDb();
+    try {
+      migratePlayerOneDb(db);
+      insertLock(db, { id: "live" });
+      expect(() => insertLock(db, { id: "again", state: "waiting" })).toThrow(/UNIQUE/);
+      insertLock(db, { id: "old-1", state: "ended" });
+      insertLock(db, { id: "old-2", state: "ended" });
+      insertLock(db, { id: "other", session_key: "agent:main:b" });
+      expect(db.prepare("SELECT COUNT(*) AS count FROM locks").get()).toEqual({ count: 4 });
     } finally {
       db.close();
     }

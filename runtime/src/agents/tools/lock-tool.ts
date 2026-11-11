@@ -1,6 +1,7 @@
 import { Type } from "@sinclair/typebox";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import type { LockBoardEntry } from "../../locks/board.js";
+import { lockNow } from "../../locks/service-state.js";
 import { breakLock, claimLock, lockStatus, releaseLock } from "../../locks/service.js";
 import { LOCK_KINDS, LOCK_WAKE_MODES, type LockHolder } from "../../locks/types.js";
 import {
@@ -96,7 +97,7 @@ const NOT_OPERATOR =
 const SANDBOXED = "lock is not available to a sandboxed session.";
 
 function minutesLeft(at: number): number {
-  return Math.max(0, Math.round((at - Date.now()) / 6_000) / 10);
+  return Math.max(0, Math.round((at - lockNow()) / 6_000) / 10);
 }
 
 function entryForModel(entry: LockBoardEntry): Record<string, unknown> {
@@ -171,6 +172,12 @@ export function createLockTool(ctx: LockToolContext) {
             message: 'Someone holds it. Use action:"wait" to queue and be woken when it is yours.',
             ...boardForModel(outcome.board),
           });
+        }
+        if (outcome.status === "kind-mismatch") {
+          return toolErrorResult(
+            "kind_mismatch",
+            `You already have ${input.resource} as ${outcome.claim.kind}. Release it first to take it as ${input.kind}.`,
+          );
         }
         return jsonResult({
           status: outcome.status,

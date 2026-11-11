@@ -36,7 +36,7 @@ export function ensureLocksSchema(db: DatabaseSync): void {
       id           TEXT PRIMARY KEY,
       resource     TEXT NOT NULL CHECK (length(resource) > 0),
       kind         TEXT NOT NULL CHECK (kind IN ('exclusive', 'shared')),
-      seats        INTEGER CHECK (seats IS NULL OR seats > 0),
+      seats        INTEGER CHECK (seats IS NULL OR (seats > 0 AND kind = 'shared')),
       state        TEXT NOT NULL CHECK (state IN ('held', 'waiting', 'ended')),
       session_key  TEXT NOT NULL,
       agent_id     TEXT NOT NULL,
@@ -56,5 +56,8 @@ export function ensureLocksSchema(db: DatabaseSync): void {
     )
   `);
   db.exec("CREATE INDEX IF NOT EXISTS idx_locks_resource_state ON locks(resource, state, created_at)");
-  db.exec("CREATE INDEX IF NOT EXISTS idx_locks_session ON locks(session_key, state)");
+  // One live claim per session on a resource: a session that claims again renews it.
+  db.exec(
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_locks_one_live_claim ON locks(resource, session_key) WHERE state IN ('held', 'waiting')",
+  );
 }

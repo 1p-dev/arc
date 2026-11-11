@@ -10,12 +10,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { DeliverSessionInputParams } from "../agents/session-input/types.js";
+import { SessionInputTargetNotFoundError, type DeliverSessionInputParams } from "../agents/session-input/types.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { setLockServiceDepsForTests } from "./service-state.js";
 import { breakLock, claimLock, lockStatus, releaseLock } from "./service.js";
 import { listEndedLockRows } from "./store.js";
-import { runLockTick, startLockService, stopLockService } from "./sweeper.js";
+import { lockTimerArmedFor, runLockTick, startLockService, stopLockService } from "./sweeper.js";
 import type { LockHolder } from "./types.js";
 import { readLockClaim, type LockClaimInput } from "./validate.js";
 
@@ -270,5 +270,71 @@ describe("across a restart", () => {
     expect(delivered.map((d) => d.idempotencyKey)).toEqual(["lock:claim-1:expired"]);
     await runLockTick();
     expect(delivered).toHaveLength(1);
+  });
+});
+
+describe("the caller's own claim settles quietly", () => {
+  it("a holder claiming again after its time-out, before the sweep, is not told it timed out", async () => {
+    await claimLock(holder("a"), claim(), { queue: false });
+    now += 11 * MIN;
+    const again = await claimLock(holder("a"), claim(), { queue: false });
+    expect(again).toMatchObject({ status: "held", renewed: false });
+    expect(delivered).toEqual([]);
+  });
+
+  it("a waiter promoted inside its own claim call is told by the result, not by a wake", async () => {
+    await claimLock(holder("a"), claim(), { queue: false });
+    await claimLock(holder("b"), claim(), { queue: true });
+    now += 10 * MIN;
+    const again = await claimLock(holder("b"), claim(), { queue: true });
+    expect(again).toMatchObject({ status: "held", renewed: true });
+    expect(events()).toEqual([["agent:main:a", "expired", undefined]]);
+  });
+
+  it("refuses to renew a claim as another kind", async () => {
+    await claimLock(holder("a"), claim({ resource: "machine:box", kind: "shared" }), { queue: false });
+    const other = await claimLock(holder("a"), claim({ resource: "machine:box" }), { queue: false });
+    expect(other.status).toBe("kind-mismatch");
+    expect((await lockStatus("machine:box"))[0]?.kind).toBe("shared");
+  });
+});
+
+describe("a wake the queue did not take", () => {
+  function failWith(error: Error) {
+    setLockServiceDepsForTests({
+      now: () => now,
+      newId: () => `claim-${++ids}`,
+      deliver: async () => {
+        throw error;
+      },
+    });
+  }
+
+  it("is tried again in 30 seconds even when nothing else is held or queued", async () => {
+    await claimLock(holder("a"), claim(), { queue: false });
+    failWith(new Error("queue unavailable"));
+    now += 10 * MIN;
+    await runLockTick();
+    expect(lockTimerArmedFor()).toBe(now + 30_000);
+  });
+
+  it("is kept while the chat's agent is unavailable, and dropped once the chat is gone", async () => {
+    await claimLock(holder("a"), claim(), { queue: false });
+    failWith(new SessionInputTargetNotFoundError("agent away", "agent_unavailable"));
+    now += 10 * MIN;
+    await runLockTick();
+    expect(lockTimerArmedFor()).toBe(now + 30_000);
+
+    failWith(new SessionInputTargetNotFoundError("gone", "session_missing"));
+    await runLockTick();
+    expect(lockTimerArmedFor()).toBeUndefined();
+  });
+
+  it("never stops later claims and releases from working", async () => {
+    await claimLock(holder("a"), claim(), { queue: false });
+    await claimLock(holder("b"), claim(), { queue: true });
+    failWith(new Error("queue unavailable"));
+    await expect(releaseLock("agent:main:a", "test-runner")).resolves.toMatchObject({ status: "released" });
+    await expect(claimLock(holder("c"), claim(), { queue: true })).resolves.toMatchObject({ status: "queued" });
   });
 });

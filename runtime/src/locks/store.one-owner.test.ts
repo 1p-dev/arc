@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
  * (`decide.ts` through `changeResource`), and a notice is cleared only when
  * its wake was accepted. A second module with SQL of its own would grant a
  * lock past the queue, or drop a wake a session is waiting for. A source
- * check, because a behaviour test covers only the writers somebody wrote a
+ * check, because a behavior test covers only the writers somebody wrote a
  * case for.
  */
 

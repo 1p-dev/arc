@@ -19,11 +19,23 @@ export const LOCK_LIMITS = {
   maxSeats: 1_000,
 } as const;
 
-/** A control character (C0 or DEL), found by code point: a one-line field holds none. */
+/**
+ * A character a one-line name must not hide: C0 and C1 controls, DEL, the
+ * zero-width and bidirectional marks, the line and paragraph separators and
+ * the byte-order mark. Two names that differ only by one of these would look
+ * like one lock and be two.
+ */
 function hasControl(value: string): boolean {
   for (let i = 0; i < value.length; i += 1) {
     const code = value.charCodeAt(i);
-    if (code < 0x20 || code === 0x7f) {
+    if (
+      code < 0x20 ||
+      (code >= 0x7f && code <= 0x9f) ||
+      (code >= 0x200b && code <= 0x200f) ||
+      (code >= 0x2028 && code <= 0x202e) ||
+      (code >= 0x2066 && code <= 0x2069) ||
+      code === 0xfeff
+    ) {
       return true;
     }
   }
@@ -51,7 +63,7 @@ function text(value: unknown, field: string, max: number, required: boolean): st
   if (typeof value !== "string") {
     return { error: `${field} must be text` };
   }
-  const trimmed = value.trim();
+  const trimmed = value.normalize("NFC").trim();
   if (!trimmed) {
     return { error: `${field} is required` };
   }
@@ -59,7 +71,7 @@ function text(value: unknown, field: string, max: number, required: boolean): st
     return { error: `${field} must be at most ${max} characters` };
   }
   if (hasControl(trimmed)) {
-    return { error: `${field} must be one line, with no control characters` };
+    return { error: `${field} must be one line, with no control or invisible characters` };
   }
   return trimmed;
 }
@@ -143,8 +155,9 @@ export function readLockClaim(params: Record<string, unknown>): LockClaimInput |
     ...(seats === undefined ? {} : { seats }),
     reason: reason as string,
     ...(task ? { task } : {}),
-    ttlMs: Math.round(ttl * 60_000),
-    waitMs: Math.round(wait * 60_000),
+    // At least a second, so a tiny fraction of a minute is a short claim rather than none.
+    ttlMs: Math.max(1_000, Math.round(ttl * 60_000)),
+    waitMs: Math.max(1_000, Math.round(wait * 60_000)),
     wakeMode: wakeMode as LockWakeMode,
   };
 }

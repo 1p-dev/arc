@@ -12,14 +12,14 @@ import type { LockNotice, LockRow } from "./types.js";
 
 export const LOCK_SYSTEM_ENTRY_TYPE = "lock" as const;
 
-const RELEASE_HINT = (resource: string) => `lock(action:"release", resource:"${resource}")`;
+const RELEASE_HINT = (resource: string) => `lock(action:"release", resource:${JSON.stringify(resource)})`;
 
 function until(row: LockRow): string {
   return new Date(row.expiresAt).toISOString();
 }
 
 function lines(row: LockRow, notice: LockNotice): { text: string; uiMessage: string } {
-  const name = `"${row.resource}"`;
+  const name = JSON.stringify(row.resource);
   switch (notice) {
     case "granted":
       return {
@@ -32,7 +32,7 @@ function lines(row: LockRow, notice: LockNotice): { text: string; uiMessage: str
       return {
         uiMessage: `Lock timed out: ${row.resource}`,
         text:
-          `Your lock ${name} (${row.reason}) timed out and is no longer yours; the next session waiting for it holds it now. ` +
+          `Your lock ${name} (${row.reason}) timed out and is no longer yours; whoever was waiting for it is next. ` +
           `Stop using the resource. If you still need it, take it again with lock(action:"wait") and a longer ttl_minutes, and carry on once it is yours.`,
       };
     case "broken":

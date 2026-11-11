@@ -105,7 +105,7 @@ describe("the hydrated search's tool attach", () => {
     const rest = getToolset("arc")!.tools.filter((name) => name !== "teammate" && name !== "teammate_send");
     mockedAllowlist.mockResolvedValue(new Set([...rest, "teammate_send"]));
     const coder = await attachTools({ ...OWNER, agentId: "coder", sessionKey: "agent:coder:aa:attach" }, ["arc"]);
-    expect(coder.attached.map((tool) => tool.name)).toEqual([...rest, "teammate_send"]);
+    expect(coder.attached.map((tool) => tool.name)).toEqual(getToolset("arc")!.tools.filter((n) => n !== "teammate"));
     expect(coder.refused).toEqual([]);
 
     mockedAllowlist.mockResolvedValue(new Set([...rest, "teammate"]));

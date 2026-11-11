@@ -142,12 +142,7 @@ export async function changeResource<R>(
     db.exec("BEGIN IMMEDIATE");
     try {
       const { write, result } = decide(activeRows(db, resource));
-      const insert = db.prepare(
-        `INSERT INTO ${LOCKS_TABLE} (${COLUMNS.join(", ")}) VALUES (${COLUMNS.map(() => "?").join(", ")})`,
-      );
-      for (const row of write.insert ?? []) {
-        insert.run(...values(row));
-      }
+      // Updates first: a row ending here frees its (resource, session) slot for a row inserted here.
       const update = db.prepare(
         `UPDATE ${LOCKS_TABLE} SET ${COLUMNS.slice(1)
           .map((column) => `${column} = ?`)
@@ -156,6 +151,12 @@ export async function changeResource<R>(
       for (const row of write.update ?? []) {
         const [id, ...rest] = values(row);
         update.run(...rest, id);
+      }
+      const insert = db.prepare(
+        `INSERT INTO ${LOCKS_TABLE} (${COLUMNS.join(", ")}) VALUES (${COLUMNS.map(() => "?").join(", ")})`,
+      );
+      for (const row of write.insert ?? []) {
+        insert.run(...values(row));
       }
       db.exec("COMMIT");
       return result;
