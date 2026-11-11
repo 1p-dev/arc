@@ -106,6 +106,14 @@ export const WORKSPACE_AND_KNOWLEDGE_SUMMARIES: Readonly<Record<string, string>>
     "Lists and manages custom Fold sources (extra Fold projects) added for a Player One project: create, update, delete. Not for sources derived from Memory Spaces and Workspaces.",
   engram_status:
     "Reads the Engram coordinator snapshot: pause and circuit state, queue counts, scheduling and per-space sleep faults. Read-only; it cannot clear cooldowns or re-enable Engram.",
+  import_conversations:
+    "Owner only: packs conversation files you wrote from another assistant's export (ChatGPT, Claude, others) into a staged, previewed import, reporting each file packed or refused. Load the import-export skill first.",
+  import_archive:
+    "Owner only: stages and previews a backup archive the Backups page exported, from its parts in a workspace. Load the import-export skill first.",
+  import_plan:
+    "Owner only: shows what applying an import would do (added, replaced, kept, skipped, projects created) and its warnings. Changes nothing.",
+  import_apply:
+    "Owner only: applies a planned import after the operator presses Import on the confirm card it hands out; show that card with ui_show as given.",
   backup_status:
     "Owner only, main only: reads this instance's backups, imports, restores and audit trail with links to the exact pages. Read-only; starting a backup, a move or a restore stays with the operator in the UI.",
   sandbox_memory_search:

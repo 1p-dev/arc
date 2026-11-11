@@ -161,6 +161,12 @@ export const TOOLS_PROJECTS = ["project_list", "project_get", "project_current",
 
 export const TOOLS_PROJECT_ADMIN = ["project_admin", "project_membership", "project_sessions", "project_skills_admin"];
 
+// The import half of the import-export toolset (private-repo/1p/plans/backup-restore/sections/04-agent-import-export.md):
+// the Backups page's import for any active agent, ruled 2026-11-10. Owner-only in-tool, and every apply waits for
+// the operator's press on the confirm card. Not in SANDBOX_BUILTINS or SUPPORT_TOOLS: a customer-facing agent
+// never writes the instance's chats.
+export const TOOLS_IMPORT_EXPORT = ["import_conversations", "import_archive", "import_plan", "import_apply"];
+
 export const TOOLS_MANAGEMENT = [
   "search_index_status",
   "search_reindex",
@@ -392,6 +398,7 @@ export const TOOLS_EXEC_RECOVERY = ["oc_resource_status", "process", "skills_loa
  * the role rollups in agent-groups-access.ts so additions auto-propagate.
  */
 export const TOOLS_ANY_ACTIVE = [
+  ...TOOLS_IMPORT_EXPORT,
   // Search and purpose-bound access to granted secure items. The factory and
   // service both hard-exclude sandbox and passthrough agents.
   "oc_vault",

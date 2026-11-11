@@ -534,7 +534,8 @@ export function attachmentRefsInLine(line: string): ChatAttachmentManifestRef[] 
   return extractAttachmentManifestFromText(text).attachments;
 }
 
-function backupTempDir(): string {
+/** Scratch space for the backup engine's own temporary files, under the gateway's data dir. */
+export function backupTempDir(): string {
   const dir = join(dataDir(), "backups", "tmp");
   mkdirSync(dir, { recursive: true });
   return dir;

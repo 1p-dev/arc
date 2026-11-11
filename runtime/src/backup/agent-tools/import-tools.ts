@@ -1,0 +1,342 @@
+// The import half of the `import-export` toolset: the Backups page's import,
+// for an agent (plan: private-repo/1p/plans/backup-restore/sections/04-agent-import-export.md).
+//
+//   import_conversations  conversation files from another assistant -> a staged, previewed import
+//   import_archive        archive parts the Backups page exported   -> a staged, previewed import
+//   import_plan           the plan an apply would carry out, with its counts and warnings
+//   import_apply          the operator's confirm card, then the apply
+//
+// Owner-only: only a turn the operator drives may import. Every write after
+// staging waits for the operator's press on the card `import_apply` hands out.
+// The `import-export` skill teaches the whole road; every description links it.
+
+import type { AnyAgentTool } from "../../agents/tools/common.js";
+import { errorResult, jsonResult } from "../../agents/tools/common.js";
+import { createLazyRuntimeModule } from "../../shared/lazy-runtime.js";
+import { restoreImportLink } from "../status-tool.js";
+import { checkImportConfirmation, importConfirmCard } from "./import-confirm-card.js";
+import type { AgentResolutionInput } from "./import-plan-run.js";
+
+const loadRuntime = createLazyRuntimeModule(() => import("./import-tools.runtime.js"));
+
+const SKILL_HINT = "Load the import-export skill before the first call.";
+
+export type ImportToolContext = { sessionKey?: string; agentId?: string; platformVersion: string };
+
+function actorOf(ctx: ImportToolContext): string {
+  return `agent:${ctx.agentId ?? "main"}`;
+}
+
+function text(params: Record<string, unknown>, key: string): string {
+  const value = params[key];
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function texts(params: Record<string, unknown>, key: string): string[] | undefined {
+  const value = params[key];
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : undefined;
+}
+
+function idMap(params: Record<string, unknown>, key: string): Record<string, string> | undefined {
+  const value = params[key];
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  return Object.fromEntries(
+    Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
+  );
+}
+
+function resolutionInput(params: Record<string, unknown>): AgentResolutionInput {
+  return {
+    collisions: params.collisions === "overwrite" ? "overwrite" : "skip",
+    select: texts(params, "select"),
+    except: texts(params, "except"),
+    projectIdMap: idMap(params, "projectIdMap"),
+    entityIdMap: idMap(params, "entityIdMap"),
+  };
+}
+
+const RESOLUTION_PROPERTIES = {
+  importId: { type: "string", description: "The import, from import_conversations or import_archive." },
+  collisions: {
+    type: "string",
+    enum: ["skip", "overwrite"],
+    description: "What to do with an item already here. Defaults to skip. A chat is never overwritten.",
+  },
+  select: { type: "array", items: { type: "string" }, description: "Only these items, as <type>:<id>." },
+  except: { type: "array", items: { type: "string" }, description: "Everything but these items, as <type>:<id>." },
+  projectIdMap: {
+    type: "object",
+    additionalProperties: { type: "string" },
+    description: "A source project id to a project here, for an archive the page exported.",
+  },
+  entityIdMap: {
+    type: "object",
+    additionalProperties: { type: "string" },
+    description:
+      "A missing dependency (<type>:<id>) to a live item here. A missing agent live here under the same id is mapped for you.",
+  },
+} as const;
+
+function stagedResult(staged: { importId: string; status: string; previewSettled: boolean; refusals: unknown[] }) {
+  return {
+    importId: staged.importId,
+    status: staged.status,
+    previewSettled: staged.previewSettled,
+    refusals: staged.refusals,
+    link: restoreImportLink(staged.importId),
+    next:
+      staged.status === "previewed"
+        ? "Read the preview with backup_status, then call import_plan."
+        : "Follow it with backup_status; an encrypted archive is unlocked by the operator on the page, at the link.",
+  };
+}
+
+export function createImportConversationsTool(ctx: ImportToolContext): AnyAgentTool {
+  return {
+    name: "import_conversations",
+    label: "Import conversations",
+    ownerOnly: true,
+    description:
+      "Turns conversation files from another assistant (ChatGPT, Claude, any other), written by you in Player One's conversation format into one workspace folder, into a staged and previewed import. Reports each file packed, refused (with what is wrong) or with files left out. " +
+      SKILL_HINT,
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      required: ["workspaceId", "folder"],
+      properties: {
+        workspaceId: { type: "string", description: "The workspace holding the folder (its UUID)." },
+        folder: {
+          type: "string",
+          description: "The folder of conversation files, relative to the workspace; '' for its root.",
+        },
+      },
+    },
+    async execute(_toolCallId, rawParams) {
+      const params = (rawParams ?? {}) as Record<string, unknown>;
+      const runtime = await loadRuntime();
+      const result = await runtime.stageConversations({
+        workspaceId: text(params, "workspaceId"),
+        folder: text(params, "folder"),
+        actor: actorOf(ctx),
+        platformVersion: ctx.platformVersion,
+      });
+      if (!result.ok) {
+        return errorResult({
+          tool: "import_conversations",
+          kind: "unsupported",
+          message: result.message,
+          details: { code: result.code },
+        });
+      }
+      return jsonResult({
+        packed: result.pack.packed,
+        refused: result.pack.refused,
+        leftOut: result.pack.leftOut,
+        truncated: result.pack.truncated,
+        ...(result.staged
+          ? stagedResult(result.staged)
+          : { next: "Nothing was packed: fix the refused files and call again." }),
+      });
+    },
+  };
+}
+
+export function createImportArchiveTool(ctx: ImportToolContext): AnyAgentTool {
+  return {
+    name: "import_archive",
+    label: "Import a backup archive",
+    ownerOnly: true,
+    description:
+      "Stages a backup archive the Backups page exported (its export-...-part-NNN.zip parts, and the manifest if there is one), dropped into a workspace, and previews it. Every part of the backup must be given. " +
+      SKILL_HINT,
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      required: ["workspaceId", "paths"],
+      properties: {
+        workspaceId: { type: "string", description: "The workspace holding the parts (its UUID)." },
+        paths: {
+          type: "array",
+          minItems: 1,
+          items: { type: "string" },
+          description: "Each part's path, relative to the workspace.",
+        },
+      },
+    },
+    async execute(_toolCallId, rawParams) {
+      const params = (rawParams ?? {}) as Record<string, unknown>;
+      const runtime = await loadRuntime();
+      const result = await runtime.stageArchive({
+        workspaceId: text(params, "workspaceId"),
+        paths: texts(params, "paths") ?? [],
+        actor: actorOf(ctx),
+      });
+      if (!result.ok) {
+        return errorResult({
+          tool: "import_archive",
+          kind: "unsupported",
+          message: result.message,
+          details: { code: result.code },
+        });
+      }
+      return jsonResult(stagedResult(result.staged));
+    },
+  };
+}
+
+export function createImportPlanTool(): AnyAgentTool {
+  return {
+    name: "import_plan",
+    label: "Plan an import",
+    ownerOnly: true,
+    description:
+      "Builds the plan an import's apply would carry out: counts of items added, replaced, kept and skipped, the projects it creates, and its warnings (a blocking one stops the apply). Changes nothing. " +
+      SKILL_HINT,
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      required: ["importId"],
+      properties: RESOLUTION_PROPERTIES,
+    },
+    async execute(_toolCallId, rawParams) {
+      const params = (rawParams ?? {}) as Record<string, unknown>;
+      const runtime = await loadRuntime();
+      try {
+        const planned = runtime.planWithLiveDependencies(text(params, "importId"), resolutionInput(params));
+        return jsonResult({
+          ...planned.plan,
+          byKind: planned.kinds,
+          includesSecrets: planned.includesSecrets, // secret-scan-ok: a flag name, not a credential
+          mappedToLiveAgents: planned.autoMapped,
+          next: "Call import_apply with the same choices.",
+        });
+      } catch (cause) {
+        return errorResult({
+          tool: "import_plan",
+          kind: "unsupported",
+          message: cause instanceof Error ? cause.message : String(cause),
+          remedy: "The import must be previewed first: check it with backup_status.",
+        });
+      }
+    },
+  };
+}
+
+export function createImportApplyTool(ctx: ImportToolContext): AnyAgentTool {
+  return {
+    name: "import_apply",
+    label: "Apply an import",
+    ownerOnly: true,
+    description:
+      "Applies an import, only after the operator confirms. Called without confirmation it returns a card: show it with ui_show exactly as given, word for word, end your turn, and when the operator presses Import call import_apply again with the same choices and confirmation set to the card's uiId. " +
+      SKILL_HINT,
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      required: ["importId"],
+      properties: {
+        ...RESOLUTION_PROPERTIES,
+        confirmation: { type: "string", description: "The uiId of the answered confirm card." },
+      },
+    },
+    async execute(_toolCallId, rawParams) {
+      const params = (rawParams ?? {}) as Record<string, unknown>;
+      const importId = text(params, "importId");
+      const runtime = await loadRuntime();
+      let planned: ReturnType<typeof runtime.planWithLiveDependencies>;
+      try {
+        planned = runtime.planWithLiveDependencies(importId, resolutionInput(params));
+      } catch (cause) {
+        return errorResult({
+          tool: "import_apply",
+          kind: "unsupported",
+          message: cause instanceof Error ? cause.message : String(cause),
+        });
+      }
+      const { plan, resolution } = planned;
+      const refusal = runtime.secretsRefusal({
+        includesSecrets: planned.includesSecrets, // secret-scan-ok: a flag name, not a credential
+        encrypted: runtime.isImportEncrypted(importId),
+      });
+      if (refusal) {
+        return errorResult({ tool: "import_apply", kind: "policy", message: refusal });
+      }
+      if (plan.warnings.some((warning) => warning.blocking)) {
+        return errorResult({
+          tool: "import_apply",
+          kind: "unsupported",
+          message: "The plan has a blocking warning; nothing can be applied.",
+          remedy: "Read the warnings with import_plan and resolve them, or ask the operator.",
+          details: { warnings: plan.warnings },
+        });
+      }
+      const card = importConfirmCard({
+        importId,
+        planDigest: plan.planDigest,
+        kinds: planned.kinds,
+        untouched: plan.counts.keep + plan.counts.skip,
+        includesSecrets: planned.includesSecrets, // secret-scan-ok: a flag name, not a credential
+      });
+      const confirmation = text(params, "confirmation");
+      if (!confirmation) {
+        return jsonResult({
+          status: "needs_confirmation",
+          card,
+          next: "Show the card with ui_show exactly as given, then end your turn.",
+        });
+      }
+      if (!ctx.sessionKey) {
+        return errorResult({ tool: "import_apply", kind: "policy", message: "This run has no chat to confirm in." });
+      }
+      const check = checkImportConfirmation({
+        card: runtime.getUiCardsRuntime()?.store.get(confirmation) ?? null,
+        sessionKey: ctx.sessionKey,
+        expected: card,
+        sameSession: (a, b) => runtime.canonicalSessionKey(a) === runtime.canonicalSessionKey(b),
+      });
+      if (!check.ok) {
+        return errorResult({
+          tool: "import_apply",
+          kind: "policy",
+          message: `Not confirmed: ${check.reason}.`,
+          remedy:
+            check.reason === "not_answered"
+              ? "Wait for the operator to press Import."
+              : "Call import_apply without confirmation for a fresh card, show it as given, and wait for the operator.",
+        });
+      }
+      try {
+        await runtime.applyPlanned({
+          importId,
+          resolution,
+          planDigest: plan.planDigest,
+          includesSecrets: planned.includesSecrets, // secret-scan-ok: a flag name, not a credential
+          actor: actorOf(ctx),
+        });
+      } catch (cause) {
+        return errorResult({
+          tool: "import_apply",
+          kind: "unsupported",
+          message: cause instanceof Error ? cause.message : String(cause),
+        });
+      }
+      return jsonResult({
+        status: "applying",
+        importId,
+        link: restoreImportLink(importId),
+        next: "Follow it with backup_status.",
+      });
+    },
+  };
+}
+
+export function createImportTools(ctx: ImportToolContext): AnyAgentTool[] {
+  return [
+    createImportConversationsTool(ctx),
+    createImportArchiveTool(ctx),
+    createImportPlanTool(),
+    createImportApplyTool(ctx),
+  ];
+}

@@ -26,6 +26,7 @@ import {
   TOOLS_PROJECTS,
   TOOLS_PROJECT_ADMIN,
   TOOLS_ACP_HARNESS,
+  TOOLS_IMPORT_EXPORT,
 } from "../policy/agent-tool-groups.js";
 
 export interface Toolset {
@@ -209,6 +210,13 @@ const TOOLSET_LIST: readonly Toolset[] = [
     description:
       "Ask the operator for guidance, notify them of an event, or drop a one-click 'open a chat' nudge into their inbox.",
     tools: ["operator_ask", "operator_answer", "operator_notify", "operator_open_chat"],
+  },
+  {
+    id: "import-export",
+    label: "Import and export",
+    description:
+      "Bring chats in from ChatGPT, Claude or another assistant, or a backup the Backups page exported, and apply it once the operator confirms.",
+    tools: [...TOOLS_IMPORT_EXPORT, "backup_status"],
   },
 
   // ── Web ──────────────────────────────────────────────────────────────

@@ -1,0 +1,168 @@
+import { describe, expect, it } from "vitest";
+import type { CardRecord } from "../../ui-cards/types.js";
+import {
+  checkImportConfirmation,
+  countsByKind,
+  importConfirmCard,
+  IMPORT_CONFIRM_ACTION,
+} from "./import-confirm-card.js";
+import { secretsRefusal } from "./import-plan-run.js";
+
+const SESSION = "agent:main:aa:chat-1";
+const expected = importConfirmCard({
+  importId: "imp-1",
+  planDigest: "digest-1",
+  kinds: { chat: { create: 12, overwrite: 0 } },
+  untouched: 2,
+  includesSecrets: false,
+});
+
+function stored(overrides: Partial<CardRecord> = {}): CardRecord {
+  return {
+    version: "v0.9.1",
+    catalogue: "player-one-chat@1",
+    uiId: "ui_abcdefghijklmnopqrst",
+    sessionKey: SESSION,
+    projectId: null,
+    title: expected.title,
+    summary: expected.summary,
+    spec: {
+      components: expected.components.map((component) => ({ ...component })) as CardRecord["spec"]["components"],
+    },
+    data: { ...expected.data },
+    finalActions: [...expected.finalActions],
+    wait: true,
+    round: 1,
+    revision: 2,
+    state: "answered",
+    allowedSenders: null,
+    chatPending: false,
+    ownerAgentId: "main",
+    notes: null,
+    createdAt: "2026-11-11T10:00:00Z",
+    updatedAt: "2026-11-11T10:01:00Z",
+    answeredEntryId: "entry-9",
+    ...overrides,
+  };
+}
+
+function check(card: CardRecord | null, sessionKey = SESSION) {
+  return checkImportConfirmation({ card, sessionKey, expected, sameSession: (a, b) => a === b });
+}
+
+describe("importConfirmCard", () => {
+  it("answers with one final action and carries the import and the plan it was made for", () => {
+    expect(expected.finalActions).toEqual([IMPORT_CONFIRM_ACTION]);
+    expect(expected.data).toEqual({ importId: "imp-1", planDigest: "digest-1" });
+    expect(expected.title).toBe("Import these chats?");
+    expect(expected.summary).toBe("Adds **12 chats**. Leaves 2 items as they are.");
+  });
+
+  it("names every kind an archive adds or replaces, and says when secrets come with it", () => {
+    const card = importConfirmCard({
+      importId: "imp-2",
+      planDigest: "d",
+      kinds: {
+        agent: { create: 1, overwrite: 0 },
+        skill: { create: 2, overwrite: 1 },
+        chat: { create: 3, overwrite: 0 },
+      },
+      untouched: 0,
+      includesSecrets: true,
+    });
+    expect(card.title).toBe("Import these items?");
+    expect(card.summary).toBe(
+      "Adds **1 agent, 3 chats, 2 shared skills**. Replaces **1 shared skill** already here. **Includes secrets**: connected accounts, keys and vault items are written too.",
+    );
+  });
+});
+
+describe("countsByKind", () => {
+  it("counts what the plan adds and replaces by kind, and nothing it keeps or skips", () => {
+    expect(
+      countsByKind([
+        { sourceKey: "chat:agent:main:aa:1", operation: "create" },
+        { sourceKey: "chat:agent:main:aa:2", operation: "keep" },
+        { sourceKey: "agent:nova", operation: "overwrite" },
+        { sourceKey: "skill:x", operation: "skip" },
+      ]),
+    ).toEqual({ chat: { create: 1, overwrite: 0 }, agent: { create: 0, overwrite: 1 } });
+  });
+});
+
+describe("checkImportConfirmation", () => {
+  it("confirms the card it handed out, answered in this chat", () => {
+    expect(check(stored())).toEqual({ ok: true });
+  });
+
+  it("refuses a card whose words were changed, so a press means what the operator read", () => {
+    expect(check(stored({ title: "Allow notifications?" }))).toEqual({ ok: false, reason: "not_this_card" });
+    expect(check(stored({ summary: "Turns on notifications." }))).toEqual({ ok: false, reason: "not_this_card" });
+    const relabelled = stored({
+      spec: {
+        components: expected.components.map((component) =>
+          component.id === "confirm" ? { ...component, label: "OK" } : { ...component },
+        ) as CardRecord["spec"]["components"],
+      },
+    });
+    expect(check(relabelled)).toEqual({ ok: false, reason: "not_this_card" });
+  });
+
+  it("refuses a card it does not know", () => {
+    expect(check(null)).toEqual({ ok: false, reason: "unknown_card" });
+  });
+
+  it("refuses a card answered in another chat", () => {
+    expect(check(stored(), "agent:main:aa:other")).toEqual({ ok: false, reason: "other_chat" });
+  });
+
+  it("refuses a card that is still open, or was dismissed", () => {
+    expect(check(stored({ state: "open" }))).toEqual({ ok: false, reason: "not_answered" });
+    expect(check(stored({ state: "pending" }))).toEqual({ ok: false, reason: "not_answered" });
+    expect(check(stored({ state: "closed" }))).toEqual({ ok: false, reason: "not_answered" });
+  });
+
+  it("refuses a card made for another plan or another import", () => {
+    expect(check(stored({ data: { ...expected.data, planDigest: "digest-0" } }))).toEqual({
+      ok: false,
+      reason: "not_this_plan",
+    });
+    expect(check(stored({ data: { ...expected.data, importId: "imp-0" } }))).toEqual({
+      ok: false,
+      reason: "not_this_plan",
+    });
+  });
+
+  it("refuses a card whose answer is not the import action: one with a second final action, or another kind of card", () => {
+    expect(check(stored({ finalActions: [IMPORT_CONFIRM_ACTION, "other"] }))).toEqual({
+      ok: false,
+      reason: "not_this_card",
+    });
+    expect(check(stored({ finalActions: ["submit"] }))).toEqual({ ok: false, reason: "not_this_card" });
+  });
+
+  it("refuses a card whose controls were changed, so a press elsewhere cannot stand for Import", () => {
+    const rewired = stored({
+      spec: {
+        components: [
+          ...(expected.components as CardRecord["spec"]["components"]),
+          {
+            id: "decoy",
+            component: "Button",
+            label: "See the weather",
+            action: { event: { name: IMPORT_CONFIRM_ACTION } },
+          },
+        ],
+      },
+    });
+    expect(check(rewired)).toEqual({ ok: false, reason: "not_this_card" });
+  });
+});
+
+describe("secretsRefusal", () => {
+  it("refuses secrets from an archive that is not encrypted, the one kind the page never makes", () => {
+    expect(secretsRefusal({ includesSecrets: true, encrypted: false })).toMatch(/not encrypted/);
+    expect(secretsRefusal({ includesSecrets: true, encrypted: true })).toBeNull();
+    expect(secretsRefusal({ includesSecrets: false, encrypted: false })).toBeNull();
+  });
+});

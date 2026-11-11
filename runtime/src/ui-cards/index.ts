@@ -320,8 +320,12 @@ export function isCardChannelPressConnection(client: GatewayClient | null | unde
   return client?.connect?.role === "operator" && Boolean(press?.uiId) && press?.uiId === uiId;
 }
 
-/** The canonical form of a session key as the doors resolve it; the key itself when it cannot be resolved. */
-function canonicalSessionKey(sessionKey: string): string {
+/**
+ * The canonical form of a session key as the doors resolve it; the key itself
+ * when it cannot be resolved. Exported for the tools that check a card was
+ * answered in their own chat (`import_apply`).
+ */
+export function canonicalSessionKey(sessionKey: string): string {
   try {
     return loadSessionEntry(sessionKey).canonicalKey;
   } catch {

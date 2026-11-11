@@ -280,6 +280,12 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   // A share's lifecycle in this chat (created, joined, a member left, ended,
   // a link rotated): the one visible strip a person reads. Passive.
   "share-notice",
+  // The first entry of a chat brought in from another assistant (ChatGPT,
+  // Claude, ...) by `import_conversations`: which product it came from, and
+  // that the replies before it were that product's, not this agent's. Passive,
+  // runtime-written: a forged one would disown a chat's real history. Owned by
+  // `backup/conversations/conversation-transcript.ts`.
+  "chat-import",
 ] as const;
 
 export type SystemEntryType = (typeof SYSTEM_ENTRY_TYPE_VALUES)[number];
@@ -297,6 +303,7 @@ export const RUNTIME_WRITTEN_SYSTEM_ENTRY_TYPES = [
   // The branch scan counts the marks a session was given from these entries,
   // so a forged one would silence the real ones (re-check R7).
   "context-notice",
+  "chat-import",
 ] as const satisfies readonly SystemEntryType[];
 
 /** The types a caller may send in. */
@@ -586,6 +593,7 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   "share-wake": "omit",
   "share-request": "omit", // the request row is the record
   "share-notice": "omit", // the share rows are the record
+  "chat-import": "keep", // where the chat came from, and whose the earlier replies were
 } as const satisfies Record<SystemEntryType, SystemEntryMemoryPolicy>;
 
 /**

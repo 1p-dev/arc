@@ -127,6 +127,13 @@ import { createUiShowTool, createUiUpdateTool } from "../../agents/tools/ui-show
 import { createWhatsAppConnectTool } from "../../agents/tools/whatsapp-connect.js";
 import { createProvidersInfoTool, createWhoamiTool } from "../../agents/tools/whoami-tool.js";
 import { createBackupStatusTool } from "../../backup/status-tool.js";
+import {
+  createImportApplyTool,
+  createImportArchiveTool,
+  createImportConversationsTool,
+  createImportPlanTool,
+} from "../../backup/agent-tools/import-tools.js";
+import { getPlayerOneBuildInfo } from "../../platform/build-info.js";
 import { resolvePlayerOneBundledContentDir } from "../../canon/bundled-content-dir.js";
 import { createContextConnectionsTool } from "../../context-connections/tool.js";
 import { createEngramStatusTool } from "../../engram/status-tool.js";
@@ -726,6 +733,17 @@ export function installCoreAgentTools(): void {
   // Read-only backup, restore and move status with deep links (private-repo/1p/plans/backup-restore/,
   // decision 9). Owner-only, main only (TOOLS_MANAGEMENT); nothing that moves data or secrets.
   api.registerTool(() => createBackupStatusTool());
+  // The import half of the import-export toolset (private-repo/1p/plans/backup-restore/sections/04-agent-import-export.md):
+  // any active agent (TOOLS_IMPORT_EXPORT), owner-only, every apply behind the operator's confirm card.
+  const importContext = (ctx: { sessionKey?: string; agentId?: string }) => ({
+    sessionKey: ctx.sessionKey,
+    agentId: ctx.agentId,
+    platformVersion: getPlayerOneBuildInfo().commit,
+  });
+  api.registerTool((ctx) => createImportConversationsTool(importContext(ctx)));
+  api.registerTool((ctx) => createImportArchiveTool(importContext(ctx)));
+  api.registerTool(() => createImportPlanTool());
+  api.registerTool((ctx) => createImportApplyTool(importContext(ctx)));
   api.registerTool(() => createMemorySystemSleepTriggerTool());
   api.registerTool(() => createMemorySystemDeleteTool());
   api.registerTool(() => createMemorySystemUpdateAccessTool());

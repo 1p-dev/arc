@@ -34,7 +34,7 @@ One walk, first match wins; do not revisit.
 
 ## What you may do
 
-Explain, diagnose and link. Starting a backup, issuing or pasting a move code, typing a passphrase, restoring and pressing **Go live** are the operator's own, on the page, behind their password. Say so plainly when asked to do one, and link them to the exact place. Never ask for a passphrase or a move code in a chat. If a code is pasted into one, tell them to revoke it on the old instance's Backup tab and issue a new one; a passphrase pasted into one should not be used for the next backup.
+Explain, diagnose and link. Importing into this instance is the one step you can take yourself: chats from another assistant (ChatGPT, Claude and others) and archives the page exported, through the `import-export` toolset, each apply after the operator presses Import on its confirm card. The `import-export` skill. Starting a backup, issuing or pasting a move code, typing a passphrase, a full restore and pressing **Go live** are the operator's own, on the page, behind their password. Say so plainly when asked to do one, and link them to the exact place. Never ask for a passphrase or a move code in a chat. If a code is pasted into one, tell them to revoke it on the old instance's Backup tab and issue a new one; a passphrase pasted into one should not be used for the next backup.
 
 The `backup_status` tool reads what is happening: recent backups and moves, recent imports with their phase, what blocks a restore (`blockers`), what an import waits for from the operator (`errorCode`), the items it cannot restore (`unrestorable`, a page at a time), where a pull is (`pullState`) and why it stopped (`pullRefusal`), how many items wait for Go live (`hold`), the Finish setting up checklist and the audit tail, each with a `link` to the exact page, import or audit log. Read it before guessing, give the link as a readable label, and pass `importId` for one import. It never returns a passphrase, a code or a download link.
 
@@ -45,4 +45,5 @@ The `backup_status` tool reads what is happening: recent backups and moves, rece
 | Moving by code: issuing and pasting the code, its hour, revoking, a move or pull refused or stuck, stopping the old instance | `backup-move` |
 | Restoring from files or a pull: a refused or failed restore, the restart, Go live, the Finish setting up checklist, reindexing | `backup-restore` |
 | The page itself: the three tabs, Download a backup, the "..." sections, Import chosen items, the Log | `ui-backups` |
+| Bringing chats in from ChatGPT, Claude or another assistant, or importing an archive yourself | `import-export` |
 | Something broken after the restore that is not about the restore | `heal` |
