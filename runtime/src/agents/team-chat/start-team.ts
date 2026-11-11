@@ -121,7 +121,8 @@ function teamsText(scope: PlacementScope): string {
 }
 
 function consideredText(scope: PlacementScope): string {
-  return scope.among === "any" ? "every agent you can start in this project" : teamsText(scope);
+  const who = scope.among === "any" ? "every agent you can start in this project" : teamsText(scope);
+  return scope.uncapped ? `${who}: the first ${scope.candidates.length} of ${scope.uncapped}` : who;
 }
 
 /**
@@ -140,12 +141,15 @@ function fallbackNote(outcome: PlacementOutcome, teamNamed: boolean): string | u
       ? `${noOne} clearly fits this work`
       : fallback.reason === "no-candidates"
         ? `${noOne} can be started for this work`
-        : `Placement could not ask a model (${fallback.detail ?? "none answered"})`;
+        : fallback.reason === "not-scored"
+          ? `${noOne} was scored: the model's answer named no one`
+          : `Placement could not ask a model (${fallback.detail ?? "none answered"})`;
   const then = outcome.chosen
     ? ", so General was started as the fallback."
     : ", and General, the fallback, cannot be started from here, so nothing was started. Name the agent with agentId to start one.";
+  // A wider choice is worth naming when the scope, not the model, was why.
   const wider =
-    fallback.reason !== "not-asked" && outcome.scope.wider.length > 0
+    (fallback.reason === "no-fit" || fallback.reason === "no-candidates") && outcome.scope.wider.length > 0
       ? ` For a wider choice, start again ${teamNamed ? "without team, " : ""}with among ${outcome.scope.wider.map((among) => `"${among}"`).join(" or ")}.`
       : "";
   return `${why}${then}${wider}`;

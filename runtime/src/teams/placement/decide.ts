@@ -132,12 +132,19 @@ export function placementChatPrompt(brief: string, keyed: readonly KeyedPlacemen
   ].join("\n");
 }
 
-/** The best candidate when it reaches its route's floor, and the ones after it; with no clear fit, only the closest. */
+/**
+ * The best candidate when it reaches its route's floor, and the ones after it;
+ * with no clear fit, only the closest. An answer that scored no candidate at
+ * all names none: `scored` is false, and no one is listed at a fit it was never given.
+ */
 export function placementVerdict(
   keyed: readonly KeyedPlacementCandidate[],
   scores: ReadonlyMap<string, number>,
   route: HelperKind,
-): { chosen?: ScoredCandidate; next: ScoredCandidate[] } {
+): { chosen?: ScoredCandidate; next: ScoredCandidate[]; scored: boolean } {
+  if (!keyed.some(({ key }) => scores.has(key))) {
+    return { next: [], scored: false };
+  }
   // A candidate the answer left out did not fit; the sort keeps the
   // considered order between equal fits.
   const ranked = keyed
@@ -145,9 +152,9 @@ export function placementVerdict(
     .toSorted((a, b) => b.fit - a.fit);
   const [best, ...rest] = ranked;
   if (best && best.fit >= PLACEMENT_MIN_FIT[route]) {
-    return { chosen: best, next: rest.slice(0, PLACEMENT_NEXT_SHOWN) };
+    return { chosen: best, next: rest.slice(0, PLACEMENT_NEXT_SHOWN), scored: true };
   }
-  return { next: ranked.slice(0, PLACEMENT_NEXT_SHOWN) };
+  return { next: ranked.slice(0, PLACEMENT_NEXT_SHOWN), scored: true };
 }
 
 /** A scored candidate as the outcome names it: its team and role there, and its fit to two places. */

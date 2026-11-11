@@ -16,7 +16,8 @@ import type { PlacementAmong, PlacementCandidate, PlacementScope, TeamRef } from
 /**
  * At most this many candidates are weighed in one decision: a team holds at
  * most 50 members (`TEAM_LIMITS.members`), and a project with more agents
- * than that has its first 50 by id considered.
+ * than that has its first 50 by id considered (the caller's teams, their
+ * first 50 in team order); the scope says how many there were.
  */
 export const PLACEMENT_MAX_CANDIDATES = 50;
 
@@ -136,6 +137,7 @@ export function placementScope(
       among,
       teams: teams.map(teamRefOf),
       candidates: candidates.slice(0, PLACEMENT_MAX_CANDIDATES),
+      ...(candidates.length > PLACEMENT_MAX_CANDIDATES ? { uncapped: candidates.length } : {}),
       notInProject,
       wider,
     },

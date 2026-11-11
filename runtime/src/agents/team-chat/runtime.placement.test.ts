@@ -27,6 +27,7 @@ import type { DeliverSessionInputParams } from "../session-input/types.js";
 
 const { __testing, createAgentChatRuntime } = await import("./runtime.js");
 const { closeTeamChatThreadStore, setTeamChatDbPathForTests } = await import("./thread-store.js");
+const { placementView } = await import("./start-team.js");
 
 const AGENTS = ["main", "lex", "opal", "dot", "general"];
 let projectAgents = new Set(AGENTS);
@@ -403,6 +404,38 @@ describe("a start that names its agent", () => {
     expect(buildTeamChatInboundSystemContext(record())).toMatch(
       /^You work in team "Legal"; team_list shows its members\./,
     );
+  });
+});
+
+describe("what the result says of placement", () => {
+  it("how many could have been considered when the cap cut, and no closest when the model scored no one", () => {
+    const view = placementView(
+      {
+        scope: {
+          among: "any",
+          teams: [],
+          candidates: Array.from({ length: 50 }, (_, index) => ({ agentId: `agent-${index}` })),
+          uncapped: 73,
+          notInProject: [],
+          wider: [],
+        },
+        chosen: { agentId: "general" },
+        decidedBy: "fallback",
+        model: "anthropic/claude-haiku",
+        next: [],
+        fallback: { reason: "not-scored" },
+      },
+      "main",
+      false,
+    );
+
+    expect(view).toEqual({
+      chosen: { agentId: "general" },
+      decidedBy: "fallback",
+      model: "anthropic/claude-haiku",
+      considered: "every agent you can start in this project: the first 50 of 73",
+      note: "No agent you can start in this project was scored: the model's answer named no one, so General was started as the fallback.",
+    });
   });
 });
 

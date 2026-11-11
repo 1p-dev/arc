@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { LEGAL, OPS, PROJECT_AGENTS, teamOf } from "./placement.test-helpers.js";
-import { findTeam, placementScope, type PlacementScopeFacts } from "./scope.js";
+import { findTeam, PLACEMENT_MAX_CANDIDATES, placementScope, type PlacementScopeFacts } from "./scope.js";
 
 const DOCS = teamOf("0a1b2c3d-0000-4000-8000-00000000000c", "Docs", [{ agentId: "dot", role: "writer" }]);
 
@@ -87,6 +87,18 @@ describe("placement considers", () => {
     expect(placementScope({}, facts({ callerAgentId: "general" }))).toMatchObject({ scope: { among: "any" } });
     // A chat team no longer in the project is not one that exists.
     expect(placementScope({}, facts({ chatTeamId: "gone" }))).toMatchObject({ scope: { among: "my_teams" } });
+  });
+});
+
+describe(`placement weighs at most ${PLACEMENT_MAX_CANDIDATES}`, () => {
+  it("and says how many there were when more could have been considered", () => {
+    const many = new Set(Array.from({ length: 60 }, (_, index) => `agent-${String(index).padStart(2, "0")}`));
+    const capped = placementScope({ among: "any" }, facts({ projectAgents: many }));
+    expect(capped.ok && capped.scope.candidates).toHaveLength(PLACEMENT_MAX_CANDIDATES);
+    expect(capped.ok && capped.scope.candidates[0]).toEqual({ agentId: "agent-00" });
+    expect(capped).toMatchObject({ scope: { uncapped: 60 } });
+    // Under the cap, nothing is said.
+    expect(placementScope({ among: "any" }, facts())).not.toHaveProperty("scope.uncapped");
   });
 });
 

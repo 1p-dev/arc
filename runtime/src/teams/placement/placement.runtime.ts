@@ -227,7 +227,7 @@ export async function placeWork(request: PlacementRequest, deps: PlacementDeps =
   const verdict = placementVerdict(keyed, asked.scores, choice.kind);
   const next = verdict.next.map(placementChoiceOf);
   if (!verdict.chosen) {
-    return answered(fallBack("no-fit", { model: asked.model, next }), request);
+    return answered(fallBack(verdict.scored ? "no-fit" : "not-scored", { model: asked.model, next }), request);
   }
   return answered(
     {

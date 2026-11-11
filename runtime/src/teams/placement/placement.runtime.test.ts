@@ -169,6 +169,25 @@ describe("no clear fit goes to General", () => {
     });
   });
 
+  it("and an answer that scored no one names no closest, and says no one was scored", async () => {
+    const answer = await placeWork(
+      request(),
+      deps({ chooser: () => chooserOf("chat"), runChat: chatAnswering("{}") as never }),
+    );
+
+    expect(answer).toEqual({
+      ok: true,
+      outcome: {
+        scope: expect.objectContaining({ among: "team" }),
+        chosen: { agentId: "general" },
+        decidedBy: "fallback",
+        model: "anthropic/claude-haiku",
+        next: [],
+        fallback: { reason: "not-scored" },
+      },
+    });
+  });
+
   it("but never when General is the caller", async () => {
     const answer = await placeWork(
       request({ callerAgentId: "general", chatTeamId: LEGAL.id }),

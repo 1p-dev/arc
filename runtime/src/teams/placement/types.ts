@@ -40,6 +40,8 @@ export type PlacementScope = {
   /** The teams considered: the named team, this chat's team, or the caller's teams; none for `any`. */
   teams: TeamRef[];
   candidates: PlacementCandidate[];
+  /** How many could have been considered, when that was more than the cap and only the first were. */
+  uncapped?: number;
   /** Members of those teams whose agent is not in the project, so not considered. */
   notInProject: Array<{ agentId: string; team: TeamRef }>;
   /** What the caller could ask for instead, narrowest first. Placement never widens by itself. */
@@ -78,8 +80,8 @@ export type PlacementChoice = {
 /** Which path decided: a decision model, a chat model, or the fallback when neither chose. */
 export type PlacementDecidedBy = "decision model" | "chat model" | "fallback";
 
-/** Why the work went to the fallback. */
-export type PlacementFallbackReason = "no-fit" | "no-candidates" | "not-asked";
+/** Why the work went to the fallback: no clear fit, no one to consider, no model asked, or a model that scored no one. */
+export type PlacementFallbackReason = "no-fit" | "no-candidates" | "not-asked" | "not-scored";
 
 export type PlacementOutcome = {
   scope: PlacementScope;
