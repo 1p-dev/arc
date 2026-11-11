@@ -329,15 +329,17 @@ describe("a start that names its agent", () => {
     expect(record()?.team).toEqual({ id: LEGAL.id, name: "Legal", role: "worker" });
   });
 
-  it("keeps the role the start names over its member's role", async () => {
-    const { execute } = harness({ starter: { team: LEGAL.id } });
+  it("keeps the role the start names over its member's role, and is told only the team", async () => {
+    const { execute, record } = harness({ starter: { team: LEGAL.id } });
     const result = await execute(start({ agentId: "lex", role: "lead" }));
 
     expect(result.details).toMatchObject({ team: { id: LEGAL.id }, role: "lead" });
+    // lead is not lex's role in Legal (reviewer), so the chat is not told it is one.
+    expect(record()?.team).toEqual({ id: LEGAL.id, name: "Legal" });
   });
 
-  it("inside an arc takes Arc's role, never its member's role in a team", async () => {
-    const { execute } = harness({
+  it("inside an arc takes Arc's role, never its member's role in a team, and is told only the team", async () => {
+    const { execute, record } = harness({
       starter: { arcTeam: "team-arc", role: "manager", arcTeamsLed: ["team-ui"], team: LEGAL.id },
     });
     const result = await execute(start({ agentId: "lex" }));
@@ -348,6 +350,11 @@ describe("a start that names its agent", () => {
       role: "worker",
       team: { id: LEGAL.id, name: "Legal" },
     });
+    // worker is the arc's role; lex's role in Legal is reviewer.
+    expect(record()?.team).toEqual({ id: LEGAL.id, name: "Legal" });
+    expect(buildTeamChatInboundSystemContext(record())).toMatch(
+      /^You work in team "Legal"; team_list shows its members\./,
+    );
   });
 });
 

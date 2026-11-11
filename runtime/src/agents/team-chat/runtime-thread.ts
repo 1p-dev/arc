@@ -373,6 +373,8 @@ async function createTeamChatSession(params: {
   team?: string;
   role?: string;
   coreTeam?: TeamRef;
+  /** Its member's role in `coreTeam`, when that is the role it took. */
+  coreTeamRole?: string;
 }> {
   // The starter's label is the session's position (arc), unique like every
   // label: one another session holds refuses the start before a row exists,
@@ -415,10 +417,15 @@ async function createTeamChatSession(params: {
   // role there when the start named none; inside one the role is Arc's: the
   // start's, else its position's, else worker (the teams plan, "Team and role
   // on a chat").
-  if (!placed.team && !placed.role && params.identity?.memberRole) {
-    placed.role = params.identity.memberRole;
+  const memberRole = params.identity?.memberRole;
+  if (!placed.team && !placed.role && memberRole) {
+    placed.role = memberRole;
   }
+  // The role the new chat is told it has in its core team: only its member's
+  // role there. An arc's role, or another the start named, is not a role in
+  // that team, so the chat is told only the team.
   const coreTeam = params.identity?.coreTeam;
+  const coreTeamRole = !placed.team && memberRole && placed.role === memberRole ? memberRole : undefined;
   const lead =
     founds && placed.team ? params.deps.arcTeams.findLead({ sessionKey: parentKey, team: placed.team }) : null;
   if (lead && lead !== parentKey) {
@@ -595,6 +602,7 @@ async function createTeamChatSession(params: {
     ...(placed.team ? { team: placed.team } : {}),
     ...(placed.role ? { role: placed.role } : {}),
     ...(coreTeam ? { coreTeam } : {}),
+    ...(coreTeamRole ? { coreTeamRole } : {}),
   };
 }
 
@@ -708,10 +716,13 @@ export async function startTeamChatExchange(params: {
             }),
           })
         : undefined;
-      // A chat started into a core team is told it, and its role, on this
-      // first message's guidance and nowhere else.
+      // A chat started into a core team is told it, and its role there, on
+      // this first message's guidance and nowhere else.
       const delivered: TeamChatRecord = created?.coreTeam
-        ? { ...incoming, team: { ...created.coreTeam, ...(created.role ? { role: created.role } : {}) } }
+        ? {
+            ...incoming,
+            team: { ...created.coreTeam, ...(created.coreTeamRole ? { role: created.coreTeamRole } : {}) },
+          }
         : incoming;
       const delivery = await params.deps.deliverSessionInput({
         sessionKey: oriented.recipientSessionKey,
