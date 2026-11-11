@@ -521,6 +521,16 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
     route: "sync",
     note: "schema step for agent profiles: creates agent_profiles and its index (IF NOT EXISTS), once from migratePlayerOneDb when 1p.db opens, before any handler or run exists.",
   },
+  "player-one-db/teams-schema.ts": {
+    store: "1p.db",
+    route: "sync",
+    note: "schema step for teams: creates teams, team_members and the members' agent index (IF NOT EXISTS), once from migratePlayerOneDb when 1p.db opens, before any handler or run exists.",
+  },
+  "teams/store.ts": {
+    store: "1p.db",
+    route: "slot",
+    note: "teams and their members (teams, team_members): every write is one BEGIN IMMEDIATE, or one statement, through the slot, when the operator or an agent changes a team, an agent is deleted, or the boot sweep removes the memberships of agents no longer registered. Operator- and agent-paced; nothing on a turn writes.",
+  },
   "engram/store.ts": { store: "1p.db", route: "sync" },
   "engram/state-revision.ts": {
     store: "1p.db",

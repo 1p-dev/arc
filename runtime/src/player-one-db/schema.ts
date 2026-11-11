@@ -22,6 +22,7 @@ import { ensureAgentProfilesSchema } from "./agent-profiles-schema.js";
 import { ensureProjectParentsSchema } from "./project-parents-schema.js";
 import { ensureShareKindTables } from "./share-kinds-schema.js";
 import { ensureShareTables } from "./share-schema.js";
+import { ensureTeamsSchema } from "./teams-schema.js";
 
 const BROWSER_PROFILE_BINDINGS_SCHEMA_VERSION = 26;
 const MEMORY_SPACE_BASELINE_MAINTENANCE_SCHEMA_VERSION = BROWSER_PROFILE_BINDINGS_SCHEMA_VERSION + 1;
@@ -149,7 +150,14 @@ const PROJECT_PARENTS_SCHEMA_VERSION = SHARE_KINDS_FOLD_SCHEMA_VERSION + 1;
  * parents, never a literal.
  */
 const AGENT_PROFILES_SCHEMA_VERSION = PROJECT_PARENTS_SCHEMA_VERSION + 1;
-export const PLAYER_ONE_DB_SCHEMA_VERSION = AGENT_PROFILES_SCHEMA_VERSION;
+/**
+ * Teams (private-repo/1p/plans/teams/PLAN.md): the `teams` and
+ * `team_members` tables and the members' agent index, owned by
+ * `ensureTeamsSchema` in `teams-schema.ts`. New tables only. Chained after
+ * agent profiles, never a literal.
+ */
+const TEAMS_SCHEMA_VERSION = AGENT_PROFILES_SCHEMA_VERSION + 1;
+export const PLAYER_ONE_DB_SCHEMA_VERSION = TEAMS_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -2554,6 +2562,7 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
   ensureProjectLinkAccessColumn(db);
   ensureProjectParentsSchema(db);
   ensureAgentProfilesSchema(db);
+  ensureTeamsSchema(db);
   ensureChatHistoryColumns(db);
   ensureSessionReportRepairColumns(db);
   ensureSessionIndexMetadataColumns(db);
