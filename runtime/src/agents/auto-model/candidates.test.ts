@@ -104,6 +104,22 @@ describe("autoModelChoices", () => {
     expect(opus?.tagline).toBe("The maker's own words.");
   });
 
+  it("dates a model by its earliest row, when the catalogue dates any", () => {
+    const dated = autoModelChoices({
+      providers: ["anthropic", "gateway"],
+      ignored: new Set(),
+      kindOf: (provider) => kinds[provider],
+      rowsOf: (provider) =>
+        (catalogue[provider] ?? []).map((entry) =>
+          entry.id.includes("opus")
+            ? { ...entry, releasedAt: entry.provider === "gateway" ? "2026-09-25" : "2026-09-22" }
+            : entry,
+        ),
+    });
+    expect(dated.find((choice) => choice.key === "opus")?.releasedAt).toBe("2026-09-22");
+    expect(dated.find((choice) => choice.key === "sonnet")).not.toHaveProperty("releasedAt");
+  });
+
   it("keys a row with no family by its provider and id", () => {
     expect(choose({ providers: ["local"] }).map((choice) => choice.key)).toEqual(["local/my-model"]);
   });

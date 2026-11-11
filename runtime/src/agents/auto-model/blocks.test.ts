@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accountsText, choiceText, modelNamer, routingText } from "./blocks.js";
+import { accountsText, choiceCriteria, choiceText, lineNotes, modelNamer, routingText } from "./blocks.js";
 import type { AutoModelChoice } from "./candidates.js";
 
 /**
@@ -40,6 +40,52 @@ describe("choiceText", () => {
 
   it("leaves out what the catalogue does not have", () => {
     expect(choiceText(glm)).toBe("GLM-5.3. Context 200k tokens. Text only.");
+  });
+
+  it("says when the model was released, after what it is", () => {
+    expect(choiceText({ ...glm, releasedAt: "2026-06-01" })).toBe(
+      "GLM-5.3. Released 2026-06-01. Context 200k tokens. Text only.",
+    );
+  });
+});
+
+describe("lineNotes", () => {
+  const version = (key: string, name: string, releasedAt?: string): AutoModelChoice => ({
+    ...glm,
+    key,
+    name,
+    ...(releasedAt ? { releasedAt } : {}),
+  });
+
+  it("tells each version of a line where it stands by release date", () => {
+    const notes = lineNotes([
+      version("fable-5.1", "Claude Fable 5.1", "2026-09-01"),
+      version("fable-5.2", "Claude Fable 5.2", "2026-11-09"),
+      version("sol", "GPT-6 Sol", "2026-09-22"),
+      version("sol-6.1", "GPT-6.1 Sol", "2026-09-29"),
+      version("opus", "Claude Opus 5.5", "2026-09-22"),
+    ]);
+    expect(notes.get("fable-5.2")).toBe("The newest of its line, after Claude Fable 5.1");
+    expect(notes.get("fable-5.1")).toBe("An older version: Claude Fable 5.2 came out after it");
+    expect(notes.get("sol-6.1")).toBe("The newest of its line, after GPT-6 Sol");
+    // A line of one has nothing to compare.
+    expect(notes.has("opus")).toBe(false);
+  });
+
+  it("leaves out a version with no release date", () => {
+    const notes = lineNotes([
+      version("fable-5.1", "Claude Fable 5.1", "2026-09-01"),
+      version("fable-5.2", "Claude Fable 5.2"),
+    ]);
+    expect(notes.size).toBe(0);
+  });
+
+  it("puts the note in each option's text", () => {
+    const criteria = choiceCriteria([
+      version("fable-5.1", "Claude Fable 5.1", "2026-09-01"),
+      version("fable-5.2", "Claude Fable 5.2", "2026-11-09"),
+    ]);
+    expect(criteria["fable-5.2"]).toContain("Released 2026-11-09. The newest of its line, after Claude Fable 5.1.");
   });
 });
 

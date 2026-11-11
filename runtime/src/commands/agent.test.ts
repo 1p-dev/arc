@@ -2011,6 +2011,28 @@ describe("agentCommand", () => {
       auto = undefined;
     });
 
+    it("hands Auto routing's level for each model, so its effort starts there", async () => {
+      await withTempHome(async (home) => {
+        const store = path.join(home, "sessions.json");
+        writeSessionStoreSeed(store, {
+          "agent:main:main": { sessionId: "session-auto-effort", updatedAt: Date.now(), autoModelPending: true },
+        });
+        seedRoutingDefaultChain(["anthropic/claude-test-opus-d[high]"]);
+        mockConfig(home, store, { models: { "anthropic/claude-test-opus-d": {} } });
+        const spy = vi.spyOn(autoModelRunModule, "runAutoModel").mockResolvedValue({ kind: "kept", reason: "failed" });
+        auto = spy;
+
+        await agentCommand({ message: "Plan the migration", sessionKey: "agent:main:main" }, runtime);
+
+        const params = spy.mock.calls[0][0];
+        expect(params.routeThinking).toEqual({ "anthropic/claude-test-opus-d": "high" });
+        // The level a run of the model takes with no level of the chat's own:
+        // the entry's, which beats every default below it.
+        expect(params.effortBaseline?.("anthropic", "claude-test-opus-d", "high")).toBe("high");
+        expect(typeof params.effortBaseline?.("anthropic", "claude-test-opus-d", undefined)).toBe("string");
+      });
+    });
+
     it("pins Auto's choice and effort before the first turn, marked as Auto's, and asks only once", async () => {
       await withTempHome(async (home) => {
         const store = path.join(home, "sessions.json");

@@ -22,8 +22,59 @@ function contextWords(tokens: number): string {
 }
 
 /** One model as a choice's option: what it is, how good, how big, what it reads, how hard it can think. */
-export function choiceText(choice: AutoModelChoice): string {
+/**
+ * A model's line: its catalogue name without its version numbers, so Claude
+ * Fable 5.1 and 5.2 are one line, and GPT-6 Sol and GPT-6.1 Sol another.
+ * Catalogue names, never a person's words.
+ */
+function lineOf(name: string): string {
+  return name
+    .replace(/\d+(\.\d+)*/g, "")
+    .replace(/[\s-]+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+/**
+ * For each model that shares its line with another on offer, where it stands
+ * by release date: the newest is told it is the line's latest, an older one
+ * which newer version came after it. The decision model reads this beside the
+ * dates; asked to compare dates alone, it kept picking an older version whose
+ * grades were in over a newer one whose grades were not (mai, 2026-11-11).
+ */
+export function lineNotes(choices: readonly AutoModelChoice[]): Map<string, string> {
+  const lines = new Map<string, AutoModelChoice[]>();
+  for (const choice of choices) {
+    if (!choice.releasedAt) {
+      continue;
+    }
+    const line = lineOf(choice.name);
+    lines.set(line, [...(lines.get(line) ?? []), choice]);
+  }
+  const notes = new Map<string, string>();
+  for (const members of lines.values()) {
+    if (members.length < 2) {
+      continue;
+    }
+    const byDate = members.toSorted((a, b) => (b.releasedAt ?? "").localeCompare(a.releasedAt ?? ""));
+    const [newest, ...older] = byDate;
+    notes.set(newest.key, `The newest of its line, after ${older.map((choice) => choice.name).join(" and ")}`);
+    for (const choice of older) {
+      notes.set(choice.key, `An older version: ${newest.name} came out after it`);
+    }
+  }
+  return notes;
+}
+
+export function choiceText(choice: AutoModelChoice, lineNote?: string): string {
   const parts = [choice.tagline ? `${choice.name}: ${choice.tagline.replace(/\.$/, "")}` : choice.name];
+  // The decision model weighs a line's versions by when they came out (choose.ts).
+  if (choice.releasedAt) {
+    parts.push(`Released ${choice.releasedAt}`);
+  }
+  if (lineNote) {
+    parts.push(lineNote);
+  }
   const g = choice.grades;
   const grades = (
     [
@@ -50,7 +101,8 @@ export function choiceText(choice: AutoModelChoice): string {
 
 /** The option ids and their text, in the order given. */
 export function choiceCriteria(choices: readonly AutoModelChoice[]): Record<string, string> {
-  return Object.fromEntries(choices.map((choice) => [choice.key, choiceText(choice)]));
+  const notes = lineNotes(choices);
+  return Object.fromEntries(choices.map((choice) => [choice.key, choiceText(choice, notes.get(choice.key))]));
 }
 
 /** Each connected account's kind and the models it serves. */

@@ -1119,6 +1119,8 @@ export interface AutoModelRow {
   /** The model across providers (index.jsonc `families`); rows of one family are one choice. */
   family?: string;
   tagline?: string;
+  /** Public release date, ISO YYYY-MM-DD, when the catalogue has it. */
+  releasedAt?: string;
   contextWindow?: number;
   vision: boolean;
   effort: EffortSpec;
@@ -1147,6 +1149,7 @@ export function curatedAutoModelRows(provider: string): AutoModelRow[] {
         name: row.name,
         ...(row.family ? { family: row.family } : {}),
         ...(row.tagline ? { tagline: row.tagline } : {}),
+        ...(row.releasedAt ? { releasedAt: row.releasedAt } : {}),
         ...(row.contextWindow ? { contextWindow: row.contextWindow } : {}),
         vision: caps.vision !== "unsupported" && row.input.includes("image"),
         effort: effectiveEffortSpec(row),

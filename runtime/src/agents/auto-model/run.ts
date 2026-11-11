@@ -15,7 +15,7 @@ import { connectedProvidersInRoutingOrder, type ResolvedRoute } from "../routing
 import { readOperatorIgnoredModelKeys, readRoutingTable } from "../routing/store.js";
 import { accountsText, modelNamer, routingText } from "./blocks.js";
 import { type AutoModelChoice, autoModelChoices } from "./candidates.js";
-import { type AutoModelOutcome, type AutoWorkChoice, chooseAutoModel } from "./choose.js";
+import { type AutoChooseParams, type AutoModelOutcome, type AutoWorkChoice, chooseAutoModel } from "./choose.js";
 import { autoWorkRoutes } from "./work-routes.js";
 
 /** What Auto shows the decision model: the eligible models once each, the accounts and routing as text, and the operator's note. */
@@ -85,7 +85,9 @@ export function autoWorkChoices(params: {
         route.autoPick.models.length > 0
           ? autoModelChoices({ providers, ignored, kindOf: accountKindServed, only: new Set(route.autoPick.models) })
           : every;
-      return among.length > 0 ? [{ scope, ruleId, serve: { among } }] : [];
+      return among.length > 0
+        ? [{ scope, ruleId, serve: { among, ...(route.thinking ? { thinking: route.thinking } : {}) } }]
+        : [];
     }
     const { provider, model } = route.primary;
     const thinking = route.thinking?.[modelKey(provider, model)];
@@ -112,6 +114,10 @@ export async function runAutoModel(params: {
   narrowTo?: readonly string[];
   /** The operator's routes for kinds of work the request may be (autoWorkChoices). */
   workRoutes?: readonly AutoWorkChoice[];
+  /** The levels the chat's own route's entries carry, by model key. */
+  routeThinking?: AutoChooseParams["routeThinking"];
+  /** Routing's level for a model, below the chat's own (choose.ts). */
+  effortBaseline?: AutoChooseParams["effortBaseline"];
   signal?: AbortSignal;
 }): Promise<AutoModelOutcome> {
   const inputs = autoModelInputs({
@@ -124,6 +130,8 @@ export async function runAutoModel(params: {
       prompt: params.prompt,
       ...inputs,
       ...(params.workRoutes && params.workRoutes.length > 0 ? { workRoutes: params.workRoutes } : {}),
+      ...(params.routeThinking ? { routeThinking: params.routeThinking } : {}),
+      ...(params.effortBaseline ? { effortBaseline: params.effortBaseline } : {}),
       cfg: params.cfg,
       ...(params.agentDir ? { agentDir: params.agentDir } : {}),
       ...(params.signal ? { signal: params.signal } : {}),

@@ -63,7 +63,7 @@ export async function recommendModel(
       recommendation: {
         model: `${outcome.provider}/${outcome.model}`,
         ...(winner ? { name: winner.name } : {}),
-        ...(outcome.thinking ? { effort: outcome.thinking } : {}),
+        ...((outcome.thinking ?? outcome.effort?.level) ? { effort: outcome.thinking ?? outcome.effort?.level } : {}),
         ...(outcome.chat ? {} : { probability: Number(outcome.probability.toFixed(2)) }),
       },
       ...(outcome.chat ? {} : { ranked: rankedNamed(outcome.ranked, inputs.choices) }),

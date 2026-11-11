@@ -27,6 +27,8 @@ export interface AutoModelChoice {
   key: string;
   name: string;
   tagline?: string;
+  /** When the model came out: its earliest row's release date, ISO YYYY-MM-DD. */
+  releasedAt?: string;
   grades: GlobalGrades | null;
   /** The first row's, since that is the row a win pins. */
   contextWindow?: number;
@@ -80,10 +82,16 @@ export function autoModelChoices(params: AutoCandidateParams): AutoModelChoice[]
       ? rows.find((row) => modelKey(row.provider, row.id) === grades.reference)
       : undefined;
     const tagline = reference?.tagline ?? rows.find((row) => row.tagline)?.tagline;
+    // ISO dates sort as text; the earliest row is when the model came out.
+    const releasedAt = rows
+      .map((row) => row.releasedAt)
+      .filter((date): date is string => typeof date === "string")
+      .toSorted()[0];
     return {
       key,
       name: grades?.name ?? first.name,
       ...(tagline ? { tagline } : {}),
+      ...(releasedAt ? { releasedAt } : {}),
       grades,
       ...(first.contextWindow ? { contextWindow: first.contextWindow } : {}),
       vision: first.vision,

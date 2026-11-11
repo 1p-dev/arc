@@ -1687,6 +1687,22 @@ async function agentCommandInternalAdmitted(
             ...(routingContext.scope ? { ownScope: routingContext.scope } : {}),
             routeFor: (scope) => resolveRoute({ cfg, context: { ...routingContext, scope } }),
           }),
+          // Auto's effort starts from routing's level for the model it picks,
+          // the one this run would take with no level of the chat's own, and
+          // only moves it: down for a clearly basic request, up for a complex
+          // one (agents/auto-model/effort.ts).
+          ...(route.thinking ? { routeThinking: route.thinking } : {}),
+          effortBaseline: (provider, model, entryLevel) =>
+            resolveAttemptThinking({
+              cfg,
+              provider,
+              model,
+              agentId: sessionAgentId,
+              route: {
+                source: route.source,
+                ...(entryLevel ? { thinking: { [modelKey(provider, model)]: entryLevel } } : {}),
+              },
+            }).level,
           ...(opts.abortSignal ? { signal: opts.abortSignal } : {}),
         });
         if (outcome.kind === "chosen") {
@@ -1713,9 +1729,13 @@ async function agentCommandInternalAdmitted(
           const effortNote =
             ownLevel !== undefined
               ? `, keeping the chat's own ${ownLevel}`
-              : outcome.thinking
-                ? ` at ${outcome.thinking}`
-                : "";
+              : outcome.effort
+                ? outcome.effort.change === "kept"
+                  ? ` at routing's ${outcome.effort.baseline}`
+                  : ` at ${outcome.effort.level} (${outcome.effort.change} from routing's ${outcome.effort.baseline})`
+                : outcome.thinking
+                  ? ` at ${outcome.thinking}`
+                  : "";
           log.info(
             `auto-model: chose ${outcome.provider}/${outcome.model}${effortNote} for session ${sessionKey}${outcome.route ? ` by the ${outcome.route.scope} route (rule ${outcome.route.ruleId})` : ""} (p=${outcome.probability.toFixed(2)}, by ${outcome.decidedBy} in ${outcome.latencyMs} ms)`,
           );

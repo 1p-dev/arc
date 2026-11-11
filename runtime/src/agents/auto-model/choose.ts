@@ -19,8 +19,10 @@ import { JUDGEMENT_LIMITS } from "../../canon/judgement-contract.js";
 import { clampEffortLevel, type EffortLevel, type EffortSpec } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { judge } from "../../judge/service.js";
+import { modelKey } from "../model-key.js";
 import { choiceCriteria } from "./blocks.js";
 import type { AutoModelChoice } from "./candidates.js";
+import { type AutoEffort, autoEffort } from "./effort.js";
 import { NO_WORK_KIND, NO_WORK_KIND_TEXT, WORK_KIND_TEXT } from "./work-routes.js";
 
 /** The first prompt is cut to this before it is sent: enough to tell what the work is, and a small, cheap call. */
@@ -64,15 +66,22 @@ const MODEL_INSTRUCTIONS =
   "Use a fast, light model only for a clearly quick, simple request: a greeting, a one-line answer, a lookup, a translation, a short message or email, a small edit. " +
   "Planning, design, strategy, architecture, debugging, writing or changing code, research and anything open-ended or with several steps is hard work: give it the strongest model, the one with the highest overall and reasoning grades, or the highest coding grade for code. " +
   "Weigh what the request needs (reasoning, coding, writing, a long context, reading images). " +
+  "Each model shows when it was released. Between versions of one line (the same name with a newer number), prefer the newest: it is the maker's current best of that line, and a newer model whose grades are not out yet is not weaker for it. " +
   "`routing` shows the models the operator uses and trusts, as context for this choice, not as the answer to it. " +
-  "`accounts` shows cost: a model on a subscription costs nothing extra per token.";
+  "`accounts` shows cost: a model on a subscription costs nothing extra per token, whatever price its description quotes.";
 
-const EFFORT_INSTRUCTIONS = "How much thinking does the request in `request` need from the model that runs it?";
+/**
+ * The effort question moves routing's own level for the chosen model rather
+ * than replacing it (effort.ts): `low` lowers it, `medium` keeps it, `high`
+ * and `max` raise it.
+ */
+const EFFORT_INSTRUCTIONS =
+  "How much thinking does the request in `request` need from the model that runs it, compared with ordinary work?";
 
 const EFFORT_CRITERIA: Record<string, string> = {
-  low: "Little: a quick answer, a lookup, a small edit or ordinary conversation.",
-  medium: "Some: everyday work with a few steps.",
-  high: "A lot: multi-step reasoning, a tricky problem, careful writing or planning.",
+  low: "Little: a greeting, a quick answer, a lookup, a translation, a short message or a small edit.",
+  medium: "The usual: ordinary work.",
+  high: "More than usual: planning, design, debugging, writing or changing code, research, or a problem with several steps.",
   max: "As much as possible: the hardest work, where getting it right matters more than time or cost.",
 };
 
@@ -83,8 +92,15 @@ export type AutoModelOutcome =
       key: string;
       provider: string;
       model: string;
-      /** Clamped to the chosen row's levels; absent when the model has no level to set. */
+      /**
+       * The level to write as the chat's own: Auto's effort, when it differs
+       * from the level the run would take with none (routing's, for a model
+       * the chat's own route serves). Absent when routing's level stands or
+       * the model has no level to set.
+       */
       thinking?: EffortLevel;
+      /** How Auto's effort relates to routing's level for the model (effort.ts). */
+      effort?: AutoEffort;
       probability: number;
       /** The top options with their probabilities, the winner first (at most RANKED_SHOWN). */
       ranked: RankedOption[];
@@ -128,7 +144,11 @@ export interface AutoWorkChoice {
         /** The route's first model; `thinking` is the level its entry carries, `effort` the model's ladder. */
         pin: { provider: string; model: string; thinking?: EffortLevel; effort?: EffortSpec };
       }
-    | { among: readonly AutoModelChoice[] };
+    | {
+        among: readonly AutoModelChoice[];
+        /** The levels the route's entries carry, by model key. */
+        thinking?: Readonly<Record<string, EffortLevel>>;
+      };
 }
 
 export interface AutoChooseParams {
@@ -141,6 +161,15 @@ export interface AutoChooseParams {
   note?: string;
   /** The operator's routes for the kinds of work the request may be. */
   workRoutes?: readonly AutoWorkChoice[];
+  /** The levels the chat's own route's entries carry, by model key. */
+  routeThinking?: Readonly<Record<string, EffortLevel>>;
+  /**
+   * The level a run of this model would take with no level of the chat's own,
+   * given the level a chain entry carries for it (canon/thinking-precedence.ts
+   * below `session`). Absent, the entry's level or the model's own default
+   * stands for it.
+   */
+  effortBaseline?: (provider: string, model: string, entry: EffortLevel | undefined) => EffortLevel;
   cfg?: PlayerOneConfig;
   agentDir?: string;
   signal?: AbortSignal;
@@ -150,12 +179,31 @@ function winnerProbability(answer: ChoiceAnswer): number {
   return answer.probabilities[answer.choice] ?? 0;
 }
 
-/** The answer's level on a model's own ladder; none for a model with a single, fixed level. */
-function effortOn(spec: EffortSpec, answer: ChoiceAnswer | undefined): EffortLevel | undefined {
-  if (!answer || spec.levels.length < 2) {
-    return undefined;
+/**
+ * Auto's effort for the model it pins, and what to write as the chat's own
+ * level. `serving` is the level the entry that serves the chat carries for
+ * the model; `own` is the one the chat's own route carries, which is what the
+ * run reads when nothing is written. They differ only when a route for a kind
+ * of work serves the chat.
+ */
+function effortFor(
+  params: AutoChooseParams,
+  row: { provider: string; model: string },
+  spec: EffortSpec | undefined,
+  serving: EffortLevel | undefined,
+  answer: ChoiceAnswer | undefined,
+): { thinking?: EffortLevel; effort?: AutoEffort } {
+  if (!spec) {
+    return serving ? { thinking: serving } : {};
   }
-  return clampEffortLevel(answer.choice as EffortLevel, spec);
+  const own = params.routeThinking?.[modelKey(row.provider, row.model)];
+  const levelOf = (entry: EffortLevel | undefined) =>
+    clampEffortLevel(params.effortBaseline?.(row.provider, row.model, entry) ?? entry ?? spec.default, spec);
+  const effort = autoEffort({ baseline: levelOf(serving), answer, spec });
+  if (!effort) {
+    return {};
+  }
+  return { ...(effort.level !== levelOf(own) ? { thinking: effort.level } : {}), effort };
 }
 
 /** The operator's note, said in every question it bears on. */
@@ -305,14 +353,14 @@ export async function chooseAutoModel(
   const answeredBy = { decidedBy, ...(result.chat ? { chat: true as const } : {}), latencyMs: result.latencyMs };
   if (matched && "pin" in matched.serve && workAnswer?.type === "choice") {
     const { provider, model, effort: spec } = matched.serve.pin;
-    const thinking = matched.serve.pin.thinking ?? (spec ? effortOn(spec, effort) : undefined);
+    const chosenEffort = effortFor(params, { provider, model }, spec, matched.serve.pin.thinking, effort);
     const probability = winnerProbability(workAnswer);
     return {
       kind: "chosen",
       key: `${provider}/${model}`,
       provider,
       model,
-      ...(thinking ? { thinking } : {}),
+      ...chosenEffort,
       probability,
       ranked: [{ key: `${provider}/${model}`, probability }],
       ...via,
@@ -328,13 +376,20 @@ export async function chooseAutoModel(
     return { kind: "kept", reason: "unsure", detail: pick.detail, ranked: pick.ranked, decidedBy };
   }
   const row = pick.choice.rows[0];
-  const thinking = effortOn(pick.choice.effort, effort);
+  const servingThinking = matched && "among" in matched.serve ? matched.serve.thinking : params.routeThinking;
+  const chosenEffort = effortFor(
+    params,
+    { provider: row.provider, model: row.id },
+    pick.choice.effort,
+    servingThinking?.[modelKey(row.provider, row.id)],
+    effort,
+  );
   return {
     kind: "chosen",
     key: pick.choice.key,
     provider: row.provider,
     model: row.id,
-    ...(thinking ? { thinking } : {}),
+    ...chosenEffort,
     probability: pick.probability,
     ranked: pick.ranked,
     ...via,

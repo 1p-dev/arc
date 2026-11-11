@@ -71,6 +71,7 @@ describe("chooseAutoModel", () => {
         { key: "flash", probability: 0.2 },
       ],
       decidedBy: "typesafe/jev-1.13.0",
+      effort: { level: "high", baseline: "low", change: "raised" },
       latencyMs: 310,
     });
   });
@@ -91,10 +92,47 @@ describe("chooseAutoModel", () => {
     expect(Object.keys(request.questions.model.criteria)).toEqual(["opus", "flash"]);
   });
 
-  it("clamps the effort to the levels the chosen model has", async () => {
-    const judge = vi.fn(async (_request: JudgeRequest) => reply({ opus: 0.1, flash: 0.9 }, { medium: 0.9, low: 0.1 }));
+  it("raises the effort along the levels the chosen model has", async () => {
+    const judge = vi.fn(async (_request: JudgeRequest) => reply({ opus: 0.1, flash: 0.9 }, { max: 0.9, low: 0.1 }));
     const outcome = await chooseAutoModel({ ...base, choices: [opus, flash] }, { judge });
-    expect(outcome).toMatchObject({ kind: "chosen", key: "flash", thinking: "high" });
+    expect(outcome).toMatchObject({ kind: "chosen", key: "flash", thinking: "high", effort: { change: "raised" } });
+  });
+
+  it("writes no level for ordinary work: routing's level stands", async () => {
+    const judge = vi.fn(async (_request: JudgeRequest) => reply({ opus: 0.9, flash: 0.1 }, { medium: 0.9, low: 0.1 }));
+    const outcome = await chooseAutoModel(
+      { ...base, choices: [opus, flash], routeThinking: { "anthropic/claude-opus-5-5": "high" } },
+      { judge },
+    );
+    expect(outcome).toMatchObject({
+      kind: "chosen",
+      key: "opus",
+      effort: { level: "high", baseline: "high", change: "kept" },
+    });
+    expect(outcome).not.toHaveProperty("thinking");
+  });
+
+  it("lowers routing's level for a clearly basic request, and only then", async () => {
+    const routeThinking = { "anthropic/claude-opus-5-5": "high" as const };
+    const basic = vi.fn(async (_request: JudgeRequest) => reply({ opus: 0.9, flash: 0.1 }, { low: 0.9, medium: 0.1 }));
+    expect(await chooseAutoModel({ ...base, choices: [opus, flash], routeThinking }, { judge: basic })).toMatchObject({
+      thinking: "low",
+      effort: { baseline: "high", change: "lowered" },
+    });
+    const maybe = vi.fn(async (_request: JudgeRequest) => reply({ opus: 0.9, flash: 0.1 }, { low: 0.5, medium: 0.5 }));
+    const kept = await chooseAutoModel({ ...base, choices: [opus, flash], routeThinking }, { judge: maybe });
+    expect(kept).toMatchObject({ effort: { change: "kept" } });
+    expect(kept).not.toHaveProperty("thinking");
+  });
+
+  it("raises routing's level for complex work, read through the defaults when no entry carries one", async () => {
+    const judge = vi.fn(async (_request: JudgeRequest) => reply({ opus: 0.9, flash: 0.1 }, { high: 0.8, max: 0.2 }));
+    const effortBaseline = vi.fn(
+      (_provider: string, _model: string, entry: string | undefined) => (entry ?? "medium") as "medium",
+    );
+    const outcome = await chooseAutoModel({ ...base, choices: [opus, flash], effortBaseline }, { judge });
+    expect(effortBaseline).toHaveBeenCalledWith("anthropic", "claude-opus-5-5", undefined);
+    expect(outcome).toMatchObject({ thinking: "high", effort: { baseline: "medium", change: "raised" } });
   });
 
   it("sets no effort on a model with one fixed level", async () => {
@@ -108,7 +146,8 @@ describe("chooseAutoModel", () => {
     const judge = vi.fn(async (_request: JudgeRequest) => reply(undefined, { low: 1 }));
     const outcome = await chooseAutoModel({ ...base, choices: [opus] }, { judge });
     expect(Object.keys((judge.mock.calls[0][0] as unknown as { questions: object }).questions)).toEqual(["effort"]);
-    expect(outcome).toMatchObject({ kind: "chosen", key: "opus", thinking: "low", probability: 1 });
+    // Opus's own default here is already low, so a basic request leaves it.
+    expect(outcome).toMatchObject({ kind: "chosen", key: "opus", probability: 1, effort: { change: "kept" } });
   });
 
   it("keeps routing's model when the decision model is unsure", async () => {
@@ -240,7 +279,7 @@ describe("chooseAutoModel, with the operator's note and routes for kinds of work
     });
   });
 
-  it("keeps the level the route's entry carries over the decision model's effort", async () => {
+  it("writes the route entry's level for a model whose ladder the catalogue does not give", async () => {
     const judge = vi.fn(async (_request: JudgeRequest) =>
       replyWithWork({ opus: 0.9, flash: 0.1 }, { low: 1 }, { coding: 0.9, none: 0.1 }),
     );
@@ -250,6 +289,29 @@ describe("chooseAutoModel, with the operator's note and routes for kinds of work
     };
     const outcome = await chooseAutoModel({ ...base, choices: [opus, flash], workRoutes: [withLevel] }, { judge });
     expect(outcome).toMatchObject({ kind: "chosen", model: "gpt-6-sol", thinking: "medium" });
+  });
+
+  it("writes the work route's own level when the chat's route would run the model at another", async () => {
+    const judge = vi.fn(async (_request: JudgeRequest) =>
+      replyWithWork({ opus: 0.9, flash: 0.1 }, { medium: 1 }, { coding: 0.9, none: 0.1 }),
+    );
+    const pinHigh: AutoWorkChoice = {
+      ...codingPin,
+      serve: {
+        pin: {
+          provider: "openai-codex",
+          model: "gpt-6-sol",
+          thinking: "high",
+          effort: { levels: ["low", "medium", "high"], native: "medium", default: "medium" },
+        },
+      },
+    };
+    const outcome = await chooseAutoModel({ ...base, choices: [opus, flash], workRoutes: [pinHigh] }, { judge });
+    expect(outcome).toMatchObject({
+      model: "gpt-6-sol",
+      thinking: "high",
+      effort: { baseline: "high", change: "kept" },
+    });
   });
 
   it("treats a kind below as-likely-as-not as no match", async () => {
