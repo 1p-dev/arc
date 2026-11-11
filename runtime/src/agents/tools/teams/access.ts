@@ -10,10 +10,10 @@
  *     included. It does not delete the team;
  *   - nobody else changes a team. The operator does on the Teams page.
  *
- * The role is read from the stored member row, exactly as the store keeps it:
- * the store trims a role and does not fold its case, so `Manager` is not
- * `manager`, the same reading Arc gives a misspelt role. The refusal says what
- * the stored role is, so the caller can see why.
+ * The role is read from the stored member row and compared as Arc compares a
+ * session's role (`isManagerRole`): trimmed, whatever its case, so `Manager`
+ * typed on the Teams page is a manager. The refusal says what the stored role
+ * is, so the caller can see why.
  *
  * Nothing else is enforced: a team needs no manager, and the main agent may be
  * a member. Pure, over the caller and the team as read; the role is read
@@ -21,6 +21,7 @@
  * advisory record.
  */
 
+import { isManagerRole } from "../../../sessions/session-role.js";
 import type { Team } from "../../../teams/types.js";
 import type { TeamCaller } from "./caller.js";
 
@@ -47,10 +48,10 @@ export function teamChangeRefusal(caller: Changer, team: Pick<Team, "name" | "me
     return null;
   }
   const own = team.members.find((member) => member.agentId === caller.agentKey);
-  if (own?.role === TEAM_MANAGER_ROLE) {
+  if (own && isManagerRole(own.role)) {
     return null;
   }
-  const managers = team.members.filter((member) => member.role === TEAM_MANAGER_ROLE).map((member) => member.agentId);
+  const managers = team.members.filter((member) => isManagerRole(member.role)).map((member) => member.agentId);
   const who =
     managers.length > 0
       ? `Only the main agent and this team's manager (${managers.join(", ")}) can change it. Ask one of them, ${OPERATOR_TOO}.`

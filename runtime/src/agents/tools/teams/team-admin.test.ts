@@ -253,12 +253,14 @@ describe("who may change a team", () => {
     });
   });
 
-  it("reads the role as the store keeps it: Manager is not manager", async () => {
+  it("reads the role whatever its case: a member whose role is Manager changes its team", async () => {
     const id = await legal();
     await call("main", { action: "set_member", team_id: id, agent_id: "pip", role: "Manager" });
-    const { result, payload } = await call("pip", { action: "update", team_id: id, summary: "x" });
-    expectRefused(result, payload, "team_change_not_allowed");
-    expect(payload.message).toContain("Your role in team Legal is Manager, not manager");
+    expect(
+      (await call("pip", { action: "update", team_id: id, summary: "Contracts and leases" })).payload,
+    ).toMatchObject({
+      team: { summary: "Contracts and leases" },
+    });
   });
 
   it("a team with no manager can be changed by the main agent alone, and the refusal says so", async () => {

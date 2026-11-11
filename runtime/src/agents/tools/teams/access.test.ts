@@ -42,8 +42,16 @@ describe("who may change a team", () => {
     expect(teamChangeRefusal({ agentKey: "pip", isMain: false }, LEGAL)).toMatch(/^You are not a member of team Legal/);
   });
 
-  it("the role is compared as stored: Manager, MANAGER and managers are not manager", () => {
-    for (const role of ["Manager", "MANAGER", "managers"]) {
+  it("the role is compared whatever its case and surrounding space: Manager and MANAGER are manager", () => {
+    for (const role of ["Manager", "MANAGER", " manager "]) {
+      expect(
+        teamChangeRefusal({ agentKey: "pip", isMain: false }, { name: "T", members: [member("pip", role)] }),
+      ).toBeNull();
+    }
+  });
+
+  it("another word is not manager: managers and lead are not", () => {
+    for (const role of ["managers", "lead"]) {
       expect(
         teamChangeRefusal({ agentKey: "pip", isMain: false }, { name: "T", members: [member("pip", role)] }),
       ).toContain(`is ${role}, not manager`);
