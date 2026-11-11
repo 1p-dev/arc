@@ -35,36 +35,56 @@ export type WorkerResumedNotice = {
   resumedAt: string;
 };
 
+const MAX_REASON_CHARS = 300;
+
+/**
+ * The resumer's reason as one capped line. It is a caller's text inside an
+ * entry the model reads as the runtime's own, so it cannot run on or start a
+ * paragraph of its own.
+ */
+function oneLine(reason: string): string {
+  const flat = reason.replace(/\s+/g, " ").trim();
+  return flat.length > MAX_REASON_CHARS ? `${flat.slice(0, MAX_REASON_CHARS - 1)}…` : flat;
+}
+
 /**
  * The entry's text: who resumed the job, that every earlier stop in the chat
- * is ended, what the task tools now do, and what the worker still holds. Each
- * line is read from state when it is written, so none of it is a promise.
+ * is ended, what the task tools now do, and what the worker still holds, as
+ * the board had it when the resume ran. A worker stopped by a job
+ * cancellation holds nothing afterwards (its task went back to pending), and
+ * only a hard stop cuts a tool call, so neither is said as a plain fact.
  */
 export function buildWorkerResumedNoticeText(
   notice: Pick<WorkerResumedNotice, "jobId" | "resumedBy" | "reason" | "resumedAt">,
   claimedTaskIds: readonly string[],
 ): string {
   const who = notice.resumedBy ?? "The operator";
+  const one = claimedTaskIds.length === 1;
   const held =
     claimedTaskIds.length > 0
-      ? `${claimedTaskIds.length === 1 ? "Task" : "Tasks"} ${claimedTaskIds.join(", ")} ${
-          claimedTaskIds.length === 1 ? "is" : "are"
-        } still claimed by you: you may carry on. A tool call the stop cut did not finish, so check what it left first.`
-      : "You hold no claimed task in this job now: wait for the job's coordinator to give you one.";
+      ? [
+          "task_complete, task_fail, task_drop and task_log take your calls again.",
+          `${one ? "Task" : "Tasks"} ${claimedTaskIds.join(", ")} ${one ? "is" : "are"} still claimed by you: you may carry on. ` +
+            "If a tool call was running when the stop came, it did not finish, so check what it left first.",
+        ]
+      : [
+          "The task tools no longer refuse you as a cancelled worker. " +
+            "You hold no claimed task in this job now: wait for the job's coordinator to give you one.",
+        ];
   return [
     `The stop on your work in job ${notice.jobId} is over: ${who} resumed the job at ${notice.resumedAt}.`,
-    `Reason: ${notice.reason}`,
+    `Reason: ${oneLine(notice.reason)}`,
     "This ends every earlier notice in this chat that told you to stop or do nothing more, whoever it said could resume you.",
-    "task_complete, task_fail, task_drop and task_log take your calls again.",
-    held,
+    ...held,
   ].join("\n");
 }
 
 /**
  * Write the notice into the worker's transcript without starting a turn.
  * Answers whether it is there, or queued in the session's lane behind a turn
- * still running. False for a worker that has never run: it has no transcript,
- * and no stop was written into it either.
+ * still running (a write that then fails is not seen here). False when it
+ * could not be written. A worker that has never run is one such: it has no
+ * transcript, and no stop was written into it either.
  */
 export async function tellRevivedWorker(notice: WorkerResumedNotice): Promise<boolean> {
   const claimedTaskIds = findClaimedTasksForSession(notice.workerSessionKey)

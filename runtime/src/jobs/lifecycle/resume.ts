@@ -215,11 +215,12 @@ export async function rearmJobForResume(input: ResumeJobInput): Promise<ResumeJo
       `${revived.tasksRevived} task(s) and ${revived.workersRevived} worker(s) are live again. ` +
       "Re-read job_status and worker_list before dispatching: revived tasks are pending again, " +
       "and any revived worker was told to stop. Each now has a notice in its own chat that the stop is over and " +
-      "that its task tools work again, and nothing has started it: message it to bring it back to work " +
-      "rather than assuming it is mid-task." +
+      "that its task tools work again" +
+      (workersNotTold.length > 0 ? `, except ${workersNotTold.join(", ")}, where it could not be written` : "") +
+      ". Nothing has started any of them: message a worker to bring it back to work rather than assuming it is mid-task." +
       (workersNotTold.length > 0
-        ? ` Not told, because the notice could not be written to their chats: ${workersNotTold.join(", ")}. ` +
-          "A chat of theirs that has a stop in it still ends on it, so give their tasks to fresh workers rather than steer them."
+        ? " Look at a worker without the notice before you steer it: one that never ran has no stop in its chat " +
+          "and starts as usual, and one that had run still ends on its stop, so give its task to a fresh worker."
         : "")
     : "";
   messages.push({

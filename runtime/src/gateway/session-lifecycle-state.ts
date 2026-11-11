@@ -168,7 +168,8 @@ export function derivePersistedSessionLifecyclePatch(params: {
 
 /**
  * Who lifts a halt: the sender of an input, or the job resume that revives a
- * cancelled worker (`jobs/lifecycle/resume.ts`), which sends the worker nothing.
+ * cancelled worker (`jobs/lifecycle/resume.ts`), which sends the worker no
+ * message: it writes it a notice that starts no turn.
  */
 export type HaltLiftSender = { operator: true } | { sessionKey: string } | { jobResume: true };
 

@@ -92,7 +92,10 @@ interface ReminderDeps {
  * - the stop the gateway queued for this very run (`session-abort-record.ts`):
  *   the operator's Stop, which halts nothing, and a manager's stop whose halt
  *   has not reached the session row yet. Matched by run, so a stop does not
- *   speak for a later turn of the same session.
+ *   speak for a later turn of the same session. The ids are the same one: a
+ *   spawned run is registered under the run id the gateway answers with, and
+ *   a later turn re-registers the session's run under its own
+ *   (`gateway/session-subagent-reactivation.ts`).
  */
 function stopBehindRunEnd(sessionKey: string, event: { runId?: string; outcome?: string }): string | undefined {
   const standing = standingWorkerStop(sessionKey);

@@ -14,7 +14,7 @@ import { randomUUID } from "node:crypto";
 import type { TaggedLogger } from "../../logging/tagged-log.js";
 import type { Job, TaskResumeNudge } from "../../orchestration/types.js";
 import { runtimeNoticeInputProvenance } from "../../sessions/input-provenance.js";
-import { standingWorkerStop } from "../lifecycle/worker-stop-state.js";
+import { type StandingWorkerStop, standingWorkerStop } from "../lifecycle/worker-stop-state.js";
 import type { SubagentRun } from "./timings.js";
 
 /** The marker the web chat draws as its restart card (`ui/src/components/chat/GatewayRestartCard.tsx`). */
@@ -61,7 +61,17 @@ export async function sendTaskResumeNudges(
     // it), and neither is one a manager halted, whose notice says to do
     // nothing more until that manager resumes it. The claim stays for its
     // coordinator to reassign.
-    const stop = standingWorkerStop(nudge.sessionKey);
+    let stop: StandingWorkerStop | undefined;
+    try {
+      stop = standingWorkerStop(nudge.sessionKey);
+    } catch (err) {
+      // Unread, it may be standing: this worker is not told to carry on, and the rest still are.
+      log.warn(
+        { evt: "task-resume-nudge-failed", job: job.id, task: nudge.taskId, session: nudge.sessionKey },
+        `the worker's stop state could not be read: ${(err as Error)?.message ?? String(err)}`,
+      );
+      continue;
+    }
     if (stop) {
       log.info(
         { evt: "task-resume-nudge-skipped", job: job.id, task: nudge.taskId, session: nudge.sessionKey, stop },

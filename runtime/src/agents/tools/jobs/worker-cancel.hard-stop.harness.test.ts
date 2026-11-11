@@ -57,6 +57,7 @@ const { isPidAlive } = await import("../../../shared/pid-alive.js");
 const { findClaimedTasksForSession } = await import("../../../jobs/store/task-sessions.js");
 const { getWorkerRunBySession, recordWorkerSpawn } = await import("../../../jobs/store/worker-ledger.js");
 const { rearmJobForResume } = await import("../../../jobs/lifecycle/resume.js");
+const { tellRevivedWorker } = await import("../../../jobs/lifecycle/worker-resume-notice.js");
 const { closeOrchestrationDb, getOrchestrationDb } = await import("../../../player-one-db/orchestration-store.js");
 const { installSilentExitReminderHook } =
   await import("../../../gateway/player-one-registrations/silent-exit-reminder.js");
@@ -601,6 +602,16 @@ describe("worker_cancel stops the worker at once", () => {
       workerNoticeError: expect.any(String),
     });
     expect(getWorkerRunBySession(worker.sessionKey)?.status).toBe("cancelled");
+    expect(fs.existsSync(worker.sessionFile)).toBe(false);
+
+    // Nor can a job resume tell it the stop is over: it answers so, and the resume reports the worker.
+    const told = await tellRevivedWorker({
+      workerSessionKey: worker.sessionKey,
+      jobId: JOB,
+      reason: "carry on",
+      resumedAt: new Date().toISOString(),
+    });
+    expect(told).toBe(false);
     expect(fs.existsSync(worker.sessionFile)).toBe(false);
   });
 
