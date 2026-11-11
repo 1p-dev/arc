@@ -496,6 +496,8 @@ export async function performGatewaySessionReset(params: {
       arcTeam: currentEntry?.arcTeam,
       role: currentEntry?.role,
       arcTeamsLed: currentEntry?.arcTeamsLed,
+      // The team it works in (`sessions/session-core-team.ts`): the chat stays in it.
+      team: currentEntry?.team,
       origin: snapshotSessionOrigin(currentEntry),
       lastChannel: currentEntry?.lastChannel,
       lastTo: currentEntry?.lastTo,

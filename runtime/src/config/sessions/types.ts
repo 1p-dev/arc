@@ -456,6 +456,15 @@ export type SessionEntry = {
    * owns it (`merge-load-state.ts`).
    */
   arcTeamsLed?: string[];
+  /**
+   * The team this session works in: a team's id in the teams store
+   * (`teams/`), core and not Arc's (`arcTeam` is an arc's own). Written by
+   * `teammate` start when it names the team, places the work within it, or
+   * starts from a session in one, which the new session then stays in; kept
+   * across a reset (`sessions/session-core-team.ts`). No column: it lives in
+   * the row's document, as `arcTeam` does.
+   */
+  team?: string;
   channel?: string;
   groupId?: string;
   subject?: string;

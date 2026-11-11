@@ -1682,7 +1682,8 @@ describe("gateway server sessions", () => {
   // Review of arc teams, S5: `/new` mid-arc dropped the main chat's team, so
   // its next start had none and its entries lost the top team. The team
   // belongs to the position, like the label, not to the conversation.
-  test("sessions.reset keeps the chat's arc team, role and the team it leads", async () => {
+  // And the core team it works in (teams), which a chat stays in.
+  test("sessions.reset keeps the chat's arc team, role, the team it leads and the team it works in", async () => {
     await createSessionStoreDir();
     await writeSessionStore({
       entries: {
@@ -1693,6 +1694,7 @@ describe("gateway server sessions", () => {
           arcTeam: "team-top-3f9a1c2e",
           role: "manager",
           arcTeamsLed: ["team-ui-7c41d09e"],
+          team: "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d",
         },
       },
     });
@@ -1700,7 +1702,14 @@ describe("gateway server sessions", () => {
     const { ws } = await openClient();
     const reset = await rpcReq<{
       ok: true;
-      entry: { sessionId: string; label?: string; arcTeam?: string; role?: string; arcTeamsLed?: string[] };
+      entry: {
+        sessionId: string;
+        label?: string;
+        arcTeam?: string;
+        role?: string;
+        arcTeamsLed?: string[];
+        team?: string;
+      };
     }>(ws, "sessions.reset", { key: "main" });
 
     expect(reset.ok).toBe(true);
@@ -1709,6 +1718,7 @@ describe("gateway server sessions", () => {
       arcTeam: "team-top-3f9a1c2e",
       role: "manager",
       arcTeamsLed: ["team-ui-7c41d09e"],
+      team: "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d",
     });
     expect(reset.payload?.entry.sessionId).not.toBe("sess-arc-main");
 
