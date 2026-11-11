@@ -72,6 +72,7 @@ vi.mock("@/monitors/projects", () => ({
 }));
 
 import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
+import { SEGMENTED_TRACK_CLASS } from "@/components/segmented-track";
 
 beforeEach(() => {
   state.pinned = new Set();
@@ -213,6 +214,40 @@ describe("EntityProjectsTab", () => {
     await waitFor(() => expect(header).toHaveTextContent("2 of 3 assigned"));
   });
 
+  it.each([
+    ["agent", "this agent", "Projects this agent works in"],
+    ["memory", "this memory", "Projects that can use this memory"],
+    ["workspace", "this workspace", "Projects that can use this workspace"],
+    ["flow", "flow 'Refund check'", "Projects where flow 'Refund check' appears"],
+    ["contact_list", "contact list 'Leads'", "Projects where contact list 'Leads' appears"],
+    ["job", "this job", "Project that owns this job"],
+    ["scheduled_task", "scheduled task 'Nightly'", "Project that owns scheduled task 'Nightly'"],
+  ] as const)("names the %s tab for what it is, as the heading of its own section", async (entityType, entityLabel, title) => {
+    renderTab({ entityType, entityId: "thing-1", entityLabel });
+
+    const section = await screen.findByRole("region", { name: title });
+    expect(within(section).getByRole("heading", { level: 2, name: title })).toBeInTheDocument();
+    await screen.findByTestId("entity-projects-list");
+  });
+
+  it.each([
+    ["flow", "flow 'Refund check'"],
+    ["contact_list", "contact list 'Leads'"],
+  ] as const)("says where a %s goes when its last project is unticked", async (entityType, entityLabel) => {
+    renderTab({ entityType, entityId: "thing-1", entityLabel });
+
+    await screen.findByTestId("entity-projects-list");
+    expect(screen.getByTestId("entity-projects-header")).toHaveTextContent("moves to Default Project");
+  });
+
+  it("gives an owner-bound Memory Space its heading and no count, as there is nothing to tick", async () => {
+    renderTab({ entityType: "memory", entityId: "primary-memory", entityLabel: "this memory", ownerAgentId: "agent-1" });
+
+    const header = await screen.findByTestId("entity-projects-header");
+    expect(within(header).getByRole("heading", { level: 2, name: "Projects for this Memory Space" })).toBeInTheDocument();
+    expect(header).not.toHaveTextContent(/assigned|loading/i);
+  });
+
   it("gives a read that failed no count, only the error and a way to try again", async () => {
     state.contextEntityProjects.mockRejectedValueOnce(new Error("Projects are unreachable."));
     renderTab({ entityType: "agent", entityId: "agent-1", entityLabel: "this agent" });
@@ -331,6 +366,67 @@ describe("EntityProjectsTab", () => {
       expect(screen.queryByRole("group", { name: "Show projects" })).not.toBeInTheDocument();
       expect(screen.getByTestId("entity-projects-header")).not.toHaveTextContent(/assigned/);
     });
+
+    it("offers the search and the filter from eight projects, and not at seven", async () => {
+      state.projects = many.slice(0, 7);
+      const seven = renderTab({ entityType: "agent", entityId: "agent-1", entityLabel: "this agent" });
+      await screen.findByTestId("entity-projects-list");
+      expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
+      expect(screen.queryByRole("group", { name: "Show projects" })).not.toBeInTheDocument();
+      seven.unmount();
+
+      state.projects = many.slice(0, 8);
+      renderTab({ entityType: "agent", entityId: "agent-1", entityLabel: "this agent" });
+      await screen.findByTestId("entity-projects-list");
+      expect(screen.getByRole("searchbox", { name: "Search projects" })).toBeInTheDocument();
+      expect(screen.getByRole("group", { name: "Show projects" })).toBeInTheDocument();
+    });
+
+    it("draws the shell's shared search field and the segmented track the Skills tab uses", async () => {
+      renderTab({ entityType: "agent", entityId: "agent-1", entityLabel: "this agent" });
+      await screen.findByTestId("entity-projects-list");
+
+      const search = screen.getByRole("searchbox", { name: "Search projects" });
+      expect(search.closest("[data-shell-search-field]")).not.toBeNull();
+      expect(screen.getByRole("group", { name: "Show projects" })).toHaveClass(...SEGMENTED_TRACK_CLASS.split(" "));
+    });
+
+    it("keeps the header's count and the filter's counts in step as projects are ticked", async () => {
+      renderTab({ entityType: "agent", entityId: "agent-1", entityLabel: "this agent" });
+      await screen.findByTestId("entity-projects-list");
+      const header = screen.getByTestId("entity-projects-header");
+      expect(header).toHaveTextContent("2 of 9 assigned");
+
+      fireEvent.click(screen.getByRole("checkbox", { name: "Beta" }));
+      await waitFor(() => expect(header).toHaveTextContent("3 of 9 assigned"));
+      expect(screen.getByRole("radio", { name: "Assigned 3" })).toBeInTheDocument();
+      expect(screen.getByRole("radio", { name: "Not assigned 6" })).toBeInTheDocument();
+    });
+
+    it("searches inside the filter, while the header still counts the whole list", async () => {
+      renderTab({ entityType: "agent", entityId: "agent-1", entityLabel: "this agent" });
+      await screen.findByTestId("entity-projects-list");
+
+      fireEvent.click(screen.getByRole("radio", { name: "Assigned 2" }));
+      fireEvent.change(screen.getByRole("searchbox", { name: "Search projects" }), { target: { value: "child" } });
+
+      expect(rowNames()).toEqual(["Child one"]);
+      expect(within(screen.getByTestId("entity-projects-toolbar")).getByText("1 result")).toBeInTheDocument();
+      expect(screen.getByTestId("entity-projects-header")).toHaveTextContent("2 of 9 assigned");
+    });
+
+    it.each([
+      ["Assigned", /^Assigned/, [] as string[], "No project is assigned yet."],
+      ["Not assigned", /^Not assigned/, null, "Every project is assigned."],
+    ] as const)("says so when %s leaves no project", async (_label, radioName, membership, message) => {
+      state.membership = membership ? [...membership] : many.map((project) => project.id);
+      renderTab({ entityType: "agent", entityId: "agent-1", entityLabel: "this agent" });
+      await screen.findByTestId("entity-projects-list");
+
+      fireEvent.click(screen.getByRole("radio", { name: radioName }));
+      expect(screen.getByTestId("entity-projects-list")).toHaveTextContent(message);
+      expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    });
   });
 
   it("keeps the row being saved enabled, so the keyboard's focus stays on it, and holds the others", async () => {
@@ -359,6 +455,34 @@ describe("EntityProjectsTab", () => {
     renderTab({ entityType: "contact_list", entityId: "contact-1", entityLabel: "this contact list" });
     const row = (await screen.findByRole("checkbox", { name: "Default Project" })).closest("label");
     expect(within(row as HTMLElement).getAllByText("Default Project")).toHaveLength(1);
+  });
+
+  it("shows an assigned project by its ticked box alone, with no Assigned badge", async () => {
+    renderTab({ entityType: "agent", entityId: "agent-1", entityLabel: "this agent" });
+
+    const list = await screen.findByTestId("entity-projects-list");
+    expect(screen.getByRole("checkbox", { name: "Alpha" })).toBeChecked();
+    expect(within(list).queryByText("Assigned")).not.toBeInTheDocument();
+  });
+
+  it("reads a locked row in the muted tone and gives the reason as its title, rather than dimming it", async () => {
+    state.contextEntityProjects.mockResolvedValueOnce({
+      kind: "agents",
+      entityId: "agent-1",
+      projectIds: projects.map((project) => project.id),
+      lockedProjectIds: projects.map((project) => project.id),
+      membershipMutable: false,
+      sandboxed: false,
+      owner: null,
+    });
+    renderTab({ entityType: "agent", entityId: "agent-1", entityLabel: "this agent" });
+
+    const row = (await screen.findByRole("checkbox", { name: "Alpha" })).closest("label") as HTMLElement;
+    expect(row.className).not.toMatch(/opacity-/);
+    expect(row).toHaveClass("cursor-not-allowed");
+    expect(within(row).getByText("Alpha")).toHaveClass("text-muted-foreground");
+    expect(within(row).getByText("Locked")).toBeInTheDocument();
+    expect(row).toHaveAttribute("title", "This agent's project membership is managed by the system.");
   });
 
   it("keeps operational entity memberships editable", async () => {
