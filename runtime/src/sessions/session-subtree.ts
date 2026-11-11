@@ -161,6 +161,15 @@ export function listSessionsBelow(params: { sessionKey: string; maxDepth?: numbe
 }
 
 /**
+ * Does any session hang below this one? One row answers it. Listing, like
+ * listSessionsBelow: good for "has this session started anything", in any
+ * turn, and never for authority.
+ */
+export function hasSessionBelow(sessionKey: string): boolean {
+  return listSessionsBelow({ sessionKey, maxDepth: 1, limit: 1 }).nodes.length > 0;
+}
+
+/**
  * EVERY session below a session, a page at a time, nearest level first, each
  * after its parent: for a branch stop, which must not stop at a read's cap.
  * Listing, like listSessionsBelow; the stop proves each one below itself.

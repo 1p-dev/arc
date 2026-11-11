@@ -131,6 +131,7 @@ import { onProjectsChanged } from "../../projects/events.js";
 import { installLlmCaptureHooks } from "../../sessions/llm-capture-hooks.js";
 import { installPublicChatMarkHooks } from "../../sessions/public-chat-mark-hooks.js";
 import { installSessionIndexHooks } from "../../sessions/session-index-hooks.js";
+import { hasSessionBelow } from "../../sessions/session-subtree.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { installUiCardsAtBoot } from "../../ui-cards/boot.js";
 import { startVaultAuditTrimSweep } from "../../vault/audit-trim-sweep.js";
@@ -380,8 +381,11 @@ export function installPlayerOneRegistrations({ cfg, log, bootJobs }: PlayerOneR
   // (runtime/src/gateway/player-one-http/, chunk 23, ruling R1).
 
   // Keep user-facing background-work claims tied to a coordinator or helper
-  // turn that the runtime durably accepted during this conversation turn.
-  installUnattendedPromiseGuard(api);
+  // turn that the runtime durably accepted during this conversation turn. A
+  // sentence that only reports a start is held against the sessions the
+  // runtime holds below the speaker, so a report about an earlier turn's
+  // worker is not struck.
+  installUnattendedPromiseGuard(api, { hasSessionBelow });
 
   // subagent_ended hook: nudge a worker that ended its run without
   // closing a claimed task (silent-exit recovery). Reuses the

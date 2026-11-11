@@ -131,7 +131,7 @@ describe("the dispatcher's before_message_write observer, from the source", () =
       "utf8",
     );
     const body = index.slice(index.indexOf("installPlayerOneRegistrations"));
-    const guard = body.indexOf("installUnattendedPromiseGuard(api)");
+    const guard = body.indexOf("installUnattendedPromiseGuard(api, { hasSessionBelow })");
     const dispatcher = body.indexOf("startDispatcherV4(api)");
     const sessionIndex = body.indexOf("installSessionIndexHooks(api)");
     expect(guard).toBeGreaterThan(-1);

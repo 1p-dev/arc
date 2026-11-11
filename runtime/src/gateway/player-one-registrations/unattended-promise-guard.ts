@@ -19,6 +19,17 @@
 // hours"), or a claim that the work chains itself with no one driving it. A
 // continuation the user is asked to trigger is not one of those.
 //
+// A sentence that only says a start happened ("the manager I started ran one
+// worker") reaches no further than the start it names, so it is a report, not
+// a promise, and a report can be about an earlier turn. It is checked against
+// what the session has started in any turn: a session the runtime holds below
+// this one. A main chat reporting a finished worker's result was corrected
+// with "I have not started a background task or worker" on the dev host
+// (2026-11-11), a turn after its accepted start, with that worker's session
+// on record below it. A start claim that also reaches past the turn ("I've
+// launched a background worker, so you can walk away now") is a promise like
+// any other and needs this turn's mechanism.
+//
 // Out of scope: a turn that simply stops with stages left and says nothing
 // about them. There is no false statement to correct, so that silent stop
 // belongs to the turn-completion work, not here.
@@ -44,8 +55,25 @@ type BackgroundEvidence = {
   action: "start" | "send";
 };
 
+/** What the guard reads from the runtime beyond the turn it watches. */
+export type UnattendedPromiseGuardDeps = {
+  /**
+   * Does the runtime hold a session below this one: a helper, a teammate, a
+   * job coordinator or a worker it started, in this turn or an earlier one?
+   * Left out, no report of a start is backed by anything but this turn.
+   */
+  hasSessionBelow?: (sessionKey: string) => boolean;
+};
+
+/**
+ * What a sentence claims: a `promise` that work carries on past the turn, or
+ * only a `start`, that something was started.
+ */
+export type UnattendedWorkClaim = "promise" | "start";
+
 const EVIDENCE_KEY = "__playerOneUnattendedPromiseEvidence";
 const DETACHED_EXEC_KEY = "__playerOneUnattendedDetachedExec";
+const REFUSED_START_KEY = "__playerOneUnattendedRefusedStart";
 const EVIDENCE_MAX_AGE_MS = 6 * 60 * 60_000;
 
 export const UNBACKED_BACKGROUND_CORRECTION =
@@ -92,6 +120,18 @@ function detachedExecs(): Map<string, number> {
   }
   const created = new Map<string, number>();
   globals[DETACHED_EXEC_KEY] = created;
+  return created;
+}
+
+/** Sessions whose current turn asked for a start the runtime did not accept. */
+function refusedStarts(): Set<string> {
+  const globals = globalThis as Record<string, unknown>;
+  const existing = globals[REFUSED_START_KEY];
+  if (existing instanceof Set) {
+    return existing as Set<string>;
+  }
+  const created = new Set<string>();
+  globals[REFUSED_START_KEY] = created;
   return created;
 }
 
@@ -160,27 +200,28 @@ function resultStatus(value: unknown, depth = 0): string | undefined {
   return undefined;
 }
 
-function isAcceptedBackgroundTurn(event: Record<string, unknown>): event is Record<string, unknown> & {
-  params: Record<string, unknown>;
-} {
-  if (typeof event.error === "string") {
-    return false;
-  }
+/**
+ * What a call asks the runtime to run past the turn: `job_create` and a
+ * `teammate` start ask for a `start`, a `teammate` send for a `send`. Any
+ * other call asks for nothing of the kind.
+ */
+function backgroundCallAction(event: Record<string, unknown>): BackgroundEvidence["action"] | undefined {
   if (event.toolName === "job_create") {
-    return resultStatus(event.result) === "accepted";
+    return "start";
   }
   if (event.toolName !== "teammate") {
-    return false;
+    return undefined;
   }
   const params = event.params;
   if (!params || typeof params !== "object") {
-    return false;
+    return undefined;
   }
   const action = (params as Record<string, unknown>).action;
-  if (action !== "start" && action !== "send") {
-    return false;
-  }
-  return resultStatus(event.result) === "accepted";
+  return action === "start" || action === "send" ? action : undefined;
+}
+
+function isAccepted(event: Record<string, unknown>): boolean {
+  return typeof event.error !== "string" && resultStatus(event.result) === "accepted";
 }
 
 function isDetachedBackgroundExec(event: Record<string, unknown>): boolean {
@@ -190,30 +231,38 @@ function isDetachedBackgroundExec(event: Record<string, unknown>): boolean {
   return resultStatus(event.result) === "running";
 }
 
-export function containsUnattendedWorkClaim(sentence: string): boolean {
+export function unattendedWorkClaim(sentence: string): UnattendedWorkClaim | undefined {
   const trimmed = sentence.trim();
   if (!trimmed || trimmed.startsWith(">") || trimmed.startsWith("```")) {
-    return false;
+    return undefined;
   }
   if (REPORTED_SPEECH.test(trimmed)) {
-    return false;
+    return undefined;
   }
-  if (FUTURE_WORK.test(trimmed) && UNATTENDED_CUE.test(trimmed)) {
-    return true;
+  const futureWork = FUTURE_WORK.test(trimmed);
+  const pastTheTurn = UNATTENDED_CUE.test(trimmed);
+  const beyondHorizon = BEYOND_TURN_HORIZON.test(trimmed);
+  if (futureWork && (pastTheTurn || (beyondHorizon && !USER_GATED.test(trimmed)))) {
+    return "promise";
+  }
+  if (AUTOMATIC_CONTINUATION.test(trimmed)) {
+    return "promise";
   }
   if (START_CLAIM.test(trimmed) && BACKGROUND_MECHANISM.test(trimmed)) {
-    return true;
+    return pastTheTurn || beyondHorizon ? "promise" : "start";
   }
-  if (FUTURE_WORK.test(trimmed) && BEYOND_TURN_HORIZON.test(trimmed) && !USER_GATED.test(trimmed)) {
-    return true;
-  }
-  return AUTOMATIC_CONTINUATION.test(trimmed);
+  return undefined;
+}
+
+export function containsUnattendedWorkClaim(sentence: string): boolean {
+  return unattendedWorkClaim(sentence) !== undefined;
 }
 
 function rewriteText(
   text: string,
   correctionAlreadyUsed: boolean,
   correction: string,
+  isUnbackedClaim: (sentence: string) => boolean,
 ): {
   text: string;
   corrected: boolean;
@@ -222,7 +271,7 @@ function rewriteText(
   let changed = false;
   const parts = text.split(/(\n+|(?<=[.!?])\s+)/u);
   const rewritten = parts.map((part) => {
-    if (!containsUnattendedWorkClaim(part)) {
+    if (!isUnbackedClaim(part)) {
       return part;
     }
     changed = true;
@@ -235,9 +284,13 @@ function rewriteText(
   return { text: changed ? rewritten.join("").trim() : text, corrected };
 }
 
-function rewriteMessage(message: TranscriptMessage, correction: string): TranscriptMessage | undefined {
+function rewriteMessage(
+  message: TranscriptMessage,
+  correction: string,
+  isUnbackedClaim: (sentence: string) => boolean,
+): TranscriptMessage | undefined {
   if (typeof message.content === "string") {
-    const rewritten = rewriteText(message.content, false, correction);
+    const rewritten = rewriteText(message.content, false, correction, isUnbackedClaim);
     return rewritten.corrected ? { ...message, content: rewritten.text } : undefined;
   }
   if (!Array.isArray(message.content)) {
@@ -250,7 +303,7 @@ function rewriteMessage(message: TranscriptMessage, correction: string): Transcr
     if (part?.type !== "text" || typeof part.text !== "string") {
       return part;
     }
-    const rewritten = rewriteText(part.text, corrected, correction);
+    const rewritten = rewriteText(part.text, corrected, correction, isUnbackedClaim);
     if (rewritten.text === part.text) {
       return part;
     }
@@ -264,25 +317,52 @@ function rewriteMessage(message: TranscriptMessage, correction: string): Transcr
 export function resetUnattendedPromiseGuardForTests(): void {
   evidence().clear();
   detachedExecs().clear();
+  refusedStarts().clear();
 }
 
-export function installUnattendedPromiseGuard(api: PlayerOnePluginApi): void {
+export function installUnattendedPromiseGuard(api: PlayerOnePluginApi, deps: UnattendedPromiseGuardDeps = {}): void {
+  /**
+   * Is a report that a start happened backed by what the session has started?
+   * Not in a turn that asked for a start and was refused: there the sentence
+   * is about this turn, and this turn started nothing. When the runtime cannot
+   * be read the answer is yes: the guard does not write "I have not started
+   * a background task or worker" over a sentence it cannot check.
+   */
+  const startReportIsBacked = (sessionKey: string): boolean => {
+    if (refusedStarts().has(sessionKey)) {
+      return false;
+    }
+    try {
+      return deps.hasSessionBelow?.(sessionKey) ?? false;
+    } catch (error) {
+      api.logger.warn(
+        `unattended-promise-guard: could not read the sessions below ${sessionKey}, start report left as written: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      return true;
+    }
+  };
+
   api.on("after_tool_call", (event: any, ctx: any) => {
     const sessionKey = typeof ctx?.sessionKey === "string" ? ctx.sessionKey : "";
     if (!sessionKey) {
       return;
     }
-    if (isDetachedBackgroundExec(event ?? {})) {
+    const call: Record<string, unknown> = event ?? {};
+    if (isDetachedBackgroundExec(call)) {
       detachedExecs().set(sessionKey, Date.now());
       return;
     }
-    if (!isAcceptedBackgroundTurn(event ?? {})) {
+    const action = backgroundCallAction(call);
+    if (!action) {
       return;
     }
-    evidence().set(sessionKey, {
-      acceptedAt: Date.now(),
-      action: event.toolName === "job_create" ? "start" : (event.params.action as "start" | "send"),
-    });
+    if (isAccepted(call)) {
+      evidence().set(sessionKey, { acceptedAt: Date.now(), action });
+    } else if (action === "start") {
+      refusedStarts().add(sessionKey);
+    }
   });
 
   api.on("before_message_write", (event: any, ctx: any) => {
@@ -304,6 +384,7 @@ export function installUnattendedPromiseGuard(api: PlayerOnePluginApi): void {
       if (message.provenance?.kind !== "internal_system" && !isTeamChatOutgoingMirror(message)) {
         evidence().delete(sessionKey);
         detachedExecs().delete(sessionKey);
+        refusedStarts().delete(sessionKey);
       }
       return;
     }
@@ -311,9 +392,19 @@ export function installUnattendedPromiseGuard(api: PlayerOnePluginApi): void {
       return;
     }
 
+    // Read at most once a message, and only when a sentence reports a start.
+    let startBacked: boolean | undefined;
     const rewritten = rewriteMessage(
       message,
       hasDetachedExec(sessionKey) ? DETACHED_EXEC_CORRECTION : UNBACKED_BACKGROUND_CORRECTION,
+      (sentence) => {
+        const claim = unattendedWorkClaim(sentence);
+        if (claim !== "start") {
+          return claim === "promise";
+        }
+        startBacked ??= startReportIsBacked(sessionKey);
+        return !startBacked;
+      },
     );
     if (!rewritten) {
       return;

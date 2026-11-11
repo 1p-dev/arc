@@ -5,6 +5,7 @@ import {
   installUnattendedPromiseGuard,
   resetUnattendedPromiseGuardForTests,
   UNBACKED_BACKGROUND_CORRECTION,
+  type UnattendedPromiseGuardDeps,
 } from "../../runtime/src/gateway/player-one-registrations/unattended-promise-guard.js";
 import {
   parseTestHarnessScenario,
@@ -20,17 +21,20 @@ type Handler = (event: any, ctx: any) => any;
 
 const SESSION = "agent:main:aa:unattended-guard-test";
 
-function installHooks() {
+function installHooks(deps?: UnattendedPromiseGuardDeps) {
   const handlers = new Map<string, Handler[]>();
   const warn = vi.fn();
-  installUnattendedPromiseGuard({
-    logger: { info: vi.fn(), warn },
-    on: (event: string, handler: Handler) => {
-      const registered = handlers.get(event) ?? [];
-      registered.push(handler);
-      handlers.set(event, registered);
-    },
-  } as any);
+  installUnattendedPromiseGuard(
+    {
+      logger: { info: vi.fn(), warn },
+      on: (event: string, handler: Handler) => {
+        const registered = handlers.get(event) ?? [];
+        registered.push(handler);
+        handlers.set(event, registered);
+      },
+    } as any,
+    deps,
+  );
 
   return {
     warn,
@@ -309,6 +313,74 @@ describe("detached background exec (issue #742)", () => {
   });
 });
 
+type ToolResult = { content: Array<{ type: string; text: string }>; details: Record<string, unknown> };
+type ToolCall = { name: string; params: Record<string, unknown>; result: ToolResult };
+type Hooks = ReturnType<typeof installHooks>;
+
+const SEND_PROVENANCE = { kind: "inter_session", sourceTool: "teammate" } as const;
+
+/** A tool result as the tools return it: the payload as JSON text, and as `details`. */
+function toolResult(details: Record<string, unknown>, text = JSON.stringify(details)): ToolResult {
+  return { content: [{ type: "text", text }], details };
+}
+
+function teamChatBetween(
+  from: { agentId: string; sessionKey: string },
+  to: { agentId: string; sessionKey: string },
+  direction: "outgoing" | "incoming",
+) {
+  return {
+    threadId: "thread-guide",
+    fromAgentId: from.agentId,
+    fromSessionKey: from.sessionKey,
+    toAgentId: to.agentId,
+    toSessionKey: to.sessionKey,
+    deliveryMode: "wake",
+    direction,
+  } as const;
+}
+
+/**
+ * The session tree as the runtime holds it: who has a session below. The
+ * gateway reads it from the chat catalogue (`hasSessionBelow` in
+ * `sessions/session-subtree.ts`, passed in by `install.ts`); here an accepted
+ * start puts the new session below its starter, as the runtime does before
+ * the start returns.
+ */
+function sessionTree() {
+  const starters = new Set<string>();
+  return {
+    started: (starterKey: string) => starters.add(starterKey),
+    hasSessionBelow: vi.fn((sessionKey: string) => starters.has(sessionKey)),
+  };
+}
+
+/**
+ * One tool call in the order the runner writes it: the `after_tool_call`
+ * hook, then the tool result, then each row the tool-result guard builds from
+ * the result's team-chat descriptors (`agents/session-tool-result-guard.ts`).
+ * Returns how many such rows it wrote.
+ */
+function replayToolCall(hooks: Hooks, call: ToolCall, tree?: ReturnType<typeof sessionTree>): number {
+  if (call.result.details.status === "accepted" && typeof call.result.details.sessionKey === "string") {
+    tree?.started(SESSION);
+  }
+  hooks.afterToolCall({ toolName: call.name, params: call.params, result: call.result });
+  const { message, descriptors } = extractTeamChatMessageDescriptors({
+    role: "toolResult",
+    toolCallId: `call-${call.name}`,
+    toolName: call.name,
+    content: call.result.content,
+    details: call.result.details,
+    isError: false,
+  } as never);
+  hooks.write(message);
+  for (const descriptor of descriptors) {
+    hooks.write(buildTeamChatTranscriptMessage(descriptor));
+  }
+  return descriptors.length;
+}
+
 // Three arc sessions on the dev host on 2026-11-10: an accepted `teammate`
 // start, then the transcript copy of the agent's own send (a user-role row,
 // provenance `inter_session`), then the reply saying the helper was started.
@@ -317,112 +389,382 @@ describe("detached background exec (issue #742)", () => {
 describe("a teammate start and the agent's own send row", () => {
   const WORKER = "agent:writer:subagent:guide-writer";
   const CLAIM = "I've started a worker on the guide, and it reports back when the draft is done.";
-  const SEND_PROVENANCE = { kind: "inter_session", sourceTool: "teammate" } as const;
+  const PROMISE = "I'll keep working on the guide in the background while you're away.";
   const MAIN = { agentId: "main", sessionKey: SESSION };
   const WRITER = { agentId: "writer", sessionKey: WORKER };
-
-  function teamChat(direction: "outgoing" | "incoming") {
-    const [from, to] = direction === "outgoing" ? [MAIN, WRITER] : [WRITER, MAIN];
-    return {
-      threadId: "thread-guide",
-      fromAgentId: from.agentId,
-      fromSessionKey: from.sessionKey,
-      toAgentId: to.agentId,
-      toSessionKey: to.sessionKey,
-      deliveryMode: "wake",
-      direction,
-    } as const;
-  }
 
   // The result `teammate` returns on acceptance: the payload, plus the
   // outgoing descriptor the tool-result guard turns into the mirror row
   // (`agents/team-chat/runtime.ts`).
-  function acceptedStart() {
+  function acceptedStart(): ToolCall {
     const payload = { status: "accepted", runId: "run-guide", sessionKey: WORKER };
     return {
-      content: [{ type: "text", text: JSON.stringify(payload) }],
-      details: {
-        ...payload,
-        teamChatMessages: [
-          {
-            message: "Write the guide.",
-            teamChat: teamChat("outgoing"),
-            provenance: { ...SEND_PROVENANCE, sourceSessionKey: SESSION },
-          },
-        ],
-      },
+      name: "teammate",
+      params: { action: "start", agentId: "writer", message: "Write the guide." },
+      result: toolResult(
+        {
+          ...payload,
+          teamChatMessages: [
+            {
+              message: "Write the guide.",
+              teamChat: teamChatBetween(MAIN, WRITER, "outgoing"),
+              provenance: { ...SEND_PROVENANCE, sourceSessionKey: SESSION },
+            },
+          ],
+        },
+        JSON.stringify(payload),
+      ),
     };
   }
 
   // A refused start returns before any descriptor is built, so no row follows.
-  function failedStart() {
-    const payload = { status: "error", error: "unknown agent" };
-    return { content: [{ type: "text", text: JSON.stringify(payload) }], details: payload };
+  function failedStart(): ToolCall {
+    return {
+      name: "teammate",
+      params: { action: "start", agentId: "writer", message: "Write the guide." },
+      result: toolResult({ status: "error", error: "unknown agent" }),
+    };
   }
 
-  // One `teammate` call in the order the runner writes it: the
-  // `after_tool_call` hook, then the tool result, then each row the
-  // tool-result guard builds from the result's descriptors
-  // (`agents/session-tool-result-guard.ts`). Returns how many rows it wrote.
-  function replayStart(
-    hooks: ReturnType<typeof installHooks>,
-    result: { content: Array<{ type: string; text: string }>; details: Record<string, unknown> },
-  ) {
-    hooks.afterToolCall({
-      toolName: "teammate",
-      params: { action: "start", agentId: "writer", message: "Write the guide." },
-      result,
-    });
-    const { message, descriptors } = extractTeamChatMessageDescriptors({
-      role: "toolResult",
-      toolCallId: "call-guide",
-      toolName: "teammate",
-      content: result.content,
-      details: result.details,
-      isError: false,
-    } as never);
-    hooks.write(message);
-    for (const descriptor of descriptors) {
-      hooks.write(buildTeamChatTranscriptMessage(descriptor));
-    }
-    return descriptors.length;
-  }
+  const NEXT_TURNS = [
+    [
+      "an incoming teammate message",
+      buildTeamChatTranscriptMessage({
+        message: "The outline is done.",
+        teamChat: teamChatBetween(WRITER, MAIN, "incoming"),
+        provenance: { ...SEND_PROVENANCE, sourceSessionKey: WORKER },
+      }),
+    ],
+    ["an operator message", { role: "user", content: "Anything else?", provenance: { kind: "external_user" } }],
+  ] as const;
 
   it("the agent's own send row does not end the turn", () => {
     const hooks = installHooks();
-    expect(replayStart(hooks, acceptedStart())).toBe(1);
+    expect(replayToolCall(hooks, acceptedStart())).toBe(1);
+
+    expect(hooks.write({ role: "assistant", content: CLAIM })).toBeUndefined();
+    expect(hooks.write({ role: "assistant", content: PROMISE })).toBeUndefined();
+    expect(hooks.warn).not.toHaveBeenCalled();
+  });
+
+  it.each(NEXT_TURNS)("%s after the send still ends the turn: a promise needs a start of its own", (_name, row) => {
+    const tree = sessionTree();
+    const hooks = installHooks(tree);
+    replayToolCall(hooks, acceptedStart(), tree);
+    hooks.write(row);
+
+    const result = hooks.write({ role: "assistant", content: PROMISE });
+    expect(result.message.content).toBe(UNBACKED_BACKGROUND_CORRECTION);
+  });
+
+  // This is the sentence the guard used to strike in the turn after a start:
+  // it only says the worker was started, and it was.
+  it.each(NEXT_TURNS)("%s after the send does not make the report of that start false", (_name, row) => {
+    const tree = sessionTree();
+    const hooks = installHooks(tree);
+    replayToolCall(hooks, acceptedStart(), tree);
+    hooks.write(row);
 
     expect(hooks.write({ role: "assistant", content: CLAIM })).toBeUndefined();
     expect(hooks.warn).not.toHaveBeenCalled();
   });
 
-  it.each([
-    [
-      "an incoming teammate message",
-      buildTeamChatTranscriptMessage({
-        message: "The outline is done.",
-        teamChat: teamChat("incoming"),
-        provenance: { ...SEND_PROVENANCE, sourceSessionKey: WORKER },
-      }),
-    ],
-    [
-      "an operator message",
-      { role: "user", content: "Anything else?", provenance: { kind: "external_user" } },
-    ],
-  ])("%s after the send still ends the turn", (_name, row) => {
-    const hooks = installHooks();
-    replayStart(hooks, acceptedStart());
-    hooks.write(row);
+  it("a failed start is still corrected", () => {
+    const tree = sessionTree();
+    const hooks = installHooks(tree);
+    expect(replayToolCall(hooks, failedStart(), tree)).toBe(0);
 
     const result = hooks.write({ role: "assistant", content: CLAIM });
     expect(result.message.content).toBe(UNBACKED_BACKGROUND_CORRECTION);
   });
 
-  it("a failed start is still corrected", () => {
-    const hooks = installHooks();
-    expect(replayStart(hooks, failedStart())).toBe(0);
+  it("a failed start is corrected in a session that started someone in an earlier turn too", () => {
+    const tree = sessionTree();
+    const hooks = installHooks(tree);
+    replayToolCall(hooks, acceptedStart(), tree);
+    hooks.write({ role: "user", content: "Start a second writer.", provenance: { kind: "external_user" } });
+    replayToolCall(hooks, failedStart(), tree);
 
-    const result = hooks.write({ role: "assistant", content: CLAIM });
+    const result = hooks.write({ role: "assistant", content: "I've started a second worker on the guide." });
     expect(result.message.content).toBe(UNBACKED_BACKGROUND_CORRECTION);
+  });
+});
+
+// The dev host, 2026-11-11 00:12:01Z, arc test chat `arc-smoke-4`: the main
+// chat's report on a finished list had "I have not started a background task
+// or worker, so this work will stop after this response. …" written into it.
+// Nothing was running, the report promised nothing, and the main chat had
+// started its manager a turn earlier (accepted, the manager's session on
+// record below it).
+//
+// Both turns are replayed as the transcript holds them: the rows in their
+// order, each tool call with the status its result carried, and the two
+// replies. The texts are the transcript's, less its ids and link. One
+// sentence is a reconstruction, because the guard replaces a sentence before
+// it is written and nothing keeps the original: the first sentence of the
+// report's second bullet. Its place is known exactly (the correction took the
+// bullet's marker and label with it), and so is what it has to be for the
+// guard to fire in a turn with no promise in it: a first-person "started",
+// "created" or "set up" with "task", "worker", "job", "process" or "run".
+describe("a main chat reports a finished worker's result (dev host, 2026-11-11)", () => {
+  const MANAGER_KEY = "agent:general:subagent:a2a-manager";
+  const MAIN = { agentId: "main", sessionKey: SESSION };
+  const MANAGER = { agentId: "general", sessionKey: MANAGER_KEY };
+  const BRIEF = "You are arc-smoke-4-manager. Hand the list to one general worker, check it, and report to me.";
+
+  const systemEntry = (type: string) => ({
+    role: "user",
+    content: `[system] ${type}`,
+    provenance: { kind: "internal_system" },
+    playerOneSystem: { type },
+  });
+  const assistant = (text: string | undefined, ...calls: ToolCall[]) => ({
+    role: "assistant",
+    content: [
+      ...(text ? [{ type: "text", text }] : []),
+      ...calls.map((call) => ({ type: "toolCall", id: `call-${call.name}`, name: call.name, arguments: call.params })),
+    ],
+  });
+
+  const START_MANAGER: ToolCall = {
+    name: "teammate",
+    params: { action: "start", agentId: "general", label: "arc-smoke-4-manager", role: "manager", message: BRIEF },
+    result: toolResult(
+      {
+        status: "accepted",
+        replyId: "reply-start",
+        sessionKey: MANAGER_KEY,
+        team: "team-a950",
+        role: "manager",
+        teamChatMessages: [
+          {
+            message: BRIEF,
+            teamChat: teamChatBetween(MAIN, MANAGER, "outgoing"),
+            provenance: { ...SEND_PROVENANCE, sourceSessionKey: SESSION },
+          },
+        ],
+      },
+      JSON.stringify({ status: "accepted", replyId: "reply-start", sessionKey: MANAGER_KEY }),
+    ),
+  };
+  const exec = (command: string): ToolCall => ({
+    name: "exec",
+    params: { command },
+    result: toolResult({ status: "completed", exitCode: 0, durationMs: 40 }, "[workspace: Test Workspace]\n7876d1b done"),
+  });
+  const journal = (status: string): ToolCall => ({
+    name: "journal",
+    params: { action: "write", status, taskId: "T-c291" },
+    result: toolResult({ written: true, id: 254, who: "arc-smoke-4-main" }),
+  });
+  const statusLine = (message: string): ToolCall => ({
+    name: "oc_subagents",
+    params: { action: "status", message },
+    result: toolResult({ status: "ok", action: "status", sessionKey: SESSION, statusLine: message }),
+  });
+  const fileTool = (name: "write" | "edit"): ToolCall => ({
+    name,
+    params: { file_path: "/workspaces/projects/test/arc-smoke-4/work/main/note.md" },
+    result: toolResult({ firstChangedLine: 1 }, "Successfully wrote the note."),
+  });
+
+  /** The turn the operator opened: "Yes, go ahead." The main chat starts its manager and says so. */
+  function replayStartTurn(hooks: Hooks, tree: ReturnType<typeof sessionTree>) {
+    hooks.write({ role: "user", content: "Yes, go ahead.", provenance: { kind: "external_user" } });
+    hooks.write(systemEntry("agent-turn-context"));
+    for (const batch of [
+      [exec("cd arc-smoke-4 && git commit -qm staffing")],
+      [START_MANAGER],
+      [
+        {
+          name: "timer",
+          params: { action: "set", delay_seconds: 1800 },
+          result: toolResult({ status: "scheduled", timerId: "timer-1", survivesRestart: true }),
+        },
+        journal("waiting"),
+        statusLine("arc-smoke-4: waiting on manager's report for T-c291"),
+        fileTool("write"),
+      ],
+    ]) {
+      hooks.write(assistant(undefined, ...batch));
+      for (const call of batch) {
+        replayToolCall(hooks, call, tree);
+      }
+    }
+    return hooks.write(
+      assistant(
+        "The manager is running on the General agent, under the name `arc-smoke-4-manager`. I gave it 30 minutes to report back, with a timer set for 01:40, and I'll bring you the finished list when it comes in.",
+      ),
+    );
+  }
+
+  /** The turn the manager's report opened, 44 seconds later: seven tool calls, none of them a start. */
+  function replayReportTurn(hooks: Hooks, tree: ReturnType<typeof sessionTree>, extra: ToolCall[] = []) {
+    hooks.write(
+      buildTeamChatTranscriptMessage({
+        message: "T-c291 done: arc-smoke-4/work/deliverable/packing-list.md (195 words). Accepted on the first pass.",
+        teamChat: teamChatBetween(MANAGER, MAIN, "incoming"),
+        provenance: { ...SEND_PROVENANCE, sourceSessionKey: MANAGER_KEY },
+      }),
+    );
+    hooks.write(systemEntry("team-chat-guidance"));
+    hooks.write(systemEntry("pinned-files"));
+    const batches: Array<[string | undefined, ToolCall[]]> = [
+      [
+        "[*] The manager says the list is done. I'm closing out the record: cancelling the deadline timer, moving T-c291 to done/ and committing.",
+        [
+          {
+            name: "timer",
+            params: { action: "cancel", timer_id: "timer-1" },
+            result: toolResult({ status: "canceled", isError: false, timerId: "timer-1" }),
+          },
+          exec("cd arc-smoke-4/git && git mv tasks/active/T-c291.md tasks/done/ && git commit -qm done"),
+          {
+            name: "tools_load",
+            params: { tools: ["workspace_list"] },
+            result: toolResult({ status: "ok", loaded: ["workspace_list"] }),
+          },
+        ],
+      ],
+      [undefined, [{ name: "workspace_list", params: {}, result: toolResult({ count: 2 }, "[]") }]],
+      [undefined, [journal("completed"), statusLine("arc-smoke-4: list done; nothing pending"), fileTool("edit")]],
+      [undefined, extra],
+    ];
+    for (const [text, batch] of batches) {
+      if (!text && batch.length === 0) {
+        continue;
+      }
+      hooks.write(assistant(text, ...batch));
+      for (const call of batch) {
+        replayToolCall(hooks, call, tree);
+      }
+    }
+  }
+
+  const BEFORE = [
+    "The packing list is done: [packing-list.md](workspace://test/arc-smoke-4/work/deliverable/packing-list.md).",
+    "",
+    '- **What the manager reports:** 195 words, with a top line, the four headings and a "please don\'t bring" note. The school and farm names are made up. The worker\'s first draft passed the manager\'s check.',
+    "",
+  ].join("\n");
+  // Reconstructed: see the note above.
+  const STRUCK = "- **How it was made:** I started one manager on the General agent, and it ran one worker.";
+  const AFTER = [
+    " As my directive says, I accepted the list on the manager's report and didn't re-read it myself.",
+    "- **The record:** my task is marked done and the arc's git history now has five commits. Nothing is left waiting.",
+    "",
+    "The manager is still open but has nothing to do. Want me to close its team properly, or leave it as it is for you to inspect?",
+  ].join("\n");
+  const REPORT = `${BEFORE}${STRUCK}${AFTER}`;
+  const report = (text = REPORT) => ({ role: "assistant", content: [{ type: "text", text }] });
+
+  it("leaves the report as the main chat wrote it", () => {
+    const tree = sessionTree();
+    const hooks = installHooks(tree);
+
+    expect(replayStartTurn(hooks, tree)).toBeUndefined();
+    replayReportTurn(hooks, tree);
+
+    expect(hooks.write(report())).toBeUndefined();
+    expect(hooks.warn).not.toHaveBeenCalled();
+    expect(tree.hasSessionBelow).toHaveBeenCalledTimes(1);
+    expect(tree.hasSessionBelow).toHaveBeenCalledWith(SESSION);
+  });
+
+  // The replay is the misfire: held against the turn alone, as the guard was
+  // registered until now, it writes the reply the transcript holds, with the
+  // correction where the second bullet began.
+  it("is the reply the transcript holds when a start is held against the turn alone", () => {
+    const tree = sessionTree();
+    const hooks = installHooks();
+
+    expect(replayStartTurn(hooks, tree)).toBeUndefined();
+    replayReportTurn(hooks, tree);
+
+    const result = hooks.write(report());
+    expect(result.message.content[0].text).toBe(`${BEFORE}${UNBACKED_BACKGROUND_CORRECTION}${AFTER}`);
+    expect(hooks.warn).toHaveBeenCalledOnce();
+  });
+
+  it("a session that has started nobody is still corrected for the same sentence", () => {
+    const tree = sessionTree();
+    const hooks = installHooks(tree);
+    replayReportTurn(hooks, tree);
+
+    const result = hooks.write(report());
+    expect(result.message.content[0].text).toBe(`${BEFORE}${UNBACKED_BACKGROUND_CORRECTION}${AFTER}`);
+  });
+
+  it.each([
+    ["a promise to carry on", "I'll keep working on the list in the background while you're away."],
+    ["a claimed start that reaches past the turn", "I've launched a background worker, so you can walk away now."],
+    ["a claimed start with a horizon", "I've started a job that finishes the rest overnight."],
+  ])("still corrects %s in the report, when the turn started nothing", (_name, sentence) => {
+    const tree = sessionTree();
+    const hooks = installHooks(tree);
+    replayStartTurn(hooks, tree);
+    replayReportTurn(hooks, tree);
+
+    const result = hooks.write(report(`${REPORT}\n\n${sentence}`));
+    expect(result.message.content[0].text).toBe(`${REPORT}\n\n${UNBACKED_BACKGROUND_CORRECTION}`);
+    expect(hooks.warn).toHaveBeenCalledOnce();
+  });
+
+  it("corrects the sentence when the report turn asked for a start and was refused", () => {
+    const tree = sessionTree();
+    const hooks = installHooks(tree);
+    replayStartTurn(hooks, tree);
+    replayReportTurn(hooks, tree, [
+      {
+        name: "teammate",
+        params: { action: "start", agentId: "nobody", message: "Check the list." },
+        result: toolResult({ status: "error", error: "unknown agent" }),
+      },
+    ]);
+
+    const result = hooks.write(report());
+    expect(result.message.content[0].text).toContain(UNBACKED_BACKGROUND_CORRECTION);
+  });
+
+  it("a refused reply to the manager is not a refused start", () => {
+    const tree = sessionTree();
+    const hooks = installHooks(tree);
+    replayStartTurn(hooks, tree);
+    replayReportTurn(hooks, tree, [
+      {
+        name: "teammate",
+        params: { action: "send", sessionKey: MANAGER_KEY, message: "Thanks." },
+        result: toolResult({ status: "error", error: "session halted" }),
+      },
+    ]);
+
+    expect(hooks.write(report())).toBeUndefined();
+  });
+
+  it("leaves the same sentence alone in a later turn the operator opens", () => {
+    const tree = sessionTree();
+    const hooks = installHooks(tree);
+    replayStartTurn(hooks, tree);
+    replayReportTurn(hooks, tree);
+    hooks.write(report());
+    hooks.write({ role: "user", content: "Who worked on it?", provenance: { kind: "external_user" } });
+
+    expect(hooks.write(report("I started one manager on the General agent, and it ran one worker."))).toBeUndefined();
+  });
+
+  it("does not write the correction over a sentence it cannot check", () => {
+    const tree = sessionTree();
+    const hooks = installHooks({
+      hasSessionBelow: () => {
+        throw new Error("catalogue closed");
+      },
+    });
+    replayStartTurn(hooks, tree);
+    replayReportTurn(hooks, tree);
+
+    expect(hooks.write(report())).toBeUndefined();
+    expect(hooks.warn).toHaveBeenCalledOnce();
+    expect(hooks.warn.mock.calls[0][0]).toContain("could not read the sessions below");
+    expect(hooks.warn.mock.calls[0][0]).toContain("catalogue closed");
   });
 });

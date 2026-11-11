@@ -8,6 +8,7 @@ import type { SessionEntry } from "../config/sessions/types.js";
 import type { LineageEntryReader } from "./session-lineage.js";
 import {
   createSessionAncestryCheck,
+  hasSessionBelow,
   isSessionAncestor,
   listSessionsAbove,
   listSessionsBelow,
@@ -105,6 +106,20 @@ describe("listSessionsBelow", () => {
       [SIBLING, MAIN, 1],
     ]);
     expect(below.truncated).toBe(false);
+  });
+
+  // The unattended-promise guard's question: has this session started
+  // anything, in any turn? A session that ended still counts; a session
+  // beside it, or one the catalogue does not hold, does not.
+  it("hasSessionBelow says whether anything hangs below, and nothing more", () => {
+    seedTeams();
+    entries.set(MANAGER, { sessionId: "sid-manager", updatedAt: 1, status: "done" } as SessionEntry);
+    expect(hasSessionBelow(MAIN)).toBe(true);
+    expect(hasSessionBelow(WORKER)).toBe(true);
+    expect(hasSessionBelow(HELPER)).toBe(false);
+    expect(hasSessionBelow(NEPHEW)).toBe(false);
+    expect(hasSessionBelow("agent:main:dashboard:never-indexed")).toBe(false);
+    expect(hasSessionBelow("")).toBe(false);
   });
 
   it("reaches the levels asked for, each node after its parent", () => {
