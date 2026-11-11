@@ -1,5 +1,5 @@
 import { Link as RouterLink, useParams, useNavigate, useSearchParams } from "react-router-dom";
-import { Pencil, X, Loader2, ChevronLeft, ChevronRight, FolderOpen, FolderPlus, Upload, Search, Trash2, AlertTriangle, Link } from "lucide-react";
+import { Pencil, X, Loader2, ChevronLeft, ChevronRight, FolderOpen, FolderPlus, Upload, Search, Trash2, AlertTriangle } from "lucide-react";
 import { useContext, useState, useCallback, useEffect, useMemo, useRef } from "react";
 import PageShell from "@/components/PageShell";
 import { PageBackButton } from "@/components/shell/PageBackButton";
@@ -57,6 +57,7 @@ import {
   type SettingsSubTab,
 } from "./agents/agent-settings-tabs";
 import { AgentStrengthsEditor } from "./agents/AgentStrengthsEditor";
+import { AgentSkillsImport, type PendingSession } from "./agents/AgentSkillsImport";
 import { useAgentPageTabs } from "./agents/use-agent-page-tabs";
 import { useOperatorIdentity } from "@/contexts/OperatorIdentityContext";
 import { Notice, NoticeEnd, NoticeText, NoticeTitle } from "@/components/ui/notice";
@@ -862,8 +863,6 @@ const TIER_BADGE: Record<SkillTier, string> = {
 
 const SKILLS_PAGE_SIZE = 50;
 
-interface PendingSession { key: string; message: string }
-
 /** The Skills tab's sections; the page draws their submenu and reads the section from the URL. */
 function SkillsTab({ agentId, workspaceId, projectId, projectName, projectScopeReady, onStartImportChat, subTab }: {
   agentId: string;
@@ -1012,132 +1011,6 @@ function SkillsTab({ agentId, workspaceId, projectId, projectName, projectScopeR
   const pageCount = Math.max(1, Math.ceil(filtered.length / SKILLS_PAGE_SIZE));
   const safePage = Math.min(page, pageCount - 1);
   const pageItems = filtered.slice(safePage * SKILLS_PAGE_SIZE, safePage * SKILLS_PAGE_SIZE + SKILLS_PAGE_SIZE);
-
-  // Drag and drop + URL import
-  const [dragOver, setDragOver] = useState(false);
-  const [uploading, setUploading] = useState(false);
-  const [urlInput, setUrlInput] = useState("");
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
-  const handleUrlImport = useCallback((url: string) => {
-    if (!onStartImportChat) return;
-    const sessionKey = `agent:${agentId}:aa:${crypto.randomUUID()}`;
-    const message = `Please import the skill at this URL using the skill-marketplace skill.\n\nURL: ${url}\n\nUse skills_search to find "skill-marketplace", read the SKILL.md, then follow its installation procedure to fetch, scan, and install the skill. If the skill's frontmatter doesn't include an emoji in metadata.player-one.emoji, add an appropriate one. After installing, call skills_refresh to rebuild the skills index.`;
-    onStartImportChat({ key: sessionKey, message });
-  }, [agentId, onStartImportChat]);
-
-  const handleDrop = useCallback(async (e: React.DragEvent) => {
-    e.preventDefault();
-    setDragOver(false);
-    if (!onStartImportChat || !workspaceId) return;
-
-    // Check for dragged URL first
-    const uriList = e.dataTransfer.getData("text/uri-list");
-    const plainText = e.dataTransfer.getData("text/plain");
-    const droppedUrl = (uriList || plainText || "").trim();
-    if (droppedUrl && /^https?:\/\//i.test(droppedUrl)) {
-      handleUrlImport(droppedUrl);
-      return;
-    }
-
-    // Collect files from drag -- supports both flat files and folders via webkitGetAsEntry
-    const collected: { path: string; file: File }[] = [];
-
-    const items = Array.from(e.dataTransfer.items);
-    const entries = items.map((item) => item.webkitGetAsEntry?.()).filter(Boolean) as FileSystemEntry[];
-
-    if (entries.length > 0) {
-      // Recursive entry reader
-      const readEntry = async (entry: FileSystemEntry, prefix: string): Promise<void> => {
-        if (entry.isFile) {
-          const file = await new Promise<File>((resolve, reject) => (entry as FileSystemFileEntry).file(resolve, reject));
-          collected.push({ path: `${prefix}${entry.name}`, file });
-        } else if (entry.isDirectory) {
-          const reader = (entry as FileSystemDirectoryEntry).createReader();
-          const children = await new Promise<FileSystemEntry[]>((resolve, reject) => reader.readEntries(resolve, reject));
-          for (const child of children) {
-            await readEntry(child, `${prefix}${entry.name}/`);
-          }
-        }
-      };
-      for (const entry of entries) {
-        await readEntry(entry, "");
-      }
-    } else {
-      // Fallback: flat file list
-      for (const file of Array.from(e.dataTransfer.files)) {
-        collected.push({ path: file.name, file });
-      }
-    }
-
-    if (collected.length === 0) return;
-
-    // Upload to workspace tmp folder
-    setUploading(true);
-    const tmpDir = `tmp/skill-import-${Date.now()}`;
-    try {
-      for (const { path, file } of collected) {
-        const content = await file.arrayBuffer();
-        const base64 = btoa(String.fromCharCode(...new Uint8Array(content)));
-        await gw.request("workspace.files.upload", {
-          workspaceId,
-          path: `${tmpDir}/${path}`,
-          contentBase64: base64,
-          overwrite: true,
-        });
-      }
-    } catch (err) {
-      toast.error(`Upload failed: ${err instanceof Error ? err.message : String(err)}`);
-      setUploading(false);
-      return;
-    }
-    setUploading(false);
-
-    const fileList = collected.map((f) => f.path).join(", ");
-    const sessionKey = `agent:${agentId}:aa:${crypto.randomUUID()}`;
-    const message = `I've uploaded ${collected.length} file(s) to your workspace for skill import.\n\nFiles: ${fileList}\nWorkspace path: ${tmpDir}/\n\nPlease import this skill using the skill-marketplace skill. Use skills_search to find "skill-marketplace", read the SKILL.md, then follow its installation procedure to scan and install the skill from the workspace path above. If the skill's frontmatter doesn't include an emoji in metadata.player-one.emoji, add an appropriate one. After installing, call skills_refresh to rebuild the skills index.`;
-
-    onStartImportChat({ key: sessionKey, message });
-  }, [agentId, workspaceId, gw, onStartImportChat, handleUrlImport]);
-
-  const handleFileSelect = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files?.length || !onStartImportChat || !workspaceId) return;
-
-    const collected = Array.from(files).map((file) => ({
-      path: file.webkitRelativePath || file.name,
-      file,
-    }));
-
-    setUploading(true);
-    const tmpDir = `tmp/skill-import-${Date.now()}`;
-    try {
-      for (const { path, file } of collected) {
-        const content = await file.arrayBuffer();
-        const base64 = btoa(String.fromCharCode(...new Uint8Array(content)));
-        await gw.request("workspace.files.upload", {
-          workspaceId,
-          path: `${tmpDir}/${path}`,
-          contentBase64: base64,
-          overwrite: true,
-        });
-      }
-    } catch (err) {
-      toast.error(`Upload failed: ${err instanceof Error ? err.message : String(err)}`);
-      setUploading(false);
-      return;
-    }
-    setUploading(false);
-
-    const fileList = collected.map((f) => f.path).join(", ");
-    const sessionKey = `agent:${agentId}:aa:${crypto.randomUUID()}`;
-    const message = `I've uploaded ${collected.length} file(s) to your workspace for skill import.\n\nFiles: ${fileList}\nWorkspace path: ${tmpDir}/\n\nPlease import this skill using the skill-marketplace skill. Use skills_search to find "skill-marketplace", read the SKILL.md, then follow its installation procedure to scan and install the skill from the workspace path above. If the skill's frontmatter doesn't include an emoji in metadata.player-one.emoji, add an appropriate one. After installing, call skills_refresh to rebuild the skills index.`;
-
-    onStartImportChat({ key: sessionKey, message });
-
-    // Reset input so the same file can be re-selected
-    if (fileInputRef.current) fileInputRef.current.value = "";
-  }, [agentId, workspaceId, gw, onStartImportChat]);
 
   return (
     <div>
@@ -1407,107 +1280,8 @@ function SkillsTab({ agentId, workspaceId, projectId, projectName, projectScopeR
         </div>
       )}
 
-      {/* Import sub-tab */}
       {subTab === "import" && (
-        <div className="space-y-6">
-          <div>
-            <h3 className="text-sm font-medium text-foreground mb-1.5">Import a skill</h3>
-            <p className="text-xs text-muted-foreground mb-4">
-              Drop a SKILL.md file or skill folder below. The agent will open a chat session, scan the skill for security issues, and install it if it passes review.
-            </p>
-          </div>
-
-          {onStartImportChat && workspaceId ? (
-            <>
-              <input
-                ref={fileInputRef}
-                type="file"
-                multiple
-                className="hidden"
-                onChange={handleFileSelect}
-              />
-              <div
-                onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
-                onDragLeave={() => setDragOver(false)}
-                onDrop={handleDrop}
-                onClick={() => !uploading && fileInputRef.current?.click()}
-                className={`border-2 border-dashed rounded-xl p-12 text-center transition-colors cursor-pointer ${
-                  uploading
-                    ? "border-muted-foreground/40 bg-muted/10 text-muted-foreground cursor-wait"
-                    : dragOver
-                      ? "border-primary bg-primary/5 text-primary"
-                      : "border-muted-foreground/20 text-muted-foreground hover:border-muted-foreground/40"
-                }`}
-              >
-                {uploading ? (
-                  <>
-                    <Loader2 className="w-8 h-8 mx-auto mb-3 animate-spin" />
-                    <p className="text-sm font-medium">Uploading to workspace...</p>
-                  </>
-                ) : (
-                  <>
-                    <Upload className="w-8 h-8 mx-auto mb-3" />
-                    <p className="text-sm font-medium">Drop a skill file, folder, or URL here</p>
-                    <p className="text-xs mt-1.5 max-w-sm mx-auto">
-                      Files are uploaded to the agent's workspace. URLs are fetched by the agent. Both are reviewed before install.
-                    </p>
-                    <p className="text-xs mt-2 text-primary font-medium">Click to browse files</p>
-                  </>
-                )}
-              </div>
-
-              {/* URL input */}
-              <div className="flex items-center gap-2">
-                <div className="relative flex-1">
-                  <Link className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                  <input
-                    type="url"
-                    value={urlInput}
-                    onChange={(e) => setUrlInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && urlInput.trim() && /^https?:\/\//i.test(urlInput.trim())) {
-                        handleUrlImport(urlInput.trim());
-                        setUrlInput("");
-                      }
-                    }}
-                    placeholder="Or paste a skill URL (GitHub, raw file, etc.)"
-                    className="h-8 w-full rounded-lg border border-input bg-card pl-9 pr-3 text-xs text-foreground placeholder:text-muted-foreground outline-none focus:border-ring"
-                  />
-                </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  className="h-8 text-xs"
-                  onClick={() => {
-                    const trimmed = urlInput.trim();
-                    if (trimmed && /^https?:\/\//i.test(trimmed)) {
-                      handleUrlImport(trimmed);
-                      setUrlInput("");
-                    }
-                  }}
-                  disabled={!urlInput.trim() || !/^https?:\/\//i.test(urlInput.trim())}
-                >
-                  Import
-                </Button>
-              </div>
-            </>
-          ) : (
-            <div className="text-sm text-muted-foreground py-8 text-center">
-              {!workspaceId ? "No workspace found for this agent. Import requires a workspace." : "Import is not available for this agent."}
-            </div>
-          )}
-
-          <Notice tone="neutral">
-            <NoticeTitle><h4>Tips</h4></NoticeTitle>
-            <NoticeText>
-              <ul className="space-y-1.5">
-                <li>Skills from external sources are often not well organised. Consider pasting them into a chat first to have the agent review and restructure before importing.</li>
-                <li>The security scanner checks for prompt injection, credential exfiltration, invisible unicode, and excessive permissions.</li>
-                <li>Imported skills go into the agent's workspace skills directory and can be managed from the Skills sub-tab.</li>
-              </ul>
-            </NoticeText>
-          </Notice>
-        </div>
+        <AgentSkillsImport agentId={agentId} workspaceId={workspaceId} onStartImportChat={onStartImportChat} />
       )}
     </div>
   );
