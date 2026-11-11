@@ -47,6 +47,45 @@ export type ProxyUsageKey = { id: string; name: string; storePreview?: boolean }
 
 export const DEFAULT_MAX_BODY_BYTES = 20 * 1024 * 1024;
 export const DEFAULT_UPSTREAM_TIMEOUT_MS = 120_000;
+/**
+ * How long a stream may go quiet before the connection is abandoned.
+ *
+ * Claude Code counts every byte a gateway relays and gives up on a stream that
+ * says nothing for 300 seconds, and Codex CLI's own stream idle timeout is 300
+ * seconds by default, so this endpoint's own ceiling sits under both and a
+ * silent provider is ended here rather than by the client.
+ */
+export const STREAM_IDLE_TIMEOUT_MS = 240_000;
+/**
+ * The most a streaming call may run in total, however steadily it streams.
+ *
+ * The idle window ends a stream that goes quiet; it cannot end one that keeps
+ * talking. A model stuck in a loop, or a caller that holds a stream open to
+ * keep a provider account busy, is bounded by this instead. An hour is well
+ * past the longest coding turn the clients wait for.
+ */
+export const STREAM_TOTAL_TIMEOUT_MS = 3_600_000;
+/**
+ * The whole-call bound for a request that streams nothing.
+ *
+ * A non-streaming call has no events to tell a slow answer from a dead one, so
+ * it keeps a total ceiling. Ten minutes is the default client timeout of the
+ * official OpenAI SDKs: a caller that gives up sooner disconnects and aborts
+ * the call anyway, and a long reasoning turn still fits.
+ */
+export const NON_STREAMING_TIMEOUT_MS = 600_000;
+/**
+ * How long a response may stay open after its call was aborted before it is
+ * destroyed.
+ *
+ * The idle and total timers only abort the call's signal, and every adapter
+ * today ends its stream when that fires, which lets the handler finish. An
+ * adapter that did not would leave the handler waiting on it with no deadline
+ * of its own, and the caller's connection open. A handler that does finish
+ * disposes the scope, which cancels this; one that has not finished within
+ * these seconds is hung, and the connection is dropped.
+ */
+export const ABORT_BACKSTOP_MS = 5_000;
 export const MAX_IMAGE_PARTS = 8;
 export const MAX_TOTAL_IMAGE_BYTES = 20 * 1024 * 1024;
 export const TOOL_NAME_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
@@ -485,35 +524,106 @@ export function providerFailureMessage(status: number): string {
   return "Upstream inference failed.";
 }
 
-export function createAbortScope(
+/**
+ * Abort control for an upstream call: one signal, one re-armable deadline.
+ *
+ * The signal fires when the caller disconnects (the request is aborted or the
+ * response closes before it ended), and when the deadline passes. `arm(ms)`
+ * replaces the deadline, so a caller that sees the upstream alive calls it
+ * again and the deadline becomes an idle timeout rather than a ceiling on the
+ * whole call. `capTotal(ms)` adds a second deadline that nothing restarts, for
+ * a streaming call, so steady output cannot hold it open for ever.
+ *
+ * Aborting the signal only asks the upstream call to stop. Once the scope has
+ * aborted, `ABORT_BACKSTOP_MS` later the response is destroyed unless it has
+ * finished or `dispose` has run, so a call whose adapter ignores the signal
+ * cannot keep the connection open. Destroying the response does not end the
+ * provider call itself; nothing here can. Every proxy surface stands on this
+ * one function.
+ */
+export function createIdleAbortScope(
   req: IncomingMessage,
   res: ServerResponse,
+  opts: { initialMs: number },
 ): {
   signal: AbortSignal;
+  arm: (ms: number) => void;
+  capTotal: (ms: number) => void;
+  /** Aborts the upstream call now, whatever the timers and the close listener have done. */
+  abort: () => void;
   dispose: () => void;
 } {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), DEFAULT_UPSTREAM_TIMEOUT_MS);
-  timer.unref?.();
+  let timer: NodeJS.Timeout | undefined;
+  let ceiling: NodeJS.Timeout | undefined;
+  let backstop: NodeJS.Timeout | undefined;
+  let disposed = false;
+  const arm = (ms: number) => {
+    if (timer) {
+      clearTimeout(timer);
+    }
+    timer = setTimeout(() => controller.abort(), ms);
+    timer.unref?.();
+  };
+  const capTotal = (ms: number) => {
+    if (ceiling) {
+      return;
+    }
+    ceiling = setTimeout(() => controller.abort(), ms);
+    ceiling.unref?.();
+  };
   const onClose = () => {
     if (!res.writableEnded) {
       controller.abort();
     }
   };
   const onRequestAborted = () => controller.abort();
+  controller.signal.addEventListener(
+    "abort",
+    () => {
+      if (disposed) {
+        return;
+      }
+      backstop = setTimeout(() => {
+        if (!res.writableFinished && !res.destroyed) {
+          res.destroy();
+        }
+      }, ABORT_BACKSTOP_MS);
+      backstop.unref?.();
+    },
+    { once: true },
+  );
   if (req.aborted || res.destroyed) {
     controller.abort();
   }
   req.once("aborted", onRequestAborted);
   res.once("close", onClose);
+  arm(opts.initialMs);
   return {
     signal: controller.signal,
+    arm,
+    capTotal,
+    abort: () => controller.abort(),
     dispose: () => {
-      clearTimeout(timer);
+      disposed = true;
+      if (timer) {
+        clearTimeout(timer);
+      }
+      if (ceiling) {
+        clearTimeout(ceiling);
+      }
+      if (backstop) {
+        clearTimeout(backstop);
+      }
       req.removeListener("aborted", onRequestAborted);
       res.removeListener("close", onClose);
     },
   };
+}
+
+/** A hard ceiling of `DEFAULT_UPSTREAM_TIMEOUT_MS` on the whole call. */
+export function createAbortScope(req: IncomingMessage, res: ServerResponse) {
+  return createIdleAbortScope(req, res, { initialMs: DEFAULT_UPSTREAM_TIMEOUT_MS });
 }
 
 export function assertRequestOpen(signal: AbortSignal): void {

@@ -32,6 +32,7 @@ import {
   resolveRequestModel,
   resolveToolChoiceForApi,
   samplingParamRefused,
+  STREAM_IDLE_TIMEOUT_MS,
   summariseRequestPrompt,
   type ProxyUsageKey,
 } from "./protocol-proxy-shared.js";
@@ -60,15 +61,6 @@ type AnthropicProxyOptions = {
   /** The scoped key that authorised the call, for usage attribution (#427). */
   apiKey?: ProxyUsageKey;
 };
-
-/**
- * How long a stream may go quiet before the connection is abandoned.
- *
- * Claude Code counts every byte a gateway relays and gives up on a stream that
- * says nothing for 300 seconds, so this endpoint's own ceiling sits under that
- * and a silent provider is ended here rather than by the client.
- */
-const STREAM_IDLE_TIMEOUT_MS = 240_000;
 
 /**
  * How often a live stream that has produced nothing emits a keep-alive.

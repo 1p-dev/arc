@@ -17,21 +17,22 @@ import type {
 import type { PlayerOneConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
-import { sendJson, setSseHeaders, writeDone } from "./http-common.js";
+import { sendJson, setSseHeaders } from "./http-common.js";
 import { listProtocolProxyModels, runProtocolProxyModel, type ProtocolProxyModel } from "./protocol-proxy-inference.js";
+import { logProxyEventOnce, PROXY_LOG_EVENTS } from "./protocol-proxy-log-events.js";
 import {
   addBase64Image,
   applyReasoningEffort,
   assertRequestOpen,
   assistantMessage,
   contentText,
-  createAbortScope,
+  createIdleAbortScope,
   DEFAULT_MAX_BODY_BYTES,
-  DEFAULT_UPSTREAM_TIMEOUT_MS,
   hasImages,
   isObject,
   isSystemRole,
   narrowToolsForRefusedChoice,
+  NON_STREAMING_TIMEOUT_MS,
   normalizeToolSchema,
   optionalFiniteNumber,
   optionalPositiveInteger,
@@ -45,6 +46,8 @@ import {
   requiredString,
   resolveRequestModel,
   resolveToolChoiceForApi,
+  STREAM_IDLE_TIMEOUT_MS,
+  STREAM_TOTAL_TIMEOUT_MS,
   summariseRequestPrompt,
   textAndToolCalls,
   TOOL_NAME_PATTERN,
@@ -54,6 +57,7 @@ import {
   type ProxyUsageKey,
   type RawToolChoice,
 } from "./protocol-proxy-shared.js";
+import { createStreamWriter, guardFlush, StreamStalledError } from "./protocol-proxy-stream-writer.js";
 import type { PromptSummary } from "./usage-db/prompt-summary.js";
 
 const log = createSubsystemLogger("gateway/protocol-proxy-openai");
@@ -504,7 +508,7 @@ function streamOptionsForRequest(params: {
   const { parsed, resolved } = params;
   const options: ProviderStreamOptions = {
     signal: params.signal,
-    timeoutMs: DEFAULT_UPSTREAM_TIMEOUT_MS,
+    timeoutMs: parsed.stream ? STREAM_IDLE_TIMEOUT_MS : NON_STREAMING_TIMEOUT_MS,
     maxRetries: 0,
     ...(parsed.maxTokens !== undefined ? { maxTokens: parsed.maxTokens } : {}),
     ...(parsed.temperature !== undefined ? { temperature: parsed.temperature } : {}),
@@ -566,11 +570,35 @@ function sendProtocolError(res: ServerResponse, status: number, message: string)
           : status >= 500
             ? "api_error"
             : "invalid_request_error";
-  sendJson(res, status, { error: { message, type } });
+  replyJson(res, status, { error: { message, type } });
 }
 
 function logProviderFailure(resolved: ProtocolProxyModel, error: unknown): void {
   log.warn(`raw inference failed for ${resolved.id} (status ${providerFailureStatus(error)})`);
+}
+
+function logStreamStalled(resolved: ProtocolProxyModel | undefined, caller: ProxyUsageKey | undefined): void {
+  const model = resolved?.id ?? "unknown";
+  const key = caller?.id ?? "-";
+  logProxyEventOnce(PROXY_LOG_EVENTS.streamStalled, `${key}|${model}`, { model, key });
+}
+
+const SSE_DONE = "data: [DONE]\n\n";
+
+/** A whole JSON reply, under the flush deadline: a caller that never reads it cannot hold the body and the socket. */
+function replyJson(res: ServerResponse, status: number, body: unknown): void {
+  sendJson(res, status, body);
+  guardFlush(res);
+}
+
+/**
+ * Whether a failure is the caller not reading: it passed the buffer cap, or
+ * the call was aborted (idle window, ceiling) while the response was backed up
+ * past the socket's own buffer and still open. Neither can be told anything,
+ * so the connection is dropped rather than given a closing frame.
+ */
+function callerStalled(error: unknown, signal: AbortSignal, res: ServerResponse): boolean {
+  return error instanceof StreamStalledError || (signal.aborted && !res.destroyed && res.writableNeedDrain === true);
 }
 
 export async function handleProtocolProxyModelsRequest(
@@ -594,11 +622,15 @@ export async function handleProtocolProxyChatRequest(
   res: ServerResponse,
   opts: RawOpenAiOptions,
 ): Promise<void> {
-  const abort = createAbortScope(req, res);
+  const abort = createIdleAbortScope(req, res, { initialMs: NON_STREAMING_TIMEOUT_MS });
+  const out = createStreamWriter(res, { ms: STREAM_IDLE_TIMEOUT_MS, arm: abort.arm });
   const startedAt = Date.now();
   let resolved: ProtocolProxyModel | undefined;
   let prompt: PromptSummary | undefined;
   let streaming = false;
+  // The call is recorded once. A reply the model completed is `ok` whatever happens to its
+  // delivery afterwards: the provider answered and billed, and the call log is about spend.
+  let recorded = false;
   try {
     const body = await readBody(req, opts.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES);
     assertRequestOpen(abort.signal);
@@ -607,6 +639,12 @@ export async function handleProtocolProxyChatRequest(
     const parsed = parseChatRequest(body, resolved);
     prompt = summariseRequestPrompt(parsed.context, opts.apiKey);
     streaming = parsed.stream;
+    if (parsed.stream) {
+      // A streaming call ends on silence: each event below restarts this
+      // window. Steady output is bounded by the total ceiling instead.
+      abort.arm(STREAM_IDLE_TIMEOUT_MS);
+      abort.capTotal(STREAM_TOTAL_TIMEOUT_MS);
+    }
     const eventStream = runProtocolProxyModel({
       resolved,
       context: narrowToolsForRefusedChoice(resolved.model, parsed.toolChoice, parsed.context),
@@ -617,6 +655,7 @@ export async function handleProtocolProxyChatRequest(
       if (message.stopReason === "error" || message.stopReason === "aborted") {
         throw new Error(message.errorMessage || "provider failed");
       }
+      recorded = true;
       recordProxyCall({
         apiKey: opts.apiKey,
         resolved,
@@ -627,7 +666,7 @@ export async function handleProtocolProxyChatRequest(
         prompt,
       });
       const { text, toolCalls } = textAndToolCalls(message);
-      sendJson(res, 200, {
+      replyJson(res, 200, {
         id: `chatcmpl_${randomUUID()}`,
         object: "chat.completion",
         created: Math.floor(Date.now() / 1000),
@@ -663,7 +702,7 @@ export async function handleProtocolProxyChatRequest(
     const created = Math.floor(Date.now() / 1000);
     setSseHeaders(res);
     const writeChunk = (choices: unknown[], usage?: ReturnType<typeof openAiUsage>) => {
-      res.write(
+      out.write(
         `data: ${JSON.stringify({
           id,
           object: "chat.completion.chunk",
@@ -677,6 +716,7 @@ export async function handleProtocolProxyChatRequest(
     writeChunk([{ index: 0, delta: { role: "assistant" }, finish_reason: null }]);
     let toolCallIndex = 0;
     for await (const event of eventStream) {
+      out.onUpstreamEvent();
       if (event.type === "text_delta" && event.delta) {
         writeChunk([{ index: 0, delta: { content: event.delta }, finish_reason: null }]);
       } else if (event.type === "toolcall_end") {
@@ -701,6 +741,7 @@ export async function handleProtocolProxyChatRequest(
           },
         ]);
       } else if (event.type === "done") {
+        recorded = true;
         recordProxyCall({
           apiKey: opts.apiKey,
           resolved,
@@ -715,22 +756,36 @@ export async function handleProtocolProxyChatRequest(
       } else if (event.type === "error") {
         throw new Error(event.error.errorMessage || "provider failed");
       }
+      // Between events, and never inside the burst of frames one event writes.
+      out.checkpoint();
     }
-    writeDone(res);
-    res.end();
+    out.write(SSE_DONE);
+    out.end();
   } catch (error) {
     // A call that failed billed nothing, but it is exactly what someone auditing
     // a key needs to see, so it is logged as an event and kept out of spend.
-    recordProxyCall({
-      apiKey: opts.apiKey,
-      resolved,
-      outcome: abort.signal.aborted ? "aborted" : "error",
-      streaming,
-      startedAt,
-      prompt,
-    });
+    const stalled = callerStalled(error, abort.signal, res);
+    if (!recorded) {
+      recordProxyCall({
+        apiKey: opts.apiKey, // secret-scan-ok: the key's identity record, not a credential
+        resolved,
+        outcome: abort.signal.aborted || stalled ? "aborted" : "error",
+        streaming,
+        startedAt,
+        prompt,
+      });
+    }
+    // Whatever the exit, the upstream call ends with this handler.
+    abort.abort();
     if (error instanceof ProtocolRequestError) {
       sendProtocolError(res, error.status, error.message);
+      return;
+    }
+    if (stalled) {
+      // Nothing can be delivered to a caller that is not reading, and a closing
+      // frame would only be one more thing held in memory: drop the connection.
+      logStreamStalled(resolved, opts.apiKey);
+      res.destroy();
       return;
     }
     if (resolved) {
@@ -738,13 +793,12 @@ export async function handleProtocolProxyChatRequest(
     }
     const status = providerFailureStatus(error);
     if (res.headersSent) {
-      res.write(
-        `data: ${JSON.stringify({
-          error: { message: providerFailureMessage(status), type: "api_error" },
-        })}\n\n`,
-      );
-      writeDone(res);
-      res.end();
+      out.endWith(() => {
+        out.write(
+          `data: ${JSON.stringify({ error: { message: providerFailureMessage(status), type: "api_error" } })}\n\n`,
+        );
+        out.write(SSE_DONE);
+      });
       return;
     }
     sendProtocolError(res, status, providerFailureMessage(status));
@@ -800,12 +854,12 @@ function responseResource(params: {
   };
 }
 
-function createResponseEventWriter(res: ServerResponse): (event: JsonObject) => void {
+function createResponseEventWriter(write: (chunk: string) => void): (event: JsonObject) => void {
   let sequenceNumber = 0;
   return (event) => {
     const sequenced = { ...event, sequence_number: ++sequenceNumber };
-    res.write(`event: ${String(event.type)}\n`);
-    res.write(`data: ${JSON.stringify(sequenced)}\n\n`);
+    write(`event: ${String(event.type)}\n`);
+    write(`data: ${JSON.stringify(sequenced)}\n\n`);
   };
 }
 
@@ -814,14 +868,18 @@ export async function handleProtocolProxyResponsesRequest(
   res: ServerResponse,
   opts: RawOpenAiOptions,
 ): Promise<void> {
-  const abort = createAbortScope(req, res);
-  const writeEvent = createResponseEventWriter(res);
+  const abort = createIdleAbortScope(req, res, { initialMs: NON_STREAMING_TIMEOUT_MS });
+  const out = createStreamWriter(res, { ms: STREAM_IDLE_TIMEOUT_MS, arm: abort.arm });
+  const writeEvent = createResponseEventWriter(out.write);
   const startedAt = Date.now();
   let resolved: ProtocolProxyModel | undefined;
   let streamResponseId: string | undefined;
   let streamCreatedAt: number | undefined;
   let prompt: PromptSummary | undefined;
   let streaming = false;
+  // The call is recorded once. A reply the model completed is `ok` whatever happens to its
+  // delivery afterwards: the provider answered and billed, and the call log is about spend.
+  let recorded = false;
   try {
     const body = await readBody(req, opts.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES);
     assertRequestOpen(abort.signal);
@@ -830,6 +888,12 @@ export async function handleProtocolProxyResponsesRequest(
     const parsed = parseResponsesRequest(body, resolved);
     prompt = summariseRequestPrompt(parsed.context, opts.apiKey);
     streaming = parsed.stream;
+    if (parsed.stream) {
+      // A streaming call ends on silence: each event below restarts this
+      // window. Steady output is bounded by the total ceiling instead.
+      abort.arm(STREAM_IDLE_TIMEOUT_MS);
+      abort.capTotal(STREAM_TOTAL_TIMEOUT_MS);
+    }
     const eventStream = runProtocolProxyModel({
       resolved,
       context: narrowToolsForRefusedChoice(resolved.model, parsed.toolChoice, parsed.context),
@@ -840,6 +904,7 @@ export async function handleProtocolProxyResponsesRequest(
       if (message.stopReason === "error" || message.stopReason === "aborted") {
         throw new Error(message.errorMessage || "provider failed");
       }
+      recorded = true;
       recordProxyCall({
         apiKey: opts.apiKey,
         resolved,
@@ -850,7 +915,7 @@ export async function handleProtocolProxyResponsesRequest(
         prompt,
       });
       const id = `resp_${randomUUID()}`;
-      sendJson(
+      replyJson(
         res,
         200,
         responseResource({
@@ -888,6 +953,7 @@ export async function handleProtocolProxyResponsesRequest(
     const outputByIndex: ResponseOutput[] = [];
 
     for await (const event of eventStream) {
+      out.onUpstreamEvent();
       if (event.type === "text_delta") {
         if (!textStarted) {
           textStarted = true;
@@ -959,10 +1025,13 @@ export async function handleProtocolProxyResponsesRequest(
       } else if (event.type === "error") {
         throw new Error(event.error.errorMessage || "provider failed");
       }
+      // Between events, and never inside the burst of frames one event writes.
+      out.checkpoint();
     }
     if (!finalMessage) {
       throw new Error("provider stream ended without a result");
     }
+    recorded = true;
     recordProxyCall({
       apiKey: opts.apiKey,
       resolved,
@@ -1029,20 +1098,32 @@ export async function handleProtocolProxyResponsesRequest(
         createdAt,
       }),
     });
-    writeDone(res);
-    res.end();
+    out.write(SSE_DONE);
+    out.end();
   } catch (error) {
     // As above: failures are inspectable in the log and never counted as spend.
-    recordProxyCall({
-      apiKey: opts.apiKey,
-      resolved,
-      outcome: abort.signal.aborted ? "aborted" : "error",
-      streaming,
-      startedAt,
-      prompt,
-    });
+    const stalled = callerStalled(error, abort.signal, res);
+    if (!recorded) {
+      recordProxyCall({
+        apiKey: opts.apiKey, // secret-scan-ok: the key's identity record, not a credential
+        resolved,
+        outcome: abort.signal.aborted || stalled ? "aborted" : "error",
+        streaming,
+        startedAt,
+        prompt,
+      });
+    }
+    // Whatever the exit, the upstream call ends with this handler.
+    abort.abort();
     if (error instanceof ProtocolRequestError) {
       sendProtocolError(res, error.status, error.message);
+      return;
+    }
+    if (stalled) {
+      // Nothing can be delivered to a caller that is not reading, and a closing
+      // frame would only be one more thing held in memory: drop the connection.
+      logStreamStalled(resolved, opts.apiKey);
+      res.destroy();
       return;
     }
     if (resolved) {
@@ -1050,21 +1131,22 @@ export async function handleProtocolProxyResponsesRequest(
     }
     const status = providerFailureStatus(error);
     if (res.headersSent) {
-      writeEvent({
-        type: "response.failed",
-        response: {
-          id: streamResponseId ?? `resp_${randomUUID()}`,
-          object: "response",
-          created_at: streamCreatedAt ?? Math.floor(Date.now() / 1000),
-          status: "failed",
-          model: resolved?.id ?? "unknown",
-          output: [],
-          usage: { input_tokens: 0, output_tokens: 0, total_tokens: 0 },
-          error: { code: "upstream_error", message: providerFailureMessage(status) },
-        },
+      out.endWith(() => {
+        writeEvent({
+          type: "response.failed",
+          response: {
+            id: streamResponseId ?? `resp_${randomUUID()}`,
+            object: "response",
+            created_at: streamCreatedAt ?? Math.floor(Date.now() / 1000),
+            status: "failed",
+            model: resolved?.id ?? "unknown",
+            output: [],
+            usage: { input_tokens: 0, output_tokens: 0, total_tokens: 0 },
+            error: { code: "upstream_error", message: providerFailureMessage(status) },
+          },
+        });
+        out.write(SSE_DONE);
       });
-      writeDone(res);
-      res.end();
       return;
     }
     sendProtocolError(res, status, providerFailureMessage(status));
