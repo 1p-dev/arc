@@ -43,7 +43,7 @@ const TeammateToolSchema = Type.Object({
     Type.String({
       minLength: 1,
       description:
-        'action=start only. Required. A few words naming the job, like "Working on UI" or "Chasing the login bug" -- what you would call this chat in a list. Under 48 characters; longer titles are trimmed at a word boundary.',
+        'action=start only. Required. A few words naming the job, like "Working on UI" or "Chasing the login bug" -- what you would call this chat in a list, and the short line people see for this session in the team tree and beside its messages. Under 48 characters; longer titles are trimmed at a word boundary.',
     }),
   ),
   description: Type.Optional(

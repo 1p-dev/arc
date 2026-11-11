@@ -83,6 +83,14 @@ describe("teammate tool", () => {
     ).resolves.toMatchObject({ details: { status: "error", error: "message is required for send." } });
   });
 
+  // Where every session is the same agent, the title is what tells a person
+  // one from another (the team tree, a team-chat card), so start says so.
+  it("says a start's title is the short line people see for the session", () => {
+    const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
+    const schema = tool.parameters as { properties?: { title?: { description?: string } } };
+    expect(schema.properties?.title?.description).toContain("the short line people see for this session");
+  });
+
   it("advertises label targeting for send", () => {
     const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
     const schema = tool.parameters as {

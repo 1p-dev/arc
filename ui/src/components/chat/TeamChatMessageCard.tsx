@@ -32,6 +32,9 @@ import {
 } from "@/lib/a2a-connections";
 import { useChatSpeakerContacts } from "@/components/chat/chat-speakers-context";
 import { useHostedChat } from "@/components/chat/hosted-chat-context";
+import { SessionShortLine } from "@/components/chat/SessionPlace";
+import { useKnownSession } from "@/hooks/useKnownSession";
+import { cn } from "@/lib/utils";
 import { CompactLayoutContext, OutboardAvatarsContext } from "@/components/assistant-ui/thread/contexts";
 import {
   MessageCopyButton,
@@ -263,6 +266,13 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
     : shareSend
       ? "the share's members"
       : undefined;
+  // WHICH SESSIONS THESE ARE, when both ends are the same agent (operator,
+  // 2026-11-11: a card headed "Mai → Mai"): each end's role and short line,
+  // from what the team reads have said about its key. Only on a local
+  // teammate's card: a speaker on another instance is not a session here.
+  const betweenLocalSessions = !wordsFromElsewhere && !peerSend && !shareSend;
+  const sourceSession = useKnownSession(betweenLocalSessions ? sourceSessionKey : undefined);
+  const destinationSession = useKnownSession(betweenLocalSessions && isOutgoing ? destinationSessionKey : undefined);
   // WHO IT WENT TO, when the row says: the other side's latest speaker as the
   // runtime recorded them when this send was written (`remoteRecipient`), drawn
   // with the name and face their own card is drawn with and the same muted
@@ -390,12 +400,21 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
   const inner = (
     <>
       {/* mb-1.5: a little air between the name and the reply under it (operator, 2026-09-06: "the spacing is good for team chat"). */}
-      <div className="flex min-w-0 items-center gap-1.5 pt-3 mb-1.5 text-xs font-semibold leading-tight tracking-tight text-foreground">
+      {/* An outgoing card's two ends are a group each, so a header too long for
+          one row breaks between them and never inside one. */}
+      <div
+        className={cn(
+          "flex min-w-0 items-center gap-1.5 pt-3 mb-1.5 text-xs font-semibold leading-tight tracking-tight text-foreground",
+          isOutgoing && "flex-wrap gap-y-1",
+        )}
+      >
         {!squeezed && renderSenderAvatar(outboard ? "md:hidden" : "")}
         {teamChat?.direction === "notice" ? (
           "Team chat"
         ) : isOutgoing ? (
           <>
+            {/* The width leaves room for the avatar that leads the row on a phone. */}
+            <span className="flex min-w-0 max-w-[calc(100%-2.75rem)] items-center gap-1.5">
             {sourceAgentId ? (
               <button
                 type="button"
@@ -408,7 +427,10 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
             ) : (
               <span className="truncate">{senderDisplayName}</span>
             )}
+            <SessionShortLine session={sourceSession} />
+            </span>
             <span className="sr-only">to</span>
+            <span className="flex min-w-0 max-w-full items-center gap-1.5">
             <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
             {/* Avatar and name open the AGENT's page like every other avatar;
                 the footer's "to conversation" link carries the session redirect. */}
@@ -461,6 +483,8 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
             ) : (
               <span className="ml-1.5 truncate">{destinationDisplayName}</span>
             )}
+            <SessionShortLine session={destinationSession} />
+            </span>
           </>
         ) : senderAgentPageId ? (
           <>
@@ -475,6 +499,7 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
             {connectionLabelMark}
             {showRemoteAgentBadge ? <RemoteAgentBadge /> : null}
             {foreignAgentMark}
+            <SessionShortLine session={sourceSession} />
           </>
         ) : (
           <>

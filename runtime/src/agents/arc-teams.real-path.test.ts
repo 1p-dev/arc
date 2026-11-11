@@ -30,6 +30,7 @@ vi.mock("../plugins/runtime/index.js", async (importOriginal) => {
 
 const { createPlayerOneTools } = await import("./player-one-tools.js");
 const { createJournalTool } = await import("./tools/journal-tool.js");
+const { readSessionTeam, readSessionTeamTree } = await import("../chat-catalog/session-team.js");
 const { assertToolArguments } = await import("./tools/tool-arguments.js");
 const { __testing: teamChatTesting } = await import("./team-chat/runtime.js");
 const { closeTeamChatThreadStore, setTeamChatDbPathForTests } = await import("./team-chat/thread-store.js");
@@ -167,5 +168,33 @@ describe("arc teams through the registered tools and the session store", () => {
       scope: "tree",
       entries: [{ session: workerKey, role: "worker", teams: [UI, TOP] }],
     });
+  });
+
+  // The web UI says who is who from these rows and nothing else: the tree
+  // panel reads `session_team.tree`, and the strip's `session_team.get` is
+  // what a team-chat card knows its two sessions by.
+  it("the team rows the web UI reads carry each session's label, role, team and the team it leads", async () => {
+    const lead = await start(MAIN, { team: TOP, role: "manager", label: "arc1-ui-lead" });
+    const leadKey = String(lead.sessionKey);
+    const worker = await start(leadKey, { team: UI, label: "arc1-ui-w1" });
+    const workerKey = String(worker.sessionKey);
+
+    const tree = new Map(readSessionTeamTree({ sessionKey: workerKey }).rows.map((entry) => [entry.key, entry]));
+    expect(tree.get(MAIN)).toMatchObject({ arcTeamsLed: [TOP] });
+    expect(tree.get(MAIN)).not.toHaveProperty("arcRole");
+    expect(tree.get(leadKey)).toMatchObject({
+      label: "arc1-ui-lead",
+      arcRole: "manager",
+      arcTeam: TOP,
+      arcTeamsLed: [UI],
+    });
+    expect(tree.get(workerKey)).toMatchObject({ label: "arc1-ui-w1", arcRole: "worker", arcTeam: UI });
+    expect(tree.get(workerKey)).not.toHaveProperty("arcTeamsLed");
+
+    // The slice for the lead's own chat: the chain above it, the chat, its helpers.
+    const team = readSessionTeam({ sessionKey: leadKey });
+    expect(team.leads).toMatchObject([{ key: MAIN, arcTeamsLed: [TOP] }]);
+    expect(team.current).toMatchObject({ arcRole: "manager", arcTeam: TOP, arcTeamsLed: [UI] });
+    expect(team.helpers.active).toMatchObject([{ key: workerKey, arcRole: "worker", arcTeam: UI }]);
   });
 });

@@ -1,10 +1,15 @@
 /** @vitest-environment jsdom */
 
 import type { ReactNode } from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { TeamChatMessageCard } from "@/components/chat/TeamChatMessageCard";
+import type { GatewayClient } from "@/gateway/client";
+import { GatewayContext } from "@/gateway/store";
+import { rememberSessions } from "@/hooks/useKnownSession";
+import { useSessionTeam, type SessionTeamRow } from "@/hooks/useSessionTeam";
 import { PERSON_AVATAR_URL } from "@/lib/agentAvatar";
 import type { UiTeamChatRecord } from "@/lib/message-converter";
 
@@ -42,6 +47,9 @@ vi.mock("@/monitors/hooks", () => ({
     },
   ],
 }));
+
+// The team hook's event subscription wants the live stream; its request is what the last test is about.
+vi.mock("@/gateway/useOrchestrationEvents", () => ({ useOrchestrationEvents: () => {} }));
 
 vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
   useChatComposer: () => ({ agentName: "main" }),
@@ -101,7 +109,7 @@ describe("TeamChatMessageCard", () => {
     expect(desktopSourceAvatarButton?.nextElementSibling).toContainElement(destinationAvatar);
     expect(desktopSourceAvatarButton?.nextElementSibling).toContainElement(messageBody);
     expect(mobileSourceAvatarButton?.parentElement?.parentElement).toContainElement(messageBody);
-    expect(screen.getByText("Eira").parentElement?.nextElementSibling).toContainElement(
+    expect(screen.getByText("Eira").closest("div")?.nextElementSibling).toContainElement(
       messageBody,
     );
     expect(messageBody.closest("[data-team-chat-body]")).toHaveClass("bg-[color-mix(in_srgb,hsl(var(--muted))_60%,hsl(var(--background)))]");
@@ -339,5 +347,145 @@ describe("TeamChatMessageCard and a sender on another instance", () => {
 
     expect(screen.getByText("Yuna")).toBeInTheDocument();
     expect(document.querySelector("[data-remote-agent-badge]")).toBeNull();
+  });
+});
+
+describe("TeamChatMessageCard says which sessions a message is between", () => {
+  // One agent on both sides, as in an arc: a manager session writing to one of its workers.
+  const MANAGER = "agent:main:subagent:lead";
+  const WORKER = "agent:main:subagent:w1";
+  const between: UiTeamChatRecord = {
+    ...outgoing,
+    fromSessionKey: MANAGER,
+    toAgentId: "main",
+    toSessionKey: WORKER,
+  };
+  const session = (key: string, facts: Partial<SessionTeamRow>): SessionTeamRow => ({
+    key,
+    agentId: "main",
+    childKeys: [],
+    role: "child",
+    depth: 1,
+    rootKey: null,
+    lastActiveAt: null,
+    messageCount: 0,
+    ...facts,
+  });
+  const manager = session(MANAGER, {
+    displayName: "Running the guide team",
+    label: "arc1-guide-lead",
+    arcRole: "manager",
+    arcTeam: "team-7c41",
+    arcTeamsLed: ["team-a1b2"],
+  });
+  const FULL =
+    "Finishes the T-fd7c check of the repair café outreach pack from the partial verdict a timed-out checker left.";
+
+  /** The card in a chat whose team reads have returned these rows. */
+  function renderBetween(rows: SessionTeamRow[], teamChat: UiTeamChatRecord = between) {
+    const gw = {} as GatewayClient;
+    rememberSessions(gw, rows);
+    return render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <GatewayContext.Provider value={gw}>
+          <TeamChatMessageCard teamChat={teamChat} text="Stop any running checker." />
+        </GatewayContext.Provider>
+      </MemoryRouter>,
+    );
+  }
+
+  it("a manager and a worker show their roles beside their names", () => {
+    const { container } = renderBetween([manager, session(WORKER, { arcRole: "worker", arcTeam: "team-a1b2" })]);
+    expect([...container.querySelectorAll("[data-session-role]")].map((badge) => badge.textContent)).toEqual([
+      "Manager",
+      "Worker",
+    ]);
+  });
+
+  it("a session with no role shows nothing extra, and a card between sessions nothing has described is as it was", () => {
+    const titled = renderBetween([session(MANAGER, { displayName: "Planning the launch" })]);
+    expect(titled.container.querySelector("[data-session-role]")).toBeNull();
+    expect(screen.queryByText(/team-/)).toBeNull();
+    titled.unmount();
+
+    // Nothing has described these two: the header is the two names and the arrow, as before.
+    const unknown = renderBetween([]);
+    expect(unknown.container.querySelector("[data-session-role]")).toBeNull();
+    expect(screen.getAllByText("Eira")[0]!.closest("div")?.textContent).toBe("EiratoEira");
+  });
+
+  it("a title is shown as each side's short line", () => {
+    renderBetween([manager, session(WORKER, { displayName: "Finishing the outreach pack check", arcRole: "worker" })]);
+    expect(screen.getByText("Running the guide team")).toBeInTheDocument();
+    expect(screen.getByText("Finishing the outreach pack check")).toBeInTheDocument();
+    // A title with nothing more behind it is plain words, not a link to an empty popup.
+    expect(screen.queryByRole("button", { name: "Finishing the outreach pack check" })).toBeNull();
+  });
+
+  it("a missing title falls back to a description link that opens the full text", () => {
+    renderBetween([manager, session(WORKER, { description: FULL, arcRole: "worker", arcTeam: "team-a1b2" })]);
+    const link = screen.getByRole("button", { name: FULL });
+    expect(link).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    fireEvent.click(link);
+    expect(link).toHaveAttribute("aria-expanded", "true");
+    expect(within(screen.getByRole("dialog", { name: "About this session" })).getByText(FULL)).toBeInTheDocument();
+  });
+
+  it("a title with a description behind it opens the description, the label and the teams", () => {
+    renderBetween([manager, session(WORKER, { displayName: "Finishing the outreach pack check", description: FULL })]);
+    fireEvent.click(screen.getByRole("button", { name: "Running the guide team" }));
+    expect(screen.getByRole("dialog").textContent).toContain("arc1-guide-lead · in team-7c41 · leads team-a1b2");
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: "Finishing the outreach pack check" }));
+    expect(within(screen.getByRole("dialog")).getByText(FULL)).toBeInTheDocument();
+  });
+
+  it("a speaker on another instance is not a session here, whatever its key says", () => {
+    renderBetween([manager], {
+      ...between,
+      direction: "incoming",
+      remoteAuthor: { kind: "human", displayName: "Robin", peerId: "peer_1" },
+    });
+    expect(screen.queryByText("Running the guide team")).toBeNull();
+    expect(screen.queryByText("Manager")).toBeNull();
+  });
+
+  it("the strip's own team read is what tells the card: no request beside session_team.get", async () => {
+    // The real path: the hook the strip, the sidebar and the map share answers
+    // from the gateway, and the card in the same chat reads what it returned.
+    const request = vi.fn(async (_method: string, _params?: unknown) => ({
+      ok: true,
+      payload: {
+        team: {
+          rootKey: MANAGER,
+          depthMax: 1,
+          leads: [],
+          current: manager,
+          helpers: { active: [session(WORKER, { displayName: "Finishing the outreach pack check", arcRole: "worker" })], moreCount: 0 },
+          totalHelpers: 1,
+        },
+      },
+    }));
+    const gw = { status: "connected", request } as unknown as GatewayClient;
+    function Strip() {
+      useSessionTeam(MANAGER);
+      return null;
+    }
+    render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <GatewayContext.Provider value={gw}>
+            <Strip />
+            <TeamChatMessageCard teamChat={between} text="Stop any running checker." />
+          </GatewayContext.Provider>
+        </QueryClientProvider>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("Finishing the outreach pack check")).toBeInTheDocument();
+    expect(screen.getByText("Manager")).toBeInTheDocument();
+    expect(screen.getByText("Worker")).toBeInTheDocument();
+    expect(request.mock.calls.map(([method]) => method)).toEqual(["session_team.get"]);
   });
 });

@@ -20,6 +20,7 @@ import {
 } from "@/lib/avatarStack";
 import { isRemoteAgent } from "@/lib/agent-detail-policy";
 import { RemoteAgentBadge } from "@/components/agents/RemoteAgentBadge";
+import { SESSION_PILL_CLASS, SessionRoleBadge, sessionPlaceLine } from "@/components/chat/SessionPlace";
 import { ShowHelpersButton } from "@/components/chat/ShowHelpersButton";
 import { TeamTreeModal } from "@/components/chat/TeamTreeModal";
 import { useFreshHoverDelay } from "@/components/ui/fresh-hover-intent";
@@ -273,6 +274,9 @@ export function MemberDetail({ member, now }: { member: StripMember; now: number
     ...memberTimeline(m, now),
     count !== undefined ? `${count} message${count === 1 ? "" : "s"}` : undefined,
   ].filter(Boolean);
+  // In an arc every face may be the same agent: the role, the position's label
+  // and the teams say which session this is. Nothing for a chat outside one.
+  const place = sessionPlaceLine(m, summary);
   return (
     <div className="flex w-60 max-w-[calc(100vw-2rem)] items-start gap-3 py-1 text-left">
       <img
@@ -290,12 +294,10 @@ export function MemberDetail({ member, now }: { member: StripMember; now: number
               which carries no execution kind: undescribed is not remote, so it
               is correctly unmarked rather than guessed at. */}
           {isRemoteAgent(agent) && <RemoteAgentBadge />}
-          {isParent && (
-            <span className="shrink-0 rounded-full border border-border px-1.5 py-0.5 text-[9px] font-semibold uppercase leading-none tracking-wide text-muted-foreground">
-              Parent chat
-            </span>
-          )}
+          {isParent && <span className={SESSION_PILL_CLASS}>Parent chat</span>}
+          <SessionRoleBadge session={m} />
         </div>
+        {place && <div className="mt-0.5 text-xs leading-4 text-muted-foreground">{place}</div>}
         {summary && (
           <div className="mt-0.5 text-xs leading-4 text-muted-foreground">{summary}</div>
         )}

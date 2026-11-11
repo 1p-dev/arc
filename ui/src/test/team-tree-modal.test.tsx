@@ -243,3 +243,78 @@ describe("the grab lets go", () => {
     expect(viewport.className).not.toContain("cursor-grabbing");
   });
 });
+
+describe("who is who on the map, when every face is the same agent", () => {
+  // The main chat leads the top team; HELPER manages in it and leads its own;
+  // OTHER works in the top team; DEEP is a helper nothing placed in a team.
+  const arcRows: SessionTeamRow[] = [
+    { ...row(ROOT, 0), arcTeamsLed: ["team-7c41"] },
+    {
+      ...row(HELPER, 1, ROOT),
+      displayName: "Running the guide team",
+      label: "arc1-guide-lead",
+      arcRole: "manager",
+      arcTeam: "team-7c41",
+      arcTeamsLed: ["team-a1b2"],
+    },
+    {
+      ...row(OTHER, 1, ROOT),
+      displayName: "Checking the outreach pack",
+      label: "arc1-checker",
+      arcRole: "worker",
+      arcTeam: "team-7c41",
+    },
+    { ...row(DEEP, 2, HELPER), label: "team-chat-main-9535a455" },
+  ];
+  const mountArc = async () => {
+    mount(async () => ({ ok: true, payload: { tree: { rootKey: ROOT, rows: arcRows, truncated: false } } }));
+    await waitFor(() => expect(screen.getAllByTestId("team-tree-node")).toHaveLength(4));
+    const node = (key: string) =>
+      screen.getAllByTestId("team-tree-node").find((candidate) => candidate.getAttribute("aria-label")?.startsWith(key))!;
+    return { node };
+  };
+  /** The hover card is the tooltip a face opens; Radix renders its words twice (once for screen readers). */
+  const hoverCard = async (face: HTMLElement) => {
+    fireEvent.focus(face);
+    return (await screen.findAllByRole("tooltip"))[0]!.textContent ?? "";
+  };
+
+  it("a manager and a worker show their roles on their faces", async () => {
+    await mountArc();
+    const [manager] = screen.getAllByRole("button", { name: "Running the guide team, Manager" });
+    const [worker] = screen.getAllByRole("button", { name: "Checking the outreach pack, Worker" });
+    expect(manager!.querySelector("[data-session-role]")?.textContent).toBe("Manager");
+    expect(worker!.querySelector("[data-session-role]")?.textContent).toBe("Worker");
+  });
+
+  it("a session with no role shows nothing extra on its face or in its hover card", async () => {
+    const { node } = await mountArc();
+    const plain = node(DEEP);
+    expect(plain.getAttribute("aria-label")).toBe(DEEP);
+    expect(plain.querySelector("[data-session-role]")).toBeNull();
+    const card = await hoverCard(plain);
+    expect(card).not.toMatch(/Manager|Worker|team-7c41|team-a1b2/);
+    // Outside an arc a label is a spawn handle, and the chat has a title: not shown.
+    expect(card).not.toContain("team-chat-main-9535a455");
+  });
+
+  it("a manager's hover card names its position's label, its team and the team it leads", async () => {
+    await mountArc();
+    const card = await hoverCard(screen.getAllByRole("button", { name: "Running the guide team, Manager" })[0]!);
+    expect(card).toContain("Manager");
+    expect(card).toContain("arc1-guide-lead · in team-7c41 · leads team-a1b2");
+  });
+
+  it("a worker's hover card names its label and the team it is in", async () => {
+    await mountArc();
+    const card = await hoverCard(screen.getAllByRole("button", { name: "Checking the outreach pack, Worker" })[0]!);
+    expect(card).toContain("arc1-checker · in team-7c41");
+    expect(card).not.toContain("leads");
+  });
+
+  it("the main chat, which has no role and only leads, says the team it leads", async () => {
+    const { node } = await mountArc();
+    expect(node(ROOT).querySelector("[data-session-role]")).toBeNull();
+    expect(await hoverCard(node(ROOT))).toContain("leads team-7c41");
+  });
+});

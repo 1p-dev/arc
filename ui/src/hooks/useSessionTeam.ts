@@ -5,6 +5,7 @@ import type { OrchestrationEvent } from "@/gateway/orchestrationEvents";
 import { GatewayContext } from "@/gateway/store";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import type { SessionGroupMemberRow } from "@/monitors/hooks";
+import { rememberSessions } from "./useKnownSession";
 
 /**
  * A chat's team: its lead chain above it and its helper chats below it.
@@ -280,7 +281,10 @@ export function useSessionTeam(
       );
       if (!response?.ok) return null;
       const payload = response.payload as { team?: SessionTeam } | null | undefined;
-      return payload?.team ?? null;
+      const team = payload?.team ?? null;
+      // Who these sessions are, for the team-chat cards that name them by key.
+      if (team) rememberSessions(gw, [...team.leads, ...(team.current ? [team.current] : []), ...team.helpers.active]);
+      return team;
     },
     enabled: Boolean(sessionKey) && gw.status === "connected",
     staleTime: TEAM_STALE_MS,

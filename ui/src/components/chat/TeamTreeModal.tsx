@@ -9,6 +9,8 @@ import { formatRelative } from "@/lib/automations";
 import { ArrowDown } from "lucide-react";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
 import { MemberDetail, summarise, type StripMember } from "./AgentSlider";
+import { SessionRoleBadge, sessionRoleWord } from "./SessionPlace";
+import { rememberSessions } from "@/hooks/useKnownSession";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import type { AgentEntry } from "@/monitors/agents";
 import { GatewayContext } from "@/gateway/store";
@@ -273,6 +275,8 @@ export function TeamTreeModal({
           keep();
           return;
         }
+        // The whole tree's rows also say who each session is to the team-chat cards.
+        rememberSessions(gw, rows);
         settle({ status: "ready", rows, truncated: payload?.tree?.truncated === true });
       })
       .catch(keep);
@@ -608,7 +612,9 @@ export function TeamTreeModal({
                       data-testid="team-tree-node"
                       data-current={isCurrent ? "true" : undefined}
                       aria-current={isCurrent ? "true" : undefined}
-                      aria-label={node.displayName ?? node.label ?? node.key}
+                      aria-label={[node.displayName ?? node.label ?? node.key, sessionRoleWord(node)]
+                        .filter(Boolean)
+                        .join(", ")}
                       onPointerDown={(event) => preserveSidebarComposerFocusFrame(event.currentTarget.ownerDocument)}
                       onClick={() => {
                         // The open chat's own face closes the map and goes
@@ -647,6 +653,14 @@ export function TeamTreeModal({
                           </>
                         )}
                       </span>
+                      {/* The role on the face's bottom edge (operator, 2026-11-11:
+                          every face is the same agent, so say manager or worker).
+                          Centred by layout, never a transform, which blurs small text. */}
+                      {sessionRoleWord(node) && (
+                        <span className="pointer-events-none absolute inset-x-0 top-full z-10 -mt-2 flex justify-center">
+                          <SessionRoleBadge session={node} className="bg-card" />
+                        </span>
+                      )}
                     </button>
                   </TooltipTrigger>
                   <TooltipContent side="top" arrow className="p-3">
