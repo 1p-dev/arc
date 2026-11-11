@@ -278,6 +278,7 @@ const RETIRED_UNIVERSAL_SKILLS = [
   "arc-org", // -> arc-manager, the router every arc manager keeps (2026-11-10)
   "arc-management", // -> split into arc-manager's children (2026-11-10)
   "arc-manager", // -> moved to child (skill-data); arc-router is the searchable entry (2026-11-10)
+  "team-management", // -> team-manage and team-router: teams are kept in the database, not in team page skills (2026-11-11)
 ];
 
 /**

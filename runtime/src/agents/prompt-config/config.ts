@@ -190,6 +190,7 @@ export const DEPRECATED_FORCE_LOADED_SKILLS: readonly string[] = [
   "agent-security", // -> nano-agent-security (nano-* rename, 2026-07-01)
   "context-search", // -> search-router; the replacement is search-only
   "nano-good-citizen", // -> covered by nano-guard (hammering) and nano-silent-reply (group chats), 2026-09-16
+  "team-management", // -> retired with team pages (Teams, 2026-11-11); team-manage is found by context_search
 ];
 
 /**
@@ -295,6 +296,7 @@ export const RETIRED_HINTED_SKILLS: readonly string[] = [
   "user-prompt", // -> removed 2026-10-08 with its tool; cards replace it (ui-cards DECISIONS 48)
   "work-router", // -> found by context_search (searchable since 2026-11-08); never hinted
   "agent-memory", // ordinary saves go straight through nano-saving-memory + save_memory
+  "team-management", // -> retired with team pages (Teams, 2026-11-11); team-manage is found by context_search
 ];
 
 /**

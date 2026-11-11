@@ -97,6 +97,7 @@ const RETIRED_UNIVERSAL = [
   "arc-org", // -> arc-manager, the router every arc manager keeps (arc skills split into roles, 2026-11-10)
   "arc-management", // -> split into arc-manager's children: arc-new-manager, arc-hand-down, arc-repository, arc-oversight, arc-recovery, arc-stopping (2026-11-10)
   "arc-manager", // -> moved to child (skill-data), pinned by name to every manager; arc-router is the searchable entry (2026-11-10)
+  "team-management", // -> team-manage and team-router: teams are kept in Player One's database, not in team page skills (private-repo/1p/plans/teams/, 2026-11-11)
 ];
 
 // Retired ROLE skills -- names the bundle USED to carry under
