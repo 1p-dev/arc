@@ -110,6 +110,7 @@ import { resolveGlobalLane, resolveSessionLane, turnClassForRun } from "./lanes.
 import { log } from "./logger.js";
 import { resolveModelAsync } from "./model.js";
 import { runEmbeddedAttempt } from "./run/attempt.js";
+import { closeCompactionCallSignalIfOpen } from "./run/compaction-call-signal.js";
 import { createFailoverDecisionLogger } from "./run/failover-observation.js";
 import { ModelSwitchRequest } from "./run/model-switch-seam.js";
 import type { RunEmbeddedPiAgentParams } from "./run/params.js";
@@ -1578,6 +1579,13 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                   activeRunContext.activeProvider = provider;
                   activeRunContext.activeModel = modelId;
                 }
+                // A compaction signal an earlier attempt of this run opened, and
+                // no compaction ended, ends before the next attempt starts.
+                closeCompactionCallSignalIfOpen({
+                  sessionKey: params.sessionKey,
+                  runId: params.runId,
+                  aborted: params.abortSignal?.aborted === true,
+                });
                 const attempt = await runEmbeddedAttempt({
                   sessionId: params.sessionId,
                   sessionKey: params.sessionKey,
@@ -2806,6 +2814,12 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                 };
               }
             } finally {
+              // Whatever ended the run, no compaction signal is left showing.
+              closeCompactionCallSignalIfOpen({
+                sessionKey: params.sessionKey,
+                runId: params.runId,
+                aborted: params.abortSignal?.aborted === true,
+              });
               unsubscribeCredentialUpdates();
               stopRuntimeAuthRefreshTimer();
               await contextEngine.dispose?.();

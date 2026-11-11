@@ -258,6 +258,7 @@ import {
   runAttemptCompactionCacheCall,
   type CompactionCacheCallCheckpoint,
 } from "./compaction-cache-call-seam.js";
+import { openCompactionCallSignal } from "./compaction-call-signal.js";
 import { waitForCompactionRetryWithAggregateTimeout } from "./compaction-retry-aggregate-timeout.js";
 import {
   resolveRunTimeoutDuringCompaction,
@@ -4418,6 +4419,9 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             !historyLimitedForRun &&
             !sidekickEntriesHidden
           ) {
+            // The chat shows a compaction from here, not only once run.ts
+            // starts it (run/compaction-call-signal.ts).
+            openCompactionCallSignal({ sessionKey: params.sessionKey, runId: params.runId });
             compactionCacheCallCheckpoint = await abortable(
               runAttemptCompactionCacheCall({
                 agent: activeSession.agent,
