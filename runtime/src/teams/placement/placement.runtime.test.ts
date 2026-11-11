@@ -234,6 +234,61 @@ describe("no clear fit goes to General", () => {
   });
 });
 
+describe("a tie, and a single candidate", () => {
+  it("a tie goes to the one considered first, by its place in the team, and the other comes next at the same fit", async () => {
+    const tie = judgeOf({ lex: 0.8, opal: 0.8 });
+    const asListed = await placeWork(request(), deps({ judge: vi.fn(tie) }));
+    expect(asListed).toMatchObject({
+      outcome: { chosen: { agentId: "lex", fit: 0.8 }, next: [{ agentId: "opal", fit: 0.8 }] },
+    });
+
+    // The same two, the other way round in the team: the order decides, not the id.
+    const reversed = teamOf(LEGAL.id, "Legal", [
+      { agentId: "main", role: "manager" },
+      { agentId: "opal", role: "worker" },
+      { agentId: "lex", role: "reviewer" },
+    ]);
+    const swapped = await placeWork(request({ teams: [reversed] }), deps({ judge: vi.fn(tie) }));
+    expect(swapped).toMatchObject({
+      outcome: { chosen: { agentId: "opal", fit: 0.8 }, next: [{ agentId: "lex", fit: 0.8 }] },
+    });
+  });
+
+  it("a single candidate is chosen when it fits, with no one next, and is the closest when it does not", async () => {
+    const solo = teamOf("0a1b2c3d-0000-4000-8000-0000000000fe", "Solo", [
+      { agentId: "main" },
+      { agentId: "opal", role: "worker" },
+    ]);
+    const soloRef = { id: solo.id, name: "Solo" };
+    const fits = await placeWork(
+      request({ teams: [solo], chatTeamId: solo.id }),
+      deps({ judge: vi.fn(judgeOf({ opal: 0.7 })) }),
+    );
+    expect(fits).toEqual({
+      ok: true,
+      outcome: {
+        scope: expect.objectContaining({ teams: [soloRef] }),
+        chosen: { agentId: "opal", team: soloRef, role: "worker", fit: 0.7 },
+        decidedBy: "decision model",
+        model: "typesafe/jev-1.13.0",
+        next: [],
+      },
+    });
+
+    const short = await placeWork(
+      request({ teams: [solo], chatTeamId: solo.id }),
+      deps({ judge: vi.fn(judgeOf({ opal: 0.2 })) }),
+    );
+    expect(short).toMatchObject({
+      outcome: {
+        chosen: { agentId: "general" },
+        next: [{ agentId: "opal", fit: 0.2 }],
+        fallback: { reason: "no-fit" },
+      },
+    });
+  });
+});
+
 describe("a failure is an answer, never a throw", () => {
   it("before whom to consider is known: a refusal with a sentence", async () => {
     const answer = await placeWork(
