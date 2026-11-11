@@ -132,10 +132,28 @@ describe("the chart tab", () => {
     expect(within(dialog).getByText("Confirm connecting sandboxed agent helper.")).toBeInTheDocument();
     expect(state.toastError).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Confirm project change" }));
-    await waitFor(() => expect(state.bulkUpdate).toHaveBeenLastCalledWith(gateway, expect.objectContaining({
+    // Exactly what the Project page's Agents panel sends confirmed: the gateway refuses any
+    // `bulk_update` that names `confirmPublicWrite`, so nothing else may ride along.
+    await waitFor(() => expect(state.bulkUpdate).toHaveBeenCalledTimes(2));
+    expect(state.bulkUpdate).toHaveBeenLastCalledWith(gateway, {
+      project: "project-a",
       agentIds: ["helper"],
+      membershipAction: "ensure",
       confirmSandboxTargets: true,
-    })));
+    });
+  });
+
+  it("says a refusal that asks no sandbox confirmation, and confirms nothing", async () => {
+    const { ContextConnectionsRequestError } = await vi.importActual<typeof import("@/gateway/contextConnectionsApi")>("@/gateway/contextConnectionsApi");
+    state.bulkUpdate.mockRejectedValueOnce(new ContextConnectionsRequestError("Project Alpha Project would have 41 standalone sources.", [
+      { code: "source_limit_exceeded", message: "Project Alpha Project would have 41 standalone sources." },
+    ]));
+    renderAt("/manage/teams/t1");
+    await screen.findByText("Not in Alpha Project");
+    fireEvent.click(within(cardOf("helper")).getByRole("button", { name: /^Add to project/ }));
+    await waitFor(() => expect(state.toastError).toHaveBeenCalledWith("Project Alpha Project would have 41 standalone sources."));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(state.bulkUpdate).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the warning after a write that answers without project facts", async () => {

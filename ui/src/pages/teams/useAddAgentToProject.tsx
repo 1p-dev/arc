@@ -22,8 +22,14 @@ import { useGateway } from "@/gateway/hooks";
 import { projectsMonitor } from "@/monitors/instances";
 import { teamsKeys } from "./team-queries";
 
-/** The answers the project's own Agents controls confirm before adding (`ProjectContextPanel.tsx`). */
-const CONFIRMATION_CODES = new Set(["sandbox_target_confirmation_required", "public_write_confirmation_required"]);
+/**
+ * The one confirmation the runtime asks before adding an agent to a project:
+ * the agent is sandboxed. It is answered as the Project page's Agents panel
+ * answers it (`ProjectContextPanel.tsx`), with the same request and
+ * `confirmSandboxTargets: true`, and nothing else: `bulk_update` refuses any
+ * request that names `confirmPublicWrite`.
+ */
+const SANDBOX_CONFIRMATION = "sandbox_target_confirmation_required";
 
 type Pending = { agentId: string; name: string; request: ContextConnectionsBulkUpdateRequest; messages: string[] };
 
@@ -31,10 +37,10 @@ type Pending = { agentId: string; name: string; request: ContextConnectionsBulkU
  * Adds a member's agent to the project on screen, with the one call the
  * project's own Agents controls make (`context_connections.bulk_update`,
  * "ensure"), so the agent arrives with its Memory Space and Workspace as it
- * would from there. When the runtime asks for a confirmation first (an agent
- * that has become sandboxed since it joined the team), the same confirmation
- * those controls show is asked, and the call is made again confirmed.
- * Render `dialog` once beside the controls that call `add`.
+ * would from there. When the runtime asks to confirm a sandboxed agent first
+ * (one that has become sandboxed since it joined the team), the same
+ * confirmation those controls show is asked, and the call is made again
+ * confirmed. Render `dialog` once beside the controls that call `add`.
  */
 export function useAddAgentToProject(): {
   add: (agentId: string, name: string) => Promise<void>;
@@ -59,13 +65,13 @@ export function useAddAgentToProject(): {
         void queryClient.invalidateQueries({ queryKey: teamsKeys.all });
       } catch (cause) {
         const confirmations = cause instanceof ContextConnectionsRequestError && !request.confirmSandboxTargets
-          ? cause.issues.filter((issue) => CONFIRMATION_CODES.has(issue.code))
+          ? cause.issues.filter((issue) => issue.code === SANDBOX_CONFIRMATION)
           : [];
         if (confirmations.length > 0) {
           setPending({
             agentId,
             name,
-            request: { ...request, confirmSandboxTargets: true, confirmPublicWrite: true },
+            request: { ...request, confirmSandboxTargets: true },
             messages: confirmations.map((issue) => issue.message),
           });
           return;
