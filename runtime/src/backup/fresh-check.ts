@@ -49,7 +49,10 @@ import { listConfiguredChannelAccounts } from "./restore-hold.js";
 /**
  * Entity types whose candidate lists the check reads: every type with a
  * packer. Teams have none: their rows are `instance` census tables, which the
- * check does not read, as it does not read `agent_profiles`.
+ * check does not read, as it does not read `agent_profiles`. So a target that
+ * holds teams of its own passes, and a full restore merges into them
+ * (docs/technical/subsystems/teams.md, Backups). A finding for them needs a
+ * `FreshCheckStore` member, which the Backups page mirrors and words.
  */
 export const FRESH_CHECK_ENTITY_TYPES: readonly EntityType[] = [
   "agent",

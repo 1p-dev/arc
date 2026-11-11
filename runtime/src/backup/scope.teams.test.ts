@@ -2,8 +2,8 @@
  * Teams in backups, this version: a team's project links never enter an
  * archive's project graph, by either scope. A single project's export does not
  * carry teams at all; a full backup carries the `teams` and `team_members`
- * rows in its `instance` part (census) without their links, and the target's
- * boot files each team in the Default Project (`teams/boot.ts`).
+ * rows in its `instance` part (census) without their links. What the rows do
+ * on the target is pinned in `instance-rows.teams.test.ts`.
  */
 
 import { mkdtempSync, rmSync } from "node:fs";

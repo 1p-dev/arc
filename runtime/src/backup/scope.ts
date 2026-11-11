@@ -153,9 +153,12 @@ export function validateExportScope(scope: ExportScope, selection: Selection): v
  * names. A team's links are not carried in this version, by either scope: a
  * single project's export does not carry teams at all, and a full backup
  * carries the `teams` and `team_members` rows through the `instance` part
- * (census) but not their project links, so a restored team lands in the
- * Default Project at the target's boot (`teams/boot.ts`). Carrying them needs
- * the planner to keep a team's id as it is (private-repo/1p/plans/teams/PLAN.md).
+ * (census) but not their project links. At the target's boot a restored team
+ * with no link there lands in the Default Project, and one whose id already
+ * has links there keeps them (`teams/boot.ts`). Carrying the links needs the
+ * planner to key a team's link to the `instance` part and keep the team's id,
+ * and the links written after the boot inserts the team rows
+ * (docs/technical/subsystems/teams.md, Backups).
  */
 function isCarriedMembership(
   membership: ProjectGraphSnapshot["memberships"][number],

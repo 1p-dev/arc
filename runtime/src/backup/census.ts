@@ -715,7 +715,7 @@ export const CENSUS: readonly CensusEntry[] = [
     "1p.db",
     "teams",
     { owner: "instance" },
-    "The teams of agents, with their names and descriptions; their project links do not travel, so the target's boot files each team in the Default Project.",
+    "The teams of agents, with their names and descriptions. Their project links do not travel: the target's boot links a team with no link there to the Default Project, and one whose id already has links there keeps them.",
   ),
   table(
     "1p.db",

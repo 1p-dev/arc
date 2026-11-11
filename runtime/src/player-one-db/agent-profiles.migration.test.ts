@@ -1,10 +1,13 @@
 /**
  * The agent_profiles table arriving on a fresh database and on one that was
- * already running: schema version 60, chained after project parents (59).
+ * already running. The table came in schema version 60, chained after project
+ * parents (59).
  *
- * The upgrade starts from the previous version WITH ROWS IN IT, built by
- * running the real migration and taking away only what this version adds, so
- * the test measures the upgrade a running instance takes, not a fresh boot.
+ * The upgrade starts from a running database WITH ROWS IN IT, built by running
+ * the real migration and taking away only the table, then marked one version
+ * behind the current one (`PLAYER_ONE_DB_SCHEMA_VERSION - 1`, so 60 once teams
+ * took 61, not the 59 the table followed). The test measures a boot that finds
+ * the table missing on a running instance, not a fresh boot.
  */
 
 import { DatabaseSync } from "node:sqlite";
