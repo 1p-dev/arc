@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SessionStore } from "../../../config/sessions.js";
 import { readAgentToolAllowlist, readAgentToolPolicySync } from "./allowlist.js";
 import { loadTools } from "./session-loaded-tools.js";
 import { createToolsLoadTool } from "./tools-load.js";
@@ -20,11 +21,19 @@ vi.mock("./allowlist.js", async (importOriginal) => ({
   readAgentToolPolicySync: vi.fn(),
 }));
 
+vi.mock("../../../config/sessions.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../config/sessions.js")>();
+  return { ...actual, SessionStore: { ...actual.SessionStore, get: vi.fn() } };
+});
+
 const mockedLoadTools = vi.mocked(loadTools);
+const mockedRow = vi.mocked(SessionStore.get);
 const mockedAllowlist = vi.mocked(readAgentToolAllowlist);
 const ARC_REST = ["journal", "oc_subagents", "timer", "pins"];
 const CODER = new Set(["tools_load", "read", ...ARC_REST, "teammate_send"]);
 const MANAGER = new Set(["tools_load", "read", ...ARC_REST, "teammate"]);
+// A worker-group agent holds both (TOOL_CONFIG_VERSION 20); its session picks.
+const GENERAL = new Set(["tools_load", "read", ...ARC_REST, "teammate", "teammate_send"]);
 
 async function load(agentId: string, args: { tools?: string[]; toolsets?: string[] }) {
   const tool = createToolsLoadTool(`agent:${agentId}:aa:pair`, agentId, true);
@@ -39,6 +48,7 @@ describe("tools_load and the teammate pair", () => {
 
   afterEach(() => {
     vi.clearAllMocks();
+    mockedRow.mockReset();
   });
 
   it("tells a coding agent that asks for teammate to use teammate_send, which it holds in its place", async () => {
@@ -77,6 +87,41 @@ describe("tools_load and the teammate pair", () => {
     expect(result.unavailableTools).toBeUndefined();
     expect(result.message).not.toContain("teammate_send");
     expect(result.message).not.toContain("NOT loaded");
+  });
+
+  // Frank, 2026-11-11: "we can prefer teammate send for most cases, and
+  // inform via nano-skill or whatever to use teammate for full options".
+  it("loads teammate_send from the arc toolset into a session another started, for an agent that holds both", async () => {
+    mockedAllowlist.mockResolvedValue(GENERAL);
+    mockedRow.mockReturnValue({ spawnedBy: "agent:general:subagent:lead", role: "worker" } as never);
+    const result = await load("general", { toolsets: ["arc"] });
+    expect(result).toMatchObject({ status: "ok", loaded: [...ARC_REST, "teammate_send"] });
+    expect(result.message).not.toContain("NOT loaded");
+    expect(result.message).not.toContain("not in your role's tool policy");
+  });
+
+  it("loads teammate from it into a manager, and into a chat no session started, of the same agent", async () => {
+    mockedAllowlist.mockResolvedValue(GENERAL);
+    mockedRow.mockReturnValue({ spawnedBy: "agent:main:main", role: "manager" } as never);
+    expect(await load("general", { toolsets: ["arc"] })).toMatchObject({
+      status: "ok",
+      loaded: ["journal", "teammate", "oc_subagents", "timer", "pins"],
+    });
+    mockedRow.mockReturnValue({} as never);
+    expect(await load("general", { toolsets: ["arc"] })).toMatchObject({
+      status: "ok",
+      loaded: ["journal", "teammate", "oc_subagents", "timer", "pins"],
+    });
+  });
+
+  it("loads teammate for the full options when a session that takes teammate_send names it", async () => {
+    mockedAllowlist.mockResolvedValue(GENERAL);
+    mockedRow.mockReturnValue({ spawnedBy: "agent:general:subagent:lead", role: "worker" } as never);
+    expect(await load("general", { tools: ["teammate"] })).toMatchObject({ status: "ok", loaded: ["teammate"] });
+    expect(await load("general", { tools: ["teammate"], toolsets: ["arc"] })).toMatchObject({
+      status: "ok",
+      loaded: ["teammate", ...ARC_REST, "teammate_send"],
+    });
   });
 
   // THE CONTROL: an agent that holds neither is still sent to the operator.

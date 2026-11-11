@@ -398,7 +398,8 @@ describe("teammate_send held in place of teammate", () => {
   });
 
   it("keeps teammate on the floor for every other policy: a deny alone, a grant alone, or both denied", () => {
-    const denyOnly = resolveTools("worker", { deny: ["teammate"] });
+    // The coordinator group holds no teammate_send, so its deny of teammate is a deny alone.
+    const denyOnly = resolveTools("coordinator", { deny: ["teammate"] });
     const grantOnly = resolveTools("worker", { alsoAllow: ["teammate_send"] });
     const bothDenied = resolveTools("worker", { alsoAllow: ["teammate_send"], deny: ["teammate", "teammate_send"] });
     for (const [name, policy] of Object.entries({ denyOnly, grantOnly, bothDenied })) {
@@ -410,6 +411,20 @@ describe("teammate_send held in place of teammate", () => {
     expect(read(bothDenied)?.has("teammate_send")).toBe(false);
   });
 
+  // The Tools tab: a worker that denies teammate keeps the send-only form its
+  // group grants, in teammate's place, so it can still answer; one that denies
+  // teammate_send keeps teammate, from its group and from the floor.
+  it("answers a worker's Tools-tab deny with the other of the pair, never neither", () => {
+    const deniesTeammate = resolveTools("worker", { deny: ["teammate"] });
+    expect(read(deniesTeammate)?.has("teammate")).toBe(false);
+    expect(read(deniesTeammate)?.has("teammate_send")).toBe(true);
+    expect(requiresTeammateTool("kit", false, deniesTeammate)).toBe(false);
+    const deniesSend = resolveTools("worker", { deny: ["teammate_send"] });
+    expect(read(deniesSend)?.has("teammate")).toBe(true);
+    expect(read(deniesSend)?.has("teammate_send")).toBe(false);
+    expect(requiresTeammateTool("kit", false, deniesSend)).toBe(true);
+  });
+
   it("is not undone by the sweep's repair of a hand-authored policy", () => {
     const authored = { profile: "minimal", alsoAllow: ["tools_load", "teammate_send"], deny: ["teammate"] };
     expect(ensureOrdinaryAgentRuntimeTools(authored, "kit", false)).toBe(authored);
@@ -419,14 +434,19 @@ describe("teammate_send held in place of teammate", () => {
     ).toEqual({ profile: "minimal", alsoAllow: ["tools_load", "teammate"], deny: [] });
   });
 
-  it("is in no group: main's, a coordinator's, a worker's and a support agent's tools are as they were", () => {
+  // Frank, 2026-11-11: "we can prefer teammate send for most cases". The
+  // worker group holds both, and which one a session loads is the session's
+  // (team-chat/reply-tool.ts); main and the coordinator group start others.
+  it("is in the worker group alone: main's, a coordinator's and a support agent's tools are as they were", () => {
     for (const { id: group } of listGroups()) {
       const policy = resolveTools(group);
-      expect([...(policy.allow ?? []), ...(policy.alsoAllow ?? [])], group).not.toContain("teammate_send");
+      expect([...(policy.allow ?? []), ...(policy.alsoAllow ?? [])].includes("teammate_send"), group).toBe(
+        group === "worker",
+      );
       expect(policy.sandbox?.tools?.allow ?? [], group).not.toContain("teammate_send");
     }
     for (const group of ["main", "coordinator", "worker", "support"] as const) {
-      expect(readerFor(group)?.has("teammate_send"), group).toBe(false);
+      expect(readerFor(group)?.has("teammate_send"), group).toBe(group === "worker");
     }
     for (const group of ["main", "coordinator", "worker"] as const) {
       expect(readerFor(group)?.has("teammate"), group).toBe(true);

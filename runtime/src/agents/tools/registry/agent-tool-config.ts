@@ -216,6 +216,11 @@ function parseToolConfigMap(raw: unknown): ToolConfigMap {
  *   agents that were `coder` by id, and each of those agents gets the tools
  *   aimed at `worker` that it did not have added to its stored `deny`. That is
  *   the one thing this step adds to a stored list, and it takes no tool away.
+ * v19 → v20 (2026-11-11): `teammate_send` added to the worker group, as every
+ *   worker's messaging tool by default (Frank: "we can prefer teammate send
+ *   for most cases"). The re-resolve lets an existing worker load it; which of
+ *   the two a session takes is its own (team-chat/reply-tool.ts). No stored
+ *   list changes: a coding agent's override already names it.
  */
 /**
  * Exported so a test pins the CONTRACT (the migration stamps the current
@@ -223,7 +228,7 @@ function parseToolConfigMap(raw: unknown): ToolConfigMap {
  * carried the number as a literal, and the bump to 14 broke eighteen
  * assertions that were only ever restating the constant.
  */
-export const TOOL_CONFIG_VERSION = 19;
+export const TOOL_CONFIG_VERSION = 20;
 
 /**
  * A name a migration is allowed to take out of a stored override, mapped to

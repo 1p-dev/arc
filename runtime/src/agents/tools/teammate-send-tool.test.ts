@@ -166,8 +166,6 @@ describe("what teammate_send refuses", () => {
   it.each([
     { name: "a start", args: { action: "start", agentId: "researcher", title: "New chat", message: "Hello" } },
     { name: "a wait", args: { action: "wait", agentId: "researcher", hours: 2 } },
-    { name: "an agentId, which names an agent on a connected instance", args: { ...send, agentId: "researcher" } },
-    { name: "a to, which names a party of a shared chat", args: { message: "Hello", to: "c-7kq2" } },
     { name: "a model for a session it cannot start", args: { ...send, model: "big" } },
   ])("$name: before the call runs, and by the tool itself", async ({ args }) => {
     const tool = createTeammateSendTool(options);
@@ -177,7 +175,7 @@ describe("what teammate_send refuses", () => {
     const result = await tool.execute("call-1", args);
     expect(result.details).toMatchObject({
       status: "error",
-      error: expect.stringContaining("teammate_send only sends to an existing session"),
+      error: expect.stringContaining("teammate_send only sends, and takes sessionKey, label, agentId or to"),
     });
     expect(deliverSessionInput).not.toHaveBeenCalled();
     expect(gateway).not.toHaveBeenCalled();
@@ -187,14 +185,35 @@ describe("what teammate_send refuses", () => {
     { name: "both a sessionKey and a label", args: { sessionKey: TARGET, label: "release-manager", message: "Hello" } },
     { name: "neither", args: { message: "Hello" } },
     { name: "a blank sessionKey", args: { sessionKey: "  ", message: "Hello" } },
+    { name: "a sessionKey and a to", args: { sessionKey: TARGET, to: "c-7kq2", message: "Hello" } },
   ])("$name: the target is named exactly once", async ({ args }) => {
     const result = await createTeammateSendTool(options).execute("call-1", args);
     expect(result.details).toEqual({
       status: "error",
-      error: "Name the target by sessionKey or by label: exactly one of them.",
+      error: "Name the target by sessionKey, label, agentId or to: exactly one of them.",
     });
     expect(deliverSessionInput).not.toHaveBeenCalled();
     expect(gateway).not.toHaveBeenCalled();
+  });
+
+  it("an agentId of an agent here, as teammate refuses it on send: agentId is for a connected instance", async () => {
+    // Frank, 2026-11-11, through the agent-profiles session: the two sends
+    // across instances join teammate_send, and a local agentId stays refused.
+    const result = await createTeammateSendTool(options).execute("call-1", { agentId: "researcher", message: "Hello" });
+    expect(result.details).toEqual({
+      status: "error",
+      error:
+        "agentId names an agent on a connected instance, and researcher is an agent here: name its session by sessionKey or label. To open a new chat with it, load teammate.",
+    });
+    expect(deliverSessionInput).not.toHaveBeenCalled();
+    expect(gateway).not.toHaveBeenCalled();
+  });
+
+  it("a to reaches teammate's own send as it is, so the shared chat's arm decides as it does for teammate", async () => {
+    const args = { to: "c-7kq2", message: "Hello" };
+    const viaSend = await createTeammateSendTool(options).execute("call-1", args);
+    const viaTeammate = await createTeammateTool(options).execute("call-1", { action: "send", ...args });
+    expect(viaSend.details).toEqual(viaTeammate.details);
   });
 
   it("a send with no message, in teammate's own words", async () => {
@@ -213,7 +232,8 @@ describe("the teammate_send schema", () => {
   it("takes a target, a message and a correlation, and nothing of start or wait", () => {
     const schema = tool.parameters as { properties: Record<string, unknown>; required?: string[] };
     expect(tool.name).toBe("teammate_send");
-    expect(Object.keys(schema.properties)).toEqual(["sessionKey", "label", "message", "replyTo"]);
+    // The local targets, then teammate's two sends across instances (2026-11-11).
+    expect(Object.keys(schema.properties)).toEqual(["sessionKey", "label", "agentId", "to", "message", "replyTo"]);
     expect(schema.required).toEqual(["message"]);
     // Each is a parameter of teammate under the same name, so a call moves between the two.
     const teammateParameters = Object.keys((teammate.parameters as { properties: Record<string, unknown> }).properties);
@@ -229,16 +249,18 @@ describe("the teammate_send schema", () => {
       expect(teammate.description, sentence).toContain(sentence);
       expect(tool.description, sentence).toContain(sentence);
     }
-    expect(tool.description).not.toMatch(/action=|agentId|\bstart\b|\bwait\b/);
+    expect(tool.description).not.toMatch(/action=|\bstart\b|\bwait\b/);
   });
 
-  // A coding agent holds this in place of teammate to save the schema a
-  // session pays for once it loads the tool: teammate's is about 1,400 tokens.
-  // A new parameter may need the ceiling raised; a longer sentence should not.
-  it("costs at most 175 tokens, at four characters each, against over 1,000 for teammate", () => {
+  // Every session that starts no others loads this in place of teammate, to
+  // save the schema it pays for once loaded: teammate's is about 1,400 tokens.
+  // It was 675 characters; the two sends across instances were to cost about
+  // 100 tokens more. A new parameter may need the ceiling raised; a longer
+  // sentence should not.
+  it("costs at most 290 tokens, at four characters each, against over 1,000 for teammate", () => {
     const sizeOf = (entry: typeof tool) =>
       JSON.stringify({ name: entry.name, description: entry.description, parameters: entry.parameters }).length;
-    expect(sizeOf(tool)).toBeLessThanOrEqual(700);
+    expect(sizeOf(tool)).toBeLessThanOrEqual(1_160);
     expect(sizeOf(teammate)).toBeGreaterThan(4000);
   });
 });

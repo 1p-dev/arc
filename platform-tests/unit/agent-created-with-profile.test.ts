@@ -301,9 +301,10 @@ describe("an agent created with a lean profile and a deny", () => {
     });
     expect(await create({ agentId: "kit", profile: "coding" })).toMatchObject({ created: true });
 
-    // The one name a profile adds: the coding profile holds `teammate_send`,
-    // which does strictly less than the `teammate` it replaces.
-    const added: Record<string, string[]> = { lean: [], leaner: [], kit: ["teammate_send"] };
+    // No profile adds a name now: the coding profile's `teammate_send` is in
+    // the worker group itself since it became every worker's messaging tool by
+    // default (TOOL_CONFIG_VERSION 20), so the coder only takes `teammate` away.
+    const added: Record<string, string[]> = { lean: [], leaner: [], kit: [] };
     const check = async () => {
       const plain = await carried("plain");
       for (const id of ["lean", "leaner", "kit"]) {
@@ -911,18 +912,22 @@ describe("an agent created with the coding profile", () => {
       expect(kit.deferred, boot).toContain("teammate_send");
       expect(kit.deferred, boot).not.toContain("teammate");
 
-      // An agent created without a profile, one created as a worker, and
-      // main: `teammate` as ever, and nothing of the send-only form.
+      // An agent created without a profile and one created as a worker hold
+      // both, as their group does (each session takes one:
+      // team-chat/reply-tool.ts), with `teammate` on the floor as ever; main
+      // starts others and holds `teammate` alone.
       for (const id of ["plain", "lean", "main"]) {
         const policy = entryOf(id).tools as { alsoAllow?: string[]; deny?: string[] };
         const allowlist = [...(readAgentToolAllowlistSync(id) ?? [])];
         const turn = await toolsOfATurn(id);
+        const holdsSend = id !== "main";
         expect(allowlist, `${boot} ${id}`).toContain("teammate");
-        expect(allowlist, `${boot} ${id}`).not.toContain("teammate_send");
+        expect(allowlist.includes("teammate_send"), `${boot} ${id}`).toBe(holdsSend);
         expect(turn.floor, `${boot} ${id}`).toEqual(["tools_load", "operator_notify", "teammate"]);
         expect(turn.deferred, `${boot} ${id}`).toContain("teammate");
-        expect(turn.deferred, `${boot} ${id}`).not.toContain("teammate_send");
-        expect([...(policy.alsoAllow ?? []), ...(policy.deny ?? [])], `${boot} ${id}`).not.toContain("teammate_send");
+        expect(turn.deferred.includes("teammate_send"), `${boot} ${id}`).toBe(holdsSend);
+        expect((policy.alsoAllow ?? []).includes("teammate_send"), `${boot} ${id}`).toBe(holdsSend);
+        expect(policy.deny ?? [], `${boot} ${id}`).not.toContain("teammate_send");
       }
       expect(entryOf("main").tools, boot).toEqual(resolveTools("main"));
     };

@@ -10,6 +10,8 @@ import { appendJobRunId, insertRun, listRuns, updateRun } from "../../../jobs/st
 import type { FlowdownCompileWorkflow, FlowdownCompileWorkflowRequest, Run } from "../../../orchestration/types.js";
 import { listProjectsForEntity } from "../../../projects/store.js";
 import type { WorkspaceCallerContext } from "../../../workspaces/access.js";
+import { agentHoldsTeammateSendInstead, teammateToolOfSession } from "../../team-chat/reply-tool.js";
+import { TEAMMATE_SEND_TOOL_NAME, TEAMMATE_TOOL_NAME } from "../policy/teammate-tools.js";
 import { JobRunInput } from "../registry/tool-schemas.js";
 
 const MIN_SPAWN_DEPTH = 2;
@@ -26,7 +28,22 @@ export function teammateNextStepLines(
   nextAction: "start" | "send",
   coordinatorAgentId: string,
   sessionKey: string,
+  tool: TeammateNextTool = TEAMMATE_TOOL_NAME,
 ): string[] {
+  if (!tool) {
+    // Only `teammate` starts a chat, and this agent does not hold it.
+    return [
+      "Next step: starting the coordinator chat takes teammate, which this agent does not hold. Hand the values below to the session that gave you this work, to start it with",
+      `  action: "start", agentId: "${coordinatorAgentId}", sessionKey: "${sessionKey}", and the suggested message, title and description.`,
+    ];
+  }
+  if (tool === TEAMMATE_SEND_TOOL_NAME) {
+    return [
+      `Next step: call ${TEAMMATE_SEND_TOOL_NAME} with:`,
+      `  sessionKey: "${sessionKey}"`,
+      `  message: <the suggestedTask value below>`,
+    ];
+  }
   return [
     "Next step: call teammate with:",
     `  action: "${nextAction}"`,
@@ -40,6 +57,29 @@ export function teammateNextStepLines(
         ]
       : []),
   ];
+}
+
+/** The tool the next step names, or none when it is a start and the agent does not hold `teammate`. */
+export type TeammateNextTool = typeof TEAMMATE_TOOL_NAME | typeof TEAMMATE_SEND_TOOL_NAME | undefined;
+
+/**
+ * Which tool the caller's next step names: a send goes with the tool its
+ * session takes (`teammateToolOfSession`: the send-only form for a session
+ * that starts no others), and a start with `teammate`, the one tool that
+ * starts a chat, unless the agent holds the send-only form in its place (a
+ * coding agent), which is told to hand the start on.
+ */
+export function teammateNextTool(
+  nextAction: "start" | "send",
+  caller: Pick<WorkspaceCallerContext, "agentId" | "sessionKey">,
+): TeammateNextTool {
+  if (!caller.agentId) {
+    return TEAMMATE_TOOL_NAME;
+  }
+  if (nextAction === "send") {
+    return teammateToolOfSession({ agentId: caller.agentId, sessionKey: caller.sessionKey });
+  }
+  return agentHoldsTeammateSendInstead(caller.agentId) ? undefined : TEAMMATE_TOOL_NAME;
 }
 
 export function createJobRunTool(
@@ -403,11 +443,12 @@ export function createJobRunTool(
           ? `Run ${run.id} is already active for job "${job.title}" (${jobId}); reusing it instead of starting a duplicate.`
           : `Run ${run.id} started for job "${job.title}" (${jobId}).`;
       const nextAction = reused ? "send" : "start";
+      const nextTool = teammateNextTool(nextAction, callerContext);
 
       const summary = [
         headline,
         "",
-        ...teammateNextStepLines(nextAction, job.team.coordinator.agentId, sessionKey),
+        ...teammateNextStepLines(nextAction, job.team.coordinator.agentId, sessionKey, nextTool),
       ].join("\n");
 
       return {
@@ -432,7 +473,7 @@ export function createJobRunTool(
               sessionKey,
               reused,
               resumed,
-              nextTool: "teammate",
+              ...(nextTool ? { nextTool } : {}),
               nextAction,
             }),
           },

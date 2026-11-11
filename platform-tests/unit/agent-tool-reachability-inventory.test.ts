@@ -67,8 +67,6 @@ const TOOLSET_REACHABILITY_EXCEPTIONS: Readonly<Record<string, string>> = {
   flow_runs_clear:
     "Destructive run-history cleanup remains ungranted pending a separate safety decision.",
   flow_step: "Inline flow driving remains ungranted pending session-binding hardening.",
-  teammate_send:
-    "No tool group grants it: creation with the coding profile stores it by name in place of teammate (agent-profiles/table.ts, inPlaceOf), and the arc toolset names it so that a coder started with that toolset can report.",
 };
 
 /** Native policy names whose runtime construction or aliasing is not a static registry entry. */

@@ -43,12 +43,14 @@ import { readToolsLoadCall, readToolsLoadNameList } from "../../../canon/tools-l
 import { truncateForModel } from "../../../infra/truncate-for-model.js";
 import { createSubsystemLogger } from "../../../logging/subsystem.js";
 import type { SessionOwnerAuthoritySource } from "../../session-owner-authority.js";
+import { teammateToolOfSession } from "../../team-chat/reply-tool.js";
 import { payloadTextResult } from "../common.js";
 import { searchTools } from "../registry/catalog.js";
 import { getToolset, listToolsets } from "../registry/toolsets.js";
 import { agentToolDescription, agentToolExists, agentToolIsOwnerOnly, readAgentToolLoadCeiling } from "./mcp-tools.js";
 import { policyDeniedRemedy } from "./not-found.js";
 import { loadTools } from "./session-loaded-tools.js";
+import { spareTeammateToolOfToolsets } from "./teammate-tools.js";
 import { gateToolLoad, resolveToolNames } from "./tools-load-gate.js";
 
 function ok(data: Record<string, unknown>) {
@@ -369,6 +371,18 @@ export function createToolsLoadTool(
         // order the gates run. A sandboxed agent has no tools_load
         // (requiresToolLoader), and the runtime's own dispatch gate stays
         // fail-closed regardless of what this loader accepts.
+        // The allowlist with the agent's permitted MCP tools on it, and their
+        // owner-only verdict beside the registry's (mcp-tools.ts).
+        const ceiling = await readAgentToolLoadCeiling(agentId);
+        // A toolset naming both teammate tools loads the one this session takes.
+        const spareTeammate = spareTeammateToolOfToolsets(
+          expandedFromToolsets,
+          acceptedTools,
+          teammateToolOfSession({ agentId, sessionKey, allowlist: ceiling }),
+        );
+        if (spareTeammate) {
+          expandedFromToolsets.delete(spareTeammate);
+        }
         const toLoadAll = Array.from(new Set([...acceptedTools, ...expandedFromToolsets]));
         // The names above are checked against the GLOBAL registry and the
         // agent's own MCP tools; the agent's dispatch registry is further
@@ -376,9 +390,7 @@ export function createToolsLoadTool(
         const gate = gateToolLoad({
           names: toLoadAll,
           agentId,
-          // The allowlist with the agent's permitted MCP tools on it, and their
-          // owner-only verdict beside the registry's (mcp-tools.ts).
-          allowlist: await readAgentToolLoadCeiling(agentId),
+          allowlist: ceiling,
           isOwner: registrationSenderIsOwner === true,
           isOwnerOnly: agentToolIsOwnerOnly(agentId),
         });

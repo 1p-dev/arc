@@ -106,12 +106,13 @@ describe("the coding profile, as declared", () => {
 
   // Frank, 2026-11-11: "the send-only form is fine .. coders aren't starting
   // sub tasks usually". The table declares the pair; creation stores it.
-  it("holds teammate_send in place of teammate, a tool of the group for one no group names", () => {
+  it("holds teammate_send in place of teammate, both tools of its group", () => {
     expect(coding.inPlaceOf).toEqual({ teammate: "teammate_send" });
     expect(worker.alsoAllow).toContain("teammate");
+    // Every worker's messaging tool by default since 2026-11-11; no other group names it.
     for (const { id: group } of listGroups()) {
       const { allow = [], alsoAllow = [] } = resolveTools(group);
-      expect([...allow, ...alsoAllow], group).not.toContain("teammate_send");
+      expect([...allow, ...alsoAllow].includes("teammate_send"), group).toBe(group === "worker");
     }
     expect(planProfiledCreation({ profile: "coding", deny: [] }).toolConfig).toEqual({
       group: "worker",

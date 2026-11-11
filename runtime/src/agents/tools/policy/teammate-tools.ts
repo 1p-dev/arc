@@ -77,3 +77,23 @@ export function heldInPlaceRemedy(held: string): string {
         `${TEAMMATE_SEND_TOOL_NAME}(sessionKey or label, message) sends to a session that exists. It starts no chat and waits for no reply`
     : `use ${TEAMMATE_TOOL_NAME}, which this agent holds and which sends with action "send"`;
 }
+
+/**
+ * Of the names toolsets expanded to, the one of the pair this session does not
+ * take, when the toolsets name both and the call does not name it on its own.
+ * The `arc` toolset names both so that one load equips any session; each
+ * session loads the one it takes (`taken`, team-chat/reply-tool.ts), so that
+ * nobody carries both by default. A name asked for by name is always loaded.
+ */
+export function spareTeammateToolOfToolsets(
+  fromToolsets: Iterable<string>,
+  named: readonly string[],
+  taken: string,
+): string | undefined {
+  const expanded = new Set(fromToolsets);
+  if (!expanded.has(TEAMMATE_TOOL_NAME) || !expanded.has(TEAMMATE_SEND_TOOL_NAME)) {
+    return undefined;
+  }
+  const spare = taken === TEAMMATE_TOOL_NAME ? TEAMMATE_SEND_TOOL_NAME : TEAMMATE_TOOL_NAME;
+  return named.includes(spare) ? undefined : spare;
+}

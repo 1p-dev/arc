@@ -366,7 +366,9 @@ export function installCoreAgentTools(): void {
     ),
   );
   api.registerTool((_ctx: any) => createRunCreateTool());
-  api.registerTool((ctx: any) => createRunStartTool(ctx.config?.agents?.defaults?.subagents?.maxSpawnDepth));
+  api.registerTool((ctx: any) =>
+    createRunStartTool(ctx.config?.agents?.defaults?.subagents?.maxSpawnDepth, workspaceCallerContext(ctx)),
+  );
   api.registerTool((_ctx: any) => createRunCompleteTool((params) => api.runtime.sessionInput.deliver(params)));
   api.registerTool((ctx: any) => createTaskAddTool(ctx.agentId, ctx.sessionKey));
 

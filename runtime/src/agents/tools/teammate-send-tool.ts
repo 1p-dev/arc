@@ -12,11 +12,18 @@
  * call goes to `teammate`'s own execute as `action: "send"`, so delivery, the
  * reply route the target is given, `hopsRemaining`, the steering of an active
  * target and the card the operator's display setting draws are that code. It
- * takes a local target and nothing else: no `start`, no `wait`, no `agentId`
- * (so no agent on a connected instance) and no `to`.
+ * starts nothing and waits for nothing: no `start` and no `wait`. Since
+ * teammate_send became every agent's messaging tool by default (Frank,
+ * 2026-11-11, "we can prefer teammate send for most cases"), it takes
+ * `teammate`'s two sends across instances as well: `agentId`, an agent on a
+ * connected instance, which has no session here, and `to`, a party in a chat
+ * another instance started. A local agentId is refused, as `teammate`
+ * refuses it on send: a local agent's session is named by key or label.
  */
 
 import { Type } from "@sinclair/typebox";
+import { isA2aHostedSessionKeyShape } from "../../a2a/conversation/hosted-turn.js";
+import { namesARemoteTeammate } from "../team-chat/remote-teammate.js";
 import type { AgentChatRuntimeOptions } from "../team-chat/target.js";
 import { jsonResult } from "./common.js";
 import type { AnyAgentTool } from "./common.js";
@@ -30,6 +37,13 @@ import { createTeammateTool } from "./teammate-tool.js";
 const TeammateSendToolSchema = Type.Object({
   sessionKey: Type.Optional(Type.String()),
   label: Type.Optional(Type.String()),
+  agentId: Type.Optional(Type.String({ description: "An agent on a connected instance, which has no session here." })),
+  to: Type.Optional(
+    Type.String({
+      description:
+        "In a chat another instance started: whom it is for, by the handle in their tag (like c-7kq2); needed only when that chat has more than one other side, and none at all means its starter.",
+    }),
+  ),
   message: Type.String(),
   replyTo: Type.Optional(
     Type.Array(Type.String(), {
@@ -51,7 +65,7 @@ export function createTeammateSendTool(options?: AgentChatRuntimeOptions): AnyAg
     label: "Teammate send",
     name: TEAMMATE_SEND_TOOL_NAME,
     description:
-      "Message an existing agent session by its exact sessionKey or unique label, one of the two. Delivery is durable: an active target is interrupted or steered and an idle target starts a turn. Accepted sends report hopsRemaining for the causal chain. How sends show is the operator's display setting; never narrate, repeat or announce one.",
+      "Message an existing agent session by its exact sessionKey or unique label, or an agent on a connected instance by agentId: one of them. Delivery is durable: an active target is interrupted or steered and an idle target starts a turn. Accepted sends report hopsRemaining for the causal chain. How sends show is the operator's display setting; never narrate, repeat or announce one.",
     parameters: TeammateSendToolSchema,
     execute: async (toolCallId, args, signal, onUpdate) => {
       const input = (args ?? {}) as Record<string, unknown>;
@@ -63,22 +77,37 @@ export function createTeammateSendTool(options?: AgentChatRuntimeOptions): AnyAg
       if (unknown.length > 0) {
         return jsonResult({
           status: "error",
-          error: `${TEAMMATE_SEND_TOOL_NAME} only sends to an existing session and takes sessionKey or label, message and replyTo, not ${unknown.slice(0, 5).join(", ")}.`,
+          error: `${TEAMMATE_SEND_TOOL_NAME} only sends, and takes sessionKey, label, agentId or to, message and replyTo, not ${unknown.slice(0, 5).join(", ")}. To start or wait, load teammate.`,
         });
       }
       const sessionKey = named(input.sessionKey);
       const label = named(input.label);
-      if ((sessionKey === undefined) === (label === undefined)) {
+      const agentId = named(input.agentId);
+      const to = named(input.to);
+      const targets = [sessionKey, label, agentId, to].filter((target) => target !== undefined).length;
+      // In a chat another instance started, no address at all is a message to
+      // whoever started it, as it is for `teammate` (hosted-peer-send.ts).
+      const inSharedChat = isA2aHostedSessionKeyShape(options?.agentSessionKey ?? "");
+      if (targets > 1 || (targets === 0 && !inSharedChat)) {
         return jsonResult({
           status: "error",
-          error: "Name the target by sessionKey or by label: exactly one of them.",
+          error: "Name the target by sessionKey, label, agentId or to: exactly one of them.",
+        });
+      }
+      if (agentId !== undefined && !namesARemoteTeammate(agentId)) {
+        return jsonResult({
+          status: "error",
+          error: `agentId names an agent on a connected instance, and ${agentId} is an agent here: name its session by sessionKey or label. To open a new chat with it, load teammate.`,
         });
       }
       return await teammate.execute(
         toolCallId,
         {
           action: "send",
-          ...(sessionKey !== undefined ? { sessionKey } : { label }),
+          ...(sessionKey !== undefined ? { sessionKey } : {}),
+          ...(label !== undefined ? { label } : {}),
+          ...(agentId !== undefined ? { agentId } : {}),
+          ...(to !== undefined ? { to } : {}),
           message: input.message,
           ...(input.replyTo != null ? { replyTo: input.replyTo } : {}),
         },
