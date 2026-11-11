@@ -29,7 +29,7 @@ The Claude-models endpoint sends the request to the provider untouched, so think
 
 Claude Code on the any-model endpoint needs one thing on its own side: a `behavesAs` row in its settings mapping the qualified `provider/model` ID to a model that Claude Code release knows, because it drives only IDs its release describes. The endpoint card's quickstart shows the block. Without it the client warns, assumes a 200k context window, and sends instruction in a `system`-role message that the Anthropic wire has no room for.
 
-A card showing zero models means the instance holds no usable credential for that endpoint's models. The Claude-models card counts every connected Anthropic account -- an API key, a Claude subscription or a setup token all serve it -- so zero there means no Anthropic account is connected, and the fix is connecting one on the Providers page, not a new access key. The other cards need a plain API key for the provider.
+A card showing zero models means the instance holds no usable credential for that endpoint's models. The Claude-models card counts every connected Anthropic account -- an API key, a Claude subscription or a setup token all serve it -- so zero there means no Anthropic account is connected, and the fix is connecting one on the Providers page, not a new access key. The other cards count the same Anthropic accounts, a connected ChatGPT sign-in for the ChatGPT subscription's own models (`openai-codex/...`), and a plain API key for every other provider.
 
 Use a model name from the endpoint's own model list. The `models` tool can help identify a suitable connected model, while the `models-providers` skill explains the provider and transport layer.
 
