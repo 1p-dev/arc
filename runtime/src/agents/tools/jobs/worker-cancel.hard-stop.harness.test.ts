@@ -61,11 +61,14 @@ const { closeOrchestrationDb, getOrchestrationDb } = await import("../../../play
 const { installSilentExitReminderHook } =
   await import("../../../gateway/player-one-registrations/silent-exit-reminder.js");
 const { clearAutoBumpPending } = await import("../../announce-suppression/auto-bump.js");
+const { liftSessionHalt } = await import("../../../gateway/session-lifecycle-state.js");
 
 const AGENT_ID = "dev";
 const JOB = "job-hard-stop";
 const RUN = "run-hard-stop";
 const COORDINATOR = `agent:${AGENT_ID}:subagent:hard-stop-coordinator`;
+/** The operator's chat, which asks for the job's resume. */
+const OPERATOR_CHAT = `agent:${AGENT_ID}:dashboard:hard-stop-operator-chat`;
 const workspaceDir = path.join(tempHome, "workspace");
 const agentDir = path.join(process.env.PLAYER_ONE_STATE_DIR, "agents", AGENT_ID);
 const sessionsDir = path.join(agentDir, "sessions");
@@ -201,9 +204,20 @@ function entriesOf(sessionFile: string, type: string): string[] {
     .map((entry) => JSON.stringify(entry.message?.content ?? ""));
 }
 
+/** The kinds of the typed system entries in a transcript, oldest first. */
+function entryTypes(sessionFile: string): string[] {
+  return fs
+    .readFileSync(sessionFile, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as { type?: string; message?: unknown })
+    .map((entry) => (entry.type === "message" ? readSystemEntryType(entry.message) : undefined))
+    .filter((type): type is string => typeof type === "string");
+}
+
 /** The silent-exit reminder as the gateway installs it, with every message it sends collected. */
 function installReminder(
-  sent: string[],
+  sent: Array<{ sessionKey: string; message: string }>,
 ): (event: { targetSessionKey: string; runId: string; outcome: string }) => void {
   let onSubagentEnded: ((event: unknown) => void) | undefined;
   installSilentExitReminderHook({
@@ -213,8 +227,8 @@ function installReminder(
     logger: { info: vi.fn(), warn: vi.fn() },
     runtime: {
       subagent: {
-        run: async (params: { sessionKey: string }) => {
-          sent.push(params.sessionKey);
+        run: async (params: { sessionKey: string; message: string }) => {
+          sent.push({ sessionKey: params.sessionKey, message: params.message });
           return { runId: "reminder-run" };
         },
       },
@@ -373,7 +387,7 @@ describe("worker_cancel stops the worker at once", () => {
       expect(findClaimedTasksForSession(worker.sessionKey)).toHaveLength(1);
 
       // No silent-exit reminder follows the stopped run's end.
-      const reminded: string[] = [];
+      const reminded: Array<{ sessionKey: string; message: string }> = [];
       const endRun = installReminder(reminded);
       endRun({ targetSessionKey: worker.sessionKey, runId: "worker-cancel-hard-stop-run", outcome: "killed" });
       await settle();
@@ -385,26 +399,85 @@ describe("worker_cancel stops the worker at once", () => {
       expect(testHarnessServerState()?.getCaptures(worker.sessionKey)).toHaveLength(1);
       expect(fs.readFileSync(worker.sessionFile, "utf8")).not.toContain("carried on after the cancel");
 
+      // The stop is in the transcript as two entries, the halt's and the cancel's, and nothing after them.
+      expect(entryTypes(worker.sessionFile).slice(-2)).toEqual(["manager-stop", "worker-cancelled"]);
+      const refusedLog = body(
+        await registeredTool("task_log", worker.sessionKey).execute("call-log-stopped", {
+          taskId: worker.taskId,
+          jobId: JOB,
+          message: "still here",
+        }),
+      );
+      expect(refusedLog).toMatchObject({ error: "worker_cancelled" });
+
       // The job's resume brings the worker back: the rules behind `job_resume`
       // and the job page's Resume, with no coordinator turn dispatched. It
       // revives the ledger row and lifts the halt the cancel put on the
       // session, which nothing else would lift before the coordinator's own
       // next message to it.
       expect(getSessionEntry(storePath, worker.sessionKey)?.haltedAt).toEqual(expect.any(Number));
-      const resumed = await rearmJobForResume({ jobId: JOB, reason: "carry on", callerSessionKey: COORDINATOR });
+      const resumed = await rearmJobForResume({ jobId: JOB, reason: "carry on", callerSessionKey: OPERATOR_CHAT });
       expect(resumed).toMatchObject({ status: "ok", revived: { workerSessionKeys: [worker.sessionKey] } });
+      expect((resumed as { revived?: { workersNotTold?: string[] } }).revived?.workersNotTold).toBeUndefined();
       expect(getWorkerRunBySession(worker.sessionKey)?.status).toBe("running");
       const revivedRow = getSessionEntry(storePath, worker.sessionKey);
       expect(revivedRow?.sessionId).toBe(worker.sessionId);
       expect(revivedRow?.haltedAt).toBeUndefined();
       expect(revivedRow?.haltedBy).toBeUndefined();
 
-      // The cancelled row was the only thing between this session and a
-      // reminder: now that it is revived, the same run end reminds.
-      endRun({ targetSessionKey: worker.sessionKey, runId: "worker-cancel-hard-stop-run", outcome: "killed" });
+      // And it tells the worker so, in the transcript the stop was written
+      // to, after the stop. On the dev host (2026-11-11) the resume wrote
+      // nothing: the transcript still ended on the two stop entries, and the
+      // revived worker refused its coordinator's "carry on".
+      expect(entryTypes(worker.sessionFile).slice(-3)).toEqual(["manager-stop", "worker-cancelled", "worker-resumed"]);
+      const resumedNotices = entriesOf(worker.sessionFile, "worker-resumed");
+      expect(resumedNotices).toHaveLength(1);
+      // Who resumed it is the chat that asked, not the coordinator and not whoever the halt named.
+      expect(resumedNotices[0]).toContain(`${OPERATOR_CHAT} resumed the job`);
+      expect(resumedNotices[0]).not.toContain(COORDINATOR);
+      expect(resumedNotices[0]).toContain("carry on");
+      expect(resumedNotices[0]).toContain(JOB);
+      expect(resumedNotices[0]).toContain(`Task ${worker.taskId} is still claimed by you`);
+      expect(resumedNotices[0]).toContain("task_complete, task_fail, task_drop and task_log take your calls again");
+      // The entry starts no turn: the model has still been asked once.
+      await sleep(300);
+      expect(isEmbeddedPiRunActive(worker.sessionId)).toBe(false);
+      expect(testHarnessServerState()?.getCaptures(worker.sessionKey)).toHaveLength(1);
+
+      // What it says is true: the task tools take the worker's calls again.
+      const acceptedLog = body(
+        await registeredTool("task_log", worker.sessionKey).execute("call-log-resumed", {
+          taskId: worker.taskId,
+          jobId: JOB,
+          message: "back on it",
+        }),
+      );
+      expect(acceptedLog).toMatchObject({ logged: true });
+
+      // The coordinator's message is what starts the worker again, and the
+      // model then reads the stop and, after it, that the stop is over.
+      await postScenario(worker.sessionKey, [{ type: "text", text: "picking the task back up" }]);
+      await runWorkerTurn(worker, "worker-after-resume-run");
+      const captures = testHarnessServerState()?.getCaptures(worker.sessionKey) ?? [];
+      expect(captures).toHaveLength(2);
+      const asked = JSON.stringify(captures[1]?.body ?? "");
+      const cancelShown = asked.indexOf("was cancelled by");
+      const resumeShown = asked.indexOf("resumed the job");
+      expect(cancelShown).toBeGreaterThan(-1);
+      expect(resumeShown).toBeGreaterThan(cancelShown);
+
+      // That turn ended with the task still claimed, so the reminder is due
+      // now, and only now: it comes after the entry that ended the stop, and
+      // the calls it asks for are ones the worker can make.
+      expect(reminded).toEqual([]);
+      endRun({ targetSessionKey: worker.sessionKey, runId: "worker-after-resume-run", outcome: "ok" });
       await settle();
       clearAutoBumpPending(worker.sessionKey);
-      expect(reminded).toEqual([worker.sessionKey]);
+      expect(reminded.map((reminder) => reminder.sessionKey)).toEqual([worker.sessionKey]);
+      expect(reminded[0].message).toContain(`task_complete(taskId: "${worker.taskId}"`);
+      // task_complete and task_fail read the same ledger row task_log just passed.
+      expect(getWorkerRunBySession(worker.sessionKey)?.status).not.toBe("cancelled");
+      expect(findClaimedTasksForSession(worker.sessionKey)).toHaveLength(1);
     },
     CASE_BUDGET_MS,
   );
@@ -460,6 +533,34 @@ describe("worker_cancel stops the worker at once", () => {
     },
     CASE_BUDGET_MS,
   );
+
+  // A manager's stop of the branch a worker is in halts the worker and leaves
+  // its ledger row alone, so the reminder that read only the ledger told a
+  // halted worker to "continue any remaining work". The halt's own notice
+  // says to do nothing more until its manager resumes it.
+  it("sends no silent-exit reminder to a halted worker whose ledger row was never cancelled", async () => {
+    const worker = await arrangeWorker("halted-worker");
+    // The row as the halt's `markHalted` leaves it.
+    await SessionStore.mutate(storePath, worker.sessionKey, (row) =>
+      row ? { ...row, haltedAt: Date.now(), haltedBy: COORDINATOR } : undefined,
+    );
+    expect(getSessionEntry(storePath, worker.sessionKey)?.haltedBy).toBe(COORDINATOR);
+    expect(getWorkerRunBySession(worker.sessionKey)?.status).not.toBe("cancelled");
+    const reminded: Array<{ sessionKey: string; message: string }> = [];
+    const endRun = installReminder(reminded);
+
+    // A turn a timer or a callback started ends while the halt stands.
+    endRun({ targetSessionKey: worker.sessionKey, runId: "halted-worker-woken-run", outcome: "ok" });
+    await settle();
+    expect(reminded).toEqual([]);
+
+    // Its manager's message lifts the halt; a silent exit after that is reminded as before.
+    expect(await liftSessionHalt({ sessionKey: worker.sessionKey, from: { sessionKey: COORDINATOR } })).toBe(true);
+    endRun({ targetSessionKey: worker.sessionKey, runId: "halted-worker-resumed-run", outcome: "ok" });
+    await settle();
+    clearAutoBumpPending(worker.sessionKey);
+    expect(reminded.map((reminder) => reminder.sessionKey)).toEqual([worker.sessionKey]);
+  });
 
   it("says so when a worker that has never run cannot be told", async () => {
     const worker = await arrangeWorker("never-ran-worker");

@@ -4,6 +4,7 @@ import { clearTerminalNotifications } from "../model/safety.js";
 import { reviveCancelledJobWork } from "../orchestrator/job-revive.js";
 import { getJob, saveJob } from "../store/jobs.js";
 import { listMessages, saveMessages } from "../store/mailbox.js";
+import { tellRevivedWorker } from "./worker-resume-notice.js";
 
 /**
  * Re-arming a job for its coordinator, owned once.
@@ -41,6 +42,8 @@ export type ResumeJobInput = {
    */
   callerSessionKey?: string;
   dispatchResume?: ResumeDispatcher;
+  /** Tell one revived worker its stop is over; answers whether it was told. The real writer unless a test stands in. */
+  tellWorker?: typeof tellRevivedWorker;
 };
 
 export type ResumeJobFailure = {
@@ -78,6 +81,12 @@ export type ResumeJobSuccess = {
     workers: number;
     activeRunId: string | null;
     workerSessionKeys: string[];
+    /**
+     * The revived workers that could not be told their stop is over
+     * (`worker-resume-notice.ts`): one that has never run has no transcript.
+     * Absent when every one was told.
+     */
+    workersNotTold?: string[];
   };
 };
 
@@ -144,6 +153,21 @@ export async function rearmJobForResume(input: ResumeJobInput): Promise<ResumeJo
   for (const sessionKey of revivedWork.workerSessionKeys) {
     await liftSessionHalt({ sessionKey, from: { jobResume: true } }).catch(() => false);
   }
+  // The stores now say "go" and each worker's transcript still ends on its
+  // stop, so each is told the stop is over, by an entry written the way the
+  // stop was. Written here, before the coordinator is dispatched, so it is in
+  // the transcript ahead of the coordinator's message. Best effort, and the
+  // coordinator is told which workers it did not reach.
+  const resumedBy = callerSessionKey?.trim() || undefined;
+  const tellWorker = input.tellWorker ?? tellRevivedWorker;
+  const told = await Promise.all(
+    revivedWork.workerSessionKeys.map((workerSessionKey) =>
+      tellWorker({ workerSessionKey, jobId, reason, resumedAt: now, ...(resumedBy ? { resumedBy } : {}) }).catch(
+        () => false,
+      ),
+    ),
+  );
+  const workersNotTold = revivedWork.workerSessionKeys.filter((_, index) => !told[index]);
   const revived =
     revivedWork.runsRevived > 0 || revivedWork.tasksRevived > 0 || revivedWork.workersRevived > 0 ? revivedWork : null;
   const cleared = {
@@ -170,7 +194,7 @@ export async function rearmJobForResume(input: ResumeJobInput): Promise<ResumeJo
     // operator's. A job resuming itself keeps whatever it has spent.
     ...(callerIsThisJobsAgent ? {} : { resumeAttempts: 0, bailedOutAt: undefined }),
   };
-  const resumingSession = callerSessionKey?.trim();
+  const resumingSession = resumedBy;
   // "The chat the job talks to" (#525) means a person's chat. Pointing it at
   // the job's own coordinator would send the job's questions to the agent
   // that is asking them.
@@ -184,13 +208,19 @@ export async function rearmJobForResume(input: ResumeJobInput): Promise<ResumeJo
 
   const messages = await listMessages(jobId);
   // Tell the coordinator what it is walking back into. A revived board has
-  // tasks it may believe it already stopped, and workers whose last
-  // instruction was "stop work now" from the cancellation.
+  // tasks it may believe it already stopped, and workers that were stopped:
+  // each has been told its stop is over, and none has been told what to do.
   const revivalNote = revived
     ? `\n\nThis job was cancelled and has now been revived: ${revived.runsRevived} run(s), ` +
       `${revived.tasksRevived} task(s) and ${revived.workersRevived} worker(s) are live again. ` +
       "Re-read job_status and worker_list before dispatching: revived tasks are pending again, " +
-      "and any revived worker was told to stop, so steer it back to work rather than assuming it is mid-task."
+      "and any revived worker was stopped. Each has a notice in its own chat that the stop is over and " +
+      "that its task tools work again, and nothing has started it: message it to bring it back to work " +
+      "rather than assuming it is mid-task." +
+      (workersNotTold.length > 0
+        ? ` Not told, because the notice could not be written to their chats: ${workersNotTold.join(", ")}. ` +
+          "A chat of theirs that has a stop in it still ends on it, so give their tasks to fresh workers rather than steer them."
+        : "")
     : "";
   messages.push({
     id: randomUUID(),
@@ -240,6 +270,7 @@ export async function rearmJobForResume(input: ResumeJobInput): Promise<ResumeJo
             workers: revived.workersRevived,
             activeRunId: revived.activeRunId ?? null,
             workerSessionKeys: revived.workerSessionKeys,
+            ...(workersNotTold.length > 0 ? { workersNotTold } : {}),
           },
         }
       : {}),

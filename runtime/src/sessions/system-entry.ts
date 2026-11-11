@@ -125,6 +125,13 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   // stop did not reach (`session-input/passive-entry.ts`), so it needs no tool
   // classification. Hidden from the chat; runtime-written only.
   "worker-cancelled",
+  // A job resume revived this worker (`jobs/lifecycle/worker-resume-notice.ts`):
+  // who resumed the job, that the stop before it is over, and that the task
+  // tools take its calls again. Without it the transcript ended on the stop,
+  // and a revived worker refused its coordinator (the dev host, 2026-11-11).
+  // The runtime's own notice, like `worker-cancelled`, and written the same
+  // way: it never starts a turn. Hidden from the chat; runtime-written only.
+  "worker-resumed",
   "system-notice", // catch-all operator/system message
   "tool-guard", // a tool-failure guard stepped in (loop STOP / circuit-breaker abort / auto-load cap)
   "resource-pressure", // container memory pressure changed (resource monitor, #138)
@@ -313,6 +320,8 @@ export const RUNTIME_WRITTEN_SYSTEM_ENTRY_TYPES = [
   "chat-import",
   // Says a worker was cancelled and its task tools refuse it; only the cancel writes it.
   "worker-cancelled",
+  // Says that stop is over and the task tools work again; only the job resume writes it.
+  "worker-resumed",
 ] as const satisfies readonly SystemEntryType[];
 
 /** The types a caller may send in. */
@@ -546,6 +555,7 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   "pinned-files": "omit", // the files are the record; a copy is written again after every compaction
   "manager-stop": "omit", // about this session's work, not the world; the stop's record is the session row
   "worker-cancelled": "omit", // the stop order; the record is the worker ledger's row
+  "worker-resumed": "omit", // the end of that stop; the record is the same row
   "team-chat-guidance": "omit",
   "inbound-media": "omit", // the files are in the message's own manifest
   "user-prompt-answer-unverified": "omit", // a warning about one message, true only for that turn

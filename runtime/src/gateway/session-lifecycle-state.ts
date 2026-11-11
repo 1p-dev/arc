@@ -222,7 +222,8 @@ export function resolveTurnSenderSession(input?: {
   return provenance?.kind === "inter_session" ? provenance.sourceSessionKey?.trim() || undefined : undefined;
 }
 
-function isSessionHalted(sessionKey: string): boolean {
+/** Is a halt standing on this session's row (`haltedAt`), whoever put it there? */
+export function isSessionHalted(sessionKey: string): boolean {
   return typeof loadSessionEntry(sessionKey).entry?.haltedAt === "number";
 }
 

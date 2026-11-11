@@ -37,6 +37,15 @@ describe("an unread manager-stop notice", () => {
     expect(hasUnreadManagerStop(branchOf([notice, { role: "user" }, { role: "assistant" }]))).toBe(false);
   });
 
+  // A cancel, a job resume, then a second cancel before the worker has
+  // answered: the resume ended the first stop, so the second halt's notice is
+  // not held back as a repeat of it.
+  it("is read once a job resume has told the session the stop is over", () => {
+    const resumed: Row = { role: "user", type: "worker-resumed" };
+    expect(hasUnreadManagerStop(branchOf([notice, { role: "user", type: "worker-cancelled" }, resumed]))).toBe(false);
+    expect(hasUnreadManagerStop(branchOf([notice, resumed, notice]))).toBe(true);
+  });
+
   it("is none in a transcript without one", () => {
     expect(hasUnreadManagerStop(branchOf([{ role: "user" }, { role: "user", type: "pinned-files" }]))).toBe(false);
     expect(hasUnreadManagerStop(branchOf([]))).toBe(false);

@@ -95,15 +95,28 @@ export function takeRecentSessionAbort(
   sessionKey: string | undefined,
   options: { now?: number; maxAgeMs?: number } = {},
 ): SessionAbortRecord | null {
+  const record = peekRecentSessionAbort(sessionKey, options);
   const key = sessionKey?.trim();
-  if (!key) {
-    return null;
+  if (key) {
+    RECORDS.delete(key);
   }
-  const record = RECORDS.get(key);
+  return record;
+}
+
+/**
+ * Read the recent stop for a session and leave it for the reader that takes
+ * it. For a second reader of the same ending: the silent-exit reminder runs
+ * on the `subagent_ended` the terminal release consumes the record on.
+ */
+export function peekRecentSessionAbort(
+  sessionKey: string | undefined,
+  options: { now?: number; maxAgeMs?: number } = {},
+): SessionAbortRecord | null {
+  const key = sessionKey?.trim();
+  const record = key ? RECORDS.get(key) : undefined;
   if (!record) {
     return null;
   }
-  RECORDS.delete(key);
   const now = options.now ?? Date.now();
   const maxAgeMs = options.maxAgeMs ?? SESSION_ABORT_RECORD_WINDOW_MS;
   return now - record.atMs > maxAgeMs ? null : record;

@@ -138,9 +138,7 @@ coordinator that spawned you is not reading your messages turn by turn. So:
    a `task_fail` reason creates a phantom failure the coordinator and
    operator both have to clean up.
 
-If a lifecycle tool returns `worker_cancelled`, the coordinator has cancelled
-this worker. Stop work, do not delete the session, and do not keep spending
-tokens trying to finish.
+If a lifecycle tool returns `worker_cancelled`, the coordinator has cancelled this worker. Stop work, do not delete the session, and do not keep spending tokens trying to finish. A later system message saying the job was resumed ends that stop: the task tools take your calls again, and you carry on with the task you still hold.
 
 ## Update the plan
 

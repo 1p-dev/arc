@@ -14,7 +14,7 @@ import { randomUUID } from "node:crypto";
 import type { TaggedLogger } from "../../logging/tagged-log.js";
 import type { Job, TaskResumeNudge } from "../../orchestration/types.js";
 import { runtimeNoticeInputProvenance } from "../../sessions/input-provenance.js";
-import { workerCancellationRequested } from "../store/worker-ledger.js";
+import { standingWorkerStop } from "../lifecycle/worker-stop-state.js";
 import type { SubagentRun } from "./timings.js";
 
 /** The marker the web chat draws as its restart card (`ui/src/components/chat/GatewayRestartCard.tsx`). */
@@ -58,11 +58,14 @@ export async function sendTaskResumeNudges(
   for (const nudge of nudges) {
     // Read when it is sent, not when it was queued: a worker cancelled before
     // the restart, or since, is not told to carry on (its task tools refuse
-    // it). The claim stays for its coordinator to reassign.
-    if (workerCancellationRequested(nudge.sessionKey)) {
+    // it), and neither is one a manager halted, whose notice says to do
+    // nothing more until that manager resumes it. The claim stays for its
+    // coordinator to reassign.
+    const stop = standingWorkerStop(nudge.sessionKey);
+    if (stop) {
       log.info(
-        { evt: "task-resume-nudge-skipped", job: job.id, task: nudge.taskId, session: nudge.sessionKey },
-        "the worker was cancelled; no restart nudge",
+        { evt: "task-resume-nudge-skipped", job: job.id, task: nudge.taskId, session: nudge.sessionKey, stop },
+        `the worker is ${stop}; no restart nudge`,
       );
       continue;
     }

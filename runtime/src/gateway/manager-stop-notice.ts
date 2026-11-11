@@ -15,8 +15,9 @@ const NOTICE_TAIL_ENTRIES = 64;
  * Has the session a manager's stop notice it has not read yet: one with no
  * reply of its own after it? A second stop while one is unread writes nothing
  * new (arc lane F review, finding 4: a kill then a kill-all wrote two notices
- * to every session the two reached). Once the session has answered, the stop
- * is history, and a later halt is a new one to tell it about.
+ * to every session the two reached). Once the session has answered, or a job
+ * resume has told it the stop is over, the stop is history, and a later halt
+ * is a new one to tell it about.
  */
 export function hasUnreadManagerStop(
   reader: TranscriptBranchReader,
@@ -29,8 +30,14 @@ export function hasUnreadManagerStop(
       if (record.message.role === "assistant") {
         return false;
       }
-      if (readSystemEntryType(record.message) === "manager-stop") {
+      const type = readSystemEntryType(record.message);
+      if (type === "manager-stop") {
         return true;
+      }
+      // A job resume ended every stop before it (`jobs/lifecycle/worker-resume-notice.ts`):
+      // a halt after that is a new one to tell the session about.
+      if (type === "worker-resumed") {
+        return false;
       }
     }
     entry = typeof record.parentId === "string" ? reader.getEntry(record.parentId) : undefined;

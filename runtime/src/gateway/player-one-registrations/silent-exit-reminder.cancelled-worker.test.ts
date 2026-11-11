@@ -20,6 +20,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearAutoBumpPending } from "../../agents/announce-suppression/auto-bump.js";
+import { __testing as abortRecords, recordSessionAbort } from "../../agents/session-abort-record.js";
 import { findClaimedTasksForSession } from "../../jobs/store/task-sessions.js";
 import { getWorkerRunBySession, recordWorkerSpawn } from "../../jobs/store/worker-ledger.js";
 import {
@@ -108,6 +109,7 @@ beforeEach(() => {
 afterEach(() => {
   closeDb();
   setDbPathForTests(null);
+  abortRecords.reset();
 });
 
 describe("the silent-exit reminder and a cancelled worker", () => {
@@ -145,5 +147,58 @@ describe("the silent-exit reminder and a cancelled worker", () => {
     await settle();
 
     expect(sent).toEqual([]);
+  });
+
+  // The ledger hook records a killed session as cancelled, but it runs after
+  // this one, so the reminder reads the hook's own verdict.
+  it("sends no reminder for a run the session's manager killed, before the ledger row says cancelled", async () => {
+    const worker = "agent:worker:subagent:silent-exit-killed";
+    arrangeClaimedTask("task-killed", worker);
+    const sent: Sent[] = [];
+    const endRun = installReminder(sent);
+
+    endRun({ targetSessionKey: worker, runId: "run-killed", outcome: "killed" });
+    await settle();
+
+    expect(getWorkerRunBySession(worker)?.status).not.toBe("cancelled");
+    expect(sent).toEqual([]);
+  });
+
+  // A stopped run ends with the hook's `timeout`, like a run that ran out of
+  // time. The stop the gateway queued for that run tells them apart.
+  it.each(["user_stop", "manager_stop"] as const)(
+    "sends no reminder for the run a %s ended, and does for a later silent exit",
+    async (reason) => {
+      const worker = `agent:worker:subagent:silent-exit-${reason}`;
+      arrangeClaimedTask(`task-${reason}`, worker);
+      const sent: Sent[] = [];
+      const endRun = installReminder(sent);
+      recordSessionAbort({ sessionKey: worker, runId: "run-stopped", reason });
+
+      endRun({ targetSessionKey: worker, runId: "run-stopped", outcome: "timeout" });
+      await settle();
+      expect(sent).toEqual([]);
+
+      // The stop spoke for that run only: a later turn that ends without a
+      // closing call is a silent exit again.
+      endRun({ targetSessionKey: worker, runId: "run-later", outcome: "ok" });
+      await settle();
+      clearAutoBumpPending(worker);
+      expect(sent.map((reminder) => reminder.sessionKey)).toEqual([worker]);
+    },
+  );
+
+  it("still reminds a worker whose run ran out of time, which no one stopped", async () => {
+    const worker = "agent:worker:subagent:silent-exit-timeout";
+    arrangeClaimedTask("task-timeout", worker);
+    const sent: Sent[] = [];
+    const endRun = installReminder(sent);
+    recordSessionAbort({ sessionKey: worker, runId: "run-timeout", reason: "request_timeout" });
+
+    endRun({ targetSessionKey: worker, runId: "run-timeout", outcome: "timeout" });
+    await settle();
+    clearAutoBumpPending(worker);
+
+    expect(sent.map((reminder) => reminder.sessionKey)).toEqual([worker]);
   });
 });

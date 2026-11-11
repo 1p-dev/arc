@@ -14,6 +14,9 @@ import * as path from "node:path";
  * the browser is handed nothing to send.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SessionStore } from "../config/sessions.js";
+import { liftSessionHalt } from "../gateway/session-lifecycle-state.js";
+import { loadSessionEntry } from "../gateway/session-utils.js";
 import {
   closeOrchestrationDb as closeDb,
   setOrchestrationDbPathForTests as setDbPathForTests,
@@ -152,6 +155,34 @@ describe("job.healthCheck and the restart nudge", () => {
 
     expect(subagentRun).not.toHaveBeenCalled();
     expect((await getJob("restarted"))?.orchestrator?.taskResumeNudges).toEqual([]);
+  });
+
+  // A manager's stop halts the worker and leaves its ledger row alone. Its
+  // notice says to do nothing more until that manager resumes it, and "pick
+  // up where you left off" from the runtime says the opposite.
+  it("does not tell a halted worker to carry on, and does once its halt is lifted", async () => {
+    const manager = "agent:coord:subagent:restart-nudge-manager";
+    const { storePath, canonicalKey } = loadSessionEntry(WORKER);
+    await SessionStore.upsert(storePath, canonicalKey, {
+      sessionId: "restart-nudge-halted",
+      updatedAt: Date.now(),
+      spawnedBy: manager,
+      haltedAt: Date.now(),
+      haltedBy: manager,
+    });
+    try {
+      await seedJobWithQueuedNudge("halted");
+      await healthCheck();
+      expect(subagentRun).not.toHaveBeenCalled();
+      expect((await getJob("halted"))?.orchestrator?.taskResumeNudges).toEqual([]);
+
+      expect(await liftSessionHalt({ sessionKey: WORKER, from: { sessionKey: manager } })).toBe(true);
+      await seedJobWithQueuedNudge("resumed");
+      await healthCheck();
+      expect(subagentRun).toHaveBeenCalledTimes(1);
+    } finally {
+      await SessionStore.delete(storePath, [canonicalKey]);
+    }
   });
 
   it("nudges a worker whose cancellation a job resume has revived", async () => {
