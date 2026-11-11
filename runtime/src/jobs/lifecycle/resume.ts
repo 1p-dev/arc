@@ -214,7 +214,7 @@ export async function rearmJobForResume(input: ResumeJobInput): Promise<ResumeJo
     ? `\n\nThis job was cancelled and has now been revived: ${revived.runsRevived} run(s), ` +
       `${revived.tasksRevived} task(s) and ${revived.workersRevived} worker(s) are live again. ` +
       "Re-read job_status and worker_list before dispatching: revived tasks are pending again, " +
-      "and any revived worker was stopped. Each has a notice in its own chat that the stop is over and " +
+      "and any revived worker was told to stop. Each now has a notice in its own chat that the stop is over and " +
       "that its task tools work again, and nothing has started it: message it to bring it back to work " +
       "rather than assuming it is mid-task." +
       (workersNotTold.length > 0

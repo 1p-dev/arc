@@ -62,6 +62,8 @@ const { installSilentExitReminderHook } =
   await import("../../../gateway/player-one-registrations/silent-exit-reminder.js");
 const { clearAutoBumpPending } = await import("../../announce-suppression/auto-bump.js");
 const { liftSessionHalt } = await import("../../../gateway/session-lifecycle-state.js");
+const { registerSessionStopper } = await import("../../../gateway/session-run-stop.js");
+const { writeManagerStopNotice } = await import("../../../gateway/manager-stop-notice.js");
 
 const AGENT_ID = "dev";
 const JOB = "job-hard-stop";
@@ -204,15 +206,17 @@ function entriesOf(sessionFile: string, type: string): string[] {
     .map((entry) => JSON.stringify(entry.message?.content ?? ""));
 }
 
-/** The kinds of the typed system entries in a transcript, oldest first. */
-function entryTypes(sessionFile: string): string[] {
+const STOP_AND_RESUME_ENTRIES = new Set(["manager-stop", "worker-cancelled", "worker-resumed"]);
+
+/** The stop and resume entries in a transcript, by kind, oldest first: what the worker has been told. */
+function stopTrail(sessionFile: string): string[] {
   return fs
     .readFileSync(sessionFile, "utf8")
     .split("\n")
     .filter(Boolean)
     .map((line) => JSON.parse(line) as { type?: string; message?: unknown })
     .map((entry) => (entry.type === "message" ? readSystemEntryType(entry.message) : undefined))
-    .filter((type): type is string => typeof type === "string");
+    .filter((type): type is string => typeof type === "string" && STOP_AND_RESUME_ENTRIES.has(type));
 }
 
 /** The silent-exit reminder as the gateway installs it, with every message it sends collected. */
@@ -247,7 +251,20 @@ async function settle(): Promise<void> {
 }
 
 describe("worker_cancel stops the worker at once", () => {
+  let releaseStopper: (() => void) | undefined;
+
   beforeAll(async () => {
+    // The halt's own notice is the gateway's to write, and no gateway runs
+    // here: its writer is registered as `server.impl.ts` registers it, so a
+    // halted worker's transcript holds both stop entries, as on a live host.
+    // The gateway's run records and wake scheduler have nothing in this test.
+    releaseStopper = registerSessionStopper({
+      stopRuns: () => [],
+      quiet: async () => ({ wakes: [], queuedInputs: 0 }),
+      recordStop: async (notice) => {
+        void writeManagerStopNotice(notice);
+      },
+    });
     fs.mkdirSync(workspaceDir, { recursive: true });
     fs.mkdirSync(sessionsDir, { recursive: true });
     clearConfigCache();
@@ -269,6 +286,7 @@ describe("worker_cancel stops the worker at once", () => {
   }, CASE_BUDGET_MS);
 
   afterAll(async () => {
+    releaseStopper?.();
     await stopTestHarnessServer();
     closeOrchestrationDb();
     fs.rmSync(tempHome, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
@@ -399,8 +417,11 @@ describe("worker_cancel stops the worker at once", () => {
       expect(testHarnessServerState()?.getCaptures(worker.sessionKey)).toHaveLength(1);
       expect(fs.readFileSync(worker.sessionFile, "utf8")).not.toContain("carried on after the cancel");
 
-      // The stop is in the transcript as two entries, the halt's and the cancel's, and nothing after them.
-      expect(entryTypes(worker.sessionFile).slice(-2)).toEqual(["manager-stop", "worker-cancelled"]);
+      // The stop is in the transcript as two entries, the halt's and the
+      // cancel's, and nothing says it is over. The halt's names one session
+      // as the one that resumes the worker.
+      expect(stopTrail(worker.sessionFile)).toEqual(["manager-stop", "worker-cancelled"]);
+      expect(entriesOf(worker.sessionFile, "manager-stop")[0]).toContain("resumes you");
       const refusedLog = body(
         await registeredTool("task_log", worker.sessionKey).execute("call-log-stopped", {
           taskId: worker.taskId,
@@ -429,7 +450,7 @@ describe("worker_cancel stops the worker at once", () => {
       // to, after the stop. On the dev host (2026-11-11) the resume wrote
       // nothing: the transcript still ended on the two stop entries, and the
       // revived worker refused its coordinator's "carry on".
-      expect(entryTypes(worker.sessionFile).slice(-3)).toEqual(["manager-stop", "worker-cancelled", "worker-resumed"]);
+      expect(stopTrail(worker.sessionFile)).toEqual(["manager-stop", "worker-cancelled", "worker-resumed"]);
       const resumedNotices = entriesOf(worker.sessionFile, "worker-resumed");
       expect(resumedNotices).toHaveLength(1);
       // Who resumed it is the chat that asked, not the coordinator and not whoever the halt named.
