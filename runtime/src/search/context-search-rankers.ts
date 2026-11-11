@@ -316,10 +316,10 @@ export const KIND_GUIDE: Record<CandidateKind, KindGuide> = {
 // Keys
 // ---------------------------------------------------------------------------
 
-export type KeyedCandidate = { key: string; candidate: Candidate };
+export type KeyedCandidate<T = Candidate> = { key: string; candidate: T };
 
-/** Short keys the ranker answers with (`c01`...), in send order. */
-export function assignCandidateKeys(candidates: readonly Candidate[]): KeyedCandidate[] {
+/** Short keys the ranker answers with (`c01`...), in send order; `parseRankingScores` reads them. Team placement keys its candidates the same way. */
+export function assignCandidateKeys<T = Candidate>(candidates: readonly T[]): KeyedCandidate<T>[] {
   const width = Math.max(2, String(candidates.length).length);
   return candidates.map((candidate, index) => ({
     key: `c${String(index + 1).padStart(width, "0")}`,
