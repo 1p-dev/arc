@@ -126,14 +126,13 @@ import { createTodoTool } from "../../agents/tools/todo.js";
 import { createUiShowTool, createUiUpdateTool } from "../../agents/tools/ui-show.js";
 import { createWhatsAppConnectTool } from "../../agents/tools/whatsapp-connect.js";
 import { createProvidersInfoTool, createWhoamiTool } from "../../agents/tools/whoami-tool.js";
-import { createBackupStatusTool } from "../../backup/status-tool.js";
 import {
   createImportApplyTool,
   createImportArchiveTool,
   createImportConversationsTool,
   createImportPlanTool,
 } from "../../backup/agent-tools/import-tools.js";
-import { getPlayerOneBuildInfo } from "../../platform/build-info.js";
+import { createBackupStatusTool } from "../../backup/status-tool.js";
 import { resolvePlayerOneBundledContentDir } from "../../canon/bundled-content-dir.js";
 import { createContextConnectionsTool } from "../../context-connections/tool.js";
 import { createEngramStatusTool } from "../../engram/status-tool.js";
@@ -165,6 +164,7 @@ import {
 import { readRecentLogLines } from "../../logging/recent-log-lines.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { createTaggedLogger } from "../../logging/tagged-log.js";
+import { getPlayerOneBuildInfo } from "../../platform/build-info.js";
 import { registerCoreToolFactory, type CoreToolFactory } from "../../plugins/core-registrations.js";
 import {
   createPluginRuntime,

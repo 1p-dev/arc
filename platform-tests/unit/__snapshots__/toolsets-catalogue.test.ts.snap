@@ -22,7 +22,7 @@ exports[`toolset catalogue as data > advertises exactly the pinned toolsets: ids
     ],
   },
   {
-    "description": "Work in an arc tree: start and message the sessions below you (teammate), see the tree, set your status line, steer or stop a branch (oc_subagents), schedule a check-in (timer), write and read the journal of your branch, your tree or everything, and pin files, notes, skills and tools to yourself or a session below you (pins).",
+    "description": "Work in an arc tree: start and message the sessions below you (teammate), see the tree, set your status line, steer or stop a branch (oc_subagents), schedule a check-in (timer), write and read the journal of your branch, your tree or everything, and pin files, notes, skills and tools to yourself (pins).",
     "id": "arc",
     "label": "Arc",
     "tools": [
@@ -129,6 +129,18 @@ exports[`toolset catalogue as data > advertises exactly the pinned toolsets: ids
     "label": "Heal: models & providers",
     "tools": [
       "oc_flush_model_caches",
+    ],
+  },
+  {
+    "description": "Bring chats in from ChatGPT, Claude or another assistant, or a backup the Backups page exported, and apply it once the operator confirms.",
+    "id": "import-export",
+    "label": "Import and export",
+    "tools": [
+      "import_conversations",
+      "import_archive",
+      "import_plan",
+      "import_apply",
+      "backup_status",
     ],
   },
   {

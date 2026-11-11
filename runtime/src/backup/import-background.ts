@@ -504,7 +504,10 @@ export function planImportV7WithOperations(
       .filter((project) => project.create)
       .map((project) => project.sourceProjectId),
   };
-  const operations = (plan?.entities ?? []).map((entity) => ({ sourceKey: entity.sourceKey, operation: entity.operation }));
+  const operations = (plan?.entities ?? []).map((entity) => ({
+    sourceKey: entity.sourceKey,
+    operation: entity.operation,
+  }));
   return { response, operations };
 }
 
