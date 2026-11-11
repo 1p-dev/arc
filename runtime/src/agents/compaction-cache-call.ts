@@ -67,22 +67,23 @@ type AttemptOutcome =
   | { kind: "summary"; text: string }
   | { kind: "tool_call"; reply: AssistantMessage }
   | { kind: "more_room"; refusal?: { observedTokens?: number; limitTokens?: number } }
-  | { kind: "failed"; reason: CompactionCacheCallFailure };
+  | { kind: "failed"; reason: CompactionCacheCallFailure; shape?: string };
 
 function buildInstructionMessage(instruction: string, now: number): AgentMessage {
   return { role: "user", content: [{ type: "text", text: instruction }], timestamp: now } as AgentMessage;
 }
 
 /** Said to each tool call a summary reply makes: the call carries the turn's tools, so the model can still reach for one. */
-export const CACHE_CALL_TOOL_REFUSAL =
-  "No tool runs during compaction, so this call was not made. Write the summary now, as the instruction above asks: start with its first heading and call no tools.";
+export const CACHE_CALL_TOOL_REFUSAL = "No tool runs during compaction, so this call was not made.";
 
 /**
- * The stray reply and a refusal for each of its tool calls, sent after the
- * instruction on the next try. The conversation before them is unchanged, so
- * the provider still reads it from its cache.
+ * The stray reply, a refusal for each of its tool calls, and the instruction
+ * again, sent after the first instruction on the next try, so the reply
+ * answers the instruction and not the refusal: on the dev host a reply to the
+ * refusal alone had no summary headings. The conversation before them is
+ * unchanged, so the provider still reads it from its cache.
  */
-function answerToolCalls(reply: AssistantMessage, now: number): AgentMessage[] {
+function answerToolCalls(reply: AssistantMessage, instruction: AgentMessage, now: number): AgentMessage[] {
   const refusals = extractToolCallsFromAssistant(reply).map(
     (call) =>
       ({
@@ -94,7 +95,14 @@ function answerToolCalls(reply: AssistantMessage, now: number): AgentMessage[] {
         timestamp: now,
       }) as AgentMessage,
   );
-  return [reply as AgentMessage, ...refusals];
+  return [reply as AgentMessage, ...refusals, { ...instruction, timestamp: now } as AgentMessage];
+}
+
+/** What a reply with no summary heading looked like, for the log: its size and heading-like lines, never its text. */
+function describeReplyShape(text: string): string {
+  const lines = text.split(/\r?\n/u);
+  const headingLike = lines.filter((line) => /^\s*#{1,6}\s/u.test(line) || /^\s*\*\*[^*]+\*\*\s*$/u.test(line)).length;
+  return `chars=${text.length} lines=${lines.length} headingLike=${headingLike}`;
 }
 
 async function sendOnce(params: {
@@ -164,7 +172,9 @@ function readOutcome(message: AssistantMessage): AttemptOutcome {
     return { kind: "more_room" };
   }
   const decoded = decodePlayerOneCompactionResponse(extractAssistantText(message));
-  return decoded.ok ? { kind: "summary", text: decoded.text } : { kind: "failed", reason: "no_heading" };
+  return decoded.ok
+    ? { kind: "summary", text: decoded.text }
+    : { kind: "failed", reason: "no_heading", shape: describeReplyShape(extractAssistantText(message)) };
 }
 
 /**
@@ -233,7 +243,7 @@ export async function runCompactionCacheCall(params: {
     }
     log.info(
       `evt=compaction_cache_call_attempt attempt=${attempt} outcome=${outcome.kind}` +
-        `${outcome.kind === "failed" ? ` reason=${outcome.reason}` : ""} ` +
+        `${outcome.kind === "failed" ? ` reason=${outcome.reason}${outcome.shape ? ` ${outcome.shape}` : ""}` : ""} ` +
         `prefix=${cut.prefixTokens} room=${roomTokens} window=${params.contextWindowTokens} ` +
         `cacheRead=${reply?.usage?.cacheRead ?? 0} cacheWrite=${reply?.usage?.cacheWrite ?? 0} ` +
         `input=${reply?.usage?.input ?? 0} output=${reply?.usage?.output ?? 0} ` +
@@ -258,7 +268,7 @@ export async function runCompactionCacheCall(params: {
       answered = {
         cutIndex: cut.cutIndex,
         instruction: instructionMessage,
-        messages: answerToolCalls(outcome.reply, now()),
+        messages: answerToolCalls(outcome.reply, instructionMessage, now()),
       };
       continue;
     }

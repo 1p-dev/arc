@@ -239,6 +239,7 @@ describe("runCompactionCacheCall", () => {
     const [first, second] = calls.map((call) => call.context.messages);
     // The conversation and the instruction are sent as before, so the cache still holds them.
     expect(second.slice(0, first.length)).toEqual(first);
+    // The stray reply, the refusal, then the instruction again, which the reply answers.
     expect(second.slice(first.length)).toMatchObject([
       { role: "assistant", stopReason: "toolUse" },
       {
@@ -247,6 +248,7 @@ describe("runCompactionCacheCall", () => {
         isError: true,
         content: [{ type: "text", text: CACHE_CALL_TOOL_REFUSAL }],
       },
+      { role: "user", content: [{ type: "text", text: INSTRUCTION }] },
     ]);
   });
 
