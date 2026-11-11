@@ -13,7 +13,7 @@ Player One runs named agents. Trusted internal agents can form teams and work th
 
 ## The default team
 
-This table is the shipped default for trusted internal agents. Operators can define their own live internal team structure, with an org chart, rosters, managers and sub-teams, as a shared `team-skill` maintained via the `team-management` skill. When a `team-skill` exists, **it** is the authoritative internal roster; sandboxed agents never join it.
+This table is the shipped default for trusted internal agents. Operators group agents into teams, each member with a role there, drawn on the Teams page (`team-router`). A team is advice for choosing who does a piece of work; sandboxed agents never join one.
 
 | Agent | Role | Good at |
 |-------|------|---------|
@@ -150,7 +150,7 @@ Full cron rules, schedule syntax, and guardrails live in the `cron-scheduling` s
 
 ## Related skills
 
-- `team-management` — operator-defined teams: the shared `team-skill` org chart, sub-team pages, rosters, and each agent's AGENTS.md membership block
+- `team-router`: teams of agents, who is on one, placing work with them, and building one (`team-manage`)
 - `player-one-workspaces` — how the workspace an agent is provisioned into works
 - `player-one-orchestration` — how the coordinator uses the team to run jobs
 - `player-one-skills-prompts` — how to add new skills to an agent

@@ -76,15 +76,9 @@ all of those; I'd start with two or three covering genuinely different work and
 split when one needs its own memory"), agree a small set, build those properly.
 If they still want the full roster after that, it's their call -- one at a time.
 
-## Teams -- register the new agent
+## Teams -- add the new agent
 
-If the instance runs teams (a `team-skill` exists), a forged agent joins one.
-Ask which team in the same up-front bundle as the other questions (see
-`agent-router` Step 1), then after `agent_forge` returns: load
-`team-management` and follow it -- roster entry in the owning team skill AND
-the membership block in the new agent's `AGENTS.md`, both, every time. The
-same rule covers removals and reshuffles: any agent or team change goes
-through `team-management`. No `team-skill` on the instance? Skip it silently.
+If this project has teams (`team_list`), ask which team a forged agent joins in the same up-front bundle as the other questions (see `agent-router` Step 1), then after `agent_forge` returns, add it with `team_admin` `set_member` as `team-manage` describes. No teams? Skip it silently.
 
 ## Offer `skill-marketplace` before creating
 
@@ -99,7 +93,7 @@ Lean harder on this for sandboxed (customer-facing) agents.
 ## Related skills
 
 - `agent-router` -- the decision tree + conversation flow. Read alongside this.
-- `team-management` -- registering the forged agent in its team (roster + AGENTS.md).
+- `team-manage` -- adding the forged agent to its team, with its role there.
 - `agent-sandboxed` -- customer-facing lifecycle (when `sandbox: true`).
 - `tool-author` -- dynamic tools for sandboxed agents (`pendingTools` review).
 - `panel_command` -- the full right-panel verb reference.

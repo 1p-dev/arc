@@ -218,7 +218,7 @@ service — see the `image-generation` skill.
   — and say what you changed. It is the operator's picker you are driving.
 - You can only switch your own session. Other sessions belong to their owners.
 - The switch pins your session exactly as an operator pinning it from the dashboard would, and it is strict: any model in this instance's catalogue can be named, and one that is not in it is refused BY NAME rather than substituted. An unavailable model still falls back down the usual chain.
-- **Switching is not the normal course.** Leave the routing alone unless the operator asked for a particular model or effort, or a skill, brief, `AGENTS.md` or team page you are following names one for this work. Never switch because the task feels hard or a dearer model might do better; cost is the second reason to hold off, and a dearer model is the operator's call. `models(action=list)` shows each model's power, cost and speed and which are subscription-billed.
+- **Switching is not the normal course.** Leave the routing alone unless the operator asked for a particular model or effort, or a skill, brief or `AGENTS.md` you are following names one for this work. Never switch because the task feels hard or a dearer model might do better; cost is the second reason to hold off, and a dearer model is the operator's call. `models(action=list)` shows each model's power, cost and speed and which are subscription-billed.
 - Check `current.contextPct` (or `whoami`) before moving to a model with a
   smaller context window; the tool warns if the live prompt won't fit, and a
   forced compaction on the very next run is rarely what the operator wanted.

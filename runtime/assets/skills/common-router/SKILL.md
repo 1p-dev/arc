@@ -18,8 +18,6 @@ When a request matches one of these, load the named router with `skills_load` an
 
 REPEAT, if you see a keyword here LOAD THE ROUTE. DO NOT IMPROVISE, agentic systems are COMPLICATED. DO NOT IGNORE, The routers are there TO HELP.
 
-**Team first.** In a team? Work a teammate may own goes through the Team section (`team-skill`, then the owner it names) before any router below.
-
 - Coding — write / build / test / debug / lint / scaffold (or "use claude code / codex") → load `coding-router`, even if you'll hand the code to a worker/helper; it triages the work (bounded coding inline with a coding model, or a specialised harness like Claude Code / Codex for advanced work), makes sure the user is told and gets to choose, and sets the spawn's `taskType: "coding"` so a delegated coding worker gets a coding model.
 - Scheduling / reminder / "remind me" / "every…" / watch a file / poll an API / webhook → `schedule-router` for pure timing, ambient conditions, or event routing, or after the execution shape is already known. A recurring routine that produces a deliverable or takes an action each run matches the execution-shape gate at the top of `work-router` first.
 - Reach a person — send / email / message / notify / DM, or set up a channel (Telegram / Slack / WhatsApp / email) → `comms-router`.
@@ -37,7 +35,7 @@ REPEAT, if you see a keyword here LOAD THE ROUTE. DO NOT IMPROVISE, agentic syst
 - 3D models and CAD — show, convert or open an STL, STEP, IGES, OBJ, GLB or other 3D file → `3d-models`; make or change a model → `3d-editing`; anything in Blender or a `.blend` → `blender`.
 - To explain what a sandboxed / customer-facing agent is or can do → `agent-sandboxed-explain`.
 - Share this chat's files with another installation, take in what a share's members sent (a chat with a `[Shared ...]` block), join a share, share an agent with another company or installation, connect to an agent they sent a link to, pair two instances, put an agent on a website, or stop sharing → `sharing`. Join requests and entering a pairing code are a person's, always; widening a share waits for the operator's card; the rest you can do.
-- Create or change a TEAM of agents, add / move / remove an agent from a team → `team-management`. Just reading "who works for whom" / the org chart → `team-skill` (load by name; if it doesn't exist, offer `team-management` to set teams up).
+- A TEAM of agents: who is on a team / who works for whom, handing work to a teammate or having it placed, creating or changing a team, adding / moving / removing a member → `team-router`.
 - Give an agent a TOOL — author / wrap / connect a capability as a custom tool, rotate a tool key, "the bot can't use its tool", install a CLI, MCP → `tools-router`.
 - Remember / recall something, or set up / query / assign a memory space (multiple memory systems exist) → `memory-router`.
 - Set up or change voice, or place a call → `voice-setup`.

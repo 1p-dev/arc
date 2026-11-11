@@ -1,6 +1,6 @@
 ---
 name: agent-router
-description: "Router for anything about an agent's existence, for the main agent only: make, create, set up or build an agent, assistant, support or customer-facing bot, worker or coordinator; change, tune, equip, give memory to, verify, rebuild, repurpose, delete or retire one. Forks trusted-internal from sandboxed customer-facing and names the skill for each stage, including the hidden `reforge-agent` (rebuild or repurpose) and `synthesise-peks` (a custom pack when no template fits), and `team-management` (rosters and org chart). Read first when the operator says make an agent or delete that agent."
+description: "Router for anything about an agent's existence, for the main agent only: make, create, set up or build an agent, assistant, support or customer-facing bot, worker or coordinator; change, tune, equip, give memory to, verify, rebuild, repurpose, delete or retire one. Forks trusted-internal from sandboxed customer-facing and names the skill for each stage, including the hidden `reforge-agent` (rebuild or repurpose) and `synthesise-peks` (a custom pack when no template fits), and `team-manage` (putting the agent in a team). Read first when the operator says make an agent or delete that agent."
 tags: [provision, spin]
 metadata:
   player-one:
@@ -75,7 +75,7 @@ by the operator at creation or update, and today no platform mechanism grants it
 | Author or wrap a tool | `tool-author` |
 | Synthesise a PEK pack when no catalogue pack fits | `synthesise-peks` |
 | Rebuild or repurpose an existing agent | `reforge-agent` |
-| Teams: add, move, remove, org chart | `team-management` |
+| Teams: add, move or remove a member, its role there | `team-manage` |
 | Delete or retire | `agent-delete` |
 | Sandbox security model and lifecycle detail | `agent-sandboxed` |
 | Explain sandboxing to an operator (no change) | `agent-sandboxed-explain` -- available to every agent |
@@ -113,7 +113,7 @@ Then **`agent-memory-setup`** (unless the operator opted out) and finish at
 
 ## Related skills
 
-- `team-management`: trusted internal team registration, including rosters, the `team-skill` org chart and the agent's `AGENTS.md` membership block.
+- `team-manage`: putting a trusted internal agent in a team, with the role, title and notes that placing work reads.
 - `agent-sandboxed` -- full lifecycle for customer-facing agents.
 - `tool-author` -- designing external-system tools safely.
 - `comms-router` -- picks the channel skill; `telegram-connect`,

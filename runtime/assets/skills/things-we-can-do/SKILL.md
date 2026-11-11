@@ -260,8 +260,8 @@ There are 40+ Google Workspace sub-capabilities (including alert center, admin r
 
 - **Create a new agent** (worker / coordinator / sandboxed customer-facing).
   Keywords: *agent creation, forge, sandboxed vs worker*
-- **Organise agents into teams** (org chart, rosters, managers, who works for whom).
-  Keywords: *team skill, team roster, team-management, org chart*
+- **Organise agents into teams** (roles, managers, who works for whom), so work handed to a team goes to the member who fits it.
+  Keywords: *teams, team roles, team-manage, org chart*
 - **Author or edit a Flowdown flow.**
   Keywords: *flowdown authoring, FLOW.md, readable business process, compile accepted build*
 - **Set up a trigger** (cron / webhook / poller / custom source).
