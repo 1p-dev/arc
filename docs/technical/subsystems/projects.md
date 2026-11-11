@@ -25,7 +25,7 @@ The store is `runtime/src/projects/store.ts`; the wire surface is the `project.*
 
 ## What a project owns
 
-`PROJECT_ENTITY_TYPES` names the seven things membership covers: `agent`, `workspace`, `memory`, `job`, `flow`, `scheduled_task` and `contact_list`. Individual contacts are excluded because the list already carries the boundary. A flow's entity id is `<workspaceId>::<flowName>`.
+`PROJECT_ENTITY_TYPES` names the eight things membership covers: `agent`, `workspace`, `memory`, `job`, `flow`, `scheduled_task`, `contact_list` and `team`. Individual contacts are excluded because the list already carries the boundary. A flow's entity id is `<workspaceId>::<flowName>`. A team is a group of agents with roles ([Teams](teams.md)); its presence check is registered by `runtime/src/teams/project-links.ts`, and backups do not carry its links in this version.
 
 Most types are many-to-many. Jobs and scheduled tasks are not: `SINGLE_PROJECT_ENTITY_TYPES` holds them to one project each, enforced by a partial unique index on `project_links`, so adding one elsewhere is a move. Removing an entity's last link restores its Default Project link, and deleting a project keeps every entity, re-homing only those left with no other project and moving that project's chats to Default Project in the same transaction.
 

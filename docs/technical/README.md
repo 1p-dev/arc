@@ -28,6 +28,7 @@ This documentation is being written. Pages marked as not yet written are listed 
 
 - [Agents and Forge](subsystems/agents.md)
 - [Projects](subsystems/projects.md)
+- [Teams](subsystems/teams.md)
 - [Workspaces and cloud sync](subsystems/workspaces.md)
 - [Jobs and orchestration](subsystems/jobs.md)
 - [Scheduling and webhooks](subsystems/scheduling.md)
