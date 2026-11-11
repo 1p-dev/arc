@@ -75,9 +75,9 @@ describe("nano-team", () => {
     expect(Buffer.byteLength(text)).toBeLessThan(450);
   });
 
-  it("says a role binds no one, that a start with no agent is placed, and where the rest is", () => {
+  it("says a role binds no one, that outside an arc a start with no agent is placed, and where the rest is", () => {
     expect(text).toContain("binds no one");
-    expect(text).toContain("Leave `agentId` off a `teammate` start and the work is placed");
+    expect(text).toContain("Outside an arc, leave `agentId` off a `teammate` start and the work is placed");
     expect(text).toContain("`team-router` has the rest");
   });
 });

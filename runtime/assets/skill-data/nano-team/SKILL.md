@@ -13,4 +13,4 @@ disable-model-invocation: true
 
 - Player One has teams: a team is a group of agents in a project, each with a role there, such as manager, worker or specialist.
 - A team is advice to the system: a role guides the agent that holds it and binds no one.
-- Leave `agentId` off a `teammate` start and the work is placed from your team; `team-router` has the rest.
+- Outside an arc, leave `agentId` off a `teammate` start and the work is placed from your team; `team-router` has the rest.

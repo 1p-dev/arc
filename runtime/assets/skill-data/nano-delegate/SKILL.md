@@ -23,7 +23,7 @@ Every session is a context window, and it only grows: each turn re-sends everyth
 
 ## Who
 
-- Leave `agentId` off and the work is placed: the decision model reads the start's title, description and message and chooses from this chat's team, else your teams, else any agent you can start, with General when nothing fits.
+- Outside an arc, leave `agentId` off and the work is placed (inside one, name the agent): the decision model reads the start's title, description and message and chooses from this chat's team, else your teams, else any agent you can start, with General when nothing fits.
 - Name an agent when you know better: the operator named one, or one is already warm on this topic.
 - Read the result's `placement`: who was chosen, from which team and as what, and who came next. It never widens the search by itself; when no one fits, it names the wider choice and you decide.
 
