@@ -273,6 +273,15 @@ export function createAgentChatRuntime(
     }
 
     let startTeam: StartTeam | undefined;
+    // The model and effort `start` named for the session it is about to
+    // create. Checked HERE, before anything is created: a refusal that arrives
+    // after the session exists leaves a teammate to clean up, and the whole
+    // point of the strict pin is that nothing is silently substituted. Only
+    // `start` creates a session, so only `start` can carry a pin.
+    let pin: TeamChatSessionPin | undefined;
+    let handOver: SessionHandOver | undefined;
+    // The team the new session joins (arc) and its role.
+    let arcPlace: { team?: string; role?: string } = {};
     if (action === "start") {
       // Inside an arc every start names its agent (`sessions/arc-team.ts`),
       // refused before the thread or the session is looked for.
@@ -284,6 +293,56 @@ export function createAgentChatRuntime(
       if (refused) {
         return jsonResult({ status: "error", error: refused.message });
       }
+      // The start's own shape, refused before placement asks a model about it.
+      const namedModel = typeof args.model === "string" ? args.model.trim() : "";
+      const namedEffort = typeof args.effort === "string" ? args.effort.trim() : "";
+      if (args.auto === true) {
+        // Auto chooses both, from the new chat's first message. The decision
+        // model's availability is checked where the start flag is written
+        // (sessions.patch), inside the rollback that removes the half-made chat.
+        if (namedModel || namedEffort) {
+          return jsonResult({
+            status: "error",
+            error: "auto chooses the model and the effort: name neither beside it, or leave auto off.",
+          });
+        }
+        pin = { auto: true };
+      }
+      if (namedEffort) {
+        const checked = resolveNamedEffortChoice(namedEffort);
+        if (!checked.ok) {
+          return jsonResult({ status: "error", error: checked.refusal.message });
+        }
+        pin = { ...pin, effort: checked.effort };
+      }
+      if (namedModel) {
+        // No pre-flight here: the pin is written by `sessions.patch` on the
+        // same call that records the parentage, inside the rollback that
+        // deletes the half-made session, and that write IS the catalogue
+        // check every other pin goes through. Checking twice would mean two
+        // catalogues and two vocabularies -- the defect the inventory named.
+        pin = { ...pin, model: namedModel };
+      }
+      // What the new session is handed, refused here by shape before anything
+      // is created; the files and tools themselves are checked once its row
+      // exists (`createTeamChatSession`).
+      const readHandOver = readSessionHandOver({
+        pinnedFiles: args.pinnedFiles,
+        pinnedText: args.pinnedText,
+        skills: args.skills,
+        tools: args.tools,
+      });
+      if (!readHandOver.ok) {
+        return jsonResult({ status: "error", error: readHandOver.message });
+      }
+      handOver = isEmptyHandOver(readHandOver.value) ? undefined : readHandOver.value;
+      // The team the new session joins (arc) and its role, refused by shape
+      // before anything is created, as the hand-over above.
+      const arcStart = parseArcStart(args);
+      if (!arcStart.ok) {
+        return jsonResult({ status: "error", error: arcStart.message });
+      }
+      arcPlace = arcStart.value;
       // The core team the new session works in, and, when the start names no
       // agent, the one placement chooses, which is then started as if named.
       const resolvedTeam = await resolveStartTeam({ args, context, deps, options });
@@ -418,13 +477,6 @@ export function createAgentChatRuntime(
     }
     const jobId = typeof args.jobId === "string" ? args.jobId.trim() || undefined : undefined;
     const taskId = typeof args.taskId === "string" ? args.taskId.trim() || undefined : undefined;
-    // The model and effort `start` named for the session it is about to
-    // create. Checked HERE, before anything is created: a refusal that arrives
-    // after the session exists leaves a teammate to clean up, and the whole
-    // point of the strict pin is that nothing is silently substituted. Only
-    // `start` creates a session, so only `start` can carry a pin.
-    let pin: TeamChatSessionPin | undefined;
-    let handOver: SessionHandOver | undefined;
     if (action !== "start") {
       for (const key of [
         "model",
@@ -453,56 +505,6 @@ export function createAgentChatRuntime(
         }
       }
     }
-    if (action === "start") {
-      const namedModel = typeof args.model === "string" ? args.model.trim() : "";
-      const namedEffort = typeof args.effort === "string" ? args.effort.trim() : "";
-      if (args.auto === true) {
-        // Auto chooses both, from the new chat's first message. The decision
-        // model's availability is checked where the start flag is written
-        // (sessions.patch), inside the rollback that removes the half-made chat.
-        if (namedModel || namedEffort) {
-          return jsonResult({
-            status: "error",
-            error: "auto chooses the model and the effort: name neither beside it, or leave auto off.",
-          });
-        }
-        pin = { auto: true };
-      }
-      if (namedEffort) {
-        const checked = resolveNamedEffortChoice(namedEffort);
-        if (!checked.ok) {
-          return jsonResult({ status: "error", error: checked.refusal.message });
-        }
-        pin = { ...pin, effort: checked.effort };
-      }
-      if (namedModel) {
-        // No pre-flight here: the pin is written by `sessions.patch` on the
-        // same call that records the parentage, inside the rollback that
-        // deletes the half-made session, and that write IS the catalogue
-        // check every other pin goes through. Checking twice would mean two
-        // catalogues and two vocabularies -- the defect the inventory named.
-        pin = { ...pin, model: namedModel };
-      }
-      // What the new session is handed, refused here by shape before anything
-      // is created; the files and tools themselves are checked once its row
-      // exists (`createTeamChatSession`).
-      const readHandOver = readSessionHandOver({
-        pinnedFiles: args.pinnedFiles,
-        pinnedText: args.pinnedText,
-        skills: args.skills,
-        tools: args.tools,
-      });
-      if (!readHandOver.ok) {
-        return jsonResult({ status: "error", error: readHandOver.message });
-      }
-      handOver = isEmptyHandOver(readHandOver.value) ? undefined : readHandOver.value;
-    }
-    // The team the new session joins (arc) and its role, refused by shape
-    // before anything is created, as the hand-over above.
-    const arcStart = action === "start" ? parseArcStart(args) : { ok: true as const, value: {} };
-    if (!arcStart.ok) {
-      return jsonResult({ status: "error", error: arcStart.message });
-    }
     const chain = nextWakeChain(parentChain, senderDeviceDenial);
     const started = await startTeamChatExchange({
       // What the new chat is called and what it is for, in the starter's own
@@ -517,7 +519,7 @@ export function createAgentChatRuntime(
               }),
               description: spawnChatDescription(typeof args.description === "string" ? args.description : undefined),
               ...(typeof args.label === "string" && args.label.trim() ? { label: args.label.trim() } : {}),
-              ...arcStart.value,
+              ...arcPlace,
               ...(startTeam?.coreTeam ? { coreTeam: startTeam.coreTeam } : {}),
               ...(startTeam?.memberRole ? { memberRole: startTeam.memberRole } : {}),
             }

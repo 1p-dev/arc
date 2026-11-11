@@ -290,6 +290,21 @@ describe("a start that names no agent", () => {
     );
   });
 
+  // A malformed call waits for, and pays for, no model.
+  it.each([
+    ["auto beside a model", { auto: true, model: "anthropic/claude-haiku" }, /^auto chooses the model and the effort/],
+    ["an effort that is not a level", { effort: "enormous" }, /^Effort level "enormous" is not a level/],
+    ["pinnedFiles that is not a list", { pinnedFiles: "notes.md" }, /^pinnedFiles must be an array/],
+    ["an empty role", { role: " " }, /^role must be a word or two/],
+  ])("with %s is refused before placement asks a model", async (_case, extra, error) => {
+    const { execute, created, placed } = harness({ starter: { team: LEGAL.id } });
+    const result = await execute(start(extra));
+
+    expect(result.details).toMatchObject({ status: "error", error: expect.stringMatching(error) });
+    expect(placed).toEqual([]);
+    expect(created()).toEqual([]);
+  });
+
   it("inside an arc is still refused, and nothing is placed", async () => {
     const { execute, created, placed } = harness({
       starter: { arcTeam: "team-arc", role: "manager", arcTeamsLed: ["team-ui"], team: LEGAL.id },
