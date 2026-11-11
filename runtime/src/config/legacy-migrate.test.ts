@@ -86,8 +86,21 @@ describe("legacy migrate retired memory flush", () => {
     });
 
     expect(res.changes).toContain("Removed agents.defaults.contextPruning, which no longer exists.");
-    expect(res.config?.agents?.defaults).not.toHaveProperty("contextPruning");
-    expect(res.config?.agents?.defaults?.compaction).toEqual({ mode: "safeguard" });
+    // Only what the migration changed: the boot writes this back, so no default is added.
+    expect(res.config?.agents?.defaults).toEqual({ compaction: { mode: "safeguard" } });
+  });
+
+  it("adds none of the runtime's defaults to what the boot writes back", () => {
+    const res = migrateLegacyConfig({
+      agents: {
+        defaults: {
+          contextPruning: { mode: "cache-ttl", ttl: "1h" },
+          model: { primary: "anthropic/claude-sonnet-5-5" },
+        },
+      },
+    });
+
+    expect(res.config?.agents?.defaults).toEqual({ model: { primary: "anthropic/claude-sonnet-5-5" } });
   });
 });
 
