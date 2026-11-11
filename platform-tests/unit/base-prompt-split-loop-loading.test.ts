@@ -106,10 +106,10 @@ describe("what stays in the base prompt holds on every turn", () => {
       "**Avoid noise**",
       "**The opening turns may not be the real topic.**",
       "**Default first call: `context_search`.**",
-      "any question of whether or not a system like you might have an ability: search.",
+      "any question of whether a system like you might have an ability: search.",
       "## 2. Do the work",
       "## 3. Save -- don't wait, don't forget",
-      "### Triggers -- any one means: route and record before closing",
+      "### Triggers -- any one means: record it now",
     ]) {
       expect(loop, rule).toContain(rule);
     }
