@@ -154,6 +154,8 @@ function clearTimer(): void {
 
 /** One timer firing: settle what is due, deliver what is owed, arm for the next. Exported for tests. */
 export async function runLockTick(): Promise<void> {
+  // A tick looks at everything, so the timer it may have been armed by is spent.
+  clearTimer();
   try {
     await pruneIfDue();
     await sweepDueLocks();
