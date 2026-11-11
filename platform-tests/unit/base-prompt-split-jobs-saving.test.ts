@@ -151,12 +151,26 @@ describe("nano-saving-memory keeps what every save needs; the rest is in agent-m
       // duty only in agent-memory, an agent loaded the skill, wrote
       // PROJECT-AGENTS.md and never told the operator what it costs.
       "tell the operator it applies to every future turn in that scope and adds prompt tokens to each",
+      // The cost is stated and agreed before the write, not reported after it
+      // (Frank, 2026-11-11): asking for the rule is not the yes.
+      "and ask to go ahead, even though they asked for the rule, so they hear the cost first; write it on their yes.",
       "Never claim to have remembered something until the write succeeded.",
     ]) {
       expect(nano, rule).toContain(rule);
     }
     // The nano names the skill that holds the rest, so nothing has to be searched for.
     expect(nano).toContain("`agent-memory` also holds what a save only sometimes needs");
+  });
+
+  it("agent-memory holds the full cost-first rule: state the cost and ask, write on a yes, the request is not the yes", () => {
+    const destination = read("skills/agent-memory");
+    for (const rule of [
+      "permanently adds prompt tokens to every one of them, and ask whether to go ahead; write the line when they say yes.",
+      "Do that in a reply of its own, in plain words, ahead of the write",
+      "The message that asked for the rule is not the yes",
+    ]) {
+      expect(destination, rule).toContain(rule);
+    }
   });
 
   it("the base prompt copy is roughly half what it was", () => {
