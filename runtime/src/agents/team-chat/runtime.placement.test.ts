@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { HelperModelChooser } from "../../agents/routing/helper-model.runtime.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { validateAgentParams } from "../../gateway/protocol/index.js";
@@ -549,7 +550,7 @@ describe("when what placement reads fails", () => {
     [
       "the model choice throws",
       {
-        chooser: () => ({
+        chooser: (): HelperModelChooser => ({
           choose: () => {
             throw new Error("routing table unreadable");
           },
