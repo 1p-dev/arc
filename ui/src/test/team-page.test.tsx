@@ -209,7 +209,17 @@ describe("the members tab applies every change at once", () => {
     const picker = await screen.findByRole("dialog");
     for (const name of ["Public Bot", "Engram", "Passthrough", "Lead Agent"]) expect(within(picker).queryByText(name)).not.toBeInTheDocument();
     fireEvent.click(within(picker).getByText("Beta Agent"));
-    await waitFor(() => expect(state.setTeamMember).toHaveBeenCalledWith(gateway, "t1", { agentId: "beta", role: "worker", position: 3 }));
+    await waitFor(() => expect(state.setTeamMember).toHaveBeenCalledWith(gateway, "t1", { agentId: "beta", role: "worker" }));
+  });
+
+  it("leaves a new member's place to the runtime, so a team whose last member is at the highest position still takes one", async () => {
+    // The runtime refuses a position past 100,000 and puts a member sent without one last, within it.
+    state.team = { ...makeTeam(), members: makeTeam().members.map((m) => (m.agentId === "gone" ? { ...m, position: 100_000 } : m)) };
+    renderAt("/manage/teams/t1/members");
+    fireEvent.click(await screen.findByRole("button", { name: "Add member" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByText("Beta Agent"));
+    await waitFor(() => expect(state.setTeamMember).toHaveBeenCalledTimes(1));
+    expect(state.setTeamMember.mock.calls[0][2]).not.toHaveProperty("position");
   });
 
   it("applies a role when the field is left, and the page has no Save button", async () => {
