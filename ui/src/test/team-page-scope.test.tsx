@@ -9,6 +9,7 @@ import { cardOf, makeTeam, renderTeamRoutes } from "./helpers/team-page-fixtures
 const state = vi.hoisted(() => ({
   projectsEnabled: true,
   scopeReady: true,
+  allProjects: false,
   status: "connected",
   rosterLoaded: true,
   answer: null as unknown,
@@ -22,10 +23,10 @@ vi.mock("@/contexts/ProjectContext", () => ({
   useProject: () => ({
     enabled: state.projectsEnabled,
     ready: state.scopeReady,
-    allProjects: false,
-    scopeProjectId: state.projectsEnabled ? "project-a" : undefined,
-    selectedProject: { id: "project-a", name: "Alpha Project" },
-    requireProjectId: () => "project-a",
+    allProjects: state.allProjects,
+    scopeProjectId: state.projectsEnabled && !state.allProjects ? "project-a" : undefined,
+    selectedProject: state.allProjects ? null : { id: "project-a", name: "Alpha Project" },
+    requireProjectId: () => (state.allProjects ? null : "project-a"),
   }),
 }));
 vi.mock("@/gateway/teamsApi", async (importOriginal) => ({
@@ -76,6 +77,7 @@ function answerTeams(scoped: () => unknown, plain: () => unknown = () => ({ ok: 
 beforeEach(() => {
   state.projectsEnabled = true;
   state.scopeReady = true;
+  state.allProjects = false;
   state.status = "connected";
   state.rosterLoaded = true;
   state.handlers.clear();
@@ -171,6 +173,27 @@ describe("the team on screen and the project on screen", () => {
     expect(screen.getByText(/This team is not in Alpha Project/)).toBeInTheDocument();
     // What the scoped read said about the project is not shown outside it.
     expect(screen.queryByText("Not in Alpha Project")).not.toBeInTheDocument();
+  });
+});
+
+describe("All projects, the projects tab and the tab paths", () => {
+  it("reads the team without a project in All projects, and shows no project warnings", async () => {
+    state.allProjects = true;
+    renderAt("/manage/teams/t1");
+    await screen.findByText("Helper Agent");
+    expect(getCalls().map(([, params]) => params)).toEqual([{ id: "t1" }]);
+    expect(screen.queryByText(/Not in/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/This team is not in/)).not.toBeInTheDocument();
+  });
+
+  it("is the shared projects tab, for entity type team", async () => {
+    renderAt("/manage/teams/t1/projects");
+    expect(await screen.findByTestId("entity-projects")).toHaveTextContent("team:t1");
+  });
+
+  it("sends an unknown tab to the chart at the bare path", async () => {
+    renderAt("/manage/teams/t1/nope");
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/manage\/teams\/t1$/));
   });
 });
 
