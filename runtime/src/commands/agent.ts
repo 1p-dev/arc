@@ -1692,11 +1692,29 @@ async function agentCommandInternalAdmitted(
             selection: { provider: outcome.provider, model: outcome.model },
             initiatedBy: "auto",
           });
-          if (outcome.thinking) {
+          // A chat started on Auto asked for the model and the effort. A chat
+          // whose route is an Auto pick asked for neither, so a level it
+          // already holds is its own and beats routing's (R3 in
+          // canon/thinking-precedence.ts): the one its starter named with
+          // `effort`, or the one it set with models(action=switch), as an
+          // arc's main chat does at setup. Auto pins the model and leaves it.
+          // Auto asks on the first turn that comes through here, and chat.send
+          // does not, so for a chat driven that way the ask comes with a
+          // teammate's or a timer's turn, after the chat has chosen. On mai
+          // (2026-11-10) it read a manager's one-line report as an arc's main
+          // chat's prompt and answered low, which then held for every turn.
+          const ownLevel = startedOnAuto ? undefined : entry.thinkingLevel;
+          if (outcome.thinking && ownLevel === undefined) {
             entry.thinkingLevel = outcome.thinking;
           }
+          const effortNote =
+            ownLevel !== undefined
+              ? `, keeping the chat's own ${ownLevel}`
+              : outcome.thinking
+                ? ` at ${outcome.thinking}`
+                : "";
           log.info(
-            `auto-model: chose ${outcome.provider}/${outcome.model}${outcome.thinking ? ` at ${outcome.thinking}` : ""} for session ${sessionKey}${outcome.route ? ` by the ${outcome.route.scope} route (rule ${outcome.route.ruleId})` : ""} (p=${outcome.probability.toFixed(2)}, by ${outcome.decidedBy} in ${outcome.latencyMs} ms)`,
+            `auto-model: chose ${outcome.provider}/${outcome.model}${effortNote} for session ${sessionKey}${outcome.route ? ` by the ${outcome.route.scope} route (rule ${outcome.route.ruleId})` : ""} (p=${outcome.probability.toFixed(2)}, by ${outcome.decidedBy} in ${outcome.latencyMs} ms)`,
           );
         } else {
           log.info(

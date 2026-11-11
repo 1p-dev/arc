@@ -2057,6 +2057,106 @@ describe("agentCommand", () => {
       });
     });
 
+    // An arc's main chat sets its own effort at setup (models, action switch).
+    // Its route's Auto pick asks later, on the first turn that comes through
+    // the agent command, and read a manager's one-line report as the prompt
+    // (mai, 2026-11-10): it must pin the model and leave the chat's level.
+    // Auto answers `medium` here, which is neither the level the chat set
+    // (`high`) nor these models' own default, so no case passes by default.
+    const reasoningCatalogue = [
+      { id: "claude-test-opus-d", name: "Opus", provider: "anthropic", reasoning: true },
+      { id: "claude-test-sonnet", name: "Sonnet", provider: "anthropic", reasoning: true },
+    ];
+    const reasoningModels = { "anthropic/claude-test-opus-d": {}, "anthropic/claude-test-sonnet": {} };
+    const autoChoosesSonnetAtMedium = () =>
+      vi.spyOn(autoModelRunModule, "runAutoModel").mockResolvedValue({
+        kind: "chosen",
+        key: "claude-test-sonnet",
+        provider: "anthropic",
+        model: "claude-test-sonnet",
+        thinking: "medium",
+        probability: 0.96,
+        ranked: [{ key: "claude-test-sonnet", probability: 0.96 }],
+        decidedBy: "typesafe/jev-1.13.0",
+        latencyMs: 182,
+      });
+    const savedEntry = (store: string) => readSessionStore<Record<string, unknown>>(store)["agent:main:main"];
+
+    it("keeps the level a chat set for itself when its route's Auto pick pins the model, and runs at it", async () => {
+      await withTempHome(async (home) => {
+        const store = path.join(home, "sessions.json");
+        writeSessionStoreSeed(store, {
+          "agent:main:main": { sessionId: "session-own-level-auto", updatedAt: Date.now(), thinkingLevel: "high" },
+        });
+        seedRoutingDefaultChain(["anthropic/claude-test-opus-d"]);
+        writeRoutingTable({ default: { auto: true, models: Object.keys(reasoningModels) } });
+        mockConfig(home, store, { models: reasoningModels });
+        vi.mocked(loadModelCatalog).mockResolvedValue(reasoningCatalogue);
+        auto = autoChoosesSonnetAtMedium();
+
+        await agentCommand({ message: "T-5712 done, the sheet is in work/.", sessionKey: "agent:main:main" }, runtime);
+
+        expect(auto).toHaveBeenCalledTimes(1);
+        expectLastRunProviderModel("anthropic", "claude-test-sonnet");
+        expect(savedEntry(store)).toMatchObject({
+          modelOverride: "claude-test-sonnet",
+          modelInitiatedBy: "auto",
+          autoModelAsked: true,
+          thinkingLevel: "high",
+        });
+
+        // The level holds on the turns after it, with Auto not asked again.
+        await agentCommand({ message: "The checker passed it.", sessionKey: "agent:main:main" }, runtime);
+        expect(auto).toHaveBeenCalledTimes(1);
+        expectLastRunProviderModel("anthropic", "claude-test-sonnet");
+        expect(getLastEmbeddedCall()?.thinkLevel).toBe("high");
+      });
+    });
+
+    it("gives a chat with no level of its own the effort its route's Auto pick chose", async () => {
+      await withTempHome(async (home) => {
+        const store = path.join(home, "sessions.json");
+        writeSessionStoreSeed(store, {
+          "agent:main:main": { sessionId: "session-no-level-auto", updatedAt: Date.now() },
+        });
+        seedRoutingDefaultChain(["anthropic/claude-test-opus-d"]);
+        writeRoutingTable({ default: { auto: true, models: Object.keys(reasoningModels) } });
+        mockConfig(home, store, { models: reasoningModels });
+        vi.mocked(loadModelCatalog).mockResolvedValue(reasoningCatalogue);
+        auto = autoChoosesSonnetAtMedium();
+
+        await agentCommand({ message: "T-5712 done, the sheet is in work/.", sessionKey: "agent:main:main" }, runtime);
+        expect(savedEntry(store)).toMatchObject({ modelOverride: "claude-test-sonnet", thinkingLevel: "medium" });
+
+        await agentCommand({ message: "The checker passed it.", sessionKey: "agent:main:main" }, runtime);
+        expect(getLastEmbeddedCall()?.thinkLevel).toBe("medium");
+      });
+    });
+
+    it("gives a chat started on Auto the effort Auto chose, over a level it held before", async () => {
+      await withTempHome(async (home) => {
+        const store = path.join(home, "sessions.json");
+        writeSessionStoreSeed(store, {
+          "agent:main:main": {
+            sessionId: "session-started-on-auto",
+            updatedAt: Date.now(),
+            autoModelPending: true,
+            thinkingLevel: "high",
+          },
+        });
+        seedRoutingDefaultChain(["anthropic/claude-test-opus-d"]);
+        mockConfig(home, store, { models: reasoningModels });
+        vi.mocked(loadModelCatalog).mockResolvedValue(reasoningCatalogue);
+        auto = autoChoosesSonnetAtMedium();
+
+        await agentCommand({ message: "Refactor the billing module", sessionKey: "agent:main:main" }, runtime);
+        expect(savedEntry(store)).toMatchObject({ modelOverride: "claude-test-sonnet", thinkingLevel: "medium" });
+
+        await agentCommand({ message: "And the tests", sessionKey: "agent:main:main" }, runtime);
+        expect(getLastEmbeddedCall()?.thinkLevel).toBe("medium");
+      });
+    });
+
     it("never asks for a chat that was not started on Auto", async () => {
       await withTempHome(async (home) => {
         const store = path.join(home, "sessions.json");
