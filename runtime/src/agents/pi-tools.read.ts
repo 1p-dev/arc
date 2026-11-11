@@ -30,7 +30,7 @@ import {
   wrapToolParamNormalization,
 } from "./pi-tools.params.js";
 import type { AnyAgentTool } from "./pi-tools.types.js";
-import { assertSandboxPath } from "./sandbox-paths.js";
+import { assertSandboxPath, resolveSandboxInputPath } from "./sandbox-paths.js";
 import type { SandboxFsBridge } from "./sandbox/fs-bridge.js";
 import { sanitizeToolResultImages } from "./tool-images.js";
 import { workspaceWriteNotice } from "./workspace-write-notice.js";
@@ -413,14 +413,22 @@ export function wrapToolWorkspaceRootGuard(tool: AnyAgentTool, root: string): An
 /**
  * Say which workspace a write landed in, on the tool's own result.
  *
- * These tools write to the agent's own workspace root and #615 does NOT change
- * that: the operator asked that the agent be told what it did rather than have
- * the destination decided for it. So the write target is untouched, and the
- * result gains a line naming the workspace -- and, when the session belongs to
- * a project and the file went to the agent's home instead, saying so outright.
+ * `write` and `edit` put the file where the path says, and #615 does NOT
+ * change that: the operator asked that the agent be told what it did rather
+ * than have the destination decided for it. A relative path is resolved in
+ * the agent's own workspace (`root`), whatever project the session is filed
+ * in; an absolute path is taken as written. So the result gains a line naming
+ * the workspace the file went to -- and, when the session belongs to a project
+ * and the file went somewhere else, saying so outright.
  *
- * The live re-run is why this exists. An agent in a project session wrote to
- * `~/.1p/workspaces/main`, succeeded, reported an ordinary absolute path,
+ * The line is about the file's own directory, never about `root`. It used to
+ * be about `root`: a session in a project that wrote into the project's
+ * workspace by absolute path was told the file had gone to the agent's
+ * workspace and not the project's, and spent a turn checking a write that had
+ * landed where it was asked to (arc on the dev host, 2026-11-11).
+ *
+ * The live re-run is why the line exists. An agent in a project session wrote
+ * to `~/.1p/workspaces/main`, succeeded, reported an ordinary absolute path,
  * and nothing anywhere contradicted it.
  */
 export function wrapToolWorkspaceWriteNotice(
@@ -433,7 +441,7 @@ export function wrapToolWorkspaceWriteNotice(
     execute: async (toolCallId, args, signal, onUpdate) => {
       const result = await tool.execute(toolCallId, args, signal, onUpdate);
       const notice = workspaceWriteNotice({
-        targetDir: root,
+        targetDir: resolveWrittenDir(args, root),
         sessionKey,
         remedy: "use workspace_write_file",
       });
@@ -450,6 +458,20 @@ export function wrapToolWorkspaceWriteNotice(
       } as typeof result;
     },
   };
+}
+
+/**
+ * The directory a `write` or `edit` call put its file in: the call's path,
+ * resolved the way the tool resolves it (`~`, a `file://` URL, relative to
+ * `root`). A call with no readable path falls back to `root`.
+ */
+function resolveWrittenDir(args: unknown, root: string): string {
+  const filePath = normalizeToolParams(args)?.path;
+  if (typeof filePath !== "string" || !filePath.trim()) {
+    return root;
+  }
+  const local = /^file:\/\//i.test(filePath) ? (trySafeFileURLToPath(filePath) ?? filePath) : filePath;
+  return path.dirname(resolveSandboxInputPath(local, root));
 }
 
 function mapContainerPathToWorkspaceRoot(params: {
