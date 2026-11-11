@@ -106,11 +106,14 @@ export function placementScope(
       candidates.push({ agentId, ...(teamRoles.length > 0 ? { teamRoles } : {}) });
     }
   } else {
+    // An agent in two of the teams is one candidate, from the first team it is found in.
+    const seen = new Set<string>();
     for (const team of teams) {
       for (const member of team.members) {
-        if (member.agentId === caller || !facts.choosable(member.agentId)) {
+        if (member.agentId === caller || seen.has(member.agentId) || !facts.choosable(member.agentId)) {
           continue;
         }
+        seen.add(member.agentId);
         if (!facts.projectAgents.has(member.agentId)) {
           notInProject.push({ agentId: member.agentId, team: teamRefOf(team) });
           continue;

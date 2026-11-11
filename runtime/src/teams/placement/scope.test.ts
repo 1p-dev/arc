@@ -57,6 +57,19 @@ describe("placement considers", () => {
     expect(ids(answer)).toEqual(["lex@Legal", "opal@Legal", "dot@Ops"]);
   });
 
+  it("each agent once, from the first of the caller's teams it is found in", () => {
+    const deals = teamOf("0a1b2c3d-0000-4000-8000-00000000000e", "Deals", [
+      { agentId: "main", role: "worker" },
+      { agentId: "lex", role: "advisor" },
+      { agentId: "ana", role: "specialist" },
+    ]);
+    const answer = placementScope({ among: "my_teams" }, facts({ teams: [LEGAL, deals] }));
+    expect(ids(answer)).toEqual(["lex@Legal", "opal@Legal"]);
+    expect(answer.ok && answer.scope.candidates[0]).toMatchObject({ agentId: "lex", role: "reviewer" });
+    // ana is not in the project: named once, from the first team.
+    expect(answer.ok && answer.scope.notInProject).toEqual([{ agentId: "ana", team: { id: LEGAL.id, name: "Legal" } }]);
+  });
+
   it("every agent the caller can start in the project, with its roles in the project's teams", () => {
     const answer = placementScope({ among: "any" }, facts());
     expect(answer).toMatchObject({ ok: true, scope: { among: "any", teams: [], wider: [] } });
