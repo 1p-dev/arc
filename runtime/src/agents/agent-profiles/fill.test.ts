@@ -2,10 +2,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { loadConfig } from "../../config/config.js";
 import { closePlayerOneDb, getPlayerOneDb } from "../../player-one-db/database.js";
 import { clearAgentProfileCache } from "../agent-registry.js";
+import { resolveAgentWorkspaceDir } from "../agent-scope.js";
+import { getDefaultConfig, PROMPT_CONFIG_FILENAME } from "../prompt-config/config.js";
 import { loadToolConfigCache } from "../tools/registry/agent-tool-config.js";
-import { fillGuessedAgentProfiles } from "./fill.js";
+import { fillGuessedAgentProfiles, wasGuessedDebuggerFromWords } from "./fill.js";
 import { guessAgentProfile, invalidateAgentProfileFactsCache } from "./guess.js";
 import { resolveAgentProfileId } from "./resolve.js";
 import { listStoredAgentProfileRows, recordChosenAgentProfile, type StoredAgentProfileRow } from "./store.js";
@@ -125,7 +128,7 @@ describe("the boot's fill of agent_profiles", () => {
 
     const result = await fillGuessedAgentProfiles();
 
-    expect(result).toEqual({ changed: 8, failed: [], registryUnreadable: false });
+    expect(result).toEqual({ changed: 8, failed: [], registryUnreadable: false, debuggerSkillsRemoved: [] });
     expect(rows()).toEqual({
       main: guessed("main"),
       scout: guessed("worker", "general"),
@@ -191,7 +194,12 @@ describe("the boot's fill of agent_profiles", () => {
   it("writes nothing the second time, and nothing for an agent whose row already says the same", async () => {
     expect((await fillGuessedAgentProfiles()).changed).toBe(2);
     getPlayerOneDb().exec("UPDATE agent_profiles SET updated_at = 'first-fill'");
-    expect(await fillGuessedAgentProfiles()).toEqual({ changed: 0, failed: [], registryUnreadable: false });
+    expect(await fillGuessedAgentProfiles()).toEqual({
+      changed: 0,
+      failed: [],
+      registryUnreadable: false,
+      debuggerSkillsRemoved: [],
+    });
     expect(updatedAt("main")).toBe("first-fill");
     expect(updatedAt("scout")).toBe("first-fill");
   });
@@ -239,6 +247,7 @@ describe("the boot's fill of agent_profiles", () => {
       changed: 2,
       failed: [{ agentId: "broken", reason: "this agent's card cannot be read" }],
       registryUnreadable: false,
+      debuggerSkillsRemoved: [],
     });
     expect(Object.keys(rows()).toSorted()).toEqual(["main", "scout"]);
   });
@@ -255,7 +264,103 @@ describe("the boot's fill of agent_profiles", () => {
     const before = rows();
     fs.writeFileSync(path.join(stateDir, "1p.json"), "{ not json");
     invalidateAgentProfileFactsCache();
-    expect(await fillGuessedAgentProfiles()).toEqual({ changed: 0, failed: [], registryUnreadable: true });
+    expect(await fillGuessedAgentProfiles()).toEqual({
+      changed: 0,
+      failed: [],
+      registryUnreadable: true,
+      debuggerSkillsRemoved: [],
+    });
     expect(rows()).toEqual(before);
+  });
+});
+
+/**
+ * Creation used to call an agent a debugger for words on its card ("testing",
+ * "qa", "bug") and write the debugger's core skill into its prompt-config.json
+ * (operator, 2026-11-11). The fill takes it out again, once an agent.
+ */
+describe("the fill undoes the debugger skills creation gave by the words on a card", () => {
+  const JOB_DEBUGGER = "job-debugger";
+
+  /** The agent's workspace as the fill resolves it, refused unless it is inside this test's state dir. */
+  function workspaceOf(agentId: string): string {
+    const dir = resolveAgentWorkspaceDir(loadConfig(), agentId);
+    expect(dir.startsWith(stateDir)).toBe(true);
+    fs.mkdirSync(dir, { recursive: true });
+    return dir;
+  }
+
+  function saveForceLoaded(agentId: string, forceLoaded: string[]): void {
+    const config = { ...getDefaultConfig("worker"), skills: { forceLoaded, hinted: ["a-hint"] } };
+    fs.writeFileSync(path.join(workspaceOf(agentId), PROMPT_CONFIG_FILENAME), `${JSON.stringify(config, null, 2)}\n`);
+  }
+
+  function savedSkills(agentId: string): { forceLoaded: string[]; hinted: string[] } {
+    return JSON.parse(fs.readFileSync(path.join(workspaceOf(agentId), PROMPT_CONFIG_FILENAME), "utf8")).skills;
+  }
+
+  it("a worker from before profiles were stored loses the skill with its first row, and nothing else", async () => {
+    register({ id: "pip", tools: { profile: "coding" } });
+    card("pip", { domain: "general", role: "worker", strengths: "A throwaway agent for testing a tool policy." });
+    saveForceLoaded("pip", ["nano-loop", JOB_DEBUGGER, "my-own-skill"]);
+
+    const result = await fillGuessedAgentProfiles();
+
+    expect(result.debuggerSkillsRemoved).toEqual(["pip"]);
+    expect(savedSkills("pip")).toEqual({ forceLoaded: ["nano-loop", "my-own-skill"], hinted: ["a-hint"] });
+    // The words no longer make it a debugger either.
+    expect(rows().pip).toEqual(guessed("worker", "general"));
+  });
+
+  it("a worker whose guessed row says debugger loses it when the guess is refreshed", async () => {
+    register({ id: "pip", tools: { profile: "coding" } });
+    plant("pip", "worker", "debugger", "guessed");
+    saveForceLoaded("pip", ["nano-loop", JOB_DEBUGGER]);
+
+    expect((await fillGuessedAgentProfiles()).debuggerSkillsRemoved).toEqual(["pip"]);
+    expect(savedSkills("pip").forceLoaded).toEqual(["nano-loop"]);
+    expect(rows().pip).toEqual(guessed("worker", "general"));
+  });
+
+  it("happens once: the skill an operator adds afterwards stays", async () => {
+    register({ id: "pip", tools: { profile: "coding" } });
+    saveForceLoaded("pip", ["nano-loop", JOB_DEBUGGER]);
+    await fillGuessedAgentProfiles();
+    expect(savedSkills("pip").forceLoaded).toEqual(["nano-loop"]);
+
+    saveForceLoaded("pip", ["nano-loop", JOB_DEBUGGER]);
+    expect((await fillGuessedAgentProfiles()).debuggerSkillsRemoved).toEqual([]);
+    expect(savedSkills("pip").forceLoaded).toEqual(["nano-loop", JOB_DEBUGGER]);
+  });
+
+  it("the built-in Debugger keeps its core skill", async () => {
+    register({ id: "debugger", tools: { profile: "coding" } });
+    saveForceLoaded("debugger", ["nano-loop", JOB_DEBUGGER]);
+
+    expect((await fillGuessedAgentProfiles()).debuggerSkillsRemoved).toEqual([]);
+    expect(savedSkills("debugger").forceLoaded).toEqual(["nano-loop", JOB_DEBUGGER]);
+    expect(rows().debugger).toEqual(guessed("worker", "debugger"));
+  });
+
+  it("a worker somebody chose a profile for is left alone", async () => {
+    register({ id: "pip", tools: { profile: "coding" } });
+    await recordChosenAgentProfile({ agentId: "pip", profile: "worker", workerKind: "debugger" });
+    saveForceLoaded("pip", ["nano-loop", JOB_DEBUGGER]);
+
+    expect((await fillGuessedAgentProfiles()).debuggerSkillsRemoved).toEqual([]);
+    expect(savedSkills("pip").forceLoaded).toEqual(["nano-loop", JOB_DEBUGGER]);
+  });
+
+  it("only a worker that is not a debugger now, with no row or a guessed debugger row, counts", () => {
+    const worker = { profile: "worker", workerKind: "general" } as const;
+    expect(wasGuessedDebuggerFromWords(undefined, worker)).toBe(true);
+    expect(wasGuessedDebuggerFromWords({ workerKind: "debugger" }, worker)).toBe(true);
+    // A row of another kind: creation never gave it the debugger's skills.
+    expect(wasGuessedDebuggerFromWords({ workerKind: "coder" }, worker)).toBe(false);
+    // Still a debugger, or not a worker at all: an operator put the skill there.
+    expect(wasGuessedDebuggerFromWords(undefined, { profile: "worker", workerKind: "debugger" })).toBe(false);
+    expect(wasGuessedDebuggerFromWords(undefined, { profile: "main" })).toBe(false);
+    expect(wasGuessedDebuggerFromWords(undefined, { profile: "coordinator" })).toBe(false);
+    expect(wasGuessedDebuggerFromWords(undefined, { profile: "public" })).toBe(false);
   });
 });

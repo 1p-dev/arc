@@ -64,6 +64,49 @@ describe("prompt-config role inference", () => {
     expect(getDefaultHintedSkills("passthrough")).toEqual([]);
   });
 
+  it("never makes an agent a debugger from the words on its card", () => {
+    // "testing", "qa", "bug" and the rest used to mean debugger, so a QA tester
+    // or a throwaway test agent was given the skill for inspecting Player One
+    // jobs (operator, 2026-11-11). Only the built-in Debugger is one, by its id.
+    for (const words of [
+      { title: "QA Tester", description: "Testing the checkout flow and filing each bug." },
+      { title: "Pip", description: "A throwaway agent for testing a restricted tool policy." },
+      { title: "Incident Responder", description: "Troubleshoot outages." },
+      { title: "Debugger", description: "Finds the bug." },
+    ]) {
+      const hint = inferSkillsRoleHint({ domain: "general", ...words });
+      expect(hint, words.title).not.toBe("debugger");
+      expect(buildForgedSkillsConfig({ domain: "general", ...words }).forceLoaded, words.title).not.toContain(
+        "job-debugger",
+      );
+    }
+    expect(inferSkillsRoleHint({ title: "Test Engineer", description: "Automates browser tests." })).toBe("coder");
+    expect(inferSkillsRoleHint({ agentId: "debugger" })).toBe("debugger");
+    expect(getDefaultForceLoadedSkills("debugger")).toContain("job-debugger");
+  });
+
+  it("gives job-debugger to no agent but the Debugger the operator asks for", () => {
+    // "Nothing should add that debugger thing, it should be done manually"
+    // (operator, 2026-11-11). The one holder is the agent the /debug command
+    // makes on demand; a job test that needs the skill brings it and takes it
+    // away again (dev-skills/testing-live).
+    for (const id of [
+      "main",
+      "coordinator",
+      "general",
+      "coder",
+      "writer",
+      "designer",
+      "researcher",
+      "sysadmin",
+      "flowdown-compiler",
+      "a-forged-agent",
+    ]) {
+      expect(getDefaultForceLoadedSkills(id), id).not.toContain("job-debugger");
+      expect(getDefaultHintedSkills(id), id).not.toContain("job-debugger");
+    }
+  });
+
   it("keeps Engram outside ordinary skill and tool defaults", () => {
     expect(inferSkillsRoleHint({ agentId: "engram" })).toBe("engram");
     expect(inferPromptConfigRoleHint({ agentId: "engram" })).toBe("engram");

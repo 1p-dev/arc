@@ -276,7 +276,7 @@ describe("the agent_profiles rows of agents agent_create made", () => {
     const result = await fillAtBoot();
     const after = await carriedByAll();
 
-    expect(result).toEqual({ changed: 4, failed: [], registryUnreadable: false });
+    expect(result).toEqual({ changed: 4, failed: [], registryUnreadable: false, debuggerSkillsRemoved: [] });
     expect(await rows()).toEqual({
       main: guessed("main"),
       scout: guessed("worker", "general"),

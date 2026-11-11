@@ -94,13 +94,18 @@ export const AGENT_PROFILES: Readonly<Record<AgentProfileId, AgentProfileDefinit
     promptConfig: "active",
     blocks: EVERY_BLOCK,
   },
-  /** Orchestrates jobs and workers. schedule-router and editing-documents are found by context_search. */
+  /**
+   * Orchestrates jobs and workers. schedule-router and editing-documents are
+   * found by context_search. The skill for inspecting how a job ran is not
+   * hinted here: nothing gives it to an agent, and whoever needs it loads it
+   * by name (operator, 2026-11-11).
+   */
   coordinator: {
     toolGroup: "coordinator",
     forceLoadedTools: LEAN_TOOL_KERNEL,
     hintedTools: [],
     forceLoadedSkills: [...NANO_BASELINE, ...NANO_CONFIG, ...SECURITY, "job-coordinator"],
-    hintedSkills: ["job-debugger", "plan-update", "synthesize", ...COMMON_HINTS],
+    hintedSkills: ["plan-update", "synthesize", ...COMMON_HINTS],
     promptConfig: "active",
     blocks: EVERY_BLOCK,
   },

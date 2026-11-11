@@ -936,6 +936,13 @@ function includesAny(haystack: string, needles: readonly string[]): boolean {
  * Forge-created agents have friendly IDs like `stella` that do not line up with
  * ROLE_*_DEFAULTS keys. We infer from the human-facing fields instead so blank
  * Forge agents can still inherit the right default stack.
+ *
+ * The words never make an agent a debugger: that kind is the built-in Debugger
+ * agent alone, by its id. Its stack force-loads the skill for inspecting how a
+ * Player One job ran, and a card that said "testing", "qa" or "bug" used to get
+ * it too, so a QA tester or a throwaway test agent carried that skill on every
+ * call (operator, 2026-11-11). Such an agent now takes whichever later kind its
+ * words suggest, or general.
  */
 export function inferSkillsRoleHint(params: {
   agentId?: string;
@@ -988,21 +995,6 @@ export function inferSkillsRoleHint(params: {
     ])
   ) {
     return "sysadmin";
-  }
-
-  if (
-    includesAny(haystack, [
-      "debugger",
-      "quality assurance",
-      "qa",
-      "test engineer",
-      "testing",
-      "troubleshoot",
-      "incident",
-      "bug",
-    ])
-  ) {
-    return "debugger";
   }
 
   if (
@@ -1430,6 +1422,33 @@ export async function stripDeprecatedHintedFromConfig(
     return { changed: false, removed: [] };
   }
   await writePromptConfig(workspaceDir, next);
+  return { changed: true, removed };
+}
+
+/**
+ * Remove the named skills from an agent's persisted `skills.forceLoaded` and
+ * rewrite the file, leaving every other entry as it is. For a caller that
+ * undoes, once, something creation wrote there (the agent-profiles fill); a
+ * name retired for everyone belongs in `DEPRECATED_FORCE_LOADED_SKILLS`
+ * instead, which the boot strips on every start.
+ */
+export async function removeForceLoadedSkillsFromConfig(
+  workspaceDir: string,
+  names: readonly string[],
+): Promise<{ changed: boolean; removed: string[] }> {
+  const config = await readPromptConfig(workspaceDir);
+  const forceLoaded = config?.skills?.forceLoaded;
+  if (!config?.skills || !Array.isArray(forceLoaded)) {
+    return { changed: false, removed: [] };
+  }
+  const removed = forceLoaded.filter((name) => names.includes(name));
+  if (removed.length === 0) {
+    return { changed: false, removed: [] };
+  }
+  await writePromptConfig(workspaceDir, {
+    ...config,
+    skills: { ...config.skills, forceLoaded: forceLoaded.filter((name) => !names.includes(name)) },
+  });
   return { changed: true, removed };
 }
 

@@ -533,6 +533,11 @@ export function runPlayerOneBootSequence({
         if (profileFill.changed > 0) {
           log.info(`[agent-profiles] changed ${profileFill.changed} guessed agent profile row(s)`);
         }
+        if (profileFill.debuggerSkillsRemoved.length > 0) {
+          log.info(
+            `[agent-profiles] the debugger's skills left the force-loaded list of ${profileFill.debuggerSkillsRemoved.join(", ")}: creation gave them by the words on the card`,
+          );
+        }
         for (const failure of profileFill.failed) {
           log.warn(`[agent-profiles] no profile could be guessed for ${failure.agentId}: ${failure.reason}`);
         }

@@ -138,6 +138,7 @@ vi.mock("../agents/agent-profiles/fill.js", () => ({
     changed: 0,
     failed: [],
     registryUnreadable: false,
+    debuggerSkillsRemoved: [],
   }),
 }));
 vi.mock("../connections/material-projector.js", () => ({

@@ -250,7 +250,8 @@ describe("getEffectiveSkillsConfig", () => {
         "nano-agent-security",
         "job-coordinator",
       ],
-      hinted: ["job-debugger", "plan-update", "synthesize", "things-we-can-do"],
+      // No job-debugger: nothing hints or force-loads it by default (operator, 2026-11-11).
+      hinted: ["plan-update", "synthesize", "things-we-can-do"],
     });
 
     // An id in no role map -- every Forge-created worker.
