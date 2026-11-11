@@ -139,6 +139,106 @@ describe("chat abort persistence", () => {
 });
 
 /**
+ * A chat's first turn is registered for Stop before its session exists: the
+ * gateway holds the run's id where the session's id belongs
+ * (`sessionId: entry?.sessionId ?? clientRunId` in chat.send). The session the
+ * run then creates has an id the stop never saw, so matching on the id alone
+ * wrote no notice at all, and the stopped reply read as one that simply ended
+ * (mai, 2026-11-11: a Stop on the first turn of a chat the web chat had just
+ * opened).
+ */
+describe("a stop asked for before the run's session had an id", () => {
+  beforeEach(() => {
+    __testing.reset();
+    abortRecordTesting.reset();
+  });
+
+  function queueFirstTurnStop(sessionKey: string) {
+    queuePendingChatAbortPersistence({
+      runId: "run-first",
+      // What chat.send records when the chat has no session yet.
+      sessionId: "run-first",
+      sessionKey,
+      abortOrigin: "rpc",
+      abortReason: "user_stop",
+    });
+  }
+
+  it("writes the notice into the session that run created, matched on the chat's key", () => {
+    const harness = createSessionManagerHarness();
+    queueFirstTurnStop("agent:main:dashboard:new-chat");
+    const stoppedAt = __testing.peek("run-first")?.queuedAt;
+
+    expect(
+      persistPendingChatAbortToSessionManager({
+        runId: "run-first",
+        sessionId: "session-made-by-the-run",
+        sessionKey: "agent:main:dashboard:new-chat",
+        sessionFile: "/tmp/session-made-by-the-run.jsonl",
+        sessionManager: harness.sessionManager,
+      }),
+    ).toBe(true);
+
+    expect(harness.entries).toHaveLength(1);
+    expect(harness.entries[0]?.message).toMatchObject({
+      content: [{ type: "text", text: "[Response interrupted by user]" }],
+      playerOneSystem: { type: "abort", data: { reason: "user_stop", interruptedAt: stoppedAt } },
+    });
+    expect(__testing.peek("run-first")).toBeUndefined();
+  });
+
+  it("writes nothing into another chat's session", () => {
+    const harness = createSessionManagerHarness();
+    queueFirstTurnStop("agent:main:dashboard:new-chat");
+
+    expect(
+      persistPendingChatAbortToSessionManager({
+        runId: "run-first",
+        sessionId: "session-of-another-chat",
+        sessionKey: "agent:main:dashboard:another-chat",
+        sessionFile: "/tmp/session-of-another-chat.jsonl",
+        sessionManager: harness.sessionManager,
+      }),
+    ).toBe(false);
+    // Nor when the caller cannot say which chat its run belongs to.
+    expect(
+      persistPendingChatAbortToSessionManager({
+        runId: "run-first",
+        sessionId: "session-of-another-chat",
+        sessionFile: "/tmp/session-of-another-chat.jsonl",
+        sessionManager: harness.sessionManager,
+      }),
+    ).toBe(false);
+
+    expect(harness.entries).toHaveLength(0);
+    // The stop is kept for the run it was asked of.
+    expect(__testing.peek("run-first")).toBeDefined();
+  });
+
+  it("still holds a stop queued with a session id to that session, whatever the key", () => {
+    const harness = createSessionManagerHarness();
+    queuePendingChatAbortPersistence({
+      runId: "run-known",
+      sessionId: "session-known",
+      sessionKey: "agent:main:dashboard:chat",
+      abortOrigin: "rpc",
+      abortReason: "user_stop",
+    });
+
+    expect(
+      persistPendingChatAbortToSessionManager({
+        runId: "run-known",
+        sessionId: "session-other",
+        sessionKey: "agent:main:dashboard:chat",
+        sessionFile: "/tmp/session-other.jsonl",
+        sessionManager: harness.sessionManager,
+      }),
+    ).toBe(false);
+    expect(harness.entries).toHaveLength(0);
+  });
+});
+
+/**
  * A3 (0.3.206). The transcript notice this module writes is for the person
  * reading the chat. The job layer needs the same fact and has no way to reach
  * it: `subagent_ended` cannot tell an operator stop from a quiet death, which

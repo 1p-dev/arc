@@ -4794,6 +4794,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         persistPendingChatAbortToSessionManager({
           runId: params.runId,
           sessionId: params.sessionId,
+          ...(params.sessionKey ? { sessionKey: params.sessionKey } : {}),
           sessionFile: params.sessionFile,
           sessionManager,
         });
