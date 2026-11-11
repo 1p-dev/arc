@@ -44,6 +44,11 @@ export function teamNotFoundMessage(ref: string): string {
   return `There is no team "${ref.trim()}" in this chat's project: team takes a team's id or name from team_list. An arc's own team is arcTeam, not team. No session was created.`;
 }
 
+/** The refusal when who is to be considered cannot be read: the teams, the project or the agents. */
+export function placementUnreadMessage(reason: string): string {
+  return `Placement could not read who to consider (${reason}). Name the agent with agentId to start one. No session was created.`;
+}
+
 export function teamRefOf(team: Pick<Team, "id" | "name">): TeamRef {
   return { id: team.id, name: team.name };
 }

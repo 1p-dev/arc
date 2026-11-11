@@ -1,19 +1,21 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { validateAgentParams } from "../../gateway/protocol/index.js";
+import { registerLogTransport, resetLogger, setLoggerOverride } from "../../logging/logger.js";
 import type { ArcTeamFields } from "../../sessions/arc-team.js";
 import {
   buildTeamChatInboundSystemContext,
   type TeamChatCausalChain,
   type TeamChatRecord,
 } from "../../sessions/team-chat.js";
-import { placeWork } from "../../teams/placement/placement.runtime.js";
+import { placeWork, type PlacementDeps } from "../../teams/placement/placement.runtime.js";
 import { chooserOf, judgeOf, LEGAL, OPS, testAgents } from "../../teams/placement/placement.test-helpers.js";
 import type { PlacementRequest } from "../../teams/placement/types.js";
+import type { Team } from "../../teams/types.js";
 import type { DeliverSessionInputParams } from "../session-input/types.js";
 
 /**
@@ -33,7 +35,29 @@ const AGENTS = ["main", "lex", "opal", "dot", "general"];
 let projectAgents = new Set(AGENTS);
 let tempDir = "";
 
+// Every log record, as the file logger is handed it. Registered before any
+// line is written: a subsystem logger takes its transports when it first logs.
+const records: string[] = [];
+const logged = (evt: string) => records.filter((record) => record.includes(`"evt":"${evt}"`));
+let unregisterLog: () => void = () => undefined;
+let logDir = "";
+
+beforeAll(() => {
+  logDir = fs.mkdtempSync(path.join(os.tmpdir(), "team-chat-placement-log-"));
+  setLoggerOverride({ level: "info", file: path.join(logDir, "gateway.log") });
+  unregisterLog = registerLogTransport((record) => {
+    records.push(JSON.stringify(record));
+  });
+});
+
+afterAll(() => {
+  unregisterLog();
+  resetLogger();
+  fs.rmSync(logDir, { recursive: true, force: true });
+});
+
 beforeEach(() => {
+  records.length = 0;
   tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "team-chat-placement-"));
   setTeamChatDbPathForTests(path.join(tempDir, "team-chat.db"));
   projectAgents = new Set(AGENTS);
@@ -56,7 +80,15 @@ const config = {
 const STARTER = "agent:main:subagent:contracts";
 
 function harness(
-  params: { starter?: Partial<SessionEntry>; fits?: Record<string, number>; chain?: TeamChatCausalChain } = {},
+  params: {
+    starter?: Partial<SessionEntry>;
+    fits?: Record<string, number>;
+    chain?: TeamChatCausalChain;
+    /** The project's teams as the store answers them, or a store that fails. */
+    teams?: () => readonly Team[];
+    /** The placement service's own deps, over the decision model the fits stand in for. */
+    placement?: Partial<PlacementDeps>;
+  } = {},
 ) {
   const calls: Array<{ method: string; params?: Record<string, unknown> }> = [];
   const delivered: DeliverSessionInputParams[] = [];
@@ -68,6 +100,7 @@ function harness(
     return { ok: true };
   });
   const rows: Record<string, Partial<SessionEntry>> = { [STARTER]: params.starter ?? {} };
+  const listTeams = vi.fn(params.teams ?? (() => [LEGAL, OPS]));
   const execute = createAgentChatRuntime(
     {
       agentSessionKey: STARTER,
@@ -97,7 +130,7 @@ function harness(
         recordLed: vi.fn(async () => undefined),
       },
       teams: {
-        list: () => [LEGAL, OPS],
+        list: listTeams,
         writeSessionTeam: vi.fn(async (write) => {
           teamWrites.push(write);
           return true;
@@ -109,6 +142,7 @@ function harness(
             judge: judgeOf(params.fits ?? { lex: 0.9, opal: 0.3 }),
             runChat: vi.fn() as never,
             agents: testAgents,
+            ...params.placement,
           });
         }),
       },
@@ -120,7 +154,7 @@ function harness(
     const input = delivered[index]?.input;
     return input?.kind === "user" ? input.teamChat?.record : undefined;
   };
-  return { execute, calls, created, record, arcWrites, teamWrites, placed, delivered };
+  return { execute, calls, created, record, arcWrites, teamWrites, placed, delivered, listTeams };
 }
 
 const start = (extra: Record<string, unknown> = {}) => ({
@@ -462,4 +496,93 @@ describe("the start's team arguments are refused, with the alternative", () => {
       error: expect.stringMatching(new RegExp(`^send does not accept ${key}\\. `)),
     });
   });
+});
+
+// A team is advice. A start that names its agent worked before teams and
+// never depends on the teams store; a start to be placed refuses with a
+// sentence before it knows whom to consider, and falls back to General after.
+describe("when what placement reads fails", () => {
+  const unreadable = () => {
+    throw new Error("database is locked");
+  };
+
+  it("a start that names its agent from a chat in a team starts it in no team, with one warning", async () => {
+    const { execute, created, teamWrites } = harness({ starter: { team: LEGAL.id }, teams: unreadable });
+    const result = await execute(start({ agentId: "opal" }));
+
+    expect(result.details).toMatchObject({ status: "accepted", sessionKey: expect.stringMatching(/^agent:opal:/) });
+    expect(result.details).not.toHaveProperty("team");
+    expect(created()).toEqual(["opal"]);
+    expect(teamWrites).toEqual([]);
+    expect(logged("start-team-unread")).toHaveLength(1);
+  });
+
+  it.each([
+    ["the teams", { teams: unreadable }, "database is locked"],
+    ["the agents", { placement: { agents: unreadable } }, "database is locked"],
+  ])("a start to be placed is refused with a sentence when %s cannot be read", async (_case, extra, reason) => {
+    const { execute, created } = harness({ starter: { team: LEGAL.id }, ...extra });
+    const result = await execute(start());
+
+    expect(result.details).toEqual({
+      status: "error",
+      error: `Placement could not read who to consider (${reason}). Name the agent with agentId to start one. No session was created.`,
+    });
+    expect(created()).toEqual([]);
+  });
+
+  it("a start to be placed is refused with a sentence when the project cannot be read", async () => {
+    __testing.setAgentProjectScopeResolver(() => {
+      throw new Error("projects store unreadable");
+    });
+    const { execute, created } = harness({ starter: { team: LEGAL.id } });
+    const result = await execute(start());
+
+    expect(result.details).toMatchObject({
+      status: "error",
+      error: expect.stringMatching(/^Placement could not read who to consider \(projects store unreadable\)\./),
+    });
+    expect(created()).toEqual([]);
+  });
+
+  it.each([
+    [
+      "the model choice throws",
+      {
+        chooser: () => ({
+          choose: () => {
+            throw new Error("routing table unreadable");
+          },
+          noModelReason: () => undefined,
+        }),
+      },
+      "routing table unreadable",
+    ],
+    [
+      "the chat route throws",
+      {
+        chooser: () => chooserOf("chat"),
+        runChat: vi.fn(async () => {
+          throw new Error("chat route crashed");
+        }) as never,
+      },
+      "chat route crashed",
+    ],
+  ])(
+    "once whom to consider is known, General takes the work when %s, with the reason",
+    async (_case, extra, reason) => {
+      const { execute, created } = harness({ starter: { team: LEGAL.id }, placement: extra });
+      const result = await execute(start());
+
+      expect(created()).toEqual(["general"]);
+      expect(result.details).toMatchObject({
+        status: "accepted",
+        placement: {
+          chosen: { agentId: "general" },
+          decidedBy: "fallback",
+          note: `Placement could not ask a model (${reason}), so General was started as the fallback.`,
+        },
+      });
+    },
+  );
 });

@@ -45,8 +45,15 @@ import {
   type KeyedPlacementCandidate,
   type PlacementAgentCard,
 } from "./decide.js";
-import { placementScope } from "./scope.js";
-import type { PlacementAnswer, PlacementFallbackReason, PlacementOutcome, PlacementRequest } from "./types.js";
+import { placementScope, placementUnreadMessage } from "./scope.js";
+import type {
+  PlacementAnswer,
+  PlacementChoice,
+  PlacementFallbackReason,
+  PlacementOutcome,
+  PlacementRequest,
+  PlacementScope,
+} from "./types.js";
 
 const log = createSubsystemLogger("teams/placement");
 
@@ -159,10 +166,20 @@ async function askChatModel(
     : { ok: false, reason: run.reason };
 }
 
-/** Choose who does the work, or say why no one was chosen; a refusal only for a request that names no team or no scope. */
-export async function placeWork(request: PlacementRequest, deps: PlacementDeps = PRODUCTION): Promise<PlacementAnswer> {
+type FallBack = (
+  reason: PlacementFallbackReason,
+  extra?: Partial<PlacementOutcome> & { detail?: string },
+) => PlacementOutcome;
+
+/** Who is considered, General when it can take the work, and the agents as placement read them. */
+function readScope(
+  request: PlacementRequest,
+  deps: PlacementDeps,
+):
+  | { ok: true; scope: PlacementScope; general?: PlacementChoice; agentOf: (agentId: string) => PlacementAgent }
+  | { ok: false; message: string } {
   const readAgent = deps.agents(request.model);
-  const known = new Map<string, ReturnType<typeof readAgent>>();
+  const known = new Map<string, PlacementAgent>();
   const agentOf = (agentId: string) => {
     let agent = known.get(agentId);
     if (!agent) {
@@ -183,17 +200,81 @@ export async function placeWork(request: PlacementRequest, deps: PlacementDeps =
   if (!scoped.ok) {
     return scoped;
   }
-  const { scope } = scoped;
   const general =
     request.callerAgentId !== PLACEMENT_FALLBACK_AGENT_ID &&
     request.projectAgents.has(PLACEMENT_FALLBACK_AGENT_ID) &&
-    choosable(PLACEMENT_FALLBACK_AGENT_ID)
-      ? { agentId: PLACEMENT_FALLBACK_AGENT_ID }
-      : undefined;
-  const fallBack = (
-    reason: PlacementFallbackReason,
-    extra: Partial<PlacementOutcome> & { detail?: string } = {},
-  ): PlacementOutcome => {
+    choosable(PLACEMENT_FALLBACK_AGENT_ID);
+  return {
+    ok: true,
+    scope: scoped.scope,
+    agentOf,
+    ...(general ? { general: { agentId: PLACEMENT_FALLBACK_AGENT_ID } } : {}),
+  };
+}
+
+/** The best fit the model names within the scope, or the fallback and why. */
+async function decide(
+  request: PlacementRequest,
+  deps: PlacementDeps,
+  scope: PlacementScope,
+  agentOf: (agentId: string) => PlacementAgent,
+  fallBack: FallBack,
+): Promise<PlacementOutcome> {
+  if (scope.candidates.length === 0) {
+    return fallBack("no-candidates");
+  }
+  const keyed = keyPlacementCandidates(scope.candidates, (agentId) => agentOf(agentId).card);
+  const brief = placementBriefText(request.brief);
+  const chooser = deps.chooser(request.model);
+  const choice = chooser.choose();
+  if (!choice) {
+    return fallBack("not-asked", { detail: chooser.noModelReason() ?? "no model can answer for team placement" });
+  }
+  const asked =
+    choice.kind === "judgement"
+      ? await askDecisionModel(deps, request.model, choice, brief, keyed)
+      : await askChatModel(deps, request.model, choice, brief, keyed);
+  if (!asked.ok) {
+    return fallBack("not-asked", { detail: asked.reason });
+  }
+  const verdict = placementVerdict(keyed, asked.scores, choice.kind);
+  const next = verdict.next.map(placementChoiceOf);
+  if (!verdict.chosen) {
+    return fallBack(verdict.scored ? "no-fit" : "not-scored", { model: asked.model, next });
+  }
+  return {
+    scope,
+    chosen: placementChoiceOf(verdict.chosen),
+    decidedBy: choice.kind === "judgement" ? "decision model" : "chat model",
+    model: asked.model,
+    next,
+  };
+}
+
+/**
+ * Choose who does the work, or say why no one was chosen. A failure before
+ * the scope is known has nothing to fall back within, so it refuses with a
+ * sentence, as a request that names no team or no scope does; one after it
+ * still gives the work to General, with the reason.
+ */
+export async function placeWork(request: PlacementRequest, deps: PlacementDeps = PRODUCTION): Promise<PlacementAnswer> {
+  let read: ReturnType<typeof readScope>;
+  try {
+    read = readScope(request, deps);
+  } catch (error) {
+    const reason = reasonOf(error, "the agents could not be read");
+    log.warn("team placement: who to consider could not be read", {
+      evt: "team-placement-unread",
+      agentId: request.callerAgentId,
+      error: reason,
+    });
+    return { ok: false, message: placementUnreadMessage(reason) };
+  }
+  if (!read.ok) {
+    return read;
+  }
+  const { scope, general, agentOf } = read;
+  const fallBack: FallBack = (reason, extra = {}) => {
     const { detail, ...rest } = extra;
     return {
       scope,
@@ -204,41 +285,13 @@ export async function placeWork(request: PlacementRequest, deps: PlacementDeps =
       fallback: { reason, ...(detail ? { detail } : {}) },
     };
   };
-  if (scope.candidates.length === 0) {
-    return answered(fallBack("no-candidates"), request);
+  let outcome: PlacementOutcome;
+  try {
+    outcome = await decide(request, deps, scope, agentOf, fallBack);
+  } catch (error) {
+    outcome = fallBack("not-asked", { detail: reasonOf(error, "the model could not be asked") });
   }
-  const keyed = keyPlacementCandidates(scope.candidates, (agentId) => agentOf(agentId).card);
-  const brief = placementBriefText(request.brief);
-  const chooser = deps.chooser(request.model);
-  const choice = chooser.choose();
-  if (!choice) {
-    return answered(
-      fallBack("not-asked", { detail: chooser.noModelReason() ?? "no model can answer for team placement" }),
-      request,
-    );
-  }
-  const asked =
-    choice.kind === "judgement"
-      ? await askDecisionModel(deps, request.model, choice, brief, keyed)
-      : await askChatModel(deps, request.model, choice, brief, keyed);
-  if (!asked.ok) {
-    return answered(fallBack("not-asked", { detail: asked.reason }), request);
-  }
-  const verdict = placementVerdict(keyed, asked.scores, choice.kind);
-  const next = verdict.next.map(placementChoiceOf);
-  if (!verdict.chosen) {
-    return answered(fallBack(verdict.scored ? "no-fit" : "not-scored", { model: asked.model, next }), request);
-  }
-  return answered(
-    {
-      scope,
-      chosen: placementChoiceOf(verdict.chosen),
-      decidedBy: choice.kind === "judgement" ? "decision model" : "chat model",
-      model: asked.model,
-      next,
-    },
-    request,
-  );
+  return answered(outcome, request);
 }
 
 /** Every placement logs one line: who was chosen, by which path, with what fit, for tuning the floors. Never the brief. */

@@ -234,6 +234,43 @@ describe("no clear fit goes to General", () => {
   });
 });
 
+describe("a failure is an answer, never a throw", () => {
+  it("before whom to consider is known: a refusal with a sentence", async () => {
+    const answer = await placeWork(
+      request(),
+      deps({
+        agents: () => {
+          throw new Error("the registry could not be read");
+        },
+      }),
+    );
+    expect(answer).toEqual({
+      ok: false,
+      message:
+        "Placement could not read who to consider (the registry could not be read). Name the agent with agentId to start one. No session was created.",
+    });
+  });
+
+  it("after it: General, with the reason", async () => {
+    const answer = await placeWork(
+      request(),
+      deps({
+        chooser: () => {
+          throw new Error("the routing table could not be read");
+        },
+      }),
+    );
+    expect(answer).toMatchObject({
+      ok: true,
+      outcome: {
+        chosen: { agentId: "general" },
+        decidedBy: "fallback",
+        fallback: { reason: "not-asked", detail: "the routing table could not be read" },
+      },
+    });
+  });
+});
+
 describe("placement never widens the search by itself", () => {
   it("asks only about the scope's members, and names the wider choice for the caller to make", async () => {
     const judge = vi.fn(judgeOf({ dot: 0.95 }));

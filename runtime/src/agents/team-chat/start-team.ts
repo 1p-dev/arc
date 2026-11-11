@@ -17,12 +17,15 @@
  * before this runs (`sessions/arc-team.ts`).
  */
 
+import { formatErrorMessage } from "../../infra/errors.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { DEFAULT_AGENT_ID, normalizeAgentId } from "../../routing/session-key.js";
 import { writeSessionCoreTeam } from "../../sessions/session-core-team.js";
-import { findTeam, teamNotFoundMessage, teamRefOf } from "../../teams/placement/scope.js";
+import { findTeam, placementUnreadMessage, teamNotFoundMessage, teamRefOf } from "../../teams/placement/scope.js";
 import {
   PLACEMENT_AMONG,
   type PlacementAmong,
+  type PlacementAnswer,
   type PlacementChoice,
   type PlacementDecidedBy,
   type PlacementOutcome,
@@ -35,6 +38,8 @@ import { jsonResult } from "../tools/common.js";
 import { redactTeamChatMessage, type TeamChatRuntimeDeps } from "./runtime-thread.js";
 import type { AgentChatRuntimeOptions, AgentChatToolContext } from "./target.js";
 
+const log = createSubsystemLogger("agents/team-chat");
+
 /** As long as `team_list`'s `team_id`: a team's id or its name. */
 const TEAM_REF_MAX_LENGTH = 128;
 
@@ -45,7 +50,16 @@ export const START_TEAM_DEPS: TeamChatRuntimeDeps["teams"] = {
     return listed.ok ? listed.teams : [];
   },
   writeSessionTeam: writeSessionCoreTeam,
-  place: async (request) => (await import("../../teams/placement/placement.runtime.js")).placeWork(request),
+  place: async (request): Promise<PlacementAnswer> => {
+    try {
+      return await (await import("../../teams/placement/placement.runtime.js")).placeWork(request);
+    } catch (error) {
+      // The service answers its own failures; this is it not loading at all.
+      const reason = formatErrorMessage(error);
+      log.warn("team chat: placement could not run", { evt: "start-team-placement-failed", error: reason });
+      return { ok: false, message: placementUnreadMessage(reason) };
+    }
+  },
 };
 
 /** One agent as the result names it: by id, with its team's name and its role there. */
@@ -177,6 +191,25 @@ export function placementView(outcome: PlacementOutcome, callerAgentId: string, 
   };
 }
 
+/** The project's agents and teams, or why they could not be read. */
+function readProjectTeams(
+  context: AgentChatToolContext,
+  deps: TeamChatRuntimeDeps,
+):
+  | { ok: true; project: ReturnType<TeamChatRuntimeDeps["resolveAgentProjectScope"]>; teams: readonly Team[] }
+  | { ok: false; reason: string } {
+  try {
+    const project = deps.resolveAgentProjectScope({
+      cfg: context.cfg,
+      requesterSessionKey: context.requesterSessionKey,
+      requesterAgentId: context.requesterAgentId,
+    });
+    return { ok: true, project, teams: deps.teams.list(project.projectId) };
+  } catch (error) {
+    return { ok: false, reason: formatErrorMessage(error) };
+  }
+}
+
 /**
  * The agent a start is for and the team it works in, or the result that ends
  * the start: a refusal, or placement with no one to start.
@@ -203,12 +236,18 @@ export async function resolveStartTeam(params: {
   if (named && !shape.team && !starterTeamId) {
     return { ok: true, value: { agentId: named } };
   }
-  const project = deps.resolveAgentProjectScope({
-    cfg: context.cfg,
-    requesterSessionKey: context.requesterSessionKey,
-    requesterAgentId: context.requesterAgentId,
-  });
-  const teams = deps.teams.list(project.projectId);
+  const read = readProjectTeams(context, deps);
+  if (!read.ok) {
+    // A team is advice: a start that names its agent goes ahead in no team,
+    // as it did before teams; one that is to be placed has no one to place among.
+    log.warn("team chat: a start's teams could not be read", {
+      evt: "start-team-unread",
+      named: Boolean(named),
+      error: read.reason,
+    });
+    return named ? { ok: true, value: { agentId: named } } : refuse(placementUnreadMessage(read.reason));
+  }
+  const { project, teams } = read;
   const namedTeam = shape.team ? findTeam(teams, shape.team) : undefined;
   const starterTeam = starterTeamId ? teams.find((team) => team.id === starterTeamId) : undefined;
   if (named) {
