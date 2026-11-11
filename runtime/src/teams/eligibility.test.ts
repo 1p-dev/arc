@@ -62,8 +62,8 @@ describe("the live facts read the composed registration", () => {
     rmSync(directory, { recursive: true, force: true });
   });
 
-  it("an agent on a connected instance may be a member; a sandboxed one may not", () => {
-    registerAgentsForTeamsTest(directory, [
+  it("an agent on a connected instance may be a member; a sandboxed one may not", async () => {
+    await registerAgentsForTeamsTest(directory, [
       { id: "main", default: true },
       { id: "peer-bot", runtime: { type: "a2a" } },
       { id: "kiosk", sandbox: { mode: "all" } },

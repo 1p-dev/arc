@@ -26,12 +26,12 @@ async function call(method: string, params: unknown) {
   return { ok, result, error };
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   directory = mkdtempSync(join(tmpdir(), "player-one-teams-rpc-"));
   setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setSystemAgentIds([]);
   registerTeamProjectEntityPresenceCheck();
-  registerAgentsForTeamsTest(directory, [
+  await registerAgentsForTeamsTest(directory, [
     { id: "main", default: true },
     { id: "scout" },
     { id: "kiosk", sandbox: { mode: "all" } },
