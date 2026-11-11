@@ -32,22 +32,51 @@ describe("team text is checked once where it comes in", () => {
     expect(checkTeamText("summary", "")).toEqual({ ok: true, value: "" });
   });
 
-  it.each([
-    ["name", "Legal\nreview"],
-    ["role", "man\rager"],
-    ["title", "Reviewer\u0000"],
-    ["summary", "one\u001bline"],
-    ["description", "bell\u0007"],
-    ["description", "del\u007f"],
-  ] as Array<[TeamTextField, string]>)("a control character in the %s is refused (%j)", (field, value) => {
-    expect(checkTeamText(field, value)).toMatchObject({ ok: false, code: "team_text_invalid", field });
-  });
+  const ALL_FIELDS: TeamTextField[] = ["name", "role", "title", "summary", "description"];
+
+  /** One character of each class no field may hold, placed inside the text, where trimming cannot take it away. */
+  const NEVER_ALLOWED: Array<[string, string]> = [
+    ["a C0 control", "\u0000"],
+    ["a C0 control", "\u001b"],
+    ["DEL", "\u007f"],
+    ["a C1 control", "\u0080"],
+    ["a C1 control", "\u009f"],
+    ["NEL (U+0085)", "\u0085"],
+    ["the line separator (U+2028)", "\u2028"],
+    ["the paragraph separator (U+2029)", "\u2029"],
+    ["a bidi embedding (U+202A)", "\u202a"],
+    ["a bidi override (U+202E)", "\u202e"],
+    ["a bidi isolate (U+2066)", "\u2066"],
+    ["a bidi isolate's end (U+2069)", "\u2069"],
+  ];
+
+  it.each(ALL_FIELDS.flatMap((field) => NEVER_ALLOWED.map(([label, char]) => [field, label, char] as const)))(
+    "the %s refuses %s",
+    (field, _label, char) => {
+      expect(checkTeamText(field, `Le${char}gal`)).toMatchObject({ ok: false, code: "team_text_invalid", field });
+    },
+  );
+
+  it.each(ALL_FIELDS.filter((field) => field !== "description"))(
+    "the %s is one line: a newline, a carriage return or a tab inside it is refused",
+    (field) => {
+      for (const char of ["\n", "\r", "\t"]) {
+        expect(checkTeamText(field, `Le${char}gal`)).toMatchObject({ ok: false, field });
+      }
+    },
+  );
 
   it("a description keeps its line breaks and tabs", () => {
     expect(checkTeamText("description", "First line\n\tSecond line\r\nThird")).toEqual({
       ok: true,
       value: "First line\n\tSecond line\r\nThird",
     });
+  });
+
+  it("text in any script, right-to-left included, and the joiners an emoji needs are taken", () => {
+    for (const value of ["فريق قانوني", "צוות", "Équipe légale", "👩\u200d⚖️ Legal", "法务团队"]) {
+      expect(checkTeamText("name", value)).toEqual({ ok: true, value });
+    }
   });
 
   it("checks only the fields given, in order, and stops at the first refusal", () => {

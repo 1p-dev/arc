@@ -6,7 +6,11 @@
  * Lengths are counted in characters (code points), so a name in any script
  * gets the same allowance. A name, role, title or summary is one line; a
  * description may hold line breaks and tabs. No field may hold any other
- * control character: none can be drawn, and a stray one breaks the chart.
+ * control character (C0, DEL, C1, which holds U+0085), the Unicode line and
+ * paragraph separators (U+2028, U+2029), or a bidi embedding, override or
+ * isolate (U+202A to U+202E, U+2066 to U+2069): none can be drawn, a stray
+ * one breaks the chart, and a bidi control makes an agent's text read in an
+ * order other than the one it is stored in.
  */
 
 import { isValidAgentId, normalizeAgentId } from "../routing/session-key.js";
@@ -22,10 +26,16 @@ const LIMIT_OF: Readonly<Record<TeamTextField, number>> = {
   title: TEAM_LIMITS.title,
 };
 
-// eslint-disable-next-line no-control-regex -- matching control characters is the point
-const CONTROL_ONE_LINE = /[\u0000-\u001f\u007f]/;
-// eslint-disable-next-line no-control-regex -- matching control characters is the point
-const CONTROL_MULTI_LINE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
+/**
+ * What no field may hold: C0 but the tab, LF and CR; DEL and C1 (U+0085
+ * among them); the line and paragraph separators; the bidi embeddings,
+ * overrides and isolates. Escapes, so the source shows each range.
+ */
+const NEVER_IN_TEXT = String.raw`\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069`;
+/** A description may hold a tab and line breaks. */
+const CONTROL_MULTI_LINE = new RegExp(`[${NEVER_IN_TEXT}]`);
+/** A name, role, title or summary is one line, without a tab. */
+const CONTROL_ONE_LINE = new RegExp(`[${NEVER_IN_TEXT}\\t\\n\\r]`);
 
 export type TextCheck = { ok: true; value: string } | TeamRefusal;
 
@@ -53,8 +63,8 @@ export function checkTeamText(field: TeamTextField, raw: string): TextCheck {
     return teamRefusal(
       "team_text_invalid",
       field === "description"
-        ? "The description holds a control character; only line breaks and tabs are allowed. Remove it and try again."
-        : `The ${field} must be one line of text without control characters. Remove them and try again.`,
+        ? "The description holds a control or text-direction character; only line breaks and tabs are allowed. Remove it and try again."
+        : `The ${field} must be one line of text without control or text-direction characters. Remove them and try again.`,
       field,
     );
   }
