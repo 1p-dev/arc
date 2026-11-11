@@ -95,6 +95,8 @@
         "adaptive": true,
         "note": "Thinks as Qianfan serves it; the plan documents no thinking switch.",
       },
+      // The model's public release, as the other providers' rows of the family record it.
+      "releasedAt": "2026-08-13",
       "tagline": "DeepSeek's V4 Pro GA on Qianfan's Token Plan",
       "description": "DeepSeek V4 Pro (0813 GA) on Baidu Qianfan's Token Plan: DeepSeek's model for complex reasoning, deep analysis and multi-step agent work, with a 1M-token context, billed from the plan's quota.",
     },

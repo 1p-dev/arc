@@ -84,8 +84,8 @@
       "forcedToolChoice": false,
       // Claude Opus 5.5's public release, as anthropic.jsonc records it.
       "releasedAt": "2026-09-22",
-      "tagline": "Anthropic's flagship Claude, through OpenRouter",
-      "description": "Claude Opus 5.5 through OpenRouter: Anthropic's flagship for long-running agentic coding and knowledge work, with a 1M-token context, 128K output and vision, at Anthropic's own price. $4/$20 per 1M tokens, $0.20 cache reads, $5 cache writes.",
+      "tagline": "Anthropic's Opus, for long-running agentic coding, through OpenRouter",
+      "description": "Claude Opus 5.5 through OpenRouter: Anthropic's Opus for long-running agentic coding and knowledge work, with a 1M-token context, 128K output and vision, at Anthropic's own price. $4/$20 per 1M tokens, $0.20 cache reads, $5 cache writes.",
       "docs": "https://openrouter.ai/anthropic/claude-opus-5.5",
       // Anthropic's models overview, "Reliable knowledge cutoff": Jun 2026
       // (platform.claude.com/docs/en/models/overview)
@@ -121,7 +121,7 @@
       "forcedToolChoice": false,
       // Claude Fable 5.2's public release, as anthropic.jsonc records it.
       "releasedAt": "2026-11-09",
-      "tagline": "Mythos-class Claude, at twice Opus 5.5's price, through OpenRouter",
+      "tagline": "Top-tier Claude for demanding reasoning and long-horizon agentic work, through OpenRouter",
       "description": "Claude Fable 5.2 through OpenRouter: the Mythos-class tier above Opus, which Anthropic reports is a step above Opus 5.5 in almost all the capabilities it evaluated, built for demanding reasoning and long-horizon agentic work, with a 1M-token context, 128K output and vision, at Anthropic's own price. At twice Opus 5.5's price, route it at work that earns it. $8/$40 per 1M tokens, $0.20 cache reads, $10 cache writes.",
       "docs": "https://openrouter.ai/anthropic/claude-fable-5.2",
       // Anthropic's models overview, "Reliable knowledge cutoff": Jun 2026

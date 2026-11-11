@@ -109,8 +109,8 @@
       "forcedToolChoice": false,
       // Claude Opus 5.5's public release, as anthropic.jsonc records it.
       "releasedAt": "2026-09-22",
-      "tagline": "Anthropic's flagship Claude, through Vercel AI Gateway",
-      "description": "Claude Opus 5.5 through Vercel AI Gateway: Anthropic's flagship for long-running agentic coding and knowledge work, with a 1M-token context, 128K output and vision, at Anthropic's own price. Adaptive thinking is always on. $4/$20 per 1M tokens, $0.20 cache reads, $5 cache writes.",
+      "tagline": "Anthropic's Opus, for long-running agentic coding, through Vercel AI Gateway",
+      "description": "Claude Opus 5.5 through Vercel AI Gateway: Anthropic's Opus for long-running agentic coding and knowledge work, with a 1M-token context, 128K output and vision, at Anthropic's own price. Adaptive thinking is always on. $4/$20 per 1M tokens, $0.20 cache reads, $5 cache writes.",
       "docs": "https://vercel.com/ai-gateway/models/claude-opus-5.5",
       // Anthropic's models overview, "Reliable knowledge cutoff": Jun 2026
       // (platform.claude.com/docs/en/models/overview)
@@ -119,8 +119,7 @@
     // Claude. https://ai-gateway.vercel.sh/v1/models (read 2026-11-09): anthropic/claude-fable-5.2, context_window
     // 1000000, max_tokens 128000, $8/$40, cache read $0.20, cache write $10, effort low, medium, high, xhigh and max (so
     // max is offered here, unlike on the Fable 5.1 row, written when Vercel stopped at xhigh). Anthropic says it always
-    // thinks, so there is no off, and it refuses a forced tool choice (anthropic.jsonc). It sits beside Fable 5.1 until
-    // the Anthropic rows move; no live call has been made.
+    // thinks, so there is no off, and it refuses a forced tool choice (anthropic.jsonc). No live call has been made.
     {
       "id": "anthropic/claude-fable-5.2",
       "name": "Claude Fable 5.2",
@@ -152,49 +151,9 @@
       "forcedToolChoice": false,
       // Claude Fable 5.2's public release, as anthropic.jsonc records it.
       "releasedAt": "2026-11-09",
-      "tagline": "Mythos-class Claude, at twice Opus 5.5's price, through Vercel",
+      "tagline": "Top-tier Claude for demanding reasoning and long-horizon agentic work, through Vercel",
       "description": "Claude Fable 5.2 through Vercel AI Gateway: the Mythos-class tier above Opus, which Anthropic reports is a step above Opus 5.5 in almost all the capabilities it evaluated, built for demanding reasoning and long-horizon agentic work, with a 1M-token context, 128K output and vision, at Anthropic's own price. At twice Opus 5.5's price, route it at work that earns it. $8/$40 per 1M tokens, $0.20 cache reads, $10 cache writes.",
       "docs": "https://vercel.com/ai-gateway/models/claude-fable-5.2",
-      // Anthropic's models overview, "Reliable knowledge cutoff": Jun 2026
-      // (platform.claude.com/docs/en/models/overview)
-      "knowledgeCutoff": "2026-06",
-    },
-    // Claude. Anthropic says it always thinks ({type:"disabled"} returns a 400, anthropic.jsonc), so there is no off.
-    // Vercel lists its effort up to xhigh and no max, so max is not offered here. It refuses a forced tool choice.
-    {
-      "id": "anthropic/claude-fable-5.1",
-      "name": "Claude Fable 5.1",
-      "family": "claude-fable-5.1",
-      "api": "anthropic-messages",
-      "reasoning": true,
-      "input": ["text", "image"],
-      "contextWindow": 1000000,
-      "maxTokens": 128000,
-      // $10/$50; cache reads $0.25; five-minute cache writes $12.50.
-      "cost": { "input": 10, "output": 50, "cacheRead": 0.25, "cacheWrite": 12.5 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 9, Claude Fable 5.1 high (adaptive) index 51.2;
-      // speed 3 at low, 15.05 s for 500 tokens on Anthropic.
-      "grades": { "power": 9, "speed": 3 },
-      "tokenizerFamily": "vercel-anthropic-4.7+",
-      "capabilities": { "agentic": "native", "coding": "native", "reasoning": "native" },
-      "effort": {
-        "levels": ["low", "medium", "high", "xhigh", "adaptive"],
-        "native": "adaptive",
-        "default": "high",
-        "adaptive": true,
-        "note": "Always thinks; reasoning cannot be switched off. Effort goes up to xhigh on Vercel.",
-      },
-      "compat": { "anthropicAdaptiveThinking": true },
-      // Anthropic's adaptive generation refuses non-default sampling parameters
-      // (platform.claude.com/docs/en/models/sonnet-5-5/migration-guide, read 2026-09-28), and our requests have always
-      // dropped temperature, top_p and top_k for this row.
-      "refusedParams": ["temperature", "top_p", "top_k"],
-      "forcedToolChoice": false,
-      // Claude Fable 5.1's public release, as anthropic.jsonc records it.
-      "releasedAt": "2026-09-01",
-      "tagline": "Mythos-class Claude, at 2.5x Opus 5.5's price, through Vercel",
-      "description": "Claude Fable 5.1 through Vercel AI Gateway: Anthropic's previous Fable model, in the Mythos-class tier above Opus, with a 1M-token context, 128K output and vision, at Anthropic's own price. At 2.5x Opus 5.5's price, route it at work that earns it. $10/$50 per 1M tokens, $0.25 cache reads, $12.50 cache writes.",
-      "docs": "https://vercel.com/ai-gateway/models/claude-fable-5.1",
       // Anthropic's models overview, "Reliable knowledge cutoff": Jun 2026
       // (platform.claude.com/docs/en/models/overview)
       "knowledgeCutoff": "2026-06",
@@ -628,7 +587,10 @@
     "anthropic/claude-opus-4.8": "anthropic/claude-opus-5.5",
     "anthropic/claude-opus-5": "anthropic/claude-opus-5.5",
     // Claude Fable 5 ($10/$50, $1 cache reads) -> Fable 5.1 ($10/$50, $0.25 cache reads).
-    "anthropic/claude-fable-5": "anthropic/claude-fable-5.1",
+    "anthropic/claude-fable-5": "anthropic/claude-fable-5.2",
+    // Fable 5.1 (2026-09-01) -> Fable 5.2 (2026-11-09) on vercel-ai-gateway: $10/$50 down to $8/$40 and the newer model, the same
+    // context, output and inputs, and no newer runtime needed for this row (the Anthropic rows are gated, so Fable 5.1
+    // stays there). "anthropic/claude-fable-5.1": "anthropic/claude-fable-5.2",
     // Claude Sonnet 5 -> Sonnet 5.5 (2026-09-28): the same $2/$10, $0.20 cache reads and $2.50 cache writes, and the
     // newer model. Claude Sonnet 4, 4.5 and 4.6 ($3/$15) went to Sonnet 5, so they go one step on, to Sonnet 5.5.
     "anthropic/claude-sonnet-5": "anthropic/claude-sonnet-5.5",

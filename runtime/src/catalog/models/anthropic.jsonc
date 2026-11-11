@@ -107,7 +107,7 @@
       // 400. It takes tools normally, so this must NEVER be graded tool-use: "unsupported".
       "forcedToolChoice": false,
       "releasedAt": "2026-09-22",
-      "tagline": "Flagship Claude for long-running agentic coding and knowledge work",
+      "tagline": "Claude Opus for long-running agentic coding and knowledge work",
       "description": "Claude Opus 5.5 (22 Sep 2026): Anthropic's latest Opus, built for long-running agentic coding and knowledge work. Anthropic reports it performs at Fable 5.1's level on most work, ahead of it on agentic coding, knowledge work and computer use, and about 40% cheaper to run than Opus 5 on typical workloads. Sharper reading of charts, diagrams and screenshots. 1M-token context, 128K output, adaptive thinking always on. $4/$20 per 1M tokens with $0.20 cache reads.",
       "docs": "https://platform.claude.com/docs/en/models/opus-5-5/overview",
       // Anthropic's models overview, "Reliable knowledge cutoff": Jun 2026
@@ -202,7 +202,7 @@
       // route.
       "forcedToolChoice": false,
       "releasedAt": "2026-11-09",
-      "tagline": "For demanding reasoning and long-horizon agentic work, at twice Opus 5.5's price",
+      "tagline": "Top-tier Claude for demanding reasoning and long-horizon agentic work",
       "description": "Claude Fable 5.2 (9 Nov 2026): the Mythos-class tier above Opus, which Anthropic reports is a step above Opus 5.5 in almost all the capabilities it evaluated. Built for demanding reasoning and long-horizon agentic work: agent sessions that run for hours, multistep research, and analysis carried through to a finished document, spreadsheet or deck. It succeeds Fable 5.1 at a lower price, $8/$40 per 1M tokens with $0.20 cache reads (from $10/$50 and $0.25), and Anthropic reports it generates output up to 30% faster. 1M-token context, 128K output, adaptive thinking always on. Twice Opus 5.5's input/output price, and Anthropic's advice is to start with Opus for most workloads, so route it at work that earns it. It is not available under zero data retention unless Anthropic has authorised it.",
       "docs": "https://platform.claude.com/docs/en/models/fable-5-2/overview",
       // The model page, "Reliable knowledge cutoff": Jun 2026.

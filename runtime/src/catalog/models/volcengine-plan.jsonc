@@ -228,6 +228,8 @@
         "adaptive": true,
         "note": "Thinks by default; the plan documents no way to turn it off.",
       },
+      // The model's public release, as the other providers' rows of the family record it.
+      "releasedAt": "2026-06-01",
       "tagline": "MiniMax's M3, served on Volcengine's Coding Plan",
       "description": "MiniMax M3 as served on Volcengine's Coding Plan: MiniMax's agentic coding model with image input, billed from the plan's quota.",
     },
@@ -310,6 +312,8 @@
         "default": "high",
         "note": "Thinking is on or off here; its depth is Volcengine's default.",
       },
+      // The model's public release, as the other providers' rows of the family record it.
+      "releasedAt": "2026-09-10",
       "tagline": "DeepSeek's light multimodal flagship on the Coding Plan",
       "description": "DeepSeek V4.1 Flash as served on Volcengine's Coding Plan: a 552B-parameter MoE with image input, a 1M-token context and thinking on by default, billed from the plan's quota.",
     },
@@ -365,6 +369,8 @@
         "default": "high",
         "note": "Thinking is on or off here; its depth is Volcengine's default.",
       },
+      // The model's public release, as the other providers' rows of the family record it.
+      "releasedAt": "2026-08-13",
       "tagline": "DeepSeek's agentic V4 Pro on the Coding Plan",
       "description": "DeepSeek V4 Pro as served on Volcengine's Coding Plan: DeepSeek's stronger agent model with broad world knowledge and a 1M-token context. It draws the plan's quota faster, so Volcengine suggests it for hard problems.",
     },
@@ -449,6 +455,8 @@
         "adaptive": true,
         "note": "Always thinks; thinking cannot be turned off on this plan.",
       },
+      // The model's public release, as the other providers' rows of the family record it.
+      "releasedAt": "2026-07-16",
       "tagline": "Moonshot's K3 flagship, heavy on plan quota",
       "description": "Kimi K3 as served on Volcengine's Coding Plan: Moonshot AI's flagship with native vision, a 1M-token context and always-on thinking. It draws the plan's quota fastest, so Volcengine advises it for Pro subscribers only.",
     },

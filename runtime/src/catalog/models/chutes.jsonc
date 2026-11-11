@@ -177,6 +177,8 @@
         "adaptive": true,
         "note": "Chutes documents no reasoning control; the model thinks at its own depth.",
       },
+      // The model's public release, as the other providers' rows of the family record it.
+      "releasedAt": "2026-02-16",
       "tagline": "Qwen's large Qwen3.5 MoE in a confidential enclave",
       "description": "Qwen3.5 397B A17B on Chutes: Qwen's large Qwen3.5 MoE with a 256K-token context, image input and 65K output, run in a trusted execution environment. $0.45/$3 per 1M tokens, $0.045 cached.",
       "docs": "https://chutes.ai/app/chute/51a4284a-a5a0-5e44-a9cc-6af5a2abfbcf",

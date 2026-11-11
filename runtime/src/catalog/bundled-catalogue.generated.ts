@@ -11,8 +11,8 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 200,
-  "news": "## New models and providers\\n\\n### New models\\n\\nNewest first:\\n\\n- **Claude Fable 5.2**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **GPT-6.1 Terra**, on OpenAI, OpenRouter, Venice and Vercel AI Gateway.\\n- **Claude Haiku 5.5**, on Anthropic, Anthropic on Vertex and Amazon Bedrock.\\n- **GPT-6.1 Sol**, on OpenAI, OpenRouter, Venice, Vercel AI Gateway and OpenCode Zen.\\n- **Claude Sonnet 5.5**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, OpenRouter, Venice and Vercel AI Gateway.\\n- **Eleven v4 and Eleven v4 Turbo**, on ElevenLabs: its most expressive speech models, in 85 languages, with v4 Turbo the low-latency one for spoken replies. Live calls keep Eleven Flash v2.5 for now.\\n- **Claude Opus 5.5**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **GPT-6 Sol and GPT-6 Luna**, on OpenAI, OpenAI Codex, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway, and Luna on OpenCode Go too.\\n- **MiMo V2.6 Pro and MiMo V2.6 Flash**, on Xiaomi MiMo and OpenCode Go.\\n- **Grok 4.7**, on xAI, GitHub Copilot and OpenRouter.\\n- **Doubao Seed 2.1 Pro, Seed 2.1 Lite and Seed Evolving**, on the Volcengine Coding Plan.\\n- **Qwen3.8 Max and Qwen3.8 Flash**, on Alibaba Model Studio and OpenCode Go.\\n- **Nemotron 3.5 Lightning** and **Nemotron 3 Nano Omni**, on NVIDIA.\\n- **Qwen3.7 Plus and Qwen3.7 Flash**, on Alibaba Model Studio.\\n- **Mistral Medium 3.5 and Mistral Small 4**, on Mistral.\\n- **Venice Uncensored 1.2**, on Venice, and **MiniMax M2.7**, on MiniMax.\\n- For voice and embeddings: **GPT Realtime 2.1** and **GPT Transcribe** on OpenAI, **Grok TTS** and **Grok Voice Transcribe 2.0** on xAI, **Voxtral Mini Transcribe 2** on Mistral, **Gemini Embedding 2** on Google and **Voyage 4** on Voyage.\\n\\n### New providers\\n\\n- **Amazon Bedrock**, at Bedrock's own prices: connect a Bedrock API key under Providers, or keep your server's AWS credentials. Claude Opus 5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.1, GLM 5.3, Kimi K3 and Amazon Nova 2 Lite come through the Global inference profile, and Mistral Large 3 and DeepSeek V3.2 In-Region. What is listed depends on your region: all nine in US East (N. Virginia), US East (Ohio) and US West (Oregon); elsewhere only the Claude models and Kimi K3, with Sonnet 5.5 not in Tokyo or Osaka, where AWS states no price for it, and Kimi K3 only in the regions its AWS model card lists; none in AWS GovCloud or China. Other Bedrock models are no longer listed (see Replaced models for saved choices).\\n- **Player One Provider** transcribes your voice notes, included with Player One and on from the start. It only transcribes voice.\\n- Connect the rest under Admin, Models, Providers, Add provider, More providers: OpenCode Zen and OpenCode Go, Vercel AI Gateway, Venice, Together AI, Chutes, Synthetic, Hugging Face, DeepSeek, Mistral, MiniMax, Xiaomi MiMo, Alibaba Model Studio, the Volcengine Coding Plan, the Qianfan Token Plan and NVIDIA.\\n\\n### Replaced models\\n\\nA saved choice moves to the new model on its own:\\n\\n- Claude Haiku 4.5 moves to Claude Haiku 5.5, on Anthropic, Anthropic on Vertex and Amazon Bedrock.\\n- On Amazon Bedrock, Global choices of Claude Opus 4.5, 4.6, 4.7, 4.8 and Opus 5 move to Claude Opus 5.5, Sonnet 4, 4.5, 4.6 and Sonnet 5 to Claude Sonnet 5.5, and Fable 5 to Fable 5.1. Any other Bedrock choice the catalogue does not carry is never moved: a regional (\`us.\`, \`eu.\`) or In-Region one would send its data elsewhere on a Global model, and another Global one is a different model. It stays saved and is refused, with the model to choose instead, until you pick one.\\n- Claude Sonnet 5 moves to Claude Sonnet 5.5, except on GitHub Copilot and OpenCode Zen, where Sonnet 5 stays.\\n- Eleven v3 moves to Eleven v4, which now narrates. Voices cloned before Eleven v4 may need retraining in ElevenLabs to sound their best.\\n- Claude Opus 5 and Claude Opus 4.8 move to Claude Opus 5.5.\\n- GPT-5.5 and the GPT-5.6 models move to GPT-6 Sol and GPT-6 Luna, except GPT-5.6 Terra on OpenAI and Vercel AI Gateway, which moves to GPT-6.1 Terra, and GPT-5.5 Pro moves to GPT-6 Astra.\\n- Grok 4.6 and Grok 4.5 move to Grok 4.7.\\n- Gemini 3.7, 3.6 and 3.5 Flash move to Gemini 3.8 Flash.\\n- GLM 5.2 and GLM 5.1 move to GLM 5.3, and DeepSeek V4 Flash to DeepSeek V4.1 Flash.\\n- GPT Image 1 moves to GPT Image 2.\\n- GPT-4o mini Transcribe, GPT-4o Transcribe and Whisper move to GPT Transcribe, on OpenAI.\\n\\n### New model pages\\n\\nUnder Admin, Models: **Voice Models**, **Embedding Models** and **Judgement Models**, a **Vision** tab in Image Models, and a **Web Search** tab in Agent Models.",
+  "revision": 202,
+  "news": "## New models and providers\\n\\n### New models\\n\\nNewest first:\\n\\n- **Claude Fable 5.2**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **GPT-6.1 Terra**, on OpenAI, OpenRouter, Venice and Vercel AI Gateway.\\n- **Claude Haiku 5.5**, on Anthropic, Anthropic on Vertex and Amazon Bedrock.\\n- **GPT-6.1 Sol**, on OpenAI, OpenRouter, Venice, Vercel AI Gateway and OpenCode Zen.\\n- **Claude Sonnet 5.5**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, OpenRouter, Venice and Vercel AI Gateway.\\n- **Eleven v4 and Eleven v4 Turbo**, on ElevenLabs: its most expressive speech models, in 85 languages, with v4 Turbo the low-latency one for spoken replies. Live calls keep Eleven Flash v2.5 for now.\\n- **Claude Opus 5.5**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **GPT-6 Sol and GPT-6 Luna**, on OpenAI, OpenAI Codex, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway, and Luna on OpenCode Go too.\\n- **MiMo V2.6 Pro and MiMo V2.6 Flash**, on Xiaomi MiMo and OpenCode Go.\\n- **Grok 4.7**, on xAI, GitHub Copilot and OpenRouter.\\n- **Doubao Seed 2.1 Pro, Seed 2.1 Lite and Seed Evolving**, on the Volcengine Coding Plan.\\n- **Qwen3.8 Max and Qwen3.8 Flash**, on Alibaba Model Studio and OpenCode Go.\\n- **Nemotron 3.5 Lightning** and **Nemotron 3 Nano Omni**, on NVIDIA.\\n- **Qwen3.7 Plus and Qwen3.7 Flash**, on Alibaba Model Studio.\\n- **Mistral Medium 3.5 and Mistral Small 4**, on Mistral.\\n- **Venice Uncensored 1.2**, on Venice, and **MiniMax M2.7**, on MiniMax.\\n- For voice and embeddings: **GPT Realtime 2.1** and **GPT Transcribe** on OpenAI, **Grok TTS** and **Grok Voice Transcribe 2.0** on xAI, **Voxtral Mini Transcribe 2** on Mistral, **Gemini Embedding 2** on Google and **Voyage 4** on Voyage.\\n\\n### New providers\\n\\n- **Amazon Bedrock**, at Bedrock's own prices: connect a Bedrock API key under Providers, or keep your server's AWS credentials. Claude Opus 5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.1, GLM 5.3, Kimi K3 and Amazon Nova 2 Lite come through the Global inference profile, and Mistral Large 3 and DeepSeek V3.2 In-Region. What is listed depends on your region: all nine in US East (N. Virginia), US East (Ohio) and US West (Oregon); elsewhere only the Claude models and Kimi K3, with Sonnet 5.5 not in Tokyo or Osaka, where AWS states no price for it, and Kimi K3 only in the regions its AWS model card lists; none in AWS GovCloud or China. Other Bedrock models are no longer listed (see Replaced models for saved choices).\\n- **Player One Provider** transcribes your voice notes, included with Player One and on from the start. It only transcribes voice.\\n- Connect the rest under Admin, Models, Providers, Add provider, More providers: OpenCode Zen and OpenCode Go, Vercel AI Gateway, Venice, Together AI, Chutes, Synthetic, Hugging Face, DeepSeek, Mistral, MiniMax, Xiaomi MiMo, Alibaba Model Studio, the Volcengine Coding Plan, the Qianfan Token Plan and NVIDIA.\\n\\n### Replaced models\\n\\nA saved choice moves to the new model on its own:\\n\\n- Claude Fable 5.1 moves to Claude Fable 5.2, on Anthropic on Vertex, Amazon Bedrock, OpenCode Zen and Vercel AI Gateway.\\n- Claude Haiku 4.5 moves to Claude Haiku 5.5, on Anthropic, Anthropic on Vertex and Amazon Bedrock.\\n- On Amazon Bedrock, Global choices of Claude Opus 4.5, 4.6, 4.7, 4.8 and Opus 5 move to Claude Opus 5.5, Sonnet 4, 4.5, 4.6 and Sonnet 5 to Claude Sonnet 5.5, and Fable 5 to Fable 5.1. Any other Bedrock choice the catalogue does not carry is never moved: a regional (\`us.\`, \`eu.\`) or In-Region one would send its data elsewhere on a Global model, and another Global one is a different model. It stays saved and is refused, with the model to choose instead, until you pick one.\\n- Claude Sonnet 5 moves to Claude Sonnet 5.5, except on GitHub Copilot and OpenCode Zen, where Sonnet 5 stays.\\n- Eleven v3 moves to Eleven v4, which now narrates. Voices cloned before Eleven v4 may need retraining in ElevenLabs to sound their best.\\n- Claude Opus 5 and Claude Opus 4.8 move to Claude Opus 5.5.\\n- GPT-5.5 and the GPT-5.6 models move to GPT-6 Sol and GPT-6 Luna, except GPT-5.6 Terra on OpenAI and Vercel AI Gateway, which moves to GPT-6.1 Terra, and GPT-5.5 Pro moves to GPT-6 Astra.\\n- Grok 4.6 and Grok 4.5 move to Grok 4.7.\\n- Gemini 3.7, 3.6 and 3.5 Flash move to Gemini 3.8 Flash.\\n- GLM 5.2 and GLM 5.1 move to GLM 5.3, and DeepSeek V4 Flash to DeepSeek V4.1 Flash.\\n- GPT Image 1 moves to GPT Image 2.\\n- GPT-4o mini Transcribe, GPT-4o Transcribe and Whisper move to GPT Transcribe, on OpenAI.\\n\\n### New model pages\\n\\nUnder Admin, Models: **Voice Models**, **Embedding Models** and **Judgement Models**, a **Vision** tab in Image Models, and a **Web Search** tab in Agent Models.",
   "newsHistory": [],
   "providers": [
     {
@@ -22,8 +22,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "anthropic",
-      "sha256": "9b7ac89863a61a191995673475d05837991e595ae944ab6705a68102ed1a85fe",
-      "url": "anthropic.9b7ac89863a61a19.json"
+      "sha256": "19fd27b39d599255ae800f582e9e9fc1a15278b9377038421782f7870b3c64db",
+      "url": "anthropic.19fd27b39d599255.json"
     },
     {
       "id": "openai",
@@ -77,8 +77,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "venice",
-      "sha256": "8384d4a71d0d3ceeac27b5c6d4e1eb9897f4780d34532f35889bf1841abdd34a",
-      "url": "venice.8384d4a71d0d3cee.json"
+      "sha256": "5b3652e8f9a24629e77a6af5941237f813ee57b375042c1ccca6c4e611b160f4",
+      "url": "venice.5b3652e8f9a24629.json"
     },
     {
       "id": "xiaomi",
@@ -97,8 +97,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "chutes",
-      "sha256": "fa40fb8547fb2307fb67f25ecdecccf3116cde649604f428e269c3e5ad5eeb6c",
-      "url": "chutes.fa40fb8547fb2307.json"
+      "sha256": "a308148116df7604406e4e926f3c57e23d4dbb19bbc7d59d15f2e7e3c4900c7e",
+      "url": "chutes.a308148116df7604.json"
     },
     {
       "id": "mistral",
@@ -127,23 +127,23 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "openrouter",
-      "sha256": "0550f169296268e4ecce5498496bcb8b79699afca7842379b59bfb25c8c39ec1",
-      "url": "openrouter.0550f169296268e4.json"
+      "sha256": "89f8601ef5d14f06995c65eb6e5c71e6fadec49a7a335e01e99f28ab7eab6b9c",
+      "url": "openrouter.89f8601ef5d14f06.json"
     },
     {
       "id": "anthropic-vertex",
-      "sha256": "925aa3ba201920064c461bcde0410be1395fa6d60ae6590e144fc16705f5fcaa",
-      "url": "anthropic-vertex.925aa3ba20192006.json"
+      "sha256": "2833a962be0649a5bbff5bcebb4c1085419510a6018176f665a2aeb66b3c0012",
+      "url": "anthropic-vertex.2833a962be0649a5.json"
     },
     {
       "id": "volcengine-plan",
-      "sha256": "05a92553371315b1396e416d51137c5e6a08ce415e8ec9602268afec820692ae",
-      "url": "volcengine-plan.05a92553371315b1.json"
+      "sha256": "9fefdf6e57ce6c7902ab735bbc4b02ea4a717fdf7cd5e7d019d01dd77ef5a450",
+      "url": "volcengine-plan.9fefdf6e57ce6c79.json"
     },
     {
       "id": "vercel-ai-gateway",
-      "sha256": "db442fece6add98b6ec5e6ab0844449322a7e7fa700b7cc9a63b0fcef2642bd9",
-      "url": "vercel-ai-gateway.db442fece6add98b.json"
+      "sha256": "d5bca18f53cf73f00b74023a9f66f58ba191c9cb4f9d639ff660688fbb2a2f93",
+      "url": "vercel-ai-gateway.d5bca18f53cf73f0.json"
     },
     {
       "id": "minimax",
@@ -157,13 +157,13 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "qianfan-token-plan",
-      "sha256": "9310e516956ea66f8e030692734d7e65591ca512b23ae25e2aaa6eb9ede0d1eb",
-      "url": "qianfan-token-plan.9310e516956ea66f.json"
+      "sha256": "16ff2e59ee5c30e27e0acd94357d8ea3b60fa48ad6bf508dfb0828b5cf6c6a3d",
+      "url": "qianfan-token-plan.16ff2e59ee5c30e2.json"
     },
     {
       "id": "opencode",
-      "sha256": "56c7eb9f268f338b0c230f83b2347a305b62ad9531127414b7dadb599a6b462c",
-      "url": "opencode.56c7eb9f268f338b.json"
+      "sha256": "673b35d9fce58721f975e0fa631150371309077e6e65f5918ae7dd6ed2ff1531",
+      "url": "opencode.673b35d9fce58721.json"
     },
     {
       "id": "opencode-go",
@@ -177,13 +177,13 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "github-copilot",
-      "sha256": "899085c9c41f3f45b29499584a1e3b4a5745de6d6c9c1f663bb7b9ffe4b6c045",
-      "url": "github-copilot.899085c9c41f3f45.json"
+      "sha256": "d6bec27195a08c963e9c15cc9f5ef83a10bbf377f60c0e857fcda9377f0b31c1",
+      "url": "github-copilot.d6bec27195a08c96.json"
     },
     {
       "id": "amazon-bedrock",
-      "sha256": "c9cb1e8e33ba2f5dc555ac2e287d22d5c7c667ffc7603cd95aeaf52e2bc3e4a4",
-      "url": "amazon-bedrock.c9cb1e8e33ba2f5d.json"
+      "sha256": "7ee3e881b9992341703b9203334db88247c3249b368a965653d65c52d1ce1007",
+      "url": "amazon-bedrock.7ee3e881b9992341.json"
     },
     {
       "id": "elevenlabs",
@@ -241,16 +241,18 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     "claude-opus-5.5": {
       "name": "Claude Opus 5.5",
       "grades": {
-        "reasoning": 9
+        "overall": 10,
+        "reasoning": 9,
+        "coding": 10
       },
-      "evidence": "maker-reported",
+      "evidence": "independent",
       "reference": "anthropic/claude-opus-5-5"
     },
     "claude-fable-5.1": {
       "name": "Claude Fable 5.1",
       "grades": {
         "overall": 9,
-        "reasoning": 8,
+        "reasoning": 9,
         "coding": 10,
         "agent": 9
       },
@@ -264,6 +266,11 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     "claude-fable-5.2": {
       "name": "Claude Fable 5.2",
+      "grades": {
+        "overall": 10,
+        "reasoning": 10
+      },
+      "evidence": "independent",
       "reference": "anthropic/claude-fable-5-2"
     },
     "claude-sonnet-5.5": {
@@ -1030,7 +1037,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "systemRoleMessages": true,
       "forcedToolChoice": false,
       "releasedAt": "2026-09-22",
-      "tagline": "Flagship Claude for long-running agentic coding and knowledge work",
+      "tagline": "Claude Opus for long-running agentic coding and knowledge work",
       "description": "Claude Opus 5.5 (22 Sep 2026): Anthropic's latest Opus, built for long-running agentic coding and knowledge work. Anthropic reports it performs at Fable 5.1's level on most work, ahead of it on agentic coding, knowledge work and computer use, and about 40% cheaper to run than Opus 5 on typical workloads. Sharper reading of charts, diagrams and screenshots. 1M-token context, 128K output, adaptive thinking always on. $4/$20 per 1M tokens with $0.20 cache reads.",
       "docs": "https://platform.claude.com/docs/en/models/opus-5-5/overview",
       "knowledgeCutoff": "2026-06"
@@ -1107,7 +1114,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "systemRoleMessages": true,
       "forcedToolChoice": false,
       "releasedAt": "2026-11-09",
-      "tagline": "For demanding reasoning and long-horizon agentic work, at twice Opus 5.5's price",
+      "tagline": "Top-tier Claude for demanding reasoning and long-horizon agentic work",
       "description": "Claude Fable 5.2 (9 Nov 2026): the Mythos-class tier above Opus, which Anthropic reports is a step above Opus 5.5 in almost all the capabilities it evaluated. Built for demanding reasoning and long-horizon agentic work: agent sessions that run for hours, multistep research, and analysis carried through to a finished document, spreadsheet or deck. It succeeds Fable 5.1 at a lower price, $8/$40 per 1M tokens with $0.20 cache reads (from $10/$50 and $0.25), and Anthropic reports it generates output up to 30% faster. 1M-token context, 128K output, adaptive thinking always on. Twice Opus 5.5's input/output price, and Anthropic's advice is to start with Opus for most workloads, so route it at work that earns it. It is not available under zero data retention unless Anthropic has authorised it.",
       "docs": "https://platform.claude.com/docs/en/models/fable-5-2/overview",
       "knowledgeCutoff": "2026-06"
@@ -4882,8 +4889,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "forcedToolChoice": false,
       "releasedAt": "2026-09-22",
-      "tagline": "Anthropic's flagship Claude, through Venice",
-      "description": "Claude Opus 5.5 on Venice: Anthropic's flagship for long-running agentic coding and knowledge work, with a 1M-token context, 128K output and vision. Anonymized: Venice proxies it to Anthropic with identifying metadata stripped. $4/$20 per 1M tokens, $0.20 cache reads, $5 cache writes.",
+      "tagline": "Anthropic's Opus, for long-running agentic coding, through Venice",
+      "description": "Claude Opus 5.5 on Venice: Anthropic's Opus for long-running agentic coding and knowledge work, with a 1M-token context, 128K output and vision. Anonymized: Venice proxies it to Anthropic with identifying metadata stripped. $4/$20 per 1M tokens, $0.20 cache reads, $5 cache writes.",
       "docs": "https://venice.ai/models/claude-opus-5-5",
       "knowledgeCutoff": "2026-06"
     },
@@ -4929,7 +4936,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "forcedToolChoice": false,
       "releasedAt": "2026-11-09",
-      "tagline": "Mythos-class Claude, at twice Opus 5.5's price, through Venice",
+      "tagline": "Top-tier Claude for demanding reasoning and long-horizon agentic work, through Venice",
       "description": "Claude Fable 5.2 on Venice: the Mythos-class tier above Opus, which Anthropic reports is a step above Opus 5.5 in almost all the capabilities it evaluated, built for demanding reasoning and long-horizon agentic work, with a 1M-token context, 128K output and vision. Anonymized: Venice proxies it to Anthropic with identifying metadata stripped. At twice Opus 5.5's price, route it at work that earns it. $8/$40 per 1M tokens, $0.20 cache reads, $10 cache writes.",
       "docs": "https://venice.ai/models/claude-fable-5-2",
       "knowledgeCutoff": "2026-06"
@@ -6185,6 +6192,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "adaptive": true,
         "note": "Chutes documents no reasoning control; the model thinks at its own depth."
       },
+      "releasedAt": "2026-02-16",
       "tagline": "Qwen's large Qwen3.5 MoE in a confidential enclave",
       "description": "Qwen3.5 397B A17B on Chutes: Qwen's large Qwen3.5 MoE with a 256K-token context, image input and 65K output, run in a trusted execution environment. $0.45/$3 per 1M tokens, $0.045 cached.",
       "docs": "https://chutes.ai/app/chute/51a4284a-a5a0-5e44-a9cc-6af5a2abfbcf"
@@ -7746,8 +7754,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "forcedToolChoice": false,
       "releasedAt": "2026-09-22",
-      "tagline": "Anthropic's flagship Claude, through OpenRouter",
-      "description": "Claude Opus 5.5 through OpenRouter: Anthropic's flagship for long-running agentic coding and knowledge work, with a 1M-token context, 128K output and vision, at Anthropic's own price. $4/$20 per 1M tokens, $0.20 cache reads, $5 cache writes.",
+      "tagline": "Anthropic's Opus, for long-running agentic coding, through OpenRouter",
+      "description": "Claude Opus 5.5 through OpenRouter: Anthropic's Opus for long-running agentic coding and knowledge work, with a 1M-token context, 128K output and vision, at Anthropic's own price. $4/$20 per 1M tokens, $0.20 cache reads, $5 cache writes.",
       "docs": "https://openrouter.ai/anthropic/claude-opus-5.5",
       "knowledgeCutoff": "2026-06"
     },
@@ -7793,7 +7801,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "forcedToolChoice": false,
       "releasedAt": "2026-11-09",
-      "tagline": "Mythos-class Claude, at twice Opus 5.5's price, through OpenRouter",
+      "tagline": "Top-tier Claude for demanding reasoning and long-horizon agentic work, through OpenRouter",
       "description": "Claude Fable 5.2 through OpenRouter: the Mythos-class tier above Opus, which Anthropic reports is a step above Opus 5.5 in almost all the capabilities it evaluated, built for demanding reasoning and long-horizon agentic work, with a 1M-token context, 128K output and vision, at Anthropic's own price. At twice Opus 5.5's price, route it at work that earns it. $8/$40 per 1M tokens, $0.20 cache reads, $10 cache writes.",
       "docs": "https://openrouter.ai/anthropic/claude-fable-5.2",
       "knowledgeCutoff": "2026-06"
@@ -8611,7 +8619,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "systemRoleMessages": true,
       "forcedToolChoice": false,
       "releasedAt": "2026-09-22",
-      "tagline": "Flagship Claude for long-running agentic coding and knowledge work",
+      "tagline": "Claude Opus for long-running agentic coding and knowledge work",
       "description": "Claude Opus 5.5 (22 Sep 2026): Anthropic's latest Opus, built for long-running agentic coding and knowledge work. Anthropic reports it performs at Fable 5.1's level on most work, ahead of it on agentic coding, knowledge work and computer use, and about 40% cheaper to run than Opus 5 on typical workloads. Sharper reading of charts, diagrams and screenshots. 1M-token context, 128K output, adaptive thinking always on. $4/$20 per 1M tokens with $0.20 cache reads.",
       "docs": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/claude/opus-5-5",
       "knowledgeCutoff": "2026-06"
@@ -8682,75 +8690,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "systemRoleMessages": true,
       "forcedToolChoice": false,
       "releasedAt": "2026-11-09",
-      "tagline": "Mythos-class Claude, at twice Opus 5.5's price",
+      "tagline": "Top-tier Claude for demanding reasoning and long-horizon agentic work",
       "description": "Claude Fable 5.2 (9 Nov 2026): the Mythos-class tier above Opus, which Anthropic reports is a step above Opus 5.5 in almost all the capabilities it evaluated, built for demanding reasoning and long-horizon agentic work. 1M-token context, 128K output, adaptive thinking always on. Global price $8/$40 per 1M tokens with $0.20 cache reads, below Fable 5.1's $10/$50. Twice Opus 5.5's input/output price, so route it at work that earns it.",
       "docs": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/claude/fable-5-2",
-      "knowledgeCutoff": "2026-06"
-    },
-    {
-      "id": "claude-fable-5-1",
-      "name": "Claude Fable 5.1",
-      "family": "claude-fable-5.1",
-      "api": "anthropic-messages",
-      "reasoning": true,
-      "input": [
-        "text",
-        "image",
-        "document"
-      ],
-      "contextWindow": 1000000,
-      "maxTokens": 128000,
-      "cost": {
-        "input": 10,
-        "output": 50,
-        "cacheRead": 0.25,
-        "cacheWrite": 20
-      },
-      "grades": {
-        "power": 9,
-        "speed": 3,
-        "cost": 9
-      },
-      "tokenizerFamily": "anthropic-4.7+",
-      "capabilities": {
-        "agentic": "native",
-        "coding": "native",
-        "reasoning": "native"
-      },
-      "effort": {
-        "levels": [
-          "low",
-          "medium",
-          "high",
-          "xhigh",
-          "max",
-          "adaptive"
-        ],
-        "native": "adaptive",
-        "default": "high",
-        "adaptive": true,
-        "note": "Always thinks; reasoning cannot be switched off."
-      },
-      "compat": {
-        "anthropicAdaptiveThinking": true
-      },
-      "refusedParams": [
-        "temperature",
-        "top_p",
-        "top_k"
-      ],
-      "params": {
-        "cache_control": {
-          "type": "ephemeral",
-          "ttl": "1h"
-        }
-      },
-      "systemRoleMessages": true,
-      "forcedToolChoice": false,
-      "releasedAt": "2026-09-01",
-      "tagline": "Mythos-class Claude, at 2.5x Opus 5.5's price",
-      "description": "Claude Fable 5.1 (1 Sep 2026): Anthropic's previous Fable model, in the Mythos-class tier above Opus. It extends Fable 5 at the same $10/$50 per 1M token pricing but cuts cache reads by 75% to $0.25, roughly 25% cheaper for typical workloads and up to about 45% cheaper for highly agentic, long-context loops. Stronger long-horizon agentic coding, multistep research and document, spreadsheet and slide work. 1M-token context, 128K output, adaptive thinking always on. 2.5x Opus 5.5's input/output price, and Anthropic reports Opus 5.5 matches it on most work, so route it at work that earns it.",
-      "docs": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/claude/fable-5-1",
       "knowledgeCutoff": "2026-06"
     },
     {
@@ -8909,7 +8851,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "claude-sonnet-4": "claude-sonnet-5-5",
     "claude-sonnet-4-5": "claude-sonnet-5-5",
     "claude-sonnet-4-6": "claude-sonnet-5-5",
-    "claude-fable-5": "claude-fable-5-1",
+    "claude-fable-5": "claude-fable-5-2",
     "claude-sonnet-4-0": "claude-sonnet-5-5",
     "claude-sonnet-4-1": "claude-sonnet-5-5",
     "claude-haiku-4-5": "claude-haiku-5-5",
@@ -9163,6 +9105,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "adaptive": true,
         "note": "Thinks by default; the plan documents no way to turn it off."
       },
+      "releasedAt": "2026-06-01",
       "tagline": "MiniMax's M3, served on Volcengine's Coding Plan",
       "description": "MiniMax M3 as served on Volcengine's Coding Plan: MiniMax's agentic coding model with image input, billed from the plan's quota."
     },
@@ -9286,6 +9229,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "high",
         "note": "Thinking is on or off here; its depth is Volcengine's default."
       },
+      "releasedAt": "2026-09-10",
       "tagline": "DeepSeek's light multimodal flagship on the Coding Plan",
       "description": "DeepSeek V4.1 Flash as served on Volcengine's Coding Plan: a 552B-parameter MoE with image input, a 1M-token context and thinking on by default, billed from the plan's quota."
     },
@@ -9369,6 +9313,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "high",
         "note": "Thinking is on or off here; its depth is Volcengine's default."
       },
+      "releasedAt": "2026-08-13",
       "tagline": "DeepSeek's agentic V4 Pro on the Coding Plan",
       "description": "DeepSeek V4 Pro as served on Volcengine's Coding Plan: DeepSeek's stronger agent model with broad world knowledge and a 1M-token context. It draws the plan's quota faster, so Volcengine suggests it for hard problems."
     },
@@ -9488,6 +9433,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "adaptive": true,
         "note": "Always thinks; thinking cannot be turned off on this plan."
       },
+      "releasedAt": "2026-07-16",
       "tagline": "Moonshot's K3 flagship, heavy on plan quota",
       "description": "Kimi K3 as served on Volcengine's Coding Plan: Moonshot AI's flagship with native vision, a 1M-token context and always-on thinking. It draws the plan's quota fastest, so Volcengine advises it for Pro subscribers only."
     }
@@ -9583,8 +9529,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       ],
       "forcedToolChoice": false,
       "releasedAt": "2026-09-22",
-      "tagline": "Anthropic's flagship Claude, through Vercel AI Gateway",
-      "description": "Claude Opus 5.5 through Vercel AI Gateway: Anthropic's flagship for long-running agentic coding and knowledge work, with a 1M-token context, 128K output and vision, at Anthropic's own price. Adaptive thinking is always on. $4/$20 per 1M tokens, $0.20 cache reads, $5 cache writes.",
+      "tagline": "Anthropic's Opus, for long-running agentic coding, through Vercel AI Gateway",
+      "description": "Claude Opus 5.5 through Vercel AI Gateway: Anthropic's Opus for long-running agentic coding and knowledge work, with a 1M-token context, 128K output and vision, at Anthropic's own price. Adaptive thinking is always on. $4/$20 per 1M tokens, $0.20 cache reads, $5 cache writes.",
       "docs": "https://vercel.com/ai-gateway/models/claude-opus-5.5",
       "knowledgeCutoff": "2026-06"
     },
@@ -9642,66 +9588,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       ],
       "forcedToolChoice": false,
       "releasedAt": "2026-11-09",
-      "tagline": "Mythos-class Claude, at twice Opus 5.5's price, through Vercel",
+      "tagline": "Top-tier Claude for demanding reasoning and long-horizon agentic work, through Vercel",
       "description": "Claude Fable 5.2 through Vercel AI Gateway: the Mythos-class tier above Opus, which Anthropic reports is a step above Opus 5.5 in almost all the capabilities it evaluated, built for demanding reasoning and long-horizon agentic work, with a 1M-token context, 128K output and vision, at Anthropic's own price. At twice Opus 5.5's price, route it at work that earns it. $8/$40 per 1M tokens, $0.20 cache reads, $10 cache writes.",
       "docs": "https://vercel.com/ai-gateway/models/claude-fable-5.2",
-      "knowledgeCutoff": "2026-06"
-    },
-    {
-      "id": "anthropic/claude-fable-5.1",
-      "name": "Claude Fable 5.1",
-      "family": "claude-fable-5.1",
-      "api": "anthropic-messages",
-      "reasoning": true,
-      "input": [
-        "text",
-        "image"
-      ],
-      "contextWindow": 1000000,
-      "maxTokens": 128000,
-      "cost": {
-        "input": 10,
-        "output": 50,
-        "cacheRead": 0.25,
-        "cacheWrite": 12.5
-      },
-      "grades": {
-        "power": 9,
-        "speed": 3,
-        "cost": 9
-      },
-      "tokenizerFamily": "vercel-anthropic-4.7+",
-      "capabilities": {
-        "agentic": "native",
-        "coding": "native",
-        "reasoning": "native"
-      },
-      "effort": {
-        "levels": [
-          "low",
-          "medium",
-          "high",
-          "xhigh",
-          "adaptive"
-        ],
-        "native": "adaptive",
-        "default": "high",
-        "adaptive": true,
-        "note": "Always thinks; reasoning cannot be switched off. Effort goes up to xhigh on Vercel."
-      },
-      "compat": {
-        "anthropicAdaptiveThinking": true
-      },
-      "refusedParams": [
-        "temperature",
-        "top_p",
-        "top_k"
-      ],
-      "forcedToolChoice": false,
-      "releasedAt": "2026-09-01",
-      "tagline": "Mythos-class Claude, at 2.5x Opus 5.5's price, through Vercel",
-      "description": "Claude Fable 5.1 through Vercel AI Gateway: Anthropic's previous Fable model, in the Mythos-class tier above Opus, with a 1M-token context, 128K output and vision, at Anthropic's own price. At 2.5x Opus 5.5's price, route it at work that earns it. $10/$50 per 1M tokens, $0.25 cache reads, $12.50 cache writes.",
-      "docs": "https://vercel.com/ai-gateway/models/claude-fable-5.1",
       "knowledgeCutoff": "2026-06"
     },
     {
@@ -10320,7 +10209,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "anthropic/claude-opus-4.7": "anthropic/claude-opus-5.5",
     "anthropic/claude-opus-4.8": "anthropic/claude-opus-5.5",
     "anthropic/claude-opus-5": "anthropic/claude-opus-5.5",
-    "anthropic/claude-fable-5": "anthropic/claude-fable-5.1",
+    "anthropic/claude-fable-5": "anthropic/claude-fable-5.2",
     "anthropic/claude-sonnet-5": "anthropic/claude-sonnet-5.5",
     "anthropic/claude-sonnet-4": "anthropic/claude-sonnet-5.5",
     "anthropic/claude-sonnet-4.5": "anthropic/claude-sonnet-5.5",
@@ -10717,6 +10606,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "adaptive": true,
         "note": "Thinks as Qianfan serves it; the plan documents no thinking switch."
       },
+      "releasedAt": "2026-08-13",
       "tagline": "DeepSeek's V4 Pro GA on Qianfan's Token Plan",
       "description": "DeepSeek V4 Pro (0813 GA) on Baidu Qianfan's Token Plan: DeepSeek's model for complex reasoning, deep analysis and multi-step agent work, with a 1M-token context, billed from the plan's quota."
     },
@@ -10930,8 +10820,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       ],
       "forcedToolChoice": false,
       "releasedAt": "2026-09-22",
-      "tagline": "Anthropic's flagship Claude, through OpenCode Zen",
-      "description": "Claude Opus 5.5 through OpenCode Zen: Anthropic's flagship for long-running agentic coding and knowledge work, with a 1M-token context, 128K output, vision and PDF input, at Anthropic's own price. Adaptive thinking is always on. $4/$20 per 1M tokens, $0.20 cache reads, $5 cache writes.",
+      "tagline": "Anthropic's Opus, for long-running agentic coding, through OpenCode Zen",
+      "description": "Claude Opus 5.5 through OpenCode Zen: Anthropic's Opus for long-running agentic coding and knowledge work, with a 1M-token context, 128K output, vision and PDF input, at Anthropic's own price. Adaptive thinking is always on. $4/$20 per 1M tokens, $0.20 cache reads, $5 cache writes.",
       "knowledgeCutoff": "2026-06"
     },
     {
@@ -10989,66 +10879,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       ],
       "forcedToolChoice": false,
       "releasedAt": "2026-11-09",
-      "tagline": "Mythos-class Claude, at twice Opus 5.5's price, through Zen",
+      "tagline": "Top-tier Claude for demanding reasoning and long-horizon agentic work, through Zen",
       "description": "Claude Fable 5.2 through OpenCode Zen: the Mythos-class tier above Opus, which Anthropic reports is a step above Opus 5.5 in almost all the capabilities it evaluated, built for demanding reasoning and long-horizon agentic work, with a 1M-token context, 128K output, vision and PDF input, at Anthropic's own price. At twice Opus 5.5's price, route it at work that earns it. $8/$40 per 1M tokens, $0.20 cache reads, $10 cache writes.",
-      "knowledgeCutoff": "2026-06"
-    },
-    {
-      "id": "claude-fable-5-1",
-      "name": "Claude Fable 5.1",
-      "family": "claude-fable-5.1",
-      "api": "anthropic-messages",
-      "reasoning": true,
-      "input": [
-        "text",
-        "image",
-        "document"
-      ],
-      "contextWindow": 1000000,
-      "maxTokens": 128000,
-      "cost": {
-        "input": 10,
-        "output": 50,
-        "cacheRead": 0.25,
-        "cacheWrite": 12.5
-      },
-      "grades": {
-        "power": 9,
-        "speed": 3,
-        "cost": 9
-      },
-      "tokenizerFamily": "opencode-anthropic-4.7+",
-      "capabilities": {
-        "agentic": "native",
-        "coding": "native",
-        "reasoning": "native"
-      },
-      "effort": {
-        "levels": [
-          "low",
-          "medium",
-          "high",
-          "xhigh",
-          "max",
-          "adaptive"
-        ],
-        "native": "adaptive",
-        "default": "high",
-        "adaptive": true,
-        "note": "Always thinks; reasoning cannot be switched off."
-      },
-      "compat": {
-        "anthropicAdaptiveThinking": true
-      },
-      "refusedParams": [
-        "temperature",
-        "top_p",
-        "top_k"
-      ],
-      "forcedToolChoice": false,
-      "releasedAt": "2026-09-01",
-      "tagline": "Mythos-class Claude, at 2.5x Opus 5.5's price, through Zen",
-      "description": "Claude Fable 5.1 through OpenCode Zen: Anthropic's previous Fable model, in the Mythos-class tier above Opus, with a 1M-token context, 128K output, vision and PDF input, at Anthropic's own price. At 2.5x Opus 5.5's price, route it at work that earns it. $10/$50 per 1M tokens, $0.25 cache reads, $12.50 cache writes.",
       "knowledgeCutoff": "2026-06"
     },
     {
@@ -11471,7 +11303,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "claude-opus-4-7": "claude-opus-5-5",
     "claude-opus-4-8": "claude-opus-5-5",
     "claude-opus-5": "claude-opus-5-5",
-    "claude-fable-5": "claude-fable-5-1",
+    "claude-fable-5": "claude-fable-5-2",
     "claude-sonnet-4": "claude-sonnet-5",
     "claude-sonnet-4-5": "claude-sonnet-5",
     "claude-sonnet-4-6": "claude-sonnet-5",
@@ -12316,7 +12148,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       ],
       "forcedToolChoice": false,
       "releasedAt": "2026-09-22",
-      "tagline": "Flagship Claude for long-running agentic work, on your Copilot plan",
+      "tagline": "Claude Opus for long-running agentic work, on your Copilot plan",
       "description": "Claude Opus 5.5 on GitHub Copilot: Anthropic's latest Opus, built for long-running agentic coding and knowledge work, with adaptive thinking always on. Draws your plan's AI credits at $4/$20 per 1M tokens in/out, below the older Opus models' $5/$25.",
       "knowledgeCutoff": "2026-06"
     },
@@ -12877,7 +12709,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "forcedToolChoice": false,
       "releasedAt": "2026-09-22",
-      "tagline": "Flagship Claude for long-running agentic coding and knowledge work",
+      "tagline": "Claude Opus for long-running agentic coding and knowledge work",
       "description": "Claude Opus 5.5 (22 Sep 2026) on Amazon Bedrock, through the Global cross-Region inference profile: Anthropic's latest Opus, built for long-running agentic coding and knowledge work. 1M-token context, 128K output, adaptive thinking always on. Bedrock's Global price, $4/$20 per 1M tokens with $0.20 cache reads.",
       "docs": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-opus-5-5.html",
       "knowledgeCutoff": "2026-06"
@@ -12940,71 +12772,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "forcedToolChoice": false,
       "releasedAt": "2026-11-09",
-      "tagline": "Mythos-class Claude, at twice Opus 5.5's price",
+      "tagline": "Top-tier Claude for demanding reasoning and long-horizon agentic work",
       "description": "Claude Fable 5.2 (9 Nov 2026) on Amazon Bedrock, through the Global cross-Region inference profile: the Mythos-class tier above Opus, which Anthropic reports is a step above Opus 5.5 in almost all the capabilities it evaluated, built for demanding reasoning and long-horizon agentic work. 1M-token context, 128K output, adaptive thinking always on. Bedrock requires the account to opt in to AWS review (data retention mode aws_review). Bedrock's Global price, $8/$40 per 1M tokens with $0.20 cache reads, below Fable 5.1's $10/$50.",
       "docs": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-fable-5-2.html",
-      "knowledgeCutoff": "2026-06"
-    },
-    {
-      "id": "global.anthropic.claude-fable-5-1",
-      "name": "Claude Fable 5.1",
-      "family": "claude-fable-5.1",
-      "api": "bedrock-converse-stream",
-      "reasoning": true,
-      "input": [
-        "text",
-        "image"
-      ],
-      "contextWindow": 1000000,
-      "maxTokens": 128000,
-      "cost": {
-        "input": 10,
-        "output": 50,
-        "cacheRead": 0.25,
-        "cacheWrite": 20
-      },
-      "grades": {
-        "power": 9,
-        "speed": 3,
-        "cost": 9
-      },
-      "tokenizerFamily": "anthropic-4.7+",
-      "capabilities": {
-        "agentic": "native",
-        "coding": "native",
-        "reasoning": "native"
-      },
-      "effort": {
-        "levels": [
-          "low",
-          "medium",
-          "high",
-          "adaptive"
-        ],
-        "native": "adaptive",
-        "default": "high",
-        "adaptive": true,
-        "note": "Always thinks; reasoning cannot be switched off (thinking disabled returns 400)."
-      },
-      "compat": {
-        "anthropicAdaptiveThinking": true
-      },
-      "refusedParams": [
-        "temperature",
-        "top_p",
-        "top_k"
-      ],
-      "params": {
-        "cachePoint": {
-          "type": "default",
-          "ttl": "1h"
-        }
-      },
-      "forcedToolChoice": false,
-      "releasedAt": "2026-09-01",
-      "tagline": "Mythos-class Claude, at 2.5x Opus 5.5's price",
-      "description": "Claude Fable 5.1 (1 Sep 2026) on Amazon Bedrock, through the Global cross-Region inference profile: Anthropic's previous Fable model, in the Mythos-class tier above Opus. 1M-token context, 128K output, adaptive thinking always on. Bedrock requires the account to opt in to AWS review (data retention mode aws_review) before it serves this model. $10/$50 per 1M tokens with $0.25 cache reads.",
-      "docs": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-fable-5-1.html",
       "knowledgeCutoff": "2026-06"
     },
     {
@@ -13554,7 +13324,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "global.anthropic.claude-sonnet-4-6": "global.anthropic.claude-sonnet-5-5",
     "global.anthropic.claude-sonnet-5": "global.anthropic.claude-sonnet-5-5",
     "global.anthropic.claude-haiku-4-5-20251001-v1:0": "global.anthropic.claude-haiku-5-5",
-    "global.anthropic.claude-fable-5": "global.anthropic.claude-fable-5-1"
+    "global.anthropic.claude-fable-5": "global.anthropic.claude-fable-5-2"
   },
   "removed": [],
   "disabled": []

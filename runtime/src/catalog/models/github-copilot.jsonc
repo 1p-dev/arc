@@ -183,7 +183,7 @@
       "refusedParams": ["temperature", "top_p", "top_k"],
       "forcedToolChoice": false,
       "releasedAt": "2026-09-22",
-      "tagline": "Flagship Claude for long-running agentic work, on your Copilot plan",
+      "tagline": "Claude Opus for long-running agentic work, on your Copilot plan",
       "description": "Claude Opus 5.5 on GitHub Copilot: Anthropic's latest Opus, built for long-running agentic coding and knowledge work, with adaptive thinking always on. Draws your plan's AI credits at $4/$20 per 1M tokens in/out, below the older Opus models' $5/$25.",
       // Anthropic's models overview, "Reliable knowledge cutoff": Jun 2026
       // (platform.claude.com/docs/en/models/overview)
