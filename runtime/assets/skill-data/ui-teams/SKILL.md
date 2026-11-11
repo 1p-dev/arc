@@ -27,7 +27,7 @@ A team is a named group of agents, each with a role in it, drawn as an org chart
 | `/manage/teams/<teamId>` | A team's own page, on its first tab, labelled with the team's name: the chart, then **About this team**. |
 | `/manage/teams/<teamId>/members` | The **Members** tab. |
 | `/manage/teams/<teamId>/projects` | The **Projects** tab, present only when Projects is on. |
-| `/project/manage/team` | **Resources > Teams** on the Manage Project page: which teams the selected project can use (the `ui-projects` skill). |
+| `/project/manage/team` | **Resources > Teams** on the Manage Project page: which teams the selected project can use (the `ui-projects` skill). It needs a project selected; in **All projects** the Project pages are not there. |
 
 An unknown tab segment, and `/projects` with Projects off, open the chart. Switching project in the sidebar while on a team's page takes the operator to the Dashboard, since the team may not be in the new project; on the Teams page the list refreshes in place.
 
@@ -106,7 +106,7 @@ A team's projects are the exception: where it is available to you, the `project_
 Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Agents](/agents)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
 
 - Agents -- `/agents`
-- Manage Project: Teams -- `/project/manage/team`
+- Manage Project: Teams, with a project selected -- `/project/manage/team`
 
 The `web-ui-pages` skill is the authority for any route not listed here -- never guess one.
 
