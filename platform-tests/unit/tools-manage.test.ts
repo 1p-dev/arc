@@ -10,9 +10,11 @@ import {
   readPromptConfig,
   writePromptConfig,
 } from "../../runtime/src/agents/prompt-config/config.js";
+import { recordChosenAgentProfile } from "../../runtime/src/agents/agent-profiles/store.js";
 import { createToolsManageTool } from "../../runtime/src/agents/tools/tools-manage.js";
 import { getTool, recordPluginTool } from "../../runtime/src/agents/tools/registry/catalog.js";
 import { listToolsets } from "../../runtime/src/agents/tools/registry/toolsets.js";
+import { closePlayerOneDb } from "../../runtime/src/player-one-db/database.js";
 
 describe("tools_manage", () => {
   let workspace: string;
@@ -147,5 +149,71 @@ describe("tools_manage", () => {
     expect(result).toMatchObject({ status: "ok", target: `toolset ${set.id}`, applied: set.tools });
     expect(result.unregistered ?? []).toEqual(set.tools.filter((name) => !getTool(name)));
     expect((await readPromptConfig(workspace))?.tools?.forceLoaded).toEqual(expect.arrayContaining(set.tools));
+  });
+
+  // Agent profiles phase 3: a coding agent stores no tool list, and the tools
+  // it has from the first call are its profile's, read from its chosen row.
+  describe("on an agent the coding profile was chosen for", () => {
+    const CODING_LOADED_TOOLS = ["context_search", "tools_load", "skills_load", "read", "edit", "write", "exec"];
+    let stateDir: string;
+    const savedEnv: Record<string, string | undefined> = {};
+
+    beforeEach(async () => {
+      stateDir = mkdtempSync(join(tmpdir(), "player-one-tools-manage-state-"));
+      for (const key of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH"]) {
+        savedEnv[key] = process.env[key];
+      }
+      process.env.PLAYER_ONE_STATE_DIR = stateDir;
+      delete process.env.PLAYER_ONE_CONFIG_PATH;
+      closePlayerOneDb();
+      await recordChosenAgentProfile({ agentId: "kit", profile: "coding" });
+    });
+
+    afterEach(() => {
+      closePlayerOneDb();
+      for (const [key, value] of Object.entries(savedEnv)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+      rmSync(stateDir, { recursive: true, force: true });
+    });
+
+    it("keeps the profile's loaded tools when the agent changes what it force-loads", async () => {
+      const tool = createToolsManageTool(workspace, "kit");
+
+      const forced = await tool.execute("call", { action: "force", tool: "web_search" });
+      expect(forced.status).toBe("ok");
+      const saved = await readPromptConfig(workspace);
+      // The first stored list is the profile's seven and the new tool, not the
+      // three loaders every other agent starts from: otherwise forcing one tool
+      // would take its file and shell tools off the first call.
+      expect(saved?.tools?.forceLoaded).toEqual([...CODING_LOADED_TOOLS, "web_search"].toSorted());
+      expect(getEffectiveToolsConfig(saved!, "kit").forceLoaded).toEqual(
+        [...CODING_LOADED_TOOLS, "web_search"].toSorted(),
+      );
+
+      // Taking one away leaves the other six, for the same reason.
+      recordPluginTool({ name: "exec", description: "Run a command" });
+      expect((await tool.execute("call", { action: "remove", tool: "web_search" })).status).toBe("ok");
+      expect((await tool.execute("call", { action: "remove", tool: "exec" })).status).toBe("ok");
+      expect((await readPromptConfig(workspace))?.tools?.forceLoaded).toEqual(
+        CODING_LOADED_TOOLS.filter((name) => name !== "exec").toSorted(),
+      );
+    });
+
+    it("is the three loaders for an agent nobody chose a profile for", async () => {
+      // Control for the case above: the same call, a different agent's defaults.
+      const forced = await createToolsManageTool(workspace, "pip").execute("call", {
+        action: "force",
+        tool: "web_search",
+      });
+      expect(forced.status).toBe("ok");
+      expect((await readPromptConfig(workspace))?.tools?.forceLoaded).toEqual([
+        "context_search",
+        "skills_load",
+        "tools_load",
+        "web_search",
+      ]);
+    });
   });
 });

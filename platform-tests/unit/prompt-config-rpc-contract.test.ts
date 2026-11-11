@@ -3,6 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { recordChosenAgentProfile } from "../../runtime/src/agents/agent-profiles/store.js";
 import { DEFAULT_CONFIGS, getDefaultConfig } from "../../runtime/src/agents/prompt-config/config.js";
 import {
   captureCacheKey,
@@ -11,6 +12,7 @@ import {
 } from "../../runtime/src/agents/prompt-config/capture.js";
 import { promptConfigHandlers } from "../../runtime/src/agents/prompt-config/rpc.js";
 import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot } from "../../runtime/src/config/io.js";
+import { closePlayerOneDb } from "../../runtime/src/player-one-db/database.js";
 
 /**
  * CHUNK 13 PIN -- the nine `prompt-config.*` runtime methods, the surface the
@@ -204,6 +206,37 @@ describe("prompt-config.defaults and .skill-defaults", () => {
     expect(res.ok).toBe(true);
     expect(res.body.forceLoaded).toContain("job-worker-code");
     expect(res.body.hinted).toEqual([]);
+  });
+
+  it("resets an agent the coding profile was chosen for to that profile's seven skills, not the shared layer", async () => {
+    // Agent profiles phase 3. The agent's id still says coder, so without the
+    // row's answer the Prompt tab's reset would save the coder's whole stack
+    // onto an agent made to carry seven skills.
+    closePlayerOneDb();
+    try {
+      await recordChosenAgentProfile({ agentId: "coder", profile: "coding" });
+      expect(await call("prompt-config.skill-defaults", { agentId: "coder" })).toEqual({
+        ok: true,
+        body: {
+          forceLoaded: [
+            "nano-skill-loading",
+            "nano-tool-list",
+            "nano-guard",
+            "nano-boundaries",
+            "nano-pins",
+            "nano-context-notices",
+            "nano-agent-security",
+          ],
+          hinted: [],
+        },
+      });
+      // Control: a chosen worker row moves nothing, the id's role still answers.
+      await recordChosenAgentProfile({ agentId: "bob", profile: "worker" });
+      const worker = await call("prompt-config.skill-defaults", { agentId: "bob" });
+      expect(worker.body.forceLoaded).toEqual(expect.arrayContaining(["nano-loop", "nano-delegate"]));
+    } finally {
+      closePlayerOneDb();
+    }
   });
 });
 

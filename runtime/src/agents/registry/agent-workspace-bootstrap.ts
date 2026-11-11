@@ -8,7 +8,9 @@
  *
  * All bootstrap writes are seed-once (skip if file exists). The plugin does
  * not force-update workspace files on restart -- once seeded, the files belong
- * to the agent/user.
+ * to the agent/user. The one exception is a ROLE.md the caller gives for a new
+ * agent (`roleText`, a chosen profile's own role), which is written over the
+ * one a deleted agent of the same id left in a workspace that was kept.
  *
  * Supports four roles:
  * - "worker" (default) -- specialist domain agents (coder, researcher, designer, general)
@@ -181,7 +183,8 @@ export type BootstrapResult = {
 
 /**
  * Bootstrap a full agent workspace with all standard files and Engram.
- * All writes are seed-once (existing files are not overwritten).
+ * All writes are seed-once (existing files are not overwritten), but for a
+ * ROLE.md given as `roleText`.
  */
 export async function bootstrapAgentWorkspace(params: {
   workspace: string;
@@ -190,7 +193,13 @@ export async function bootstrapAgentWorkspace(params: {
   domain: string;
   description?: string;
   role?: AgentRole;
-  /** The ROLE.md body, in place of the role template the agent's name finds. */
+  /**
+   * The ROLE.md body of a new agent, in place of the role template its name
+   * finds. It is the agent's role and not a default, so it also replaces a
+   * ROLE.md already in the workspace: a deleted agent's workspace can be kept,
+   * and a new agent of that id would otherwise start with the old agent's
+   * role. Every other file there is left as it is.
+   */
   roleText?: string;
 }): Promise<BootstrapResult> {
   const { workspace, agentDir, name, domain, description, role = "worker", roleText } = params;
@@ -206,7 +215,11 @@ export async function bootstrapAgentWorkspace(params: {
   const files = await buildFilesForRole(role, name, domain, description, roleText);
 
   const wroteFiles = await Promise.all(
-    files.map(([filename, content]) => writeIfMissing(path.join(workspace, filename), content)),
+    files.map(([filename, content]) =>
+      filename === "ROLE.md" && roleText !== undefined
+        ? fs.writeFile(path.join(workspace, filename), content, "utf-8").then(() => true)
+        : writeIfMissing(path.join(workspace, filename), content),
+    ),
   );
   files.forEach(([filename], i) => {
     if (wroteFiles[i]) {

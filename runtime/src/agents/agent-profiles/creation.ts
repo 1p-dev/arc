@@ -208,7 +208,7 @@ export async function settleProfiledCreation(
     log.warn(`the ${plan.profile} profile chosen for agent ${agentId} could not be recorded in 1p.db: ${reason}`);
     notes.push(
       AGENT_PROFILES[plan.profile].exact
-        ? `The ${plan.profile} profile could not be recorded (${reason}). The agent has the profile's tools, and until its profile is recorded it carries an ordinary worker's skills and base prompt.`
+        ? `The ${plan.profile} profile could not be recorded (${reason}), and nothing records it later. The agent has the profile's tools, and from now on it carries an ordinary worker's skills and base prompt.`
         : `The ${plan.profile} profile could not be recorded (${reason}). The agent has the profile's tools and skills, and is otherwise treated as the profile its registration suggests.`,
     );
   }

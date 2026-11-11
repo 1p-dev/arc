@@ -119,6 +119,12 @@ describe("what a new agent keeps of its creation", () => {
     const rowLost = await settleProfiledCreation("atlas", chosen());
     expect(rowLost).toHaveLength(1);
     expect(rowLost[0]).toContain("profile could not be recorded");
+    // An exact profile's sentence promises no recovery: nothing writes the row
+    // later, and the next boot's fill gives the agent a guessed one.
+    const codingRowLost = await settleProfiledCreation("kit", planProfiledCreation({ profile: "coding", deny: [] }));
+    expect(codingRowLost).toHaveLength(1);
+    expect(codingRowLost[0]).toContain("nothing records it later");
+    expect(codingRowLost[0]).not.toContain("until");
 
     expect(profiledCreationResult(chosen(), rowLost)).toEqual({
       profile: "worker",

@@ -593,6 +593,47 @@ describe("an agent created with the coding profile", () => {
     expect(kit.loadedTools).toEqual({ forceLoaded: CODING_LOADED_TOOLS, hinted: [] });
   });
 
+  /** Creates and deletes an agent, then leaves a role and two other files in the workspace that was kept. */
+  async function workspaceLeftBy(agentId: string): Promise<string> {
+    expect(await create({ agentId })).toMatchObject({ created: true });
+    const workspace = entryOf(agentId).workspace as string;
+    await teardownAgentRegistration({ agentId, agentEntry: entryOf(agentId) });
+    clearConfigSnapshotCache();
+    invalidateAgentProfileFactsCache();
+    fs.mkdirSync(workspace, { recursive: true });
+    fs.writeFileSync(path.join(workspace, "ROLE.md"), "# Role\n\nYou write the newsletter.\n");
+    fs.writeFileSync(path.join(workspace, "AGENTS.md"), "The writer's own notes.\n");
+    fs.writeFileSync(path.join(workspace, "drafts.md"), "Issue 12.\n");
+    return workspace;
+  }
+
+  it("has the coding role, not the ROLE.md an earlier agent of its id left, and keeps the workspace's other files", async () => {
+    const workspace = await workspaceLeftBy("kit");
+
+    const created = await create({ agentId: "kit", profile: "coding" });
+    expect(created).toMatchObject({ created: true, profile: "coding" });
+    expect(fs.readFileSync(path.join(workspace, "ROLE.md"), "utf-8")).toBe(
+      fs.readFileSync(path.join(assets, "workspace-templates/roles/coding.md"), "utf-8"),
+    );
+    // The result names the file it wrote over, and no file it kept.
+    expect(created.filesWritten).toContain("ROLE.md");
+    expect(created.filesWritten).not.toContain("AGENTS.md");
+    expect(fs.readFileSync(path.join(workspace, "AGENTS.md"), "utf-8")).toBe("The writer's own notes.\n");
+    expect(fs.readFileSync(path.join(workspace, "drafts.md"), "utf-8")).toBe("Issue 12.\n");
+  });
+
+  it("is the only creation that replaces a kept ROLE.md: a worker profile has no role of its own, and no profile is as before", async () => {
+    for (const [agentId, profile] of [["pen", "worker"], ["ink", undefined]] as const) {
+      const workspace = await workspaceLeftBy(agentId);
+      const created = await create({ agentId, ...(profile ? { profile } : {}) });
+      expect(created, agentId).toMatchObject({ created: true });
+      expect(created.filesWritten, agentId).not.toContain("ROLE.md");
+      expect(fs.readFileSync(path.join(workspace, "ROLE.md"), "utf-8"), agentId).toBe(
+        "# Role\n\nYou write the newsletter.\n",
+      );
+    }
+  });
+
   it("is not a jailed agent's: coding with sandbox is refused and nothing is made", async () => {
     const refused = await create({ agentId: "nope", profile: "coding", sandbox: true });
     expect(refused.error).toBe("sandbox_profile_is_public");

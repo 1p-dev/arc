@@ -537,8 +537,10 @@ export function createAgentCreateTool(
 
         // --- c) Bootstrap workspace with all files + Engram ---
         // A chosen profile's own role (the coding profile's) is the ROLE.md
-        // the agent starts with; the forge writes over it when its creator
-        // gives a role body.
+        // the agent starts with, also over the one a deleted agent of this id
+        // left in a kept workspace; the forge writes over it when its creator
+        // gives a role body. A profile with no role of its own (worker) and a
+        // creation without a profile keep a ROLE.md that is already there.
         const roleText = plan ? profileRoleText(plan.profile) : undefined;
         const result = await bootstrapAgentWorkspace({
           workspace,
