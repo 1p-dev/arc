@@ -21,7 +21,7 @@ Descriptions are the tool's own first sentence, trimmed. A parenthesised list of
 
 ## Tools
 
-236 tools.
+238 tools.
 
 | Tool | Purpose | Kind | Toolsets | Groups | Limits |
 |---|---|---|---|---|---|
@@ -161,7 +161,7 @@ Descriptions are the tool's own first sentence, trimmed. A parenthesised list of
 | `project_current` | Read or switch the current chat's project. | deferred | `project-admin-set`, `project-set` | coordinator, main, worker | - |
 | `project_get` | Inspect one project and its members. | deferred | `project-admin-set`, `project-set` | coordinator, main, worker | - |
 | `project_list` | List projects and their agent, workspace, memory and job counts. | deferred | `project-admin-set`, `project-set` | coordinator, main, worker | - |
-| `project_membership` | Inspect or change which projects an existing agent, job, flow, scheduled task, or contact list belongs to. | deferred | `project-admin-set` | main | - |
+| `project_membership` | Inspect or change which projects an existing agent, job, flow, scheduled task, contact list, or team belongs to. | deferred | `project-admin-set`, `team-admin-set` | main | - |
 | `project_sessions` | Inspect or assign up to 500 existing chats to one project by exact session key. | deferred | `project-admin-set` | main | - |
 | `project_skills` | List or inspect skills owned by a project. | deferred | `project-admin-set`, `project-set` | coordinator, main, worker | - |
 | `project_skills_admin` | Operator-only project skill lifecycle management: create, update, copy, move, change visibility, trash, restore, or permanently delete. | deferred | `project-admin-set` | main | - |
@@ -209,7 +209,9 @@ Descriptions are the tool's own first sentence, trimmed. A parenthesised list of
 | `task_retry` | Reset a failed task to pending and escalate to the coordinator. | deferred | `coordinator-control`, `job-manage` | coordinator, worker | - |
 | `task_spawn_worker` | Atomically claim a task (delegated to a worker agent) and spawn the worker subagent in one server-side call. | deferred | `coordinator-control`, `job-manage` | coordinator | - |
 | `task_submit_plan` | Submit a plan for review before claiming a task. | deferred | `job-manage` | coordinator, worker | - |
+| `team_admin` | Make, change and remove teams and their members. | deferred | `team-admin-set` | coordinator, main, worker | - |
 | `team_chat_display` | Read or set how messages between agents show in the operator's chats, for the whole instance: show (every card), compact (each run folds into one line) or hide (a small marker). | deferred | - | coordinator, main, sandbox, support, worker | floor |
+| `team_list` | List the teams in this chat's project with their members: each member's role, title, notes, who it reports to, and whether it is in the project (if not, a warning says how to add it). | deferred | `team-admin-set`, `team-set` | coordinator, main, worker | - |
 | `teammate` | Start a new chat with an agent or send an explicit message to an exact existing agent session. | core | `job-admin`, `sessions`, `teammates` | coordinator, main, worker | - |
 | `teammate_inbox` | Legacy audit view of job messages. | deferred | `teammates` | coordinator, main, worker | - |
 | `timer` | Schedule a bounded, restart-safe callback into the current chat, list the chat's pending timers, or cancel one early; one-shot timers auto-delete after the final run. | core | - | coordinator, main, support, worker | - |
@@ -266,7 +268,7 @@ Seven native tools are absent from the core catalogue and so cannot be granted b
 
 ## Toolsets
 
-26 toolsets. A toolset grants nothing on its own: `tools_load` expands the id and then clamps the result to the agent's allowlist, reporting the rest as unavailable.
+28 toolsets. A toolset grants nothing on its own: `tools_load` expands the id and then clamps the result to the agent's allowlist, reporting the rest as unavailable.
 
 | Toolset | Purpose | Members |
 |---|---|---|
@@ -289,6 +291,8 @@ Seven native tools are absent from the core catalogue and so cannot be granted b
 | `project-set`<br>Projects | List and inspect projects, inspect their members, read or switch the current chat's project, and organise its chats into folders. | 5 |
 | `search-admin`<br>Search index admin | Inspect and rebuild the local FTS search index. | 3 |
 | `sessions`<br>Session inspection | Inspect teammate sessions, plus the operator-facing session recovery/repair surface: repoint / reload / cache_status / delete / adopt / batch / recover_all / restore_from_archive / find_reset_stubs / session_index_repair. | 21 |
+| `team-admin-set`<br>Team administration | Make, change and remove teams and their members, and add an agent or a team to a project. | 3 |
+| `team-set`<br>Teams | List the teams in this chat's project with their members and roles, or the teams you are in. | 1 |
 | `teammates`<br>Teammate messaging | Start or message an exact teammate session, or read the mailbox audit view. | 5 |
 | `temp-session-recovery-74`<br>TEMP: Session recovery (#74) | TEMPORARY tools that wrap the new sessions.repoint / sessions.reload / sessions.cache_status runtime RPCs. | 11 |
 | `voice`<br>Voice configuration | Configure the voice persona, defaults, and TTS for an agent. | 2 |
@@ -303,13 +307,13 @@ A group is the template an operator picks for an agent. It resolves to a `profil
 
 | Group | Grants | Tools |
 |---|---|---|
-| `coder`<br>Coder (legacy)<br>deprecated | Deprecated alias for Worker. Kept to avoid churn on existing agents. New agents should use Worker. Resolves to the `coding` profile plus an `alsoAllow` list. | 120 |
-| `coordinator`<br>Coordinator | Orchestrates jobs, delegates to workers, manages workspaces and runs. File/shell tools (read/write/edit/apply_patch/exec/process) are loadable on demand via tools_load (exec-approval gated at runtime), not force-loaded. No provisioning. Resolves to the `messaging` profile plus an `alsoAllow` list. | 137 |
+| `coder`<br>Coder (legacy)<br>deprecated | Deprecated alias for Worker. Kept to avoid churn on existing agents. New agents should use Worker. Resolves to the `coding` profile plus an `alsoAllow` list. | 122 |
+| `coordinator`<br>Coordinator | Orchestrates jobs, delegates to workers, manages workspaces and runs. File/shell tools (read/write/edit/apply_patch/exec/process) are loadable on demand via tools_load (exec-approval gated at runtime), not force-loaded. No provisioning. Resolves to the `messaging` profile plus an `alsoAllow` list. | 139 |
 | `engram`<br>Engram | Reserved Memory Space sleep agent. Player One supplies and clamps its complete native tool surface. Resolves to an exclusive `allow` list. | none |
-| `main`<br>Main | Operator agent. Full catalogue minus worker task-lifecycle tools (task_claim/complete/fail/submit_plan/log/session_digest). Resolves to the `full` profile plus an `alsoAllow` list. Denies `session_digest`, `task_add`, `task_attach`, `task_claim`, `task_complete`, `task_drop`, `task_fail`, `task_link_session`, `task_log`, `task_retry`, `task_submit_plan`. | 209 |
+| `main`<br>Main | Operator agent. Full catalogue minus worker task-lifecycle tools (task_claim/complete/fail/submit_plan/log/session_digest). Resolves to the `full` profile plus an `alsoAllow` list. Denies `session_digest`, `task_add`, `task_attach`, `task_claim`, `task_complete`, `task_drop`, `task_fail`, `task_link_session`, `task_log`, `task_retry`, `task_submit_plan`. | 211 |
 | `passthrough`<br>Passthrough | Deny all tools. Used for bare relays with no agent logic. Denies `*`. | none |
 | `support`<br>Support (public) | Reduced toolset for customer-facing agents. No shell execution, file mutation, agent/job control or internal search. Non-sandboxed support agents retain caller-scoped exec recovery. Resolves to an exclusive `allow` list plus a separate sandbox allowlist. | 15 |
-| `worker`<br>Worker | Executes domain work and may start background jobs. Code, file and shell access comes from the coding profile, with workspace, task, communication and job-creator tools. Resolves to the `coding` profile plus an `alsoAllow` list. | 120 |
+| `worker`<br>Worker | Executes domain work and may start background jobs. Code, file and shell access comes from the coding profile, with workspace, task, communication and job-creator tools. Resolves to the `coding` profile plus an `alsoAllow` list. | 122 |
 
 The Tools column counts the names the group's own template resolves to, before any per-agent override, any dynamic tool and the guaranteed floor. `sandbox` in the tool table above is the jail ceiling rather than a group: it is `SANDBOX_BUILTINS` in `runtime/src/agents/tools/policy/agent-groups-access.ts`, mirrored for the invoke gate in `runtime/src/agents/sandbox/jail-floor.ts`, and a jailed agent cannot reach a name outside it whatever its config says. Custom tools reach a jailed agent only under the `sandbox_` prefix.
 

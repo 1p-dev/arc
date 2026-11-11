@@ -1,6 +1,6 @@
 # Teams
 
-A team is a named group of agents, each with a role in that team and a note of what it is for there. It draws as an org chart. A team is advisory: nothing is enforced, a team needs no manager, the chart is not a chain of command, and the main agent may be a member. The design is in [private-repo/1p/plans/teams/PLAN.md](https://github.com/example-org/private-repo/blob/main/1p/plans/teams/PLAN.md). This page covers the runtime foundation: the tables, the rules, the gateway methods and the event. The agent tools and the page are built on top of it.
+A team is a named group of agents, each with a role in that team and a note of what it is for there. It draws as an org chart. A team is advisory: nothing is enforced, a team needs no manager, the chart is not a chain of command, and the main agent may be a member. The design is in [private-repo/1p/plans/teams/PLAN.md](https://github.com/example-org/private-repo/blob/main/1p/plans/teams/PLAN.md). This page covers the runtime foundation (the tables, the rules, the gateway methods and the event) and the agent tools built on it. The Teams page is built on the gateway methods.
 
 The word `team` has older meanings that this subsystem leaves alone: team chat (`runtime/src/agents/team-chat/`, `team_chat_display`), a job's team, an arc's own team (`arcTeam`) and the contact card kind `team`.
 
@@ -51,6 +51,13 @@ A team on the wire is `{ id, name, summary, description, createdAt, updatedAt, m
 ## The event
 
 `teams.changed { teamIds }` is broadcast after every write to a team or its members, to every operator connection with the read scope (`runtime/src/gateway/server/teams-events.ts`, guarded in `server-broadcast.ts`). It carries ids only; a page reads `teams.list` or `teams.get` again. A write that changes nothing, and a refusal, send nothing.
+
+## The agent tools
+
+`team_list` and `team_admin` (`runtime/src/agents/tools/teams/`) read and change teams through `read.ts` and `write.ts`, so every write is checked and announced as a gateway write is. Both are deferred tools in every active agent's policy (`TOOLS_TEAMS` and `TOOLS_TEAM_ADMIN`, spread into `TOOLS_ANY_ACTIVE`), loaded on demand or through the toolsets `team-set` and `team-admin-set`, and no sandboxed, `engram` or `passthrough` agent gets either.
+
+- `team_list` answers the teams linked to the chat's project with their members. `team_id` reads one team: one in the chat's project, one the caller is a member of, or, for the main agent, any. `mine: true` lists the caller's teams in every project. Each member says whether its agent is in the project (the chat's, when the team is in it, otherwise each of the team's projects), and one that is not carries a warning naming `project_membership` with entity type agent.
+- `team_admin` takes `create`, `update`, `delete`, `set_member` or `remove_member`. `create` makes the team in the chat's project and nowhere else, and refuses a second team of the same name there with `team_name_taken`, giving the first one's id. The main agent changes any team and is the only agent that creates or deletes one; a member whose stored role is exactly `manager` changes that team. Anyone else is refused with `team_change_not_allowed` and a sentence that names who can (`runtime/src/agents/tools/teams/access.ts`). A refusal from the store reaches the model as the store's own sentence.
 
 ## When an agent goes
 
