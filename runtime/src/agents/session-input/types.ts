@@ -117,6 +117,9 @@ export type DeliverSessionInputParams = {
   /**
    * At-most-once delivery. The queue records a processed receipt and removes
    * the item in the same transaction that claims it, before adapter work starts.
+   * It is queued ahead of whatever its chat already holds: the restart
+   * continuation is its one producer, and it runs before an input the last
+   * process left behind.
    */
   consumeOnClaim?: true;
   /**

@@ -350,6 +350,56 @@ describe("session input queue store", () => {
     ).toThrow("run authority requires a deferred system input");
   });
 
+  // The restart continuation is queued at boot, after whatever the last
+  // process left in the chat's queue, and still runs first.
+  it("queues an at-most-once input ahead of what its chat already holds", () => {
+    const { db, store } = createStore();
+    openDatabases.push(db);
+    const sessionKey = "agent:main:restart-order";
+    for (const [chat, idempotencyKey] of [
+      ["agent:main:another-chat", "another-chat-1"],
+      [sessionKey, "held-through-the-restart-1"],
+      [sessionKey, "held-through-the-restart-2"],
+    ] as const) {
+      store.enqueue({ sessionKey: chat, idempotencyKey, input: { kind: "user", text: "Held" } }, { now: 1 });
+    }
+    store.enqueue(
+      {
+        sessionKey,
+        idempotencyKey: "interrupted-run:gateway-restart",
+        input: { kind: "system", type: "gateway-restart", text: "Resume after restart" },
+        consumeOnClaim: true,
+      },
+      { now: 2 },
+    );
+
+    const claimOrder: string[] = [];
+    for (let now = 3; store.countQueued() > 0; now += 1) {
+      const claimed = store.claimReadyHeads({ owner: "worker", now, leaseMs: 50, limit: 1 });
+      expect(claimed).toHaveLength(1);
+      for (const item of claimed) {
+        claimOrder.push(item.idempotencyKey);
+        if (!item.consumedOnClaim) {
+          store.finish({
+            deliveryId: item.deliveryId,
+            owner: "worker",
+            sessionKey: item.sessionKey,
+            idempotencyKey: item.idempotencyKey,
+            outcome: "processed",
+            now,
+          });
+        }
+      }
+    }
+
+    expect(claimOrder).toEqual([
+      "interrupted-run:gateway-restart",
+      "another-chat-1",
+      "held-through-the-restart-1",
+      "held-through-the-restart-2",
+    ]);
+  });
+
   it("atomically receipts and removes at-most-once input in its claim transaction", () => {
     const { db, store } = createStore();
     openDatabases.push(db);

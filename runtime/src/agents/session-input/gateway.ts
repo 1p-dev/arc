@@ -27,6 +27,7 @@ import {
 } from "../../media-understanding/workspace-attachment-preprocessor.js";
 import { getPlayerOneDb } from "../../player-one-db/database.js";
 import type { PluginRuntime, SubagentRunParams } from "../../plugins/runtime/types.js";
+import { isGatewayDraining } from "../../process/command-queue.js";
 import { CommandLane } from "../../process/lanes.js";
 import { readClientMessageId } from "../../sessions/client-message-id.js";
 import { isToolsLoadContinuationInputProvenance } from "../../sessions/input-provenance.js";
@@ -386,6 +387,7 @@ export function createGatewaySessionInputDeliveryService(params: {
   const service = createSessionInputDeliveryService({
     store,
     logger: params.logger,
+    isGatewayDraining,
     hasPersisted: async (item) => {
       const transcriptPath = resolveTranscriptPath(item.sessionKey);
       const persisted = transcriptPath ? await hasOrRepairPersistedSessionInput({ item, transcriptPath }) : false;

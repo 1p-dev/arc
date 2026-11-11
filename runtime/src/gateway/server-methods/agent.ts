@@ -364,6 +364,7 @@ function dispatchAgentRunFromGateway(params: {
             ...(params.ingressOpts.clientMessageId ? { clientMessageId: params.ingressOpts.clientMessageId } : {}),
             ...(params.ingressOpts.inputProvenance ? { provenance: params.ingressOpts.inputProvenance } : {}),
             rawError: failureMessage,
+            failure: err,
           });
           if (!persisted.ok) {
             params.context.logGateway.warn(

@@ -317,6 +317,119 @@ describe("persistChatRequestFailure", () => {
     );
   });
 
+  // A turn the drain refused at admission stays with the session-input queue
+  // when the queue holds it (drain-hold.ts). The failure decides, never the
+  // drain flag: a turn that failed for another reason while the gateway drained
+  // may have run, and leaving it out would have the next process run it again.
+  async function recordFailureDuringDrain(params: {
+    idempotencyKey: string;
+    queued: boolean;
+    failure: "lane-refusal" | "walk-ended-on-refusal" | "other";
+    /** The record waits behind a turn on the lane until an in-process restart has cleared the drain. */
+    recordedAfterRestart?: boolean;
+  }) {
+    const { FailoverError } = await import("../agents/failover-error.js");
+    const { resolveSessionLane } = await import("../agents/pi-embedded-runner/lanes.js");
+    const { createSessionInputQueueStore } = await import("../agents/session-input/store.js");
+    const { getPlayerOneDb } = await import("../player-one-db/database.js");
+    const { enqueueCommandInLane, GatewayDrainingError, markGatewayDraining, resetAllLanes } =
+      await import("../process/command-queue.js");
+    const sessionKey = "agent:main:aa:drain-refused";
+    const transcriptPath = createTranscript(sessionKey);
+    if (params.queued) {
+      createSessionInputQueueStore(getPlayerOneDb()).enqueue({
+        sessionKey,
+        idempotencyKey: params.idempotencyKey,
+        input: { kind: "user", text: "Verdict written" },
+      });
+    }
+    const failure =
+      params.failure === "lane-refusal"
+        ? new GatewayDrainingError()
+        : params.failure === "walk-ended-on-refusal"
+          ? new FailoverError("All models failed (1)", { reason: "gateway_restarting" })
+          : new Error("ACP turn failed before completion.");
+    let finishTurn: () => void = () => {};
+    const turnOnTheLane = params.recordedAfterRestart
+      ? enqueueCommandInLane(
+          resolveSessionLane(sessionKey),
+          () =>
+            new Promise<void>((resolve) => {
+              finishTurn = resolve;
+            }),
+        )
+      : undefined;
+    markGatewayDraining("restart");
+    try {
+      const recorded = persistChatRequestFailureInSessionLane({
+        sessionKey,
+        message: "Verdict written",
+        idempotencyKey: `${params.idempotencyKey}:run`,
+        clientMessageId: params.idempotencyKey,
+        rawError: failure.message,
+        failure,
+      });
+      if (turnOnTheLane) {
+        // The restart goes ahead in-process: the drain is over, and the lane
+        // runs what was queued behind the turn it gave up on.
+        resetAllLanes();
+      }
+      const result = await recorded;
+      finishTurn();
+      await turnOnTheLane;
+      const entries = readEntries(transcriptPath);
+      return {
+        result,
+        userRows: entries.filter((entry) => entry.message?.clientMessageId === params.idempotencyKey).length,
+        errorRows: entries.filter(
+          (entry) => entry.message?.idempotencyKey === `${params.idempotencyKey}:run:system-error`,
+        ).length,
+      };
+    } finally {
+      resetAllLanes();
+    }
+  }
+
+  it.each([
+    { turn: "the lane refused, which the queue holds", failure: "lane-refusal", queued: true, userRows: 0 },
+    {
+      turn: "whose model walk ended on the refusal, which the queue holds",
+      failure: "walk-ended-on-refusal",
+      queued: true,
+      userRows: 0,
+    },
+    { turn: "the lane refused, which nothing holds", failure: "lane-refusal", queued: false, userRows: 1 },
+    {
+      turn: "that failed for another reason while the gateway drained, which the queue holds",
+      failure: "other",
+      queued: true,
+      userRows: 1,
+    },
+  ] as const)("a turn $turn keeps $userRows user rows", async ({ failure, queued, userRows }) => {
+    const recorded = await recordFailureDuringDrain({
+      idempotencyKey: `teammate-${failure}-${queued}`,
+      queued,
+      failure,
+    });
+
+    expect(recorded.result).toMatchObject({ ok: true, recorded: true });
+    expect(recorded.userRows).toBe(userRows);
+    expect(recorded.errorRows).toBe(1);
+  });
+
+  it("a refusal recorded after an in-process restart cleared the drain still leaves the held input out", async () => {
+    const recorded = await recordFailureDuringDrain({
+      idempotencyKey: "teammate-recorded-after-restart",
+      queued: true,
+      failure: "lane-refusal",
+      recordedAfterRestart: true,
+    });
+
+    expect(recorded.result).toMatchObject({ ok: true, recorded: true });
+    expect(recorded.userRows).toBe(0);
+    expect(recorded.errorRows).toBe(1);
+  });
+
   it("recognises an accepted mid-turn chat.send row", () => {
     const sessionKey = "agent:main:aa:steer";
     const transcriptPath = createTranscript(sessionKey);

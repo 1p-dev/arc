@@ -1376,6 +1376,9 @@ async function agentCommandInternalAdmitted(
             expectedSessionId,
           });
           sessionEntry = resolved.sessionEntry;
+          // Past lifecycle start: the turn may have run tools, so its input is
+          // written whatever ended it, a draining gateway included. The
+          // failure is deliberately not passed (`drain-hold.ts`).
           await persistFailedUserTurn({
             sessionFile: resolved.sessionFile,
             sessionId,
@@ -2215,7 +2218,10 @@ async function agentCommandInternalAdmitted(
     let fallbackModel = model;
     let turnPersisted = false;
     const terminalError = deferAgentTerminalError(runId);
-    const ensureFailedTurnPersisted = async (): Promise<void> => {
+    // `failure` is what ended the turn, given only where the turn never
+    // started: a refusal at admission by a draining gateway leaves a queue-held
+    // input to the next process instead of writing it (`drain-hold.ts`).
+    const ensureFailedTurnPersisted = async (failure?: unknown): Promise<void> => {
       if (turnPersisted || opts.inputSystemEntry) {
         return;
       }
@@ -2233,6 +2239,7 @@ async function agentCommandInternalAdmitted(
         teamChat: opts.teamChat,
         idempotencyKey: runId,
         beforeTranscriptWrite: passthroughGeneration ? assertCurrentPassthroughGeneration : undefined,
+        failure,
       });
       turnPersisted = true;
     };
@@ -2504,7 +2511,7 @@ async function agentCommandInternalAdmitted(
       if (!passthroughGenerationInvalidated) {
         try {
           await assertCurrentPassthroughGeneration();
-          await ensureFailedTurnPersisted();
+          await ensureFailedTurnPersisted(err);
         } catch (persistErr) {
           log.warn(`failed to persist pre-prompt user turn before terminal event: ${String(persistErr)}`);
         }

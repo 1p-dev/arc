@@ -5,12 +5,15 @@ import { withTempHome as withTempHomeBase } from "../../test/helpers/temp-home.j
 import * as acpManagerModule from "../acp/control-plane/manager.js";
 import { AcpRuntimeError } from "../acp/runtime/errors.js";
 import * as embeddedModule from "../agents/pi-embedded.js";
+import { createSessionInputQueueStore } from "../agents/session-input/store.js";
 import * as guardModule from "../agents/session-tool-result-guard-wrapper.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import * as configModule from "../config/config.js";
 import { loadSessionStore } from "../config/sessions.js";
 import { readSessionMessages } from "../gateway/session-utils.fs.js";
 import { onAgentEvent } from "../infra/agent-events.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
+import { GatewayDrainingError, markGatewayDraining, resetAllLanes } from "../process/command-queue.js";
 import type { RuntimeEnv } from "../runtime.js";
 import { onSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { agentCommand } from "./agent.js";
@@ -358,6 +361,44 @@ describe("agentCommand ACP runtime routing", () => {
           idempotencyKey: "acp-failed-run",
         },
       ]);
+    });
+  });
+
+  // An ACP turn is past lifecycle start when it fails, and its prompt is
+  // written only here. It is written whatever ended it, the gateway's own drain
+  // refusal included and even while the session-input queue still holds the
+  // input: left out, the next process would run a turn that already ran.
+  it("writes a failed ACP user turn the session-input queue holds while the gateway drains", async () => {
+    await withAcpSessionEnvInfo(async ({ home, storePath }) => {
+      setPlayerOneDbPathForTests(path.join(home, "1p.db"));
+      markGatewayDraining("stop");
+      try {
+        const sessionKey = "agent:codex:acp:test";
+        const clientMessageId = "teammate:acp-failed-during-drain";
+        createSessionInputQueueStore(getPlayerOneDb()).enqueue({
+          sessionKey,
+          idempotencyKey: clientMessageId,
+          input: { kind: "user", text: "ACP turn cut short" },
+        });
+        mockAcpManager({
+          runTurn: vi.fn(async () => {
+            throw new GatewayDrainingError();
+          }),
+        });
+
+        await expect(
+          agentCommand({ message: "ACP turn cut short", sessionKey, clientMessageId, runId: "acp-drain-run" }, runtime),
+        ).rejects.toMatchObject({ code: "ACP_TURN_FAILED" });
+
+        const persistedStore = loadSessionStore(storePath, "test") as Record<string, { sessionFile?: string }>;
+        expect(readSessionMessages("acp-session-1", storePath, persistedStore[sessionKey]?.sessionFile)).toMatchObject([
+          { role: "user", content: "ACP turn cut short", idempotencyKey: "acp-drain-run" },
+        ]);
+      } finally {
+        resetAllLanes();
+        closePlayerOneDb();
+        setPlayerOneDbPathForTests(null);
+      }
     });
   });
 

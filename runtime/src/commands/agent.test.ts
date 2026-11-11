@@ -24,6 +24,7 @@ import {
   noteVoiceRoutingModelSelection,
   resetVoiceRoutingSessionsForTests,
 } from "../agents/routing/voice-session.js";
+import { createSessionInputQueueStore } from "../agents/session-input/store.js";
 import { buildWorkspaceSkillSnapshot } from "../agents/skills.js";
 import { getSkillsSnapshotVersion } from "../agents/skills/refresh.js";
 import {
@@ -71,9 +72,10 @@ import {
 import { buildOutboundSessionContext } from "../infra/outbound/session-context.js";
 import { enqueueSystemEvent, peekSystemEvents, resetSystemEventsForTest } from "../infra/system-events.js";
 import { requireNodeSqlite } from "../memory/sqlite.js";
-import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { resetPluginRuntimeStateForTest, setActivePluginRegistry } from "../plugins/runtime.js";
+import { GatewayDrainingError } from "../process/command-queue.js";
 import { resolveProjectSkillLibraryRoot } from "../projects/skills-store.js";
 import { createProject, setSessionProjectId } from "../projects/store.js";
 import { defaultRuntime, type RuntimeEnv } from "../runtime.js";
@@ -1894,6 +1896,60 @@ describe("agentCommand", () => {
       });
     });
   });
+
+  // A run the draining gateway refuses at admission never started. When the
+  // session-input queue holds its input the refusal must not write it, because
+  // the queue reads its key in the transcript as proof of delivery and the
+  // next process would settle the row without running it (mai, 2026-11-10).
+  it.each([
+    { holder: "the session-input queue holds", queued: true, userRows: 0 },
+    { holder: "nothing holds", queued: false, userRows: 1 },
+  ])(
+    "writes $userRows user rows for a turn the draining gateway refused that $holder",
+    async ({ queued, userRows }) => {
+      await withTempHome(async (home) => {
+        const store = path.join(home, "sessions.json");
+        mockConfig(home, store);
+        setPlayerOneDbPathForTests(path.join(home, "1p.db"));
+        try {
+          const sessionKey = "agent:main:main";
+          const clientMessageId = `teammate:drain-refused-${queued}`;
+          if (queued) {
+            createSessionInputQueueStore(getPlayerOneDb()).enqueue({
+              sessionKey,
+              idempotencyKey: clientMessageId,
+              input: { kind: "user", text: "Verdict written" },
+            });
+          }
+          let refusedSessionFile = "";
+          vi.mocked(runEmbeddedPiAgent).mockImplementationOnce(async (params) => {
+            refusedSessionFile = params.sessionFile;
+            await ensureSessionTranscriptHeader({ sessionFile: params.sessionFile, sessionId: params.sessionId });
+            // The session lane's refusal, as `enqueueCommandInLane` raises it.
+            throw new GatewayDrainingError();
+          });
+
+          await expect(
+            agentCommand(
+              { message: "Verdict written", sessionKey, clientMessageId, runId: `drain-refused-run-${queued}` },
+              runtime,
+            ),
+          ).rejects.toMatchObject({ reason: "gateway_restarting" });
+
+          const written = fs
+            .readFileSync(refusedSessionFile, "utf8")
+            .trim()
+            .split("\n")
+            .map((line) => JSON.parse(line) as { type?: string; message?: { role?: string } })
+            .filter((entry) => entry.type === "message" && entry.message?.role === "user");
+          expect(written).toHaveLength(userRows);
+        } finally {
+          closePlayerOneDb();
+          setPlayerOneDbPathForTests(null);
+        }
+      });
+    },
+  );
 
   it("keeps an attempt timeout non-terminal when the embedded runner recovers", async () => {
     await withTempHome(async (home) => {

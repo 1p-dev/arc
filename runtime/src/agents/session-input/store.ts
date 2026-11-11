@@ -60,6 +60,21 @@ export function hasQueuedSessionInput(db: DatabaseSync, sessionKey: string): boo
   return row?.queued === 1;
 }
 
+const pendingInputQueryByDatabase = new WeakMap<DatabaseSync, ReturnType<DatabaseSync["prepare"]>>();
+
+/** Whether this one input is still in the queue: waiting, or claimed and not yet settled. */
+export function isSessionInputPending(db: DatabaseSync, sessionKey: string, idempotencyKey: string): boolean {
+  let query = pendingInputQueryByDatabase.get(db);
+  if (!query) {
+    query = db.prepare(
+      "SELECT 1 AS pending FROM session_input_queue WHERE session_key = ? AND idempotency_key = ? LIMIT 1",
+    );
+    pendingInputQueryByDatabase.set(db, query);
+  }
+  const row = query.get(sessionKey, idempotencyKey) as { pending: number } | undefined;
+  return row?.pending === 1;
+}
+
 function fromRow(row: QueueRow): QueuedSessionInput {
   const payload = JSON.parse(row.payload_json) as StoredSessionInputPayload;
   return {
@@ -237,6 +252,15 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
        attempts, available_at, created_at, updated_at
      ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)`,
   );
+  // A chat's rows run in rowid order, so a rowid below every other is the head
+  // of its chat. An empty table yields NULL, which SQLite replaces with its own
+  // next rowid.
+  const insertQueuedAhead = db.prepare(
+    `INSERT OR IGNORE INTO session_input_queue (
+       rowid, delivery_id, session_key, idempotency_key, input_kind, payload_json,
+       attempts, available_at, created_at, updated_at
+     ) VALUES ((SELECT MIN(rowid) - 1 FROM session_input_queue), ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
+  );
   const upsertReceipt = db.prepare(
     `INSERT INTO session_input_receipts (
        session_key, idempotency_key, delivery_id, outcome, completed_at
@@ -394,7 +418,13 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
           return { deliveryId: receipt.delivery_id, status: receipt.outcome };
         }
 
-        const inserted = insertQueued.run(
+        // A consume-on-claim input goes ahead of what its chat already holds.
+        // Its one producer is the restart continuation (and that row's single
+        // lock retry), queued at boot behind whatever the last process left:
+        // an input a drain held would otherwise run first, on top of the turn
+        // the restart cut short, and the continuation's "the message before
+        // this notice" would then name that input's exchange.
+        const inserted = (params.consumeOnClaim ? insertQueuedAhead : insertQueued).run(
           deliveryId,
           params.sessionKey,
           params.idempotencyKey,

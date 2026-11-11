@@ -3,6 +3,7 @@ import fs from "node:fs";
 import { resolveSessionAgentId } from "../agents/agent-scope.js";
 import { resolveSessionLane } from "../agents/pi-embedded-runner/lanes.js";
 import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
+import { isDrainRefusalHeldByQueue } from "../agents/session-input/drain-hold.js";
 import { isSamePath } from "../canon/paths.js";
 import { getChat } from "../chat-catalog/store.js";
 import {
@@ -94,21 +95,43 @@ type PersistChatRequestFailureParams = {
   message: string;
   idempotencyKey: string;
   rawError: string;
+  /**
+   * The failure itself, from a caller that holds it. A refusal at admission by
+   * a draining gateway leaves an input the session-input queue holds to the
+   * next process (`drain-hold.ts`); every other failure writes the user turn.
+   */
+  failure?: unknown;
   clientMessageId?: string;
   provenance?: Record<string, unknown>;
 };
 
+/**
+ * Decided when the failure is recorded, never inside the lane task: after an
+ * in-process restart a task queued behind a long turn runs with the drain over
+ * and the next queue already claiming, and a user row written then would settle
+ * the held input without running it.
+ */
+function isHeldByQueue(params: PersistChatRequestFailureParams, sessionKey: string): boolean {
+  return isDrainRefusalHeldByQueue({
+    failure: params.failure,
+    sessionKey,
+    clientMessageId: params.clientMessageId,
+  });
+}
+
 /** Persist a server-owned request failure in transcript order. If the normal
- * runner already wrote the user turn, only the typed system row is added. */
+ * runner already wrote the user turn, or the session-input queue holds it for
+ * the next process (`heldByQueue`), only the typed system row is added. */
 function persistChatRequestFailureToTranscript(
   params: PersistChatRequestFailureParams,
   transcriptPath: string,
   // The canonical key the admission already resolved. Named on the live push so
   // the listeners do not walk the session index to work it out from the file.
   broadcastSessionKey: string | undefined,
+  heldByQueue: boolean,
 ): PersistChatRequestFailureResult {
   const existing = scanChatRequestFailureTranscript(transcriptPath, params.idempotencyKey);
-  if (!existing.userTurn && params.message.length > 0) {
+  if (!existing.userTurn && !heldByQueue && params.message.length > 0) {
     const userResult = appendInjectedUserMessageToTranscript({
       transcriptPath,
       message: params.message,
@@ -262,7 +285,12 @@ export function persistChatRequestFailure(params: PersistChatRequestFailureParam
   if (!bound.ok) {
     return bound;
   }
-  return persistChatRequestFailureToTranscript(params, admitted.identity.transcriptPath, admitted.identity.sessionKey);
+  return persistChatRequestFailureToTranscript(
+    params,
+    admitted.identity.transcriptPath,
+    admitted.identity.sessionKey,
+    isHeldByQueue(params, admitted.identity.sessionKey),
+  );
 }
 
 export function persistChatRequestFailureInSessionLane(
@@ -272,6 +300,7 @@ export function persistChatRequestFailureInSessionLane(
   if (!admitted.ok) {
     return Promise.resolve(admitted);
   }
+  const heldByQueue = isHeldByQueue(params, admitted.identity.sessionKey);
   // Recording a failure must not queue behind a drain: during a restart the
   // failure being recorded is very often the drain itself (#542), and that is
   // exactly when the operator needs the row. Lane serialisation is unchanged.
@@ -299,6 +328,7 @@ export function persistChatRequestFailureInSessionLane(
         params,
         admitted.identity.transcriptPath,
         admitted.identity.sessionKey,
+        heldByQueue,
       );
     },
     { allowWhileDraining: true },
