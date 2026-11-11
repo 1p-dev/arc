@@ -1,0 +1,143 @@
+import { useMemo, useState } from "react";
+import { Loader2, Network, Plus } from "lucide-react";
+
+import EmptyState from "@/components/EmptyState";
+import PageHeader from "@/components/PageHeader";
+import PageShell from "@/components/PageShell";
+import { ProjectActionGuardTooltip } from "@/components/ProjectActionGuardTooltip";
+import { ProjectScopedEmptyState } from "@/components/ProjectScopedEmptyState";
+import { Button } from "@/components/ui/button";
+import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
+import { useProject } from "@/contexts/ProjectContext";
+import { useProjectActionGuard } from "@/hooks/useProjectActionGuard";
+import { useAgentsMonitor } from "@/monitors/hooks";
+import { AssistExplainButton } from "@/site-assist/AssistPrompt";
+import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
+import { NewTeamDialog } from "./teams/NewTeamDialog";
+import { TeamSection } from "./teams/TeamSection";
+import { agentsIndex } from "./teams/team-members";
+import { useTeams, useTeamsLiveRefresh } from "./teams/team-queries";
+import { TEAMS_ASSIST_DEF } from "./teams/teams-assist";
+import { useTeamDelete } from "./teams/useTeamDelete";
+
+const TEAMS_LEAD =
+  "A team is a group of agents, each with a role in it: who leads, who does the work, who is called in for "
+  + "what. Agents read it to decide who should take a piece of work; it is advice, not a rule.";
+
+export default function Teams() {
+  useAssistDefinition(TEAMS_ASSIST_DEF, "page");
+  const { ready } = useProject();
+  if (!ready) {
+    return (
+      <PageShell>
+        <div role="status" className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
+          <Loader2 aria-hidden className="h-4 w-4 animate-spin" />
+          Loading project scope...
+        </div>
+      </PageShell>
+    );
+  }
+  return <ResolvedTeams />;
+}
+
+/**
+ * The project on screen narrows the list on the runtime (`teams.list` with
+ * `projectId`), the one read that also says which members are in it; All
+ * projects, or Projects off, reads every team.
+ */
+function ResolvedTeams() {
+  useTeamsLiveRefresh();
+  const { enabled: projectsEnabled, allProjects, selectedProject, scopeProjectId } = useProject();
+  const createGuard = useProjectActionGuard("create");
+  const [creating, setCreating] = useState(false);
+  const scoped = useTeams(scopeProjectId);
+  const teams = useMemo(() => scoped.data ?? [], [scoped.data]);
+  // Only asked when the project has none: are there teams elsewhere?
+  const everywhere = useTeams(undefined, scopeProjectId !== undefined && scoped.isSuccess && teams.length === 0);
+  const { data: agentsData } = useAgentsMonitor();
+  const agents = useMemo(() => agentsData?.agents ?? [], [agentsData?.agents]);
+  const agentsById = useMemo(() => agentsIndex(agents), [agents]);
+  const teamDelete = useTeamDelete();
+
+  const description = !projectsEnabled
+    ? TEAMS_LEAD
+    : allProjects
+      ? `${TEAMS_LEAD} Showing teams from every project.`
+      : `${TEAMS_LEAD} Showing teams in ${selectedProject?.name ?? "the selected project"}.`;
+  // A failed second read cannot say "none yet", so it falls back to "none in this project".
+  const noneInProject = scopeProjectId !== undefined && (everywhere.isError || (everywhere.data?.length ?? 0) > 0);
+  const emptySettled = scopeProjectId === undefined || !everywhere.isPending;
+
+  const newTeamButton = (
+    <ProjectActionGuardTooltip reason={createGuard.reason}>
+      <Button type="button" size="sm" className="h-11 gap-1.5 px-3 text-xs sm:h-8" onClick={() => setCreating(true)} disabled={createGuard.disabled}>
+        <Plus aria-hidden className="h-3.5 w-3.5" strokeWidth={2.5} />
+        New team
+      </Button>
+    </ProjectActionGuardTooltip>
+  );
+
+  return (
+    <PageShell
+      fullBleedHeader
+      pageHeader={(
+        <PageHeader
+          icon={Network}
+          title="Teams"
+          description={description}
+          titleAction={(
+            <AssistExplainButton
+              prompt="Explain what teams are in Player One: what a member's role and title mean, how agents use a team to decide who takes a piece of work, and why the chart is advice rather than a rule."
+              title="Help with teams"
+            />
+          )}
+          actions={newTeamButton}
+        />
+      )}
+    >
+      <div className="space-y-8" data-assist-surface="Teams">
+        {scoped.isPending || (scoped.isSuccess && teams.length === 0 && !emptySettled) ? (
+          <div role="status" className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
+            <Loader2 aria-hidden className="h-4 w-4 animate-spin" />
+            Loading teams...
+          </div>
+        ) : scoped.isError ? (
+          <Notice tone="danger" accent>
+            <NoticeText>
+              Could not load teams{scoped.error instanceof Error ? `: ${scoped.error.message}` : "."}
+            </NoticeText>
+            <NoticeEnd>
+              <Button type="button" size="sm" variant="secondary" className="h-8 text-xs" onClick={() => void scoped.refetch()}>
+                Try again
+              </Button>
+            </NoticeEnd>
+          </Notice>
+        ) : teams.length === 0 ? (
+          noneInProject ? (
+            <ProjectScopedEmptyState icon={Network} noun="teams" />
+          ) : (
+            <EmptyState
+              icon={Network}
+              title="No teams yet"
+              description="Make a team, add its agents, and say what each one is for in it."
+              action={createGuard.disabled ? undefined : newTeamButton}
+            />
+          )
+        ) : (
+          teams.map((team) => (
+            <TeamSection
+              key={team.id}
+              team={team}
+              agents={agents}
+              agentsById={agentsById}
+              deleting={teamDelete.deletingId === team.id}
+              onDelete={teamDelete.requestDelete}
+            />
+          ))
+        )}
+      </div>
+      <NewTeamDialog open={creating} onOpenChange={setCreating} />
+      {teamDelete.dialog}
+    </PageShell>
+  );
+}

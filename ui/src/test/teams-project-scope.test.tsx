@@ -1,0 +1,209 @@
+/** @vitest-environment jsdom */
+
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { Team } from "@/gateway/teamsApi";
+
+const state = vi.hoisted(() => ({
+  projectsEnabled: true,
+  scopeReady: true,
+  allProjects: false,
+  teamsByScope: {} as Record<string, unknown>,
+  listTeams: vi.fn(),
+  createTeam: vi.fn(),
+}));
+
+vi.mock("@/contexts/ProjectContext", () => ({
+  useProject: () => {
+    const concrete = state.scopeReady && state.projectsEnabled && !state.allProjects;
+    return {
+      enabled: state.projectsEnabled,
+      ready: state.scopeReady,
+      allProjects: state.allProjects,
+      scopeProjectId: concrete ? "project-a" : undefined,
+      selectedProject: state.allProjects ? null : { id: "project-a", name: "Alpha Project" },
+      lastProjectId: "project-a",
+      requireProjectId: () => (concrete ? "project-a" : null),
+      setAllProjects: vi.fn(),
+      setSelectedProjectId: vi.fn(),
+    };
+  },
+}));
+
+vi.mock("@/gateway/teamsApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/gateway/teamsApi")>()),
+  listTeams: state.listTeams,
+  createTeam: state.createTeam,
+}));
+
+const gateway = vi.hoisted(() => ({
+  status: "connected",
+  request: vi.fn(),
+  on: vi.fn(() => () => undefined),
+  onStatus: vi.fn(() => () => undefined),
+}));
+vi.mock("@/gateway/hooks", () => ({
+  useGateway: () => gateway,
+  useGatewayStatus: () => ({ status: "connected", error: null }),
+}));
+
+vi.mock("@/monitors/hooks", () => ({
+  useAgentsMonitor: () => ({
+    data: { agents: [{ id: "lead", name: "Lead Agent", isDefault: false, sessions: { count: 0 } }] },
+    loading: false,
+    error: null,
+  }),
+}));
+
+vi.mock("@/site-assist/SiteAssistContext", () => ({
+  useSiteAssist: () => ({ openWithPrompt: vi.fn(), activeDefinition: { prompts: [] } }),
+  useAssistDefinition: vi.fn(),
+  useAssistDefinitions: vi.fn(),
+}));
+
+vi.mock("@/lib/agentAvatar", () => ({
+  getAgentAvatarUrl: (agent: { id: string }) => `/avatars/${agent.id}.png`,
+  handleAvatarError: () => undefined,
+}));
+
+vi.mock("@/components/ProjectScopedEmptyState", () => ({
+  ProjectScopedEmptyState: ({ noun }: { noun: string }) => <div>No {noun} in this project</div>,
+}));
+
+import { TooltipProvider } from "@/components/ui/tooltip";
+import Teams from "@/pages/Teams";
+
+function team(id: string, name: string): Team {
+  return {
+    id,
+    name,
+    summary: "",
+    description: "",
+    createdAt: "",
+    updatedAt: "",
+    members: [{ agentId: "lead", role: "manager", title: "Head", summary: "", description: "", reportsTo: null, position: 0, inProject: true }],
+    projectIds: ["project-a"],
+  };
+}
+
+function Where() {
+  return <output data-testid="location">{useLocation().pathname}</output>;
+}
+
+function renderPage() {
+  const client = new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <TooltipProvider delayDuration={0}>
+        <MemoryRouter initialEntries={["/manage/teams"]}>
+          <Where />
+          <Routes>
+            <Route path="/manage/teams" element={<Teams />} />
+            <Route path="/manage/teams/:teamId/:tab" element={<p>Team page</p>} />
+          </Routes>
+        </MemoryRouter>
+      </TooltipProvider>
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  state.projectsEnabled = true;
+  state.scopeReady = true;
+  state.allProjects = false;
+  state.teamsByScope = { "project-a": [team("t-a", "Alpha team")], "*": [team("t-a", "Alpha team"), team("t-b", "Beta team")] };
+  state.listTeams.mockReset().mockImplementation(async (_gateway: unknown, projectId?: string) => state.teamsByScope[projectId ?? "*"]);
+  state.createTeam.mockReset();
+});
+
+afterEach(() => {
+  vi.clearAllMocks();
+});
+
+describe("the Teams page follows the project on screen", () => {
+  it("reads only the selected project's teams, asking the runtime by project", async () => {
+    renderPage();
+    expect(await screen.findByRole("heading", { name: "Alpha team" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Beta team" })).not.toBeInTheDocument();
+    expect(state.listTeams).toHaveBeenCalledWith(gateway, "project-a");
+    expect(screen.getByText(/Showing teams in Alpha Project/)).toBeInTheDocument();
+  });
+
+  it("reads every team in All projects, and New team is unavailable there with the reason", async () => {
+    state.allProjects = true;
+    renderPage();
+    expect(await screen.findByRole("heading", { name: "Beta team" })).toBeInTheDocument();
+    expect(state.listTeams).toHaveBeenCalledWith(gateway, undefined);
+    const button = screen.getByRole("button", { name: "New team" });
+    expect(button).toBeDisabled();
+    fireEvent.focus(button.parentElement!);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Choose a project to create one");
+  });
+
+  it("reads every team with Projects off, and New team makes one with no project named", async () => {
+    state.projectsEnabled = false;
+    state.createTeam.mockResolvedValue(team("t-new", "Gamma"));
+    renderPage();
+    expect(await screen.findByRole("heading", { name: "Beta team" })).toBeInTheDocument();
+    expect(state.listTeams).toHaveBeenCalledWith(gateway, undefined);
+    fireEvent.click(screen.getByRole("button", { name: "New team" }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Gamma" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create team" }));
+    await waitFor(() => expect(state.createTeam).toHaveBeenCalledWith(gateway, { name: "Gamma" }));
+  });
+
+  it("makes a new team in the project on screen and opens its Members tab", async () => {
+    state.createTeam.mockResolvedValue(team("t-new", "Gamma"));
+    renderPage();
+    await screen.findByRole("heading", { name: "Alpha team" });
+    fireEvent.click(screen.getByRole("button", { name: "New team" }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "  Gamma  " } });
+    fireEvent.change(screen.getByLabelText("Summary"), { target: { value: "Writes things" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create team" }));
+    await waitFor(() => expect(state.createTeam).toHaveBeenCalledWith(gateway, {
+      name: "Gamma",
+      summary: "Writes things",
+      projectIds: ["project-a"],
+    }));
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/manage/teams/t-new/members"));
+  });
+
+  it("says none are in this project when other projects have teams", async () => {
+    state.teamsByScope = { "project-a": [], "*": [team("t-b", "Beta team")] };
+    renderPage();
+    expect(await screen.findByText("No teams in this project")).toBeInTheDocument();
+    expect(screen.queryByText("No teams yet")).not.toBeInTheDocument();
+  });
+
+  it("says there are no teams yet when there are none anywhere, and offers New team", async () => {
+    state.teamsByScope = { "project-a": [], "*": [] };
+    renderPage();
+    expect(await screen.findByText("No teams yet")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "New team" })).toHaveLength(2);
+  });
+
+  it("shows the runtime's sentence when the list cannot be read, with a way to try again", async () => {
+    state.listTeams.mockRejectedValue(new Error("The teams store is not ready."));
+    renderPage();
+    expect(await screen.findByText(/Could not load teams: The teams store is not ready\./)).toBeInTheDocument();
+    state.listTeams.mockResolvedValue([team("t-a", "Alpha team")]);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("heading", { name: "Alpha team" })).toBeInTheDocument();
+  });
+
+  it("says it is loading while the list is on its way", async () => {
+    state.listTeams.mockReturnValue(new Promise(() => undefined));
+    renderPage();
+    expect(await screen.findByText("Loading teams...")).toBeInTheDocument();
+  });
+
+  it("reads nothing until the project scope is known", () => {
+    state.scopeReady = false;
+    renderPage();
+    expect(screen.getByText("Loading project scope...")).toBeInTheDocument();
+    expect(state.listTeams).not.toHaveBeenCalled();
+  });
+});

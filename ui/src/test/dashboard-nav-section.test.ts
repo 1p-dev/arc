@@ -48,7 +48,7 @@ describe("the Dashboard section (B65)", () => {
   it("takes Active Agents out of Manage", () => {
     const manage = MAIN_NAV.find((node) => node.key === "manage");
     expect(manage?.children?.map((child) => child.to)).not.toContain("/manage/active-agents/by-project");
-    expect(manage?.children?.map((child) => child.label)).toEqual(["Agents", "Project", "Memories", "Files", "Contacts"]);
+    expect(manage?.children?.map((child) => child.label)).toEqual(["Agents", "Teams", "Project", "Memories", "Files", "Contacts"]);
     const homes = everyNode(MAIN_NAV).filter((node) => node.to === "/manage/active-agents/by-project");
     expect(homes).toHaveLength(1);
   });

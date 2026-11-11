@@ -94,6 +94,8 @@ const FlowRunDetail = lazyWithRetry(() => import("./pages/FlowRunDetail"));
 const FlowDetail = lazyWithRetry(() => import("./pages/FlowDetail"));
 const Alerts = lazyWithRetry(() => import("./pages/Alerts"));
 const Contacts = lazyWithRetry(() => import("./pages/Contacts"));
+const Teams = lazyWithRetry(() => import("./pages/Teams"));
+const TeamPage = lazyWithRetry(() => import("./pages/teams/TeamPage"));
 const Webhooks = lazyWithRetry(() => import("./pages/Webhooks"));
 const Endpoints = lazyWithRetry(() => import("./pages/Endpoints"));
 const ApiKeys = lazyWithRetry(() => import("./pages/ApiKeys"));
@@ -223,6 +225,11 @@ export const appRoutes = (
       <Route path="/manage/flows/flow/:workspaceId/:flowName/:tab" element={<FlowDetail />} />
       <Route path="/manage/flows/:runId" element={<FlowRunDetail />} />
       <Route path="/manage/contacts" element={<Contacts />} />
+      {/* A team's tab is in the path: the chart at the bare path, then
+          /members and /projects. */}
+      <Route path="/manage/teams" element={<Teams />} />
+      <Route path="/manage/teams/:teamId" element={<TeamPage />} />
+      <Route path="/manage/teams/:teamId/:tab" element={<TeamPage />} />
       <Route
         path="/manage/active-agents"
         element={<Navigate to="/manage/active-agents/by-project" replace />}

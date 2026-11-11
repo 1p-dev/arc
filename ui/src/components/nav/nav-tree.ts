@@ -114,6 +114,7 @@ export const MAIN_NAV: NavNode[] = [
     icon: Folder,
     children: [
       { key: "agents", to: "/agents", label: "Agents", icon: Bot },
+      { key: "teams", to: "/manage/teams", label: "Teams", icon: Network },
       { key: "project", to: PROJECT_ROUTE, label: "Project", icon: Folder, gate: ["projects", "concreteProject"] },
       { key: "memories", to: "/manage/memories", label: "Memories", icon: Brain },
       { key: "workspaces", to: "/workspaces", label: "Files", icon: HardDrive },
