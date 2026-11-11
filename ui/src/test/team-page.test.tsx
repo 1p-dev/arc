@@ -386,6 +386,16 @@ describe("the members tab applies every change at once", () => {
     await waitFor(() => expect(editorOf("gone").contains(document.activeElement)).toBe(true));
   });
 
+  it("puts focus on Add member after removing the last member", async () => {
+    state.team = { ...makeTeam(), members: [member("lead", { role: "manager", inProject: true })] };
+    renderAt("/manage/teams/t1/members");
+    fireEvent.click(await screen.findByRole("button", { name: "Remove Lead Agent from the team" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remove from team" }));
+    await waitFor(() => expect(state.removeTeamMember).toHaveBeenCalledWith(gateway, "t1", "lead"));
+    expect(await screen.findByText("No members yet")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Add member" })).toHaveFocus());
+  });
+
   it("removes only after a save still on its way, so the save cannot add the member back", async () => {
     let finishSave: (team: Team) => void = () => undefined;
     state.setTeamMember.mockImplementation(() => new Promise<Team>((resolve) => { finishSave = resolve; }));
