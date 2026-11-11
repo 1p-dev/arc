@@ -6,7 +6,6 @@ import {
   type SessionTeamRow,
 } from "../chat-catalog/session-team.js";
 import type { SessionEntry } from "../config/sessions/types.js";
-import type { ArcRole } from "./arc-team.js";
 import { isAcpSessionKey, isSubagentSessionKey } from "./session-key-utils.js";
 import { readLeadEntryFromStore } from "./session-lineage-stamp.js";
 import { MAX_LINEAGE_DEPTH, resolveLineageChain, type LineageEntryReader } from "./session-lineage.js";
@@ -62,8 +61,8 @@ export type SessionTreeNode = {
    * still says how its last run ended. Absent when it is not halted.
    */
   halted?: true;
-  /** Its role, the team it is a member of and the teams it leads (arc, `sessions/arc-team.ts`); absent when none. */
-  role?: ArcRole;
+  /** Its role as stored (free text, `sessions/session-role.ts`), the team it is a member of and the teams it leads (arc, `sessions/arc-team.ts`); absent when none. */
+  role?: string;
   team?: string;
   teamsLed?: string[];
 };
@@ -132,7 +131,7 @@ function toNode(row: SessionTeamRow, parentKey: string | null, depth: number): S
     ...(description ? { description } : {}),
     ...(statusLine ? { statusLine } : {}),
     ...(typeof row.haltedAt === "number" ? { halted: true as const } : {}),
-    ...(row.arcRole ? { role: row.arcRole } : {}),
+    ...(row.sessionRole ? { role: row.sessionRole } : {}),
     ...(row.arcTeam ? { team: row.arcTeam } : {}),
     ...(row.arcTeamsLed?.length ? { teamsLed: row.arcTeamsLed } : {}),
   };

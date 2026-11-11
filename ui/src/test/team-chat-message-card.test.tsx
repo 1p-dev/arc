@@ -382,7 +382,7 @@ describe("TeamChatMessageCard says which sessions a message is between", () => {
   const manager = session(MANAGER, {
     displayName: "Running the guide team",
     label: "arc1-guide-lead",
-    arcRole: "manager",
+    sessionRole: "manager",
     arcTeam: "team-7c41",
     arcTeamsLed: ["team-a1b2"],
   });
@@ -404,7 +404,7 @@ describe("TeamChatMessageCard says which sessions a message is between", () => {
   }
 
   it("a manager and a worker show their roles beside their names", () => {
-    const { container } = renderBetween([manager, session(WORKER, { arcRole: "worker", arcTeam: "team-a1b2" })]);
+    const { container } = renderBetween([manager, session(WORKER, { sessionRole: "worker", arcTeam: "team-a1b2" })]);
     expect([...container.querySelectorAll("[data-session-role]")].map((badge) => badge.textContent)).toEqual([
       "Manager",
       "Worker",
@@ -426,7 +426,7 @@ describe("TeamChatMessageCard says which sessions a message is between", () => {
   it("the main chat, which only leads a team, is marked Main beside its name", () => {
     const { container } = renderBetween([
       session(MANAGER, { displayName: "Repair café launch pack", arcTeamsLed: ["team-7c41"] }),
-      session(WORKER, { arcRole: "manager", arcTeam: "team-7c41", arcTeamsLed: ["team-a1b2"] }),
+      session(WORKER, { sessionRole: "manager", arcTeam: "team-7c41", arcTeamsLed: ["team-a1b2"] }),
     ]);
     expect([...container.querySelectorAll("[data-session-role]")].map((badge) => badge.textContent)).toEqual([
       "Main",
@@ -444,8 +444,23 @@ describe("TeamChatMessageCard says which sessions a message is between", () => {
     expect(screen.queryByText("Main")).toBeNull();
   });
 
+  it("a role is free text: in an arc anything but manager shows Worker, and outside an arc no role shows a pill", () => {
+    const inArc = renderBetween([manager, session(WORKER, { sessionRole: "specialist", arcTeam: "team-a1b2" })]);
+    expect([...inArc.container.querySelectorAll("[data-session-role]")].map((badge) => badge.textContent)).toEqual([
+      "Manager",
+      "Worker",
+    ]);
+    inArc.unmount();
+
+    const outside = renderBetween([
+      session(MANAGER, { displayName: "Planning the launch", sessionRole: "manager" }),
+      session(WORKER, { displayName: "Looking up the venue", sessionRole: "specialist" }),
+    ]);
+    expect(outside.container.querySelector("[data-session-role]")).toBeNull();
+  });
+
   it("a title is shown as each side's short line, and is the link to that chat", () => {
-    renderBetween([manager, session(WORKER, { displayName: "Finishing the outreach pack check", arcRole: "worker" })]);
+    renderBetween([manager, session(WORKER, { displayName: "Finishing the outreach pack check", sessionRole: "worker" })]);
     expect(screen.getByRole("link", { name: "Running the guide team" })).toHaveAttribute(
       "href",
       "/chat/agent/main/subagent/lead",
@@ -457,7 +472,7 @@ describe("TeamChatMessageCard says which sessions a message is between", () => {
   });
 
   it("a missing title falls back to the start of the description as the link, and opens no popup", () => {
-    renderBetween([manager, session(WORKER, { description: FULL, arcRole: "worker", arcTeam: "team-a1b2" })]);
+    renderBetween([manager, session(WORKER, { description: FULL, sessionRole: "worker", arcTeam: "team-a1b2" })]);
     const link = screen.getByRole("link", { name: FULL });
     expect(link).toHaveAttribute("href", "/chat/agent/main/subagent/w1");
     fireEvent.click(link);
@@ -508,7 +523,16 @@ describe("TeamChatMessageCard says which sessions a message is between", () => {
           depthMax: 1,
           leads: [],
           current: manager,
-          helpers: { active: [session(WORKER, { displayName: "Finishing the outreach pack check", arcRole: "worker" })], moreCount: 0 },
+          helpers: {
+            active: [
+              session(WORKER, {
+                displayName: "Finishing the outreach pack check",
+                sessionRole: "worker",
+                arcTeam: "team-a1b2",
+              }),
+            ],
+            moreCount: 0,
+          },
           totalHelpers: 1,
         },
       },
@@ -537,8 +561,8 @@ describe("TeamChatMessageCard says which sessions a message is between", () => {
     const MANAGER_CHAT = "/chat/agent/main/subagent/lead";
     const WORKER_CHAT = "/chat/agent/main/subagent/w1";
     const titled = [
-      session(MANAGER, { displayName: "Running the guide team", arcRole: "manager", arcTeam: "team-7c41" }),
-      session(WORKER, { displayName: "Finishing the outreach pack check", arcRole: "worker", arcTeam: "team-a1b2" }),
+      session(MANAGER, { displayName: "Running the guide team", sessionRole: "manager", arcTeam: "team-7c41" }),
+      session(WORKER, { displayName: "Finishing the outreach pack check", sessionRole: "worker", arcTeam: "team-a1b2" }),
     ];
     const received: UiTeamChatRecord = {
       ...between,
@@ -586,8 +610,8 @@ describe("TeamChatMessageCard says which sessions a message is between", () => {
 
     it("is decided by the session key: two chats with one title are still told apart", () => {
       const same = [
-        session(MANAGER, { displayName: "Weekly check-in", arcRole: "manager" }),
-        session(WORKER, { displayName: "Weekly check-in", arcRole: "worker" }),
+        session(MANAGER, { displayName: "Weekly check-in", sessionRole: "manager" }),
+        session(WORKER, { displayName: "Weekly check-in", sessionRole: "worker" }),
       ];
       viewing.sessionKey = MANAGER;
       const asManager = renderBetween(same);

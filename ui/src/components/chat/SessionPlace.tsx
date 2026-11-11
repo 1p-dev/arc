@@ -20,20 +20,23 @@ const ROLE_WORDS = { main: "Main", manager: "Manager", worker: "Worker" } as con
 type SessionRole = keyof typeof ROLE_WORDS;
 
 /**
- * The role a session's pill names. Every session a `teammate` start places in
- * a team carries its role (`arcRole`). The main chat is placed by nobody: it
- * founds the top team, so it is the session that leads a team, is a member of
- * none and has no role (`runtime/src/sessions/arc-team.ts`: "the main chat only
- * leads"; the tree tool words it the same way, `leads team-arc`). A chat
- * outside an arc has none of the three, and no pill. A role this build has no
- * word for says nothing.
+ * The role a session's pill names, in an arc only. A session's role is free
+ * text (`sessionRole`, `runtime/src/sessions/session-role.ts`), and Arc reads
+ * it one way: a manager leads and any other role is a worker. The main chat is
+ * placed by nobody: it founds the top team, so it is the session that leads a
+ * team, is a member of none and has no role (`runtime/src/sessions/arc-team.ts`:
+ * "the main chat only leads"; the tree tool words it the same way, `leads
+ * team-arc`). A member with no role says nothing. A chat outside an arc, a
+ * member of no team and leading none, has no pill, whatever role it was
+ * started with.
  */
 function sessionRole(session: KnownSession | undefined): SessionRole | undefined {
   if (!session) return undefined;
-  if (session.arcRole) {
-    return session.arcRole === "manager" || session.arcRole === "worker" ? session.arcRole : undefined;
-  }
-  return !session.arcTeam && session.arcTeamsLed?.length ? "main" : undefined;
+  const led = Boolean(session.arcTeamsLed?.length);
+  if (!session.arcTeam && !led) return undefined;
+  const role = session.sessionRole?.trim().toLowerCase();
+  if (role) return role === "manager" ? "manager" : "worker";
+  return session.arcTeam ? undefined : "main";
 }
 
 export function sessionRoleWord(session: KnownSession | undefined): string | undefined {
@@ -61,7 +64,7 @@ export function sessionPlace(
   session: KnownSession | undefined,
 ): { label?: string; team?: string; led?: string } | undefined {
   const led = session?.arcTeamsLed?.length ? session.arcTeamsLed.join(", ") : undefined;
-  if (!session || (!session.arcRole && !session.arcTeam && !led)) return undefined;
+  if (!session || (!session.arcTeam && !led)) return undefined;
   return { label: session.label?.trim() || undefined, team: session.arcTeam, led };
 }
 

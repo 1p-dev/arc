@@ -65,7 +65,7 @@ export type LabelTakeoverPlan =
        */
       parentKey: string;
       /** The holder's team, role and the teams it leads (arc): the position keeps them. */
-      position: Pick<SessionEntry, "arcTeam" | "arcRole" | "arcTeamsLed">;
+      position: Pick<SessionEntry, "arcTeam" | "role" | "arcTeamsLed">;
     };
 
 export type PlannedLabelTakeover = Extract<LabelTakeoverPlan, { kind: "planned" }>;
@@ -199,7 +199,7 @@ export async function planLabelTakeover(params: {
     parentKey: leadKeyOf(holder.entry) ?? callerSessionKey,
     position: {
       arcTeam: holder.entry.arcTeam,
-      arcRole: holder.entry.arcRole,
+      role: holder.entry.role,
       arcTeamsLed: holder.entry.arcTeamsLed,
     },
   };

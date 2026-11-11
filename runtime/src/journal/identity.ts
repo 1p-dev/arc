@@ -1,7 +1,8 @@
 import { loadSessionEntry } from "../gateway/session-utils.lookup.js";
 import { readArcTeamEntryFromStore } from "../sessions/arc-team-store.js";
-import { arcTeamSetOf, readArcTeamPlace, type ArcRole, type ArcTeamEntryReader } from "../sessions/arc-team.js";
+import { arcTeamSetOf, readArcTeamPlace, type ArcTeamEntryReader } from "../sessions/arc-team.js";
 import { lineageFromEntry } from "../sessions/session-lineage.js";
+import { arcRoleOf, type ArcRole } from "../sessions/session-role.js";
 import { JOURNAL_LIMITS } from "./fields.js";
 
 /**
@@ -14,7 +15,7 @@ import { JOURNAL_LIMITS } from "./fields.js";
  * (`sessions/session-lineage.ts`), so the journal and the tree always agree
  * about who sits under whom.
  *
- * Its role and its set of team ids come from the same rows: its own team, the
+ * Its role (Arc's reading of the stored one: a manager, else a worker) and its set of team ids come from the same rows: its own team, the
  * team it leads and the team of every session above it (`sessions/arc-team.ts`),
  * so no agent ever types a team id into an entry (Frank, 2026-11-10). Each
  * row is read once for both.
@@ -65,7 +66,8 @@ export function identifyJournalSession(
     who: (label || canonicalKey).slice(0, JOURNAL_LIMITS.whoChars),
     managerKey: lineage.leadKey,
     rootKey: lineage.rootKey,
-    role: place?.role ?? null,
+    // Arc's reading of the stored role: a manager, or any other role as a worker.
+    role: arcRoleOf(place?.role) ?? null,
     teams: place ? arcTeamSetOf(place) : [],
   };
 }

@@ -17,7 +17,7 @@ import type { SessionGroupMemberRow } from "@/monitors/hooks";
  */
 export type KnownSession = Pick<
   SessionGroupMemberRow,
-  "label" | "displayName" | "description" | "arcRole" | "arcTeam" | "arcTeamsLed"
+  "label" | "displayName" | "description" | "sessionRole" | "arcTeam" | "arcTeamsLed"
 >;
 
 /** Sessions kept per gateway; past it the ones heard of longest ago go first. */
@@ -46,7 +46,7 @@ export function rememberSessions(gw: GatewayClient, rows: readonly SessionGroupM
       label: row.label?.trim() || undefined,
       displayName: row.displayName?.trim() || undefined,
       description: row.description?.trim() || undefined,
-      arcRole: row.arcRole,
+      sessionRole: row.sessionRole?.trim() || undefined,
       arcTeam: row.arcTeam,
       arcTeamsLed: row.arcTeamsLed?.length ? row.arcTeamsLed : undefined,
     };

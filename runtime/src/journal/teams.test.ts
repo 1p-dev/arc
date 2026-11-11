@@ -33,12 +33,12 @@ const HELPER = "agent:main:subagent:lead-helper";
  */
 const ROWS: Record<string, ArcTeamFields> = {
   [MAIN]: { arcTeamsLed: ["team-arc"] },
-  [LEAD]: { spawnedBy: MAIN, arcTeam: "team-arc", arcRole: "manager", arcTeamsLed: ["team-ui"] },
-  [DOCS]: { spawnedBy: MAIN, arcTeam: "team-arc", arcRole: "worker" },
-  [UI]: { spawnedBy: LEAD, arcTeam: "team-ui", arcRole: "manager", arcTeamsLed: ["team-ui-api"] },
-  [UI_W]: { spawnedBy: LEAD, arcTeam: "team-ui", arcRole: "worker" },
-  [API]: { spawnedBy: UI, arcTeam: "team-ui-api", arcRole: "manager" },
-  [API_W]: { spawnedBy: UI, arcTeam: "team-ui-api", arcRole: "worker" },
+  [LEAD]: { spawnedBy: MAIN, arcTeam: "team-arc", role: "manager", arcTeamsLed: ["team-ui"] },
+  [DOCS]: { spawnedBy: MAIN, arcTeam: "team-arc", role: "worker" },
+  [UI]: { spawnedBy: LEAD, arcTeam: "team-ui", role: "manager", arcTeamsLed: ["team-ui-api"] },
+  [UI_W]: { spawnedBy: LEAD, arcTeam: "team-ui", role: "worker" },
+  [API]: { spawnedBy: UI, arcTeam: "team-ui-api", role: "manager" },
+  [API_W]: { spawnedBy: UI, arcTeam: "team-ui-api", role: "worker" },
   [HELPER]: { spawnedBy: LEAD },
 };
 

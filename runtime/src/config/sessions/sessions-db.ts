@@ -208,6 +208,55 @@ function quarantineMalformedSessionRows(db: DatabaseSync): number {
   return Number(moved?.n ?? 0);
 }
 
+/** Set once the rows' `arcRole` has been renamed to `role`. */
+const ARC_ROLE_RENAMED_MARKER = "arc_role_renamed_to_role";
+
+/**
+ * The one-time rename of a row's `arcRole` to `role` (2026-11-11, the unified
+ * role: a session's role is a core field, free text, and the stored Arc role
+ * is renamed to it with no alias, so nothing reads the old name after this).
+ *
+ * Gated on its own marker in `sessions_meta`, not on the schema version, for
+ * the reason the v6 block gives: another lane's step in the same round would
+ * number itself past or below this one. One UPDATE in one transaction with the
+ * marker, so a crash leaves either both or neither, and a rerun finds nothing
+ * to move. A row that already has a `role` keeps it (`json_insert` never
+ * overwrites); its `arcRole` is dropped all the same. A malformed blob is left
+ * alone: the CASE keeps `json_extract` from running on it.
+ */
+function renameArcRoleToRoleOnce(db: DatabaseSync): void {
+  const done = db.prepare(`SELECT 1 FROM sessions_meta WHERE key = ?`).get(ARC_ROLE_RENAMED_MARKER);
+  if (done) {
+    return;
+  }
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const result = db
+      .prepare(
+        `UPDATE sessions
+            SET data_json = json_remove(
+                  json_insert(data_json, '$.role', json_extract(data_json, '$.arcRole')),
+                  '$.arcRole')
+          WHERE CASE WHEN json_valid(data_json) THEN json_type(data_json, '$.arcRole') IS NOT NULL ELSE 0 END`,
+      )
+      .run();
+    db.prepare(
+      `INSERT INTO sessions_meta (key, value_json) VALUES (?, ?)
+       ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
+    ).run(ARC_ROLE_RENAMED_MARKER, JSON.stringify(Date.now()));
+    db.exec("COMMIT");
+    const moved = Number(result.changes ?? 0);
+    if (moved > 0) {
+      log.info(`renamed arcRole to role on ${moved} session row(s)`);
+    }
+  } catch (err) {
+    db.exec("ROLLBACK");
+    // Degrade, do not crash-loop: the store opens, the rows keep `arcRole`,
+    // and the next open tries again.
+    log.warn(`arcRole rename not applied: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
 function migrate(db: DatabaseSync): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS sessions (
@@ -509,6 +558,7 @@ function migrate(db: DatabaseSync): void {
       }
     }
   }
+  renameArcRoleToRoleOnce(db);
   if (current < SCHEMA_VERSION) {
     db.prepare(
       `INSERT INTO sessions_meta (key, value_json) VALUES ('schema_version', ?)

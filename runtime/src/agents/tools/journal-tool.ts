@@ -4,7 +4,7 @@ import { JournalUnavailableError } from "../../journal/database.js";
 import { JOURNAL_LIMITS, JOURNAL_SCOPES, JOURNAL_STATUSES } from "../../journal/fields.js";
 import { appendJournalEntry, queryJournal, type JournalServiceDeps } from "../../journal/service.js";
 import type { JournalEntryView } from "../../journal/store.js";
-import { ARC_ROLES } from "../../sessions/arc-team.js";
+import { ARC_ROLES } from "../../sessions/session-role.js";
 import { optionalStringEnum, stringEnum } from "../schema/typebox.js";
 import { jsonResult, ToolInputError } from "./common.js";
 import { toolErrorResult } from "./registry/tool-result.js";

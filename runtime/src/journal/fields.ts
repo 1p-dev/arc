@@ -19,7 +19,7 @@
  */
 
 import { redactSensitiveText } from "../logging/redact.js";
-import type { ArcRole } from "../sessions/arc-team.js";
+import type { ArcRole } from "../sessions/session-role.js";
 
 export const JOURNAL_STATUSES = ["active", "waiting", "blocked", "completed", "failed"] as const;
 export type JournalStatus = (typeof JOURNAL_STATUSES)[number];

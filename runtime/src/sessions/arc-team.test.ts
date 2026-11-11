@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { arcTeamSetOf, decideArcStartTeam, parseArcStart, readArcTeamPlace, type ArcTeamFields } from "./arc-team.js";
+import {
+  arcTeamSetOf,
+  decideArcStartTeam,
+  parseArcStart,
+  readArcTeamPlace,
+  refuseArcStartWithoutAgent,
+  type ArcTeamFields,
+} from "./arc-team.js";
 
 /**
  * Arc's teams: a team is the sessions a manager adds below it, led by that
@@ -22,10 +29,10 @@ const WORKER = "agent:main:subagent:api-w1";
  */
 const ROWS: Record<string, ArcTeamFields> = {
   [MAIN]: { arcTeamsLed: ["team-arc"] },
-  [LEAD]: { spawnedBy: MAIN, label: "arc1-lead", arcTeam: "team-arc", arcRole: "manager", arcTeamsLed: ["team-ui"] },
-  [UI]: { spawnedBy: LEAD, label: "arc1-ui", arcTeam: "team-ui", arcRole: "manager", arcTeamsLed: ["team-ui-api"] },
-  [API]: { spawnedBy: UI, label: "arc1-api", arcTeam: "team-ui-api", arcRole: "manager", arcTeamsLed: ["team-api"] },
-  [WORKER]: { spawnedBy: API, label: "arc1-api-w1", arcTeam: "team-api", arcRole: "worker" },
+  [LEAD]: { spawnedBy: MAIN, label: "arc1-lead", arcTeam: "team-arc", role: "manager", arcTeamsLed: ["team-ui"] },
+  [UI]: { spawnedBy: LEAD, label: "arc1-ui", arcTeam: "team-ui", role: "manager", arcTeamsLed: ["team-ui-api"] },
+  [API]: { spawnedBy: UI, label: "arc1-api", arcTeam: "team-ui-api", role: "manager", arcTeamsLed: ["team-api"] },
+  [WORKER]: { spawnedBy: API, label: "arc1-api-w1", arcTeam: "team-api", role: "worker" },
 };
 const read = (key: string) => ROWS[key];
 
@@ -49,7 +56,7 @@ describe("the team and role a new session takes", () => {
   });
 
   it("a manager that leads no team yet puts an unnamed start in its own team, and its first named one founds its team", () => {
-    const fresh = { arcTeam: "team-ui", arcRole: "manager" as const };
+    const fresh = { arcTeam: "team-ui", role: "manager" as const };
     expect(decideArcStartTeam({ manager: fresh })).toEqual(placed({ team: "team-ui", role: "worker" }));
     expect(decideArcStartTeam({ manager: fresh, team: "team-forms" })).toEqual(
       placed({ team: "team-forms", role: "worker" }, true),
@@ -65,7 +72,7 @@ describe("the team and role a new session takes", () => {
     expect(decideArcStartTeam({ manager: ROWS[UI], team: "team-ui-apl" })).toEqual({
       ok: false,
       message: expect.stringMatching(
-        /^The session this one goes under leads team-ui-api, .*Leave team out to join team-ui-api, or name team-ui-api, or its own team team-ui\. No session was created\.$/,
+        /^The session this one goes under leads team-ui-api, .*Leave arcTeam out to join team-ui-api, or name team-ui-api, or its own team team-ui\. No session was created\.$/,
       ),
     });
     // Its own team, or the one it leads, is still a start like any other.
@@ -77,14 +84,60 @@ describe("the team and role a new session takes", () => {
     );
   });
 
-  it("stores no role outside an arc: a helper of a chat with no team and no role is just a helper", () => {
+  it("gives no role outside an arc, and keeps one a start names there as written", () => {
     expect(decideArcStartTeam({})).toEqual(placed({}));
     expect(decideArcStartTeam({ manager: {} })).toEqual(placed({}));
     expect(decideArcStartTeam({ manager: {}, role: "worker" })).toEqual(placed({ role: "worker" }));
+    // Role is core and free text: a role outside an arc gives the sessions it starts none.
+    expect(decideArcStartTeam({ manager: { role: "specialist" } })).toEqual(placed({}));
+    expect(decideArcStartTeam({ manager: ROWS[LEAD], role: "specialist" })).toEqual(
+      placed({ team: "team-ui", role: "specialist" }),
+    );
+  });
+
+  it("only a manager or the main chat founds a team: a worker naming a new id is refused with who may", () => {
+    // The-tree-2 decision: "Only a manager or the main chat founds a team".
+    const refused = decideArcStartTeam({ manager: ROWS[WORKER], team: "team-new1" });
+    expect(refused).toEqual({
+      ok: false,
+      message: expect.stringMatching(
+        /^Only a manager or the main chat founds a team, and the session this one goes under is a worker in team-api, so team-new1 cannot be founded under it\. Leave arcTeam out to start into team-api, .*No session was created\.$/,
+      ),
+    });
+    // Any role but manager is a worker here, whatever its words.
+    expect(
+      decideArcStartTeam({ manager: { arcTeam: "team-api", role: "specialist" }, team: "team-new1" }),
+    ).toMatchObject({
+      ok: false,
+    });
+    // A manager's role is read whatever its case.
+    expect(decideArcStartTeam({ manager: { arcTeam: "team-api", role: " Manager " }, team: "team-new1" })).toEqual(
+      placed({ team: "team-new1", role: "worker" }, true),
+    );
+  });
+
+  it("a helper with no row team inside a team is not taken for the main chat when it names a new id", () => {
+    const decided = decideArcStartTeam({ manager: {}, team: "team-new1", managerInATeam: () => true });
+    expect(decided).toMatchObject({ ok: false, message: expect.stringMatching(/^Only a manager or the main chat/) });
+    // The main chat itself: in no team, with no role, before it founds the top team.
+    expect(decideArcStartTeam({ manager: {}, team: "team-arc", managerInATeam: () => false })).toEqual(
+      placed({ team: "team-arc", role: "worker" }, true),
+    );
+  });
+
+  it("asks the rows above only when the start founds a team", () => {
+    let asked = 0;
+    const managerInATeam = () => {
+      asked += 1;
+      return true;
+    };
+    decideArcStartTeam({ manager: ROWS[UI], managerInATeam });
+    decideArcStartTeam({ manager: ROWS[UI], team: "team-ui-api", managerInATeam });
+    expect(asked).toBe(0);
   });
 
   it("a replacement keeps its position's team, role and the team it led, unless the start names its own", () => {
-    const position = { arcTeam: "team-ui-api", arcRole: "manager" as const, arcTeamsLed: ["team-api"] };
+    const position = { arcTeam: "team-ui-api", role: "manager" as const, arcTeamsLed: ["team-api"] };
     expect(decideArcStartTeam({ position, manager: ROWS[UI] })).toEqual(
       placed({ team: "team-ui-api", role: "manager", teamsLed: ["team-api"] }),
     );
@@ -100,29 +153,57 @@ describe("the team and role a new session takes", () => {
   });
 });
 
-describe("teammate's team and role parameters", () => {
-  it("take any short slug and the two roles", () => {
-    expect(parseArcStart({ team: " team-a1b2 ", role: "manager" })).toEqual({
+describe("teammate's arcTeam and role parameters", () => {
+  it("take any short slug, and a role as free text", () => {
+    expect(parseArcStart({ arcTeam: " team-a1b2 ", role: "manager" })).toEqual({
       ok: true,
       value: { team: "team-a1b2", role: "manager" },
     });
+    expect(parseArcStart({ role: " specialist " })).toEqual({ ok: true, value: { role: "specialist" } });
     expect(parseArcStart({})).toEqual({ ok: true, value: {} });
   });
 
+  it("read no team from the old name: team is free for core Teams", () => {
+    expect(parseArcStart({ team: "team-a1b2" })).toEqual({ ok: true, value: {} });
+  });
+
   it.each([
-    ["an empty team", { team: "" }],
-    ["a team with a space", { team: "team a" }],
-    ["a path for a team", { team: "../team" }],
-    ["a team past 64 characters", { team: "t".repeat(65) }],
-    ["a role that is neither", { role: "specialist" }],
+    ["an empty arcTeam", { arcTeam: "" }],
+    ["an arcTeam with a space", { arcTeam: "team a" }],
+    ["a path for an arcTeam", { arcTeam: "../team" }],
+    ["an arcTeam past 64 characters", { arcTeam: "t".repeat(65) }],
+    ["an empty role", { role: " " }],
+    ["a role past 64 characters", { role: "r".repeat(65) }],
+    ["a role that is not text", { role: 3 }],
   ])("refuse %s", (_case, args) => {
     expect(parseArcStart(args)).toMatchObject({ ok: false });
   });
 
-  it("refuse a malformed team with an example in the contract's form: team- and four hex characters", () => {
-    const refused = parseArcStart({ team: "team a" });
+  it("refuse a malformed arcTeam with an example in the contract's form: team- and four hex characters", () => {
+    const refused = parseArcStart({ arcTeam: "team a" });
     const example = refused.ok ? undefined : /"([^"]+)"/.exec(refused.message)?.[1];
     expect(example).toMatch(/^team-[0-9a-f]{4}$/);
+  });
+});
+
+describe("a start inside an arc names its agent", () => {
+  const inATeam = () => true;
+  const inNone = () => false;
+
+  it("is refused with a sentence when it names arcTeam, or its starter is in a team, and no agentId", () => {
+    const sentence = /^Inside an arc every start names its agent: give agentId.*No session was created\.$/;
+    expect(refuseArcStartWithoutAgent({ namedTeam: "team-a1b2", starterInATeam: inNone })).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(sentence),
+    });
+    expect(refuseArcStartWithoutAgent({ agentId: " ", starterInATeam: inATeam })).toMatchObject({ ok: false });
+  });
+
+  it("lets a start with an agent through, and leaves a start outside an arc to the usual rules", () => {
+    expect(
+      refuseArcStartWithoutAgent({ agentId: "general", namedTeam: "team-a1b2", starterInATeam: inATeam }),
+    ).toBeNull();
+    expect(refuseArcStartWithoutAgent({ starterInATeam: inNone })).toBeNull();
   });
 });
 

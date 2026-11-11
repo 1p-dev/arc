@@ -1,5 +1,6 @@
 import type { SessionEntry } from "../config/sessions/types.js";
 import { resolveLineageChain } from "./session-lineage.js";
+import { isManagerRole, parseSessionRole } from "./session-role.js";
 
 /**
  * Arc's teams (private-repo/1p/plans/arc/sections/02-the-tree.md, "Teams").
@@ -10,51 +11,74 @@ import { resolveLineageChain } from "./session-lineage.js";
  * when it needs sessions, so every manager is a member of one team and leads
  * one other, and the main chat only leads (Frank, 2026-11-10: "a manager
  * creates the team it leads"). A session's team and role are named by
- * `teammate` start and kept on its own row (`arcTeam`, `arcRole`); the first
- * start that names a team not the starter's own founds the team the starter
- * leads (`arcTeamsLed`, never more than one), so nobody types it twice.
+ * `teammate` start (`arcTeam`, `role`) and kept on its own row (`arcTeam`, and
+ * `role`, the core field `session-role.ts` owns: for Arc "manager" leads and
+ * any other role is a worker); the first start that names a team not the
+ * starter's own founds the team the starter leads (`arcTeamsLed`, never more
+ * than one), so nobody types it twice. Only a manager or the main chat founds
+ * a team (the-tree-2 decision, "Only a manager or the main chat founds a
+ * team"), and inside an arc every start names its agent.
  *
  * Pure: the rules, and the walk up the stored parent chain with the row reader
  * handed in. The store reads and writes are `arc-team-store.ts`.
  */
-
-export const ARC_ROLES = ["manager", "worker"] as const;
-export type ArcRole = (typeof ARC_ROLES)[number];
 
 /** A team id: a short slug, as a label is. Letters, digits, `.`, `_` and `-`. */
 const TEAM_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
 export type ArcTeamFields = Pick<
   SessionEntry,
-  "spawnedBy" | "parentSessionKey" | "spawnDepth" | "rootSessionKey" | "label" | "arcTeam" | "arcRole" | "arcTeamsLed"
+  "spawnedBy" | "parentSessionKey" | "spawnDepth" | "rootSessionKey" | "label" | "arcTeam" | "role" | "arcTeamsLed"
 >;
 export type ArcTeamEntryReader = (sessionKey: string) => ArcTeamFields | null | undefined;
 
 type Refusal = { ok: false; message: string };
 
-const isArcRole = (value: unknown): value is ArcRole => ARC_ROLES.some((role) => role === value);
-
-/** `team` and `role` as `teammate` start takes them (the runtime refuses both on any other action). */
+/** `arcTeam` and `role` as `teammate` start takes them (the runtime refuses both on any other action). */
 export function parseArcStart(
   args: Record<string, unknown>,
-): { ok: true; value: { team?: string; role?: ArcRole } } | Refusal {
-  const team = args.team == null ? undefined : typeof args.team === "string" ? args.team.trim() : "";
+): { ok: true; value: { team?: string; role?: string } } | Refusal {
+  const team = args.arcTeam == null ? undefined : typeof args.arcTeam === "string" ? args.arcTeam.trim() : "";
   if (team !== undefined && !TEAM_ID.test(team)) {
     return {
       ok: false,
       message:
-        'team must be a short id such as "team-a1b2": 1 to 64 letters, digits, ".", "_" or "-", starting with a letter or a digit.',
+        'arcTeam must be a short id such as "team-a1b2": 1 to 64 letters, digits, ".", "_" or "-", starting with a letter or a digit.',
     };
   }
-  const role = args.role == null ? undefined : args.role;
-  if (role !== undefined && !isArcRole(role)) {
-    return { ok: false, message: 'role must be "manager" or "worker" (a specialist is a worker).' };
+  const role = parseSessionRole(args.role);
+  if (!role.ok) {
+    return role;
   }
-  return { ok: true, value: { ...(team ? { team } : {}), ...(role ? { role } : {}) } };
+  return { ok: true, value: { ...(team ? { team } : {}), ...(role.value ? { role: role.value } : {}) } };
 }
 
 /** What a new session is given, and whether its start founds the team its manager leads. */
-export type ArcStartPlacement = { team?: string; role?: ArcRole; teamsLed?: string[] };
+export type ArcStartPlacement = { team?: string; role?: string; teamsLed?: string[] };
+
+/**
+ * Inside an arc every start names its agent: the staffing note says which
+ * agent fills each position, and a start left to placement would put a
+ * session in the tree that nobody chose (Frank, 2026-11-11, "yes"). An arc is
+ * reached by a start naming `arcTeam`, or by a starter that is in a team.
+ */
+export function refuseArcStartWithoutAgent(params: {
+  agentId?: unknown;
+  namedTeam?: string;
+  starterInATeam: () => boolean;
+}): Refusal | null {
+  if (typeof params.agentId === "string" && params.agentId.trim()) {
+    return null;
+  }
+  if (!params.namedTeam && !params.starterInATeam()) {
+    return null;
+  }
+  return {
+    ok: false,
+    message:
+      "Inside an arc every start names its agent: give agentId, the agent the staffing note (managers.md) names for this position. No session was created.",
+  };
+}
 
 /**
  * The team and role a new session takes: what the start named; else, for a
@@ -63,15 +87,20 @@ export type ArcStartPlacement = { team?: string; role?: ArcRole; teamsLed?: stri
  * that manager's own team when it leads none. A manager leads one team: the
  * first start naming a team not its own founds it, and a start naming another
  * after that is refused, with the id the manager leads, since one mis-copied
- * id would otherwise found a second team for good. A role is stored only in an
- * arc: named, the position's, or `worker` when the session has a team or its
- * manager has a role.
+ * id would otherwise found a second team for good. Only a manager or the main
+ * chat founds a team: the session it goes under must have the manager's role,
+ * or be in no team and have no role, as the main chat is before it founds the
+ * top team (`managerInATeam` asks the rows above, so a helper inside a team is
+ * not taken for one). A role named by the start is kept as written, in an arc
+ * or not; else, in an arc, it is the position's or `worker`.
  */
 export function decideArcStartTeam(params: {
   team?: string;
-  role?: ArcRole;
-  position?: Pick<ArcTeamFields, "arcTeam" | "arcRole" | "arcTeamsLed">;
-  manager?: Pick<ArcTeamFields, "arcTeam" | "arcRole" | "arcTeamsLed">;
+  role?: string;
+  position?: Pick<ArcTeamFields, "arcTeam" | "role" | "arcTeamsLed">;
+  manager?: Pick<ArcTeamFields, "arcTeam" | "role" | "arcTeamsLed">;
+  /** Whether the session it goes under is in a team, by its own row or the rows above; asked only when the start founds one. */
+  managerInATeam?: () => boolean;
 }): { ok: true; value: ArcStartPlacement & { founds: boolean } } | Refusal {
   const { manager, position } = params;
   const led = manager?.arcTeamsLed?.[0];
@@ -81,10 +110,23 @@ export function decideArcStartTeam(params: {
     const own = manager?.arcTeam ? `, or its own team ${manager.arcTeam}` : "";
     return {
       ok: false,
-      message: `The session this one goes under leads ${led}, and a session leads one team, so ${team} cannot be founded under it. Leave team out to join ${led}, or name ${led}${own}. No session was created.`,
+      message: `The session this one goes under leads ${led}, and a session leads one team, so ${team} cannot be founded under it. Leave arcTeam out to join ${led}, or name ${led}${own}. No session was created.`,
     };
   }
-  const role = params.role ?? position?.arcRole ?? (team || manager?.arcRole ? "worker" : undefined);
+  if (founds && !isManagerRole(manager?.role)) {
+    const inATeam = Boolean(manager?.arcTeam) || (params.managerInATeam?.() ?? false);
+    if (inATeam || manager?.role) {
+      const place = manager?.arcTeam ? ` in ${manager.arcTeam}` : "";
+      const join = manager?.arcTeam
+        ? `Leave arcTeam out to start into ${manager.arcTeam}, or`
+        : "Leave arcTeam out, or";
+      return {
+        ok: false,
+        message: `Only a manager or the main chat founds a team, and the session this one goes under is ${manager?.role ? `a ${manager.role}` : "not a manager"}${place}, so ${team} cannot be founded under it. ${join} ask your manager to add a manager for the new team. No session was created.`,
+      };
+    }
+  }
+  const role = params.role ?? position?.role ?? (team ? "worker" : undefined);
   const teamsLed = position?.arcTeamsLed?.length ? position.arcTeamsLed : undefined;
   return {
     ok: true,
@@ -96,7 +138,8 @@ export function decideArcStartTeam(params: {
 export type ArcTeamPlace = {
   sessionKey: string;
   label?: string;
-  role?: ArcRole;
+  /** Its role as stored, free text (`session-role.ts`). */
+  role?: string;
   team?: string;
   teamsLed: string[];
   /** The team of each session above it in the stored parent chain, nearest first; one with none is skipped. */
@@ -143,7 +186,7 @@ export function readArcTeamPlace(sessionKey: string, read: ArcTeamEntryReader): 
   return {
     sessionKey,
     ...(label ? { label } : {}),
-    ...(own.arcRole ? { role: own.arcRole } : {}),
+    ...(own.role ? { role: own.role } : {}),
     ...(team ? { team } : {}),
     teamsLed: own.arcTeamsLed ?? [],
     teamsAbove,

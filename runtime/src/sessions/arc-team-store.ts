@@ -8,7 +8,7 @@ import { listEverySessionBelow, MAX_SUBTREE_DEPTH } from "./session-subtree.js";
 
 /**
  * Where arc's teams are kept: on each session's own row in the session store
- * (`config/sessions/types.ts`, `arcTeam`, `arcRole`, `arcTeamsLed`), so a
+ * (`config/sessions/types.ts`, `arcTeam`, `role`, `arcTeamsLed`), so a
  * lookup is a point read and survives a restart. The rules are `arc-team.ts`.
  *
  * Writes go through the store's partial update, which reads the row fresh
@@ -32,7 +32,7 @@ function storePathOf(sessionKey: string): string {
 export async function writeArcTeam(params: { sessionKey: string } & ArcStartPlacement): Promise<boolean> {
   const written = await SessionStore.update(storePathOf(params.sessionKey), params.sessionKey, async () => ({
     ...(params.team ? { arcTeam: params.team } : {}),
-    ...(params.role ? { arcRole: params.role } : {}),
+    ...(params.role ? { role: params.role } : {}),
     ...(params.teamsLed ? { arcTeamsLed: params.teamsLed } : {}),
   }));
   return written !== null;

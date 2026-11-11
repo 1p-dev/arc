@@ -1168,9 +1168,11 @@ export interface SessionGroupMemberRow {
   /** One sentence saying what this chat is for, from the agent that spawned
    * it. Shown under the title on the strip popup, the tree and the sidebar. */
   description?: string;
-  /** Arc's teams (`runtime/src/sessions/arc-team.ts`): the chat's role, the
-   * team it is a member of and the team it leads. Absent outside an arc. */
-  arcRole?: "manager" | "worker";
+  /** The chat's own role, free text such as "manager", "worker" or
+   * "specialist" (`runtime/src/sessions/session-role.ts`); `role` above is its
+   * place in this group. With Arc's teams (`runtime/src/sessions/arc-team.ts`):
+   * the team it is a member of and the team it leads, absent outside an arc. */
+  sessionRole?: string;
   arcTeam?: string;
   arcTeamsLed?: string[];
   task?: string;

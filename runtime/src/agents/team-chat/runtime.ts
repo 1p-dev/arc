@@ -10,7 +10,7 @@ import {
   recordArcTeamLed,
   writeArcTeam,
 } from "../../sessions/arc-team-store.js";
-import { parseArcStart } from "../../sessions/arc-team.js";
+import { parseArcStart, readArcTeamPlace, refuseArcStartWithoutAgent } from "../../sessions/arc-team.js";
 import { isEmptyHandOver, readSessionHandOver, type SessionHandOver } from "../../sessions/session-hand-over.js";
 import { spawnChatDescription, spawnChatTitle } from "../../sessions/spawn-chat-identity.js";
 import type { TeamChatCausalChain, TeamChatMessageDescriptor } from "../../sessions/team-chat.js";
@@ -61,7 +61,7 @@ const NON_START_FIELD_REFUSALS: Record<
   | "pinnedText"
   | "skills"
   | "tools"
-  | "team"
+  | "arcTeam"
   | "role",
   (action: string) => string
 > = {
@@ -83,7 +83,8 @@ const NON_START_FIELD_REFUSALS: Record<
     `${action} does not accept title. A title names the chat action=start creates; rename an existing chat from the dashboard.`,
   description: (action) =>
     `${action} does not accept description. A description says what the chat action=start creates is for.`,
-  team: (action) => `${action} does not accept team. A team is named by action=start, for the session it creates.`,
+  arcTeam: (action) =>
+    `${action} does not accept arcTeam. An arc's team is named by action=start, for the session it creates.`,
   role: (action) => `${action} does not accept role. A role is named by action=start, for the session it creates.`,
 };
 
@@ -264,6 +265,19 @@ export function createAgentChatRuntime(
         : jsonResult({ status: "error", error: "Thread not found." });
     }
 
+    if (action === "start") {
+      // Inside an arc every start names its agent (`sessions/arc-team.ts`),
+      // refused before the thread or the session is looked for.
+      const refused = refuseArcStartWithoutAgent({
+        agentId: args.agentId,
+        namedTeam: typeof args.arcTeam === "string" ? args.arcTeam.trim() : undefined,
+        starterInATeam: () => Boolean(readArcTeamPlace(context.requesterSessionKey, deps.arcTeams.read)?.team),
+      });
+      if (refused) {
+        return jsonResult({ status: "error", error: refused.message });
+      }
+    }
+
     const resolved = await resolveTeamChatThread({
       args,
       context,
@@ -406,7 +420,7 @@ export function createAgentChatRuntime(
         "pinnedText",
         "skills",
         "tools",
-        "team",
+        "arcTeam",
         "role",
       ] as const) {
         if (args[key] !== undefined) {
@@ -465,7 +479,7 @@ export function createAgentChatRuntime(
       }
       handOver = isEmptyHandOver(readHandOver.value) ? undefined : readHandOver.value;
     }
-    // The team the new session joins and its role (arc), refused by shape
+    // The team the new session joins (arc) and its role, refused by shape
     // before anything is created, as the hand-over above.
     const arcStart = action === "start" ? parseArcStart(args) : { ok: true as const, value: {} };
     if (!arcStart.ok) {
@@ -533,7 +547,7 @@ export function createAgentChatRuntime(
         ...(exchange.replaced ? { replaced: exchange.replaced } : {}),
         // The start's pins: the 64 KB warning, and a toolset's tools left out.
         ...(exchange.pins ? { pins: exchange.pins } : {}),
-        ...(exchange.team ? { team: exchange.team } : {}),
+        ...(exchange.team ? { arcTeam: exchange.team } : {}),
         ...(exchange.role ? { role: exchange.role } : {}),
       },
       [outgoingDescriptor],

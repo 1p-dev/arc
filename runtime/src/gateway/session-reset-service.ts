@@ -492,9 +492,9 @@ export async function performGatewaySessionReset(params: {
       sendPolicy: currentEntry?.sendPolicy,
       subagentRoutingScope: currentEntry?.subagentRoutingScope,
       label: currentEntry?.label,
-      // The position's place in arc's teams, as its label is (`sessions/arc-team.ts`).
+      // The position's place in arc's teams and its role, as its label is (`sessions/arc-team.ts`).
       arcTeam: currentEntry?.arcTeam,
-      arcRole: currentEntry?.arcRole,
+      role: currentEntry?.role,
       arcTeamsLed: currentEntry?.arcTeamsLed,
       origin: snapshotSessionOrigin(currentEntry),
       lastChannel: currentEntry?.lastChannel,

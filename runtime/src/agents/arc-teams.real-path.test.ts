@@ -122,27 +122,27 @@ async function start(as: string, extra: Record<string, unknown>) {
   const args = { action: "start", agentId: "worker", title: "Work", message: "Do the work.", ...extra };
   assertToolArguments(tool, args);
   const result = await tool.execute("call", args);
-  return result.details as { status: string; sessionKey?: string; team?: string; role?: string; error?: string };
+  return result.details as { status: string; sessionKey?: string; arcTeam?: string; role?: string; error?: string };
 }
 
 const row = (key: string) => SessionStore.get(storePath, key);
 
 describe("arc teams through the registered tools and the session store", () => {
   it("a manager founds its team, its members join it, a second team is refused, and the journal stamps both teams", async () => {
-    const lead = await start(MAIN, { team: TOP, role: "manager", label: "arc1-ui-lead" });
-    expect(lead).toMatchObject({ status: "accepted", team: TOP, role: "manager" });
+    const lead = await start(MAIN, { arcTeam: TOP, role: "manager", label: "arc1-ui-lead" });
+    expect(lead).toMatchObject({ status: "accepted", arcTeam: TOP, role: "manager" });
     const leadKey = String(lead.sessionKey);
     expect(row(MAIN)?.arcTeamsLed).toEqual([TOP]);
-    expect(row(leadKey)).toMatchObject({ arcTeam: TOP, arcRole: "manager" });
+    expect(row(leadKey)).toMatchObject({ arcTeam: TOP, role: "manager" });
 
     // The lead founds its own team, then adds a member without naming it.
-    expect(await start(leadKey, { team: UI })).toMatchObject({ status: "accepted", team: UI, role: "worker" });
+    expect(await start(leadKey, { arcTeam: UI })).toMatchObject({ status: "accepted", arcTeam: UI, role: "worker" });
     expect(row(leadKey)?.arcTeamsLed).toEqual([UI]);
     const worker = await start(leadKey, {});
-    expect(worker).toMatchObject({ status: "accepted", team: UI, role: "worker" });
+    expect(worker).toMatchObject({ status: "accepted", arcTeam: UI, role: "worker" });
 
     // A mis-copied id is refused with the one it leads; nothing is founded.
-    expect(await start(leadKey, { team: "team-ui-7c41d0e9" })).toMatchObject({
+    expect(await start(leadKey, { arcTeam: "team-ui-7c41d0e9" })).toMatchObject({
       status: "error",
       error: expect.stringContaining(`leads ${UI}`),
     });
@@ -150,8 +150,8 @@ describe("arc teams through the registered tools and the session store", () => {
 
     // A second manager in the top team cannot found a team under the id the first leads.
     const other = await start(MAIN, { role: "manager" });
-    expect(other).toMatchObject({ status: "accepted", team: TOP, role: "manager" });
-    expect(await start(String(other.sessionKey), { team: UI })).toMatchObject({
+    expect(other).toMatchObject({ status: "accepted", arcTeam: TOP, role: "manager" });
+    expect(await start(String(other.sessionKey), { arcTeam: UI })).toMatchObject({
       status: "error",
       error: expect.stringContaining(`${UI} is already the id of a team in this tree, led by ${leadKey}`),
     });
@@ -174,27 +174,27 @@ describe("arc teams through the registered tools and the session store", () => {
   // panel reads `session_team.tree`, and the strip's `session_team.get` is
   // what a team-chat card knows its two sessions by.
   it("the team rows the web UI reads carry each session's label, role, team and the team it leads", async () => {
-    const lead = await start(MAIN, { team: TOP, role: "manager", label: "arc1-ui-lead" });
+    const lead = await start(MAIN, { arcTeam: TOP, role: "manager", label: "arc1-ui-lead" });
     const leadKey = String(lead.sessionKey);
-    const worker = await start(leadKey, { team: UI, label: "arc1-ui-w1" });
+    const worker = await start(leadKey, { arcTeam: UI, label: "arc1-ui-w1" });
     const workerKey = String(worker.sessionKey);
 
     const tree = new Map(readSessionTeamTree({ sessionKey: workerKey }).rows.map((entry) => [entry.key, entry]));
     expect(tree.get(MAIN)).toMatchObject({ arcTeamsLed: [TOP] });
-    expect(tree.get(MAIN)).not.toHaveProperty("arcRole");
+    expect(tree.get(MAIN)).not.toHaveProperty("sessionRole");
     expect(tree.get(leadKey)).toMatchObject({
       label: "arc1-ui-lead",
-      arcRole: "manager",
+      sessionRole: "manager",
       arcTeam: TOP,
       arcTeamsLed: [UI],
     });
-    expect(tree.get(workerKey)).toMatchObject({ label: "arc1-ui-w1", arcRole: "worker", arcTeam: UI });
+    expect(tree.get(workerKey)).toMatchObject({ label: "arc1-ui-w1", sessionRole: "worker", arcTeam: UI });
     expect(tree.get(workerKey)).not.toHaveProperty("arcTeamsLed");
 
     // The slice for the lead's own chat: the chain above it, the chat, its helpers.
     const team = readSessionTeam({ sessionKey: leadKey });
     expect(team.leads).toMatchObject([{ key: MAIN, arcTeamsLed: [TOP] }]);
-    expect(team.current).toMatchObject({ arcRole: "manager", arcTeam: TOP, arcTeamsLed: [UI] });
-    expect(team.helpers.active).toMatchObject([{ key: workerKey, arcRole: "worker", arcTeam: UI }]);
+    expect(team.current).toMatchObject({ sessionRole: "manager", arcTeam: TOP, arcTeamsLed: [UI] });
+    expect(team.helpers.active).toMatchObject([{ key: workerKey, sessionRole: "worker", arcTeam: UI }]);
   });
 });

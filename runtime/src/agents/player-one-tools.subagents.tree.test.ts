@@ -220,7 +220,7 @@ describe("subagents list beside", () => {
       description: "Write the docs.",
       statusLine: "drafting the guide",
       arcTeam: "team-arc",
-      arcRole: "manager",
+      role: "manager",
       arcTeamsLed: ["team-docs"],
     } as SessionEntry);
     entries.set(OUTSIDER, { sessionId: "sid-outsider", updatedAt: 1, label: "outsider" } as SessionEntry);
@@ -251,7 +251,7 @@ describe("subagents list beside", () => {
       label: "worker",
       status: "done",
       arcTeam: "team-auth",
-      arcRole: "worker",
+      role: "worker",
     } as SessionEntry);
     const result = await createSubagentsTool({ agentSessionKey: MANAGER, ...OWN_RUN }).execute("call-self", {
       action: "list",

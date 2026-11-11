@@ -10,7 +10,7 @@ import { identifyJournalSession, type JournalIdentityDeps } from "./identity.js"
 
 type Row = Pick<
   SessionEntry,
-  "label" | "spawnedBy" | "parentSessionKey" | "rootSessionKey" | "spawnDepth" | "arcTeam" | "arcRole" | "arcTeamsLed"
+  "label" | "spawnedBy" | "parentSessionKey" | "rootSessionKey" | "spawnDepth" | "arcTeam" | "role" | "arcTeamsLed"
 >;
 
 function deps(rows: Record<string, Row>): JournalIdentityDeps {
@@ -68,6 +68,17 @@ describe("a journal writer's identity", () => {
   it("a long label is cut to the writer field's limit", () => {
     const identity = identifyJournalSession(MAIN, deps({ [MAIN]: { label: "x".repeat(1_000) } }));
     expect(identity?.who).toHaveLength(JOURNAL_LIMITS.whoChars);
+  });
+
+  it("stamps Arc's reading of the stored role: a manager, and any other role as a worker", () => {
+    const store: Record<string, Row> = {
+      [MAIN]: { arcTeamsLed: ["team-arc"] },
+      [MANAGER]: { spawnedBy: MAIN, arcTeam: "team-arc", role: "Manager", arcTeamsLed: ["team-ui"] },
+      [WORKER]: { spawnedBy: MANAGER, arcTeam: "team-ui", role: "specialist" },
+    };
+    expect(identifyJournalSession(MANAGER, deps(store))?.role).toBe("manager");
+    expect(identifyJournalSession(WORKER, deps(store))?.role).toBe("worker");
+    expect(identifyJournalSession(MAIN, deps(store))?.role).toBeNull();
   });
 
   it("a session the store does not hold has no identity", () => {

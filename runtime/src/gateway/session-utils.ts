@@ -997,9 +997,13 @@ export interface SessionGroupMember {
   /** A manager's stop halted this chat (arc): when, and who; absent otherwise. */
   haltedAt?: number;
   haltedBy?: string;
-  /** Arc's team id, the chat's role in it and the teams it leads (`sessions/arc-team.ts`); absent when none. */
+  /**
+   * Arc's team id and the teams it leads (`sessions/arc-team.ts`), and the
+   * chat's own role, free text (`SessionEntry.role`, `sessions/session-role.ts`),
+   * named apart from `role` above, which is its place in this group; absent when none.
+   */
   arcTeam?: string;
-  arcRole?: SessionEntry["arcRole"];
+  sessionRole?: string;
   arcTeamsLed?: string[];
   task?: string;
   status?: string;
@@ -1224,7 +1228,7 @@ export function buildSessionGroupMember(params: {
     ...(entry?.statusLine ? { statusLine: entry.statusLine } : {}),
     ...(typeof entry?.haltedAt === "number" ? { haltedAt: entry.haltedAt, haltedBy: entry.haltedBy } : {}),
     ...(entry?.arcTeam ? { arcTeam: entry.arcTeam } : {}),
-    ...(entry?.arcRole ? { arcRole: entry.arcRole } : {}),
+    ...(entry?.role ? { sessionRole: entry.role } : {}),
     ...(entry?.arcTeamsLed?.length ? { arcTeamsLed: entry.arcTeamsLed } : {}),
     task: run?.task,
     status: run ? resolveSubagentSessionStatus(run) : entry?.status,

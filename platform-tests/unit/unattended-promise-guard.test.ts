@@ -555,7 +555,7 @@ describe("a main chat reports a finished worker's result (dev host, 2026-11-11)"
         status: "accepted",
         replyId: "reply-start",
         sessionKey: MANAGER_KEY,
-        team: "team-a950",
+        arcTeam: "team-a950",
         role: "manager",
         teamChatMessages: [
           {

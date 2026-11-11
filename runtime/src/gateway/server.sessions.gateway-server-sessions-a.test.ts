@@ -1691,7 +1691,7 @@ describe("gateway server sessions", () => {
           updatedAt: Date.now(),
           label: "arc1",
           arcTeam: "team-top-3f9a1c2e",
-          arcRole: "manager",
+          role: "manager",
           arcTeamsLed: ["team-ui-7c41d09e"],
         },
       },
@@ -1700,14 +1700,14 @@ describe("gateway server sessions", () => {
     const { ws } = await openClient();
     const reset = await rpcReq<{
       ok: true;
-      entry: { sessionId: string; label?: string; arcTeam?: string; arcRole?: string; arcTeamsLed?: string[] };
+      entry: { sessionId: string; label?: string; arcTeam?: string; role?: string; arcTeamsLed?: string[] };
     }>(ws, "sessions.reset", { key: "main" });
 
     expect(reset.ok).toBe(true);
     expect(reset.payload?.entry).toMatchObject({
       label: "arc1",
       arcTeam: "team-top-3f9a1c2e",
-      arcRole: "manager",
+      role: "manager",
       arcTeamsLed: ["team-ui-7c41d09e"],
     });
     expect(reset.payload?.entry.sessionId).not.toBe("sess-arc-main");

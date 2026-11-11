@@ -1,4 +1,4 @@
-import { ARC_ROLES } from "../sessions/arc-team.js";
+import { ARC_ROLES } from "../sessions/session-role.js";
 import { decodeJournalCursor } from "./cursor.js";
 import {
   hasJournalControlCharacter,

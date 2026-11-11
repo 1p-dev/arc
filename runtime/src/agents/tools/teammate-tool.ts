@@ -126,17 +126,20 @@ const TeammateToolSchema = Type.Object({
       },
     ),
   ),
-  team: Type.Optional(
+  arcTeam: Type.Optional(
     Type.String({
       minLength: 1,
       maxLength: 64,
       description:
-        "start only. The team the new session joins; left out, the team you lead, else your own. The first start naming a new id founds the team you lead; while founding, name it on every start, since starts in one turn run together.",
+        "start only, in an arc. The team it joins; left out, the team you lead, else your own. The first start naming a new id founds the team you lead (a manager or the main chat only); name it on every start while founding, since starts in one turn run together.",
     }),
   ),
   role: Type.Optional(
-    Type.Union([Type.Literal("manager"), Type.Literal("worker")], {
-      description: "start only. A specialist is a worker; default worker in a team.",
+    Type.String({
+      minLength: 1,
+      maxLength: 64,
+      description:
+        "start only. Its role in a word or two, such as manager, worker or specialist. In an arc only a manager leads; worker by default.",
     }),
   ),
 });
@@ -237,8 +240,8 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         replyId: details.replyId,
         sessionKey: details.sessionKey,
         hopsRemaining: details.hopsRemaining,
-        // action=start: the new session's team and role (arc).
-        ...(details.team !== undefined ? { team: details.team } : {}),
+        // action=start: the new session's arc team and its role.
+        ...(details.arcTeam !== undefined ? { arcTeam: details.arcTeam } : {}),
         ...(details.role !== undefined ? { role: details.role } : {}),
         error: details.error,
         // WHICH SHAPE THIS ANSWER IS. A remote teammate's accepted send carries

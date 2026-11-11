@@ -2,7 +2,6 @@ import crypto from "node:crypto";
 import type { Skill } from "@earendil-works/pi-coding-agent/core/skills";
 import type { ChatType } from "../../channels/chat-type.js";
 import type { ChannelId } from "../../channels/plugins/types.js";
-import type { ArcRole } from "../../sessions/arc-team.js";
 import type { DeliveryContext } from "../../utils/delivery-context.js";
 import type { TtsAutoMode } from "../types.tts.js";
 
@@ -438,13 +437,19 @@ export type SessionEntry = {
   haltedBy?: string;
   /**
    * Arc's team: the id of the team this session is a member of, a short slug
-   * the manager that leads that team made, and its role in it
-   * (`sessions/arc-team.ts`). Written by `teammate` start and kept across a
-   * reset; absent outside an arc. Not the lineage "team" above, which is
-   * derived from who spawned whom.
+   * the manager that leads that team made (`sessions/arc-team.ts`). Written by
+   * `teammate` start and kept across a reset; absent outside an arc. Not the
+   * lineage "team" above, which is derived from who spawned whom.
    */
   arcTeam?: string;
-  arcRole?: ArcRole;
+  /**
+   * The session's role, free text such as "manager", "worker" or
+   * "specialist" (`sessions/session-role.ts`). Written by `teammate` start and
+   * kept across a reset. For Arc "manager" leads and any other role is a
+   * worker. Rows written before 2026-11-11 named it `arcRole`; the session
+   * store renames it once when it opens (`sessions-db.ts`).
+   */
+  role?: string;
   /**
    * The team this session leads, founded by its first `teammate` start into a
    * team not its own; never more than one. Written mid-run, so the live row

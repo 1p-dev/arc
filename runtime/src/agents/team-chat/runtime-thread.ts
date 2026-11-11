@@ -9,7 +9,7 @@ import type { PluginRuntime } from "../../plugins/runtime/types.js";
 import { inheritSessionProjectId } from "../../projects/store.js";
 import { isAcpSessionKey, isSubagentSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import type { findArcTeamLeadInTree, recordArcTeamLed, writeArcTeam } from "../../sessions/arc-team-store.js";
-import { decideArcStartTeam, type ArcRole, type ArcTeamEntryReader } from "../../sessions/arc-team.js";
+import { decideArcStartTeam, readArcTeamPlace, type ArcTeamEntryReader } from "../../sessions/arc-team.js";
 import type { SessionHandOver } from "../../sessions/session-hand-over.js";
 import { writeSpawnChatTitle } from "../../sessions/spawn-chat-identity.js";
 import type { TeamChatCausalChain, TeamChatRecord, TeamChatRunContext } from "../../sessions/team-chat.js";
@@ -97,9 +97,9 @@ export type StartedTeamChatExchange = {
   replaced?: { sessionKey: string; label: string };
   /** What the start's hand-over says: the 64 KB warning, and a toolset's tools left out. */
   pins?: HandOverNotes;
-  /** The new session's team, when it has one, and its role (arc). */
+  /** The new session's team, when it has one (arc), and its role. */
   team?: string;
-  role?: ArcRole;
+  role?: string;
 };
 
 export function teamChatThreadStatus(thread: TeamChatThread) {
@@ -357,7 +357,7 @@ async function createTeamChatSession(params: {
   replaced?: { sessionKey: string; label: string };
   pins?: HandOverNotes;
   team?: string;
-  role?: ArcRole;
+  role?: string;
 }> {
   // The starter's label is the session's position (arc), unique like every
   // label: one another session holds refuses the start before a row exists,
@@ -390,6 +390,7 @@ async function createTeamChatSession(params: {
     role: params.identity?.role,
     position: takeover.kind === "planned" ? takeover.position : undefined,
     manager: params.deps.arcTeams.read(parentKey) ?? undefined,
+    managerInATeam: () => Boolean(readArcTeamPlace(parentKey, params.deps.arcTeams.read)?.team),
   });
   if (!decided.ok) {
     throw new Error(decided.message);
@@ -581,9 +582,9 @@ export type TeamChatSessionIdentity = {
   description?: string;
   /** The unique label the starter gave the new session, trimmed; absent gets the generated one. */
   label?: string;
-  /** The team it joins and its role in it (arc), already parsed; the rest is `decideArcStartTeam`. */
+  /** The team it joins (arc) and its role, already parsed; the rest is `decideArcStartTeam`. */
   team?: string;
-  role?: ArcRole;
+  role?: string;
 };
 
 export async function startTeamChatExchange(params: {
