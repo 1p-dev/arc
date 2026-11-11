@@ -685,7 +685,12 @@ export function applyReasoningEffort(
   if (!effort) {
     return;
   }
-  if (api === "openai-completions" || api === "openai-responses" || api === "azure-openai-responses") {
+  if (
+    api === "openai-completions" ||
+    api === "openai-responses" ||
+    api === "openai-codex-responses" ||
+    api === "azure-openai-responses"
+  ) {
     options.reasoningEffort = effort;
   } else if (api === "anthropic-messages" || api === "bedrock-converse-stream") {
     // Bedrock's Converse rows read the same pair: the Bedrock request shaper

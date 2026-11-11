@@ -53,6 +53,18 @@ export interface CuratedRegistryProvider {
   baseUrlByApi?: Readonly<Record<string, string>>;
 }
 
+/**
+ * The ChatGPT subscription's connection: the `openai-codex` provider a ChatGPT
+ * sign-in serves, the ChatGPT backend it is reached on, and the Codex wire.
+ * Exported because the protocol proxy carries that sign-in to this connection
+ * and to nothing else (gateway/protocol-proxy-inference.ts).
+ */
+export const OPENAI_CODEX_REGISTRY_PROVIDER: Readonly<CuratedRegistryProvider> = {
+  id: "openai-codex",
+  baseUrl: "https://chatgpt.com/backend-api",
+  api: "openai-codex-responses",
+};
+
 // The fixed-connection curated providers, registered unconditionally (their
 // auth resolves via auth-profiles, so registering them keyless is safe). The
 // credential-gated providers (google / cloud-ollama / xai / zai) are pushed
@@ -68,11 +80,7 @@ const CURATED_REGISTRY_PROVIDERS: readonly CuratedRegistryProvider[] = [
     baseUrl: "https://api.openai.com/v1",
     api: "openai-responses",
   },
-  {
-    id: "openai-codex",
-    baseUrl: "https://chatgpt.com/backend-api",
-    api: "openai-codex-responses",
-  },
+  OPENAI_CODEX_REGISTRY_PROVIDER,
 ];
 
 // Auth-gated curated providers: registered ONLY when a real credential exists

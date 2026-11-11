@@ -9,6 +9,8 @@ import { getTaggedLogger } from "../logging/tagged-log.js";
 export const PROXY_LOG_EVENTS = {
   /** A request field, tool or item was accepted and left out. */
   fieldDropped: "llm-endpoint-field-dropped",
+  /** A connected sign-in could not be turned into a usable credential. */
+  signInUnusable: "llm-endpoint-signin-unusable",
   /** A streaming caller stopped reading, and the stream was cut. */
   streamStalled: "llm-endpoint-stream-stalled",
 } as const;
