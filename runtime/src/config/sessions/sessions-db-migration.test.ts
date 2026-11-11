@@ -334,7 +334,7 @@ describe("sessions sqlite store", () => {
     const ver = check.prepare(`SELECT value_json FROM sessions_meta WHERE key = 'schema_version'`).get() as {
       value_json: string;
     };
-    expect(Number(JSON.parse(ver.value_json))).toBe(7);
+    expect(Number(JSON.parse(ver.value_json))).toBe(8);
     check.close();
   });
 

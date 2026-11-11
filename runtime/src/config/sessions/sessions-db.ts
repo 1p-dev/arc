@@ -35,7 +35,7 @@ import type { SessionEntry, SessionTitleSource } from "./types.js";
 
 const log = createSubsystemLogger("sessions/db");
 
-const SCHEMA_VERSION = 7;
+const SCHEMA_VERSION = 8;
 const readSessionsSchema = readSettingsSchema("sessions_meta", "value_json");
 
 /**
@@ -218,7 +218,9 @@ const ARC_ROLE_RENAMED_MARKER = "arc_role_renamed_to_role";
  *
  * Gated on its own marker in `sessions_meta`, not on the schema version, for
  * the reason the v6 block gives: another lane's step in the same round would
- * number itself past or below this one. One UPDATE in one transaction with the
+ * number itself past or below this one. `SCHEMA_VERSION` still moves to 8,
+ * for the record and so that the store is copied before this rewrite
+ * (`copyStoreBeforeMigration`, taken only when the stored version is behind). One UPDATE in one transaction with the
  * marker, so a crash leaves either both or neither, and a rerun finds nothing
  * to move. A row that already has a `role` keeps it (`json_insert` never
  * overwrites); its `arcRole` is dropped all the same. A malformed blob is left
