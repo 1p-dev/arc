@@ -60,7 +60,7 @@ These are the invariants that stop a job lying about its own state.
 | C.1 | `job_cancel` a job with two workers mid-flight | workers stop; the job is `cancelled`; nothing is deleted. Cancel returns before it has taken effect, so re-read `job_status`: a coordinator mid-turn may still create a task, and a second `job_cancel` contains it (#461) |
 | C.2 | `job_resume(jobId, reason)` | runs, tasks, workers, sessions and workspace all return, and the coordinator continues in the run it was already using |
 | C.3 | State of a revived task that had an approved plan | it comes back `pending`, so the plan is re-approved rather than silently resumed |
-| C.4 | `worker_cancel` a single worker, leaving the job alive | that worker stops cooperatively; the job survives and reassigns |
+| C.4 | `worker_cancel` a single worker, leaving the job alive | that worker stops at once (`termination: "aborted"`, its turn ends within seconds, not when its current call would have); the job survives and reassigns |
 | C.5 | `job_workspace_repair` after disturbing the job workspace | the workspace is restored and the job continues |
 | C.6 | A one-task job whose worker fails the task; let the coordinator `run_complete` the failed run, then fire `job.healthCheck` inside the same 30 s tick | exactly one `job-dirty-terminal` tray row and exactly one attention bubble in the caller chat; a second health check adds neither; `job.operatorInbox` holds one row per event |
 | C.7 | A one-task job whose worker calls `task_complete` first and then runs a command that outlives the turn (`sleep 150`, foreground) | the job does not close, park or bail while the worker session is live (`stale-active-worker-alive` in the log, no `needsOperatorAt`); it closes only after the worker's turn ends |

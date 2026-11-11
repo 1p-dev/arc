@@ -10,12 +10,17 @@
  * operator reads as engaged for ten minutes, which holds job recovery back.
  *
  * `runtime/src/gateway/server-methods/agent.test.ts` proves what the method
- * does with a declared notice. These pin that three job call sites declare:
- * the resume prompt, the fallback stop of a job cancel, and `worker_cancel`'s
- * stop. Remove a declaration and its row fails.
+ * does with a declared notice. These pin that two job call sites declare: the
+ * resume prompt and the fallback stop of a job cancel. Remove a declaration
+ * and its row fails.
  *
  * No row names a sender session: a message from a chat's manager lifts its
  * halt, and none of these may.
+ *
+ * `worker_cancel` was the third row until 2026-11-11. It no longer sends a
+ * message at all: it stops the worker and records a typed `worker-cancelled`
+ * entry that starts no turn, which is the runtime's by construction
+ * (`runtime/src/agents/tools/jobs/worker-cancel.hard-stop.harness.test.ts`).
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -25,7 +30,6 @@ import * as path from "node:path";
 
 import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { createJobCancelTool } from "../../runtime/src/agents/tools/jobs/job-cancel.js";
-import { createWorkerCancelTool } from "../../runtime/src/agents/tools/jobs/workers.js";
 import type { TaggedLogger } from "../../runtime/src/logging/tagged-log.js";
 import { resumeJob } from "../../runtime/src/jobs/orchestrator/orchestrator.js";
 import { getJob, saveJob } from "../../runtime/src/jobs/store/jobs.js";
@@ -146,17 +150,6 @@ const sites: Array<{
     send: (subagentRun) =>
       createJobCancelTool("agent:main:test", subagentRun as never).execute("t", {
         jobId: JOB_ID,
-        reason: "operator stopped it",
-      }),
-  },
-  {
-    name: "worker_cancel's stop",
-    sourceTool: "worker_cancel",
-    target: WORKER,
-    marker: "[[oc:worker-cancelled]]",
-    send: (subagentRun) =>
-      createWorkerCancelTool("agent:main:test", subagentRun as never).execute("t", {
-        workerSessionKey: WORKER,
         reason: "operator stopped it",
       }),
   },

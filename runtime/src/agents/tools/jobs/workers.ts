@@ -1,4 +1,4 @@
-import { terminationStateFromStops } from "../../../jobs/model/termination-state.js";
+import type { HardStopTermination } from "../../../jobs/model/termination-state.js";
 import {
   getWorkerRunBySession,
   listWorkerRuns,
@@ -6,15 +6,11 @@ import {
   type ListWorkerRunsParams,
 } from "../../../jobs/store/worker-ledger.js";
 import type { WorkerRun, WorkerRunStatus } from "../../../orchestration/types.js";
-import { type InputProvenance, runtimeNoticeInputProvenance } from "../../../sessions/input-provenance.js";
-
-type SubagentRunFn = (params: {
-  sessionKey: string;
-  message: string;
-  deliver: boolean;
-  idempotencyKey?: string;
-  inputProvenance?: InputProvenance;
-}) => Promise<{ runId: string }>;
+import {
+  defaultWorkerCancelDeps,
+  type WorkerCancelDeps,
+  type WorkerCancelNoticeOutcome,
+} from "./worker-cancel-stop.js";
 
 const ACTIVE_WORKER_STATUSES: ReadonlySet<WorkerRunStatus> = new Set(["spawning", "running"]);
 
@@ -61,7 +57,7 @@ const WorkerCancelInput = {
   type: "object",
   required: ["workerSessionKey", "reason"],
   properties: {
-    workerSessionKey: { type: "string", description: "Worker session key to stop cooperatively." },
+    workerSessionKey: { type: "string", description: "Session key of the worker to stop at once." },
     reason: { type: "string", description: "Why the worker should stop." },
   },
 } as const;
@@ -138,13 +134,15 @@ export function createWorkerStatusTool() {
   };
 }
 
-export function createWorkerCancelTool(callerSessionKey?: string, subagentRun?: SubagentRunFn) {
+export function createWorkerCancelTool(callerSessionKey?: string, deps: WorkerCancelDeps = defaultWorkerCancelDeps) {
   return {
     name: "worker_cancel",
     label: "Cancel Worker",
     description:
-      "Record cancellation intent for a worker and send it a cooperative stop message. This does NOT delete the session. " +
-      "After cancellation is recorded, task tools reject late mutations from that worker.",
+      "Stop one job worker at once: its running turn is cut (the model call and any tool call in progress end), " +
+      "whatever it started below it stops too, and it is told why without being woken. This does NOT delete the session. " +
+      "After cancellation is recorded, task tools reject late mutations from that worker. " +
+      "To ask a worker to wind down in its own time, message it instead.",
     parameters: WorkerCancelInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const { workerSessionKey, reason } = params as { workerSessionKey: string; reason: string };
@@ -156,50 +154,81 @@ export function createWorkerCancelTool(callerSessionKey?: string, subagentRun?: 
           message: `No worker ledger row found for ${workerSessionKey}.`,
         });
       }
+      if (callerSessionKey && workerSessionKey === callerSessionKey) {
+        // The stop would cut the very turn making this call.
+        return json({
+          status: "error",
+          error: "invalid_request",
+          message: "A worker cannot cancel itself. Close your task with task_fail or task_drop instead.",
+        });
+      }
+      // The row first: the stopped run's end is then read as a cancelled
+      // worker's, by the task tools and by the silent-exit reminder alike.
       const updated = markWorkerTerminal({
         workerSessionKey,
         status: "cancelled",
         error: reason.slice(0, 500),
       });
 
-      let stopMessageRunId: string | undefined;
-      let stopMessageError: string | undefined;
-      if (subagentRun) {
-        try {
-          const result = await subagentRun({
-            sessionKey: workerSessionKey,
-            deliver: false,
-            idempotencyKey: `worker-cancel:${workerSessionKey}:${Date.now()}`,
-            message: [
-              "[[oc:worker-cancelled]]",
-              `Cancellation requested by ${callerSessionKey ?? "unknown session"}.`,
-              `Reason: ${reason}`,
-              "Stop work now. Do not call task_complete, task_fail, task_drop, or task_log for the cancelled task.",
-            ].join("\n"),
-            // No sender session: a manager's message would lift the worker's halt.
-            inputProvenance: runtimeNoticeInputProvenance("worker_cancel"),
-          });
-          stopMessageRunId = result.runId;
-        } catch (err) {
-          stopMessageError = (err as Error)?.message ?? String(err);
+      let termination: HardStopTermination;
+      let stopError: string | undefined;
+      let stopped: Awaited<ReturnType<WorkerCancelDeps["stopWorker"]>> | undefined;
+      try {
+        stopped = await deps.stopWorker({ sessionKey: workerSessionKey, stopperKey: callerSessionKey });
+        if (stopped.harnessSkipped) {
+          termination = "failed";
+          stopError = "this worker is a coding-harness session, and stopping a harness turn is not done from here";
+        } else {
+          termination = stopped.abortedRun ? "aborted" : "not_running";
         }
+      } catch (err) {
+        termination = "failed";
+        stopError = (err as Error)?.message ?? String(err);
+      }
+
+      let workerNotice: WorkerCancelNoticeOutcome = "not_recorded";
+      let workerNoticeError: string | undefined;
+      try {
+        workerNotice = await deps.tellWorker({
+          workerSessionKey,
+          cancelledBy: callerSessionKey ?? "unknown session",
+          reason,
+          jobId: before.jobId,
+          taskId: before.taskId,
+          termination,
+          idempotencyKey: `worker-cancel:${workerSessionKey}:${updated?.endedAt ?? Date.now()}`,
+        });
+      } catch (err) {
+        workerNoticeError = (err as Error)?.message ?? String(err);
       }
 
       return json({
         status: "ok",
         cancelled: true,
-        // The ledger row is terminal either way; this says only whether the
-        // worker was actually told. A queued stop message cannot confirm the
-        // worker stopped, so it is never "confirmed" (#390).
-        termination: terminationStateFromStops([
-          stopMessageRunId !== undefined ? {} : { error: stopMessageError ?? "no stop signal was sent" },
-        ]),
-        controlMode: "cooperative_stop_message",
+        // What the stop found, not a delivery receipt: the runtime cuts the
+        // turn itself. "failed" is the one a caller must not read as stopped.
+        termination,
+        controlMode: "hard_abort",
         worker: updated ? projectWorker(updated) : projectWorker(before),
-        stopMessageRunId,
-        stopMessageError,
+        // Whether the worker has been told why; never a turn of its own.
+        workerNotice,
+        ...(stopError ? { stopError } : {}),
+        ...(workerNoticeError ? { workerNoticeError } : {}),
+        ...(stopped ? stopReport(stopped) : {}),
       });
     },
+  };
+}
+
+/** What else the stop did, as `oc_subagents` `kill` reports it; absent when nothing. */
+function stopReport(stopped: Awaited<ReturnType<WorkerCancelDeps["stopWorker"]>>) {
+  return {
+    ...(stopped.cascadeKilled > 0 ? { stoppedBelow: stopped.cascadeKilled } : {}),
+    ...(stopped.cascadeFailed ? { notStoppedBelow: stopped.cascadeFailed } : {}),
+    ...(stopped.cascadeSkippedAcp ? { harnessSessionsLeftRunning: stopped.cascadeSkippedAcp } : {}),
+    ...(stopped.wakesRemoved ? { wakesRemoved: stopped.wakesRemoved } : {}),
+    ...(stopped.commandsEnded ? { commandsEnded: stopped.commandsEnded } : {}),
+    ...(stopped.commandsNotEnded ? { commandsNotEnded: stopped.commandsNotEnded } : {}),
   };
 }
 

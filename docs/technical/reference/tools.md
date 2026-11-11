@@ -235,7 +235,7 @@ Descriptions are the tool's own first sentence, trimmed. A parenthesised list of
 | `webhook` | Create, list, and revoke persistent inbound webhook endpoints | core | - | main, worker | - |
 | `whatsapp_connect` | Connect or disconnect WhatsApp. | deferred | - | main | - |
 | `whoami` | Self-check the MODEL and PROVIDER ACCOUNT this agent is actually running on. | deferred | `models-providers` | coordinator, main, worker | - |
-| `worker_cancel` | Record cancellation intent for a worker and send it a cooperative stop message. | deferred | `coordinator-control`, `job-admin`, `job-manage`, `sessions` | coordinator, main | - |
+| `worker_cancel` | Stop one job worker at once: its running turn is cut (the model call and any tool call in progress end), whatever it started below it stops too, and it is told why without being woken. | deferred | `coordinator-control`, `job-admin`, `job-manage`, `sessions` | coordinator, main | - |
 | `worker_list` | List persisted job worker sessions from the durable worker ledger. | deferred | `coordinator-control`, `job-admin`, `job-debug`, `job-manage`, `sessions` | coordinator, main | - |
 | `worker_status` | Inspect one worker by session key using the durable worker ledger. | deferred | `coordinator-control`, `job-admin`, `job-debug`, `job-manage`, `sessions` | coordinator, main | - |
 | `workspace_cloud_attach` | Attach a cloud folder to a workspace so it syncs (two-way by default). | deferred | `workspace-cloud` | main | - |

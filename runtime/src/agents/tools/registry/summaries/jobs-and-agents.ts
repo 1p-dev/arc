@@ -77,7 +77,7 @@ export const JOB_AND_AGENT_SUMMARIES: Readonly<Record<string, string>> = {
   worker_status:
     "Inspects one job worker by session key: its job, task and run, status, timestamps and whether the session can be resumed. Use it after worker_list has picked the worker.",
   worker_cancel:
-    "Records cancellation of one worker and sends it a cooperative stop message; its session is kept and later task writes from it are refused. To stop a whole job use job_cancel.",
+    "Stops one job worker at once: its running turn is cut, the cancellation is recorded and it is told why without being woken; its session is kept and later task writes from it are refused. To stop a whole job use job_cancel.",
 
   // ── Operator channel ──────────────────────────────────────────────────
   operator_ask:

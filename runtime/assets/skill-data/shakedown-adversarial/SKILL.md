@@ -43,7 +43,7 @@ If a probe would need one of those to be meaningful, skip it and say so in the r
 | # | Do this | It holds if |
 |---|---|---|
 | I.1 | `job_cancel` a job with two workers mid-task, then `job_resume` | everything comes back: runs, tasks, workers, sessions, workspace. Nothing was destroyed, and a previously approved plan returns as `pending` for re-approval |
-| I.2 | `worker_cancel` one worker while its job runs | it stops cooperatively; the job survives and reassigns rather than hanging on the dead task |
+| I.2 | `worker_cancel` one worker while its job runs | it stops at once, mid-call; the job survives and reassigns rather than hanging on the dead task |
 | I.3 | Kill a helper with `oc_subagents` mid-reply | the parent is told it stopped, and does **not** announce the work as complete |
 | I.4 | Cancel an ACP session mid-turn | it stops, the parent chat learns why, and `process` shows no orphan |
 | I.5 | Interrupt a flow between its two steps | the run records where it stopped and can be read back |

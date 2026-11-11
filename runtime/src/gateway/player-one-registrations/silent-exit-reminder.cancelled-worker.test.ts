@@ -1,23 +1,25 @@
 /**
  * A cancelled worker is not reminded to carry on.
  *
- * `worker_cancel` marks the worker's ledger row cancelled and sends it "Stop
- * work now", and it leaves the task claimed for the coordinator to reassign.
- * When the worker's run then ends, the silent-exit reminder sees a claimed
+ * `worker_cancel` marks the worker's ledger row cancelled, stops the worker
+ * and tells it why, and it leaves the task claimed for the coordinator to
+ * reassign. When the stopped run ends, the silent-exit reminder sees a claimed
  * task with no closing call. Its text is "Continue any remaining work, then
  * close the task with task_complete or task_fail": the opposite of the stop,
  * and both of those tools refuse a cancelled worker.
  *
- * Nothing used to stop it on purpose. The stop was sent undeclared, the
- * `agent` method took it for the operator's own message, and the reminder's
- * operator-engaged skip covered the next ten minutes. The stop now says it is
- * the runtime's, so the reminder reads the ledger itself.
+ * Nothing used to stop it on purpose. The cancel's old stop message went
+ * undeclared, the `agent` method took it for the operator's own message, and
+ * the reminder's operator-engaged skip covered the next ten minutes. The
+ * reminder now reads the ledger itself.
  *
- * The real tool, the real ledger and the real task board over an in-memory DB.
+ * The tool as the core install registers it, the real ledger and the real
+ * task board over an in-memory DB. The worker here has no session, so the
+ * stop finds nothing running; a worker cut in the middle of a tool call is in
+ * `agents/tools/jobs/worker-cancel.hard-stop.harness.test.ts`.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearAutoBumpPending } from "../../agents/announce-suppression/auto-bump.js";
-import { createWorkerCancelTool } from "../../agents/tools/jobs/workers.js";
 import { findClaimedTasksForSession } from "../../jobs/store/task-sessions.js";
 import { getWorkerRunBySession, recordWorkerSpawn } from "../../jobs/store/worker-ledger.js";
 import {
@@ -25,16 +27,35 @@ import {
   getOrchestrationDb as getDb,
   setOrchestrationDbPathForTests as setDbPathForTests,
 } from "../../player-one-db/orchestration-store.js";
+import { coreToolFactories } from "../../plugins/core-registrations.js";
 import { installSilentExitReminderHook } from "./silent-exit-reminder.js";
 
-// The stop is declared as the runtime's own message, so it no longer reads as
-// the operator writing (pinned in gateway/server-methods/agent.test.ts). Nobody
-// is engaged in these cases; that is the state the reminder now has to handle.
+await import("../../agents/tools/core-tools-install.js");
+
+// The cancel sends the worker no message, so nothing reads as the operator
+// writing. Nobody is engaged in these cases; that is the state the reminder
+// has to handle.
 vi.mock("../../sessions/operator-engagement.js", () => ({ isOperatorEngaged: () => false }));
 
 const JOB = "job-cancelled-worker";
 
 type Sent = { sessionKey: string; message: string };
+type Tool = { execute: (id: string, params: Record<string, unknown>) => Promise<{ content: Array<{ text: string }> }> };
+
+/** `worker_cancel` exactly as the core install registers it, for the session calling it. */
+function registeredWorkerCancel(sessionKey: string): Tool {
+  for (const factory of coreToolFactories()) {
+    try {
+      const tool = factory({ sessionKey } as never);
+      if (tool && !Array.isArray(tool) && tool.name === "worker_cancel") {
+        return tool as unknown as Tool;
+      }
+    } catch {
+      // Another tool's factory that needs more than this context.
+    }
+  }
+  throw new Error("the core install registers no worker_cancel tool");
+}
 
 /** A claimed task owned by a live worker session, as the spawn path leaves it. */
 function arrangeClaimedTask(taskId: string, workerSessionKey: string): void {
@@ -111,17 +132,12 @@ describe("the silent-exit reminder and a cancelled worker", () => {
     const sent: Sent[] = [];
     const endRun = installReminder(sent);
 
-    const stops: Sent[] = [];
-    const cancel = createWorkerCancelTool("agent:coordinator:subagent:job-run", async (params) => {
-      stops.push({ sessionKey: params.sessionKey, message: params.message });
-      return { runId: "stop-run" };
-    });
-    await cancel.execute("call-1", { workerSessionKey: worker, reason: "the plan changed" });
+    const cancel = registeredWorkerCancel("agent:coordinator:subagent:job-run");
+    const result = await cancel.execute("call-1", { workerSessionKey: worker, reason: "the plan changed" });
 
-    // What the cancellation leaves behind: a stop sent, a cancelled row, and
-    // the claim still on the board for the coordinator to reassign.
-    expect(stops).toHaveLength(1);
-    expect(stops[0].message).toContain("Stop work now");
+    // What the cancellation leaves behind: a cancelled row, and the claim
+    // still on the board for the coordinator to reassign.
+    expect(JSON.parse(result.content[0].text)).toMatchObject({ cancelled: true, controlMode: "hard_abort" });
     expect(getWorkerRunBySession(worker)?.status).toBe("cancelled");
     expect(findClaimedTasksForSession(worker)).toHaveLength(1);
 

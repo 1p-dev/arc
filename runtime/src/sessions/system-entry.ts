@@ -118,6 +118,13 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   // no "[System message]" label and never the system role. Cannot start a
   // turn. See `agents/session-branch-halt.ts`.
   "manager-stop",
+  // `worker_cancel` stopped this job worker: who cancelled it, why, and that
+  // the task tools now refuse it (`agents/tools/jobs/worker-cancel-stop.ts`).
+  // The runtime's own notice, so it keeps the "[System message]" label. Never
+  // starts a turn: recorded behind the stopped run, or steered into a turn the
+  // stop did not reach (`session-input/passive-entry.ts`), so it needs no tool
+  // classification. Hidden from the chat; runtime-written only.
+  "worker-cancelled",
   "system-notice", // catch-all operator/system message
   "tool-guard", // a tool-failure guard stepped in (loop STOP / circuit-breaker abort / auto-load cap)
   "resource-pressure", // container memory pressure changed (resource monitor, #138)
@@ -304,6 +311,8 @@ export const RUNTIME_WRITTEN_SYSTEM_ENTRY_TYPES = [
   // so a forged one would silence the real ones (re-check R7).
   "context-notice",
   "chat-import",
+  // Says a worker was cancelled and its task tools refuse it; only the cancel writes it.
+  "worker-cancelled",
 ] as const satisfies readonly SystemEntryType[];
 
 /** The types a caller may send in. */
@@ -536,6 +545,7 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   "agent-turn-context": "omit",
   "pinned-files": "omit", // the files are the record; a copy is written again after every compaction
   "manager-stop": "omit", // about this session's work, not the world; the stop's record is the session row
+  "worker-cancelled": "omit", // the stop order; the record is the worker ledger's row
   "team-chat-guidance": "omit",
   "inbound-media": "omit", // the files are in the message's own manifest
   "user-prompt-answer-unverified": "omit", // a warning about one message, true only for that turn

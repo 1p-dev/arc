@@ -21,6 +21,7 @@ import {
 import { registerJobRpcs } from "./rpc-job.js";
 import { getJob, saveJob } from "./store/jobs.js";
 import { dropTempStore, makeTempStoreDir, mkJob } from "./store/store-test-support.js";
+import { markWorkerTerminal, recordWorkerSpawn, reviveCancelledWorkerRuns } from "./store/worker-ledger.js";
 
 const WORKER = "agent:general:subagent:restart-nudge-worker";
 
@@ -131,6 +132,44 @@ describe("job.healthCheck and the restart nudge", () => {
     expect(second).not.toHaveProperty("taskResumeAlerts");
     expect(subagentRun).toHaveBeenCalledTimes(1);
     expect((await getJob("restarted"))?.orchestrator?.taskResumeNudges).toEqual([]);
+  });
+
+  // `worker_cancel` leaves the task claimed for the coordinator to reassign,
+  // so a restart queues a nudge for it like any other. "Pick up where you left
+  // off" would undo the stop, and the task tools refuse a cancelled worker.
+  it("does not tell a cancelled worker to carry on, though its task is still claimed", async () => {
+    await seedJobWithQueuedNudge("restarted");
+    recordWorkerSpawn({
+      jobId: "restarted",
+      runId: "run-1",
+      taskId: "task-1",
+      agentId: "general",
+      workerSessionKey: WORKER,
+    });
+    markWorkerTerminal({ workerSessionKey: WORKER, status: "cancelled", error: "the plan changed" });
+
+    await healthCheck();
+
+    expect(subagentRun).not.toHaveBeenCalled();
+    expect((await getJob("restarted"))?.orchestrator?.taskResumeNudges).toEqual([]);
+  });
+
+  it("nudges a worker whose cancellation a job resume has revived", async () => {
+    await seedJobWithQueuedNudge("restarted");
+    recordWorkerSpawn({
+      jobId: "restarted",
+      runId: "run-1",
+      taskId: "task-1",
+      agentId: "general",
+      workerSessionKey: WORKER,
+    });
+    markWorkerTerminal({ workerSessionKey: WORKER, status: "cancelled", error: "the job was stopped" });
+    reviveCancelledWorkerRuns({ jobId: "restarted" });
+
+    await healthCheck();
+
+    expect(subagentRun).toHaveBeenCalledTimes(1);
+    expect((subagentRun.mock.calls[0][0] as { sessionKey: string }).sessionKey).toBe(WORKER);
   });
 
   it("answers the health check when a nudge cannot be sent, and does not send it again", async () => {

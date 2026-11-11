@@ -321,9 +321,7 @@ For a non-task helper, use `teammate(action: "start", agentId, title, message)` 
 
 After any task spawn, `worker_list({jobId, runId})` is the restart-safe
 ledger of spawned worker sessions. Use `worker_status({workerSessionKey})`
-for one worker, and `worker_cancel({workerSessionKey, reason})` to request a
-cooperative stop. This does not delete sessions; it marks intent and sends the
-worker a stop message.
+for one worker, and `worker_cancel({workerSessionKey, reason})` to stop one at once: its running turn is cut mid-call, the cancellation is recorded, and it is told why without being woken. This does not delete sessions. To let a worker wind down in its own time, message it instead.
 
 Never use placeholder dependency IDs. If task B depends on task A, create A
 first, capture its real ID, then use it in B's `dependsOn`.

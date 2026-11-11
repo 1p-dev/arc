@@ -26,6 +26,7 @@ import {
   killSubagentRunAdmin,
   listControlledSubagentRunsAndSessions,
   resolveSubagentController,
+  stopSessionByKey,
 } from "./subagent-control.js";
 import {
   addSubagentRunForTests,
@@ -257,6 +258,75 @@ describe("stopping a manager stops its whole branch", () => {
     expect(aborts.get(HELPER_RUN)).toBe(1);
     expect(aborts.get(OUTSIDER)).toBeUndefined();
     expect(aborts.get(MAIN)).toBeUndefined();
+  });
+});
+
+// `worker_cancel` names a job worker by its key and has no run in hand: the
+// ledger says it is a worker, not the caller's place above it.
+describe("stopping a session by its key, as worker_cancel does", () => {
+  it("cuts the session's turn and what runs below it, halts it by the caller, and leaves what is above", async () => {
+    const notices: Array<{ sessionKey: string; text: string }> = [];
+    const release = registerSessionStopper({
+      stopRuns: () => [],
+      quiet: async () => ({ wakes: [], queuedInputs: 0 }),
+      recordStop: async (notice) => {
+        notices.push(notice);
+      },
+    });
+    try {
+      const result = await stopSessionByKey({ cfg, sessionKey: WORKER, stopperKey: MANAGER });
+
+      expect(result).toMatchObject({ abortedRun: true, harnessSkipped: false, cascadeKilled: 2 });
+      expect(aborts.get(WORKER)).toBe(1);
+      expect(aborts.get(HELPER)).toBe(1);
+      expect(aborts.get(HELPER_RUN)).toBe(1);
+      expect(aborts.get(MANAGER)).toBeUndefined();
+      expect(aborts.get(MAIN)).toBeUndefined();
+      // Kept, and halted by the session that asked.
+      expect(rowOf(WORKER)).toMatchObject({ sessionId: `sid-${WORKER}`, haltedBy: MANAGER });
+      expect(rowOf(MANAGER)?.haltedAt).toBeUndefined();
+      expect(notices.find((notice) => notice.sessionKey === WORKER)?.text).toContain(
+        "your manager, stopped this session",
+      );
+    } finally {
+      release();
+    }
+  });
+
+  it("cuts a turn a later message started, after the worker's registry run had ended", async () => {
+    const worker = getSubagentRunByChildSessionKey(WORKER);
+    if (!worker) {
+      throw new Error("the worker's run is seeded in beforeEach");
+    }
+    // The run the worker was spawned with finished; a resume or a nudge woke
+    // the session, which is working again with no new run in the registry.
+    worker.endedAt = 2;
+    worker.outcome = { status: "ok" };
+
+    const result = await stopSessionByKey({ cfg, sessionKey: WORKER, stopperKey: MANAGER });
+
+    expect(result.abortedRun).toBe(true);
+    expect(aborts.get(WORKER)).toBe(1);
+  });
+
+  it("reports no turn cut for a session with nothing running, and halts nothing", async () => {
+    runsTesting.resetActiveEmbeddedRuns();
+    for (const key of [WORKER, HELPER, HELPER_RUN]) {
+      markSubagentRunTerminated({ runId: `run-${key}`, childSessionKey: key, reason: "ended earlier" });
+    }
+
+    const result = await stopSessionByKey({ cfg, sessionKey: WORKER, stopperKey: MANAGER });
+
+    expect(result).toMatchObject({ abortedRun: false, harnessSkipped: false, cascadeKilled: 0 });
+    expect(result.halted).toBeUndefined();
+    expect(rowOf(WORKER)?.haltedAt).toBeUndefined();
+  });
+
+  it("leaves a coding-harness session's turn running and says so", async () => {
+    const result = await stopSessionByKey({ cfg, sessionKey: HARNESS, stopperKey: MANAGER });
+
+    expect(result).toMatchObject({ abortedRun: false, harnessSkipped: true });
+    expect(aborts.get(HARNESS)).toBeUndefined();
   });
 });
 

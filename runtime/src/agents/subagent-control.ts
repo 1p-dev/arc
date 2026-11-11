@@ -504,9 +504,9 @@ async function killSubagentRun(params: {
   cfg: PlayerOneConfig;
   entry: SubagentRunRecord;
   cache: Map<string, Record<string, SessionEntry>>;
-}): Promise<{ killed: boolean; sessionId?: string }> {
+}): Promise<{ killed: boolean; abortedRun: boolean; sessionId?: string }> {
   if (params.entry.endedAt) {
-    return { killed: false };
+    return { killed: false, abortedRun: false };
   }
   const childSessionKey = params.entry.childSessionKey;
   const resolved = resolveSessionEntryForKey({
@@ -549,7 +549,42 @@ async function killSubagentRun(params: {
   }
   const killed =
     marked > 0 || aborted || gatewayStopped.length > 0 || cleared.followupCleared > 0 || cleared.laneCleared > 0;
-  return { killed, sessionId };
+  // `killed` also counts a run that was only marked or a queue that was only
+  // cleared; `abortedRun` is a turn that was really running and was cut.
+  return { killed, abortedRun: aborted || gatewayStopped.length > 0, sessionId };
+}
+
+/**
+ * Stop one session's own live run: the registry's run while it is live;
+ * otherwise the session itself, whose own live run (a teammate turn, a later
+ * message) is what stops.
+ */
+async function stopSessionOwnRun(params: {
+  cfg: PlayerOneConfig;
+  cache: Map<string, Record<string, SessionEntry>>;
+  sessionKey: string;
+  /** The session it hangs from, for a session the registry holds no live run for. */
+  controllerKey: string;
+  fallbackLabel?: string;
+}): Promise<{ killed: boolean; abortedRun: boolean; label: string }> {
+  const { cfg, cache, sessionKey } = params;
+  const registryRun = getSubagentRunByChildSessionKey(sessionKey);
+  const entry = resolveSessionEntryForKey({ cfg, key: sessionKey, cache }).entry;
+  const run =
+    registryRun && !registryRun.endedAt
+      ? registryRun
+      : entry?.sessionId
+        ? buildSpawnedSessionRunView({
+            childSessionKey: sessionKey,
+            controllerSessionKey: params.controllerKey,
+            entry: { ...entry, sessionId: entry.sessionId },
+          })
+        : undefined;
+  if (!run) {
+    return { killed: false, abortedRun: false, label: params.fallbackLabel ?? sessionKey };
+  }
+  const stopped = await killSubagentRun({ cfg, entry: run, cache });
+  return { killed: stopped.killed, abortedRun: stopped.abortedRun, label: resolveSubagentLabel(run) };
 }
 
 async function cascadeKillChildren(params: {
@@ -627,28 +662,17 @@ function stopBranchBelow(params: {
       stopRegistryBelow: (sessionKey, seen) =>
         cascadeKillChildren({ cfg, parentChildSessionKey: sessionKey, cache, seenChildSessionKeys: seen, onStopped }),
       stopSession: async (node) => {
-        // The registry's run while it is live; otherwise the session itself,
-        // whose own live run (a teammate turn, a later message) is what stops.
-        const registryRun = getSubagentRunByChildSessionKey(node.key);
-        const entry = resolveSessionEntryForKey({ cfg, key: node.key, cache }).entry;
-        const run =
-          registryRun && !registryRun.endedAt
-            ? registryRun
-            : entry?.sessionId
-              ? buildSpawnedSessionRunView({
-                  childSessionKey: node.key,
-                  controllerSessionKey: node.parentKey ?? params.sessionKey,
-                  entry: { ...entry, sessionId: entry.sessionId },
-                })
-              : undefined;
-        if (!run) {
-          return { killed: false, label: node.label ?? node.key };
-        }
-        const stopped = await killSubagentRun({ cfg, entry: run, cache });
+        const stopped = await stopSessionOwnRun({
+          cfg,
+          cache,
+          sessionKey: node.key,
+          controllerKey: node.parentKey ?? params.sessionKey,
+          ...(node.label ? { fallbackLabel: node.label } : {}),
+        });
         if (stopped.killed) {
           onStopped?.(node.key);
         }
-        return { killed: stopped.killed, label: resolveSubagentLabel(run) };
+        return { killed: stopped.killed, label: stopped.label };
       },
     },
   });
@@ -1106,6 +1130,83 @@ export async function killSubagentRunAdmin(params: { cfg: PlayerOneConfig; sessi
     cascadeLabels: cascade.killed > 0 ? cascade.labels : undefined,
     cascadeSkippedAcp: cascade.skippedAcp.length > 0 ? cascade.skippedAcp : undefined,
     cascadeFailed: cascade.failed.length > 0 ? cascade.failed : undefined,
+    ...haltReport(halted),
+  };
+}
+
+/** What stopping one session by its key reports (`stopSessionByKey`). */
+export type SessionKeyStopResult = {
+  /** A turn of the session itself was running and was cut. */
+  abortedRun: boolean;
+  /** A coding-harness session: its own turn was left running. */
+  harnessSkipped: boolean;
+  /** The sessions below it whose live run was stopped. */
+  cascadeKilled: number;
+  cascadeSkippedAcp?: string[];
+  cascadeFailed?: string[];
+} & ReturnType<typeof haltReport>;
+
+/**
+ * The brake, for a caller that names a session by key and is not asked who it
+ * is to that session (`worker_cancel`, whose authority is the worker ledger):
+ * what `kill` does to a run, in the same three steps. The session's own turn
+ * is cut whichever kind of turn it is, a registry run or a later message's;
+ * everything below it stops; and the branch is halted, so the wakes, queued
+ * inputs and background commands of what was stopped do not start it again,
+ * and each halted session is told who stopped it. The session is kept.
+ *
+ * A session with nothing running and nothing pending is left as it was.
+ */
+export async function stopSessionByKey(params: {
+  cfg: PlayerOneConfig;
+  sessionKey: string;
+  /** The session that asked; absent, the halt names the operator. */
+  stopperKey?: string;
+}): Promise<SessionKeyStopResult> {
+  const { cfg } = params;
+  const sessionKey = params.sessionKey.trim();
+  const cache = new Map<string, Record<string, SessionEntry>>();
+  const target = resolveSessionEntryForKey({ cfg, key: sessionKey, cache });
+  // A coding-harness turn is not this path's to cancel, as in a kill.
+  const harnessSkipped = isAcpSessionKey(sessionKey) || Boolean(target.entry?.acp);
+  if (harnessSkipped) {
+    logHarnessSkipped({
+      session: sessionKey,
+      root: params.stopperKey ?? sessionKey,
+      state: target.entry?.acp?.state,
+    });
+  }
+  const own = harnessSkipped
+    ? { killed: false, abortedRun: false }
+    : await stopSessionOwnRun({
+        cfg,
+        cache,
+        sessionKey,
+        controllerKey: resolveManagerKey({ cfg, cache, sessionKey }) ?? params.stopperKey ?? sessionKey,
+      });
+  const stoppedRuns = new Set<string>(own.killed ? [sessionKey] : []);
+  const cascade = await stopBranchBelow({
+    cfg,
+    sessionKey,
+    cache,
+    seen: new Set([sessionKey]),
+    stopped: new Set(harnessSkipped ? [] : [sessionKey]),
+    onStopped: (key) => stoppedRuns.add(key),
+  });
+  const halted = await haltStoppedBranch({
+    cfg,
+    cache,
+    sessionKey,
+    includeSelf: !harnessSkipped,
+    stopperKey: params.stopperKey,
+    stopped: stoppedRuns,
+  });
+  return {
+    abortedRun: own.abortedRun,
+    harnessSkipped,
+    cascadeKilled: cascade.killed,
+    ...(cascade.skippedAcp.length > 0 ? { cascadeSkippedAcp: cascade.skippedAcp } : {}),
+    ...(cascade.failed.length > 0 ? { cascadeFailed: cascade.failed } : {}),
     ...haltReport(halted),
   };
 }

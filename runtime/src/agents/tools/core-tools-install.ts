@@ -289,8 +289,8 @@ export function installCoreAgentTools(): void {
       logging: { readRecentLines: readRecentLogLines },
     },
   };
-  // The subagent.run binding is retained for job cancellation, worker
-  // cancellation and operator-input flows. Task lifecycle wakes use the
+  // The subagent.run binding is retained for job cancellation and
+  // operator-input flows. Task lifecycle wakes use the
   // central session-input delivery service below.
   const subagentRunForWake = (params: {
     sessionKey: string;
@@ -387,7 +387,7 @@ export function installCoreAgentTools(): void {
   );
   api.registerTool((ctx: any) => createWorkerListTool(ctx.sessionKey));
   api.registerTool((_ctx: any) => createWorkerStatusTool());
-  api.registerTool((ctx: any) => createWorkerCancelTool(ctx.sessionKey, subagentRunForWake));
+  api.registerTool((ctx: any) => createWorkerCancelTool(ctx.sessionKey));
 
   api.registerTool((ctx: any) =>
     createTeammateMessageTool(

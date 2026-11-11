@@ -14,6 +14,7 @@ import { randomUUID } from "node:crypto";
 import type { TaggedLogger } from "../../logging/tagged-log.js";
 import type { Job, TaskResumeNudge } from "../../orchestration/types.js";
 import { runtimeNoticeInputProvenance } from "../../sessions/input-provenance.js";
+import { workerCancellationRequested } from "../store/worker-ledger.js";
 import type { SubagentRun } from "./timings.js";
 
 /** The marker the web chat draws as its restart card (`ui/src/components/chat/GatewayRestartCard.tsx`). */
@@ -55,6 +56,16 @@ export async function sendTaskResumeNudges(
   log: TaggedLogger,
 ): Promise<void> {
   for (const nudge of nudges) {
+    // Read when it is sent, not when it was queued: a worker cancelled before
+    // the restart, or since, is not told to carry on (its task tools refuse
+    // it). The claim stays for its coordinator to reassign.
+    if (workerCancellationRequested(nudge.sessionKey)) {
+      log.info(
+        { evt: "task-resume-nudge-skipped", job: job.id, task: nudge.taskId, session: nudge.sessionKey },
+        "the worker was cancelled; no restart nudge",
+      );
+      continue;
+    }
     try {
       await subagentRun({
         sessionKey: nudge.sessionKey,
