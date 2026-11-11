@@ -28,6 +28,7 @@ import {
   peekAutoBumpPending,
 } from "../../agents/announce-suppression/auto-bump.js";
 import { findClaimedTasksForSession } from "../../jobs/store/task-sessions.js";
+import { workerCancellationRequested } from "../../jobs/store/worker-ledger.js";
 import type { PlayerOnePluginApi } from "../../plugins/types.js";
 import { extractGatewayChannelFromSessionKey } from "../../routing/session-key-channel.js";
 import { type InputProvenance, runtimeNoticeInputProvenance } from "../../sessions/input-provenance.js";
@@ -104,8 +105,10 @@ async function handleSubagentEnded(
   }
 
   let claimed;
+  let cancelled = false;
   try {
     claimed = findClaimedTasksForSession(sessionKey);
+    cancelled = claimed.length > 0 && workerCancellationRequested(sessionKey);
   } catch (err) {
     deps.logger.warn(`silent-exit-reminder: claim lookup failed for ${sessionKey}: ${(err as Error)?.message ?? err}`);
     return;
@@ -115,6 +118,17 @@ async function handleSubagentEnded(
     // Worker closed its task properly. Clear any stale reminder mark so
     // a future silent exit on a reused sessionKey can be reminded again.
     REMINDED.delete(sessionKey);
+    return;
+  }
+
+  // Skip a worker that was told to stop. `worker_cancel` marks the ledger row
+  // cancelled and leaves the task claimed, and task_complete and task_fail
+  // both refuse a cancelled worker, so a reminder here would say "continue,
+  // then close the task" straight after "stop work now" and ask for a call
+  // that cannot succeed. The stop used to count as the operator's own message,
+  // and the engagement skip above hid this case by accident.
+  if (cancelled) {
+    deps.logger.info(`silent-exit-reminder: skipping ${sessionKey} -- worker was cancelled`);
     return;
   }
 

@@ -461,6 +461,7 @@ export const UserMessage = memo(function UserMessage() {
     return (
       <TeamChatMessageCard
         sourceSessionKey={interSession.sourceSessionKey}
+        fromRuntime={!interSession.sourceSessionKey}
         text={rawText}
         createdAt={message.createdAt}
       />

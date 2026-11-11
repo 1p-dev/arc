@@ -33,6 +33,7 @@ import {
 import { useChatSpeakerContacts } from "@/components/chat/chat-speakers-context";
 import { useHostedChat } from "@/components/chat/hosted-chat-context";
 import { SessionShortLine } from "@/components/chat/SessionPlace";
+import { useSiteName } from "@/contexts/SiteSettingsContext";
 import { useKnownSession } from "@/hooks/useKnownSession";
 import { cn } from "@/lib/utils";
 import { CompactLayoutContext, OutboardAvatarsContext } from "@/components/assistant-ui/thread/contexts";
@@ -85,6 +86,12 @@ export interface TeamChatMessageCardProps {
    * the converter; whichever arrives is used, and the record wins when both do.
    */
   remoteAuthor?: UiTeamChatRemoteAuthor;
+  /**
+   * No session sent this row: the runtime wrote it (a job's resume prompt, the
+   * resume after a reload). Its sender is then the installation by its name,
+   * where a row that names nobody reads "Agent".
+   */
+  fromRuntime?: boolean;
   /** Rendered inside another message (for example, a historical waited reply
    *  under a sessions_send tool pill). Uses a plain div
    *  instead of a second MessagePrimitive.Root, and drops the overflow menu
@@ -159,9 +166,11 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
   teamChat,
   remotePeer,
   remoteAuthor,
+  fromRuntime,
   embedded,
 }: TeamChatMessageCardProps) {
   const navigate = useNavigate();
+  const siteName = useSiteName();
   const squeezed = useContext(CompactLayoutContext);
   // Room for the avatar outside the reading column (see OutboardAvatarsContext).
   const outboard = useContext(OutboardAvatarsContext);
@@ -325,7 +334,7 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
     remotePresentation?.displayName ??
     unauthoredRemoteName ??
     sourceAgentId ??
-    "Agent";
+    (fromRuntime ? siteName : "Agent");
   const senderAvatarUrl = getAgentAvatarUrl(senderAgent);
   const destinationDisplayName =
     (destinationAgent as { name?: string }).name ??

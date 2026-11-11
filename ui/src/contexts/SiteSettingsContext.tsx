@@ -217,3 +217,13 @@ export function useSiteSettings(): SiteSettingsContextValue {
   if (!ctx) throw new Error("useSiteSettings must be used within SiteSettingsProvider");
   return ctx;
 }
+
+/**
+ * What this installation is called, for a label that names it: the sender of a
+ * message the runtime itself wrote into a chat. Unlike `useSiteSettings` it
+ * does not need the provider, because a chat row is also drawn where there is
+ * none; it then answers the default name.
+ */
+export function useSiteName(): string {
+  return useContext(SiteSettingsContext)?.settings.siteName.trim() || defaults.siteName;
+}

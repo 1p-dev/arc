@@ -3546,53 +3546,16 @@ export function useJobHealthCheck() {
   const connectedRef = useRef(status === "connected");
   connectedRef.current = status === "connected";
 
-  // Coordinator resume is now dispatched server-side by the orchestrator
-  // (plugin/src/orchestrator.ts) so jobs progress with no browser open.
-  // This hook is kept for worker-session resume nudges after a runtime
-  // restart. Only the browser-driven agent RPC has the right channel routing
-  // for the worker's webchat-shaped sessionKey.
-  // The `alerts` array is intentionally ignored; older server bundles may
-  // still emit it but the server now also fires those resumes itself.
+  // The runtime does the work: `job.healthCheck` resumes a stalled coordinator
+  // and sends a worker its restart nudge itself (runtime
+  // jobs/orchestrator/task-resume-nudge.ts). This poll only makes both happen
+  // sooner while a tab is open. The browser used to send the worker nudges; a
+  // message the browser sends is recorded as a person writing in that chat.
   useEffect(() => {
     const poll = async () => {
       if (!connectedRef.current) return;
       try {
-        const res = await gw.request("job.healthCheck");
-        if (!res.ok) return;
-        const { taskResumeAlerts } = res.payload as {
-          taskResumeAlerts?: Array<{
-            jobId: string;
-            jobTitle: string;
-            taskId: string;
-            taskTitle: string;
-            sessionKey: string;
-            reason: string;
-          }>;
-        };
-
-        for (const t of taskResumeAlerts ?? []) {
-          // Lead with an [[oc:gateway-restart]] marker so the webchat UI can
-          // render this as a card (see GatewayRestartCard) instead of the raw
-          // text. The human-readable instruction still follows the marker so
-          // the LLM gets clear guidance and the message degrades gracefully on
-          // any surface that doesn't special-case the marker.
-          const markerPayload = JSON.stringify({
-            taskId: t.taskId,
-            jobId: t.jobId,
-            taskTitle: t.taskTitle,
-            jobTitle: t.jobTitle,
-          });
-          gw.request("agent", {
-            message:
-              `[[oc:gateway-restart]] ${markerPayload}\n\n` +
-              `[Runtime restart] The runtime restarted while you were working on ` +
-              `task "${t.taskTitle}" (${t.taskId}) in job "${t.jobTitle}". ` +
-              `Your prior context is still in this session -- pick up where you left off. ` +
-              `If you had already completed the work, call task_complete now; otherwise resume.`,
-            sessionKey: t.sessionKey,
-            idempotencyKey: crypto.randomUUID(),
-          });
-        }
+        await gw.request("job.healthCheck");
       } catch {
         // Silently ignore when runtime is unavailable.
       }
