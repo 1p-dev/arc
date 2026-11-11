@@ -30,6 +30,7 @@ import * as fs from "fs/promises";
 import fsSync from "node:fs";
 import * as nodePath from "path";
 import { fillGuessedAgentProfiles } from "../agents/agent-profiles/fill.js";
+import { readPluginStateFile, updatePluginStateFile } from "../agents/agent-record/plugin-state-file.js";
 import { listAgentIds } from "../agents/agent-scope.js";
 import { startAuthHealthCheck } from "../agents/auth-profiles/auth-health.js";
 import { prepareAuthProfilesForBoot } from "../agents/auth-profiles/boot-prepare.js";
@@ -51,7 +52,6 @@ import type { PlayerOneConfig } from "../config/types.player-one.js";
 import { sweepDeadConfigLockCandidates } from "../config/write-transaction.js";
 import { projectConnectionBrokerMaterial } from "../connections/material-projector.js";
 import { initializePluginEvents } from "../events/init.js";
-import { writeFileAtomic } from "../infra/atomic-write.js";
 import { sleepWithAbort } from "../infra/backoff.js";
 import { bootTime, bootTimeLate, bootTimeSync, bootRun, setBootLogger } from "../infra/boot-profiler.js";
 import {
@@ -173,7 +173,6 @@ export function runPlayerOneBootSequence({
   bootJobs: BootJobs;
 }): void {
   setBootLogger(log);
-  const stateDir = resolvePlayerOneStateDir();
 
   // ── Model catalogue: confirm the cache once, before anything serves a model.
   // Synchronous and never fatal: a missing or bad cache is re-seeded from this
@@ -336,14 +335,7 @@ export function runPlayerOneBootSequence({
         );
 
         // Legacy preloadSkills from plugin-state.json (used for seeding only)
-        const profileStateDir = resolvePlayerOneStateDir();
-        const pluginStatePath = nodePath.join(profileStateDir, "plugin-state.json");
-        let pluginState: Record<string, unknown> = {};
-        try {
-          pluginState = JSON.parse(await fs.readFile(pluginStatePath, { encoding: "utf-8", signal }));
-        } catch {
-          /* first run */
-        }
+        const pluginState = await readPluginStateFile();
         signal.throwIfAborted();
         const preloadMap: Record<string, string[]> = (pluginState?.preloadSkills ?? {}) as Record<string, string[]>;
 
@@ -451,22 +443,28 @@ export function runPlayerOneBootSequence({
             if (!freshConfig.pluginData) {
               return SKIP_WRITE;
             }
-            const pluginStatePath = nodePath.join(stateDir, "plugin-state.json");
-            let pluginState: Record<string, unknown> = {};
-            try {
-              pluginState = JSON.parse(await fs.readFile(pluginStatePath, "utf-8"));
-            } catch {
-              /* first run */
-            }
-            const preloadMap = (pluginState.preloadSkills ?? {}) as Record<string, string[]>;
             const legacyMap = (freshConfig.pluginData.preloadSkills ?? {}) as Record<string, string[]>;
             if (Object.keys(legacyMap).length > 0) {
-              const merged = { ...preloadMap, ...legacyMap };
-              pluginState.preloadSkills = merged;
-              // Whole or not at all: a restart can land between this and
-              // the config write, and a half-written plugin-state.json is
-              // read as a first run.
-              await writeFileAtomic(pluginStatePath, JSON.stringify(pluginState, null, 2) + "\n");
+              // One update of the file through its owner, which replaces it
+              // whole or not at all: a restart can land between this and the
+              // config write. A file that cannot be parsed refuses the write,
+              // and so does one that cannot be written. Either way the lists
+              // stay in the config for the next boot, and this boot goes on:
+              // a throw from here would skip the provisioning below it.
+              let merged: Record<string, string[]>;
+              try {
+                merged = await updatePluginStateFile((pluginState) => {
+                  const preloadMap = (pluginState.preloadSkills ?? {}) as Record<string, string[]>;
+                  const next = { ...preloadMap, ...legacyMap };
+                  pluginState.preloadSkills = next;
+                  return next;
+                });
+              } catch (error) {
+                log.warn(
+                  `[startup] pluginData kept in 1p.json: its preload lists could not be moved into the plugin state file: ${textFromUnknown(error)}`,
+                );
+                return SKIP_WRITE;
+              }
               await loadPreloadSkillsFromConfig(
                 Object.entries(merged).map(([id, skills]) => ({ id, preloadSkills: skills })),
               );

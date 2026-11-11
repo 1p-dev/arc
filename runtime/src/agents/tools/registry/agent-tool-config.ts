@@ -1,6 +1,3 @@
-import * as fs from "node:fs";
-import * as fsp from "node:fs/promises";
-import { playerOneStatePath } from "../../../canon/paths.js";
 import { createSubsystemLogger } from "../../../logging/subsystem.js";
 import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
 /**
@@ -20,10 +17,17 @@ import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
  * plugin init. `getAgentToolConfig()` is synchronous and returns the
  * cached entry. `setAgentToolConfig()` updates both cache and disk, and
  * writes nothing when the file already holds the entry it would store.
+ *
+ * The file is shared with four other sections, and every read and write of it
+ * goes through its one owner (`agent-record/plugin-state-file.ts`).
  */
 import { textFromUnknown } from "../../../shared/unknown-text.js";
+import {
+  readPluginStateFileSync,
+  updatePluginStateFile,
+  updatePluginStateFileSync,
+} from "../../agent-record/plugin-state-file.js";
 import { ENGRAM_AGENT_ID } from "../../policy/system-agents.js";
-import { PLUGIN_STATE_BASENAME } from "../../registry/preload-skills.js";
 import { isKnownGroup, type ToolGroup } from "../policy/agent-groups.js";
 import {
   normaliseStaleToolName,
@@ -59,30 +63,6 @@ const cacheState = resolveGlobalSingleton<{ cache: ToolConfigMap | null }>(
   Symbol.for("player-one.tool-registry.agent-tool-config"),
   () => ({ cache: null }),
 );
-
-function pluginStatePath(): string {
-  return playerOneStatePath(PLUGIN_STATE_BASENAME);
-}
-
-function readPluginStateSync(): Record<string, unknown> {
-  try {
-    return JSON.parse(fs.readFileSync(pluginStatePath(), "utf-8"));
-  } catch {
-    return {};
-  }
-}
-
-async function readPluginState(): Promise<Record<string, unknown>> {
-  try {
-    return JSON.parse(await fsp.readFile(pluginStatePath(), "utf-8"));
-  } catch {
-    return {};
-  }
-}
-
-async function writePluginState(state: Record<string, unknown>): Promise<void> {
-  await fsp.writeFile(pluginStatePath(), JSON.stringify(state, null, 2) + "\n", "utf-8");
-}
 
 function parseToolConfigMap(raw: unknown): ToolConfigMap {
   if (!raw || typeof raw !== "object") {
@@ -305,35 +285,53 @@ function migrateStoredToolConfig(raw: unknown): { toolConfig: Record<string, unk
  * and the current version is stamped so the migration never runs again. A
  * store already at the current version is not touched, so a second load on a
  * migrated file writes nothing.
+ *
+ * The migration is one update of the file through its owner, synchronous
+ * because this load is: the stored version is read again inside it, so a file
+ * another writer migrated first is left alone. A file that cannot be written,
+ * or cannot be parsed and so is not written over, costs the stamp only: this
+ * process answers from the map as it migrates in memory, and the next load
+ * tries the write again.
  */
 export function loadToolConfigCache(): void {
-  const state = readPluginStateSync();
-  const storedVersion = typeof state.toolConfigVersion === "number" ? state.toolConfigVersion : 0;
-  if (storedVersion < TOOL_CONFIG_VERSION) {
-    const { toolConfig, drops } = migrateStoredToolConfig(state.toolConfig);
-    state.toolConfig = toolConfig;
-    state.toolConfigVersion = TOOL_CONFIG_VERSION;
-    const migrated = parseToolConfigMap(toolConfig);
-    try {
-      fs.writeFileSync(pluginStatePath(), JSON.stringify(state, null, 2) + "\n", "utf-8");
+  try {
+    const loaded = updatePluginStateFileSync((state) => {
+      const storedVersion = storedToolConfigVersion(state);
+      if (storedVersion >= TOOL_CONFIG_VERSION) {
+        return { map: parseToolConfigMap(state.toolConfig) };
+      }
+      const { toolConfig, drops } = migrateStoredToolConfig(state.toolConfig);
+      state.toolConfig = toolConfig;
+      state.toolConfigVersion = TOOL_CONFIG_VERSION;
+      return { map: parseToolConfigMap(toolConfig), migrated: { storedVersion, drops } };
+    });
+    cacheState.cache = loaded.map;
+    if (loaded.migrated) {
       console.log(
-        `[agent-tool-config] migrated v${storedVersion} -> v${TOOL_CONFIG_VERSION}: ` +
-          `kept ${Object.keys(migrated).length} per-agent override(s); ` +
-          `dropped ${drops.length} retired tool name(s)`,
+        `[agent-tool-config] migrated v${loaded.migrated.storedVersion} -> v${TOOL_CONFIG_VERSION}: ` +
+          `kept ${Object.keys(loaded.map).length} per-agent override(s); ` +
+          `dropped ${loaded.migrated.drops.length} retired tool name(s)`,
       );
-      for (const drop of drops) {
+      for (const drop of loaded.migrated.drops) {
         console.log(
           `[agent-tool-config] migrate: ${drop.agentId} -- removed "${drop.name}" from ${drop.list} ` +
             `(retired spelling of "${drop.liveName}"; it matched no tool, so nothing is taken away)`,
         );
       }
-    } catch (err) {
-      console.warn(`[agent-tool-config] migration write failed: ${(err as Error).message}`);
     }
-    cacheState.cache = migrated;
-    return;
+  } catch (err) {
+    console.warn(`[agent-tool-config] migration write failed: ${textFromUnknown(err)}`);
+    const state = readPluginStateFileSync();
+    cacheState.cache = parseToolConfigMap(
+      storedToolConfigVersion(state) < TOOL_CONFIG_VERSION
+        ? migrateStoredToolConfig(state.toolConfig).toolConfig
+        : state.toolConfig,
+    );
   }
-  cacheState.cache = parseToolConfigMap(state.toolConfig);
+}
+
+function storedToolConfigVersion(state: Record<string, unknown>): number {
+  return typeof state.toolConfigVersion === "number" ? state.toolConfigVersion : 0;
 }
 
 /** Get the stored tool config for an agent, or null if none is set. */
@@ -354,7 +352,7 @@ export function getAllAgentToolConfigs(): ToolConfigMap {
 
 /**
  * Persist an agent's tool config. Updates both the in-memory cache and
- * plugin-state.json atomically-ish (read, mutate, write).
+ * plugin-state.json, as one locked update of the file.
  *
  * A save that stores exactly what the file already holds writes nothing and
  * returns the stored entry: the only difference would be a fresh `updatedAt`,
@@ -379,20 +377,22 @@ export async function setAgentToolConfig(
     deny: dedupeSort(next.deny ?? []),
     updatedAt: Date.now(),
   };
-  const state = await readPluginState();
-  const map = parseToolConfigMap(state.toolConfig);
-  const current = map[agentId];
-  if (current && sameStoredConfig(current, entry)) {
-    // Nothing to write; the disk map is still the truth, so the cache takes it.
-    cacheState.cache = map;
-    return current;
+  const saved = await updatePluginStateFile((state) => {
+    const map = parseToolConfigMap(state.toolConfig);
+    const current = map[agentId];
+    if (current && sameStoredConfig(current, entry)) {
+      // Nothing to write; the disk map is still the truth, so the cache takes it.
+      return { map, entry: current, written: false };
+    }
+    map[agentId] = entry;
+    state.toolConfig = map;
+    return { map, entry, written: true };
+  });
+  cacheState.cache = saved.map;
+  if (saved.written) {
+    log.info(`set ${agentId} (allow ${entry.alsoAllow.length}, deny ${entry.deny.length})`);
   }
-  map[agentId] = entry;
-  state.toolConfig = map;
-  await writePluginState(state);
-  cacheState.cache = map;
-  log.info(`set ${agentId} (allow ${entry.alsoAllow.length}, deny ${entry.deny.length})`);
-  return entry;
+  return saved.entry;
 }
 
 /**
@@ -412,17 +412,21 @@ function sameStoredConfig(a: AgentToolConfig, b: AgentToolConfig): boolean {
 
 /** Remove an agent's tool config (falls back to role default on next resolve). */
 export async function deleteAgentToolConfig(agentId: string): Promise<void> {
-  const state = await readPluginState();
-  const map = parseToolConfigMap(state.toolConfig);
-  if (!(agentId in map)) {
+  const cleared = await updatePluginStateFile((state) => {
+    const map = parseToolConfigMap(state.toolConfig);
+    if (!(agentId in map)) {
+      return null;
+    }
+    const removed = map[agentId];
+    delete map[agentId];
+    state.toolConfig = map;
+    return { map, removed };
+  });
+  if (!cleared) {
     return;
   }
-  const removed = map[agentId];
-  delete map[agentId];
-  state.toolConfig = map;
-  await writePluginState(state);
-  cacheState.cache = map;
-  log.info(`cleared ${agentId} (allow ${removed.alsoAllow.length}, deny ${removed.deny.length})`);
+  cacheState.cache = cleared.map;
+  log.info(`cleared ${agentId} (allow ${cleared.removed.alsoAllow.length}, deny ${cleared.removed.deny.length})`);
 }
 
 function dedupeSort(xs: string[]): string[] {

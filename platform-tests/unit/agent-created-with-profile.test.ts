@@ -78,6 +78,7 @@ import { WEB_INTERFACE_TOOLS } from "../../runtime/src/agents/agent-profiles/lay
 import { resolveAgentProfileId, resolveAgentPromptBlocks } from "../../runtime/src/agents/agent-profiles/resolve.js";
 import { readAgentProfileRow, recordChosenAgentProfile } from "../../runtime/src/agents/agent-profiles/store.js";
 import { AGENT_PROFILES } from "../../runtime/src/agents/agent-profiles/table.js";
+import { PLUGIN_STATE_BASENAME } from "../../runtime/src/agents/agent-record/plugin-state-file.js";
 import { readAgentProfile } from "../../runtime/src/agents/agent-registry.js";
 import {
   getEffectiveSkillsConfig,
@@ -86,7 +87,6 @@ import {
 } from "../../runtime/src/agents/prompt-config/config.js";
 import { buildSkillSections } from "../../runtime/src/agents/prompt/skill-injections.js";
 import { createAgentCreateTool } from "../../runtime/src/agents/registry/create.js";
-import { PLUGIN_STATE_BASENAME } from "../../runtime/src/agents/registry/preload-skills.js";
 import { teardownAgentRegistration } from "../../runtime/src/agents/registry/delete.js";
 import { ensureCoreAgents } from "../../runtime/src/agents/registry/provision.js";
 import { resolveAgentTools } from "../../runtime/src/agents/registry/provision-tool-policy.js";
@@ -378,6 +378,30 @@ describe("two creations of one id in one message", () => {
     expect(await create({ agentId: "atlas" })).toMatchObject({ created: false });
     expect(getAgentToolConfig("atlas")).toMatchObject({ group: "worker", deny: ["exec"] });
     expect(readAgentProfileRow("atlas")).toMatchObject({ profile: "worker", provenance: "chosen" });
+  });
+});
+
+describe("creations of different ids in one message", () => {
+  it("keep every agent's stored override, owner, title and preload list: no writer of plugin-state.json undoes another's", async () => {
+    // One creation writes four sections of the one file. Each write used to
+    // read the whole file and write it back, so two creations that overlapped
+    // lost whichever entry was read before the other's write landed.
+    const ids = ["amber", "birch", "cedar", "dune", "elm"];
+    const made = await Promise.all(
+      ids.map((agentId) =>
+        create({ agentId, profile: "worker", title: `Title ${agentId}`, tools: { deny: ["exec"] } }),
+      ),
+    );
+    expect(made.map((result) => result.created)).toEqual(ids.map(() => true));
+
+    const state = JSON.parse(fs.readFileSync(playerOneStatePath(PLUGIN_STATE_BASENAME), "utf-8"));
+    for (const agentId of ids) {
+      expect(state.toolConfig[agentId]).toMatchObject({ group: "worker", deny: ["exec"] });
+      expect(state.ownerAgent[agentId]).toBe("main");
+      expect(state.agentTitle[agentId]).toBe(`Title ${agentId}`);
+      expect(Array.isArray(state.preloadSkills[agentId])).toBe(true);
+      expect(getAgentToolConfig(agentId)).toMatchObject({ deny: ["exec"] });
+    }
   });
 });
 

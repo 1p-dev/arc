@@ -10,40 +10,14 @@
  * Not stored in 1p.json (runtime strict-schema rejects unknown
  * keys on agent entries). Stored in plugin-state.json under
  * `agentTitle[agentId]`. Pattern mirrors agent-tool-config.ts and the
- * runtime's `agents/sandbox/ownership.ts`.
+ * runtime's `agents/sandbox/ownership.ts`; the file is read and written
+ * through its one owner (`agent-record/plugin-state-file.ts`).
  */
-import * as fs from "fs";
-import * as fsp from "fs/promises";
-import * as path from "path";
-import { resolvePlayerOneStateDir } from "../../canon/paths.js";
+import { readPluginStateFileSync, updatePluginStateFile } from "../agent-record/plugin-state-file.js";
 
 type TitleMap = Record<string, string>;
 
 let _cache: TitleMap | null = null;
-
-function pluginStatePath(): string {
-  return path.join(resolvePlayerOneStateDir(), "plugin-state.json");
-}
-
-function readPluginStateSync(): Record<string, unknown> {
-  try {
-    return JSON.parse(fs.readFileSync(pluginStatePath(), "utf-8"));
-  } catch {
-    return {};
-  }
-}
-
-async function readPluginState(): Promise<Record<string, unknown>> {
-  try {
-    return JSON.parse(await fsp.readFile(pluginStatePath(), "utf-8"));
-  } catch {
-    return {};
-  }
-}
-
-async function writePluginState(state: Record<string, unknown>): Promise<void> {
-  await fsp.writeFile(pluginStatePath(), JSON.stringify(state, null, 2) + "\n", "utf-8");
-}
 
 function parseTitleMap(raw: unknown): TitleMap {
   if (!raw || typeof raw !== "object") {
@@ -60,8 +34,7 @@ function parseTitleMap(raw: unknown): TitleMap {
 
 /** Load the title cache from plugin-state.json. Safe to call repeatedly. */
 export function loadAgentTitleCache(): void {
-  const state = readPluginStateSync();
-  _cache = parseTitleMap(state.agentTitle);
+  _cache = parseTitleMap(readPluginStateFileSync().agentTitle);
 }
 
 /** Get the structural title for an agent, or null if none recorded. */
@@ -89,37 +62,26 @@ export async function setAgentTitle(agentId: string, title: string): Promise<str
   if (!agentId) {
     throw new Error("agentId is required");
   }
-  const state = await readPluginState();
-  const map = parseTitleMap(state.agentTitle);
   const trimmed = title.trim();
-  if (trimmed.length === 0) {
-    if (!(agentId in map)) {
-      return null;
+  _cache = await updatePluginStateFile((state) => {
+    const map = parseTitleMap(state.agentTitle);
+    if (trimmed.length === 0) {
+      if (agentId in map) {
+        delete map[agentId];
+        state.agentTitle = map;
+      }
+      return map;
     }
-    delete map[agentId];
+    map[agentId] = trimmed;
     state.agentTitle = map;
-    await writePluginState(state);
-    _cache = map;
-    return null;
-  }
-  map[agentId] = trimmed;
-  state.agentTitle = map;
-  await writePluginState(state);
-  _cache = map;
-  return trimmed;
+    return map;
+  });
+  return trimmed.length === 0 ? null : trimmed;
 }
 
 /** Remove a title for an agent (e.g. when the agent itself is deleted). */
 export async function deleteAgentTitle(agentId: string): Promise<void> {
-  const state = await readPluginState();
-  const map = parseTitleMap(state.agentTitle);
-  if (!(agentId in map)) {
-    return;
-  }
-  delete map[agentId];
-  state.agentTitle = map;
-  await writePluginState(state);
-  _cache = map;
+  await setAgentTitle(agentId, "");
 }
 
 /**

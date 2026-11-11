@@ -348,6 +348,7 @@ export const CENSUS: readonly CensusEntry[] = [
   carry("state", "site-settings.json", "Site name, description and brand images."),
   carry("state", "branding", "Logos and the web manifest."),
   carry("state", "plugin-state.json", "Per-agent tool settings."),
+  pathOwner("leave", "state", "plugin-state.json.*", "The write lock and temp file of a save in flight."),
   carry("state", "dynamic-tools", "Agent-built tools."),
   carry("state", "tool-secrets.json", "Dynamic tool secrets awaiting import into the vault.", { secret: true }),
   carry(

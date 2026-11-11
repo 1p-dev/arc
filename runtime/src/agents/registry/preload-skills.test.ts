@@ -2,7 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { persistPreloadSkills, PLUGIN_STATE_BASENAME } from "./preload-skills.js";
+import { PLUGIN_STATE_BASENAME, PluginStateUnreadableError } from "../agent-record/plugin-state-file.js";
+import { persistPreloadSkills } from "./preload-skills.js";
 
 let stateDir: string;
 let savedStateDir: string | undefined;
@@ -48,9 +49,11 @@ describe("persistPreloadSkills", () => {
     });
   });
 
-  it("an unreadable state file is treated as empty, not as an error", async () => {
+  it("an unreadable state file is not written over: the write is refused and the file stays", async () => {
+    // It used to be read as empty, and the write then left this one key in a
+    // file that had held every agent's tool settings.
     fs.writeFileSync(path.join(stateDir, PLUGIN_STATE_BASENAME), "{not json");
-    await persistPreloadSkills("scout", []);
-    expect(readState()).toEqual({ preloadSkills: { scout: [] } });
+    await expect(persistPreloadSkills("scout", [])).rejects.toBeInstanceOf(PluginStateUnreadableError);
+    expect(fs.readFileSync(path.join(stateDir, PLUGIN_STATE_BASENAME), "utf-8")).toBe("{not json");
   });
 });

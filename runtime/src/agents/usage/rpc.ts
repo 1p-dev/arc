@@ -14,12 +14,11 @@
  * follows the operator across devices.
  *
  * Stored in plugin-state.json under `agentUsage`. Pattern mirrors
- * agent-title.ts and the runtime's `agents/sandbox/ownership.ts`.
+ * agent-title.ts and the runtime's `agents/sandbox/ownership.ts`; the file is
+ * read and written through its one owner (`agent-record/plugin-state-file.ts`).
  */
-import * as fsp from "fs/promises";
-import * as path from "path";
-import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import type { GatewayRequestHandlers } from "../../gateway/server-methods/types.js";
+import { readPluginStateFile, updatePluginStateFile } from "../agent-record/plugin-state-file.js";
 
 interface UsageEntry {
   count: number;
@@ -28,25 +27,6 @@ interface UsageEntry {
 type UsageMap = Record<string, UsageEntry>;
 
 const KEY = "agentUsage";
-
-function pluginStatePath(): string {
-  return path.join(resolvePlayerOneStateDir(), "plugin-state.json");
-}
-
-async function readPluginState(): Promise<Record<string, unknown>> {
-  try {
-    return JSON.parse(await fsp.readFile(pluginStatePath(), "utf-8"));
-  } catch {
-    return {};
-  }
-}
-
-async function writePluginState(state: Record<string, unknown>): Promise<void> {
-  const p = pluginStatePath();
-  const tmp = `${p}.${process.pid}.${Date.now()}.tmp`;
-  await fsp.writeFile(tmp, JSON.stringify(state, null, 2) + "\n", "utf-8");
-  await fsp.rename(tmp, p);
-}
 
 /** Coerce arbitrary stored input into a clean usage map. */
 function parseUsage(raw: unknown): UsageMap {
@@ -76,7 +56,7 @@ function parseUsage(raw: unknown): UsageMap {
 export const agentUsageHandlers: GatewayRequestHandlers = {
   "agent-usage.get": async ({ respond }) => {
     try {
-      const state = await readPluginState();
+      const state = await readPluginStateFile();
       respond(true, { usage: parseUsage(state[KEY]) });
     } catch (error) {
       respond(false, undefined, {
@@ -93,12 +73,13 @@ export const agentUsageHandlers: GatewayRequestHandlers = {
         respond(false, undefined, { code: "agent_usage_bad_id", message: "agentId is required" });
         return;
       }
-      const state = await readPluginState();
-      const usage = parseUsage(state[KEY]);
-      const cur = usage[agentId] ?? { count: 0, lastUsedAt: 0 };
-      usage[agentId] = { count: cur.count + 1, lastUsedAt: Date.now() };
-      state[KEY] = usage;
-      await writePluginState(state);
+      const usage = await updatePluginStateFile((state) => {
+        const stored = parseUsage(state[KEY]);
+        const cur = stored[agentId] ?? { count: 0, lastUsedAt: 0 };
+        stored[agentId] = { count: cur.count + 1, lastUsedAt: Date.now() };
+        state[KEY] = stored;
+        return stored;
+      });
       respond(true, { usage });
     } catch (error) {
       respond(false, undefined, {
