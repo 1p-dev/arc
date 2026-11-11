@@ -23,9 +23,12 @@
  * as it stood at boot -- a stale answer to "may this agent edit that one".
  */
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
-import { readPluginStateFileSync, updatePluginStateFile } from "../agent-record/plugin-state-file.js";
+import { type PluginState, readPluginStateFileSync, updatePluginStateFile } from "../agent-record/plugin-state-file.js";
 
 type OwnerMap = Record<string, string>;
+
+/** This section's key in plugin-state.json. */
+export const AGENT_OWNER_STATE_KEY = "ownerAgent";
 
 const AGENT_OWNERSHIP_STATE_KEY = Symbol.for("player-one.agents.sandbox.ownership-cache");
 
@@ -46,9 +49,13 @@ function parseOwnerMap(raw: unknown): OwnerMap {
   return out;
 }
 
-/** Load the ownership cache from plugin-state.json. Safe to call repeatedly. */
-export function loadAgentOwnershipCache(): void {
-  state.cache = parseOwnerMap(readPluginStateFileSync().ownerAgent);
+/**
+ * Load the ownership cache from plugin-state.json. Safe to call repeatedly.
+ * A caller that has just written the document hands it in, so the cache is in
+ * line with that write without a second read.
+ */
+export function loadAgentOwnershipCache(stored: PluginState = readPluginStateFileSync()): void {
+  state.cache = parseOwnerMap(stored[AGENT_OWNER_STATE_KEY]);
 }
 
 /** Get the owner agent for a given agent id, or null if none recorded. */
@@ -76,28 +83,12 @@ export async function setAgentOwner(agentId: string, ownerAgentId: string): Prom
     throw new Error("agentId and ownerAgentId are required");
   }
   state.cache = await updatePluginStateFile((stored) => {
-    const map = parseOwnerMap(stored.ownerAgent);
+    const map = parseOwnerMap(stored[AGENT_OWNER_STATE_KEY]);
     map[agentId] = ownerAgentId;
-    stored.ownerAgent = map;
+    stored[AGENT_OWNER_STATE_KEY] = map;
     return map;
   });
   return ownerAgentId;
-}
-
-/** Remove an ownership assignment. */
-export async function deleteAgentOwner(agentId: string): Promise<void> {
-  const map = await updatePluginStateFile((stored) => {
-    const owners = parseOwnerMap(stored.ownerAgent);
-    if (!(agentId in owners)) {
-      return null;
-    }
-    delete owners[agentId];
-    stored.ownerAgent = owners;
-    return owners;
-  });
-  if (map) {
-    state.cache = map;
-  }
 }
 
 /**

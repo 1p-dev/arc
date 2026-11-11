@@ -23,10 +23,6 @@ const runtimeRoot = path.resolve(here, "..", "..", "..");
 /** The files that may spell the file's name in code, and why. */
 const MAY_NAME_THE_FILE = new Map([
   ["src/agents/agent-record/plugin-state-file.ts", "Every read and write."],
-  [
-    "src/agents/registry/delete.ts",
-    "Teardown step 8, which reads the file at a path from before the plugin moved into core and so finds none; the one removal replaces it.",
-  ],
   ["src/backup/census.ts", "Which backup scope the file belongs to; it opens nothing."],
   ["src/conversions/easy-instance/junk.ts", "A path a conversion must not carry over; it opens nothing."],
   ["src/infra/agent-protected-path.ts", "A path an agent's file tools may not write; it opens nothing."],

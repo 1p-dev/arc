@@ -32,10 +32,9 @@ import type { DatabaseSync } from "node:sqlite";
  * `agent_id` is the agent's registered id and nothing else, so a later table
  * (teams) can refer to an agent by it. It is not a foreign key: registrations
  * live in `<state>/agents/<id>/agent.json`, not in a table. The row goes with
- * its agent: `forgetDeletedAgentRows` (agents/registry/delete.ts) removes it
- * whatever its other steps do, with or without the orchestration store, and
- * the CLI's `agents delete`, which reaches no other catalogue row, removes it
- * itself.
+ * its agent: `removeAgentRecord` (agents/agent-record/remove.ts), the one
+ * removal every delete shares, removes it whatever its other steps do, with or
+ * without the orchestration store.
  */
 export function ensureAgentProfilesSchema(db: DatabaseSync): void {
   db.exec(`

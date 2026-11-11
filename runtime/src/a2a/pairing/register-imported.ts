@@ -19,7 +19,7 @@
  * round"). The card is `external`, the relationship an agent another instance
  * shares with this one has, and it is made once the import is mapped; its
  * picture is the peer's (`../profile/imported-agent-picture.ts`). Removing the
- * import deletes the card (`forgetDeletedAgentRows`).
+ * import deletes the card (`removeAgentRecord`).
  *
  * THE LOCAL ID IS LOCAL AND IT IS STABLE. The peer's id is not used as ours --
  * `docs/access.md` is explicit that host ids are namespaced by authenticated

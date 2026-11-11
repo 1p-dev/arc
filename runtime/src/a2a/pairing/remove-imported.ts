@@ -23,15 +23,15 @@
  *
  * Reuses `pruneAgentConfig`, the same writer `agents.delete` uses, so a removed
  * import loses its bindings and its agent-to-agent allowances exactly the way
- * any other removed agent does. And `forgetDeletedAgentRows`, the one removal
- * both deletes use, so it loses its project memberships, tags and applied
+ * any other removed agent does. And `removeAgentRecord`, the one removal
+ * every delete uses, so it loses its project memberships, tags and applied
  * updates too: without it a project went on listing an import that had gone,
  * and the next import of the same agent, which takes the same id, inherited
  * them.
  */
 
+import { describeRemovalFailures, removeAgentRecord } from "../../agents/agent-record/remove.js";
 import { invalidateImportedAgentCache } from "../../agents/policy/imported-agents.js";
-import { forgetDeletedAgentRows } from "../../agents/registry/delete.js";
 import { isA2aGrantUsable } from "../../canon/a2a-grant-state.js";
 import { pruneAgentConfig } from "../../commands/agents.config.js";
 import { mutateConfigFile } from "../../config/mutate.js";
@@ -110,19 +110,19 @@ export async function removeImportedAgent(input: {
     { label: WRITER_LABEL, agentFileDeleteIds: [input.localAgentId] },
   );
   invalidateImportedAgentCache();
-  // The rows the agent leaves in the catalogues go with it, as they do for
+  // Everything stored about the agent goes with it, as it does for
   // `agents.delete`: its project memberships, tags and applied updates (and a
-  // workspace row, which an import never has). After the prune, which is what
-  // defines the removal; a failure is said and not thrown, because the agent
-  // is already gone and a retry could only answer `not_imported`.
-  try {
-    // The opener, not its result: an open that throws must not skip the
-    // agent's profile row, which is in 1p.db.
-    await forgetDeletedAgentRows(getOrchestrationDb, input.localAgentId);
-  } catch (error) {
-    log.warn(
-      `a2a import removal: catalogue row removal failed for ${input.localAgentId}: ${error instanceof Error ? error.message : String(error)}`,
-    );
+  // workspace row, which an import never has), its profile row and its entries
+  // in plugin-state.json. After the prune, which is what defines the removal;
+  // a place that could not be removed is said and not thrown, because the
+  // agent is already gone and a retry could only answer `not_imported`. The
+  // opener, not its result: an open that throws costs only the places that
+  // are in that store.
+  const notRemoved = describeRemovalFailures(
+    await removeAgentRecord(input.localAgentId, { store: getOrchestrationDb }),
+  );
+  if (notRemoved) {
+    log.warn(`a2a import removal: not everything stored about ${input.localAgentId} was removed: ${notRemoved}`);
   }
   // Same announcement as `agent.delete`: a row left the roster, so every open
   // page refetches instead of holding an agent that no longer exists.

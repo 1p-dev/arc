@@ -13,11 +13,22 @@
  * runtime's `agents/sandbox/ownership.ts`; the file is read and written
  * through its one owner (`agent-record/plugin-state-file.ts`).
  */
-import { readPluginStateFileSync, updatePluginStateFile } from "../agent-record/plugin-state-file.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import { type PluginState, readPluginStateFileSync, updatePluginStateFile } from "../agent-record/plugin-state-file.js";
 
 type TitleMap = Record<string, string>;
 
-let _cache: TitleMap | null = null;
+/** This section's key in plugin-state.json. */
+export const AGENT_TITLE_STATE_KEY = "agentTitle";
+
+// ONE cache per process, on a `Symbol.for` slot like the ownership and
+// tool-config caches beside it: the plugin loader evaluates this module a
+// second time, and a module variable would leave that copy answering a deleted
+// agent's title to the next agent of its id.
+const cacheState = resolveGlobalSingleton<{ cache: TitleMap | null }>(
+  Symbol.for("player-one.agents.registry.title-cache"),
+  () => ({ cache: null }),
+);
 
 function parseTitleMap(raw: unknown): TitleMap {
   if (!raw || typeof raw !== "object") {
@@ -32,25 +43,29 @@ function parseTitleMap(raw: unknown): TitleMap {
   return out;
 }
 
-/** Load the title cache from plugin-state.json. Safe to call repeatedly. */
-export function loadAgentTitleCache(): void {
-  _cache = parseTitleMap(readPluginStateFileSync().agentTitle);
+/**
+ * Load the title cache from plugin-state.json. Safe to call repeatedly. A
+ * caller that has just written the document hands it in, so the cache is in
+ * line with that write without a second read.
+ */
+export function loadAgentTitleCache(stored: PluginState = readPluginStateFileSync()): void {
+  cacheState.cache = parseTitleMap(stored[AGENT_TITLE_STATE_KEY]);
 }
 
 /** Get the structural title for an agent, or null if none recorded. */
 export function getAgentTitle(agentId: string): string | null {
-  if (_cache === null) {
+  if (cacheState.cache === null) {
     loadAgentTitleCache();
   }
-  return _cache?.[agentId] ?? null;
+  return cacheState.cache?.[agentId] ?? null;
 }
 
 /** Snapshot of all title assignments. */
 export function getAllAgentTitles(): TitleMap {
-  if (_cache === null) {
+  if (cacheState.cache === null) {
     loadAgentTitleCache();
   }
-  return { ..._cache };
+  return { ...cacheState.cache };
 }
 
 /**
@@ -63,25 +78,20 @@ export async function setAgentTitle(agentId: string, title: string): Promise<str
     throw new Error("agentId is required");
   }
   const trimmed = title.trim();
-  _cache = await updatePluginStateFile((state) => {
-    const map = parseTitleMap(state.agentTitle);
+  cacheState.cache = await updatePluginStateFile((state) => {
+    const map = parseTitleMap(state[AGENT_TITLE_STATE_KEY]);
     if (trimmed.length === 0) {
       if (agentId in map) {
         delete map[agentId];
-        state.agentTitle = map;
+        state[AGENT_TITLE_STATE_KEY] = map;
       }
       return map;
     }
     map[agentId] = trimmed;
-    state.agentTitle = map;
+    state[AGENT_TITLE_STATE_KEY] = map;
     return map;
   });
   return trimmed.length === 0 ? null : trimmed;
-}
-
-/** Remove a title for an agent (e.g. when the agent itself is deleted). */
-export async function deleteAgentTitle(agentId: string): Promise<void> {
-  await setAgentTitle(agentId, "");
 }
 
 /**

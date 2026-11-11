@@ -26,7 +26,9 @@ interface UsageEntry {
 }
 type UsageMap = Record<string, UsageEntry>;
 
-const KEY = "agentUsage";
+/** This section's key in plugin-state.json. */
+export const AGENT_USAGE_STATE_KEY = "agentUsage";
+const KEY = AGENT_USAGE_STATE_KEY;
 
 /** Coerce arbitrary stored input into a clean usage map. */
 function parseUsage(raw: unknown): UsageMap {

@@ -23,6 +23,7 @@ import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
  */
 import { textFromUnknown } from "../../../shared/unknown-text.js";
 import {
+  type PluginState,
   readPluginStateFileSync,
   updatePluginStateFile,
   updatePluginStateFileSync,
@@ -54,6 +55,9 @@ export type AgentToolConfig = {
 };
 
 type ToolConfigMap = Record<string, AgentToolConfig>;
+
+/** This section's key in plugin-state.json. */
+export const TOOL_CONFIG_STATE_KEY = "toolConfig";
 
 // ONE cache per process: the plugin loader evaluates this module a second
 // time behind the seam, and a module-scoped `let` would let a write through
@@ -332,6 +336,18 @@ export function loadToolConfigCache(): void {
 
 function storedToolConfigVersion(state: Record<string, unknown>): number {
   return typeof state.toolConfigVersion === "number" ? state.toolConfigVersion : 0;
+}
+
+/**
+ * Bring the cache in line with a document its caller has just written through
+ * the file's owner: the one removal of an agent's stored record, which takes
+ * the agent out of every section in a single update. No migration here: the
+ * boot primes this cache through `loadToolConfigCache` before anything can
+ * delete an agent, and a process that never loaded it (the CLI) reads nothing
+ * from it afterwards.
+ */
+export function adoptToolConfigFrom(state: PluginState): void {
+  cacheState.cache = parseToolConfigMap(state[TOOL_CONFIG_STATE_KEY]);
 }
 
 /** Get the stored tool config for an agent, or null if none is set. */

@@ -195,7 +195,7 @@ describe("removeImportedAgent", () => {
     // Found live on 2026-09-26 after #876: the import was gone from the roster
     // and still a member of the project it was claimed into, and the next
     // import of the same agent (the same id) inherited that and its tags. The
-    // one removal `agents.delete` uses (`forgetDeletedAgentRows`, #875) now
+    // one removal `agents.delete` uses (`removeAgentRecord`, #875) now
     // runs here too.
     const { peer, publication, grant } = await setUpImportForRegistration();
     const project = createProject({ name: "Acme" });

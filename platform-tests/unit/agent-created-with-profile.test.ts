@@ -88,6 +88,9 @@ import {
 import { buildSkillSections } from "../../runtime/src/agents/prompt/skill-injections.js";
 import { createAgentCreateTool } from "../../runtime/src/agents/registry/create.js";
 import { teardownAgentRegistration } from "../../runtime/src/agents/registry/delete.js";
+import { getAgentTitle, loadAgentTitleCache } from "../../runtime/src/agents/registry/title.js";
+import { getAgentOwner, loadAgentOwnershipCache } from "../../runtime/src/agents/sandbox/ownership.js";
+import { agentUsageHandlers } from "../../runtime/src/agents/usage/rpc.js";
 import { ensureCoreAgents } from "../../runtime/src/agents/registry/provision.js";
 import { resolveAgentTools } from "../../runtime/src/agents/registry/provision-tool-policy.js";
 import { setCatalogue } from "../../runtime/src/agents/tools/dynamic/catalogue.js";
@@ -431,6 +434,60 @@ describe("a deleted agent that was created with a profile", () => {
     expect(after.stored).toBeNull();
     expect(after.policy.deny).toBeUndefined();
     expect(after.policy).toEqual(resolveTools("worker"));
+  });
+
+  it("leaves no entry in any section of plugin-state.json, so a new agent of the id has no title, usage or owner of its predecessor", async () => {
+    // The teardown removed the tool override and looked for the preload list
+    // in a file that was not there; the owner, the title and the usage count
+    // had no remover at all, and 50 such entries were stranded on the dev host.
+    const sectionsNaming = (agentId: string) => {
+      const state = JSON.parse(fs.readFileSync(playerOneStatePath(PLUGIN_STATE_BASENAME), "utf-8"));
+      return Object.keys(state).filter(
+        (key) => state[key] && typeof state[key] === "object" && agentId in state[key],
+      );
+    };
+    expect(
+      await create({ agentId: "wren", profile: "worker", title: "Coder", ownerAgentId: "boss", tools: { deny: ["exec"] } }),
+    ).toMatchObject({ created: true });
+    expect(await create({ agentId: "kept", title: "Writer" })).toMatchObject({ created: true });
+    const usage = vi.fn();
+    await agentUsageHandlers["agent-usage.record"]!({ params: { agentId: "wren" }, respond: usage } as never);
+    // THE CONTROL: all five sections name it, with what creation was told.
+    expect(sectionsNaming("wren").toSorted()).toEqual(
+      ["agentTitle", "agentUsage", "ownerAgent", "preloadSkills", "toolConfig"].toSorted(),
+    );
+    expect(getAgentOwner("wren")).toBe("boss");
+    expect(getAgentTitle("wren")).toBe("Coder");
+
+    const report = await teardownAgentRegistration({ agentId: "wren", agentEntry: entryOf("wren") });
+    expect(report.steps.filter((step) => step.step.startsWith("stored_") && !step.ok)).toEqual([]);
+    expect(sectionsNaming("wren")).toEqual([]);
+    expect(getAgentOwner("wren")).toBeNull();
+    expect(getAgentTitle("wren")).toBeNull();
+    expect(sectionsNaming("kept").toSorted()).toEqual(["agentTitle", "ownerAgent", "preloadSkills"]);
+    clearConfigSnapshotCache();
+    invalidateAgentProfileFactsCache();
+
+    // A new agent of the id, given no title and no owner: it has what
+    // creation gives every agent and nothing of the one before it.
+    const reborn = async () => {
+      const state = JSON.parse(fs.readFileSync(playerOneStatePath(PLUGIN_STATE_BASENAME), "utf-8"));
+      return {
+        owner: getAgentOwner("wren"),
+        title: getAgentTitle("wren"),
+        usage: state.agentUsage?.wren,
+        stored: getAgentToolConfig("wren"),
+        row: readAgentProfileRow("wren"),
+      };
+    };
+    expect(await create({ agentId: "wren" })).toMatchObject({ created: true });
+    const fresh = { owner: "main", title: null, usage: undefined, stored: null };
+    expect(await reborn()).toMatchObject({ ...fresh, row: { profile: "worker", provenance: "guessed" } });
+
+    await restart();
+    loadAgentOwnershipCache();
+    loadAgentTitleCache();
+    expect(await reborn()).toMatchObject({ ...fresh, row: { profile: "worker", provenance: "guessed" } });
   });
 });
 

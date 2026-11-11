@@ -3,9 +3,9 @@ import path from "node:path";
 import { isImportedAgentEntry } from "../../agents/agent-name.js";
 import { readAgentPictureParam, setAgentPictureFromBytes } from "../../agents/agent-picture-param.js";
 import { forgetAgentProfileRowOfNewAgent } from "../../agents/agent-profiles/store.js";
+import { describeRemovalFailures, removeAgentRecord } from "../../agents/agent-record/remove.js";
 import { listAgentIds, resolveAgentDir, resolveAgentWorkspaceDir } from "../../agents/agent-scope.js";
 import { workspaceFileSaveRefusal } from "../../agents/always-on-workspace-files.js";
-import { forgetDeletedAgentRows } from "../../agents/registry/delete.js";
 import { trashAgentData } from "../../agents/registry/trash-agent-data.js";
 import {
   DEFAULT_AGENTS_FILENAME,
@@ -873,20 +873,19 @@ export const agentsHandlers: GatewayRequestHandlers = {
       return;
     }
 
-    // The rows the agent leaves in the catalogues go with it, files kept or
-    // not, through the forge teardown's own removal (`forgetDeletedAgentRows`):
-    // its workspace row, which a re-created agent of the same id found and kept
-    // (D10), and its project memberships, which kept a project listing and
-    // counting it (#875), with its tags and applied updates. After the prune,
-    // which is what defines the delete; a failure is said and not thrown,
+    // Everything stored about the agent goes with it, files kept or not,
+    // through the one removal every delete shares (`removeAgentRecord`): its
+    // workspace row, which a re-created agent of the same id found and kept
+    // (D10), its project memberships, which kept a project listing and
+    // counting it (#875), its tags and applied updates, its profile row, and
+    // its entries in plugin-state.json. After the prune, which is what defines
+    // the delete; a place that could not be removed is said and not thrown,
     // because the agent is already gone and a retry could only answer
-    // "not found".
-    try {
-      // The opener, not its result: an open that throws must not skip the
-      // agent's profile row, which is in 1p.db.
-      await forgetDeletedAgentRows(getOrchestrationDb, agentId);
-    } catch (error) {
-      log.warn(`agents.delete: catalogue row removal failed for ${agentId}: ${textFromUnknown(error)}`);
+    // "not found". The opener, not its result: an open that throws costs only
+    // the places that are in that store.
+    const notRemoved = describeRemovalFailures(await removeAgentRecord(agentId, { store: getOrchestrationDb }));
+    if (notRemoved) {
+      log.warn(`agents.delete: not everything stored about ${agentId} was removed: ${notRemoved}`);
     }
 
     let trashed: Awaited<ReturnType<typeof trashAgentData>> | undefined;
