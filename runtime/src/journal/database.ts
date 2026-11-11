@@ -3,8 +3,9 @@ import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { requireNodeSqlite } from "../memory/sqlite.js";
-import { ensureJournalSchema } from "../player-one-db/journal-schema.js";
+import { ensureJournalSchema, JOURNAL_DB_SCHEMA_VERSION } from "../player-one-db/journal-schema.js";
 import { resolveJournalDbFilePath } from "../player-one-db/journal-store-path.js";
+import { copyStoreBeforeMigration, readUserVersionSchema } from "../player-one-db/store-pre-migration-copy.js";
 import { runSqliteWrite } from "../player-one-db/write-slot.js";
 
 /**
@@ -79,6 +80,15 @@ export function openJournalDb(file: string): DatabaseSync {
   const sqlite = requireNodeSqlite();
   const db = new sqlite.DatabaseSync(file);
   try {
+    // A file this build would migrate is copied first, before anything writes
+    // to it. A copy that cannot be made leaves the file unmigrated and the
+    // journal unavailable (`JournalUnavailableError`), as any failed open does.
+    copyStoreBeforeMigration({
+      db,
+      file,
+      codeVersion: JOURNAL_DB_SCHEMA_VERSION,
+      readStoredVersion: readUserVersionSchema,
+    });
     // A new file only, before WAL and the first table: it takes the write lock
     // on a file that exists, and SQLite ignores it once a table is there.
     if (Number((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version) === 0) {

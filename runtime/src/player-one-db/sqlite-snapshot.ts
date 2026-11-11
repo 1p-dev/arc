@@ -19,11 +19,14 @@
 // every database the census assigns to it (`backup/census.ts`).
 //
 // One caller cannot await: the copy taken before a schema migration
-// (`pre-migration-copy.ts`) runs inside the store's synchronous first open,
-// which happens while modules are still loading. `createSqliteSnapshotSync` is
-// the same worker and the same checks, with the calling thread parked on a
-// shared flag until the worker has replied. Nothing else may use it: it stops
-// the event loop for as long as the copy takes.
+// (`pre-migration-copy.ts`) runs inside the store's synchronous first open.
+// 1p.db's is while modules are still loading; the journal, sessions, vault,
+// phone lines, providers and routing stores open on first use, which can be
+// while the gateway serves (`store-pre-migration-copy.ts`).
+// `createSqliteSnapshotSync` is the same worker and the same checks, with the
+// calling thread parked on a shared flag until the worker has replied. Nothing
+// else may use it: it stops the event loop for as long as the copy takes, once
+// per schema change.
 
 import { MessageChannel, receiveMessageOnPort, Worker } from "node:worker_threads";
 
@@ -196,8 +199,8 @@ export const SQLITE_SNAPSHOT_SYNC_TIMEOUT_MS = 15 * 60_000;
 /**
  * `createSqliteSnapshot` for a caller that cannot await: the same copy and the
  * same checks in the same worker, with this thread parked until the worker has
- * replied. Only for a store's first open, before the event loop serves
- * anything (see the file header).
+ * replied. Only for a store's first open, which migrates the file (see the
+ * file header).
  */
 export function createSqliteSnapshotSync(
   sourcePath: string,

@@ -26,6 +26,10 @@
 // store is about to migrate TO, so `1p.db.pre-v60-...` is 1p.db as it was
 // before schema 60. Three are kept: the newest, and of the others a schema's
 // first copy before its later ones (`copiesToRemove`).
+//
+// 1p.db opens through `database.ts`. The stores that keep a file of their own
+// (journal, sessions, vault, phone lines, providers, routing) take the same
+// copy through `store-pre-migration-copy.ts`.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -159,6 +163,15 @@ function removeOlderCopies(backupsDir: string, databaseName: string): string[] {
   return removed;
 }
 
+/**
+ * Whether a file recording `storedVersion` is to be copied before it migrates
+ * to `codeVersion`: it records a number below it. Null is a new database. An
+ * unreadable number is not "current": the migration is about to stamp over it.
+ */
+export function copyIsDue(storedVersion: number | null, codeVersion: number): boolean {
+  return storedVersion !== null && !(Number.isFinite(storedVersion) && storedVersion >= codeVersion);
+}
+
 export interface PreMigrationCopyParams {
   databasePath: string;
   /** Where the copy goes; made when missing. */
@@ -181,17 +194,21 @@ export function copyDatabaseBeforeMigration(params: PreMigrationCopyParams): Pre
   if (databasePath === ":memory:" || storedVersion === null) {
     return { taken: false, reason: "new" };
   }
-  // An unreadable number is not "current": the migration is about to stamp over it.
-  if (Number.isFinite(storedVersion) && storedVersion >= codeVersion) {
+  if (!copyIsDue(storedVersion, codeVersion)) {
     return { taken: false, reason: "current" };
   }
   const databaseName = path.basename(databasePath);
+  const startedAt = performance.now();
   const copyPath = path.join(backupsDir, preMigrationCopyName(databaseName, codeVersion, new Date()));
   const partialPath = path.join(backupsDir, `${databaseName}.pre-migration${PARTIAL_SUFFIX}`);
   let bytes: number;
   try {
-    fs.mkdirSync(backupsDir, { recursive: true });
+    fs.mkdirSync(backupsDir, { recursive: true, mode: 0o700 });
     removeCopyFiles(partialPath, "all");
+    // Private from the first byte: the snapshot writes into this file and keeps
+    // its mode, where a file it created itself would be readable by others
+    // (umask) until the copy had been checked and made 600.
+    fs.writeFileSync(partialPath, "", { mode: 0o600 });
     createSqliteSnapshotSync(databasePath, partialPath, {
       integrityErrorMessage: "the copy failed its integrity check",
     });
@@ -207,8 +224,11 @@ export function copyDatabaseBeforeMigration(params: PreMigrationCopyParams): Pre
     throw new PreMigrationCopyError({ databasePath, copyPath, to: codeVersion, cause: error });
   }
   const removed = removeOlderCopies(backupsDir, databaseName);
+  // `ms` is how long the calling thread stood still: a store that opens lazily,
+  // on the first call that needs it, takes its copy while the gateway serves.
+  const ms = Math.round(performance.now() - startedAt);
   log.info(
-    `evt=${PRE_MIGRATION_COPY_EVENT} db=${databaseName} from=${storedVersion} to=${codeVersion} path=${copyPath} bytes=${bytes} removed=${removed.length}`,
+    `evt=${PRE_MIGRATION_COPY_EVENT} db=${databaseName} from=${storedVersion} to=${codeVersion} path=${copyPath} bytes=${bytes} ms=${ms} removed=${removed.length}`,
   );
   return { taken: true, path: copyPath, bytes, from: storedVersion, to: codeVersion, removed };
 }

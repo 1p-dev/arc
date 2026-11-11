@@ -4,6 +4,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { resolveStateDir } from "../../config/paths.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
+import { copyStoreBeforeMigration, readSettingsSchema } from "../../player-one-db/store-pre-migration-copy.js";
 import { emitStoreOpenFailure, emitStoreSchemaUnknown } from "../store-open-events.js";
 
 const log = createSubsystemLogger("providers-store");
@@ -30,6 +31,7 @@ const log = createSubsystemLogger("providers-store");
 // ALTER TABLEs below run on an existing store: a migration whose version does
 // not move never executes and ships as a fix that does nothing.
 const SCHEMA_VERSION = 2;
+const readProvidersSchema = readSettingsSchema("providers_settings", "value_json");
 
 export interface ProviderRecord {
   id: string;
@@ -199,6 +201,15 @@ function open(): StoreState | null {
     // database that is not already in WAL. 5000 matches the value the sessions,
     // usage and player-one-db stores already use.
     db.exec("PRAGMA busy_timeout = 5000;");
+    // A file this build would migrate is copied first, before the WAL pragma
+    // writes to it; a copy that cannot be made leaves it unmigrated and the
+    // store unavailable, as any failed open does.
+    try {
+      copyStoreBeforeMigration({ db, file, codeVersion: SCHEMA_VERSION, readStoredVersion: readProvidersSchema });
+    } catch (error) {
+      db.close();
+      throw error;
+    }
     db.exec("PRAGMA journal_mode = WAL;");
     migrate(db);
     state = { db, revision: 1, statements: new Map() };

@@ -5,6 +5,7 @@ import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { recordLoopHolder } from "../../infra/loop-holders.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
+import { copyStoreBeforeMigration, readSettingsSchema } from "../../player-one-db/store-pre-migration-copy.js";
 import { runSqliteWrite } from "../../player-one-db/write-slot.js";
 import { resolveStateDir } from "../paths.js";
 import { migrateSessionEntryInPlace } from "./store-migrations.js";
@@ -35,6 +36,7 @@ import type { SessionEntry, SessionTitleSource } from "./types.js";
 const log = createSubsystemLogger("sessions/db");
 
 const SCHEMA_VERSION = 7;
+const readSessionsSchema = readSettingsSchema("sessions_meta", "value_json");
 
 /**
  * A single whole-store read above this many milliseconds is logged with its
@@ -588,6 +590,12 @@ function open(): StoreState | null {
         fs.mkdirSync(path.dirname(file), { recursive: true });
       }
       db = new sqlite.DatabaseSync(file);
+      // A file this build would migrate is copied first, before the WAL pragma
+      // writes to it. The copy is synchronous and this open is lazy, so it can
+      // land on the first session call of a serving gateway, once per schema
+      // change (its log line carries the time it took). A copy that cannot be
+      // made leaves the file unmigrated and the store unavailable, below.
+      copyStoreBeforeMigration({ db, file, codeVersion: SCHEMA_VERSION, readStoredVersion: readSessionsSchema });
       db.exec("PRAGMA journal_mode = WAL;");
       db.exec(`PRAGMA busy_timeout = ${SESSIONS_DB_BUSY_TIMEOUT_MS};`);
       // NORMAL preserves database consistency in WAL mode while avoiding an
