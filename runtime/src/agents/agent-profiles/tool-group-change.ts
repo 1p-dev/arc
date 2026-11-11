@@ -25,7 +25,6 @@
 
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { isAgentJailedByItsOwnBlock } from "../policy/local-resource-principal.js";
 import type { ToolGroup } from "../tools/policy/agent-groups.js";
 import { guessAgentProfile, guessWorkerKind, profileOfToolGroup, reservedAgentProfile } from "./guess.js";
 import { recordChosenAgentProfile, recordGuessedAgentProfile } from "./store.js";
@@ -35,18 +34,19 @@ const log = createSubsystemLogger("agent-profiles");
 /**
  * The operator moved the agent to `group`: its row is that group's profile,
  * chosen. A worker keeps the kind it is worked out to have. Not for a reserved
- * system agent, whose profile is its id's, nor for one its own sandbox block
- * jails, whose profile is the jail's whatever group is stored for it.
+ * system agent, whose profile is its id's.
  *
- * An agent jailed only by the instance's default has its row written: the row
- * records what the agent is without the default (`guess.ts`), and resolves to
- * `public` while the default stands, since the jail is read first
- * (`resolve.ts`). Leaving it out would leave the row behind the Tools tab
- * once the default is turned off.
+ * A jailed agent has its row written too, whether its own block or the
+ * instance's default jails it. The jail is read before any row (`resolve.ts`),
+ * so the agent is `public` while it is jailed whatever the row says; the row
+ * is what it is once the jail is lifted. Leaving the row out would keep it
+ * behind the Tools tab for good, since a row is not refreshed from the facts:
+ * an agent sandboxed, moved to Support and unsandboxed would keep its old
+ * profile, and teams would take a customer-facing agent.
  */
 export async function recordProfileOfChosenToolGroup(agentId: string, group: ToolGroup): Promise<void> {
   try {
-    if (reservedAgentProfile(agentId) || isAgentJailedByItsOwnBlock(agentId)) {
+    if (reservedAgentProfile(agentId)) {
       return;
     }
     const profile = profileOfToolGroup(group);

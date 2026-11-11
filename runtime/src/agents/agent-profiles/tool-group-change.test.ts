@@ -72,9 +72,13 @@ describe("the profile row of an agent whose tool group the operator chose", () =
     expect(readAgentProfileRow("scout")).toMatchObject({ profile: "public", provenance: "chosen" });
   });
 
-  it("is not written for a jailed agent, whose profile is the jail's whatever group is stored", async () => {
+  it("is written for an agent its own block jails, which is public while jailed and the chosen profile once the jail is lifted", async () => {
+    await recordProfileOfChosenToolGroup("nova", "support");
+    expect(readAgentProfileRow("nova")).toMatchObject({ profile: "public", provenance: "chosen" });
     await recordProfileOfChosenToolGroup("nova", "worker");
-    expect(readAgentProfileRow("nova")).toBeUndefined();
+    expect(readAgentProfileRow("nova")).toMatchObject({ profile: "worker", provenance: "chosen" });
+    // The jail is read first, so the row decides nothing while it stands.
+    expect(resolveAgentProfileId("nova")).toBe("public");
   });
 
   it("is written for an agent the instance's default alone jails, and is public while the default stands", async () => {
@@ -90,9 +94,6 @@ describe("the profile row of an agent whose tool group the operator chose", () =
     // Cleared, it is guessed as it is without the default, not as the jail.
     await recordProfileWithoutToolOverride("scout");
     expect(readAgentProfileRow("scout")).toMatchObject({ profile: "worker", provenance: "guessed" });
-    // Its own block still keeps the row out.
-    await recordProfileOfChosenToolGroup("nova", "worker");
-    expect(readAgentProfileRow("nova")).toBeUndefined();
   });
 
   it("is not written for a reserved system agent, whose profile is its id's", async () => {
