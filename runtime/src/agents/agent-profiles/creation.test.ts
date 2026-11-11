@@ -10,6 +10,7 @@ import { closePlayerOneDb, getPlayerOneDb } from "../../player-one-db/database.j
 import { normalizeToolName } from "../tool-policy-shared.js";
 import { resolveTools } from "../tools/policy/agent-groups.js";
 import {
+  planCreationProfile,
   planProfiledCreation,
   profiledCreationResult,
   profiledToolPolicy,
@@ -52,6 +53,28 @@ describe("a creation with a lean profile", () => {
     const plan = planProfiledCreation({ profile: "worker", deny: [plain] });
     expect(plan.toolConfig.deny).toEqual([plain, prefixed].toSorted());
     expect(profiledToolPolicy(plan).alsoAllow).not.toContain(prefixed);
+  });
+});
+
+describe("a creation on an instance that jails every new agent", () => {
+  const jailed = { jailsNewAgents: () => true };
+  const open = { jailsNewAgents: () => false };
+
+  it("refuses a lean profile or tools, so the jail's own prompt is never replaced", () => {
+    for (const input of [
+      { profile: "worker" },
+      { profile: "worker", tools: { deny: ["exec"] } },
+      { profile: "worker", tools: { deny: [] } },
+    ]) {
+      const result = planCreationProfile(input, jailed);
+      expect(result, JSON.stringify(input)).toMatchObject({ ok: false, error: "profile_under_default_jail" });
+    }
+    expect(planCreationProfile({ profile: "worker" }, open)).toMatchObject({ ok: true, plan: { profile: "worker" } });
+  });
+
+  it("leaves creation without a profile, and a sandboxed agent's own rules, as they were", () => {
+    expect(planCreationProfile({}, jailed)).toEqual({ ok: true });
+    expect(planCreationProfile({ profile: "public", sandbox: true }, jailed)).toEqual({ ok: true });
   });
 });
 

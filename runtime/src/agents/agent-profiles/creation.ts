@@ -20,9 +20,11 @@
  * prompt-config.json, the way a forged or sandboxed agent's are.
  */
 
+import { loadConfig } from "../../config/config.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { getDefaultConfig, readPromptConfig, writePromptConfig, type PromptConfig } from "../prompt-config/config.js";
+import { isActiveSandboxMode } from "../sandbox/sandboxed-agents.js";
 import { normalizeToolName } from "../tool-policy-shared.js";
 import { resolveTools, type ResolvedToolConfig, type ToolGroup } from "../tools/policy/agent-groups.js";
 import { setAgentToolConfig } from "../tools/registry/agent-tool-config.js";
@@ -59,20 +61,53 @@ export function planProfiledCreation(choice: CreationProfileChoice): ProfiledCre
 }
 
 /**
+ * Whether this instance jails an agent that has no sandbox block of its own,
+ * as a new agent created outside the jail has none. An unreadable config
+ * answers yes, so that no profile is written on a guess.
+ */
+export function instanceJailsNewAgents(): boolean {
+  try {
+    return isActiveSandboxMode(loadConfig().agents?.defaults?.sandbox);
+  } catch {
+    return true;
+  }
+}
+
+/**
  * A creation's `profile` and `tools` arguments, checked at the boundary: no
  * plan for creation as before profiles or for a sandboxed agent, which keeps
  * the jail's rules; else what to store.
+ *
+ * On an instance whose default is a jail, the new agent is jailed whatever it
+ * is called, and a lean profile's skills would replace the jail's own prompt
+ * (`sandbox-agent-core` and the rest; check of phase 2, 2026-11-11). So a
+ * profile or tools there are refused, not mapped to `public`, as every other
+ * choice this does not take is refused.
  */
-export function planCreationProfile(input: {
-  profile?: unknown;
-  tools?: unknown;
-  sandbox?: unknown;
-}): { ok: true; plan?: ProfiledCreationPlan } | CreationProfileRefusal {
+export function planCreationProfile(
+  input: {
+    profile?: unknown;
+    tools?: unknown;
+    sandbox?: unknown;
+  },
+  deps: { jailsNewAgents?: () => boolean } = {},
+): { ok: true; plan?: ProfiledCreationPlan } | CreationProfileRefusal {
   const parsed = parseCreationProfile(input, { isKnownTool: isKnownToolName });
   if (!parsed.ok) {
     return parsed;
   }
-  return parsed.choice ? { ok: true, plan: planProfiledCreation(parsed.choice) } : { ok: true };
+  if (!parsed.choice) {
+    return { ok: true };
+  }
+  if ((deps.jailsNewAgents ?? instanceJailsNewAgents)()) {
+    return {
+      ok: false,
+      error: "profile_under_default_jail",
+      message:
+        "This instance jails every new agent, so a new agent's profile is the jail's: leave profile and tools out, or pass sandbox: true with profile 'public'.",
+    };
+  }
+  return { ok: true, plan: planProfiledCreation(parsed.choice) };
 }
 
 /**
