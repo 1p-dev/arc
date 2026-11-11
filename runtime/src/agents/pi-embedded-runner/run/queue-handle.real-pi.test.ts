@@ -22,6 +22,7 @@ import { __testing, clearActiveEmbeddedRun, setActiveEmbeddedRun, type EmbeddedR
 import { appendFallbackTransitionSystemEntry, continueFailedTurn } from "./fallback-continuation.js";
 import { runInputSystemEntryTurn } from "./input-system-entry.js";
 import { createEmbeddedRunQueueHandle, resolveRunSteeringClosure, stopEmbeddedRun } from "./queue-handle.js";
+import { guardStreamAfterRefusalForSize } from "./refusal-for-size-stream-guard.js";
 import { guardStreamAfterRunAbort } from "./run-abort-stream-guard.js";
 
 /**
@@ -174,7 +175,7 @@ function createHeldCallTurn(abortedAs: "aborted" | "error" = "aborted") {
   const callStarted = new Promise<void>((resolve) => {
     markCallStarted = resolve;
   });
-  let finishFirstCall: (outcome: "stop" | "error" | "aborted") => void = () => {};
+  let finishFirstCall: (outcome: "stop" | "error" | "aborted", errorMessage?: string) => void = () => {};
   const calls: string[][] = [];
   const streamFn: StreamFn = (_model, context, options) => {
     calls.push(context.messages.map(messageText));
@@ -186,7 +187,7 @@ function createHeldCallTurn(abortedAs: "aborted" | "error" = "aborted") {
       return stream;
     }
     let finished = false;
-    finishFirstCall = (outcome) => {
+    finishFirstCall = (outcome, errorMessage) => {
       if (finished) {
         return;
       }
@@ -194,7 +195,11 @@ function createHeldCallTurn(abortedAs: "aborted" | "error" = "aborted") {
       if (outcome === "stop") {
         stream.push({ type: "done", reason: "stop", message: assistant([{ type: "text", text: "FIRST_OK" }], "stop") });
       } else {
-        stream.push({ type: "error", reason: outcome, error: { ...assistant([], outcome), errorMessage: outcome } });
+        stream.push({
+          type: "error",
+          reason: outcome,
+          error: { ...assistant([], outcome), errorMessage: errorMessage ?? outcome },
+        });
       }
       stream.end();
     };
@@ -202,7 +207,8 @@ function createHeldCallTurn(abortedAs: "aborted" | "error" = "aborted") {
     markCallStarted();
     return stream;
   };
-  const finish = (outcome: "stop" | "error" | "aborted") => finishFirstCall(outcome);
+  const finish = (outcome: "stop" | "error" | "aborted", errorMessage?: string) =>
+    finishFirstCall(outcome, errorMessage);
   return { streamFn, callStarted, finish, calls };
 }
 
@@ -553,6 +559,38 @@ describe("a run's queue handle with the real pi session", () => {
       expect(turn.calls).toHaveLength(2);
       expect(turn.calls[0]?.some((text) => text.includes("ANNOUNCE_FROM_CHILD"))).toBe(false);
       expect(turn.calls[1]?.some((text) => text.includes("ANNOUNCE_FROM_CHILD"))).toBe(true);
+      expect(session.agent.hasQueuedMessages()).toBe(false);
+      clearActiveEmbeddedRun(SESSION_ID, handle, SESSION_KEY);
+    });
+
+    it.each([
+      ["a model-fallback continuation", startContinuation],
+      ["a typed system-entry turn", startSystemEntryTurn],
+    ])("but not when %s's final model call is refused as too long", async (_label, prepare) => {
+      const refusal = "400 prompt is too long: 1006581 tokens > 1000000 maximum";
+      const sessionManager = SessionManager.inMemory("queue-handle-refused-for-size");
+      const turn = createHeldCallTurn();
+      const session = await createSession(turn, sessionManager);
+      // As the attempt installs it: no call passes, since no compaction call is in flight.
+      session.agent.streamFunction = guardStreamAfterRefusalForSize(session.agent.streamFunction, {
+        passes: () => false,
+      });
+      const start = prepare(session, sessionManager);
+      const handle = registerRun(session);
+
+      const run = start();
+      await turn.callStarted;
+      expect(sendRuntimeSteer("ANNOUNCE_FROM_CHILD")).toBe(true);
+      turn.finish("error", refusal);
+      await run;
+
+      // The history goes to the provider once; resending it could only be refused again.
+      expect(turn.calls).toHaveLength(1);
+      // The steer is in the transcript, as Pi stores a runtime steer (a custom
+      // message), for the turn resumed after compaction.
+      const steer = sessionManager.getBranch().find((entry) => entry.type === "custom_message");
+      expect(JSON.stringify(steer)).toContain("ANNOUNCE_FROM_CHILD");
+      expect(session.agent.state.messages.at(-1)).toMatchObject({ stopReason: "error", errorMessage: refusal });
       expect(session.agent.hasQueuedMessages()).toBe(false);
       clearActiveEmbeddedRun(SESSION_ID, handle, SESSION_KEY);
     });

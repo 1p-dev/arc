@@ -296,6 +296,7 @@ import {
   resolveRunSteeringClosure,
   stopEmbeddedRun,
 } from "./queue-handle.js";
+import { guardStreamAfterRefusalForSize } from "./refusal-for-size-stream-guard.js";
 import { guardStreamAfterRunAbort } from "./run-abort-stream-guard.js";
 import { createRunHandlers } from "./run-handlers.js";
 import { waitForSessionsYieldAbortSettle } from "./sessions-yield-abort-settle.js";
@@ -3248,6 +3249,13 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         activeSession.agent.streamFunction,
         runAbortController.signal,
       );
+      // Once the provider refuses a request as too long, no later call of this
+      // attempt sends the history again: each gets a copy of the refusal, and
+      // only the attempt's own compaction call passes
+      // (`refusal-for-size-stream-guard.ts`).
+      activeSession.agent.streamFunction = guardStreamAfterRefusalForSize(activeSession.agent.streamFunction, {
+        passes: () => compactionCacheCallInFlight,
+      });
 
       // Some models emit tool names with surrounding whitespace (e.g. " read ").
       // pi-agent-core dispatches tool calls with exact string matching, so normalize
