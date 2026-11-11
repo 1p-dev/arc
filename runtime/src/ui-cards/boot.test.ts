@@ -104,7 +104,7 @@ describe("installUiCardsAtBoot", () => {
         sessionKey: "agent:main:aa:cards",
         sandboxed: false,
         tools,
-        surface: { promptSource: "webchat", gatewayChannel: "webchat" },
+        surface: { promptSource: "webchat", gatewayChannel: "webchat", chatSource: "webchat" },
       });
     const before = await build();
     expect(before).toContain("Recipes: picture-tiles (");

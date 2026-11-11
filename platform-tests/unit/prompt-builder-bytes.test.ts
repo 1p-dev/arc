@@ -404,6 +404,7 @@ import { SessionStore } from "../../runtime/src/config/sessions/session-store.js
 import { closeSessionsDb, setSessionsDbPathForTests } from "../../runtime/src/config/sessions/sessions-db.js";
 import type { SessionEntry } from "../../runtime/src/config/sessions/types.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
+import { recordExternalUserActivity } from "../../runtime/src/chat-catalog/store.js";
 import { createProject, setSessionProjectId } from "../../runtime/src/projects/store.js";
 import { saveFrom } from "../../runtime/src/ui-cards/recipes/saved.test-helpers.js";
 
@@ -2449,6 +2450,72 @@ describe("cards: the nano layer and the recipe names", () => {
     // ui_show, keeps the section as it had it.
     const hosted = await turn("agent:assistant:a2a:3f9c0d1e2b", {});
     expect(hosted.appendFinalSystemContext).toContain(CARDS);
+  });
+
+  // Review of 2026-11-11: a helper's chat a person talks in (Talk to worker)
+  // read as web chat on their turns and as nobody's on the relayed and system
+  // turns between them, so its cached final block, the channel skill, the
+  // Cards section and the footer with it, changed back and forth every turn.
+  it("a helper's chat builds one cached block from the first message a person sends: their turn and the relayed and system turns after it", async () => {
+    fullFixture();
+    holdUiShow();
+    const helper = "agent:assistant:subagent:a2a-engaged";
+    const turn = (extra: Record<string, unknown>) =>
+      installHandler().handler(LATER_TURN, { agentId: "assistant", sessionKey: helper, config: CONFIG, ...extra });
+    const cached = (result: { systemPrompt?: string; appendFinalSystemContext?: string }) => [
+      result.systemPrompt,
+      result.appendFinalSystemContext,
+    ];
+
+    // Control: before anyone writes, a relayed turn is nobody's.
+    const before = await turn({ channelId: "webchat", inputProvenanceKind: "inter_session" });
+    expect(before.appendFinalSystemContext).not.toContain("## Cards");
+    expect(before.appendFinalSystemContext).toContain("| source=`subagent` | channel=`subagent`\n");
+
+    // The agent RPC records the person's message before their run starts.
+    await recordExternalUserActivity({ sessionKey: helper, agentId: "assistant" });
+    const person = await turn({ channelId: "webchat", inputProvenanceKind: "external_user" });
+    expect(person.appendFinalSystemContext).toContain(CARDS);
+    expect(person.appendFinalSystemContext).toContain("# Webchat Guidance");
+    expect(person.appendFinalSystemContext).toContain("| source=`webchat` | channel=`webchat`\n");
+
+    const relayed = await turn({ channelId: "webchat", messageProvider: "webchat", inputProvenanceKind: "inter_session" });
+    const system = await turn({ inputProvenanceKind: "internal_system" });
+    const fromTelegramSender = await turn({ channelId: "telegram", inputProvenanceKind: "inter_session" });
+    expect(cached(relayed)).toEqual(cached(person));
+    expect(cached(system)).toEqual(cached(person));
+    expect(cached(fromTelegramSender)).toEqual(cached(person));
+  });
+
+  // Review of 2026-11-11: the main chat's timer turn named no channel and read
+  // as `channel`, so it lost the web chat's skill and the Cards section its
+  // card is drawn beside, and its block flipped against the web turn's.
+  it("the main chat reads a turn that names no channel as the web chat, and switches only for a turn on a real channel", async () => {
+    fullFixture();
+    holdUiShow();
+    state.skillFiles["channel-telegram"] = "# Telegram Guidance";
+    // The `main` agent's main chat, and the configured default agent's (CONFIG names `assistant`).
+    for (const [agentId, sessionKey] of [
+      ["main", "agent:main:main"],
+      ["assistant", "agent:assistant:main"],
+    ] as const) {
+      const turn = (extra: Record<string, unknown>) =>
+        installHandler().handler(LATER_TURN, { agentId, sessionKey, config: CONFIG, ...extra });
+      const web = await turn({ channelId: "webchat", inputProvenanceKind: "external_user" });
+      expect(web.appendFinalSystemContext, sessionKey).toContain(CARDS);
+      expect(web.appendFinalSystemContext, sessionKey).toContain("# Webchat Guidance");
+      expect(web.appendFinalSystemContext, sessionKey).toContain("| source=`webchat` | channel=`webchat`\n");
+
+      const timer = await turn({ inputProvenanceKind: "internal_system" });
+      expect(timer.systemPrompt, sessionKey).toBe(web.systemPrompt);
+      expect(timer.appendFinalSystemContext, sessionKey).toBe(web.appendFinalSystemContext);
+
+      const telegram = await turn({ channelId: "telegram", inputProvenanceKind: "external_user" });
+      expect(telegram.appendFinalSystemContext, sessionKey).toContain("# Telegram Guidance");
+      expect(telegram.appendFinalSystemContext, sessionKey).not.toContain("# Webchat Guidance");
+      expect(telegram.appendFinalSystemContext, sessionKey).toContain("| source=`channel` | channel=`telegram`\n");
+      expect(telegram.appendFinalSystemContext, sessionKey).toContain(CARDS);
+    }
   });
 
   it("an agent without ui_show carries none of it", async () => {

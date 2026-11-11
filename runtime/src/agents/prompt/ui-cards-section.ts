@@ -11,8 +11,9 @@
  * no recipe is close is the `ui-cards` skill's.
  * An agent that does not hold the tool is told nothing and pays nothing: the
  * section is empty and nothing is read. Nor is a turn no card can be seen on
- * (`turnShowsCards`): a helper's, a job's or an Arc worker's relayed turn, or
- * one from a channel cards are not projected to (Frank, 2026-11-10).
+ * (`turnShowsCards`): a turn in a helper's, a job's or an Arc worker's chat no
+ * person has written in, or one from a channel cards are not projected to
+ * (Frank, 2026-11-10).
  *
  * A SANDBOXED AGENT gets its own two lines and the recipes that ask
  * (`SANDBOX_RECIPES`): it holds no `ui_update` and cannot load the
@@ -37,7 +38,6 @@
  * save result gives the agent its size and asks for under 6,000.
  */
 
-import { detectPromptSource } from "../../routing/prompt-source.js";
 import type { TurnSurface } from "../../routing/turn-surface.js";
 import { isA2aSessionKeyShape } from "../../sessions/session-key-utils.js";
 import { CARD_PROJECTION_CHANNELS } from "../../ui-cards/channels/projection-channels.js";
@@ -234,17 +234,19 @@ export function renderUiCardsSection(params: { sandboxed: boolean; projectId?: s
 
 /**
  * Whether a card shown on this turn can be seen by anyone, so whether the turn
- * carries the Cards section: a turn read in the web chat; any turn of a web
- * chat, since a live call or a timer there is still on the page; a turn from a
- * channel cards are projected to; and a chat another instance opened, whose
- * visitors' surface is drawn there. A helper's relayed turn and a channel that
- * cannot draw a card carry none. Decided per turn from the surface the prompt
- * build resolved (`routing/turn-surface.ts`), the one the channel skill follows.
+ * carries the Cards section: a turn read in the web chat; any turn of a chat
+ * whose own surface is the web chat (a web chat, the main chat, a helper's chat
+ * a person has written in), since a live call, a timer or a relayed result
+ * there is still on the page; a turn from a channel cards are projected to; and
+ * a chat another instance opened, whose visitors' surface is drawn there. A
+ * helper's chat nobody has written in and a channel that cannot draw a card
+ * carry none. Decided from the surface the prompt build resolved
+ * (`routing/turn-surface.ts`), the one the channel skill follows.
  */
 export function turnShowsCards(sessionKey: string, surface: TurnSurface): boolean {
   return (
     surface.promptSource === "webchat" ||
-    detectPromptSource(sessionKey) === "webchat" ||
+    surface.chatSource === "webchat" ||
     (surface.gatewayChannel !== undefined && CARD_PROJECTION_CHANNELS.has(surface.gatewayChannel)) ||
     isA2aSessionKeyShape(sessionKey)
   );

@@ -6,12 +6,14 @@ import {
   resolvePlayerOneStateDir,
 } from "../../canon/paths.js";
 import { renderOpenOperatorQuestionsSection } from "../../channels/operator/open-questions.js";
+import { sessionIndexGetLastExternalUserAt } from "../../chat-catalog/session-index.js";
 import { readAgentCardName } from "../../flowdown/runtime/agent-card-names.js";
 import { getPublicBaseUrl } from "../../flowdown/runtime/capabilities.js";
 import { renderPendingAsksSection as renderPendingAsksSectionV4 } from "../../flowdown/runtime/pending-asks-prompt.js";
 import { updateGateCurrentVersion, updateGateMainWorkspace } from "../../infra/boot-state.js";
 import type { SidekickLineEntry } from "../../infra/sidekick-session-lines.js";
 import { readCachedDiskSafeguardStatus } from "../../jobs/orchestrator/disk-safeguard.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { buildOpenTabsContext } from "../../panels/context.js";
 import { getPlayerOneBuildInfo } from "../../platform/build-info.js";
 import { buildComponentVersionsSection } from "../../platform/component-versions.js";
@@ -81,6 +83,8 @@ import { buildToolsPhaseResult } from "./tools-phase.js";
 import { buildHintedToolsSection, buildToolsetsSection } from "./tools-sections.js";
 import { buildUiCardsSection, holdsUiShow, turnShowsCards } from "./ui-cards-section.js";
 
+const surfaceLog = createSubsystemLogger("prompt/turn-surface");
+
 // The seam names the plugin bound, kept as local aliases so the body below reads verbatim.
 const getConfigPath = resolvePlayerOneConfigPath;
 const getStateDir = resolvePlayerOneStateDir;
@@ -94,6 +98,23 @@ let shippedUpdatesDirMemo: string | undefined;
 function shippedUpdatesDirOnce(): string {
   shippedUpdatesDirMemo ??= resolveShippedUpdatesDir();
   return shippedUpdatesDirMemo;
+}
+
+/**
+ * Whether a person has sent this chat a message: the catalogue's one-row read
+ * of `lastExternalUserAt`, which the agent RPC records before the person's
+ * run starts. A read that fails answers no, so the chat reads as nobody's.
+ */
+function personHasWritten(sessionKey: string): boolean {
+  try {
+    return sessionIndexGetLastExternalUserAt(sessionKey) !== null;
+  } catch (error) {
+    surfaceLog.warn("the chat's last person message could not be read", {
+      sessionKey,
+      error: (error as Error)?.message ?? String(error),
+    });
+    return false;
+  }
 }
 
 /**
@@ -170,12 +191,6 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     const agentId = ctx.agentId ?? "unknown";
     const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
     const runtimeConfig = ctx.config ?? api.config;
-    const { promptSource, gatewayChannel } = resolveTurnSurface({
-      sessionKey,
-      channelId: ctx.channelId,
-      messageProvider: ctx.messageProvider,
-      inputProvenanceKind: ctx.inputProvenanceKind,
-    });
     const event = _event as {
       prompt?: unknown;
       messages?: unknown[];
@@ -202,6 +217,18 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
       (a: any) => a.id === agentId || (a.default && agentId === "main"),
     );
     const configuredDefaultAgentId = resolveDefaultAgentId(runtimeConfig);
+    // The surface the turn is read on, for the channel skill, the Cards
+    // section and the footer (routing/turn-surface.ts).
+    const turnSurface = resolveTurnSurface({
+      sessionKey,
+      channelId: ctx.channelId,
+      messageProvider: ctx.messageProvider,
+      inputProvenanceKind: ctx.inputProvenanceKind,
+      defaultAgentId: configuredDefaultAgentId,
+      mainKey: runtimeConfig?.session?.mainKey,
+      personHasWritten,
+    });
+    const { promptSource, gatewayChannel } = turnSurface;
     const isDefaultAgent = agentId === configuredDefaultAgentId || agentEntry?.id === configuredDefaultAgentId;
     const workspaceDir = resolveAgentWorkspaceDirSync(agentId, {
       runtimeWorkspaceDir: ctx.workspaceDir,
@@ -474,14 +501,13 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     // Cards: the nano layer and the a2ui recipes' names, for an agent that
     // holds `ui_show` (a sandboxed one gets its own lines and the recipes that
     // ask), on a turn a card can be seen on (`turnShowsCards`); empty for every
-    // other agent and turn. The same bytes on every turn a chat is read on one
-    // surface, so it is standing context (ui-cards-section.ts). It rides every
-    // return path below except the custom base text, which carries no tools or
-    // skills either.
+    // other agent and turn. It follows the chat's own surface, so its bytes
+    // move only when the chat does: standing context (ui-cards-section.ts).
+    // It rides every return path below except the custom base text, which
+    // carries no tools or skills either.
     // The chat's project, for the recipes it saved (DECISIONS 100): looked up
     // here once, by its primary key, and only for an agent that holds the tool
     // on a turn a card can be seen on; a lookup that fails lists none.
-    const turnSurface = { promptSource, gatewayChannel };
     const uiCardsProjectId =
       promptBlocks.cards &&
       !sandboxed &&
