@@ -1,7 +1,7 @@
 ---
 name: arc-coding
 parent: arc-manager
-description: "Directing coders in an arc, so that a manager can set a proper directive for one: the two kinds of coder (one of Player One's own agents on the coding profile, and a coding harness such as Claude Code or Codex) and when to choose which, checking Fold before a repository is cloned, sending an agent to inspect a repository before its first coder and writing a directive for its coders from the report, a worktree for each coder, what a coder's brief holds, starting each kind and prompting a harness again, putting coders' work together and having it checked, and what the two company-wide coding files, coding-setup.md and coders.md, hold. Load when your part of the plan is code, before you hand any of it down, and at setup when the arc will code."
+description: "Directing coders in an arc, so that a manager can set a proper directive for one: the two kinds of coder (one of Player One's own agents on the coding profile, and a coding harness such as Claude Code or Codex) and when to choose which, checking Fold before a repository is cloned, what is particular to inspecting a repository before its first coder (the rule for any space is in `arc-manager`), a worktree for each coder, what a coder's brief holds, starting each kind and prompting a harness again, putting coders' work together and having it checked, and what the two company-wide coding files, coding-setup.md and coders.md, hold. Load when your part of the plan is code, before you hand any of it down, and at setup when the arc will code."
 tier: deferred
 tags: [arc, coding, coder, code, repository, worktree, git, harness, claude-code, codex, fold, push, merge]
 metadata: { "player-one": { "emoji": "💻" } }
@@ -27,27 +27,23 @@ You don't code here, and your coders don't need telling how: one of Player One's
 - **Code repositories live in the one place `coding-setup.md` names,** apart from the arc-repos, which hold the record. A new one goes there, and your manager gets a line, so that the file and Fold learn of it. *Why: a repository cloned wherever a session happened to be is one the next session cannot find.*
 - **Each coder gets a worktree and a branch of its own.** Make it before the start, one `git worktree add` where `coding-setup.md` says worktrees go, or in the coder's space when it says nothing, and name it in the brief by absolute path. *Why: two sessions in one working copy overwrite each other's uncommitted files and commit each other's half-done work, and neither notices.*
 
-## Inspect a repository before its first coder
+## Inspecting a repository before its first coder
 
-**Before any coding work on a repository, send one agent to inspect it, and turn what it reports into a directive for the repository's coders.** An inspection is a read-and-tell job, so hand it to a helper (`delegate`, as `arc-hand-down` allows), started as the coding agent from the staffing note; it needs no task, pins or worktree, and a harness is for long builds. *Why: nothing of the reading outlasts the directive, and the coding agent is cheap and already reads a repository's rules.* Its message says it changes nothing, no file, no branch, no push, and asks for locations first and what each says in brief:
+A repository is a space like any other, so `arc-manager`'s rule for a space comes first: inspect it, then write its workers' directive from the report. What code adds:
 
-- where the starting files are: `CLAUDE.md`, `AGENTS.md` and READMEs, at the root and in the directories coders will work in;
-- any irregular file about how the code base is run: coding practice, testing, publishing, releases or deploys, branches and pushes (`CONTRIBUTING`, `docs/`, dev skills, runbooks, CI workflows);
-- what each one governs.
+- **Who inspects.** A `delegate` helper (`arc-hand-down`) started as the coding agent from the staffing note, with no task, pins or worktree; a harness is for long builds. *Why: nothing of the reading outlasts the directive, and the coding agent is cheap and already reads a repository's rules.*
+- **What it reports,** beside what the rule asks: where the starting files are (`CLAUDE.md`, `AGENTS.md`, READMEs, at the root and in the directories coders will work in), and any irregular file about coding practice, testing, publishing, releases or deploys, branches and pushes, or how reviews are done (`CONTRIBUTING`, `docs/`, dev skills, runbooks, CI workflows), each with what it governs.
+- **The directive** is `space-<repository>.md` in your team's folder (`arc-repository`), pinned to every coder on the repository beside `coders.md`, and a harness's prompt names it. Another team may have written one already, in its own folder: pin that.
 
-**The directive is `coding-<repository>.md` in your team's folder,** beside your role directives (`arc-new-team`). It gives the coders what they need to do things properly and where to look for each kind of information, and repeats nothing those files say. Each coder on the repository has it pinned beside `coders.md`, and a harness's prompt names it. *Why: a coder told where the rules are reads them, and a copy goes stale when they change.* For example:
+For example:
 
 ```
 # Coding in shop-api
 
 - Read CLAUDE.md first; it points into docs/dev/. Where this note and those files differ, they win.
-- Checks before you report: docs/dev/testing.md. Run only the tests your change touches.
-- Branches, commits and pushes: CONTRIBUTING.md. Releases and deploys: docs/release.md; they are not yours, so report that a change needs one.
-- A database change: read db/README.md before you write it.
+- Checks: docs/dev/testing.md. Reviews and pushes: CONTRIBUTING.md. Releases and deploys: docs/release.md; they are not yours, so report that a change needs one.
 - If any of this is wrong or out of date, say so in your report.
 ```
-
-**Once for each repository.** Look in `teams/` for its file first: another team may have written one, and you pin that. Inspect again when the repository's own guidance files change, or when a coder reports the directive out of date.
 
 ## What a coder's brief holds
 
@@ -79,7 +75,7 @@ oc_sessions_spawn({ runtime: "acp", agentId: "claude", mode: "session", thread: 
 ## Putting it together, and checking
 
 - **Putting several coders' branches together is a task for a worker,** in a worktree of its own: which branches, onto what, in what order, who settles a conflict (the authors are its siblings), and what must pass afterwards. *Why: a merge is work, and one made in your own chat goes unchecked.*
-- **Work that others will build on is checked by a session that did not write it,** sized as `arc-hand-down` says: it runs the repository's checks itself, in a worktree at the commit, and reads the change against the task. A coder of the other kind makes a good checker. Fixes go back to the author, a harness in its same session. *Why: an author's own green run proves only what the author thought to test.*
+- **Work that others will build on is checked by a session that did not write it,** sized as `arc-hand-down` says: it runs the repository's checks itself, in a worktree at the commit, reads the change against the task, and reviews it the way the repository asks where its directive says how. A coder of the other kind makes a good checker. Fixes go back to the author, a harness in its same session. *Why: an author's own green run proves only what the author thought to test.*
 
 ## The two coding files
 
@@ -108,7 +104,7 @@ The operator's word to every session that writes code in this arc.
 
 Starting a coder
 - [ ] `coding-setup.md` read, and the repository found where it says, or Fold checked before any clone
-- [ ] The repository inspected once, and its directive written in your team's folder, or found in another's
+- [ ] The repository inspected as `arc-manager` says of any space, and its directive, `space-<repository>.md`, in your team's folder or another team's
 - [ ] A worktree and a branch of its own, made, and named in the brief by absolute path
 - [ ] The brief says where the rules are, what must pass, which lock to take and when, whether it pushes, and what comes to you first
 - [ ] A coding worker: started as any worker, as the coding agent, with `coders.md` and the repository's directive pinned beside its task and brief
