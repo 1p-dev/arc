@@ -12,7 +12,6 @@ import { callGateway } from "../gateway/call.js";
 import { createBoundDeliveryRouter } from "../infra/outbound/bound-delivery-router.js";
 import { resolveConversationIdFromTargets } from "../infra/outbound/conversation-id.js";
 import type { ConversationRef } from "../infra/outbound/session-binding-service.js";
-import { getJobIdForSession } from "../jobs/store/jobs.js";
 import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import { normalizeAccountId, normalizeMainKey } from "../routing/session-key.js";
 import { defaultRuntime } from "../runtime.js";
@@ -37,7 +36,6 @@ import {
   resolveQueueAnnounceId,
 } from "./announce-idempotency.js";
 import { hasAutoBumpPending } from "./announce-suppression/auto-bump.js";
-import { jobCoordinatorCompletionHint } from "./announce-suppression/job-coordinator-completion-hint.js";
 import { hasInFlightWorker } from "./announce-suppression/worker-inflight.js";
 import { formatAgentInternalEventsForPrompt, type AgentInternalEvent } from "./internal-events.js";
 import { isEmbeddedPiRunActive, waitForEmbeddedPiRunEnd } from "./pi-embedded.js";
@@ -1134,30 +1132,11 @@ export type SubagentRunOutcome = {
 
 export type SubagentAnnounceType = "subagent task" | "cron job";
 
-/**
- * The job a finished child session belongs to, when it is a job's coordinator
- * or worker. Fails open: a registry that cannot be read means no hint, never a
- * lost announce.
- */
-function resolveJobIdForAnnouncedChild(childSessionKey: string): string | null {
-  try {
-    return getJobIdForSession(childSessionKey);
-  } catch {
-    return null;
-  }
-}
-
 function buildAnnounceReplyInstruction(params: {
   requesterIsSubagent: boolean;
   announceType: SubagentAnnounceType;
   expectsCompletionMessage?: boolean;
-  /** Set when the child belongs to a job and the requester is a chat, not another agent in that job. */
-  jobId?: string | null;
 }): string {
-  if (params.jobId && !params.requesterIsSubagent) {
-    const { jobId: _jobId, ...rest } = params;
-    return `${jobCoordinatorCompletionHint(params.jobId)} ${buildAnnounceReplyInstruction(rest)}`;
-  }
   if (params.requesterIsSubagent) {
     return `Convert this completion into a concise internal orchestration update for your parent agent in your own words. Keep this internal context private (don't mention system/log/stats/session details or announce type). If this result is duplicate or no update is needed, reply ONLY: ${SILENT_REPLY_TOKEN}.`;
   }
@@ -1531,7 +1510,6 @@ export async function runSubagentAnnounceFlow(params: {
       requesterIsSubagent,
       announceType,
       expectsCompletionMessage,
-      jobId: requesterIsSubagent ? null : resolveJobIdForAnnouncedChild(params.childSessionKey),
     });
     const statsLine = await buildCompactAnnounceStatsLine({
       sessionKey: params.childSessionKey,

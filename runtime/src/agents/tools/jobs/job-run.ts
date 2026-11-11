@@ -14,6 +14,34 @@ import { JobRunInput } from "../registry/tool-schemas.js";
 
 const MIN_SPAWN_DEPTH = 2;
 
+/**
+ * The `teammate` call `job_run` tells its caller to make next.
+ *
+ * `teammate` takes `agentId`, `title` and `description` on `start` only and
+ * refuses them on `send`, so a run that already has its coordinator chat (a
+ * reused or re-opened run) is told to send the message and nothing else. Naming
+ * them for a send cost the caller a refused call on mai on 2026-11-11.
+ */
+export function teammateNextStepLines(
+  nextAction: "start" | "send",
+  coordinatorAgentId: string,
+  sessionKey: string,
+): string[] {
+  return [
+    "Next step: call teammate with:",
+    `  action: "${nextAction}"`,
+    ...(nextAction === "start" ? [`  agentId: "${coordinatorAgentId}"`] : []),
+    `  sessionKey: "${sessionKey}"`,
+    `  message: <the suggestedTask value below>`,
+    ...(nextAction === "start"
+      ? [
+          `  title: <the suggestedTitle value below>`,
+          `  description: <the suggestedDescription value below, when present>`,
+        ]
+      : []),
+  ];
+}
+
 export function createJobRunTool(
   maxSpawnDepth?: number,
   workspaceDir: string = process.cwd(),
@@ -379,13 +407,7 @@ export function createJobRunTool(
       const summary = [
         headline,
         "",
-        "Next step: call teammate with:",
-        `  action: "${nextAction}"`,
-        ...(nextAction === "start" ? [`  agentId: "${job.team.coordinator.agentId}"`] : []),
-        `  sessionKey: "${sessionKey}"`,
-        `  message: <the suggestedTask value below>`,
-        `  title: <the suggestedTitle value below>`,
-        `  description: <the suggestedDescription value below, when present>`,
+        ...teammateNextStepLines(nextAction, job.team.coordinator.agentId, sessionKey),
       ].join("\n");
 
       return {
@@ -399,9 +421,14 @@ export function createJobRunTool(
               coordinationSessionKey: sessionKey,
               suggestedTask,
               // The chat's name and description are the job's own, not the
-              // task's first line (see StartJobCoordinator).
-              suggestedTitle: job.title,
-              ...(job.shortDescription ? { suggestedDescription: job.shortDescription } : {}),
+              // task's first line (see StartJobCoordinator). Only a start
+              // names a chat; a send goes to one that already has its name.
+              ...(nextAction === "start"
+                ? {
+                    suggestedTitle: job.title,
+                    ...(job.shortDescription ? { suggestedDescription: job.shortDescription } : {}),
+                  }
+                : {}),
               sessionKey,
               reused,
               resumed,

@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 import { getDefaultForceLoadedSkills } from "../../runtime/src/agents/prompt-config/config.js";
 import { createJobCancelTool } from "../../runtime/src/agents/tools/jobs/job-cancel.js";
 import { createJobStatusTool } from "../../runtime/src/agents/tools/jobs/job-status.js";
-import { jobCoordinatorCompletionHint } from "../../runtime/src/agents/announce-suppression/job-coordinator-completion-hint.js";
 
 // The base prompt split of 2026-11-11 (Frank), the second round of the kernel
 // cut (private-repo/1p/plans/hydrated-context-search/sections/04-the-kernel.md).
@@ -58,16 +57,18 @@ describe("nano-jobs left the base prompt, and its rules ride with the job state"
     );
   });
 
-  it("a coordinator's run-end announce says it is a hint to check before announcing", () => {
-    // The announce a chat gets when a job coordinator's run ends is the hint;
-    // the orchestrator's job-completion entry is the real outcome and carries
-    // no such caveat.
-    const hint = jobCoordinatorCompletionHint("job-1");
-    expect(hint).toContain('call `job_status({jobId: "job-1"})` before announcing completion or restarting anything');
-    expect(hint).toContain("never start the same coordinator session again");
-    const announce = source("runtime/src/agents/subagent-announce.ts");
-    expect(announce).toContain("jobCoordinatorCompletionHint(params.jobId)");
-    expect(announce).toContain("resolveJobIdForAnnouncedChild(params.childSessionKey)");
+  it("the completion-is-a-hint line has no home, because the event it guarded no longer reaches a chat", () => {
+    // nano-jobs said to treat "an internal coordinator completion event" as a
+    // hint and call job_status first. Live on mai on 2026-11-11 no such event
+    // reached a chat on any path a job starts a coordinator by: job_create
+    // spawns it with the announce suppressed, and a coordinator started with
+    // teammate after job_run answers as a team message. The chat gets the
+    // orchestrator's job-completion entry, which is the real outcome. So the
+    // line is the one piece of nano-jobs that went nowhere, and a sentence
+    // added to the announce flow for it was dead code and was removed.
+    expect(source("runtime/src/agents/tools/jobs/job-create.ts")).toContain("suppressCompletionAnnounce: true");
+    expect(source("runtime/src/agents/subagent-announce.ts")).not.toContain("getJobIdForSession");
+    expect(existsSync(join(root, "runtime/src/agents/announce-suppression/job-coordinator-completion-hint.ts"))).toBe(false);
     expect(source("runtime/src/jobs/orchestrator/completion-turn.ts")).not.toContain("as a hint");
   });
 
