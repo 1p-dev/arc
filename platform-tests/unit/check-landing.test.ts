@@ -63,6 +63,56 @@ describe("check-landing", () => {
     expect(out).toContain("unit/tool-registry-advertised-list.test.ts");
   });
 
+  describe("a path the rules cannot narrow adds tests, and never replaces the selection for the other paths", () => {
+    // Found on 2026-11-11: with an asset named, the lane went whole and the
+    // rules' hits for the source path were dropped, so 29 tests ran where 82
+    // are selected, and a guard that walks every file under src went red on main.
+    const source = "runtime/src/agents/compaction-cache-cut.ts";
+    const asset = "runtime/assets/compaction/cache-call-instruction.md";
+    const tests = (out: string): Set<string> =>
+      new Set(
+        out
+          .split("\n")
+          .map((line) => line.trim())
+          .filter((line) => /\.test\.tsx?$/.test(line)),
+      );
+    const missingFrom = (selected: Set<string>, wanted: Set<string>): string[] =>
+      [...wanted].filter((test) => !selected.has(test));
+
+    it("keeps everything selected for a source path when an asset is named with it", () => {
+      const alone = tests(plan(source));
+      const out = plan(source, asset);
+      const selected = tests(out);
+
+      expect(out).toContain(`runtime-unit: non-module=${asset}`);
+      expect(alone.size).toBeGreaterThan(0);
+      expect(missingFrom(selected, alone)).toEqual([]);
+      expect(selected.has("src/agents/pi-headless-import-graph.test.ts")).toBe(true);
+      // A test only the named list brings: there with the asset, absent without it.
+      expect(selected.has("src/agents/pi-embedded-runner.guard.test.ts")).toBe(true);
+      expect(alone.has("src/agents/pi-embedded-runner.guard.test.ts")).toBe(false);
+    }, 120_000);
+
+    it("narrows each lane on its own, when the two lanes go whole on different paths", () => {
+      // A Dockerfile is whole for the runtime lane only, a script for the platform lane only.
+      const dockerfile = "runtime/Dockerfile";
+      const script = "scripts/check-landing.sh";
+      const together = tests(plan(source, dockerfile, script));
+
+      expect(missingFrom(together, tests(plan(source, dockerfile)))).toEqual([]);
+      expect(missingFrom(together, tests(plan(source, script)))).toEqual([]);
+      // The same selection whatever order the paths are named in.
+      expect([...tests(plan(script, dockerfile, source))].toSorted()).toEqual([...together].toSorted());
+    }, 240_000);
+
+    it("sets aside a path with a space in it, which the rules name with an underscore", () => {
+      const alone = tests(plan(source));
+      const selected = tests(plan(source, "runtime/assets/compaction/with space.md"));
+
+      expect(missingFrom(selected, alone)).toEqual([]);
+    }, 120_000);
+  });
+
   it("refuses paths and --since together", () => {
     expect(() =>
       execFileSync("bash", [SCRIPT, "--list", "--since", "HEAD", "AGENTS.md"], {
