@@ -2,6 +2,7 @@
 
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
@@ -402,6 +403,27 @@ describe("ProjectDashboard", () => {
     await waitFor(() =>
       expect(state.linkEntity).toHaveBeenCalledWith(state.gateway, project.id, "team", "team-1"),
     );
+  });
+
+  it("loads the links it knows when the runtime answers a type this build does not", async () => {
+    const toastError = vi.spyOn(toast, "error");
+    state.gateway.request.mockImplementation(async (method: string) =>
+      method === "teams.list"
+        ? { ok: true, payload: { ok: true, teams: [{ id: "team-1", name: "Research", members: [], projectIds: [] }] } }
+        : { ok: true, payload: { lists: [] } },
+    );
+    state.listProjectLinks.mockResolvedValue([
+      { projectId: project.id, entityType: "team", entityId: "team-1" },
+      { projectId: project.id, entityType: "widget", entityId: "widget-1" },
+      { projectId: project.id, entityType: "contact_list", entityId: "list-1" },
+    ]);
+    renderDashboard("/project/manage/team");
+
+    const teamsTab = await screen.findByRole("tab", { name: /Teams/ });
+    await waitFor(() => expect(teamsTab).toHaveTextContent("Teams1"));
+    expect(screen.getByRole("tab", { name: /Contact lists/ })).toHaveTextContent("Contact lists1");
+    expect(toastError).not.toHaveBeenCalled();
+    toastError.mockRestore();
   });
 
   it.each([

@@ -606,6 +606,9 @@ export function ProjectDashboard({ project }: { project: Project }) {
       const next = emptyEntityLinks();
       const nextLocked = emptyEntityLinks();
       for (const row of rows) {
+        // A type this build does not know (a runtime ahead of the UI) is
+        // skipped, so the links it does know still load.
+        if (!Object.hasOwn(next, row.entityType)) continue;
         next[row.entityType].add(row.entityId);
         if (row.mutable === false) nextLocked[row.entityType].add(row.entityId);
       }
