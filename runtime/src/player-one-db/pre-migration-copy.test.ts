@@ -120,7 +120,7 @@ describe("the copy 1p.db's first open takes before it migrates", () => {
     const at = (day: number) => new Date(Date.UTC(2026, 0, day, 8, 50, 53, 7));
     // Schema 100 sorts before schema 99 as text, and is the newer copy.
     const old = [
-      preMigrationCopyName(PLAYER_ONE_DB_FILENAME, 99, at(1)),
+      preMigrationCopyName(PLAYER_ONE_DB_FILENAME, 98, at(1)),
       preMigrationCopyName(PLAYER_ONE_DB_FILENAME, 99, at(2)),
       preMigrationCopyName(PLAYER_ONE_DB_FILENAME, 100, at(3)),
     ];
@@ -150,5 +150,31 @@ describe("the copy 1p.db's first open takes before it migrates", () => {
     for (const name of sidecars) {
       expect(fs.existsSync(path.join(backupsDir(), name)), name).toBe(false);
     }
+  });
+
+  it("removes a schema's later copies before any schema's first copy, and never the one just taken", () => {
+    fs.mkdirSync(backupsDir(), { recursive: true });
+    const at = (day: number) => new Date(Date.UTC(2026, 0, day, 8, 50, 53, 7));
+    // Schema 98 failed on three starts, each start copied first, and its steps
+    // commit one by one: only the first copy is sure to hold the database as
+    // schema 97 left it. Schema 97's own copy is older than all of them.
+    const old = [
+      preMigrationCopyName(PLAYER_ONE_DB_FILENAME, 97, at(1)),
+      preMigrationCopyName(PLAYER_ONE_DB_FILENAME, 98, at(2)),
+      preMigrationCopyName(PLAYER_ONE_DB_FILENAME, 98, at(3)),
+      preMigrationCopyName(PLAYER_ONE_DB_FILENAME, 98, at(4)),
+    ];
+    for (const name of old) {
+      fs.writeFileSync(path.join(backupsDir(), name), name);
+    }
+    leaveSchemaRecordedAs(String(PLAYER_ONE_DB_SCHEMA_VERSION - 1));
+
+    getPlayerOneDb();
+
+    const kept = copyNames();
+    expect(kept).toHaveLength(PRE_MIGRATION_COPIES_KEPT);
+    // Both later copies for schema 98 went, though the copy for schema 97 is older than either.
+    expect(kept.slice(0, 2)).toEqual([old[0], old[1]]);
+    expect(kept[2]).toMatch(new RegExp(`^1p\\.db\\.pre-v${PLAYER_ONE_DB_SCHEMA_VERSION}-`, "u"));
   });
 });

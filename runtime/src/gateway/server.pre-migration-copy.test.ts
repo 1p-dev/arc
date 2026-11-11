@@ -162,7 +162,7 @@ describe("a boot that migrates 1p.db copies it first", () => {
   );
 
   it(
-    "keeps the last three copies: a fourth removes the oldest",
+    "keeps three copies, and of a migration copied on every start the first copy stays",
     async () => {
       useDatabaseFile();
       const taken: string[] = [];
@@ -176,8 +176,11 @@ describe("a boot that migrates 1p.db copies it first", () => {
         expect(copies()).toHaveLength(Math.min(round + 1, PRE_MIGRATION_COPIES_KEPT));
       }
 
-      expect(copies()).toEqual(taken.slice(1));
-      expect(fs.existsSync(taken[0])).toBe(false);
+      // Four starts migrated to the same schema, which is what a migration that
+      // fails on every start does. The first copy is the only one sure to hold
+      // the database untouched, so the fourth start removes the second.
+      expect(copies()).toEqual([taken[0], taken[2], taken[3]]);
+      expect(fs.existsSync(taken[1])).toBe(false);
     },
     scaleTestTimeout(300_000),
   );

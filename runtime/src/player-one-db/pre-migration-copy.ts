@@ -24,7 +24,8 @@
 //
 // Named `<database>.pre-v<schema>-<UTC time>`: the schema number is the one the
 // store is about to migrate TO, so `1p.db.pre-v60-...` is 1p.db as it was
-// before schema 60. The newest three are kept.
+// before schema 60. Three are kept: the newest, and of the others a schema's
+// first copy before its later ones (`copiesToRemove`).
 
 import fs from "node:fs";
 import path from "node:path";
@@ -33,7 +34,7 @@ import { createSqliteSnapshotSync } from "./sqlite-snapshot.js";
 
 const log = createSubsystemLogger("db");
 
-/** How many copies of one database are kept; older ones are removed after a new one is whole. */
+/** How many copies of one database are kept; the others are removed after a new one is whole. */
 export const PRE_MIGRATION_COPIES_KEPT = 3;
 
 /**
@@ -116,10 +117,36 @@ function removeCopyFiles(file: string, which: "sidecars" | "all"): void {
   }
 }
 
-/** Removes all but the newest copies. A copy that cannot be removed is left and named in the log: the new copy exists either way. */
+/**
+ * Which copies go, given all of them oldest first. Never the newest, the one
+ * just taken. Of the rest, a schema's later copies go before any schema's
+ * first. A migration that fails on every start is copied on every start, and
+ * its steps commit one by one with the schema number written last, so every
+ * copy after the first may hold a database the failed attempts already
+ * changed. Only the first copy for a schema is sure to hold the database as
+ * the older build left it, and "the newest three" would remove exactly that
+ * one on the fourth start.
+ */
+function copiesToRemove(files: string[]): string[] {
+  const excess = files.length - PRE_MIGRATION_COPIES_KEPT;
+  if (excess <= 0) {
+    return [];
+  }
+  const schemasSeen = new Set<string>();
+  const firsts: string[] = [];
+  const repeats: string[] = [];
+  for (const file of files.slice(0, -1)) {
+    const schema = /\.pre-v(\d+)-/u.exec(path.basename(file))?.[1] ?? "";
+    (schemasSeen.has(schema) ? repeats : firsts).push(file);
+    schemasSeen.add(schema);
+  }
+  return [...repeats, ...firsts].slice(0, excess);
+}
+
+/** Removes the copies past the three kept. A copy that cannot be removed is left and named in the log: the new copy exists either way. */
 function removeOlderCopies(backupsDir: string, databaseName: string): string[] {
   const removed: string[] = [];
-  for (const file of listPreMigrationCopies(backupsDir, databaseName).slice(0, -PRE_MIGRATION_COPIES_KEPT)) {
+  for (const file of copiesToRemove(listPreMigrationCopies(backupsDir, databaseName))) {
     try {
       removeCopyFiles(file, "all");
       removed.push(file);
