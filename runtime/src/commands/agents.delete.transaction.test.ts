@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { readAgentProfileRow, recordChosenAgentProfile } from "../agents/agent-profiles/store.js";
 import { agentProfilePath } from "../agents/agent-registry.js";
 import { withEnvAsync } from "../test-utils/env.js";
 import { createTestRuntime } from "./test-runtime-config-helpers.js";
@@ -53,6 +54,7 @@ import {
 } from "../config/agent-files.js";
 import { clearConfigCache, clearRuntimeConfigSnapshot, readConfigFileSnapshot } from "../config/config.js";
 import { clearConfigSnapshotCache, setRuntimeConfigSnapshotRefreshHandler } from "../config/io.js";
+import { closePlayerOneDb } from "../player-one-db/database.js";
 import { agentsDeleteCommand } from "./agents.commands.delete.js";
 
 type Deferred = { promise: Promise<void>; resolve: () => void };
@@ -125,6 +127,7 @@ describe("agents delete transaction", () => {
     snapshotGate.mockReset().mockResolvedValue(undefined);
     rootReplaceFault.configPath = undefined;
     trashAgentDataMock.mockClear();
+    closePlayerOneDb();
   });
 
   it("commits the explicit agent-file deletion before trashing user data", async () => {
@@ -138,6 +141,37 @@ describe("agents delete transaction", () => {
       expect(hasAgentDeletionTombstone("work")).toBe(true);
       expect(trashAgentDataMock).toHaveBeenCalledTimes(1);
       expect(runtime.log).toHaveBeenCalledWith("Deleted agent: work");
+    });
+  });
+
+  it("takes the agent's profile row with it, so an agent added under the id later starts with none", async () => {
+    await withTempAgentConfig(async () => {
+      // This command removes no other catalogue row, so before this the row,
+      // and a profile somebody chose, outlived the agent.
+      await recordChosenAgentProfile({ agentId: "work", profile: "coordinator" });
+      await recordChosenAgentProfile({ agentId: "other", profile: "worker" });
+      expect(readAgentProfileRow("work")?.provenance).toBe("chosen");
+      const runtime = createTestRuntime();
+
+      await agentsDeleteCommand({ id: "work", force: true }, runtime);
+
+      expect(readAgentProfileRow("work")).toBeUndefined();
+      expect(readAgentProfileRow("other")?.profile).toBe("worker");
+      expect(runtime.log).toHaveBeenCalledWith("Deleted agent: work");
+    });
+  });
+
+  it("keeps the profile row when the delete does not commit", async () => {
+    await withTempAgentConfig(async ({ configPath }) => {
+      await recordChosenAgentProfile({ agentId: "work", profile: "coordinator" });
+      rootReplaceFault.configPath = configPath;
+
+      const failure = await agentsDeleteCommand({ id: "work", force: true }, createTestRuntime()).catch(
+        (error: unknown) => error,
+      );
+
+      expect(failure).toMatchObject({ code: "EIO" });
+      expect(readAgentProfileRow("work")?.profile).toBe("coordinator");
     });
   });
 

@@ -552,6 +552,14 @@ describe("agent_delete confirm lock", () => {
       pluginStatePath,
       `${JSON.stringify({ preloadSkills: { [id]: ["example"] } }, null, 2)}\n`,
     );
+    // A profile somebody chose for it, in 1p.db, which is not the database
+    // that cannot open: it goes all the same, or the next agent of this id
+    // would be given it.
+    const { readAgentProfileRow, recordChosenAgentProfile } = await import(
+      "../../runtime/src/agents/agent-profiles/store.js"
+    );
+    await recordChosenAgentProfile({ agentId: id, profile: "coordinator" });
+    expect(readAgentProfileRow(id)?.provenance).toBe("chosen");
     dbRuntime.openError = new Error("injected plugin database open failure");
 
     try {
@@ -560,6 +568,7 @@ describe("agent_delete confirm lock", () => {
         agentEntry: { id, workspace: fixture.workspace },
         trashData: true,
       });
+      expect(readAgentProfileRow(id)).toBeUndefined();
 
       expect(report.registrationRemoved).toBe(true);
       expect(report.steps.find((step) => step.step === "plugin_db_open")).toMatchObject({

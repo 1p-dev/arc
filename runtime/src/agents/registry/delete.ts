@@ -57,33 +57,46 @@ export interface TeardownReport {
  * project still listed and counted the deleted agent (#875), and a re-created
  * agent of the same id inherited its memberships and tags.
  *
- * `db` is the orchestration store the caller opened. The modules are imported
- * dynamically to match this file's deferred-db idiom: agent teardown must not
- * drag them in when the registration prune is all that runs. A throw is the
- * caller's to report.
+ * `db` is the orchestration store the caller opened, or null when it could
+ * not be opened: then none of its rows can be removed, and this throws. The
+ * modules are imported dynamically to match this file's deferred-db idiom:
+ * agent teardown must not drag them in when the registration prune is all that
+ * runs. A throw is the caller's to report.
+ *
+ * THE PROFILE ROW GOES WHATEVER ELSE HAPPENS. It is in 1p.db, not in the
+ * orchestration store, and a profile somebody chose is the one row here that
+ * decides what the next agent of this id is. So it is removed when the
+ * orchestration store is missing and when a step before it throws, and it is
+ * not a step among the others that an earlier failure can skip.
  */
 export async function forgetDeletedAgentRows(
-  db: DatabaseSync,
+  db: DatabaseSync | null,
   agentId: string,
 ): Promise<{ legacyDefaultCount: number }> {
-  const { forgetAgentWorkspaces } = await import("../../workspaces/manager.js");
-  forgetAgentWorkspaces(agentId);
-  db.prepare("DELETE FROM applied_updates WHERE agentId = ?").run(agentId);
-  db.prepare("DELETE FROM agent_tags WHERE agentId = ?").run(agentId);
-  deleteLinksForEntity("agent", agentId);
-  // Its contact card, which held its name: an agent re-created under the same
-  // id is named afresh, not after its predecessor.
-  const { deleteAgentCard } = await import("../../flowdown/runtime/agent-card.js");
-  deleteAgentCard(agentId);
-  // What it recorded for its owner (1p.db), so an agent re-created under the
-  // same id does not show its owner a predecessor's visitors.
-  const { forgetSandboxSuggestions } = await import("../sandbox/suggestions/store.js");
-  forgetSandboxSuggestions(agentId);
-  // Its profile row (1p.db), so an agent re-created under the same id starts
-  // with no profile chosen for a predecessor.
-  deleteAgentProfileRow(agentId);
-  const { cleanupDeletedAgentLegacyContextDefaults } = await import("../../context-sources/service.js");
-  return { legacyDefaultCount: cleanupDeletedAgentLegacyContextDefaults(agentId).legacyDefaultCount };
+  try {
+    if (!db) {
+      throw new Error("plugin database unavailable after commit");
+    }
+    const { forgetAgentWorkspaces } = await import("../../workspaces/manager.js");
+    forgetAgentWorkspaces(agentId);
+    db.prepare("DELETE FROM applied_updates WHERE agentId = ?").run(agentId);
+    db.prepare("DELETE FROM agent_tags WHERE agentId = ?").run(agentId);
+    deleteLinksForEntity("agent", agentId);
+    // Its contact card, which held its name: an agent re-created under the same
+    // id is named afresh, not after its predecessor.
+    const { deleteAgentCard } = await import("../../flowdown/runtime/agent-card.js");
+    deleteAgentCard(agentId);
+    // What it recorded for its owner (1p.db), so an agent re-created under the
+    // same id does not show its owner a predecessor's visitors.
+    const { forgetSandboxSuggestions } = await import("../sandbox/suggestions/store.js");
+    forgetSandboxSuggestions(agentId);
+    const { cleanupDeletedAgentLegacyContextDefaults } = await import("../../context-sources/service.js");
+    return { legacyDefaultCount: cleanupDeletedAgentLegacyContextDefaults(agentId).legacyDefaultCount };
+  } finally {
+    // Its profile row (1p.db), so an agent re-created under the same id starts
+    // with no profile chosen for a predecessor.
+    deleteAgentProfileRow(agentId);
+  }
 }
 
 export async function teardownAgentRegistration(params: {
@@ -391,15 +404,13 @@ export async function teardownAgentRegistration(params: {
     record("memory_space_registrations", false, String(err));
   }
 
-  if (!db) {
-    record("plugin_db_rows", false, "plugin database unavailable after commit");
-  } else {
-    try {
-      const legacyCleanup = await forgetDeletedAgentRows(db, agentId);
-      record("plugin_db_rows", true, `${legacyCleanup.legacyDefaultCount} legacy context default(s) removed`);
-    } catch (err) {
-      record("plugin_db_rows", false, String(err));
-    }
+  // Called with or without the plugin database: without it the step fails,
+  // and the agent's profile row, which is in 1p.db, still goes.
+  try {
+    const legacyCleanup = await forgetDeletedAgentRows(db, agentId);
+    record("plugin_db_rows", true, `${legacyCleanup.legacyDefaultCount} legacy context default(s) removed`);
+  } catch (err) {
+    record("plugin_db_rows", false, String(err));
   }
 
   // 6b) Every share that names this id, before the id can be re-used

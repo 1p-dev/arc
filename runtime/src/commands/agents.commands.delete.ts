@@ -3,6 +3,7 @@ import { trashAgentData } from "../agents/registry/trash-agent-data.js";
 import { writeConfigFile } from "../config/config.js";
 import { logConfigUpdated } from "../config/logging.js";
 import { resolveSessionTranscriptsDirForAgent } from "../config/sessions.js";
+import { formatErrorMessage } from "../infra/errors.js";
 import { ENGRAM_AGENT_ID } from "../projects/types.js";
 import { DEFAULT_AGENT_ID, normalizeAgentId } from "../routing/session-key.js";
 import { type RuntimeEnv, writeRuntimeJson } from "../runtime.js";
@@ -89,11 +90,24 @@ export async function agentsDeleteCommand(opts: AgentsDeleteOptions, runtime: Ru
   if (!opts.json) {
     logConfigUpdated(runtime);
   }
+  const quietRuntime = opts.json ? createQuietRuntime(runtime) : runtime;
+
+  // The agent's profile row (1p.db) goes with it, so an agent added later
+  // under this id starts with no profile chosen for this one. Its other
+  // catalogue rows are the gateway's to remove (`forgetDeletedAgentRows`):
+  // this command opens no orchestration store. After the commit, which is what
+  // defines the delete; a failure is said and not thrown, because the agent is
+  // already gone. Imported here so the database is loaded only by a delete.
+  try {
+    const { deleteAgentProfileRow } = await import("../agents/agent-profiles/store.js");
+    deleteAgentProfileRow(agentId);
+  } catch (error) {
+    quietRuntime.log(`Failed to remove the agent's profile row: ${formatErrorMessage(error)}`);
+  }
 
   // One implementation, shared with the `agents.delete` RPC and the teardown
   // core: both the workspace and the agent's state directory move into
   // `<state>/.trash`, and the deletion tombstone stays where its reader looks.
-  const quietRuntime = opts.json ? createQuietRuntime(runtime) : runtime;
   const trashed = await trashAgentData({ agentId, workspaceDir, extraDirs: [agentDir, sessionsDir] });
   for (const destination of trashed.moved) {
     quietRuntime.log(`Moved to Trash: ${shortenHomePath(destination)}`);

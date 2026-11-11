@@ -162,6 +162,32 @@ describe("the boot's fill of agent_profiles", () => {
     expect(rows()).toMatchObject({ boss: guessed("main"), main: guessed("worker") });
   });
 
+  it("takes the jail as the prompt does: on an instance whose default is a jail, every agent that does not opt out is public", async () => {
+    // `agents.defaults.sandbox` jails each agent with no sandbox block of its
+    // own, the default agent included, and the guess reads the jail through
+    // `isAgentJailed`, which counts it. The boot's tool sweep reads the agent's
+    // own block only (registry/provision.ts), so on such an instance it still
+    // gives these agents the main or worker tool group: the two disagree, and
+    // the guess is the narrower. Nothing reads a guessed row for an answer yet;
+    // a reader that takes authority from this profile has to settle which.
+    fs.writeFileSync(
+      path.join(stateDir, "1p.json"),
+      `${JSON.stringify({ agents: { defaults: { sandbox: { mode: "all" } }, list: [] } })}\n`,
+    );
+    register({ id: "trusted", sandbox: { mode: "off" }, tools: { profile: "coding" } });
+    invalidateAgentProfileFactsCache();
+
+    await fillGuessedAgentProfiles();
+
+    expect(rows()).toEqual({
+      main: guessed("public"),
+      scout: guessed("public"),
+      trusted: guessed("worker", "general"),
+    });
+    expect(resolveAgentProfileId("main")).toBe("public");
+    expect(resolveAgentProfileId("trusted")).toBe("worker");
+  });
+
   it("writes nothing the second time, and nothing for an agent whose row already says the same", async () => {
     expect((await fillGuessedAgentProfiles()).changed).toBe(2);
     getPlayerOneDb().exec("UPDATE agent_profiles SET updated_at = 'first-fill'");

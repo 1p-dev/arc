@@ -2,12 +2,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { registerLogTransport, resetLogger, setLoggerOverride } from "../../logging/logger.js";
 import { closePlayerOneDb, getPlayerOneDb } from "../../player-one-db/database.js";
 import { clearAgentProfileCache } from "../agent-registry.js";
 import { loadToolConfigCache } from "../tools/registry/agent-tool-config.js";
 import { inferAgentProfile, invalidateAgentProfileFactsCache } from "./guess.js";
-import { resolveAgentProfileId } from "./resolve.js";
+import { resolveAgentProfileId, resolveAgentPromptBlocks } from "./resolve.js";
 import { recordChosenAgentProfile, writeGuessedAgentProfiles } from "./store.js";
+import { AGENT_PROFILES } from "./table.js";
 
 /**
  * Which profile an agent has: the chosen one first, the inferred one when
@@ -107,5 +109,33 @@ describe("resolveAgentProfileId", () => {
   it("never reads a row for the reserved system agents", async () => {
     await recordChosenAgentProfile({ agentId: "engram", profile: "main" });
     expect(resolveAgentProfileId("engram")).toBe("engram");
+  });
+
+  it("answers as if there were no row when the table cannot be read, and says so once", async () => {
+    // What a first boot leaves when its migration threw before this table's
+    // step: an open 1p.db with no agent_profiles. The read is on every prompt
+    // build, inside a hook whose throw costs the turn its whole prompt.
+    const records: string[] = [];
+    setLoggerOverride({ level: "info", file: path.join(stateDir, "gateway.log") });
+    const unregister = registerLogTransport((record) => {
+      records.push(JSON.stringify(record));
+    });
+    try {
+      // The control: with the table there, the chosen row is what decides.
+      await recordChosenAgentProfile({ agentId: "scout", profile: "coordinator" });
+      expect(resolveAgentProfileId("scout")).toBe("coordinator");
+
+      getPlayerOneDb().exec("DROP TABLE agent_profiles");
+
+      expect(resolveAgentProfileId("scout")).toBe("worker");
+      expect(resolveAgentPromptBlocks("scout")).toEqual(AGENT_PROFILES.worker.blocks);
+      expect(resolveAgentProfileId("scout")).toBe("worker");
+      const said = records.filter((record) => record.includes("chosen profiles could not be read"));
+      expect(said).toHaveLength(1);
+      expect(said[0]).toContain("agent_profiles");
+    } finally {
+      unregister();
+      resetLogger();
+    }
   });
 });

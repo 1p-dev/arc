@@ -332,4 +332,18 @@ describe("the agent_profiles rows of agents agent_create made", () => {
     expect((await rows()).scout).toEqual({ profile: "coordinator", workerKind: null, provenance: "chosen" });
     expect(await carriedByAll()).toEqual(before);
   });
+
+  it("a table that cannot be read changes nothing: every agent carries what it does with no row", async () => {
+    await registerAgents();
+    const { getPlayerOneDb } = await import("../../runtime/src/player-one-db/database.js");
+    // No row yet for anybody: what each agent carried before profiles were stored.
+    const before = await carriedByAll();
+
+    // A first boot whose migration threw before this table's step leaves the
+    // connection open without it, and every read of it throws from then on.
+    getPlayerOneDb().exec("DROP TABLE agent_profiles");
+    expect(() => getPlayerOneDb().prepare("SELECT 1 FROM agent_profiles").get()).toThrow(/no such table/);
+
+    expect(await carriedByAll()).toEqual(before);
+  });
 });
