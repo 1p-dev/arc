@@ -532,6 +532,11 @@ export const TOOLS_ANY_ACTIVE = [
   // search, never force-loaded; also in the `arc` toolset. NOT in SUPPORT_TOOLS or
   // SANDBOX_BUILTINS, and refused in-tool to a sandboxed or remote-peer turn.
   "pins",
+  // The installation's locks (private-repo/1p/plans/arc/sections/06-approvals-secrets-and-locks.md):
+  // loadable by every active agent through the `arc` toolset, never force-loaded or hinted. The
+  // holder is the run's own session; break is refused in-tool to a turn without the operator's
+  // authority. NOT in SUPPORT_TOOLS or SANDBOX_BUILTINS, and refused in-tool to a sandboxed turn.
+  "lock",
   // Host file + shell built-ins -- loadable (not force-loaded) for every
   // active agent; exec-approvals gate execution at runtime.
   ...TOOLS_CODING,

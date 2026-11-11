@@ -412,13 +412,14 @@ const TOOLSET_LIST: readonly Toolset[] = [
   // left out of the load, so each agent gets the one of the two it holds, and
   // nothing is said about the other (tools/policy/tools-load-gate.ts). It is
   // last so that no other member's place in the set moves (catalog.ts,
-  // `toolsetPlaces`).
+  // `toolsetPlaces`), and a new member goes at the END of its list for the
+  // same reason: `lock`, the installation's locks, came last.
   {
     id: "arc",
     label: "Arc",
     description:
-      "Work in an arc tree: start and message the sessions below you (teammate, or its message-only form for a session that starts none), see the tree, set your status line, steer or stop a branch (oc_subagents), schedule a check-in (timer), write and read the journal of your branch, your tree or everything, and pin files, notes, skills and tools to yourself (pins).",
-    tools: ["journal", "teammate", "oc_subagents", "timer", "pins", TEAMMATE_SEND_TOOL_NAME],
+      "Work in an arc tree: start and message the sessions below you (teammate, or its message-only form for a session that starts none), see the tree, set your status line, steer or stop a branch (oc_subagents), schedule a check-in (timer), write and read the journal of your branch, your tree or everything, pin files, notes, skills and tools to yourself (pins), and locks (lock).",
+    tools: ["journal", "teammate", "oc_subagents", "timer", "pins", TEAMMATE_SEND_TOOL_NAME, "lock"],
   },
 ];
 

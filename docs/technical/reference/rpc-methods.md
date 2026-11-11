@@ -514,6 +514,13 @@ Live updates come as the `instance.overview.changed` event, which carries the sa
 |---|---|---|---|---|
 | `last-sentry` | `operator.read` |  | `gateway/server-methods/system.ts` |  |
 
+## `locks`
+
+| Method | Scope | Role | Registered by | Description |
+|---|---|---|---|---|
+| `locks.break` | `operator.admin` |  | `gateway/server-methods/locks.ts` | Release a holder of a lock with a reason; the holder is told and the next waiter is woken. |
+| `locks.status` | `operator.read` |  | `gateway/server-methods/locks.ts` | Who holds each lock, why, until when, and who waits. |
+
 ## `logs`
 
 | Method | Scope | Role | Registered by | Description |

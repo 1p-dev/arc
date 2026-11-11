@@ -222,6 +222,9 @@ function parseToolConfigMap(raw: unknown): ToolConfigMap {
  *   agent load it; which of the two a session takes is its own
  *   (team-chat/reply-tool.ts). No stored list changes: a coding agent's
  *   override already names it.
+ * v20 → v21 (2026-11-11): `lock` added to `TOOLS_ANY_ACTIVE`
+ *   (private-repo/1p/plans/arc/sections/06-approvals-secrets-and-locks.md). Loadable only,
+ *   through the `arc` toolset; the re-resolve lets an existing agent load it.
  */
 /**
  * Exported so a test pins the CONTRACT (the migration stamps the current
@@ -229,7 +232,7 @@ function parseToolConfigMap(raw: unknown): ToolConfigMap {
  * carried the number as a literal, and the bump to 14 broke eighteen
  * assertions that were only ever restating the constant.
  */
-export const TOOL_CONFIG_VERSION = 20;
+export const TOOL_CONFIG_VERSION = 21;
 
 /**
  * A name a migration is allowed to take out of a stored override, mapped to

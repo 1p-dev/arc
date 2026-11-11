@@ -86,6 +86,7 @@ import {
   createWorkerStatusTool,
 } from "../../agents/tools/jobs/workers.js";
 import { createJournalTool } from "../../agents/tools/journal-tool.js";
+import { createLockTool } from "../../agents/tools/lock-tool.js";
 import { createLogsQueryTool } from "../../agents/tools/logs-query.js";
 import { createModelsTool } from "../../agents/tools/models.js";
 import { createOcVaultManageTool } from "../../agents/tools/oc-vault-manage-tool.js";
@@ -310,6 +311,12 @@ export function installCoreAgentTools(): void {
   // Arc's journal (private-repo/1p/plans/arc/PLAN.md, "The journal"): loadable by every
   // active agent through the `arc` toolset, never force-loaded; the writer is this run's session.
   api.registerTool((ctx) => createJournalTool({ sessionKey: ctx.sessionKey, runId: ctx.runId }));
+  // The installation's locks (private-repo/1p/plans/arc/sections/06-approvals-secrets-and-locks.md):
+  // loadable by every active agent through the `arc` toolset, never force-loaded; the holder is
+  // this run's session, and only a turn with the operator's authority may break a lock.
+  api.registerTool((ctx) =>
+    createLockTool({ sessionKey: ctx.sessionKey, sandboxed: ctx.sandboxed, senderIsOwner: ctx.senderIsOwner }),
+  );
   // What stays with a session (operator, 2026-11-10): files, texts, skills and tools any
   // active agent pins to itself. The run's facts decide whether this turn may (pins-tool.ts).
   api.registerTool((ctx) =>

@@ -105,6 +105,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // the flip kept every plugin-registered method where it resolved.
     "platform.upgrade.status",
     "doctor.memory.status",
+    // The installation's locks: who holds what, why, and who waits.
+    "locks.status",
     "logs.tail",
     "channels.status",
     "channels.ingress.check",
@@ -1036,6 +1038,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "maintenance.tasks.pause",
     "maintenance.tasks.resume",
     "maintenance.tasks.runNow",
+    // Breaking a lock releases another session's claim on a shared resource:
+    // the operator's call alone (the agent tool refuses it to any other turn).
+    "locks.break",
     "engram.coordinator.settings.update",
     "engram.coordinator.cooldown.clear",
     "engram.coordinator.reenable",

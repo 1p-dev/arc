@@ -197,6 +197,9 @@ const ADVERTISED = [
   "journal.append",
   "journal.query",
   "last-sentry",
+  // The installation's locks (private-repo/1p/plans/arc/sections/06-approvals-secrets-and-locks.md).
+  "locks.break",
+  "locks.status",
   "logs.tail",
   // Admin > Installation > Background Tasks (#69): the scheduler's tasks and
   // their Pause, Resume and Run now.
