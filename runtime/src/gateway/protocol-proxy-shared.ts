@@ -12,6 +12,7 @@ import type {
   ToolCall,
   Usage,
 } from "@earendil-works/pi-ai";
+import { PROXY_UNSUPPORTED_HEADER } from "../canon/wire-headers.js";
 import { curatedRequestShape, curatedSupportsForcedToolChoice } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { readJsonBodyWithLimit } from "../infra/http-body.js";
@@ -22,6 +23,7 @@ import { recordClientUsage } from "./client-usage-store.js";
 import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
 import { ProtocolRequestError } from "./protocol-proxy-errors.js";
 import { resolveProtocolProxyModel, type ProtocolProxyModel } from "./protocol-proxy-inference.js";
+import { logProxyEventOnce, PROXY_LOG_EVENTS } from "./protocol-proxy-log-events.js";
 import { emptyPromptSummary, summarisePrompt, type PromptPart, type PromptSummary } from "./usage-db/prompt-summary.js";
 import { recordUsageEvent, type UsageOutcome } from "./usage-db/store.js";
 
@@ -41,6 +43,26 @@ import { recordUsageEvent, type UsageOutcome } from "./usage-db/store.js";
  */
 
 const log = createSubsystemLogger("gateway/protocol-proxy");
+
+/** Logs what a request asked for that was left out. Names only: never a value, a token or content. */
+function logDroppedFields(wire: string, model: string, names: readonly string[]): void {
+  const fields = names.join(",");
+  logProxyEventOnce(PROXY_LOG_EVENTS.fieldDropped, `${wire}|${model}|${fields}`, { wire, model, fields });
+}
+
+/**
+ * Names what a request asked for that was left out in the
+ * `x-player-one-proxy-unsupported` response header, before any body is
+ * written, and logs it. The one implementation for every surface that drops
+ * a field (the Responses and Anthropic Messages handlers).
+ */
+export function announceDropped(res: ServerResponse, dropped: readonly string[], wire: string, model: string): void {
+  if (dropped.length === 0 || res.headersSent) {
+    return;
+  }
+  res.setHeader(PROXY_UNSUPPORTED_HEADER, dropped.join(","));
+  logDroppedFields(wire, model, dropped);
+}
 
 /** The scoped key a call is billed to, as the usage recorder needs it. */
 export type ProxyUsageKey = { id: string; name: string; storePreview?: boolean };

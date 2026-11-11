@@ -21,7 +21,15 @@ import { sendJson, setSseHeaders } from "./http-common.js";
 import { listProtocolProxyModels, runProtocolProxyModel, type ProtocolProxyModel } from "./protocol-proxy-inference.js";
 import { logProxyEventOnce, PROXY_LOG_EVENTS } from "./protocol-proxy-log-events.js";
 import {
+  noteTextFormat,
+  parsePromptCacheKey,
+  scopePromptCacheKey,
+  withoutHostedTools,
+  type DroppedResponsesFeatures,
+} from "./protocol-proxy-responses-compat.js";
+import {
   addBase64Image,
+  announceDropped,
   applyReasoningEffort,
   assertRequestOpen,
   assistantMessage,
@@ -77,6 +85,10 @@ type ParsedRequest = {
   temperature?: number;
   reasoningEffort?: "low" | "medium" | "high";
   toolChoice?: RawToolChoice;
+  /** The caller's `prompt_cache_key`, when it is a plain identifier. */
+  promptCacheKey?: string;
+  /** Request features accepted and left out, to be named on the response. */
+  dropped: DroppedResponsesFeatures;
 };
 
 function parseTools(value: unknown): Tool[] | undefined {
@@ -128,11 +140,25 @@ function parseToolChoice(value: unknown): RawToolChoice | undefined {
   return { type: "function", name };
 }
 
+/** A string field carried as sent: empty is a value, only a non-string is missing. */
+function verbatimString(value: unknown, label: string): string {
+  if (typeof value !== "string") {
+    throw new ProtocolRequestError(400, `Missing required field: \`${label}\`.`);
+  }
+  return value;
+}
+
 function parseContent(params: {
   content: unknown;
   budget: ImageBudget;
   label: string;
   allowImages: boolean;
+  /**
+   * Carry text parts as sent, empty and with their whitespace. A tool's output
+   * is the tool's own bytes, and the plain-string form is already carried that
+   * way; an array of parts must not differ from it.
+   */
+  verbatimText?: boolean;
 }): string | Array<TextContent | ImageContent> {
   if (typeof params.content === "string") {
     return params.content;
@@ -148,7 +174,9 @@ function parseContent(params: {
     if (raw.type === "text" || raw.type === "input_text" || raw.type === "output_text") {
       content.push({
         type: "text",
-        text: requiredString(raw.text, `${params.label}[${index}].text`),
+        text: params.verbatimText
+          ? verbatimString(raw.text, `${params.label}[${index}].text`)
+          : requiredString(raw.text, `${params.label}[${index}].text`),
       });
       continue;
     }
@@ -192,6 +220,18 @@ function parseContent(params: {
     throw new ProtocolRequestError(400, `Unsupported content part "${textFromUnknown(raw.type ?? "unknown")}".`);
   }
   return content;
+}
+
+/** A function call's output: text, or the content array Codex sends when a tool returns an image. */
+function toolOutputContent(value: unknown, budget: ImageBudget, label: string): Array<TextContent | ImageContent> {
+  if (typeof value === "string") {
+    return [{ type: "text", text: value }];
+  }
+  if (!Array.isArray(value)) {
+    throw new ProtocolRequestError(400, `${label} must be text or a content array.`);
+  }
+  const parts = parseContent({ content: value, budget, label, allowImages: true, verbatimText: true });
+  return typeof parts === "string" ? [{ type: "text", text: parts }] : parts;
 }
 
 function chatMessagesToContext(params: { messages: unknown; model: Model<Api>; tools?: Tool[] }): Context {
@@ -292,6 +332,7 @@ function chatMessagesToContext(params: { messages: unknown; model: Model<Api>; t
         budget,
         label: `messages[${index}].content`,
         allowImages: true,
+        verbatimText: true,
       });
       messages.push({
         role: "toolResult",
@@ -324,6 +365,7 @@ function responsesInputToContext(params: {
   instructions: unknown;
   model: Model<Api>;
   tools?: Tool[];
+  dropped: DroppedResponsesFeatures;
 }): Context {
   const budget: ImageBudget = { count: 0, bytes: 0 };
   const system: string[] = [];
@@ -346,7 +388,9 @@ function responsesInputToContext(params: {
         throw new ProtocolRequestError(400, "Responses item references are not supported.");
       }
       if (raw.type === "reasoning") {
-        throw new ProtocolRequestError(400, "Stored reasoning items are not supported.");
+        // Opaque provider state (encrypted content) this endpoint holds none of.
+        params.dropped.add("reasoning-items");
+        continue;
       }
       if (raw.type === "function_call") {
         const id = asString(raw.call_id)?.trim() || asString(raw.id)?.trim() || `call_${randomUUID()}`;
@@ -378,7 +422,7 @@ function responsesInputToContext(params: {
           role: "toolResult",
           toolCallId: callId,
           toolName,
-          content: [{ type: "text", text: requiredString(raw.output, `input[${index}].output`) }],
+          content: toolOutputContent(raw.output, budget, `input[${index}].output`),
           isError: false,
           timestamp: baseTimestamp + index,
         });
@@ -466,6 +510,8 @@ function parseChatRequest(body: unknown, resolved: ProtocolProxyModel): ParsedRe
     temperature: optionalFiniteNumber(body.temperature, "temperature"),
     reasoningEffort: parseReasoningEffort(body.reasoning_effort),
     toolChoice: parseToolChoice(body.tool_choice),
+    promptCacheKey: parsePromptCacheKey(body.prompt_cache_key),
+    dropped: new Set(),
   };
 }
 
@@ -483,7 +529,9 @@ function parseResponsesRequest(body: unknown, resolved: ProtocolProxyModel): Par
     throw new ProtocolRequestError(400, "max_tool_calls is not supported.");
   }
   const reasoning = isObject(body.reasoning) ? body.reasoning : undefined;
-  const tools = parseTools(body.tools);
+  const dropped: DroppedResponsesFeatures = new Set();
+  const tools = parseTools(withoutHostedTools(body.tools, dropped));
+  noteTextFormat(body.text, dropped);
   return {
     requestedModel: requiredString(body.model, "model"),
     context: responsesInputToContext({
@@ -491,12 +539,15 @@ function parseResponsesRequest(body: unknown, resolved: ProtocolProxyModel): Par
       instructions: body.instructions,
       model: resolved.model,
       tools,
+      dropped,
     }),
     stream: body.stream === true,
     maxTokens: optionalPositiveInteger(body.max_output_tokens, "max_output_tokens"),
     temperature: optionalFiniteNumber(body.temperature, "temperature"),
     reasoningEffort: parseReasoningEffort(reasoning?.effort),
     toolChoice: parseToolChoice(body.tool_choice),
+    promptCacheKey: parsePromptCacheKey(body.prompt_cache_key),
+    dropped,
   };
 }
 
@@ -504,6 +555,8 @@ function streamOptionsForRequest(params: {
   parsed: ParsedRequest;
   resolved: ProtocolProxyModel;
   signal: AbortSignal;
+  /** The key that authorised the call: a caller's cache key is only ever sent scoped to it. */
+  callingKey: ProxyUsageKey | undefined;
 }): Omit<ProviderStreamOptions, "apiKey"> {
   const { parsed, resolved } = params;
   const options: ProviderStreamOptions = {
@@ -512,6 +565,11 @@ function streamOptionsForRequest(params: {
     maxRetries: 0,
     ...(parsed.maxTokens !== undefined ? { maxTokens: parsed.maxTokens } : {}),
     ...(parsed.temperature !== undefined ? { temperature: parsed.temperature } : {}),
+    // With no key identity there is nothing to scope the caller's value to, so
+    // none is sent.
+    ...(parsed.promptCacheKey && params.callingKey
+      ? { sessionId: scopePromptCacheKey(params.callingKey.id, parsed.promptCacheKey) }
+      : {}),
   };
   const toolChoice = resolveToolChoiceForApi(resolved.model, parsed.toolChoice);
   if (toolChoice !== undefined) {
@@ -648,7 +706,7 @@ export async function handleProtocolProxyChatRequest(
     const eventStream = runProtocolProxyModel({
       resolved,
       context: narrowToolsForRefusedChoice(resolved.model, parsed.toolChoice, parsed.context),
-      options: streamOptionsForRequest({ parsed, resolved, signal: abort.signal }),
+      options: streamOptionsForRequest({ parsed, resolved, signal: abort.signal, callingKey: opts.apiKey }),
     });
     if (!parsed.stream) {
       const message = await eventStream.result();
@@ -886,6 +944,7 @@ export async function handleProtocolProxyResponsesRequest(
     resolved = await resolveRequestModel(body, opts.cfg);
     assertRequestOpen(abort.signal);
     const parsed = parseResponsesRequest(body, resolved);
+    announceDropped(res, [...parsed.dropped].toSorted(), "responses", resolved.id);
     prompt = summariseRequestPrompt(parsed.context, opts.apiKey);
     streaming = parsed.stream;
     if (parsed.stream) {
@@ -897,7 +956,7 @@ export async function handleProtocolProxyResponsesRequest(
     const eventStream = runProtocolProxyModel({
       resolved,
       context: narrowToolsForRefusedChoice(resolved.model, parsed.toolChoice, parsed.context),
-      options: streamOptionsForRequest({ parsed, resolved, signal: abort.signal }),
+      options: streamOptionsForRequest({ parsed, resolved, signal: abort.signal, callingKey: opts.apiKey }),
     });
     if (!parsed.stream) {
       const message = await eventStream.result();
