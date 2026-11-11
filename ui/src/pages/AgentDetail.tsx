@@ -495,6 +495,12 @@ function AgentDetailContent({
   // to tabs that prefer maximum vertical space for their content (Advanced).
   const compactHeader = displayTopTab === "Advanced";
   const compact = compactHeader; // kept for the header JSX branches below
+  // The compact header shrinks the avatar to a thumbnail too small to carry a
+  // button; the agent-scoped sidebar's New chat still reaches this agent there.
+  const chatOnAvatar = detailAccess.showChat && !compact;
+  // The chat button takes the avatar's bottom-right corner, so a sandboxed
+  // agent's lock moves to the bottom-left while it is there.
+  const lockCorner = chatOnAvatar ? "!bottom-1 !left-1 !right-auto" : "!bottom-1 !right-1";
 
   const agentHeaderJSX = (
     <>
@@ -518,7 +524,7 @@ function AgentDetailContent({
               size="md"
               editable={detailAccess.editableIdentity}
             />
-            {agent?.sandbox ? <AgentAvatarLock size="md" className="!bottom-1 !right-1" /> : null}
+            {agent?.sandbox ? <AgentAvatarLock size="md" className={lockCorner} /> : null}
           </div>
           <div className="hidden sm:block">
             <AvatarEditable
@@ -531,8 +537,13 @@ function AgentDetailContent({
               size="lg"
               editable={detailAccess.editableIdentity}
             />
-            {agent?.sandbox ? <AgentAvatarLock size="lg" className="!bottom-1 !right-1" /> : null}
+            {agent?.sandbox ? <AgentAvatarLock size="lg" className={lockCorner} /> : null}
           </div>
+          {/* On the picture's corner rather than at the end of the name row:
+              the status corner's bell floats over the row's right edge on
+              every page. The wrapper takes the size of whichever avatar is
+              showing, so one button lands on the right corner at both sizes. */}
+          {chatOnAvatar && agent?.id ? <AgentChatButton agentId={agent.id} agentName={name} /> : null}
         </div>
         <div className="flex-1 min-w-0 w-full space-y-2.5">
           {/* flex-wrap so the "Default agent" badge falls to a second line
@@ -562,13 +573,6 @@ function AgentDetailContent({
             )}
             {agent?.isDefault && (
               <span className="text-[10px] sm:text-[11px] font-medium px-1.5 sm:px-2 py-0.5 rounded-full bg-primary/10 text-primary shrink-0">Default agent</span>
-            )}
-            {detailAccess.showChat && agent?.id && (
-              <AgentChatButton
-                agentId={agent.id}
-                agentName={name}
-                className="ml-auto"
-              />
             )}
           </div>
           <div className={`grid transition-all duration-150 ease-in-out ${compact ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr] opacity-100"}`}>
