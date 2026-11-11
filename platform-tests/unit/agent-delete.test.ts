@@ -599,6 +599,7 @@ describe("agent_delete confirm lock", () => {
         stored_plugin_state: true,
         stored_exec_approvals: true,
         stored_card: true,
+        stored_team_memberships: true,
       });
       expect(report.steps.find((step) => step.step === "memory_space_registrations")).toMatchObject(
         { ok: false },
