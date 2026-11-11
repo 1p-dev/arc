@@ -2,6 +2,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { invalidateAgentProfileFactsCache } from "../agents/agent-profiles/guess.js";
+import { recordChosenAgentProfile } from "../agents/agent-profiles/store.js";
 import { invalidateAgentLocalResourcePrincipalCache } from "../agents/policy/local-resource-principal.js";
 import { clearRuntimeConfigSnapshot } from "../config/config.js";
 import { resolveRequiredOperatorScopeForMethod, READ_SCOPE, WRITE_SCOPE } from "../gateway/method-scopes.js";
@@ -35,13 +37,18 @@ beforeEach(async () => {
     { id: "main", default: true },
     { id: "scout" },
     { id: "kiosk", sandbox: { mode: "all" } },
+    { id: "helpdesk" },
   ]);
+  // Customer-facing without a jail: somebody chose the public profile for it.
+  invalidateAgentProfileFactsCache();
+  await recordChosenAgentProfile({ agentId: "helpdesk", profile: "public" });
 });
 
 afterEach(() => {
   clearProjectEntityPresenceChecks();
   clearRuntimeConfigSnapshot();
   invalidateAgentLocalResourcePrincipalCache();
+  invalidateAgentProfileFactsCache();
   vi.unstubAllEnvs();
   closePlayerOneDb();
   setPlayerOneDbPathForTests(null);
@@ -103,6 +110,12 @@ describe("the teams.* gateway methods", () => {
   it.each([
     ["a sandboxed agent", "teams.create", { name: "T", members: [{ agentId: "kiosk" }] }, "team_agent_not_eligible"],
     [
+      "a customer-facing agent that is not sandboxed",
+      "teams.create",
+      { name: "T", members: [{ agentId: "helpdesk" }] },
+      "team_agent_not_eligible",
+    ],
+    [
       "an agent that is not registered",
       "teams.create",
       { name: "T", members: [{ agentId: "ghost" }] },
@@ -120,6 +133,17 @@ describe("the teams.* gateway methods", () => {
     const answer = await call(method, params);
     expect(answer.ok).toBe(true);
     expect(answer.result).toMatchObject({ ok: false, code, message: expect.stringMatching(/\w+ \w+/) });
+  });
+
+  it("refuse a customer-facing agent that is not sandboxed on teams.member.set, against the live registration", async () => {
+    const created = await call("teams.create", { name: "Legal", members: [{ agentId: "scout" }] });
+    const id = (created.result as { team: { id: string } }).team.id;
+    expect((await call("teams.member.set", { teamId: id, agentId: "helpdesk" })).result).toMatchObject({
+      ok: false,
+      code: "team_agent_not_eligible",
+      message: expect.stringMatching(/customer-facing/),
+    });
+    expect((await call("teams.get", { id })).result).toMatchObject({ team: { members: [{ agentId: "scout" }] } });
   });
 
   it.each([

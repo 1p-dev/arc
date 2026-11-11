@@ -25,12 +25,13 @@ let announced: string[][] = [];
 let stopListening: () => void = () => {};
 let ids = 0;
 
-const REGISTERED = ["main", "lead", "scout", "nova", "kiosk", "engram", "passthrough", "peer-bot"];
+const REGISTERED = ["main", "lead", "scout", "nova", "kiosk", "helpdesk", "engram", "passthrough", "peer-bot"];
 
-function deps(registered = REGISTERED, jailed = ["kiosk"]): TeamWriteDeps {
+function deps(registered = REGISTERED, jailed = ["kiosk"], customerFacing = ["helpdesk"]): TeamWriteDeps {
   const facts: TeamAgentFacts = {
     isRegistered: (agentId) => registered.includes(agentId),
     jailStatus: (agentId) => (jailed.includes(agentId) ? "jailed" : "not_jailed"),
+    profile: (agentId) => (customerFacing.includes(agentId) ? "public" : "worker"),
   };
   return {
     now: () => "2026-11-11T12:00:00.000Z",
@@ -125,6 +126,7 @@ describe("making a team", () => {
     ["no name", { name: "   " }, "team_text_invalid"],
     ["an agent that is not registered", { name: "T", members: [{ agentId: "ghost" }] }, "team_agent_not_registered"],
     ["a sandboxed agent", { name: "T", members: [{ agentId: "kiosk" }] }, "team_agent_not_eligible"],
+    ["a customer-facing agent", { name: "T", members: [{ agentId: "helpdesk" }] }, "team_agent_not_eligible"],
     ["the memory agent", { name: "T", members: [{ agentId: "engram" }] }, "team_agent_not_eligible"],
     ["one agent twice", { name: "T", members: [{ agentId: "scout" }, { agentId: "SCOUT" }] }, "team_member_duplicate"],
     [
@@ -195,16 +197,24 @@ describe("changing a team", () => {
     });
   });
 
-  it("an existing member can still be changed after its agent became sandboxed; a new one cannot be added so", async () => {
-    const made = team(await createTeam({ name: "Legal", members: [{ agentId: "scout" }] }, deps()));
-    const nowJailed = deps(REGISTERED, ["kiosk", "scout"]);
-    expect(
-      team(await setTeamMember({ teamId: made.id, agentId: "scout", title: "Kept" }, nowJailed)).members[0]?.title,
-    ).toBe("Kept");
-    expect(await setTeamMember({ teamId: made.id, agentId: "kiosk" }, nowJailed)).toMatchObject({
-      code: "team_agent_not_eligible",
-    });
-  });
+  // A team is advisory: the rule is checked when an agent joins, and nothing is swept when it later changes.
+  it.each([
+    ["sandboxed", deps(REGISTERED, ["kiosk", "scout"])],
+    ["customer-facing", deps(REGISTERED, ["kiosk"], ["helpdesk", "scout"])],
+  ])(
+    "an existing member can still be changed after its agent became %s; a new one cannot be added so",
+    async (_label, after) => {
+      const made = team(await createTeam({ name: "Legal", members: [{ agentId: "scout" }] }, deps()));
+      expect(
+        team(await setTeamMember({ teamId: made.id, agentId: "scout", title: "Kept" }, after)).members[0]?.title,
+      ).toBe("Kept");
+      for (const agentId of ["kiosk", "helpdesk"]) {
+        expect(await setTeamMember({ teamId: made.id, agentId }, after)).toMatchObject({
+          code: "team_agent_not_eligible",
+        });
+      }
+    },
+  );
 
   it(`refuses the member after the ${TEAM_LIMITS.members}th`, async () => {
     const many = Array.from({ length: TEAM_LIMITS.members }, (_, i) => `m${i}`);

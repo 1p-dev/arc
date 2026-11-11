@@ -29,7 +29,7 @@ let ids = 0;
 
 const deps: TeamWriteDeps = {
   now: () => "2026-11-11T12:00:00.000Z",
-  agents: (): TeamAgentFacts => ({ isRegistered: () => true, jailStatus: () => "not_jailed" }),
+  agents: (): TeamAgentFacts => ({ isRegistered: () => true, jailStatus: () => "not_jailed", profile: () => "worker" }),
   newId: () => `team-${(ids += 1)}`,
 };
 
