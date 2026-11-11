@@ -1,7 +1,7 @@
 ---
 name: arc-coding
 parent: arc-manager
-description: "Directing coders in an arc, so that a manager can set a proper directive for one: the two kinds of coder (one of Player One's own agents on the coding profile, and a coding harness such as Claude Code or Codex) and when to choose which, checking Fold before a repository is cloned, a worktree for each coder, what a coder's brief holds, starting each kind and prompting a harness again, putting coders' work together and having it checked, and what the two company-wide coding files, coding-setup.md and coders.md, hold. Load when your part of the plan is code, before you hand any of it down, and at setup when the arc will code."
+description: "Directing coders in an arc, so that a manager can set a proper directive for one: the two kinds of coder (one of Player One's own agents on the coding profile, and a coding harness such as Claude Code or Codex) and when to choose which, checking Fold before a repository is cloned, sending an agent to inspect a repository before its first coder and writing a directive for its coders from the report, a worktree for each coder, what a coder's brief holds, starting each kind and prompting a harness again, putting coders' work together and having it checked, and what the two company-wide coding files, coding-setup.md and coders.md, hold. Load when your part of the plan is code, before you hand any of it down, and at setup when the arc will code."
 tier: deferred
 tags: [arc, coding, coder, code, repository, worktree, git, harness, claude-code, codex, fold, push, merge]
 metadata: { "player-one": { "emoji": "💻" } }
@@ -27,6 +27,28 @@ You don't code here, and your coders don't need telling how: one of Player One's
 - **Code repositories live in the one place `coding-setup.md` names,** apart from the arc-repos, which hold the record. A new one goes there, and your manager gets a line, so that the file and Fold learn of it. *Why: a repository cloned wherever a session happened to be is one the next session cannot find.*
 - **Each coder gets a worktree and a branch of its own.** Make it before the start, one `git worktree add` where `coding-setup.md` says worktrees go, or in the coder's space when it says nothing, and name it in the brief by absolute path. *Why: two sessions in one working copy overwrite each other's uncommitted files and commit each other's half-done work, and neither notices.*
 
+## Inspect a repository before its first coder
+
+**Before any coding work on a repository, send one agent to inspect it, and turn what it reports into a directive for the repository's coders.** An inspection is a read-and-tell job, so hand it to a helper (`delegate`, as `arc-hand-down` allows), started as the coding agent from the staffing note; it needs no task, pins or worktree, and a harness is for long builds. *Why: nothing of the reading outlasts the directive, and the coding agent is cheap and already reads a repository's rules.* Its message says it changes nothing, no file, no branch, no push, and asks for locations first and what each says in brief:
+
+- where the starting files are: `CLAUDE.md`, `AGENTS.md` and READMEs, at the root and in the directories coders will work in;
+- any irregular file about how the code base is run: coding practice, testing, publishing, releases or deploys, branches and pushes (`CONTRIBUTING`, `docs/`, dev skills, runbooks, CI workflows);
+- what each one governs.
+
+**The directive is `coding-<repository>.md` in your team's folder,** beside your role directives (`arc-new-team`). It gives the coders what they need to do things properly and where to look for each kind of information, and repeats nothing those files say. Each coder on the repository has it pinned beside `coders.md`, and a harness's prompt names it. *Why: a coder told where the rules are reads them, and a copy goes stale when they change.* For example:
+
+```
+# Coding in shop-api
+
+- Read CLAUDE.md first; it points into docs/dev/. Where this note and those files differ, they win.
+- Checks before you report: docs/dev/testing.md. Run only the tests your change touches.
+- Branches, commits and pushes: CONTRIBUTING.md. Releases and deploys: docs/release.md; they are not yours, so report that a change needs one.
+- A database change: read db/README.md before you write it.
+- If any of this is wrong or out of date, say so in your report.
+```
+
+**Once for each repository.** Look in `teams/` for its file first: another team may have written one, and you pin that. Inspect again when the repository's own guidance files change, or when a coder reports the directive out of date.
+
 ## What a coder's brief holds
 
 The task and its brief are the ones `arc-hand-down` describes. For code the brief also says, since paths and permissions are this arc's own:
@@ -39,7 +61,7 @@ The task and its brief are the ones `arc-hand-down` describes. For code the brie
 
 ## Starting, and what comes back
 
-**A coding worker** starts exactly as `arc-hand-down` starts a worker, as the coding agent the staffing note names, with `coders.md` pinned beside its task and brief. It reports with `teammate_send`, the send-only tool a coding agent holds in `teammate`'s place; the `arc` toolset on that start carries it too. Each start is a new chat of the same agent, so one coding agent serves many coders at once; the main chat creates them at setup.
+**A coding worker** starts exactly as `arc-hand-down` starts a worker, as the coding agent the staffing note names, with `coders.md` and the repository's directive pinned beside its task and brief. It reports with `teammate_send`, the send-only tool a coding agent holds in `teammate`'s place; the `arc` toolset on that start carries it too. Each start is a new chat of the same agent, so one coding agent serves many coders at once; the main chat creates them at setup.
 
 **A harness** starts as `acp-router` says, with its worktree as `cwd` and a `label`:
 
@@ -49,7 +71,7 @@ oc_sessions_spawn({ runtime: "acp", agentId: "claude", mode: "session", thread: 
                     cwd: "<the worktree>", label: "<its label>", title: "<a few words>", task: "<the prompt>" })
 ```
 
-- **Keep the prompt short.** It tells the harness to read its task, its brief and `coders.md` first, each by absolute path, and says what its last message must hold. *Why: a harness has no pins and its working directory is the worktree, and its last message, which returns to your chat by itself when its turn ends, is all you hear from it.*
+- **Keep the prompt short.** It tells the harness to read its task, its brief, `coders.md` and the repository's directive first, each by absolute path, and says what its last message must hold. *Why: a harness has no pins and its working directory is the worktree, and its last message, which returns to your chat by itself when its turn ends, is all you hear from it.*
 - **When the work is not good enough, prompt it again in the same session:** `teammate({ action: "send", label, message })`. A new session is for a new piece. *Why: it still holds everything it read.*
 - **You journal for it:** its start, and its result with the files it changed. *Why: a harness writes no journal, and the journal read by file is how anyone learns who worked on what.*
 - **A halt leaves a harness running,** and its result names it (`arc-stopping`). Ending one at once is the operator's, with `/acp cancel` in its chat.
@@ -86,10 +108,11 @@ The operator's word to every session that writes code in this arc.
 
 Starting a coder
 - [ ] `coding-setup.md` read, and the repository found where it says, or Fold checked before any clone
+- [ ] The repository inspected once, and its directive written in your team's folder, or found in another's
 - [ ] A worktree and a branch of its own, made, and named in the brief by absolute path
 - [ ] The brief says where the rules are, what must pass, which lock to take and when, whether it pushes, and what comes to you first
-- [ ] A coding worker: started as any worker, as the coding agent, with `coders.md` pinned beside its task and brief
-- [ ] A harness: its worktree as `cwd`, a label, and a prompt that names the task, the brief and `coders.md` and says what its last message holds
+- [ ] A coding worker: started as any worker, as the coding agent, with `coders.md` and the repository's directive pinned beside its task and brief
+- [ ] A harness: its worktree as `cwd`, a label, and a prompt that names the task, the brief, `coders.md` and the repository's directive and says what its last message holds
 - [ ] A deadline timer set
 
 A coder's result arrives

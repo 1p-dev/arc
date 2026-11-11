@@ -50,6 +50,7 @@ When the arc will code
 - [ ] The harnesses the operator wants set up and tested, each with its own skill, such as `claude-code-setup`
 - [ ] Who may push, and where
 - [ ] `coding-setup.md` for managers and `coders.md` for every coder written with the operator
+- [ ] Each repository is inspected, and its directive for coders written, by the manager whose part is code before coding starts there (`arc-coding`); setup records only where its rules are
 
 From design to the first manager
 - [ ] Your memory searched for what this operator and earlier projects have taught
