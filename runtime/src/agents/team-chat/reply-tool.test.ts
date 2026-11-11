@@ -4,8 +4,10 @@ import { SessionStore } from "../../config/sessions.js";
 import type { TeamChatRecord } from "../../sessions/team-chat.js";
 import { queueTrailingTeamChatGuidance } from "../pi-embedded-runner/team-chat-guidance.js";
 import { readAgentToolAllowlistSync, readAgentToolPolicySync } from "../tools/policy/allowlist.js";
+import { loadTools } from "../tools/policy/session-loaded-tools.js";
 import {
   chooseTeammateTool,
+  giveTeamChatReplyTool,
   sessionStartsTeammates,
   teamChatReplyTool,
   teammateSendToolOfAgent,
@@ -26,10 +28,13 @@ vi.mock("../tools/policy/allowlist.js", () => ({
   readAgentToolAllowlistSync: vi.fn(),
 }));
 
+vi.mock("../tools/policy/session-loaded-tools.js", () => ({ loadTools: vi.fn() }));
+
 const mockedPolicy = vi.mocked(readAgentToolPolicySync);
 const mockedAllowlist = vi.mocked(readAgentToolAllowlistSync);
 // The session row the choice reads; each test says what it holds.
 const mockedRow = vi.spyOn(SessionStore, "get");
+const mockedLoad = vi.mocked(loadTools);
 
 // The policy creation stores for the coding profile, and a worker-group agent's.
 const CODER = { profile: "coding", alsoAllow: ["read", "teammate_send"], deny: ["teammate"] };
@@ -58,12 +63,20 @@ const incoming: TeamChatRecord = {
 describe("which teammate tool a session takes", () => {
   it("is the one its agent holds when it holds only one, and teammate_send for a coding agent", () => {
     expect(chooseTeammateTool({ holdsSendInstead: true, allowlist: BOTH, entry: {} })).toBe("teammate_send");
-    expect(chooseTeammateTool({ holdsSendInstead: false, allowlist: new Set(["teammate"]), entry: STARTED })).toBe(
-      "teammate",
-    );
-    expect(chooseTeammateTool({ holdsSendInstead: false, allowlist: new Set(["teammate_send"]), entry: {} })).toBe(
-      "teammate_send",
-    );
+    expect(
+      chooseTeammateTool({
+        holdsSendInstead: false,
+        allowlist: new Set(["teammate"]),
+        entry: STARTED,
+      }),
+    ).toBe("teammate");
+    expect(
+      chooseTeammateTool({
+        holdsSendInstead: false,
+        allowlist: new Set(["teammate_send"]),
+        entry: {},
+      }),
+    ).toBe("teammate_send");
     // Neither, or a policy that could not be read: the wording every agent had before.
     expect(chooseTeammateTool({ holdsSendInstead: false, allowlist: new Set(), entry: STARTED })).toBe("teammate");
   });
@@ -132,7 +145,10 @@ describe("the tool a team message's receiver replies with", () => {
     );
     const text = (message: unknown) => String((message as { content?: unknown } | undefined)?.content);
 
-    const toCoder = queueTrailingTeamChatGuidance(() => {}, { teamChat: incoming, idempotencyKey: "d-1:guidance" });
+    const toCoder = queueTrailingTeamChatGuidance(() => {}, {
+      teamChat: incoming,
+      idempotencyKey: "d-1:guidance",
+    });
     expect(text(toCoder)).toContain('Use teammate_send(sessionKey="agent:main:main", message="<reply>")');
     expect(text(toCoder)).not.toContain("teammate(action=");
 
@@ -166,6 +182,141 @@ describe("the tool a team message's receiver replies with", () => {
       expect(built, file).toBe(1);
       expect(source.split("replyTool: teamChatReplyTool(").length - 1, file).toBe(1);
     }
+  });
+});
+
+// A placed manager, as roll 13 made one: Teams' member role on its row, started
+// by the main chat, and nothing loaded yet. A worker is the same row without it.
+const MANAGER_KEY = "agent:general:subagent:placed-manager";
+const WORKER_KEY = "agent:general:subagent:placed-worker";
+const toSession = (toSessionKey: string, extra: Partial<TeamChatRecord> = {}): TeamChatRecord => ({
+  ...incoming,
+  toAgentId: "general",
+  toSessionKey,
+  ...extra,
+});
+const text = (message: unknown) => String((message as { content?: unknown } | undefined)?.content);
+
+describe("the route names the tool the receiver holds, because the delivery gives it one first", () => {
+  // The rows the session store would hold, and a `loadTools` that writes them
+  // the way the real one does: names appended once, none twice.
+  let rows: Record<string, { role?: string; spawnedBy?: string; loadedTools?: string[] }>;
+
+  beforeEach(() => {
+    rows = {
+      [MANAGER_KEY]: { role: "manager", spawnedBy: "agent:main:main" },
+      [WORKER_KEY]: { role: "worker", spawnedBy: "agent:main:main" },
+    };
+    mockedPolicy.mockReset().mockImplementation((agentId) => (POLICIES[agentId] ?? null) as never);
+    mockedAllowlist.mockReset().mockImplementation((agentId) => ALLOWLISTS[agentId] ?? new Set());
+    mockedRow.mockReset().mockImplementation(((_path: string, key: string) => rows[key]) as never);
+    mockedLoad.mockReset().mockImplementation(async (_agentId, key, names) => {
+      const row = rows[key];
+      if (!row) {
+        // As the real one: no row, nothing written, nothing reported.
+        return { added: [], alreadyPresent: [] };
+      }
+      const held = new Set(row.loadedTools ?? []);
+      const added = names.filter((name) => !held.has(name));
+      if (added.length > 0) {
+        row.loadedTools = [...(row.loadedTools ?? []), ...added];
+      }
+      return { added, alreadyPresent: names.filter((name) => held.has(name)) };
+    });
+  });
+
+  it("a placed manager that holds neither is given teammate, and the route names it (roll 13)", async () => {
+    const record = toSession(MANAGER_KEY);
+    // Before the delivery wakes it the route is only a prediction.
+    expect(rows[MANAGER_KEY]?.loadedTools).toBeUndefined();
+
+    expect(await giveTeamChatReplyTool(record)).toBe("teammate");
+
+    expect(rows[MANAGER_KEY]?.loadedTools).toEqual(["teammate"]);
+    expect(teamChatReplyTool(record)).toBe("teammate");
+    const guidance = queueTrailingTeamChatGuidance(() => {}, {
+      teamChat: record,
+      idempotencyKey: "m-1:guidance",
+    });
+    expect(text(guidance)).toContain('Use teammate(action="send", sessionKey="agent:main:main", message="<reply>")');
+  });
+
+  it("a placed manager that loaded teammate_send keeps it: the route names teammate_send and nothing is loaded beside it", async () => {
+    rows[MANAGER_KEY] = { ...rows[MANAGER_KEY], loadedTools: ["teammate_send", "save_memory"] };
+    const record = toSession(MANAGER_KEY);
+
+    expect(teamChatReplyTool(record)).toBe("teammate_send");
+    expect(await giveTeamChatReplyTool(record)).toBe("teammate_send");
+
+    expect(rows[MANAGER_KEY]?.loadedTools).toEqual(["teammate_send", "save_memory"]);
+    const guidance = queueTrailingTeamChatGuidance(() => {}, {
+      teamChat: record,
+      idempotencyKey: "m-2:guidance",
+    });
+    expect(text(guidance)).toContain('Use teammate_send(sessionKey="agent:main:main", message="<reply>")');
+    expect(text(guidance)).not.toContain("teammate(action=");
+  });
+
+  it("a manager that holds teammate gets teammate, and a worker that holds neither is given teammate_send", async () => {
+    rows[MANAGER_KEY] = { ...rows[MANAGER_KEY], loadedTools: ["teammate"] };
+    expect(await giveTeamChatReplyTool(toSession(MANAGER_KEY))).toBe("teammate");
+    expect(teamChatReplyTool(toSession(MANAGER_KEY))).toBe("teammate");
+    expect(rows[MANAGER_KEY]?.loadedTools).toEqual(["teammate"]);
+
+    expect(await giveTeamChatReplyTool(toSession(WORKER_KEY))).toBe("teammate_send");
+    expect(rows[WORKER_KEY]?.loadedTools).toEqual(["teammate_send"]);
+    expect(teamChatReplyTool(toSession(WORKER_KEY))).toBe("teammate_send");
+    const guidance = queueTrailingTeamChatGuidance(() => {}, {
+      teamChat: toSession(WORKER_KEY),
+      idempotencyKey: "w-1:guidance",
+    });
+    expect(text(guidance)).toContain('Use teammate_send(sessionKey="agent:main:main", message="<reply>")');
+  });
+
+  it("a session that holds both is given nothing more, and the route names one of the two it holds", async () => {
+    rows[WORKER_KEY] = { ...rows[WORKER_KEY], loadedTools: ["teammate_send", "teammate"] };
+    expect(await giveTeamChatReplyTool(toSession(WORKER_KEY))).toBe("teammate");
+    expect(rows[WORKER_KEY]?.loadedTools).toEqual(["teammate_send", "teammate"]);
+    expect(teamChatReplyTool(toSession(WORKER_KEY))).toBe("teammate");
+  });
+
+  it("a coding agent, which holds teammate_send in teammate's place, is given teammate_send even as a manager", async () => {
+    rows["agent:coder:subagent:lead"] = { role: "manager", spawnedBy: "agent:main:main" };
+    const record = { ...incoming, toSessionKey: "agent:coder:subagent:lead" };
+    expect(await giveTeamChatReplyTool(record)).toBe("teammate_send");
+    expect(rows["agent:coder:subagent:lead"]?.loadedTools).toEqual(["teammate_send"]);
+    expect(teamChatReplyTool(record)).toBe("teammate_send");
+  });
+
+  it("gives nothing where the route names no tool the agent can hold", async () => {
+    // An agent whose policy holds neither of the pair, and one whose policy cannot be read.
+    mockedAllowlist.mockImplementation((agentId) => (agentId === "general" ? new Set(["read"]) : new Set()));
+    expect(await giveTeamChatReplyTool(toSession(MANAGER_KEY))).toBeUndefined();
+    mockedAllowlist.mockImplementation(() => {
+      throw new Error("config unreadable");
+    });
+    expect(await giveTeamChatReplyTool(toSession(MANAGER_KEY))).toBeUndefined();
+    expect(mockedLoad).not.toHaveBeenCalled();
+  });
+
+  it("gives nothing for a job task, an outgoing copy, a delivery with no session key or a session with no row", async () => {
+    const none = async (record: TeamChatRecord | undefined) => {
+      expect(await giveTeamChatReplyTool(record)).toBeUndefined();
+    };
+    await none(toSession(WORKER_KEY, { jobId: "job-1", taskId: "task-1" }));
+    await none(toSession(WORKER_KEY, { direction: "outgoing" }));
+    await none({ ...toSession(WORKER_KEY), toSessionKey: undefined });
+    await none(undefined);
+    expect(mockedLoad).not.toHaveBeenCalled();
+    // A session with no row has nowhere to hold it: the write reports nothing, so nothing is claimed.
+    await none(toSession("agent:general:subagent:no-row-yet"));
+    expect(mockedLoad).toHaveBeenCalledOnce();
+  });
+
+  it("never fails the delivery: a store that refuses the write leaves the route as it was", async () => {
+    mockedLoad.mockRejectedValue(new Error("store locked"));
+    expect(await giveTeamChatReplyTool(toSession(MANAGER_KEY))).toBeUndefined();
+    expect(teamChatReplyTool(toSession(MANAGER_KEY))).toBe("teammate");
   });
 });
 

@@ -19,6 +19,15 @@
  * A session that has already loaded one of the two keeps that one, so nothing
  * here makes it load the other beside it.
  *
+ * The route names what the session holds, so a session that holds neither is
+ * given the one it takes before the run its message wakes (`giveTeamChatReplyTool`,
+ * called by the delivery service). Without that the route only predicted: the
+ * model loaded the tool its standing text names (`teammate_send`, for every
+ * agent) and copied the call shape from the route (`teammate(action="send")`),
+ * and a placed manager's first reply was refused with `invalid_argument`
+ * (roll 13, 2026-11-11). The load and the route read the same pick,
+ * `teammateToolOfSession`, so they cannot differ.
+ *
  * The policy is read the way the not-found classifier and the turn visibility
  * read it: synchronously, from the config cached on its sources
  * (tools/policy/allowlist.ts). Any failure to read keeps `teammate`, the
@@ -29,8 +38,9 @@ import { SessionStore } from "../../config/sessions.js";
 import { resolveDefaultSessionStorePath } from "../../config/sessions/paths.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { isManagerRole } from "../../sessions/session-role.js";
-import type { TeamChatRecord, TeamChatReplyTool } from "../../sessions/team-chat.js";
+import { isTeamChatJobTask, type TeamChatRecord, type TeamChatReplyTool } from "../../sessions/team-chat.js";
 import { readAgentToolAllowlistSync, readAgentToolPolicySync } from "../tools/policy/allowlist.js";
+import { loadTools } from "../tools/policy/session-loaded-tools.js";
 import {
   holdsTeammateSendInstead,
   TEAMMATE_SEND_TOOL_NAME,
@@ -111,6 +121,41 @@ export function teamChatReplyTool(
 ): TeamChatReplyTool {
   const agentId = teamChat?.toAgentId;
   return agentId ? teammateToolOfSession({ agentId, sessionKey: teamChat.toSessionKey }) : TEAMMATE_TOOL_NAME;
+}
+
+/**
+ * Give the receiver of an incoming team message the tool its reply route names,
+ * when it holds neither: the one `teammateToolOfSession` returns, written to
+ * the session's row with `loadTools`, the store write `tools_load` makes. A
+ * session that holds one is already given it (the pick keeps what it loaded),
+ * so nothing is added beside it; an agent whose policy holds neither of the
+ * pair, or cannot be read, gets nothing, and the route keeps the wording every
+ * agent had before. Answers the tool the session holds afterwards, or nothing
+ * when it was not given one (no row to write to included).
+ *
+ * Called before the run starts: a tool written to the row of a session that is
+ * mid-run would not reach that run, and the route would name a tool its turn
+ * cannot call. Best effort and safe to repeat. Not for a job task: its route
+ * names `task_complete`.
+ */
+export async function giveTeamChatReplyTool(
+  teamChat: TeamChatRecord | undefined,
+): Promise<TeamChatReplyTool | undefined> {
+  const agentId = teamChat?.toAgentId;
+  const sessionKey = teamChat?.toSessionKey;
+  if (!teamChat || teamChat.direction !== "incoming" || isTeamChatJobTask(teamChat) || !agentId || !sessionKey) {
+    return undefined;
+  }
+  const tool = teammateToolOfSession({ agentId, sessionKey });
+  if (!agentHoldsTeammateTool(agentId, tool)) {
+    return undefined;
+  }
+  try {
+    const { added, alreadyPresent } = await loadTools(agentId, sessionKey, [tool]);
+    return added.length + alreadyPresent.length > 0 ? tool : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**

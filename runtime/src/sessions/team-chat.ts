@@ -475,6 +475,11 @@ export const TEAM_CHAT_OUTGOING_MARKER_LINE = new RegExp(
   `^\\[you → (?:sent(?: to agent "[^"\\r\\n]+")?|${CONTACT_HANDLE_PATTERN.source.slice(1, -1)})\\]$`,
 );
 
+/** Whether a delivery is a job task's: its route is the task tools, and names no messaging tool. */
+export function isTeamChatJobTask(teamChat: Pick<TeamChatRecord, "jobId" | "taskId">): boolean {
+  return Boolean(teamChat.jobId && teamChat.taskId);
+}
+
 /**
  * Route and etiquette are different things and only one of them may be rationed.
  *
@@ -514,7 +519,7 @@ export function buildTeamChatInboundSystemContext(
   const place = teamChat.team
     ? `You work in team ${JSON.stringify(teamChat.team.name)}${teamChat.team.role ? ` as ${teamChat.team.role}` : ""}; team_list shows its members. `
     : "";
-  if (teamChat.jobId && teamChat.taskId) {
+  if (isTeamChatJobTask(teamChat)) {
     // No correlation here: task_complete, task_fail and task_drop take neither
     // replyId nor replyTo, and an agent copies a `name=` it is offered into
     // its call, which the argument check then refuses.

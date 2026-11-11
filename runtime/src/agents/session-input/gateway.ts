@@ -38,7 +38,7 @@ import { beginPendingSessionTurn } from "../pi-embedded-runner/runs.js";
 import { isAuthorizedSessionAgent } from "../session-agent-authority.js";
 import { cancelArmedSteer } from "../steering-armed.js";
 import { steerIntoActiveRun, steerSystemEntryIntoActiveRun } from "../steering.js";
-import { teamChatReplyTool } from "../team-chat/reply-tool.js";
+import { giveTeamChatReplyTool, teamChatReplyTool } from "../team-chat/reply-tool.js";
 import { checkQueuedSteerUserPromptAnswer } from "../tools/user-prompt-answer-check.js";
 import {
   createSessionInputDeliveryService,
@@ -502,6 +502,13 @@ export function createGatewaySessionInputDeliveryService(params: {
       const finishRunRegistration = params.beforeRunTurn?.(item);
       let releasePendingTurn: (() => void) | undefined;
       try {
+        // A teammate's message wakes this session: it holds the tool the reply
+        // route will name before its run reads the row (reply-tool.ts). A
+        // delivery steered into a running session, or armed for the next run,
+        // never gets here, and its route stays what the pick predicts.
+        if (requiredTeamChatGuidanceKey(item) && input.kind === "user") {
+          await giveTeamChatReplyTool(input.teamChat?.record);
+        }
         const prepared =
           input.kind === "user" && input.attachments?.length
             ? await (params.prepareAttachments ?? prepareWorkspaceAttachmentInput)({
