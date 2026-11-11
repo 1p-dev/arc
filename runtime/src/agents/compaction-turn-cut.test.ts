@@ -565,15 +565,15 @@ describe("resolveKeptPartStart", () => {
       details: { displayText: text("steer") },
     } as unknown as SessionEntry;
     const entries = [user("u-0"), reply("a-0"), user("u-1"), reply("a-1"), steering, reply("a-2")];
-    const steeringTokens = sessionEntryToContextMessages(steering).reduce( // secret-scan-ok -- token count
+    const steeringSize = sessionEntryToContextMessages(steering).reduce(
       (sum, message) => sum + estimateTokens(message),
       0,
     );
-    expect(steeringTokens).toBeGreaterThan(0);
+    expect(steeringSize).toBeGreaterThan(0);
     // Uncounted, a-1 would fall one token short and the start would move on to u-1.
     expect(start(entries, "a-2", sizeOf(entries, "a-2", "a-1") + 1)).toEqual({
       firstKeptEntryId: "a-1",
-      keptTokens: sizeOf(entries, "a-2", "a-1") + steeringTokens, // secret-scan-ok -- token count
+      keptTokens: sizeOf(entries, "a-2", "a-1") + steeringSize, // secret-scan-ok -- token count
     });
   });
 
