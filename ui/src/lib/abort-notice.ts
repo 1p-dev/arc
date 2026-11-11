@@ -45,6 +45,13 @@ const INTERRUPTED_TURN_ROLLUP_KEY = "interrupted-turn";
 /** An abort notice as text, for a row that reaches the chat without its marker. */
 export const ABORT_NOTICE_RE = /\[Response interrupted[^\]]*\]/;
 
+const WHOLE_ABORT_NOTICE_RE = new RegExp(`^\\s*${ABORT_NOTICE_RE.source}\\s*$`);
+
+/** Whether a row's whole text is one abort notice: a row that is the notice, not a reply that quotes one. */
+export function isAbortNoticeText(text: string): boolean {
+  return WHOLE_ABORT_NOTICE_RE.test(text);
+}
+
 export type AbortNotice = {
   /** "Response interrupted: you stopped it". */
   line: string;

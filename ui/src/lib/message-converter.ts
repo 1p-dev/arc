@@ -14,6 +14,7 @@ import { localSourceKey, readLocalSource, type UiLocalSource } from "@/lib/local
 import { extractAttachmentManifest } from "./chat-attachment-store";
 import { isForgeBootstrapMessage } from "./forgeBootstrap";
 import { LEGACY_TRANSCRIPT_KEYS } from "./legacy-transcript-keys";
+import { isAbortNoticeText } from "./abort-notice";
 import { isHiddenKickoffMessage } from "./hiddenKickoff";
 import { isScheduledToolsLoadResult, isValidToolsLoadedMarker, unwrapToolsLoadCall } from "./tools-loaded";
 import { isToolResultOmission, type ToolResultOmission } from "./tool-result-omission";
@@ -963,6 +964,13 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
       // A row an older build wrote carries the metadata under the old key.
       const systemMeta = readSystemEntryMeta(raw.playerOneSystem ?? raw[LEGACY_TRANSCRIPT_KEYS.system]);
       if (systemMeta) entry.system = systemMeta;
+    }
+    // A Stop's notice stored before the runtime put a marker on the row is its
+    // bracketed text and nothing else. Transcripts still hold those rows, so
+    // one is routed as the notice it is: the badge then shows the row's own
+    // time, which a text part inside the reply above never had.
+    if (!entry.system && role === "assistant" && isAbortNoticeText(rawContentStr)) {
+      entry.system = { type: "abort", severity: "info" };
     }
 
     const teamChat = readTeamChatRecord((msg as Record<string, unknown>).teamChat);
@@ -2874,6 +2882,19 @@ function mergeConsecutiveAssistant(messages: RawChatMessage[]): RawChatMessage[]
     // utterance with its own time: never folded into the agent's reply, nor
     // into the line before it.
     if (msg.remoteLiveVoice || prev.remoteLiveVoice) {
+      result.push(msg);
+      continue;
+    }
+
+    // A system entry the runtime stored with the assistant role (a Stop's
+    // "[Response interrupted ...]" notice is one) is a notice, not another
+    // message of the reply. Merged in, it lost its marker and its own time: the
+    // badge was drawn from the notice's text alone and showed no time, and the
+    // reply's footer named the notice's `gateway-injected` model. The other way
+    // round the reply that followed took the notice's marker and was drawn as
+    // the notice. Kept apart, it is folded onto the row above as a timeline
+    // entry and drawn from its marker.
+    if (msg.system || prev.system) {
       result.push(msg);
       continue;
     }
