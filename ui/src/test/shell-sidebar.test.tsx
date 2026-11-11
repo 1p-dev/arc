@@ -817,8 +817,10 @@ describe("the footer", () => {
     render(<Harness />);
     const trashButton = screen.getByRole("button", { name: "Trash, 3 chats" });
     expect(trashButton).toHaveAttribute("title", "Trash (3)");
-    // As tall as the account card beside it, so the two hover as equals.
-    expect(trashButton.className).toContain("self-stretch");
+    // As tall as the account card beside it, so the two hover as equals. The
+    // row's flex item is the context menu's wrapper, not the button, so the
+    // wrapper is what stretches; a stretch on the button alone did nothing.
+    expect(trashButton.parentElement?.className).toContain("self-stretch");
     expect(trashButton.className).toContain("min-h-8 w-11");
     expect(trashButton).toHaveTextContent("3");
     expect(trashButton).not.toHaveAttribute("aria-current");

@@ -131,14 +131,16 @@ export function SidebarUserCard({
         />
       </DropdownMenu>
       {trashCount > 0 && (
-        <TrashIconContextMenu onEmpty={() => setEmptyTrashOpen(true)}>
+        // The menu's wrapper is the row's flex item, so it is what stretches to
+        // the card's height; the button fills it (the wrapper is a flex row).
+        <TrashIconContextMenu className="self-stretch" onEmpty={() => setEmptyTrashOpen(true)}>
           <button
             type="button"
             data-sidebar-touch-target
             onClick={() => navigateAfterSidebarReveal("/trash")}
             aria-current={onTrash ? "page" : undefined}
             className={cn(
-              "relative flex shrink-0 items-center justify-center self-stretch rounded-[10px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-ring",
+              "relative flex shrink-0 items-center justify-center rounded-[10px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-ring",
               // The row's height is the card's; the button stretches to it,
               // never shorter than a compact control (or a phone's 44px reach).
               drawer ? "min-h-11 w-11" : "min-h-8 w-11",
