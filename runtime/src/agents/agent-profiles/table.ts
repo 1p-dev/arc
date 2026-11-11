@@ -91,9 +91,9 @@ export type AgentProfileDefinition = {
    * Set when the lists above are the whole of what the profile's agent starts
    * with: none of the shared nano layer is added back, and the agent's own
    * prompt-config.json only adds to them. Such a profile is read from the
-   * agent's chosen row (chosen.ts). The other profiles' skills and loaded
-   * tools are still looked up by the agent's id, as before profiles, until
-   * the plan's last phase.
+   * agent's row (row.ts), which only a creator gives it. The other profiles'
+   * skills and loaded tools are still looked up by the agent's id, as before
+   * profiles, until the plan's last phase.
    */
   readonly exact?: true;
   /** The role template (`assets/workspace-templates/roles/<name>.md`) its agent gets when its creator writes no role. */

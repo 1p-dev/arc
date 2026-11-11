@@ -522,13 +522,25 @@ export function runPlayerOneBootSequence({
       if (projectLinksAdded > 0) {
         log.info(`[projects] linked ${projectLinksAdded} orphan agent(s) to Default Project`);
       }
-      // Every registered agent nobody chose a profile for keeps a guessed row
-      // in agent_profiles (agents/agent-profiles/fill.ts). After provisioning,
-      // whose tool sweep settles what the guess reads; a failure here costs
-      // the record only, since a guessed row decides nothing yet.
+      // An agent's row in agent_profiles is its profile, and the fill writes
+      // one for a registered agent that has none (agents/agent-profiles/fill.ts).
+      // After provisioning, whose tool sweep settles what the guess reads; a
+      // failure here leaves such an agent answered by the guess until the next
+      // boot. Every boot it runs, it says how many agents' guessed rows decide
+      // another profile than their facts alone, zero included, and names each.
       signal.throwIfAborted();
       try {
         const profileFill = await bootTime("agent-profiles:fill", () => fillGuessedAgentProfiles());
+        if (!profileFill.registryUnreadable) {
+          log.info(
+            `[agent-profiles] evt=agent-profile-rows agents=${profileFill.agents} differ=${profileFill.rowsDiffer.length}`,
+          );
+        }
+        for (const difference of profileFill.rowsDiffer) {
+          log.info(
+            `[agent-profiles] evt=agent-profile-row-differs agent=${difference.agentId} row=${difference.row} facts=${difference.facts}`,
+          );
+        }
         if (profileFill.changed > 0) {
           log.info(`[agent-profiles] changed ${profileFill.changed} guessed agent profile row(s)`);
         }

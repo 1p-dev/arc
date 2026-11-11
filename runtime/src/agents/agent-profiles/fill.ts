@@ -1,17 +1,25 @@
 /**
- * The boot step that keeps a `guessed` row in `agent_profiles` for every
- * registered agent nobody chose a profile for: the one-time fill for an
- * instance from before profiles were stored, and the refresh after it. An
- * agent registered since has its row already (`agent-record/settle.ts`), the
- * same guess, so this finds nothing to write for it.
+ * The boot step that gives every registered agent a row in `agent_profiles`
+ * when it has none that decides its profile, and says which agents' rows
+ * decide another profile than the facts alone would.
  *
- * An agent with no row gets the profile and worker kind it is worked out to
- * have today (`guess.ts`). A guessed row that says something else is
- * refreshed, so a boot of an older image and back, or a change to the agent's
- * registration, cannot leave a stale guess behind. A guessed row whose agent
- * is no longer registered is removed: an older image deletes an agent without
- * knowing this table. A chosen row is never written, refreshed or removed
- * here, whatever it says and whether or not its agent is registered.
+ * WHAT IT WRITES. An agent whose row gives no profile (no row, a guessed
+ * `public` one, or one naming a profile this image does not know; `row.ts`)
+ * gets the profile and worker kind it is worked out to have (`guess.ts`) as a
+ * guessed row: the one-time fill for an instance from before profiles were
+ * stored, and the catch for an agent whose row could not be written when it
+ * was registered (`agent-record/settle.ts` writes it then). A row that gives a
+ * profile is the agent's profile (`resolve.ts`) and is not written here,
+ * chosen or guessed. A guessed row whose agent is no longer registered is
+ * removed. A chosen row is never written or removed here, whatever it says
+ * and whether or not its agent is registered.
+ *
+ * WHAT IT REPORTS. Before anything is written, every registered agent whose
+ * guessed row decides another profile than its facts alone give
+ * (`rowsDiffer`), for the boot to log with the count. Until the row decided,
+ * the facts did, so these are the agents whose profile the row changed: a
+ * registration edited by hand since its row was written, say. Nothing is done
+ * about them.
  *
  * The same pass undoes one thing creation used to do. It read an agent's card
  * for words such as "testing", "qa" or "bug", called a match a debugger, and
@@ -20,30 +28,31 @@
  * Player One jobs on every call (operator, 2026-11-11). The inference no
  * longer answers "debugger" from words, but a list already written is the
  * agent's own and outranks the defaults. So when a worker's row is written
- * here for the first time, or refreshed from a guessed "debugger" to another
- * kind, those skills leave its force-loaded list. A guessed `public` row
- * refreshed to a worker's counts as the first: the agent had no worker row
- * before. That is once an agent: the row then says what it is, and an
- * operator who wants the skill on an agent adds it in the Prompt tab
- * afterwards and it stays. The built-in Debugger is a debugger by its id and
- * is never touched. The removal comes before the row, so one that fails is
- * tried again on the next boot. An agent registered by
- * this build has its row from that moment, so the settling makes the same
+ * here, those skills leave its force-loaded list. That is once an agent: the
+ * row then says what it is, and an operator who wants the skill on an agent
+ * adds it in the Prompt tab afterwards and it stays. The built-in Debugger is
+ * a debugger by its id and is never touched. The removal comes before the
+ * row, so one that fails is tried again on the next boot. An agent registered
+ * by this build has its row from that moment, so the settling makes the same
  * removal when it writes that row (`agent-record/settle.ts`): an import or a
  * restore brings the prompt-config.json of an agent from before the rows were
  * written, and the fill would never reach it.
  *
  * It runs after core agents are provisioned (gateway/player-one-boot.ts), so
  * the tool sweep has settled the facts the guess reads. One read of the table
- * decides what to write, and a boot with nothing to change writes nothing.
- * The writes are one transaction on the write slot.
+ * decides what to write; the cards are read only when there is a row to
+ * write, and a boot with nothing to change writes nothing. The writes are one
+ * transaction on the write slot.
  */
 
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import { resolveAgentWorkspaceDir } from "../agent-scope.js";
 import { removeForceLoadedSkillsFromConfig } from "../prompt-config/config.js";
+import type { AgentProfile } from "../registry/builtin-profiles.js";
 import { getAllAgentProfiles } from "../registry/profiles.js";
 import { guessAgentProfile, listRegisteredAgentIds } from "./guess.js";
+import { resolveAgentProfileIdFromRow } from "./resolve.js";
+import { profileOfRow, type StoredProfileRow } from "./row.js";
 import {
   type AgentProfileChoice,
   type AgentProfileEntry,
@@ -51,10 +60,14 @@ import {
   listStoredAgentProfileRows,
   writeGuessedAgentProfiles,
 } from "./store.js";
+import type { AgentProfileId } from "./table.js";
 import { WORKER_KINDS } from "./worker-kinds.js";
 
+/** An agent whose guessed row decides another profile than its facts alone give. */
+export type AgentProfileRowDifference = { agentId: string; row: AgentProfileId; facts: AgentProfileId };
+
 export type FillGuessedAgentProfilesResult = {
-  /** Rows written, refreshed or removed. */
+  /** Rows written or removed. */
   changed: number;
   /** Agents whose guess threw, and why; the others are still filled. */
   failed: Array<{ agentId: string; reason: string }>;
@@ -62,25 +75,21 @@ export type FillGuessedAgentProfilesResult = {
   registryUnreadable: boolean;
   /** Agents whose saved force-loaded list lost the debugger's core skills. */
   debuggerSkillsRemoved: string[];
+  /** Registered agents looked at. */
+  agents: number;
+  /** Agents whose guessed row decides another profile than their facts, as the rows were before this pass. */
+  rowsDiffer: AgentProfileRowDifference[];
 };
 
 /**
  * Was this worker made a debugger by the words on its card? True for a worker
- * that is not one now and either has no worker row yet or has a guessed row
- * that says "debugger". No worker row is no row at all (an agent from before
- * profiles were stored) or a `public` one, which the removal never followed:
- * an earlier build recorded the instance's default jail as the agent's own,
- * and this one refreshes that row to the agent's worker row.
+ * that is not one now and has no row that gives it a profile: no row at all
+ * (an agent from before profiles were stored), or a guessed `public` one,
+ * which the removal never followed (an earlier build recorded the instance's
+ * default jail as the agent's own).
  */
-export function wasGuessedDebuggerFromWords(
-  row: { readonly profile: string; readonly workerKind?: string | null } | undefined,
-  guess: AgentProfileChoice,
-): boolean {
-  return (
-    guess.profile === "worker" &&
-    guess.workerKind !== "debugger" &&
-    (!row || row.profile === "public" || row.workerKind === "debugger")
-  );
+export function wasGuessedDebuggerFromWords(row: StoredProfileRow | undefined, guess: AgentProfileChoice): boolean {
+  return guess.profile === "worker" && guess.workerKind !== "debugger" && (!row || profileOfRow(row) === undefined);
 }
 
 /**
@@ -91,7 +100,7 @@ export function wasGuessedDebuggerFromWords(
  */
 export async function removeDebuggerSkillsGuessedFromWords(
   agentId: string,
-  row: { readonly profile: string; readonly workerKind?: string | null } | undefined,
+  row: StoredProfileRow | undefined,
   guess: AgentProfileChoice,
   config: () => PlayerOneConfig,
 ): Promise<string[]> {
@@ -108,15 +117,19 @@ export async function removeDebuggerSkillsGuessedFromWords(
 export async function fillGuessedAgentProfiles(): Promise<FillGuessedAgentProfilesResult> {
   const registered = listRegisteredAgentIds();
   if (registered === null) {
-    return { changed: 0, failed: [], registryUnreadable: true, debuggerSkillsRemoved: [] };
+    return { changed: 0, failed: [], registryUnreadable: true, debuggerSkillsRemoved: [], agents: 0, rowsDiffer: [] };
   }
   const rows = new Map(listStoredAgentProfileRows().map((row) => [row.agentId, row]));
-  // One read of the registered cards for the whole pass: the worker kind is
-  // guessed from the card, and looking each up alone reads the registry anew.
-  const cards = new Map(getAllAgentProfiles().map((card) => [card.agentId, card]));
+  // One read of the registered cards for the whole pass, and only on a pass
+  // that has a row to write: the worker kind is guessed from the card, and
+  // looking each up alone reads the registry anew.
+  let cards: Map<string, AgentProfile> | undefined;
+  const cardOf = (agentId: string) =>
+    (cards ??= new Map(getAllAgentProfiles().map((card) => [card.agentId, card]))).get(agentId);
   const guesses: AgentProfileEntry[] = [];
   const failed: FillGuessedAgentProfilesResult["failed"] = [];
   const debuggerSkillsRemoved: string[] = [];
+  const rowsDiffer: AgentProfileRowDifference[] = [];
   // Read once, and only on a pass that has such a row to write.
   let config: PlayerOneConfig | undefined;
   for (const agentId of registered) {
@@ -126,19 +139,24 @@ export async function fillGuessedAgentProfiles(): Promise<FillGuessedAgentProfil
       continue;
     }
     try {
-      const guess = guessAgentProfile(agentId, cards.get(agentId));
-      if (!row || row.profile !== guess.profile || row.workerKind !== (guess.workerKind ?? null)) {
-        const removed = await removeDebuggerSkillsGuessedFromWords(
-          agentId,
-          row,
-          guess,
-          () => (config ??= loadConfig()),
-        );
-        if (removed.length > 0) {
-          debuggerSkillsRemoved.push(agentId);
+      if (row && profileOfRow(row)) {
+        const byRow = resolveAgentProfileIdFromRow(agentId, row);
+        const facts = resolveAgentProfileIdFromRow(agentId, undefined);
+        if (byRow !== facts) {
+          rowsDiffer.push({ agentId, row: byRow, facts });
         }
-        guesses.push({ agentId, ...guess });
+        continue;
       }
+      const guess = guessAgentProfile(agentId, cardOf(agentId));
+      if (row && row.profile === guess.profile && row.workerKind === (guess.workerKind ?? null)) {
+        // A guessed public row for an agent that is public all the same.
+        continue;
+      }
+      const removed = await removeDebuggerSkillsGuessedFromWords(agentId, row, guess, () => (config ??= loadConfig()));
+      if (removed.length > 0) {
+        debuggerSkillsRemoved.push(agentId);
+      }
+      guesses.push({ agentId, ...guess });
     } catch (error) {
       failed.push({ agentId, reason: error instanceof Error ? error.message : String(error) });
     }
@@ -148,5 +166,5 @@ export async function fillGuessedAgentProfiles(): Promise<FillGuessedAgentProfil
     .filter((row) => row.provenance === "guessed" && !registeredIds.has(row.agentId))
     .map((row) => row.agentId);
   const changed = await writeGuessedAgentProfiles({ guesses, gone });
-  return { changed, failed, registryUnreadable: false, debuggerSkillsRemoved };
+  return { changed, failed, registryUnreadable: false, debuggerSkillsRemoved, agents: registered.length, rowsDiffer };
 }

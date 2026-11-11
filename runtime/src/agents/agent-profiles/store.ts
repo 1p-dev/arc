@@ -3,11 +3,11 @@
  *
  * One row per agent says which profile it has, which kind of worker it is when
  * it is one, and where that came from. A `chosen` row was given to the agent
- * by whoever created or changed it, and it decides (`resolve.ts`). A `guessed`
- * row is what was worked out from the agent's registration, when it was
- * registered (`agent-record/settle.ts`) or by the boot's fill (`fill.ts`): a
- * record of what the agent is today, not yet an authority, and refreshed while
- * the inference still exists.
+ * by whoever created or changed it. A `guessed` row is what was worked out
+ * from the agent's registration, when it was registered
+ * (`agent-record/settle.ts`) or by the boot's fill for an agent with none
+ * (`fill.ts`). Either decides the agent's profile (`resolve.ts`, `row.ts`),
+ * and neither is refreshed from the facts.
  *
  * The schema, and why the table has no project column, is in
  * `player-one-db/agent-profiles-schema.ts`. Agent ids are validated at the
@@ -116,9 +116,12 @@ export async function recordChosenAgentProfile(entry: AgentProfileEntry): Promis
 
 /**
  * The boot fill's one write: each guess is recorded when the agent has no row
- * and refreshed when its guessed row says something else, and the guessed rows
- * of the agents in `gone` are removed. A chosen row is never touched, whatever
- * is passed: both statements say so themselves. Returns how many rows changed.
+ * and written over its guessed row when that says something else, and the
+ * guessed rows of the agents in `gone` are removed. The fill passes only
+ * agents whose row gives no profile (`fill.ts`); the settling of a built-in
+ * agent passes its own (`agent-record/settle.ts`). A chosen row is never
+ * touched, whatever is passed: both statements say so themselves. Returns how
+ * many rows changed.
  */
 export async function writeGuessedAgentProfiles(params: {
   guesses: readonly AgentProfileEntry[];

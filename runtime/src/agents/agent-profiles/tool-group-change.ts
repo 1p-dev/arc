@@ -9,18 +9,18 @@
  * override takes the choice back, and the row is again what the agent is
  * worked out to be, as a guessed one.
  *
- * Today the inference reads the stored group first, so the row says what the
- * resolver would have answered anyway, with one exception: an agent whose
- * profile was chosen at creation (a coding agent) and whose group the operator
- * then changes has the new group's profile, where it kept the old one. When
- * the rows become the authority and are no longer refreshed from the facts,
- * this is what keeps a row in step with the Tools tab.
+ * The row is the agent's profile (`resolve.ts`) and is not refreshed from the
+ * facts, so this is what keeps it in step with the Tools tab. An agent whose
+ * profile was chosen at creation (a coding agent) and whose group the
+ * operator then changes has the new group's profile.
  *
  * A save that keeps the group records nothing: a coding agent whose operator
  * gives one tool back is still a coding agent.
  *
- * Neither function throws. The tool change is stored by then, and a row that
- * could not be written is what the resolver answers without: the inference.
+ * Neither function throws. The tool change is stored by then. A row that could
+ * not be written leaves the one the agent had, which still decides its
+ * profile, and the failure is logged; the boot's fill names a guessed row that
+ * then differs from the facts (`fill.ts`).
  */
 
 import { formatErrorMessage } from "../../infra/errors.js";

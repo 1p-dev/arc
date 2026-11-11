@@ -17,9 +17,9 @@ import {
   type PromptConfig,
 } from "../prompt-config/config.js";
 import { listGroups, resolveTools } from "../tools/policy/agent-groups.js";
-import { chosenExactProfile } from "./chosen.js";
 import { planProfiledCreation, profileRoleText, profiledToolPolicy } from "./creation.js";
 import { NANO_BASELINE, SECURITY } from "./layers.js";
+import { exactAgentProfile } from "./row.js";
 import { deleteAgentProfileRow, recordChosenAgentProfile, writeGuessedAgentProfiles } from "./store.js";
 import { AGENT_PROFILE_IDS, AGENT_PROFILES } from "./table.js";
 
@@ -251,26 +251,28 @@ describe("an agent the coding profile was chosen for", () => {
     expect(getEffectiveToolsConfig(active(), "kit", true)).toEqual(getEffectiveToolsConfig(active(), "pip", true));
   });
 
-  it("is read from a chosen row only: a guessed row, a worker's row and no row move nothing", async () => {
+  it("is read from the agent's row, chosen or guessed: a worker's row and no row move nothing", async () => {
     const plain = getEffectiveSkillsConfig(active(), "pip", false);
+    // Nothing an agent is worked out to be is coding, so no such guessed row is
+    // written; the row decides all the same, whatever its provenance.
     await writeGuessedAgentProfiles({ guesses: [{ agentId: "pip", profile: "coding" }] });
-    expect(chosenExactProfile("pip")).toBeUndefined();
-    expect(getEffectiveSkillsConfig(active(), "pip", false)).toEqual(plain);
+    expect(exactAgentProfile("pip")).toBe(AGENT_PROFILES.coding);
+    expect(getEffectiveSkillsConfig(active(), "pip", false)).toEqual(getEffectiveSkillsConfig(active(), "kit", false));
 
     deleteAgentProfileRow("pip");
     await recordChosenAgentProfile({ agentId: "pip", profile: "worker" });
-    expect(chosenExactProfile("pip")).toBeUndefined();
+    expect(exactAgentProfile("pip")).toBeUndefined();
     expect(getEffectiveSkillsConfig(active(), "pip", false)).toEqual(plain);
     expect(getEffectiveSkillsConfig(storing(["job-worker-code"]), "pip", false).forceLoaded).toContain("nano-loop");
 
-    // The reserved system agents have no chosen profile, whatever a row says.
+    // The reserved system agents have no row's profile, whatever a row says.
     await recordChosenAgentProfile({ agentId: "passthrough", profile: "coding" });
-    expect(chosenExactProfile("passthrough")).toBeUndefined();
+    expect(exactAgentProfile("passthrough")).toBeUndefined();
   });
 
   it("falls back to the wider lists its id names, never to an error, while 1p.db cannot be read", () => {
     getPlayerOneDb().exec("DROP TABLE agent_profiles");
-    expect(chosenExactProfile("kit")).toBeUndefined();
+    expect(exactAgentProfile("kit")).toBeUndefined();
     expect(getEffectiveSkillsConfig(active(), "kit", false)).toEqual(getEffectiveSkillsConfig(active(), "pip", false));
   });
 });

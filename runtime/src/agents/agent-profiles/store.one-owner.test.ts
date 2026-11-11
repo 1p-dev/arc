@@ -8,13 +8,13 @@ import { AGENT_PROFILES_TABLE } from "./store.js";
  * One owner for the `agent_profiles` table of 1p.db: `store.ts` makes every
  * read and write of it.
  *
- * What a reader may do with a row depends on where it came from: a chosen row
- * decides, a guessed one is a record, and a profile a later image wrote reads
- * as no row. Those rules are in the store's functions and nowhere in the
- * table, so a second module with SQL of its own gets the rows without them: a
- * guess taken for a choice, or a later image's value written over. A source
- * check, because a behaviour test covers only the readers somebody wrote a
- * case for.
+ * What a reader or writer may do with a row depends on where it came from: a
+ * guess never replaces a choice, and a profile a later image wrote reads as no
+ * row. Those rules are in the store's functions and nowhere in the table, so a
+ * second module with SQL of its own gets the rows without them: a choice
+ * written over by a guess, or a later image's value read as this one's. A
+ * source check, because a behaviour test covers only the readers somebody
+ * wrote a case for.
  */
 
 const here = path.dirname(fileURLToPath(import.meta.url));

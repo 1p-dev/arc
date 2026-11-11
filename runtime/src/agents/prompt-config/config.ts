@@ -25,8 +25,8 @@ import * as path from "path";
 import { normalizeLegacySkillIds } from "../../canon/legacy-names.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { runTasksWithConcurrency } from "../../utils/run-with-concurrency.js";
-import { chosenExactProfile } from "../agent-profiles/chosen.js";
 import { NANO_BASELINE, SANDBOX_REQUIRED, SECURITY } from "../agent-profiles/layers.js";
+import { exactAgentProfile } from "../agent-profiles/row.js";
 import {
   AGENT_PROFILES,
   UNKEYED_FORCE_LOADED_SKILLS,
@@ -677,12 +677,12 @@ export function getDefaultHintedTools(agentId: string): string[] {
 
 /**
  * The tools an agent loads from its first call and is hinted when its
- * prompt-config.json names none: its chosen exact profile's (the coding
- * profile's file and shell tools), else the ones its id names. For a caller
- * that knows the agent is not jailed.
+ * prompt-config.json names none: those of the exact profile its row names (the
+ * coding profile's file and shell tools), else the ones its id names. For a
+ * caller that knows the agent is not jailed.
  */
 export function getAgentDefaultTools(agentId: string): ToolsConfig {
-  const exact = chosenExactProfile(agentId);
+  const exact = exactAgentProfile(agentId);
   return exact
     ? { forceLoaded: [...exact.forceLoadedTools], hinted: [...exact.hintedTools] }
     : { forceLoaded: getDefaultForceLoadedTools(agentId), hinted: getDefaultHintedTools(agentId) };
@@ -802,12 +802,12 @@ export function getEffectiveSkillsConfig(
     return { forceLoaded: [], hinted: [] };
   }
   const skills = config.skills ?? { forceLoaded: [], hinted: [] };
-  // An exact profile somebody chose for the agent (the coding profile): its
+  // The exact profile the agent's row names (the coding profile): its
   // lists are the whole of what the agent carries, so they stand in for the
   // ones its id names, and a stored list adds to them with none of the shared
   // nano layer put back. The jail comes first: a jailed agent's lists are the
   // jail's, whatever its row says.
-  const exact = isSandbox ? undefined : chosenExactProfile(agentId);
+  const exact = isSandbox ? undefined : exactAgentProfile(agentId);
   // Sandboxed agents use the dedicated kernel set, never the full nano
   // baseline or nano-agent-security. Hints stay empty because they leak
   // platform internals to the customer-facing LLM.

@@ -139,6 +139,8 @@ vi.mock("../agents/agent-profiles/fill.js", () => ({
     failed: [],
     registryUnreadable: false,
     debuggerSkillsRemoved: [],
+    agents: 3,
+    rowsDiffer: [],
   }),
 }));
 vi.mock("../teams/boot.js", () => ({
@@ -296,6 +298,11 @@ async function bootAndSettle(cfg: PlayerOneConfig): Promise<void> {
   }
 }
 
+/** What the boot logged about the agents' profile rows. */
+function profileRowLines(): unknown[] {
+  return log.info.mock.calls.flat().filter((m) => typeof m === "string" && m.includes("evt=agent-profile-row"));
+}
+
 /** The provisioning job's tail does real file reads; give one of its steps the IO turns to land. */
 async function settleStep(name: string): Promise<void> {
   for (let i = 0; i < 400 && !stepMocks.order.includes(name); i += 1) {
@@ -437,6 +444,40 @@ describe("runPlayerOneBootSequence", () => {
     // The step after it in the same job still ran, and no boot job failed.
     expect(stepMocks.order.indexOf("agent-profiles-fill")).toBeLessThan(stepMocks.order.indexOf("init-updates"));
     expect(bootJobLines.filter((line) => line.includes(BOOT_JOB_EVENTS.failed))).toEqual([]);
+  });
+
+  it("says how many agents' guessed profile rows decide another profile than their facts, zero included", async () => {
+    writeFileSync(join(workspace, "BOOTSTRAP.md"), "# bootstrap", "utf-8");
+    await bootAndSettle(cfgWithWorkspace());
+    await settleStep("init-updates");
+
+    expect(profileRowLines()).toEqual(["[agent-profiles] evt=agent-profile-rows agents=3 differ=0"]);
+  });
+
+  it("names each agent whose guessed profile row decides another profile than its facts", async () => {
+    writeFileSync(join(workspace, "BOOTSTRAP.md"), "# bootstrap", "utf-8");
+    vi.mocked(fillGuessedAgentProfiles).mockImplementationOnce(async () => {
+      stepMocks.order.push("agent-profiles-fill");
+      return {
+        changed: 0,
+        failed: [],
+        registryUnreadable: false,
+        debuggerSkillsRemoved: [],
+        agents: 4,
+        rowsDiffer: [
+          { agentId: "scout", row: "worker", facts: "coordinator" },
+          { agentId: "lead", row: "main", facts: "worker" },
+        ],
+      };
+    });
+    await bootAndSettle(cfgWithWorkspace());
+    await settleStep("init-updates");
+
+    expect(profileRowLines()).toEqual([
+      "[agent-profiles] evt=agent-profile-rows agents=4 differ=2",
+      "[agent-profiles] evt=agent-profile-row-differs agent=scout row=worker facts=coordinator",
+      "[agent-profiles] evt=agent-profile-row-differs agent=lead row=main facts=worker",
+    ]);
   });
 
   it("hands its background steps to the boot jobs: a close straight after boot stops the delayed ones before they run", async () => {

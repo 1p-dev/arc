@@ -18,7 +18,7 @@
  * are written once the registration is durable, with everything else that is
  * settled then (`agent-record/settle.ts`). The resolver decides the
  * agent's prompt blocks, and an exact profile's row (the coding profile) also
- * decides its skills and loaded tools (`chosen.ts`), so nothing of those is
+ * decides its skills and loaded tools (`row.ts`), so nothing of those is
  * stored. The rest is not yet read from the row, so creation stores it where
  * it is read today: the tool group, the denied names, the profile's own
  * left-out tools among them, and the tools it holds in place of others, as

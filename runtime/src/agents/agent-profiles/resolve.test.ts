@@ -8,14 +8,15 @@ import { clearAgentProfileCache } from "../agent-registry.js";
 import { invalidateAgentLocalResourcePrincipalCache } from "../policy/local-resource-principal.js";
 import { loadToolConfigCache } from "../tools/registry/agent-tool-config.js";
 import { guessAgentProfileId, inferAgentProfile, invalidateAgentProfileFactsCache } from "./guess.js";
-import { resolveAgentProfileId, resolveAgentPromptBlocks } from "./resolve.js";
+import { resolveAgentProfileId, resolveAgentProfileIdFromRow, resolveAgentPromptBlocks } from "./resolve.js";
 import { recordChosenAgentProfile, writeGuessedAgentProfiles } from "./store.js";
 import { AGENT_PROFILES } from "./table.js";
 
 /**
  * Which profile an agent has: the reserved system agents' fixed by their id,
- * the jail's when it is jailed, then the chosen one, and the inferred one when
- * nobody chose. A guessed row is a record of the inference and decides nothing.
+ * the jail's when it is jailed, then its row, chosen or guessed, and the
+ * inferred one when it has no row that gives a profile. A guessed `public`
+ * row gives none.
  */
 
 const base = { agentId: "scout", sandboxed: false, isDefault: false };
@@ -153,9 +154,27 @@ describe("resolveAgentProfileId", () => {
     expect(resolveAgentProfileId("main")).toBe("main");
   });
 
-  it("does not take a guessed row for an answer: the inference decides, as before profiles were stored", async () => {
+  it("takes a guessed row for its answer, as it takes a chosen one, over what the facts would give now", async () => {
+    // Nothing about "scout" says coordinator: no stored group, a coding tool base.
+    expect(guessAgentProfileId("scout")).toBe("worker");
     await writeGuessedAgentProfiles({ guesses: [{ agentId: "scout", profile: "coordinator" }] });
+    expect(resolveAgentProfileId("scout")).toBe("coordinator");
+    expect(resolveAgentProfileIdFromRow("scout", { profile: "coordinator", provenance: "guessed" })).toBe(
+      "coordinator",
+    );
+    expect(resolveAgentProfileIdFromRow("scout", undefined)).toBe("worker");
+  });
+
+  it("reads a guessed public row on an agent out of the jail as no row, and a chosen one as public", async () => {
+    // What a jail since lifted leaves, or an earlier build under the instance's default jail.
+    await writeGuessedAgentProfiles({ guesses: [{ agentId: "scout", profile: "public" }] });
     expect(resolveAgentProfileId("scout")).toBe("worker");
+    expect(resolveAgentProfileIdFromRow("scout", { profile: "public", provenance: "guessed" })).toBe("worker");
+
+    // Teams refuse an agent of the public profile, sandboxed or not (teams/eligibility.ts).
+    await recordChosenAgentProfile({ agentId: "scout", profile: "public" });
+    expect(resolveAgentProfileId("scout")).toBe("public");
+    expect(resolveAgentProfileIdFromRow("scout", { profile: "public", provenance: "chosen" })).toBe("public");
   });
 
   it("infers when the chosen row names a profile this image does not know", () => {
@@ -182,9 +201,9 @@ describe("resolveAgentProfileId", () => {
     const unregister = registerLogTransport((record) => {
       records.push(JSON.stringify(record));
     });
-    const said = () => records.filter((record) => record.includes("chosen profiles could not be read"));
+    const said = () => records.filter((record) => record.includes("profile rows could not be read"));
     try {
-      // The control: with the table there, the chosen row is what decides.
+      // The control: with the table there, the row is what decides.
       await recordChosenAgentProfile({ agentId: "scout", profile: "coordinator" });
       expect(resolveAgentProfileId("scout")).toBe("coordinator");
 

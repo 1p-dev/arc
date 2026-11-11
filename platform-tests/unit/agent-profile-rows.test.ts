@@ -2,15 +2,16 @@
  * The agent_profiles rows of agents made the real way, and what they change:
  * nothing an existing agent carries.
  *
- * Phase 1 of agent profiles (private-repo/1p/plans/agent-profiles/PLAN.md)
- * keeps a row in 1p.db for every agent: `chosen` when somebody chose its
- * profile, `guessed` when the boot's fill worked it out. Here `agent_create`
- * registers the agents (an ordinary one and a sandboxed one), the fill runs
- * exactly as the boot calls it, and everything a turn is built from -- the
- * skills, the tools, the tool policy, the instruction scopes and the prompt
- * blocks -- is the same after as before. A guessed row decides nothing, which
- * a deliberately wrong one shows; a chosen row decides the profile and, in
- * this phase, still not the skills or the tools.
+ * Agent profiles (private-repo/1p/plans/agent-profiles/PLAN.md) keep a row
+ * in 1p.db for every agent: `chosen` when somebody chose its profile,
+ * `guessed` when it was worked out at its registration or by the boot's fill.
+ * Either decides the agent's profile. Here `agent_create` registers the
+ * agents (an ordinary one and a sandboxed one), the fill runs exactly as the
+ * boot calls it, and everything a turn is built from -- the skills, the tools,
+ * the tool policy, the instruction scopes and the prompt blocks -- is the same
+ * after as before. A guessed row decides the profile and is not rewritten,
+ * and no row but a chosen exact one moves a skill or a tool, which
+ * deliberately wrong ones show.
  *
  * Every path that registers an agent writes its row at once, through one call
  * (runtime/src/agents/agent-record/settle.ts), which also clears what an
@@ -290,7 +291,14 @@ describe("the agent_profiles rows of agents agent_create made", () => {
     const after = await carriedByAll();
 
     // The fill adds the other two, and finds nothing to change in the rows creation wrote.
-    expect(result).toEqual({ changed: 2, failed: [], registryUnreadable: false, debuggerSkillsRemoved: [] });
+    expect(result).toEqual({
+      changed: 2,
+      failed: [],
+      registryUnreadable: false,
+      debuggerSkillsRemoved: [],
+      agents: 4,
+      rowsDiffer: [],
+    });
     expect(await rows()).toEqual({
       main: guessed("main"),
       scout: guessed("worker", "general"),
@@ -331,13 +339,13 @@ describe("the agent_profiles rows of agents agent_create made", () => {
     expect((await fillAtBoot()).changed).toBe(0);
   });
 
-  it("a guessed row decides nothing: a wrong one changes neither the profile nor what the agent carries", async () => {
+  it("a guessed row decides the profile, the fill leaves a wrong one and names its agent, and none moves what an agent carries", async () => {
     await registerAgents();
     const { resolveAgentProfileId } = await import("../../runtime/src/agents/agent-profiles/resolve.js");
     const { writeGuessedAgentProfiles } = await import("../../runtime/src/agents/agent-profiles/store.js");
     const before = await carriedByAll();
 
-    // What a boot of another image could have left behind.
+    // Rows deliberately wrong for what each agent is.
     await writeGuessedAgentProfiles({
       guesses: [
         { agentId: "scout", profile: "passthrough" },
@@ -346,18 +354,49 @@ describe("the agent_profiles rows of agents agent_create made", () => {
       ],
     });
 
-    expect(resolveAgentProfileId("scout")).toBe("worker");
+    expect(resolveAgentProfileId("scout")).toBe("passthrough");
+    expect(resolveAgentProfileId("main")).toBe("worker");
+    // The jail is read first, and lead has no row yet.
     expect(resolveAgentProfileId("nova")).toBe("public");
-    expect(resolveAgentProfileId("main")).toBe("main");
     expect(resolveAgentProfileId("lead")).toBe("coordinator");
     expect(await carriedByAll()).toEqual(before);
 
-    // And the next boot puts the record right.
-    expect((await fillAtBoot()).changed).toBe(4);
-    expect(await rows()).toMatchObject({ scout: guessed("worker", "general"), nova: guessed("public") });
+    // The next boot writes lead's row only, and names the two whose row decides another profile.
+    const result = await fillAtBoot();
+    expect(result).toMatchObject({ changed: 1, agents: 4 });
+    expect(result.rowsDiffer.toSorted((a, b) => a.agentId.localeCompare(b.agentId))).toEqual([
+      { agentId: "main", row: "worker", facts: "main" },
+      { agentId: "scout", row: "passthrough", facts: "worker" },
+    ]);
+    expect(await rows()).toMatchObject({
+      scout: guessed("passthrough"),
+      nova: guessed("main"),
+      main: guessed("worker"),
+      lead: guessed("coordinator"),
+    });
+    expect(await carriedByAll()).toEqual(before);
   });
 
-  it("a chosen row decides the profile, survives the fill, and in this phase moves no skill or tool", async () => {
+  it("the row agent_create wrote decides after the registration is edited by hand, and the boot names the agent", async () => {
+    await registerAgents();
+    const { resolveAgentProfileId } = await import("../../runtime/src/agents/agent-profiles/resolve.js");
+    const { invalidateAgentProfileFactsCache } = await import("../../runtime/src/agents/agent-profiles/guess.js");
+    await fillAtBoot();
+    expect((await rows()).scout).toEqual(guessed("worker", "general"));
+
+    // A coordinator's tool base, which the facts alone read as a coordinator.
+    writeAgentFile({ ...registration("scout"), id: "scout", tools: { profile: "messaging" } });
+    invalidateAgentProfileFactsCache();
+
+    expect(resolveAgentProfileId("scout")).toBe("worker");
+    const result = await fillAtBoot();
+    expect(result).toMatchObject({ changed: 0, agents: 4 });
+    expect(result.rowsDiffer).toEqual([{ agentId: "scout", row: "worker", facts: "coordinator" }]);
+    expect((await rows()).scout).toEqual(guessed("worker", "general"));
+    expect(resolveAgentProfileId("scout")).toBe("worker");
+  });
+
+  it("a chosen row decides the profile, survives the fill, and moves no skill or tool unless its profile is exact", async () => {
     await registerAgents();
     const { resolveAgentProfileId } = await import("../../runtime/src/agents/agent-profiles/resolve.js");
     const { recordChosenAgentProfile } = await import("../../runtime/src/agents/agent-profiles/store.js");

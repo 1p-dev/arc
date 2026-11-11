@@ -40,13 +40,13 @@
  *     Before a guessed row, the job-inspection skill (`job-debugger`) leaves
  *     the force-loaded list of a prompt-config.json the agent brings, through
  *     the fill's own removal: the fill makes it once an agent, keyed on the
- *     agent having no row, and this row would keep an imported or restored
- *     agent from an older instance out of it (operator, 2026-11-11). The
- *     Debugger, a debugger by its id, keeps it. A removal that throws leaves
- *     no row, and none an earlier agent of the id left, so the next boot's
- *     fill makes both. A chosen profile's creation has just written that
- *     profile's skills into the file (`seedProfileSkills`), and the fill
- *     never reads a chosen row, so neither is looked at here.
+ *     agent having no row that gives a profile, and this row would keep an
+ *     imported or restored agent from an older instance out of it (operator,
+ *     2026-11-11). The Debugger, a debugger by its id, keeps it. A removal
+ *     that throws leaves no row, and none an earlier agent of the id left, so
+ *     the next boot's fill makes both. A chosen profile's creation has just
+ *     written that profile's skills into the file (`seedProfileSkills`), and
+ *     the fill never reads a chosen row, so neither is looked at here.
  *  4. Puts a prompt-config.json found in the agent's workspace through the
  *     boot's own pass (`reconcilePromptConfigInWorkspace`): the workspace may
  *     be one an earlier agent left, or one an archive brought, and the file
@@ -60,8 +60,8 @@
  * coming back: clearing would take the operator's denied tools off `main`
  * without a word. So nothing is cleared for it, its contact card included, a
  * row somebody chose stays, and a guessed row is written or refreshed. Its
- * row decides the job-inspection skill as it does in the fill: a chosen row,
- * or a guessed one of another kind, leaves the list as it is.
+ * row decides the job-inspection skill as it does in the fill: a row that
+ * gives a profile, chosen or guessed, leaves the list as it is.
  *
  * NEVER THROWS, since the agent exists by now. What a creator has to know is
  * returned as sentences; the rest is logged.

@@ -15,9 +15,10 @@ import { listStoredAgentProfileRows, recordChosenAgentProfile, type StoredAgentP
 
 /**
  * The boot's fill of agent_profiles over real registrations
- * (`<state>/agents/<id>/agent.json`): every registered agent nobody chose a
- * profile for gets a guessed row, a stale guess is refreshed, and a chosen row
- * is never written, refreshed or removed.
+ * (`<state>/agents/<id>/agent.json`): every registered agent with no row that
+ * gives a profile gets a guessed row, a guessed row that gives one is left as
+ * it is and named when the facts now say another profile, and a chosen row is
+ * never written or removed.
  */
 
 // One agent whose guess throws, to hold the others to being filled anyway.
@@ -128,7 +129,14 @@ describe("the boot's fill of agent_profiles", () => {
 
     const result = await fillGuessedAgentProfiles();
 
-    expect(result).toEqual({ changed: 8, failed: [], registryUnreadable: false, debuggerSkillsRemoved: [] });
+    expect(result).toEqual({
+      changed: 8,
+      failed: [],
+      registryUnreadable: false,
+      debuggerSkillsRemoved: [],
+      agents: 8,
+      rowsDiffer: [],
+    });
     expect(rows()).toEqual({
       main: guessed("main"),
       scout: guessed("worker", "general"),
@@ -203,7 +211,7 @@ describe("the boot's fill of agent_profiles", () => {
     expect(resolveAgentProfileId("nova")).toBe("public");
   });
 
-  it("refreshes a public row an earlier build guessed from the instance's default jail", async () => {
+  it("writes over a public row an earlier build guessed from the instance's default jail, a row that gives no profile", async () => {
     fs.writeFileSync(
       path.join(stateDir, "1p.json"),
       `${JSON.stringify({ agents: { defaults: { sandbox: { mode: "all" } }, list: [] } })}\n`,
@@ -224,6 +232,8 @@ describe("the boot's fill of agent_profiles", () => {
       failed: [],
       registryUnreadable: false,
       debuggerSkillsRemoved: [],
+      agents: 2,
+      rowsDiffer: [],
     });
     expect(updatedAt("main")).toBe("first-fill");
     expect(updatedAt("scout")).toBe("first-fill");
@@ -239,17 +249,43 @@ describe("the boot's fill of agent_profiles", () => {
     });
   });
 
-  it("refreshes a guessed row whose guess has changed", async () => {
-    // What an older image, or this one before the registration changed, left.
+  it("leaves a guessed row that gives a profile as it is, and names the agent while its facts say another", async () => {
+    // Written when the agent was registered; its registration edited by hand since.
     plant("scout", "coordinator", null, "guessed");
+    // A profile no build knows gives none, so the agent's row is written over it.
     plant("main", "a-profile-a-later-image-guessed", null, "guessed");
-    expect((await fillGuessedAgentProfiles()).changed).toBe(2);
-    expect(rows()).toEqual({ main: guessed("main"), scout: guessed("worker", "general") });
 
+    const result = await fillGuessedAgentProfiles();
+
+    expect(result).toMatchObject({ changed: 1, agents: 2 });
+    expect(result.rowsDiffer).toEqual([{ agentId: "scout", row: "coordinator", facts: "worker" }]);
+    expect(rows()).toEqual({ main: guessed("main"), scout: guessed("coordinator") });
+    expect(updatedAt("scout")).toBe("2026-01-01T00:00:00.000Z");
+    expect(resolveAgentProfileId("scout")).toBe("coordinator");
+
+    // The facts come round to the row: nothing to name, and nothing written.
     register({ id: "scout", tools: { profile: "messaging" } });
     invalidateAgentProfileFactsCache();
-    expect((await fillGuessedAgentProfiles()).changed).toBe(1);
+    expect(await fillGuessedAgentProfiles()).toMatchObject({ changed: 0, rowsDiffer: [] });
     expect(rows().scout).toEqual(guessed("coordinator"));
+  });
+
+  it("names no agent whose profile its row does not decide: a jailed one, a reserved one, one with a chosen row", async () => {
+    register({ id: "nova", sandbox: { mode: "all" }, tools: { allow: ["read"] } });
+    register({ id: "engram" });
+    invalidateAgentProfileFactsCache();
+    plant("nova", "worker", "general", "guessed");
+    plant("engram", "main", null, "guessed");
+    plant("scout", "coordinator", null, "chosen");
+
+    const result = await fillGuessedAgentProfiles();
+
+    expect(result).toMatchObject({ agents: 4, rowsDiffer: [] });
+    expect(rows()).toMatchObject({
+      nova: guessed("worker", "general"),
+      engram: guessed("main"),
+      scout: { profile: "coordinator", provenance: "chosen" },
+    });
   });
 
   it("removes the guessed row of an agent that is no longer registered, and keeps a chosen one", async () => {
@@ -273,6 +309,8 @@ describe("the boot's fill of agent_profiles", () => {
       failed: [{ agentId: "broken", reason: "this agent's card cannot be read" }],
       registryUnreadable: false,
       debuggerSkillsRemoved: [],
+      agents: 3,
+      rowsDiffer: [],
     });
     expect(Object.keys(rows()).toSorted()).toEqual(["main", "scout"]);
   });
@@ -294,6 +332,8 @@ describe("the boot's fill of agent_profiles", () => {
       failed: [],
       registryUnreadable: true,
       debuggerSkillsRemoved: [],
+      agents: 0,
+      rowsDiffer: [],
     });
     expect(rows()).toEqual(before);
   });
@@ -357,16 +397,6 @@ describe("the fill undoes the debugger skills creation gave by the words on a ca
     expect(rows().pip).toEqual(guessed("worker", "general"));
   });
 
-  it("a worker whose guessed row says debugger loses it when the guess is refreshed", async () => {
-    register({ id: "pip", tools: { profile: "coding" } });
-    plant("pip", "worker", "debugger", "guessed");
-    saveForceLoaded("pip", ["nano-loop", JOB_DEBUGGER]);
-
-    expect((await fillGuessedAgentProfiles()).debuggerSkillsRemoved).toEqual(["pip"]);
-    expect(savedSkills("pip").forceLoaded).toEqual(["nano-loop"]);
-    expect(rows().pip).toEqual(guessed("worker", "general"));
-  });
-
   it("a worker whose public row an earlier build guessed from the instance's default jail loses it when the row becomes its worker row, and the Debugger keeps it", async () => {
     fs.writeFileSync(
       path.join(stateDir, "1p.json"),
@@ -417,13 +447,13 @@ describe("the fill undoes the debugger skills creation gave by the words on a ca
     expect(savedSkills("pip").forceLoaded).toEqual(["nano-loop", JOB_DEBUGGER]);
   });
 
-  it("only a worker that is not a debugger now, with no worker row or a guessed debugger row, counts", () => {
+  it("only a worker that is not a debugger now, with no row that gives it a profile, counts", () => {
     const worker = { profile: "worker", workerKind: "general" } as const;
     expect(wasGuessedDebuggerFromWords(undefined, worker)).toBe(true);
-    expect(wasGuessedDebuggerFromWords({ profile: "public", workerKind: null }, worker)).toBe(true);
-    expect(wasGuessedDebuggerFromWords({ profile: "worker", workerKind: "debugger" }, worker)).toBe(true);
-    // A worker row of another kind: creation never gave it the debugger's skills.
-    expect(wasGuessedDebuggerFromWords({ profile: "worker", workerKind: "coder" }, worker)).toBe(false);
+    expect(wasGuessedDebuggerFromWords({ profile: "public", provenance: "guessed" }, worker)).toBe(true);
+    // A row that gives a profile is the agent's, and the removal was made when it was written.
+    expect(wasGuessedDebuggerFromWords({ profile: "worker", provenance: "guessed" }, worker)).toBe(false);
+    expect(wasGuessedDebuggerFromWords({ profile: "public", provenance: "chosen" }, worker)).toBe(false);
     // Still a debugger, or not a worker at all: an operator put the skill there.
     expect(wasGuessedDebuggerFromWords(undefined, { profile: "worker", workerKind: "debugger" })).toBe(false);
     expect(wasGuessedDebuggerFromWords(undefined, { profile: "main" })).toBe(false);
