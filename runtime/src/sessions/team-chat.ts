@@ -123,7 +123,17 @@ export type TeamChatRecord = {
    * opening conversation's.
    */
   toConversation?: string;
+  /**
+   * The team the delivery that starts a chat puts it in, and its role there:
+   * on `teammate` start's first message only, so the new chat is told once,
+   * in the guidance that comes with it (`buildTeamChatInboundSystemContext`).
+   * The team's id is the teams store's (`SessionEntry.team`).
+   */
+  team?: TeamChatTeamPlace;
 };
+
+/** A team a chat works in, by id and name, and the chat's role in it. */
+export type TeamChatTeamPlace = { id: string; name: string; role?: string };
 
 export type TeamChatReplyRoute = {
   deliver: boolean;
@@ -183,6 +193,20 @@ function isDirection(value: unknown): value is TeamChatDirection {
   return typeof value === "string" && (TEAM_CHAT_DIRECTIONS as readonly string[]).includes(value);
 }
 
+function normalizeTeamChatTeamPlace(value: unknown): TeamChatTeamPlace | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  const raw = value as Record<string, unknown>;
+  const id = readRequiredString(raw.id);
+  const name = readRequiredString(raw.name);
+  if (!id || !name) {
+    return undefined;
+  }
+  const role = readOptionalString(raw.role);
+  return role ? { id, name, role } : { id, name };
+}
+
 export function normalizeTeamChatCausalChain(value: unknown): TeamChatCausalChain | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return undefined;
@@ -230,6 +254,7 @@ export function normalizeTeamChatRecord(value: unknown): TeamChatRecord | undefi
     remoteAuthor: normalizeTeamChatRemoteAuthor(record.remoteAuthor),
     remoteRecipient: normalizeTeamChatRemoteAuthor(record.remoteRecipient),
     toConversation: readOptionalString(record.toConversation),
+    team: normalizeTeamChatTeamPlace(record.team),
   };
 }
 
@@ -483,11 +508,18 @@ export function buildTeamChatInboundSystemContext(
   if (teamChat?.direction !== "incoming") {
     return undefined;
   }
+  // The team a start put this chat in, said once: only the start's message
+  // carries it, and the chat's standing prompt says nothing of teams (Frank,
+  // 2026-11-11: a member learns its role at "chat start").
+  const place = teamChat.team
+    ? `You work in team ${JSON.stringify(teamChat.team.name)}${teamChat.team.role ? ` as ${teamChat.team.role}` : ""}; team_list shows its members. `
+    : "";
   if (teamChat.jobId && teamChat.taskId) {
     // No correlation here: task_complete, task_fail and task_drop take neither
     // replyId nor replyTo, and an agent copies a `name=` it is offered into
     // its call, which the argument check then refuses.
     return (
+      place +
       "Report the terminal outcome with task_complete, task_fail, or task_drop. " +
       "Do not send a separate teammate completion because normal final text stays local."
     );
@@ -511,6 +543,7 @@ export function buildTeamChatInboundSystemContext(
       ? `${TEAMMATE_SEND_TOOL_NAME}(sessionKey=${JSON.stringify(teamChat.fromSessionKey)}, `
       : `teammate(action="send", sessionKey=${JSON.stringify(teamChat.fromSessionKey)}, `;
   const route =
+    place +
     `Use ${call}` +
     'message="<reply>") to reply to me when I ask a question, request work, or you have important ' +
     `new information.${correlationNote}`;

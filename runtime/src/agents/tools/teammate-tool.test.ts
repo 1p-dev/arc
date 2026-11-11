@@ -46,14 +46,24 @@ describe("teammate tool", () => {
     expect(schema.properties?.message?.description).not.toContain("acknowledgement");
   });
 
-  it("requires agentId for start and a sessionKey or label for send", async () => {
+  // A start with no agentId is placed (`team-chat/runtime.placement.test.ts`),
+  // so the tool no longer refuses it; send still needs its target.
+  it("leaves agentId optional on start, and describes the placement that takes its place", () => {
+    const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
+    const props = (tool.parameters as { properties: Record<string, { description?: string }> }).properties;
+
+    expect(tool.description).toContain("places the work when it is left off");
+    expect(props.agentId?.description).toContain("Left off, the work is placed");
+    expect(props.among?.description).toMatch(/^start only, with no agentId: /);
+    expect(props.among?.description).toContain("else General");
+    expect(props.among?.description).toContain("it never widens itself");
+    expect(props.team?.description).toMatch(/^start only\. /);
+    expect(props.team?.description).toContain("Not arcTeam");
+  });
+
+  it("requires a sessionKey or label for send", async () => {
     const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
 
-    await expect(
-      tool.execute("start-1", { action: "start", title: "Test job", message: "Hello" }),
-    ).resolves.toMatchObject({
-      details: { status: "error", error: "agentId is required for start." },
-    });
     await expect(tool.execute("send-1", { action: "send", message: "Hello" })).resolves.toMatchObject({
       details: { status: "error", error: "sessionKey or label is required for send." },
     });
@@ -94,14 +104,15 @@ describe("teammate tool", () => {
   // Every session that has the tool pays for this text on every call, so it
   // stays short: it was 5,368 characters before it was cut. A new parameter may
   // need the ceiling raised; a longer sentence for an old one should not.
-  it("sends the model at most 4,000 characters of description, the tool's and its parameters' together", () => {
+  // Raised from 4,000 for team and among (core Teams' placement, 2026-11-11).
+  it("sends the model at most 4,550 characters of description, the tool's and its parameters' together", () => {
     const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
     const props = (tool.parameters as { properties: Record<string, { description?: string }> }).properties;
     const total = Object.values(props).reduce(
       (sum, prop) => sum + (prop.description?.length ?? 0),
       tool.description.length,
     );
-    expect(total).toBeLessThanOrEqual(4000);
+    expect(total).toBeLessThanOrEqual(4550);
   });
 
   it("advertises label targeting for send", () => {
@@ -238,5 +249,31 @@ describe("the reply route a teammate message carries", () => {
     });
     expect(route).toContain("task_complete, task_fail, or task_drop");
     expect([...(route ?? "").matchAll(/\b([A-Za-z_]+)=/g)].map((match) => match[1])).toEqual([]);
+  });
+
+  // A chat started into a team is told its team and role once, on the
+  // start's message; a message that carries no team says nothing of teams.
+  it("tells a chat a start put in a team its team and role, and says nothing of teams otherwise", () => {
+    const declared = Object.keys(
+      (createTeammateTool({ agentSessionKey: "agent:main:main", config }).parameters as { properties: object })
+        .properties,
+    );
+    const record = {
+      threadId: "thread-1",
+      fromAgentId: "main",
+      fromSessionKey: "agent:main:main",
+      toAgentId: "lex",
+      deliveryMode: "wake" as const,
+      direction: "incoming" as const,
+      replyId: "reply-1",
+    };
+    const started = buildTeamChatInboundSystemContext({
+      ...record,
+      team: { id: "t-legal", name: "Legal", role: "reviewer" },
+    });
+    expect(started).toMatch(/^You work in team "Legal" as reviewer; team_list shows its members\. Use teammate/);
+    const named = [...(started ?? "").matchAll(/\b([A-Za-z_]+)=/g)].map((match) => match[1]);
+    expect(named.filter((name) => !declared.includes(name))).toEqual([]);
+    expect(buildTeamChatInboundSystemContext(record)).not.toContain("You work in team");
   });
 });

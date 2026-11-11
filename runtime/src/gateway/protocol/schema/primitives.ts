@@ -116,6 +116,20 @@ export const TeamChatRecordSchema = Type.Object(
         { additionalProperties: false },
       ),
     ),
+    // The team `teammate` start puts the new chat in, on its first message
+    // (`sessions/team-chat.ts`, `TeamChatTeamPlace`). Declared for the reason
+    // `remoteAuthor` is: the durable queue's in-process dispatch is validated
+    // against this schema.
+    team: Type.Optional(
+      Type.Object(
+        {
+          id: NonEmptyString,
+          name: NonEmptyString,
+          role: Type.Optional(NonEmptyString),
+        },
+        { additionalProperties: false },
+      ),
+    ),
   },
   { additionalProperties: false },
 );

@@ -346,6 +346,14 @@ export type AgentChatRuntimeOptions = {
    */
   runId?: string;
   senderIsOwner?: boolean;
+  /**
+   * The calling agent's directory and the model its turn runs on: the account
+   * the model that places work is chosen on, as search ranking's is
+   * (`teams/placement/`). Absent, the agent's own route is read unattended.
+   */
+  agentDir?: string;
+  modelProvider?: string;
+  modelId?: string;
   config?: PlayerOneConfig;
   loadConfig?: () => PlayerOneConfig;
   loadSessionEntry?: typeof loadSessionEntry;

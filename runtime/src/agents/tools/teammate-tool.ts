@@ -13,7 +13,7 @@ const TeammateToolSchema = Type.Object({
       minLength: 1,
       maxLength: 64,
       description:
-        "start: the agent to open a new chat with. An agent on a connected instance has no session or label here, so agentId names it for send and wait too.",
+        "start: the agent to open a new chat with. Left off, the work is placed (among). An agent on a connected instance has no session or label here, so agentId names it for send and wait too.",
     }),
   ),
   sessionKey: Type.Optional(
@@ -142,6 +142,20 @@ const TeammateToolSchema = Type.Object({
         "start only. Its role in a word or two, such as manager, worker or specialist. In an arc only a manager leads; worker by default.",
     }),
   ),
+  team: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 128,
+      description:
+        "start only. A team in this chat's project, by id or name: the new chat works in it, with its member's role, and with no agentId its members are considered. Left out, it stays in this chat's team. Not arcTeam.",
+    }),
+  ),
+  among: Type.Optional(
+    Type.Union([Type.Literal("team"), Type.Literal("my_teams"), Type.Literal("any")], {
+      description:
+        "start only, with no agentId: the decision model reads title, description and message and starts the best fit among team (this chat's), my_teams (your teams) or any (every agent you can start), else General. Left out, the narrowest that exists; it never widens itself.",
+    }),
+  ),
 });
 
 export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentTool {
@@ -150,7 +164,7 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
     label: "Teammate",
     name: "teammate",
     description:
-      "Message another agent session: action=start with agentId creates a chat, action=send targets an exact sessionKey or unique label. Delivery is durable: an active target is interrupted or steered and an idle target starts a turn. Accepted sends report hopsRemaining for the causal chain. How sends show is the operator's team_chat_display setting; never narrate, repeat or announce one. ACP harness targets relay their final answer here. An agent on a connected instance answers in this chat, up to 24 hours after each send; action=wait with agentId and hours changes that. wait returns at once and never blocks; the answer wakes you.",
+      "Message another agent session: action=start creates a chat with agentId, or places the work when it is left off; action=send targets an exact sessionKey or unique label. Delivery is durable: an active target is interrupted or steered and an idle target starts a turn. Accepted sends report hopsRemaining for the causal chain. How sends show is the operator's team_chat_display setting; never narrate, repeat or announce one. ACP harness targets relay their final answer here. An agent on a connected instance answers in this chat, up to 24 hours after each send; action=wait with agentId and hours changes that. wait returns at once and never blocks; the answer wakes you.",
     parameters: TeammateToolSchema,
     execute: async (toolCallId, args, _signal, onUpdate) => {
       const input = args as Record<string, unknown>;
@@ -162,9 +176,8 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         return jsonResult({ status: "error", error: `message is required for ${action}.` });
       }
       if (action === "start") {
-        if (typeof input.agentId !== "string" || !input.agentId.trim()) {
-          return jsonResult({ status: "error", error: "agentId is required for start." });
-        }
+        // agentId is optional: left off, the runtime places the work
+        // (`team-chat/start-team.ts`), and inside an arc refuses the start.
         if (typeof input.title !== "string" || !input.title.trim()) {
           // Not optional (operator ruling 2026-09-16): the chat is named by the
           // agent that starts it, and a model asked nicely still skipped it.
@@ -243,6 +256,10 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         // action=start: the new session's arc team and its role.
         ...(details.arcTeam !== undefined ? { arcTeam: details.arcTeam } : {}),
         ...(details.role !== undefined ? { role: details.role } : {}),
+        // action=start: the core team the new session works in, and, with no
+        // agentId, what placement did (status not_placed when it started no one).
+        ...(details.team !== undefined ? { team: details.team } : {}),
+        ...(details.placement !== undefined ? { placement: details.placement } : {}),
         error: details.error,
         // WHICH SHAPE THIS ANSWER IS. A remote teammate's accepted send carries
         // no `sessionKey` and no `threadId`, so without this the model reads an

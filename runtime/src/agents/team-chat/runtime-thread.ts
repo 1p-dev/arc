@@ -13,6 +13,8 @@ import { decideArcStartTeam, readArcTeamPlace, type ArcTeamEntryReader } from ".
 import type { SessionHandOver } from "../../sessions/session-hand-over.js";
 import { writeSpawnChatTitle } from "../../sessions/spawn-chat-identity.js";
 import type { TeamChatCausalChain, TeamChatRecord, TeamChatRunContext } from "../../sessions/team-chat.js";
+import type { PlacementAnswer, PlacementRequest, TeamRef } from "../../teams/placement/types.js";
+import type { Team } from "../../teams/types.js";
 import { resolveAgentProjectScope } from "../agent-project-scope.js";
 import type { ApplySessionHandOver, HandOverNotes } from "../session-hand-over-apply.js";
 import { resolveSubagentReach, type SubagentReach } from "../subagent-reach.js";
@@ -48,6 +50,16 @@ export type TeamChatRuntimeDeps = {
     write: typeof writeArcTeam;
     recordLed: typeof recordArcTeamLed;
     findLead: typeof findArcTeamLeadInTree;
+  };
+  /**
+   * Core teams on start (`start-team.ts`): the project's teams, the writer of
+   * the team a new session works in (`sessions/session-core-team.ts`), and the
+   * placement of work a start names no agent for (`teams/placement/`).
+   */
+  teams: {
+    list: (projectId: string) => readonly Team[];
+    writeSessionTeam: (params: { sessionKey: string; team: string }) => Promise<boolean>;
+    place: (request: PlacementRequest) => Promise<PlacementAnswer>;
   };
 };
 
@@ -100,6 +112,8 @@ export type StartedTeamChatExchange = {
   /** The new session's team, when it has one (arc), and its role. */
   team?: string;
   role?: string;
+  /** The team the new session works in (core teams), when it has one. */
+  coreTeam?: TeamRef;
 };
 
 export function teamChatThreadStatus(thread: TeamChatThread) {
@@ -358,6 +372,7 @@ async function createTeamChatSession(params: {
   pins?: HandOverNotes;
   team?: string;
   role?: string;
+  coreTeam?: TeamRef;
 }> {
   // The starter's label is the session's position (arc), unique like every
   // label: one another session holds refuses the start before a row exists,
@@ -396,6 +411,14 @@ async function createTeamChatSession(params: {
     throw new Error(decided.message);
   }
   const { founds, ...placed } = decided.value;
+  // Outside an arc, a session started into a core team takes its member's
+  // role there when the start named none; inside one the role is Arc's: the
+  // start's, else its position's, else worker (the teams plan, "Team and role
+  // on a chat").
+  if (!placed.team && !placed.role && params.identity?.memberRole) {
+    placed.role = params.identity.memberRole;
+  }
+  const coreTeam = params.identity?.coreTeam;
   const lead =
     founds && placed.team ? params.deps.arcTeams.findLead({ sessionKey: parentKey, team: placed.team }) : null;
   if (lead && lead !== parentKey) {
@@ -426,6 +449,18 @@ async function createTeamChatSession(params: {
     ) {
       throw new Error(
         "The new session's team could not be recorded: the session store has no row for it. No session was created.",
+      );
+    }
+    // The core team it works in, on its row and inside the same rollback.
+    if (
+      coreTeam &&
+      !(await params.deps.teams.writeSessionTeam({
+        sessionKey: params.oriented.recipientSessionKey,
+        team: coreTeam.id,
+      }))
+    ) {
+      throw new Error(
+        `The new session's team ${coreTeam.name} could not be recorded: the session store has no row for it. No session was created.`,
       );
     }
     const patched = await params.deps.callGateway<
@@ -559,6 +594,7 @@ async function createTeamChatSession(params: {
     ...(pins ? { pins } : {}),
     ...(placed.team ? { team: placed.team } : {}),
     ...(placed.role ? { role: placed.role } : {}),
+    ...(coreTeam ? { coreTeam } : {}),
   };
 }
 
@@ -585,6 +621,9 @@ export type TeamChatSessionIdentity = {
   /** The team it joins (arc) and its role, already parsed; the rest is `decideArcStartTeam`. */
   team?: string;
   role?: string;
+  /** The core team it works in (`start-team.ts`), and its member's role there: the role outside an arc when none is named. */
+  coreTeam?: TeamRef;
+  memberRole?: string;
 };
 
 export async function startTeamChatExchange(params: {
@@ -669,6 +708,11 @@ export async function startTeamChatExchange(params: {
             }),
           })
         : undefined;
+      // A chat started into a core team is told it, and its role, on this
+      // first message's guidance and nowhere else.
+      const delivered: TeamChatRecord = created?.coreTeam
+        ? { ...incoming, team: { ...created.coreTeam, ...(created.role ? { role: created.role } : {}) } }
+        : incoming;
       const delivery = await params.deps.deliverSessionInput({
         sessionKey: oriented.recipientSessionKey,
         idempotencyKey,
@@ -676,7 +720,7 @@ export async function startTeamChatExchange(params: {
           kind: "user",
           text: redactTeamChatMessage(params.message).text,
           inputProvenance: provenance,
-          teamChat: buildRunContext(incoming),
+          teamChat: buildRunContext(delivered),
         },
         // OPERATOR RULING 2026-09-06: a teammate's reply reaches a busy receiver
         // on its CURRENT turn, not after it goes idle. The durable queue's head
@@ -707,6 +751,7 @@ export async function startTeamChatExchange(params: {
           ...(created?.pins ? { pins: created.pins } : {}),
           ...(created?.team ? { team: created.team } : {}),
           ...(created?.role ? { role: created.role } : {}),
+          ...(created?.coreTeam ? { coreTeam: created.coreTeam } : {}),
         },
       };
     } catch (error) {

@@ -35,6 +35,7 @@ import {
   type TeamChatRuntimeDeps,
   type TeamChatSessionPin,
 } from "./runtime-thread.js";
+import { resolveStartTeam, START_TEAM_DEPS, type StartTeam } from "./start-team.js";
 import {
   checkAgentChatTargetAccess,
   checkAgentChatRequesterAccess,
@@ -62,7 +63,9 @@ const NON_START_FIELD_REFUSALS: Record<
   | "skills"
   | "tools"
   | "arcTeam"
-  | "role",
+  | "role"
+  | "team"
+  | "among",
   (action: string) => string
 > = {
   pinnedFiles: (action) =>
@@ -86,6 +89,9 @@ const NON_START_FIELD_REFUSALS: Record<
   arcTeam: (action) =>
     `${action} does not accept arcTeam. An arc's team is named by action=start, for the session it creates.`,
   role: (action) => `${action} does not accept role. A role is named by action=start, for the session it creates.`,
+  team: (action) =>
+    `${action} does not accept team. A team is named by action=start, for the session it creates; an existing chat stays in its team.`,
+  among: (action) => `${action} does not accept among. among says whom action=start considers when it names no agent.`,
 };
 
 // Resolved on first use, never at module scope. `plugins/runtime/index.ts` reaches this
@@ -190,6 +196,7 @@ export function createAgentChatRuntime(
       recordLed: recordArcTeamLed,
       findLead: findArcTeamLeadInTree,
     },
+    teams: overrides?.teams ?? START_TEAM_DEPS,
   };
   return async (args: Record<string, unknown>, _onUpdate?: AgentToolUpdateCallback<unknown>) => {
     // Tool instances live for the whole embedded attempt, but site_admin can
@@ -265,6 +272,7 @@ export function createAgentChatRuntime(
         : jsonResult({ status: "error", error: "Thread not found." });
     }
 
+    let startTeam: StartTeam | undefined;
     if (action === "start") {
       // Inside an arc every start names its agent (`sessions/arc-team.ts`),
       // refused before the thread or the session is looked for.
@@ -276,6 +284,14 @@ export function createAgentChatRuntime(
       if (refused) {
         return jsonResult({ status: "error", error: refused.message });
       }
+      // The core team the new session works in, and, when the start names no
+      // agent, the one placement chooses, which is then started as if named.
+      const resolvedTeam = await resolveStartTeam({ args, context, deps, options });
+      if (!resolvedTeam.ok) {
+        return resolvedTeam.result;
+      }
+      startTeam = resolvedTeam.value;
+      args = { ...args, agentId: startTeam.agentId };
     }
 
     const resolved = await resolveTeamChatThread({
@@ -422,6 +438,8 @@ export function createAgentChatRuntime(
         "tools",
         "arcTeam",
         "role",
+        "team",
+        "among",
       ] as const) {
         if (args[key] !== undefined) {
           // Named where it cannot apply. Refuse with the alternative in the
@@ -500,6 +518,8 @@ export function createAgentChatRuntime(
               description: spawnChatDescription(typeof args.description === "string" ? args.description : undefined),
               ...(typeof args.label === "string" && args.label.trim() ? { label: args.label.trim() } : {}),
               ...arcStart.value,
+              ...(startTeam?.coreTeam ? { coreTeam: startTeam.coreTeam } : {}),
+              ...(startTeam?.memberRole ? { memberRole: startTeam.memberRole } : {}),
             }
           : undefined,
       handOver,
@@ -549,6 +569,9 @@ export function createAgentChatRuntime(
         ...(exchange.pins ? { pins: exchange.pins } : {}),
         ...(exchange.team ? { arcTeam: exchange.team } : {}),
         ...(exchange.role ? { role: exchange.role } : {}),
+        // The core team it works in, and what placement did when it chose the agent.
+        ...(exchange.coreTeam ? { team: exchange.coreTeam } : {}),
+        ...(startTeam?.placement ? { placement: startTeam.placement } : {}),
       },
       [outgoingDescriptor],
     );

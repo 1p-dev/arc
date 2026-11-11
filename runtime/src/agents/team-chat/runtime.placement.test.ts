@@ -1,0 +1,346 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PlayerOneConfig } from "../../config/config.js";
+import type { SessionEntry } from "../../config/sessions/types.js";
+import type { ArcTeamFields } from "../../sessions/arc-team.js";
+import { buildTeamChatInboundSystemContext, type TeamChatRecord } from "../../sessions/team-chat.js";
+import { placeWork } from "../../teams/placement/placement.runtime.js";
+import { chooserOf, judgeOf, LEGAL, OPS, testAgents } from "../../teams/placement/placement.test-helpers.js";
+import type { PlacementRequest } from "../../teams/placement/types.js";
+import type { DeliverSessionInputParams } from "../session-input/types.js";
+
+/**
+ * Core teams on `teammate` start (private-repo/1p/plans/teams/PLAN.md, "Team
+ * and role on a chat" and "Placing work"): a start that names no agent is
+ * placed and started as if named, the new chat's team and role are written and
+ * told once, a chat's helpers stay in its team, and a start that names its
+ * agent is unchanged. The placement service runs for real with its model
+ * stood in for (`teams/placement/placement.runtime.test.ts` pins its rules).
+ */
+
+const { __testing, createAgentChatRuntime } = await import("./runtime.js");
+const { closeTeamChatThreadStore, setTeamChatDbPathForTests } = await import("./thread-store.js");
+
+const AGENTS = ["main", "lex", "opal", "dot", "general"];
+let projectAgents = new Set(AGENTS);
+let tempDir = "";
+
+beforeEach(() => {
+  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "team-chat-placement-"));
+  setTeamChatDbPathForTests(path.join(tempDir, "team-chat.db"));
+  projectAgents = new Set(AGENTS);
+  __testing.setAgentProjectScopeResolver(() => ({ projectId: "project-1", agentIds: projectAgents }));
+});
+
+afterEach(() => {
+  closeTeamChatThreadStore();
+  setTeamChatDbPathForTests(null);
+  __testing.setAgentProjectScopeResolver();
+  fs.rmSync(tempDir, { recursive: true, force: true });
+});
+
+const config = {
+  agents: { list: AGENTS.map((id) => ({ id })) },
+  tools: { sessions: { visibility: "all" } },
+  session: { agentToAgent: { maxPingPongTurns: 7 } },
+} as PlayerOneConfig;
+
+const STARTER = "agent:main:subagent:contracts";
+
+function harness(params: { starter?: Partial<SessionEntry>; fits?: Record<string, number> } = {}) {
+  const calls: Array<{ method: string; params?: Record<string, unknown> }> = [];
+  const delivered: DeliverSessionInputParams[] = [];
+  const arcWrites: Array<Record<string, unknown>> = [];
+  const teamWrites: Array<{ sessionKey: string; team: string }> = [];
+  const placed: PlacementRequest[] = [];
+  const gateway = vi.fn(async (request: { method: string; params?: Record<string, unknown> }) => {
+    calls.push(request);
+    return { ok: true };
+  });
+  const rows: Record<string, Partial<SessionEntry>> = { [STARTER]: params.starter ?? {} };
+  const execute = createAgentChatRuntime(
+    {
+      agentSessionKey: STARTER,
+      config,
+      callGateway: gateway as never,
+      // The starter's row, read as the requester check reads it.
+      loadSessionEntry: ((sessionKey: string) => ({
+        cfg: config,
+        canonicalKey: sessionKey,
+        entry: rows[sessionKey],
+      })) as never,
+    },
+    {
+      deliverSessionInput: vi.fn(async (input: DeliverSessionInputParams) => {
+        delivered.push(input);
+        return { deliveryId: `delivery-${delivered.length}`, status: "queued" as const };
+      }),
+      inheritSessionProjectId: vi.fn(() => "project-1"),
+      arcTeams: {
+        read: (key) => rows[key] as ArcTeamFields | undefined,
+        write: vi.fn(async (write) => {
+          arcWrites.push(write);
+          return true;
+        }),
+        findLead: vi.fn(() => null),
+        recordLed: vi.fn(async () => undefined),
+      },
+      teams: {
+        list: () => [LEGAL, OPS],
+        writeSessionTeam: vi.fn(async (write) => {
+          teamWrites.push(write);
+          return true;
+        }),
+        place: vi.fn(async (request: PlacementRequest) => {
+          placed.push(request);
+          return placeWork(request, {
+            chooser: () => chooserOf("judgement"),
+            judge: judgeOf(params.fits ?? { lex: 0.9, opal: 0.3 }),
+            runChat: vi.fn() as never,
+            agents: testAgents,
+          });
+        }),
+      },
+    },
+  );
+  const created = () => calls.filter((call) => call.method === "sessions.create").map((call) => call.params?.agentId);
+  /** The team-chat record a delivery carried to the new chat. */
+  const record = (index = 0): TeamChatRecord | undefined => {
+    const input = delivered[index]?.input;
+    return input?.kind === "user" ? input.teamChat?.record : undefined;
+  };
+  return { execute, calls, created, record, arcWrites, teamWrites, placed };
+}
+
+const start = (extra: Record<string, unknown> = {}) => ({
+  action: "start",
+  title: "Contract review",
+  description: "Check an NDA.",
+  message: "Review the attached NDA for risks.",
+  ...extra,
+});
+
+describe("a start that names no agent", () => {
+  it("starts the agent placement chose, in its team and as its member's role there, and says so", async () => {
+    const { execute, created, record, arcWrites, teamWrites, placed } = harness({ starter: { team: LEGAL.id } });
+    const result = await execute(start());
+
+    expect(result.details).toMatchObject({
+      status: "accepted",
+      sessionKey: expect.stringMatching(/^agent:lex:subagent:a2a-/),
+      team: { id: LEGAL.id, name: "Legal" },
+      role: "reviewer",
+      placement: {
+        chosen: { agentId: "lex", team: "Legal", role: "reviewer", fit: 0.9 },
+        decidedBy: "decision model",
+        model: "typesafe/jev-1.13.0",
+        considered: "team Legal",
+        next: [{ agentId: "opal", team: "Legal", role: "worker", fit: 0.3 }],
+        notInProject: expect.stringContaining("ana (Legal)"),
+      },
+    });
+    expect(created()).toEqual(["lex"]);
+    // The brief is what the call carries.
+    expect(placed[0]?.brief).toEqual({
+      title: "Contract review",
+      description: "Check an NDA.",
+      message: "Review the attached NDA for risks.",
+    });
+    // The new session's team and its role are on its row: the member's role, never its title.
+    expect(teamWrites).toEqual([{ sessionKey: expect.stringMatching(/^agent:lex:/), team: LEGAL.id }]);
+    expect(arcWrites).toEqual([{ sessionKey: expect.stringMatching(/^agent:lex:/), role: "reviewer" }]);
+    expect(record()?.team).toEqual({ id: LEGAL.id, name: "Legal", role: "reviewer" });
+  });
+
+  it("tells the new chat its team and role once, on the start's message, and never again", async () => {
+    const { execute, record } = harness({ starter: { team: LEGAL.id } });
+    const started = await execute(start());
+    const sessionKey = (started.details as { sessionKey: string }).sessionKey;
+    await execute({ action: "send", sessionKey, message: "One more clause." });
+
+    expect(buildTeamChatInboundSystemContext(record(0))).toMatch(
+      /^You work in team "Legal" as reviewer; team_list shows its members\./,
+    );
+    expect(record(1)).toBeDefined();
+    expect(record(1)?.team).toBeUndefined();
+    expect(buildTeamChatInboundSystemContext(record(1))).not.toContain("You work in team");
+  });
+
+  it("with no clear fit starts General as the fallback, and lists the closest", async () => {
+    const { execute, created } = harness({ starter: { team: LEGAL.id }, fits: { lex: 0.3, opal: 0.2 } });
+    const result = await execute(start());
+
+    expect(created()).toEqual(["general"]);
+    expect(result.details).toMatchObject({
+      status: "accepted",
+      sessionKey: expect.stringMatching(/^agent:general:/),
+      // General is no member of Legal: it stays in the starter's team, with no role there.
+      team: { id: LEGAL.id, name: "Legal" },
+      placement: {
+        chosen: { agentId: "general" },
+        decidedBy: "fallback",
+        closest: [
+          { agentId: "lex", fit: 0.3 },
+          { agentId: "opal", fit: 0.2 },
+        ],
+        note: expect.stringContaining(
+          "No one in team Legal clearly fits this work, so General was started as the fallback.",
+        ),
+      },
+    });
+    expect(result.details).not.toHaveProperty("role");
+  });
+
+  it("with no General in the project starts nothing, returns the closest, and names the wider choice", async () => {
+    const { execute, created } = harness({ starter: { team: LEGAL.id }, fits: { lex: 0.3 } });
+    projectAgents = new Set(AGENTS.filter((agentId) => agentId !== "general"));
+    const result = await execute(start());
+
+    expect(created()).toEqual([]);
+    expect(result.details).toMatchObject({
+      status: "not_placed",
+      placement: {
+        decidedBy: "fallback",
+        closest: [
+          { agentId: "lex", fit: 0.3 },
+          { agentId: "opal", fit: 0.1 },
+        ],
+        note: expect.stringMatching(
+          /cannot be started from here, so nothing was started\. Name the agent with agentId to start one\. For a wider choice, start again with among "my_teams" or "any"\.$/,
+        ),
+      },
+    });
+    expect(result.details).not.toHaveProperty("sessionKey");
+  });
+
+  it("is refused when team names no team, pointing to arcTeam, and nothing is created", async () => {
+    for (const extra of [{ team: "team-ui" }, { team: "team-ui", agentId: "lex" }]) {
+      const { execute, created } = harness();
+      const result = await execute(start(extra));
+      expect(result.details).toMatchObject({
+        status: "error",
+        error: expect.stringContaining("An arc's own team is arcTeam, not team."),
+      });
+      expect(created()).toEqual([]);
+    }
+  });
+
+  it("is placed within a team it names, by name, from a chat in no team", async () => {
+    const { execute, created } = harness({ fits: { dot: 0.8 } });
+    const result = await execute(start({ team: "ops" }));
+
+    expect(created()).toEqual(["dot"]);
+    expect(result.details).toMatchObject({ team: { id: OPS.id, name: "Ops" }, role: "specialist" });
+  });
+
+  it("among any considers every agent the caller can start, and the chat stays in its starter's team", async () => {
+    const { execute, created, placed } = harness({ starter: { team: LEGAL.id }, fits: { dot: 0.8 } });
+    const result = await execute(start({ among: "any" }));
+
+    expect(placed[0]?.among).toBe("any");
+    expect(created()).toEqual(["dot"]);
+    // dot is no member of Legal: the chat stays in Legal, with no role from it.
+    expect(result.details).toMatchObject({
+      team: { id: LEGAL.id },
+      placement: { considered: expect.stringMatching(/^every agent/) },
+    });
+    expect(result.details).not.toHaveProperty("role");
+  });
+
+  it("still lets auto choose the new chat's model", async () => {
+    const { execute, calls, created } = harness({ starter: { team: LEGAL.id } });
+    await execute(start({ auto: true }));
+
+    expect(created()).toEqual(["lex"]);
+    expect(calls).toContainEqual(
+      expect.objectContaining({ method: "sessions.patch", params: expect.objectContaining({ autoModel: true }) }),
+    );
+  });
+
+  it("inside an arc is still refused, and nothing is placed", async () => {
+    const { execute, created, placed } = harness({
+      starter: { arcTeam: "team-arc", role: "manager", arcTeamsLed: ["team-ui"], team: LEGAL.id },
+    });
+    const result = await execute(start());
+
+    expect(result.details).toMatchObject({
+      status: "error",
+      error: expect.stringMatching(/^Inside an arc every start names its agent/),
+    });
+    expect(placed).toEqual([]);
+    expect(created()).toEqual([]);
+  });
+});
+
+describe("a start that names its agent", () => {
+  it("is unchanged: nothing is placed, and a chat in no team starts one in no team", async () => {
+    const { execute, created, placed, teamWrites } = harness();
+    const result = await execute(start({ agentId: "opal" }));
+
+    expect(created()).toEqual(["opal"]);
+    expect(placed).toEqual([]);
+    expect(teamWrites).toEqual([]);
+    expect(result.details).toMatchObject({ status: "accepted" });
+    expect(result.details).not.toHaveProperty("team");
+    expect(result.details).not.toHaveProperty("placement");
+  });
+
+  it("from a chat in a team stays in that team, as its member's role there", async () => {
+    const { execute, teamWrites, arcWrites, record } = harness({ starter: { team: LEGAL.id } });
+    const result = await execute(start({ agentId: "opal" }));
+
+    expect(result.details).toMatchObject({ status: "accepted", team: { id: LEGAL.id, name: "Legal" }, role: "worker" });
+    expect(result.details).not.toHaveProperty("placement");
+    expect(teamWrites).toEqual([{ sessionKey: expect.stringMatching(/^agent:opal:/), team: LEGAL.id }]);
+    expect(arcWrites).toEqual([{ sessionKey: expect.stringMatching(/^agent:opal:/), role: "worker" }]);
+    expect(record()?.team).toEqual({ id: LEGAL.id, name: "Legal", role: "worker" });
+  });
+
+  it("keeps the role the start names over its member's role", async () => {
+    const { execute } = harness({ starter: { team: LEGAL.id } });
+    const result = await execute(start({ agentId: "lex", role: "lead" }));
+
+    expect(result.details).toMatchObject({ team: { id: LEGAL.id }, role: "lead" });
+  });
+
+  it("inside an arc takes Arc's role, never its member's role in a team", async () => {
+    const { execute } = harness({
+      starter: { arcTeam: "team-arc", role: "manager", arcTeamsLed: ["team-ui"], team: LEGAL.id },
+    });
+    const result = await execute(start({ agentId: "lex" }));
+
+    expect(result.details).toMatchObject({
+      status: "accepted",
+      arcTeam: "team-ui",
+      role: "worker",
+      team: { id: LEGAL.id, name: "Legal" },
+    });
+  });
+});
+
+describe("the start's team arguments are refused, with the alternative", () => {
+  it.each([
+    ["among beside an agent", { agentId: "lex", among: "team" }, /^among says whom placement considers/],
+    ["team and among together", { team: "Legal", among: "any" }, /^Give team or among, not both/],
+    ["an among that is not one of the three", { among: "everyone" }, /^among must be "team", "my_teams" or "any"\.$/],
+  ])("%s", async (_case, extra, error) => {
+    const { execute, created, placed } = harness({ starter: { team: LEGAL.id } });
+    const result = await execute(start(extra));
+
+    expect(result.details).toMatchObject({ status: "error", error: expect.stringMatching(error) });
+    expect(placed).toEqual([]);
+    expect(created()).toEqual([]);
+  });
+
+  it.each([["team"], ["among"]])("send refuses %s: only start names it", async (key) => {
+    const { execute } = harness();
+    const result = await execute({ action: "send", sessionKey: "agent:opal:subagent:w1", message: "Go.", [key]: "x" });
+
+    expect(result.details).toMatchObject({
+      status: "error",
+      error: expect.stringMatching(new RegExp(`^send does not accept ${key}\\. `)),
+    });
+  });
+});

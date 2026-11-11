@@ -345,6 +345,10 @@ export function createPlayerOneTools(
     sandboxed: options?.sandboxed,
     runId: options?.runId,
     senderIsOwner: options?.senderIsOwner,
+    // The model that places work a start names no agent for is chosen on this turn's account.
+    agentDir: options?.agentDir,
+    modelProvider: options?.modelProvider,
+    modelId: options?.modelId,
     config: resolvedConfig,
     loadConfig: loadTeamChatConfig,
     callGateway: playerOneToolsDeps.callGateway,

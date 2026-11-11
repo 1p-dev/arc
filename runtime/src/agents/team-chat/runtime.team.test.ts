@@ -99,6 +99,12 @@ function harness(
           led.push(record);
         }),
       },
+      // No core team in this project: those rules are `runtime.placement.test.ts`.
+      teams: {
+        list: () => [],
+        writeSessionTeam: vi.fn(async () => true),
+        place: vi.fn(async () => ({ ok: false as const, message: "placement is not under test here" })),
+      },
     },
   );
   return { execute, written, led, operations };
@@ -337,12 +343,17 @@ describe("teammate action=start puts the new session in a team", () => {
     expect(operations).not.toContain("sessions.create");
   });
 
-  it("the old team parameter names no arc team: it is free for core Teams", async () => {
-    const { execute, written } = harness({ rows: {} });
+  it("team names a core team, never an arc's: one that names no team is refused, pointing to arcTeam", async () => {
+    const { execute, written, operations } = harness({ rows: {} });
     const result = await execute(start({ team: "team-ui" }));
 
+    expect(result.details).toMatchObject({
+      status: "error",
+      error: expect.stringContaining("An arc's own team is arcTeam, not team."),
+    });
     expect(result.details).not.toHaveProperty("arcTeam");
     expect(written).toEqual([]);
+    expect(operations).not.toContain("sessions.create");
   });
 
   it.each([
