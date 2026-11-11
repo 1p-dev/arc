@@ -15,6 +15,7 @@
 import { getTool } from "../registry/catalog.js";
 import { readAgentToolAllowlistSync } from "./allowlist.js";
 import { isOwnerOnlyToolName } from "./owner-only.js";
+import { heldInPlaceRemedy } from "./teammate-tools.js";
 
 /**
  * The "Tool X not found / is not available" message shape, in the two forms the
@@ -97,7 +98,14 @@ export function classifyNotFound(params: { agentId: string; toolName: string }):
  *
  * Lowercase phrase so it embeds in a sentence or a bullet. `toolLabel` may be a
  * single name or a comma-joined list.
+ *
+ * `heldInPlace` is the tool the agent holds in place of the one refused
+ * (`teammateToolHeldInPlaceOf`): then there is nothing to ask the operator
+ * for, and the remedy names the tool the agent has.
  */
-export function policyDeniedRemedy(toolLabel: string): string {
+export function policyDeniedRemedy(toolLabel: string, heldInPlace?: string): string {
+  if (heldInPlace) {
+    return heldInPlaceRemedy(heldInPlace);
+  }
   return `ask the operator to add ${toolLabel} in Agents > Advanced > Tools, then retry -- do not try to self-grant or change tools.* with \`site_admin\``;
 }

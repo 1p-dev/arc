@@ -16,11 +16,13 @@
 import { describe, it, expect } from "vitest";
 
 import {
+  listGroups,
   resolveTools,
   sameResolvedConfig,
   type ToolGroup,
 } from "player-one/plugin-sdk/tool-policy";
 import { allowlistFromConfig } from "../../runtime/src/agents/tools/policy/allowlist.js";
+import { requiresTeammateTool } from "../../runtime/src/agents/tools/policy/visibility.js";
 import { classifyNotFoundFromAllowlist } from "../../runtime/src/agents/tools/policy/not-found.js";
 import {
   getDefaultForceLoadedTools,
@@ -369,6 +371,66 @@ describe("allowlistFromConfig reader output", () => {
       expect(set?.has("task_spawn_worker")).toBe(false);
       expect(set?.has("oc_agent_chat")).toBe(false);
     });
+  });
+});
+
+/**
+ * `teammate_send` is the send-only form of `teammate`, which a coding agent
+ * holds in its place. `teammate` is on the floor a deny cannot reach, so the
+ * three places that hold the floor (this reader, the visibility predicate and
+ * the sweep's repair of a hand-authored policy) yield to that one policy shape
+ * together, and no group's own tools change.
+ */
+describe("teammate_send held in place of teammate", () => {
+  const held = resolveTools("worker", { alsoAllow: ["teammate_send"], deny: ["teammate"] });
+  const read = (tools: Record<string, unknown>) =>
+    allowlistFromConfig({ agents: { list: [{ id: "kit", tools }] } }, "kit");
+
+  it("gives the agent teammate_send and not teammate, through the reader and the predicate alike", () => {
+    expect(held.alsoAllow).toContain("teammate_send");
+    expect(held.alsoAllow).not.toContain("teammate");
+    expect(read(held)?.has("teammate_send")).toBe(true);
+    expect(read(held)?.has("teammate")).toBe(false);
+    expect(requiresTeammateTool("kit", false, held)).toBe(false);
+    // The rest of the floor is untouched.
+    expect(read(held)?.has("tools_load")).toBe(true);
+    expect(read(held)?.has("operator_notify")).toBe(true);
+  });
+
+  it("keeps teammate on the floor for every other policy: a deny alone, a grant alone, or both denied", () => {
+    const denyOnly = resolveTools("worker", { deny: ["teammate"] });
+    const grantOnly = resolveTools("worker", { alsoAllow: ["teammate_send"] });
+    const bothDenied = resolveTools("worker", { alsoAllow: ["teammate_send"], deny: ["teammate", "teammate_send"] });
+    for (const [name, policy] of Object.entries({ denyOnly, grantOnly, bothDenied })) {
+      expect(read(policy)?.has("teammate"), name).toBe(true);
+      expect(requiresTeammateTool("kit", false, policy), name).toBe(true);
+    }
+    expect(read(denyOnly)?.has("teammate_send")).toBe(false);
+    expect(read(grantOnly)?.has("teammate_send")).toBe(true);
+    expect(read(bothDenied)?.has("teammate_send")).toBe(false);
+  });
+
+  it("is not undone by the sweep's repair of a hand-authored policy", () => {
+    const authored = { profile: "minimal", alsoAllow: ["tools_load", "teammate_send"], deny: ["teammate"] };
+    expect(ensureOrdinaryAgentRuntimeTools(authored, "kit", false)).toBe(authored);
+    // Without the grant the repair still restores teammate, as it always has.
+    expect(
+      ensureOrdinaryAgentRuntimeTools({ profile: "minimal", alsoAllow: ["tools_load"], deny: ["teammate"] }, "kit", false),
+    ).toEqual({ profile: "minimal", alsoAllow: ["tools_load", "teammate"], deny: [] });
+  });
+
+  it("is in no group: main's, a coordinator's, a worker's and a support agent's tools are as they were", () => {
+    for (const { id: group } of listGroups()) {
+      const policy = resolveTools(group);
+      expect([...(policy.allow ?? []), ...(policy.alsoAllow ?? [])], group).not.toContain("teammate_send");
+      expect(policy.sandbox?.tools?.allow ?? [], group).not.toContain("teammate_send");
+    }
+    for (const group of ["main", "coordinator", "worker", "support"] as const) {
+      expect(readerFor(group)?.has("teammate_send"), group).toBe(false);
+    }
+    for (const group of ["main", "coordinator", "worker"] as const) {
+      expect(readerFor(group)?.has("teammate"), group).toBe(true);
+    }
   });
 });
 

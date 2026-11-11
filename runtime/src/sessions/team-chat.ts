@@ -1,4 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { TEAMMATE_SEND_TOOL_NAME, TEAMMATE_TOOL_NAME } from "../agents/tools/policy/teammate-tools.js";
 import { LEGACY_TRANSCRIPT_KEYS } from "../canon/legacy-names.js";
 import { CONTACT_HANDLE_PATTERN } from "../flowdown/runtime/contact-handle.js";
 import {
@@ -42,6 +43,15 @@ export const TEAM_CHAT_SYNC_WAIT_MAX_SECONDS = 30;
  */
 export const TEAM_CHAT_MAX_CAUSAL_HOPS = 100;
 export const TEAM_CHAT_GUIDANCE_SYSTEM_ENTRY_TYPE = "team-chat-guidance" as const;
+
+/**
+ * The tool the receiver of a team message replies with: `teammate`, or
+ * `teammate_send` for an agent that holds it in teammate's place
+ * (agents/tools/policy/teammate-tools.ts). Which one a receiver holds is read
+ * by `teamChatReplyTool` (agents/team-chat/reply-tool.ts); this module only
+ * writes the route for the one it is given.
+ */
+export type TeamChatReplyTool = typeof TEAMMATE_TOOL_NAME | typeof TEAMMATE_SEND_TOOL_NAME;
 
 export type TeamChatDeliveryMode = (typeof TEAM_CHAT_DELIVERY_MODES)[number];
 export type TeamChatDirection = (typeof TEAM_CHAT_DIRECTIONS)[number];
@@ -466,7 +476,10 @@ export const TEAM_CHAT_OUTGOING_MARKER_LINE = new RegExp(
  * which the agent can change with `team_chat_display`; the sentence says so,
  * in the same bytes, and the base prompt (`nano-team`) carries the rest.
  */
-export function buildTeamChatInboundSystemContext(teamChat?: TeamChatRecord): string | undefined {
+export function buildTeamChatInboundSystemContext(
+  teamChat?: TeamChatRecord,
+  replyTool: TeamChatReplyTool = TEAMMATE_TOOL_NAME,
+): string | undefined {
   if (teamChat?.direction !== "incoming") {
     return undefined;
   }
@@ -484,11 +497,21 @@ export function buildTeamChatInboundSystemContext(teamChat?: TeamChatRecord): st
   // `replyId=`, which `teammate` does not take, so a helper's first reply was
   // refused and only its retry went through (arc live test, 2026-11-10). The
   // reply links back through `replyTo`, the one correlation the tool reads.
+  //
+  // The same holds for the tool's own name: a receiver that holds
+  // `teammate_send` in place of `teammate` (a coding agent) cannot call or
+  // load the line as it used to be written, so the route names the tool the
+  // receiver holds, with that tool's parameters: `teammate_send` has no
+  // `action`.
   const correlationNote = teamChat.replyId
     ? ` To link your reply to this message, add replyTo=${JSON.stringify([teamChat.replyId])}.`
     : "";
+  const call =
+    replyTool === TEAMMATE_SEND_TOOL_NAME
+      ? `${TEAMMATE_SEND_TOOL_NAME}(sessionKey=${JSON.stringify(teamChat.fromSessionKey)}, `
+      : `teammate(action="send", sessionKey=${JSON.stringify(teamChat.fromSessionKey)}, `;
   const route =
-    `Use teammate(action="send", sessionKey=${JSON.stringify(teamChat.fromSessionKey)}, ` +
+    `Use ${call}` +
     'message="<reply>") to reply to me when I ask a question, request work, or you have important ' +
     `new information.${correlationNote}`;
   if (teamChat.replyGuidance === false) {
@@ -511,10 +534,12 @@ export function buildTeamChatInboundSystemContext(teamChat?: TeamChatRecord): st
 
 export function buildTeamChatGuidanceSystemEntry(params: {
   teamChat?: TeamChatRecord;
+  /** The tool the receiver holds to reply with; `teammate` when not said. */
+  replyTool?: TeamChatReplyTool;
   idempotencyKey: string;
   now?: number;
 }): SystemEntryAgentMessage | undefined {
-  const text = buildTeamChatInboundSystemContext(params.teamChat);
+  const text = buildTeamChatInboundSystemContext(params.teamChat, params.replyTool);
   if (!text || !params.teamChat) {
     return undefined;
   }

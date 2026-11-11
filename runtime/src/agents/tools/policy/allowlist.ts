@@ -32,9 +32,9 @@ import { agentHasLocalResourcePrincipal } from "../../policy/local-resource-prin
 import { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } from "../../policy/system-agents.js";
 import { isActiveSandboxMode } from "../../sandbox/sandboxed-agents.js";
 import { operatorToolsGrantedTo } from "./operator-tool-grant.js";
+import { holdsTeammateSendInstead, TEAMMATE_TOOL_NAME } from "./teammate-tools.js";
 import type { AgentToolPolicy } from "./visibility.js";
 
-const TEAMMATE_TOOL_NAME = "teammate";
 const OPERATOR_NOTIFY_TOOL_NAME = "operator_notify";
 
 type ConfigShape = {
@@ -99,8 +99,9 @@ function requiredOrdinaryRuntimeTools(entry: AgentEntry, tools: AgentToolPolicy)
   // `tools.allow` is an exclusive public/support policy. It always needs the
   // loader so its explicit surface remains reachable, but team chat stays out
   // unless the operator deliberately included it. Profile-backed policies use
-  // the ordinary trusted-agent floor and always retain teammate.
-  if (!Array.isArray(tools.allow) || tools.allow.includes(TEAMMATE_TOOL_NAME)) {
+  // the ordinary trusted-agent floor and always retain teammate, but for one
+  // that holds `teammate_send` in its place (teammate-tools.ts).
+  if ((!Array.isArray(tools.allow) || tools.allow.includes(TEAMMATE_TOOL_NAME)) && !holdsTeammateSendInstead(tools)) {
     required.add(TEAMMATE_TOOL_NAME);
   }
   return required;

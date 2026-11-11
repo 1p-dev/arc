@@ -285,6 +285,37 @@ describe("team chat transcript metadata", () => {
     expect(context).not.toContain("These rules govern every team-chat message");
   });
 
+  // A coding agent holds teammate_send in place of teammate, and it copies the
+  // route into its call: a route that says teammate(action="send", ...) names
+  // a tool it can neither call nor load, and its report never leaves it. The
+  // route names the tool its receiver holds, with that tool's parameters.
+  it("names teammate_send, without an action, in the route of a receiver that holds it in teammate's place", () => {
+    const context = buildTeamChatInboundSystemContext(incoming, "teammate_send") ?? "";
+    expect(
+      context.startsWith('Use teammate_send(sessionKey="agent:main:main", message="<reply>") to reply to me'),
+    ).toBe(true);
+    expect(context).not.toContain("teammate(");
+    expect(context).not.toContain("action=");
+    // The rest is the route every receiver gets: replyTo is a parameter of both tools.
+    expect(context).toContain('To link your reply to this message, add replyTo=["reply-1"].');
+    expect(context.replace("teammate_send(", 'teammate(action="send", ')).toBe(
+      buildTeamChatInboundSystemContext(incoming),
+    );
+    const rationed = buildTeamChatInboundSystemContext({ ...incoming, replyGuidance: false }, "teammate_send");
+    expect(rationed).toContain('Use teammate_send(sessionKey="agent:main:main", message="<reply>")');
+    expect(rationed).not.toContain("Do not send acknowledgements");
+
+    const entry = buildTeamChatGuidanceSystemEntry({
+      teamChat: incoming,
+      replyTool: "teammate_send",
+      idempotencyKey: "delivery-3:team-chat-guidance",
+    });
+    expect(entry?.content).toContain('Use teammate_send(sessionKey="agent:main:main", message="<reply>")');
+    // THE CONTROL: a receiver nothing is said about keeps teammate.
+    expect(buildTeamChatInboundSystemContext(incoming, "teammate")).toBe(buildTeamChatInboundSystemContext(incoming));
+    expect(buildTeamChatInboundSystemContext(incoming)).toContain('Use teammate(action="send", ');
+  });
+
   it("keeps job-task completion on task lifecycle tools", () => {
     const context = buildTeamChatInboundSystemContext({
       ...incoming,

@@ -93,6 +93,16 @@ describe("the rows", () => {
     expect(classifyTeamChatRow(otherTool).kind).toBe("other");
   });
 
+  // A coding agent holds `teammate_send` in place of `teammate`; its send is
+  // the same half of the exchange and is drawn the same way.
+  it("takes a reply sent with teammate_send as the same step", () => {
+    const sendOnly: TeamChatRowInput = {
+      ...step("t"),
+      content: [{ type: "tool-call", toolName: "teammate_send", toolCallId: "c", args: {} }],
+    };
+    expect(classifyTeamChatRow(sendOnly).kind).toBe("step");
+  });
+
   it("leaves a row with only the older inter-session provenance alone: that path carries task and restart cards too", () => {
     const legacy: TeamChatRowInput = {
       id: "l",

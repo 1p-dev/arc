@@ -16,7 +16,7 @@ Only `context_search`, `tools_load` and `skills_load` are attached when a chat s
 - `save_memory`: every save the loop asks for.
 - `read`, `edit`, `write`, `exec`: files and commands.
 - `oc_vault`: a secret, credential, API key or Vault item.
-- `teammate`: message a teammate, or answer one.
+- `teammate`: message a teammate, or answer one. A coding agent has `teammate_send` in its place.
 - `todo`: a multi-step task's TODO list.
 - `timer`: a reminder or a check back later in this chat.
 - `ui_show`, `ui_update`: show a card, change a shown one.

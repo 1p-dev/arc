@@ -4,6 +4,7 @@ import { resolveSessionLane } from "../agents/pi-embedded-runner/lanes.js";
 import { noteRunFallbackEntry, runHasFallbackEntry } from "../agents/pi-embedded-runner/run/fallback-entry-ledger.js";
 import { isOperatorPassthroughSessionKey } from "../agents/policy/system-agents.js";
 import { resolveRequesterForChildSession } from "../agents/subagent-registry.js";
+import { TEAMMATE_SEND_TOOL_NAME } from "../agents/tools/policy/teammate-tools.js";
 import { DEFAULT_SENTRY_ACK_MAX_CHARS, stripSentryToken } from "../auto-reply/sentry.js";
 import { normalizeVerboseLevel } from "../auto-reply/thinking.js";
 import { isSilentReplyText, SILENT_REPLY_TOKEN } from "../auto-reply/tokens.js";
@@ -54,6 +55,7 @@ function resolveSpawnerKey(sessionKey: string): string | undefined {
 
 const TEAM_CHAT_TOOL_NAMES = new Set([
   "teammate",
+  TEAMMATE_SEND_TOOL_NAME,
   "agent_chat",
   "oc_agent_chat",
   "sessions_send",

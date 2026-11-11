@@ -1318,6 +1318,58 @@ describe("agent event handler", () => {
     resetAgentRunContextForTest();
   });
 
+  // A coding agent sends with `teammate_send`, the send-only form of
+  // `teammate`: its card reaches the open chat as teammate's does, and no
+  // other tool's result is read for one.
+  it.each([
+    { name: "teammate", carried: true },
+    { name: "teammate_send", carried: true },
+    { name: "exec", carried: false },
+  ])("carries the team-chat card of a $name result to the chat: $carried", ({ name, carried }) => {
+    const { broadcastToConnIds, toolEventRecipients, handler } = createHarness({
+      resolveSessionKeyForRun: () => "session-1",
+    });
+    registerAgentRunContext("run-send", { sessionKey: "session-1", verboseLevel: "on" });
+    toolEventRecipients.add("run-send", "conn-1");
+
+    handler({
+      runId: "run-send",
+      seq: 1,
+      stream: "tool",
+      ts: Date.now(),
+      data: {
+        phase: "result",
+        name,
+        toolCallId: "t-send",
+        result: {
+          details: {
+            teamChatMessages: [
+              {
+                message: "The build is green.",
+                teamChat: {
+                  threadId: "thread-1",
+                  fromAgentId: "coder",
+                  fromSessionKey: "agent:coder:main",
+                  toAgentId: "manager",
+                  toSessionKey: "agent:manager:main",
+                  deliveryMode: "wake",
+                  direction: "outgoing",
+                  runId: "target-run",
+                },
+              },
+            ],
+          },
+        },
+      },
+    });
+
+    const payload = broadcastToConnIds.mock.calls[0]?.[1] as { data?: Record<string, unknown> };
+    expect(payload.data?.teamChatMessages ?? []).toEqual(
+      carried ? [expect.objectContaining({ message: "The build is green." })] : [],
+    );
+    resetAgentRunContextForTest();
+  });
+
   it("keeps what a tools_load attached on the stripped tool frame", () => {
     const { broadcastToConnIds, toolEventRecipients, handler } = createHarness({
       resolveSessionKeyForRun: () => "session-1",

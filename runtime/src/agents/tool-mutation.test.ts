@@ -25,6 +25,15 @@ describe("tool mutation helpers", () => {
     expect(isMutatingToolCall("oc_agent_chat", { action: "open", agentId: "researcher" })).toBe(true);
   });
 
+  // A pin, not a rule of its own: no list here names teammate_send. Any name
+  // that contains "send" is a mutating call, and this holds the tool to that.
+  it("treats a teammate_send as the mutating call a teammate send is", () => {
+    expect(isMutatingToolCall("teammate", { action: "send", sessionKey: "agent:main:main", message: "Done." })).toBe(
+      true,
+    );
+    expect(isMutatingToolCall("teammate_send", { sessionKey: "agent:main:main", message: "Done." })).toBe(true);
+  });
+
   it("builds stable fingerprints for mutating calls and omits read-only calls", () => {
     const writeFingerprint = buildToolActionFingerprint(
       "write",

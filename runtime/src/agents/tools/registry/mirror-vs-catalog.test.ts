@@ -33,6 +33,10 @@ import { listTools } from "./catalog.js";
  * agent-permission-modes.md, section 9), added to the mirror only, like
  * `channel_inbound` and `connections` beside it: 35 in the mirror, one more
  * only-mirror name, every other count and list unchanged.
+ *
+ * Re-measured 2026-11-11 for `teammate_send`, the send-only form of `teammate`
+ * a coding agent holds in its place, added to the mirror only, beside
+ * `teammate`: 36 in the mirror, one more only-mirror name, the rest unchanged.
  */
 
 function measure() {
@@ -59,7 +63,7 @@ function measure() {
 describe("the built-in mirror and CORE_TOOL_DEFINITIONS are two tables today", () => {
   it("differs exactly as measured", () => {
     expect(measure()).toEqual({
-      mirrorCount: 35,
+      mirrorCount: 36,
       coreCount: 34,
       onlyMirror: [
         "channel_inbound",
@@ -69,6 +73,7 @@ describe("the built-in mirror and CORE_TOOL_DEFINITIONS are two tables today", (
         "oc_resource_status",
         "permission_request",
         "teammate",
+        "teammate_send",
       ],
       onlyCore: ["apply_patch", "memory_search", "memory_get", "sessions_send", "agent_chat", "sessions_yield"],
       sharedCount: 28,

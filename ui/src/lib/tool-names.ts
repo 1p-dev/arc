@@ -65,6 +65,7 @@ export const TOOL_DISPLAY_NAMES: Record<string, string> = {
   task_approve_plan: "Approve plan",
   task_reject_plan: "Reject plan",
   // Plugin -- team communication
+  teammate_send: "Message teammate",
   teammate_message: "Message teammate",
   teammate_broadcast: "Broadcast to team",
   teammate_inbox: "Check inbox",
@@ -202,6 +203,7 @@ const TOOL_PROGRESS_LABELS: Record<string, string> = {
   operator_open_chat: "Opening a chat",
   message: "Sending message",
   oc_message: "Sending message",
+  teammate_send: "Messaging teammate",
   teammate_message: "Messaging teammate",
   teammate_broadcast: "Messaging the team",
   teammate_inbox: "Checking inbox",

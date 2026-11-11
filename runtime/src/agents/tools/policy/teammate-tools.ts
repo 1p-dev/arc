@@ -1,0 +1,79 @@
+/**
+ * The two tools an agent messages a teammate's session with, and when a
+ * policy holds the second in place of the first.
+ *
+ * `teammate` starts chats, sends and waits. `teammate_send` only sends to a
+ * session that exists (tools/teammate-send-tool.ts). No tool group names
+ * `teammate_send`: an agent holds it when its policy grants it by name, which
+ * is what creation with the coding profile stores (agent-profiles/table.ts,
+ * `inPlaceOf`; Frank, 2026-11-11: "coders aren't starting sub tasks usually").
+ *
+ * `teammate` is on the floor an ordinary agent keeps whatever its policy says,
+ * so a deny alone never takes it away. The floor exists so that such an agent
+ * can always answer a teammate, and `teammate_send` does that. A policy that
+ * denies `teammate` and grants `teammate_send` therefore keeps the send-only
+ * form and nothing of `teammate`: the three places that hold the floor
+ * (visibility.ts, allowlist.ts, registry/provision-tool-policy.ts) all ask
+ * `holdsTeammateSendInstead`, so they cannot disagree. Every other policy
+ * reads as it did before the tool existed.
+ *
+ * The floor follows the tool (required-runtime-tools.ts): for that policy
+ * `teammate_send` is the name the runtime's policy pipeline may not drop, as
+ * `teammate` is for every other ordinary agent.
+ *
+ * The texts that name a tool to an agent name the one it holds: the reply
+ * route of an incoming team message (team-chat/reply-tool.ts) and the refusal
+ * of a load (`teammateToolHeldInPlaceOf`, read by tools-load-gate.ts).
+ */
+
+export const TEAMMATE_TOOL_NAME = "teammate";
+export const TEAMMATE_SEND_TOOL_NAME = "teammate_send";
+
+type PolicyLists = {
+  readonly allow?: readonly string[];
+  readonly alsoAllow?: readonly string[];
+  readonly deny?: readonly string[];
+};
+
+/** Whether this policy holds `teammate_send` in place of `teammate`: it denies the one by name and grants the other. */
+export function holdsTeammateSendInstead(policy: PolicyLists | null | undefined): boolean {
+  if (!policy?.deny?.includes(TEAMMATE_TOOL_NAME) || policy.deny.includes(TEAMMATE_SEND_TOOL_NAME)) {
+    return false;
+  }
+  return Boolean(
+    policy.alsoAllow?.includes(TEAMMATE_SEND_TOOL_NAME) || policy.allow?.includes(TEAMMATE_SEND_TOOL_NAME),
+  );
+}
+
+/**
+ * For a name of the pair that an agent's allowlist does not hold: the other
+ * one, when the allowlist holds it. A coding agent asked for `teammate` holds
+ * `teammate_send` in its place, and an agent with `teammate` that is asked for
+ * `teammate_send` (the `arc` toolset names both, so that either kind of agent
+ * is equipped by one load) already sends with `teammate`. Neither is a gap in
+ * the policy to take to the operator.
+ */
+export function teammateToolHeldInPlaceOf(
+  name: string,
+  allowlist: ReadonlySet<string> | null | undefined,
+): string | undefined {
+  const other =
+    name === TEAMMATE_TOOL_NAME
+      ? TEAMMATE_SEND_TOOL_NAME
+      : name === TEAMMATE_SEND_TOOL_NAME
+        ? TEAMMATE_TOOL_NAME
+        : undefined;
+  return other && allowlist && !allowlist.has(name) && allowlist.has(other) ? other : undefined;
+}
+
+/**
+ * What an agent does about a refused name of the pair when it holds the other
+ * (`held`). A lowercase phrase that reads where `policyDeniedRemedy`'s does
+ * (not-found.ts), which hands out this one when told what the agent holds.
+ */
+export function heldInPlaceRemedy(held: string): string {
+  return held === TEAMMATE_SEND_TOOL_NAME
+    ? `use ${TEAMMATE_SEND_TOOL_NAME}, which this agent holds in its place: load it with tools_load if it is not loaded, then ` +
+        `${TEAMMATE_SEND_TOOL_NAME}(sessionKey or label, message) sends to a session that exists. It starts no chat and waits for no reply`
+    : `use ${TEAMMATE_TOOL_NAME}, which this agent holds and which sends with action "send"`;
+}

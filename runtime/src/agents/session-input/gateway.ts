@@ -38,6 +38,7 @@ import { beginPendingSessionTurn } from "../pi-embedded-runner/runs.js";
 import { isAuthorizedSessionAgent } from "../session-agent-authority.js";
 import { cancelArmedSteer } from "../steering-armed.js";
 import { steerIntoActiveRun, steerSystemEntryIntoActiveRun } from "../steering.js";
+import { teamChatReplyTool } from "../team-chat/reply-tool.js";
 import { checkQueuedSteerUserPromptAnswer } from "../tools/user-prompt-answer-check.js";
 import {
   createSessionInputDeliveryService,
@@ -184,6 +185,7 @@ async function hasOrRepairPersistedSessionInput(params: {
   }
   const guidance = buildTeamChatGuidanceSystemEntry({
     teamChat: input.teamChat?.record,
+    replyTool: teamChatReplyTool(input.teamChat?.record),
     idempotencyKey: guidanceKey,
   });
   if (!guidance) {

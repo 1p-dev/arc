@@ -79,6 +79,66 @@ describe("gateToolLoad", () => {
   });
 });
 
+// `teammate` and `teammate_send` are a pair: a coding agent holds the second in
+// place of the first (teammate-tools.ts), and the `arc` toolset names both so
+// that one load equips either kind of agent.
+describe("gateToolLoad and the teammate pair", () => {
+  const base = { agentId: "coder", isOwner: true };
+  const CODER = new Set(["read", "journal", "teammate_send"]);
+  const MANAGER = new Set(["read", "journal", "teammate"]);
+
+  it("loads the one of the pair the agent holds and says nothing of the other when the call asks for both", () => {
+    const names = ["journal", "teammate", "teammate_send"];
+    const coder = gateToolLoad({ ...base, names, allowlist: CODER });
+    expect(coder.permitted).toEqual(["journal", "teammate_send"]);
+    expect(coder.unavailable).toEqual([]);
+    expect(coder.heldInPlace).toEqual([]);
+    expect(toolLoadRefusals([], coder)).toEqual([]);
+
+    const manager = gateToolLoad({ ...base, agentId: "lead", names, allowlist: MANAGER });
+    expect(manager.permitted).toEqual(["journal", "teammate"]);
+    expect(manager.unavailable).toEqual([]);
+    expect(manager.heldInPlace).toEqual([]);
+    expect(toolLoadRefusals([], manager)).toEqual([]);
+  });
+
+  it("refuses teammate asked for on its own by naming teammate_send, which the agent holds in its place, not the operator", () => {
+    const gate = gateToolLoad({ ...base, names: ["teammate"], allowlist: CODER });
+    expect(gate.permitted).toEqual([]);
+    expect(gate.unavailable).toEqual([]);
+    expect(gate.heldInPlace).toEqual([{ name: "teammate", held: "teammate_send" }]);
+    const [refusal, ...rest] = toolLoadRefusals([], gate);
+    expect(rest).toEqual([]);
+    expect(refusal).toMatchObject({ name: "teammate", code: "unavailable_for_agent" });
+    expect(refusal.reason).toContain("use teammate_send, which this agent holds in its place");
+    expect(refusal.reason).toContain("teammate_send(sessionKey or label, message)");
+    expect(refusal.reason).not.toContain("ask the operator");
+  });
+
+  it("refuses teammate_send asked for on its own by an agent with teammate by naming teammate", () => {
+    const gate = gateToolLoad({ ...base, agentId: "lead", names: ["teammate_send"], allowlist: MANAGER });
+    expect(gate.heldInPlace).toEqual([{ name: "teammate_send", held: "teammate" }]);
+    const [refusal] = toolLoadRefusals([], gate);
+    expect(refusal.reason).toContain('use teammate, which this agent holds and which sends with action "send"');
+    expect(refusal.reason).not.toContain("ask the operator");
+  });
+
+  // THE CONTROL: an agent that holds neither is told what every other denied
+  // name is told, and an agent with no policy is refused nothing.
+  it("sends an agent that holds neither of the pair to the operator, as for any other name", () => {
+    const gate = gateToolLoad({ ...base, names: ["teammate", "teammate_send"], allowlist: new Set(["read"]) });
+    expect(gate.unavailable).toEqual(["teammate", "teammate_send"]);
+    expect(gate.heldInPlace).toEqual([]);
+    expect(toolLoadRefusals([], gate).map((refusal) => refusal.reason)).toEqual([
+      expect.stringContaining("ask the operator to add teammate in"),
+      expect.stringContaining("ask the operator to add teammate_send in"),
+    ]);
+    const unmanaged = gateToolLoad({ ...base, names: ["teammate", "teammate_send"], allowlist: null });
+    expect(unmanaged.permitted).toEqual(["teammate", "teammate_send"]);
+    expect(unmanaged.heldInPlace).toEqual([]);
+  });
+});
+
 describe("toolLoadRefusals", () => {
   it("gives each turned-away name a code and a reason, in the gates' order, and nothing for what loads", () => {
     const gate = gateToolLoad({

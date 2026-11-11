@@ -183,6 +183,12 @@ exports[`tool catalogue: the built-in mirror as data > advertises exactly the pi
     "parameters": null,
   },
   {
+    "description": "Send a message to an exact existing agent session, by sessionKey or label. The send-only form of teammate: it starts no chat.",
+    "label": null,
+    "name": "teammate_send",
+    "parameters": null,
+  },
+  {
     "description": "Schedule a bounded, restart-safe callback into the current chat, list the chat's pending timers, or cancel one early; one-shot timers auto-delete after the final run.",
     "label": null,
     "name": "timer",

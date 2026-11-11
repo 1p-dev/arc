@@ -16,7 +16,7 @@ import {
   getEffectiveToolsConfig,
   type PromptConfig,
 } from "../prompt-config/config.js";
-import { resolveTools } from "../tools/policy/agent-groups.js";
+import { listGroups, resolveTools } from "../tools/policy/agent-groups.js";
 import { chosenExactProfile } from "./chosen.js";
 import { planProfiledCreation, profileRoleText, profiledToolPolicy } from "./creation.js";
 import { NANO_BASELINE, SECURITY } from "./layers.js";
@@ -93,16 +93,51 @@ describe("the coding profile, as declared", () => {
     const policy = profiledToolPolicy(planProfiledCreation({ profile: "coding", deny: [] }));
     expect(policy.profile).toBe(worker.profile);
     expect(policy.allow).toBeUndefined();
-    expect(policy.alsoAllow).toEqual(worker.alsoAllow!.filter((name) => !WEB_INTERFACE_TOOLS.includes(name)));
-    expect(policy.deny).toEqual(WEB_INTERFACE_TOOLS.toSorted());
+    // The group's tools less the web-interface ones, with `teammate_send` in
+    // place of `teammate`: the one name that is not the group's.
+    const left = [...WEB_INTERFACE_TOOLS, "teammate"];
+    expect(policy.alsoAllow).toEqual(
+      [...worker.alsoAllow!.filter((name) => !left.includes(name)), "teammate_send"].toSorted(),
+    );
+    expect(policy.deny).toEqual(left.toSorted());
     // Everything else the group allows stays loadable, the four loaded tools among them.
-    expect(policy.alsoAllow).toEqual(expect.arrayContaining(["edit", "exec", "read", "write", "teammate", "todo"]));
+    expect(policy.alsoAllow).toEqual(expect.arrayContaining(["edit", "exec", "read", "write", "todo"]));
+  });
+
+  // Frank, 2026-11-11: "the send-only form is fine .. coders aren't starting
+  // sub tasks usually". The table declares the pair; creation stores it.
+  it("holds teammate_send in place of teammate, a tool of the group for one no group names", () => {
+    expect(coding.inPlaceOf).toEqual({ teammate: "teammate_send" });
+    expect(worker.alsoAllow).toContain("teammate");
+    for (const { id: group } of listGroups()) {
+      const { allow = [], alsoAllow = [] } = resolveTools(group);
+      expect([...allow, ...alsoAllow], group).not.toContain("teammate_send");
+    }
+    expect(planProfiledCreation({ profile: "coding", deny: [] }).toolConfig).toEqual({
+      group: "worker",
+      deny: [...WEB_INTERFACE_TOOLS, "teammate"].toSorted(),
+      alsoAllow: ["teammate_send"],
+    });
+    // Loaded on demand, like the rest of its group.
+    expect(CODING_LOADED_TOOLS).not.toContain("teammate_send");
+    // No other profile holds a tool in place of another.
+    for (const id of AGENT_PROFILE_IDS.filter((profile) => profile !== "coding")) {
+      expect(AGENT_PROFILES[id].inPlaceOf, id).toBeUndefined();
+    }
   });
 
   it("takes the creator's denied tools off as well", () => {
     expect(planProfiledCreation({ profile: "coding", deny: ["exec", "ui_show"] }).toolConfig).toEqual({
       group: "worker",
-      deny: [...WEB_INTERFACE_TOOLS, "exec"].toSorted(),
+      deny: [...WEB_INTERFACE_TOOLS, "exec", "teammate"].toSorted(),
+      alsoAllow: ["teammate_send"],
+    });
+  });
+
+  it("makes no replacement its creator took away: the group's teammate stays, as the floor would keep it", () => {
+    expect(planProfiledCreation({ profile: "coding", deny: ["teammate_send"] }).toolConfig).toEqual({
+      group: "worker",
+      deny: [...WEB_INTERFACE_TOOLS, "teammate_send"].toSorted(),
     });
   });
 

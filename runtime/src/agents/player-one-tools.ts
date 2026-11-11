@@ -34,6 +34,7 @@ import { createPdfTool } from "./tools/pdf-tool.js";
 import { createPermissionRequestTool } from "./tools/permission-request-tool.js";
 import { createPhoneLineTool } from "./tools/phone-line-tool.js";
 import { type OperatorDeviceTurn, resolveOperatorDeviceDenial } from "./tools/policy/operator-devices.js";
+import { TEAMMATE_SEND_TOOL_NAME } from "./tools/policy/teammate-tools.js";
 import { createRemoteSendTool } from "./tools/remote-send-tool.js";
 import { createResourceStatusTool } from "./tools/resource-status-tool.js";
 import { createSessionReportsTool } from "./tools/session-reports-tool.js";
@@ -45,6 +46,7 @@ import { createSessionsSpawnTool } from "./tools/sessions-spawn-tool.js";
 import { createSessionsYieldTool } from "./tools/sessions-yield-tool.js";
 import { createSubagentsTool } from "./tools/subagents-tool.js";
 import { createSummariseFileTool } from "./tools/summarise-file-tool.js";
+import { createTeammateSendTool } from "./tools/teammate-send-tool.js";
 import { createTeammateTool } from "./tools/teammate-tool.js";
 import { createTimerTool } from "./tools/timer-tool.js";
 import { createTtsTool } from "./tools/tts-tool.js";
@@ -326,6 +328,27 @@ export function createPlayerOneTools(
         modelHasVision: options?.modelHasVision,
         allowMediaInvokeCommands: options?.allowMediaInvokeCommands,
       });
+  // One set of options for `teammate` and its send-only form, which a coding
+  // agent holds in its place (tools/teammate-send-tool.ts).
+  const teammateOptions = {
+    agentSessionKey: options?.agentSessionKey,
+    teamChatChain: options?.teamChatChain,
+    operatorDeviceTurn,
+    agentChannel: options?.agentChannel,
+    agentAccountId: options?.agentAccountId,
+    agentTo: options?.agentTo,
+    agentThreadId: options?.agentThreadId,
+    agentGroupId: options?.agentGroupId,
+    agentGroupChannel: options?.agentGroupChannel,
+    agentGroupSpace: options?.agentGroupSpace,
+    workspaceDir: spawnWorkspaceDir,
+    sandboxed: options?.sandboxed,
+    runId: options?.runId,
+    senderIsOwner: options?.senderIsOwner,
+    config: resolvedConfig,
+    loadConfig: loadTeamChatConfig,
+    callGateway: playerOneToolsDeps.callGateway,
+  };
   const tools: AnyAgentTool[] = [
     ...(chatFoldersTool ? [chatFoldersTool] : []),
     ...(phoneLineTool ? [phoneLineTool] : []),
@@ -417,25 +440,8 @@ export function createPlayerOneTools(
       config: resolvedConfig,
       callGateway: playerOneToolsDeps.callGateway,
     }),
-    createTeammateTool({
-      agentSessionKey: options?.agentSessionKey,
-      teamChatChain: options?.teamChatChain,
-      operatorDeviceTurn,
-      agentChannel: options?.agentChannel,
-      agentAccountId: options?.agentAccountId,
-      agentTo: options?.agentTo,
-      agentThreadId: options?.agentThreadId,
-      agentGroupId: options?.agentGroupId,
-      agentGroupChannel: options?.agentGroupChannel,
-      agentGroupSpace: options?.agentGroupSpace,
-      workspaceDir: spawnWorkspaceDir,
-      sandboxed: options?.sandboxed,
-      runId: options?.runId,
-      senderIsOwner: options?.senderIsOwner,
-      config: resolvedConfig,
-      loadConfig: loadTeamChatConfig,
-      callGateway: playerOneToolsDeps.callGateway,
-    }),
+    createTeammateTool(teammateOptions),
+    createTeammateSendTool(teammateOptions),
     createSessionsSendTool({
       agentSessionKey: options?.agentSessionKey,
       teamChatChain: options?.teamChatChain,
@@ -554,6 +560,7 @@ export function createPlayerOneTools(
     "summarise_file",
     "timer",
     "teammate",
+    TEAMMATE_SEND_TOOL_NAME,
     "chat_folders",
     "session_reports",
     "phone_line",

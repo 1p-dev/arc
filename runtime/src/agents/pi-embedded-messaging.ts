@@ -1,4 +1,5 @@
 import { getChannelPlugin, normalizeChannelId } from "../channels/plugins/index.js";
+import { TEAMMATE_SEND_TOOL_NAME } from "./tools/policy/teammate-tools.js";
 
 export type MessagingToolSend = {
   tool: string;
@@ -10,6 +11,7 @@ export type MessagingToolSend = {
 
 const CORE_MESSAGING_TOOLS = new Set([
   "teammate",
+  TEAMMATE_SEND_TOOL_NAME,
   "agent_chat",
   "oc_agent_chat",
   "sessions_send",
@@ -33,6 +35,9 @@ export function isMessagingToolSendAction(toolName: string, args: Record<string,
   }
   if (toolName === "teammate") {
     return action === "start" || action === "send";
+  }
+  if (toolName === TEAMMATE_SEND_TOOL_NAME) {
+    return true;
   }
   if (toolName === "agent_chat" || toolName === "oc_agent_chat") {
     return !action || action === "send" || action === "post";

@@ -17,7 +17,9 @@
  * The choice is for starting lean, not for handing out authority: a creating
  * agent names a lean profile and takes tools away, and can add none, so the new
  * agent never holds a tool that creation without a profile would not have
- * given it. Nothing is compared with the creator and nobody is asked.
+ * given it. Nothing is compared with the creator and nobody is asked. The one
+ * tool that is not the group's is the coding profile's own: `teammate_send`,
+ * the send-only form it holds in place of `teammate`.
  *
  * Phase 3 adds the coding profile, the first whose skills, loaded tools and
  * base prompt blocks are the profile's and nothing else: the cases at the end
@@ -81,12 +83,14 @@ import { AGENT_PROFILES } from "../../runtime/src/agents/agent-profiles/table.js
 import { PLUGIN_STATE_BASENAME } from "../../runtime/src/agents/agent-record/plugin-state-file.js";
 import { readAgentProfile } from "../../runtime/src/agents/agent-registry.js";
 import {
+  getDefaultConfig,
   getEffectiveSkillsConfig,
   getEffectiveToolsConfig,
   readPromptConfig,
 } from "../../runtime/src/agents/prompt-config/config.js";
 import { buildSkillSections } from "../../runtime/src/agents/prompt/skill-injections.js";
 import { createAgentCreateTool } from "../../runtime/src/agents/registry/create.js";
+import { requiredRuntimeToolNames } from "../../runtime/src/agents/required-runtime-tools.js";
 import { teardownAgentRegistration } from "../../runtime/src/agents/registry/delete.js";
 import { getAgentTitle, loadAgentTitleCache } from "../../runtime/src/agents/registry/title.js";
 import { getAgentOwner, loadAgentOwnershipCache } from "../../runtime/src/agents/sandbox/ownership.js";
@@ -96,12 +100,13 @@ import { resolveAgentTools } from "../../runtime/src/agents/registry/provision-t
 import { setCatalogue } from "../../runtime/src/agents/tools/dynamic/catalogue.js";
 import { resolveTools } from "../../runtime/src/agents/tools/policy/agent-groups.js";
 import { readAgentToolAllowlistSync } from "../../runtime/src/agents/tools/policy/allowlist.js";
+import { resolveToolVisibilityFromInputs } from "../../runtime/src/agents/tools/policy/visibility.js";
 import {
   getAgentToolConfig,
   loadToolConfigCache,
   TOOL_CONFIG_VERSION,
 } from "../../runtime/src/agents/tools/registry/agent-tool-config.js";
-import { recordPluginTool } from "../../runtime/src/agents/tools/registry/catalog.js";
+import { listTools, recordPluginTool } from "../../runtime/src/agents/tools/registry/catalog.js";
 import { isKnownCoreToolId } from "../../runtime/src/agents/tool-catalog.js";
 import { playerOneConfigHomePath, playerOneStatePath } from "../../runtime/src/canon/paths.js";
 import {
@@ -203,7 +208,13 @@ beforeEach(() => {
   registrations.together = 1;
   // A booted instance's catalogue: every tool the worker group names is
   // registered, so the tool names a creation passes are ones this instance knows.
-  for (const name of resolveTools("worker").alsoAllow ?? []) {
+  // So is each tool a profile gives in place of one of its group's, which no
+  // group names. The registry is one map for the process, seeded with the
+  // built-in mirror by the first copy of the catalogue to be evaluated. Here
+  // that is runtime/dist's, which this file's imports reach, and a runner may
+  // have built it from another commit: its mirror then lacks the tool.
+  const givenInPlace = Object.values(AGENT_PROFILES).flatMap((profile) => Object.values(profile.inPlaceOf ?? {}));
+  for (const name of [...(resolveTools("worker").alsoAllow ?? []), ...givenInPlace]) {
     if (!isKnownCoreToolId(name)) {
       recordPluginTool({ name, description: `${name} (test)` });
     }
@@ -285,6 +296,9 @@ describe("an agent created with a lean profile and a deny", () => {
     });
     expect(await create({ agentId: "kit", profile: "coding" })).toMatchObject({ created: true });
 
+    // The one name a profile adds: the coding profile holds `teammate_send`,
+    // which does strictly less than the `teammate` it replaces.
+    const added: Record<string, string[]> = { lean: [], leaner: [], kit: ["teammate_send"] };
     const check = async () => {
       const plain = await carried("plain");
       for (const id of ["lean", "leaner", "kit"]) {
@@ -294,12 +308,14 @@ describe("an agent created with a lean profile and a deny", () => {
         expect(
           (lean.policy.alsoAllow as string[]).filter((tool) => !plain.policy.alsoAllow.includes(tool)),
           id,
-        ).toEqual([]);
+        ).toEqual(added[id]);
         expect(
           lean.allowlist.filter((tool) => !plain.allowlist.includes(tool)),
           id,
-        ).toEqual([]);
+        ).toEqual(added[id]);
       }
+      expect(plain.allowlist).toContain("teammate");
+      expect((await carried("kit")).allowlist).not.toContain("teammate");
       return plain;
     };
     expect((await check()).policy.alsoAllow).not.toContain("crm_lookup");
@@ -660,12 +676,12 @@ describe("an agent created with the coding profile", () => {
 
   it("carries exactly the profile's skills, tools and blocks, and a restart changes none of it", async () => {
     const created = await create({ agentId: "kit", profile: "coding", tools: { deny: ["audio_say"] } });
-    const denied = [...WEB_INTERFACE_TOOLS, "audio_say"].toSorted();
+    const denied = [...WEB_INTERFACE_TOOLS, "audio_say", "teammate"].toSorted();
     expect(created).toMatchObject({
       created: true,
       agentId: "kit",
       profile: "coding",
-      tools: { group: "worker", deny: denied },
+      tools: { group: "worker", deny: denied, alsoAllow: ["teammate_send"] },
     });
     expect(created.profileNotes).toBeUndefined();
 
@@ -676,16 +692,18 @@ describe("an agent created with the coding profile", () => {
     expect(before.storedSkills).toEqual({ forceLoaded: [], hinted: [] });
     expect(before.storedTools).toEqual({ forceLoaded: [], hinted: [] });
     // Tools: the worker's group less the web-interface tools and the creator's
-    // deny; the loaders and the file and shell tools from the first call, and
-    // the rest of the group loadable.
-    expect(before.stored).toMatchObject({ group: "worker", alsoAllow: [], deny: denied });
+    // deny, with `teammate_send` in place of `teammate`; the loaders and the
+    // file and shell tools from the first call, and the rest loadable.
+    expect(before.stored).toMatchObject({ group: "worker", alsoAllow: ["teammate_send"], deny: denied });
     expect(before.policy).toEqual(before.resolved);
-    expect(before.policy).toEqual(resolveTools("worker", { deny: denied }));
+    expect(before.policy).toEqual(resolveTools("worker", { alsoAllow: ["teammate_send"], deny: denied }));
     for (const name of denied) {
       expect(before.allowlist, name).not.toContain(name);
     }
     expect(before.loadedTools).toEqual({ forceLoaded: CODING_LOADED_TOOLS, hinted: [] });
-    expect(before.allowlist).toEqual(expect.arrayContaining([...CODING_LOADED_TOOLS, "teammate", "task_complete"]));
+    expect(before.allowlist).toEqual(
+      expect.arrayContaining([...CODING_LOADED_TOOLS, "teammate_send", "task_complete"]),
+    );
     // Blocks: no cards guidance, toolsets table, operator card or chat-surface skill.
     expect(before.blocks).toEqual({
       cards: false,
@@ -706,6 +724,85 @@ describe("an agent created with the coding profile", () => {
       ...before,
       stored: { ...before.stored, updatedAt: 0 },
     });
+  });
+
+  /** The tools a turn of the agent declares, on a model that takes the deferred list. */
+  async function toolsOfATurn(agentId: string) {
+    const entry = entryOf(agentId);
+    const visibility = resolveToolVisibilityFromInputs({
+      agentId,
+      isSandbox: false,
+      effective: getEffectiveToolsConfig(
+        (await readPromptConfig(entry.workspace)) ?? getDefaultConfig(agentId === "main" ? "main" : "worker"),
+        agentId,
+        false,
+      ),
+      allowlist: readAgentToolAllowlistSync(agentId),
+      toolPolicy: entry.tools,
+      loadedTools: [],
+      registryTools: listTools(),
+      modeForcedTools: [],
+      supportsDeferredToolUniverse: true,
+      senderIsOwner: true,
+    });
+    const names = (tier: Array<{ name: string }>) => tier.map((tool) => tool.name);
+    return {
+      loaded: names(visibility.forceLoaded),
+      deferred: names(visibility.deferred),
+      // What the run keeps for the agent whatever its policy says (pi-tools).
+      floor: requiredRuntimeToolNames(composed() as never, agentId, false),
+    };
+  }
+
+  // Frank, 2026-11-11: a coder answers and reports, and starts no chat, so it
+  // holds the send-only form in place of `teammate`, deferred like the rest.
+  // `teammate` is on the floor a deny cannot reach, so the floor has to yield
+  // to this one policy for the agent to lose it, and to no other agent's; the
+  // send-only form takes its place there, so no allowlist leaves it neither.
+  it("has teammate_send and not teammate, deferred, at creation and after a restart; no other agent's tools change", async () => {
+    // A booted instance: main has its group's policy before anything is created.
+    await restart();
+    expect(await create({ agentId: "kit", profile: "coding" })).toMatchObject({
+      created: true,
+      tools: { alsoAllow: ["teammate_send"], deny: expect.arrayContaining(["teammate"]) },
+    });
+    expect(await create({ agentId: "plain" })).toMatchObject({ created: true });
+    expect(await create({ agentId: "lean", profile: "worker" })).toMatchObject({ created: true });
+
+    const check = async (boot: string) => {
+      const kit = { ...(await carried("kit")), ...(await toolsOfATurn("kit")) };
+      expect(kit.stored, boot).toMatchObject({ group: "worker", alsoAllow: ["teammate_send"] });
+      expect(kit.stored?.deny, boot).toContain("teammate");
+      expect(kit.policy.alsoAllow, boot).toContain("teammate_send");
+      expect(kit.policy.alsoAllow, boot).not.toContain("teammate");
+      expect(kit.allowlist, boot).toContain("teammate_send");
+      expect(kit.allowlist, boot).not.toContain("teammate");
+      expect(kit.floor, boot).toEqual(["tools_load", "operator_notify", "teammate_send"]);
+      expect(kit.loaded, boot).toEqual(CODING_LOADED_TOOLS);
+      expect(kit.deferred, boot).toContain("teammate_send");
+      expect(kit.deferred, boot).not.toContain("teammate");
+
+      // An agent created without a profile, one created as a worker, and
+      // main: `teammate` as ever, and nothing of the send-only form.
+      for (const id of ["plain", "lean", "main"]) {
+        const policy = entryOf(id).tools as { alsoAllow?: string[]; deny?: string[] };
+        const allowlist = [...(readAgentToolAllowlistSync(id) ?? [])];
+        const turn = await toolsOfATurn(id);
+        expect(allowlist, `${boot} ${id}`).toContain("teammate");
+        expect(allowlist, `${boot} ${id}`).not.toContain("teammate_send");
+        expect(turn.floor, `${boot} ${id}`).toEqual(["tools_load", "operator_notify", "teammate"]);
+        expect(turn.deferred, `${boot} ${id}`).toContain("teammate");
+        expect(turn.deferred, `${boot} ${id}`).not.toContain("teammate_send");
+        expect([...(policy.alsoAllow ?? []), ...(policy.deny ?? [])], `${boot} ${id}`).not.toContain("teammate_send");
+      }
+      expect(entryOf("main").tools, boot).toEqual(resolveTools("main"));
+    };
+    await check("at creation");
+    await restart();
+    await check("after a restart");
+    // The sweep rebuilt the two workers' policies as their group's, with nothing added.
+    expect(entryOf("plain").tools).toEqual(resolveTools("worker"));
+    expect(entryOf("lean").tools).toEqual(resolveTools("worker"));
   });
 
   it("gains no channel skill and none of the shared nano layer when a person types into its chat", async () => {

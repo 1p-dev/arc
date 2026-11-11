@@ -36,6 +36,7 @@ import {
 } from "./pi-embedded-runner/runs.js";
 import { armSteerForNextRun } from "./steering-armed.js";
 import { type MidTurnSteerLostReason, registerPendingMidTurnSteer } from "./steering-pending.js";
+import { teamChatReplyTool } from "./team-chat/reply-tool.js";
 
 /**
  * First-class mid-turn steering: inject text into an ACTIVE embedded run at
@@ -380,6 +381,7 @@ export function steerIntoActiveRun(
   const steerId = source !== "runtime" ? (opts?.steerId ?? generateSecureUuid()) : undefined;
   const guidance = buildTeamChatGuidanceSystemEntry({
     teamChat: opts?.teamChat,
+    replyTool: teamChatReplyTool(opts?.teamChat),
     idempotencyKey: `${opts?.clientMessageId ?? steerId ?? generateSecureUuid()}:team-chat-guidance`,
     now: Date.now() + 1,
   });

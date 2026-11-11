@@ -43,6 +43,12 @@ describe("a creation with a lean profile", () => {
     expect(profiledToolPolicy(planProfiledCreation({ profile: "worker", deny: [] }))).toEqual(worker);
   });
 
+  it("adds no tool for a profile that holds none in place of another: the stored override has no allow", () => {
+    const plan = planProfiledCreation({ profile: "worker", deny: ["teammate"] });
+    expect(plan.toolConfig).toEqual({ group: "worker", deny: ["teammate"] });
+    expect(profiledToolPolicy(plan).alsoAllow).not.toContain("teammate_send");
+  });
+
   it("denies a tool under every spelling the group writes it in, so no list still shows it", () => {
     // The group's lists are filtered by exact name; the policy matches a deny
     // by the normalised one.

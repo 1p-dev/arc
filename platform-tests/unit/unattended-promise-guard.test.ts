@@ -109,6 +109,27 @@ describe("unattended promise guard", () => {
     ).toBeUndefined();
   });
 
+  // A coding agent holds `teammate_send` in place of `teammate`: its accepted
+  // send is the same mechanism, and a refused one is none.
+  it("accepts a promise after an accepted teammate_send, and not after a refused one", () => {
+    const hooks = installHooks();
+    const promise = { role: "assistant", content: "I'll keep working on this in the background while you're away." };
+    hooks.afterToolCall({
+      toolName: "teammate_send",
+      params: { sessionKey: "agent:coordinator:subagent:job-example-run-example", message: "Carry on." },
+      result: { details: { status: "error", error: "unavailable" } },
+    });
+    expect(hooks.write(promise).message.content).toContain(UNBACKED_BACKGROUND_CORRECTION);
+
+    hooks.write({ role: "user", content: "Try again." });
+    hooks.afterToolCall({
+      toolName: "teammate_send",
+      params: { sessionKey: "agent:coordinator:subagent:job-example-run-example", message: "Carry on." },
+      result: { details: { status: "accepted" } },
+    });
+    expect(hooks.write(promise)).toBeUndefined();
+  });
+
   it("accepts a promise after atomic job creation starts its coordinator", () => {
     const hooks = installHooks();
     hooks.afterToolCall({

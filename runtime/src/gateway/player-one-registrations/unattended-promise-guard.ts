@@ -34,6 +34,7 @@
 // about them. There is no false statement to correct, so that silent stop
 // belongs to the turn-completion work, not here.
 
+import { TEAMMATE_SEND_TOOL_NAME } from "../../agents/tools/policy/teammate-tools.js";
 import type { PlayerOnePluginApi } from "../../plugins/types.js";
 import { isTeamChatOutgoingMirror } from "../../sessions/team-chat.js";
 
@@ -202,12 +203,15 @@ function resultStatus(value: unknown, depth = 0): string | undefined {
 
 /**
  * What a call asks the runtime to run past the turn: `job_create` and a
- * `teammate` start ask for a `start`, a `teammate` send for a `send`. Any
- * other call asks for nothing of the kind.
+ * `teammate` start ask for a `start`, a `teammate` send or a `teammate_send`
+ * for a `send`. Any other call asks for nothing of the kind.
  */
 function backgroundCallAction(event: Record<string, unknown>): BackgroundEvidence["action"] | undefined {
   if (event.toolName === "job_create") {
     return "start";
+  }
+  if (event.toolName === TEAMMATE_SEND_TOOL_NAME) {
+    return "send";
   }
   if (event.toolName !== "teammate") {
     return undefined;

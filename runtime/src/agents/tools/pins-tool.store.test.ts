@@ -284,24 +284,28 @@ describe("skills and tools go through their own loaders", () => {
     expect(row(WORKER)?.loadedSkills).toBeUndefined();
   });
 
+  // The arc toolset's members. The worker here has no policy, so it holds both
+  // of the teammate pair the toolset names.
+  const ARC_TOOLS = ["journal", "teammate", "oc_subagents", "timer", "pins", "teammate_send"];
+
   it("a toolset loads its tools into loadedTools, attached to the caller's own run at once", async () => {
     const added = await call(WORKER, { action: "add", kind: "tool", value: "arc" }, TIMER);
     expect(added.details).toMatchObject({
       status: "ok",
-      attached: ["journal", "teammate", "oc_subagents", "timer", "pins"],
+      attached: ARC_TOOLS,
     });
     // tools_load's marker, where the live attach and pi read it.
-    expect(added.result.addedToolNames).toEqual(["journal", "teammate", "oc_subagents", "timer", "pins"]);
-    expect(row(WORKER)?.loadedTools).toEqual(["journal", "teammate", "oc_subagents", "timer", "pins"]);
+    expect(added.result.addedToolNames).toEqual(ARC_TOOLS);
+    expect(row(WORKER)?.loadedTools).toEqual(ARC_TOOLS);
 
     await call(WORKER, { action: "remove", id: "tool:timer" }, TIMER);
-    expect(row(WORKER)?.loadedTools).toEqual(["journal", "teammate", "oc_subagents", "pins"]);
+    expect(row(WORKER)?.loadedTools).toEqual(ARC_TOOLS.filter((name) => name !== "timer"));
   });
 
   it("a toolset is clamped to the agent's policy as tools_load clamps it, naming what was left out", async () => {
     allowlistMock.mockResolvedValue(new Set(["journal", "oc_subagents", "timer", "pins"]));
     const added = await call(WORKER, { action: "add", kind: "tool", value: "arc" }, TIMER);
-    expect(added.details).toMatchObject({ status: "ok", refused: [{ name: "teammate" }] });
+    expect(added.details).toMatchObject({ status: "ok", refused: [{ name: "teammate" }, { name: "teammate_send" }] });
     expect(row(WORKER)?.loadedTools).toEqual(["journal", "oc_subagents", "timer", "pins"]);
   });
 

@@ -17,6 +17,7 @@ import type { PromptConfig } from "../../agents/prompt-config/config.js";
 import { readAgentToolLoadCeiling } from "../../agents/tools/policy/mcp-tools.js";
 import { policyDeniedRemedy } from "../../agents/tools/policy/not-found.js";
 import { getLoadedTools } from "../../agents/tools/policy/session-loaded-tools.js";
+import { teammateToolHeldInPlaceOf } from "../../agents/tools/policy/teammate-tools.js";
 import { getTool, listTools, searchTools } from "./registry/catalog.js";
 import type { ToolEntry } from "./registry/catalog.js";
 import { agentMcpToolEntries } from "./registry/mcp-catalogue.js";
@@ -203,7 +204,7 @@ export function createToolsSearchTool(
               found: true,
               available: false,
               tool: trimEntry(entry, true, attached),
-              message: `\`${exactName}\` exists but is not in your role's tool policy, so you cannot load it. To use it, ${policyDeniedRemedy(exactName)}.${aliasNote}`,
+              message: `\`${exactName}\` exists but is not in your role's tool policy, so you cannot load it. To use it, ${policyDeniedRemedy(exactName, teammateToolHeldInPlaceOf(exactName, allowlist))}.${aliasNote}`,
             });
           }
           return ok({

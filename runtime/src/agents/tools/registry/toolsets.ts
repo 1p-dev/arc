@@ -28,6 +28,7 @@ import {
   TOOLS_ACP_HARNESS,
   TOOLS_IMPORT_EXPORT,
 } from "../policy/agent-tool-groups.js";
+import { TEAMMATE_SEND_TOOL_NAME } from "../policy/teammate-tools.js";
 
 export interface Toolset {
   /** Stable identifier referenced by skills and `tools_load`. */
@@ -386,12 +387,19 @@ const TOOLSET_LIST: readonly Toolset[] = [
   // or stops a branch and sets the session's own status line, and timer wakes
   // the session to check on its branch. `pins` is every session's, not arc's;
   // arc keeps its directives and notes with it.
+  // teammate_send is here for the agent that holds it in place of teammate (a
+  // coding agent, tools/policy/teammate-tools.ts), so a coder started with
+  // `tools: ["arc"]` can report. A toolset member outside an agent's policy is
+  // left out of the load, so each agent gets the one of the two it holds, and
+  // nothing is said about the other (tools/policy/tools-load-gate.ts). It is
+  // last so that no other member's place in the set moves (catalog.ts,
+  // `toolsetPlaces`).
   {
     id: "arc",
     label: "Arc",
     description:
       "Work in an arc tree: start and message the sessions below you (teammate), see the tree, set your status line, steer or stop a branch (oc_subagents), schedule a check-in (timer), write and read the journal of your branch, your tree or everything, and pin files, notes, skills and tools to yourself (pins).",
-    tools: ["journal", "teammate", "oc_subagents", "timer", "pins"],
+    tools: ["journal", "teammate", "oc_subagents", "timer", "pins", TEAMMATE_SEND_TOOL_NAME],
   },
 ];
 

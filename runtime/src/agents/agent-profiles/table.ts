@@ -17,6 +17,7 @@
  */
 
 import type { ToolGroup } from "../tools/policy/agent-groups.js";
+import { TEAMMATE_SEND_TOOL_NAME, TEAMMATE_TOOL_NAME } from "../tools/policy/teammate-tools.js";
 import {
   CODING_TOOL_KERNEL,
   COMMON_HINTS,
@@ -73,6 +74,13 @@ export type AgentProfileDefinition = {
   readonly toolGroup: ToolGroup;
   /** Tools of the group this profile's agents are not given. */
   readonly withoutTools?: readonly string[];
+  /**
+   * Tools of the group this profile's agents hold a narrower tool in place
+   * of: each key is left out as `withoutTools` are, and its value, a tool no
+   * group names and that does strictly less, is given by name. The one way a
+   * profile gives a tool from outside its group.
+   */
+  readonly inPlaceOf?: Readonly<Record<string, string>>;
   readonly forceLoadedTools: readonly string[];
   readonly hintedTools: readonly string[];
   readonly forceLoadedSkills: readonly string[];
@@ -150,10 +158,14 @@ export const AGENT_PROFILES: Readonly<Record<AgentProfileId, AgentProfileDefinit
    * tools loaded from the first call; seven nano skills and no hint; no cards
    * guidance, toolsets table, operator card or chat-surface skill. It keeps
    * the host rules, the instruction files, ROLE.md and its workspace line.
+   * It answers and reports with `teammate_send` and starts no chat, so it
+   * holds that in place of `teammate` (Frank, 2026-11-11: "coders aren't
+   * starting sub tasks usually").
    */
   coding: {
     toolGroup: "worker",
     withoutTools: WEB_INTERFACE_TOOLS,
+    inPlaceOf: { [TEAMMATE_TOOL_NAME]: TEAMMATE_SEND_TOOL_NAME },
     forceLoadedTools: CODING_TOOL_KERNEL,
     hintedTools: [],
     forceLoadedSkills: [...NANO_CODING, ...SECURITY],

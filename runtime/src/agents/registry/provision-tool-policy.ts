@@ -22,10 +22,9 @@ import {
   type ToolGroup,
 } from "../tools/policy/agent-groups.js";
 import { resolveSandboxAgentTools } from "../tools/policy/sandbox-agent-tools.js";
+import { holdsTeammateSendInstead, TEAMMATE_TOOL_NAME } from "../tools/policy/teammate-tools.js";
 import { getAgentToolConfig } from "../tools/registry/agent-tool-config.js";
 import { type AgentRole } from "./agent-workspace-bootstrap.js";
-
-const TEAMMATE_TOOL_NAME = "teammate";
 
 /**
  * Legacy worker tool list -- kept as a re-export for code that imports
@@ -188,8 +187,9 @@ export function ensureOrdinaryAgentRuntimeTools(
   const required = [TOOLS_LOAD_NAME];
   // Exclusive allowlists represent public/support agents. They keep team chat
   // out unless it was explicitly granted; profile-backed internal agents must
-  // always be able to answer an accepted A2A request.
-  if (!tools.allow || tools.allow.includes(TEAMMATE_TOOL_NAME)) {
+  // always be able to answer an accepted A2A request, which one holding
+  // `teammate_send` in teammate's place already can (teammate-tools.ts).
+  if ((!tools.allow || tools.allow.includes(TEAMMATE_TOOL_NAME)) && !holdsTeammateSendInstead(tools)) {
     required.push(TEAMMATE_TOOL_NAME);
   }
   const current = tools[key] ?? [];

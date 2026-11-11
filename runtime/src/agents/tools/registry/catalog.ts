@@ -30,6 +30,7 @@
 
 import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
 import { teachOwnerOnlyToolName } from "../policy/owner-only.js";
+import { TEAMMATE_SEND_TOOL_NAME } from "../policy/teammate-tools.js";
 import { tableSummaryFor } from "./tool-summaries.js";
 import { listToolsets } from "./toolsets.js";
 
@@ -145,6 +146,11 @@ const PLAYER_ONE_BUILTIN: ReadonlyArray<Omit<ToolEntry, "source">> = [
     name: "teammate",
     description:
       "Start a new chat with an agent or send an explicit message to an exact existing agent session. Active recipients are steered and idle recipients start a turn.",
+  },
+  {
+    name: TEAMMATE_SEND_TOOL_NAME,
+    description:
+      "Send a message to an exact existing agent session, by sessionKey or label. The send-only form of teammate: it starts no chat.",
   },
   {
     name: "chat_folders",

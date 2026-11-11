@@ -31,6 +31,7 @@ exports[`toolset catalogue as data > advertises exactly the pinned toolsets: ids
       "oc_subagents",
       "timer",
       "pins",
+      "teammate_send",
     ],
   },
   {

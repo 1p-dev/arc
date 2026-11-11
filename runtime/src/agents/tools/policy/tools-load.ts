@@ -403,12 +403,25 @@ export function createToolsLoadTool(
         // found" at call time with no way for the model to tell why -- filter
         // here and say so instead.
         const unavailableTools = gate.unavailable;
-        if (gate.afterAllowlist.length === 0 && unavailableTools.length > 0) {
+        // A name of the teammate pair this agent does not hold while it holds
+        // the other is not the operator's to add: say which one it has. The
+        // gate leaves it out of this list when the call asked for both.
+        const heldInPlaceText = gate.heldInPlace
+          .map(({ name, held }) => `${name} is not in your role's tool policy: ${policyDeniedRemedy(name, held)}.`)
+          .join(" ");
+        if (gate.afterAllowlist.length === 0 && (unavailableTools.length > 0 || heldInPlaceText)) {
           return err(
             "unavailable_for_agent",
-            `Not available to this agent (tool policy): ${unavailableTools.join(", ")}. ` +
-              "These tools exist on the platform but your role's tool policy does not include them. " +
-              `To use ${unavailableTools.length === 1 ? "it" : "them"}, ${policyDeniedRemedy(unavailableTools.join(", "))}.`,
+            [
+              unavailableTools.length > 0
+                ? `Not available to this agent (tool policy): ${unavailableTools.join(", ")}. ` +
+                  "These tools exist on the platform but your role's tool policy does not include them. " +
+                  `To use ${unavailableTools.length === 1 ? "it" : "them"}, ${policyDeniedRemedy(unavailableTools.join(", "))}.`
+                : "",
+              heldInPlaceText,
+            ]
+              .filter(Boolean)
+              .join(" "),
           );
         }
 
@@ -473,9 +486,10 @@ export function createToolsLoadTool(
         // requested tools are silently dropped (reported as `unavailableTools`).
         // SHOW the agent exactly which tools were policy-denied and what to do,
         // so it doesn't keep blindly retrying a tool its role can't load.
-        const unavailNote = unavailableTools.length
-          ? ` NOTE: ${unavailableTools.join(", ")} ${unavailableTools.length === 1 ? "is" : "are"} not in your role's tool policy and ${unavailableTools.length === 1 ? "was" : "were"} NOT loaded -- to use ${unavailableTools.length === 1 ? "it" : "them"}, ${policyDeniedRemedy(unavailableTools.join(", "))}.`
-          : "";
+        const unavailNote =
+          (unavailableTools.length
+            ? ` NOTE: ${unavailableTools.join(", ")} ${unavailableTools.length === 1 ? "is" : "are"} not in your role's tool policy and ${unavailableTools.length === 1 ? "was" : "were"} NOT loaded -- to use ${unavailableTools.length === 1 ? "it" : "them"}, ${policyDeniedRemedy(unavailableTools.join(", "))}.`
+            : "") + (heldInPlaceText ? ` NOTE: ${heldInPlaceText}` : "");
 
         // `unknownTools` rode in the payload with nothing in the message to
         // explain it, so a name that does not exist got the "already attached"

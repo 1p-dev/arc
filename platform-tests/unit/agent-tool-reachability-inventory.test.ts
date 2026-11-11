@@ -9,6 +9,7 @@ import {
   TOOLS_LOAD_NAME,
 } from "../../runtime/src/agents/required-runtime-tools.js";
 import { resolveTools, type ToolGroup } from "player-one/plugin-sdk/tool-policy";
+import { TEAMMATE_SEND_TOOL_NAME } from "../../runtime/src/agents/tools/policy/teammate-tools.js";
 import { listTools } from "../../runtime/src/agents/tools/registry/catalog.js";
 import { listToolsets } from "../../runtime/src/agents/tools/registry/toolsets.js";
 
@@ -66,6 +67,8 @@ const TOOLSET_REACHABILITY_EXCEPTIONS: Readonly<Record<string, string>> = {
   flow_runs_clear:
     "Destructive run-history cleanup remains ungranted pending a separate safety decision.",
   flow_step: "Inline flow driving remains ungranted pending session-binding hardening.",
+  teammate_send:
+    "No tool group grants it: creation with the coding profile stores it by name in place of teammate (agent-profiles/table.ts, inPlaceOf), and the arc toolset names it so that a coder started with that toolset can report.",
 };
 
 /** Native policy names whose runtime construction or aliasing is not a static registry entry. */
@@ -534,19 +537,20 @@ describe("agent tool reachability inventory", () => {
   });
 
   it("keeps every required-runtime floor name a registered plugin tool", () => {
-    // The floor (tools_load, teammate, operator_notify) is a promise that no
+    // The floor (tools_load, teammate, operator_notify, and teammate_send for
+    // the agent that holds it in teammate's place) is a promise that no
     // policy can remove these. A promise about a name nothing registers is
     // worthless and invisible: the runtime would protect it, the plugin would
     // keep it visible, and the model would find nothing to call. Renaming any
-    // of the three without updating both layers fails here, not in a chat.
-    // teammate is gateway-native (registered with source "player-one"), the other
-    // two are plugin tools; both kinds are real, a name in neither is not.
+    // of them without updating both layers fails here, not in a chat.
+    // teammate and teammate_send are gateway-native (registered with source
+    // "player-one"), the other two are plugin tools; both kinds are real, a name in neither is not.
     const nativeNames = new Set(
       listTools()
         .filter((tool) => tool.source === "player-one")
         .map((tool) => tool.name),
     );
-    for (const name of [TOOLS_LOAD_NAME, TEAMMATE_TOOL_NAME, OPERATOR_NOTIFY_TOOL_NAME]) {
+    for (const name of [TOOLS_LOAD_NAME, TEAMMATE_TOOL_NAME, TEAMMATE_SEND_TOOL_NAME, OPERATOR_NOTIFY_TOOL_NAME]) {
       expect(
         registeredPluginTools.has(name) || nativeNames.has(name),
         `${name} is promised by the floor but registered nowhere`,

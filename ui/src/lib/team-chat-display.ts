@@ -46,7 +46,7 @@ export function teamChatDisplayApplies(sessionKey: string | null | undefined): b
 }
 
 /** The agent-to-agent tools, by their canonical names (`oc_` stripped). */
-const TEAM_CHAT_TOOL_NAMES = new Set(["teammate", "agent_chat", "sessions_send", "teammate_message"]);
+const TEAM_CHAT_TOOL_NAMES = new Set(["teammate", "teammate_send", "agent_chat", "sessions_send", "teammate_message"]);
 
 /**
  * What a thread row is to a run.
