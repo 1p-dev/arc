@@ -1,4 +1,4 @@
-import { deliverPassiveSystemEntry } from "../../agents/session-input/passive-entry.js";
+import { recordPassiveSystemEntry } from "../../agents/session-input/passive-entry.js";
 import { TimeoutError, withTimeout } from "../../infra/timeout.js";
 import { findClaimedTasksForSession } from "../store/task-sessions.js";
 
@@ -18,7 +18,7 @@ import { findClaimedTasksForSession } from "../store/task-sessions.js";
  *
  * So the resume writes the counterpart, the way the cancel wrote its notice: a
  * typed entry, `worker-resumed`, runtime-written only, through
- * `deliverPassiveSystemEntry`. It starts no turn. It is in the transcript
+ * `recordPassiveSystemEntry`. It starts no turn. It is in the transcript
  * before the coordinator's next message, which is what brings the worker back.
  */
 
@@ -90,7 +90,7 @@ export async function tellRevivedWorker(notice: WorkerResumedNotice): Promise<bo
   const claimedTaskIds = findClaimedTasksForSession(notice.workerSessionKey)
     .filter((task) => task.jobId === notice.jobId)
     .map((task) => task.id);
-  const delivery = deliverPassiveSystemEntry({
+  const delivery = recordPassiveSystemEntry({
     sessionKey: notice.workerSessionKey,
     idempotencyKey: `worker-resumed:${notice.jobId}:${notice.workerSessionKey}:${notice.resumedAt}`,
     type: "worker-resumed",
@@ -104,8 +104,8 @@ export async function tellRevivedWorker(notice: WorkerResumedNotice): Promise<bo
     },
   });
   try {
-    const outcome = await withTimeout(() => delivery, { timeoutMs: NOTICE_WAIT_MS, label: "worker resume notice" });
-    return outcome !== "skipped";
+    await withTimeout(() => delivery, { timeoutMs: NOTICE_WAIT_MS, label: "worker resume notice" });
+    return true;
   } catch (error) {
     if (error instanceof TimeoutError) {
       // In the session's lane, behind a turn that is still running: it is
@@ -113,6 +113,7 @@ export async function tellRevivedWorker(notice: WorkerResumedNotice): Promise<bo
       void delivery.catch(() => undefined);
       return true;
     }
-    throw error;
+    // Not written: no transcript, or the write itself failed.
+    return false;
   }
 }

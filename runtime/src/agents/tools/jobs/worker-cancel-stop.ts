@@ -1,8 +1,7 @@
 import { loadConfig } from "../../../config/config.js";
-import { appendSystemEntryInSessionLane } from "../../../gateway/system-entry.js";
 import { TimeoutError, withTimeout } from "../../../infra/timeout.js";
 import type { HardStopTermination } from "../../../jobs/model/termination-state.js";
-import { deliverPassiveSystemEntry } from "../../session-input/passive-entry.js";
+import { recordPassiveSystemEntry } from "../../session-input/passive-entry.js";
 import { stopSessionByKey, type SessionKeyStopResult } from "../../subagent-control.js";
 
 /**
@@ -70,45 +69,27 @@ export function buildWorkerCancelledNoticeText(
 }
 
 async function tellWorker(notice: WorkerCancelNotice): Promise<WorkerCancelNoticeOutcome> {
-  // The helper answers "appended" for a write it only started, so the write
-  // itself is kept here: a session with no transcript yet refuses it.
-  let written: ReturnType<typeof appendSystemEntryInSessionLane> | undefined;
-  const settle = async (): Promise<WorkerCancelNoticeOutcome> => {
-    const outcome = await deliverPassiveSystemEntry(
-      {
-        sessionKey: notice.workerSessionKey,
-        idempotencyKey: notice.idempotencyKey,
-        type: "worker-cancelled",
-        text: buildWorkerCancelledNoticeText(notice),
-        severity: "info",
-        data: {
-          jobId: notice.jobId,
-          taskId: notice.taskId,
-          reason: notice.reason,
-          cancelledBy: notice.cancelledBy,
-          termination: notice.termination,
-        },
+  // The write's own result, not a write only started: a session with no
+  // transcript yet refuses it, and the cancel says so.
+  const delivery = recordPassiveSystemEntry(
+    {
+      sessionKey: notice.workerSessionKey,
+      idempotencyKey: notice.idempotencyKey,
+      type: "worker-cancelled",
+      text: buildWorkerCancelledNoticeText(notice),
+      severity: "info",
+      data: {
+        jobId: notice.jobId,
+        taskId: notice.taskId,
+        reason: notice.reason,
+        cancelledBy: notice.cancelledBy,
+        termination: notice.termination,
       },
-      {
-        append: (entry) => (written = appendSystemEntryInSessionLane(entry)),
-        // A run that was just cut drains nothing more: the entry is recorded
-        // behind it. Only a turn the stop did not end can still take it.
-        ...(notice.termination === "aborted" ? { steer: () => false } : {}),
-      },
-    );
-    if (outcome === "steered") {
-      return "joined_running_turn";
-    }
-    if (!written) {
-      throw new Error("the worker's session was not found");
-    }
-    const result = await written;
-    if (!result.ok) {
-      throw new Error(result.error ?? "the notice could not be written");
-    }
-    return "recorded";
-  };
-  const delivery = settle();
+    },
+    // A run that was just cut drains nothing more: the entry is recorded
+    // behind it. Only a turn the stop did not end can still take it.
+    notice.termination === "aborted" ? { steer: () => false } : {},
+  ).then((outcome): WorkerCancelNoticeOutcome => (outcome === "steered" ? "joined_running_turn" : "recorded"));
   try {
     return await withTimeout(() => delivery, { timeoutMs: NOTICE_WAIT_MS, label: "worker cancel notice" });
   } catch (error) {

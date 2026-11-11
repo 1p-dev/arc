@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { deliverPassiveSystemEntry } from "./passive-entry.js";
+import { deliverPassiveSystemEntry, recordPassiveSystemEntry } from "./passive-entry.js";
 
 const params = {
   sessionKey: "agent:main:aa:one",
@@ -84,6 +84,51 @@ describe("deliverPassiveSystemEntry", () => {
       }),
     ).resolves.toBe("skipped");
     expect(steer).not.toHaveBeenCalled();
+    expect(append).not.toHaveBeenCalled();
+  });
+});
+
+// The plain helper answers "appended" for a write it only started when the
+// steer is refused at once. A caller that reports whether a session was told
+// (`worker_cancel`, the job resume) needs the write's own result.
+describe("recordPassiveSystemEntry", () => {
+  /** An idle session: the steer is refused before it returns, as the real one refuses. */
+  const refusedAtOnce = vi.fn((_id: string, _input: unknown, opts: { onRejected?: (r: string) => void }) => {
+    opts.onRejected?.("no_active_run");
+    return false;
+  });
+
+  it("answers recorded once the write has succeeded", async () => {
+    const append = vi.fn(async () => ({ ok: true as const }));
+    await expect(
+      recordPassiveSystemEntry(params, { steer: refusedAtOnce as never, append, resolveSessionId }),
+    ).resolves.toBe("recorded");
+    expect(append).toHaveBeenCalledTimes(1);
+  });
+
+  it("throws with the write's own error when an idle session's transcript refuses it", async () => {
+    const append = vi.fn(async () => ({ ok: false as const, error: "transcript file not found" }));
+    // The plain helper reads this same write as done.
+    await expect(
+      deliverPassiveSystemEntry(params, { steer: refusedAtOnce as never, append, resolveSessionId }),
+    ).resolves.toBe("appended");
+    await expect(
+      recordPassiveSystemEntry(params, { steer: refusedAtOnce as never, append, resolveSessionId }),
+    ).rejects.toThrow("transcript file not found");
+  });
+
+  it("answers steered for a turn that took the entry, and throws for a session that is not there", async () => {
+    const append = vi.fn(async () => ({ ok: true as const }));
+    await expect(
+      recordPassiveSystemEntry(params, { steer: vi.fn(() => true), append, resolveSessionId }),
+    ).resolves.toBe("steered");
+    await expect(
+      recordPassiveSystemEntry(params, {
+        steer: vi.fn(() => true),
+        append,
+        resolveSessionId: () => ({ sessionId: null, canonicalKey: params.sessionKey }),
+      }),
+    ).rejects.toThrow("the session was not found");
     expect(append).not.toHaveBeenCalled();
   });
 });
