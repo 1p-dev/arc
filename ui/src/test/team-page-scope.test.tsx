@@ -153,6 +153,25 @@ describe("the team on screen and the project on screen", () => {
     expect(screen.getByRole("list", { name: "Research chart" })).toBeInTheDocument();
     expect(screen.queryByText("Could not open this team")).not.toBeInTheDocument();
   });
+
+  it("keeps the team on screen when it has just left the project and the read without it fails", async () => {
+    renderAt("/manage/teams/t1");
+    await screen.findByText("Not in Alpha Project");
+    answerTeams(
+      () => refusal("team_not_in_project", "Team Research is not in project project-a."),
+      () => ({ ok: false, error: { code: "UNAVAILABLE", message: "The store is busy." } }),
+    );
+    act(() => state.handlers.get("projects.updated")?.({}));
+    // The scoped read is refused; the read without the project fails, and again on its one retry.
+    await waitFor(() => expect(getCalls()).toHaveLength(4));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(getCalls().slice(2).map(([, params]) => params)).toEqual([{ id: "t1" }, { id: "t1" }]);
+    expect(screen.getByRole("list", { name: "Research chart" })).toBeInTheDocument();
+    expect(screen.queryByText("Could not open this team")).not.toBeInTheDocument();
+    expect(screen.getByText(/This team is not in Alpha Project/)).toBeInTheDocument();
+    // What the scoped read said about the project is not shown outside it.
+    expect(screen.queryByText("Not in Alpha Project")).not.toBeInTheDocument();
+  });
 });
 
 describe("the page reads again when the runtime says something changed", () => {

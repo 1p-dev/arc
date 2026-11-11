@@ -24,7 +24,8 @@ type Outside = { key: string; firstAnswerAt: number | null };
  * or the project just unticked on the Projects tab. The team is then read
  * without the project, and read with it again once a later answer says it is
  * back in the project. Only a later answer counts, so answers that disagree
- * can never send the page back and forth on their own.
+ * can never send the page back and forth on their own. When the read without
+ * the project fails, the team the scoped read last answered stays on screen.
  */
 export function useTeamOnScreen(teamId: string): TeamOnScreen {
   const queryClient = useQueryClient();
@@ -57,12 +58,19 @@ export function useTeamOnScreen(teamId: string): TeamOnScreen {
     setOutside(null);
   }, [backInProject, queryClient, scopeProjectId, teamId]);
 
-  // Outside the project, the members carry no project facts, even in the
-  // scoped answer that stands in while the plain read is on its way.
-  const team = useMemo(
-    () => (outsideProject && query.data ? withoutProjectFacts(query.data) : query.data),
-    [outsideProject, query.data],
-  );
+  // React Query's placeholder stands in only while the plain read is pending:
+  // once that read has failed (a failed frame, after its retry) it has no team.
+  // The team already on screen came from the scoped read, whose cache still
+  // holds it, so that stands in and the page is never swapped for an error.
+  const scopedTeam = outsideProject && scopeProjectId !== undefined
+    ? queryClient.getQueryData<Team>(teamsKeys.team(teamId, scopeProjectId))
+    : undefined;
+  // Outside the project, the members carry no project facts, even in a scoped answer standing in.
+  const team = useMemo(() => {
+    if (!outsideProject) return query.data;
+    const shown = query.data ?? scopedTeam;
+    return shown ? withoutProjectFacts(shown) : undefined;
+  }, [outsideProject, query.data, scopedTeam]);
   return { scopeReady: ready, team, error: query.error, outsideProject };
 }
 
