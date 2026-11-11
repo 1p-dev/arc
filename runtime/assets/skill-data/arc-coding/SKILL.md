@@ -38,7 +38,7 @@ The task and its brief are the ones `arc-hand-down` describes. For code the brie
 
 ## Starting, and what comes back
 
-**A coding worker** starts exactly as `arc-hand-down` starts a worker, as the coding agent the staffing note names, with `coders.md` pinned beside its task and brief. The `arc` toolset on that start is what gives it `teammate` to report with, since the coding profile leaves that tool unloaded. Each start is a new chat of the same agent, so one coding agent serves many coders at once; the main chat creates them at setup.
+**A coding worker** starts exactly as `arc-hand-down` starts a worker, as the coding agent the staffing note names, with `coders.md` pinned beside its task and brief. It reports with `teammate_send`, the send-only tool a coding agent holds in `teammate`'s place; the `arc` toolset on that start carries it too. Each start is a new chat of the same agent, so one coding agent serves many coders at once; the main chat creates them at setup.
 
 **A harness** starts as `acp-router` says, with its worktree as `cwd` and a `label`:
 
@@ -77,7 +77,7 @@ The operator's word to every session that writes code in this arc.
 - No secret's value in a file, a commit or a message.
 - Commit as you go, on your branch, with your task's id in each message, so that git says who changed what.
 - Check your work the way your brief says before you report.
-- Report when you are done or blocked, in a few lines: the branch and its commits, what you ran and what it showed, what is unfinished or in doubt. One of Player One's own agents sends this to its manager with teammate, loading it with tools_load first when it is not among its tools. A harness ends its turn with it: its last message is what its manager receives.
+- Report when you are done or blocked, in a few lines: the branch and its commits, what you ran and what it showed, what is unfinished or in doubt. One of Player One's own agents sends this to its manager with `teammate_send` (or `teammate`, if it holds that instead), loading it with tools_load first when it is not among its tools. A harness ends its turn with it: its last message is what its manager receives.
 ```
 
 ## Checklists
