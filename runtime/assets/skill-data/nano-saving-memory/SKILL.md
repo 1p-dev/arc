@@ -30,7 +30,7 @@ Your primary Memory Space's `READ.md` is already in your prompt, and `save_memor
 - Follow the returned guide. Reuse a guide already in this conversation instead of requesting it again.
 - If the returned guide names a Workspace write or edit tool that is not callable, load that exact tool once with `tools_load`; do not search for it.
 
-**An instruction for every future turn is the one save that is not a memory.** An explicit operator instruction meant to hold on every turn goes in the narrowest of the three instruction files your prompt lists. That write is the one exception to not loading `agent-memory` first: load it for the scope rule.
+**An instruction for every future turn is the one save that is not a memory.** An explicit operator instruction meant to hold on every turn goes in the narrowest of the three instruction files your prompt lists. That write is the one exception to not loading `agent-memory` first: load it for the scope rule. Before you write one that other agents share (the whole site, or the whole project), tell the operator it applies to every future turn in that scope and adds prompt tokens to each.
 
 `agent-memory` also holds what a save only sometimes needs: reviewing the notes a skill-note save returns, a save refused at the notes size limit, and choosing between Memory Spaces. Load it by name when one of those comes up, never before the save call.
 

@@ -146,6 +146,10 @@ describe("nano-saving-memory keeps what every save needs; the rest is in agent-m
       "`READ.md` is already in your prompt",
       "load that exact tool once with `tools_load`",
       "goes in the narrowest of the three instruction files your prompt lists",
+      // Back in the base prompt after the live check of 2026-11-11: with the
+      // duty only in agent-memory, an agent loaded the skill, wrote
+      // PROJECT-AGENTS.md and never told the operator what it costs.
+      "tell the operator it applies to every future turn in that scope and adds prompt tokens to each",
       "Never claim to have remembered something until the write succeeded.",
     ]) {
       expect(nano, rule).toContain(rule);
