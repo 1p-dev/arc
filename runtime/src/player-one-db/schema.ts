@@ -1311,6 +1311,29 @@ function tableExists(db: DatabaseSync, name: string): boolean {
 }
 
 /**
+ * The schema number an existing 1p.db records, or null when it records none
+ * (a new file, or one no build has migrated yet). Reads and never writes, so
+ * the boot can ask before it migrates (`copyPlayerOneDbBeforeMigration`). An
+ * older build's meta table is read under its own name: the rename is the
+ * migration's first step and has not run yet. NaN when the value is not a
+ * number.
+ */
+export function readStoredPlayerOneDbSchemaVersion(db: DatabaseSync): number | null {
+  for (const metaTable of ["player_one_meta", LEGACY_META_TABLE]) {
+    if (!tableExists(db, metaTable)) {
+      continue;
+    }
+    const row = db.prepare(`SELECT value FROM ${metaTable} WHERE key = 'schema_version'`).get() as
+      | { value: unknown }
+      | undefined;
+    if (row !== undefined && row.value !== null) {
+      return Number(row.value);
+    }
+  }
+  return null;
+}
+
+/**
  * The names an older build gave things inside `1p.db`, renamed the first time
  * this build opens the file (operator ruling 45, planning/rename-player-one/
  * PLAN.md; scripts/rename-player-one/host/RULES.md DB1 to DB3). Stored data
@@ -2562,10 +2585,7 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
   }
 
   const now = new Date().toISOString();
-  const schemaVersionRow = db.prepare("SELECT value FROM player_one_meta WHERE key = 'schema_version'").get() as
-    | { value: string }
-    | undefined;
-  const previousSchemaVersion = Number(schemaVersionRow?.value ?? 0);
+  const previousSchemaVersion = readStoredPlayerOneDbSchemaVersion(db) ?? 0;
   db.prepare(
     `INSERT OR IGNORE INTO projects (id, name, description, created_at, updated_at)
      VALUES (?, ?, NULL, ?, ?)`,

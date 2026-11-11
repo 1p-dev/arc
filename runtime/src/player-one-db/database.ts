@@ -3,11 +3,18 @@ import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { resolveStateDir } from "../config/paths.js";
 import { requireNodeSqlite } from "../memory/sqlite.js";
-import { migratePlayerOneDb } from "./schema.js";
+import {
+  copyDatabaseBeforeMigration,
+  PRE_MIGRATION_COPY_DIRNAME,
+  PreMigrationCopyError,
+} from "./pre-migration-copy.js";
+import { migratePlayerOneDb, PLAYER_ONE_DB_SCHEMA_VERSION, readStoredPlayerOneDbSchemaVersion } from "./schema.js";
 import { runSqliteWrite } from "./write-slot.js";
 
 let database: DatabaseSync | null = null;
 let databasePathOverride: string | null = null;
+/** Why this process may not open 1p.db: the copy before a migration failed. Cleared when the store is closed. */
+let preMigrationCopyFailure: PreMigrationCopyError | null = null;
 
 export const PLAYER_ONE_DB_FILENAME = "1p.db";
 
@@ -55,9 +62,36 @@ export function resolvePlayerOneDbPath(): string {
   return path.join(resolveStateDir(), PLAYER_ONE_DB_FILENAME);
 }
 
+/**
+ * 1p.db about to be migrated is copied first, here, because the first open is
+ * where the migration runs and the first open is synchronous (see
+ * `pre-migration-copy.ts`). A copy that cannot be made leaves the database
+ * closed and unchanged for the rest of the process: every later open throws
+ * the same error without trying again, so one cause is reported once and a
+ * caller that swallows it cannot get a half-open store on the next call.
+ */
+function copyBeforeMigration(file: string, db: DatabaseSync): void {
+  try {
+    copyDatabaseBeforeMigration({
+      databasePath: file,
+      backupsDir: path.join(resolveStateDir(), PRE_MIGRATION_COPY_DIRNAME),
+      storedVersion: readStoredPlayerOneDbSchemaVersion(db),
+      codeVersion: PLAYER_ONE_DB_SCHEMA_VERSION,
+    });
+  } catch (error) {
+    if (error instanceof PreMigrationCopyError) {
+      preMigrationCopyFailure = error;
+    }
+    throw error;
+  }
+}
+
 export function getPlayerOneDb(): DatabaseSync {
   if (database) {
     return database;
+  }
+  if (preMigrationCopyFailure) {
+    throw preMigrationCopyFailure;
   }
   const file = resolvePlayerOneDbPath();
   if (file !== ":memory:") {
@@ -65,7 +99,19 @@ export function getPlayerOneDb(): DatabaseSync {
     adoptLegacyDbFile(file);
   }
   const sqlite = requireNodeSqlite();
-  database = new sqlite.DatabaseSync(file);
+  const opened = new sqlite.DatabaseSync(file);
+  if (file !== ":memory:") {
+    // Before the pragmas as well as before the schema: setting `journal_mode`
+    // writes to a file that is not in WAL yet, and a refusal that says "not
+    // changed" has to be true of the file.
+    try {
+      copyBeforeMigration(file, opened);
+    } catch (error) {
+      opened.close();
+      throw error;
+    }
+  }
+  database = opened;
   database.exec("PRAGMA journal_mode = WAL;");
   database.exec("PRAGMA foreign_keys = ON;");
   database.exec(`PRAGMA busy_timeout = ${PLAYER_ONE_DB_BUSY_TIMEOUT_MS};`);
@@ -107,6 +153,7 @@ export function closePlayerOneDb(): void {
     // Already closed.
   }
   database = null;
+  preMigrationCopyFailure = null;
 }
 
 /** Test-only path override. Passing null restores the normal state-dir path. */

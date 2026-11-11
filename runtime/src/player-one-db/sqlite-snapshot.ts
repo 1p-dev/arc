@@ -14,11 +14,18 @@
 // `compactSqliteFile` rewrites such a copy as one self-contained, compacted
 // file, again in a worker, since `VACUUM` is one long synchronous statement.
 //
-// Two callers: the vault's own snapshot (`vault/backup.ts`, for `1p backup
-// create`) and the backup workbench's `instance` packer, which snapshots every
-// database the census assigns to it (`backup/census.ts`).
+// Two callers await it: the vault's own snapshot (`vault/backup.ts`, for `1p
+// backup create`) and the backup workbench's `instance` packer, which snapshots
+// every database the census assigns to it (`backup/census.ts`).
+//
+// One caller cannot await: the copy taken before a schema migration
+// (`pre-migration-copy.ts`) runs inside the store's synchronous first open,
+// which happens while modules are still loading. `createSqliteSnapshotSync` is
+// the same worker and the same checks, with the calling thread parked on a
+// shared flag until the worker has replied. Nothing else may use it: it stops
+// the event loop for as long as the copy takes.
 
-import { Worker } from "node:worker_threads";
+import { MessageChannel, receiveMessageOnPort, Worker } from "node:worker_threads";
 
 /** What a finished snapshot reports. */
 export interface SqliteSnapshotResult {
@@ -50,6 +57,18 @@ const { parentPort, workerData } = require("node:worker_threads");
 const fs = require("node:fs");
 const sqlite = require("node:sqlite");
 
+// A caller that waits synchronously cannot hear parentPort: it gets the reply
+// on a port it reads itself, and is woken through the shared flag.
+const reply = (message) => {
+  if (!workerData.replyPort) {
+    parentPort.postMessage(message);
+    return;
+  }
+  workerData.replyPort.postMessage(message);
+  Atomics.store(workerData.done, 0, 1);
+  Atomics.notify(workerData.done, 0);
+};
+
 (async () => {
   const { sourcePath, destinationPath, rate } = workerData;
   let source;
@@ -67,15 +86,15 @@ const sqlite = require("node:sqlite");
       copy.close();
     }
     if (!check || check.quick_check !== "ok") {
-      parentPort.postMessage({ ok: false, integrity: true });
+      reply({ ok: false, integrity: true });
       return;
     }
     if (process.platform !== "win32") {
       fs.chmodSync(destinationPath, 0o600);
     }
-    parentPort.postMessage({ ok: true, pages: Number(pages) || 0, userVersion });
+    reply({ ok: true, pages: Number(pages) || 0, userVersion });
   } catch (error) {
-    parentPort.postMessage({ ok: false, message: String((error && error.message) || error) });
+    reply({ ok: false, message: String((error && error.message) || error) });
   } finally {
     if (source) {
       source.close();
@@ -158,6 +177,10 @@ export async function createSqliteSnapshot(
     destinationPath,
     rate: options.rate ?? DEFAULT_RATE,
   });
+  return snapshotResultOf(reply, options);
+}
+
+function snapshotResultOf(reply: SnapshotWorkerReply, options: SqliteSnapshotOptions): SqliteSnapshotResult {
   if (reply.ok) {
     return { pages: reply.pages, userVersion: reply.userVersion };
   }
@@ -165,4 +188,45 @@ export async function createSqliteSnapshot(
     throw new Error(options.integrityErrorMessage ?? "SQLite snapshot failed its integrity check");
   }
   throw new Error(reply.message ?? "SQLite snapshot failed");
+}
+
+/** How long the synchronous snapshot waits for its worker before it gives up: a backstop, never a budget. */
+export const SQLITE_SNAPSHOT_SYNC_TIMEOUT_MS = 15 * 60_000;
+
+/**
+ * `createSqliteSnapshot` for a caller that cannot await: the same copy and the
+ * same checks in the same worker, with this thread parked until the worker has
+ * replied. Only for a store's first open, before the event loop serves
+ * anything (see the file header).
+ */
+export function createSqliteSnapshotSync(
+  sourcePath: string,
+  destinationPath: string,
+  options: SqliteSnapshotOptions & { timeoutMs?: number } = {},
+): SqliteSnapshotResult {
+  const done = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
+  const { port1: replies, port2: replyPort } = new MessageChannel();
+  const timeoutMs = options.timeoutMs ?? SQLITE_SNAPSHOT_SYNC_TIMEOUT_MS;
+  const worker = new Worker(SNAPSHOT_WORKER_SOURCE, {
+    eval: true,
+    workerData: { sourcePath, destinationPath, rate: options.rate ?? DEFAULT_RATE, done, replyPort },
+    transferList: [replyPort],
+  });
+  // The worker reports its own failures as a reply. A fault outside that (it
+  // could not start) has no reply, and is what the wait's limit turns into an
+  // error; without a listener the event would be an uncaught exception later.
+  worker.on("error", () => {});
+  worker.unref();
+  let reply: SnapshotWorkerReply | undefined;
+  try {
+    Atomics.wait(done, 0, 0, timeoutMs);
+    reply = receiveMessageOnPort(replies)?.message as SnapshotWorkerReply | undefined;
+  } finally {
+    replies.close();
+  }
+  if (!reply) {
+    void worker.terminate();
+    throw new Error(`the SQLite snapshot did not finish within ${Math.round(timeoutMs / 1000)} seconds`);
+  }
+  return snapshotResultOf(reply, options);
 }

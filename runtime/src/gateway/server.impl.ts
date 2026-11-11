@@ -517,6 +517,16 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // in-process and all 47 opted-in suites paid for a full one.
   const minimalTestGateway = isMinimalTestGateway();
 
+  // 1p.db is open before the boot does anything else. Its first open copies a
+  // database whose schema is behind this build's and only then migrates it, and
+  // a copy that cannot be made throws there, the database unchanged (operator
+  // ruling 2026-11-11: no release is rolled back, so a migration without a copy
+  // has no way back; `player-one-db/pre-migration-copy.ts`). Asked for here and
+  // not caught, so that failure stops the boot with its one error whichever
+  // caller met it first: on a real start the first open is at module load, and
+  // a caller there may have swallowed it.
+  getPlayerOneDb();
+
   // Recompute degraded-boot state fresh for this boot (covers in-process restarts).
   clearStartupDegraded();
 
