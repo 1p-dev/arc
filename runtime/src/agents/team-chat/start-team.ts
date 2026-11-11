@@ -32,7 +32,7 @@ import {
 import { listTeams } from "../../teams/read.js";
 import type { Team } from "../../teams/types.js";
 import { jsonResult } from "../tools/common.js";
-import type { TeamChatRuntimeDeps } from "./runtime-thread.js";
+import { redactTeamChatMessage, type TeamChatRuntimeDeps } from "./runtime-thread.js";
 import type { AgentChatRuntimeOptions, AgentChatToolContext } from "./target.js";
 
 /** As long as `team_list`'s `team_id`: a team's id or its name. */
@@ -210,7 +210,8 @@ export async function resolveStartTeam(params: {
   const caller = normalizeAgentId(context.requesterAgentId);
   const answer = await deps.teams.place({
     brief: {
-      message: typeof args.message === "string" ? args.message : "",
+      // Masked as the recipient's copy is: the placement model is somewhere else this message is read.
+      message: redactTeamChatMessage(typeof args.message === "string" ? args.message : "").text,
       ...(typeof args.title === "string" ? { title: args.title } : {}),
       ...(typeof args.description === "string" ? { description: args.description } : {}),
     },

@@ -119,7 +119,7 @@ function harness(
     const input = delivered[index]?.input;
     return input?.kind === "user" ? input.teamChat?.record : undefined;
   };
-  return { execute, calls, created, record, arcWrites, teamWrites, placed };
+  return { execute, calls, created, record, arcWrites, teamWrites, placed, delivered };
 }
 
 const start = (extra: Record<string, unknown> = {}) => ({
@@ -288,6 +288,19 @@ describe("a start that names no agent", () => {
     expect(calls).toContainEqual(
       expect.objectContaining({ method: "sessions.patch", params: expect.objectContaining({ autoModel: true }) }),
     );
+  });
+
+  // The placement model is one more place the message is read outside the
+  // starter's session, so it gets the bytes the recipient gets.
+  it("masks the message in the brief as the recipient's copy is masked", async () => {
+    const { execute, placed, delivered } = harness({ starter: { team: LEGAL.id } });
+    const secret = "sk-shakedown0006abcdef"; // secret-scan-ok: a redaction fixture, not a credential
+    await execute(start({ message: `Review the NDA. The vendor key is ${secret}.` }));
+
+    expect(placed[0]?.brief.message).not.toContain(secret);
+    expect(placed[0]?.brief.message).toContain("Review the NDA.");
+    const input = delivered[0]?.input;
+    expect(input?.kind === "user" ? input.text : undefined).toBe(placed[0]?.brief.message);
   });
 
   // A malformed call waits for, and pays for, no model.
