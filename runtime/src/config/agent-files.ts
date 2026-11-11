@@ -109,12 +109,15 @@ export function resolveAgentsDir(env: NodeJS.ProcessEnv = process.env): string {
  * keeps serving the old roster until something else happens to touch the config
  * -- which is how a newly created agent stays invisible to a running runtime.
  *
- * Creating or removing an agent adds or removes `<state>/agents/<id>/`, which
- * moves the AGENTS DIRECTORY's own mtime. Statting that one directory therefore
- * catches every add and remove for a single extra syscall per config read. In-
- * place edits of an existing agent.json do not move it, and do not need to:
- * those go through writeAgentEntryFileIfChanged, which is in-process and
- * already invalidates the config caches on the write path.
+ * The AGENTS DIRECTORY's own mtime moves when `<state>/agents/<id>/` is first
+ * created, so statting that one directory catches a new agent for a single
+ * extra syscall per config read. A delete leaves `<id>/` behind with a
+ * `.deleted` tombstone, and re-creating that id reuses it, so neither moves
+ * it; in this process the write generation in config-source-key.ts catches
+ * them, and from another process nothing does until 1p.json or that
+ * generation moves. In-place edits of an existing agent.json do not move it
+ * either: those go through writeAgentEntryFileIfChanged, which is in-process
+ * and already invalidates the config caches on the write path.
  */
 export function agentsDirFingerprint(
   env: NodeJS.ProcessEnv = process.env,

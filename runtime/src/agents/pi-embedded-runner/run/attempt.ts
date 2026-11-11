@@ -130,6 +130,7 @@ import { applyPiAutoCompactionGuard, isPlayerOneManagedCompactionMode } from "..
 import { toClientToolDefinitions } from "../../pi-tool-definition-adapter.js";
 import { installToolResultErrorAlignment } from "../../pi-tool-result-error.js";
 import { createPlayerOneCodingTools, resolveToolLoopDetectionConfig } from "../../pi-tools.js";
+import { isTurnFromInside, readTurnProvenance } from "../../pins/turn-from-inside.js";
 import { wrapStreamFnPromptShapeLog } from "../../prompt-shape-log.js";
 import { operatorTimeZoneForTurn } from "../../prompt/operator-section.js";
 import { sidekickEntriesHiddenFrom } from "../../prompt/sidekick-lines.js";
@@ -299,6 +300,7 @@ import { observeTurnPersistence } from "./turn-persistence.js";
 import {
   applyTurnToolsFilter,
   classifyEmptyToolDecision,
+  resolveTurnDispatchExtras,
   resolveTurnToolsFailClosed,
   resolveTurnToolsFilter,
 } from "./turn-tools-filter.js";
@@ -2070,15 +2072,6 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       ? NO_BUNDLE_MCP_TURN_TOOLS
       : splitBundleMcpTools(bundleMcpRuntime, gatheredToolVisibilityInputs);
     const toolVisibilityInputs = withLoadableMcpTools(gatheredToolVisibilityInputs, bundleMcpTurnTools.loadable);
-    const turnToolPlan = resolveSessionToolPlan({
-      sessionKey: params.sessionKey,
-      inputs: toolVisibilityInputs,
-      options: turnToolUniverseOptions,
-      // Engram pins its active tool surface exactly (assertEngramSessionIsolation),
-      // so a declared universe would trip it; its surface is a clamp, not a
-      // universe to declare. Sandboxed agents are excluded inside the resolver.
-      eligible: !engramPromptBuild,
-    });
     // One decision, both facts: the kernel (which is the allow list, and the
     // order the prefix cache depends on) and the already-declared names this
     // session has loaded, which have to stay dispatchable without joining it.
@@ -2107,31 +2100,60 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           `failing closed with no tool. agent=${sessionAgentId} run=${params.runId}`,
       );
     }
+    // Who sent the turn, by the rule pins uses, with the provenance read as
+    // pins reads it: a timer's or a notice's turn, started by a system entry
+    // with no provenance, is from inside. Asked only of an empty decision, and
+    // the answer to it unless a chat or the jail answered first.
+    const turnFromInside =
+      toolVisibilityInputs && decisionIsEmpty
+        ? isTurnFromInside({
+            senderIsOwner: params.senderIsOwner,
+            ownerAuthoritySource: params.ownerAuthoritySource,
+            provenance: readTurnProvenance(params),
+          })
+        : undefined;
     const emptyToolDecision =
       toolVisibilityInputs && decisionIsEmpty && !engramPromptBuild && toolsEnabled
-        ? classifyEmptyToolDecision({ inputs: toolVisibilityInputs, failClosed: toolsFailClosed })
+        ? classifyEmptyToolDecision({
+            inputs: toolVisibilityInputs,
+            failClosed: toolsFailClosed,
+            fromInside: turnFromInside === true,
+          })
         : undefined;
     if (emptyToolDecision && emptyToolDecision !== "unfiltered") {
       // A degraded turn, at info and once per agent and answer in five minutes:
-      // the decider found no tool for an agent that has a kernel, which means
-      // its policy read came back empty (turn-tools-filter.ts says when).
+      // the decider found no tool for an agent that should have a kernel
+      // (turn-tools-filter.ts says when that happens).
       getTaggedLogger("tools-visibility").infoDedup({
         evt: "empty-tool-decision",
         run: params.runId,
         session: params.sessionKey,
         agent: sessionAgentId,
         answer: emptyToolDecision,
-        whose: toolsFailClosed ?? (toolVisibilityInputs?.isSandbox ? "jailed" : "operator"),
+        whose: toolsFailClosed ?? (toolVisibilityInputs?.isSandbox ? "jailed" : turnFromInside ? "inside" : "outsider"),
         sig: `${sessionAgentId}:${emptyToolDecision}`,
       });
     }
+    // The run tool plan, after the answer above: a turn that failed closed
+    // declares no deferred universe either, or its definitions would reach the
+    // provider as `defer_loading` entries the turn's own list withholds.
+    const turnToolPlan = resolveSessionToolPlan({
+      sessionKey: params.sessionKey,
+      inputs: toolVisibilityInputs,
+      options: turnToolUniverseOptions,
+      // Engram pins its active tool surface exactly (assertEngramSessionIsolation),
+      // so a declared universe would trip it; its surface is a clamp, not a
+      // universe to declare. Sandboxed agents are excluded inside the resolver.
+      eligible: !engramPromptBuild && emptyToolDecision !== "failed_closed",
+    });
     const toolsFilter = resolveTurnToolsFilter({
       toolsPhaseResult,
       decidedAllow: turnToolDispatch?.kernel,
       failClosed: toolsFailClosed,
+      fromInside: turnFromInside,
     });
     // A bundle's host-side tools never reach a turn that failed closed (no
-    // inputs, or an empty decision for a jailed agent or a stranger), nor a
+    // inputs, or an empty decision for a jailed agent or an outsider), nor a
     // public link's turn: a jailed agent never built them, and one that left
     // the jail after the visitor's message was admitted is answered with no
     // tool, which a host process must not undo.
@@ -2228,14 +2250,13 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     const allToolNames = runTools.map((tool) => tool.name);
     // A turn whose empty decision failed closed dispatches nothing, the
     // session's earlier loads included: the same answer as its tool list.
-    if (turnToolDispatch && emptyToolDecision !== "failed_closed") {
-      const dispatchableHere = new Set(allToolNames);
-      const deniedHere = new Set(toolsFilter?.deny ?? []);
-      for (const name of turnToolDispatch.dispatchable) {
-        if (dispatchableHere.has(name) && !deniedHere.has(name)) {
-          allowedToolNames.add(name);
-        }
-      }
+    for (const name of resolveTurnDispatchExtras({
+      dispatchable: turnToolDispatch?.dispatchable,
+      emptyToolDecision,
+      runToolNames: allToolNames,
+      deny: toolsFilter?.deny,
+    })) {
+      allowedToolNames.add(name);
     }
     const loadableToolNames = engramPromptBuild
       ? new Set<string>()

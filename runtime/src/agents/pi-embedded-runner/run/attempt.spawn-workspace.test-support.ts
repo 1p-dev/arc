@@ -161,6 +161,7 @@ vi.mock("../../pi-project-settings.js", () => ({
 
 vi.mock("../../pi-settings.js", () => ({
   applyPiAutoCompactionGuard: () => {},
+  isPlayerOneManagedCompactionMode: () => false,
 }));
 
 vi.mock("../extensions.js", () => ({
@@ -236,6 +237,7 @@ vi.mock("../system-prompt.js", () => ({
 
 vi.mock("../extra-params.js", () => ({
   applyExtraParamsToAgent: () => {},
+  resolveExtraParams: () => undefined,
 }));
 
 vi.mock("../../openai-ws-stream.js", () => ({

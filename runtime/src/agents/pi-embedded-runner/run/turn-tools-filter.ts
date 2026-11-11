@@ -53,7 +53,7 @@ export const TOOLS_PHASE_FAILED_CLOSED_ALLOW: readonly string[] = ["@tools-phase
 
 /**
  * The allow list of a turn whose decider answered with no tool at all and that
- * must not be widened: a jailed agent's, or one somebody else drives. Like the
+ * must not be widened: a jailed agent's, or one an outsider sent. Like the
  * sentinel above it names no tool, so it filters every tool out, and its own
  * name says why in the attempt's dropped-name line.
  */
@@ -64,24 +64,34 @@ export const EMPTY_DECISION_FAILED_CLOSED_ALLOW: readonly string[] = ["@tools-de
  * still answered with no tool at all.
  *
  * That answer used to mean "no filter": every tool the attempt built went out
- * in full, nothing deferred. A healthy agent never gets it, because every
- * active role's kernel holds `tools_load`, which the policy floor keeps; it
- * comes from a policy read that found nothing, such as an agent created on a
+ * in full, nothing deferred. An agent whose policy grants tools gets it only
+ * when the policy read found nothing for it, such as an agent created on a
  * running gateway that a stale config cache did not know (mai, 2026-11-10: 91
- * schemas on every call). Construction still bounds what was built to the
- * agent's policy and the jail, so "no filter" cost tokens rather than access,
- * but on a stranger's turn it also skipped the narrowing the decider applies
- * for them, which is what the public-link sentinel exists to keep.
+ * schemas on every call). An agent whose policy is `deny: ["*"]` gets it on
+ * every turn by design, and the inputs cannot tell it from an agent the read
+ * did not find, since both read as `deny: ["*"]`; construction has built it
+ * nothing, so the kernel below adds nothing to it. Construction also bounds
+ * what was built to the agent's policy and the jail, so "no filter" cost
+ * tokens rather than access, but on an outsider's turn it also skipped the
+ * narrowing the decider applies for them.
  *
- *  - `failed_closed`: a jailed agent, or a turn somebody else drives (a public
- *    link, a connection chat, a remote peer). No tool; the reply still goes out
- *    as text.
+ * Who sent the turn decides, by the rule pins uses (`isTurnFromInside`,
+ * `agents/pins/turn-from-inside.ts`):
+ *
+ *  - `failed_closed`: a jailed agent, a chat another instance opened (a public
+ *    link, a connection chat), or a turn an outsider sent (a channel contact
+ *    who is not the owner, an app on the API, a remote peer that is not the
+ *    operator's own harness, and a hook or cron run, which carries the owner
+ *    flag with no resolver behind it). No tool and no deferred universe; the
+ *    reply still goes out as text.
  *  - `unfiltered`: Engram and passthrough, whose surfaces are clamped where
  *    they are built and have no kernel to fall back to.
- *  - `kernel`: an ordinary agent on the operator's own turn. The lean kernel,
- *    so it can still search and load; the caller says so in the log.
+ *  - `kernel`: an ordinary agent on a turn from inside the installation (the
+ *    operator, a teammate session, a timer, a notice, a job's callback, the
+ *    system). The lean kernel, so it can still search and load; the caller
+ *    says so in the log.
  *
- * The failed-closed checks come first, so no agent id can widen a stranger's
+ * The failed-closed checks come first, so no agent id can widen an outsider's
  * turn.
  */
 export type EmptyToolDecision = "failed_closed" | "unfiltered" | "kernel";
@@ -89,8 +99,10 @@ export type EmptyToolDecision = "failed_closed" | "unfiltered" | "kernel";
 export function classifyEmptyToolDecision(params: {
   inputs: Pick<NonNullable<PluginHookBeforePromptBuildResult["toolVisibilityInputs"]>, "agentId" | "isSandbox">;
   failClosed: TurnToolsFailClosed | null;
+  /** `isTurnFromInside` for this turn. */
+  fromInside: boolean;
 }): EmptyToolDecision {
-  if (params.failClosed !== null || params.inputs.isSandbox) {
+  if (params.failClosed !== null || params.inputs.isSandbox || !params.fromInside) {
     return "failed_closed";
   }
   if (params.inputs.agentId === ENGRAM_AGENT_ID || params.inputs.agentId === PASSTHROUGH_AGENT_ID) {
@@ -100,9 +112,31 @@ export function classifyEmptyToolDecision(params: {
 }
 
 /**
+ * The names a turn may dispatch beyond its tool list: the decider's
+ * dispatchable set (its kernel and what the session has loaded), cut to what
+ * this run built and to the turn's deny. None on a turn whose empty decision
+ * failed closed: there the kernel is empty, but a session's earlier loads can
+ * still be in the dispatchable set, and dispatching them would undo the answer.
+ */
+export function resolveTurnDispatchExtras(params: {
+  dispatchable: readonly string[] | undefined;
+  emptyToolDecision: EmptyToolDecision | undefined;
+  runToolNames: readonly string[];
+  deny: readonly string[] | undefined;
+}): string[] {
+  if (!params.dispatchable || params.emptyToolDecision === "failed_closed") {
+    return [];
+  }
+  const built = new Set(params.runToolNames);
+  const denied = new Set(params.deny ?? []);
+  return params.dispatchable.filter((name) => built.has(name) && !denied.has(name));
+}
+
+/**
  * Must this turn fail closed if the tools phase hands over no inputs, or the
- * decider answers with no tool? Null when the old answer stands, which is the
- * operator's own turn anywhere but a hosted chat.
+ * decider answers with no tool? Null when neither the chat nor the peer says
+ * so: with no inputs the old answer, no filter, then stands, and an empty
+ * decision is left to who sent the turn (`classifyEmptyToolDecision`).
  *
  * A hosted chat answers by the chat, whoever typed this turn: the same narrow
  * reading `a2a/open/turn.ts` gives the tool list, and a store that will not
@@ -141,6 +175,8 @@ export function resolveTurnToolsFilter(params: {
   /** The decider's kernel for this turn; absent when there were no inputs. */
   decidedAllow: readonly string[] | undefined;
   failClosed: TurnToolsFailClosed | null;
+  /** `isTurnFromInside` for this turn, read only when the decision is empty; absent counts as outside. */
+  fromInside?: boolean;
 }): TurnToolsFilter {
   const pluginTools = params.toolsPhaseResult?.tools;
   const inputs = params.toolsPhaseResult?.toolVisibilityInputs;
@@ -152,7 +188,9 @@ export function resolveTurnToolsFilter(params: {
   if (params.decidedAllow && params.decidedAllow.length > 0) {
     return mergeBeforePromptBuildToolsFilter({ allow: [...params.decidedAllow] }, pluginTools);
   }
-  switch (classifyEmptyToolDecision({ inputs, failClosed: params.failClosed })) {
+  switch (
+    classifyEmptyToolDecision({ inputs, failClosed: params.failClosed, fromInside: params.fromInside === true })
+  ) {
     case "failed_closed":
       return mergeBeforePromptBuildToolsFilter({ allow: [...EMPTY_DECISION_FAILED_CLOSED_ALLOW] }, pluginTools);
     case "unfiltered":

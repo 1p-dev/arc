@@ -23,9 +23,11 @@
  *
  *  1. the root config file's `mtimeMs` and `size` -- any edit to 1p.json,
  *     ours or an external one;
- *  2. `agentsDirFingerprint()` -- adding or removing `<state>/agents/<id>/`
- *     moves the agents directory's own mtime, which is every create and every
- *     delete, for one extra `statSync`;
+ *  2. `agentsDirFingerprint()` -- the agents directory's mtime, which moves
+ *     when `<id>/` is first created. A delete leaves `<id>/` behind with a
+ *     `.deleted` tombstone, and re-creating that id reuses it, so neither
+ *     moves it; in this process (3) catches them, and from another process
+ *     nothing does until (1) or (3) moves. One extra `statSync`;
  *  3. a process-local generation, bumped by `clearConfigSnapshotCache()` in
  *     config/io.ts -- the single in-process "a config write committed" signal,
  *     which fires on agent-file-only commits too. That is the case (1) and (2)

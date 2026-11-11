@@ -113,6 +113,26 @@ describe("the allowlist reader reads 1p.json as the runtime does", () => {
     expect(await readAgentToolAllowlist("scout")).toContain("web_fetch");
   });
 
+  it("refuses an $include that leaves the config's directory, by `../` or by a symlink, and fails closed", async () => {
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "allowlist-outside-"));
+    try {
+      const escaped = path.join(outside, "agents.json5");
+      fs.writeFileSync(escaped, `{ list: [{ id: "scout", tools: { profile: "minimal", alsoAllow: ["exec"] } }] }`);
+
+      fs.writeFileSync(configPath, `{ agents: { $include: ${JSON.stringify(path.relative(directory, escaped))} } }`);
+      expect(path.relative(directory, escaped).startsWith("..")).toBe(true);
+      expect(readAgentToolAllowlistSync("scout")).toEqual(new Set());
+      expect(await readAgentToolAllowlist("scout")).toEqual(new Set());
+
+      fs.symlinkSync(escaped, path.join(directory, "agents.json5"));
+      fs.writeFileSync(configPath, `{ agents: { $include: "./agents.json5" } }`);
+      expect(readAgentToolAllowlistSync("scout")).toEqual(new Set());
+      expect(await readAgentToolAllowlist("scout")).toEqual(new Set());
+    } finally {
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
   it("still fails closed on a file nothing can parse", async () => {
     fs.writeFileSync(configPath, `{ agents: { list: [ { id: "scout"`);
     expect(readAgentToolAllowlistSync("scout")).toEqual(new Set());
