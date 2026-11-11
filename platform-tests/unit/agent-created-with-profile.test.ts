@@ -18,10 +18,16 @@
  * agent names a lean profile and takes tools away, and can add none, so the new
  * agent never holds a tool that creation without a profile would not have
  * given it. Nothing is compared with the creator and nobody is asked.
+ *
+ * Phase 3 adds the coding profile, the first whose skills, loaded tools and
+ * base prompt blocks are the profile's and nothing else: the cases at the end
+ * hold an agent created with it to exactly that, at creation, after a restart
+ * and when a person types into its chat.
  */
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../runtime/src/workspaces/manager.js", async (importOriginal) => ({
@@ -68,11 +74,17 @@ vi.mock("../../runtime/src/config/mutate.js", async (importOriginal) => {
 
 import { fillGuessedAgentProfiles } from "../../runtime/src/agents/agent-profiles/fill.js";
 import { invalidateAgentProfileFactsCache } from "../../runtime/src/agents/agent-profiles/guess.js";
-import { resolveAgentProfileId } from "../../runtime/src/agents/agent-profiles/resolve.js";
+import { WEB_INTERFACE_TOOLS } from "../../runtime/src/agents/agent-profiles/layers.js";
+import { resolveAgentProfileId, resolveAgentPromptBlocks } from "../../runtime/src/agents/agent-profiles/resolve.js";
 import { readAgentProfileRow, recordChosenAgentProfile } from "../../runtime/src/agents/agent-profiles/store.js";
 import { AGENT_PROFILES } from "../../runtime/src/agents/agent-profiles/table.js";
 import { readAgentProfile } from "../../runtime/src/agents/agent-registry.js";
-import { getEffectiveSkillsConfig, readPromptConfig } from "../../runtime/src/agents/prompt-config/config.js";
+import {
+  getEffectiveSkillsConfig,
+  getEffectiveToolsConfig,
+  readPromptConfig,
+} from "../../runtime/src/agents/prompt-config/config.js";
+import { buildSkillSections } from "../../runtime/src/agents/prompt/skill-injections.js";
 import { createAgentCreateTool } from "../../runtime/src/agents/registry/create.js";
 import { PLUGIN_STATE_BASENAME } from "../../runtime/src/agents/registry/preload-skills.js";
 import { teardownAgentRegistration } from "../../runtime/src/agents/registry/delete.js";
@@ -88,7 +100,7 @@ import {
 } from "../../runtime/src/agents/tools/registry/agent-tool-config.js";
 import { recordPluginTool } from "../../runtime/src/agents/tools/registry/catalog.js";
 import { isKnownCoreToolId } from "../../runtime/src/agents/tool-catalog.js";
-import { playerOneStatePath } from "../../runtime/src/canon/paths.js";
+import { playerOneConfigHomePath, playerOneStatePath } from "../../runtime/src/canon/paths.js";
 import { clearConfigSnapshotCache } from "../../runtime/src/config/io.js";
 import { composeAgentsIntoConfig, SKIP_WRITE } from "../../runtime/src/config/mutate.js";
 import { closePlayerOneDb } from "../../runtime/src/player-one-db/database.js";
@@ -262,10 +274,11 @@ describe("an agent created with a lean profile and a deny", () => {
     expect(await create({ agentId: "leaner", profile: "worker", tools: { deny: ["exec"] } })).toMatchObject({
       created: true,
     });
+    expect(await create({ agentId: "kit", profile: "coding" })).toMatchObject({ created: true });
 
     const check = async () => {
       const plain = await carried("plain");
-      for (const id of ["lean", "leaner"]) {
+      for (const id of ["lean", "leaner", "kit"]) {
         const lean = await carried(id);
         expect(lean.policy.profile, id).toBe(plain.policy.profile);
         expect(lean.policy.allow, id).toBeUndefined();
@@ -285,6 +298,7 @@ describe("an agent created with a lean profile and a deny", () => {
     expect((await check()).policy.alsoAllow).toContain("crm_lookup");
     expect((await carried("lean")).policy.alsoAllow).toContain("crm_lookup");
     expect((await carried("leaner")).allowlist).not.toContain("exec");
+    expect((await carried("kit")).allowlist).not.toContain("ui_show");
   });
 
   it("leaves an agent created without one exactly as before profiles", async () => {
@@ -412,7 +426,9 @@ describe("the profile a creating agent may choose", () => {
   it("is refused before anything is made when it is not one, or when tools would be added", async () => {
     for (const params of [
       { profile: "Worker" },
-      { profile: "coding" },
+      { profile: "Coding" },
+      { profile: "coding", sandbox: true },
+      { profile: "coding", tools: { alsoAllow: ["ui_show"] } },
       { profile: "engram" },
       { profile: "sandbox" },
       { profile: "public" },
@@ -426,5 +442,162 @@ describe("the profile a creating agent may choose", () => {
     }
     expect(composed().agents.list.some((agent) => agent.id === "nope")).toBe(false);
     expect(getAgentToolConfig("nope")).toBeNull();
+  });
+});
+
+describe("an agent created with the coding profile", () => {
+  const CODING_SKILLS = [
+    "nano-agent-security",
+    "nano-boundaries",
+    "nano-context-notices",
+    "nano-guard",
+    "nano-pins",
+    "nano-skill-loading",
+    "nano-tool-list",
+  ];
+  const CODING_LOADED_TOOLS = ["context_search", "tools_load", "skills_load", "read", "edit", "write", "exec"];
+  const assets = fileURLToPath(new URL("../../runtime/assets", import.meta.url));
+
+  /** What a turn of the agent is built from that its profile decides, beside `carried`. */
+  async function carriedPrompt(agentId: string) {
+    const workspace = entryOf(agentId).workspace as string;
+    const promptConfig = await readPromptConfig(workspace);
+    return {
+      storedSkills: promptConfig?.skills,
+      storedTools: promptConfig?.tools,
+      loadedTools: getEffectiveToolsConfig(promptConfig!, agentId, false),
+      blocks: resolveAgentPromptBlocks(agentId),
+      role: fs.readFileSync(path.join(workspace, "ROLE.md"), "utf-8"),
+    };
+  }
+
+  /** The shipped skills a turn here force-loads, where the boot's sync puts them. */
+  function installShippedSkills() {
+    const install = (from: string, to: string, name: string) => {
+      fs.mkdirSync(playerOneConfigHomePath(to, name), { recursive: true });
+      fs.copyFileSync(path.join(assets, from, name, "SKILL.md"), playerOneConfigHomePath(to, name, "SKILL.md"));
+    };
+    for (const name of fs.readdirSync(path.join(assets, "skill-data")).filter((dir) => dir.startsWith("nano-"))) {
+      install("skill-data", "skill-data", name);
+    }
+    install("skills", "skills", "channel-webchat");
+  }
+
+  /** The skills in the prompt of a turn somebody typed into the agent's web chat. */
+  async function skillsOfAWebChatTurn(agentId: string): Promise<string[]> {
+    const workspace = entryOf(agentId).workspace as string;
+    const sections = await buildSkillSections({
+      promptConfig: (await readPromptConfig(workspace))!,
+      agentId,
+      sessionKey: `agent:${agentId}:aa:typed-by-a-person`,
+      workspaceDir: workspace,
+      promptSource: "webchat",
+      gatewayChannel: undefined,
+      event: { prompt: "Hello" },
+      pendingLargeUploads: [],
+      // As the prompt builder passes it (prompt/builder-hook.ts).
+      channelSkills: resolveAgentPromptBlocks(agentId).channelSkills,
+    });
+    return sections.forceLoadedNames.toSorted();
+  }
+
+  it("carries exactly the profile's skills, tools and blocks, and a restart changes none of it", async () => {
+    const created = await create({ agentId: "kit", profile: "coding", tools: { deny: ["audio_say"] } });
+    const denied = [...WEB_INTERFACE_TOOLS, "audio_say"].toSorted();
+    expect(created).toMatchObject({
+      created: true,
+      agentId: "kit",
+      profile: "coding",
+      tools: { group: "worker", deny: denied },
+    });
+    expect(created.profileNotes).toBeUndefined();
+
+    const before = { ...(await carried("kit")), ...(await carriedPrompt("kit")) };
+    // Skills: the seven, the whole list, with nothing hinted and nothing stored.
+    expect(before.forceLoaded).toEqual(CODING_SKILLS);
+    expect(before.hinted).toEqual([]);
+    expect(before.storedSkills).toEqual({ forceLoaded: [], hinted: [] });
+    expect(before.storedTools).toEqual({ forceLoaded: [], hinted: [] });
+    // Tools: the worker's group less the web-interface tools and the creator's
+    // deny; the loaders and the file and shell tools from the first call, and
+    // the rest of the group loadable.
+    expect(before.stored).toMatchObject({ group: "worker", alsoAllow: [], deny: denied });
+    expect(before.policy).toEqual(before.resolved);
+    expect(before.policy).toEqual(resolveTools("worker", { deny: denied }));
+    for (const name of denied) {
+      expect(before.allowlist, name).not.toContain(name);
+    }
+    expect(before.loadedTools).toEqual({ forceLoaded: CODING_LOADED_TOOLS, hinted: [] });
+    expect(before.allowlist).toEqual(expect.arrayContaining([...CODING_LOADED_TOOLS, "teammate", "task_complete"]));
+    // Blocks: no cards guidance, toolsets table, operator card or chat-surface skill.
+    expect(before.blocks).toEqual({
+      cards: false,
+      toolsetsTable: false,
+      operatorCard: false,
+      channelSkills: false,
+      instructionFiles: true,
+    });
+    // Its role, since its creator wrote none.
+    expect(before.role).toBe(fs.readFileSync(path.join(assets, "workspace-templates/roles/coding.md"), "utf-8"));
+    expect(before.role).toContain("`AGENTS.md` and `CLAUDE.md`");
+    expect(before.row).toEqual({ agentId: "kit", profile: "coding", provenance: "chosen" });
+    expect(before.profile).toBe("coding");
+
+    await restart();
+    const after = { ...(await carried("kit")), ...(await carriedPrompt("kit")) };
+    expect({ ...after, stored: { ...after.stored, updatedAt: 0 } }).toEqual({
+      ...before,
+      stored: { ...before.stored, updatedAt: 0 },
+    });
+  });
+
+  it("gains no channel skill and none of the shared nano layer when a person types into its chat", async () => {
+    installShippedSkills();
+    expect(await create({ agentId: "kit", profile: "coding" })).toMatchObject({ created: true });
+    expect(await create({ agentId: "plain" })).toMatchObject({ created: true });
+
+    const check = async () => {
+      expect(await skillsOfAWebChatTurn("kit")).toEqual(CODING_SKILLS);
+      // Control: the same turn of an ordinary agent loads the web chat's skill
+      // and the whole baseline, so the list above is not an empty render.
+      const plain = await skillsOfAWebChatTurn("plain");
+      expect(plain).toEqual(expect.arrayContaining(["channel-webchat", "nano-loop", ...CODING_SKILLS]));
+    };
+    await check();
+    await restart();
+    await check();
+  });
+
+  it("starts from the profile's own lists whatever an earlier agent of its id stored", async () => {
+    // A prompt-config.json left in the workspace by an agent that is gone.
+    expect(await create({ agentId: "kit" })).toMatchObject({ created: true });
+    const workspace = entryOf("kit").workspace as string;
+    const left = (await readPromptConfig(workspace))!;
+    await teardownAgentRegistration({ agentId: "kit", agentEntry: entryOf("kit") });
+    clearConfigSnapshotCache();
+    invalidateAgentProfileFactsCache();
+    fs.mkdirSync(workspace, { recursive: true });
+    fs.writeFileSync(
+      path.join(workspace, "prompt-config.json"),
+      JSON.stringify({
+        ...left,
+        skills: { forceLoaded: ["job-worker-code"], hinted: ["laws-of-ux"] },
+        tools: { forceLoaded: ["read"], hinted: ["timer"] },
+      }),
+    );
+
+    expect(await create({ agentId: "kit", profile: "coding" })).toMatchObject({ created: true });
+    const kit = { ...(await carried("kit")), ...(await carriedPrompt("kit")) };
+    expect(kit.forceLoaded).toEqual(CODING_SKILLS);
+    expect(kit.hinted).toEqual([]);
+    expect(kit.loadedTools).toEqual({ forceLoaded: CODING_LOADED_TOOLS, hinted: [] });
+  });
+
+  it("is not a jailed agent's: coding with sandbox is refused and nothing is made", async () => {
+    const refused = await create({ agentId: "nope", profile: "coding", sandbox: true });
+    expect(refused.error).toBe("sandbox_profile_is_public");
+    expect(refused.created).toBeUndefined();
+    expect(composed().agents.list.some((agent) => agent.id === "nope")).toBe(false);
+    expect(readAgentProfileRow("nope")).toBeUndefined();
   });
 });

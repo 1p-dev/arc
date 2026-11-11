@@ -22,9 +22,8 @@
 
 import { ENGRAM_AGENT_ID } from "../../agents/policy/system-agents.js";
 import {
+  getAgentDefaultTools,
   getDefaultConfig,
-  getDefaultForceLoadedTools,
-  getDefaultHintedTools,
   inferPromptConfigRoleHint,
   readPromptConfig,
   writePromptConfig,
@@ -158,8 +157,9 @@ export function createToolsManageTool(workspaceDir?: string, agentId?: string) {
         // Empty lists mean "use role defaults". Materialise those effective
         // defaults before the first mutation so adding one tool does not
         // replace the agent's discovery kernel with that single tool.
-        const force = new Set(tools.forceLoaded.length > 0 ? tools.forceLoaded : getDefaultForceLoadedTools(aid));
-        const hint = new Set(tools.hinted.length > 0 ? tools.hinted : getDefaultHintedTools(aid));
+        const defaults = getAgentDefaultTools(aid);
+        const force = new Set(tools.forceLoaded.length > 0 ? tools.forceLoaded : defaults.forceLoaded);
+        const hint = new Set(tools.hinted.length > 0 ? tools.hinted : defaults.hinted);
 
         if (action === "force") {
           for (const n of targets.names) {

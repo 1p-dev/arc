@@ -26,6 +26,7 @@
 import * as fs from "fs/promises";
 import * as nodePath from "path";
 import type { GatewayRequestHandlers } from "../../gateway/server-methods/types.js";
+import { chosenExactProfile } from "../agent-profiles/chosen.js";
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
 import { resolveAgentWorkspaceDir } from "../registry/agent-workspace.js";
 import { handlePromptConfigAssemble } from "./assemble.js";
@@ -194,6 +195,13 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
     const agentId = params?.agentId;
     if (!agentId) {
       return respond(false, { error: "missing_agent_id" });
+    }
+    // An exact profile somebody chose for the agent is its defaults, not the
+    // role its card's words suggest: a reset must not hand a coding agent the
+    // worker's whole stack.
+    const exact = chosenExactProfile(agentId);
+    if (exact) {
+      return respond(true, { forceLoaded: [...exact.forceLoadedSkills], hinted: [...exact.hintedSkills] });
     }
     const skillsRole = resolveSkillsRoleHint(agentId);
     respond(true, {

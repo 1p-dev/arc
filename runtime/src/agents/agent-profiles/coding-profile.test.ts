@@ -1,0 +1,254 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { closePlayerOneDb, getPlayerOneDb } from "../../player-one-db/database.js";
+import {
+  ROLE_FORCE_DEFAULTS,
+  buildForgedSkillsConfig,
+  getAgentDefaultTools,
+  getCacheSharedSkillNames,
+  getDefaultConfig,
+  getDefaultForceLoadedSkills,
+  getDefaultForceLoadedTools,
+  getEffectiveSkillsConfig,
+  getEffectiveToolsConfig,
+  type PromptConfig,
+} from "../prompt-config/config.js";
+import { resolveTools } from "../tools/policy/agent-groups.js";
+import { chosenExactProfile } from "./chosen.js";
+import { planProfiledCreation, profileRoleText, profiledToolPolicy } from "./creation.js";
+import { NANO_BASELINE, SECURITY } from "./layers.js";
+import { deleteAgentProfileRow, recordChosenAgentProfile, writeGuessedAgentProfiles } from "./store.js";
+import { AGENT_PROFILE_IDS, AGENT_PROFILES } from "./table.js";
+
+/**
+ * The coding profile: background coding work with almost no base prompt
+ * (private-repo/1p/plans/agent-profiles/PLAN.md, "The coding profile").
+ *
+ * Its contents are the owner's ruling of 2026-11-10, so they are spelled out
+ * here and not read back off the table: "It has almost no base prompt and
+ * simply does coding work. It carries no major tools or skills and nothing of
+ * the web interface." And it is the first exact profile: an agent it was
+ * chosen for takes its skills and loaded tools from its row, with nothing of
+ * the shared nano layer added back.
+ */
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const asset = (...parts: string[]) => path.resolve(here, "../../../assets", ...parts);
+
+const CODING_SKILLS = [
+  "nano-guard",
+  "nano-agent-security",
+  "nano-boundaries",
+  "nano-tool-list",
+  "nano-skill-loading",
+  "nano-pins",
+  "nano-context-notices",
+];
+const CODING_LOADED_TOOLS = ["context_search", "tools_load", "skills_load", "read", "edit", "write", "exec"];
+const WEB_INTERFACE_TOOLS = [
+  "ui_show",
+  "ui_update",
+  "panels",
+  "panel_command",
+  "chat_folders",
+  "team_chat_display",
+  "avatar_browse",
+  "avatar_set",
+];
+
+const coding = AGENT_PROFILES.coding;
+const worker = resolveTools("worker");
+
+describe("the coding profile, as declared", () => {
+  it("force-loads seven nano skills, the whole list, and hints none", () => {
+    expect([...coding.forceLoadedSkills].toSorted()).toEqual(CODING_SKILLS.toSorted());
+    expect(coding.hintedSkills).toEqual([]);
+    // Each is part of the layer every ordinary agent carries, in that layer's
+    // order, so a coding agent carries nothing a worker does not.
+    const shared = [...NANO_BASELINE, ...SECURITY];
+    expect(coding.forceLoadedSkills).toEqual(shared.filter((name) => CODING_SKILLS.includes(name)));
+    // And each still ships: a skill removed or renamed in the bundle fails here.
+    for (const name of CODING_SKILLS) {
+      expect(fs.existsSync(asset("skill-data", name, "SKILL.md")), name).toBe(true);
+    }
+  });
+
+  it("loads the three loaders and read, edit, write and exec from the first call", () => {
+    expect(coding.forceLoadedTools).toEqual(CODING_LOADED_TOOLS);
+    expect(coding.hintedTools).toEqual([]);
+  });
+
+  it("is the worker's tool group without the web-interface tools, and no wider", () => {
+    expect(coding.toolGroup).toBe("worker");
+    expect([...(coding.withoutTools ?? [])].toSorted()).toEqual(WEB_INTERFACE_TOOLS.toSorted());
+    // Each left-out tool is one the worker group gives, so leaving it out
+    // takes something away, and none is a tool the profile loads.
+    for (const name of WEB_INTERFACE_TOOLS) {
+      expect(worker.alsoAllow, name).toContain(name);
+      expect(CODING_LOADED_TOOLS, name).not.toContain(name);
+    }
+    const policy = profiledToolPolicy(planProfiledCreation({ profile: "coding", deny: [] }));
+    expect(policy.profile).toBe(worker.profile);
+    expect(policy.allow).toBeUndefined();
+    expect(policy.alsoAllow).toEqual(worker.alsoAllow!.filter((name) => !WEB_INTERFACE_TOOLS.includes(name)));
+    expect(policy.deny).toEqual(WEB_INTERFACE_TOOLS.toSorted());
+    // Everything else the group allows stays loadable, the four loaded tools among them.
+    expect(policy.alsoAllow).toEqual(expect.arrayContaining(["edit", "exec", "read", "write", "teammate", "todo"]));
+  });
+
+  it("takes the creator's denied tools off as well", () => {
+    expect(planProfiledCreation({ profile: "coding", deny: ["exec", "ui_show"] }).toolConfig).toEqual({
+      group: "worker",
+      deny: [...WEB_INTERFACE_TOOLS, "exec"].toSorted(),
+    });
+  });
+
+  it("leaves out the cards guidance, the toolsets table, the operator's card and the chat-surface skills", () => {
+    expect(coding.blocks).toEqual({
+      cards: false,
+      toolsetsTable: false,
+      operatorCard: false,
+      channelSkills: false,
+      instructionFiles: true,
+    });
+    expect(coding.promptConfig).toBe("active");
+  });
+
+  it("is the one exact profile, and no agent's id reaches its lists", () => {
+    expect(AGENT_PROFILE_IDS.filter((id) => AGENT_PROFILES[id].exact)).toEqual(["coding"]);
+    // An agent that happens to be called coding is an ordinary agent, and the
+    // prefix every ordinary role shares is not cut down to the coding seven.
+    expect(Object.keys(ROLE_FORCE_DEFAULTS)).not.toContain("coding");
+    expect(getDefaultForceLoadedSkills("coding")).toEqual(getDefaultForceLoadedSkills("an-agent-no-role-names"));
+    expect(getDefaultForceLoadedTools("coding")).toEqual(getDefaultForceLoadedTools("an-agent-no-role-names"));
+    expect(getCacheSharedSkillNames().forceLoaded.has("nano-loop")).toBe(true);
+  });
+
+  it("gives its agent a short role that says to look for a repository's AGENTS.md and CLAUDE.md and follow them", () => {
+    const role = profileRoleText("coding");
+    expect(role).toBe(fs.readFileSync(asset("workspace-templates", "roles", "coding.md"), "utf8"));
+    expect(role).toContain("`AGENTS.md`");
+    expect(role).toContain("`CLAUDE.md`");
+    expect(role).toContain("follow them");
+    expect(role!.length).toBeLessThan(600);
+    // No other profile has a role of its own, and nothing that is no profile has one.
+    expect(profileRoleText("worker")).toBeUndefined();
+    expect(profileRoleText("../../etc/passwd")).toBeUndefined();
+    expect(profileRoleText(undefined)).toBeUndefined();
+  });
+});
+
+describe("an agent the coding profile was chosen for", () => {
+  let stateDir: string;
+  const saved: Record<string, string | undefined> = {};
+  const active = (): PromptConfig => getDefaultConfig("worker");
+  const storing = (skills: string[], tools: string[] = []): PromptConfig => ({
+    ...active(),
+    skills: { forceLoaded: skills, hinted: [] },
+    tools: { forceLoaded: tools, hinted: [] },
+  });
+
+  beforeEach(async () => {
+    stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "coding-profile-"));
+    for (const key of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH"]) {
+      saved[key] = process.env[key];
+    }
+    process.env.PLAYER_ONE_STATE_DIR = stateDir;
+    delete process.env.PLAYER_ONE_CONFIG_PATH;
+    closePlayerOneDb();
+    await recordChosenAgentProfile({ agentId: "kit", profile: "coding" });
+  });
+
+  afterEach(() => {
+    closePlayerOneDb();
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    }
+    fs.rmSync(stateDir, { recursive: true, force: true });
+  });
+
+  it("carries the profile's skills and no other: none of the shared nano layer comes back", () => {
+    const skills = getEffectiveSkillsConfig(active(), "kit", false);
+    expect(skills.forceLoaded).toEqual(coding.forceLoadedSkills);
+    expect(skills.hinted).toEqual([]);
+    // Control: the same config for an agent nobody chose a profile for is the whole baseline.
+    const plain = getEffectiveSkillsConfig(active(), "pip", false);
+    expect(plain.forceLoaded).toEqual(expect.arrayContaining(["nano-loop", "nano-delegate", "nano-saving-memory"]));
+    expect(plain.forceLoaded.length).toBeGreaterThan(skills.forceLoaded.length + 8);
+  });
+
+  it("adds a stored skill to the profile's list, still with no baseline put back", () => {
+    const stored = getEffectiveSkillsConfig(storing(["job-worker-code"]), "kit", false);
+    expect(stored.forceLoaded).toEqual([...coding.forceLoadedSkills, "job-worker-code"]);
+    // Control: the same stored list on an ordinary agent gets the whole layer merged back.
+    expect(getEffectiveSkillsConfig(storing(["job-worker-code"]), "pip", false).forceLoaded).toEqual([
+      ...NANO_BASELINE,
+      ...SECURITY,
+      "job-worker-code",
+    ]);
+  });
+
+  it("loads the profile's tools from the first call, and a stored list replaces them as for any agent", () => {
+    expect(getEffectiveToolsConfig(active(), "kit", false)).toEqual({ forceLoaded: CODING_LOADED_TOOLS, hinted: [] });
+    expect(getAgentDefaultTools("kit").forceLoaded).toEqual(CODING_LOADED_TOOLS);
+    expect(getEffectiveToolsConfig(storing([], ["read"]), "kit", false).forceLoaded).toEqual(["read"]);
+    // Control: an agent nobody chose a profile for starts with the three loaders.
+    expect(getEffectiveToolsConfig(active(), "pip", false).forceLoaded).toEqual([
+      "context_search",
+      "tools_load",
+      "skills_load",
+    ]);
+  });
+
+  it("is the jail's when the agent is jailed: the jail is read ahead of the row", () => {
+    const jailed = getEffectiveSkillsConfig(active(), "kit", true);
+    expect(jailed.forceLoaded).toEqual(getEffectiveSkillsConfig(active(), "pip", true).forceLoaded);
+    expect(jailed.forceLoaded).toContain("sandbox-agent-core");
+    expect(getEffectiveToolsConfig(active(), "kit", true)).toEqual(getEffectiveToolsConfig(active(), "pip", true));
+  });
+
+  it("is read from a chosen row only: a guessed row, a worker's row and no row move nothing", async () => {
+    const plain = getEffectiveSkillsConfig(active(), "pip", false);
+    await writeGuessedAgentProfiles({ guesses: [{ agentId: "pip", profile: "coding" }] });
+    expect(chosenExactProfile("pip")).toBeUndefined();
+    expect(getEffectiveSkillsConfig(active(), "pip", false)).toEqual(plain);
+
+    deleteAgentProfileRow("pip");
+    await recordChosenAgentProfile({ agentId: "pip", profile: "worker" });
+    expect(chosenExactProfile("pip")).toBeUndefined();
+    expect(getEffectiveSkillsConfig(active(), "pip", false)).toEqual(plain);
+    expect(getEffectiveSkillsConfig(storing(["job-worker-code"]), "pip", false).forceLoaded).toContain("nano-loop");
+
+    // The reserved system agents have no chosen profile, whatever a row says.
+    await recordChosenAgentProfile({ agentId: "passthrough", profile: "coding" });
+    expect(chosenExactProfile("passthrough")).toBeUndefined();
+  });
+
+  it("falls back to the wider lists its id names, never to an error, while 1p.db cannot be read", () => {
+    getPlayerOneDb().exec("DROP TABLE agent_profiles");
+    expect(chosenExactProfile("kit")).toBeUndefined();
+    expect(getEffectiveSkillsConfig(active(), "kit", false)).toEqual(getEffectiveSkillsConfig(active(), "pip", false));
+  });
+});
+
+describe("a pack forged onto a coding agent", () => {
+  it("stores what the pack adds and none of a role's defaults", () => {
+    const forged = { agentId: "kit", domain: "code", forceLoaded: ["pack-skill"], hinted: ["pack-hint"] };
+    expect(buildForgedSkillsConfig({ ...forged, profile: "coding" })).toEqual({
+      forceLoaded: ["pack-skill"],
+      hinted: ["pack-hint"],
+    });
+    // Control: without the profile, and with the worker profile, the role's stack is written.
+    for (const profile of [undefined, "worker"]) {
+      const written = buildForgedSkillsConfig({ ...forged, ...(profile ? { profile } : {}) });
+      expect(written.forceLoaded, String(profile)).toEqual(expect.arrayContaining(["nano-loop", "pack-skill"]));
+    }
+  });
+});

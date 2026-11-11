@@ -1465,7 +1465,7 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
       },
       "profile": {
         "type": "string",
-        "description": "A lean profile for the new agent to start with, which decides its tool group and skills: worker or public. worker suits an agent that works in the background and takes tools.deny; public is a sandboxed agent's and needs sandbox: true. Leave it out for an ordinary agent, as before profiles."
+        "description": "A lean profile for the new agent to start with, which decides its tool group and skills: worker, coding or public. worker suits an agent that works in the background; coding is for background coding work, with almost no base prompt, the file and shell tools loaded and no web-interface tools; both take tools.deny. public is a sandboxed agent's and needs sandbox: true. Leave it out for an ordinary agent, as before profiles."
       },
       "tools": {
         "type": "object",
@@ -1551,7 +1551,7 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
       },
       "profile": {
         "type": "string",
-        "description": "A lean profile for the new agent to start with, which decides its tool group and skills: worker or public. worker suits an agent that works in the background and takes tools.deny; public is a sandboxed agent's and needs sandbox: true. Leave it out for an ordinary agent, as before profiles."
+        "description": "A lean profile for the new agent to start with, which decides its tool group and skills: worker, coding or public. worker suits an agent that works in the background; coding is for background coding work, with almost no base prompt, the file and shell tools loaded and no web-interface tools; both take tools.deny. public is a sandboxed agent's and needs sandbox: true. Leave it out for an ordinary agent, as before profiles."
       },
       "tools": {
         "type": "object",

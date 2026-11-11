@@ -9,6 +9,7 @@ import { setAgentCardPicture } from "../../flowdown/runtime/agent-card-picture.j
 import { ensureAgentCard } from "../../flowdown/runtime/agent-card.js";
 import {
   planCreationProfile,
+  profileRoleText,
   profiledCreationResult,
   profiledToolPolicy,
   seedProfileSkills,
@@ -535,17 +536,23 @@ export function createAgentCreateTool(
         await persistPreloadSkills(normalised, resolvedPreloadSkills);
 
         // --- c) Bootstrap workspace with all files + Engram ---
+        // A chosen profile's own role (the coding profile's) is the ROLE.md
+        // the agent starts with; the forge writes over it when its creator
+        // gives a role body.
+        const roleText = plan ? profileRoleText(plan.profile) : undefined;
         const result = await bootstrapAgentWorkspace({
           workspace,
           agentDir: agDir,
           name,
           domain,
           description,
+          ...(roleText ? { roleText } : {}),
         });
 
         // --- c.0) A chosen profile's skills, in the prompt-config.json the
-        // workspace was just seeded with: the read-time default is the agent
-        // id's, not the profile's, so this is not optional.
+        // workspace was just seeded with: the worker's read-time default is
+        // the agent id's, not the profile's, so this is not optional. An exact
+        // profile is read from the agent's row and stores no list.
         if (plan) {
           await seedProfileSkills(workspace, plan.profile);
         }

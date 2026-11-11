@@ -74,6 +74,23 @@ export const NANO_WORKER = ["nano-worker-responsibilities"];
 export const SECURITY = ["nano-agent-security"];
 
 /**
+ * The part of the baseline a coding agent keeps (Frank, 2026-11-10: "almost no
+ * base prompt"): the host rules, the boundaries, and how tools, skills, pins
+ * and context notices work. Each is a NANO_BASELINE name, in that list's
+ * order; the rest of the baseline is for talking with a person or for running
+ * jobs and memory, and a coding agent loads a skill by name when a task needs
+ * one.
+ */
+export const NANO_CODING = [
+  "nano-skill-loading",
+  "nano-tool-list",
+  "nano-guard",
+  "nano-boundaries",
+  "nano-pins",
+  "nano-context-notices",
+];
+
+/**
  * Default force-loaded skills for sandboxed agents. Loaded via the same
  * tiered force-load path every other role uses -- `defaultSandboxConfig`
  * sets `skillPreload: true` and the kernel + notebook live under
@@ -117,6 +134,31 @@ export const COMMON_HINTS = ["things-we-can-do"];
  * filter also falls back to; this is the mutable copy the profiles share.
  */
 export const LEAN_TOOL_KERNEL: string[] = [...LEAN_TOOL_KERNEL_NAMES];
+
+/**
+ * A coding agent's tools from the first call: the three loaders, and the file
+ * and shell tools it uses on every task (Frank, 2026-11-10). The rest of its
+ * group loads by name.
+ */
+export const CODING_TOOL_KERNEL: string[] = [...LEAN_TOOL_KERNEL_NAMES, "read", "edit", "write", "exec"];
+
+/**
+ * The worker group's tools that only do something in the web interface: cards
+ * in the chat, the tabs and panel beside it, the sidebar's chat folders, how
+ * team messages are drawn there, and an agent's picture. A coding agent
+ * carries "nothing of the web interface" (Frank, 2026-11-10), so its profile
+ * leaves them out of the group.
+ */
+export const WEB_INTERFACE_TOOLS: string[] = [
+  "ui_show",
+  "ui_update",
+  "panels",
+  "panel_command",
+  "chat_folders",
+  "team_chat_display",
+  "avatar_browse",
+  "avatar_set",
+];
 
 /**
  * Load list for JAILED (sandboxed) agents. Deliberately separate from

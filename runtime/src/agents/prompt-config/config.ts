@@ -25,11 +25,14 @@ import * as path from "path";
 import { normalizeLegacySkillIds } from "../../canon/legacy-names.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { runTasksWithConcurrency } from "../../utils/run-with-concurrency.js";
+import { chosenExactProfile } from "../agent-profiles/chosen.js";
 import { NANO_BASELINE, SANDBOX_REQUIRED, SECURITY } from "../agent-profiles/layers.js";
 import {
   AGENT_PROFILES,
   UNKEYED_FORCE_LOADED_SKILLS,
+  isAgentProfileId,
   profileForRoleHint,
+  type AgentProfileId,
   type PromptConfigShape,
 } from "../agent-profiles/table.js";
 import {
@@ -673,6 +676,19 @@ export function getDefaultHintedTools(agentId: string): string[] {
 }
 
 /**
+ * The tools an agent loads from its first call and is hinted when its
+ * prompt-config.json names none: its chosen exact profile's (the coding
+ * profile's file and shell tools), else the ones its id names. For a caller
+ * that knows the agent is not jailed.
+ */
+export function getAgentDefaultTools(agentId: string): ToolsConfig {
+  const exact = chosenExactProfile(agentId);
+  return exact
+    ? { forceLoaded: [...exact.forceLoadedTools], hinted: [...exact.hintedTools] }
+    : { forceLoaded: getDefaultForceLoadedTools(agentId), hinted: getDefaultHintedTools(agentId) };
+}
+
+/**
  * Resolve the effective tools config, falling back to role defaults when
  * the agent has not set explicit lists. Sandboxed agents always use the
  * sandbox kernel and never inherit the wider discoverable surface.
@@ -728,15 +744,16 @@ export function getEffectiveToolsConfig(
     };
   }
   const storedIsOldDefault = lean && isSupersededToolDefault(configuredForce);
+  const defaults = getAgentDefaultTools(agentId);
   return {
     forceLoaded: [
       ...new Set([
-        ...(configuredForce.length > 0 && !storedIsOldDefault ? configuredForce : getDefaultForceLoadedTools(agentId)),
+        ...(configuredForce.length > 0 && !storedIsOldDefault ? configuredForce : defaults.forceLoaded),
         ...universallyRequired,
         ...universallyRequiredVault,
       ]),
     ],
-    hinted: tools.hinted.length > 0 ? tools.hinted : getDefaultHintedTools(agentId),
+    hinted: tools.hinted.length > 0 ? tools.hinted : defaults.hinted,
   };
 }
 
@@ -785,19 +802,29 @@ export function getEffectiveSkillsConfig(
     return { forceLoaded: [], hinted: [] };
   }
   const skills = config.skills ?? { forceLoaded: [], hinted: [] };
+  // An exact profile somebody chose for the agent (the coding profile): its
+  // lists are the whole of what the agent carries, so they stand in for the
+  // ones its id names, and a stored list adds to them with none of the shared
+  // nano layer put back. The jail comes first: a jailed agent's lists are the
+  // jail's, whatever its row says.
+  const exact = isSandbox ? undefined : chosenExactProfile(agentId);
   // Sandboxed agents use the dedicated kernel set, never the full nano
   // baseline or nano-agent-security. Hints stay empty because they leak
   // platform internals to the customer-facing LLM.
   const defaultForce = isSandbox
     ? getDefaultForceLoadedSkillsForAgent(agentId, true)
-    : getDefaultForceLoadedSkills(agentId);
-  const defaultHints = isSandbox ? [] : getDefaultHintedSkills(agentId);
+    : exact
+      ? [...exact.forceLoadedSkills]
+      : getDefaultForceLoadedSkills(agentId);
+  const defaultHints = isSandbox ? [] : exact ? [...exact.hintedSkills] : getDefaultHintedSkills(agentId);
   const persistedForce = skills.forceLoaded.filter((name) => !isStaleForceLoadedSkill(name));
   const resolvedForce =
     persistedForce.length > 0
       ? isSandbox
         ? [...new Set([...persistedForce, ...SANDBOX_REQUIRED])]
-        : mergeBaselineNanoSkills(persistedForce)
+        : exact
+          ? [...new Set([...exact.forceLoadedSkills, ...persistedForce])]
+          : mergeBaselineNanoSkills(persistedForce)
       : defaultForce;
   return {
     forceLoaded: withOperatorForceLoads(resolvedForce.filter((s) => !DEPRECATED_FORCE_LOADED_SKILLS.includes(s))),
@@ -1084,13 +1111,19 @@ export function buildForgedSkillsConfig(params: {
   sandbox?: boolean;
   forceLoaded?: string[];
   hinted?: string[];
+  /** The profile the creator chose for the agent, if any. */
+  profile?: string;
 }): SkillsConfig {
   const roleHint = inferSkillsRoleHint(params);
   const explicitForceLoaded = Array.isArray(params.forceLoaded) ? params.forceLoaded.map(String).filter(Boolean) : [];
   const explicitHinted = Array.isArray(params.hinted) ? params.hinted.map(String).filter(Boolean) : [];
 
-  const roleForceDefaults = getDefaultForceLoadedSkillsForAgent(roleHint, !!params.sandbox);
-  const roleHintDefaults = params.sandbox ? [] : getDefaultHintedSkills(roleHint);
+  // An exact profile's own lists are read from the agent's row, so only what
+  // the pack adds is stored: writing a role's defaults here would give a
+  // coding agent the whole worker stack back.
+  const exact = !params.sandbox && isAgentProfileId(params.profile) && AGENT_PROFILES[params.profile].exact === true;
+  const roleForceDefaults = exact ? [] : getDefaultForceLoadedSkillsForAgent(roleHint, !!params.sandbox);
+  const roleHintDefaults = params.sandbox || exact ? [] : getDefaultHintedSkills(roleHint);
 
   return {
     forceLoaded: [...new Set([...roleForceDefaults, ...explicitForceLoaded])],
@@ -1098,8 +1131,8 @@ export function buildForgedSkillsConfig(params: {
   };
 }
 
-/** Get the default PromptConfig for a given role: the one its agent profile seeds. */
-export function getDefaultConfig(role: AgentRoleHint): PromptConfig {
+/** Get the default PromptConfig for a given role or profile: the one its agent profile seeds. */
+export function getDefaultConfig(role: AgentRoleHint | AgentProfileId): PromptConfig {
   return defaultConfigOfShape(AGENT_PROFILES[profileForRoleHint(role)].promptConfig);
 }
 

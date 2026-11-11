@@ -12,14 +12,17 @@
  *
  * The choice is a `chosen` row of `agent_profiles` in 1p.db (`store.ts`), which
  * is what the resolver answers with from then on. The resolver decides the
- * agent's prompt blocks; its tools and skills are not yet read from the row
- * (the plan's phase 3 switches those readers), so creation stores them where
- * they are read today: the tool group and the denied names as the agent's tool
- * override (plugin-state `toolConfig`), so the boot sweep and every
- * TOOL_CONFIG_VERSION reconcile rebuild the same policy; and the skills in its
+ * agent's prompt blocks, and an exact profile's row (the coding profile) also
+ * decides its skills and loaded tools (`chosen.ts`), so nothing of those is
+ * stored. The rest is not yet read from the row, so creation stores it where
+ * it is read today: the tool group and the denied names, the profile's own
+ * left-out tools among them, as the agent's tool override (plugin-state
+ * `toolConfig`), so the boot sweep and every TOOL_CONFIG_VERSION reconcile
+ * rebuild the same policy; and the worker profile's skills in its
  * prompt-config.json, the way a forged or sandboxed agent's are.
  */
 
+import { readWorkspaceTemplateAsset } from "../../canon/workspace-template-assets.js";
 import { loadConfig } from "../../config/config.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -32,18 +35,22 @@ import { isKnownToolName } from "../tools/rpc.js";
 import { parseCreationProfile, type CreationProfileChoice, type CreationProfileRefusal } from "./choice.js";
 import { guessAgentProfile } from "./guess.js";
 import { forgetAgentProfileRowOfNewAgent, recordChosenAgentProfile, writeGuessedAgentProfiles } from "./store.js";
-import { AGENT_PROFILES } from "./table.js";
+import { AGENT_PROFILES, isAgentProfileId } from "./table.js";
 
 const log = createSubsystemLogger("agent-profiles");
 
 export type ProfiledCreationPlan = {
   profile: CreationProfileChoice["profile"];
-  /** The stored override: the profile's group, less what the creator took away. */
+  /** The stored override: the profile's group, less what the profile leaves out and what the creator took away. */
   toolConfig: { group: ToolGroup; deny: string[] };
 };
 
 /**
  * What a creation with a chosen profile stores. Pure.
+ *
+ * The tools a profile leaves out of its group (the coding profile's
+ * web-interface tools) are denied with the creator's, so the agent's tools
+ * are its group's less a deny list however they are resolved.
  *
  * The group's lists are filtered by exact name while the policy matches a
  * deny after `normalizeToolName`, so a denied tool is also denied under each
@@ -51,12 +58,13 @@ export type ProfiledCreationPlan = {
  * allowlist readers would still show a tool the agent cannot call.
  */
 export function planProfiledCreation(choice: CreationProfileChoice): ProfiledCreationPlan {
-  const group = AGENT_PROFILES[choice.profile].toolGroup;
-  const denied = new Set(choice.deny.map(normalizeToolName));
+  const { toolGroup: group, withoutTools = [] } = AGENT_PROFILES[choice.profile];
+  const deny = [...withoutTools, ...choice.deny];
+  const denied = new Set(deny.map(normalizeToolName));
   const groupSpellings = (resolveTools(group).alsoAllow ?? []).filter((name) => denied.has(normalizeToolName(name)));
   return {
     profile: choice.profile,
-    toolConfig: { group, deny: [...new Set([...choice.deny, ...groupSpellings])].toSorted() },
+    toolConfig: { group, deny: [...new Set([...deny, ...groupSpellings])].toSorted() },
   };
 }
 
@@ -125,14 +133,31 @@ export function profiledToolPolicy(plan: ProfiledCreationPlan): ResolvedToolConf
  * file its workspace was seeded with, or the profile's default one. A config a
  * previous agent of the same id left is kept but for its skills, which are the
  * new agent's choice.
+ *
+ * An exact profile's skills and loaded tools are read from the agent's row, so
+ * its file stores none: a list written here would be a copy to go stale. What
+ * a previous agent of the id stored is cleared, since a stored skill adds to
+ * the profile's and a stored tool list replaces it.
  */
 export async function seedProfileSkills(workspace: string, profile: ProfiledCreationPlan["profile"]): Promise<void> {
   const base: PromptConfig = (await readPromptConfig(workspace)) ?? getDefaultConfig(profile);
-  const { forceLoadedSkills, hintedSkills } = AGENT_PROFILES[profile];
-  await writePromptConfig(workspace, {
-    ...base,
-    skills: { forceLoaded: [...forceLoadedSkills], hinted: [...hintedSkills] },
-  });
+  const { forceLoadedSkills, hintedSkills, exact } = AGENT_PROFILES[profile];
+  await writePromptConfig(
+    workspace,
+    exact
+      ? { ...base, skills: { forceLoaded: [], hinted: [] }, tools: { forceLoaded: [], hinted: [] } }
+      : { ...base, skills: { forceLoaded: [...forceLoadedSkills], hinted: [...hintedSkills] } },
+  );
+}
+
+/**
+ * The role text an agent of this profile starts with when its creator writes
+ * none (the coding profile's: look for a repository's AGENTS.md and CLAUDE.md).
+ * Undefined for a profile that has none, and for anything that is no profile.
+ */
+export function profileRoleText(profile: unknown): string | undefined {
+  const template = isAgentProfileId(profile) ? AGENT_PROFILES[profile].roleTemplate : undefined;
+  return template ? readWorkspaceTemplateAsset("roles", `${template}.md`) : undefined;
 }
 
 /**
@@ -182,7 +207,9 @@ export async function settleProfiledCreation(
     const reason = formatErrorMessage(error);
     log.warn(`the ${plan.profile} profile chosen for agent ${agentId} could not be recorded in 1p.db: ${reason}`);
     notes.push(
-      `The ${plan.profile} profile could not be recorded (${reason}). The agent has the profile's tools and skills, and is otherwise treated as the profile its registration suggests.`,
+      AGENT_PROFILES[plan.profile].exact
+        ? `The ${plan.profile} profile could not be recorded (${reason}). The agent has the profile's tools, and until its profile is recorded it carries an ordinary worker's skills and base prompt.`
+        : `The ${plan.profile} profile could not be recorded (${reason}). The agent has the profile's tools and skills, and is otherwise treated as the profile its registration suggests.`,
     );
   }
   return notes;

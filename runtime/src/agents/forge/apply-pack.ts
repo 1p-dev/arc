@@ -3,6 +3,7 @@ import * as nodePath from "path";
 import { agentPictureDigest } from "../../flowdown/runtime/agent-card-names.js";
 import { setAgentCardPicture } from "../../flowdown/runtime/agent-card-picture.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
+import { profileRoleText } from "../agent-profiles/creation.js";
 import { normaliseAvatarImage } from "../avatar-upload.js";
 import type { AgentSpec } from "./agent-spec.js";
 
@@ -155,8 +156,12 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
     // write a thin-but-real "# Role" from the spec's description/domain. This
     // is the lightweight stand-in for the deferred blank-shell guard (operator:
     // "some definition is enough") -- every forged agent gets identity + a role.
+    // A chosen profile's own role (the coding profile's) stands in when the
+    // creator wrote none, ahead of the thin one.
+    const profileRole = roleBody ? undefined : profileRoleText(draft.profile);
     const roleDefinition =
       roleBody ||
+      (profileRole ? `\n${profileRole.trim()}\n` : "") ||
       ["", "# Role", "", description || `A ${(draft.domain ?? "general").trim() || "general"} specialist.`, ""].join(
         "\n",
       );
@@ -225,6 +230,7 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
       sandbox: !!draft.sandbox,
       forceLoaded,
       hinted,
+      profile: draft.profile,
     });
     await writePromptConfig(workspaceDir, {
       ...base,

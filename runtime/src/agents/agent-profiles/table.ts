@@ -18,18 +18,29 @@
 
 import type { ToolGroup } from "../tools/policy/agent-groups.js";
 import {
+  CODING_TOOL_KERNEL,
   COMMON_HINTS,
   LEAN_TOOL_KERNEL,
   NANO_BASELINE,
+  NANO_CODING,
   NANO_CONFIG,
   NANO_MAIN_EXTRAS,
   SANDBOX_FORCE,
   SECURITY,
   TOOLS_JAILED_KERNEL,
+  WEB_INTERFACE_TOOLS,
 } from "./layers.js";
 import { workerKindForceLoadedSkills, workerKindHintedSkills } from "./worker-kinds.js";
 
-export const AGENT_PROFILE_IDS = ["main", "coordinator", "worker", "public", "engram", "passthrough"] as const;
+export const AGENT_PROFILE_IDS = [
+  "main",
+  "coordinator",
+  "worker",
+  "coding",
+  "public",
+  "engram",
+  "passthrough",
+] as const;
 
 export type AgentProfileId = (typeof AGENT_PROFILE_IDS)[number];
 
@@ -60,12 +71,25 @@ export type PromptConfigShape = "active" | "sandbox" | "reserved";
 
 export type AgentProfileDefinition = {
   readonly toolGroup: ToolGroup;
+  /** Tools of the group this profile's agents are not given. */
+  readonly withoutTools?: readonly string[];
   readonly forceLoadedTools: readonly string[];
   readonly hintedTools: readonly string[];
   readonly forceLoadedSkills: readonly string[];
   readonly hintedSkills: readonly string[];
   readonly promptConfig: PromptConfigShape;
   readonly blocks: PromptBlocks;
+  /**
+   * Set when the lists above are the whole of what the profile's agent starts
+   * with: none of the shared nano layer is added back, and the agent's own
+   * prompt-config.json only adds to them. Such a profile is read from the
+   * agent's chosen row (chosen.ts). The other profiles' skills and loaded
+   * tools are still looked up by the agent's id, as before profiles, until
+   * the plan's last phase.
+   */
+  readonly exact?: true;
+  /** The role template (`assets/workspace-templates/roles/<name>.md`) its agent gets when its creator writes no role. */
+  readonly roleTemplate?: string;
 };
 
 const EVERY_BLOCK: PromptBlocks = {
@@ -118,6 +142,26 @@ export const AGENT_PROFILES: Readonly<Record<AgentProfileId, AgentProfileDefinit
     hintedSkills: workerKindHintedSkills("general"),
     promptConfig: "active",
     blocks: EVERY_BLOCK,
+  },
+  /**
+   * Background coding work, with almost no base prompt (Frank, 2026-11-10:
+   * "It carries no major tools or skills and nothing of the web interface").
+   * The worker's group less the web-interface tools, with the file and shell
+   * tools loaded from the first call; seven nano skills and no hint; no cards
+   * guidance, toolsets table, operator card or chat-surface skill. It keeps
+   * the host rules, the instruction files, ROLE.md and its workspace line.
+   */
+  coding: {
+    toolGroup: "worker",
+    withoutTools: WEB_INTERFACE_TOOLS,
+    forceLoadedTools: CODING_TOOL_KERNEL,
+    hintedTools: [],
+    forceLoadedSkills: [...NANO_CODING, ...SECURITY],
+    hintedSkills: [],
+    promptConfig: "active",
+    blocks: { cards: false, toolsetsTable: false, operatorCard: false, channelSkills: false, instructionFiles: true },
+    exact: true,
+    roleTemplate: "coding",
   },
   /**
    * Customer-facing agents, sandboxed or not. Sandboxing is not a profile

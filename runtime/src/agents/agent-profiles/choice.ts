@@ -22,20 +22,17 @@
 import { normalizeToolName } from "../tool-policy-shared.js";
 import { isAgentProfileId, type AgentProfileId } from "./table.js";
 
-/** The lean profiles, which are the ones a creating agent may name. Phase 3 adds coding. */
-export const CREATABLE_AGENT_PROFILE_IDS = ["worker", "public"] as const satisfies readonly AgentProfileId[];
+/** The lean profiles, which are the ones a creating agent may name. */
+export const CREATABLE_AGENT_PROFILE_IDS = ["worker", "coding", "public"] as const satisfies readonly AgentProfileId[];
+
+/** Them as a sentence names them: "worker, coding or public". */
+export const CREATABLE_AGENT_PROFILE_LIST = `${CREATABLE_AGENT_PROFILE_IDS.slice(0, -1).join(", ")} or ${CREATABLE_AGENT_PROFILE_IDS.at(-1)}`;
 
 type CreatableProfileId = (typeof CREATABLE_AGENT_PROFILE_IDS)[number];
 
 function isCreatableProfileId(value: string): value is CreatableProfileId {
   return (CREATABLE_AGENT_PROFILE_IDS as readonly string[]).includes(value);
 }
-
-/** Profiles of the plan that are not built yet, and when they come. */
-const PROFILES_NOT_YET: Readonly<Record<string, string>> = {
-  coding:
-    "The coding profile arrives in phase 3 of agent profiles and cannot be chosen yet. Create a coding agent with profile 'worker' for now.",
-};
 
 /** Profiles of agents that talk with the operator, which the operator creates. */
 const OPERATOR_CREATED_PROFILE_IDS: readonly string[] = ["main", "coordinator"] satisfies AgentProfileId[];
@@ -68,28 +65,23 @@ function quoted(value: string): string {
   return `'${line.length > 40 ? `${line.slice(0, 40)}...` : line}'`;
 }
 
-const CREATABLE_LIST = CREATABLE_AGENT_PROFILE_IDS.join(" or ");
-
 function parseProfileId(raw: unknown): { ok: true; profile: CreatableProfileId } | CreationProfileRefusal {
   if (typeof raw !== "string" || raw.length === 0 || raw.length > PROFILE_ID_MAX) {
-    return refuse("unknown_profile", `profile is the id of an agent profile: ${CREATABLE_LIST}.`);
+    return refuse("unknown_profile", `profile is the id of an agent profile: ${CREATABLE_AGENT_PROFILE_LIST}.`);
   }
   if (isCreatableProfileId(raw)) {
     return { ok: true, profile: raw };
   }
-  if (Object.hasOwn(PROFILES_NOT_YET, raw)) {
-    return refuse("profile_not_yet", PROFILES_NOT_YET[raw]);
-  }
   if (OPERATOR_CREATED_PROFILE_IDS.includes(raw)) {
     return refuse(
       "profile_operator_creates",
-      `An agent with the ${raw} profile is one the operator creates, not another agent. Choose ${CREATABLE_LIST}, or leave profile out.`,
+      `An agent with the ${raw} profile is one the operator creates, not another agent. Choose ${CREATABLE_AGENT_PROFILE_LIST}, or leave profile out.`,
     );
   }
   if (isAgentProfileId(raw)) {
     return refuse(
       "profile_reserved",
-      `The ${raw} profile belongs to Player One's own ${raw} agent and is fixed by its id. Choose ${CREATABLE_LIST}.`,
+      `The ${raw} profile belongs to Player One's own ${raw} agent and is fixed by its id. Choose ${CREATABLE_AGENT_PROFILE_LIST}.`,
     );
   }
   // A near spelling of an id is refused as that id would be, and a creatable
@@ -101,10 +93,10 @@ function parseProfileId(raw: unknown): { ok: true; profile: CreatableProfileId }
       `Profile ids are written exactly as listed: use '${folded}', not ${quoted(raw)}.`,
     );
   }
-  if (folded !== raw && (Object.hasOwn(PROFILES_NOT_YET, folded) || isAgentProfileId(folded))) {
+  if (folded !== raw && isAgentProfileId(folded)) {
     return parseProfileId(folded);
   }
-  return refuse("unknown_profile", `There is no agent profile ${quoted(raw)}. Choose ${CREATABLE_LIST}.`);
+  return refuse("unknown_profile", `There is no agent profile ${quoted(raw)}. Choose ${CREATABLE_AGENT_PROFILE_LIST}.`);
 }
 
 function parseDeniedTools(
@@ -193,7 +185,7 @@ export function parseCreationProfile(
   if (parsed.profile === "public") {
     return refuse(
       "public_needs_sandbox",
-      "public is the profile of a sandboxed, customer-facing agent: pass sandbox: true with it (read the sandboxed-agent skill first), or choose worker.",
+      "public is the profile of a sandboxed, customer-facing agent: pass sandbox: true with it (read the sandboxed-agent skill first), or choose worker or coding.",
     );
   }
   const tools = toolsArg ?? {};

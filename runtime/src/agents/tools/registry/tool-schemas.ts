@@ -3,7 +3,7 @@
 import { FlowdownCredentialIdentitySchema } from "../../../flowdown/credential-identity.js";
 import { OAUTH_PROVIDERS } from "../../../orchestration/types.js";
 import { PUBLIC_CHATS_PARAM, PUBLIC_CHATS_PARAM_DESCRIPTION } from "../../../sessions/public-chat-param.js";
-import { CREATABLE_AGENT_PROFILE_IDS } from "../../agent-profiles/choice.js";
+import { CREATABLE_AGENT_PROFILE_LIST } from "../../agent-profiles/choice.js";
 
 export const WorkspaceRefInput = {
   type: "object",
@@ -814,7 +814,7 @@ export const WorkspaceCloudHistoryInput = {
 // and agent_forge; checked in agents/agent-profiles/choice.ts.
 const NEW_AGENT_PROFILE_PARAM = {
   type: "string",
-  description: `A lean profile for the new agent to start with, which decides its tool group and skills: ${CREATABLE_AGENT_PROFILE_IDS.join(" or ")}. worker suits an agent that works in the background and takes tools.deny; public is a sandboxed agent's and needs sandbox: true. Leave it out for an ordinary agent, as before profiles.`,
+  description: `A lean profile for the new agent to start with, which decides its tool group and skills: ${CREATABLE_AGENT_PROFILE_LIST}. worker suits an agent that works in the background; coding is for background coding work, with almost no base prompt, the file and shell tools loaded and no web-interface tools; both take tools.deny. public is a sandboxed agent's and needs sandbox: true. Leave it out for an ordinary agent, as before profiles.`,
 } as const;
 
 const NEW_AGENT_TOOLS_PARAM = {

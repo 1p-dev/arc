@@ -34,6 +34,7 @@ describe("a creation's profile", () => {
 
   it("is taken exactly as a lean profile's id, with nothing denied", () => {
     expect(parse({ profile: "worker" })).toEqual({ ok: true, choice: { profile: "worker", deny: [] } });
+    expect(parse({ profile: "coding" })).toEqual({ ok: true, choice: { profile: "coding", deny: [] } });
   });
 
   it("refuses main and coordinator, which the operator creates, under any spelling and with or without a sandbox", () => {
@@ -42,7 +43,7 @@ describe("a creation's profile", () => {
         const refused = refusal({ profile, sandbox });
         expect(refused.error, profile).toBe("profile_operator_creates");
         expect(refused.message).toContain("the operator creates");
-        expect(refused.message).toContain("worker or public");
+        expect(refused.message).toContain("worker, coding or public");
       }
     }
   });
@@ -61,7 +62,7 @@ describe("a creation's profile", () => {
     ]) {
       const refused = refusal({ profile });
       expect(refused.error, profile).toBe("unknown_profile");
-      expect(refused.message).toContain("Choose worker or public");
+      expect(refused.message).toContain("Choose worker, coding or public");
     }
   });
 
@@ -77,6 +78,8 @@ describe("a creation's profile", () => {
       [" worker ", "worker"],
       ["ｗｏｒｋｅｒ", "worker"],
       ["PUBLIC", "public"],
+      ["Coding", "coding"],
+      ["ＣＯＤＩＮＧ", "coding"],
     ]) {
       const refused = refusal({ profile });
       expect(refused.error, profile).toBe("profile_spelling");
@@ -92,13 +95,13 @@ describe("a creation's profile", () => {
     }
   });
 
-  it("refuses coding with the phase it arrives in, under any spelling", () => {
-    for (const profile of ["coding", "Coding", "ＣＯＤＩＮＧ"]) {
-      const refused = refusal({ profile });
-      expect(refused.error, profile).toBe("profile_not_yet");
-      expect(refused.message).toMatch(/arrives in phase 3/);
-      expect(refused.message).toContain("'worker'");
-    }
+  it("takes coding with tools to deny, as it takes worker", () => {
+    expect(parse({ profile: "coding", tools: { deny: ["EXEC", "browser"] } })).toEqual({
+      ok: true,
+      choice: { profile: "coding", deny: ["browser", "exec"] },
+    });
+    // And adds nothing, as for worker.
+    expect(refusal({ profile: "coding", tools: { alsoAllow: ["site_admin"] } }).error).toBe("invalid_tools");
   });
 
   it("refuses the reserved system agents' profiles, which their ids fix", () => {
@@ -122,6 +125,11 @@ describe("a sandboxed agent's profile", () => {
 
   it("is refused as anything but public", () => {
     expect(refusal({ sandbox: true, profile: "worker" }).error).toBe("sandbox_profile_is_public");
+    // A coding agent is not a jailed one: the jail's own prompt and tools stand there.
+    expect(refusal({ sandbox: true, profile: "coding" }).error).toBe("sandbox_profile_is_public");
+    expect(refusal({ sandbox: true, profile: "coding", tools: { deny: ["exec"] } }).error).toBe(
+      "sandbox_profile_is_public",
+    );
   });
 
   it("takes no tools: they are the jail's", () => {

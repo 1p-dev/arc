@@ -121,6 +121,7 @@ async function buildFilesForRole(
   name: string,
   domain: string,
   description?: string,
+  roleText?: string,
 ): Promise<Array<[string, string]>> {
   if (role === "passthrough" || role === "engram") {
     return [];
@@ -139,8 +140,9 @@ async function buildFilesForRole(
     const template = await loadWorkspaceTemplate(templateRole, filename);
     result.push([filename, interpolate(template, vars)]);
   }
-  // ROLE.md: per-agent file from roles/<name>.md, fallback to roles/_default.md
-  const roleContent = await loadRoleFile(role === "coordinator" ? "coordinator" : name);
+  // ROLE.md: the text the caller gives (a chosen profile's role), else the
+  // per-agent file from roles/<name>.md, fallback to roles/_default.md
+  const roleContent = roleText ?? (await loadRoleFile(role === "coordinator" ? "coordinator" : name));
   result.push(["ROLE.md", roleContent]);
   return result;
 }
@@ -188,8 +190,10 @@ export async function bootstrapAgentWorkspace(params: {
   domain: string;
   description?: string;
   role?: AgentRole;
+  /** The ROLE.md body, in place of the role template the agent's name finds. */
+  roleText?: string;
 }): Promise<BootstrapResult> {
-  const { workspace, agentDir, name, domain, description, role = "worker" } = params;
+  const { workspace, agentDir, name, domain, description, role = "worker", roleText } = params;
   const filesWritten: string[] = [];
 
   // Independent files are written together, not one after another: core agent
@@ -199,7 +203,7 @@ export async function bootstrapAgentWorkspace(params: {
   // nothing). `filesWritten` keeps the order it always had.
   await Promise.all([ensureDir(workspace), ensureDir(agentDir)]);
 
-  const files = await buildFilesForRole(role, name, domain, description);
+  const files = await buildFilesForRole(role, name, domain, description, roleText);
 
   const wroteFiles = await Promise.all(
     files.map(([filename, content]) => writeIfMissing(path.join(workspace, filename), content)),
