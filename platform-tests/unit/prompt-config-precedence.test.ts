@@ -464,8 +464,9 @@ describe("the shipped default configs", () => {
     for (const role of ["main", "coordinator", "worker"] as const) {
       expect(getDefaultConfig(role).basePrompt.mode).toBe("custom");
     }
-    // The sandbox kernel IS the prompt: no Player One base under it.
-    expect(getDefaultConfig("sandbox").basePrompt.mode).toBe("minimal");
+    // The sandbox kernel IS the prompt, and the builder writes it as it
+    // writes every active agent's: there is no third mode.
+    expect(getDefaultConfig("sandbox").basePrompt.mode).toBe("custom");
     // The seeded list IS the role's default list. It used to be a hand-copy of
     // its first two entries, and `agent_create` seeds this config on disk for
     // every plain-created jailed agent -- so `call-reply`, the sandbox's only

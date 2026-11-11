@@ -72,13 +72,11 @@ interface SkillContent {
  *  Admin > Observe. */
 function usePromptInspect(agentId: string | undefined): {
   sections: InspectSection[];
-  basePromptMode: string;
   loading: boolean;
   refetch: () => void;
 } {
   const gw = useContext(GatewayContext);
   const [sections, setSections] = useState<InspectSection[]>([]);
-  const [basePromptMode, setBasePromptMode] = useState("full");
   const [loading, setLoading] = useState(true);
   const fetchRef = useRef(0);
 
@@ -94,9 +92,8 @@ function usePromptInspect(agentId: string | undefined): {
       (res) => {
         if (id !== fetchRef.current) return;
         if (res.ok && res.payload) {
-          const payload = res.payload as { sections?: unknown[]; basePromptMode?: string };
+          const payload = res.payload as { sections?: unknown[] };
           setSections((payload.sections as InspectSection[]) ?? []);
-          setBasePromptMode(payload.basePromptMode ?? "full");
         }
         setLoading(false);
       },
@@ -109,7 +106,7 @@ function usePromptInspect(agentId: string | undefined): {
 
   useEffect(() => { doFetch(); }, [doFetch]);
 
-  return { sections, basePromptMode, loading, refetch: doFetch };
+  return { sections, loading, refetch: doFetch };
 }
 
 // ---------------------------------------------------------------------------

@@ -447,7 +447,7 @@ const ASSISTANT_WS = "/workspaces/assistant";
 
 type PromptConfigShape = {
   version: 2;
-  basePrompt: { mode: "full" | "minimal" | "none" | "custom"; customText?: string };
+  basePrompt: { mode: "none" | "custom"; customText?: string };
   bootstrap: { standard: Record<string, boolean>; custom: Array<{ path: string; enabled: boolean }> };
   plugin: { jobContext: boolean; skillPreload: boolean; prependText?: string; appendText?: string };
 };
@@ -1737,66 +1737,6 @@ describe("a sandboxed agent", () => {
     );
     expect(main.appendFinalSystemContext).not.toContain("The sky is blue.");
   });
-
-  it("the legacy builder gives a sandboxed forge agent its KNOWLEDGE after the agent tail, before the append text ([BEHAVIOUR] F5)", async () => {
-    fullFixture();
-    forgeActiveSessions.clear();
-    flowEditorSessions.clear();
-    state.dynamicSurfaces = new Set();
-    state.uploads = [];
-    state.asks = {};
-    state.notFoundWarning = null;
-    state.skillsVisibility = { forceLoaded: [], hinted: [], discoverable: [] };
-    state.files = {};
-    state.sandboxKnowledge = "## KNOWLEDGE/facts.md\n\nThe sky is blue.";
-    state.surfaceContext = undefined;
-    state.conversationMode = undefined;
-    state.promptConfig = () => promptConfig({ basePrompt: { mode: "full" } });
-    const result = await installHandler().handler(LATER_TURN, ctxFor("jailbot", "agent:jailbot:aa:k"));
-    expect(result.systemPrompt).toBeUndefined();
-    expect(result.appendSystemContext).toBe(
-      [
-        skillBlock("channel-webchat", "# Webchat Guidance"), // the channel skill: role bucket, first for a sandboxed agent
-        SYSTEM_PATHS_SHARED,
-        "Prepend text.",
-        agentWorkspaceSection("/workspaces/jailbot"),
-        "## KNOWLEDGE/facts.md\n\nThe sky is blue.",
-        "Append text.",
-      ].join("\n\n"),
-    );
-    expect(result.appendFinalSystemContext).toBeUndefined();
-    expect(result.appendTrailingModelContext).toBe(tail());
-    expect(state.jobListCalls).toBe(0);
-  });
-});
-
-describe("the legacy (non-custom) builder", () => {
-  it("keeps the cache-first order in appendSystemContext with the agent tail as the final context", async () => {
-    fullFixture();
-    state.promptConfig = () => promptConfig({ basePrompt: { mode: "full" } });
-    const result = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
-
-    expect(result.systemPrompt).toBeUndefined();
-    expect(result.appendSystemContext).toBe(
-      [
-        SHARED_SKILLS,
-        SYSTEM_PATHS_SHARED,
-        ROLE_SKILLS,
-        "## Platform update pending\n\nLoad the `main-update` skill before anything else.",
-        "Prepend text.",
-        TOOLS_PROMPT,
-        state.instructionsText,
-        agentWorkspaceSection(ASSISTANT_WS),
-        "Append text.",
-      ].join("\n\n"),
-    );
-    expect(result.appendFinalSystemContext).toBe([AGENT_SKILLS, PRIMARY_MEMORY].join(FILE_RULE));
-    // The legacy `parts` array is a different array from `sections`; the tail
-    // has to ride it too, or it silently drops for every agent served here.
-    expect(result.appendTrailingModelContext).toBe(
-      tail("[Active surfaces: webchat, site-assist]", state.conversationMode, ...FULL_FIXTURE_INTERRUPTS, LOOP_WARNING),
-    );
-  });
 });
 
 describe("job context for orchestration agents", () => {
@@ -1928,14 +1868,6 @@ describe("job context for orchestration agents", () => {
     state.promptConfig = () => promptConfig({ plugin: { jobContext: true, skillPreload: false } });
     const other = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
     expect(other.appendTrailingModelContext).toBe(tail(DISK_DIRECTIVE, HEAL_BLOCK));
-  });
-
-  it("legacy mode carries the job context on the tail as well", async () => {
-    jobFixture();
-    state.promptConfig = () => promptConfig({ basePrompt: { mode: "full" }, plugin: { jobContext: true, skillPreload: false } });
-    const result = await installHandler().handler(LATER_TURN, ctxFor("coordinator", COORD_SESSION));
-    expect(result.appendTrailingModelContext).toContain('[Job "Rollout" status:');
-    expect(result.appendSystemContext).not.toContain('[Job "Rollout"');
   });
 
   it("shares the tail with the surfaces, with the Sidekick lines out of it, in one block", async () => {
@@ -2121,7 +2053,6 @@ async function buildWholePrompt(agentId: string, sessionKey: string): Promise<st
     result.systemPrompt,
     result.appendFinalSystemContext,
     result.appendTrailingModelContext,
-    result.appendSystemContext,
   ]
     .filter((half): half is string => typeof half === "string" && half.length > 0)
     .join("\n\n");
@@ -2240,17 +2171,12 @@ describe("the Sidekick standing line", () => {
     expect(result.appendTrailingModelContext).not.toContain("Sidekick");
   });
 
-  it("rides the legacy builder's return and the orchestration agent's too, which are different arrays", async () => {
+  it("rides the orchestration agent's return too, which is a different one", async () => {
     reachingFixture();
-    state.promptConfig = () => promptConfig({ basePrompt: { mode: "full" } });
-    const legacy = await installHandler().handler(TOLD_NOTHING, ctxFor("assistant", ASSISTANT_SESSION));
-    expect(entryTexts(legacy)).toEqual([MAC_LINE, PC_LINE]);
-    expect(legacy.appendSystemContext).not.toContain("Sidekick on");
-
-    state.promptConfig = () => promptConfig({ basePrompt: { mode: "full" }, plugin: { jobContext: true, skillPreload: false } });
+    state.promptConfig = () => promptConfig({ plugin: { jobContext: true, skillPreload: false } });
     const coordinator = await installHandler().handler(TOLD_NOTHING, ctxFor("coordinator", "agent:coordinator:aa:c1"));
     expect(entryTexts(coordinator)).toEqual([MAC_LINE, PC_LINE]);
-    const cached = [coordinator.appendSystemContext, coordinator.appendFinalSystemContext].filter(Boolean).join("\n\n");
+    const cached = [coordinator.systemPrompt, coordinator.appendFinalSystemContext].filter(Boolean).join("\n\n");
     expect(`${cached}\n\n${coordinator.appendTrailingModelContext ?? ""}`).not.toContain("Sidekick on");
   });
 
@@ -2694,20 +2620,12 @@ describe("cards: the nano layer and the recipe names", () => {
     expect(await turn()).toBe(first);
   });
 
-  it("rides the orchestration agent's return and both legacy returns, which are different arrays", async () => {
+  it("rides the orchestration agent's return too, and a custom base text carries none", async () => {
     fullFixture();
     holdUiShow();
-    // Custom builder, orchestration agent: after its tools table.
+    // The orchestration agent: after its tools table.
     const coordinator = await installHandler().handler(LATER_TURN, ctxFor("coordinator", COORD));
     expect(coordinator.appendFinalSystemContext).toContain(`${TOOLS_PROMPT}\n\n${CARDS}\n\n`);
-
-    state.promptConfig = () => promptConfig({ basePrompt: { mode: "full" } });
-    // Legacy builder, ordinary agent: after its tools table.
-    const legacy = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
-    expect(legacy.appendSystemContext).toContain(`${TOOLS_PROMPT}\n\n${CARDS}\n\n${state.instructionsText}`);
-    // Legacy builder, orchestration agent: after the prepend text.
-    const legacyCoordinator = await installHandler().handler(LATER_TURN, ctxFor("coordinator", COORD));
-    expect(legacyCoordinator.appendSystemContext).toContain(`Prepend text.\n\n${CARDS}\n\n${state.instructionsText}`);
 
     // The custom base text carries no tools or skills, and no cards either.
     state.promptConfig = () => promptConfig({ basePrompt: { mode: "custom", customText: "Custom base." } });

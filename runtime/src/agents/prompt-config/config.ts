@@ -2,7 +2,7 @@
  * Per-agent prompt configuration.
  *
  * Controls what gets injected into each agent's LLM prompt:
- * - Base system prompt mode (full / minimal / none / custom)
+ * - Base system prompt mode (custom / none)
  * - Bootstrap file toggles (AGENTS.md, ROLE.md, etc.)
  * - Custom file injection (e.g. engram/memory.md)
  * - Plugin context toggles (job context, updates, skill preloading)
@@ -65,9 +65,9 @@ export interface ToolsConfig {
 export interface PromptConfig {
   version: 1 | 2;
   basePrompt: {
-    /** "full" = standard Player One system prompt, "minimal" = bare minimum,
-     *  "none" = suppress native prompt (passthrough or reserved Engram replacement), "custom" = user-provided text */
-    mode: "full" | "minimal" | "none" | "custom";
+    /** "custom" = the prompt builder writes the whole system prompt, or `customText` when there is one;
+     *  "none" = suppress the native prompt (passthrough, and Engram, whose prompt Player One supplies). */
+    mode: "none" | "custom";
     customText?: string;
   };
   bootstrap: {
@@ -861,21 +861,35 @@ function withCurrentSkillIds(config: any): PromptConfig {
 }
 
 /**
- * Coerce the loaded config so basePrompt.mode is always "custom".
- *
- * Custom mode is the only supported mode for active agents -- it gives the
- * plugin's before_prompt_build hook full control over the system prompt and
- * keeps Player One from emitting its built-in base prompt sections.
- *
- * Passthrough and Engram keep "none". Player One supplies Engram's complete
- * runtime-owned base prompt; everything else is coerced to "custom".
+ * A prompt-config.json as a file holds it: the base prompt's mode is whatever
+ * the build that wrote it knew.
  */
-export function coerceToCustomMode(config: PromptConfig): {
+type StoredPromptConfig = Omit<PromptConfig, "basePrompt"> & {
+  basePrompt?: { mode?: string; customText?: string };
+};
+
+function hasCurrentBasePromptMode(config: StoredPromptConfig): config is PromptConfig {
+  const mode = config.basePrompt?.mode;
+  return mode === "custom" || mode === "none";
+}
+
+/**
+ * Read a stored config's basePrompt.mode as one of the two there are: "none"
+ * stays, and anything else is "custom", with any custom text kept.
+ *
+ * This is a stored-data migration, not a mode. There were two more, `full` and
+ * `minimal`, which stopped doing anything when the prompt builder took over
+ * the whole system prompt, and every read has coerced them since. They are
+ * gone from the type, and this stays for what still depends on it: files an
+ * older build wrote, which say `full` or `minimal` until the boot's pass
+ * rewrites them, and an older build creating a sandboxed agent during a
+ * rollback, which writes `minimal` again.
+ */
+export function coerceToCustomMode(config: StoredPromptConfig): {
   config: PromptConfig;
   changed: boolean;
 } {
-  const mode = config.basePrompt?.mode;
-  if (mode === "custom" || mode === "none") {
+  if (hasCurrentBasePromptMode(config)) {
     return { config, changed: false };
   }
   return {
@@ -1140,8 +1154,8 @@ function defaultConfigOfShape(shape: PromptConfigShape): PromptConfig {
   switch (shape) {
     case "reserved":
       return defaultReservedConfig();
-    // Sandboxed agents get a minimal base. The sandbox-agent-core skill is the
-    // entire kernel prompt -- no Player One base, no job/skill preload chatter.
+    // For a sandboxed agent the sandbox-agent-core skill is the entire kernel
+    // prompt -- no job context, no hints.
     case "sandbox":
       return defaultSandboxConfig();
     case "active":
@@ -1174,8 +1188,10 @@ export const DEFAULT_CONFIGS: Record<AgentRoleHint, PromptConfig> = {
  * customise `skills.forceLoaded` so different sandboxed agents can have
  * different core instructions.
  *
- * - Base: "minimal" -- no Player One built-in base; the force-loaded block
- *   is the entire system prompt (plus bootstrap files).
+ * - Base: "custom", as for every active agent: the prompt builder writes the
+ *   whole prompt, and for a jailed agent that is the force-loaded block and
+ *   the bootstrap files. It said "minimal" until agent profiles phase 4; every
+ *   read coerced that to "custom", so the seeded file changed and no prompt did.
  * - Bootstrap: AGENTS.md + ROLE.md enabled. SENTRY / SOUL / IDENTITY /
  *   TOOLS / MEMORY all off. A left-over SUGGESTIONS.md (suggestions are
  *   rows since 2026-10-20) is *not* in the allow-list: loading it back
@@ -1191,7 +1207,7 @@ export const DEFAULT_CONFIGS: Record<AgentRoleHint, PromptConfig> = {
 function defaultSandboxConfig(): PromptConfig {
   return {
     version: 2,
-    basePrompt: { mode: "minimal" },
+    basePrompt: { mode: "custom" },
     bootstrap: {
       standard: {
         "AGENTS.md": true,

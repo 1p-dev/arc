@@ -141,7 +141,7 @@ describe("project-aware skill runtime", () => {
     await setProjectSkillVisibility({ projectId: project.id, name: "hinted-project", visibility: "hint" });
     const config: PromptConfig = {
       version: 2,
-      basePrompt: { mode: "full" },
+      basePrompt: { mode: "custom" },
       bootstrap: { standard: {}, custom: [] },
       plugin: { jobContext: false, skillPreload: true },
       skills: { forceLoaded: [], hinted: [] },

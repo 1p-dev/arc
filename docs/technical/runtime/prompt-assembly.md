@@ -84,7 +84,7 @@ One file per agent workspace holds the per-agent controls (`runtime/src/agents/p
 
 | Field | Effect |
 |---|---|
-| `basePrompt.mode` | `custom` gives the builder the whole prompt; `none` suppresses it. `full` and `minimal` are legacy. |
+| `basePrompt.mode` | `custom` gives the builder the whole prompt; `none` suppresses it. A file that still says `full` or `minimal`, the two modes an older build had, is read as `custom`. |
 | `basePrompt.customText` | Replaces every section except the safeguard, the update directive and primary memory. |
 | `bootstrap.standard` | Per-file toggles. `BOOTSTRAP.md` and `ONBOARDING.md` cannot be disabled; `SOUL.md`, `IDENTITY.md` and `TOOLS.md` are stripped whatever the file says. |
 | `bootstrap.custom` | Extra workspace paths to inject. |

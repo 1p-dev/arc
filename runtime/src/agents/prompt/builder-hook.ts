@@ -156,9 +156,8 @@ function cardsProjectOf(sessionKey: string): string | undefined {
  *      list from them (resolveTurnAllowList, agents/tools/policy/) at the
  *      attempt-site intersection; this phase decides nothing.
  *   2. `phase === "context"` (default): builds the system prompt for this
- *      turn. Custom builder mode (the default since the cutover) returns
- *      `{ systemPrompt: ... }`. Legacy fallback returns
- *      `{ appendSystemContext: ... }` for installs that haven't migrated.
+ *      turn and returns it whole, as `{ systemPrompt: ... }`. A base prompt
+ *      mode of "none" (passthrough, Engram) returns before any of it is built.
  *
  * Job context (coordinator-of-active-job, task-worker-with-claim) is
  * computed in an inner async function so that early returns from any branch
@@ -460,9 +459,6 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
       }
     }
     subStages.push(`skills=${Date.now() - tSkills}ms`);
-    const legacyFinalSystemContext =
-      joinPromptSections([promptFileRun(agentSpecificSkillsPrompt), promptFileRun(primaryMemoryReadSection)]) ||
-      undefined;
 
     // --- Tiered tools injection: render the `## Available Tools` table for
     // hinted tools. Force-loaded tools rely on the API tools field; the
@@ -627,11 +623,6 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
       return operatorTimeZoneLine ? `${footer}\n${operatorTimeZoneLine}` : footer;
     })();
 
-    // Whether to build a complete custom systemPrompt (the new default) or
-    // fall back to legacy appendSystemContext (kept as a safety net while
-    // the cutover is verified -- only triggers if mode somehow isn't custom).
-    const useCustomBuilder = promptConfig.basePrompt.mode === "custom";
-
     // NOTE: buildFailuresWarning is NOT included in the systemPrompt. A
     // per-session warning that flips with failure state would invalidate
     // the Anthropic prompt cache every turn it changed, which is both
@@ -687,12 +678,12 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     // sessions/surface-presence.ts.
     // See agents/pi-embedded-runner/trailing-model-context.ts.
     //
-    // NB: this must ride EVERY return path below, exactly as the sections it
-    // replaced did. The legacy `parts` array is a different array from
-    // `sections`, and content added to only one of them silently drops for
-    // every agent served by the other (engram/events/2026/05/29.md, "the four
-    // return paths"). Job context is joined in per path because only
-    // orchestration agents compute one.
+    // NB: this must ride BOTH return paths below, exactly as the sections it
+    // replaced did: content added to only one of them silently drops for every
+    // agent served by the other (engram/events/2026/05/29.md, "the four return
+    // paths"; the two legacy ones went with the `full` and `minimal` modes).
+    // Job context is joined in per path because only orchestration agents
+    // compute one.
     //
     // Four more ride here since #867. Two were near the head of the cached
     // prefix: the component versions (the Voice line follows the voice
@@ -822,36 +813,12 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
       logPromptSubStages();
       // No job context on this path -- the volatile block is the whole tail.
       const trailingModelContext = buildTrailingModelContext();
-      const trailing = trailingModelContext ? { appendTrailingModelContext: trailingModelContext } : {};
-      if (useCustomBuilder) {
-        return {
-          systemPrompt: buildSharedSystemPrompt(),
-          // Sandbox KNOWLEDGE is static for the turn, so it stays cached here.
-          appendFinalSystemContext: buildFinalSystemContext(sandboxKnowledge || undefined),
-          ...trailing,
-        };
-      }
-      const combined = joinPromptSections([
-        ...sharedPrefixSections,
-        sandboxed ? "" : promptFileRun(roleSpecificSkillsPrompt),
-        updateGateDirective,
-        customPrepend,
-        updatesDirective,
-        toolsPrompt,
-        uiCardsSection,
-        promptFileRun(instructionsBlock), // ALL-AGENTS.md -> PROJECT-AGENTS.md -> AGENTS.md
-        systemPathSections.agentSpecific,
-        preloadDirective,
-        sandboxKnowledge,
-        customAppend,
-      ]);
-      return combined || legacyFinalSystemContext
-        ? {
-            appendSystemContext: combined || undefined,
-            appendFinalSystemContext: legacyFinalSystemContext,
-            ...trailing,
-          }
-        : trailing;
+      return {
+        systemPrompt: buildSharedSystemPrompt(),
+        // Sandbox KNOWLEDGE is static for the turn, so it stays cached here.
+        appendFinalSystemContext: buildFinalSystemContext(sandboxKnowledge || undefined),
+        ...(trailingModelContext ? { appendTrailingModelContext: trailingModelContext } : {}),
+      };
     }
 
     // Inner function collects the job-context result (preserves all early returns).
@@ -865,40 +832,12 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
 
     logPromptSubStages();
 
-    if (useCustomBuilder) {
-      const trailingModelContext = buildTrailingModelContext(jobContext?.appendSystemContext?.trim());
-      return {
-        systemPrompt: buildSharedSystemPrompt(),
-        // Sandbox KNOWLEDGE is static for the turn, so it stays cached here.
-        appendFinalSystemContext: buildFinalSystemContext(sandboxKnowledge || undefined),
-        ...(trailingModelContext ? { appendTrailingModelContext: trailingModelContext } : {}),
-      };
-    }
-
-    // Legacy fallback: preserve the same cache-first section order as custom mode.
-    const legacyParts = joinPromptSections([
-      ...sharedPrefixSections,
-      sandboxed ? "" : promptFileRun(roleSpecificSkillsPrompt),
-      customPrepend,
-      updatesDirective,
-      uiCardsSection,
-      promptFileRun(instructionsBlock), // ALL-AGENTS.md -> PROJECT-AGENTS.md -> AGENTS.md
-      systemPathSections.agentSpecific,
-      preloadDirective,
-      sandboxKnowledge,
-      customAppend,
-    ]);
-    const legacyTrailingModelContext = buildTrailingModelContext(jobContext?.appendSystemContext?.trim());
-    const legacyTrailing = legacyTrailingModelContext ? { appendTrailingModelContext: legacyTrailingModelContext } : {};
-    if (legacyParts) {
-      return {
-        appendSystemContext: legacyParts,
-        appendFinalSystemContext: legacyFinalSystemContext,
-        ...legacyTrailing,
-      };
-    }
-    return legacyFinalSystemContext
-      ? { appendFinalSystemContext: legacyFinalSystemContext, ...legacyTrailing }
-      : legacyTrailing;
+    const trailingModelContext = buildTrailingModelContext(jobContext?.appendSystemContext?.trim());
+    return {
+      systemPrompt: buildSharedSystemPrompt(),
+      // Sandbox KNOWLEDGE is static for the turn, so it stays cached here.
+      appendFinalSystemContext: buildFinalSystemContext(sandboxKnowledge || undefined),
+      ...(trailingModelContext ? { appendTrailingModelContext: trailingModelContext } : {}),
+    };
   };
 }

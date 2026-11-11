@@ -249,12 +249,7 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
     // Base prompt
     sections.push({
       name: "Base System Prompt",
-      chars:
-        config.basePrompt.mode === "custom"
-          ? (config.basePrompt.customText?.length ?? 0)
-          : config.basePrompt.mode === "none"
-            ? 0
-            : -1,
+      chars: config.basePrompt.mode === "custom" ? (config.basePrompt.customText?.length ?? 0) : 0,
       enabled: config.basePrompt.mode !== "none",
     });
 

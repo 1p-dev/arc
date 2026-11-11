@@ -2386,7 +2386,7 @@ export type SkillsConfig = {
 export type PromptConfig = {
   version: 1 | 2;
   basePrompt: {
-    mode: "full" | "minimal" | "none" | "custom";
+    mode: "none" | "custom";
     customText?: string;
   };
   bootstrap: {
