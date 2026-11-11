@@ -10,6 +10,8 @@ import {
 } from "./compaction-prompt-assets.js";
 
 export const PLAYER_ONE_COMPACTION_PURPOSE_MARKER = "player-one-compaction-purpose:v2";
+/** First line of the instruction of a compaction call that reuses the turn's request (compaction-cache-call-prompt.ts). */
+export const PLAYER_ONE_COMPACTION_CACHE_CALL_PURPOSE_MARKER = "player-one-compaction-purpose:cache-call-v1";
 export const PLAYER_ONE_COMPACTION_REQUEST_OPEN_TAG = '<player-one-compaction-request version="2">';
 export const PLAYER_ONE_COMPACTION_CHECKPOINT_TARGET_TOKENS = DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS; // secret-scan-ok -- token target
 export const PLAYER_ONE_COMPACTION_CHECKPOINT_TARGET_CHARS = PLAYER_ONE_COMPACTION_CHECKPOINT_TARGET_TOKENS * 4;

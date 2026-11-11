@@ -114,7 +114,7 @@ export type ForcedCompactionPreparationResult =
   | { ok: true; preparation: CompactionPreparation }
   | {
       ok: false;
-      reason: "forced_cut_entry_missing" | "forced_cut_not_turn_start" | "forced_cut_empty_prefix";
+      reason: "forced_cut_entry_missing" | "forced_cut_not_a_cut_point" | "forced_cut_empty_prefix";
     };
 
 function messageForCompaction(entry: SessionEntry): AgentMessage | undefined {
@@ -140,8 +140,11 @@ export function applyForcedCompactionTurnCut(params: {
     return { ok: false, reason: "forced_cut_entry_missing" };
   }
   const firstKeptEntry = params.branchEntries[firstKeptEntryIndex];
-  if (firstKeptEntry?.type !== "message" || firstKeptEntry.message.role !== "user") {
-    return { ok: false, reason: "forced_cut_not_turn_start" };
+  // A cut lands before a user message or one of the model's replies, never
+  // before a tool result, which must stay with the call it answers.
+  const firstKeptRole = firstKeptEntry?.type === "message" ? firstKeptEntry.message.role : undefined;
+  if (firstKeptRole !== "user" && firstKeptRole !== "assistant") {
+    return { ok: false, reason: "forced_cut_not_a_cut_point" };
   }
 
   const messagesToSummarize: AgentMessage[] = [];

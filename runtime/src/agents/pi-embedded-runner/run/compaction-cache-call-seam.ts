@@ -1,0 +1,138 @@
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import type { AgentCompactionConfig } from "../../../config/types.agent-defaults.js";
+import {
+  appendCompactionHistoryReachLine,
+  estimateCompactionCacheCallInstructionTokens,
+  renderCompactionCacheCallInstruction,
+} from "../../compaction-cache-call-prompt.js";
+import { runCompactionCacheCall, type CacheCallAgent } from "../../compaction-cache-call.js";
+import { log } from "../logger.js";
+
+// Where a live attempt makes the compaction call itself, before it hands the
+// compaction to run.ts (private-repo/1p/plans/compaction-cache-reuse/sections/01-the-call.md).
+// Only here is the turn's own request still available: once the attempt
+// returns, its session is disposed and compaction rebuilds from the transcript.
+
+/** A summary made by the attempt, and where the kept part starts, for the persistence path to write. */
+export type CompactionCacheCallCheckpoint = {
+  summary: string;
+  firstKeptEntryId: string;
+};
+
+function readRecord(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" ? (value as Record<string, unknown>) : undefined;
+}
+
+/**
+ * The transcript entry that holds a message of the running session: the entry
+ * whose message is that object, or the one reply from the same model with its
+ * timestamp. Undefined when no single entry matches.
+ */
+export function findEntryIdForMessage(entries: readonly unknown[], message: AgentMessage): string | undefined {
+  const wanted = readRecord(message);
+  const matches: string[] = [];
+  for (const candidate of entries) {
+    const entry = readRecord(candidate);
+    if (entry?.type !== "message" || typeof entry.id !== "string") {
+      continue;
+    }
+    if (entry.message === message) {
+      return entry.id;
+    }
+    const stored = readRecord(entry.message);
+    if (
+      wanted?.role === "assistant" &&
+      stored?.role === "assistant" &&
+      typeof wanted.timestamp === "number" &&
+      stored.timestamp === wanted.timestamp &&
+      stored.provider === wanted.provider &&
+      stored.model === wanted.model
+    ) {
+      matches.push(entry.id);
+    }
+  }
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+/**
+ * The stateless request shape the call is proven on. A transport that keeps
+ * state between requests (OpenAI's WebSocket stream chains each request to the
+ * previous response) would not send the turn's request again when asked.
+ */
+const CACHE_CALL_API = "anthropic-messages";
+
+/**
+ * Operator settings that shape the summary and that only the separate
+ * compactor applies: with any of them set, that compactor makes the summary.
+ */
+function hasOperatorSummarySettings(compaction: AgentCompactionConfig | undefined): boolean {
+  return Boolean(
+    compaction?.customInstructions?.trim() ||
+    compaction?.reportInstructions?.trim() ||
+    compaction?.identifierInstructions?.trim() ||
+    (compaction?.identifierPolicy !== undefined && compaction.identifierPolicy !== "strict") ||
+    compaction?.qualityGuard?.enabled,
+  );
+}
+
+/**
+ * Makes the compaction call from the live attempt. Undefined means the separate
+ * compactor makes the summary instead: the call does not apply here, declined,
+ * failed, or its cut could not be tied to a transcript entry. Never throws.
+ */
+export async function runAttemptCompactionCacheCall(params: {
+  agent: CacheCallAgent;
+  readBranch: () => readonly unknown[];
+  contextWindowTokens: number;
+  compaction: AgentCompactionConfig | undefined;
+  /** Whether the session can call a tool, now or by loading it. */
+  reachableTool: (toolName: string) => boolean;
+  signal: AbortSignal;
+  runId: string;
+  /** Told true for the length of the call, so the attempt's own observers leave the one-off request alone. */
+  setCallInFlight: (inFlight: boolean) => void;
+}): Promise<CompactionCacheCallCheckpoint | undefined> {
+  const model = { provider: params.agent.state.model.provider, id: params.agent.state.model.id };
+  const skip =
+    params.agent.state.model.api !== CACHE_CALL_API
+      ? "transport"
+      : hasOperatorSummarySettings(params.compaction)
+        ? "operator_settings"
+        : undefined;
+  if (skip) {
+    log.info(
+      `evt=compaction_cache_call_skipped reason=${skip} runId=${params.runId} model=${model.provider}/${model.id}`,
+    );
+    return undefined;
+  }
+  try {
+    const instruction = renderCompactionCacheCallInstruction({
+      targetTokens: params.compaction?.checkpointOutputAllowanceTokens, // secret-scan-ok -- token target
+    });
+    params.setCallInFlight(true);
+    const result = await runCompactionCacheCall({
+      agent: params.agent,
+      contextWindowTokens: params.contextWindowTokens, // secret-scan-ok -- token count
+      instruction,
+      estimatedInstructionTokens: estimateCompactionCacheCallInstructionTokens(instruction, model), // secret-scan-ok -- token count
+      signal: params.signal,
+    });
+    if (!result.ok) {
+      return undefined;
+    }
+    const firstKeptEntryId = findEntryIdForMessage(params.readBranch(), result.firstKeptMessage);
+    if (!firstKeptEntryId) {
+      log.warn(`evt=compaction_cache_call_no_entry runId=${params.runId} attempts=${result.attempts}`);
+      return undefined;
+    }
+    return { summary: appendCompactionHistoryReachLine(result.summary, params.reachableTool), firstKeptEntryId };
+  } catch (error) {
+    log.warn(
+      `evt=compaction_cache_call_seam_failed runId=${params.runId} ` +
+        `error=${error instanceof Error ? error.name : typeof error}`,
+    );
+    return undefined;
+  } finally {
+    params.setCallInFlight(false);
+  }
+}

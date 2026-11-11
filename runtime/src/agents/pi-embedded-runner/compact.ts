@@ -136,6 +136,7 @@ import { log } from "./logger.js";
 import { buildEmbeddedMessageActionDiscoveryInput } from "./message-action-discovery-input.js";
 import { buildModelAliasLines, resolveModelAsync } from "./model.js";
 import { resolveOrdinaryAgentPromptResources } from "./prompt-resource-policy.js";
+import type { CompactionCacheCallCheckpoint } from "./run/compaction-cache-call-seam.js";
 import { buildEmbeddedSandboxInfo } from "./sandbox-info.js";
 import { prewarmSessionFile, trackSessionManagerAccess } from "./session-manager-cache.js";
 import { resolveEmbeddedRunSkillEntries } from "./skills-runtime.js";
@@ -323,6 +324,12 @@ export type CompactEmbeddedPiSessionParams = {
    * the run passes `agent` for the agent's own request (`oc_subagents` compact).
    */
   requestSource?: CompactionRequestSource;
+  /**
+   * A summary the live attempt already made from the turn's own request, and
+   * the entry its kept part starts at. Supplied, the cut policy is not
+   * consulted and no compactor call is made: the safeguard writes this summary.
+   */
+  cacheCallCheckpoint?: CompactionCacheCallCheckpoint;
   triggerPolicy?: CompactionStatusTriggerPolicyDiagnostics;
   diagId?: string;
   attempt?: number;
@@ -1612,7 +1619,34 @@ export async function compactEmbeddedPiSessionDirect(
         // Player One's model-relative cut there as well, otherwise Pi falls back to
         // its fixed keepRecentTokens default and small-window manual compaction
         // can have no eligible prefix before the automatic trigger is reached.
-        if (mechanism !== "manual" || params.force === true) {
+        let precomputedSummary: string | undefined;
+        if (params.cacheCallCheckpoint) {
+          const checkpointBranchEntries = sessionManager.getBranch();
+          const firstKeptEntryIndex = checkpointBranchEntries.findIndex(
+            (entry) => entry.id === params.cacheCallCheckpoint?.firstKeptEntryId,
+          );
+          const exactKeepRecentTokens =
+            firstKeptEntryIndex >= 0
+              ? estimateCompactionBranchSuffixTokens({ entries: checkpointBranchEntries, firstKeptEntryIndex })
+              : 0;
+          if (exactKeepRecentTokens > 0) {
+            forcedFirstKeptEntryId = params.cacheCallCheckpoint.firstKeptEntryId;
+            precomputedSummary = params.cacheCallCheckpoint.summary;
+            log.info(
+              `[compaction-policy] cacheCallCut firstKeptEntry=${forcedFirstKeptEntryId} ` +
+                `piKeepRecent=${exactKeepRecentTokens}`,
+            );
+            // Pi prepares its own cut before the safeguard forces this one; give
+            // it the same kept part so its preparation is never empty.
+            settingsManager.applyOverrides({ compaction: { keepRecentTokens: exactKeepRecentTokens } }); // secret-scan-ok -- token count
+          } else {
+            log.warn(
+              `[compaction-policy] cacheCallCut entry not on the branch; the compactor makes the summary ` +
+                `firstKeptEntry=${params.cacheCallCheckpoint.firstKeptEntryId}`,
+            );
+          }
+        }
+        if (!precomputedSummary && (mechanism !== "manual" || params.force === true)) {
           const compactionBranchEntries = sessionManager.getBranch();
           const compactableTurns = collectCompactionBranchTurns(compactionBranchEntries);
           const configuredReserveTokens = settingsManager.getCompactionReserveTokens(); // secret-scan-ok
@@ -1772,7 +1806,11 @@ export async function compactEmbeddedPiSessionDirect(
         const clearActiveCompactionOperationId = compactionRuntimeDeps.setActiveCompactionOperationId(
           sessionManager,
           compactionOperationId,
-          { forcedFirstKeptEntryId, compactorSourceUntrusted: !sourceTrust.trusted },
+          {
+            forcedFirstKeptEntryId,
+            compactorSourceUntrusted: !sourceTrust.trusted,
+            ...(precomputedSummary ? { precomputedSummary } : {}),
+          },
         );
         const result = await (async () => {
           try {

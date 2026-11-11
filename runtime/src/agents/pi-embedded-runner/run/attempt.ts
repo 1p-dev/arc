@@ -255,6 +255,7 @@ import {
   type PlayerOneCompactionSafeSeamSnapshot,
 } from "./attempt.thread-helpers.js";
 import { NO_BUNDLE_MCP_TURN_TOOLS, splitBundleMcpTools, withLoadableMcpTools } from "./bundle-mcp-turn.js";
+import { runAttemptCompactionCacheCall, type CompactionCacheCallCheckpoint } from "./compaction-cache-call-seam.js";
 import { waitForCompactionRetryWithAggregateTimeout } from "./compaction-retry-aggregate-timeout.js";
 import {
   resolveRunTimeoutDuringCompaction,
@@ -2573,6 +2574,13 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       let preflightImpossibleFitReason: CompactionBoundaries["impossibleFitReason"];
       let playerOneCompactionScheduler: ReturnType<typeof createPlayerOneCompactionScheduler> | undefined;
       let playerOneCompactionPaused = false;
+      // True while this attempt sends its own compaction call: the one-off request is not a turn's,
+      // so the size observers and the pause capture leave it alone.
+      let compactionCacheCallInFlight = false;
+      let compactionCacheCallCheckpoint: CompactionCacheCallCheckpoint | undefined;
+      // The run was handed fewer turns than the transcript holds (a channel's history limit):
+      // a summary of what the model saw would not cover what the compaction replaces.
+      let historyLimitedForRun = false;
       let playerOneCompactionPausedRequest: PlayerOneCompactionRequest | undefined;
       let playerOneCompactionPausePropagated = false;
       let playerOneCompactionSafeSeamSnapshot: PlayerOneCompactionSafeSeamSnapshot | undefined;
@@ -2775,6 +2783,9 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       const activeSession = session;
       const activeSessionManager = sessionManager;
       const capturePlayerOneCompactionPause = (pause: PlayerOneCompactionSafeSeamPause) => {
+        if (compactionCacheCallInFlight) {
+          return;
+        }
         playerOneCompactionPausedRequest = pause.request;
         playerOneCompactionPaused = true;
         playerOneCompactionSafeSeamSnapshot = capturePlayerOneCompactionSafeSeamSnapshot({
@@ -2783,6 +2794,9 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         });
       };
       const captureModelSwitchPause = () => {
+        if (compactionCacheCallInFlight) {
+          return;
+        }
         modelSwitchPaused = true;
         modelSwitchSnapshot = capturePlayerOneCompactionSafeSeamSnapshot({
           session: activeSession,
@@ -2920,6 +2934,9 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         ...(!engramCompactionSession
           ? {
               onContextEstimate: ({ estimatedContextChars }) => {
+                if (compactionCacheCallInFlight) {
+                  return;
+                }
                 refreshCompactionBoundaryInputs?.();
                 const warningMonitor = compactionWarningMonitor;
                 if (!warningMonitor) {
@@ -3088,7 +3105,9 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       // can still modify the context before the public Pi allowance clamp sees it.
       if (managedCompactionSession) {
         activeSession.agent.streamFunction = wrapStreamFnOutputAllowanceGuard(activeSession.agent.streamFunction, {
-          getScheduler: () => playerOneCompactionScheduler,
+          // Not during the attempt's own compaction call: that request is cut to leave room,
+          // and the guard would turn a pending request into a forced one.
+          getScheduler: () => (compactionCacheCallInFlight ? undefined : playerOneCompactionScheduler),
           getBoundaries: () => compactionBoundaries,
           onPause: capturePlayerOneCompactionPause,
         });
@@ -3414,6 +3433,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           validated,
           getDmHistoryLimitFromSessionKey(params.sessionKey, params.config),
         );
+        historyLimitedForRun = truncated.length < validated.length;
         // Re-run tool_use/tool_result pairing repair after truncation, since
         // limitHistoryTurns can orphan tool_result blocks by removing the
         // assistant message that contained the matching tool_use.
@@ -3631,7 +3651,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           () => {
             const timeoutAction = resolveRunTimeoutDuringCompaction({
               isCompactionPendingOrRetrying: subscription.isCompacting(),
-              isCompactionInFlight: activeSession.isCompacting,
+              isCompactionInFlight: activeSession.isCompacting || compactionCacheCallInFlight,
               graceAlreadyUsed: compactionGraceUsed,
             });
             if (timeoutAction === "extend") {
@@ -4369,6 +4389,41 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             await params.onBlockReplyFlush();
           }
 
+          // The compaction this attempt hands to run.ts is made here when it
+          // can be, while the session is alive: the call is then the turn's
+          // own request and the provider reads the conversation from its
+          // cache. Without a checkpoint the separate compactor makes the
+          // summary, as it does when the model was not shown the whole history.
+          const pendingCompactionRequest =
+            playerOneCompactionPausedRequest ?? playerOneCompactionScheduler?.getPendingRequest();
+          const lastMessage = activeSession.messages.at(-1) as { role?: unknown; stopReason?: unknown } | undefined;
+          if (
+            pendingCompactionRequest &&
+            !aborted &&
+            !timedOut &&
+            !yieldAborted &&
+            !promptError &&
+            !historyLimitedForRun &&
+            !sidekickEntriesHidden &&
+            (playerOneCompactionPaused || lastMessage?.role !== "assistant" || lastMessage.stopReason !== "error")
+          ) {
+            compactionCacheCallCheckpoint = await abortable(
+              runAttemptCompactionCacheCall({
+                agent: activeSession.agent,
+                readBranch: () => sessionManager?.getBranch() ?? [],
+                contextWindowTokens: effectiveContextWindowTokens, // secret-scan-ok -- token count
+                compaction: params.config?.agents?.defaults?.compaction,
+                reachableTool: (name) =>
+                  allowedToolNames.has(name) || (allowedToolNames.has("tools_load") && loadableToolNames.has(name)),
+                signal: runAbortController.signal,
+                runId: params.runId,
+                setCallInFlight: (inFlight) => {
+                  compactionCacheCallInFlight = inFlight;
+                },
+              }),
+            ).catch(() => undefined);
+          }
+
           // Skip compaction wait when yield aborted the run — the signal is
           // already tripped and abortable() would immediately reject.
           const compactionRetryWait = yieldAborted
@@ -4693,6 +4748,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         playerOneCompactionRequest:
           playerOneCompactionPausedRequest ?? playerOneCompactionScheduler?.getPendingRequest(),
         playerOneCompactionPaused: playerOneCompactionPaused || undefined,
+        ...(compactionCacheCallCheckpoint ? { compactionCacheCallCheckpoint } : {}),
         preflightImpossibleFitReason,
         // Client tool call detected (OpenResponses hosted tools)
         clientToolCall: clientToolCallDetected ?? undefined,

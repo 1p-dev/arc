@@ -32,6 +32,7 @@ export const COMPACTION_PROMPT_ASSET_FILENAMES = [
   "variant-update.md",
   "variant-split-turn.md",
   "summary-focus.md",
+  "cache-call-instruction.md",
 ] as const;
 
 export type CompactionPromptAssetFilename = (typeof COMPACTION_PROMPT_ASSET_FILENAMES)[number];

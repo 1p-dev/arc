@@ -1504,6 +1504,113 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
     }
   });
 
+  /**
+   * A live attempt can make the summary itself, from the turn's own request
+   * (private-repo/1p/plans/compaction-cache-reuse). Its checkpoint names the
+   * entry the kept part starts at, which may be one of the model's replies.
+   */
+  describe("with a checkpoint the live attempt already made", () => {
+    const branch = [
+      {
+        type: "message",
+        id: "turn-1-user",
+        parentId: null,
+        timestamp: 1,
+        message: { role: "user", content: "first request", timestamp: 1 },
+      },
+      {
+        type: "message",
+        id: "turn-1-assistant",
+        parentId: "turn-1-user",
+        timestamp: 2,
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "first answer" }],
+          stopReason: "stop",
+          timestamp: 2,
+        },
+      },
+      {
+        type: "message",
+        id: "turn-2-user",
+        parentId: "turn-1-assistant",
+        timestamp: 3,
+        message: { role: "user", content: "second request", timestamp: 3 },
+      },
+      {
+        type: "message",
+        id: "turn-2-assistant",
+        parentId: "turn-2-user",
+        timestamp: 4,
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "second answer" }],
+          stopReason: "stop",
+          timestamp: 4,
+        },
+      },
+    ];
+
+    async function compactWithCheckpoint(firstKeptEntryId: string) {
+      sanitizeSessionHistoryMock.mockImplementation(async (params: { messages: unknown[] }) => {
+        Object.assign(sessionManagerRef.current ?? {}, {
+          getBranch: vi.fn(() => branch),
+        });
+        return params.messages;
+      });
+      sessionCompactImpl.mockResolvedValue({
+        summary: "## Goal\n- from the attempt",
+        firstKeptEntryId,
+        tokensBefore: 120, // secret-scan-ok -- token count
+        details: { ok: true },
+      });
+      const bindOperationId = vi.fn(() => vi.fn());
+      compactTesting.setActiveCompactionOperationIdForTest(bindOperationId);
+      try {
+        const result = await compactEmbeddedPiSessionDirect({
+          sessionId: "session-1",
+          runId: "run-1",
+          diagId: "cache-call",
+          sessionKey: "agent:main:session-1",
+          sessionFile: "/tmp/session.jsonl",
+          workspaceDir: "/tmp",
+          trigger: "local_player_one",
+          force: true,
+          tokenBudget: 32_000, // secret-scan-ok -- token count
+          cacheCallCheckpoint: { summary: "## Goal\n- from the attempt", firstKeptEntryId },
+        });
+        return { result, bindOperationId };
+      } finally {
+        compactTesting.setActiveCompactionOperationIdForTest();
+      }
+    }
+
+    it("forces the checkpoint's cut, in the middle of a turn, and hands its summary to the safeguard", async () => {
+      const { result, bindOperationId } = await compactWithCheckpoint("turn-2-assistant");
+
+      expect(result.ok, JSON.stringify(result)).toBe(true);
+      expect(bindOperationId).toHaveBeenCalledWith(expect.anything(), "run-1:cache-call", {
+        forcedFirstKeptEntryId: "turn-2-assistant",
+        compactorSourceUntrusted: false,
+        precomputedSummary: "## Goal\n- from the attempt",
+      });
+      // Pi prepares its own cut first: it is given the same kept part, and the turn policy is not consulted.
+      expect(applyCompactionSettingsOverridesMock).toHaveBeenCalledWith({
+        compaction: { keepRecentTokens: expect.any(Number) }, // secret-scan-ok -- token count assertion
+      });
+    });
+
+    it("ignores a checkpoint whose entry is not on the branch, and cuts by the turn policy as before", async () => {
+      const { result, bindOperationId } = await compactWithCheckpoint("not-on-the-branch");
+
+      expect(result.ok, JSON.stringify(result)).toBe(true);
+      expect(bindOperationId).toHaveBeenCalledWith(expect.anything(), "run-1:cache-call", {
+        forcedFirstKeptEntryId: "turn-2-user",
+        compactorSourceUntrusted: false,
+      });
+    });
+  });
+
   it("builds the coding tools for the session's own agent, named, not derived from the key", async () => {
     // A key without an agent prefix (the session id fallback) names the default
     // agent, so a jailed agent's compaction could be built with another

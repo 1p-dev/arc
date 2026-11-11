@@ -2492,6 +2492,10 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                       ? { currentTokenCount: request.projectedInputTokens }
                       : {}),
                     triggerPolicy: request.boundaries.diagnostics,
+                    // The attempt already made the summary from the turn's own request.
+                    ...(attempt.compactionCacheCallCheckpoint
+                      ? { cacheCallCheckpoint: attempt.compactionCacheCallCheckpoint }
+                      : {}),
                   };
                   log.info(
                     `[compaction] mechanism=local_player_one provider=${provider}/${modelId} ` +

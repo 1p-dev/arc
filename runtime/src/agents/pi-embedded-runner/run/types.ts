@@ -11,6 +11,7 @@ import type { MessagingToolSend } from "../../pi-embedded-messaging.js";
 import type { AuthProfilesCredentialStore, DiscoveredModelRegistry } from "../../pi-model-discovery.js";
 import type { ToolErrorContext } from "../../tools/tool-error-context.js";
 import type { NormalizedUsage } from "../../usage.js";
+import type { CompactionCacheCallCheckpoint } from "./compaction-cache-call-seam.js";
 import type { RunEmbeddedPiAgentParams } from "./params.js";
 import type { AssembledPromptInput } from "./prompt-dry-run.js";
 
@@ -84,6 +85,8 @@ export type EmbeddedRunAttemptResult = {
   playerOneCompactionRequest?: PlayerOneCompactionRequest;
   /** Provider dispatch paused before a subcall so Player One can compact, then resume. */
   playerOneCompactionPaused?: boolean;
+  /** The summary the attempt made for that compaction itself, from the turn's own request. */
+  compactionCacheCallCheckpoint?: CompactionCacheCallCheckpoint;
   /** Conservative pre-call fit warning, confirmed only if the provider rejects the prompt. */
   preflightImpossibleFitReason?: "base_prompt_exceeds_model_window";
   /** Client tool call detected (OpenResponses hosted tools). */

@@ -69,11 +69,13 @@ interface ChatCompletionRequest {
   tools?: ChatToolDefinition[];
 }
 
-export type DetectedCompactionRequest = "v2" | "legacy-pi";
+export type DetectedCompactionRequest = "v2" | "legacy-pi" | "cache-call";
 
 /** Stable v2 purpose signal that Plan 03 must include in the compactor system instruction. */
 export const PLAYER_ONE_COMPACTION_V2_SYSTEM_PURPOSE_MARKER = "player-one-compaction-purpose:v2";
 export const PLAYER_ONE_COMPACTION_V2_REQUEST_OPEN_TAG = '<player-one-compaction-request version="2">';
+/** First line of the instruction of a compaction call that reuses the turn's request. */
+export const PLAYER_ONE_COMPACTION_CACHE_CALL_PURPOSE_MARKER = "player-one-compaction-purpose:cache-call-v1";
 export const DEV_FAKE_COMPACTION_FIXTURE_MARKER = "PLAYER_ONE_DEV_FAKE_COMPACTION_V2_FIXTURE";
 export const DEV_FAKE_COMPACTION_TRANSPORT_PROOF = "PLAYER_ONE_DEV_FAKE_COMPACTION_V2_TRANSPORT_OK";
 export const DEV_FAKE_COMPACTION_TRANSPORT_ERROR_CODE = "invalid_player_one_compaction_transport";
@@ -339,6 +341,13 @@ export function detectCompactionRequest(messages: ChatMessage[] | undefined): De
     hasSystemText(messages, PLAYER_ONE_COMPACTION_V2_SYSTEM_PURPOSE_MARKER)
   ) {
     return "v2";
+  }
+
+  // A compaction call that reuses the turn's request keeps the agent's own
+  // system prompt, so the instruction is told by its first line: it is the
+  // last user message, and a quoted copy further up is not.
+  if (requestText.trimStart().startsWith(PLAYER_ONE_COMPACTION_CACHE_CALL_PURPOSE_MARKER)) {
+    return "cache-call";
   }
 
   // TODO(compaction-v2): remove this migration branch after every managed
@@ -1020,9 +1029,9 @@ function handleChatCompletions(
     }
     return;
   }
-  if (compactionRequest === "legacy-pi") {
+  if (compactionRequest === "legacy-pi" || compactionRequest === "cache-call") {
     const reply = buildCompactionFixtureReply(req.messages);
-    logger?.info("[dev-fake] compaction fixture: shape=legacy-pi");
+    logger?.info(`[dev-fake] compaction fixture: shape=${compactionRequest}`);
     if (req.stream) {
       void streamChat(res, modelId, reply, promptTokens, 0, midStreamFail);
     } else {

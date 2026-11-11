@@ -2,6 +2,7 @@ import type { Model } from "@earendil-works/pi-ai";
 import { streamSimple } from "@earendil-works/pi-ai/compat";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  PLAYER_ONE_COMPACTION_CACHE_CALL_PURPOSE_MARKER,
   PLAYER_ONE_COMPACTION_PURPOSE_MARKER,
   PLAYER_ONE_COMPACTION_REQUEST_OPEN_TAG,
   decodePlayerOneCompactionResponse,
@@ -965,6 +966,36 @@ describe("test harness HTTP provider", () => {
       expect(text).not.toContain("<player-one-entry");
 
       const captures = (await (await fetch(`${origin}/control/requests/session%3Acp`)).json()).requests as any[];
+      expect(captures[0].compactionRequest).toBe(true);
+    });
+
+    it("answers a compaction call that reuses the turn's request, told by its instruction", async () => {
+      const { origin } = await start();
+      const response = await post(
+        `${origin}/v1/chat/completions`,
+        {
+          model: "chat-128k",
+          messages: [
+            { role: "system", content: "You are the agent." },
+            { role: "user", content: "first ask" },
+            { role: "assistant", content: "first answer" },
+            {
+              role: "user",
+              content: `${PLAYER_ONE_COMPACTION_CACHE_CALL_PURPOSE_MARKER}\n\nSummarise the conversation.`,
+            },
+          ],
+        },
+        "session:cache-call",
+      );
+      expect(response.status).toBe(200);
+      const text = (await response.json()).choices[0].message.content as string;
+
+      expect(decodePlayerOneCompactionResponse(text).ok).toBe(true);
+      expect(text).toContain(HARNESS_CHECKPOINT_GOAL);
+      // The history carries no entry markers, so nothing is cited.
+      expect(text).not.toContain("fromEntryId");
+      const captures = (await (await fetch(`${origin}/control/requests/session%3Acache-call`)).json())
+        .requests as Array<{ compactionRequest?: boolean }>;
       expect(captures[0].compactionRequest).toBe(true);
     });
 

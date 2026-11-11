@@ -1,0 +1,229 @@
+import type { Agent, AgentMessage } from "@earendil-works/pi-agent-core";
+import type { AssistantMessage, Context, SimpleStreamOptions } from "@earendil-works/pi-ai";
+import { createSubsystemLogger } from "../logging/subsystem.js";
+import { initialCacheCallRoom, nextCacheCallRoom, selectCacheCallCut } from "./compaction-cache-cut.js";
+import { decodePlayerOneCompactionResponse } from "./compaction-prompt.js";
+import { detectContextOverflow } from "./context-overflow-detection.js";
+import { withEphemeralModelContent } from "./pi-embedded-runner/trailing-model-context.js";
+import { extractAssistantText } from "./pi-embedded-utils.js";
+import { extractToolCallsFromAssistant } from "./tool-call-id.js";
+import { reportSystemUsage } from "./usage-sink.js";
+
+// A compaction call that is the turn's own request with one instruction added
+// at the end (private-repo/1p/plans/compaction-cache-reuse/sections/01-the-call.md).
+//
+// The request is assembled by the same steps Pi's loop runs before each model
+// call (agent-loop.js, streamAssistantResponse): transformContext, convertToLlm,
+// then the agent's stream function with the loop's options. Nothing here may
+// differ from a turn's request before the instruction, or the provider reads
+// the conversation afresh instead of from its cache. The parity test beside
+// this file holds that.
+
+const log = createSubsystemLogger("compaction/cache-call");
+
+export const CACHE_CALL_MAX_ATTEMPTS = 3;
+
+export type CompactionCacheCallFailure =
+  | "no_measured_request"
+  | "cache_cold"
+  | "no_request_leaves_room"
+  | "cut_keeps_too_much"
+  | "aborted"
+  | "provider_error"
+  | "call_failed"
+  | "tool_call"
+  | "no_heading"
+  | "attempts_exhausted";
+
+export type CompactionCacheCallResult =
+  | {
+      ok: true;
+      /** The summary as the model wrote it. */
+      summary: string;
+      /** The first message kept word for word after the summary. */
+      firstKeptMessage: AgentMessage;
+      prefixTokens: number;
+      attempts: number;
+    }
+  | { ok: false; reason: CompactionCacheCallFailure; attempts: number };
+
+/** The public fields of Pi's Agent that one model call reads. */
+export type CacheCallAgent = Pick<
+  Agent,
+  | "state"
+  | "convertToLlm"
+  | "transformContext"
+  | "streamFunction"
+  | "getApiKey"
+  | "onPayload"
+  | "onResponse"
+  | "sessionId"
+  | "thinkingBudgets"
+  | "transport"
+  | "maxRetryDelayMs"
+>;
+
+type AttemptOutcome =
+  | { kind: "summary"; text: string }
+  | { kind: "more_room"; refusal?: { observedTokens?: number; limitTokens?: number } }
+  | { kind: "failed"; reason: CompactionCacheCallFailure };
+
+function buildInstructionMessage(instruction: string, now: number): AgentMessage {
+  return { role: "user", content: [{ type: "text", text: instruction }], timestamp: now } as AgentMessage;
+}
+
+async function sendOnce(params: {
+  agent: CacheCallAgent;
+  messages: AgentMessage[];
+  instruction: string;
+  signal: AbortSignal;
+}): Promise<AssistantMessage> {
+  const { agent } = params;
+  const transformed = agent.transformContext
+    ? await agent.transformContext(params.messages, params.signal)
+    : params.messages;
+  const llmMessages = await agent.convertToLlm(transformed);
+  // The instruction is this call's alone: registered so the cache marker stays
+  // on the message before it and it is never merged into that message.
+  const context: Context = withEphemeralModelContent(
+    { systemPrompt: agent.state.systemPrompt, messages: llmMessages, tools: agent.state.tools.slice() },
+    [params.instruction],
+  );
+  const model = agent.state.model;
+  const options: SimpleStreamOptions = {
+    reasoning: agent.state.thinkingLevel === "off" ? undefined : agent.state.thinkingLevel,
+    sessionId: agent.sessionId,
+    onPayload: agent.onPayload,
+    onResponse: agent.onResponse,
+    transport: agent.transport,
+    thinkingBudgets: agent.thinkingBudgets,
+    maxRetryDelayMs: agent.maxRetryDelayMs,
+    apiKey: (await agent.getApiKey?.(model.provider)) || undefined,
+    signal: params.signal,
+  };
+  const stream = await agent.streamFunction(model, context, options);
+  return await stream.result();
+}
+
+function reportUsage(message: AssistantMessage): void {
+  const usage = message.usage;
+  if (!usage) {
+    return;
+  }
+  reportSystemUsage({
+    purpose: "compaction",
+    model: message.model,
+    inputTokens: usage.input ?? 0, // secret-scan-ok: token count
+    outputTokens: usage.output ?? 0, // secret-scan-ok: token count
+    cacheReadTokens: usage.cacheRead ?? 0, // secret-scan-ok: token count
+    cacheWriteTokens: usage.cacheWrite ?? 0, // secret-scan-ok: token count
+    costUsd: usage.cost?.total ?? 0,
+  });
+}
+
+function readOutcome(message: AssistantMessage): AttemptOutcome {
+  if (message.stopReason === "aborted") {
+    return { kind: "failed", reason: "aborted" };
+  }
+  if (message.stopReason === "error") {
+    const verdict = detectContextOverflow({ provider: message.provider, errorMessage: message.errorMessage });
+    return verdict.overflow
+      ? { kind: "more_room", refusal: { observedTokens: verdict.observedTokens, limitTokens: verdict.limitTokens } } // secret-scan-ok -- token count
+      : { kind: "failed", reason: "provider_error" };
+  }
+  if (message.stopReason === "toolUse" || extractToolCallsFromAssistant(message).length > 0) {
+    return { kind: "failed", reason: "tool_call" };
+  }
+  if (message.stopReason === "length") {
+    // A summary that stops part-way loses its last sections: try again with more room.
+    return { kind: "more_room" };
+  }
+  const decoded = decodePlayerOneCompactionResponse(extractAssistantText(message));
+  return decoded.ok ? { kind: "summary", text: decoded.text } : { kind: "failed", reason: "no_heading" };
+}
+
+/**
+ * Sends the compaction call and reads the summary. A call the provider refuses
+ * for size, or whose reply it cuts off, is tried again with the cut further
+ * back. Never throws for an expected failure: the caller falls back to the
+ * separate compactor on `ok: false`.
+ */
+export async function runCompactionCacheCall(params: {
+  agent: CacheCallAgent;
+  contextWindowTokens: number;
+  instruction: string;
+  estimatedInstructionTokens: number;
+  signal: AbortSignal;
+  now?: () => number;
+}): Promise<CompactionCacheCallResult> {
+  const now = params.now ?? Date.now;
+  const messages = params.agent.state.messages;
+  const model = { provider: params.agent.state.model.provider, id: params.agent.state.model.id };
+  let roomTokens = initialCacheCallRoom(params.estimatedInstructionTokens); // secret-scan-ok -- token count
+  let beforeIndex: number | undefined;
+
+  for (let attempt = 1; attempt <= CACHE_CALL_MAX_ATTEMPTS; attempt += 1) {
+    if (params.signal.aborted) {
+      return { ok: false, reason: "aborted", attempts: attempt - 1 };
+    }
+    const cut = selectCacheCallCut({
+      messages,
+      model,
+      contextWindowTokens: params.contextWindowTokens, // secret-scan-ok -- token count
+      roomTokens,
+      now: now(),
+      beforeIndex,
+    });
+    if (!cut.ok) {
+      log.info(
+        `evt=compaction_cache_call_declined reason=${cut.reason} attempt=${attempt} ` +
+          `room=${roomTokens} window=${params.contextWindowTokens} model=${model.provider}/${model.id}`,
+      );
+      return { ok: false, reason: cut.reason, attempts: attempt - 1 };
+    }
+    const startedAt = now();
+    let outcome: AttemptOutcome;
+    let reply: AssistantMessage | undefined;
+    try {
+      reply = await sendOnce({
+        agent: params.agent,
+        messages: [...messages.slice(0, cut.cutIndex), buildInstructionMessage(params.instruction, startedAt)],
+        instruction: params.instruction,
+        signal: params.signal,
+      });
+      reportUsage(reply);
+      outcome = readOutcome(reply);
+    } catch (error) {
+      outcome = { kind: "failed", reason: params.signal.aborted ? "aborted" : "call_failed" };
+      if (outcome.reason === "call_failed") {
+        log.warn(
+          `evt=compaction_cache_call_threw attempt=${attempt} ` +
+            `error=${error instanceof Error ? error.name : typeof error} model=${model.provider}/${model.id}`,
+        );
+      }
+    }
+    log.info(
+      `evt=compaction_cache_call_attempt attempt=${attempt} outcome=${outcome.kind}` +
+        `${outcome.kind === "failed" ? ` reason=${outcome.reason}` : ""} ` +
+        `prefix=${cut.prefixTokens} room=${roomTokens} window=${params.contextWindowTokens} ` +
+        `cacheRead=${reply?.usage?.cacheRead ?? 0} cacheWrite=${reply?.usage?.cacheWrite ?? 0} ` +
+        `input=${reply?.usage?.input ?? 0} output=${reply?.usage?.output ?? 0} ` +
+        `stop=${reply?.stopReason ?? "none"} durationMs=${now() - startedAt} model=${model.provider}/${model.id}`,
+    );
+    if (outcome.kind === "summary") {
+      return {
+        ok: true,
+        summary: outcome.text,
+        firstKeptMessage: messages[cut.cutIndex],
+        prefixTokens: cut.prefixTokens, // secret-scan-ok -- token count
+        attempts: attempt,
+      };
+    }
+    if (outcome.kind === "failed") {
+      return { ok: false, reason: outcome.reason, attempts: attempt };
+    }
+    roomTokens = nextCacheCallRoom({ roomTokens, refusal: outcome.refusal }); // secret-scan-ok -- token count
+    beforeIndex = cut.cutIndex;
+  }
+  return { ok: false, reason: "attempts_exhausted", attempts: CACHE_CALL_MAX_ATTEMPTS };
+}

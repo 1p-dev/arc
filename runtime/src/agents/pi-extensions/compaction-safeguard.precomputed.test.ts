@@ -1,0 +1,134 @@
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { describe, expect, it, vi } from "vitest";
+import { setCompactionSafeguardRuntime } from "./compaction-safeguard-runtime.js";
+import compactionSafeguardExtension from "./compaction-safeguard.js";
+
+/**
+ * A live attempt can make the summary itself, from the turn's own request, and
+ * hand it over with the entry its kept part starts at
+ * (private-repo/1p/plans/compaction-cache-reuse). The safeguard then writes
+ * that summary as it is: it sends nothing to a model.
+ */
+
+type Handler = (event: unknown, ctx: unknown) => Promise<unknown>;
+
+function registerHandler(): Handler {
+  let handler: Handler | undefined;
+  compactionSafeguardExtension({
+    on: (event: string, registered: Handler) => {
+      if (event === "session_before_compact") {
+        handler = registered;
+      }
+    },
+  } as unknown as ExtensionAPI);
+  if (!handler) {
+    throw new Error("the safeguard registered no session_before_compact handler");
+  }
+  return handler;
+}
+
+function entry(id: string, parentId: string | null, at: number, message: Record<string, unknown>) {
+  return {
+    type: "message" as const,
+    id,
+    parentId,
+    timestamp: new Date(at).toISOString(),
+    message: { ...message, timestamp: at },
+  };
+}
+
+/** One long run: an ask, two tool steps, and a third reply still to be answered. */
+function branch() {
+  return [
+    entry("u-1", null, 1_000, { role: "user", content: "write the report" }),
+    entry("a-1", "u-1", 2_000, {
+      role: "assistant",
+      content: [{ type: "toolCall", id: "c1", name: "read", arguments: {} }],
+    }),
+    entry("t-1", "a-1", 3_000, {
+      role: "toolResult",
+      toolCallId: "c1",
+      toolName: "read",
+      content: [{ type: "text", text: "notes" }],
+    }),
+    entry("a-2", "t-1", 4_000, {
+      role: "assistant",
+      content: [{ type: "toolCall", id: "c2", name: "read", arguments: {} }],
+    }),
+    entry("t-2", "a-2", 5_000, {
+      role: "toolResult",
+      toolCallId: "c2",
+      toolName: "read",
+      content: [{ type: "text", text: "more" }],
+    }),
+  ];
+}
+
+function event(branchEntries: ReturnType<typeof branch>) {
+  return {
+    // Pi's own preparation, which the forced cut replaces.
+    preparation: {
+      messagesToSummarize: [branchEntries[0].message] as unknown as AgentMessage[],
+      turnPrefixMessages: [] as AgentMessage[],
+      firstKeptEntryId: "a-1",
+      isSplitTurn: false,
+      tokensBefore: 4_321, // secret-scan-ok -- token count
+      fileOps: { read: new Set<string>(), edited: new Set<string>(), written: new Set<string>() },
+      settings: {},
+    },
+    branchEntries,
+    customInstructions: "",
+    signal: new AbortController().signal,
+  };
+}
+
+function context(sessionManager: object) {
+  const getApiKeyAndHeaders = vi.fn(async () => ({ ok: true, apiKey: "unused", headers: {} })); // secret-scan-ok -- test fixture
+  return { ctx: { model: undefined, sessionManager, modelRegistry: { getApiKeyAndHeaders } }, getApiKeyAndHeaders };
+}
+
+const SUMMARY = "## Goal\n- write the report\n\n## Next steps\n- read the last file";
+
+describe("the safeguard with a summary the attempt already made", () => {
+  it("writes that summary at a cut in the middle of the turn, with no compactor call", async () => {
+    const sessionManager = {};
+    setCompactionSafeguardRuntime(sessionManager, {
+      activeOperationId: "op-1",
+      forcedFirstKeptEntryId: "a-2",
+      precomputedSummary: SUMMARY,
+    });
+    const { ctx, getApiKeyAndHeaders } = context(sessionManager);
+
+    const result = (await registerHandler()(event(branch()), ctx)) as {
+      compaction?: {
+        summary: string;
+        firstKeptEntryId: string;
+        tokensBefore: number;
+        details?: Record<string, unknown>;
+      };
+    };
+
+    expect(result.compaction?.summary).toBe(SUMMARY);
+    expect(result.compaction?.firstKeptEntryId).toBe("a-2");
+    expect(result.compaction?.tokensBefore).toBe(4_321);
+    expect(result.compaction?.details).toMatchObject({
+      operationId: "op-1",
+      // What the summary replaces: the ask and the first tool step.
+      coveredRange: { firstEntryId: "u-1", lastEntryId: "t-1", fromTs: 1_000, toTs: 3_000 },
+    });
+    expect(getApiKeyAndHeaders).not.toHaveBeenCalled();
+  });
+
+  it("refuses a cut at a tool result, which must stay with its call", async () => {
+    const sessionManager = {};
+    setCompactionSafeguardRuntime(sessionManager, {
+      activeOperationId: "op-2",
+      forcedFirstKeptEntryId: "t-1",
+      precomputedSummary: SUMMARY,
+    });
+    const { ctx } = context(sessionManager);
+
+    expect(await registerHandler()(event(branch()), ctx)).toEqual({ cancel: true });
+  });
+});

@@ -238,9 +238,10 @@ describe("complete-turn compaction branch cut", () => {
     expect(result.preparation.messagesToSummarize[1]).toBe(firstAssistant);
   });
 
-  it("fails closed when the forced entry is not a user turn start", () => {
+  it("accepts a cut at one of the model's replies, in the middle of a turn", () => {
+    const user = { role: "user", content: "ask", timestamp: 1 } as AgentMessage;
     const entries: SessionEntry[] = [
-      messageEntry("u-1", null, { role: "user", content: "ask", timestamp: 1 }),
+      messageEntry("u-1", null, user),
       messageEntry(
         "a-1",
         "u-1",
@@ -250,12 +251,45 @@ describe("complete-turn compaction branch cut", () => {
         }),
       ),
     ];
+    const result = applyForcedCompactionTurnCut({
+      preparation: preparation(),
+      branchEntries: entries,
+      firstKeptEntryId: "a-1",
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      throw new Error(result.reason);
+    }
+    expect(result.preparation.firstKeptEntryId).toBe("a-1");
+    expect(result.preparation.messagesToSummarize).toEqual([user]);
+  });
+
+  it("fails closed when the forced entry is a tool result, which must stay with its call", () => {
+    const entries: SessionEntry[] = [
+      messageEntry("u-1", null, { role: "user", content: "ask", timestamp: 1 }),
+      messageEntry(
+        "a-1",
+        "u-1",
+        makeAgentAssistantMessage({
+          content: [{ type: "toolCall", id: "call-1", name: "read", arguments: {} }],
+          timestamp: 2,
+        }),
+      ),
+      messageEntry("t-1", "a-1", {
+        role: "toolResult",
+        toolCallId: "call-1",
+        toolName: "read",
+        content: [{ type: "text", text: "out" }],
+        isError: false,
+        timestamp: 3,
+      } as AgentMessage),
+    ];
     expect(
       applyForcedCompactionTurnCut({
         preparation: preparation(),
         branchEntries: entries,
-        firstKeptEntryId: "a-1",
+        firstKeptEntryId: "t-1",
       }),
-    ).toEqual({ ok: false, reason: "forced_cut_not_turn_start" });
+    ).toEqual({ ok: false, reason: "forced_cut_not_a_cut_point" });
   });
 });

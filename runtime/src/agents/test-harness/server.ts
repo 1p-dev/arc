@@ -7,6 +7,7 @@ import {
 } from "../../canon/wire-headers.js";
 import {
   PLAYER_ONE_COMPACTION_CHECKPOINT_HEADINGS,
+  PLAYER_ONE_COMPACTION_CACHE_CALL_PURPOSE_MARKER,
   PLAYER_ONE_COMPACTION_PURPOSE_MARKER,
   PLAYER_ONE_COMPACTION_REQUEST_OPEN_TAG,
   parseProvisionalCompactionEntryMarkers,
@@ -509,8 +510,14 @@ export function parseTestHarnessCommand(text: string): TestHarnessStep | undefin
  */
 function isCompactionRequest(wire: WireRequest): boolean {
   return (
-    wire.systemText.includes(PLAYER_ONE_COMPACTION_PURPOSE_MARKER) &&
-    wire.userText.includes(PLAYER_ONE_COMPACTION_REQUEST_OPEN_TAG)
+    (wire.systemText.includes(PLAYER_ONE_COMPACTION_PURPOSE_MARKER) &&
+      wire.userText.includes(PLAYER_ONE_COMPACTION_REQUEST_OPEN_TAG)) ||
+    // A compaction call that reuses the turn's request keeps the agent's own
+    // system prompt, so it is told by its instruction's marker anywhere in the
+    // trailing user text, which on some wires also holds the tool results
+    // before it. Looser than the first form: a test that quotes the marker in
+    // its last user text is read as this call.
+    wire.userText.includes(PLAYER_ONE_COMPACTION_CACHE_CALL_PURPOSE_MARKER)
   );
 }
 

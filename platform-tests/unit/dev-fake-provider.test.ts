@@ -1,6 +1,7 @@
 import * as http from "node:http";
 import { describe, it, expect, afterEach } from "vitest";
 import {
+  PLAYER_ONE_COMPACTION_CACHE_CALL_PURPOSE_MARKER,
   PLAYER_ONE_COMPACTION_CHECKPOINT_TARGET_CHARS,
   PLAYER_ONE_COMPACTION_PURPOSE_MARKER,
   PLAYER_ONE_COMPACTION_REQUEST_OPEN_TAG,
@@ -32,6 +33,7 @@ import {
   DEV_FAKE_COMPACTION_FIXTURE_MARKER,
   DEV_FAKE_COMPACTION_TRANSPORT_ERROR_CODE,
   DEV_FAKE_COMPACTION_TRANSPORT_PROOF,
+  PLAYER_ONE_COMPACTION_CACHE_CALL_PURPOSE_MARKER as DEV_FAKE_CACHE_CALL_PURPOSE_MARKER,
   PLAYER_ONE_COMPACTION_V2_REQUEST_OPEN_TAG,
   PLAYER_ONE_COMPACTION_V2_SYSTEM_PURPOSE_MARKER,
   estimatePromptTokens,
@@ -395,6 +397,28 @@ describe("dev-fake-provider compaction fixture", () => {
         },
       ]),
     ).toBeUndefined();
+  });
+
+  it("recognizes a compaction call that reuses the turn's request by its instruction, the last user message", () => {
+    // The fake keeps its own copy of the marker: it must be the runtime's.
+    expect(DEV_FAKE_CACHE_CALL_PURPOSE_MARKER).toBe(PLAYER_ONE_COMPACTION_CACHE_CALL_PURPOSE_MARKER);
+    const instruction = `${PLAYER_ONE_COMPACTION_CACHE_CALL_PURPOSE_MARKER}\n\nSummarise the conversation.`;
+    const turn = [
+      { role: "system", content: "You are the agent." },
+      { role: "user", content: "first ask" },
+      { role: "assistant", content: "first answer" },
+    ];
+
+    expect(detectCompactionRequest([...turn, { role: "user", content: instruction }])).toBe("cache-call");
+    // A copy of the marker quoted further up, or inside a later message, is an ordinary turn.
+    expect(detectCompactionRequest([...turn, { role: "user", content: instruction }, { role: "user", content: "next" }])).toBeUndefined();
+    expect(
+      detectCompactionRequest([...turn, { role: "user", content: `what does ${PLAYER_ONE_COMPACTION_CACHE_CALL_PURPOSE_MARKER} mean?` }]),
+    ).toBeUndefined();
+
+    const reply = buildCompactionFixtureReply([...turn, { role: "user", content: instruction }]);
+    expect(reply).toContain("## Goal");
+    expect(reply).not.toContain("fromEntryId");
   });
 
   it("recognizes Pi's current compaction wire shape only with both legacy signals", () => {

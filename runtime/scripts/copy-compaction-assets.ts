@@ -17,6 +17,7 @@ const COMPACTION_ASSET_NAMES = [
   "variant-update.md",
   "variant-split-turn.md",
   "summary-focus.md",
+  "cache-call-instruction.md",
 ];
 
 export type CompactionAssetPath = {

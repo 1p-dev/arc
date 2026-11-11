@@ -170,6 +170,59 @@ function withoutRedeliveredContext(messages: readonly AgentMessage[]): AgentMess
   return messages.filter((message) => !isRedeliveredContextMessage(message));
 }
 
+/** The range a compaction replaces: its first and last entries, with their turn numbers and times. */
+function coveredRangeOfDiscardedEntries(discardedEntries: readonly SessionEntry[]): CompactionCoveredRange | undefined {
+  const firstEntry = discardedEntries[0];
+  const lastEntry = discardedEntries.at(-1);
+  const fromTs = firstEntry ? Date.parse(firstEntry.timestamp) : Number.NaN;
+  const toTs = lastEntry ? Date.parse(lastEntry.timestamp) : Number.NaN;
+  if (!firstEntry || !lastEntry || !Number.isSafeInteger(fromTs) || !Number.isSafeInteger(toTs) || fromTs > toTs) {
+    return undefined;
+  }
+  return {
+    firstEntryId: firstEntry.id,
+    lastEntryId: lastEntry.id,
+    ...(readStampedTurnNo(firstEntry) === undefined ? {} : { firstTurnNo: readStampedTurnNo(firstEntry) }),
+    ...(readStampedTurnNo(lastEntry) === undefined ? {} : { lastTurnNo: readStampedTurnNo(lastEntry) }),
+    fromTs,
+    toTs,
+  };
+}
+
+/**
+ * The result for a summary a live attempt already made from the turn's own
+ * request (private-repo/1p/plans/compaction-cache-reuse): nothing is sent to
+ * a model here, only the range the summary replaces and the file lists are
+ * worked out. Undefined when that range cannot be read from the branch.
+ */
+function buildPrecomputedSummaryResult(params: {
+  summary: string;
+  operationId: string;
+  preparation: CompactionPreparation;
+  branchEntries: readonly SessionEntry[];
+}) {
+  const boundaryStart = resolveCompactionBranchBoundaryStart(params.branchEntries);
+  const firstKeptEntryIndex = params.branchEntries.findIndex(
+    (entry, index) => index >= boundaryStart && entry.id === params.preparation.firstKeptEntryId,
+  );
+  const coveredRange =
+    firstKeptEntryIndex > boundaryStart
+      ? coveredRangeOfDiscardedEntries(params.branchEntries.slice(boundaryStart, firstKeptEntryIndex))
+      : undefined;
+  if (!coveredRange) {
+    return undefined;
+  }
+  const { readFiles, modifiedFiles } = computeFileLists(params.preparation.fileOps);
+  return {
+    compaction: {
+      summary: params.summary,
+      firstKeptEntryId: params.preparation.firstKeptEntryId,
+      tokensBefore: params.preparation.tokensBefore, // secret-scan-ok -- token count
+      details: { readFiles, modifiedFiles, operationId: params.operationId, coveredRange },
+    },
+  };
+}
+
 function buildMarkedCompactionSource(params: {
   preparation: CompactionPreparation;
   branchEntries: readonly SessionEntry[];
@@ -293,22 +346,11 @@ function buildMarkedCompactionSource(params: {
     return { ok: false, reason: "invalid_entry_timestamp" };
   }
 
-  const firstEntry = discardedEntries[0];
-  const lastEntry = discardedEntries.at(-1);
-  const fromTs = firstEntry ? Date.parse(firstEntry.timestamp) : Number.NaN;
-  const toTs = lastEntry ? Date.parse(lastEntry.timestamp) : Number.NaN;
-  if (!firstEntry || !lastEntry || !Number.isSafeInteger(fromTs) || !Number.isSafeInteger(toTs) || fromTs > toTs) {
+  const coveredRange = coveredRangeOfDiscardedEntries(discardedEntries);
+  if (!coveredRange) {
     return { ok: false, reason: "invalid_entry_timestamp" };
   }
   const historyMessageCount = historyMessages.length;
-  const coveredRange: CompactionCoveredRange = {
-    firstEntryId: firstEntry.id,
-    lastEntryId: lastEntry.id,
-    ...(readStampedTurnNo(firstEntry) === undefined ? {} : { firstTurnNo: readStampedTurnNo(firstEntry) }),
-    ...(readStampedTurnNo(lastEntry) === undefined ? {} : { lastTurnNo: readStampedTurnNo(lastEntry) }),
-    fromTs,
-    toTs,
-  };
   return {
     ok: true,
     source: {
@@ -1100,6 +1142,22 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
         return { cancel: true };
       }
       preparation = adjusted.preparation;
+    }
+    if (runtime?.precomputedSummary && runtime.activeOperationId) {
+      const precomputed = buildPrecomputedSummaryResult({
+        summary: runtime.precomputedSummary,
+        operationId: runtime.activeOperationId,
+        preparation,
+        branchEntries: event.branchEntries,
+      });
+      if (precomputed) {
+        return precomputed;
+      }
+      // The range it replaces could not be read: the compactor below makes its own summary.
+      log.warn(
+        `[compaction-safeguard] precomputed summary could not be placed; compacting here instead ` +
+          `operationId=${runtime.activeOperationId}`,
+      );
     }
     const hasRealSummarizable = preparation.messagesToSummarize.some((message, index, messages) =>
       isRealConversationMessage(message, messages, index),

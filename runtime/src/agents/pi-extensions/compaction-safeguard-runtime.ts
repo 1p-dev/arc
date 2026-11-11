@@ -6,8 +6,14 @@ import { createSessionManagerRuntimeRegistry } from "./session-manager-runtime-r
 export type CompactionSafeguardRuntimeValue = {
   /** Exact direct-compaction operation currently invoking session_before_compact. */
   activeOperationId?: string;
-  /** Exact raw user-entry turn start selected by Player One's complete-turn policy. */
+  /**
+   * The first entry kept after the summary: a user turn start picked by Player One's
+   * complete-turn policy, or the cut a live attempt's own compaction call was made at,
+   * which may be one of the model's replies.
+   */
   forcedFirstKeptEntryId?: string;
+  /** A summary a live attempt already made for that cut. Written as it is, with no compactor call. */
+  precomputedSummary?: string;
   safeguardEnabled?: boolean;
   /**
    * The compactor may check its own source size before sending.
@@ -83,7 +89,7 @@ export const getCompactionSafeguardRuntime = registry.get;
 export function setActiveCompactionOperationId(
   sessionManager: unknown,
   operationId: string,
-  options?: { forcedFirstKeptEntryId?: string; compactorSourceUntrusted?: boolean },
+  options?: { forcedFirstKeptEntryId?: string; compactorSourceUntrusted?: boolean; precomputedSummary?: string },
 ): () => void {
   const previous = registry.get(sessionManager);
   const next = { ...previous, activeOperationId: operationId };
@@ -96,6 +102,11 @@ export function setActiveCompactionOperationId(
     next.forcedFirstKeptEntryId = options.forcedFirstKeptEntryId;
   } else {
     delete next.forcedFirstKeptEntryId;
+  }
+  if (options?.precomputedSummary) {
+    next.precomputedSummary = options.precomputedSummary;
+  } else {
+    delete next.precomputedSummary;
   }
   registry.set(sessionManager, next);
   return () => {
