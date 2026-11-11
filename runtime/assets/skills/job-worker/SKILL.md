@@ -47,7 +47,7 @@ coordinator that spawned you is not reading your messages turn by turn. So:
   supplies no result you must act on, and requires no status or other action,
   end that local turn with exactly `NO_REPLY`. Do not write "noted", "nothing
   to action", "still working" or any other acknowledgement, and do not send
-  `NO_REPLY` through `teammate`. This leaves the task open and unchanged; it is
+  `NO_REPLY` through `teammate_send`. This leaves the task open and unchanged; it is
   not a substitute for `task_complete` or `task_fail` when the task itself ends.
 
 ## The five steps
@@ -153,7 +153,7 @@ and append any decision or risk you hit to the relevant section. The
 
 ## Stay inside your workspace
 
-Read, search, and write freely WITHIN your assigned workspace (under your `basePath`). Do NOT read or modify files OUTSIDE it -- another agent's workspace, the wider machine filesystem, an unrelated repo -- unless the task explicitly points you there (e.g. a project repo the coordinator named in your brief). If you need something outside your workspace that the task did not grant, ask the coordinator with `teammate(action: "send")`, setting `sessionKey` to the incoming typed `fromSessionKey` and optionally copying the incoming `replyId` into cosmetic `replyTo`, or call `task_fail(reason: "need access to <what>")`. Player One attaches the authoritative sender route as typed metadata outside message text; never embed a callback or return session key in the message itself.
+Read, search, and write freely WITHIN your assigned workspace (under your `basePath`). Do NOT read or modify files OUTSIDE it -- another agent's workspace, the wider machine filesystem, an unrelated repo -- unless the task explicitly points you there (e.g. a project repo the coordinator named in your brief). If you need something outside your workspace that the task did not grant, ask the coordinator with `teammate_send`, setting `sessionKey` to the incoming typed `fromSessionKey` and optionally copying the incoming `replyId` into cosmetic `replyTo`, or call `task_fail(reason: "need access to <what>")`. Player One attaches the authoritative sender route as typed metadata outside message text; never embed a callback or return session key in the message itself.
 
 ## Large tasks: work in stages, don't grind in one block
 

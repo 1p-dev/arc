@@ -434,19 +434,20 @@ describe("teammate_send held in place of teammate", () => {
     ).toEqual({ profile: "minimal", alsoAllow: ["tools_load", "teammate"], deny: [] });
   });
 
-  // Frank, 2026-11-11: "we can prefer teammate send for most cases". The
-  // worker group holds both, and which one a session loads is the session's
-  // (team-chat/reply-tool.ts); main and the coordinator group start others.
-  it("is in the worker group alone: main's, a coordinator's and a support agent's tools are as they were", () => {
+  // Frank, 2026-11-11: "we can prefer teammate send for most cases". Every
+  // group that holds teammate holds both, and which one a session loads is the
+  // session's (team-chat/reply-tool.ts); a support agent's tools are as they were.
+  it("is in every group that holds teammate, and in no other", () => {
+    const holders = ["main", "coordinator", "worker"];
     for (const { id: group } of listGroups()) {
       const policy = resolveTools(group);
       expect([...(policy.allow ?? []), ...(policy.alsoAllow ?? [])].includes("teammate_send"), group).toBe(
-        group === "worker",
+        holders.includes(group),
       );
       expect(policy.sandbox?.tools?.allow ?? [], group).not.toContain("teammate_send");
     }
     for (const group of ["main", "coordinator", "worker", "support"] as const) {
-      expect(readerFor(group)?.has("teammate_send"), group).toBe(group === "worker");
+      expect(readerFor(group)?.has("teammate_send"), group).toBe(holders.includes(group));
     }
     for (const group of ["main", "coordinator", "worker"] as const) {
       expect(readerFor(group)?.has("teammate"), group).toBe(true);

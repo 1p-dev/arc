@@ -378,7 +378,7 @@ export function createToolsLoadTool(
         const spareTeammate = spareTeammateToolOfToolsets(
           expandedFromToolsets,
           acceptedTools,
-          teammateToolOfSession({ agentId, sessionKey, allowlist: ceiling }),
+          () => teammateToolOfSession({ agentId, sessionKey, allowlist: ceiling }),
           ceiling,
         );
         if (spareTeammate) {

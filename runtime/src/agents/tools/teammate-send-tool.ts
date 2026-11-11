@@ -37,9 +37,17 @@ import { createTeammateTool } from "./teammate-tool.js";
 const TeammateSendToolSchema = Type.Object({
   sessionKey: Type.Optional(Type.String()),
   label: Type.Optional(Type.String()),
-  agentId: Type.Optional(Type.String({ description: "An agent on a connected instance, which has no session here." })),
+  agentId: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 64,
+      description: "An agent on a connected instance, which has no session here.",
+    }),
+  ),
   to: Type.Optional(
     Type.String({
+      minLength: 1,
+      maxLength: 64,
       description:
         "In a chat another instance started: whom it is for, by the handle in their tag (like c-7kq2); needed only when that chat has more than one other side, and none at all means its starter.",
     }),

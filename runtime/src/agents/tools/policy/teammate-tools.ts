@@ -3,10 +3,12 @@
  * policy holds the second in place of the first.
  *
  * `teammate` starts chats, sends and waits. `teammate_send` only sends to a
- * session that exists (tools/teammate-send-tool.ts). No tool group names
- * `teammate_send`: an agent holds it when its policy grants it by name, which
- * is what creation with the coding profile stores (agent-profiles/table.ts,
- * `inPlaceOf`; Frank, 2026-11-11: "coders aren't starting sub tasks usually").
+ * session that exists (tools/teammate-send-tool.ts). The main, coordinator
+ * and worker groups hold both, and which one a session takes is its own
+ * (team-chat/reply-tool.ts; Frank, 2026-11-11: "we can prefer teammate send
+ * for most cases"). Creation with the coding profile holds `teammate_send` in
+ * `teammate`'s place (agent-profiles/table.ts, `inPlaceOf`; Frank: "coders
+ * aren't starting sub tasks usually").
  *
  * `teammate` is on the floor an ordinary agent keeps whatever its policy says,
  * so a deny alone never takes it away. The floor exists so that such an agent
@@ -14,8 +16,14 @@
  * denies `teammate` and grants `teammate_send` therefore keeps the send-only
  * form and nothing of `teammate`: the three places that hold the floor
  * (visibility.ts, allowlist.ts, registry/provision-tool-policy.ts) all ask
- * `holdsTeammateSendInstead`, so they cannot disagree. Every other policy
- * reads as it did before the tool existed.
+ * `holdsTeammateSendInstead`, so they cannot disagree. Since the groups hold
+ * both, an agent of one that denies `teammate` on its Tools tab holds the
+ * send-only form in its place too; any other policy keeps `teammate` on the
+ * floor. The send-only form is on the floor only for the held-in-place shape:
+ * an instance allowlist that names `teammate` and not `teammate_send` leaves
+ * an agent that holds both with `teammate` alone in its runs, while the texts
+ * that read its policy still name `teammate_send`. No default instance has
+ * such an allowlist.
  *
  * The floor follows the tool (required-runtime-tools.ts): for that policy
  * `teammate_send` is the name the runtime's policy pipeline may not drop, as
@@ -90,7 +98,7 @@ export function heldInPlaceRemedy(held: string): string {
 export function spareTeammateToolOfToolsets(
   fromToolsets: Iterable<string>,
   named: readonly string[],
-  taken: string,
+  taken: () => string,
   allowlist: ReadonlySet<string> | null,
 ): string | undefined {
   const expanded = new Set(fromToolsets);
@@ -100,6 +108,6 @@ export function spareTeammateToolOfToolsets(
   if (allowlist && !(allowlist.has(TEAMMATE_TOOL_NAME) && allowlist.has(TEAMMATE_SEND_TOOL_NAME))) {
     return undefined;
   }
-  const spare = taken === TEAMMATE_TOOL_NAME ? TEAMMATE_SEND_TOOL_NAME : TEAMMATE_TOOL_NAME;
+  const spare = taken() === TEAMMATE_TOOL_NAME ? TEAMMATE_SEND_TOOL_NAME : TEAMMATE_TOOL_NAME;
   return named.includes(spare) ? undefined : spare;
 }

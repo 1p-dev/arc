@@ -122,7 +122,6 @@ describe("teammate start's hand-over", () => {
       "tool",
       "tool",
       "tool",
-      "tool",
     ]);
     // The first model call's entry carries both, as the manager's.
     const prepared = await preparePinnedFiles({ cfg, sessionKey: NEW, entry });

@@ -108,10 +108,12 @@ describe("the coding profile, as declared", () => {
   it("holds teammate_send in place of teammate, both tools of its group", () => {
     expect(coding.inPlaceOf).toEqual({ teammate: "teammate_send" });
     expect(worker.alsoAllow).toContain("teammate");
-    // Every worker's messaging tool by default since 2026-11-11; no other group names it.
+    // Every agent's messaging tool by default since 2026-11-11, in each group that holds teammate.
     for (const { id: group } of listGroups()) {
       const { allow = [], alsoAllow = [] } = resolveTools(group);
-      expect([...allow, ...alsoAllow].includes("teammate_send"), group).toBe(group === "worker");
+      expect([...allow, ...alsoAllow].includes("teammate_send"), group).toBe(
+        ["main", "coordinator", "worker"].includes(group),
+      );
     }
     expect(planProfiledCreation({ profile: "coding", deny: [] }).toolConfig).toEqual({
       group: "worker",

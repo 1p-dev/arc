@@ -13,8 +13,8 @@
  * role, `sessions/session-role.ts`, and whether another session started it).
  * The agent's policy only says which of the two it may hold
  * (tools/policy/teammate-tools.ts): a coding agent holds `teammate_send` in
- * `teammate`'s place, an agent of the worker group holds both, main and the
- * coordinator group hold `teammate`.
+ * `teammate`'s place, and an agent of the main, coordinator or worker group
+ * holds both.
  *
  * A session that has already loaded one of the two keeps that one, so nothing
  * here makes it load the other beside it.

@@ -912,21 +912,17 @@ describe("an agent created with the coding profile", () => {
       expect(kit.deferred, boot).toContain("teammate_send");
       expect(kit.deferred, boot).not.toContain("teammate");
 
-      // An agent created without a profile and one created as a worker hold
-      // both, as their group does (each session takes one:
-      // team-chat/reply-tool.ts), with `teammate` on the floor as ever; main
-      // starts others and holds `teammate` alone.
+      // An agent created without a profile, one created as a worker, and
+      // main hold both, as their groups do (each session takes one:
+      // team-chat/reply-tool.ts), with `teammate` on the floor as ever.
       for (const id of ["plain", "lean", "main"]) {
         const policy = entryOf(id).tools as { alsoAllow?: string[]; deny?: string[] };
         const allowlist = [...(readAgentToolAllowlistSync(id) ?? [])];
         const turn = await toolsOfATurn(id);
-        const holdsSend = id !== "main";
-        expect(allowlist, `${boot} ${id}`).toContain("teammate");
-        expect(allowlist.includes("teammate_send"), `${boot} ${id}`).toBe(holdsSend);
+        expect(allowlist, `${boot} ${id}`).toEqual(expect.arrayContaining(["teammate", "teammate_send"]));
         expect(turn.floor, `${boot} ${id}`).toEqual(["tools_load", "operator_notify", "teammate"]);
-        expect(turn.deferred, `${boot} ${id}`).toContain("teammate");
-        expect(turn.deferred.includes("teammate_send"), `${boot} ${id}`).toBe(holdsSend);
-        expect((policy.alsoAllow ?? []).includes("teammate_send"), `${boot} ${id}`).toBe(holdsSend);
+        expect(turn.deferred, `${boot} ${id}`).toEqual(expect.arrayContaining(["teammate", "teammate_send"]));
+        expect(policy.alsoAllow ?? [], `${boot} ${id}`).toContain("teammate_send");
         expect(policy.deny ?? [], `${boot} ${id}`).not.toContain("teammate_send");
       }
       expect(entryOf("main").tools, boot).toEqual(resolveTools("main"));
