@@ -19,8 +19,6 @@
  * every module that merely imports the teammate tool (runtime/AGENTS.md).
  */
 
-import { resolveA2aExecution } from "../../a2a/dispatch/remote-execution.js";
-import { getAgentRegistryRecord } from "../../agents/agent-registry.js";
 import { answerWithin, reasonOf, runHelperChatChain } from "../../agents/routing/helper-chat.runtime.js";
 import { chatBudgetForLevel, type HelperChoice, type HelperKind } from "../../agents/routing/helper-model.js";
 import {
@@ -29,11 +27,9 @@ import {
   type HelperModelContext,
 } from "../../agents/routing/helper-model.runtime.js";
 import { TEAM_PLACEMENT_ROUTING_SCOPE } from "../../agents/routing/needs.js";
-import { loadConfig } from "../../config/config.js";
 import { judge } from "../../judge/service.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { parseRankingScores, scoresFromJudgement } from "../../search/context-search-rankers.js";
-import { liveTeamAgentFacts, teamMemberAgentRefusal } from "../eligibility.js";
 import {
   keyPlacementCandidates,
   PLACEMENT_FALLBACK_AGENT_ID,
@@ -43,8 +39,8 @@ import {
   placementJudgeRequest,
   placementVerdict,
   type KeyedPlacementCandidate,
-  type PlacementAgentCard,
 } from "./decide.js";
+import { liveAgents, type PlacementAgent } from "./live-agents.js";
 import { placementScope, placementUnreadMessage } from "./scope.js";
 import type {
   PlacementAnswer,
@@ -70,45 +66,13 @@ const CHAT_NEXT_ENTRY_RESERVE_MS = 6_000;
 /** The chat answer is a short JSON object; a level that thinks gets twice the room. */
 const CHAT_MAX_TOKENS = 1_500;
 
-/** What placement knows of one agent: whether it may be chosen at all, and its card. */
-export type PlacementAgent = { choosable: boolean; card: PlacementAgentCard };
-
 export type PlacementDeps = {
   chooser: (ctx: HelperModelContext) => HelperModelChooser;
   judge: typeof judge;
   runChat: typeof runHelperChatChain;
-  /** The reader of agents for one call. */
+  /** The reader of agents for one call (`live-agents.ts`). */
   agents: (ctx: HelperModelContext) => (agentId: string) => PlacementAgent;
 };
-
-/**
- * May placement choose this agent: one a team may hold (registered, not a
- * system, sandboxed or customer-facing agent: `teams/eligibility.ts`), that
- * runs here. Its card is its name and, for `any`, its profile as `agents_list`
- * shows it.
- */
-function liveAgents(ctx: HelperModelContext): (agentId: string) => PlacementAgent {
-  const facts = liveTeamAgentFacts();
-  const cfg = ctx.config ?? loadConfig();
-  return (agentId) => {
-    const choosable = teamMemberAgentRefusal(agentId, facts) === null && resolveA2aExecution(agentId).kind === "local";
-    const record = choosable ? getAgentRegistryRecord(cfg, agentId) : null;
-    if (!record) {
-      return { choosable, card: {} };
-    }
-    const strengths = record.profile?.strengths?.trim();
-    const description = record.profile?.description?.trim();
-    const profile = [
-      record.role ? `Role: ${record.role}.` : undefined,
-      record.domain ? `Domain: ${record.domain}.` : undefined,
-      strengths ? `Strengths: ${strengths}` : undefined,
-      description && description !== strengths ? `Description: ${description}` : undefined,
-    ]
-      .filter(Boolean)
-      .join(" ");
-    return { choosable, card: { name: record.name, ...(profile ? { profile } : {}) } };
-  };
-}
 
 const PRODUCTION: PlacementDeps = {
   chooser: (ctx) => createHelperModelChooser(ctx, PLACEMENT_JOB),
