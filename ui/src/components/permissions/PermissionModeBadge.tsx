@@ -46,7 +46,9 @@ export const PERMISSION_MODE_ICONS: Readonly<Record<PermissionModeChoice, Lucide
  * it says how much the agent may do: Everything should look chosen at a
  * glance (operator, 2026-11-11). Written out in full because Tailwind only
  * generates classes it can read literally; a test pins every class to the
- * mode's token in lib/permissionModes.
+ * mode's token in lib/permissionModes. The ring is a ring utility beside
+ * shadow-surface, never one arbitrary shadow: Tailwind reads the comma in
+ * shadow-[a,b] as a colour and draws no box-shadow at all.
  */
 export const PERMISSION_MODE_TONES: Readonly<
   Record<PermissionModeChoice, { icon: string; tint: string; selected: string }>
@@ -54,22 +56,22 @@ export const PERMISSION_MODE_TONES: Readonly<
   conservative: {
     icon: "text-[hsl(var(--permission-conservative))]",
     tint: "bg-[hsl(var(--permission-conservative)/0.1)]",
-    selected: "bg-[color-mix(in_srgb,hsl(var(--permission-conservative))_10%,hsl(var(--card)))] shadow-[0_0_0_1.5px_hsl(var(--permission-conservative)/0.35),var(--shadow-surface)]",
+    selected: "bg-[color-mix(in_srgb,hsl(var(--permission-conservative))_10%,hsl(var(--card)))] shadow-surface ring-[1.5px] ring-[hsl(var(--permission-conservative)/0.35)]",
   },
   "most-things": {
     icon: "text-[hsl(var(--permission-most-things))]",
     tint: "bg-[hsl(var(--permission-most-things)/0.1)]",
-    selected: "bg-[color-mix(in_srgb,hsl(var(--permission-most-things))_10%,hsl(var(--card)))] shadow-[0_0_0_1.5px_hsl(var(--permission-most-things)/0.35),var(--shadow-surface)]",
+    selected: "bg-[color-mix(in_srgb,hsl(var(--permission-most-things))_10%,hsl(var(--card)))] shadow-surface ring-[1.5px] ring-[hsl(var(--permission-most-things)/0.35)]",
   },
   everything: {
     icon: "text-[hsl(var(--permission-everything))]",
     tint: "bg-[hsl(var(--permission-everything)/0.1)]",
-    selected: "bg-[color-mix(in_srgb,hsl(var(--permission-everything))_10%,hsl(var(--card)))] shadow-[0_0_0_1.5px_hsl(var(--permission-everything)/0.35),var(--shadow-surface)]",
+    selected: "bg-[color-mix(in_srgb,hsl(var(--permission-everything))_10%,hsl(var(--card)))] shadow-surface ring-[1.5px] ring-[hsl(var(--permission-everything)/0.35)]",
   },
   custom: {
     icon: "text-[hsl(var(--permission-custom))]",
     tint: "bg-[hsl(var(--permission-custom)/0.1)]",
-    selected: "bg-[color-mix(in_srgb,hsl(var(--permission-custom))_10%,hsl(var(--card)))] shadow-[0_0_0_1.5px_hsl(var(--permission-custom)/0.35),var(--shadow-surface)]",
+    selected: "bg-[color-mix(in_srgb,hsl(var(--permission-custom))_10%,hsl(var(--card)))] shadow-surface ring-[1.5px] ring-[hsl(var(--permission-custom)/0.35)]",
   },
 };
 

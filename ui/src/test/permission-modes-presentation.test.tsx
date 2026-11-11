@@ -56,8 +56,11 @@ describe("each mode's icon and colour (plan section 5)", () => {
       tint: `bg-[hsl(var(${token})/0.1)]`,
       // An opaque mix with the card, never an alpha fill under the label, and
       // the ring on top of the surface tier the tile keeps.
-      selected: `bg-[color-mix(in_srgb,hsl(var(${token}))_10%,hsl(var(--card)))] shadow-[0_0_0_1.5px_hsl(var(${token})/0.35),var(--shadow-surface)]`,
+      selected: `bg-[color-mix(in_srgb,hsl(var(${token}))_10%,hsl(var(--card)))] shadow-surface ring-[1.5px] ring-[hsl(var(${token})/0.35)]`,
     });
+    // An arbitrary shadow with a comma compiles to a shadow colour, so the ring
+    // would not draw (found on the dev host, 2026-11-11).
+    expect(tone.selected).not.toMatch(/shadow-\[/);
   });
 
   it("points each mode at the plan's hue in dark mode and its light shade in light mode", () => {
